@@ -5,7 +5,7 @@
 use angzarr_embedded::angzarr_proto::v1::{
     event_meta::Causation, EventMeta, FactCause, FactOrigin,
 };
-use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
 use angzarr_embedded::testing::block_on_ready as ready;
 use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage};
 use angzarr_embedded::{Payload, ProjectorHandler};
@@ -58,7 +58,12 @@ fn after_tombstone(domain: &str, at: u64, events: Vec<LibraryEvent>) -> EventBoo
     after
         .pages
         .insert(0, angzarr_embedded::angzarr_ports::tombstone::page(at));
-    after.next_sequence = after.pages.last().map_or(at + 1, |p| p.sequence + 1);
+    let last = after
+        .pages
+        .last()
+        .and_then(|p| p.sequence)
+        .map_or(at + 1, |s| s.sequence + 1);
+    after.next_sequence = Some(angzarr_embedded::v1::Sequence::at(last));
     after
 }
 
@@ -66,31 +71,34 @@ fn on(domain: &str, first: u64, events: Vec<LibraryEvent>) -> EventBook {
     let pages: Vec<EventPage> = (first..)
         .zip(events)
         .map(|(sequence, event)| EventPage {
-            sequence,
+            sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
             body: Some(event_page::Body::Event(event.to_any())),
             meta: Some(EventMeta {
                 causation: Some(Causation::Fact(FactCause {
-                    command_id: None,
-                    origin: Some(FactOrigin {
-                        external_id: format!("obs:{sequence}"),
-                        description: String::new(),
-                    }),
+                    fact_id: None,
+                    provenance: Some(angzarr_embedded::v1::fact_cause::Provenance::External(
+                        FactOrigin {
+                            external_id: format!("obs:{sequence}"),
+                            description: String::new(),
+                        },
+                    )),
                 })),
                 ..EventMeta::default()
             }),
         })
         .collect();
-    let next = pages.last().map_or(0, |p| p.sequence + 1);
+    let next = pages
+        .last()
+        .map_or(0, |p| p.sequence.map_or(0, |at| at.sequence) + 1);
     EventBook {
         cover: Some(Cover {
-            domain: domain.to_string(),
+            aggregate: domain.to_string(),
             root: Some(tree_root(TREE)),
             edition: None,
         }),
         pages,
-        next_sequence: next,
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(next)),
         snapshot: None,
-        ..Default::default()
     }
 }
 
@@ -194,7 +202,7 @@ fn the_projection_is_the_trees_state_message() {
         view.type_url,
         <library_domain_proto::v1::LibraryState as prost::Name>::type_url()
     );
-    let state = library_domain_proto::v1::LibraryState::decode(view.value.as_slice()).unwrap();
+    let state = library_domain_proto::v1::LibraryState::decode(view.value.as_ref()).unwrap();
     assert_eq!(state.name, TREE);
     assert_eq!(state.baseline_sequence, 0);
     assert_eq!(
@@ -215,7 +223,7 @@ fn a_stream_it_holds_nothing_of_has_no_view() {
     use held_projection::Model as _;
     let model = LibraryCheckout::new();
     let cover = Cover {
-        domain: LIBRARY_DOMAIN.to_string(),
+        aggregate: LIBRARY_DOMAIN.to_string(),
         root: Some(tree_root(TREE)),
         edition: None,
     };

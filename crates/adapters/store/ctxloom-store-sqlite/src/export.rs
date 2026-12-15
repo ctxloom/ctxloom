@@ -22,7 +22,9 @@ use std::path::{Path, PathBuf};
 use file_system::Open;
 use os::Mode;
 
-use crate::{ExportError, Stores, FILE_NAME};
+use angzarr_embedded::angzarr_store_sqlite::SqliteStore;
+
+use crate::{judge, ExportError, Generation, Stores, FILE_NAME};
 
 /// What the export is called when no target is named, beside the store (`<home>/ctxloom.db`):
 /// `<home>/ctxloom.db.export.jsonl`. A build of a later generation finds an old store's export
@@ -31,7 +33,8 @@ pub const EXPORT_FILE_NAME: &str = "ctxloom.db.export.jsonl";
 
 /// The descriptors of every message a store of this build holds (`build.rs`): what the export
 /// expands each stored `Any` through.
-const DESCRIPTORS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/angzarr.descriptors"));
+pub(crate) const DESCRIPTORS: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/angzarr.descriptors"));
 
 /// What was exported.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -88,21 +91,30 @@ impl Stores {
     ) -> Result<Exported, ExportError> {
         let copy = scratch.join(FILE_NAME);
         self.copy_of_store(source, &copy)?;
-        let store = self
-            .opener
-            .open_for_write(&copy)
-            .await
-            .map_err(ExportError::Open)?;
+        let judged = self
+            .fs
+            .real_path(&copy)
+            .map_err(|error| copy_failed(&copy, &error))?;
+        if let Generation::Previous { level } = judge(&judged).await.map_err(ExportError::Probe)? {
+            return Err(ExportError::PreviousGeneration {
+                path: source.display().to_string(),
+                level,
+            });
+        }
+        let store = SqliteStore::over(
+            self.opener
+                .open_for_write(&copy)
+                .await
+                .map_err(ExportError::Open)?,
+        );
         let pool = angzarr_store_transfer::descriptor_pool(&[DESCRIPTORS])
             .map_err(ExportError::Transfer)?;
         let mut bytes = Vec::new();
         let exported = angzarr_store_transfer::export(&store, &pool, &mut bytes).await;
-        let closed = store.close().await;
+        // The copy is the export's own and is removed after: a close that fails changes no byte
+        // already exported, so the failure is not the export's.
+        drop(store.close().await);
         let end = exported.map_err(ExportError::Transfer)?;
-        closed.map_err(|error| ExportError::Write {
-            path: copy.display().to_string(),
-            detail: error.to_string(),
-        })?;
         self.put(scratch, target, &bytes)?;
         Ok(Exported {
             path: target.to_path_buf(),
@@ -111,7 +123,7 @@ impl Stores {
     }
 
     /// The store's file and the log and shared memory beside it, copied to `copy` and beside it.
-    fn copy_of_store(&self, source: &Path, copy: &Path) -> Result<(), ExportError> {
+    pub(crate) fn copy_of_store(&self, source: &Path, copy: &Path) -> Result<(), ExportError> {
         for suffix in ["", "-wal", "-shm"] {
             let (from, to) = (suffixed(source, suffix), suffixed(copy, suffix));
             if suffix.is_empty() || self.fs.exists(&from).unwrap_or(false) {

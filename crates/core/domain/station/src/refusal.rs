@@ -12,16 +12,13 @@ use angzarr_embedded::markup::TypedRefusal;
 use crate::{BootstrapInvalid, SiteRetired, StationRejection};
 
 /// What a command handler fails with for `rejection`: the typed refusal
-/// message of the variant, one of the command's `refuses(..)` choice
-/// `$choice`, under the status the message declares.
+/// message of the variant, one of the command's `refuses(..)` choices; its
+/// status is the message's declared one, read by type (`Refusal::REFUSAL_STATUS`).
 macro_rules! refuse {
-    ($rejection:ident, $value:expr, $choice:ty, [$($variant:ident $({$($field:ident),*})? => $message:ident),* $(,)?]) => {
+    ($rejection:ident, $value:expr, [$($variant:ident $({$($field:ident),*})? => $message:ident),* $(,)?]) => {
         match $value {
             $(
-                $rejection::$variant $({$($field),*})? => ::angzarr_embedded::markup::Failed::Rejected {
-                    rejection: <$choice>::from($crate::$message { $($($field),*)? }),
-                    status: <$crate::$message as $crate::Refusal>::REFUSAL_STATUS,
-                },
+                $rejection::$variant $({$($field),*})? => ::angzarr_embedded::markup::Failed::rejected($crate::$message { $($($field),*)? }),
             )*
         }
     };

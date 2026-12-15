@@ -175,30 +175,31 @@ fn a_daemon_whose_discovery_file_is_gone_exits_and_makes_it_nothing_again() {
 /// started, turn or hook, and none for any other or an empty book (U6).
 #[test]
 fn each_kill_step_is_the_book_it_names() {
-    use angzarr_embedded::v1::{command_page, Command, CommandBook, CommandPage, Fact};
-    let book = |name: &str, fact: bool| {
-        let payload = Some(angzarr_embedded::Any {
+    use angzarr_embedded::v1::{CommandBook, CommandPage, FactPage, ReferenceBook};
+    use run_ports::Input;
+    let payload = |name: &str| {
+        Some(angzarr_embedded::Any {
             type_url: format!("type.googleapis.com/ctxloom.x.v1.{name}"),
-            value: Vec::new(),
-        });
-        CommandBook {
-            cover: None,
+            value: Default::default(),
+        })
+    };
+    let step = |name: &str, fact: bool| match fact {
+        true => step_of(Input::Fact(&ReferenceBook {
+            page: Some(FactPage {
+                payload: payload(name),
+                ..FactPage::default()
+            }),
+            ..ReferenceBook::default()
+        })),
+        false => step_of(Input::Command(&CommandBook {
             page: Some(CommandPage {
-                body: Some(match fact {
-                    true => command_page::Body::Fact(Fact {
-                        payload,
-                        origin: None,
-                    }),
-                    false => command_page::Body::Command(Command {
-                        payload,
-                        handling: None,
-                    }),
-                }),
+                payload: payload(name),
                 ..CommandPage::default()
             }),
-        }
+            ..CommandBook::default()
+        })),
     };
-    for (name, fact, step) in [
+    for (name, fact, expected) in [
         ("EnqueueRun", false, Some("enqueued")),
         ("MintSession", false, Some("minted")),
         ("RecordRunnerStarted", true, Some("started")),
@@ -207,9 +208,9 @@ fn each_kill_step_is_the_book_it_names() {
         ("RecordTurnEnded", true, Some("hook")),
         ("SendMessage", false, None),
     ] {
-        assert_eq!(step_of(&book(name, fact)), step, "{name}");
+        assert_eq!(step(name, fact), expected, "{name}");
     }
-    assert_eq!(step_of(&CommandBook::default()), None);
+    assert_eq!(step_of(Input::Command(&CommandBook::default())), None);
 }
 
 /// The kill switch names one step and is taken only by that step, once (U6).
@@ -252,34 +253,44 @@ async fn the_rounds_a_daemon_reports_are_the_last_one_finished() {
 /// live (enqueued, not ended), never a copy of an earlier round.
 #[test]
 fn what_the_daemon_hosts_is_the_children_of_the_round_and_the_live_one_shots_of_the_record() {
-    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
     use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
     use angzarr_embedded::{Payload as _, ProjectorHandler as _};
     use daemon_api::Hosting;
     use daemon_proto::v1::hosted_run::Kind;
     let board = daemon_board::Boards::default();
     let root = Uuid::from_bytes([1; 16]);
-    let page = |sequence, event: runs::RunEvent| EventPage {
-        sequence,
+    let page = |sequence: u64, event: runs::RunEvent| EventPage {
+        sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
         body: Some(event_page::Body::Event(event.to_any())),
         ..Default::default()
     };
-    let hand = |pages: Vec<EventPage>| {
-        angzarr_embedded::testing::block_on_ready(board.dispatch(&ProjectRequest {
-            events: Some(EventBook {
-                cover: Some(Cover {
-                    domain: runs::RUN_DOMAIN.to_string(),
-                    root: Some(root.clone()),
-                    edition: None,
-                }),
-                next_sequence: pages.last().map_or(0, |p| p.sequence + 1),
-                pages,
-                snapshot: None,
-                ..Default::default()
-            }),
-        }))
-        .unwrap();
-    };
+    let hand =
+        |pages: Vec<EventPage>| {
+            angzarr_embedded::testing::block_on_ready(board.dispatch(&ProjectRequest {
+                events:
+                    Some(
+                        EventBook {
+                            cover: Some(Cover {
+                                aggregate: runs::RUN_DOMAIN.to_string(),
+                                root: Some(root.clone()),
+                                edition: None,
+                            }),
+                            next_sequence:
+                                Some(
+                                    angzarr_embedded::v1::Sequence::at(
+                                        pages.last().map_or(0, |p| {
+                                            p.sequence.map_or(0, |at| at.sequence) + 1
+                                        }),
+                                    ),
+                                ),
+                            pages,
+                            snapshot: None,
+                        },
+                    ),
+            }))
+            .unwrap();
+        };
     let shared = super::Shared::new(
         session_index::SessionIndexes::default(),
         board.clone(),
@@ -1240,31 +1251,37 @@ fn threads_are_joined_only_when_they_finish_within_the_time() {
 /// page.
 #[test]
 fn a_command_book_is_named_by_its_message_and_a_fact_has_no_name() {
-    use angzarr_embedded::v1::{command_page::Body, CommandBook, CommandPage};
+    use angzarr_embedded::v1::{CommandBook, CommandPage, FactPage, ReferenceBook};
+    use run_ports::Input;
     let payload = || {
         Some(angzarr_embedded::Any {
             type_url: "type.googleapis.com/ctxloom.sessions.v1.CloseSession".to_string(),
-            value: Vec::new(),
+            value: Default::default(),
         })
     };
-    let book = |body| CommandBook {
+    let command = CommandBook {
         page: Some(CommandPage {
-            body: Some(body),
+            payload: payload(),
             ..CommandPage::default()
         }),
         ..CommandBook::default()
     };
-    let command = book(Body::Command(angzarr_embedded::v1::Command {
-        payload: payload(),
-        ..Default::default()
-    }));
-    assert_eq!(super::command_of(&command).as_deref(), Some("CloseSession"));
-    let fact = book(Body::Fact(angzarr_embedded::v1::Fact {
-        payload: payload(),
-        ..Default::default()
-    }));
-    assert_eq!(super::command_of(&fact), None);
-    assert_eq!(super::command_of(&CommandBook::default()), None);
+    let fact = ReferenceBook {
+        page: Some(FactPage {
+            payload: payload(),
+            ..FactPage::default()
+        }),
+        ..ReferenceBook::default()
+    };
+    assert_eq!(
+        super::command_of(Input::Command(&command)).as_deref(),
+        Some("CloseSession")
+    );
+    assert_eq!(super::command_of(Input::Fact(&fact)), None);
+    assert_eq!(
+        super::command_of(Input::Command(&CommandBook::default())),
+        None
+    );
 }
 
 /// A library write's kill point is reached without a kill when no switch names it, and the `die-
@@ -1738,7 +1755,7 @@ fn minted(root: &str) -> angzarr_embedded::v1::CommandBook {
     use angzarr_embedded::CommandBookExt as _;
     angzarr_embedded::v1::CommandBook::command_of(
         angzarr_embedded::v1::Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(angzarr_embedded::v1::Uuid::from_bytes(
                 *uuid::Uuid::parse_str(root).unwrap().as_bytes(),
             )),
@@ -1821,7 +1838,7 @@ fn a_pump_still_recording_an_exit_is_waited_for_before_the_store_closes() {
         barrier.wait();
         exiting.await.expect("the exit ends");
         let cover = angzarr_embedded::v1::Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(angzarr_embedded::v1::Uuid::from_bytes(
                 *uuid::Uuid::parse_str(PARKED_SESSION).unwrap().as_bytes(),
             )),
@@ -1837,7 +1854,7 @@ fn a_pump_still_recording_an_exit_is_waited_for_before_the_store_closes() {
 /// off the board by the stream's root, and none for a session with no grant or none at all (R9).
 #[test]
 fn the_board_limits_are_the_grants_the_launches_recorded() {
-    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
     use angzarr_embedded::testing::block_on_ready as ready;
     use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
     use angzarr_embedded::{Payload as _, ProjectorHandler as _};
@@ -1874,21 +1891,20 @@ fn the_board_limits_are_the_grants_the_launches_recorded() {
             .iter()
             .enumerate()
             .map(|(sequence, event)| EventPage {
-                sequence: sequence as u64,
+                sequence: Some(angzarr_embedded::v1::Sequence::at(sequence as u64)),
                 body: Some(event_page::Body::Event(event.to_any())),
                 meta: None,
             })
             .collect();
         let book = EventBook {
             cover: Some(Cover {
-                domain: sessions::SESSION_DOMAIN.to_string(),
+                aggregate: sessions::SESSION_DOMAIN.to_string(),
                 root: Some(root),
                 edition: None,
             }),
-            next_sequence: pages.len() as u64,
+            next_sequence: Some(angzarr_embedded::v1::Sequence::at(pages.len() as u64)),
             pages,
             snapshot: None,
-            ..Default::default()
         };
         ready(boards.dispatch(&ProjectRequest { events: Some(book) })).unwrap();
     };
@@ -1919,7 +1935,7 @@ fn the_board_limits_are_the_grants_the_launches_recorded() {
 /// worker (R9).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_board_limits_are_read_from_inside_a_task_on_the_blocking_side() {
-    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
     use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
     use angzarr_embedded::{Payload as _, ProjectorHandler as _};
     use runs_application::DelegationLimits as _;
@@ -1952,7 +1968,7 @@ async fn the_board_limits_are_read_from_inside_a_task_on_the_blocking_side() {
         .dispatch(&ProjectRequest {
             events: Some(EventBook {
                 cover: Some(Cover {
-                    domain: sessions::SESSION_DOMAIN.to_string(),
+                    aggregate: sessions::SESSION_DOMAIN.to_string(),
                     root: Some(root.clone()),
                     edition: None,
                 }),
@@ -1960,14 +1976,13 @@ async fn the_board_limits_are_read_from_inside_a_task_on_the_blocking_side() {
                     .iter()
                     .enumerate()
                     .map(|(sequence, event)| EventPage {
-                        sequence: sequence as u64,
+                        sequence: Some(angzarr_embedded::v1::Sequence::at(sequence as u64)),
                         body: Some(event_page::Body::Event(event.to_any())),
                         meta: None,
                     })
                     .collect(),
-                next_sequence: 2,
+                next_sequence: Some(angzarr_embedded::v1::Sequence::at(2)),
                 snapshot: None,
-                ..Default::default()
             }),
         })
         .await

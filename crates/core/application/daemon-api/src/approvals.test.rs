@@ -61,7 +61,7 @@ async fn mint_child(f: &Fixture, root: angzarr_embedded::v1::Uuid) {
         runtime: String::new(),
     };
     let cover = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(root),
         edition: None,
     };
@@ -126,7 +126,7 @@ async fn record_run_of(f: &Fixture, session: &str, timeout: Option<u64>, agent: 
         location: None,
     };
     let run_cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(&session, 1)),
         edition: None,
     };
@@ -142,7 +142,7 @@ async fn record_run_of(f: &Fixture, session: &str, timeout: Option<u64>, agent: 
         ..Default::default()
     };
     f.world
-        .handle(runs::loadout_book(&session, 1, 0, loadout))
+        .record(runs::loadout_book(&session, 1, 0, loadout))
         .await
         .unwrap();
 }
@@ -340,7 +340,7 @@ async fn settling(
     use angzarr_embedded::Payload;
     let (root, _) = runs::parse_ask_uid(&made.uid).unwrap();
     let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(Uuid::from_bytes(*root.as_bytes())),
         edition: None,
     };
@@ -350,19 +350,20 @@ async fn settling(
         .await
         .unwrap()
         .last()
-        .map_or(0, |page| page.sequence + 1);
+        .map_or(0, |page| {
+            page.sequence.as_ref().map_or(0, |at| at.sequence) + 1
+        });
     angzarr_embedded::v1::EventBook {
         cover: Some(cover),
         pages: vec![angzarr_embedded::v1::EventPage {
-            sequence: next,
+            sequence: Some(angzarr_embedded::v1::Sequence::at(next)),
             body: Some(angzarr_embedded::v1::event_page::Body::Event(
                 event.to_any(),
             )),
             meta: None,
         }],
-        next_sequence: next + 1,
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(next + 1)),
         snapshot: None,
-        ..Default::default()
     }
 }
 
@@ -384,7 +385,7 @@ async fn a_wait_is_answered_once_its_ask_is_settled_and_not_before() {
         use angzarr_embedded::ProjectorHandler as _;
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         later
-            .dispatch(&angzarr_embedded::angzarr_router::hpb::ProjectRequest {
+            .dispatch(&angzarr_embedded::angzarr_router::cpb::ProjectRequest {
                 events: Some(settled),
             })
             .await
@@ -422,7 +423,7 @@ async fn every_approvals_call_is_served_while_the_daemon_drains() {
     {
         use angzarr_embedded::ProjectorHandler as _;
         index
-            .dispatch(&angzarr_embedded::angzarr_router::hpb::ProjectRequest {
+            .dispatch(&angzarr_embedded::angzarr_router::cpb::ProjectRequest {
                 events: Some(withdrawn),
             })
             .await
@@ -440,20 +441,26 @@ async fn every_approvals_call_is_served_while_the_daemon_drains() {
 #[test]
 fn a_streams_pages_are_a_book_whose_next_follows_the_last() {
     let cover = Cover {
-        domain: "runs".to_string(),
+        aggregate: "runs".to_string(),
         root: None,
         edition: None,
     };
     let page = |sequence| angzarr_embedded::v1::EventPage {
-        sequence,
+        sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
         ..angzarr_embedded::v1::EventPage::default()
     };
     assert_eq!(
         book_of(&cover, vec![page(0), page(1), page(2)]).next_sequence,
-        3
+        Some(angzarr_embedded::v1::Sequence::at(3))
     );
-    assert_eq!(book_of(&cover, vec![page(0)]).next_sequence, 1);
-    assert_eq!(book_of(&cover, Vec::new()).next_sequence, 0);
+    assert_eq!(
+        book_of(&cover, vec![page(0)]).next_sequence,
+        Some(angzarr_embedded::v1::Sequence::at(1))
+    );
+    assert_eq!(
+        book_of(&cover, Vec::new()).next_sequence,
+        Some(angzarr_embedded::v1::Sequence::at(0))
+    );
 }
 
 pub(crate) fn answer(name: &str, option: &str, id: &str) -> v1::AnswerApprovalRequest {

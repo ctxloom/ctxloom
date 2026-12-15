@@ -20,6 +20,7 @@
 //! Both are joined by `setup_application::compose_context`, the one join
 //! point of a hook's context.
 
+use crate::answered::Accepted as _;
 use agent_feed_port::{Gate, Recorded};
 use angzarr_embedded::v1::{event_page, Cover, DeliveryOutcome, Uuid};
 use angzarr_embedded::{Failure, Payload};
@@ -137,7 +138,7 @@ impl<E: Edge + 'static> Api<E> {
             detail: format!("the session id {} is not a UUID", record.id),
         })?;
         let cover = Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(Uuid::from_bytes(*root.as_bytes())),
             edition: None,
         };
@@ -148,10 +149,10 @@ impl<E: Edge + 'static> Api<E> {
         let answered = self
             .parts
             .edge
-            .handle(sessions::fact_book(cover, &fact, &key))
+            .record(sessions::fact_book(cover, &fact, &key))
             .await
             .map_err(ApiError::failed)?;
-        Ok(answered.delivery != DeliveryOutcome::Duplicate)
+        Ok(answered.delivery() != DeliveryOutcome::Duplicate)
     }
 
     /// The messages of `request.deliveries` pending for the primary `record`,
@@ -268,7 +269,7 @@ impl<E: Edge + 'static> Api<E> {
             detail: format!("the session id {} is not a UUID", record.id),
         })?;
         let cover = Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(Uuid::from_bytes(*root.as_bytes())),
             edition: None,
         };
@@ -284,12 +285,16 @@ impl<E: Edge + 'static> Api<E> {
             .await
         {
             Ok(answered) => answered,
-            Err(Failure::Rejected(rejected)) => return Err(ApiRefusal::rejected(&rejected).into()),
+            Err(Failure::Rejected(rejected)) => {
+                return Err(
+                    ApiRefusal::rejected(&rejected, crate::refusal_status::of(&rejected)).into(),
+                )
+            }
             Err(other) => return Err(ApiError::failed(other)),
         };
-        let delivered = delivered_ids(answered.events.as_ref());
+        let delivered = delivered_ids(answered.events());
         Ok(
-            Recorded::answered(Gate::MessagesDelivered, answered.delivery)
+            Recorded::answered(Gate::MessagesDelivered, answered.delivery())
                 .map(|recorded| (recorded, delivered)),
         )
     }
@@ -341,7 +346,7 @@ impl<E: Edge + 'static> Api<E> {
             detail: format!("the session id {} is not a UUID", record.id),
         })?;
         let cover = Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(Uuid::from_bytes(*root.as_bytes())),
             edition: None,
         };
@@ -357,13 +362,17 @@ impl<E: Edge + 'static> Api<E> {
             .await
         {
             Ok(answered) => answered,
-            Err(Failure::Rejected(rejected)) => return Err(ApiRefusal::rejected(&rejected).into()),
+            Err(Failure::Rejected(rejected)) => {
+                return Err(
+                    ApiRefusal::rejected(&rejected, crate::refusal_status::of(&rejected)).into(),
+                )
+            }
             Err(other) => return Err(ApiError::failed(other)),
         };
-        if answered.delivery == DeliveryOutcome::Duplicate {
+        if answered.delivery() == DeliveryOutcome::Duplicate {
             return Ok(Vec::new());
         }
-        Ok(delivered_ids(answered.events.as_ref()))
+        Ok(delivered_ids(answered.events()))
     }
 }
 

@@ -18,6 +18,7 @@ container-cli.workspace = true
 key-cli.workspace = true
 station-cli.workspace = true
 isolation-application.workspace = true
+ctxloom-policies.workspace = true
 held-projection.workspace = true
 worktree-git.workspace = true
 library-api.workspace = true
@@ -121,6 +122,7 @@ test-support = [
     "station-cli/test-support",
     "isolation-application/test-support",
     "held-projection/test-support",
+    "ctxloom-policies/test-support",
     "worktree-git/test-support",
     "library-api/test-support",
     "library-station/test-support",

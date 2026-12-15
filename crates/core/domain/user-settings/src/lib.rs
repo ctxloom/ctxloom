@@ -9,17 +9,22 @@
 //! command and no refusal.
 
 #[allow(dead_code)]
-mod generated {
+mod domain {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.settings.v1.domain.rs"));
 }
+include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
+include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
+/// The generated registration reads each component's first implementation at
+/// `crate::default_<component>::Default<Component>`.
+mod default_user_settings {
+    pub use crate::SettingsAggregate as DefaultUserSettings;
+}
+include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 mod aggregate;
 mod name;
 mod state;
 
-/// The aggregate's events, one variant per event type.
-pub type SettingsEvent = UserSettingsStateEvent;
-
 pub use aggregate::SettingsAggregate;
-pub use generated::*;
+pub use domain::*;
 pub use name::{settings_root, SETTINGS_NAME};
 pub use state::{ObservedFile, UserSettings, SETTINGS_DOMAIN};

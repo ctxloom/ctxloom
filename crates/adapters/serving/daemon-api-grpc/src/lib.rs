@@ -702,7 +702,10 @@ fn status_of_error(error: ApiError) -> Status {
             let details = RpcStatus {
                 code: refused.code,
                 message: message.clone(),
-                details: vec![refused.refusal],
+                details: vec![prost_types::Any {
+                    type_url: refused.refusal.type_url,
+                    value: refused.refusal.value.to_vec(),
+                }],
             };
             Status::with_details(code, message, Bytes::from(details.encode_to_vec()))
         }
@@ -979,16 +982,6 @@ impl Ctxloom for Served {
     ) -> Result<Response<v1::StopSessionResponse>, Status> {
         self.answer(request, |calls, message| async move {
             calls.stop_session(message).await
-        })
-        .await
-    }
-
-    async fn renew_lease(
-        &self,
-        request: Request<v1::RenewLeaseRequest>,
-    ) -> Result<Response<v1::RenewLeaseResponse>, Status> {
-        self.answer(request, |calls, message| async move {
-            calls.renew_lease(message).await
         })
         .await
     }

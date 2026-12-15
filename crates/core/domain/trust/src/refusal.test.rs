@@ -3,7 +3,7 @@
 use angzarr_embedded::markup::{Failed, TypedRefusal};
 
 use super::*;
-use crate::{RevokeTrust, TrustRejection};
+use crate::{Refusal, RevokeTrust, TrustRejection};
 
 /// A stale-plan typed refusal reads back as the stale-plan rejection by its
 /// message type.
@@ -36,10 +36,20 @@ fn a_message_that_is_no_refusal_of_ours_is_none_of_ours() {
 /// an ad hoc one.
 #[test]
 fn a_stale_plan_refuses_under_the_status_its_message_declares() {
-    match plan_stale("e-1".to_string(), "e-2".to_string()) {
-        Failed::Rejected { status, .. } => {
-            assert_eq!(status, <PlanStale as Refusal>::REFUSAL_STATUS);
-        }
-        _ => panic!("not a rejection"),
-    }
+    let Failed::Rejected(refusal) = plan_stale("e-1".to_string(), "e-2".to_string()) else {
+        panic!("not a rejection");
+    };
+    // The status the proto declares for the message, read back by its type.
+    let url = TypedRefusal::of(&refusal).packed().type_url.clone();
+    assert_eq!(
+        crate::refusal_status_of(&url),
+        Some(<PlanStale as Refusal>::REFUSAL_STATUS)
+    );
+    assert_eq!(
+        TypedRefusal::of(&refusal),
+        TypedRefusal::of(&PlanStale {
+            seen: "e-1".to_string(),
+            now: "e-2".to_string(),
+        })
+    );
 }

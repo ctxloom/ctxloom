@@ -4,6 +4,10 @@
 //! line ([`entry`]), whose wiring (`ctxloom-wiring`) is a client of it and
 //! opens no store.
 
+// The lib test build overflows rustc's default query depth ("queries overflow the depth
+// limit") on angzarr 8cbe951: the daemon's deeply nested async code needs the room.
+#![recursion_limit = "256"]
+
 mod board_liveness;
 mod broker_link;
 pub mod containers;
@@ -35,6 +39,7 @@ mod run_record;
 mod runner_hosting;
 mod scheduling;
 pub use scheduling::SchedulerDues;
+mod carry;
 mod container_work;
 #[cfg(feature = "test-support")]
 mod library_events;
@@ -103,6 +108,7 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
         ctxloom_store_sqlite::EN_US,
         ctxloom_store_sqlite::OPENER_EN_US,
         ctxloom_store_sqlite::TRANSFER_EN_US,
+        store_carry::EN_US,
         daemon_api::EN_US,
         project_move::EN_US,
     ]
@@ -113,6 +119,7 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     let mut samples = ctxloom_store_sqlite::diagnostic_samples();
+    samples.extend(store_carry::diagnostic_samples());
     samples.extend(project_move::diagnostic_samples());
     samples
 }

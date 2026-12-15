@@ -163,7 +163,7 @@ fn every_diagnostic_has_a_message_that_uses_exactly_its_args() {
 fn a_cover_is_named_as_its_stream_is() {
     use angzarr_embedded::v1::{Cover, Uuid};
     let cover = Cover {
-        domain: "hold".to_string(),
+        aggregate: "hold".to_string(),
         root: Some(Uuid::from_bytes([1; 16])),
         edition: Some("e".to_string()),
     };

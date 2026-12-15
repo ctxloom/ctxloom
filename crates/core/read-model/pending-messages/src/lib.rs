@@ -44,9 +44,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use angzarr_embedded::angzarr_ports::tombstone;
+use angzarr_embedded::angzarr_router::cpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::angzarr_router::error::CodedError;
-use angzarr_embedded::angzarr_router::hpb::{ProjectRequest, ProjectResponse};
-use angzarr_embedded::v1::{event_page, Cover, EventBook};
+use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage};
 use angzarr_embedded::{Any, CatchUp, Payload, PayloadError, ProjectorHandler};
 use held_projection::{Fill, Held, Lock, Model};
 use runs::{RunEvent, RUN_DOMAIN};
@@ -252,7 +252,7 @@ impl Pending {
     /// the stream: what the model held of it leaves, and what follows starts
     /// afresh.
     pub fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
-        let domain = book.cover.as_ref().map_or("", |c| c.domain.as_str());
+        let domain = book.cover.as_ref().map_or("", |c| c.aggregate.as_str());
         let root = root_of(book);
         let session = text_of(&root);
         for (sequence, step) in steps(book) {
@@ -589,15 +589,20 @@ enum Step<'a> {
     Event(&'a angzarr_embedded::Any),
 }
 
+/// The position a page was recorded at in its stream.
+fn sequence_of(page: &EventPage) -> u64 {
+    page.sequence.map(|at| at.sequence).unwrap_or_default()
+}
+
 /// The steps of `book`, each with the sequence of its page; a framework meta
 /// page is no domain's event.
 fn steps(book: &EventBook) -> impl Iterator<Item = (u64, Step<'_>)> {
     book.pages.iter().filter_map(|page| {
         if tombstone::is(page) {
-            return Some((page.sequence, Step::Closed));
+            return Some((sequence_of(page), Step::Closed));
         }
         match &page.body {
-            Some(event_page::Body::Event(event)) => Some((page.sequence, Step::Event(event))),
+            Some(event_page::Body::Event(event)) => Some((sequence_of(page), Step::Event(event))),
             _ => None,
         }
     })
@@ -608,7 +613,7 @@ fn steps(book: &EventBook) -> impl Iterator<Item = (u64, Step<'_>)> {
 /// which this model does not hold).
 fn view_of(pending: &Pending, cover: &Cover) -> Option<Any> {
     let root = cover.root.as_ref().map(|r| r.value.to_vec())?;
-    let session = match cover.domain.as_str() {
+    let session = match cover.aggregate.as_str() {
         SESSION_DOMAIN => text_of(&root),
         RUN_DOMAIN => pending.runs.get(&root)?.session.clone(),
         _ => return None,
@@ -714,7 +719,12 @@ pub fn caught_up(model: PendingMessages) -> CatchUp<PendingMessages> {
     CatchUp::new(&SOURCES, model).expect("the pending messages read the session and run domains")
 }
 
-/// The domains the model folds.
+/// The read model's descriptor, generated from `proto/ctxloom/readmodels`: its name and the
+/// aggregates of the events that name it.
+pub fn descriptor() -> angzarr_embedded::v1::ComponentDescriptor {
+    held_projection::declared(<Pending as Model>::NAME)
+}
+
 pub const SOURCES: [&str; 2] = [SESSION_DOMAIN, RUN_DOMAIN];
 
 #[cfg(test)]

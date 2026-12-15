@@ -4,17 +4,12 @@
 //! Arming and cancelling are commands, refusable (OD-3); the clock's
 //! `RecordAlarmDue` is a fact, never refused, and records nothing it cannot use.
 
-use angzarr_embedded::markup::{
-    pack_message, Bug, Context, FactEmit, Failed, PageContext, Refuses, Report, Snapshots,
-    Unrefusable,
-};
-use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
+use angzarr_embedded::markup::{Context, Failed, PageContext, Report, Unrefusable};
 
-use crate::refusal::refuse;
 use crate::{
-    apply, instant, stream_for, stream_text, AlarmArmed, AlarmCancelled, AlarmFired, AlarmIdEmpty,
-    ArmAlarm, CancelAlarm, RecordAlarmDue, SchedulerCommand, SchedulerEvent, SchedulerRejection,
-    SchedulerState, TargetMismatch,
+    apply, instant, stream_for, stream_text, AlarmArmed, AlarmCancelled, AlarmFired, ArmAlarm,
+    ArmAlarmEmits, ArmAlarmRefuses, Bug, CancelAlarm, CancelAlarmEmits, RecordAlarmDue,
+    RecordAlarmDueEmits, Scheduler, SchedulerRejection, SchedulerState,
 };
 
 /// The scheduler aggregate: one stream's alarms, folded.
@@ -65,29 +60,14 @@ impl SchedulerAggregate {
         }))
     }
 }
-/// Snapshots the folded stream as its anchor, which holds the target and
-/// every alarm with its armed instant and the instants it was reached at.
-impl Snapshots for SchedulerAggregate {
-    type Anchor = crate::generated::SchedulerState;
-
-    fn snapshot(&self) -> Option<Self::Anchor> {
-        Some(anchor_of(&self.scheduler))
-    }
-
-    fn restore(&mut self, anchor: Self::Anchor) -> Result<(), Report> {
-        self.scheduler = state_of(anchor);
-        Ok(())
-    }
-}
-
 /// The folded stream as its anchor.
-pub(crate) fn anchor_of(state: &SchedulerState) -> crate::generated::SchedulerState {
-    crate::generated::SchedulerState {
+pub(crate) fn anchor_of(state: &SchedulerState) -> crate::domain::SchedulerState {
+    crate::domain::SchedulerState {
         target: state.target.clone(),
         alarms: state
             .alarms
             .iter()
-            .map(|(alarm_id, alarm)| crate::generated::AlarmSnapshot {
+            .map(|(alarm_id, alarm)| crate::domain::AlarmSnapshot {
                 alarm_id: alarm_id.clone(),
                 armed: alarm.armed,
                 reached: alarm
@@ -101,7 +81,7 @@ pub(crate) fn anchor_of(state: &SchedulerState) -> crate::generated::SchedulerSt
 }
 
 /// The stream an anchor holds.
-pub(crate) fn state_of(anchor: crate::generated::SchedulerState) -> SchedulerState {
+pub(crate) fn state_of(anchor: crate::domain::SchedulerState) -> SchedulerState {
     SchedulerState {
         target: anchor.target,
         alarms: anchor
@@ -120,80 +100,89 @@ pub(crate) fn state_of(anchor: crate::generated::SchedulerState) -> SchedulerSta
     }
 }
 
-#[aggregate(domain = "scheduler", command = SchedulerCommand, event = SchedulerEvent)]
-impl SchedulerAggregate {
+/// The scheduler's generated interface: the proto declares each command's emits and
+/// refusals, and the adapter registered by `register_scheduler` carries the rest.
+impl Scheduler for SchedulerAggregate {
     /// Arm an alarm for the stream's target. Re-arming moves it. Nothing is
     /// recorded when the alarm is armed there already, or has been reached
     /// at that instant (the same alarm at the same instant is the same fact).
-    #[handles_cmd(ArmAlarm, refuses(AlarmIdEmpty, TargetMismatch))]
-    fn arm(
+    fn arm_alarm(
         &self,
-        cmd: ArmAlarm,
+        cmd: &ArmAlarm,
         ctx: &Context,
-    ) -> Result<Option<AlarmArmed>, Failed<Refuses<Self, ArmAlarm>>> {
-        self.armed(ctx, cmd).map_err(|rejection| {
-            refuse!(
-                SchedulerRejection,
-                rejection,
-                Refuses<Self, ArmAlarm>,
-                [AlarmIdEmpty => AlarmIdEmpty, TargetMismatch{stream, target} => TargetMismatch]
-            )
-        })
+    ) -> Result<ArmAlarmEmits<Self>, Failed<ArmAlarmRefuses>> {
+        match self.armed(ctx, cmd.clone()) {
+            Ok(Some(armed)) => Ok(armed.into()),
+            Ok(None) => Ok(ArmAlarmEmits::none()),
+            Err(rejection) => Err(crate::refusal::refused(rejection)),
+        }
     }
 
     /// Withdraw an armed alarm; anything else records nothing.
-    #[handles_cmd(CancelAlarm)]
-    fn cancel(
+    fn cancel_alarm(
         &self,
-        cmd: CancelAlarm,
-        ctx: &Context,
-    ) -> Result<Option<AlarmCancelled>, Failed<Unrefusable>> {
-        let _ = ctx;
+        cmd: &CancelAlarm,
+        _ctx: &Context,
+    ) -> Result<CancelAlarmEmits<Self>, Failed<Unrefusable>> {
         let armed = self
             .scheduler
             .alarms
             .get(&cmd.alarm_id)
             .is_some_and(|alarm| alarm.armed.is_some());
-        Ok(armed.then_some(AlarmCancelled {
-            alarm_id: cmd.alarm_id,
-        }))
+        Ok(if armed {
+            AlarmCancelled {
+                alarm_id: cmd.alarm_id.clone(),
+            }
+            .into()
+        } else {
+            CancelAlarmEmits::none()
+        })
     }
 
     /// The clock says an instant is reached. Fires the alarm only if it is
     /// armed at exactly this instant; a moved, cancelled or fired alarm
     /// records nothing.
-    #[handles_fact(RecordAlarmDue)]
-    fn due(&self, fact: RecordAlarmDue, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
-        let _ = ctx;
+    fn record_alarm_due(
+        &self,
+        fact: &RecordAlarmDue,
+        _ctx: &Context,
+    ) -> Result<RecordAlarmDueEmits, Bug> {
         let alarm = self.scheduler.alarms.get(&fact.alarm_id);
         let armed =
             alarm.is_some_and(|alarm| alarm.armed.as_ref().map(instant) == Some(instant(&fact.at)));
         let fired = self.scheduler.target.clone().filter(|_| armed);
-        Ok(FactEmit::of(fired.map(|target| {
-            pack_message(&AlarmFired {
+        Ok(match fired {
+            Some(target) => AlarmFired {
                 target,
-                alarm_id: fact.alarm_id,
+                alarm_id: fact.alarm_id.clone(),
                 at: fact.at,
-            })
-        })))
+            }
+            .into(),
+            None => RecordAlarmDueEmits::none(),
+        })
     }
 
-    #[applies(AlarmArmed)]
-    fn alarm_armed(&mut self, event: AlarmArmed, page: &PageContext) {
-        let _ = page;
-        apply(&mut self.scheduler, &event.into());
+    fn apply_alarm_armed(state: &mut Self, event: &AlarmArmed, _page: &PageContext<'_>) {
+        apply(&mut state.scheduler, &event.clone().into());
     }
 
-    #[applies(AlarmCancelled)]
-    fn alarm_cancelled(&mut self, event: AlarmCancelled, page: &PageContext) {
-        let _ = page;
-        apply(&mut self.scheduler, &event.into());
+    fn apply_alarm_cancelled(state: &mut Self, event: &AlarmCancelled, _page: &PageContext<'_>) {
+        apply(&mut state.scheduler, &event.clone().into());
     }
 
-    #[applies(AlarmFired)]
-    fn alarm_fired(&mut self, event: AlarmFired, page: &PageContext) {
-        let _ = page;
-        apply(&mut self.scheduler, &event.into());
+    fn apply_alarm_fired(state: &mut Self, event: &AlarmFired, _page: &PageContext<'_>) {
+        apply(&mut state.scheduler, &event.clone().into());
+    }
+
+    /// Snapshots the folded stream as its anchor, which holds the target and
+    /// every alarm with its armed instant and the instants it was reached at.
+    fn snapshot(&self) -> Option<crate::domain::SchedulerState> {
+        Some(anchor_of(&self.scheduler))
+    }
+
+    fn restore(&mut self, anchor: crate::domain::SchedulerState) -> Result<(), Report> {
+        self.scheduler = state_of(anchor);
+        Ok(())
     }
 }
 

@@ -32,8 +32,8 @@ pub use plan::{
 };
 
 use angzarr_embedded::markup::DomainMessage;
-use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Cover, Fact, FactOrigin, Uuid};
-use angzarr_embedded::Any;
+use angzarr_embedded::v1::{CommandBook, Cover, FactOrigin, ReferenceBook, Uuid};
+use angzarr_embedded::{Any, ReferenceBookExt};
 use pending_messages::PendingMessage;
 use runs::RUN_DOMAIN;
 use sessions::{
@@ -76,20 +76,15 @@ pub struct KeyedFact<F> {
 
 impl<F: DomainMessage> KeyedFact<F> {
     /// The book that records it.
-    pub fn book(&self) -> CommandBook {
-        CommandBook {
-            cover: Some(self.cover.clone()),
-            page: Some(CommandPage {
-                body: Some(command_page::Body::Fact(Fact {
-                    payload: Some(Any::from_msg(&self.fact.to_wire()).expect("a fact encodes")),
-                    origin: Some(FactOrigin {
-                        external_id: self.external_id.clone(),
-                        description: String::new(),
-                    }),
-                })),
-                ..CommandPage::default()
-            }),
-        }
+    pub fn book(&self) -> ReferenceBook {
+        ReferenceBook::fact(
+            self.cover.clone(),
+            Any::from_msg(&self.fact.to_wire()).expect("a fact encodes"),
+            FactOrigin {
+                external_id: self.external_id.clone(),
+                description: String::new(),
+            },
+        )
     }
 }
 
@@ -98,7 +93,7 @@ impl<F: DomainMessage> KeyedFact<F> {
 pub fn session_cover(session: &str) -> Option<Cover> {
     let id = uuid::Uuid::parse_str(session).ok()?;
     Some(Cover {
-        domain: SESSION_DOMAIN.to_string(),
+        aggregate: SESSION_DOMAIN.to_string(),
         root: Some(Uuid::from_bytes(*id.as_bytes())),
         edition: None,
     })
@@ -107,7 +102,7 @@ pub fn session_cover(session: &str) -> Option<Cover> {
 /// The stream of `session`'s run for `incarnation`.
 pub fn run_cover(session: &str, incarnation: u32) -> Cover {
     Cover {
-        domain: RUN_DOMAIN.to_string(),
+        aggregate: RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(session, incarnation)),
         edition: None,
     }

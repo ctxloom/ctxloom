@@ -9,7 +9,6 @@ publish.workspace = true
 
 [dependencies]
 angzarr-embedded.workspace = true
-angzarr-embedded-macros.workspace = true
 # A tree's viewers stream is rooted on the UUIDv5 of the tree's name, as every
 # ctxloom root is (`sessions::root_of`).
 sessions.workspace = true

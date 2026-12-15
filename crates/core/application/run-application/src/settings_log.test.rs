@@ -1,7 +1,7 @@
 //! The settings log over the real settings aggregate in an in-memory store.
 
 use angzarr_embedded::testing::{MemoryStore, Samples};
-use angzarr_embedded::v1::{event_page, CommandBook, Cover, EventPage};
+use angzarr_embedded::v1::{event_page, CommandBook, Cover, EventPage, ReferenceBook};
 use angzarr_embedded::{
     Answered, Failure, Kernel, OnRetryable, Payload, Registry, Rejected, Sampled, StoreError,
     StreamRef,
@@ -22,11 +22,11 @@ struct SettingsEdge {
 impl SettingsEdge {
     fn new() -> SettingsEdge {
         let mut registry = Registry::new();
-        registry
-            .aggregate::<user_settings::SettingsAggregate>(
-                user_settings::SettingsAggregate::default,
-            )
-            .unwrap();
+        user_settings::register_user_settings(
+            &mut registry,
+            user_settings::SettingsAggregate::default,
+        )
+        .unwrap();
         SettingsEdge {
             registry,
             store: MemoryStore::default(),
@@ -40,18 +40,46 @@ impl Edge for SettingsEdge {
         self.handle(book).await.map_err(Unserved::Failed)
     }
 
+    async fn handle(&self, _: CommandBook) -> Result<Answered, Failure<Rejected>> {
+        unreachable!("the settings log records facts only")
+    }
+
     #[expect(
         clippy::disallowed_methods,
         reason = "a test fake's own in-memory kernel, never the store"
     )]
-    async fn handle(&self, book: CommandBook) -> Result<Answered, Failure<Rejected>> {
+    async fn record(&self, book: ReferenceBook) -> Result<Answered, Failure<Rejected>> {
         let sampled: Sampled = self.samples.lock().unwrap().next_sample();
         let kernel = Kernel::new(&self.registry).on_retryable(OnRetryable {
             max_retries: 0,
             ..OnRetryable::default()
         });
         let cover = book.cover.clone();
-        let handled = kernel.handle_any(&self.store, book, &sampled).await?;
+        let handled = kernel
+            .record_any(&self.store, book, &sampled)
+            .await
+            .map_err(|failure| match failure {
+                Failure::Rejected(never) => match never {},
+                Failure::Kernel(error) => Failure::Kernel(error),
+                Failure::Downstream {
+                    path,
+                    error,
+                    dead_letters,
+                } => Failure::Downstream {
+                    path,
+                    error,
+                    dead_letters,
+                },
+                Failure::Projection {
+                    committed,
+                    failures,
+                    dead_letters,
+                } => Failure::Projection {
+                    committed,
+                    failures,
+                    dead_letters,
+                },
+            })?;
         let events = handled
             .books()
             .into_iter()
@@ -60,7 +88,7 @@ impl Edge for SettingsEdge {
                 cover,
                 ..Default::default()
             });
-        Ok(Answered {
+        Ok(Answered::Accepted {
             events: Some(events),
             delivery: handled.delivery(),
         })
@@ -96,7 +124,7 @@ fn claude(bytes: &str) -> SettingsFile {
 /// The content ids the stream recorded, oldest first.
 async fn recorded(edge: &SettingsEdge) -> Vec<String> {
     let cover = Cover {
-        domain: user_settings::SETTINGS_DOMAIN.to_string(),
+        aggregate: user_settings::SETTINGS_DOMAIN.to_string(),
         root: Some(user_settings::settings_root()),
         edition: None,
     };
@@ -109,9 +137,9 @@ async fn recorded(edge: &SettingsEdge) -> Vec<String> {
             _ => None,
         })
         .filter_map(
-            |any| match user_settings::SettingsEvent::from_any(any).unwrap() {
-                user_settings::SettingsEvent::SettingsObserved(seen) => Some(seen.content_id),
-                user_settings::SettingsEvent::HomeWriteNarrowed(_) => None,
+            |any| match user_settings::UserSettingsEvent::from_any(any).unwrap() {
+                user_settings::UserSettingsEvent::SettingsObserved(seen) => Some(seen.content_id),
+                user_settings::UserSettingsEvent::HomeWriteNarrowed(_) => None,
             },
         )
         .collect()

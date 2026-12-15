@@ -2,9 +2,10 @@
 //! over one in-memory store, driven through `Kernel::handle`, which runs the
 //! policy steps each committed event sets off.
 
+use crate::testing::{accepted, NameClaimAdapter, SessionAdapter};
 use angzarr_embedded::angzarr_ports::memory::MemoryStore;
 use angzarr_embedded::testing::{block_on_ready as ready, Samples};
-use angzarr_embedded::v1::{event_page, CommandBook, Cover, Uuid};
+use angzarr_embedded::v1::{event_page, CommandBook, Cover, ReferenceBook, Uuid};
 use angzarr_embedded::{
     CommandBookExt as _, Handled, Kernel, OnRetryable, Payload, Registry, Sampled, StreamRef,
 };
@@ -32,7 +33,7 @@ fn child_name() -> SessionName {
 
 fn session_cover(root: Uuid) -> Cover {
     Cover {
-        domain: SESSION_DOMAIN.to_string(),
+        aggregate: SESSION_DOMAIN.to_string(),
         root: Some(root),
         edition: None,
     }
@@ -55,12 +56,9 @@ impl World {
     /// An owner with an open incarnation, and the policies registered.
     fn new() -> World {
         let mut registry = Registry::new();
-        registry
-            .aggregate::<SessionAggregate>(SessionAggregate::default)
-            .unwrap()
-            .aggregate::<NameClaimAggregate>(NameClaimAggregate::default)
-            .unwrap();
-        super::register(&mut registry);
+        sessions::register_session(&mut registry, SessionAggregate::default).unwrap();
+        sessions::register_name_claim(&mut registry, NameClaimAggregate::default).unwrap();
+        crate::register(&mut registry);
         let mut world = World {
             registry,
             store: MemoryStore::new(),
@@ -99,9 +97,19 @@ impl World {
 
     fn handle_session(&mut self, book: CommandBook) -> Handled {
         let sampled = self.samples.next_sample();
+        accepted(ready(self.kernel().handle::<SessionAdapter, _>(
+            &self.store,
+            book,
+            &sampled,
+        )))
+    }
+
+    /// `book`, a fact of a session, recorded at the next sample.
+    fn record_session(&mut self, book: ReferenceBook) -> Handled {
+        let sampled = self.samples.next_sample();
         ready(
             self.kernel()
-                .handle::<SessionAggregate, _>(&self.store, book, &sampled),
+                .record::<SessionAdapter, _>(&self.store, book, &sampled),
         )
         .unwrap_or_else(|failure| panic!("{failure:?}"))
     }
@@ -122,17 +130,16 @@ impl World {
             session: session.to_string(),
         });
         let cover = Cover {
-            domain: "session-names".to_string(),
+            aggregate: "session-names".to_string(),
             root: Some(name.root()),
             edition: None,
         };
         let sampled = self.samples.next_sample();
-        ready(self.kernel().handle::<NameClaimAggregate, _>(
+        accepted(ready(self.kernel().handle::<NameClaimAdapter, _>(
             &self.store,
             CommandBook::command_of(cover, &command),
             &sampled,
-        ))
-        .unwrap_or_else(|failure| panic!("{failure:?}"));
+        )));
     }
 
     /// The launch the daemon records on the child's own stream at hand-off.
@@ -146,7 +153,7 @@ impl World {
             ..AgentLaunch::default()
         };
         let book = sessions::agent_launch_book(&child_name().uid(), launch).unwrap();
-        self.handle_session(book);
+        self.record_session(book);
     }
 
     fn launch_child(&mut self) -> Handled {
@@ -172,12 +179,11 @@ impl World {
             harp: CHILD_HARP.to_string(),
             output_dir: format!("/out/{CHILD_HARP}"),
         });
-        ready(self.kernel().handle::<SessionAggregate, _>(
+        accepted(ready(self.kernel().handle::<SessionAdapter, _>(
             &self.store,
             CommandBook::command_of(session_cover(owner_root()), &command),
             sampled,
-        ))
-        .unwrap_or_else(|failure| panic!("{failure:?}"))
+        )))
     }
 
     fn admit_internal(&mut self) -> Handled {
@@ -219,7 +225,7 @@ impl World {
 
     fn claims(&self) -> Vec<NameClaimEvent> {
         let cover = Cover {
-            domain: "session-names".to_string(),
+            aggregate: "session-names".to_string(),
             root: Some(child_name().root()),
             edition: None,
         };

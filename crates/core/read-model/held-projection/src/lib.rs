@@ -34,8 +34,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use angzarr_embedded::angzarr_ports::tombstone;
 use angzarr_embedded::angzarr_ports::BoxFuture;
+use angzarr_embedded::angzarr_router::cpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::angzarr_router::error::CodedError;
-use angzarr_embedded::angzarr_router::hpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::v1::{Cover, EventBook, EventPage};
 use angzarr_embedded::{Any, PayloadError, ProjectorHandler, StoreError, Timestamp};
 
@@ -75,12 +75,36 @@ pub trait Fill: Send + Sync {
     ) -> BoxFuture<'a, Result<Vec<EventPage>, StoreError>>;
 }
 
-/// A stream as the fold tells streams apart: domain, root and edition.
+/// Each read model's generated descriptor, by its component name: what a hand-written projector
+/// registers against (angzarr R9, spec 14.146). The declaration is `proto/ctxloom/readmodels`.
+pub mod descriptors {
+    include!(concat!(env!("OUT_DIR"), "/angzarr-descriptors.rs"));
+}
+
+/// The generated descriptor of the read model named `name` (its `Model::NAME`), a projector
+/// declared in `proto/ctxloom/readmodels/v1/readmodels.proto`.
+///
+/// # Panics
+///
+/// For a name that file does not declare: a bug of the caller, found by the first start.
+pub fn declared(name: &str) -> angzarr_embedded::v1::ComponentDescriptor {
+    use angzarr_embedded::GeneratedDescriptors as _;
+    descriptors::DESCRIPTORS
+        .descriptor(name)
+        .unwrap_or_else(|failure| panic!("the read model {name} is declared: {failure:?}"))
+}
+
+/// The position a page was recorded at in its stream.
+fn sequence_of(page: &EventPage) -> u64 {
+    page.sequence.map(|at| at.sequence).unwrap_or_default()
+}
+
+/// A stream as the fold tells streams apart: aggregate, root and edition.
 type Key = (String, Vec<u8>, Option<String>);
 
 fn key(cover: &Cover) -> Key {
     (
-        cover.domain.clone(),
+        cover.aggregate.clone(),
         cover
             .root
             .as_ref()
@@ -147,27 +171,27 @@ impl<M: Model> Guarded<M> {
         let closed = book
             .pages
             .iter()
-            .rposition(|page| page.sequence >= held && tombstone::is(page));
+            .rposition(|page| sequence_of(page) >= held && tombstone::is(page));
         let owed: Vec<EventPage> = match closed {
             Some(at) => book.pages[at..].to_vec(),
             None => {
                 let Some(first) = book.pages.first() else {
                     return Ok(Admitted::Folded);
                 };
-                if first.sequence > held {
+                if sequence_of(first) > held {
                     return Ok(Admitted::Gap {
                         from: held,
-                        to: first.sequence,
+                        to: sequence_of(first),
                     });
                 }
                 book.pages
                     .iter()
-                    .filter(|page| page.sequence >= held)
+                    .filter(|page| sequence_of(page) >= held)
                     .cloned()
                     .collect()
             }
         };
-        let Some(last) = owed.last().map(|page| page.sequence) else {
+        let Some(last) = owed.last().map(sequence_of) else {
             return Ok(Admitted::Folded);
         };
         let newest = owed
@@ -179,7 +203,6 @@ impl<M: Model> Guarded<M> {
             pages: owed,
             snapshot: None,
             next_sequence: book.next_sequence,
-            ..EventBook::default()
         };
         self.model.project(&trimmed)?;
         self.folds += 1;
@@ -585,7 +608,7 @@ impl<M: Model> ProjectorHandler for Held<M> {
                     .await;
                     return Err(GapUnfilled {
                         projector: M::NAME,
-                        domain: cover.domain.clone(),
+                        domain: cover.aggregate.clone(),
                         root: hex::encode(cover.root.as_ref().map_or(&[][..], |root| &root.value)),
                         from,
                         to,

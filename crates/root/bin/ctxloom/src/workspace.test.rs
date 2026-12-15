@@ -312,10 +312,12 @@ fn files(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
 ///
 /// `NOT_FAMILIES` are the packages that are imported and never offered: their
 /// directories hold value types alone, with no service, so no peer negotiates
-/// them (`ctxloom.type`, owner ruling 2026-12-09).
+/// them (`ctxloom.type`, owner ruling 2026-12-09); likewise `ctxloom.options` (ctxloom's own
+/// proto options), `ctxloom.policies` (the policy wiring's messages) and `ctxloom.readmodels`
+/// (the read models' projector markers, compiled for their descriptors).
 #[test]
 fn test_the_accepted_families_are_the_proto_directories_with_their_newest_version() {
-    const NOT_FAMILIES: [&str; 1] = ["type"];
+    const NOT_FAMILIES: [&str; 4] = ["type", "options", "policies", "readmodels"];
     let proto = super::repo_root().join("proto/ctxloom");
     let mut on_disk = Vec::new();
     // `ctxloom/v1`, `ctxloom/v2`: the daemon API's own packages, version
@@ -386,7 +388,7 @@ fn test_no_store_wide_position_is_anywhere_in_the_workspace_sources() {
 }
 
 /// The terms that spell a refusal's business status. A status exists
-/// EXCLUSIVELY as the `(refusal_status)` option of a message of the protos;
+/// EXCLUSIVELY as the `(ctxloom.options.v1.refusal_status)` option of a message of the protos;
 /// the Rust sources hold none (the generated `REFUSAL_STATUS` constant,
 /// derived from the proto, is the one way to name it, and carries none of
 /// these). Spelled in pieces so this file does not hold them itself.

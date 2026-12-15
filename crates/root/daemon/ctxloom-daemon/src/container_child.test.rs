@@ -192,7 +192,7 @@ fn host_lane() -> bool {
 
 fn session_cover(session: &str) -> Cover {
     Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(angzarr_embedded::v1::Uuid::from_bytes(
             *uuid::Uuid::parse_str(session).expect("a uuid").as_bytes(),
         )),
@@ -373,7 +373,7 @@ fn lay_project(fs: &Arc<dyn file_system::Fs>, project: &Path) {
 async fn owner_launches_child(edge: &Arc<impl run_ports::Edge>, project: &Path, path: &str) {
     edge.handle(CommandBook::command_of(
         Cover {
-            domain: projects::PROJECTS_DOMAIN.to_string(),
+            aggregate: projects::PROJECTS_DOMAIN.to_string(),
             root: Some(sessions::project_id_root(PROJECT)),
             edition: None,
         },
@@ -403,10 +403,10 @@ async fn owner_launches_child(edge: &Arc<impl run_ports::Edge>, project: &Path, 
     ))
     .await
     .expect("the owner is minted");
-    edge.handle(sessions::watch_opened_book(OWNER, "test-watcher").unwrap())
+    edge.record(sessions::watch_opened_book(OWNER, "test-watcher").unwrap())
         .await
         .expect("watched");
-    edge.handle(
+    edge.record(
         sessions::agent_launch_book(
             CHILD,
             sessions::AgentLaunch {

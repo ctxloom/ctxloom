@@ -110,7 +110,7 @@ async fn test_a_pending_outbox_is_refused_and_nothing_is_left() {
         origin: "policy".to_string(),
         message: Any {
             type_url: "type.googleapis.com/ctxloom.trust.v1.GrantTrust".to_string(),
-            value: Vec::new(),
+            value: Default::default(),
         },
         edition: None,
     };
@@ -132,5 +132,36 @@ async fn test_a_pending_outbox_is_refused_and_nothing_is_left() {
     let refused = stores.export(None).await.unwrap_err();
     assert_eq!(refused.code(), "angzarr-store-transfer-pending-outbox");
     assert_eq!(fs.read(Path::new(&at(DB))).unwrap(), before);
+    assert_eq!(names(&fs), names_before);
+}
+
+/// A store the previous generation wrote cannot be opened by this build, so it is not exported by
+/// it: the refusal names the previous build, the level and the store, and the store's file is as
+/// it was, with nothing made beside it.
+#[tokio::test]
+async fn test_a_store_of_the_previous_generation_is_refused_naming_the_previous_build() {
+    const OLD: &[u8] =
+        include_bytes!("../../../../root/bin/ctxloom/fixtures/store/ctxloom-migration-7.db");
+    let fs = Arc::new(Rooted::temp().unwrap());
+    let stores = Stores::new(fs.clone(), at(HOME));
+    fs.create_dir_all(Path::new(&at(HOME)), os::Mode::from_bits(0o700))
+        .unwrap();
+    fs.write_atomic(
+        Path::new(&at(DB)),
+        OLD,
+        file_system::Perms::Exact(os::Mode::PRIVATE_FILE),
+    )
+    .unwrap();
+    let names_before = names(&fs);
+    let refused = stores.export(None).await.unwrap_err();
+    assert!(
+        matches!(refused, ExportError::PreviousGeneration { level: 7, .. }),
+        "{refused}"
+    );
+    assert_eq!(
+        refused.code(),
+        "ctxloom-store-sqlite-export-previous-generation"
+    );
+    assert_eq!(fs.read(Path::new(&at(DB))).unwrap(), OLD);
     assert_eq!(names(&fs), names_before);
 }

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use angzarr_embedded::angzarr_ports::{tombstone, BoxFuture};
 use angzarr_embedded::angzarr_proto::v1::event_meta::Causation;
 use angzarr_embedded::angzarr_proto::v1::{EventMeta, FactCause};
-use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
 use angzarr_embedded::testing::block_on_ready;
 use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
 use angzarr_embedded::{Any, PayloadError, ProjectorHandler, StoreError, Timestamp};
@@ -31,7 +31,8 @@ impl Model for Pages {
                 self.folded.retain(|(r, _)| *r != root);
                 self.gone.push(root);
             } else {
-                self.folded.push((root, page.sequence));
+                self.folded
+                    .push((root, page.sequence.map_or(0, |at| at.sequence)));
             }
         }
         Ok(())
@@ -42,14 +43,14 @@ impl Model for Pages {
         let count = self.folded.iter().filter(|(r, _)| *r == root).count();
         Some(Any {
             type_url: "count".to_string(),
-            value: vec![u8::try_from(count).unwrap()],
+            value: vec![u8::try_from(count).unwrap()].into(),
         })
     }
 }
 
 fn cover(root: u8) -> Cover {
     Cover {
-        domain: "d".to_string(),
+        aggregate: "d".to_string(),
         root: Some(Uuid::from_bytes([root; 16])),
         edition: None,
     }
@@ -57,13 +58,13 @@ fn cover(root: u8) -> Cover {
 
 fn page(sequence: u64, cause: &str) -> EventPage {
     EventPage {
-        sequence,
+        sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
         body: Some(event_page::Body::Event(Any::default())),
         meta: Some(EventMeta {
             causation: (sequence == 0).then(|| {
                 Causation::Fact(FactCause {
-                    command_id: Some(Uuid::from_bytes([cause.as_bytes()[0]; 16])),
-                    origin: None,
+                    fact_id: Some(Uuid::from_bytes([cause.as_bytes()[0]; 16])),
+                    provenance: None,
                 })
             }),
             recorded_at: Some(Timestamp {
@@ -81,8 +82,7 @@ fn book(root: u8, sequences: std::ops::Range<u64>, cause: &str) -> EventBook {
         cover: Some(cover(root)),
         pages: sequences.map(|s| page(s, cause)).collect(),
         snapshot: None,
-        next_sequence: next,
-        ..Default::default()
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(next)),
     }
 }
 
@@ -113,7 +113,7 @@ fn the_projection_is_the_models_view_of_the_books_stream() {
     let held = Held::<Pages>::default();
     hand(&held, book(2, 0..1, "a"));
     let view = hand(&held, book(1, 0..3, "a")).unwrap();
-    assert_eq!(view.value, [3]);
+    assert_eq!(view.value.as_ref(), [3]);
 }
 
 /// A purge leaves a tombstone: the stream restarts there, the deleted pages below it are owed nothing, the model is told of the tombstone, and what follows folds after it.
@@ -124,7 +124,7 @@ fn a_stream_closed_by_a_tombstone_is_folded_afresh_from_it() {
     let mut again = book(1, 3..3, "b");
     again.pages.push(tombstone::page(3));
     again.pages.push(page(4, "b"));
-    again.next_sequence = 5;
+    again.next_sequence = Some(angzarr_embedded::v1::Sequence::at(5));
     hand(&held, again);
     assert_eq!(held.lock().gone, [1], "the model was told of the tombstone");
     assert_eq!(folded(&held), [(1, 4)]);
@@ -141,7 +141,7 @@ fn a_tombstone_past_the_fold_is_no_gap() {
     hand(&held, book(1, 0..2, "a"));
     let mut closed = book(1, 5..5, "a");
     closed.pages.push(tombstone::page(5));
-    closed.next_sequence = 6;
+    closed.next_sequence = Some(angzarr_embedded::v1::Sequence::at(6));
     hand(&held, closed);
     assert!(store.reads.lock().unwrap().is_empty(), "nothing filled");
     assert_eq!(folded(&held), Vec::<(u8, u64)>::new());
@@ -155,7 +155,7 @@ fn a_tombstone_folded_already_is_passed_over() {
     let held = Held::<Pages>::default();
     let mut closed = book(1, 0..0, "a");
     closed.pages.push(tombstone::page(0));
-    closed.next_sequence = 1;
+    closed.next_sequence = Some(angzarr_embedded::v1::Sequence::at(1));
     hand(&held, closed.clone());
     hand(&held, book(1, 1..2, "a"));
     hand(&held, closed);
@@ -212,7 +212,7 @@ fn a_gap_is_filled_from_the_store_first() {
     let view = hand(&held, book(1, 3..4, "a")).unwrap();
     assert_eq!(*store.reads.lock().unwrap(), [(1, 3)]);
     assert_eq!(folded(&held), [(1, 0), (1, 1), (1, 2), (1, 3)]);
-    assert_eq!(view.value, [4]);
+    assert_eq!(view.value.as_ref(), [4]);
 }
 
 /// A failing fill folds nothing out of order and returns the coded `held-projection-gap-unfilled` error with the stream and range; the model keeps its state and the next book retries the fill.
@@ -275,14 +275,13 @@ fn a_book_of_pages_no_store_recorded_is_folded_once() {
         cover: Some(cover(1)),
         pages: (0..n)
             .map(|sequence| EventPage {
-                sequence,
+                sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
                 body: None,
                 meta: None,
             })
             .collect(),
         snapshot: None,
-        next_sequence: n,
-        ..Default::default()
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(n)),
     };
     hand(&held, bare(2));
     hand(&held, bare(1));

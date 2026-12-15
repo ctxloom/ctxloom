@@ -220,6 +220,7 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
         reclaim_application::EN_US,
         scope_systemd::EN_US,
         held_projection::EN_US,
+        ctxloom_policies::EN_US,
     ]);
     sources
 }

@@ -58,7 +58,7 @@ pub use discovery::{
     DaemonExtra, Discovery, DiscoveryError, DAEMON_CERT_LIFETIME_SECONDS, DAEMON_DIR,
     DAEMON_LOCK_FILE, DISCOVERY_FILE, DISCOVERY_FORMAT,
 };
-pub use edge::{Arrival, Edge, SyncAnswered, Unserved};
+pub use edge::{delivery_of, Arrival, Book, Edge, Input, SyncAnswered, Unserved};
 pub use engine::{
     copy_in, Advice, Credentials, Engine, EngineError, FailureClass, HomeFile, LaunchSurfaces,
     LeftOut, Planned, PrepareRequest, Prepared, TurnOutcome, TurnRequest, UserSettings,
@@ -87,7 +87,7 @@ pub use host::{
     is_absolute, search_path_led_by, search_path_separator, session_profile, WINDOWS,
     WINDOWS_PROFILE_VARIABLES, WINDOWS_STARTUP_VARIABLES,
 };
-pub use infrastructure::{Code, Infrastructure, DEAD_LETTERED, DIAGNOSED};
+pub use infrastructure::{Code, Infrastructure, DIAGNOSED};
 pub use launch::{
     Launch, LaunchAt, LaunchKind, SecretFile, Stdio, StopPolicy, STOP_GRACE, STOP_SIGNAL,
 };

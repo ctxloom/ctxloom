@@ -18,12 +18,13 @@ syntax = "proto3";
 // harp is asked, and keeps the one it has.
 package ctxloom.projects.v1;
 
+import "ctxloom/options/v1/options.proto";
 import "io/angzarr/v1/options.proto";
 
 message ProjectState {
   option (io.angzarr.v1.component) = {
     component_name: "project"
-    aggregate: {domain: "projects"}
+    aggregate: {aggregate: "projects"}
   };
 
   string project_id = 1;
@@ -86,6 +87,7 @@ message RecordSealKeySeen {
 
 message SealKeySeen {
   option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
   string key_id = 1;
   string fingerprint = 2;
@@ -109,12 +111,14 @@ message RecordProjectIdMoved {
 
 message ProjectIdMoved {
   option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
   string harp = 1;
 }
 
 message ProjectNamed {
   option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
   string project_id = 1;
   string harp = 2;
@@ -151,6 +155,7 @@ message RegisterProject {
 
 message ProjectRegistered {
   option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
   string project_id = 1;
   string root = 2;
@@ -163,6 +168,7 @@ message ProjectRegistered {
 // registered.
 message ProjectIdentityAdopted {
   option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
   string project_id = 1;
   string git_common_dir = 2;
@@ -172,7 +178,7 @@ message ProjectIdentityAdopted {
 message ProjectNameState {
   option (io.angzarr.v1.component) = {
     component_name: "project-name"
-    aggregate: {domain: "project-names"}
+    aggregate: {aggregate: "project-names"}
   };
 
   string harp = 1;
@@ -204,7 +210,7 @@ message ProjectNameClaimed {
 
 // A project named with a harp that is no harp.
 message ProjectHarpInvalid {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 
   string harp = 1;
   string reason = 2;
@@ -212,14 +218,14 @@ message ProjectHarpInvalid {
 
 // A claim on a project harp another project holds.
 message ProjectNameTaken {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_ALREADY_EXISTS;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_ALREADY_EXISTS;
 
   string harp = 1;
 }
 
 // A registration of a project that has no harp yet.
 message UnnamedProject {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string project_id = 1;
 }
@@ -228,7 +234,7 @@ message UnnamedProject {
 // changed (another repository at the project's place). Names the
 // registered project.
 message ProjectIdentityMismatch {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   // `projects/{project}`, the registered project.
   string project = 1;
@@ -239,7 +245,7 @@ message ProjectIdentityMismatch {
 
 // A recheck that expected another project harp than the registered one.
 message ProjectHarpMismatch {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   // `projects/{project}`, the registered project.
   string project = 1;

@@ -17,7 +17,7 @@ async fn fact(world: &World, id: &str, turn: u64) {
         },
         id,
     );
-    world.edge.handle(book).await.unwrap();
+    world.edge.record(book).await.unwrap();
 }
 
 /// A follow reads the pages at or above its cursor and advances the cursor past them, so a second
@@ -32,7 +32,10 @@ async fn a_follow_reads_from_its_cursor_and_moves_past_what_it_read() {
     );
     let first = follow.next().await.unwrap();
     assert_eq!(first.len(), 1, "the RunEnqueued");
-    assert_eq!(first[0].sequence, 0);
+    assert_eq!(
+        first[0].sequence,
+        Some(angzarr_embedded::v1::Sequence::at(0))
+    );
     assert_eq!(follow.cursor().next_sequence, 1);
     assert!(follow.next().await.unwrap().is_empty(), "nothing new");
     assert_eq!(follow.cursor().next_sequence, 1);
@@ -50,7 +53,12 @@ async fn a_dropped_follow_resumes_from_its_cursor_with_no_gap_and_no_duplicate()
     );
     fact(&world, "t1", 1).await;
     let seen = follow.next().await.unwrap();
-    assert_eq!(seen.iter().map(|p| p.sequence).collect::<Vec<_>>(), [0, 1]);
+    assert_eq!(
+        seen.iter()
+            .map(|p| p.sequence.unwrap_or_default().sequence)
+            .collect::<Vec<_>>(),
+        [0, 1]
+    );
     let saved = follow.cursor();
     drop(follow);
 
@@ -58,7 +66,12 @@ async fn a_dropped_follow_resumes_from_its_cursor_with_no_gap_and_no_duplicate()
     fact(&world, "t3", 3).await;
     let mut resumed = feeds.follow(world.me.identity.clone(), saved);
     let more = resumed.next().await.unwrap();
-    assert_eq!(more.iter().map(|p| p.sequence).collect::<Vec<_>>(), [2, 3]);
+    assert_eq!(
+        more.iter()
+            .map(|p| p.sequence.unwrap_or_default().sequence)
+            .collect::<Vec<_>>(),
+        [2, 3]
+    );
     assert!(resumed.next().await.unwrap().is_empty());
 }
 
@@ -98,6 +111,6 @@ fn a_cursor_is_one_streams_position_and_nothing_wider() {
         root: angzarr_embedded::v1::Uuid::from_bytes([1; 16]),
         next_sequence: 5,
     };
-    assert_eq!(cursor.cover().domain, "runs");
+    assert_eq!(cursor.cover().aggregate, "runs");
     assert_eq!(Cursor::start(&cursor.cover()).next_sequence, 0);
 }

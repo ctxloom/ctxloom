@@ -9,34 +9,29 @@
 //! ids the loadout holds OF THAT TREE, which the viewer carries as the
 //! evidence the announcement's fan-out hands the session.
 
-use angzarr_embedded::coded_diagnostic::Report;
-use angzarr_embedded::markup::{Commands, Policy, PolicyContext};
-use angzarr_embedded::{Any, Payload as _, Registry};
-use runs::{RunAggregate, RunEvent};
+use angzarr_embedded::markup::Outputs;
+use runs::{LoadoutRecorded, RunEnded};
 use tree_viewers::{
-    tree_viewers_root, Change, CloseView, OpenView, TreeViewersAggregate, Viewer, ViewerKey,
+    tree_viewers_root, Change, CloseView, OpenView, TreeViewersRoot, Viewer, ViewerKey,
+};
+
+use crate::domain::{
+    AggregateRoot, Bug, CloseViewsPolicy, CloseViewsPolicySends, OpenViewsPolicy,
+    OpenViewsPolicySends, PolicyContext,
 };
 
 /// `LoadoutRecorded` on a run → `OpenView` on each tree it drew on.
-pub(crate) struct OpenViews;
+#[derive(Clone, Debug, Default)]
+pub struct OpenViews;
 
-impl Policy for OpenViews {
-    const NAME: &'static str = "ctxloom-policies::open_views";
-    type Source = RunAggregate;
-    type Target = TreeViewersAggregate;
-
-    fn on_event(
+impl OpenViewsPolicy for OpenViews {
+    fn loadout_recorded(
         &self,
-        event: &Any,
+        recorded: &LoadoutRecorded,
         ctx: &PolicyContext,
-    ) -> Result<Option<Commands<TreeViewersAggregate>>, Report> {
-        let RunEvent::LoadoutRecorded(recorded) =
-            RunEvent::from_any(event).map_err(|e| Report::of(&e))?
-        else {
-            return Ok(None);
-        };
+    ) -> Result<Outputs<OpenViewsPolicySends>, Bug> {
         let run = ctx.source_root().to_string();
-        let mut commands = Commands::none();
+        let mut outputs = Outputs::new();
         for tree in &recorded.loadout.trees {
             let files: Vec<Change> = recorded
                 .loadout
@@ -56,40 +51,33 @@ impl Policy for OpenViews {
                 bundles: recorded.loadout.bundles.clone(),
                 epoch: recorded.epoch,
             };
-            commands = commands.to(
-                tree_viewers_root(tree),
+            outputs = outputs.send_to(
+                TreeViewersRoot::of(tree_viewers_root(tree)),
                 OpenView {
                     tree: tree.clone(),
                     viewer,
                 },
             );
         }
-        Ok(Some(commands))
+        Ok(outputs)
     }
 }
 
 /// `RunEnded` on a run → `CloseView` on each tree it viewed.
-pub(crate) struct CloseViews;
+#[derive(Clone, Debug, Default)]
+pub struct CloseViews;
 
-impl Policy for CloseViews {
-    const NAME: &'static str = "ctxloom-policies::close_views";
-    type Source = RunAggregate;
-    type Target = TreeViewersAggregate;
-
-    fn on_event(
+impl CloseViewsPolicy for CloseViews {
+    fn run_ended(
         &self,
-        event: &Any,
+        ended: &RunEnded,
         ctx: &PolicyContext,
-    ) -> Result<Option<Commands<TreeViewersAggregate>>, Report> {
-        let RunEvent::RunEnded(ended) = RunEvent::from_any(event).map_err(|e| Report::of(&e))?
-        else {
-            return Ok(None);
-        };
+    ) -> Result<Outputs<CloseViewsPolicySends>, Bug> {
         let run = ctx.source_root().to_string();
-        let mut commands = Commands::none();
+        let mut outputs = Outputs::new();
         for tree in &ended.viewed_trees {
-            commands = commands.to(
-                tree_viewers_root(tree),
+            outputs = outputs.send_to(
+                TreeViewersRoot::of(tree_viewers_root(tree)),
                 CloseView {
                     tree: tree.clone(),
                     viewer: ViewerKey {
@@ -99,18 +87,8 @@ impl Policy for CloseViews {
                 },
             );
         }
-        Ok((!ended.viewed_trees.is_empty()).then_some(commands))
+        Ok(outputs)
     }
-}
-
-/// Registers this module's policies on `registry`.
-pub(crate) fn register(registry: &mut Registry) {
-    registry
-        .policy(OpenViews)
-        .expect("the open-views policy registers once");
-    registry
-        .policy(CloseViews)
-        .expect("the close-views policy registers once");
 }
 
 #[cfg(test)]

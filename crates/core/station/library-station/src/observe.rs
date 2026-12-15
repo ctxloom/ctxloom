@@ -312,7 +312,7 @@ impl<E: Edge> Observations<E> {
                 revision_failed: String::new(),
             };
             self.edge
-                .handle(crate::writes::step_book(
+                .record(crate::writes::step_book(
                     tree,
                     &done,
                     &format!("done:{purger}:0"),
@@ -364,7 +364,7 @@ impl<E: Edge> Observations<E> {
                     .collect(),
             };
             self.edge
-                .handle(listing_book(&tree, &fact))
+                .record(listing_book(&tree, &fact))
                 .await
                 .map_err(|failure| ReadError::Failed(Box::new(failure)))?;
         }
@@ -498,10 +498,10 @@ impl<E: Edge> Observations<E> {
     /// `book` (a library command or fact) through the edge.
     pub async fn send(
         &self,
-        book: angzarr_embedded::v1::CommandBook,
+        book: run_ports::Book,
     ) -> Result<angzarr_embedded::Answered, angzarr_embedded::Failure<angzarr_embedded::Rejected>>
     {
-        self.edge.handle(book).await
+        self.edge.send(book).await
     }
 }
 

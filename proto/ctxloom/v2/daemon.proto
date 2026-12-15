@@ -144,7 +144,7 @@ import "google/api/client.proto";
 import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
 import "google/protobuf/timestamp.proto";
-import "io/angzarr/v1/options.proto";
+import "ctxloom/options/v1/options.proto";
 import "ctxloom/v2/launch.proto";
 import "ctxloom/v2/library.proto";
 import "ctxloom/v2/needs.proto";
@@ -246,9 +246,14 @@ service CtxloomService {
   rpc StopSession(StopSessionRequest) returns (StopSessionResponse) {
     option (google.api.method_signature) = "name";
   }
-  // A frontend says it is still alive: the daemon keeps it in memory and
-  // records nothing. A holder the daemon has not heard from within its lease's
-  // time has its lapse recorded, which ends its run.
+  // REMOVED (R-stream-liveness): a holder's liveness is the stream it keeps
+  // open to the daemon (a frontend's `WatchRun` naming its lease's `holder`, a
+  // runner's `Attach`), so nothing renews. The daemon no longer serves this
+  // call: it answers UNIMPLEMENTED. The RPC stays declared, because
+  // the gRPC level of the protos never deletes one (proto/buf.yaml:
+  // RPC_NO_DELETE) and proto3 has no `reserved` for an RPC; it is never given
+  // another meaning. (It carries no `deprecated` option: the generated bridge
+  // between the two packages would call the deprecated client method.)
   rpc RenewLease(RenewLeaseRequest) returns (RenewLeaseResponse) {
     option (google.api.method_signature) = "run,holder";
   }
@@ -1759,7 +1764,8 @@ message StopSessionResponse {
   optional bool applied = 2;
 }
 
-// A frontend's renewal of the lease it holds on its run.
+// A frontend's renewal of the lease it holds on its run. Deprecated with its
+// RPC (R-stream-liveness): nothing sends it.
 message RenewLeaseRequest {
   // The run whose lease is renewed: its stream's root, as UUID text.
   string run = 1 [(google.api.field_behavior) = REQUIRED];
@@ -1776,7 +1782,7 @@ message RenewLeaseResponse {}
 // A stop or restart of a terminal session: its own `ctxloom run` process
 // holds its engine, not the daemon.
 message PrimaryIsNotHosted {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   // The session's harp.
   string harp = 1;
@@ -1785,7 +1791,7 @@ message PrimaryIsNotHosted {
 // A stop or restart of a session whose run has ended: no run is open to act
 // on.
 message SessionRunIsEnded {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   // The session's harp.
   string harp = 1;
@@ -2946,6 +2952,11 @@ message WatchRunRequest {
   // events with the same `position`, so a client that heard part of a page
   // asks for it again. Zero, from the first. Additive.
   uint64 from_position = 2 [(google.api.field_behavior) = OPTIONAL];
+  // The lease holder this stream speaks for (`frontend:<pid>`), as it named
+  // itself when it took its run's lease: while the stream is open the holder is
+  // alive, and when it ends the lease's time starts. Empty: a watcher that
+  // holds no lease keeps none alive. Additive.
+  string holder = 3 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // One event of `WatchRun`: the `RunEvent`.
@@ -3326,7 +3337,7 @@ message UpdateHomeWriteResponse {
 
 // An entry the predefined home write set does not hold.
 message UnknownHomeWrite {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
 
   // The entry as given.
   string entry = 1;
@@ -3340,7 +3351,7 @@ message UnknownHomeWrite {
 // (angzarr decision 14.111), and 10b's stale-etag refusal (U3) declares it,
 // as library-tree's own `PlanStale` does.
 message PlanStale {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_ABORTED;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_ABORTED;
 
   // The etag the apply named.
   string seen = 1;
@@ -3350,7 +3361,7 @@ message PlanStale {
 
 // An apply that does not answer every need of its preview.
 message NeedsUnanswered {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   // Each need left unanswered.
   repeated string need_ids = 1;
@@ -3359,7 +3370,7 @@ message NeedsUnanswered {
 // An edit that would change more than one file (T29: one file per call,
 // several fields of it allowed).
 message OneChangePerCall {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 
   // The paths the mask named.
   repeated string paths = 1;
@@ -3367,7 +3378,7 @@ message OneChangePerCall {
 
 // The directory is in no ctxloom project.
 message ProjectUnknown {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
 
   // The directory.
   string cwd = 1;
@@ -3377,7 +3388,7 @@ message ProjectUnknown {
 // `projects/{p}/sessions/{s}`, each segment a harp); `reason` is `shape`
 // or the harp grammar's.
 message NameInvalid {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 
   // The name as given.
   string name = 1;
@@ -3388,7 +3399,7 @@ message NameInvalid {
 // `GetTranscript` of a session whose hooks have delivered nothing yet (the
 // CLI's `no captured transcript`).
 message TranscriptEmpty {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
 
   // The Transcript asked for.
   string name = 1;
@@ -3396,7 +3407,7 @@ message TranscriptEmpty {
 
 // A session's resource name no session holds.
 message SessionNotFound {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
 
   // The Session's name as given.
   string name = 1;
@@ -3406,7 +3417,7 @@ message SessionNotFound {
 // `CreateApproval` from a session it does not host: an ask comes only from
 // a session the daemon runs, D6).
 message SessionNotHosted {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   // The Session's name.
   string name = 1;
@@ -3415,7 +3426,7 @@ message SessionNotHosted {
 // A run's resource name the daemon hosts no run under (U4: `GetRun`,
 // `WatchRun` of a one-shot it does not host, or no longer keeps).
 message RunNotFound {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
 
   // The Run's name as given.
   string name = 1;
@@ -3423,7 +3434,7 @@ message RunNotFound {
 
 // A project's resource name no project holds.
 message ProjectNotFound {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
 
   // The Project's name as given.
   string name = 1;
@@ -3434,7 +3445,7 @@ message ProjectNotFound {
 // what it holds until a daemon of its revision serves. A family the daemon
 // does not know is named with `current` 0.
 message ClientRevisionNewer {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   // The package the client offered (`ctxloom.sessions.v2`).
   string package = 1;
@@ -3448,7 +3459,7 @@ message ClientRevisionNewer {
 // no `ctxloom.v2` at all: some message it sends has no chain to the daemon's
 // current. The fix is to upgrade the client.
 message ClientRevisionUnliftable {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   // The package the client offered; the family's floor package when it names
   // none.
@@ -3463,7 +3474,7 @@ message ClientRevisionUnliftable {
 // does not read): the daemon judges every call by the offer it carries and
 // cannot serve one that makes none.
 message ClientRevisionUnoffered {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   // The header's text as the client sent it; empty when it sent none.
   string offered = 1;
@@ -3476,7 +3487,7 @@ message ClientRevisionUnoffered {
 // alone. The package in the path is what the call speaks, so it must be among
 // the packages agreed from the offer; nothing is served otherwise.
 message CallPackageUnoffered {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   // The package of the service the call was made on (`ctxloom.v2`).
   string package = 1;
@@ -3489,7 +3500,7 @@ message CallPackageUnoffered {
 // `StopDaemon` while it hosts live runs (S12), unless `even_if_live`: how
 // many, and their sessions' harps.
 message DaemonHosting {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   // How many runs it hosts.
   uint64 runs = 1;
@@ -3501,7 +3512,7 @@ message DaemonHosting {
 // daemon asked to drain (OD-54; a SIGTERM too): its stamp and the sessions
 // of the runs it still hosts.
 message DaemonDraining {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   // The draining daemon's stamp.
   string version = 1;
@@ -3518,7 +3529,7 @@ message DaemonDraining {
 // started; OD-60): nothing is created, and the daemon exits on its next
 // round. `home` is the ctxloom directory that is gone.
 message DaemonHomeGone {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string home = 1;
 }
@@ -3548,7 +3559,7 @@ message RemovalRefusal {
     REASON_LOCK_HELD = 5;
   }
 
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   // The Session's name.
   string name = 1;
@@ -3567,7 +3578,7 @@ message RemovalRefusal {
 // A configured age (`session_purge_age`, `session_transcript_retention`)
 // that is neither an age nor a date.
 message AgeInvalid {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 
   // The config key.
   string key = 1;
@@ -3579,7 +3590,7 @@ message AgeInvalid {
 // that does not parse cannot make a retry a DUPLICATE and is refused rather
 // than replaced. An empty id is no id: the daemon mints one.
 message RequestIdInvalid {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 
   // The request id as the caller wrote it.
   string request_id = 1;
@@ -3589,7 +3600,7 @@ message RequestIdInvalid {
 // rooted on its id, so one that does not parse names no stream and is refused
 // rather than replaced.
 message StreamIdInvalid {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 
   // The id as it was written.
   string id = 1;
@@ -3598,7 +3609,7 @@ message StreamIdInvalid {
 // A project's configuration, read from its registered root, that does not
 // read.
 message ConfigUnreadable {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   // The project's registered root.
   string root = 1;

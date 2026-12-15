@@ -57,13 +57,14 @@ fn book_of(
     cover: &Cover,
     pages: Vec<angzarr_embedded::v1::EventPage>,
 ) -> angzarr_embedded::v1::EventBook {
-    let next = pages.last().map_or(0, |page| page.sequence + 1);
+    let next = pages.last().map_or(0, |page| {
+        page.sequence.as_ref().map_or(0, |at| at.sequence) + 1
+    });
     angzarr_embedded::v1::EventBook {
         cover: Some(cover.clone()),
         pages,
-        next_sequence: next,
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(next)),
         snapshot: None,
-        ..Default::default()
     }
 }
 
@@ -180,7 +181,7 @@ impl<E: Edge + 'static> Api<E> {
             root_name,
         };
         let cover = Cover {
-            domain: RUN_DOMAIN.to_string(),
+            aggregate: RUN_DOMAIN.to_string(),
             root: Some(runs::run_root(&record.id, record.incarnation)),
             edition: None,
         };
@@ -188,11 +189,15 @@ impl<E: Edge + 'static> Api<E> {
         match self
             .parts
             .edge
-            .handle(fact_book(cover.clone(), &fact, &key))
+            .record(fact_book(cover.clone(), &fact, &key))
             .await
         {
             Ok(_) => {}
-            Err(Failure::Rejected(rejected)) => return Err(ApiRefusal::rejected(&rejected).into()),
+            Err(Failure::Rejected(rejected)) => {
+                return Err(
+                    ApiRefusal::rejected(&rejected, crate::refusal_status::of(&rejected)).into(),
+                )
+            }
             Err(other) => return Err(ApiError::failed(other)),
         }
         self.recorded(&cover, &uid).await
@@ -212,7 +217,7 @@ impl<E: Edge + 'static> Api<E> {
         }
         let run = runs::run_root(&record.id, record.incarnation);
         let cover = Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(run.clone()),
             edition: None,
         };
@@ -283,7 +288,7 @@ impl<E: Edge + 'static> Api<E> {
                 ask: ask_name(&words),
             };
             let cover = Cover {
-                domain: APPROVAL_NAMES_DOMAIN.to_string(),
+                aggregate: APPROVAL_NAMES_DOMAIN.to_string(),
                 root: Some(angzarr_embedded::v1::Uuid::from_bytes(
                     *name_root(&name).as_bytes(),
                 )),

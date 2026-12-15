@@ -31,10 +31,14 @@ fn a_message_that_is_no_refusal_of_ours_is_none_of_ours() {
 /// A name already claimed is refused under the status its message type declares.
 #[test]
 fn a_taken_name_is_refused_under_the_status_its_message_declares() {
-    match name_taken("a".to_string()) {
-        Failed::Rejected { status, .. } => {
-            assert_eq!(status, <ApprovalNameTaken as Refusal>::REFUSAL_STATUS)
-        }
-        _ => panic!("not a rejection"),
-    }
+    let Failed::Rejected(refusal) = name_taken("a".to_string()) else {
+        panic!("not a rejection");
+    };
+    assert_eq!(refusal.ask_id, "a");
+    // The status the proto declares for the message, read back by its type.
+    let url = TypedRefusal::of(&refusal).packed().type_url.clone();
+    assert_eq!(
+        crate::refusal_status_of(&url),
+        Some(<ApprovalNameTaken as crate::Refusal>::REFUSAL_STATUS)
+    );
 }

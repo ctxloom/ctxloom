@@ -29,7 +29,7 @@ fn update(entry: &str, disabled: bool, request_id: &str) -> v1::UpdateHomeWriteR
 
 async fn narrowings(api: &Api<World>) -> usize {
     let cover = Cover {
-        domain: user_settings::SETTINGS_DOMAIN.to_string(),
+        aggregate: user_settings::SETTINGS_DOMAIN.to_string(),
         root: Some(user_settings::settings_root()),
         edition: None,
     };

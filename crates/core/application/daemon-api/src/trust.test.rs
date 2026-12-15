@@ -158,7 +158,7 @@ async fn sent(
     key: &str,
 ) {
     let cover = angzarr_embedded::v1::Cover {
-        domain: trust::TRUST_DOMAIN.to_string(),
+        aggregate: trust::TRUST_DOMAIN.to_string(),
         root: Some(trust::trust_root(NAME)),
         edition: None,
     };

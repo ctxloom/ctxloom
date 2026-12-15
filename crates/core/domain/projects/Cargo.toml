@@ -10,7 +10,6 @@ publish.workspace = true
 [dependencies]
 angzarr-embedded.workspace = true
 coded-diagnostic.workspace = true
-angzarr-embedded-macros.workspace = true
 # The refusals of the project commands are the sessions catalog's, and a
 # project's name and root are `sessions::ProjectName`'s.
 sessions.workspace = true

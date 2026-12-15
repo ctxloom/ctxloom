@@ -55,7 +55,7 @@ impl<E: Edge + 'static> crate::Api<E> {
         let request_id =
             sessions::request_id(&request.request_id).map_err(ApiError::request_id_invalid)?;
         let cover = Cover {
-            domain: user_settings::SETTINGS_DOMAIN.to_string(),
+            aggregate: user_settings::SETTINGS_DOMAIN.to_string(),
             root: Some(user_settings::settings_root()),
             edition: None,
         };
@@ -69,7 +69,7 @@ impl<E: Edge + 'static> crate::Api<E> {
         };
         self.parts
             .edge
-            .handle(sessions::fact_book(cover, &fact, &key))
+            .record(sessions::fact_book(cover, &fact, &key))
             .await
             .map_err(ApiError::failed)?;
         let disabled = disabled_home_writes(&*self.parts.edge)

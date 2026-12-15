@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use angzarr_embedded::testing::{Harness, Samples};
 use angzarr_embedded::v1::{Cover, Uuid};
-use angzarr_embedded::{Failure, Registry};
+use angzarr_embedded::{Answer, Handled, Payload, Registry};
 use coded_diagnostic::{Arg, Diagnostic};
 
 use crate::{
@@ -49,19 +49,25 @@ fn said(diagnostic: &dyn Diagnostic) -> Said {
     (diagnostic.code().to_string(), args)
 }
 
+/// The event a page holds.
+fn event_of(page: &angzarr_embedded::v1::EventPage) -> &angzarr_embedded::Any {
+    match &page.body {
+        Some(angzarr_embedded::v1::event_page::Body::Event(event)) => event,
+        other => panic!("not a domain event: {other:?}"),
+    }
+}
+
 /// One name's claim stream over the kernel's in-memory store.
 struct Claim {
-    harness: Harness<NameClaimAggregate>,
+    harness: Harness<crate::adapters::NameClaim<NameClaimAggregate>>,
 }
 
 impl Claim {
     fn new() -> Claim {
         let mut registry = Registry::new();
-        registry
-            .aggregate::<NameClaimAggregate>(NameClaimAggregate::default)
-            .unwrap();
+        crate::register_name_claim(&mut registry, NameClaimAggregate::default).unwrap();
         let cover = Cover {
-            domain: NAMES_DOMAIN.to_string(),
+            aggregate: NAMES_DOMAIN.to_string(),
             root: Some(Uuid::from_bytes([9; 16])),
             edition: None,
         };
@@ -71,10 +77,14 @@ impl Claim {
     }
 
     fn run(&mut self, command: impl Into<NameClaimCommand>) -> Result<Vec<NameClaimEvent>, Said> {
-        match self.harness.when(command).result() {
-            Ok(events) => Ok(events),
-            Err(Failure::Rejected(rejected)) => Err(said(&refused(&rejected))),
-            Err(other) => panic!("not a rejection: {other:?}"),
+        let before = self.harness.pages().len();
+        match self.harness.when(command).handled() {
+            Ok(Answer::Accepted(Handled::Applied(_))) => Ok(self.harness.pages()[before..]
+                .iter()
+                .map(|page| NameClaimEvent::from_any(event_of(page)).expect("an event of ours"))
+                .collect()),
+            Ok(Answer::Refused(rejected)) => Err(said(&refused(&rejected))),
+            other => panic!("not a rejection: {other:?}"),
         }
     }
 
@@ -245,7 +255,7 @@ fn a_claim_restored_from_its_snapshot_is_the_claim_the_fold_made() {
     assert_eq!(folded.state().session, SECOND);
     let anchor = folded.snapshot().expect("a claimed name offers a snapshot");
     let mut restored = NameClaimAggregate::default();
-    restored.restore(anchor).unwrap();
+    crate::domain::NameClaim::restore(&mut restored, anchor).unwrap();
     assert_eq!(restored.state(), folded.state());
 }
 

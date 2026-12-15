@@ -100,9 +100,7 @@ impl daemon_api_client::DaemonApi for Daemon {
     }
 
     async fn handle_sync(&self, book: CommandBook, _: Vec<String>) -> Result<Synced, Called> {
-        let Some(angzarr_embedded::v1::command_page::Body::Command(command)) =
-            book.page.as_ref().and_then(|page| page.body.clone())
-        else {
+        let Some(command) = book.page.clone() else {
             panic!("a command");
         };
         let name = command

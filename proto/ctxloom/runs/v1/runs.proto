@@ -13,6 +13,7 @@ package ctxloom.runs.v1;
 import "google/protobuf/timestamp.proto";
 import "ctxloom/type/v1/type.proto";
 import "ctxloom/approvals/v1/approvals.proto";
+import "ctxloom/options/v1/options.proto";
 import "io/angzarr/v1/options.proto";
 
 // The run, folded from its events. The Rust state is the domain crate's; this
@@ -20,7 +21,7 @@ import "io/angzarr/v1/options.proto";
 message RunState {
   option (io.angzarr.v1.component) = {
     component_name: "run"
-    aggregate: {domain: "runs"}
+    aggregate: {aggregate: "runs"}
   };
 
   string session = 1;
@@ -703,7 +704,7 @@ message NotifyHolder {
 message AnswerRunAsk {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.runs.v1.RunState"
-    emits: ["ctxloom.runs.v1.RunAskAnswered"]
+    emits: ["ctxloom.runs.v1.RunAskAnswered", "ctxloom.runs.v1.GrantExtended"]
     refuses: "ctxloom.runs.v1.AskUnknown"
     refuses: "ctxloom.runs.v1.AskIsSettled"
     refuses: "ctxloom.runs.v1.AskOptionNotOffered"
@@ -862,7 +863,7 @@ message RecordLoadout {
 message RecordTurnCompleted {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.RunState"
-    emits: ["ctxloom.runs.v1.TurnCompletedRecorded"]
+    emits: ["ctxloom.runs.v1.TurnCompletedRecorded", "ctxloom.runs.v1.TitleAnswered", "ctxloom.runs.v1.DistillAnswered"]
   };
 
   // The turn's number; 0 with `message_ids` names it by them: the run
@@ -918,7 +919,7 @@ message RecordTurnCut {
 message RecordRunExited {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.RunState"
-    emits: ["ctxloom.runs.v1.RunEnded"]
+    emits: ["ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.LeaseReleased", "ctxloom.runs.v1.RunAskWithdrawn"]
   };
 
   int32 code = 1;
@@ -932,7 +933,7 @@ message RecordRunExited {
 message RecordLaunchFailed {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.RunState"
-    emits: ["ctxloom.runs.v1.RunEnded"]
+    emits: ["ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskWithdrawn"]
   };
 
   bool deterministic = 1;
@@ -960,7 +961,7 @@ message RunDiagnosis {
 message RecordRunnerLost {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.RunState"
-    emits: ["ctxloom.runs.v1.RunEnded"]
+    emits: ["ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskWithdrawn"]
   };
 
   // The ids of the messages in the turns the sweeper ended failed for runner
@@ -977,7 +978,7 @@ message RecordRunnerLost {
 message RecordLaunchOrphaned {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.RunState"
-    emits: ["ctxloom.runs.v1.RunEnded"]
+    emits: ["ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskWithdrawn"]
   };
 }
 
@@ -1057,7 +1058,7 @@ message RecordLeaseReleased {
 message RecordLeaseLapsed {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.RunState"
-    emits: ["ctxloom.runs.v1.TurnFailedRecorded", "ctxloom.runs.v1.RunEnded"]
+    emits: ["ctxloom.runs.v1.TurnFailedRecorded", "ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskWithdrawn"]
   };
 
   string holder = 1;
@@ -1125,6 +1126,14 @@ message RecordRunAskWithdrawn {
 
 message RunEnqueued {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.TurnEndToHandOverPolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   string session = 1;
   uint32 incarnation = 2;
@@ -1160,6 +1169,13 @@ message RunEnqueued {
 
 message RunCredentialIssued {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   CredentialKind kind = 1;
   bytes digest = 2;
@@ -1167,6 +1183,13 @@ message RunCredentialIssued {
 
 message RunnerAttachedRecorded {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   string runner_id = 1;
   string protocol = 2;
@@ -1189,6 +1212,13 @@ message RecordLaunchPrepared {
 
 message LaunchPrepared {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   PreparedLaunch launch = 1;
 }
@@ -1216,6 +1246,14 @@ message RecordDistillWritten {
 
 message DistillWritten {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.InternalClosePolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   bytes end = 1;
   repeated bytes notices = 2;
@@ -1228,6 +1266,14 @@ message DistillWritten {
 // a decision about the target: whether the target takes it is its own.
 message TitleAnswered {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.TitleAnswerPolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   // The titled session (its id) and its project.
   string target = 1;
@@ -1246,6 +1292,13 @@ message TitleAnswered {
 // SHA-256 is `content_oid`; the runner client writes the file.
 message DistillAnswered {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   string reference = 1;
   string kind = 2;
@@ -1277,6 +1330,13 @@ message RecordTitleWritten {
 
 message TitleWritten {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   bool applied = 1;
 }
@@ -1297,12 +1357,26 @@ message RecordRunNoticed {
 
 message RunNoticed {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   repeated RunDiagnostic notices = 1;
 }
 
 message RunnerStartedRecorded {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   string runtime = 1;
   string workspace = 2;
@@ -1328,6 +1402,13 @@ message QueueClear {
 
 message ClearQueued {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   string clear_id = 1;
   string session = 2;
@@ -1347,12 +1428,26 @@ message RecordClearFed {
 
 message ClearFed {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   string clear_id = 1;
 }
 
 message TurnQueued {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   string prompt_ref = 1;
   bool resume = 2;
@@ -1370,6 +1465,13 @@ message TurnQueued {
 // driver sends the engine's own cut; the cut turn ends as it ends.
 message InterruptRequested {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   // The sequence of the TurnQueued of the turn to cut, and its messages.
   uint64 turn = 1;
@@ -1382,6 +1484,13 @@ message InterruptRequested {
 // writes the messages to the engine at once, and the turn's end names them.
 message MessagesJoined {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   // The sequence of the TurnQueued of the turn joined.
   uint64 turn = 1;
@@ -1392,6 +1501,13 @@ message MessagesJoined {
 
 message TurnStartedRecorded {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   uint64 turn = 1;
   repeated string message_ids = 2;
@@ -1401,6 +1517,13 @@ message TurnStartedRecorded {
 // child's LLM. Folded by no aggregate: the pending-messages buffer drops them.
 message TurnFed {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   uint64 turn = 1;
   repeated string message_ids = 2;
@@ -1412,6 +1535,14 @@ message TurnFed {
 // refusal counts: the run feed stops owing them.
 message FeedGaveUp {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.GaveUpToSessionPolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   uint64 turn = 1;
   repeated string message_ids = 2;
@@ -1425,6 +1556,13 @@ message FeedGaveUp {
 // Folded by no aggregate: the run feed re-owes them.
 message FeedRefused {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   uint64 turn = 1;
   repeated string message_ids = 2;
@@ -1434,6 +1572,15 @@ message FeedRefused {
 // A turn completed; the run is idle again.
 message TurnCompletedRecorded {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.TurnEndToHandOverPolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.OwnerTurnNoticePolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   // The turn's number; 0 with `message_ids` names it by them: the run
   // aggregate resolves the number from the turn its messages queued (a
@@ -1467,6 +1614,14 @@ message TurnCompletedRecorded {
 
 message LoadoutRecorded {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.OpenViewsPolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   uint32 epoch = 1;
   ctxloom.type.v1.Loadout loadout = 2;
@@ -1477,6 +1632,15 @@ message LoadoutRecorded {
 
 message TurnFailedRecorded {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.TurnEndToHandOverPolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.OwnerTurnNoticePolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   uint64 turn = 1;
   ctxloom.type.v1.TurnFailureClass class = 2;
@@ -1493,6 +1657,13 @@ message TurnFailedRecorded {
 
 message StopRequested {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   string reason = 1;
   optional ctxloom.type.v1.SessionRef requester = 2;
@@ -1505,6 +1676,15 @@ message StopRequested {
 // the turn was cut, in full; agent-facing surfaces show one line.
 message TurnInterrupted {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.TurnEndToHandOverPolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.OwnerTurnNoticePolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   uint64 turn = 1;
   repeated string message_ids = 2;
@@ -1522,6 +1702,13 @@ message TurnInterrupted {
 
 message SummaryReportedRecorded {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   uint64 turn = 1;
   uint32 ordinal = 2;
@@ -1531,6 +1718,13 @@ message SummaryReportedRecorded {
 
 message FinalReportedRecorded {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   uint64 turn = 1;
   string text_ref = 2;
@@ -1539,6 +1733,15 @@ message FinalReportedRecorded {
 // The exactly-once end, whatever the cause.
 message RunEnded {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.RunEndToIncarnationEndPolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.CloseViewsPolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   EndCause cause = 1;
   optional int32 exit_code = 2;
@@ -1595,6 +1798,13 @@ message RunDiagnostic {
 // this is recorded.
 message LeaseTaken {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   string holder = 1;
   uint32 ttl_seconds = 2;
@@ -1604,6 +1814,13 @@ message LeaseTaken {
 // event. Stores written before that hold it; it folds as a no-op.
 message LeaseRenewed {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   uint32 ttl_seconds = 1;
 }
@@ -1611,12 +1828,26 @@ message LeaseRenewed {
 // The lease was let go: no expiry is owed.
 message LeaseReleased {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 }
 
 // No longer recorded: a restarted daemon's grace is in-memory liveness. Stores
 // written before that hold it; it folds as a no-op.
 message LeaseGraced {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   uint32 ttl_seconds = 1;
 }
@@ -1624,6 +1855,13 @@ message LeaseGraced {
 // The holder was told `text`; its frontend shows it on its terminal.
 message HolderNotified {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   string text = 1;
 }
@@ -1631,6 +1869,14 @@ message HolderNotified {
 // An ask the run holds: its change only. The ask's state is the fold.
 message RunAsked {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.ArmsExpiryPolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   string request_id = 1;
   string ask_id = 2;
@@ -1654,6 +1900,13 @@ message RunAsked {
 // answered allow.
 message GrantExtended {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   string request_id = 1;
   TreeGrant grant = 2;
@@ -1661,6 +1914,14 @@ message GrantExtended {
 
 message RunAskAnswered {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.ArmsExpiryPolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   string request_id = 1;
   string option = 2;
@@ -1671,13 +1932,52 @@ message RunAskAnswered {
 // Denied for want of an answer: its alarm fired, or its timeout was 0.
 message RunAskExpired {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   string request_id = 1;
+}
+
+// The scheduler's alarm for an ask's expiry is reached, delivered to the run
+// it was armed for by the wiring crate's ask-delivery policy. The run
+// re-checks it against the ask's own state: it expires the ask only while it
+// waits, for its own alarm at the instant it armed.
+message RecordAskAlarmReached {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.runs.v1.RunState"
+    emits: ["ctxloom.runs.v1.RunAskExpired"]
+  };
+
+  string alarm_id = 1; // As armed
+  google.protobuf.Timestamp at = 2; // The instant armed, not the clock's reading when it fired
+}
+
+// A lease alarm of an earlier store is reached. A run holds no lease alarm
+// now (its lease lapses by the record's own clock), so the fact is taken and
+// records nothing: an alarm an old store armed must not end a run.
+message RecordLeaseAlarmReached {
+  option (io.angzarr.v1.fact) = {component: "ctxloom.runs.v1.RunState"};
+
+  string alarm_id = 1; // As armed
+  google.protobuf.Timestamp at = 2; // The instant armed, not the clock's reading when it fired
 }
 
 // Withdrawn: its engine cancelled the call, or the run ended while it waited.
 message RunAskWithdrawn {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.ArmsExpiryPolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
 
   string request_id = 1;
   string reason = 2;
@@ -1695,24 +1995,24 @@ message RunAskWithdrawn {
 
 // An enqueue on a stream that already holds a run.
 message AlreadyEnqueued {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_ALREADY_EXISTS;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_ALREADY_EXISTS;
 }
 
 // A command to a stream holding no run.
 message NoRun {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
 }
 
 // An enqueue on a stream whose stop was already requested: the stop and the
 // queued turns may reach the stream before its enqueue, and the stop wins.
 message StoppedBeforeEnqueue {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 }
 
 // An enqueue for an incarnation the session does not have open: its caller
 // read another (the run's was ended, or is not owed yet).
 message NotTheOpenIncarnation {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   uint32 incarnation = 1;
   uint32 open = 2;
@@ -1720,19 +2020,19 @@ message NotTheOpenIncarnation {
 
 // A turn queued while one is in flight.
 message TurnInFlight {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   uint64 turn = 1;
 }
 
 // A command to a run that has ended (the end fence).
 message RunIsEnded {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 }
 
 // An enqueue on a stream whose root is not the run's derived root.
 message NotItsStream {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 }
 
 // A child agent's run asked for with none of the environment credentials its
@@ -1741,7 +2041,7 @@ message NotItsStream {
 // `decide` refuses it from the command's credential evidence (ruling 73e),
 // before any session is made or any engine started.
 message NoCredential {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   // The engine that would have been run.
   string engine = 1;
@@ -1756,7 +2056,7 @@ message NoCredential {
 // `decide` from the credential evidence, before a session is made or an
 // engine started.
 message FileOnlyCredential {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   // The engine that would have been run.
   string engine = 1;
@@ -1771,7 +2071,7 @@ message FileOnlyCredential {
 // `untrusted_settings`, the LAST of its checks (owner Q9), before any name is
 // claimed or session minted.
 message UntrustedProjectSettings {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   // The dotted paths, comma separated, sorted.
   string paths = 1;
@@ -1779,12 +2079,12 @@ message UntrustedProjectSettings {
 
 // A one-shot with no prompt from any door: it would ask nothing (ruling 73c).
 message NoPrompt {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 }
 
 // A run on an engine this build cannot drive (ruling 73c).
 message UnknownEngine {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 
   // The engine asked for.
   string name = 1;
@@ -1802,7 +2102,7 @@ message UnknownEngine {
 // ruling 2026-11-21) holds them where the refusing side had them to give (a
 // child's launch), empty where the library says them beside the refusal.
 message LaunchRefusals {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   repeated NoPrompt no_prompt = 1;
   repeated UnknownEngine unknown_engine = 2;
@@ -1819,14 +2119,14 @@ message LaunchRefusals {
 
 // No ask of that request id is held by the run.
 message AskUnknown {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
 
   string request_id = 1;
 }
 
 // The ask was answered, expired or withdrawn already.
 message AskIsSettled {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string request_id = 1;
   // `answered (<option>)`, `expired` or `withdrawn`.
@@ -1835,7 +2135,7 @@ message AskIsSettled {
 
 // The answer names an option the ask does not offer.
 message AskOptionNotOffered {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 
   string request_id = 1;
   string option = 2;
@@ -1846,7 +2146,7 @@ message AskOptionNotOffered {
 // A message given with the answer to an ask whose engine cannot carry one
 // (ACP: an answer is its selected option alone).
 message AskMessageNotRelayed {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 
   string request_id = 1;
   string engine = 2;
@@ -1855,7 +2155,7 @@ message AskMessageNotRelayed {
 // A home-tree write asked for by a runner in a container: its mounts were
 // fixed at its launch, so the grant needs a new run (D-container-grant).
 message NeedsRelaunch {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string tree = 1;
 }
@@ -1863,7 +2163,7 @@ message NeedsRelaunch {
 // A `RequestGrant` that asks for nothing a gate could judge: no tree, no
 // path, an access that is none, or a write with no operation.
 message GrantMalformed {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 
   string why = 1;
 }

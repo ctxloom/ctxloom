@@ -250,16 +250,18 @@ async fn last_page(
         .into_iter()
         .rev()
         .find_map(|page| match &page.body {
-            Some(event_page::Body::Event(any)) if matches(any) => Some(page.sequence),
+            Some(event_page::Body::Event(any)) if matches(any) => {
+                Some(page.sequence.as_ref().map_or(0, |at| at.sequence))
+            }
             _ => None,
         })
         .expect("the page");
-    Cause::on(&cover.domain, &root.to_string(), sequence)
+    Cause::on(&cover.aggregate, &root.to_string(), sequence)
 }
 
 fn run_cover() -> Cover {
     Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(CHILD, 1)),
         edition: None,
     }
@@ -375,7 +377,7 @@ async fn a_claude_code_childs_turn_end_tells_its_owner_once() {
     };
     world
         .edge
-        .handle(sessions::fact_book(
+        .record(sessions::fact_book(
             run_cover(),
             &started,
             "turn:t:1:started",
@@ -391,7 +393,7 @@ async fn a_claude_code_childs_turn_end_tells_its_owner_once() {
     for _ in 0..2 {
         world
             .edge
-            .handle(sessions::fact_book(
+            .record(sessions::fact_book(
                 run_cover(),
                 &completed,
                 "turn:t:1:completed",

@@ -6,14 +6,17 @@ use super::{is_closed, since_closed};
 
 fn event(sequence: u64) -> EventPage {
     EventPage {
-        sequence,
+        sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
         body: Some(event_page::Body::Event(Any::default())),
         meta: None,
     }
 }
 
 fn sequences(pages: &[EventPage]) -> Vec<u64> {
-    pages.iter().map(|page| page.sequence).collect()
+    pages
+        .iter()
+        .map(|page| page.sequence.map_or(0, |at| at.sequence))
+        .collect()
 }
 
 /// A stream with no tombstone is folded whole and is not closed, and one never

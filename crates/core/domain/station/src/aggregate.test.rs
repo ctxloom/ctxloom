@@ -1,12 +1,19 @@
 //! A site's attachment through the kernel (`Harness`, over an in-memory
 //! store), as the binary drives it.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a test kernel or store of its own"
+)]
+
 use std::collections::BTreeMap;
 
-use angzarr_embedded::markup::{DomainMessage, Snapshots};
-use angzarr_embedded::testing::{Harness, Samples};
-use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Cover, Fact, FactOrigin};
-use angzarr_embedded::{Any, Failure, Handled, Registry};
+use angzarr_embedded::markup::{DomainMessage, TypedRefusal};
+use angzarr_embedded::testing::{block_on_ready, Harness, Samples};
+use angzarr_embedded::v1::{Cover, EventPage, FactOrigin, ReferenceBook};
+use angzarr_embedded::{
+    Answer, Any, Handled, Kernel, OnRetryable, Payload, ReferenceBookExt, Registry,
+};
 use coded_diagnostic::{Arg, Diagnostic};
 
 use crate::{
@@ -22,7 +29,7 @@ type Said = (String, BTreeMap<String, String>);
 
 fn cover() -> Cover {
     Cover {
-        domain: STATION_DOMAIN.to_string(),
+        aggregate: STATION_DOMAIN.to_string(),
         root: Some(station_root(SITE)),
         edition: None,
     }
@@ -47,35 +54,65 @@ fn said(diagnostic: &dyn Diagnostic) -> Said {
 
 /// A fact as the listener delivers one: a Fact body with its derived
 /// `external_id`.
-fn fact_book(fact: impl DomainMessage, external_id: &str) -> CommandBook {
-    CommandBook {
-        cover: Some(cover()),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(Any::from_msg(&fact.to_wire()).unwrap()),
-                origin: Some(FactOrigin {
-                    external_id: external_id.to_string(),
-                    description: String::new(),
-                }),
-            })),
-            ..CommandPage::default()
-        }),
+fn fact_book(fact: impl DomainMessage, external_id: &str) -> ReferenceBook {
+    ReferenceBook::fact(
+        cover(),
+        Any::from_msg(&fact.to_wire()).unwrap(),
+        FactOrigin {
+            external_id: external_id.to_string(),
+            description: String::new(),
+        },
+    )
+}
+
+/// The station aggregate as the kernel runs it: its generated adapter.
+type Adapter = crate::adapters::Station<StationAggregate>;
+
+/// The domain event a page carries.
+fn event_any(page: &EventPage) -> &Any {
+    match &page.body {
+        Some(angzarr_embedded::v1::event_page::Body::Event(event)) => event,
+        other => panic!("not a domain event: {other:?}"),
     }
 }
 
 struct Site {
-    harness: Harness<StationAggregate>,
+    harness: Harness<Adapter>,
+    /// The one clock the stream's commands and facts are sampled from, in order: the
+    /// harness is handed it before each of its steps.
+    clock: Samples,
 }
 
 impl Site {
     fn new() -> Site {
         let mut registry = Registry::new();
-        registry
-            .aggregate::<StationAggregate>(StationAggregate::default)
-            .unwrap();
+        crate::register_station(&mut registry, StationAggregate::default).unwrap();
         Site {
             harness: Harness::new(registry, cover()).with_samples(Samples::starting_at(100)),
+            clock: Samples::starting_at(100),
         }
+    }
+
+    /// One step of the harness on the shared clock.
+    fn step<R>(&mut self, step: impl FnOnce(&mut Harness<Adapter>) -> R) -> R {
+        let idle = Harness::new(Registry::new(), cover());
+        let harness = std::mem::replace(&mut self.harness, idle);
+        self.harness = harness.with_samples(self.clock.clone());
+        let done = step(&mut self.harness);
+        self.clock.next_sample();
+        done
+    }
+
+    /// `book` recorded through the kernel at the next fact sample.
+    fn record(&mut self, book: ReferenceBook) -> Handled {
+        let sampled = self.clock.next_sample();
+        let kernel = Kernel::new(self.harness.registry()).on_retryable(OnRetryable {
+            max_retries: 0,
+            ..OnRetryable::default()
+        });
+        block_on_ready(kernel.record::<Adapter, _>(self.harness.store(), book, &sampled))
+            .map_err(Box::new)
+            .expect("a fact is never refused")
     }
 
     /// A site whose bootstrap `d1` is issued, as its launcher records it.
@@ -86,33 +123,40 @@ impl Site {
     }
 
     fn command(&mut self, command: impl Into<StationCommand>) -> Result<Vec<StationEvent>, Said> {
-        match self.harness.when(command).result() {
-            Ok(events) => Ok(events),
-            Err(Failure::Rejected(rejected)) => {
+        let before = self.harness.pages().len();
+        match self.step(|harness| harness.when(command).handled().map_err(Box::new)) {
+            Ok(Answer::Accepted(Handled::Applied(_))) => Ok(self.harness.pages()[before..]
+                .iter()
+                .map(|page| StationEvent::from_any(event_any(page)).expect("an event of ours"))
+                .collect()),
+            Ok(Answer::Refused(rejected)) => {
                 let typed = rejected
-                    .rejection::<angzarr_embedded::markup::TypedRefusal>()
+                    .rejection::<TypedRefusal>()
                     .expect("a typed refusal");
                 let rejection = StationRejection::try_from(typed).expect("one of this domain's");
                 Err(said(&rejection))
             }
-            Err(other) => panic!("not a rejection: {other:?}"),
+            other => panic!("not a rejection: {other:?}"),
         }
     }
 
     /// The events a fact records (a key used twice is a DUPLICATE, which this
     /// refuses: [`Site::is_duplicate`] asks for it).
     fn fact(&mut self, fact: impl DomainMessage, key: &str) -> Vec<StationEvent> {
-        self.harness.when_book(fact_book(fact, key)).events()
+        match self.record(fact_book(fact, key)) {
+            Handled::Applied(recorded) => recorded
+                .books()
+                .iter()
+                .filter(|book| book.cover.as_ref() == Some(&cover()))
+                .flat_map(|book| &book.pages)
+                .map(|page| StationEvent::from_any(event_any(page)).expect("an event of ours"))
+                .collect(),
+            _ => Vec::new(),
+        }
     }
 
     fn is_duplicate(&mut self, fact: impl DomainMessage, key: &str) -> bool {
-        matches!(
-            self.harness
-                .when_book(fact_book(fact, key))
-                .handled()
-                .unwrap(),
-            Handled::Duplicate(..)
-        )
+        matches!(self.record(fact_book(fact, key)), Handled::Duplicate(..))
     }
 
     /// The bootstrap digest the launcher records.
@@ -447,10 +491,10 @@ fn retiring_a_site_nothing_attached_to_records_only_the_retirement() {
 fn a_snapshot_restores_the_folded_attachment() {
     let mut site = held();
     site.attach_key(KEY1);
-    let aggregate = site.harness.state().clone();
-    let anchor = aggregate.snapshot().expect("a snapshot");
+    let aggregate = site.harness.state().0;
+    let anchor = crate::domain::Station::snapshot(&aggregate).expect("a snapshot");
     let mut restored = StationAggregate::default();
-    restored.restore(anchor).unwrap();
+    crate::domain::Station::restore(&mut restored, anchor).unwrap();
     assert_eq!(restored.state(), aggregate.state());
     assert!(restored.state().attached);
 }

@@ -7,8 +7,8 @@
 //! macro turns the one into the other for a handler, and
 //! `TryFrom<&TypedRefusal>` turns it back for the application, keyed by the
 //! refusal's TYPE and by nothing else: the business status a refusal travels
-//! under is its message's `(refusal_status)` option, read here from the
-//! generated constant, and never decides what a person is told.
+//! under is its message's `(ctxloom.options.v1.refusal_status)` option, read by the
+//! message's type (`Refusal::REFUSAL_STATUS`), and never decides what a person is told.
 
 use angzarr_embedded::markup::TypedRefusal;
 
@@ -20,18 +20,15 @@ use crate::{
 };
 
 /// What a command handler fails with for `rejection`: the typed refusal
-/// message of the variant, one of the command's `refuses(..)` choice
-/// `$choice` (its `From` each listed message), under the status the message
-/// declares. A rejection the command lists no message for is a bug of the
-/// handler, not a refusal.
+/// message of the variant, which the command's refusal type takes (`From` each message
+/// it lists). The status it travels under is its message's declared one, read by
+/// type (`Refusal::REFUSAL_STATUS`). A rejection the command lists no message for is
+/// a bug of the handler, not a refusal.
 macro_rules! refuse {
-    ($rejection:ident, $value:expr, $choice:ty, [$($variant:ident $({$($field:ident),*})? => $message:ident),* $(,)?]) => {
+    ($rejection:ident, $value:expr, [$($variant:ident $({$($field:ident),*})? => $message:ident),* $(,)?]) => {
         match $value {
             $(
-                $rejection::$variant $({$($field),*})? => ::angzarr_embedded::markup::Failed::Rejected {
-                    rejection: <$choice>::from($crate::$message { $($($field),*)? }),
-                    status: <$crate::$message as $crate::Refusal>::REFUSAL_STATUS,
-                },
+                $rejection::$variant $({$($field),*})? => ::angzarr_embedded::markup::Failed::rejected($crate::$message { $($($field),*)? }),
             )*
             #[allow(unreachable_patterns)]
             other => ::angzarr_embedded::markup::Failed::bug(&other),

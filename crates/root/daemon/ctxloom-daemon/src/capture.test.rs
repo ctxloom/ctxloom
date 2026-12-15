@@ -47,7 +47,7 @@ fn run_id() -> Uuid {
 
 fn run_cover() -> Cover {
     Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(run_id()),
         edition: None,
     }
@@ -55,7 +55,7 @@ fn run_cover() -> Cover {
 
 fn session_cover() -> Cover {
     Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(session_id()),
         edition: None,
     }
@@ -132,7 +132,7 @@ fn prompt(id: &str) -> HookEvent {
     }
 }
 
-fn book_of(event: &HookEvent) -> angzarr_embedded::v1::CommandBook {
+fn book_of(event: &HookEvent) -> angzarr_embedded::v1::ReferenceBook {
     observe(event)[0].book(&session_id(), &run_id())
 }
 
@@ -145,10 +145,10 @@ async fn pages(edge: &TheEdge) -> Vec<EventPage> {
 
 /// The in-process sink applies a fact to the session's stream, and delivering the same fact again
 /// answers a duplicate and adds no page.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_in_process_sink_applies_a_fact_and_answers_its_redelivery_duplicate() {
     let (_, edge) = world().await;
-    let sink = EdgeSink::new(Arc::clone(&edge));
+    let sink = EdgeSink::on(Arc::clone(&edge), tokio::runtime::Handle::current());
     let before = pages(&edge).await.len();
     let book = book_of(&prompt("p1"));
     // Delivered from inside a runtime, as the launcher would.
@@ -166,12 +166,12 @@ async fn the_in_process_sink_applies_a_fact_and_answers_its_redelivery_duplicate
 
 /// A fact addressed to a domain the edge does not serve is refused, not reported as unavailable, so
 /// it is not retried.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_domain_the_edge_does_not_serve_is_refused_not_unavailable() {
     let (_, edge) = world().await;
-    let sink = EdgeSink::new(edge);
+    let sink = EdgeSink::on(edge, tokio::runtime::Handle::current());
     let mut book = book_of(&prompt("p1"));
-    book.cover.as_mut().unwrap().domain = "nosuch".to_string();
+    book.cover.as_mut().unwrap().aggregate = "nosuch".to_string();
     assert!(matches!(
         sink.deliver(book, None, Duration::from_secs(5)),
         Delivery::Refused { .. }
@@ -181,10 +181,10 @@ async fn a_domain_the_edge_does_not_serve_is_refused_not_unavailable() {
 /// A capture fact addressed to a session the store has no record of is answered "no such session"
 /// and never applied, as the daemon's listener answers it, while a live session's fact is applied
 /// as ever (s4-Q14, H3 follow-up).
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_fact_to_a_session_with_no_record_is_no_such_session() {
     let (_, edge) = world().await;
-    let sink = EdgeSink::new(edge);
+    let sink = EdgeSink::on(edge, tokio::runtime::Handle::current());
     let nobody = Uuid::from_bytes(*uuid::Uuid::from_u128(7).as_bytes());
     let book = observe(&prompt("p1"))[0].book(
         &nobody,
@@ -201,20 +201,20 @@ async fn a_fact_to_a_session_with_no_record_is_no_such_session() {
     );
 }
 
-/// A fact that loses every optimistic-concurrency race is parked instead of failing or being
-/// dropped.
-#[tokio::test]
-async fn a_fact_that_loses_every_race_is_parked() {
+/// A fact that loses every optimistic-concurrency race is left unsettled, for its sender to hold
+/// and resend: never dead-lettered, never dropped.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fact_that_loses_every_race_is_left_unsettled() {
     let (store, edge) = world().await;
     store.fail(std::iter::repeat_n(
         Fault::Conflict,
         crate::core_link::RACE_RUNS.get() as usize,
     ));
-    let sink = EdgeSink::new(edge);
-    assert_eq!(
+    let sink = EdgeSink::on(edge, tokio::runtime::Handle::current());
+    assert!(matches!(
         sink.deliver(book_of(&prompt("p1")), None, Duration::from_secs(5)),
-        Delivery::Parked
-    );
+        Delivery::Unavailable { .. }
+    ));
 }
 
 /// An edge that never answers.
@@ -236,6 +236,13 @@ impl Edge for Silent {
         std::future::pending().await
     }
 
+    async fn record(
+        &self,
+        _: angzarr_embedded::v1::ReferenceBook,
+    ) -> Result<Answered, Failure<Rejected>> {
+        std::future::pending().await
+    }
+
     async fn events(&self, _: &Cover, _: u64) -> Result<Vec<EventPage>, StoreError> {
         Ok(Vec::new())
     }
@@ -247,15 +254,75 @@ impl Edge for Silent {
 
 /// A sink whose edge never answers gives up at its deadline with a timeout and does not wait for
 /// the answer.
-#[test]
-fn an_edge_that_never_answers_is_timed_out_at_the_deadline() {
-    let sink = EdgeSink::new(Arc::new(Silent));
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_edge_that_never_answers_is_timed_out_at_the_deadline() {
+    let sink = EdgeSink::on(Arc::new(Silent), tokio::runtime::Handle::current());
     let started = std::time::Instant::now();
     assert_eq!(
         sink.deliver(book_of(&prompt("p1")), None, Duration::from_millis(100)),
         Delivery::TimedOut
     );
     assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+/// An edge that notes the runtime it was served on, then never answers.
+struct Noting(std::sync::Mutex<Vec<tokio::runtime::Id>>);
+
+impl Edge for Noting {
+    async fn serve(
+        &self,
+        _: angzarr_embedded::v1::CommandBook,
+        _: Arrival,
+    ) -> Result<Answered, Unserved> {
+        std::future::pending().await
+    }
+
+    async fn handle(
+        &self,
+        _: angzarr_embedded::v1::CommandBook,
+    ) -> Result<Answered, Failure<Rejected>> {
+        std::future::pending().await
+    }
+
+    async fn record(
+        &self,
+        _: angzarr_embedded::v1::ReferenceBook,
+    ) -> Result<Answered, Failure<Rejected>> {
+        self.0
+            .lock()
+            .unwrap()
+            .push(tokio::runtime::Handle::current().id());
+        std::future::pending().await
+    }
+
+    async fn events(&self, _: &Cover, _: u64) -> Result<Vec<EventPage>, StoreError> {
+        Ok(Vec::new())
+    }
+
+    async fn head(&self, _: &Cover) -> Result<u64, StoreError> {
+        Ok(0)
+    }
+}
+
+/// A sink made `on` a runtime serves every delivery on that runtime, not on one built and dropped
+/// per delivery: the edge's store keeps its connections on the runtime that made them, and loses
+/// them (angzarr-store-sqlite-connection-lost) when it ends.
+#[test]
+fn a_sink_on_a_runtime_serves_every_delivery_on_it() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let edge = Arc::new(Noting(std::sync::Mutex::new(Vec::new())));
+    let sink = EdgeSink::on(Arc::clone(&edge), runtime.handle().clone());
+    for _ in 0..2 {
+        assert_eq!(
+            sink.deliver(book_of(&prompt("p1")), None, Duration::from_millis(50)),
+            Delivery::TimedOut
+        );
+    }
+    assert_eq!(*edge.0.lock().unwrap(), vec![runtime.handle().id(); 2]);
 }
 
 /// The sink of a hook process that has no listener answers unavailable, naming the missing
@@ -306,11 +373,11 @@ fn batch() -> HookEvent {
 /// A hook records each of its observations on the session its environment names, and the engine
 /// firing the same hook again records each only once; no session directory exists, since a hook's
 /// session comes from its run's environment (ruling 87).
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_hook_records_its_observations_on_the_session_its_harp_names() {
     let (_, edge) = world().await;
     let recording = HookRecording::new(
-        EdgeSink::new(Arc::clone(&edge)),
+        EdgeSink::on(Arc::clone(&edge), tokio::runtime::Handle::current()),
         RunIds::from_environment(Some(SESSION), Some("1")),
     );
     let before = pages(&edge).await.len();
@@ -380,8 +447,8 @@ fn an_answer_without_an_event_or_an_observable_one_records_nothing() {
 
 const A_BEARER: &str = "r.0a1b2c3d-0000-4000-8000-000000000001.abababababababababababababababababababababababababababababababab"; // gitleaks:allow
 
-fn a_book() -> angzarr_embedded::v1::CommandBook {
-    angzarr_embedded::v1::CommandBook::default()
+fn a_book() -> angzarr_embedded::v1::ReferenceBook {
+    angzarr_embedded::v1::ReferenceBook::default()
 }
 
 /// A certificate value in the form the run puts in the environment (a DER
@@ -629,7 +696,23 @@ async fn a_held_command_is_delivered_to_the_daemon_its_discovery_names() {
         OWN,
         "projects/amber-quiet-heron/sessions/brisk-copper-moth",
         "cmd:1",
-        &book_of(&prompt("c1")),
+        &angzarr_embedded::v1::CommandBook::command_of(
+            angzarr_embedded::v1::Cover {
+                aggregate: trust::TRUST_DOMAIN.to_string(),
+                root: Some(angzarr_embedded::v1::Uuid::from_bytes([9; 16])),
+                edition: None,
+            },
+            &trust::TrustCommand::from(trust::GrantTrust {
+                name: "p".to_string(),
+                project_id: "id".to_string(),
+                etag: "e".to_string(),
+                current_etag: "e".to_string(),
+                actor: trust::Actor {
+                    user: "u".to_string(),
+                },
+            }),
+        )
+        .with_id(angzarr_embedded::v1::Uuid::from_bytes([7; 16])),
         None,
     );
     let deliver = |discovery: run_ports::Discovery| {
@@ -658,6 +741,7 @@ const OLDER: &str = "v0.1.0-bbbbbbb";
 /// first delivery (another hook of the session, forcing their race).
 struct Reaching {
     daemon: Option<(String, Arc<TheEdge>)>,
+    runtime: Option<tokio::runtime::Handle>,
     waits: std::sync::Mutex<Vec<Duration>>,
     during: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
@@ -666,6 +750,7 @@ impl Reaching {
     fn none() -> Reaching {
         Reaching {
             daemon: None,
+            runtime: None,
             waits: std::sync::Mutex::new(Vec::new()),
             during: std::sync::Mutex::new(None),
         }
@@ -674,6 +759,7 @@ impl Reaching {
     fn daemon(stamp: &str, edge: &Arc<TheEdge>) -> Reaching {
         Reaching {
             daemon: Some((stamp.to_string(), Arc::clone(edge))),
+            runtime: Some(tokio::runtime::Handle::current()),
             ..Reaching::none()
         }
     }
@@ -688,7 +774,7 @@ struct Racing {
 impl FactSink for Racing {
     fn deliver(
         &self,
-        book: angzarr_embedded::v1::CommandBook,
+        book: angzarr_embedded::v1::ReferenceBook,
         offer: Option<&daemon_proto::Packages>,
         within: Duration,
     ) -> Delivery {
@@ -712,10 +798,11 @@ impl HookReach for Reaching {
     fn reach(&self, wait: Duration) -> Option<(String, Racing)> {
         self.waits.lock().unwrap().push(wait);
         let (stamp, edge) = self.daemon.as_ref()?;
+        let runtime = self.runtime.clone()?;
         Some((
             stamp.clone(),
             Racing {
-                sink: EdgeSink::new(Arc::clone(edge)),
+                sink: EdgeSink::on(Arc::clone(edge), runtime),
                 during: std::sync::Mutex::new(self.during.lock().unwrap().take()),
             },
         ))
@@ -798,7 +885,12 @@ fn external_ids_of(pages: Vec<EventPage>) -> Vec<String> {
         .iter()
         .filter_map(|page| match page.meta.as_ref()?.causation.as_ref()? {
             angzarr_embedded::v1::event_meta::Causation::Fact(fact) => {
-                Some(fact.origin.as_ref()?.external_id.clone())
+                match fact.provenance.as_ref()? {
+                    angzarr_embedded::v1::fact_cause::Provenance::External(origin) => {
+                        Some(origin.external_id.clone())
+                    }
+                    _ => None,
+                }
             }
             _ => None,
         })
@@ -808,7 +900,7 @@ fn external_ids_of(pages: Vec<EventPage>) -> Vec<String> {
 /// A SessionStart's bind of the engine's conversation reaches the daemon as every capture fact
 /// does, and the session is bound to it, none written in the hook's own process (owner 2026-11-15,
 /// H-Q9).
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_session_starts_bind_is_delivered_to_the_daemon_and_binds_the_session() {
     let (_, edge) = world().await;
     let start = HookEvent {
@@ -833,7 +925,7 @@ async fn a_session_starts_bind_is_delivered_to_the_daemon_and_binds_the_session(
 
 /// A hook whose daemon is older than it holds its facts, delivers nothing, and says each is held,
 /// naming both versions (H-Q1).
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_hook_newer_than_its_daemon_holds_its_facts_and_says_so() {
     let (_, edge) = world().await;
     let held = spool();
@@ -902,7 +994,7 @@ fn a_hooks_spawn_wait_is_what_its_bound_leaves() {
 
 /// An up-to-date hook delivers its session's hold first, in held order, then its own fact, and the
 /// hold is gone (H-Q5 revised).
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_up_to_date_hook_delivers_what_its_session_holds_then_its_own() {
     let (_, edge) = world().await;
     let held = spool();
@@ -1102,7 +1194,11 @@ async fn a_session_another_process_minted_a_moment_ago_is_seen_by_the_listener()
         recorded.iter().any(|page| matches!(
             page.meta.as_ref().and_then(|m| m.causation.as_ref()),
             Some(angzarr_embedded::v1::event_meta::Causation::Fact(fact))
-                if fact.origin.as_ref().is_some_and(|o| o.external_id.ends_with(":p1"))
+                if matches!(
+                    fact.provenance.as_ref(),
+                    Some(angzarr_embedded::v1::fact_cause::Provenance::External(o))
+                        if o.external_id.ends_with(":p1")
+                )
         )),
         "the prompt is recorded on the daemon's store"
     );

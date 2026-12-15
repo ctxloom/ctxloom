@@ -13,7 +13,7 @@ import "io/angzarr/v1/options.proto";
 message DummyState {
   option (io.angzarr.v1.component) = {
     component_name: "dummy"
-    aggregate: {domain: "dummy"}
+    aggregate: {aggregate: "dummy"}
   };
 
   // Absent until one was set.
@@ -42,12 +42,14 @@ message Close {
 
 message DeadlineSet {
   option (io.angzarr.v1.event) = {component: "io.angzarr.scheduler.fixture.v1.DummyState"};
+  option (io.angzarr.v1.event) = {component: "io.angzarr.scheduler.fixture.policies.v1.ArmsDeadlinePolicy"};
 
   google.protobuf.Timestamp deadline = 1;
 }
 
 message DummyClosed {
   option (io.angzarr.v1.event) = {component: "io.angzarr.scheduler.fixture.v1.DummyState"};
+  option (io.angzarr.v1.event) = {component: "io.angzarr.scheduler.fixture.policies.v1.ArmsDeadlinePolicy"};
 }
 
 // The dummy's own event for a deadline that passed while it was still open.
@@ -55,4 +57,17 @@ message DeadlinePassed {
   option (io.angzarr.v1.event) = {component: "io.angzarr.scheduler.fixture.v1.DummyState"};
 
   google.protobuf.Timestamp at = 1;
+}
+
+// The scheduler's alarm is reached, delivered to the dummy by the wiring
+// crate's fixture-delivery policy; re-checked against the dummy's own
+// arming, recorded as `DeadlinePassed` only if it still matches.
+message RecordDeadlineAlarmReached {
+  option (io.angzarr.v1.fact) = {
+    component: "io.angzarr.scheduler.fixture.v1.DummyState"
+    emits: ["io.angzarr.scheduler.fixture.v1.DeadlinePassed"]
+  };
+
+  string alarm_id = 1; // As armed
+  google.protobuf.Timestamp at = 2; // The instant armed, not the clock's reading when it fired
 }

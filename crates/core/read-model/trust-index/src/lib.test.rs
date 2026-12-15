@@ -2,7 +2,7 @@
 //! listed only while it is trusted, and answered as its resource.
 
 use angzarr_embedded::angzarr_proto::v1::EventMeta;
-use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
 use angzarr_embedded::testing::block_on_ready as ready;
 use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage};
 use angzarr_embedded::{Payload, ProjectorHandler, Timestamp};
@@ -40,7 +40,7 @@ fn on(harp: &str, domain: &str, first: u64, events: Vec<TrustEvent>) -> EventBoo
     let pages: Vec<EventPage> = (first..)
         .zip(events)
         .map(|(sequence, event)| EventPage {
-            sequence,
+            sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
             body: Some(event_page::Body::Event(event.to_any())),
             meta: Some(EventMeta {
                 recorded_at: Some(Timestamp {
@@ -51,17 +51,18 @@ fn on(harp: &str, domain: &str, first: u64, events: Vec<TrustEvent>) -> EventBoo
             }),
         })
         .collect();
-    let next = pages.last().map_or(0, |p| p.sequence + 1);
+    let next = pages
+        .last()
+        .map_or(0, |p| p.sequence.map_or(0, |at| at.sequence) + 1);
     EventBook {
         cover: Some(Cover {
-            domain: domain.to_string(),
+            aggregate: domain.to_string(),
             root: Some(trust_root(&name(harp))),
             edition: None,
         }),
         pages,
-        next_sequence: next,
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(next)),
         snapshot: None,
-        ..Default::default()
     }
 }
 
@@ -163,7 +164,7 @@ fn a_tombstone_closes_the_stream() {
     again
         .pages
         .push(angzarr_embedded::angzarr_ports::tombstone::page(1));
-    again.next_sequence = 2;
+    again.next_sequence = Some(angzarr_embedded::v1::Sequence::at(2));
     index.project(&again).unwrap();
     assert_eq!(index.named(&name("amber")), None);
 }
@@ -206,7 +207,7 @@ fn the_projection_is_the_streams_trust_as_its_resource() {
         view.type_url,
         <daemon_proto::v1::Trust as prost::Name>::type_url()
     );
-    let trust = daemon_proto::v1::Trust::decode(view.value.as_slice()).unwrap();
+    let trust = daemon_proto::v1::Trust::decode(view.value.as_ref()).unwrap();
     assert_eq!(trust.name, name("amber"));
     assert!(trust.trusted);
     assert_eq!(trust.actor, "alice");
@@ -222,7 +223,7 @@ fn a_stream_it_holds_nothing_of_has_no_view() {
     use held_projection::Model as _;
     let index = TrustIndex::new();
     let cover = Cover {
-        domain: TRUST_DOMAIN.to_string(),
+        aggregate: TRUST_DOMAIN.to_string(),
         root: Some(trust_root(&name("amber"))),
         edition: None,
     };

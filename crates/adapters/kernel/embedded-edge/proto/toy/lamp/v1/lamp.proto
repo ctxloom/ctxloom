@@ -1,0 +1,38 @@
+// A lamp: the tiny aggregate embedded-edge's tests run through a real App, so
+// the crate links no ctxloom domain. Switching on a lit lamp records nothing.
+syntax = "proto3";
+package toy.lamp.v1;
+import "io/angzarr/v1/options.proto";
+
+message LampState {
+  option (io.angzarr.v1.component) = {
+    component_name: "lamp"
+    aggregate: {aggregate: "lamp"}
+  };
+}
+
+message SwitchOn {
+  option (io.angzarr.v1.command) = {
+    component: "toy.lamp.v1.LampState"
+    emits: "toy.lamp.v1.SwitchedOn"
+  };
+}
+
+message SwitchOff {
+  option (io.angzarr.v1.command) = {
+    component: "toy.lamp.v1.LampState"
+    emits: "toy.lamp.v1.SwitchedOff"
+  };
+}
+
+message SwitchedOn {
+  option (io.angzarr.v1.event) = {component: "toy.lamp.v1.LampState"};
+  option (io.angzarr.v1.event) = {component: "toy.lamp.v1.Broken"};
+}
+
+message SwitchedOff {
+  option (io.angzarr.v1.event) = {component: "toy.lamp.v1.LampState"};
+}
+
+// What an upcaster answers for a recorded SwitchedOn in the upcast tests.
+message Lit {}

@@ -5,36 +5,35 @@
 //! A target's own policy arms and cancels alarms on it with commands
 //! ([`ArmAlarm`], [`CancelAlarm`]); a clock loop sends the private fact
 //! [`RecordAlarmDue`] under the deterministic id [`alarm_external_id`]; the
-//! scheduler records [`AlarmFired`]; and a per-domain delivery policy
-//! ([`delivery!`]) hands the target [`RecordAlarmReached`], a fact it re-checks
-//! against its own arming.
+//! scheduler records [`AlarmFired`]; and a delivery policy of the wiring crate
+//! (`ctxloom-policies`, one per consumer) hands the target a fact of its own, which it
+//! re-checks against its own arming.
 //!
 //! Nothing here knows an application: the crate lifts into angzarr (core; embedded the first user)
 //! as it is (scheduler.plan.md section 8).
 
 #[allow(dead_code)]
-mod generated {
+pub mod domain {
     include!(concat!(
         env!("OUT_DIR"),
         "/io.angzarr.scheduler.v1.domain.rs"
     ));
 }
+include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
+include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
+/// The generated registration reads each component's first implementation at
+/// `crate::default_<component>::Default<Component>`.
+mod default_scheduler {
+    pub use crate::SchedulerAggregate as DefaultScheduler;
+}
+include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 mod aggregate;
-mod delivery;
-mod reached;
 mod refusal;
 mod rejection;
 mod state;
 
-/// The scheduler aggregate's commands, one variant per command type.
-pub type SchedulerCommand = SchedulerStateCommand;
-/// The scheduler aggregate's events, one variant per event type.
-pub type SchedulerEvent = SchedulerStateEvent;
-
 pub use aggregate::SchedulerAggregate;
-pub use delivery::delivered;
-pub use generated::*;
-pub use reached::RecordAlarmReached;
+pub use domain::*;
 pub use refusal::NotOurs;
 #[cfg(any(test, feature = "test-support"))]
 pub use rejection::diagnostic_samples;
@@ -55,7 +54,7 @@ pub fn stream_text(stream: &Stream) -> String {
 pub fn cover_text(cover: &Cover) -> String {
     let root = cover.root.as_ref().map(|r| r.value.as_ref());
     text_of(
-        &cover.domain,
+        &cover.aggregate,
         root.unwrap_or_default(),
         cover.edition.as_deref(),
     )
@@ -107,16 +106,6 @@ pub fn alarm_external_id(target: &Stream, alarm_id: &str, at: &Timestamp) -> Str
         stream_text(target),
         rfc3339_nanos(at)
     )
-}
-
-/// What [`delivery!`] expands to, named through this crate so the invoking
-/// crate depends on none of it directly.
-#[doc(hidden)]
-pub mod __private {
-    pub use angzarr_embedded::markup::{CommandTarget, Commands, Policy, PolicyContext, TypeName};
-    pub use angzarr_embedded::Any;
-    pub use coded_diagnostic::Report;
-    pub use scheduler_proto::v1::AlarmFired;
 }
 
 #[cfg(test)]

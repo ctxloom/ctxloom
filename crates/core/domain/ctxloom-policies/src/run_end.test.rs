@@ -1,13 +1,15 @@
 //! The run-end policy end to end over one in-memory store: a run's end is
 //! told to its session as the end of that incarnation.
 
-use crate::message_turn::tests::{fact_book, run_cover, session_cover, session_text, World};
+use crate::message_turn::tests::{
+    bare_registry, fact_book, run_cover, session_cover, session_text, World,
+};
 use angzarr_embedded::testing::block_on_ready as ready;
 use angzarr_embedded::v1::event_page;
 use angzarr_embedded::CommandBookExt as _;
-use angzarr_embedded::{Payload, Registry, StreamRef};
+use angzarr_embedded::{Payload, StreamRef};
 use runs::{RecordLaunchFailed, RecordRunExited, RequestStop, RunCommand};
-use sessions::{SessionAggregate, SessionEvent, SessionState};
+use sessions::{SessionEvent, SessionState};
 
 /// The events on the session stream, in order.
 fn session_events(world: &World) -> Vec<SessionEvent> {
@@ -59,12 +61,7 @@ fn ends(world: &World) -> Vec<(u32, String)> {
 /// it was when it crashed before the policy ran.
 fn world_without_the_policy() -> World {
     let mut world = World::new();
-    let mut bare = Registry::new();
-    bare.aggregate::<SessionAggregate>(SessionAggregate::default)
-        .unwrap()
-        .aggregate::<runs::RunAggregate>(runs::RunAggregate::default)
-        .unwrap();
-    world.registry = bare;
+    world.registry = bare_registry();
     world
 }
 
@@ -107,7 +104,7 @@ fn test_a_failed_launch_ends_the_incarnation_launch_failed() {
     let mut world = World::new();
     world.mint(None);
     world.enqueue_run();
-    world.handle_run(fact_book(
+    world.record_run(fact_book(
         run_cover(1),
         RecordLaunchFailed {
             deterministic: false,
@@ -149,7 +146,7 @@ fn test_an_unbound_childs_unfinished_task_is_pending_again_once() {
             session: session_text(),
         }),
     ));
-    world.handle_run(fact_book(
+    world.record_run(fact_book(
         run_cover(1),
         runs::RecordRunnerLost {
             unfinished: Vec::new(),
@@ -169,7 +166,7 @@ fn test_a_lost_incarnation_end_is_recorded_when_the_policies_resume() {
     let mut world = world_without_the_policy();
     world.mint(None);
     world.enqueue_run();
-    world.handle_run(fact_book(
+    world.record_run(fact_book(
         run_cover(1),
         RecordRunExited {
             code: 0,
@@ -181,12 +178,7 @@ fn test_a_lost_incarnation_end_is_recorded_when_the_policies_resume() {
     assert_eq!(ends(&world), [], "the end was lost");
     assert_eq!(session_state(&world).open_incarnation, Some(1), "the wedge");
 
-    let mut registry = Registry::new();
-    registry
-        .aggregate::<SessionAggregate>(SessionAggregate::default)
-        .unwrap()
-        .aggregate::<runs::RunAggregate>(runs::RunAggregate::default)
-        .unwrap();
+    let mut registry = bare_registry();
     crate::register(&mut registry);
     world.registry = registry;
     resume(&mut world);

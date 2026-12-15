@@ -12,13 +12,8 @@
 //!
 //! - [`Lease`], the folded claim: its holder, its time and the instant its
 //!   take was recorded plus its time.
-//! - [`DeliverToRuns`], the scheduler's delivery policy for the runs
-//!   (`scheduler::delivery!`): an alarm an earlier store armed for a lease
-//!   still reaches its run, which ends nothing.
 
 use angzarr_embedded::Timestamp;
-
-use crate::RunAggregate;
 
 /// What the holder of a lease a daemon holds is named with (`daemon:<pid>`).
 pub const DAEMON_HOLDERS: &str = "daemon:";
@@ -28,6 +23,10 @@ pub const LOST_TURN: &str = "its host was lost while the turn was in flight";
 
 /// The detail of the `RunEnded` a lapsed lease records.
 pub const LEASE_EXPIRED: &str = "lease expired";
+
+/// What the id of a lease alarm an earlier store armed begins with: the run holds no lease
+/// alarm now, but the scheduler may still fire one, and the run settles it as nothing.
+pub const LEASE_ALARM_PREFIX: &str = "run-lease:";
 
 /// The folded lease of a run: none until one was taken, none after it was
 /// released.
@@ -64,8 +63,6 @@ impl Lease {
             .max_by_key(|at| (at.seconds, at.nanos))
     }
 }
-
-scheduler::delivery!(DeliverToRuns, RunAggregate);
 
 #[cfg(test)]
 #[path = "lease.test.rs"]

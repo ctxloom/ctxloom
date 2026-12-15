@@ -4,14 +4,18 @@
 //! `internal/core/sessions` (release/0.7): each test names the Go test or
 //! condition it ports, or says it is design.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a test kernel or store of its own"
+)]
+
 use std::collections::BTreeMap;
 
 use angzarr_embedded::markup::DomainMessage;
-use angzarr_embedded::testing::{Harness, Samples};
-use angzarr_embedded::v1::{
-    command_page, CommandBook, CommandPage, Cover, EventPage, Fact, FactOrigin, Uuid,
-};
-use angzarr_embedded::{Any, Failure, Payload, Registry, Timestamp};
+use angzarr_embedded::testing::{block_on_ready, Harness, Samples};
+use angzarr_embedded::v1::{Cover, EventPage, FactOrigin, ReferenceBook, Uuid};
+use angzarr_embedded::ReferenceBookExt;
+use angzarr_embedded::{Answer, Handled, Kernel, OnRetryable, Payload, Registry, Timestamp};
 use coded_diagnostic::{Arg, Diagnostic};
 
 use crate::{
@@ -57,7 +61,7 @@ fn at(seconds: i64) -> Timestamp {
 
 fn cover() -> Cover {
     Cover {
-        domain: SESSION_DOMAIN.to_string(),
+        aggregate: SESSION_DOMAIN.to_string(),
         root: Some(Uuid::from_bytes([7; 16])),
         edition: None,
     }
@@ -67,17 +71,22 @@ fn cover() -> Cover {
 /// angzarr-embedded's test support: the kernel over an in-memory store, each
 /// command one second after the last (from second 101).
 pub(crate) struct Session {
-    harness: Harness<SessionAggregate>,
+    harness: Harness<Adapter>,
+    /// The one clock the stream's commands and facts are sampled from, in order: the
+    /// harness is handed it before each of its steps.
+    clock: Samples,
 }
+
+/// The session aggregate as the kernel runs it: its generated adapter.
+pub(crate) type Adapter = crate::adapters::Session<SessionAggregate>;
 
 impl Session {
     pub(crate) fn new() -> Session {
         let mut registry = Registry::new();
-        registry
-            .aggregate::<SessionAggregate>(SessionAggregate::default)
-            .unwrap();
+        crate::register_session(&mut registry, SessionAggregate::default).unwrap();
         Session {
             harness: Harness::new(registry, cover()).with_samples(Samples::starting_at(100)),
+            clock: Samples::starting_at(100),
         }
     }
 
@@ -104,11 +113,50 @@ impl Session {
         &mut self,
         command: impl Into<SessionCommand>,
     ) -> Result<Vec<SessionEvent>, Said> {
-        match self.harness.when(command).result() {
-            Ok(events) => Ok(events),
-            Err(Failure::Rejected(rejected)) => Err(said(&refused(&rejected))),
-            Err(other) => panic!("not a rejection: {other:?}"),
+        let before = self.harness.pages().len();
+        match self.step(|harness| harness.when(command).handled().map_err(Box::new)) {
+            Ok(Answer::Accepted(Handled::Applied(_))) => Ok(self.events_since(before)),
+            Ok(Answer::Refused(rejected)) => Err(said(&refused(&rejected))),
+            other => panic!("not a rejection: {other:?}"),
         }
+    }
+
+    /// One step of the harness on the shared clock: it samples the clock's next instant,
+    /// as a fact recorded between two commands does.
+    fn step<R>(&mut self, step: impl FnOnce(&mut Harness<Adapter>) -> R) -> R {
+        let idle = Harness::new(Registry::new(), cover());
+        let harness = std::mem::replace(&mut self.harness, idle);
+        self.harness = harness.with_samples(self.clock.clone());
+        let done = step(&mut self.harness);
+        self.clock.next_sample();
+        done
+    }
+
+    /// The events of the pages stored after the first `before`.
+    fn events_since(&self, before: usize) -> Vec<SessionEvent> {
+        self.harness.pages()[before..]
+            .iter()
+            .map(|page| SessionEvent::from_any(event_any(page)).unwrap())
+            .collect()
+    }
+
+    /// `book` recorded through the kernel at the next fact sample.
+    fn record(&mut self, book: ReferenceBook) -> Handled {
+        self.try_record(book).expect("a fact is never refused")
+    }
+
+    /// [`Session::record`], the kernel's failure as it came.
+    fn try_record(
+        &mut self,
+        book: ReferenceBook,
+    ) -> Result<Handled, Box<angzarr_embedded::Failure<std::convert::Infallible>>> {
+        let sampled = self.clock.next_sample();
+        let kernel = Kernel::new(self.harness.registry()).on_retryable(OnRetryable {
+            max_retries: 0,
+            ..OnRetryable::default()
+        });
+        block_on_ready(kernel.record::<Adapter, _>(self.harness.store(), book, &sampled))
+            .map_err(Box::new)
     }
 
     /// Record a bind as the hook delivers it: the fact book `bind_book` builds,
@@ -117,13 +165,8 @@ impl Session {
     pub(crate) fn bound(&mut self, bind: BindEngineSession) -> Result<Vec<SessionEvent>, Said> {
         let book = crate::bind_book(cover(), &bind);
         // A repeat of the same id is answered DUPLICATE: nothing new recorded.
-        match self
-            .harness
-            .when_book(book)
-            .handled()
-            .expect("a fact is never refused")
-        {
-            angzarr_embedded::Handled::Applied(recorded) => Ok(recorded
+        match self.record(book) {
+            Handled::Applied(recorded) => Ok(recorded
                 .books()
                 .iter()
                 .filter(|book| book.cover.as_ref() == Some(&cover()))
@@ -142,28 +185,10 @@ impl Session {
         fact: impl DomainMessage,
         external_id: &str,
     ) -> Vec<SessionEvent> {
-        let book = CommandBook {
-            cover: Some(cover()),
-            page: Some(CommandPage {
-                body: Some(command_page::Body::Fact(Fact {
-                    payload: Some(Any::from_msg(&fact.to_wire()).unwrap()),
-                    origin: Some(FactOrigin {
-                        external_id: external_id.to_string(),
-                        description: String::new(),
-                    }),
-                })),
-
-                ..CommandPage::default()
-            }),
-        };
+        let book = crate::fact_book(cover(), &fact, external_id);
         // A redelivery is answered DUPLICATE: nothing new recorded.
-        match self
-            .harness
-            .when_book(book)
-            .handled()
-            .expect("a fact is never refused")
-        {
-            angzarr_embedded::Handled::Applied(recorded) => recorded
+        match self.record(book) {
+            Handled::Applied(recorded) => recorded
                 .books()
                 .iter()
                 .filter(|book| book.cover.as_ref() == Some(&cover()))
@@ -182,8 +207,8 @@ impl Session {
         key: &str,
     ) -> Result<Option<Vec<SessionEvent>>, Said> {
         let book = crate::keyed_book(cover(), command, key);
-        match self.harness.when_book(book).handled() {
-            Ok(angzarr_embedded::Handled::Applied(recorded)) => Ok(Some(
+        match self.step(|harness| harness.when_book(book).handled().map_err(Box::new)) {
+            Ok(Answer::Accepted(Handled::Applied(recorded))) => Ok(Some(
                 recorded
                     .books()
                     .iter()
@@ -192,9 +217,9 @@ impl Session {
                     .map(|page| SessionEvent::from_any(event_any(page)).unwrap())
                     .collect(),
             )),
-            Ok(angzarr_embedded::Handled::Duplicate(..)) => Ok(None),
-            Err(Failure::Rejected(rejected)) => Err(said(&refused(&rejected))),
-            Err(other) => panic!("not a rejection: {other:?}"),
+            Ok(Answer::Accepted(Handled::Duplicate(..))) => Ok(None),
+            Ok(Answer::Refused(rejected)) => Err(said(&refused(&rejected))),
+            other => panic!("not a rejection: {other:?}"),
         }
     }
 
@@ -223,17 +248,19 @@ impl Session {
 
     /// The aggregate, replayed from the store as the next process would.
     pub(crate) fn aggregate(&self) -> SessionAggregate {
-        self.harness.state()
+        self.harness.state().0
     }
 
     /// The harness: its store and stream, for what a test reads of them.
-    pub(crate) fn harness(&self) -> &Harness<SessionAggregate> {
+    pub(crate) fn harness(&self) -> &Harness<Adapter> {
         &self.harness
     }
 
     /// The stream holds `events` already (stored before: a retired event).
     pub(crate) fn given<const N: usize>(&mut self, events: [SessionEvent; N]) {
-        self.harness.given(events);
+        self.step(|harness| {
+            harness.given(events);
+        });
     }
 }
 
@@ -497,7 +524,14 @@ fn a_bind_fact_carries_its_external_id_and_a_repeat_is_a_duplicate() {
         .last()
         .and_then(|page| page.meta.clone())
         .and_then(|meta| match meta.causation {
-            Some(angzarr_embedded::v1::event_meta::Causation::Fact(cause)) => cause.origin,
+            Some(angzarr_embedded::v1::event_meta::Causation::Fact(cause)) => {
+                match cause.provenance {
+                    Some(angzarr_embedded::v1::fact_cause::Provenance::External(origin)) => {
+                        Some(origin)
+                    }
+                    _ => None,
+                }
+            }
             _ => None,
         })
         .expect("the event records its fact origin");
@@ -506,8 +540,8 @@ fn a_bind_fact_carries_its_external_id_and_a_repeat_is_a_duplicate() {
         "bind:07070707-0707-0707-0707-070707070707:uuid-1"
     );
     let again = crate::bind_book(cover(), &bind("uuid-1", "/t1"));
-    let handled = session.harness.when_book(again).handled().unwrap();
-    assert!(matches!(handled, angzarr_embedded::Handled::Duplicate(..)));
+    let handled = session.record(again);
+    assert!(matches!(handled, Handled::Duplicate(..)));
 }
 
 /// NEW-DESIGN (same ruling): a bind that names no native id is keyed by its
@@ -515,8 +549,8 @@ fn a_bind_fact_carries_its_external_id_and_a_repeat_is_a_duplicate() {
 #[test]
 fn a_transcript_only_bind_is_identified_by_its_transcript() {
     let book = |path: &str| crate::bind_book(cover(), &bind("", path));
-    let id = |b: angzarr_embedded::v1::CommandBook| match b.page.unwrap().body.unwrap() {
-        angzarr_embedded::v1::command_page::Body::Fact(fact) => fact.origin.unwrap().external_id,
+    let id = |b: ReferenceBook| match b.page.unwrap().provenance.unwrap() {
+        angzarr_embedded::v1::fact_page::Provenance::External(origin) => origin.external_id,
         other => panic!("not a fact: {other:?}"),
     };
     assert_eq!(
@@ -1008,27 +1042,22 @@ fn the_session_takes_no_inbox_message() {
     ] {
         let mut session = Session::minted();
         let before = session.pages().len();
-        let book = CommandBook {
-            cover: Some(cover()),
-            page: Some(CommandPage {
-                body: Some(command_page::Body::Fact(Fact {
-                    payload: Some(Any {
-                        type_url: Any::from_msg(&SetKept { kept: true }.to_wire())
-                            .unwrap()
-                            .type_url
-                            .replace("SetKept", kind),
-                        value: Vec::new(),
-                    }),
-                    origin: Some(FactOrigin {
-                        external_id: format!("{kind}:m1"),
-                        description: String::new(),
-                    }),
-                })),
-                ..CommandPage::default()
-            }),
-        };
+        let book = ReferenceBook::fact(
+            cover(),
+            angzarr_embedded::Any {
+                type_url: angzarr_embedded::Any::from_msg(&SetKept { kept: true }.to_wire())
+                    .unwrap()
+                    .type_url
+                    .replace("SetKept", kind),
+                value: Default::default(),
+            },
+            FactOrigin {
+                external_id: format!("{kind}:m1"),
+                description: String::new(),
+            },
+        );
         assert!(
-            session.harness.when_book(book).handled().is_err(),
+            session.try_record(book).is_err(),
             "{kind} is no message of the session's"
         );
         assert_eq!(session.pages().len(), before, "{kind} recorded nothing");

@@ -1,12 +1,9 @@
 //! The distill-run aggregate on angzarr-embedded's markup: a fact in, the
 //! change recorded once.
 
-use angzarr_embedded::markup::{
-    pack_message, Bug, Context, FactEmit, PageContext, Report, Snapshots,
-};
-use angzarr_embedded_macros::{aggregate, applies, handles_fact};
+use angzarr_embedded::markup::{Context, PageContext, Report};
 
-use crate::{DistillEvent, DistillHanded, RecordDistillHanded};
+use crate::{Bug, DistillHanded, RecordDistillHanded, RecordDistillHandedEmits};
 
 #[derive(Clone, Debug, Default)]
 pub struct DistillRunAggregate {
@@ -20,38 +17,33 @@ impl DistillRunAggregate {
     }
 }
 
-/// Snapshots the folded flag as its anchor, which holds all of it.
-impl Snapshots for DistillRunAggregate {
-    type Anchor = crate::generated::DistillRunState;
+impl crate::domain::DistillRun for DistillRunAggregate {
+    /// The launch is about to be made: recorded once, then nothing (a fact is
+    /// never refused).
+    fn record_distill_handed(
+        &self,
+        _fact: &RecordDistillHanded,
+        _ctx: &Context,
+    ) -> Result<RecordDistillHandedEmits, Bug> {
+        Ok((!self.handed)
+            .then_some(DistillHanded {})
+            .map_or_else(RecordDistillHandedEmits::none, Into::into))
+    }
 
-    fn snapshot(&self) -> Option<Self::Anchor> {
-        Some(crate::generated::DistillRunState {
+    fn apply_distill_handed(state: &mut Self, _event: &DistillHanded, _page: &PageContext<'_>) {
+        state.handed = true;
+    }
+
+    /// Snapshots the folded flag as its anchor, which holds all of it.
+    fn snapshot(&self) -> Option<crate::domain::DistillRunState> {
+        Some(crate::domain::DistillRunState {
             handed: self.handed,
         })
     }
 
-    fn restore(&mut self, anchor: Self::Anchor) -> Result<(), Report> {
+    fn restore(&mut self, anchor: crate::domain::DistillRunState) -> Result<(), Report> {
         self.handed = anchor.handed;
         Ok(())
-    }
-}
-
-#[aggregate(domain = "distill-run", command = crate::DistillRunStateCommand, event = DistillEvent)]
-impl DistillRunAggregate {
-    /// The launch is about to be made: recorded once, then nothing (a fact is
-    /// never refused).
-    #[handles_fact(RecordDistillHanded)]
-    fn handed_fact(&self, fact: RecordDistillHanded, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
-        let _ = (fact, ctx);
-        Ok(FactEmit::of(
-            (!self.handed).then(|| pack_message(&DistillHanded {})),
-        ))
-    }
-
-    #[applies(DistillHanded)]
-    fn distill_handed(&mut self, event: DistillHanded, page: &PageContext) {
-        let _ = (event, page);
-        self.handed = true;
     }
 }
 

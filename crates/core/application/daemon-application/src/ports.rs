@@ -277,7 +277,7 @@ pub trait StartHolds: Send + Sync {
 pub struct HoldFlushed {
     /// How many held records it delivered (applied, or a duplicate).
     pub delivered: usize,
-    /// How many it set aside (finally refused or parked, or no fact of the
+    /// How many it set aside (finally refused, or no fact of the
     /// hold's session): never delivered again.
     pub set_aside: usize,
     /// Why something stayed in the hold (a record of a newer ctxloom, a

@@ -2,14 +2,13 @@ use super::*;
 
 /// Each infrastructure error and the status it travels with, as the gRPC
 /// spec names it: the table this root exists to hold once.
-fn table() -> [(Infrastructure, Code, Option<&'static str>); 14] {
+fn table() -> [(Infrastructure, Code, Option<&'static str>); 13] {
     [
         (
             Infrastructure::SessionUnknown,
             Code::NotFound,
             Some(NO_SUCH_SESSION),
         ),
-        (Infrastructure::Parked, Code::Internal, Some(DEAD_LETTERED)),
         (Infrastructure::Conflict, Code::Aborted, None),
         (Infrastructure::Failed, Code::Internal, None),
         (Infrastructure::Malformed, Code::InvalidArgument, None),
@@ -79,25 +78,6 @@ fn test_a_keyed_error_reads_back_from_any_of_the_keys_it_is_given() {
             Some(Infrastructure::SessionUnknown)
         );
     }
-    let internal = Code::Internal.number();
-    for keys in [[DEAD_LETTERED, "x"], ["x", DEAD_LETTERED]] {
-        assert_eq!(
-            Infrastructure::read(internal, &keys),
-            Some(Infrastructure::Parked)
-        );
-    }
-}
-
-/// The dead-letter key means a parked fact only under the internal status;
-/// under another status it names no infrastructure error.
-#[test]
-fn test_a_dead_letter_key_is_parked_only_under_internal() {
-    // Under another status the key is no dead letter: not found with it is no
-    // infrastructure error this root names.
-    assert_eq!(
-        Infrastructure::read(Code::NotFound.number(), &[DEAD_LETTERED]),
-        None
-    );
 }
 
 /// The no-such-session key decides under any status except deadline-exceeded,

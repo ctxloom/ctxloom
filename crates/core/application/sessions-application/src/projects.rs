@@ -31,7 +31,7 @@ pub struct ProjectHarp {
 /// `project_id`'s project stream, rooted on the id (it mints the name).
 fn project_cover(project_id: &str) -> Cover {
     Cover {
-        domain: PROJECTS_DOMAIN.to_string(),
+        aggregate: PROJECTS_DOMAIN.to_string(),
         root: Some(project_id_root(project_id)),
         edition: None,
     }
@@ -104,7 +104,7 @@ pub async fn name_with<K: Dispatch>(
             project_id: project_id.to_string(),
         };
         let cover = Cover {
-            domain: PROJECT_NAMES_DOMAIN.to_string(),
+            aggregate: PROJECT_NAMES_DOMAIN.to_string(),
             root: Some(name.root()),
             edition: None,
         };

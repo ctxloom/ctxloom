@@ -13,6 +13,9 @@ coded-diagnostic.workspace = true
 hex.workspace = true
 tokio.workspace = true
 
+[build-dependencies]
+angzarr-build.workspace = true
+
 [dev-dependencies]
 angzarr-embedded = { workspace = true, features = ["test-support"] }
 mutants.workspace = true

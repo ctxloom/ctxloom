@@ -391,7 +391,7 @@ fn refused<T: daemon_proto::Refusal>(message: &T) -> Called {
     let refusal = daemon_api_contract::ApiRefusal::of(message);
     Called::Refused {
         code: refusal.code,
-        refusal: refusal.refusal,
+        refusal: refusal.refusal.into(),
     }
 }
 

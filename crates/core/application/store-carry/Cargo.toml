@@ -1,0 +1,22 @@
+[package]
+name = "store-carry"
+version = "0.1.0"
+description = "The store carry's rewrite: an old store's exported records retyped to the frozen v0 names the upcasters read, a pure function over JSON"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+coded-diagnostic.workspace = true
+# The enums' names and numbers, as the current build holds them: the frozen v0 messages carry
+# these fields as plain numbers.
+sessions-proto.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# `diagnostic_samples`, for other crates' catalog tests.
+test-support = []

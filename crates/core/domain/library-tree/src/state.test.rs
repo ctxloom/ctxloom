@@ -331,11 +331,13 @@ fn presence_is_known_only_of_what_an_event_named() {
 fn a_cause_is_a_facts_external_id_or_a_commands_id() {
     let fact = EventMeta {
         causation: Some(Causation::Fact(FactCause {
-            command_id: None,
-            origin: Some(FactOrigin {
-                external_id: "obs:x".to_string(),
-                description: String::new(),
-            }),
+            fact_id: None,
+            provenance: Some(angzarr_embedded::v1::fact_cause::Provenance::External(
+                FactOrigin {
+                    external_id: "obs:x".to_string(),
+                    description: String::new(),
+                },
+            )),
         })),
         ..EventMeta::default()
     };
@@ -344,6 +346,7 @@ fn a_cause_is_a_facts_external_id_or_a_commands_id() {
     let command = EventMeta {
         causation: Some(Causation::Command(CommandCause {
             command_id: Some(Uuid::from_bytes(*id.as_bytes())),
+            ..CommandCause::default()
         })),
         ..EventMeta::default()
     };

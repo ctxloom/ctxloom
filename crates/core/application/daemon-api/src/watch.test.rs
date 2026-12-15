@@ -23,7 +23,7 @@ async fn on_session<M: angzarr_embedded::markup::DomainMessage>(
 ) {
     let root = sessions::SessionName::parse(NAME).unwrap().root();
     let cover = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(root),
         edition: None,
     };
@@ -265,7 +265,7 @@ async fn test_a_book_the_kernel_folded_is_visible_to_the_very_next_read() {
     let name = "projects/calm-quiet-heron/sessions/amber-swift-owl";
     let root = sessions::SessionName::parse(name).unwrap().root();
     let cover = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(root),
         edition: None,
     };

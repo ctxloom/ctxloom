@@ -36,7 +36,7 @@ impl Identity {
     /// The caller's own run stream.
     pub fn run_cover(&self) -> Cover {
         Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(self.run.clone()),
             edition: None,
         }
@@ -45,7 +45,7 @@ impl Identity {
     /// The caller's own session stream.
     pub fn session_cover(&self) -> Cover {
         Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(self.session.clone()),
             edition: None,
         }

@@ -12,15 +12,15 @@
 use std::sync::Arc;
 
 use angzarr_embedded::markup::TypedRefusal;
-use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Cover, Fact, FactOrigin};
-use angzarr_embedded::{Any, CommandBookExt, Failure, Rejected};
+use angzarr_embedded::v1::{CommandBook, Cover, FactOrigin, ReferenceBook};
+use angzarr_embedded::{Any, CommandBookExt, Failure, ReferenceBookExt, Rejected};
 use run_ports::{Edge, Token, TokenSource};
 use station::{StationCredentialKind, StationKind, StationRejection};
 use station_index::StationIndexes;
 
 fn cover_of(site: &str) -> Cover {
     Cover {
-        domain: station::STATION_DOMAIN.to_string(),
+        aggregate: station::STATION_DOMAIN.to_string(),
         root: Some(station::station_root(site)),
         edition: None,
     }
@@ -31,20 +31,15 @@ pub(crate) fn fact_book(
     site: &str,
     fact: impl angzarr_embedded::markup::DomainMessage,
     key: String,
-) -> CommandBook {
-    CommandBook {
-        cover: Some(cover_of(site)),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(Any::from_msg(&fact.to_wire()).expect("a wire message encodes")),
-                origin: Some(FactOrigin {
-                    external_id: key,
-                    description: String::new(),
-                }),
-            })),
-            ..CommandPage::default()
-        }),
-    }
+) -> ReferenceBook {
+    ReferenceBook::fact(
+        cover_of(site),
+        Any::from_msg(&fact.to_wire()).expect("a wire message encodes"),
+        FactOrigin {
+            external_id: key,
+            description: String::new(),
+        },
+    )
 }
 
 /// What a station presents to attach: the site, the bootstrap it was launched
@@ -97,7 +92,7 @@ impl<E: Edge> StationAttach<E> {
         let attach_key = self.keys.mint();
         let digest = attach_key.digest().as_bytes().to_vec();
         self.edge
-            .handle(fact_book(
+            .record(fact_book(
                 site,
                 station::RecordStationCredential {
                     site: site.to_string(),
@@ -184,7 +179,7 @@ impl<E: Edge, H: StationHosts> LaunchStation<E, H> {
         let bootstrap = self.keys.mint();
         let digest = bootstrap.digest().as_bytes().to_vec();
         self.edge
-            .handle(fact_book(
+            .record(fact_book(
                 site,
                 station::RecordStationCredential {
                     site: site.to_string(),

@@ -27,6 +27,7 @@ syntax = "proto3";
 // and a runner's attach is its run's own.
 package ctxloom.station.v1;
 
+import "ctxloom/options/v1/options.proto";
 import "io/angzarr/v1/options.proto";
 
 // What the site is. Evidence on the attach, carried to the `station-index`;
@@ -51,7 +52,7 @@ enum StationCredentialKind {
 message StationState {
   option (io.angzarr.v1.component) = {
     component_name: "station"
-    aggregate: {domain: "station"}
+    aggregate: {aggregate: "station"}
   };
 
   // The site's id, as the first command named it.
@@ -163,6 +164,7 @@ message ReportRelease {
 
 message StationAttached {
   option (io.angzarr.v1.event) = {component: "ctxloom.station.v1.StationState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.StationIndex"};
 
   string site = 1;
   StationKind kind = 4;
@@ -174,6 +176,7 @@ message StationAttached {
 
 message StationReleased {
   option (io.angzarr.v1.event) = {component: "ctxloom.station.v1.StationState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.StationIndex"};
 
   string site = 1;
   // Was `uint32 epoch = 2`.
@@ -184,6 +187,7 @@ message StationReleased {
 // The attach key no longer admits its station.
 message StationCredentialRevoked {
   option (io.angzarr.v1.event) = {component: "ctxloom.station.v1.StationState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.StationIndex"};
 
   string site = 1;
   // Was `uint32 epoch = 2`.
@@ -193,6 +197,7 @@ message StationCredentialRevoked {
 
 message StationCredentialIssued {
   option (io.angzarr.v1.event) = {component: "ctxloom.station.v1.StationState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.StationIndex"};
 
   string site = 1;
   // Was `uint32 epoch = 2` (the epoch the credential was for).
@@ -204,6 +209,7 @@ message StationCredentialIssued {
 
 message StationRetired {
   option (io.angzarr.v1.event) = {component: "ctxloom.station.v1.StationState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.StationIndex"};
 
   string site = 1;
 }
@@ -214,12 +220,12 @@ message StationRetired {
 
 // The proof is not the digest of an unspent bootstrap.
 message BootstrapInvalid {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 }
 
 // The site is retired: nothing attaches to it again.
 message SiteRetired {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string site = 1;
 }

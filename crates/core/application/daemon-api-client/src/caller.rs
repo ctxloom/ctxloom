@@ -223,7 +223,7 @@ fn closed_refusal(target: &SessionName) -> Called {
     );
     Called::Refused {
         code: refusal.code,
-        refusal: refusal.refusal,
+        refusal: refusal.refusal.into(),
     }
 }
 
@@ -663,7 +663,7 @@ impl<D: Daemons> Caller<D> {
         match angzarr_embedded::Any::from_msg(&named) {
             Ok(refusal) => Called::Refused {
                 code: *code,
-                refusal,
+                refusal: refusal.into(),
             },
             Err(_) => called,
         }
@@ -685,7 +685,7 @@ impl<D: Daemons> Caller<D> {
         key: &str,
     ) -> angzarr_embedded::v1::CommandBook {
         let cover = angzarr_embedded::v1::Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(target.root()),
             edition: None,
         };

@@ -114,7 +114,7 @@ impl DaemonApi for Fake {
             true => vec![Projection {
                 projector: TRUST_INDEX.to_string(),
                 projection: Some(
-                    prost_types::Any::from_msg(&v1::Trust {
+                    angzarr_embedded::Any::from_msg(&v1::Trust {
                         name: NAME.to_string(),
                         trusted: true,
                         ..v1::Trust::default()
@@ -188,11 +188,9 @@ fn user(
 }
 
 fn command_of<T: Message + Default>(book: &CommandBook) -> T {
-    match book.page.as_ref().and_then(|p| p.body.as_ref()) {
-        Some(angzarr_embedded::v1::command_page::Body::Command(command)) => {
-            T::decode(command.payload.as_ref().unwrap().value.as_slice()).unwrap()
-        }
-        other => panic!("no command: {other:?}"),
+    match book.page.as_ref() {
+        Some(command) => T::decode(command.payload.as_ref().unwrap().value.as_ref()).unwrap(),
+        None => panic!("no command"),
     }
 }
 
@@ -215,7 +213,7 @@ async fn a_grant_names_the_previews_etag_and_the_one_read_just_before_it() {
     );
     let book = &seen.books[0];
     let cover = book.cover.as_ref().unwrap();
-    assert_eq!(cover.domain, trust::TRUST_DOMAIN);
+    assert_eq!(cover.aggregate, trust::TRUST_DOMAIN);
     assert_eq!(cover.root, Some(trust::trust_root(NAME)));
     let grant: trust_proto::v1::GrantTrust = command_of(book);
     assert_eq!(grant.name, NAME);
@@ -302,7 +300,7 @@ fn a_stale_plan_a_client_is_answered_reads_as_the_trust_domains_rejection() {
     );
     let called = Called::Refused {
         code: refusal.code,
-        refusal: refusal.refusal,
+        refusal: refusal.refusal.into(),
     };
     let error = CallError::from(called);
     assert!(

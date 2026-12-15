@@ -7,20 +7,16 @@
 
 use std::future::Future;
 
-use angzarr_embedded::v1::CommandBook;
 use angzarr_embedded::{Answered, Failure, Rejected};
 use library_tree::TreeName;
 
 use crate::Observations;
-use run_ports::Edge;
+use run_ports::{Book, Edge};
 
 /// What the write pipeline needs of the library record.
 pub trait Recording: Send + Sync {
     /// `book`, a command or a fact of the library domain, sent.
-    fn send(
-        &self,
-        book: CommandBook,
-    ) -> impl Future<Output = Result<Answered, Failure<Rejected>>> + Send;
+    fn send(&self, book: Book) -> impl Future<Output = Result<Answered, Failure<Rejected>>> + Send;
 
     /// The intent recorded under `request_id`, in any tree.
     fn known(&self, request_id: &str) -> Option<library_checkout::Known>;
@@ -33,10 +29,7 @@ pub trait Recording: Send + Sync {
 }
 
 impl<E: Edge + 'static> Recording for Observations<E> {
-    fn send(
-        &self,
-        book: CommandBook,
-    ) -> impl Future<Output = Result<Answered, Failure<Rejected>>> + Send {
+    fn send(&self, book: Book) -> impl Future<Output = Result<Answered, Failure<Rejected>>> + Send {
         Observations::send(self, book)
     }
 

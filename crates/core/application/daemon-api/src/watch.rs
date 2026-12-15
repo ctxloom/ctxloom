@@ -168,7 +168,7 @@ impl<E: Edge + 'static> Drop for Recorded<E> {
         // the daemon's exit waits for it, so the store closes with it done.
         let held = self.holders.hold();
         runtime.spawn(async move {
-            let _ = edge.handle(book).await;
+            let _ = edge.record(book).await;
             drop(edge);
             drop(held);
         });
@@ -214,7 +214,7 @@ impl<E: Edge + 'static> Api<E> {
         let watcher = format!("mcp:{}", uuid::Uuid::now_v7());
         self.parts
             .edge
-            .handle(
+            .record(
                 sessions::watch_opened_book(&session, &watcher)
                     .map_err(ApiError::stream_id_invalid)?,
             )

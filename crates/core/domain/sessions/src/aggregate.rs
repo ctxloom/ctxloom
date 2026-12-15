@@ -14,59 +14,10 @@
 //! - snapshots: the folded session is offered as its anchor with every answer,
 //!   so a long stream loads from its last snapshot.
 
-use angzarr_embedded::markup::{
-    pack_message, Bug, Context, DomainMessage, Emit, FactEmit, Failed, PageContext, Refuses,
-    Report, Snapshots,
-};
-use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
-use scheduler::RecordAlarmReached;
+use angzarr_embedded::markup::{Context, DomainMessage, Failed, PageContext, Report};
 
 use crate::refusal::refuse;
-use crate::{
-    adopted, end_recorded, engine_bound, kept_changed, lifeline, live, record, retitle_requested,
-    session_minted, title_failed, title_set, title_suggested, AdoptRotations, BindEngineSession,
-    EndRecorded, EngineMismatch, EngineSessionBound, HarpInvalid, IncarnationEnded,
-    IncarnationOwed, KeptChanged, MessagesRequeued, MintChild, MintSession, NoNativeSession,
-    NoRunToRestart, NoSession, RecordEnd, RecordIncarnationEnded, RecordTitleFailed,
-    RehostBudgetSpent, RehostSession, RequestRestart, RequestRetitle, RestartOwed, ResumeSession,
-    RetitleRequested, SessionAdopted, SessionCommand, SessionEvent, SessionExists,
-    SessionIsDestroyed, SessionMinted, SessionRejection, SessionRunning, SessionState,
-    SessionUnknown, SetKept, SetSessionTitle, StopOrdered, SuggestTitle, TitleFailed, TitleSet,
-    WorkspaceMismatch,
-};
-use crate::{
-    daemon, AdmitInternalChild, AgentLaunched, ChildAdmissionRecorded, ChildAdmitted, ChildEnded,
-    ChildForgotten, ChildLaunchFailed, ChildOutputUnplaced, ChildTargetMissing, ClearChild,
-    ClearHanded, ClearRequested, CloseSession, DelegationLimit, DeliveryUnsupported, EndChild,
-    ForgetChild, IsolationAxisInvalid, LaunchChild, LessContainedChild, MessageSent,
-    NoOpenIncarnation, NotOwner, OneShotHanded, OwnerIsClosed, RecordAgentLaunch,
-    RecordChildAdmission, RecordChildLaunchFailed, SendMessage, SessionClosed, SessionIsClosed,
-    SessionNotWakeable, UntrustedTarget,
-};
-use crate::{title_retry_due, TitleRetryDue};
-use crate::{
-    wake, DeliverMessages, DisarmWake, IssueWake, MessagesDelivered, WakeDisarmed, WakeIssued,
-    WakeOutstanding, WakeRedeemed,
-};
-use crate::{
-    ContentOwed, ContextRedelivered, RecordClearHanded, RecordContentChanged,
-    RecordContextRedelivered, RecordOneShotHanded, SessionEnded, SessionReopened,
-};
-
-use crate::{
-    KeepsSession, RecordRemovalStepDone, RemovalStepDone, RemoveSession, SessionKept, SessionLive,
-    SessionLockHeld, SessionRemovalIntended, WithinRetention,
-};
-
-use crate::{
-    OutboxDraining, OutboxFlushed, OutboxNoticeSaid, RecordOutboxDraining, RecordOutboxFlushed,
-    RecordOutboxNoticeSaid,
-};
-
-use crate::{
-    ClearRefused, ClearsDue, PendingHanded, RecordClearRefused, RecordRunTurnEnded,
-    RecordTurnRefused, RecordWatchClosed, RecordWatchOpened, TurnRefused, WatchClosed, WatchOpened,
-};
+use crate::*;
 
 /// The session aggregate: one session, folded from its stream.
 #[derive(Clone, Debug, Default)]
@@ -103,44 +54,20 @@ fn fold(session: &mut SessionState, event: SessionEvent, page: &PageContext) {
     let recorded_at = page.meta.and_then(|meta| meta.recorded_at);
     crate::apply(session, &event, recorded_at.unwrap_or_default());
 }
-/// Snapshots the folded state as its anchor, through the state's wire form:
-/// a state its anchor cannot hold (a required field not yet recorded) offers
-/// none, and the stream is replayed whole.
-impl Snapshots for SessionAggregate {
-    type Anchor = crate::generated::SessionState;
-
-    fn snapshot(&self) -> Option<Self::Anchor> {
-        <Self::Anchor as DomainMessage>::from_wire(self.session.clone().into()).ok()
-    }
-
-    fn restore(&mut self, anchor: Self::Anchor) -> Result<(), Report> {
-        let mut session =
-            SessionState::try_from(anchor.to_wire()).map_err(|error| Report::of(&error))?;
-        crate::upcast::snapshot(&mut session);
-        self.session = session;
-        Ok(())
-    }
-}
-
-// The domain is SESSION_DOMAIN, spelled as the markup takes it, a literal
-// (`aggregate.test.rs` holds them to each other).
-#[aggregate(domain = "sessions", command = SessionCommand, event = SessionEvent)]
 impl SessionAggregate {
     /// Create the session in the stream the caller addressed: refused on a
     /// stream with history, recorded at `ctx.recorded_at()`.
-    #[handles_cmd(MintSession, refuses(SessionExists, HarpInvalid))]
-    fn mint(
+    fn decide_mint_session(
         &self,
         cmd: MintSession,
         ctx: &Context,
-    ) -> Result<(SessionMinted, IncarnationOwed), Failed<Refuses<Self, MintSession>>> {
+    ) -> Result<(SessionMinted, IncarnationOwed), Failed<MintSessionRefuses>> {
         let _ = ctx;
         let taken = !self.session.harp.is_empty();
         let minted = session_minted(&self.session, taken, &cmd).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
-                Refuses<Self, MintSession>,
                 [SessionExists{harp} => SessionExists, HarpInvalid{harp, reason} => HarpInvalid]
             )
         })?;
@@ -148,314 +75,230 @@ impl SessionAggregate {
         // first incarnation in the same decision.
         Ok((minted, lifeline::first_owed(&cmd.runtime)))
     }
-
     /// Bind the engine's session and transcript: a FACT (owner ruling
     /// 2026-11-04, S5 review item 8), so it is never refused; records nothing
     /// when it changes nothing, or when the stream holds no live session.
-    #[handles_fact(BindEngineSession)]
-    fn bind(&self, fact: BindEngineSession, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+    fn decide_bind_engine_session(
+        &self,
+        fact: BindEngineSession,
+        ctx: &Context,
+    ) -> Result<Option<EngineSessionBound>, Bug> {
         let _ = ctx;
         record(engine_bound(&self.session, &fact).ok().flatten())
     }
-
     /// Mark or unmark the transcript kept; `None` when it changes nothing.
-    #[handles_cmd(SetKept, refuses(NoSession))]
-    fn set_kept(
+    fn decide_set_kept(
         &self,
         cmd: SetKept,
         ctx: &Context,
-    ) -> Result<Option<KeptChanged>, Failed<Refuses<Self, SetKept>>> {
+    ) -> Result<Option<KeptChanged>, Failed<NoSession>> {
         let _ = ctx;
         kept_changed(&self.session, &cmd).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
-                Refuses<Self, SetKept>,
                 [NoSession => NoSession]
             )
         })
     }
-
     /// Set the session's title (S55); `None` when it is the one held.
-    #[handles_cmd(SetSessionTitle, refuses(NoSession, NotOwner))]
-    fn set_title(
+    fn decide_set_session_title(
         &self,
         cmd: SetSessionTitle,
         ctx: &Context,
-    ) -> Result<Option<TitleSet>, Failed<Refuses<Self, SetSessionTitle>>> {
+    ) -> Result<Option<TitleSet>, Failed<SetSessionTitleRefuses>> {
         let _ = ctx;
         title_set(&self.session, &cmd).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
-                Refuses<Self, SetSessionTitle>,
                 [NoSession => NoSession, NotOwner{requester} => NotOwner]
             )
         })
     }
-
     /// Offer a generated title; `None` when a title was ever recorded or the
     /// suggestion is unusable.
-    #[handles_cmd(SuggestTitle, refuses(NoSession))]
-    fn suggest_title(
+    fn decide_suggest_title(
         &self,
         cmd: SuggestTitle,
         ctx: &Context,
-    ) -> Result<Option<TitleSet>, Failed<Refuses<Self, SuggestTitle>>> {
+    ) -> Result<Option<TitleSet>, Failed<NoSession>> {
         let _ = ctx;
         title_suggested(&self.session, &cmd).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
-                Refuses<Self, SuggestTitle>,
                 [NoSession => NoSession]
             )
         })
     }
-
     /// Ask for the title to be generated again; `None` when that request
     /// already stands.
-    #[handles_cmd(RequestRetitle, refuses(NoSession, NotOwner))]
-    fn request_retitle(
+    fn decide_request_retitle(
         &self,
         cmd: RequestRetitle,
         ctx: &Context,
-    ) -> Result<Option<RetitleRequested>, Failed<Refuses<Self, RequestRetitle>>> {
+    ) -> Result<Option<RetitleRequested>, Failed<RequestRetitleRefuses>> {
         let _ = ctx;
         retitle_requested(&self.session, &cmd).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
-                Refuses<Self, RequestRetitle>,
                 [NoSession => NoSession, NotOwner{requester} => NotOwner]
             )
         })
     }
-
-    #[applies(RetitleRequested)]
-    fn retitle_requested_applied(&mut self, event: RetitleRequested, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
     /// A titler could not be hosted or answered (a fact): held once for the
     /// attempt, so the session is not owed that title again.
-    #[handles_fact(RecordTitleFailed)]
-    fn record_title_failed(
+    fn decide_record_title_failed(
         &self,
         fact: RecordTitleFailed,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<TitleFailed>, Bug> {
         let _ = ctx;
         record(title_failed(&self.session, &fact))
     }
-
-    #[applies(TitleFailed)]
-    fn title_failed_applied(&mut self, event: TitleFailed, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    /// The scheduler says an alarm of this session is reached: re-checked
-    /// against the session's own failures, it records [`TitleRetryDue`] only
-    /// for the titler-retry alarm of the attempt now owed, at the instant it
-    /// was armed, while that failure is retryable and the session is live.
-    /// Anything else (another alarm, another instant, a later failure, a
-    /// needs-change one) records nothing.
-    #[handles_fact(RecordAlarmReached)]
-    fn alarm_reached(
-        &self,
-        fact: RecordAlarmReached,
-        ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
-        let root = ctx
-            .root()
-            .map(|root| root.value.to_vec())
-            .unwrap_or_default();
-        record(title_retry_due(&self.session, &root, &fact))
-    }
-
-    #[applies(TitleRetryDue)]
-    fn title_retry_due_applied(&mut self, event: TitleRetryDue, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
     /// Adopt rotations the lineage lacks; `None` when it lacks none.
-    #[handles_cmd(AdoptRotations, refuses(NoSession))]
-    fn adopt(
+    fn decide_adopt_rotations(
         &self,
         cmd: AdoptRotations,
         ctx: &Context,
-    ) -> Result<Option<SessionAdopted>, Failed<Refuses<Self, AdoptRotations>>> {
+    ) -> Result<Option<SessionAdopted>, Failed<NoSession>> {
         let _ = ctx;
         adopted(&self.session, &cmd).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
-                Refuses<Self, AdoptRotations>,
                 [NoSession => NoSession]
             )
         })
     }
-
     /// Record when the last run ended.
-    #[handles_cmd(RecordEnd, refuses(NoSession))]
-    fn record_end(
+    fn decide_record_end(
         &self,
         cmd: RecordEnd,
         ctx: &Context,
-    ) -> Result<EndRecorded, Failed<Refuses<Self, RecordEnd>>> {
+    ) -> Result<EndRecorded, Failed<NoSession>> {
         let _ = ctx;
         end_recorded(&self.session, &cmd).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
-                Refuses<Self, RecordEnd>,
                 [NoSession => NoSession]
             )
         })
     }
-
     /// Close the session: terminal (K1); nothing on one already closed.
-    #[handles_cmd(CloseSession, refuses(NoSession, NotOwner))]
-    fn close_session(
+    fn decide_close_session(
         &self,
         cmd: CloseSession,
         ctx: &Context,
-    ) -> Result<Option<SessionClosed>, Failed<Refuses<Self, CloseSession>>> {
+    ) -> Result<Option<SessionClosed>, Failed<CloseSessionRefuses>> {
         let _ = ctx;
         daemon::closed(&self.session, &cmd).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
-                Refuses<Self, CloseSession>,
                 [NoSession => NoSession, NotOwner{requester} => NotOwner]
             )
         })
     }
-
     /// Send the session a message (D12); a wake to a session with no run
     /// open owes the next incarnation in the same decision (M2).
-    #[handles_cmd(
-        SendMessage,
-        refuses(
-            NoSession,
-            SessionIsClosed,
-            NotOwner,
-            DeliveryUnsupported,
-            SessionNotWakeable
-        )
-    )]
-    fn send_message(
+    fn decide_send_message(
         &self,
         cmd: SendMessage,
         ctx: &Context,
-    ) -> Result<Emit<Self>, Failed<Refuses<Self, SendMessage>>> {
+    ) -> Result<SendMessageEmits<Self>, Failed<SendMessageRefuses>> {
         let _ = ctx;
         let sent = daemon::message_sent(&self.session, &cmd).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
-                Refuses<Self, SendMessage>,
                 [NoSession => NoSession, SessionClosed{harp} => SessionIsClosed, NotOwner{requester} => NotOwner, DeliveryUnsupported{delivery, engine, takes} => DeliveryUnsupported, NotWakeable{harp} => SessionNotWakeable]
             )
         })?;
         let Some((sent, owed)) = sent else {
-            return Ok(Emit::of(None::<MessageSent>));
+            return Ok(SendMessageEmits::none());
         };
-        let emit = Emit::of(sent);
+        let emit = SendMessageEmits::from(sent);
         Ok(match owed {
             // A run owed in the same decision takes what the session holds.
             Some(owed) => emit
-                .then(move |_: &Self, _: &Context| {
-                    Ok::<_, Failed<Refuses<Self, SendMessage>>>(owed)
-                })
+                .then(move |_: &Self, _: &Context| Ok::<_, Failed<SendMessageRefuses>>(owed))
                 .then(|me: &Self, _: &Context| {
-                    Ok::<_, Failed<Refuses<Self, SendMessage>>>(me.handed_now())
+                    Ok::<_, Failed<SendMessageRefuses>>(
+                        me.handed_now()
+                            .map_or_else(SendMessageEmits::none, Into::into),
+                    )
                 }),
             None => emit,
         })
     }
-
     /// Issue the terminal wake (one outstanding at a time).
-    #[handles_cmd(IssueWake, refuses(NoSession, SessionIsClosed, WakeOutstanding))]
-    fn issue_wake(
+    fn decide_issue_wake(
         &self,
         cmd: IssueWake,
         ctx: &Context,
-    ) -> Result<WakeIssued, Failed<Refuses<Self, IssueWake>>> {
+    ) -> Result<WakeIssued, Failed<IssueWakeRefuses>> {
         let _ = ctx;
         wake::wake_issued(&self.session, &cmd).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
-                Refuses<Self, IssueWake>,
                 [NoSession => NoSession, SessionClosed{harp} => SessionIsClosed, WakeOutstanding{nonce} => WakeOutstanding]
             )
         })
     }
-
     /// Disarm the outstanding wake; nothing for any other.
-    #[handles_cmd(DisarmWake, refuses(NoSession))]
-    fn disarm_wake(
+    fn decide_disarm_wake(
         &self,
         cmd: DisarmWake,
         ctx: &Context,
-    ) -> Result<Option<WakeDisarmed>, Failed<Refuses<Self, DisarmWake>>> {
+    ) -> Result<Option<WakeDisarmed>, Failed<NoSession>> {
         let _ = ctx;
         wake::wake_disarmed(&self.session, &cmd).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
-                Refuses<Self, DisarmWake>,
                 [NoSession => NoSession]
             )
         })
     }
-
     /// The messages a primary's hook delivered, and the wake its prompt
     /// redeemed.
-    #[handles_cmd(DeliverMessages, refuses(NoSession))]
-    fn deliver_messages(
+    fn decide_deliver_messages(
         &self,
         cmd: DeliverMessages,
         ctx: &Context,
-    ) -> Result<Emit<Self>, Failed<Refuses<Self, DeliverMessages>>> {
+    ) -> Result<DeliverMessagesEmits<Self>, Failed<NoSession>> {
         let _ = ctx;
         let (delivered, redeemed) = wake::delivered(&self.session, &cmd).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
-                Refuses<Self, DeliverMessages>,
                 [NoSession => NoSession]
             )
         })?;
-        Ok(Emit::of(delivered).then(move |_: &Self, _: &Context| {
-            Ok::<_, Failed<Refuses<Self, DeliverMessages>>>(redeemed)
-        }))
+        Ok(delivered
+            .map_or_else(DeliverMessagesEmits::none, Into::into)
+            .then(move |_: &Self, _: &Context| {
+                Ok::<_, Failed<NoSession>>(
+                    redeemed.map_or_else(DeliverMessagesEmits::none, Into::into),
+                )
+            }))
     }
-
     /// Remove the session (O2): judged on its evidence, then intended under
     /// the request id, its steps listed ([`crate::RemovalStep`]).
-    #[handles_cmd(
-        RemoveSession,
-        refuses(
-            NoSession,
-            SessionLive,
-            SessionKept,
-            WithinRetention,
-            KeepsSession,
-            SessionLockHeld
-        )
-    )]
-    fn remove(
+    fn decide_remove_session(
         &self,
         cmd: RemoveSession,
         ctx: &Context,
-    ) -> Result<Option<SessionRemovalIntended>, Failed<Refuses<Self, RemoveSession>>> {
+    ) -> Result<Option<SessionRemovalIntended>, Failed<RemoveSessionRefuses>> {
         crate::removal::decide(&self.session, cmd, ctx).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
-                Refuses<Self, RemoveSession>,
                 [
                     NoSession => NoSession,
                     SessionLive{harp, reason} => SessionLive,
@@ -467,75 +310,47 @@ impl SessionAggregate {
             )
         })
     }
-
     /// A removal's next step done: recorded for the open removal at that
     /// step, nothing otherwise (a redelivery, a step out of order).
-    #[handles_fact(RecordRemovalStepDone)]
-    fn removal_step(
+    fn decide_record_removal_step_done(
         &self,
         fact: RecordRemovalStepDone,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<RecordRemovalStepDoneEmits, Bug> {
         let _ = ctx;
-        Ok(FactEmit::of(
-            crate::removal::step_done(&self.session, fact)
-                .map(|done| angzarr_embedded::markup::pack_message(&done)),
-        ))
+        Ok(crate::removal::step_done(&self.session, fact)
+            .map_or_else(RecordRemovalStepDoneEmits::none, Into::into))
     }
-
-    #[applies(SessionRemovalIntended)]
-    fn removal_intended(&mut self, event: SessionRemovalIntended, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(RemovalStepDone)]
-    fn removal_step_done(&mut self, event: RemovalStepDone, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
     /// Ask the session to clear its conversation (M1).
-    #[handles_cmd(ClearChild, refuses(NoSession, SessionIsClosed, NotOwner))]
-    fn clear_child(
+    fn decide_clear_child(
         &self,
         cmd: ClearChild,
         ctx: &Context,
-    ) -> Result<Emit<Self>, Failed<Refuses<Self, ClearChild>>> {
+    ) -> Result<ClearChildEmits<Self>, Failed<ClearChildRefuses>> {
         let _ = ctx;
         let requested = daemon::clear_requested(&self.session, &cmd).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
-                Refuses<Self, ClearChild>,
                 [NoSession => NoSession, SessionClosed{harp} => SessionIsClosed, NotOwner{requester} => NotOwner]
             )
         })?;
         // A runner-hosted engine's clear is queued on its run by a policy.
-        Ok(Emit::of(requested).then(|me: &Self, _: &Context| {
-            Ok::<_, Failed<Refuses<Self, ClearChild>>>(me.clears_due_now())
-        }))
-    }
-
-    /// Launch a child of this session, its owner (K2).
-    #[handles_cmd(
-        LaunchChild,
-        refuses(
-            NoSession,
-            OwnerIsClosed,
-            NoOpenIncarnation,
-            DelegationLimit,
-            UntrustedTarget,
-            NotOwner,
-            ChildTargetMissing,
-            IsolationAxisInvalid,
-            LessContainedChild,
-            ChildOutputUnplaced
+        Ok(
+            ClearChildEmits::from(requested).then(|me: &Self, _: &Context| {
+                Ok::<_, Failed<ClearChildRefuses>>(
+                    me.clears_due_now()
+                        .map_or_else(ClearChildEmits::none, Into::into),
+                )
+            }),
         )
-    )]
-    fn launch_child(
+    }
+    /// Launch a child of this session, its owner (K2).
+    fn decide_launch_child(
         &self,
         cmd: LaunchChild,
         ctx: &Context,
-    ) -> Result<ChildAdmitted, Failed<Refuses<Self, LaunchChild>>> {
+    ) -> Result<ChildAdmitted, Failed<LaunchChildRefuses>> {
         let me = ctx
             .root()
             .and_then(|root| uuid::Uuid::from_slice(&root.value).ok())
@@ -545,22 +360,16 @@ impl SessionAggregate {
             refuse!(
                 SessionRejection,
                 rejection,
-                Refuses<Self, LaunchChild>,
                 [NoSession => NoSession, OwnerClosed{harp} => OwnerIsClosed, NoOpenIncarnation{harp} => NoOpenIncarnation, DelegationLimit{limit, open} => DelegationLimit, UntrustedTarget{root} => UntrustedTarget, NotOwner{requester} => NotOwner, ChildTargetMissing{field} => ChildTargetMissing, IsolationAxisInvalid{axis, value} => IsolationAxisInvalid, LessContainedChild{owner, child} => LessContainedChild, ChildOutputUnplaced{harp} => ChildOutputUnplaced]
             )
         })
     }
-
     /// Admit an internal child of this session: no open run, no count.
-    #[handles_cmd(
-        AdmitInternalChild,
-        refuses(NoSession, OwnerIsClosed, NotOwner, ChildTargetMissing)
-    )]
-    fn admit_internal_child(
+    fn decide_admit_internal_child(
         &self,
         cmd: AdmitInternalChild,
         ctx: &Context,
-    ) -> Result<ChildAdmitted, Failed<Refuses<Self, AdmitInternalChild>>> {
+    ) -> Result<ChildAdmitted, Failed<AdmitInternalChildRefuses>> {
         let me = ctx
             .root()
             .and_then(|root| uuid::Uuid::from_slice(&root.value).ok())
@@ -570,249 +379,188 @@ impl SessionAggregate {
             refuse!(
                 SessionRejection,
                 rejection,
-                Refuses<Self, AdmitInternalChild>,
                 [NoSession => NoSession, OwnerClosed{harp} => OwnerIsClosed, NotOwner{requester} => NotOwner, ChildTargetMissing{field} => ChildTargetMissing]
             )
         })
     }
-
     /// Mint the child this stream holds the launch and admission of; records
     /// nothing on a stream that holds neither (a name's claim answered by a
     /// session that is no child's).
-    #[handles_cmd(MintChild, refuses(SessionExists, HarpInvalid))]
-    fn mint_child(
+    fn decide_mint_child(
         &self,
         cmd: MintChild,
         ctx: &Context,
-    ) -> Result<Emit<Self>, Failed<Refuses<Self, MintChild>>> {
+    ) -> Result<MintChildEmits<Self>, Failed<MintChildRefuses>> {
         let _ = (cmd, ctx);
         let Some(mint) = daemon::child_minted(&self.session) else {
-            return Ok(Emit::of(Vec::<SessionMinted>::new()));
+            return Ok(MintChildEmits::none());
         };
         let taken = !self.session.harp.is_empty();
         let minted = session_minted(&self.session, taken, &mint).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
-                Refuses<Self, MintChild>,
                 [SessionExists{harp} => SessionExists, HarpInvalid{harp, reason} => HarpInvalid]
             )
         })?;
-        Ok(Emit::of((minted, lifeline::first_owed(&mint.runtime))))
+        Ok(MintChildEmits::from(minted).and(lifeline::first_owed(&mint.runtime)))
     }
-
     /// Resume the session (owner ruling 115): owe its next incarnation.
-    #[handles_cmd(
-        ResumeSession,
-        refuses(
-            SessionUnknown,
-            SessionIsDestroyed,
-            SessionRunning,
-            NoNativeSession,
-            EngineMismatch,
-            WorkspaceMismatch
-        )
-    )]
-    fn resume(
+    fn decide_resume_session(
         &self,
         cmd: ResumeSession,
         ctx: &Context,
-    ) -> Result<Emit<Self>, Failed<Refuses<Self, ResumeSession>>> {
+    ) -> Result<ResumeSessionEmits<Self>, Failed<ResumeSessionRefuses>> {
         let _ = ctx;
         let (reopened, owed) = lifeline::resumed(&self.session, &cmd).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
-                Refuses<Self, ResumeSession>,
                 [SessionUnknown{harp} => SessionUnknown, SessionDestroyed{harp} => SessionIsDestroyed, SessionRunning{harp} => SessionRunning, NoNativeSession{harp} => NoNativeSession, EngineMismatch{harp, engine, asked} => EngineMismatch, WorkspaceMismatch{harp, workspace, asked} => WorkspaceMismatch]
             )
         })?;
         let emit = match reopened {
-            Some(reopened) => Emit::of(reopened).then(move |_: &Self, _: &Context| {
-                Ok::<_, Failed<Refuses<Self, ResumeSession>>>(owed)
-            }),
-            None => Emit::of(owed),
+            Some(reopened) => ResumeSessionEmits::from(reopened)
+                .then(move |_: &Self, _: &Context| Ok::<_, Failed<ResumeSessionRefuses>>(owed)),
+            None => ResumeSessionEmits::from(owed),
         };
         Ok(emit.then(|me: &Self, _: &Context| {
-            Ok::<_, Failed<Refuses<Self, ResumeSession>>>(me.handed_now())
+            Ok::<_, Failed<ResumeSessionRefuses>>(
+                me.handed_now()
+                    .map_or_else(ResumeSessionEmits::none, Into::into),
+            )
         }))
     }
-
     /// Re-host a lost child (T19, s4-Q9): owe its next incarnation.
-    #[handles_cmd(
-        RehostSession,
-        refuses(
-            NoSession,
-            SessionIsClosed,
-            SessionRunning,
-            NoNativeSession,
-            RehostBudgetSpent
-        )
-    )]
-    fn rehost(
+    fn decide_rehost_session(
         &self,
         cmd: RehostSession,
         ctx: &Context,
-    ) -> Result<Emit<Self>, Failed<Refuses<Self, RehostSession>>> {
+    ) -> Result<RehostSessionEmits<Self>, Failed<RehostSessionRefuses>> {
         let _ = ctx;
         let owed = lifeline::rehosted(&self.session, &cmd).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
-                Refuses<Self, RehostSession>,
                 [NoSession => NoSession, SessionClosed{harp} => SessionIsClosed, SessionRunning{harp} => SessionRunning, NoNativeSession{harp} => NoNativeSession, RehostBudgetSpent{harp, limit, recent} => RehostBudgetSpent]
             )
         })?;
-        Ok(Emit::of(owed).then(|me: &Self, _: &Context| {
-            Ok::<_, Failed<Refuses<Self, RehostSession>>>(me.handed_now())
-        }))
+        Ok(
+            RehostSessionEmits::from(owed).then(|me: &Self, _: &Context| {
+                Ok::<_, Failed<RehostSessionRefuses>>(
+                    me.handed_now()
+                        .map_or_else(RehostSessionEmits::none, Into::into),
+                )
+            }),
+        )
     }
-
     /// Restart the session's engine with resume (step 10e Stage 2a): owe a
     /// restart of its open incarnation, once.
-    #[handles_cmd(
-        RequestRestart,
-        refuses(NoSession, SessionIsClosed, NoRunToRestart, NoNativeSession)
-    )]
-    fn request_restart(
+    fn decide_request_restart(
         &self,
         cmd: RequestRestart,
         ctx: &Context,
-    ) -> Result<Option<RestartOwed>, Failed<Refuses<Self, RequestRestart>>> {
+    ) -> Result<Option<RestartOwed>, Failed<RequestRestartRefuses>> {
         let _ = ctx;
         lifeline::restart_requested(&self.session, &cmd).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
-                Refuses<Self, RequestRestart>,
                 [NoSession => NoSession, SessionClosed{harp} => SessionIsClosed, NoRunToRestart{harp} => NoRunToRestart, NoNativeSession{harp} => NoNativeSession]
             )
         })
     }
-
     /// The owner's child ended; nothing for a child it does not hold.
-    #[handles_cmd(EndChild, refuses(NoSession))]
-    fn end_child(
+    fn decide_end_child(
         &self,
         cmd: EndChild,
         ctx: &Context,
-    ) -> Result<Option<ChildEnded>, Failed<Refuses<Self, EndChild>>> {
+    ) -> Result<Option<ChildEnded>, Failed<NoSession>> {
         let _ = ctx;
         daemon::child_ended(&self.session, &cmd).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
-                Refuses<Self, EndChild>,
                 [NoSession => NoSession]
             )
         })
     }
-
     /// The owner forgets its child, before the child's purge (M3).
-    #[handles_cmd(ForgetChild, refuses(NoSession))]
-    fn forget_child(
+    fn decide_forget_child(
         &self,
         cmd: ForgetChild,
         ctx: &Context,
-    ) -> Result<Option<ChildForgotten>, Failed<Refuses<Self, ForgetChild>>> {
+    ) -> Result<Option<ChildForgotten>, Failed<NoSession>> {
         let _ = ctx;
         daemon::child_forgotten(&self.session, &cmd).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
-                Refuses<Self, ForgetChild>,
                 [NoSession => NoSession]
             )
         })
     }
-
     /// The launch policy could not mint the child (a fact, K2's
     /// compensation).
-    #[handles_fact(RecordChildLaunchFailed)]
-    fn record_child_launch_failed(
+    fn decide_record_child_launch_failed(
         &self,
         fact: RecordChildLaunchFailed,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<ChildLaunchFailed>, Bug> {
         let _ = ctx;
         record(daemon::launch_failed(&self.session, &fact))
     }
-
     /// A run's end, told by the run application (a fact).
-    #[handles_fact(RecordIncarnationEnded)]
-    fn record_incarnation_ended(
+    fn decide_record_incarnation_ended(
         &self,
         fact: RecordIncarnationEnded,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<RecordIncarnationEndedEmits, Bug> {
         let _ = ctx;
         lifeline::ended(&self.session, &fact)
     }
-
     /// RecordOutboxDraining: a FACT (a flusher took a held batch), so never
     /// refused; recorded on a live session, nothing on a stream with none.
-    #[handles_fact(RecordOutboxDraining)]
-    fn outbox_draining(
+    fn decide_record_outbox_draining(
         &self,
         fact: RecordOutboxDraining,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<OutboxDraining>, Bug> {
         let _ = ctx;
         record(crate::outbox::draining(&self.session, fact))
     }
-
     /// RecordOutboxFlushed: a FACT (a flush settled), so never refused;
     /// recorded on a live session, nothing on a stream with none.
-    #[handles_fact(RecordOutboxFlushed)]
-    fn outbox_flushed(
+    fn decide_record_outbox_flushed(
         &self,
         fact: RecordOutboxFlushed,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<OutboxFlushed>, Bug> {
         let _ = ctx;
         record(crate::outbox::flushed(&self.session, fact))
     }
-
     /// RecordOutboxNoticeSaid: a FACT (the agent was handed the line that its
     /// outbox is clear), so never refused; recorded on a live session,
     /// nothing on a stream with none.
-    #[handles_fact(RecordOutboxNoticeSaid)]
-    fn outbox_notice_said(
+    fn decide_record_outbox_notice_said(
         &self,
         fact: RecordOutboxNoticeSaid,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<OutboxNoticeSaid>, Bug> {
         let _ = ctx;
         record(crate::outbox::notice_said(&self.session, fact))
     }
-
-    #[applies(OutboxNoticeSaid)]
-    fn applied_outboxnoticesaid(&mut self, event: OutboxNoticeSaid, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(OutboxDraining)]
-    fn applied_outboxdraining(&mut self, event: OutboxDraining, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(OutboxFlushed)]
-    fn applied_outboxflushed(&mut self, event: OutboxFlushed, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
     /// RecordConversationCleared: a FACT (the engine started a new
     /// conversation), so never refused; recorded as its event on a live
     /// session, nothing on a stream with none.
     /// RecordContextRedelivered (step 10c U13): the re-assembled context a
     /// live session's engine was handed, by size and digest; nothing on a
     /// stream with no session.
-    #[handles_fact(RecordContextRedelivered)]
-    fn context_redelivered(
+    fn decide_record_context_redelivered(
         &self,
         fact: RecordContextRedelivered,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<ContextRedelivered>, Bug> {
         let _ = ctx;
         record(live(&self.session).ok().map(|_| ContextRedelivered {
             bundles: fact.bundles,
@@ -823,114 +571,74 @@ impl SessionAggregate {
             files: fact.files,
         }))
     }
-
     /// A watch of the session was opened.
-    #[handles_fact(RecordWatchOpened)]
-    fn watch_opened_fact(
+    fn decide_record_watch_opened(
         &self,
         fact: RecordWatchOpened,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<WatchOpened>, Bug> {
         let _ = ctx;
         record(wake::watch_opened(&self.session, &fact))
     }
-
     /// A watch of the session ended.
-    #[handles_fact(RecordWatchClosed)]
-    fn watch_closed_fact(
+    fn decide_record_watch_closed(
         &self,
         fact: RecordWatchClosed,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<WatchClosed>, Bug> {
         let _ = ctx;
         record(wake::watch_closed(&self.session, &fact))
     }
-
     /// A run refused the turn a pending message was queued as.
-    #[handles_fact(RecordTurnRefused)]
-    fn turn_refused_fact(
+    fn decide_record_turn_refused(
         &self,
         fact: RecordTurnRefused,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<TurnRefused>, Bug> {
         let _ = ctx;
         record(wake::turn_refused(&self.session, &fact))
     }
-
-    #[applies(TurnRefused)]
-    fn applied_turnrefused(&mut self, event: TurnRefused, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
     /// A turn of the session's run ended: what it holds unhanded is handed to
     /// the open incarnation, unless a restart is owed (the restart's run takes
     /// it); nothing when nothing is held or no run is open.
-    #[handles_fact(RecordRunTurnEnded)]
-    fn run_turn_ended(
+    fn decide_record_run_turn_ended(
         &self,
         fact: RecordRunTurnEnded,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<RecordRunTurnEndedEmits, Bug> {
         let _ = (fact, ctx);
         // A clear owed goes first: nothing is handed past it (`wake::handed`).
         if live(&self.session).is_err() {
-            return record(None::<crate::PendingHanded>);
+            return Ok(RecordRunTurnEndedEmits::none());
         }
-        match self.clears_due_now() {
-            Some(due) => record(Some(due)),
-            None => record(self.handed_now()),
-        }
+        Ok(match self.clears_due_now() {
+            Some(due) => due.into(),
+            None => self
+                .handed_now()
+                .map_or_else(RecordRunTurnEndedEmits::none, Into::into),
+        })
     }
-
     /// The run refused to queue a clear: recorded, the next hand-over hands it
     /// again; recorded on a live session only.
-    #[handles_fact(RecordClearRefused)]
-    fn clear_refused(
+    fn decide_record_clear_refused(
         &self,
         fact: RecordClearRefused,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<ClearRefused>, Bug> {
         let _ = ctx;
         record(live(&self.session).ok().map(|_| ClearRefused {
             clear_id: fact.clear_id,
         }))
     }
-
-    #[applies(ClearsDue)]
-    fn applied_clearsdue(&mut self, event: ClearsDue, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(ClearRefused)]
-    fn applied_clearrefused(&mut self, event: ClearRefused, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(PendingHanded)]
-    fn applied_pendinghanded(&mut self, event: PendingHanded, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(WatchOpened)]
-    fn applied_watchopened(&mut self, event: WatchOpened, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(WatchClosed)]
-    fn applied_watchclosed(&mut self, event: WatchClosed, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
     /// RecordContentChanged: a library change told by content id, with the
     /// run's loadout as evidence; the session records what the ids owe it.
     /// Nothing on a stream with no live session, or with no loadout on the
     /// evidence.
-    #[handles_fact(RecordContentChanged)]
-    fn content_changed(
+    fn decide_record_content_changed(
         &self,
         fact: RecordContentChanged,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<ContentOwed>, Bug> {
         let _ = ctx;
         record(
             live(&self.session)
@@ -938,198 +646,76 @@ impl SessionAggregate {
                 .and_then(|_| crate::content::owed_by_content(&fact)),
         )
     }
-
-    #[applies(ContentOwed)]
-    fn applied_contentowed(&mut self, event: ContentOwed, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(SessionReopened)]
-    fn applied_sessionreopened(&mut self, event: SessionReopened, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(ContextRedelivered)]
-    fn applied_contextredelivered(&mut self, event: ContextRedelivered, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    // Equivalent: the capture events carry no aggregate state; projectors fold them
-    // (`crate::apply` has no arm that changes the state for them).
-    #[cfg_attr(test, mutants::skip)]
-    #[applies(SessionEnded)]
-    fn applied_sessionended(&mut self, event: SessionEnded, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(SessionMinted)]
-    fn session_minted(&mut self, event: SessionMinted, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(EngineSessionBound)]
-    fn engine_session_bound(&mut self, event: EngineSessionBound, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(KeptChanged)]
-    fn kept_changed(&mut self, event: KeptChanged, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(TitleSet)]
-    fn title_set(&mut self, event: TitleSet, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(SessionAdopted)]
-    fn session_adopted(&mut self, event: SessionAdopted, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(EndRecorded)]
-    fn end_recorded(&mut self, event: EndRecorded, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(IncarnationOwed)]
-    fn incarnation_owed(&mut self, event: IncarnationOwed, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(MessagesRequeued)]
-    fn messages_requeued(&mut self, event: MessagesRequeued, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(RestartOwed)]
-    fn restart_owed(&mut self, event: RestartOwed, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(IncarnationEnded)]
-    fn incarnation_ended(&mut self, event: IncarnationEnded, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    // Equivalent: retired (owner 2026-11-15), it folds to nothing
-    // (`crate::apply`'s arm for it changes nothing).
-    #[cfg_attr(test, mutants::skip)]
-    #[applies(StopOrdered)]
-    fn stop_ordered(&mut self, event: StopOrdered, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(SessionClosed)]
-    fn session_closed(&mut self, event: SessionClosed, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(MessageSent)]
-    fn message_sent(&mut self, event: MessageSent, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(ClearRequested)]
-    fn clear_requested(&mut self, event: ClearRequested, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
     /// RecordClearHanded: a FACT (the daemon is about to hand a clear to the
     /// engine), so never refused; recorded on a live session, nothing on a
     /// stream with none.
-    #[handles_fact(RecordClearHanded)]
-    fn clear_handed(&self, fact: RecordClearHanded, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
-        let _ = ctx;
+    fn decide_record_clear_handed(
+        &self,
+        fact: RecordClearHanded,
+        ctx: &Context,
+    ) -> Result<RecordClearHandedEmits, Bug> {
         let handed = live(&self.session).ok().map(|_| ClearHanded {
             clear_id: fact.clear_id,
         });
-        // The messages held behind the clear are handed once it is.
-        let events = handed.map(|handed| pack_message(&handed));
-        Ok(FactEmit::of(events).then(
-            |me: &Self, _: &angzarr_embedded::angzarr_router::domain::CommandContext| {
-                record(me.handed_now())
-            },
-        ))
+        let Some(handed) = handed else {
+            return Ok(RecordClearHandedEmits::none());
+        };
+        // The messages held behind the clear are handed once it is: judged on the session as
+        // it stands after the clear is folded (a clear owed holds the messages back).
+        let mut after = self.clone();
+        crate::apply(
+            &mut after.session,
+            &handed.clone().into(),
+            ctx.recorded_at(),
+        );
+        let pending = after
+            .handed_now()
+            .map_or_else(RecordClearHandedEmits::none, Into::into);
+        Ok(RecordClearHandedEmits::from(handed).and(pending))
     }
-
     // Equivalent: a clear handed is the read side's, as a clear asked is;
     // `crate::apply` changes no state for it.
     #[cfg_attr(test, mutants::skip)]
     /// RecordOneShotHanded: a FACT (the daemon is about to launch a titler),
     /// so never refused; recorded on a live session, nothing on a stream
     /// with none.
-    #[handles_fact(RecordOneShotHanded)]
-    fn one_shot_handed(
+    fn decide_record_one_shot_handed(
         &self,
         fact: RecordOneShotHanded,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<OneShotHanded>, Bug> {
         let _ = ctx;
         record(live(&self.session).ok().map(|_| OneShotHanded {
             retitle: fact.retitle,
             attempt: fact.attempt,
         }))
     }
-
-    // Equivalent: a launch handed is the read side's; `crate::apply` changes
-    // no state for it.
-    #[cfg_attr(test, mutants::skip)]
-    #[applies(OneShotHanded)]
-    fn one_shot_handed_applied(&mut self, event: OneShotHanded, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(ClearHanded)]
-    fn clear_handed_applied(&mut self, event: ClearHanded, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(WakeIssued)]
-    fn wake_issued(&mut self, event: WakeIssued, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(WakeDisarmed)]
-    fn wake_disarmed(&mut self, event: WakeDisarmed, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(WakeRedeemed)]
-    fn wake_redeemed(&mut self, event: WakeRedeemed, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
-    #[applies(MessagesDelivered)]
-    fn messages_delivered(&mut self, event: MessagesDelivered, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
-    }
-
     /// RecordAgentLaunch: a FACT (the description of a launch, on the launched
     /// session's own stream), never refused: it is recorded before the
     /// session's mint, and a resend is the same keyed fact.
-    #[handles_fact(RecordAgentLaunch)]
-    fn agent_launch(&self, fact: RecordAgentLaunch, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+    fn decide_record_agent_launch(
+        &self,
+        fact: RecordAgentLaunch,
+        ctx: &Context,
+    ) -> Result<Option<AgentLaunched>, Bug> {
         let _ = ctx;
         record(Some(AgentLaunched {
             launch: fact.launch,
         }))
     }
-
     /// RecordChildAdmission: a FACT (the owner's decision already happened),
     /// recorded on the child's own stream before its mint, once (the first
     /// is the owner's); never refused. An INTERNAL child takes no name claim,
     /// so its mint, from the launch recorded before, follows in the same
     /// decision.
-    #[handles_fact(RecordChildAdmission)]
-    fn child_admission(
+    fn decide_record_child_admission(
         &self,
         fact: RecordChildAdmission,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<RecordChildAdmissionEmits, Bug> {
         let _ = ctx;
         if self.session.admission.is_some() {
-            return Ok(FactEmit::none());
+            return Ok(RecordChildAdmissionEmits::none());
         }
         let recorded = ChildAdmissionRecorded {
             project_id: fact.project_id,
@@ -1149,42 +735,612 @@ impl SessionAggregate {
                     .ok()
                     .map(|m| (m, mint))
             });
-        let mut events = vec![pack_message(&recorded)];
+        let mut events = RecordChildAdmissionEmits::from(recorded);
         if let Some((minted, mint)) = mint {
-            events.push(pack_message(&minted));
-            events.push(pack_message(&lifeline::first_owed(&mint.runtime)));
+            events = events.and(minted).and(lifeline::first_owed(&mint.runtime));
         }
-        Ok(FactEmit::of(events))
+        Ok(events)
+    }
+}
+
+impl crate::domain::Session for SessionAggregate {
+    fn mint_session(
+        &self,
+        cmd: &MintSession,
+        ctx: &Context,
+    ) -> Result<MintSessionEmits<Self>, Failed<MintSessionRefuses>> {
+        self.decide_mint_session(cmd.clone(), ctx)
+            .map(|(a, b)| MintSessionEmits::from(a).and(b))
     }
 
-    #[applies(ChildAdmissionRecorded)]
-    fn child_admission_recorded(&mut self, event: ChildAdmissionRecorded, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
+    fn bind_engine_session(
+        &self,
+        fact: &BindEngineSession,
+        ctx: &Context,
+    ) -> Result<BindEngineSessionEmits, Bug> {
+        self.decide_bind_engine_session(fact.clone(), ctx)
+            .map(|event| event.map_or_else(BindEngineSessionEmits::none, Into::into))
     }
 
-    #[applies(ChildAdmitted)]
-    fn child_admitted(&mut self, event: ChildAdmitted, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
+    fn set_kept(
+        &self,
+        cmd: &SetKept,
+        ctx: &Context,
+    ) -> Result<SetKeptEmits<Self>, Failed<NoSession>> {
+        self.decide_set_kept(cmd.clone(), ctx)
+            .map(|event| event.map_or_else(SetKeptEmits::none, Into::into))
     }
 
-    #[applies(AgentLaunched)]
-    fn agent_launched(&mut self, event: AgentLaunched, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
+    fn set_session_title(
+        &self,
+        cmd: &SetSessionTitle,
+        ctx: &Context,
+    ) -> Result<SetSessionTitleEmits<Self>, Failed<SetSessionTitleRefuses>> {
+        self.decide_set_session_title(cmd.clone(), ctx)
+            .map(|event| event.map_or_else(SetSessionTitleEmits::none, Into::into))
     }
 
-    #[applies(ChildLaunchFailed)]
-    fn child_launch_failed(&mut self, event: ChildLaunchFailed, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
+    fn suggest_title(
+        &self,
+        cmd: &SuggestTitle,
+        ctx: &Context,
+    ) -> Result<SuggestTitleEmits<Self>, Failed<NoSession>> {
+        self.decide_suggest_title(cmd.clone(), ctx)
+            .map(|event| event.map_or_else(SuggestTitleEmits::none, Into::into))
     }
 
-    #[applies(ChildEnded)]
-    fn child_ended(&mut self, event: ChildEnded, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
+    fn request_retitle(
+        &self,
+        cmd: &RequestRetitle,
+        ctx: &Context,
+    ) -> Result<RequestRetitleEmits<Self>, Failed<RequestRetitleRefuses>> {
+        self.decide_request_retitle(cmd.clone(), ctx)
+            .map(|event| event.map_or_else(RequestRetitleEmits::none, Into::into))
     }
 
-    #[applies(ChildForgotten)]
-    fn child_forgotten(&mut self, event: ChildForgotten, page: &PageContext) {
-        fold(&mut self.session, event.into(), page);
+    fn apply_retitle_requested(state: &mut Self, event: &RetitleRequested, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn record_title_failed(
+        &self,
+        fact: &RecordTitleFailed,
+        ctx: &Context,
+    ) -> Result<RecordTitleFailedEmits, Bug> {
+        self.decide_record_title_failed(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordTitleFailedEmits::none, Into::into))
+    }
+
+    fn apply_title_failed(state: &mut Self, event: &TitleFailed, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_title_retry_due(state: &mut Self, event: &TitleRetryDue, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn adopt_rotations(
+        &self,
+        cmd: &AdoptRotations,
+        ctx: &Context,
+    ) -> Result<AdoptRotationsEmits<Self>, Failed<NoSession>> {
+        self.decide_adopt_rotations(cmd.clone(), ctx)
+            .map(|event| event.map_or_else(AdoptRotationsEmits::none, Into::into))
+    }
+
+    fn record_end(
+        &self,
+        cmd: &RecordEnd,
+        ctx: &Context,
+    ) -> Result<RecordEndEmits<Self>, Failed<NoSession>> {
+        self.decide_record_end(cmd.clone(), ctx).map(Into::into)
+    }
+
+    fn close_session(
+        &self,
+        cmd: &CloseSession,
+        ctx: &Context,
+    ) -> Result<CloseSessionEmits<Self>, Failed<CloseSessionRefuses>> {
+        self.decide_close_session(cmd.clone(), ctx)
+            .map(|event| event.map_or_else(CloseSessionEmits::none, Into::into))
+    }
+
+    fn send_message(
+        &self,
+        cmd: &SendMessage,
+        ctx: &Context,
+    ) -> Result<SendMessageEmits<Self>, Failed<SendMessageRefuses>> {
+        self.decide_send_message(cmd.clone(), ctx)
+    }
+
+    fn issue_wake(
+        &self,
+        cmd: &IssueWake,
+        ctx: &Context,
+    ) -> Result<IssueWakeEmits<Self>, Failed<IssueWakeRefuses>> {
+        self.decide_issue_wake(cmd.clone(), ctx).map(Into::into)
+    }
+
+    fn disarm_wake(
+        &self,
+        cmd: &DisarmWake,
+        ctx: &Context,
+    ) -> Result<DisarmWakeEmits<Self>, Failed<NoSession>> {
+        self.decide_disarm_wake(cmd.clone(), ctx)
+            .map(|event| event.map_or_else(DisarmWakeEmits::none, Into::into))
+    }
+
+    fn deliver_messages(
+        &self,
+        cmd: &DeliverMessages,
+        ctx: &Context,
+    ) -> Result<DeliverMessagesEmits<Self>, Failed<NoSession>> {
+        self.decide_deliver_messages(cmd.clone(), ctx)
+    }
+
+    fn remove_session(
+        &self,
+        cmd: &RemoveSession,
+        ctx: &Context,
+    ) -> Result<RemoveSessionEmits<Self>, Failed<RemoveSessionRefuses>> {
+        self.decide_remove_session(cmd.clone(), ctx)
+            .map(|event| event.map_or_else(RemoveSessionEmits::none, Into::into))
+    }
+
+    fn record_removal_step_done(
+        &self,
+        fact: &RecordRemovalStepDone,
+        ctx: &Context,
+    ) -> Result<RecordRemovalStepDoneEmits, Bug> {
+        self.decide_record_removal_step_done(fact.clone(), ctx)
+    }
+
+    fn apply_session_removal_intended(
+        state: &mut Self,
+        event: &SessionRemovalIntended,
+        page: &PageContext<'_>,
+    ) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_removal_step_done(state: &mut Self, event: &RemovalStepDone, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn clear_child(
+        &self,
+        cmd: &ClearChild,
+        ctx: &Context,
+    ) -> Result<ClearChildEmits<Self>, Failed<ClearChildRefuses>> {
+        self.decide_clear_child(cmd.clone(), ctx)
+    }
+
+    fn launch_child(
+        &self,
+        cmd: &LaunchChild,
+        ctx: &Context,
+    ) -> Result<LaunchChildEmits<Self>, Failed<LaunchChildRefuses>> {
+        self.decide_launch_child(cmd.clone(), ctx).map(Into::into)
+    }
+
+    fn admit_internal_child(
+        &self,
+        cmd: &AdmitInternalChild,
+        ctx: &Context,
+    ) -> Result<AdmitInternalChildEmits<Self>, Failed<AdmitInternalChildRefuses>> {
+        self.decide_admit_internal_child(cmd.clone(), ctx)
+            .map(Into::into)
+    }
+
+    fn mint_child(
+        &self,
+        cmd: &MintChild,
+        ctx: &Context,
+    ) -> Result<MintChildEmits<Self>, Failed<MintChildRefuses>> {
+        self.decide_mint_child(cmd.clone(), ctx)
+    }
+
+    fn resume_session(
+        &self,
+        cmd: &ResumeSession,
+        ctx: &Context,
+    ) -> Result<ResumeSessionEmits<Self>, Failed<ResumeSessionRefuses>> {
+        self.decide_resume_session(cmd.clone(), ctx)
+    }
+
+    fn rehost_session(
+        &self,
+        cmd: &RehostSession,
+        ctx: &Context,
+    ) -> Result<RehostSessionEmits<Self>, Failed<RehostSessionRefuses>> {
+        self.decide_rehost_session(cmd.clone(), ctx)
+    }
+
+    fn request_restart(
+        &self,
+        cmd: &RequestRestart,
+        ctx: &Context,
+    ) -> Result<RequestRestartEmits<Self>, Failed<RequestRestartRefuses>> {
+        self.decide_request_restart(cmd.clone(), ctx)
+            .map(|event| event.map_or_else(RequestRestartEmits::none, Into::into))
+    }
+
+    fn end_child(
+        &self,
+        cmd: &EndChild,
+        ctx: &Context,
+    ) -> Result<EndChildEmits<Self>, Failed<NoSession>> {
+        self.decide_end_child(cmd.clone(), ctx)
+            .map(|event| event.map_or_else(EndChildEmits::none, Into::into))
+    }
+
+    fn forget_child(
+        &self,
+        cmd: &ForgetChild,
+        ctx: &Context,
+    ) -> Result<ForgetChildEmits<Self>, Failed<NoSession>> {
+        self.decide_forget_child(cmd.clone(), ctx)
+            .map(|event| event.map_or_else(ForgetChildEmits::none, Into::into))
+    }
+
+    fn record_child_launch_failed(
+        &self,
+        fact: &RecordChildLaunchFailed,
+        ctx: &Context,
+    ) -> Result<RecordChildLaunchFailedEmits, Bug> {
+        self.decide_record_child_launch_failed(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordChildLaunchFailedEmits::none, Into::into))
+    }
+
+    fn record_incarnation_ended(
+        &self,
+        fact: &RecordIncarnationEnded,
+        ctx: &Context,
+    ) -> Result<RecordIncarnationEndedEmits, Bug> {
+        self.decide_record_incarnation_ended(fact.clone(), ctx)
+    }
+
+    fn record_outbox_draining(
+        &self,
+        fact: &RecordOutboxDraining,
+        ctx: &Context,
+    ) -> Result<RecordOutboxDrainingEmits, Bug> {
+        self.decide_record_outbox_draining(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordOutboxDrainingEmits::none, Into::into))
+    }
+
+    fn record_outbox_flushed(
+        &self,
+        fact: &RecordOutboxFlushed,
+        ctx: &Context,
+    ) -> Result<RecordOutboxFlushedEmits, Bug> {
+        self.decide_record_outbox_flushed(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordOutboxFlushedEmits::none, Into::into))
+    }
+
+    fn record_outbox_notice_said(
+        &self,
+        fact: &RecordOutboxNoticeSaid,
+        ctx: &Context,
+    ) -> Result<RecordOutboxNoticeSaidEmits, Bug> {
+        self.decide_record_outbox_notice_said(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordOutboxNoticeSaidEmits::none, Into::into))
+    }
+
+    fn apply_outbox_notice_said(
+        state: &mut Self,
+        event: &OutboxNoticeSaid,
+        page: &PageContext<'_>,
+    ) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_outbox_draining(state: &mut Self, event: &OutboxDraining, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_outbox_flushed(state: &mut Self, event: &OutboxFlushed, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn record_context_redelivered(
+        &self,
+        fact: &RecordContextRedelivered,
+        ctx: &Context,
+    ) -> Result<RecordContextRedeliveredEmits, Bug> {
+        self.decide_record_context_redelivered(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordContextRedeliveredEmits::none, Into::into))
+    }
+
+    fn record_watch_opened(
+        &self,
+        fact: &RecordWatchOpened,
+        ctx: &Context,
+    ) -> Result<RecordWatchOpenedEmits, Bug> {
+        self.decide_record_watch_opened(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordWatchOpenedEmits::none, Into::into))
+    }
+
+    fn record_watch_closed(
+        &self,
+        fact: &RecordWatchClosed,
+        ctx: &Context,
+    ) -> Result<RecordWatchClosedEmits, Bug> {
+        self.decide_record_watch_closed(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordWatchClosedEmits::none, Into::into))
+    }
+
+    fn record_turn_refused(
+        &self,
+        fact: &RecordTurnRefused,
+        ctx: &Context,
+    ) -> Result<RecordTurnRefusedEmits, Bug> {
+        self.decide_record_turn_refused(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordTurnRefusedEmits::none, Into::into))
+    }
+
+    fn apply_turn_refused(state: &mut Self, event: &TurnRefused, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn record_run_turn_ended(
+        &self,
+        fact: &RecordRunTurnEnded,
+        ctx: &Context,
+    ) -> Result<RecordRunTurnEndedEmits, Bug> {
+        self.decide_record_run_turn_ended(fact.clone(), ctx)
+    }
+
+    /// The scheduler's alarm of this session is reached: re-checked against the
+    /// session's own failures, it records [`TitleRetryDue`] only for the titler-retry
+    /// alarm of the attempt now owed, at the instant it was armed, while that failure
+    /// is retryable and the session is live. Anything else records nothing.
+    fn record_title_alarm_reached(
+        &self,
+        fact: &RecordTitleAlarmReached,
+        ctx: &Context,
+    ) -> Result<RecordTitleAlarmReachedEmits, Bug> {
+        let root = ctx
+            .root()
+            .map(|root| root.value.to_vec())
+            .unwrap_or_default();
+        Ok(crate::title_retry_due(&self.session, &root, fact)
+            .map_or_else(RecordTitleAlarmReachedEmits::none, Into::into))
+    }
+
+    fn record_clear_refused(
+        &self,
+        fact: &RecordClearRefused,
+        ctx: &Context,
+    ) -> Result<RecordClearRefusedEmits, Bug> {
+        self.decide_record_clear_refused(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordClearRefusedEmits::none, Into::into))
+    }
+
+    fn apply_clears_due(state: &mut Self, event: &ClearsDue, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_clear_refused(state: &mut Self, event: &ClearRefused, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_pending_handed(state: &mut Self, event: &PendingHanded, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_watch_opened(state: &mut Self, event: &WatchOpened, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_watch_closed(state: &mut Self, event: &WatchClosed, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn record_content_changed(
+        &self,
+        fact: &RecordContentChanged,
+        ctx: &Context,
+    ) -> Result<RecordContentChangedEmits, Bug> {
+        self.decide_record_content_changed(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordContentChangedEmits::none, Into::into))
+    }
+
+    fn apply_content_owed(state: &mut Self, event: &ContentOwed, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_session_reopened(state: &mut Self, event: &SessionReopened, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_context_redelivered(
+        state: &mut Self,
+        event: &ContextRedelivered,
+        page: &PageContext<'_>,
+    ) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    // Equivalent: the capture events carry no aggregate state; projectors fold them
+    // (`crate::apply` has no arm that changes the state for them).
+    #[cfg_attr(test, mutants::skip)]
+    fn apply_session_ended(state: &mut Self, event: &SessionEnded, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_session_minted(state: &mut Self, event: &SessionMinted, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_engine_session_bound(
+        state: &mut Self,
+        event: &EngineSessionBound,
+        page: &PageContext<'_>,
+    ) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_kept_changed(state: &mut Self, event: &KeptChanged, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_title_set(state: &mut Self, event: &TitleSet, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_session_adopted(state: &mut Self, event: &SessionAdopted, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_end_recorded(state: &mut Self, event: &EndRecorded, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_incarnation_owed(state: &mut Self, event: &IncarnationOwed, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_messages_requeued(state: &mut Self, event: &MessagesRequeued, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_restart_owed(state: &mut Self, event: &RestartOwed, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_incarnation_ended(state: &mut Self, event: &IncarnationEnded, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    // Equivalent: retired (owner 2026-11-15), it folds to nothing
+    // (`crate::apply`'s arm for it changes nothing).
+    #[cfg_attr(test, mutants::skip)]
+    fn apply_stop_ordered(state: &mut Self, event: &StopOrdered, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_session_closed(state: &mut Self, event: &SessionClosed, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_message_sent(state: &mut Self, event: &MessageSent, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_clear_requested(state: &mut Self, event: &ClearRequested, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn record_clear_handed(
+        &self,
+        fact: &RecordClearHanded,
+        ctx: &Context,
+    ) -> Result<RecordClearHandedEmits, Bug> {
+        self.decide_record_clear_handed(fact.clone(), ctx)
+    }
+
+    fn record_one_shot_handed(
+        &self,
+        fact: &RecordOneShotHanded,
+        ctx: &Context,
+    ) -> Result<RecordOneShotHandedEmits, Bug> {
+        self.decide_record_one_shot_handed(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordOneShotHandedEmits::none, Into::into))
+    }
+
+    // Equivalent: a launch handed is the read side's; `crate::apply` changes
+    // no state for it.
+    #[cfg_attr(test, mutants::skip)]
+    fn apply_one_shot_handed(state: &mut Self, event: &OneShotHanded, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_clear_handed(state: &mut Self, event: &ClearHanded, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_wake_issued(state: &mut Self, event: &WakeIssued, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_wake_disarmed(state: &mut Self, event: &WakeDisarmed, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_wake_redeemed(state: &mut Self, event: &WakeRedeemed, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_messages_delivered(
+        state: &mut Self,
+        event: &MessagesDelivered,
+        page: &PageContext<'_>,
+    ) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn record_agent_launch(
+        &self,
+        fact: &RecordAgentLaunch,
+        ctx: &Context,
+    ) -> Result<RecordAgentLaunchEmits, Bug> {
+        self.decide_record_agent_launch(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordAgentLaunchEmits::none, Into::into))
+    }
+
+    fn record_child_admission(
+        &self,
+        fact: &RecordChildAdmission,
+        ctx: &Context,
+    ) -> Result<RecordChildAdmissionEmits, Bug> {
+        self.decide_record_child_admission(fact.clone(), ctx)
+    }
+
+    fn apply_child_admission_recorded(
+        state: &mut Self,
+        event: &ChildAdmissionRecorded,
+        page: &PageContext<'_>,
+    ) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_child_admitted(state: &mut Self, event: &ChildAdmitted, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_agent_launched(state: &mut Self, event: &AgentLaunched, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_child_launch_failed(
+        state: &mut Self,
+        event: &ChildLaunchFailed,
+        page: &PageContext<'_>,
+    ) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_child_ended(state: &mut Self, event: &ChildEnded, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_child_forgotten(state: &mut Self, event: &ChildForgotten, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+    /// Snapshots the folded state as its anchor, through the state's wire form:
+    /// a state its anchor cannot hold (a required field not yet recorded) offers
+    /// none, and the stream is replayed whole.
+    fn snapshot(&self) -> Option<crate::domain::SessionState> {
+        <crate::domain::SessionState as DomainMessage>::from_wire(self.session.clone().into()).ok()
+    }
+
+    fn restore(&mut self, anchor: crate::domain::SessionState) -> Result<(), Report> {
+        let mut session =
+            SessionState::try_from(anchor.to_wire()).map_err(|error| Report::of(&error))?;
+        crate::upcast::snapshot(&mut session);
+        self.session = session;
+        Ok(())
     }
 }
 

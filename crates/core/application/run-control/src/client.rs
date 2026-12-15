@@ -362,7 +362,7 @@ fn run_cover(run: &str) -> Result<Cover, sessions::IdInvalid> {
     let root = run.rsplit('/').next().unwrap_or_default();
     let id = sessions::parse_id(root)?;
     Ok(Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(angzarr_embedded::v1::Uuid::from_bytes(*id.as_bytes())),
         edition: None,
     })

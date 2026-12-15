@@ -4,13 +4,12 @@
 //! calling the transitions in the race's order.
 
 use angzarr_embedded::Timestamp;
-use scheduler::RecordAlarmReached;
 
 use super::{ask_expiry_alarm, ask_expiry_at, ask_key};
 use crate::aggregate::tests::Run;
 use crate::{
-    run_root, AnswerRunAsk, ApprovalOption, AskStatus, OptionKind, RecordRunAskWithdrawn,
-    RecordRunAsked, RecordRunExited, Requester, RunEvent, RunRejection,
+    run_root, AnswerRunAsk, ApprovalOption, AskStatus, OptionKind, RecordAskAlarmReached,
+    RecordRunAskWithdrawn, RecordRunAsked, RecordRunExited, Requester, RunEvent, RunRejection,
 };
 
 const REQUEST: &str = "toolu_01";
@@ -79,9 +78,9 @@ fn status_of(run: &Run, request_id: &str) -> AskStatus {
 }
 
 /// The alarm of an ask, as the scheduler delivers it at `at`.
-fn due(run: &Run, request_id: &str, at: i64) -> RecordAlarmReached {
+fn due(run: &Run, request_id: &str, at: i64) -> RecordAskAlarmReached {
     let root = run_root(&run.state().session, 1);
-    RecordAlarmReached {
+    RecordAskAlarmReached {
         alarm_id: ask_expiry_alarm(&root.value, request_id),
         at: Timestamp {
             seconds: at,
@@ -315,9 +314,9 @@ fn an_ask_uid_reads_back_as_its_run_and_its_request_id() {
 /// resend a duplicate.
 #[test]
 fn a_fact_book_carries_its_fact_and_its_external_id() {
-    use angzarr_embedded::v1::command_page;
+    use angzarr_embedded::v1::fact_page::Provenance;
     let cover = angzarr_embedded::v1::Cover {
-        domain: "runs".to_string(),
+        aggregate: "runs".to_string(),
         root: None,
         edition: None,
     };
@@ -327,15 +326,14 @@ fn a_fact_book_carries_its_fact_and_its_external_id() {
     };
     let book = super::fact_book(cover.clone(), &fact, "ask-withdrawn:r:toolu_1");
     assert_eq!(book.cover, Some(cover));
-    match book.page.unwrap().body.unwrap() {
-        command_page::Body::Fact(f) => {
-            assert_eq!(f.origin.unwrap().external_id, "ask-withdrawn:r:toolu_1");
-            assert!(f
-                .payload
-                .unwrap()
-                .type_url
-                .ends_with("RecordRunAskWithdrawn"));
-        }
-        other => panic!("not a fact: {other:?}"),
-    }
+    let page = book.page.unwrap();
+    let Some(Provenance::External(origin)) = page.provenance else {
+        panic!("not a fact");
+    };
+    assert_eq!(origin.external_id, "ask-withdrawn:r:toolu_1");
+    assert!(page
+        .payload
+        .unwrap()
+        .type_url
+        .ends_with("RecordRunAskWithdrawn"));
 }

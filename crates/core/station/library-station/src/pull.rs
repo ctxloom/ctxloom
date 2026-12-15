@@ -356,11 +356,7 @@ impl<R: Recording> Pipeline<'_, R> {
             tree: install.tree.clone(),
         };
         self.recording
-            .send(step_book(
-                made.tree,
-                &fact,
-                &format!("installed:{request_id}:{at}"),
-            ))
+            .send(step_book(made.tree, &fact, &format!("installed:{request_id}:{at}")).into())
             .await
             .map_err(StationError::failed)?;
         Ok(())

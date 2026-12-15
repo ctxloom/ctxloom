@@ -212,11 +212,7 @@ async fn record_export<F, R: Recording>(
     };
     site.pipeline
         .recording
-        .send(step_book(
-            &observed.tree,
-            &fact,
-            &format!("export:{}", ask.request_id),
-        ))
+        .send(step_book(&observed.tree, &fact, &format!("export:{}", ask.request_id)).into())
         .await
         .map(|_| ())
         .map_err(StationError::failed)

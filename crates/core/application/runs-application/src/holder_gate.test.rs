@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use angzarr_coordinator::angzarr_ports::BoxFuture;
 use angzarr_coordinator::{Arrival, BodyKind, Credential, Gate, Principal};
-use angzarr_embedded::v1::{command_page, Command, CommandBook, CommandPage, Cover, Uuid};
+use angzarr_embedded::v1::{CommandBook, CommandPage, Cover, Uuid};
 use angzarr_embedded::Payload;
 use library_tree::{tree_root, LibraryCommand, ReplaceFile, LIBRARY_DOMAIN};
 use run_ports::{Bearer, HolderId, Token, TokenDigest, TokenSource};
@@ -230,15 +230,12 @@ fn replace_book_on(tree: &str, path: &str, base_oid: &str) -> CommandBook {
     .into();
     CommandBook {
         cover: Some(Cover {
-            domain: LIBRARY_DOMAIN.to_string(),
+            aggregate: LIBRARY_DOMAIN.to_string(),
             root: Some(tree_root(tree)),
             edition: None,
         }),
         page: Some(CommandPage {
-            body: Some(command_page::Body::Command(Command {
-                payload: Some(command.to_any()),
-                handling: None,
-            })),
+            payload: Some(command.to_any()),
             ..CommandPage::default()
         }),
     }
@@ -434,18 +431,18 @@ fn test_a_station_owns_its_own_streams_only() {
     let station = identify(&gate, &credential(&site(), &key())).expect("admitted");
     let owned = |cover: &Cover| gate.owns(station.identity(), cover);
     let site_cover = |site: &str| Cover {
-        domain: station::STATION_DOMAIN.to_string(),
+        aggregate: station::STATION_DOMAIN.to_string(),
         root: Some(station::station_root(site)),
         edition: None,
     };
     let tree_cover = |tree: &str| Cover {
-        domain: LIBRARY_DOMAIN.to_string(),
+        aggregate: LIBRARY_DOMAIN.to_string(),
         root: Some(tree_root(tree)),
         edition: None,
     };
     assert!(owned(&site_cover(SITE)));
     let elsewhere = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         ..site_cover(SITE)
     };
     assert!(!owned(&elsewhere), "the site's root in another domain");
@@ -583,18 +580,18 @@ fn test_a_command_inside_the_footprint_has_no_refusal() {
 
 /// Every command URL any domain the daemon serves handles, and every fact URL: the universe a list's closure is read against.
 fn universe() -> Vec<(BodyKind, String)> {
-    use angzarr_embedded::Domain;
-    let commands = <sessions::SessionAggregate as Domain>::Command::type_urls()
+    use angzarr_embedded::Payload;
+    let commands = sessions::SessionCommand::type_urls()
         .into_iter()
-        .chain(<runs::RunAggregate as Domain>::Command::type_urls())
-        .chain(<library_tree::LibraryAggregate as Domain>::Command::type_urls())
-        .chain(<trust::TrustAggregate as Domain>::Command::type_urls())
-        .chain(<station::StationAggregate as Domain>::Command::type_urls())
+        .chain(runs::RunCommand::type_urls())
+        .chain(library_tree::LibraryCommand::type_urls())
+        .chain(trust::TrustCommand::type_urls())
+        .chain(station::StationCommand::type_urls())
         .map(|url| (BodyKind::Command, url));
-    let facts = <sessions::SessionAggregate as Domain>::Fact::type_urls()
+    let facts = sessions::SessionFact::type_urls()
         .into_iter()
-        .chain(<runs::RunAggregate as Domain>::Fact::type_urls())
-        .chain(<library_tree::LibraryAggregate as Domain>::Fact::type_urls())
+        .chain(runs::RunFact::type_urls())
+        .chain(library_tree::LibraryFact::type_urls())
         .map(|url| (BodyKind::Fact, url));
     commands.chain(facts).collect()
 }
@@ -669,12 +666,11 @@ fn test_the_site_list_is_closed_as_an_exact_set() {
         .filter(|(kind, _)| *kind == BodyKind::Fact)
         .map(|(_, url)| url)
         .collect();
-    let mut expected: Vec<String> =
-        <library_tree::LibraryAggregate as angzarr_embedded::Domain>::Fact::type_urls()
-            .into_iter()
-            .chain(crate::capture_fact_urls())
-            .chain([url::<runs::RecordRunnerStarted>()])
-            .collect();
+    let mut expected: Vec<String> = library_tree::LibraryFact::type_urls()
+        .into_iter()
+        .chain(crate::capture_fact_urls())
+        .chain([url::<runs::RecordRunnerStarted>()])
+        .collect();
     facts.sort();
     expected.sort();
     expected.dedup();
@@ -789,20 +785,17 @@ fn test_a_stations_enqueue_loses_the_footprint_it_carried() {
     };
     let book = CommandBook {
         cover: Some(Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(Uuid::from_bytes([1; 16])),
             edition: None,
         }),
         page: Some(CommandPage {
-            body: Some(command_page::Body::Command(Command {
-                payload: Some(runs::RunCommand::from(widened).to_any()),
-                handling: None,
-            })),
+            payload: Some(runs::RunCommand::from(widened).to_any()),
             ..CommandPage::default()
         }),
     };
     let stamped = gate.stamp(admitted.identity(), book);
-    let Some(command_page::Body::Command(command)) = stamped.page.and_then(|page| page.body) else {
+    let Some(command) = stamped.page else {
         panic!("a command")
     };
     let Some(Ok(runs::RunCommand::EnqueueRun(enqueue))) =
@@ -855,11 +848,9 @@ fn test_every_denial_has_its_class() {
 /// The take-over command is the url every list is built with, and a real command of the station domain: no list can hold a spelling no book carries.
 #[test]
 fn test_the_attach_url_is_the_one_a_station_command_carries() {
-    use angzarr_embedded::Domain;
+    use angzarr_embedded::Payload;
     assert_eq!(station_attach_url(), url::<station::AttachStation>());
-    assert!(
-        <station::StationAggregate as Domain>::Command::type_urls().contains(&station_attach_url())
-    );
+    assert!(station::StationCommand::type_urls().contains(&station_attach_url()));
 }
 
 /// A station presenting the run it acts for is admitted as that run's own view, allowed the library's commands alone: never the session commands of a run's own list, and never a station's facts.

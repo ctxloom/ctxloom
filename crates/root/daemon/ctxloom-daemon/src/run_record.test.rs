@@ -11,7 +11,7 @@ fn a_run_id_that_is_no_uuid_has_no_cover() {
     }
     let run = "0195f0a4-7b1e-7000-8000-000000000001";
     let cover = cover(run).unwrap();
-    assert_eq!(cover.domain, runs::RUN_DOMAIN);
+    assert_eq!(cover.aggregate, runs::RUN_DOMAIN);
     assert_eq!(
         cover.root.unwrap().value,
         uuid::Uuid::parse_str(run).unwrap().as_bytes().to_vec()

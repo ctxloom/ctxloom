@@ -1,7 +1,7 @@
 //! The hand-over policies: a session's unhanded messages become turns on its
 //! run, and a turn's end tells the session to hand over what it still holds.
 
-use angzarr_embedded::Payload as _;
+use crate::testing::{sent, sent_as};
 use runs::{
     QueueClear, QueueTurn, RunCommand, RunEvent, TurnCompletedRecorded, TurnFailedRecorded,
     TurnInterrupted,
@@ -44,12 +44,10 @@ fn test_a_hand_over_owes_one_turn_per_message_in_order() {
             ],
         ),
         SESSION,
-    )
-    .expect("a hosted engine's hand-over owes turns");
-    let turns: Vec<QueueTurn> = commands
-        .orders()
-        .iter()
-        .map(|(_, any)| match RunCommand::from_any(any).unwrap() {
+    );
+    let turns: Vec<QueueTurn> = sent_as::<RunCommand, _>(commands)
+        .into_iter()
+        .map(|(_, command)| match command {
             RunCommand::QueueTurn(turn) => turn,
             other => panic!("not a turn: {other:?}"),
         })
@@ -65,8 +63,12 @@ fn test_a_hand_over_owes_one_turn_per_message_in_order() {
 #[test]
 fn test_a_hand_over_owes_a_turn_for_opencode_and_nothing_for_no_messages() {
     let one = vec![held("m1", Delivery::Wake, None)];
-    assert!(super::turns_for(&handed("opencode", one), SESSION).is_some());
-    assert!(super::turns_for(&handed("claude-code", Vec::new()), SESSION).is_none());
+    assert!(!sent(super::turns_for(&handed("opencode", one), SESSION)).is_empty());
+    assert!(sent(super::turns_for(
+        &handed("claude-code", Vec::new()),
+        SESSION
+    ))
+    .is_empty());
 }
 
 fn completed(session: &str, engine: &str) -> RunEvent {
@@ -177,12 +179,10 @@ fn clear_due(engine: &str, ids: &[&str]) -> sessions::ClearsDue {
 /// engine no runner hosts owes none.
 #[test]
 fn test_a_clear_due_owes_one_queue_clear_per_clear_for_a_hosted_engine_only() {
-    let commands = super::clears_for(&clear_due("claude-code", &["c1", "c2"]), SESSION)
-        .expect("a hosted engine's clears are queued");
-    let clears: Vec<QueueClear> = commands
-        .orders()
-        .iter()
-        .map(|(_, any)| match RunCommand::from_any(any).unwrap() {
+    let commands = super::clears_for(&clear_due("claude-code", &["c1", "c2"]), SESSION);
+    let clears: Vec<QueueClear> = sent_as::<RunCommand, _>(commands)
+        .into_iter()
+        .map(|(_, command)| match command {
             RunCommand::QueueClear(clear) => clear,
             other => panic!("not a clear: {other:?}"),
         })
@@ -194,7 +194,7 @@ fn test_a_clear_due_owes_one_queue_clear_per_clear_for_a_hosted_engine_only() {
             .collect::<Vec<_>>(),
         ["c1", "c2"]
     );
-    assert!(super::clears_for(&clear_due("opencode", &["c1"]), SESSION).is_some());
+    assert!(!sent(super::clears_for(&clear_due("opencode", &["c1"]), SESSION)).is_empty());
 }
 
 /// End to end: a clear asked of a child whose run is not enqueued yet is refused by the run and
@@ -239,14 +239,14 @@ fn test_what_a_run_gives_up_is_held_by_its_session_with_its_delivery_and_sender(
             }),
         }],
     };
-    let commands = super::handed_back(&gave, "run-1").expect("a session to tell");
-    assert_eq!(commands.orders().len(), 1);
-    assert!(super::handed_back(
+    let commands = super::handed_back(&gave, "run-1");
+    assert_eq!(sent(commands).len(), 1);
+    assert!(sent(super::handed_back(
         &runs::FeedGaveUp {
             session: "no".to_string(),
             ..gave
         },
         "run-1"
-    )
-    .is_none());
+    ))
+    .is_empty());
 }

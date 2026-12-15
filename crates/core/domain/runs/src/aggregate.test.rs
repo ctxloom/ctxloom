@@ -1,12 +1,19 @@
 //! A run on angzarr-embedded, driven through its kernel as the binary drives
 //! it (`Harness`, over an in-memory store).
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a test kernel or store of its own"
+)]
+
 use std::collections::BTreeMap;
 
 use angzarr_embedded::markup::DomainMessage;
-use angzarr_embedded::testing::{Harness, Samples};
-use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Cover, Fact, FactOrigin};
-use angzarr_embedded::{Any, Failure, Handled, Payload, Registry};
+use angzarr_embedded::testing::{block_on_ready, Harness, Samples};
+use angzarr_embedded::v1::{Cover, FactOrigin, ReferenceBook};
+use angzarr_embedded::{
+    Answer, Any, Failure, Handled, Kernel, OnRetryable, Payload, ReferenceBookExt, Registry,
+};
 use coded_diagnostic::{Arg, Diagnostic};
 
 use crate::{
@@ -48,24 +55,29 @@ fn said(diagnostic: &dyn Diagnostic) -> Said {
 
 fn cover() -> Cover {
     Cover {
-        domain: RUN_DOMAIN.to_string(),
+        aggregate: RUN_DOMAIN.to_string(),
         root: Some(run_root(SESSION, 1)),
         edition: None,
     }
 }
 
+/// The run aggregate as the kernel runs it: its generated adapter.
+pub(crate) type Adapter = crate::adapters::Run<RunAggregate>;
+
 pub(crate) struct Run {
-    harness: Harness<RunAggregate>,
+    harness: Harness<Adapter>,
+    /// The one clock the stream's commands and facts are sampled from, in order: the
+    /// harness is handed it before each of its steps.
+    clock: Samples,
 }
 
 impl Run {
     pub(crate) fn new() -> Run {
         let mut registry = Registry::new();
-        registry
-            .aggregate::<RunAggregate>(RunAggregate::default)
-            .unwrap();
+        crate::register_run(&mut registry, RunAggregate::default).unwrap();
         Run {
             harness: Harness::new(registry, cover()).with_samples(Samples::starting_at(100)),
+            clock: Samples::starting_at(100),
         }
     }
 
@@ -75,11 +87,55 @@ impl Run {
         run
     }
 
+    /// One step of the harness on the shared clock: it samples the clock's next instant,
+    /// as a fact recorded between two commands does.
+    fn step<R>(&mut self, step: impl FnOnce(&mut Harness<Adapter>) -> R) -> R {
+        let idle = Harness::new(Registry::new(), cover());
+        let harness = std::mem::replace(&mut self.harness, idle);
+        self.harness = harness.with_samples(self.clock.clone());
+        let done = step(&mut self.harness);
+        self.clock.next_sample();
+        done
+    }
+
+    /// The events of the pages stored after the first `before`.
+    fn events_since(&self, before: usize) -> Vec<RunEvent> {
+        self.harness.pages()[before..]
+            .iter()
+            .map(|page| match &page.body {
+                Some(angzarr_embedded::v1::event_page::Body::Event(event)) => {
+                    RunEvent::from_any(event).expect("an event of ours")
+                }
+                other => panic!("not a domain event: {other:?}"),
+            })
+            .collect()
+    }
+
+    /// `book` recorded through the kernel at the next sample of the shared clock, the
+    /// kernel's failure as it came.
+    pub(crate) fn try_record(
+        &mut self,
+        book: ReferenceBook,
+    ) -> Result<Handled, Box<Failure<std::convert::Infallible>>> {
+        let sampled = self.clock.next_sample();
+        let kernel = Kernel::new(self.harness.registry()).on_retryable(OnRetryable {
+            max_retries: 0,
+            ..OnRetryable::default()
+        });
+        block_on_ready(kernel.record::<Adapter, _>(self.harness.store(), book, &sampled))
+            .map_err(Box::new)
+    }
+
+    /// [`Run::try_record`] of a fact that is never refused.
+    pub(crate) fn record(&mut self, book: ReferenceBook) -> Handled {
+        self.try_record(book).expect("a fact is never refused")
+    }
+
     /// The rejection a command is refused with, as the domain reads it back.
     fn rejection(&mut self, command: impl Into<RunCommand>) -> RunRejection {
-        match self.harness.when(command).result() {
-            Err(Failure::Rejected(rejected)) => refused(&rejected),
-            other => panic!("not a rejection: {other:?}"),
+        match self.step(|harness| harness.when(command).handled().map_err(Box::new)) {
+            Ok(Answer::Refused(rejected)) => refused(&rejected),
+            _ => panic!("not a rejection"),
         }
     }
 
@@ -87,28 +143,28 @@ impl Run {
         &mut self,
         command: impl Into<RunCommand>,
     ) -> Result<Vec<RunEvent>, Said> {
-        match self.harness.when(command).result() {
-            Ok(events) => Ok(events),
-            Err(Failure::Rejected(rejected)) => Err(said(&refused(&rejected))),
-            Err(other) => panic!("not a rejection: {other:?}"),
+        let before = self.harness.pages().len();
+        match self.step(|harness| harness.when(command).handled().map_err(Box::new)) {
+            Ok(Answer::Accepted(Handled::Applied(_))) => Ok(self.events_since(before)),
+            Ok(Answer::Refused(rejected)) => Err(said(&refused(&rejected))),
+            _ => panic!("not a rejection"),
         }
     }
 
     /// A fact, delivered as the listener delivers one: a Fact body with its
     /// derived `external_id`.
     pub(crate) fn fact(&mut self, fact: impl DomainMessage, external_id: &str) -> Vec<RunEvent> {
-        self.harness
-            .when_book(fact_book(fact, external_id))
-            .events()
+        let before = self.harness.pages().len();
+        match self.record(fact_book(fact, external_id)) {
+            Handled::Applied(_) => self.events_since(before),
+            _ => panic!("events, not an applied fact"),
+        }
     }
 
     /// Whether the kernel answers `fact` delivered again DUPLICATE.
     pub(crate) fn is_duplicate(&mut self, fact: impl DomainMessage, external_id: &str) -> bool {
         matches!(
-            self.harness
-                .when_book(fact_book(fact, external_id))
-                .handled()
-                .unwrap(),
+            self.record(fact_book(fact, external_id)),
             Handled::Duplicate(..)
         )
     }
@@ -136,22 +192,16 @@ impl Run {
 
 /// A fact as the listener delivers one: a Fact body with its derived
 /// `external_id`.
-fn fact_book(fact: impl DomainMessage, external_id: &str) -> CommandBook {
+fn fact_book(fact: impl DomainMessage, external_id: &str) -> ReferenceBook {
     let any = Any::from_msg(&fact.to_wire()).unwrap();
-    CommandBook {
-        cover: Some(cover()),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(any),
-                origin: Some(FactOrigin {
-                    external_id: external_id.to_string(),
-                    description: String::new(),
-                }),
-            })),
-
-            ..CommandPage::default()
-        }),
-    }
+    ReferenceBook::fact(
+        cover(),
+        any,
+        FactOrigin {
+            external_id: external_id.to_string(),
+            description: String::new(),
+        },
+    )
 }
 
 pub(crate) fn enqueue() -> EnqueueRun {
@@ -454,11 +504,7 @@ fn a_turn_fed_is_recorded_on_an_ended_run_too_and_on_no_run_not() {
 fn a_turn_fed_again_is_a_duplicate() {
     let mut run = Run::enqueued();
     run.fact(fed(1, &["m-1"]), "fed:r:1:m-1:1");
-    let again = run
-        .harness
-        .when_book(fact_book(fed(1, &["m-1"]), "fed:r:1:m-1:1"))
-        .handled()
-        .unwrap();
+    let again = run.record(fact_book(fed(1, &["m-1"]), "fed:r:1:m-1:1"));
     assert!(matches!(again, Handled::Duplicate(..)));
 }
 
@@ -634,16 +680,12 @@ fn runner_lost_ends_a_started_run_for_runner_loss_once() {
         })]
     );
     assert_eq!(run.state().ended, Some(EndCause::RunnerLoss));
-    let handled = run
-        .harness
-        .when_book(fact_book(
-            RecordRunnerLost {
-                unfinished: Vec::new(),
-            },
-            "runner-lost:r",
-        ))
-        .handled()
-        .unwrap();
+    let handled = run.record(fact_book(
+        RecordRunnerLost {
+            unfinished: Vec::new(),
+        },
+        "runner-lost:r",
+    ));
     assert!(matches!(handled, Handled::Duplicate(..)));
     assert!(run.fact(exited(0), "exit:r").is_empty(), "ended once");
 }
@@ -676,11 +718,7 @@ fn launch_orphaned_ends_a_waiting_run_orphaned_and_claims_no_launch_failure() {
         })]
     );
     assert_eq!(run.state().ended, Some(EndCause::LaunchOrphaned));
-    let handled = run
-        .harness
-        .when_book(fact_book(RecordLaunchOrphaned {}, "launch-orphaned:r"))
-        .handled()
-        .unwrap();
+    let handled = run.record(fact_book(RecordLaunchOrphaned {}, "launch-orphaned:r"));
     assert!(matches!(handled, Handled::Duplicate(..)));
 }
 
@@ -721,7 +759,7 @@ fn the_same_fact_again_is_a_duplicate() {
     let mut run = Run::enqueued();
     run.fact(exited(0), "exit:r");
     let book = fact_book(exited(0), "exit:r");
-    let handled = run.harness.when_book(book).handled().unwrap();
+    let handled = run.record(book);
     assert!(matches!(handled, Handled::Duplicate(..)));
 }
 
@@ -823,11 +861,7 @@ fn a_final_claim_is_recorded_and_ends_nothing() {
 fn a_claim_again_is_a_duplicate_and_a_new_ordinal_is_a_new_claim() {
     let mut run = Run::enqueued();
     run.fact(summary(1, 0), "report:r:1:0");
-    let again = run
-        .harness
-        .when_book(fact_book(summary(1, 0), "report:r:1:0"))
-        .handled()
-        .unwrap();
+    let again = run.record(fact_book(summary(1, 0), "report:r:1:0"));
     assert!(matches!(again, Handled::Duplicate(..)));
     run.fact(summary(1, 1), "report:r:1:1");
     assert_eq!(run.state().summaries, 2);
@@ -852,7 +886,7 @@ fn final_claim(turn: u64) -> RecordFinalReported {
 }
 
 /// One book of every fact the run takes, and its name.
-fn facts() -> Vec<(CommandBook, &'static str)> {
+fn facts() -> Vec<(ReferenceBook, &'static str)> {
     vec![
         (
             fact_book(
@@ -982,7 +1016,7 @@ fn every_fact_applies_in_every_state() {
     for (state, make) in states {
         for (book, name) in facts() {
             let mut run = make();
-            let handled = run.harness.when_book(book).handled();
+            let handled = run.try_record(book);
             assert!(
                 handled.is_ok(),
                 "{name} in state {state}: {:?}",
@@ -1072,7 +1106,7 @@ fn a_run_stream_from_before_credentials_folds_unchanged() {
     let state = run.state();
     assert!(state.runner_attached);
     assert_eq!((state.bootstrap_digest, state.attach_digest), (None, None));
-    let old_anchor = crate::generated::RunState {
+    let old_anchor = crate::domain::RunState {
         session: SESSION.to_string(),
         incarnation: 1,
         runner_attached: true,
@@ -1996,12 +2030,12 @@ fn a_run_with_every_field_set_is_the_run_its_anchor_restores() {
 /// Restoring a snapshot of a folded run yields the run the fold made.
 #[test]
 fn a_run_restored_from_its_snapshot_is_the_run_the_fold_made() {
-    use angzarr_embedded::markup::Snapshots;
+    use crate::domain::Run as _;
     let mut run = Run::enqueued();
     run.command(queue_turn()).unwrap();
     let folded = run.harness.state();
     assert!(folded.state().turn_in_flight.is_some());
-    let anchor = folded.snapshot().expect("a run offers a snapshot");
+    let anchor = folded.0.snapshot().expect("a run offers a snapshot");
     let mut restored = RunAggregate::default();
     restored.restore(anchor).unwrap();
     assert_eq!(restored.state(), folded.state());
@@ -2012,10 +2046,10 @@ fn a_run_restored_from_its_snapshot_is_the_run_the_fold_made() {
 /// snapshot of this build restores.
 #[test]
 fn test_a_snapshot_of_an_earlier_shape_is_not_restored() {
-    use angzarr_embedded::markup::Snapshots;
+    use crate::domain::Run as _;
     let mut run = Run::enqueued();
     run.command(queue_turn()).unwrap();
-    let mut anchor = run.harness.state().snapshot().expect("a snapshot");
+    let mut anchor = run.harness.state().0.snapshot().expect("a snapshot");
     assert!(RunAggregate::default().restore(anchor.clone()).is_ok());
     anchor.schema = 0;
     assert!(RunAggregate::default().restore(anchor).is_err());

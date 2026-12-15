@@ -10,11 +10,9 @@
 use std::sync::Arc;
 
 use angzarr_embedded::markup::DomainMessage;
-use angzarr_embedded::v1::{
-    command_page, CommandBook, CommandPage, Cover, DeliveryOutcome, Fact as AFact, FactOrigin, Uuid,
-};
-use angzarr_embedded::{Answered, Any, Failure, KernelError};
-use run_ports::{Arrival, Edge, Unserved};
+use angzarr_embedded::v1::{Cover, DeliveryOutcome, FactOrigin, ReferenceBook, Uuid};
+use angzarr_embedded::{Answered, Any, ReferenceBookExt};
+use run_ports::Edge;
 
 use crate::error::AppError;
 use crate::identity::Identity;
@@ -24,8 +22,8 @@ use crate::identity::Identity;
 /// model claimed): a provenance, not a permission (one principal, the user,
 /// since slice 2).
 pub trait Fact: Clone + std::fmt::Debug + Send + Sync {
-    /// The fact as the `CommandBook` the edge takes.
-    fn book(&self, who: &Identity) -> CommandBook;
+    /// The fact as the `ReferenceBook` the edge takes.
+    fn book(&self, who: &Identity) -> ReferenceBook;
 }
 
 /// What the RUNNER observes and may record: authoritative facts. Closed: no
@@ -98,9 +96,9 @@ fn turn_key(turn: u64, message_ids: &[String]) -> String {
 /// [`Facts::launch_failed`] records it (`launch-failed:<run>`): what a
 /// frontend reports of a terminal launch it never started (U5), so the
 /// frontend's report and the daemon's own record are one fact.
-pub fn launch_failed_book(run: &Uuid, deterministic: bool, detail: &str) -> CommandBook {
+pub fn launch_failed_book(run: &Uuid, deterministic: bool, detail: &str) -> ReferenceBook {
     let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(run.clone()),
         edition: None,
     };
@@ -115,9 +113,9 @@ pub fn launch_failed_book(run: &Uuid, deterministic: bool, detail: &str) -> Comm
 /// The book of the lease fact `fact` on `run`'s stream, keyed
 /// `lease:<run>:<key>`: what a holder (a frontend, over the wire; the
 /// daemon, over its edge) says of the run it looks after.
-pub fn lease_book<M: DomainMessage>(run: &Uuid, fact: &M, key: &str) -> CommandBook {
+pub fn lease_book<M: DomainMessage>(run: &Uuid, fact: &M, key: &str) -> ReferenceBook {
     let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(run.clone()),
         edition: None,
     };
@@ -126,7 +124,7 @@ pub fn lease_book<M: DomainMessage>(run: &Uuid, fact: &M, key: &str) -> CommandB
 
 /// The take of `run`'s lease by `holder` for `ttl_seconds`
 /// (`lease:<run>:<holder>:take`).
-pub fn lease_taken_book(run: &Uuid, holder: &str, ttl_seconds: u32) -> CommandBook {
+pub fn lease_taken_book(run: &Uuid, holder: &str, ttl_seconds: u32) -> ReferenceBook {
     let fact = runs::RecordLeaseTaken {
         holder: holder.to_string(),
         ttl_seconds,
@@ -137,9 +135,9 @@ pub fn lease_taken_book(run: &Uuid, holder: &str, ttl_seconds: u32) -> CommandBo
 /// The daemon's record that it issued `run`'s runner a credential of `kind`
 /// whose SHA-256 is `digest` (`credential:<run>:<kind>`): keyed per kind, so
 /// a second issue is a DUPLICATE.
-pub fn credential_book(run: &Uuid, kind: runs::CredentialKind, digest: &[u8]) -> CommandBook {
+pub fn credential_book(run: &Uuid, kind: runs::CredentialKind, digest: &[u8]) -> ReferenceBook {
     let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(run.clone()),
         edition: None,
     };
@@ -164,7 +162,7 @@ pub fn lease_lapsed_book(
     run: &Uuid,
     holder: &str,
     daemon_started: Option<angzarr_embedded::Timestamp>,
-) -> CommandBook {
+) -> ReferenceBook {
     let fact = runs::RecordLeaseLapsed {
         holder: holder.to_string(),
         daemon_started,
@@ -174,7 +172,7 @@ pub fn lease_lapsed_book(
 
 /// The book of the daemon's fact that `message_ids` of `run` were fed to the
 /// child's LLM (`runs::turn_fed_key`), from the queueing page `turn`.
-pub fn turn_fed_book(run: &Uuid, turn: u64, message_ids: &[String]) -> CommandBook {
+pub fn turn_fed_book(run: &Uuid, turn: u64, message_ids: &[String]) -> ReferenceBook {
     turn_fed_book_attempt(run, turn, message_ids, 0)
 }
 
@@ -185,9 +183,9 @@ pub fn turn_fed_book_attempt(
     turn: u64,
     message_ids: &[String],
     attempt: u32,
-) -> CommandBook {
+) -> ReferenceBook {
     let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(run.clone()),
         edition: None,
     };
@@ -204,9 +202,9 @@ pub fn turn_fed_book_attempt(
 
 /// The book of the daemon's fact that `message_ids` of `run`, recorded fed and
 /// then refused, were handed to the child after all (`runs::turn_refed_key`).
-pub fn turn_refed_book(run: &Uuid, turn: u64, message_ids: &[String]) -> CommandBook {
+pub fn turn_refed_book(run: &Uuid, turn: u64, message_ids: &[String]) -> ReferenceBook {
     let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(run.clone()),
         edition: None,
     };
@@ -223,9 +221,9 @@ pub fn turn_refed_book(run: &Uuid, turn: u64, message_ids: &[String]) -> Command
 
 /// The book of the daemon's fact that the clear `clear_id` was handed to the
 /// runner of `run` and its feed owes it no more (`runs::clear_fed_key`).
-pub fn clear_fed_book(run: &Uuid, clear_id: &str) -> CommandBook {
+pub fn clear_fed_book(run: &Uuid, clear_id: &str) -> ReferenceBook {
     let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(run.clone()),
         edition: None,
     };
@@ -243,9 +241,9 @@ pub fn clear_fed_book(run: &Uuid, clear_id: &str) -> CommandBook {
 /// engine of `session` (rule 6: recorded before the hand, keyed
 /// `sessions::clear_handed_key`): a DUPLICATE answer means it was handed
 /// already, and nothing is handed.
-pub fn clear_handed_book(session: &Uuid, session_text: &str, clear_id: &str) -> CommandBook {
+pub fn clear_handed_book(session: &Uuid, session_text: &str, clear_id: &str) -> ReferenceBook {
     let cover = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(session.clone()),
         edition: None,
     };
@@ -262,9 +260,14 @@ pub fn clear_handed_book(session: &Uuid, session_text: &str, clear_id: &str) -> 
 /// The book of the fact that the engine of `run`, exiting for the `ordinal`th
 /// time with `message_ids` still held, lost them: they were never handed over
 /// (`runs::held_lost_attempt` keys it).
-pub fn held_lost_book(run: &Uuid, turn: u64, message_ids: &[String], ordinal: u32) -> CommandBook {
+pub fn held_lost_book(
+    run: &Uuid,
+    turn: u64,
+    message_ids: &[String],
+    ordinal: u32,
+) -> ReferenceBook {
     let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(run.clone()),
         edition: None,
     };
@@ -293,9 +296,9 @@ pub fn feed_refused_book(
     turn: u64,
     message_ids: &[String],
     attempt: u32,
-) -> CommandBook {
+) -> ReferenceBook {
     let cover = Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(run.clone()),
         edition: None,
     };
@@ -313,20 +316,15 @@ pub fn feed_refused_book(
 }
 
 /// The book of a fact on `cover`.
-fn book_of(cover: Cover, payload: Any, external_id: String) -> CommandBook {
-    CommandBook {
-        cover: Some(cover),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(AFact {
-                payload: Some(payload),
-                origin: Some(FactOrigin {
-                    external_id,
-                    description: String::new(),
-                }),
-            })),
-            ..CommandPage::default()
-        }),
-    }
+fn book_of(cover: Cover, payload: Any, external_id: String) -> ReferenceBook {
+    ReferenceBook::fact(
+        cover,
+        payload,
+        FactOrigin {
+            external_id,
+            description: String::new(),
+        },
+    )
 }
 
 fn cover_of(stream: Stream, who: &Identity) -> Cover {
@@ -399,9 +397,9 @@ impl RunnerFact {
         )
     }
 
-    /// The fact as the `CommandBook` the edge takes: a Fact body with its
+    /// The fact as the `ReferenceBook` the edge takes: a fact with its
     /// `fact_origin`.
-    pub fn book(&self, who: &Identity) -> CommandBook {
+    pub fn book(&self, who: &Identity) -> ReferenceBook {
         book_of(self.cover(who), self.payload(), self.external_id(who))
     }
 
@@ -487,7 +485,7 @@ impl ModelFact {
         who.run_cover()
     }
 
-    pub fn book(&self, who: &Identity) -> CommandBook {
+    pub fn book(&self, who: &Identity) -> ReferenceBook {
         book_of(self.cover(who), self.payload(), self.external_id(who))
     }
 
@@ -534,13 +532,13 @@ pub fn runner_fact_urls() -> Vec<String> {
 }
 
 impl Fact for RunnerFact {
-    fn book(&self, who: &Identity) -> CommandBook {
+    fn book(&self, who: &Identity) -> ReferenceBook {
         RunnerFact::book(self, who)
     }
 }
 
 impl Fact for ModelFact {
-    fn book(&self, who: &Identity) -> CommandBook {
+    fn book(&self, who: &Identity) -> ReferenceBook {
         ModelFact::book(self, who)
     }
 }
@@ -551,11 +549,6 @@ impl Fact for ModelFact {
 pub enum Recorded {
     Applied,
     Duplicate,
-    /// Dead-lettered by the kernel (a handler bug, or the race cap, D13): the
-    /// sender is answered `ANGZARR_REASON_FACT_DEAD_LETTERED`, nothing is
-    /// persisted. The caller treats it as FINAL for that fact and never
-    /// retries it.
-    Parked,
 }
 
 /// Records facts on the caller's own streams.
@@ -568,23 +561,12 @@ impl<E: Edge> Facts<E> {
         Facts { edge }
     }
 
-    /// Record `fact` on a stream `who` owns. The answer is the kernel's: a
-    /// fact it dead-letters (a handler bug, a race lost to the cap, or a
-    /// rejection, which the kernel since 7873207 treats as its handler's bug)
-    /// is `Parked`, and the letter is the kernel's, kept in the store; this
-    /// crate files none.
+    /// Record `fact` on a stream `who` owns. The answer is the kernel's. A
+    /// fact it cannot record (a race lost to the cap, a handler bug) is the
+    /// call's failure, and the kernel keeps no letter for a client's fact: the
+    /// sender holds it and sends it again.
     pub async fn record<F: Fact>(&self, who: &Identity, fact: F) -> Result<Recorded, AppError> {
-        let book = fact.book(who);
-        match self.edge.serve(book, Arrival::Loopback).await {
-            Ok(answered) => Recorded::of(&answered).ok_or_else(|| AppError::Failed {
-                reason: "the kernel gave no delivery outcome".to_string(),
-            }),
-            // A fact the kernel dead-letters is answered so, and is final.
-            Err(Unserved::Failed(Failure::Kernel(KernelError::FactDeadLettered { .. }))) => {
-                Ok(Recorded::Parked)
-            }
-            Err(unserved) => Err(AppError::from_unserved(unserved)),
-        }
+        self.unexposed(fact.book(who)).await
     }
 }
 
@@ -597,16 +579,8 @@ impl<E: Edge> Facts<E> {
         who: &Identity,
         observation: &crate::Observation,
     ) -> Result<Recorded, AppError> {
-        let book = observation.book(&who.session, &who.run);
-        match self.edge.serve(book, Arrival::Loopback).await {
-            Ok(answered) => Recorded::of(&answered).ok_or_else(|| AppError::Failed {
-                reason: "the kernel gave no delivery outcome".to_string(),
-            }),
-            Err(Unserved::Failed(Failure::Kernel(KernelError::FactDeadLettered { .. }))) => {
-                Ok(Recorded::Parked)
-            }
-            Err(unserved) => Err(AppError::from_unserved(unserved)),
-        }
+        self.unexposed(observation.book(&who.session, &who.run))
+            .await
     }
 
     /// The launch of `run` that never started, as the core's own launcher
@@ -670,23 +644,17 @@ impl<E: Edge> Facts<E> {
         key: &str,
     ) -> Result<Recorded, AppError> {
         let cover = Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(run.clone()),
             edition: None,
         };
-        let book = book_of(cover, any_of(fact), format!("{key}:{}", text(run)));
-        match self.edge.handle(book).await {
-            Ok(answered) => Recorded::of(&answered).ok_or_else(|| AppError::Failed {
-                reason: "the kernel gave no delivery outcome".to_string(),
-            }),
-            Err(Failure::Kernel(KernelError::FactDeadLettered { .. })) => Ok(Recorded::Parked),
-            Err(failure) => Err(AppError::from_failure(failure)),
-        }
+        self.unexposed(book_of(cover, any_of(fact), format!("{key}:{}", text(run))))
+            .await
     }
 
     /// Say `book`, a lease fact of the core's own (a daemon's: it is no
     /// principal's), through the unexposed path.
-    pub async fn lease(&self, book: CommandBook) -> Result<Recorded, AppError> {
+    pub async fn lease(&self, book: ReferenceBook) -> Result<Recorded, AppError> {
         self.unexposed(book).await
     }
 
@@ -719,12 +687,11 @@ impl<E: Edge> Facts<E> {
     }
 
     /// Say `book`, a fact of the core's own, through the unexposed path.
-    async fn unexposed(&self, book: CommandBook) -> Result<Recorded, AppError> {
-        match self.edge.handle(book).await {
+    async fn unexposed(&self, book: ReferenceBook) -> Result<Recorded, AppError> {
+        match self.edge.record(book).await {
             Ok(answered) => Recorded::of(&answered).ok_or_else(|| AppError::Failed {
                 reason: "the kernel gave no delivery outcome".to_string(),
             }),
-            Err(Failure::Kernel(KernelError::FactDeadLettered { .. })) => Ok(Recorded::Parked),
             Err(failure) => Err(AppError::from_failure(failure)),
         }
     }
@@ -759,7 +726,7 @@ impl<E: Edge> Facts<E> {
             reason: e.to_string(),
         })?;
         let cover = Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(Uuid::from_bytes(*root.as_bytes())),
             edition: None,
         };
@@ -789,23 +756,20 @@ impl<E: Edge> Facts<E> {
             any_of(&fact),
             format!("incarnation-ended:{session}:{incarnation}"),
         );
-        match self.edge.handle(book).await {
-            Ok(answered) => Recorded::of(&answered).ok_or_else(|| AppError::Failed {
-                reason: "the kernel gave no delivery outcome".to_string(),
-            }),
-            Err(Failure::Kernel(KernelError::FactDeadLettered { .. })) => Ok(Recorded::Parked),
-            Err(failure) => Err(AppError::from_failure(failure)),
-        }
+        self.unexposed(book).await
     }
 }
 
 impl Recorded {
     /// The spec's delivery outcome of `answered`, if it names one.
     pub(crate) fn of(answered: &Answered) -> Option<Recorded> {
-        match answered.delivery {
-            DeliveryOutcome::Applied => Some(Recorded::Applied),
-            DeliveryOutcome::Duplicate => Some(Recorded::Duplicate),
-            DeliveryOutcome::Unspecified => None,
+        match answered {
+            Answered::Accepted { delivery, .. } => match delivery {
+                DeliveryOutcome::Applied => Some(Recorded::Applied),
+                DeliveryOutcome::Duplicate => Some(Recorded::Duplicate),
+                DeliveryOutcome::Unspecified => None,
+            },
+            Answered::Refused(_) => None,
         }
     }
 }

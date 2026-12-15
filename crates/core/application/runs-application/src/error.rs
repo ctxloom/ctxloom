@@ -27,7 +27,9 @@ pub enum AppError {
 
 impl AppError {
     /// What a request the edge did not serve is: a hidden domain is a denial,
-    /// the kernel's own failure its refusal or failure.
+    /// the kernel's own failure its refusal or failure. Read by the tests that
+    /// hold a refusal's code and args through the edge.
+    #[cfg(test)]
     pub(crate) fn from_unserved(unserved: Unserved) -> AppError {
         match unserved {
             Unserved::Failed(failure) => AppError::from_failure(failure),

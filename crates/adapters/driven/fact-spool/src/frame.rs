@@ -1,7 +1,7 @@
 //! A hold's file format, pure (held.proto's header): the magic
-//! `CTXHELD\x03` (a `CTXHELD\x02` file, which records no offers, is read as
-//! revision 1, and a `CTXHELD\x01` file, facts and gaps alone, as revision 0,
-//! each through a tidemark step), then records, each a little-endian u32 length, a
+//! `CTXHELD\x04` (a `CTXHELD\x03` file, whose books are in angzarr's earlier wire shape, is
+//! read as revision 2, a `CTXHELD\x02` file, which records no offers, as revision 1, and a
+//! `CTXHELD\x01` file, facts and gaps alone, as revision 0, each through a tidemark step), then records, each a little-endian u32 length, a
 //! little-endian u32 CRC-32 of the payload, and the payload, one
 //! `ctxloom.v1.HeldRecord`.
 //!
@@ -30,7 +30,7 @@ use tidemark::Registry;
 use tidemark_prost::Decoders;
 
 /// The file's magic: its last byte is the format.
-pub(crate) const MAGIC: &[u8; 8] = b"CTXHELD\x03";
+pub(crate) const MAGIC: &[u8; 8] = b"CTXHELD\x04";
 
 /// What every magic starts with; the byte after it is the format.
 const MAGIC_PREFIX: &[u8; 7] = b"CTXHELD";
@@ -40,7 +40,7 @@ const MAGIC_PREFIX: &[u8; 7] = b"CTXHELD";
 const LEGACY_FORMAT: u8 = 1;
 
 /// The revision of the current format: the magic's last byte, less one.
-const CURRENT_REVISION: u32 = 2;
+const CURRENT_REVISION: u32 = 3;
 
 /// A fact of revisions 0 and 1, frozen: it records no offer.
 #[derive(Clone, PartialEq, prost::Message)]
@@ -141,13 +141,71 @@ impl From<HeldRecordV0> for HeldRecordV1 {
     }
 }
 
+/// A fact of revision 2, frozen: its `book` is a `CommandBook` in angzarr's earlier wire shape
+/// (the spec of angzarr-project 153e6aa).
+#[derive(Clone, PartialEq, prost::Message)]
+struct HeldFactV2 {
+    #[prost(string, tag = "1")]
+    stamp: String,
+    #[prost(string, tag = "2")]
+    session: String,
+    #[prost(string, tag = "3")]
+    external_id: String,
+    #[prost(bytes = "vec", tag = "4")]
+    book: Vec<u8>,
+    #[prost(message, optional, tag = "5")]
+    held_at: Option<Timestamp>,
+    #[prost(uint32, tag = "6")]
+    incarnation: u32,
+    #[prost(string, tag = "7")]
+    offer: String,
+}
+
+/// A command of revision 2, frozen: a `Book` is a `CommandBook` in angzarr's earlier wire shape.
+#[derive(Clone, PartialEq, prost::Message)]
+struct HeldCommandV2 {
+    #[prost(string, tag = "1")]
+    stamp: String,
+    #[prost(string, tag = "2")]
+    session: String,
+    #[prost(string, tag = "3")]
+    key: String,
+    #[prost(message, optional, tag = "4")]
+    held_at: Option<Timestamp>,
+    #[prost(oneof = "command_v1::Command", tags = "5, 6")]
+    command: Option<command_v1::Command>,
+    #[prost(string, tag = "7")]
+    offer: String,
+}
+
+/// A record of revision 2, frozen.
+#[derive(Clone, PartialEq, prost::Message)]
+struct HeldRecordV2 {
+    #[prost(oneof = "record_v2::Kind", tags = "1, 2, 3")]
+    kind: Option<record_v2::Kind>,
+}
+
+mod record_v2 {
+    use daemon_proto::v1;
+
+    #[derive(Clone, PartialEq, prost::Oneof)]
+    pub(super) enum Kind {
+        #[prost(message, tag = "1")]
+        Fact(super::HeldFactV2),
+        #[prost(message, tag = "2")]
+        Gap(v1::HeldGap),
+        #[prost(message, tag = "3")]
+        Command(super::HeldCommandV2),
+    }
+}
+
 /// 1 to 2: a fact or a command is carried with no recorded offer (empty),
 /// which a flush reads as the flusher's own offer.
-impl From<HeldRecordV1> for v1::HeldRecord {
+impl From<HeldRecordV1> for HeldRecordV2 {
     fn from(old: HeldRecordV1) -> Self {
-        v1::HeldRecord {
+        HeldRecordV2 {
             kind: old.kind.map(|kind| match kind {
-                record_v1::Kind::Fact(fact) => Kind::Fact(v1::HeldFact {
+                record_v1::Kind::Fact(fact) => record_v2::Kind::Fact(HeldFactV2 {
                     stamp: fact.stamp,
                     session: fact.session,
                     external_id: fact.external_id,
@@ -156,15 +214,52 @@ impl From<HeldRecordV1> for v1::HeldRecord {
                     incarnation: fact.incarnation,
                     offer: String::new(),
                 }),
-                record_v1::Kind::Gap(gap) => Kind::Gap(gap),
-                record_v1::Kind::Command(command) => Kind::Command(v1::HeldCommand {
+                record_v1::Kind::Gap(gap) => record_v2::Kind::Gap(gap),
+                record_v1::Kind::Command(command) => record_v2::Kind::Command(HeldCommandV2 {
                     stamp: command.stamp,
                     session: command.session,
                     key: command.key,
                     held_at: command.held_at,
+                    command: command.command,
                     offer: String::new(),
+                }),
+            }),
+        }
+    }
+}
+
+/// 2 to 3: the books of a fact and of a command, `CommandBook`s in angzarr's earlier wire shape,
+/// are lifted to the current one (a fact a `ReferenceBook`, a command a `CommandBook`).
+///
+/// INVARIANT: a held book is read as the shape its file's revision wrote it in. Revisions 0 to 2
+/// wrote angzarr-project 153e6aa's `CommandBook` (a fact a Fact-bodied page, field numbers frozen
+/// in [`legacy`]); revision 3 writes the current `ReferenceBook` and `CommandBook`. A book whose
+/// bytes do not decode as the shape its revision names is left as it is, so an undeliverable
+/// record stays a held record (never dropped here), and the deliverer sets it aside.
+impl From<HeldRecordV2> for v1::HeldRecord {
+    fn from(old: HeldRecordV2) -> Self {
+        v1::HeldRecord {
+            kind: old.kind.map(|kind| match kind {
+                record_v2::Kind::Fact(fact) => Kind::Fact(v1::HeldFact {
+                    book: legacy::fact_book(&fact.book).unwrap_or(fact.book),
+                    stamp: fact.stamp,
+                    session: fact.session,
+                    external_id: fact.external_id,
+                    held_at: fact.held_at,
+                    incarnation: fact.incarnation,
+                    offer: fact.offer,
+                }),
+                record_v2::Kind::Gap(gap) => Kind::Gap(gap),
+                record_v2::Kind::Command(command) => Kind::Command(v1::HeldCommand {
+                    stamp: command.stamp,
+                    session: command.session,
+                    key: command.key,
+                    held_at: command.held_at,
+                    offer: command.offer,
                     command: command.command.map(|body| match body {
-                        command_v1::Command::Book(book) => v1::held_command::Command::Book(book),
+                        command_v1::Command::Book(book) => v1::held_command::Command::Book(
+                            legacy::command_book(&book).unwrap_or(book),
+                        ),
                         command_v1::Command::Request(any) => {
                             v1::held_command::Command::Request(any)
                         }
@@ -172,6 +267,233 @@ impl From<HeldRecordV1> for v1::HeldRecord {
                 }),
             }),
         }
+    }
+}
+
+/// angzarr's wire as the hold recorded it before the spec of 90494bb: `CommandBook`, its page's body
+/// a command or a fact, the field numbers of angzarr-project 153e6aa, frozen. A frozen version
+/// never changes.
+mod legacy {
+    use angzarr_embedded::v1 as current;
+    use daemon_proto::google::protobuf::Any;
+    use prost::Message;
+
+    #[derive(Clone, PartialEq, Message)]
+    struct Uuid {
+        #[prost(bytes = "vec", tag = "1")]
+        value: Vec<u8>,
+    }
+
+    #[derive(Clone, PartialEq, Message)]
+    struct Cover {
+        #[prost(string, tag = "1")]
+        domain: String,
+        #[prost(message, optional, tag = "2")]
+        root: Option<Uuid>,
+        #[prost(string, optional, tag = "4")]
+        edition: Option<String>,
+    }
+
+    #[derive(Clone, PartialEq, Message)]
+    struct Handling {
+        #[prost(uint64, optional, tag = "1")]
+        expected_sequence: Option<u64>,
+    }
+
+    #[derive(Clone, PartialEq, Message)]
+    struct Command {
+        #[prost(message, optional, tag = "1")]
+        payload: Option<Any>,
+        #[prost(message, optional, tag = "2")]
+        handling: Option<Handling>,
+    }
+
+    #[derive(Clone, PartialEq, Message)]
+    struct FactOrigin {
+        #[prost(string, tag = "1")]
+        external_id: String,
+        #[prost(string, tag = "2")]
+        description: String,
+    }
+
+    #[derive(Clone, PartialEq, Message)]
+    struct Fact {
+        #[prost(message, optional, tag = "1")]
+        payload: Option<Any>,
+        #[prost(message, optional, tag = "2")]
+        origin: Option<FactOrigin>,
+    }
+
+    #[derive(Clone, PartialEq, prost::Oneof)]
+    enum Body {
+        #[prost(message, tag = "1")]
+        Command(Command),
+        #[prost(message, tag = "2")]
+        Fact(Fact),
+    }
+
+    #[derive(Clone, PartialEq, Message)]
+    struct CommandPage {
+        #[prost(oneof = "Body", tags = "1, 2")]
+        body: Option<Body>,
+        #[prost(message, optional, tag = "3")]
+        command_id: Option<Uuid>,
+        #[prost(message, optional, tag = "4")]
+        correlation_id: Option<Uuid>,
+    }
+
+    #[derive(Clone, PartialEq, Message)]
+    struct CommandBook {
+        #[prost(message, optional, tag = "1")]
+        cover: Option<Cover>,
+        #[prost(message, optional, tag = "2")]
+        page: Option<CommandPage>,
+    }
+
+    fn uuid(id: Uuid) -> current::Uuid {
+        current::Uuid {
+            value: id.value.into(),
+        }
+    }
+
+    fn cover(cover: Cover) -> current::Cover {
+        current::Cover {
+            aggregate: cover.domain,
+            root: cover.root.map(uuid),
+            edition: cover.edition,
+        }
+    }
+
+    fn any(any: Any) -> angzarr_embedded::Any {
+        angzarr_embedded::Any {
+            type_url: any.type_url,
+            value: any.value.into(),
+        }
+    }
+
+    /// A fact as an earlier build held it: a `CommandBook` whose page body is a Fact.
+    #[cfg(test)]
+    pub(super) fn old_fact_book(
+        domain: &str,
+        root: [u8; 16],
+        payload: Any,
+        external_id: &str,
+    ) -> Vec<u8> {
+        CommandBook {
+            cover: Some(Cover {
+                domain: domain.to_string(),
+                root: Some(Uuid {
+                    value: root.to_vec(),
+                }),
+                edition: None,
+            }),
+            page: Some(CommandPage {
+                body: Some(Body::Fact(Fact {
+                    payload: Some(payload),
+                    origin: Some(FactOrigin {
+                        external_id: external_id.to_string(),
+                        description: String::new(),
+                    }),
+                })),
+                command_id: None,
+                correlation_id: None,
+            }),
+        }
+        .encode_to_vec()
+    }
+
+    /// A command as an earlier build held it: a `CommandBook` whose page body is a Command,
+    /// decided at the stream's head `expected`.
+    #[cfg(test)]
+    pub(super) fn old_command_book(
+        domain: &str,
+        root: [u8; 16],
+        payload: Any,
+        id: [u8; 16],
+        expected: u64,
+    ) -> Vec<u8> {
+        CommandBook {
+            cover: Some(Cover {
+                domain: domain.to_string(),
+                root: Some(Uuid {
+                    value: root.to_vec(),
+                }),
+                edition: None,
+            }),
+            page: Some(CommandPage {
+                body: Some(Body::Command(Command {
+                    payload: Some(payload),
+                    handling: Some(Handling {
+                        expected_sequence: Some(expected),
+                    }),
+                })),
+                command_id: Some(Uuid { value: id.to_vec() }),
+                correlation_id: None,
+            }),
+        }
+        .encode_to_vec()
+    }
+
+    /// The bytes of the earlier `CommandBook` a fact was held as, as the current
+    /// `ReferenceBook`'s; none when they are no such book.
+    pub(super) fn fact_book(bytes: &[u8]) -> Option<Vec<u8>> {
+        let old = CommandBook::decode(bytes).ok()?;
+        let page = old.page?;
+        let Some(Body::Fact(fact)) = page.body else {
+            return None;
+        };
+        let origin = fact.origin?;
+        Some(
+            current::ReferenceBook {
+                cover: old.cover.map(cover),
+                page: Some(current::FactPage {
+                    payload: fact.payload.map(any),
+                    provenance: Some(current::fact_page::Provenance::External(
+                        current::FactOrigin {
+                            external_id: origin.external_id,
+                            description: origin.description,
+                        },
+                    )),
+                    fact_id: None,
+                    correlation_id: page.correlation_id.map(uuid),
+                }),
+            }
+            .encode_to_vec(),
+        )
+    }
+
+    /// The bytes of the earlier `CommandBook` a command was held as, as the current
+    /// `CommandBook`'s; none when they are no such book.
+    pub(super) fn command_book(bytes: &[u8]) -> Option<Vec<u8>> {
+        let old = CommandBook::decode(bytes).ok()?;
+        let page = old.page?;
+        let Some(Body::Command(command)) = page.body else {
+            return None;
+        };
+        let handling = command
+            .handling
+            .and_then(|handling| handling.expected_sequence)
+            .map(|head| current::Handling {
+                expected_sequence: Some(current::Sequence {
+                    sequence: head,
+                    sub: 0,
+                    sub_count: None,
+                }),
+            });
+        Some(
+            current::CommandBook {
+                cover: old.cover.map(cover),
+                page: Some(current::CommandPage {
+                    payload: command.payload.map(any),
+                    provenance: Some(current::command_page::Provenance::Client(
+                        current::ClientProvenance { handling },
+                    )),
+                    command_id: page.command_id.map(uuid),
+                    correlation_id: page.correlation_id.map(uuid),
+                }),
+            }
+            .encode_to_vec(),
+        )
     }
 }
 
@@ -183,12 +505,14 @@ fn registry() -> &'static (Registry<v1::HeldRecord>, Decoders) {
         (
             Registry::builder(tidemark::UNSTAMPED, CURRENT_REVISION)
                 .forward::<HeldRecordV0, HeldRecordV1>(tidemark::UNSTAMPED)
-                .forward::<HeldRecordV1, v1::HeldRecord>(1)
+                .forward::<HeldRecordV1, HeldRecordV2>(1)
+                .forward::<HeldRecordV2, v1::HeldRecord>(2)
                 .build()
                 .unwrap_or_else(|e| panic!("the HeldRecord versions do not chain: {e}")),
             Decoders::new()
                 .at::<HeldRecordV0>(tidemark::UNSTAMPED)
                 .at::<HeldRecordV1>(1)
+                .at::<HeldRecordV2>(2)
                 .at::<v1::HeldRecord>(CURRENT_REVISION),
         )
     })

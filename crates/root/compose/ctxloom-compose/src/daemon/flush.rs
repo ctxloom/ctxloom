@@ -17,7 +17,7 @@
 //! bound leaves is the next command's (or the session's next hook's).
 //!
 //! What it could not deliver stays held, unsaid. What it can never deliver
-//! (the daemon finally refused or parked it, or it is no fact of its hold's
+//! (the daemon finally refused it, or it is no fact of its hold's
 //! session) goes to the hold's set-aside part and is said ONCE a session,
 //! [`HeldSetAside`], on stderr when the command ends ([`take_said`]); never
 //! a silent drop (owner, H3).
@@ -146,15 +146,19 @@ impl<E: run_ports::Edge + 'static> daemon_application::StartHolds for StartFlush
         let edge = Arc::clone(&self.edge);
         let stamp = self.stamp.clone();
         let session = session.to_string();
+        // The daemon's runtime: the edge's store keeps its connections on it.
+        let runtime = tokio::runtime::Handle::current();
         Box::pin(async move {
             // The flush blocks (the hold's files, the sink's own runtime):
             // off the daemon's workers.
-            tokio::task::spawn_blocking(move || start_flush(fs, &home, edge, &stamp, &session))
-                .await
-                .unwrap_or_else(|e| daemon_application::HoldFlushed {
-                    left: Some(format!("its flush panicked: {e}")),
-                    ..daemon_application::HoldFlushed::default()
-                })
+            tokio::task::spawn_blocking(move || {
+                start_flush(fs, &home, EdgeSink::on(edge, runtime), &stamp, &session)
+            })
+            .await
+            .unwrap_or_else(|e| daemon_application::HoldFlushed {
+                left: Some(format!("its flush panicked: {e}")),
+                ..daemon_application::HoldFlushed::default()
+            })
         })
     }
 }
@@ -164,7 +168,7 @@ impl<E: run_ports::Edge + 'static> daemon_application::StartHolds for StartFlush
 fn start_flush<E: run_ports::Edge + 'static>(
     fs: Arc<dyn file_system::Fs>,
     home: &std::path::Path,
-    edge: Arc<E>,
+    sink: EdgeSink<E>,
     stamp: &str,
     session: &str,
 ) -> daemon_application::HoldFlushed {
@@ -175,7 +179,6 @@ fn start_flush<E: run_ports::Edge + 'static>(
         };
     };
     let held = fact_spool::Spool::at_home(fs, home);
-    let sink = EdgeSink::new(edge);
     let clock = Deadline(Instant::now() + FLUSH_BOUND);
     let flushed = Flush::new(&held, &clock).session(&root, stamp, &sink);
     held_flushed(&flushed, held.is_empty(&root))
@@ -344,9 +347,6 @@ fn why_set_aside(outcome: &Outcome) -> Why {
                     refusal.type_url.rsplit('/').next().unwrap_or_default()
                 )),
             }
-        }
-        Outcome::Delivered(Delivery::Parked) => {
-            said("the daemon parked it, as a fact it can never record")
         }
         Outcome::Delivered(Delivery::NoSuchSession) => {
             said("the daemon has no record of this session")

@@ -1,78 +1,64 @@
-use angzarr_embedded::markup::Policy;
-
-use crate::{ArmsDeadline, DeliverToDummy};
-
-/// A delivery policy is named from the invoking crate's package and type, so lifting
-/// the scheduler does not rename it.
-#[test]
-fn delivery_name_is_the_consumers_package_and_type() {
-    // From the INVOKING crate's package, not the scheduler's: it does not
-    // change when the scheduler is lifted.
-    assert_eq!(
-        <DeliverToDummy as Policy>::NAME,
-        "scheduler-fixture::DummyAggregate::alarms"
-    );
-    assert_ne!(
-        <DeliverToDummy as Policy>::NAME,
-        <ArmsDeadline as Policy>::NAME
-    );
-}
-
 // The dummy's own rules, through the kernel: the scheduler's tests prove the
 // path, these pin the dummy's re-check so a wrong dummy cannot hide behind it.
 mod dummy {
     use angzarr_embedded::markup::DomainMessage;
-    use angzarr_embedded::testing::{Harness, Samples};
-    use angzarr_embedded::v1::{
-        command_page, CommandBook, CommandPage, Cover, Fact, FactOrigin, Uuid,
-    };
-    use angzarr_embedded::{Any, Registry, Timestamp};
-    use scheduler::RecordAlarmReached;
+    use angzarr_embedded::testing::{block_on_ready, Harness, Samples};
+    use angzarr_embedded::v1::{Cover, FactOrigin, ReferenceBook, Uuid};
+    use angzarr_embedded::{Any, Kernel, OnRetryable, ReferenceBookExt, Registry, Timestamp};
 
-    use crate::{Close, DummyAggregate, DummyEvent, SetDeadline, DEADLINE_ALARM, DUMMY_DOMAIN};
+    use crate::{
+        Close, DummyAggregate, DummyEvent, RecordDeadlineAlarmReached, SetDeadline, DEADLINE_ALARM,
+        DUMMY_DOMAIN,
+    };
+
+    /// The dummy as the kernel runs it: its generated adapter.
+    type Adapter = crate::adapters::Dummy<DummyAggregate>;
 
     fn at(seconds: i64) -> Timestamp {
         Timestamp { seconds, nanos: 0 }
     }
 
-    fn harness() -> Harness<DummyAggregate> {
+    fn harness() -> Harness<Adapter> {
         let mut registry = Registry::new();
-        registry
-            .aggregate::<DummyAggregate>(DummyAggregate::default)
-            .unwrap();
+        crate::register_dummy(&mut registry, DummyAggregate::default).unwrap();
         let cover = Cover {
-            domain: DUMMY_DOMAIN.to_string(),
+            aggregate: DUMMY_DOMAIN.to_string(),
             root: Some(Uuid::from_bytes([1; 16])),
             edition: None,
         };
         Harness::new(registry, cover).with_samples(Samples::starting_at(10))
     }
 
-    fn reach(h: &mut Harness<DummyAggregate>, alarm_id: &str, seconds: i64, id: &str) -> usize {
-        let fact = RecordAlarmReached {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a test kernel or store of its own"
+    )]
+    fn reach(h: &mut Harness<Adapter>, alarm_id: &str, seconds: i64, id: &str) -> usize {
+        let fact = RecordDeadlineAlarmReached {
             alarm_id: alarm_id.to_string(),
             at: at(seconds),
         };
-        let book = CommandBook {
-            cover: Some(h.cover().clone()),
-            page: Some(CommandPage {
-                body: Some(command_page::Body::Fact(Fact {
-                    payload: Some(Any::from_msg(&fact.to_wire()).unwrap()),
-                    origin: Some(FactOrigin {
-                        external_id: id.to_string(),
-                        description: String::new(),
-                    }),
-                })),
-
-                ..CommandPage::default()
-            }),
-        };
+        let book = ReferenceBook::fact(
+            h.cover().clone(),
+            Any::from_msg(&fact.to_wire()).unwrap(),
+            FactOrigin {
+                external_id: id.to_string(),
+                description: String::new(),
+            },
+        );
         let before = h.pages().len();
-        h.when_book(book).handled().unwrap();
+        // One clock far after the harness's commands, so each fact is later than the last.
+        let sampled = Samples::starting_at(1_000 + i64::try_from(before).unwrap()).next_sample();
+        let kernel = Kernel::new(h.registry()).on_retryable(OnRetryable {
+            max_retries: 0,
+            ..OnRetryable::default()
+        });
+        block_on_ready(kernel.record::<Adapter, _>(h.store(), book, &sampled))
+            .expect("a fact is never refused");
         h.pages().len() - before
     }
 
-    fn open(h: &mut Harness<DummyAggregate>, seconds: i64) {
+    fn open(h: &mut Harness<Adapter>, seconds: i64) {
         h.when(SetDeadline {
             deadline: at(seconds),
         })
@@ -111,7 +97,6 @@ mod dummy {
     /// path cannot silently drop state.
     #[test]
     fn a_dummy_restored_from_its_snapshot_is_the_dummy_the_fold_made() {
-        use angzarr_embedded::markup::Snapshots;
         for (close, reach_it) in [(false, false), (false, true), (true, false)] {
             let mut h = harness();
             open(&mut h, 100);
@@ -122,17 +107,17 @@ mod dummy {
                 h.when(Close {}).events();
             }
             let folded = h.state();
-            let anchor = folded.snapshot().expect("a dummy offers a snapshot");
+            let anchor =
+                crate::domain::Dummy::snapshot(&folded.0).expect("a dummy offers a snapshot");
             let mut restored = DummyAggregate::default();
-            restored.restore(anchor).unwrap();
+            crate::domain::Dummy::restore(&mut restored, anchor).unwrap();
             assert_eq!(
                 (restored.deadline, restored.closed, restored.passed),
                 (folded.deadline, folded.closed, folded.passed)
             );
             assert_eq!((restored.closed, restored.passed), (close, reach_it));
         }
-        assert!(DummyAggregate::default()
-            .snapshot()
+        assert!(crate::domain::Dummy::snapshot(&DummyAggregate::default())
             .unwrap()
             .deadline
             .is_none());

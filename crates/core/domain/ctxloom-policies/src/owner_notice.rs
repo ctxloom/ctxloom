@@ -8,14 +8,19 @@
 //! second `MessageSent`: the owner's LLM is told once (rule 6), the
 //! session's `MessageSent` being the keyed fact recorded first.
 
-use angzarr_embedded::coded_diagnostic::Report;
-use angzarr_embedded::markup::{Commands, Policy, PolicyContext};
+use angzarr_embedded::markup::{Outputs, Refused};
 use angzarr_embedded::v1::Uuid;
-use angzarr_embedded::{Any, Payload as _, Registry};
-use runs::{RunAggregate, RunEvent};
+use runs::{RunEvent, TurnCompletedRecorded, TurnFailedRecorded, TurnInterrupted};
 use sessions::{
-    parse_id, ChildTurn, Delivery, IncarnationEnded, SendMessage, SessionAggregate, SessionEvent,
-    SessionRef,
+    parse_id, ChildTurn, Delivery, IncarnationEnded, SendMessage, SessionRef, SessionRoot,
+};
+
+use crate::bugs::REFUSAL_UNANSWERED;
+use crate::domain::{
+    AggregateRoot, Bug, OwnerNoticePolicy, OwnerNoticePolicyCommand, OwnerNoticePolicyRefusal,
+    OwnerNoticePolicyRefusalSends, OwnerNoticePolicySends, OwnerTurnNoticePolicy,
+    OwnerTurnNoticePolicyCommand, OwnerTurnNoticePolicyRefusal, OwnerTurnNoticePolicyRefusalSends,
+    OwnerTurnNoticePolicySends, PolicyContext,
 };
 
 /// The start of the id of a notice the policy sends.
@@ -30,25 +35,38 @@ const INTERRUPTED: &str = "interrupted";
 const SILENT_CAUSES: [&str; 3] = ["orphaned", "drained", "restarted"];
 
 /// `IncarnationEnded` on a child → `SendMessage` to its owner.
-pub(crate) struct OwnerNotice;
+#[derive(Clone, Debug, Default)]
+pub struct OwnerNotice;
 
-impl Policy for OwnerNotice {
-    const NAME: &'static str = "ctxloom-policies::owner_notice";
-    type Source = SessionAggregate;
-    type Target = SessionAggregate;
-
-    fn on_event(
+impl OwnerNoticePolicy for OwnerNotice {
+    fn incarnation_ended(
         &self,
-        event: &Any,
+        ended: &IncarnationEnded,
         ctx: &PolicyContext,
-    ) -> Result<Option<Commands<SessionAggregate>>, Report> {
-        let SessionEvent::IncarnationEnded(ended) =
-            SessionEvent::from_any(event).map_err(|e| Report::of(&e))?
-        else {
-            return Ok(None);
-        };
+    ) -> Result<Outputs<OwnerNoticePolicySends>, Bug> {
         let child = ctx.source_root().to_string();
-        Ok(notice(&child, &ended).map(|(owner, message)| Commands::none().to(owner, message)))
+        Ok(match notice(&child, ended) {
+            Some((owner, message)) => Outputs::new().send_to(SessionRoot::of(owner), message),
+            None => Outputs::new(),
+        })
+    }
+
+    fn refused(
+        &self,
+        _command: OwnerNoticePolicyCommand,
+        refusal: OwnerNoticePolicyRefusal,
+        _ctx: &Refused,
+    ) -> Result<Outputs<OwnerNoticePolicyRefusalSends>, Bug> {
+        let refusal = match refusal {
+            OwnerNoticePolicyRefusal::NoSession(_) => "NoSession",
+            OwnerNoticePolicyRefusal::SessionIsClosed(_) => "SessionIsClosed",
+            OwnerNoticePolicyRefusal::NotOwner(_) => "NotOwner",
+            OwnerNoticePolicyRefusal::DeliveryUnsupported(_) => "DeliveryUnsupported",
+            OwnerNoticePolicyRefusal::SessionNotWakeable(_) => "SessionNotWakeable",
+        };
+        Err(Bug::new(REFUSAL_UNANSWERED)
+            .arg("command", "SendMessage")
+            .arg("refusal", refusal))
     }
 }
 
@@ -100,24 +118,64 @@ fn addressed(
 }
 
 /// A turn-end event on a child's run → `SendMessage` to its owner.
-pub(crate) struct OwnerTurnNotice;
+#[derive(Clone, Debug, Default)]
+pub struct OwnerTurnNotice;
 
-impl Policy for OwnerTurnNotice {
-    const NAME: &'static str = "ctxloom-policies::owner_turn_notice";
-    type Source = RunAggregate;
-    type Target = SessionAggregate;
-
-    fn on_event(
-        &self,
-        event: &Any,
+impl OwnerTurnNotice {
+    /// The owner's notice for `event`, a turn's end on the run `ctx` names.
+    fn told(
         ctx: &PolicyContext,
-    ) -> Result<Option<Commands<SessionAggregate>>, Report> {
+        event: RunEvent,
+    ) -> Result<Outputs<OwnerTurnNoticePolicySends>, Bug> {
         let run = ctx.source_root().to_string();
-        Ok(turn_notice(
-            &run,
-            &RunEvent::from_any(event).map_err(|e| Report::of(&e))?,
-        )
-        .map(|(owner, message)| Commands::none().to(owner, message)))
+        Ok(match turn_notice(&run, &event) {
+            Some((owner, message)) => Outputs::new().send_to(SessionRoot::of(owner), message),
+            None => Outputs::new(),
+        })
+    }
+}
+
+impl OwnerTurnNoticePolicy for OwnerTurnNotice {
+    fn turn_completed_recorded(
+        &self,
+        event: &TurnCompletedRecorded,
+        ctx: &PolicyContext,
+    ) -> Result<Outputs<OwnerTurnNoticePolicySends>, Bug> {
+        Self::told(ctx, RunEvent::TurnCompletedRecorded(event.clone()))
+    }
+
+    fn turn_failed_recorded(
+        &self,
+        event: &TurnFailedRecorded,
+        ctx: &PolicyContext,
+    ) -> Result<Outputs<OwnerTurnNoticePolicySends>, Bug> {
+        Self::told(ctx, RunEvent::TurnFailedRecorded(event.clone()))
+    }
+
+    fn turn_interrupted(
+        &self,
+        event: &TurnInterrupted,
+        ctx: &PolicyContext,
+    ) -> Result<Outputs<OwnerTurnNoticePolicySends>, Bug> {
+        Self::told(ctx, RunEvent::TurnInterrupted(event.clone()))
+    }
+
+    fn refused(
+        &self,
+        _command: OwnerTurnNoticePolicyCommand,
+        refusal: OwnerTurnNoticePolicyRefusal,
+        _ctx: &Refused,
+    ) -> Result<Outputs<OwnerTurnNoticePolicyRefusalSends>, Bug> {
+        let refusal = match refusal {
+            OwnerTurnNoticePolicyRefusal::NoSession(_) => "NoSession",
+            OwnerTurnNoticePolicyRefusal::SessionIsClosed(_) => "SessionIsClosed",
+            OwnerTurnNoticePolicyRefusal::NotOwner(_) => "NotOwner",
+            OwnerTurnNoticePolicyRefusal::DeliveryUnsupported(_) => "DeliveryUnsupported",
+            OwnerTurnNoticePolicyRefusal::SessionNotWakeable(_) => "SessionNotWakeable",
+        };
+        Err(Bug::new(REFUSAL_UNANSWERED)
+            .arg("command", "SendMessage")
+            .arg("refusal", refusal))
     }
 }
 
@@ -197,16 +255,6 @@ fn interrupted_line(cut: &runs::TurnInterrupted) -> Option<String> {
         "child {}'s turn was interrupted by {who}",
         cut.harp
     ))
-}
-
-/// Registers this module's policies on `registry`.
-pub(crate) fn register(registry: &mut Registry) {
-    registry
-        .policy(OwnerNotice)
-        .expect("the owner-notice policy registers once");
-    registry
-        .policy(OwnerTurnNotice)
-        .expect("the owner turn-notice policy registers once");
 }
 
 #[cfg(test)]

@@ -11,21 +11,24 @@
 // Generated code: an ask's fact and event carry its whole ask (options and
 // names), so its payload enums' variants differ in size.
 #[allow(dead_code, clippy::too_many_lines, clippy::large_enum_variant)]
-mod generated {
+mod domain {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.approvals.v1.domain.rs"));
 }
+include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
+include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
+/// The generated registration reads each component's first implementation at
+/// `crate::default_<component>::Default<Component>`.
+mod default_approval_name {
+    pub use crate::ApprovalNameAggregate as DefaultApprovalName;
+}
+include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 mod names;
 mod refusal;
 mod rejection;
 mod root;
 mod state;
 
-/// The name claim's commands.
-pub type ApprovalNameCommand = ApprovalNameStateCommand;
-/// The name claim's events.
-pub type ApprovalNameEvent = ApprovalNameStateEvent;
-
-pub use generated::*;
+pub use domain::*;
 pub use names::{ApprovalNameAggregate, NameClaim};
 pub use refusal::NotOurs;
 #[cfg(any(test, feature = "test-support"))]

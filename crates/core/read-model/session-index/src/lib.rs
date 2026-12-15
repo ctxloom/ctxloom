@@ -38,11 +38,11 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use angzarr_embedded::angzarr_ports::tombstone;
+use angzarr_embedded::angzarr_router::cpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::angzarr_router::error::CodedError;
-use angzarr_embedded::angzarr_router::hpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::v1::{event_page, Cover, EventBook};
 use angzarr_embedded::{
-    Any, CatchUp, Domain, PageContext, Payload, PayloadError, ProjectorHandler, Timestamp,
+    Aggregate, Any, CatchUp, PageContext, Payload, PayloadError, ProjectorHandler, Timestamp,
 };
 use held_projection::{Fill, Held, Lock, Model};
 use projects::{ProjectEvent, PROJECTS_DOMAIN};
@@ -375,7 +375,7 @@ pub type SessionRows = Arc<BTreeMap<String, Arc<SessionRow>>>;
 pub struct SessionIndex {
     /// Every session stream projected, by root: the session as its events
     /// leave it.
-    streams: BTreeMap<Vec<u8>, SessionAggregate>,
+    streams: BTreeMap<Vec<u8>, sessions::adapters::Session<SessionAggregate>>,
     /// The root of each session's stream, by the stable id the root is
     /// rendered as: what finds a session by its id without rendering every
     /// root.
@@ -538,13 +538,17 @@ impl SessionIndex {
     /// sessions domain cannot read folds nothing and is the fold's error.
     pub fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
         let root = root(book.cover.as_ref());
-        if book.cover.as_ref().is_some_and(|c| c.domain == RUN_DOMAIN) {
+        if book
+            .cover
+            .as_ref()
+            .is_some_and(|c| c.aggregate == RUN_DOMAIN)
+        {
             return self.project_run(book);
         }
         if book
             .cover
             .as_ref()
-            .is_some_and(|c| c.domain == PROJECTS_DOMAIN)
+            .is_some_and(|c| c.aggregate == PROJECTS_DOMAIN)
         {
             let harps = |index: &SessionIndex| -> Vec<(String, String)> {
                 index
@@ -575,7 +579,7 @@ impl SessionIndex {
                 self.loadouts.remove(&root);
                 self.loadout_epochs.remove(&root);
                 self.owing.remove(&root);
-                session = SessionAggregate::default();
+                session = sessions::adapters::Session::default();
                 closed = true;
                 continue;
             }
@@ -587,11 +591,15 @@ impl SessionIndex {
             };
             let at = PageContext {
                 cover: book.cover.as_ref(),
-                sequence: page.sequence,
+                sequence: page.sequence.unwrap_or_default(),
                 meta: page.meta.as_ref(),
             };
             let event = SessionEvent::from_any(event)?;
-            SessionAggregate::apply(&mut session, &event, &at);
+            <sessions::adapters::Session<SessionAggregate> as Aggregate>::apply(
+                &mut session,
+                &event,
+                &at,
+            );
             self.handed(&root, &event);
         }
         let id = uuid_text(&root);
@@ -783,7 +791,12 @@ impl SessionIndex {
                         .as_ref()
                         .and_then(|meta| meta.recorded_at)
                         .unwrap_or_default();
-                    self.transcribe((&session, &run), page.sequence, recorded, &event);
+                    self.transcribe(
+                        (&session, &run),
+                        page.sequence.map_or(0, |at| at.sequence),
+                        recorded,
+                        &event,
+                    );
                     touched.push(session);
                 }
             }
@@ -1005,9 +1018,12 @@ impl SessionIndex {
     }
 }
 
-/// The domains the index folds: the sessions, the projects for their harps
-/// (S54) and the runs: their recorded loadout is the session's, and their
-/// streams hold the transcripts (ruling "Capture").
+/// The read model's descriptor, generated from `proto/ctxloom/readmodels`: its name and the
+/// aggregates of the events that name it.
+pub fn descriptor() -> angzarr_embedded::v1::ComponentDescriptor {
+    held_projection::declared(<SessionIndex as Model>::NAME)
+}
+
 pub const SOURCES: [&str; 3] = [SESSION_DOMAIN, PROJECTS_DOMAIN, RUN_DOMAIN];
 
 impl SessionIndex {
@@ -1121,7 +1137,7 @@ impl Model for SessionIndex {
 
     /// A session stream's session, as its resource message.
     fn view(&self, cover: &Cover) -> Option<Any> {
-        if cover.domain != SESSION_DOMAIN {
+        if cover.aggregate != SESSION_DOMAIN {
             return None;
         }
         let record = self.find_by_id(&uuid_text(&root(Some(cover))))?;

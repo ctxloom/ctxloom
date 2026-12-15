@@ -10,7 +10,6 @@ publish.workspace = true
 [dependencies]
 angzarr-embedded.workspace = true
 coded-diagnostic.workspace = true
-angzarr-embedded-macros.workspace = true
 approvals-proto.workspace = true
 # An ask's stream root is the UUIDv5 of its asking session and its key; a
 # name's claim, the UUIDv5 of its resource name (sessions::root_of).

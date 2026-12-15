@@ -1,36 +1,25 @@
 //! A titler's backoff through the scheduler: what the policy sends it for a
 //! failure, and what the session records for the alarm reached.
 
-use angzarr_embedded::markup::{pack_message, Commands, Policy, PolicyContext};
-use angzarr_embedded::v1::{Cover, EventRef, Uuid};
-use angzarr_embedded::{Payload as _, Timestamp};
-use scheduler::{
-    stream_for, ArmAlarm, RecordAlarmReached, SchedulerAggregate, SchedulerCommand, Stream,
-};
+use angzarr_embedded::v1::{Cover, Uuid};
+use angzarr_embedded::Timestamp;
+use scheduler::{stream_for, ArmAlarm, SchedulerCommand, Stream};
 
 use super::{title_backoff_seconds, title_retry_alarm, title_retry_at, ArmsTitleRetry};
 use crate::aggregate::tests::Session;
-use crate::{RecordTitleFailed, SessionEvent, TitleFailed, TitleFailureKind, SESSION_DOMAIN};
+use crate::{
+    RecordTitleAlarmReached, RecordTitleFailed, SessionEvent, TitleFailed, TitleFailureKind,
+    SESSION_DOMAIN,
+};
 
 const ROOT: [u8; 16] = [7; 16];
 
-fn ctx(recorded: i64) -> PolicyContext {
-    let trigger = EventRef {
-        stream: Some(Cover {
-            domain: SESSION_DOMAIN.to_string(),
-            root: Some(Uuid::from_bytes(ROOT)),
-            edition: None,
-        }),
-        sequence: 0,
-    };
-    PolicyContext::new(
-        trigger,
-        Uuid::from_bytes([1; 16]),
-        Timestamp {
-            seconds: recorded,
-            nanos: 5,
-        },
-    )
+fn trigger() -> Cover {
+    Cover {
+        aggregate: SESSION_DOMAIN.to_string(),
+        root: Some(Uuid::from_bytes(ROOT)),
+        edition: None,
+    }
 }
 
 fn failed(attempt: u32, kind: TitleFailureKind) -> TitleFailed {
@@ -44,16 +33,17 @@ fn failed(attempt: u32, kind: TitleFailureKind) -> TitleFailed {
 }
 
 fn sent(event: TitleFailed) -> Vec<(Uuid, SchedulerCommand)> {
-    let commands: Option<Commands<SchedulerAggregate>> = ArmsTitleRetry
-        .on_event(&pack_message(&event), &ctx(1000))
-        .expect("the policy never fails");
-    commands
-        .map(|c| {
-            c.orders()
-                .iter()
-                .map(|(root, any)| (root.clone(), SchedulerCommand::from_any(any).unwrap()))
-                .collect()
-        })
+    ArmsTitleRetry
+        .failed(
+            &event,
+            Timestamp {
+                seconds: 1000,
+                nanos: 5,
+            },
+            &ROOT,
+            trigger(),
+        )
+        .map(|(root, command)| vec![(root, SchedulerCommand::ArmAlarm(command))])
         .unwrap_or_default()
 }
 
@@ -124,7 +114,7 @@ fn session_failed_once(kind: TitleFailureKind) -> (Session, Timestamp) {
 #[test]
 fn the_alarm_reached_makes_the_next_attempt_owed_and_records_it() {
     let (mut session, at) = session_failed_once(TitleFailureKind::Retryable);
-    let reached = RecordAlarmReached {
+    let reached = RecordTitleAlarmReached {
         alarm_id: title_retry_alarm(&ROOT, 1),
         at,
     };
@@ -142,7 +132,7 @@ fn the_alarm_reached_makes_the_next_attempt_owed_and_records_it() {
 #[test]
 fn an_alarm_for_another_instant_or_a_failure_no_retry_follows_records_nothing() {
     let (mut session, at) = session_failed_once(TitleFailureKind::Retryable);
-    let stale = RecordAlarmReached {
+    let stale = RecordTitleAlarmReached {
         alarm_id: title_retry_alarm(&ROOT, 1),
         at: Timestamp {
             seconds: at.seconds + 1,
@@ -151,7 +141,7 @@ fn an_alarm_for_another_instant_or_a_failure_no_retry_follows_records_nothing() 
     };
     assert!(session.fact(stale, "alarm:s:stale").is_empty());
     let (mut session, at) = session_failed_once(TitleFailureKind::NeedsChange);
-    let reached = RecordAlarmReached {
+    let reached = RecordTitleAlarmReached {
         alarm_id: title_retry_alarm(&ROOT, 1),
         at,
     };

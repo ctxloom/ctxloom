@@ -23,9 +23,26 @@
 // rest now that the engine's observations are the run's; boxing a generated
 // variant is not ours to do, as in the runs, approvals and library-tree layers.
 #[allow(dead_code, clippy::too_many_lines, clippy::large_enum_variant)]
-mod generated {
+pub mod domain {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.sessions.v1.domain.rs"));
 }
+include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
+// The generated adapters route every command and apply every event in one function each, which
+// grows a line per event and command: allowed here and nowhere else in the crate.
+#[allow(clippy::too_many_lines)]
+mod generated_adapters {
+    include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
+}
+pub use generated_adapters::adapters;
+/// The generated registration reads each component's first implementation at
+/// `crate::default_<component>::Default<Component>`.
+mod default_session {
+    pub use crate::SessionAggregate as DefaultSession;
+}
+mod default_name_claim {
+    pub use crate::NameClaimAggregate as DefaultNameClaim;
+}
+include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 // The shared value types (`proto/ctxloom/type/v1`): this crate's own
 // generated copy.
 #[allow(dead_code)]
@@ -53,21 +70,12 @@ mod upcast;
 mod wake;
 
 use angzarr_embedded::Timestamp;
-use scheduler::RecordAlarmReached;
 
-/// The session aggregate's commands, one variant per command type.
-pub type SessionCommand = SessionStateCommand;
-/// The session aggregate's events, one variant per event type.
-pub type SessionEvent = SessionStateEvent;
-/// The name-claim aggregate's commands, one variant per command type.
-pub type NameClaimCommand = NameClaimStateCommand;
-/// The name-claim aggregate's events, one variant per event type.
-pub type NameClaimEvent = NameClaimStateEvent;
 pub use aggregate::SessionAggregate;
 pub use context::{drawn_on, touched, CONFIG_CHANGED};
 pub use daemon::{clear_handed_key, command_id, delivery_word, keyed_book, title_run_key};
 pub use deliveries::{engine_deliveries, takes, told_by_the_daemon};
-pub use generated::*;
+pub use domain::*;
 pub use harp::{validate, validate_session_name, RESERVED_PREFIX, RESERVED_REASON};
 pub use ids::{parse_id, request_id, IdInvalid};
 pub use launch::{
@@ -83,7 +91,7 @@ pub use rejection::diagnostic_samples;
 pub use rejection::{SessionRejection, EN_US};
 pub use removal::{removal_refused, OpenRemoval, RemovalStep};
 pub use retry::{
-    title_backoff_seconds, title_retry_alarm, title_retry_at, ArmsTitleRetry, DeliverToSessions,
+    title_backoff_seconds, title_retry_alarm, title_retry_at, ArmsTitleRetry,
     TITLE_RETRYABLE_ATTEMPTS, TITLE_RETRY_ALARM_PREFIX,
 };
 pub use shared::{Delivery, LoadedFile, Loadout, SessionRef};
@@ -223,12 +231,8 @@ fn stamped(rotation: &Rotation, recorded_at: Timestamp) -> Rotation {
 }
 
 /// A fact's answer: the event it records, or none when it changed nothing.
-pub(crate) fn record<E: angzarr_embedded::markup::DomainMessage>(
-    event: Option<E>,
-) -> Result<angzarr_embedded::markup::FactEmit<SessionAggregate>, angzarr_embedded::markup::Bug> {
-    Ok(angzarr_embedded::markup::FactEmit::of(event.map(|event| {
-        angzarr_embedded::markup::pack_message(&event)
-    })))
+pub(crate) fn record<E>(event: Option<E>) -> Result<Option<E>, Bug> {
+    Ok(event)
 }
 
 /// The workspace axis a mint records: the one asked for, `none` when the
@@ -467,7 +471,7 @@ fn title_failed(held: &SessionState, failed: &RecordTitleFailed) -> Option<Title
 fn title_retry_due(
     held: &SessionState,
     root: &[u8],
-    alarm: &RecordAlarmReached,
+    alarm: &RecordTitleAlarmReached,
 ) -> Option<TitleRetryDue> {
     let failed_at = held.title_failed_at?;
     let failures = held.title_failures;
@@ -572,23 +576,17 @@ pub fn fact_book(
     cover: angzarr_embedded::v1::Cover,
     fact: &impl angzarr_embedded::markup::DomainMessage,
     external_id: &str,
-) -> angzarr_embedded::v1::CommandBook {
-    use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Fact, FactOrigin};
-    CommandBook {
-        cover: Some(cover),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(
-                    angzarr_embedded::Any::from_msg(&fact.to_wire()).expect("a fact encodes"),
-                ),
-                origin: Some(FactOrigin {
-                    external_id: external_id.to_string(),
-                    description: String::new(),
-                }),
-            })),
-            ..CommandPage::default()
-        }),
-    }
+) -> angzarr_embedded::v1::ReferenceBook {
+    use angzarr_embedded::v1::FactOrigin;
+    use angzarr_embedded::ReferenceBookExt;
+    angzarr_embedded::v1::ReferenceBook::fact(
+        cover,
+        angzarr_embedded::Any::from_msg(&fact.to_wire()).expect("a fact encodes"),
+        FactOrigin {
+            external_id: external_id.to_string(),
+            description: String::new(),
+        },
+    )
 }
 
 /// The cover of `session`'s (its stable id's text) stream; [`IdInvalid`]
@@ -596,7 +594,7 @@ pub fn fact_book(
 pub(crate) fn session_cover(session: &str) -> Result<angzarr_embedded::v1::Cover, IdInvalid> {
     let id = parse_id(session)?;
     Ok(angzarr_embedded::v1::Cover {
-        domain: SESSION_DOMAIN.to_string(),
+        aggregate: SESSION_DOMAIN.to_string(),
         root: Some(angzarr_embedded::v1::Uuid::from_bytes(*id.as_bytes())),
         edition: None,
     })
@@ -607,7 +605,7 @@ pub(crate) fn session_cover(session: &str) -> Result<angzarr_embedded::v1::Cover
 pub fn watch_opened_book(
     session: &str,
     watcher: &str,
-) -> Result<angzarr_embedded::v1::CommandBook, IdInvalid> {
+) -> Result<angzarr_embedded::v1::ReferenceBook, IdInvalid> {
     let fact = RecordWatchOpened {
         watcher: watcher.to_string(),
     };
@@ -625,7 +623,7 @@ pub fn watch_closed_book(
     session: &str,
     watcher: &str,
     cause: &str,
-) -> Result<angzarr_embedded::v1::CommandBook, IdInvalid> {
+) -> Result<angzarr_embedded::v1::ReferenceBook, IdInvalid> {
     let fact = RecordWatchClosed {
         watcher: watcher.to_string(),
         cause: cause.to_string(),
@@ -645,9 +643,7 @@ pub fn watch_closed_book(
 pub fn bind_book(
     cover: angzarr_embedded::v1::Cover,
     bind: &BindEngineSession,
-) -> angzarr_embedded::v1::CommandBook {
-    use angzarr_embedded::markup::DomainMessage;
-    use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Fact, FactOrigin};
+) -> angzarr_embedded::v1::ReferenceBook {
     let session = cover
         .root
         .as_ref()
@@ -659,21 +655,7 @@ pub fn bind_book(
     } else {
         bind.native_id.clone()
     };
-    CommandBook {
-        cover: Some(cover),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(
-                    angzarr_embedded::Any::from_msg(&bind.to_wire()).expect("a bind encodes"),
-                ),
-                origin: Some(FactOrigin {
-                    external_id: format!("bind:{session}:{key}"),
-                    description: String::new(),
-                }),
-            })),
-            ..CommandPage::default()
-        }),
-    }
+    fact_book(cover, bind, &format!("bind:{session}:{key}"))
 }
 
 #[cfg(test)]

@@ -9,73 +9,97 @@
 //! cancel. The alarm's id and instant are the run's (`runs::ask_expiry_alarm`,
 //! `runs::ask_expiry_at`), the same the run folds into the ask.
 
-use angzarr_embedded::coded_diagnostic::Report;
-use angzarr_embedded::markup::{Commands, Policy, PolicyContext};
-use angzarr_embedded::{Any, Payload as _, Registry};
-use runs::{ask_expiry_alarm, ask_expiry_at, RunAggregate, RunEvent};
-use scheduler::{stream_for, ArmAlarm, CancelAlarm, SchedulerAggregate, Stream};
+use angzarr_embedded::markup::{Outputs, Refused};
+use angzarr_embedded::v1::Uuid;
+use runs::{ask_expiry_alarm, ask_expiry_at, RunAskAnswered, RunAskWithdrawn, RunAsked};
+use scheduler::{stream_for, ArmAlarm, CancelAlarm, SchedulerRoot, Stream};
+
+use crate::bugs::REFUSAL_UNANSWERED;
+use crate::domain::{
+    AggregateRoot, ArmsExpiryPolicy, ArmsExpiryPolicyCommand, ArmsExpiryPolicyRefusal,
+    ArmsExpiryPolicyRefusalSends, ArmsExpiryPolicySends, Bug, PolicyContext,
+};
 
 /// A run's ask events → its expiry alarm armed and cancelled on the scheduler.
-pub(crate) struct AskExpiry;
+#[derive(Clone, Debug, Default)]
+pub struct ArmsExpiry;
 
-impl Policy for AskExpiry {
-    const NAME: &'static str = "ctxloom-policies::approval_expiry";
-    type Source = RunAggregate;
-    type Target = SchedulerAggregate;
-
-    fn on_event(
+impl ArmsExpiryPolicy for ArmsExpiry {
+    fn run_asked(
         &self,
-        event: &Any,
+        asked: &RunAsked,
         ctx: &PolicyContext,
-    ) -> Result<Option<Commands<SchedulerAggregate>>, Report> {
+    ) -> Result<Outputs<ArmsExpiryPolicySends>, Bug> {
+        if asked.timeout_seconds == 0 {
+            return Ok(Outputs::new());
+        }
+        let (scheduler, target) = scheduler_of(ctx);
         let root = ctx.source_root().value.to_vec();
-        let trigger = ctx.trigger().stream.clone().unwrap_or_default();
-        let target = Stream {
-            domain: trigger.domain,
-            root: root.clone(),
-            edition: trigger.edition,
+        Ok(Outputs::new().send_to(
+            scheduler,
+            ArmAlarm {
+                target,
+                alarm_id: ask_expiry_alarm(&root, &asked.request_id),
+                at: ask_expiry_at(ctx.recorded_at(), asked.timeout_seconds),
+            },
+        ))
+    }
+
+    fn run_ask_answered(
+        &self,
+        answered: &RunAskAnswered,
+        ctx: &PolicyContext,
+    ) -> Result<Outputs<ArmsExpiryPolicySends>, Bug> {
+        Ok(cancelled(ctx, &answered.request_id))
+    }
+
+    fn run_ask_withdrawn(
+        &self,
+        withdrawn: &RunAskWithdrawn,
+        ctx: &PolicyContext,
+    ) -> Result<Outputs<ArmsExpiryPolicySends>, Bug> {
+        Ok(cancelled(ctx, &withdrawn.request_id))
+    }
+
+    /// An arming is refused only for an empty alarm id or a target another stream owns: neither
+    /// can come of an ask the run recorded.
+    fn refused(
+        &self,
+        _command: ArmsExpiryPolicyCommand,
+        refusal: ArmsExpiryPolicyRefusal,
+        _ctx: &Refused,
+    ) -> Result<Outputs<ArmsExpiryPolicyRefusalSends>, Bug> {
+        let refusal = match refusal {
+            ArmsExpiryPolicyRefusal::AlarmIdEmpty(_) => "AlarmIdEmpty",
+            ArmsExpiryPolicyRefusal::TargetMismatch(_) => "TargetMismatch",
         };
-        let scheduler = stream_for(&target);
-        let event = RunEvent::from_any(event).map_err(|e| Report::of(&e))?;
-        Ok(match event {
-            RunEvent::RunAsked(asked) if asked.timeout_seconds > 0 => Some(Commands::none().to(
-                scheduler,
-                ArmAlarm {
-                    target,
-                    alarm_id: ask_expiry_alarm(&root, &asked.request_id),
-                    at: ask_expiry_at(ctx.recorded_at(), asked.timeout_seconds),
-                },
-            )),
-            RunEvent::RunAskAnswered(answered) => {
-                Some(cancelled(scheduler, &root, &answered.request_id))
-            }
-            RunEvent::RunAskWithdrawn(withdrawn) => {
-                Some(cancelled(scheduler, &root, &withdrawn.request_id))
-            }
-            _ => None,
-        })
+        Err(Bug::new(REFUSAL_UNANSWERED)
+            .arg("command", "ArmAlarm")
+            .arg("refusal", refusal))
     }
 }
 
-/// The cancel of the expiry of the ask `request_id` of the run rooted at `root`.
-fn cancelled(
-    scheduler: angzarr_embedded::v1::Uuid,
-    root: &[u8],
-    request_id: &str,
-) -> Commands<SchedulerAggregate> {
-    Commands::none().to(
-        scheduler,
-        CancelAlarm {
-            alarm_id: ask_expiry_alarm(root, request_id),
-        },
-    )
+/// The scheduler stream of the run the event is on, and the target it is armed for.
+fn scheduler_of(ctx: &PolicyContext) -> (SchedulerRoot, Stream) {
+    let trigger = ctx.trigger().stream.clone().unwrap_or_default();
+    let target = Stream {
+        domain: trigger.aggregate,
+        root: ctx.source_root().value.to_vec(),
+        edition: trigger.edition,
+    };
+    (SchedulerRoot::of(stream_for(&target)), target)
 }
 
-/// Registers this module's policies on `registry`.
-pub fn register(registry: &mut Registry) {
-    registry
-        .policy(AskExpiry)
-        .expect("the ask-expiry policy registers once");
+/// The cancel of the expiry of the ask `request_id` of the run the event is on.
+fn cancelled(ctx: &PolicyContext, request_id: &str) -> Outputs<ArmsExpiryPolicySends> {
+    let (scheduler, _) = scheduler_of(ctx);
+    let root: &Uuid = ctx.source_root();
+    Outputs::new().send_to(
+        scheduler,
+        CancelAlarm {
+            alarm_id: ask_expiry_alarm(&root.value, request_id),
+        },
+    )
 }
 
 #[cfg(test)]

@@ -5,14 +5,11 @@
 //! the record that wakes the daemon's round. No poll loop runs for it; a
 //! cap or a needs-change failure arms nothing.
 
-use std::convert::Infallible;
-
-use angzarr_embedded::markup::{Commands, PolicyContext};
+use angzarr_embedded::v1::{Cover, Uuid};
 use angzarr_embedded::Timestamp;
-use angzarr_embedded_macros::{on_event, policy};
-use scheduler::{stream_for, ArmAlarm, SchedulerAggregate, Stream};
+use scheduler::{stream_for, ArmAlarm, Stream};
 
-use crate::{SessionAggregate, TitleFailed, TitleFailureKind};
+use crate::{TitleFailed, TitleFailureKind};
 
 /// What a titler-retry alarm's id begins with.
 pub const TITLE_RETRY_ALARM_PREFIX: &str = "title-retry:";
@@ -52,32 +49,33 @@ pub fn title_retry_alarm(root: &[u8], failures: u32) -> String {
 }
 
 /// The sessions' policy towards the scheduler: a retryable titler failure
-/// arms its retry.
+/// arms its retry. The decision alone; the policy's registration is the wiring
+/// crate's (awaiting the R9 pattern ruling).
 pub struct ArmsTitleRetry;
 
-#[policy(name = "sessions-arm-title-retry", source = SessionAggregate, target = SchedulerAggregate)]
 impl ArmsTitleRetry {
-    #[on_event(TitleFailed)]
-    fn failed(
+    /// The alarm `event`, a titler failure of the session whose stream is `trigger`, arms
+    /// on that session's scheduler stream, recorded at `recorded_at`: the stream it is
+    /// armed on and the command. None for a failure that is not retryable or whose
+    /// attempts are spent.
+    pub fn failed(
         &self,
         event: &TitleFailed,
-        ctx: &PolicyContext,
-    ) -> Result<Commands<SchedulerAggregate>, Infallible> {
+        recorded_at: Timestamp,
+        source_root: &[u8],
+        trigger: Cover,
+    ) -> Option<(Uuid, ArmAlarm)> {
         if event.kind != TitleFailureKind::Retryable {
-            return Ok(Commands::none());
+            return None;
         }
-        let Some(at) = title_retry_at(ctx.recorded_at(), event.attempt) else {
-            return Ok(Commands::none());
-        };
-        let trigger = ctx.trigger().stream.clone().unwrap_or_default();
-        let root = ctx.source_root().value.to_vec();
-        let alarm_id = title_retry_alarm(&root, event.attempt);
+        let at = title_retry_at(recorded_at, event.attempt)?;
+        let alarm_id = title_retry_alarm(source_root, event.attempt);
         let target = Stream {
-            domain: trigger.domain,
-            root,
+            domain: trigger.aggregate,
+            root: source_root.to_vec(),
             edition: trigger.edition,
         };
-        Ok(Commands::none().to(
+        Some((
             stream_for(&target),
             ArmAlarm {
                 target,
@@ -87,8 +85,6 @@ impl ArmsTitleRetry {
         ))
     }
 }
-
-scheduler::delivery!(DeliverToSessions, SessionAggregate);
 
 #[cfg(test)]
 #[path = "retry.test.rs"]

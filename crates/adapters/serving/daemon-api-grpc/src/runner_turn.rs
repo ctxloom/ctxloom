@@ -9,7 +9,7 @@
 //! after which the feed owes the refused again. The durable record of a feed
 //! is those facts, never this.
 
-use angzarr_coordinator::angzarr_proto::v1::{command_page, CommandBook, Uuid};
+use angzarr_coordinator::angzarr_proto::v1::{fact_page, ReferenceBook, Uuid};
 use angzarr_coordinator::Credential;
 use daemon_proto::google::protobuf::Any;
 use daemon_proto::runner::{
@@ -28,17 +28,18 @@ fn wrapped(feed: Feed) -> TurnResponse {
 }
 
 /// A book's fact as the runner's `Record` of it on `stream`.
-fn record_of_book(stream: OwnStream, book: CommandBook) -> Option<RecordRequest> {
-    let Some(command_page::Body::Fact(fact)) = book.page?.body else {
+fn record_of_book(stream: OwnStream, book: ReferenceBook) -> Option<RecordRequest> {
+    let page = book.page?;
+    let payload = page.payload?;
+    let Some(fact_page::Provenance::External(origin)) = page.provenance else {
         return None;
     };
-    let payload = fact.payload?;
     Some(RecordRequest {
         stream: stream.into(),
-        fact_id: fact.origin?.external_id,
+        fact_id: origin.external_id,
         fact: Some(Any {
             type_url: payload.type_url,
-            value: payload.value,
+            value: payload.value.to_vec(),
         }),
         tree: String::new(),
     })
@@ -239,7 +240,7 @@ fn refused_record(
 fn record_of(
     run: &str,
     ids: &[String],
-    book_of: impl FnOnce(&Uuid) -> CommandBook,
+    book_of: impl FnOnce(&Uuid) -> ReferenceBook,
 ) -> Option<RecordRequest> {
     if ids.is_empty() {
         return None;
@@ -248,20 +249,7 @@ fn record_of(
     let root = Uuid {
         value: root.as_bytes().to_vec().into(),
     };
-    let book = book_of(&root);
-    let Some(command_page::Body::Fact(fact)) = book.page?.body else {
-        return None;
-    };
-    let payload = fact.payload?;
-    Some(RecordRequest {
-        stream: OwnStream::Run.into(),
-        fact_id: fact.origin?.external_id,
-        fact: Some(Any {
-            type_url: payload.type_url,
-            value: payload.value,
-        }),
-        tree: String::new(),
-    })
+    record_of_book(OwnStream::Run, book_of(&root))
 }
 
 #[cfg(test)]

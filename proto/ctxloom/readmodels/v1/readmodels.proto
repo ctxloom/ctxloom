@@ -1,0 +1,111 @@
+// The daemon's read models, declared. Each is a hand-written projector, so this file is its only
+// declaration (angzarr R9, spec 14.146): the marker below names it, and the events it consumes name
+// IT (`option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.<Marker>"}` on each event,
+// in the domain protos), which is where its source aggregates come from. A read model registers
+// against the descriptor generated from here (`held-projection`'s build).
+//
+// Each consumes every event of the aggregates it reads: the fold decides which it keeps. A
+// projector never reads another projector's read model.
+syntax = "proto3";
+package ctxloom.readmodels.v1;
+import "io/angzarr/v1/options.proto";
+import "ctxloom/library/v1/library.proto";
+import "ctxloom/projects/v1/projects.proto";
+import "ctxloom/runs/v1/capture.proto";
+import "ctxloom/runs/v1/runs.proto";
+import "ctxloom/sessions/v1/capture.proto";
+import "ctxloom/sessions/v1/daemon.proto";
+import "ctxloom/sessions/v1/outbox.proto";
+import "ctxloom/sessions/v1/removal.proto";
+import "ctxloom/sessions/v1/sessions.proto";
+import "ctxloom/station/v1/station.proto";
+import "ctxloom/trust/v1/trust.proto";
+import "io/angzarr/scheduler/v1/scheduler.proto";
+
+// library-checkout: what the daemon holds of each library checkout.
+message LibraryCheckout {
+  option (io.angzarr.v1.component) = {
+    component_name: "library-checkout"
+    projector: {}
+  };
+}
+
+// station-index: each station site's attachment.
+message StationIndex {
+  option (io.angzarr.v1.component) = {
+    component_name: "station-index"
+    projector: {}
+  };
+}
+
+// trust-index: the user's verdict per project.
+message TrustIndex {
+  option (io.angzarr.v1.component) = {
+    component_name: "trust-index"
+    projector: {}
+  };
+}
+
+// pending-messages: messages queued to sessions and not yet fed.
+message PendingMessages {
+  option (io.angzarr.v1.component) = {
+    component_name: "pending-messages"
+    projector: {}
+  };
+}
+
+// daemon-board: what the daemon hosts: its sessions' runs and turns.
+message DaemonBoard {
+  option (io.angzarr.v1.component) = {
+    component_name: "daemon-board"
+    projector: {}
+  };
+}
+
+// pending-launches: runs enqueued and owed a runner.
+message PendingLaunches {
+  option (io.angzarr.v1.component) = {
+    component_name: "pending-launches"
+    projector: {}
+  };
+}
+
+// session-timeline: a session's events in order, for its timeline.
+message SessionTimeline {
+  option (io.angzarr.v1.component) = {
+    component_name: "session-timeline"
+    projector: {}
+  };
+}
+
+// pending-approvals: the permission asks runs are held on.
+message PendingApprovals {
+  option (io.angzarr.v1.component) = {
+    component_name: "pending-approvals"
+    projector: {}
+  };
+}
+
+// session-index: every project's sessions and their state.
+message SessionIndex {
+  option (io.angzarr.v1.component) = {
+    component_name: "session-index"
+    projector: {}
+  };
+}
+
+// run-feed: what each run's engine is owed.
+message RunFeed {
+  option (io.angzarr.v1.component) = {
+    component_name: "run-feed"
+    projector: {}
+  };
+}
+
+// scheduler-due: the alarms due, by instant.
+message SchedulerDue {
+  option (io.angzarr.v1.component) = {
+    component_name: "scheduler-due"
+    projector: {}
+  };
+}

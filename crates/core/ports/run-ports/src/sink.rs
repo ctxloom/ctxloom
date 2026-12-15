@@ -1,7 +1,7 @@
 //! The port a hook process delivers a fact
 //! book through. One method, no transport: the in-process `Edge` is one
 //! implementation, a gRPC client of `CommandHandlerCoordinatorService.Handle`
-//! (a `CommandBook` whose page body is a `Fact` carrying
+//! (a `ReferenceBook` carrying
 //! `origin.external_id`) is another, and neither changes the caller.
 //!
 //! Invariant: delivery never panics and never blocks past `within`; every way
@@ -9,7 +9,7 @@
 
 use std::time::Duration;
 
-use angzarr_embedded::v1::CommandBook;
+use angzarr_embedded::v1::ReferenceBook;
 use daemon_proto::google::protobuf::Any;
 use daemon_proto::Packages;
 
@@ -22,8 +22,6 @@ pub enum Delivery {
     Applied,
     /// The handler had it already (same `origin.external_id`).
     Duplicate,
-    /// The handler dead-lettered it: final, a retry would be parked again.
-    Parked,
     /// Nobody answered (no listener, connection refused, no credential).
     Unavailable { detail: String },
     /// Nobody answered within the deadline.
@@ -49,7 +47,7 @@ pub const NO_SUCH_SESSION: &str = "ctxloom.sessions.v1.FactSessionUnknown";
 
 impl Delivery {
     /// Whether nothing more can come of delivering this book again: the
-    /// handler has it, or has finally refused or parked it. `Unavailable` and
+    /// handler has it, or has finally refused it. `Unavailable` and
     /// `TimedOut` are not settled (a later delivery may succeed).
     pub fn settled(&self) -> bool {
         !matches!(self, Delivery::Unavailable { .. } | Delivery::TimedOut)
@@ -62,7 +60,7 @@ pub trait FactSink {
     /// presenting `offer`, the `ctxloom-api` packages a held fact was
     /// written under; none presents the sink's own (a fact delivered live,
     /// or held before offers were recorded).
-    fn deliver(&self, book: CommandBook, offer: Option<&Packages>, within: Duration) -> Delivery;
+    fn deliver(&self, book: ReferenceBook, offer: Option<&Packages>, within: Duration) -> Delivery;
 }
 
 /// Where a process sends the keyed commands it held (the outbox's second

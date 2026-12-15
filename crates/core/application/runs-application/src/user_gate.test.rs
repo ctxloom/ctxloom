@@ -2,7 +2,7 @@
 
 use angzarr_coordinator::{Arrival, BodyKind, Credential, Gate};
 use angzarr_embedded::v1::{Cover, Uuid};
-use angzarr_embedded::{Domain, Payload};
+use angzarr_embedded::Payload;
 use run_ports::{Bearer, Token};
 
 use crate::gate::url;
@@ -68,8 +68,8 @@ fn the_user_may_send_everything_the_session_domain_handles_to_any_session() {
     // A removal intent is the purge build's alone (R-purge-plain): the
     // default build's list leaves it out, and its own test says so.
     let list = allowlist_for(true);
-    let commands = <sessions::SessionAggregate as Domain>::Command::type_urls();
-    let facts = <sessions::SessionAggregate as Domain>::Fact::type_urls();
+    let commands = sessions::SessionCommand::type_urls();
+    let facts = sessions::SessionFact::type_urls();
     assert!(commands.len() > 5 && facts.len() > 5);
     for type_url in &commands {
         assert!(
@@ -104,7 +104,7 @@ fn the_user_may_send_everything_the_session_domain_handles_to_any_session() {
     }
     let gate = UserGate::new(&bearer());
     let any = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(Uuid::from_bytes([9; 16])),
         edition: None,
     };
@@ -281,7 +281,7 @@ fn the_gate_shows_no_bearer() {
 }
 
 fn launch_book(limit: u32) -> angzarr_embedded::v1::CommandBook {
-    use angzarr_embedded::v1::{command_page, Command, CommandBook, CommandPage};
+    use angzarr_embedded::v1::{CommandBook, CommandPage};
     let command: sessions::SessionCommand = sessions::LaunchChild {
         child_project_id: "calm-otter".to_string(),
         harp: String::new(),
@@ -297,25 +297,19 @@ fn launch_book(limit: u32) -> angzarr_embedded::v1::CommandBook {
     .into();
     CommandBook {
         cover: Some(Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(Uuid::from_bytes([1; 16])),
             edition: None,
         }),
         page: Some(CommandPage {
-            body: Some(command_page::Body::Command(Command {
-                payload: Some(command.to_any()),
-                handling: None,
-            })),
+            payload: Some(command.to_any()),
             ..CommandPage::default()
         }),
     }
 }
 
 fn limit_of(book: &angzarr_embedded::v1::CommandBook) -> u32 {
-    use angzarr_embedded::v1::command_page;
-    let Some(command_page::Body::Command(command)) =
-        book.page.as_ref().and_then(|page| page.body.as_ref())
-    else {
+    let Some(command) = book.page.as_ref() else {
         panic!("a command");
     };
     match sessions::SessionCommand::from_any(command.payload.as_ref().unwrap()).unwrap() {
@@ -343,7 +337,7 @@ fn the_user_gate_stamps_the_delegation_limit_of_a_launch() {
 fn the_user_gate_leaves_every_other_command_as_sent() {
     let gate = UserGate::new(&bearer());
     let mut book = launch_book(1);
-    book.page.as_mut().unwrap().body = None;
+    book.page.as_mut().unwrap().payload = None;
     assert_eq!(gate.stamp(&User, book.clone()), book);
 }
 
@@ -386,10 +380,7 @@ impl crate::ChildOutputs for Outputs {
 }
 
 fn output_of(book: &angzarr_embedded::v1::CommandBook) -> String {
-    use angzarr_embedded::v1::command_page;
-    let Some(command_page::Body::Command(command)) =
-        book.page.as_ref().and_then(|page| page.body.as_ref())
-    else {
+    let Some(command) = book.page.as_ref() else {
         panic!("a command");
     };
     match sessions::SessionCommand::from_any(command.payload.as_ref().unwrap()).unwrap() {
@@ -404,10 +395,7 @@ fn output_of(book: &angzarr_embedded::v1::CommandBook) -> String {
 fn the_user_gate_stamps_the_outputs_folder_of_a_launch() {
     let mut book = launch_book(1);
     let forged = |book: &mut angzarr_embedded::v1::CommandBook| {
-        use angzarr_embedded::v1::command_page;
-        let Some(command_page::Body::Command(command)) =
-            book.page.as_mut().and_then(|page| page.body.as_mut())
-        else {
+        let Some(command) = book.page.as_mut() else {
             panic!("a command");
         };
         let Ok(sessions::SessionCommand::LaunchChild(mut launch)) =
@@ -438,7 +426,7 @@ fn the_user_gate_stamps_the_outputs_folder_of_a_launch() {
 
 /// A removal intent as a client sends it: the command, as a book.
 fn removal_book() -> angzarr_embedded::v1::CommandBook {
-    use angzarr_embedded::v1::{command_page, Command, CommandBook, CommandPage};
+    use angzarr_embedded::v1::{CommandBook, CommandPage};
     let command: sessions::SessionCommand = sessions::RemoveSession {
         harp: "amber-swift-owl".to_string(),
         even_if_live: false,
@@ -447,15 +435,12 @@ fn removal_book() -> angzarr_embedded::v1::CommandBook {
     .into();
     CommandBook {
         cover: Some(Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(Uuid::from_bytes([1; 16])),
             edition: None,
         }),
         page: Some(CommandPage {
-            body: Some(command_page::Body::Command(Command {
-                payload: Some(command.to_any()),
-                handling: None,
-            })),
+            payload: Some(command.to_any()),
             ..CommandPage::default()
         }),
     }
@@ -488,10 +473,10 @@ fn the_default_builds_list_is_the_purge_builds_less_the_removal_pair() {
         (BodyKind::Command, url::<sessions::RemoveSession>()),
         (BodyKind::Fact, url::<sessions::RecordRemovalStepDone>()),
     ];
-    let commands = <sessions::SessionAggregate as Domain>::Command::type_urls()
+    let commands = sessions::SessionCommand::type_urls()
         .into_iter()
         .map(|url| (BodyKind::Command, url));
-    let facts = <sessions::SessionAggregate as Domain>::Fact::type_urls()
+    let facts = sessions::SessionFact::type_urls()
         .into_iter()
         .map(|url| (BodyKind::Fact, url));
     for (kind, type_url) in commands.chain(facts) {
@@ -531,14 +516,11 @@ fn the_builds_user_list_is_its_flavours() {
 /// The same book with a type no allowlist carries, as the plain destroy check sends it beside the
 /// removal: a build that treats `RemoveSession` as unlisted answers both alike.
 fn unlisted_book() -> angzarr_embedded::v1::CommandBook {
-    use angzarr_embedded::v1::command_page;
     let mut book = removal_book();
-    if let Some(command_page::Body::Command(command)) =
-        book.page.as_mut().and_then(|page| page.body.as_mut())
-    {
+    if let Some(command) = book.page.as_mut() {
         command.payload = Some(angzarr_embedded::Any {
             type_url: "/ctxloom.sessions.v1.NoSuchCommand".to_string(),
-            value: Vec::new(),
+            value: Vec::new().into(),
         });
     }
     book
@@ -549,14 +531,11 @@ fn unlisted_book() -> angzarr_embedded::v1::CommandBook {
 /// not exist in its own words. It is the control that shows the check can tell the gate's
 /// refusal from the decider's.
 fn listed_book() -> angzarr_embedded::v1::CommandBook {
-    use angzarr_embedded::v1::command_page;
     let mut book = removal_book();
-    if let Some(command_page::Body::Command(command)) =
-        book.page.as_mut().and_then(|page| page.body.as_mut())
-    {
+    if let Some(command) = book.page.as_mut() {
         command.payload = Some(angzarr_embedded::Any {
             type_url: url::<sessions::SetSessionTitle>(),
-            value: Vec::new(),
+            value: Vec::new().into(),
         });
     }
     book

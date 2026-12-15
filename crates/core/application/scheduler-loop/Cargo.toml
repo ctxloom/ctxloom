@@ -19,6 +19,7 @@ scheduler-ports.workspace = true
 angzarr-embedded = { workspace = true, features = ["test-support"] }
 scheduler = { workspace = true, features = ["test-support"] }
 scheduler-fixture.workspace = true
+scheduler-fixture-wiring.workspace = true
 scheduler-ports = { workspace = true, features = ["test-support"] }
 mutants.workspace = true
 

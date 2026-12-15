@@ -117,7 +117,7 @@ impl<E: Edge + 'static> KeysSeen for Announcing<E> {
             return;
         };
         let cover = angzarr_embedded::v1::Cover {
-            domain: projects::PROJECTS_DOMAIN.to_string(),
+            aggregate: projects::PROJECTS_DOMAIN.to_string(),
             root: Some(sessions::project_id_root(&row.project_id)),
             edition: None,
         };
@@ -136,7 +136,7 @@ impl<E: Edge + 'static> KeysSeen for Announcing<E> {
         let edge = Arc::clone(&self.edge);
         self.runtime.spawn(async move {
             for book in told {
-                let _ = edge.handle(book).await;
+                let _ = edge.record(book).await;
             }
         });
     }

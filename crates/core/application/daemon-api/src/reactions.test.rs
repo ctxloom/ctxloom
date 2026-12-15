@@ -162,12 +162,12 @@ async fn on_session<F: angzarr_embedded::markup::DomainMessage>(
     use run_ports::Edge as _;
     let name = format!("projects/calm-quiet-heron/sessions/{harp}");
     let cover = angzarr_embedded::v1::Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(sessions::SessionName::parse(&name).unwrap().root()),
         edition: None,
     };
     f.world
-        .handle(sessions::fact_book(cover, fact, key))
+        .record(sessions::fact_book(cover, fact, key))
         .await
         .unwrap();
 }
@@ -477,7 +477,7 @@ async fn listed(world: &crate::server::tests::World, tree: &library_tree::TreeNa
         }],
     };
     world
-        .handle(library_tree::listing_book(tree, &fact))
+        .record(library_tree::listing_book(tree, &fact))
         .await
         .unwrap();
 }

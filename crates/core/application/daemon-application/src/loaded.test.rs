@@ -35,7 +35,7 @@ async fn observe(edge: &TestEdge, base: &str, path: &str, oid: &str) {
         }],
         baseline: base.is_empty(),
     };
-    edge.handle(library_tree::observation_book(&tree_name(), &fact))
+    edge.record(library_tree::observation_book(&tree_name(), &fact))
         .await
         .unwrap();
 }

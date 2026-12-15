@@ -5,6 +5,10 @@
 /// The generated package, nested as its proto package is.
 pub mod ctxloom {
     pub mod sessions {
+        /// The frozen shapes the upcaster takes (`proto/ctxloom/sessions/v0`).
+        pub mod v0 {
+            include!(concat!(env!("OUT_DIR"), "/ctxloom.sessions.v0.rs"));
+        }
         pub mod v1 {
             include!(concat!(env!("OUT_DIR"), "/ctxloom.sessions.v1.rs"));
             // The shared value types this package's messages carry.
@@ -20,6 +24,8 @@ pub mod ctxloom {
     }
 }
 
+/// `ctxloom.sessions.v0`: the frozen old shapes.
+pub use ctxloom::sessions::v0;
 /// `ctxloom.sessions.v1`.
 pub use ctxloom::sessions::v1;
 

@@ -11,16 +11,13 @@
 // the prefix by design.
 #![allow(clippy::enum_variant_names)]
 
-use angzarr_embedded::markup::{
-    pack_message, Bug, Context, DomainMessage, Emit, FactEmit, Failed, PageContext, Refuses,
-    Report, Snapshots, Unrefusable,
-};
-use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
+use angzarr_embedded::markup::{Context, Failed, PageContext, Report};
 
 use crate::asks;
 use crate::grants;
 use crate::refusal::refuse;
 use crate::DistillAnswered;
+use crate::*;
 use crate::{
     apply, run_root, ClearFed, ClearQueued, CredentialKind, DistillWritten, EndCause, EnqueueRun,
     FeedGaveUp, FeedRefused, FinalReportedRecorded, LaunchPrepared, LoadoutRecorded, QueueClear,
@@ -28,11 +25,11 @@ use crate::{
     RecordLaunchFailed, RecordLaunchOrphaned, RecordLaunchPrepared, RecordLoadout,
     RecordRunCredential, RecordRunExited, RecordRunNoticed, RecordRunnerAttached, RecordRunnerLost,
     RecordRunnerStarted, RecordSummaryReported, RecordTitleWritten, RecordTurnCompleted,
-    RecordTurnCut, RecordTurnFailed, RecordTurnFed, RecordTurnStarted, RequestStop, RunCommand,
-    RunCredentialIssued, RunDiagnosis, RunEnded, RunEnqueued, RunEvent, RunNoticed, RunRejection,
-    RunState, RunnerAttachedRecorded, RunnerStartedRecorded, StopRequested,
-    SummaryReportedRecorded, TitleAnswered, TitleWritten, TurnCompletedRecorded,
-    TurnFailedRecorded, TurnFed, TurnInterrupted, TurnQueued, TurnStartedRecorded,
+    RecordTurnCut, RecordTurnFailed, RecordTurnFed, RecordTurnStarted, RequestStop,
+    RunCredentialIssued, RunDiagnosis, RunEnded, RunEnqueued, RunNoticed, RunRejection, RunState,
+    RunnerAttachedRecorded, RunnerStartedRecorded, StopRequested, SummaryReportedRecorded,
+    TitleAnswered, TitleWritten, TurnCompletedRecorded, TurnFailedRecorded, TurnFed,
+    TurnInterrupted, TurnQueued, TurnStartedRecorded,
 };
 use crate::{DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
 // What the engine's hooks observed (`capture.proto`).
@@ -50,14 +47,10 @@ use crate::{
 
 /// What a cut nobody asked for is told as: a failure of the engine.
 const UNASKED_CUT: &str = "the engine cut a turn nobody asked it to";
+use crate::{AlreadyEnqueued, NotItsStream, NotTheOpenIncarnation, StoppedBeforeEnqueue};
 use crate::{
-    AlreadyEnqueued, NoRun, NotItsStream, NotTheOpenIncarnation, RunIsEnded, StoppedBeforeEnqueue,
-    TurnInFlight,
-};
-use crate::{
-    AnswerRunAsk, AskIsSettled, AskMessageNotRelayed, AskOptionNotOffered, AskUnknown,
-    GrantExtended, GrantMalformed, NeedsRelaunch, RecordRunAskWithdrawn, RecordRunAsked,
-    RequestGrant, RunAskAnswered, RunAskExpired, RunAskWithdrawn, RunAsked,
+    AnswerRunAsk, GrantExtended, RecordRunAskWithdrawn, RecordRunAsked, RequestGrant,
+    RunAskAnswered, RunAskExpired, RunAskWithdrawn, RunAsked,
 };
 use crate::{
     CredentialEvidence, FileOnlyCredential, LaunchRefusals, NoCredential, NoPrompt, Refusal,
@@ -68,7 +61,6 @@ use crate::{
     LeaseTaken, MessagesJoined, NotifyHolder, RecordLeaseLapsed, RecordLeaseReleased,
     RecordLeaseTaken, TurnDelivery,
 };
-use scheduler::RecordAlarmReached;
 
 /// The instant the page was recorded.
 fn recorded_of(page: &PageContext) -> Option<angzarr_embedded::Timestamp> {
@@ -308,15 +300,30 @@ fn launchable(cmd: &EnqueueRun) -> Result<(), RunRejection> {
 /// 73a-73h), judged on its evidence alone and before anything is recorded:
 /// a child's launch is judged so when its hand-off is made (S10), so a
 /// refused launch leaves nothing. The typed refusal the enqueue would answer,
-/// and the status its message declares; none when every check passes.
+/// and the status its message declares (`google.rpc.Code`); none when every check passes.
 pub fn pre_launch_refusal(
     cmd: &EnqueueRun,
-) -> Option<(
-    angzarr_embedded::markup::TypedRefusal,
-    angzarr_embedded::markup::BusinessStatus,
-)> {
+) -> Option<(angzarr_embedded::markup::TypedRefusal, i32)> {
     match enqueue_refusal(launchable(cmd).err()?) {
-        Failed::Rejected { rejection, status } => Some((rejection.into(), status)),
+        Failed::Rejected(rejection) => {
+            let status = match &rejection {
+                EnqueueRunRefuses::AlreadyEnqueued(_) => AlreadyEnqueued::REFUSAL_STATUS,
+                EnqueueRunRefuses::NotItsStream(_) => NotItsStream::REFUSAL_STATUS,
+                EnqueueRunRefuses::NoCredential(_) => NoCredential::REFUSAL_STATUS,
+                EnqueueRunRefuses::FileOnlyCredential(_) => FileOnlyCredential::REFUSAL_STATUS,
+                EnqueueRunRefuses::NoPrompt(_) => NoPrompt::REFUSAL_STATUS,
+                EnqueueRunRefuses::UnknownEngine(_) => UnknownEngine::REFUSAL_STATUS,
+                EnqueueRunRefuses::UntrustedProjectSettings(_) => {
+                    UntrustedProjectSettings::REFUSAL_STATUS
+                }
+                EnqueueRunRefuses::LaunchRefusals(_) => LaunchRefusals::REFUSAL_STATUS,
+                EnqueueRunRefuses::StoppedBeforeEnqueue(_) => StoppedBeforeEnqueue::REFUSAL_STATUS,
+                EnqueueRunRefuses::NotTheOpenIncarnation(_) => {
+                    NotTheOpenIncarnation::REFUSAL_STATUS
+                }
+            };
+            Some((rejection.into(), status))
+        }
         // The checks raise refusals alone.
         _ => None,
     }
@@ -341,34 +348,24 @@ fn credential(engine: &str, evidence: &CredentialEvidence) -> Option<RunRejectio
 }
 
 /// The event of a fact the run could use, recorded; none when it could not.
-fn recorded<E: DomainMessage>(event: Option<E>) -> Result<FactEmit<RunAggregate>, Bug> {
-    Ok(FactEmit::of(event.map(|event| pack_message(&event))))
+fn recorded<E>(event: Option<E>) -> Result<Option<E>, Bug> {
+    Ok(event)
 }
 
-/// What the enqueue refuses with for `rejection`: its typed message, under
-/// the status the message declares.
-pub(crate) fn enqueue_refusal(
-    rejection: RunRejection,
-) -> Failed<Refuses<RunAggregate, EnqueueRun>> {
+/// What the enqueue refuses with for `rejection`: its typed message (its status is the
+/// message type's declared one, [`Refusal::REFUSAL_STATUS`]).
+pub(crate) fn enqueue_refusal(rejection: RunRejection) -> Failed<EnqueueRunRefuses> {
     if let RunRejection::LaunchRefused {
         refusals,
         fatal_findings,
         findings,
     } = rejection
     {
-        return Failed::Rejected {
-            rejection: Refuses::<RunAggregate, EnqueueRun>::from(launch_refused(
-                refusals,
-                fatal_findings,
-                findings,
-            )),
-            status: <LaunchRefusals as Refusal>::REFUSAL_STATUS,
-        };
+        return Failed::rejected(launch_refused(refusals, fatal_findings, findings));
     }
     refuse!(
         RunRejection,
         rejection,
-        Refuses<RunAggregate, EnqueueRun>,
         [
             AlreadyEnqueued => AlreadyEnqueued,
             StoppedBeforeEnqueue => StoppedBeforeEnqueue,
@@ -440,32 +437,9 @@ fn launch_refused(
 /// refolds from its events.
 const ANCHOR_SCHEMA: u32 = 5;
 
-/// Snapshots the folded run as its anchor, which holds every field of it.
-impl Snapshots for RunAggregate {
-    type Anchor = crate::generated::RunState;
-
-    fn snapshot(&self) -> Option<Self::Anchor> {
-        Some(anchor_of(&self.run))
-    }
-
-    fn restore(&mut self, anchor: Self::Anchor) -> Result<(), Report> {
-        if anchor.schema < ANCHOR_SCHEMA {
-            // A snapshot of an earlier shape lacks what the fold of the open
-            // turns now holds (`started`, `fed`): the run refolds from its
-            // events instead. A snapshot is derived data, so nothing is
-            // migrated.
-            return Err(Report::of(&angzarr_embedded::NotSnapshotted::of::<
-                <<Self as Snapshots>::Anchor as angzarr_embedded::markup::DomainMessage>::Wire,
-            >()));
-        }
-        self.run = state_of(anchor);
-        Ok(())
-    }
-}
-
 /// The run as its anchor.
-pub(crate) fn anchor_of(run: &RunState) -> crate::generated::RunState {
-    crate::generated::RunState {
+pub(crate) fn anchor_of(run: &RunState) -> crate::domain::RunState {
+    crate::domain::RunState {
         session: run.session.clone(),
         incarnation: run.incarnation,
         mode: run.mode,
@@ -484,7 +458,7 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::generated::RunState {
         turns: run
             .turns
             .iter()
-            .map(|open| crate::generated::OpenTurnState {
+            .map(|open| crate::domain::OpenTurnState {
                 turn: open.turn,
                 message_ids: open.message_ids.clone(),
                 joined: open.joined.clone(),
@@ -505,14 +479,11 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::generated::RunState {
         final_reported: run.final_reported,
         ended: run.ended,
         grant: run.grant.clone(),
-        lease: run
-            .lease
-            .as_ref()
-            .map(|lease| crate::generated::LeaseState {
-                holder: lease.holder.clone(),
-                ttl_seconds: lease.ttl_seconds,
-                expires: lease.expires,
-            }),
+        lease: run.lease.as_ref().map(|lease| crate::domain::LeaseState {
+            holder: lease.holder.clone(),
+            ttl_seconds: lease.ttl_seconds,
+            expires: lease.expires,
+        }),
         told: run.told.clone(),
         distill: run.distill.clone(),
         answer: run.answer.clone(),
@@ -528,7 +499,7 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::generated::RunState {
 }
 
 /// The run an anchor holds.
-pub(crate) fn state_of(anchor: crate::generated::RunState) -> RunState {
+pub(crate) fn state_of(anchor: crate::domain::RunState) -> RunState {
     RunState {
         session: anchor.session,
         incarnation: anchor.incarnation,
@@ -590,68 +561,44 @@ pub(crate) fn state_of(anchor: crate::generated::RunState) -> RunState {
 /// A SHA-256 digest's length in bytes.
 const DIGEST_LEN: usize = 32;
 
-#[aggregate(domain = "runs", command = RunCommand, event = RunEvent)]
 impl RunAggregate {
     /// Enqueue the run: once, on its own derived stream.
-    #[handles_cmd(
-        EnqueueRun,
-        refuses(
-            AlreadyEnqueued,
-            NotItsStream,
-            NoCredential,
-            FileOnlyCredential,
-            NoPrompt,
-            UnknownEngine,
-            UntrustedProjectSettings,
-            LaunchRefusals,
-            StoppedBeforeEnqueue,
-            NotTheOpenIncarnation
-        )
+    #[allow(
+        clippy::result_large_err,
+        reason = "`Failed<EnqueueRunRefuses>` is angzarr's `markup::Failed` over the generated refusal enum: 152 bytes because its `LaunchRefusals` variant (a ctxloom proto message) is 152"
     )]
-    // The refusal is the generated `Refuses` choice, which holds
-    // `LaunchRefusals` by value (four lists of refusals): the
-    // markup's type, not one this crate can box.
-    #[allow(clippy::result_large_err)]
-    fn enqueue(
+    fn decide_enqueue_run(
         &self,
         cmd: EnqueueRun,
         ctx: &Context,
-    ) -> Result<RunEnqueued, Failed<Refuses<Self, EnqueueRun>>> {
+    ) -> Result<RunEnqueued, Failed<EnqueueRunRefuses>> {
         decide_enqueue(self.enqueued(), self.run.stop_requested, ctx, cmd).map_err(enqueue_refusal)
     }
-
     /// Queue a turn: none before the run is enqueued or after its end, one in
     /// flight, a steer joining it, an interrupt or an urgent behind it
     /// cutting it.
-    #[handles_cmd(QueueTurn, refuses(RunIsEnded, TurnInFlight, NoRun))]
-    fn queue_turn(
+    fn decide_queue_turn(
         &self,
         cmd: QueueTurn,
         ctx: &Context,
-    ) -> Result<Emit<Self>, Failed<Refuses<Self, QueueTurn>>> {
+    ) -> Result<QueueTurnEmits<Self>, Failed<QueueTurnRefuses>> {
         let _ = ctx;
         let decision = self.decide_turn(cmd).map_err(|rejection| {
             refuse!(
                 RunRejection,
                 rejection,
-                Refuses<Self, QueueTurn>,
                 [NoRun => NoRun, Ended => RunIsEnded, TurnInFlight{turn} => TurnInFlight]
             )
         })?;
         Ok(match decision {
-            TurnDecision::Join(joined) => Emit::of(joined),
-            TurnDecision::Queue(Some(interrupt), queued) => {
-                Emit::of(interrupt).then(move |_: &Self, _: &Context| {
-                    Ok::<_, Failed<Refuses<Self, QueueTurn>>>(queued)
-                })
-            }
-            TurnDecision::Queue(None, queued) => Emit::of(queued),
+            TurnDecision::Join(joined) => QueueTurnEmits::from(joined),
+            TurnDecision::Queue(Some(interrupt), queued) => QueueTurnEmits::from(interrupt)
+                .then(move |_: &Self, _: &Context| Ok::<_, Failed<QueueTurnRefuses>>(queued)),
+            TurnDecision::Queue(None, queued) => QueueTurnEmits::from(queued),
         })
     }
-
     /// Ask the run to stop: recorded once; the run ends later, by its exit.
-    #[handles_cmd(RequestStop)]
-    fn request_stop(
+    fn decide_request_stop(
         &self,
         cmd: RequestStop,
         ctx: &Context,
@@ -659,15 +606,13 @@ impl RunAggregate {
         let _ = ctx;
         Ok(self.decide_stop(cmd))
     }
-
     /// Tell the run's holder something for its human: once per distinct
     /// text, while the run lives.
-    #[handles_cmd(NotifyHolder, refuses(NoRun, RunIsEnded))]
-    fn notify_holder(
+    fn decide_notify_holder(
         &self,
         cmd: NotifyHolder,
         ctx: &Context,
-    ) -> Result<Option<HolderNotified>, Failed<Refuses<Self, NotifyHolder>>> {
+    ) -> Result<Option<HolderNotified>, Failed<NotifyHolderRefuses>> {
         let _ = ctx;
         let refused = if !self.enqueued() {
             Some(RunRejection::NoRun)
@@ -680,22 +625,19 @@ impl RunAggregate {
             return Err(refuse!(
                 RunRejection,
                 rejection,
-                Refuses<Self, NotifyHolder>,
                 [NoRun => NoRun, Ended => RunIsEnded]
             ));
         }
         let again = self.run.told.as_deref() == Some(cmd.text.as_str());
         Ok((!again).then_some(HolderNotified { text: cmd.text }))
     }
-
     /// Queue a clear of the engine's conversation: once per clear id, on a live
     /// run.
-    #[handles_cmd(QueueClear, refuses(RunIsEnded, NoRun))]
-    fn queue_clear(
+    fn decide_queue_clear(
         &self,
         cmd: QueueClear,
         ctx: &Context,
-    ) -> Result<Option<ClearQueued>, Failed<Refuses<Self, QueueClear>>> {
+    ) -> Result<Option<ClearQueued>, Failed<QueueClearRefuses>> {
         let _ = ctx;
         let refused = if !self.enqueued() {
             Some(RunRejection::NoRun)
@@ -708,7 +650,6 @@ impl RunAggregate {
             return Err(refuse!(
                 RunRejection,
                 rejection,
-                Refuses<Self, QueueClear>,
                 [NoRun => NoRun, Ended => RunIsEnded]
             ));
         }
@@ -718,39 +659,37 @@ impl RunAggregate {
             session: cmd.session,
         }))
     }
-
     /// The clear was handed to the runner: a fact of the run, recorded on an
     /// enqueued run, ended or not, as the fed record is.
-    #[handles_fact(RecordClearFed)]
-    fn clear_fed(&self, fact: RecordClearFed, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+    fn decide_record_clear_fed(
+        &self,
+        fact: RecordClearFed,
+        ctx: &Context,
+    ) -> Result<Option<ClearFed>, Bug> {
         let _ = ctx;
         recorded(self.enqueued().then_some(ClearFed {
             clear_id: fact.clear_id,
         }))
     }
-
-    #[handles_fact(RecordRunnerAttached)]
-    fn runner_attached(
+    fn decide_record_runner_attached(
         &self,
         fact: RecordRunnerAttached,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<RunnerAttachedRecorded>, Bug> {
         let _ = ctx;
         recorded(self.live().then_some(RunnerAttachedRecorded {
             runner_id: fact.runner_id,
             protocol: fact.protocol,
         }))
     }
-
     /// The digest of a credential the daemon issued the run's runner: recorded
     /// once per kind while the run is live. A digest is a SHA-256, never a
     /// token.
-    #[handles_fact(RecordRunCredential)]
-    fn credential_issued(
+    fn decide_record_run_credential(
         &self,
         fact: RecordRunCredential,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<RunCredentialIssued>, Bug> {
         let _ = ctx;
         let held = match fact.kind {
             CredentialKind::Bootstrap => &self.run.bootstrap_digest,
@@ -762,15 +701,13 @@ impl RunAggregate {
             digest: fact.digest,
         }))
     }
-
     /// The terminal launch prepared for the run's frontend: recorded once,
     /// while the run is live.
-    #[handles_fact(RecordLaunchPrepared)]
-    fn launch_prepared(
+    fn decide_record_launch_prepared(
         &self,
         fact: RecordLaunchPrepared,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<LaunchPrepared>, Bug> {
         let _ = ctx;
         recorded(
             (self.live() && !self.run.launch_prepared).then_some(LaunchPrepared {
@@ -778,25 +715,13 @@ impl RunAggregate {
             }),
         )
     }
-
-    #[applies(LaunchPrepared)]
-    fn launch_prepared_recorded(&mut self, event: LaunchPrepared, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
     /// What a distill run's answer came to: recorded once, for a run whose
     /// purpose is a distill's and that has an answer.
-    #[handles_fact(RecordDistillWritten)]
-    fn distill_written(
+    fn decide_record_distill_written(
         &self,
         fact: RecordDistillWritten,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<DistillWritten>, Bug> {
         let _ = ctx;
         let due =
             self.run.distill.is_some() && self.run.answer.is_some() && !self.run.distill_written;
@@ -806,90 +731,38 @@ impl RunAggregate {
             session: self.run.session.clone(),
         }))
     }
-
     /// What a titler run's answer came to: recorded once, for a run whose
     /// purpose is a title's and that has an answer.
-    #[handles_fact(RecordTitleWritten)]
-    fn title_written(
+    fn decide_record_title_written(
         &self,
         fact: RecordTitleWritten,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<TitleWritten>, Bug> {
         let _ = ctx;
         let due = self.run.title.is_some() && self.run.answer.is_some() && !self.run.title_written;
         recorded(due.then_some(TitleWritten {
             applied: fact.applied,
         }))
     }
-
-    #[applies(TitleWritten)]
-    fn title_written_recorded(&mut self, event: TitleWritten, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(TitleAnswered)]
-    fn title_answered_applied(&mut self, event: TitleAnswered, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(DistillAnswered)]
-    fn distill_answered_applied(&mut self, event: DistillAnswered, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(DistillWritten)]
-    fn distill_written_recorded(&mut self, event: DistillWritten, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
     /// What the daemon says of a run after its end: recorded once, for a run
     /// that was enqueued, apart from the end.
-    #[handles_fact(RecordRunNoticed)]
-    fn run_noticed(&self, fact: RecordRunNoticed, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+    fn decide_record_run_noticed(
+        &self,
+        fact: RecordRunNoticed,
+        ctx: &Context,
+    ) -> Result<Option<RunNoticed>, Bug> {
         let _ = ctx;
         let due = self.run.mode.is_some() && !self.run.noticed;
         recorded(due.then_some(RunNoticed {
             notices: fact.notices,
         }))
     }
-
-    #[applies(RunNoticed)]
-    fn run_noticed_recorded(&mut self, event: RunNoticed, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
     /// The launcher made the runner's process: recorded while the run is live.
-    #[handles_fact(RecordRunnerStarted)]
-    fn runner_started(
+    fn decide_record_runner_started(
         &self,
         fact: RecordRunnerStarted,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<RunnerStartedRecorded>, Bug> {
         let _ = ctx;
         recorded(self.live().then_some(RunnerStartedRecorded {
             runtime: fact.runtime,
@@ -897,9 +770,11 @@ impl RunAggregate {
             pid: fact.pid,
         }))
     }
-
-    #[handles_fact(RecordTurnStarted)]
-    fn turn_started(&self, fact: RecordTurnStarted, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+    fn decide_record_turn_started(
+        &self,
+        fact: RecordTurnStarted,
+        ctx: &Context,
+    ) -> Result<Option<TurnStartedRecorded>, Bug> {
         let _ = ctx;
         let turn = self.resolved_turn(fact.turn, &fact.message_ids);
         recorded(self.enqueued().then_some(TurnStartedRecorded {
@@ -907,28 +782,32 @@ impl RunAggregate {
             message_ids: fact.message_ids,
         }))
     }
-
     /// The daemon fed a turn's (or a join's) messages to the child's LLM:
     /// recorded on an enqueued run, ended or not (a fed record states the
     /// past: the run may have ended between the feed and it). The aggregate
     /// folds nothing from it; the pending-messages buffer drops what it names.
-    #[handles_fact(RecordTurnFed)]
-    fn turn_fed(&self, fact: RecordTurnFed, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+    fn decide_record_turn_fed(
+        &self,
+        fact: RecordTurnFed,
+        ctx: &Context,
+    ) -> Result<Option<TurnFed>, Bug> {
         let _ = ctx;
         recorded(self.enqueued().then_some(TurnFed {
             turn: fact.turn,
             message_ids: fact.message_ids,
         }))
     }
-
     /// The engine refused messages the feed gave it: recorded on an enqueued
     /// run, ended or not, as the fed record is. The aggregate folds nothing
     /// from it; the run feed owes the messages again.
-    #[handles_fact(RecordFeedRefused)]
-    fn feed_refused(&self, fact: RecordFeedRefused, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+    fn decide_record_feed_refused(
+        &self,
+        fact: RecordFeedRefused,
+        ctx: &Context,
+    ) -> Result<RecordFeedRefusedEmits, Bug> {
         let _ = ctx;
         if !self.enqueued() {
-            return recorded::<FeedRefused>(None);
+            return Ok(RecordFeedRefusedEmits::none());
         }
         // A message refused `FEED_GIVE_UP_AFTER` times in a row is given up:
         // the session holds it as a new delivery.
@@ -961,15 +840,19 @@ impl RunAggregate {
             message_ids: fact.message_ids,
             held_lost: fact.held_lost,
         };
-        Ok(FactEmit::of(
-            std::iter::once(pack_message(&refused)).chain(gave.map(|gave| pack_message(&gave))),
-        ))
+        let refused = RecordFeedRefusedEmits::from(refused);
+        Ok(match gave {
+            Some(gave) => refused.and(gave),
+            None => refused,
+        })
     }
-
     /// The loadout the run's context was assembled from, recorded on a live
     /// run; nothing before the enqueue or after the end.
-    #[handles_fact(RecordLoadout)]
-    fn loadout(&self, fact: RecordLoadout, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+    fn decide_record_loadout(
+        &self,
+        fact: RecordLoadout,
+        ctx: &Context,
+    ) -> Result<Option<LoadoutRecorded>, Bug> {
         let _ = ctx;
         recorded(self.live().then_some(LoadoutRecorded {
             epoch: fact.epoch,
@@ -977,19 +860,16 @@ impl RunAggregate {
             session: self.run.session.clone(),
         }))
     }
-
-    #[handles_fact(RecordTurnCompleted)]
-    fn turn_completed(
+    fn decide_record_turn_completed(
         &self,
         fact: RecordTurnCompleted,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<RecordTurnCompletedEmits, Bug> {
         let _ = ctx;
         if !self.enqueued() {
-            return recorded::<TurnCompletedRecorded>(None);
+            return Ok(RecordTurnCompletedEmits::none());
         }
         let turn = self.resolved_turn(fact.turn, &fact.message_ids);
-        let addressed = crate::answers::addressed(&self.run, &fact.answer);
         let completed = TurnCompletedRecorded {
             turn,
             native_key: fact.native_key,
@@ -1003,13 +883,18 @@ impl RunAggregate {
             incarnation: self.run.incarnation,
             ..Default::default()
         };
-        Ok(FactEmit::of(
-            std::iter::once(pack_message(&completed)).chain(addressed),
+        let answer = completed.answer.clone();
+        Ok(crate::answers::addressed(
+            RecordTurnCompletedEmits::from(completed),
+            &self.run,
+            &answer,
         ))
     }
-
-    #[handles_fact(RecordTurnFailed)]
-    fn turn_failed(&self, fact: RecordTurnFailed, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+    fn decide_record_turn_failed(
+        &self,
+        fact: RecordTurnFailed,
+        ctx: &Context,
+    ) -> Result<Option<TurnFailedRecorded>, Bug> {
         let _ = ctx;
         let turn = self.resolved_turn(fact.turn, &fact.message_ids);
         recorded(self.enqueued().then_some(TurnFailedRecorded {
@@ -1024,15 +909,17 @@ impl RunAggregate {
             incarnation: self.run.incarnation,
         }))
     }
-
     /// The engine cut a turn: interrupted when the run's own record says
     /// someone asked (an interrupt naming the turn, else the run's stop), a
     /// real failure when nobody did.
-    #[handles_fact(RecordTurnCut)]
-    fn turn_cut(&self, fact: RecordTurnCut, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+    fn decide_record_turn_cut(
+        &self,
+        fact: RecordTurnCut,
+        ctx: &Context,
+    ) -> Result<RecordTurnCutEmits, Bug> {
         let _ = ctx;
         if !self.enqueued() {
-            return recorded::<TurnFailedRecorded>(None);
+            return Ok(RecordTurnCutEmits::none());
         }
         let turn = self.resolved_turn(fact.turn, &fact.message_ids);
         let open = self.run.turns.iter().find(|t| t.turn == turn);
@@ -1046,7 +933,7 @@ impl RunAggregate {
             _ => None,
         };
         match asked {
-            Some((cause, requester)) => recorded(Some(TurnInterrupted {
+            Some((cause, requester)) => Ok(TurnInterrupted {
                 turn,
                 message_ids: fact.message_ids,
                 requester,
@@ -1057,8 +944,9 @@ impl RunAggregate {
                 harp: self.run.harp.clone(),
                 engine: self.run.engine.clone(),
                 incarnation: self.run.incarnation,
-            })),
-            None => recorded(Some(TurnFailedRecorded {
+            }
+            .into()),
+            None => Ok(TurnFailedRecorded {
                 turn,
                 class: crate::TurnFailureClass::EngineError,
                 detail: if fact.engine_exited {
@@ -1072,12 +960,15 @@ impl RunAggregate {
                 harp: self.run.harp.clone(),
                 engine: self.run.engine.clone(),
                 incarnation: self.run.incarnation,
-            })),
+            }
+            .into()),
         }
     }
-
-    #[handles_fact(RecordRunExited)]
-    fn run_exited(&self, fact: RecordRunExited, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+    fn decide_record_run_exited(
+        &self,
+        fact: RecordRunExited,
+        ctx: &Context,
+    ) -> Result<RecordRunExitedEmits, Bug> {
         let _ = ctx;
         let ended = self.end(
             EndCause::RunnerExit,
@@ -1087,36 +978,34 @@ impl RunAggregate {
         );
         // The run's orderly end lets its holder's lease go first, so no
         // lapse follows an exit.
-        let released = ended
-            .as_ref()
-            .and(self.run.lease.as_ref())
-            .map(|_| pack_message(&LeaseReleased {}));
-        let withdrawn = asks::withdrawn_with(&self.run, &ended);
-        Ok(FactEmit::of(
-            released
-                .into_iter()
-                .chain(withdrawn)
-                .chain(ended.map(|ended| pack_message(&ended))),
-        ))
+        let mut out = RecordRunExitedEmits::none();
+        if ended.is_some() && self.run.lease.is_some() {
+            out = out.and(LeaseReleased {});
+        }
+        out = asks::withdrawn_with(out, &self.run, &ended);
+        Ok(match ended {
+            Some(ended) => out.and(ended),
+            None => out,
+        })
     }
-
-    #[handles_fact(RecordLaunchFailed)]
-    fn launch_failed(
+    fn decide_record_launch_failed(
         &self,
         fact: RecordLaunchFailed,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<RecordLaunchFailedEmits, Bug> {
         let _ = ctx;
         asks::recorded_end(
             &self.run,
             self.end(EndCause::LaunchFailed, None, fact.detail, fact.diagnosis),
         )
     }
-
     /// A started run whose owner is gone (rulings 93, 95): it ends for
     /// runner loss, once.
-    #[handles_fact(RecordRunnerLost)]
-    fn runner_lost(&self, fact: RecordRunnerLost, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+    fn decide_record_runner_lost(
+        &self,
+        fact: RecordRunnerLost,
+        ctx: &Context,
+    ) -> Result<RecordRunnerLostEmits, Bug> {
         let _ = ctx;
         let ended = self
             .end(
@@ -1136,15 +1025,13 @@ impl RunAggregate {
             });
         asks::recorded_end(&self.run, ended)
     }
-
     /// A run owed a runner whose launcher died before starting one (ruling
     /// 100): it ends orphaned, once, and claims no launch failure.
-    #[handles_fact(RecordLaunchOrphaned)]
-    fn launch_orphaned(
+    fn decide_record_launch_orphaned(
         &self,
         fact: RecordLaunchOrphaned,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<RecordLaunchOrphanedEmits, Bug> {
         let _ = (fact, ctx);
         asks::recorded_end(
             &self.run,
@@ -1156,15 +1043,13 @@ impl RunAggregate {
             ),
         )
     }
-
     /// A model's claim: advisory evidence, recorded and nothing else (owner
     /// ruling 2026-11-04, item 16). Total: it applies in every state.
-    #[handles_fact(RecordSummaryReported)]
-    fn summary_reported(
+    fn decide_record_summary_reported(
         &self,
         fact: RecordSummaryReported,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<SummaryReportedRecorded>, Bug> {
         let _ = ctx;
         recorded(self.enqueued().then_some(SummaryReportedRecorded {
             turn: fact.turn,
@@ -1173,25 +1058,25 @@ impl RunAggregate {
             text_ref: fact.text_ref,
         }))
     }
-
     /// A model's final claim: notifies, transitions nothing (it neither ends
     /// the run nor revokes a credential). Total.
-    #[handles_fact(RecordFinalReported)]
-    fn final_reported(
+    fn decide_record_final_reported(
         &self,
         fact: RecordFinalReported,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<FinalReportedRecorded>, Bug> {
         let _ = ctx;
         recorded(self.enqueued().then_some(FinalReportedRecorded {
             turn: fact.turn,
             text_ref: fact.text_ref,
         }))
     }
-
     /// A holder took the run's lease, replacing any (the last take holds).
-    #[handles_fact(RecordLeaseTaken)]
-    fn lease_taken(&self, fact: RecordLeaseTaken, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+    fn decide_record_lease_taken(
+        &self,
+        fact: RecordLeaseTaken,
+        ctx: &Context,
+    ) -> Result<Option<LeaseTaken>, Bug> {
         let _ = ctx;
         recorded(
             (self.live() && fact.ttl_seconds > 0 && !fact.holder.is_empty()).then_some(
@@ -1202,18 +1087,15 @@ impl RunAggregate {
             ),
         )
     }
-
     /// The holder let it go.
-    #[handles_fact(RecordLeaseReleased)]
-    fn lease_released(
+    fn decide_record_lease_released(
         &self,
         fact: RecordLeaseReleased,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<LeaseReleased>, Bug> {
         let _ = ctx;
         recorded(self.held_by(&fact.holder).map(|_| LeaseReleased {}))
     }
-
     /// The daemon's liveness watch found the holder of the lease silent for
     /// longer than its time: ends a run whose holder stopped renewing
     /// (runner loss when its runner was started, orphaned when it never was),
@@ -1221,20 +1103,23 @@ impl RunAggregate {
     /// no turn's end), so their owner is told of each. A lease the daemon
     /// holds is no lapse's to end: a daemon that died leaves it to the next
     /// one's start (which holds `daemon.lock`).
-    #[handles_fact(RecordLeaseLapsed)]
-    fn lease_lapsed(&self, fact: RecordLeaseLapsed, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+    fn decide_record_lease_lapsed(
+        &self,
+        fact: RecordLeaseLapsed,
+        ctx: &Context,
+    ) -> Result<RecordLeaseLapsedEmits, Bug> {
         let Some(lease) = self.held_by(&fact.holder) else {
-            return Ok(FactEmit::of(None));
+            return Ok(RecordLeaseLapsedEmits::none());
         };
         if fact.holder.starts_with(DAEMON_HOLDERS) {
-            return Ok(FactEmit::of(None));
+            return Ok(RecordLeaseLapsedEmits::none());
         }
         let at = ctx.recorded_at();
         let early = lease
             .lapse_due(fact.daemon_started)
             .is_some_and(|due| (at.seconds, at.nanos) < (due.seconds, due.nanos));
         if early {
-            return Ok(FactEmit::of(None));
+            return Ok(RecordLeaseLapsedEmits::none());
         }
         let cause = match self.run.runner_started {
             Some(_) => EndCause::RunnerLoss,
@@ -1246,10 +1131,11 @@ impl RunAggregate {
             LEASE_EXPIRED.to_string(),
             RunDiagnosis::default(),
         ) else {
-            return Ok(FactEmit::of(None));
+            return Ok(RecordLeaseLapsedEmits::none());
         };
-        let failed = self.run.turns.iter().map(|open| {
-            pack_message(&TurnFailedRecorded {
+        let mut out = RecordLeaseLapsedEmits::none();
+        for open in &self.run.turns {
+            out = out.and(TurnFailedRecorded {
                 turn: open.turn,
                 class: crate::TurnFailureClass::RunnerLost,
                 detail: LOST_TURN.to_string(),
@@ -1259,411 +1145,73 @@ impl RunAggregate {
                 harp: self.run.harp.clone(),
                 engine: self.run.engine.clone(),
                 incarnation: self.run.incarnation,
-            })
-        });
-        Ok(FactEmit::of(
-            failed
-                .chain(asks::withdrawn_with(&self.run, &Some(ended.clone())))
-                .chain(std::iter::once(pack_message(&ended))),
-        ))
+            });
+        }
+        let ended = Some(ended);
+        out = asks::withdrawn_with(out, &self.run, &ended);
+        Ok(match ended {
+            Some(ended) => out.and(ended),
+            None => out,
+        })
     }
-
-    /// An alarm came due: an ask's own expiry denies the ask while it
-    /// waits (`asks::decide_expired`). An alarm an earlier store armed for
-    /// this run's lease ends nothing and settles: leases no longer arm one
-    /// (the daemon's liveness watch ends a lapsed run).
-    #[handles_fact(RecordAlarmReached)]
-    fn alarm_reached(
-        &self,
-        fact: RecordAlarmReached,
-        ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
-        let _ = ctx;
-        Ok(FactEmit::of(asks::decide_expired(&self.run, &fact)))
-    }
-
     /// Answer one of the run's asks with one of its options.
-    #[handles_cmd(
-        AnswerRunAsk,
-        refuses(AskUnknown, AskIsSettled, AskOptionNotOffered, AskMessageNotRelayed)
-    )]
-    fn answer_ask(
+    fn decide_answer_run_ask(
         &self,
         cmd: AnswerRunAsk,
         ctx: &Context,
-    ) -> Result<Emit<Self>, Failed<Refuses<Self, AnswerRunAsk>>> {
+    ) -> Result<AnswerRunAskEmits<Self>, Failed<AnswerRunAskRefuses>> {
         let _ = ctx;
         let answered = asks::decide_answer(&self.run, cmd).map_err(asks::answer_refused)?;
         // An allow of a grant ask extends the run's footprint in the same
         // decision that settles it.
         Ok(match grants::extended_by(&self.run, &answered) {
-            Some(extended) => Emit::of(answered).then(move |_: &Self, _: &Context| {
-                Ok::<_, Failed<Refuses<Self, AnswerRunAsk>>>(extended)
-            }),
-            None => Emit::of(answered),
+            Some(extended) => AnswerRunAskEmits::from(answered)
+                .then(move |_: &Self, _: &Context| Ok::<_, Failed<AnswerRunAskRefuses>>(extended)),
+            None => AnswerRunAskEmits::from(answered),
         })
     }
-
     /// The run asks for more than its footprint: held as an ask the user
     /// answers (`grants`).
-    #[handles_cmd(RequestGrant, refuses(RunIsEnded, NeedsRelaunch, GrantMalformed))]
-    fn request_grant(
+    fn decide_request_grant(
         &self,
         cmd: RequestGrant,
         ctx: &Context,
-    ) -> Result<Option<RunAsked>, Failed<Refuses<Self, RequestGrant>>> {
+    ) -> Result<Option<RunAsked>, Failed<RequestGrantRefuses>> {
         let _ = ctx;
         grants::decide_request(&self.run, self.live(), cmd).map_err(|rejection| {
             refuse!(
                 RunRejection,
                 rejection,
-                Refuses<Self, RequestGrant>,
                 [Ended => RunIsEnded, NeedsRelaunch{tree} => NeedsRelaunch, GrantMalformed{why} => GrantMalformed]
             )
         })
     }
-
     /// The engine asked for permission: held by its request id (`asks`).
-    #[handles_fact(RecordRunAsked)]
-    fn run_asked(&self, fact: RecordRunAsked, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+    fn decide_record_run_asked(
+        &self,
+        fact: RecordRunAsked,
+        ctx: &Context,
+    ) -> Result<RecordRunAskedEmits, Bug> {
         let _ = ctx;
-        Ok(FactEmit::of(asks::decide_asked(
-            &self.run,
-            self.live(),
-            fact,
-        )))
+        Ok(asks::decide_asked(&self.run, self.live(), fact))
     }
-
     /// The engine cancelled its call: its waiting ask is withdrawn.
-    #[handles_fact(RecordRunAskWithdrawn)]
-    fn run_ask_withdrawn(
+    fn decide_record_run_ask_withdrawn(
         &self,
         fact: RecordRunAskWithdrawn,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<RunAskWithdrawn>, Bug> {
         let _ = ctx;
-        Ok(FactEmit::of(asks::decide_withdrawn(&self.run, fact)))
+        Ok(asks::decide_withdrawn(&self.run, fact))
     }
-
-    #[applies(RunEnqueued)]
-    fn run_enqueued(&mut self, event: RunEnqueued, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(RunCredentialIssued)]
-    fn run_credential_issued(&mut self, event: RunCredentialIssued, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(RunnerAttachedRecorded)]
-    fn runner_attached_recorded(&mut self, event: RunnerAttachedRecorded, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(RunnerStartedRecorded)]
-    fn runner_started_recorded(&mut self, event: RunnerStartedRecorded, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(TurnQueued)]
-    fn turn_queued(&mut self, event: TurnQueued, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(MessagesJoined)]
-    fn messages_joined(&mut self, event: MessagesJoined, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(InterruptRequested)]
-    fn interrupt_requested(&mut self, event: InterruptRequested, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(TurnStartedRecorded)]
-    fn turn_started_recorded(&mut self, event: TurnStartedRecorded, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(LoadoutRecorded)]
-    fn loadout_recorded(&mut self, event: LoadoutRecorded, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(ClearQueued)]
-    fn clear_queued(&mut self, event: ClearQueued, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(ClearFed)]
-    fn clear_fed_recorded(&mut self, event: ClearFed, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(FeedGaveUp)]
-    fn feed_gave_up_recorded(&mut self, event: FeedGaveUp, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(FeedRefused)]
-    fn feed_refused_recorded(&mut self, event: FeedRefused, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(TurnFed)]
-    fn turn_fed_recorded(&mut self, event: TurnFed, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(TurnCompletedRecorded)]
-    fn turn_completed_recorded(&mut self, event: TurnCompletedRecorded, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(TurnFailedRecorded)]
-    fn turn_failed_recorded(&mut self, event: TurnFailedRecorded, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(TurnInterrupted)]
-    fn turn_interrupted(&mut self, event: TurnInterrupted, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(StopRequested)]
-    fn stop_requested(&mut self, event: StopRequested, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(SummaryReportedRecorded)]
-    fn summary_reported_recorded(&mut self, event: SummaryReportedRecorded, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(FinalReportedRecorded)]
-    fn final_reported_recorded(&mut self, event: FinalReportedRecorded, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(HolderNotified)]
-    fn holder_notified(&mut self, event: HolderNotified, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(LeaseTaken)]
-    fn lease_taken_applied(&mut self, event: LeaseTaken, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(LeaseRenewed)]
-    fn lease_renewed_applied(&mut self, event: LeaseRenewed, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(LeaseReleased)]
-    fn lease_released_applied(&mut self, event: LeaseReleased, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(LeaseGraced)]
-    fn lease_graced_applied(&mut self, event: LeaseGraced, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(GrantExtended)]
-    fn grant_extended_applied(&mut self, event: GrantExtended, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(RunAsked)]
-    fn run_asked_applied(&mut self, event: RunAsked, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(RunAskAnswered)]
-    fn run_ask_answered_applied(&mut self, event: RunAskAnswered, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(RunAskExpired)]
-    fn run_ask_expired_applied(&mut self, event: RunAskExpired, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(RunAskWithdrawn)]
-    fn run_ask_withdrawn_applied(&mut self, event: RunAskWithdrawn, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
-    #[applies(RunEnded)]
-    fn run_ended(&mut self, event: RunEnded, page: &PageContext) {
-        apply(
-            &mut self.run,
-            &event.into(),
-            page.sequence,
-            recorded_of(page),
-        );
-    }
-
     /// RecordPromptSubmitted: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a run that was enqueued, ended or not,
     /// nothing on a stream with none.
-    #[handles_fact(RecordPromptSubmitted)]
-    fn hook_prompt_submitted(
+    fn decide_record_prompt_submitted(
         &self,
         fact: RecordPromptSubmitted,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<PromptSubmitted>, Bug> {
         let _ = ctx;
         recorded(self.enqueued().then_some(PromptSubmitted {
             prompt_id: fact.prompt_id,
@@ -1674,12 +1222,11 @@ impl RunAggregate {
     /// RecordAssistantText: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a run that was enqueued, ended or not,
     /// nothing on a stream with none.
-    #[handles_fact(RecordAssistantText)]
-    fn hook_assistant_text(
+    fn decide_record_assistant_text(
         &self,
         fact: RecordAssistantText,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<AssistantTextShown>, Bug> {
         let _ = ctx;
         recorded(self.enqueued().then_some(AssistantTextShown {
             prompt_id: fact.prompt_id,
@@ -1694,8 +1241,11 @@ impl RunAggregate {
     /// RecordToolCall: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a run that was enqueued, ended or not,
     /// nothing on a stream with none.
-    #[handles_fact(RecordToolCall)]
-    fn hook_tool_call(&self, fact: RecordToolCall, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+    fn decide_record_tool_call(
+        &self,
+        fact: RecordToolCall,
+        ctx: &Context,
+    ) -> Result<Option<ToolCalled>, Bug> {
         let _ = ctx;
         recorded(self.enqueued().then_some(ToolCalled {
             prompt_id: fact.prompt_id,
@@ -1713,12 +1263,11 @@ impl RunAggregate {
     /// RecordToolStarted: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a run that was enqueued, ended or not,
     /// nothing on a stream with none.
-    #[handles_fact(RecordToolStarted)]
-    fn hook_tool_started(
+    fn decide_record_tool_started(
         &self,
         fact: RecordToolStarted,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<ToolStarted>, Bug> {
         let _ = ctx;
         recorded(self.enqueued().then_some(ToolStarted {
             prompt_id: fact.prompt_id,
@@ -1730,8 +1279,11 @@ impl RunAggregate {
     /// RecordTurnEnded: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a run that was enqueued, ended or not,
     /// nothing on a stream with none.
-    #[handles_fact(RecordTurnEnded)]
-    fn hook_turn_ended(&self, fact: RecordTurnEnded, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+    fn decide_record_turn_ended(
+        &self,
+        fact: RecordTurnEnded,
+        ctx: &Context,
+    ) -> Result<Option<TurnEnded>, Bug> {
         let _ = ctx;
         recorded(self.enqueued().then_some(TurnEnded {
             prompt_id: fact.prompt_id,
@@ -1741,12 +1293,11 @@ impl RunAggregate {
     /// RecordCompaction: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a run that was enqueued, ended or not,
     /// nothing on a stream with none.
-    #[handles_fact(RecordCompaction)]
-    fn hook_compaction(
+    fn decide_record_compaction(
         &self,
         fact: RecordCompaction,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<Compacted>, Bug> {
         let _ = ctx;
         recorded(self.enqueued().then_some(Compacted {
             prompt_id: fact.prompt_id,
@@ -1760,12 +1311,11 @@ impl RunAggregate {
     /// RecordCaptureGap (s4-Q14, H3): a FACT (a hook dropped what it
     /// observed), so never refused; recorded as its event on a live session,
     /// nothing on a stream with none.
-    #[handles_fact(RecordCaptureGap)]
-    fn hook_capture_gap(
+    fn decide_record_capture_gap(
         &self,
         fact: RecordCaptureGap,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<CaptureGapped>, Bug> {
         let _ = ctx;
         recorded(self.enqueued().then_some(CaptureGapped {
             dropped: fact.dropped,
@@ -1774,12 +1324,11 @@ impl RunAggregate {
             stamp: fact.stamp,
         }))
     }
-    #[handles_fact(RecordConversationCleared)]
-    fn hook_conversation_cleared(
+    fn decide_record_conversation_cleared(
         &self,
         fact: RecordConversationCleared,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<ConversationCleared>, Bug> {
         let _ = ctx;
         recorded(self.enqueued().then_some(ConversationCleared {
             native_session: fact.native_session,
@@ -1790,12 +1339,11 @@ impl RunAggregate {
     /// RecordToolFailed: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a run that was enqueued, ended or not,
     /// nothing on a stream with none.
-    #[handles_fact(RecordToolFailed)]
-    fn hook_tool_failed(
+    fn decide_record_tool_failed(
         &self,
         fact: RecordToolFailed,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<ToolFailed>, Bug> {
         let _ = ctx;
         recorded(self.enqueued().then_some(ToolFailed {
             prompt_id: fact.prompt_id,
@@ -1811,12 +1359,11 @@ impl RunAggregate {
     /// RecordEngineTurnFailed: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a run that was enqueued, ended or not,
     /// nothing on a stream with none.
-    #[handles_fact(RecordEngineTurnFailed)]
-    fn hook_turn_failed(
+    fn decide_record_engine_turn_failed(
         &self,
         fact: RecordEngineTurnFailed,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<TurnFailed>, Bug> {
         let _ = ctx;
         recorded(self.enqueued().then_some(TurnFailed {
             prompt_id: fact.prompt_id,
@@ -1829,12 +1376,11 @@ impl RunAggregate {
     /// RecordSubagentStarted: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a run that was enqueued, ended or not,
     /// nothing on a stream with none.
-    #[handles_fact(RecordSubagentStarted)]
-    fn hook_subagent_started(
+    fn decide_record_subagent_started(
         &self,
         fact: RecordSubagentStarted,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<SubagentStarted>, Bug> {
         let _ = ctx;
         recorded(self.enqueued().then_some(SubagentStarted {
             prompt_id: fact.prompt_id,
@@ -1846,12 +1392,11 @@ impl RunAggregate {
     /// RecordSubagentStopped: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a run that was enqueued, ended or not,
     /// nothing on a stream with none.
-    #[handles_fact(RecordSubagentStopped)]
-    fn hook_subagent_stopped(
+    fn decide_record_subagent_stopped(
         &self,
         fact: RecordSubagentStopped,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<SubagentStopped>, Bug> {
         let _ = ctx;
         recorded(self.enqueued().then_some(SubagentStopped {
             prompt_id: fact.prompt_id,
@@ -1865,8 +1410,11 @@ impl RunAggregate {
     /// RecordNotified: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a run that was enqueued, ended or not,
     /// nothing on a stream with none.
-    #[handles_fact(RecordNotified)]
-    fn hook_notified(&self, fact: RecordNotified, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+    fn decide_record_notified(
+        &self,
+        fact: RecordNotified,
+        ctx: &Context,
+    ) -> Result<Option<Notified>, Bug> {
         let _ = ctx;
         recorded(self.enqueued().then_some(Notified {
             prompt_id: fact.prompt_id,
@@ -1880,12 +1428,11 @@ impl RunAggregate {
     /// RecordToolDenied: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a run that was enqueued, ended or not,
     /// nothing on a stream with none.
-    #[handles_fact(RecordToolDenied)]
-    fn hook_tool_denied(
+    fn decide_record_tool_denied(
         &self,
         fact: RecordToolDenied,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<ToolDenied>, Bug> {
         let _ = ctx;
         recorded(self.enqueued().then_some(ToolDenied {
             prompt_id: fact.prompt_id,
@@ -1898,12 +1445,11 @@ impl RunAggregate {
     /// RecordEngineSessionEnded: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a run that was enqueued, ended or not,
     /// nothing on a stream with none.
-    #[handles_fact(RecordEngineSessionEnded)]
-    fn hook_engine_session_ended(
+    fn decide_record_engine_session_ended(
         &self,
         fact: RecordEngineSessionEnded,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<EngineSessionEnded>, Bug> {
         let _ = ctx;
         recorded(self.enqueued().then_some(EngineSessionEnded {
             native_session: fact.native_session,
@@ -1914,12 +1460,11 @@ impl RunAggregate {
     /// RecordElicitationAsked: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a run that was enqueued, ended or not,
     /// nothing on a stream with none.
-    #[handles_fact(RecordElicitationAsked)]
-    fn hook_elicitation_asked(
+    fn decide_record_elicitation_asked(
         &self,
         fact: RecordElicitationAsked,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<ElicitationAsked>, Bug> {
         let _ = ctx;
         recorded(self.enqueued().then_some(ElicitationAsked {
             prompt_id: fact.prompt_id,
@@ -1934,12 +1479,11 @@ impl RunAggregate {
     /// RecordElicitationAnswered: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a run that was enqueued, ended or not,
     /// nothing on a stream with none.
-    #[handles_fact(RecordElicitationAnswered)]
-    fn hook_elicitation_answered(
+    fn decide_record_elicitation_answered(
         &self,
         fact: RecordElicitationAnswered,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<ElicitationAnswered>, Bug> {
         let _ = ctx;
         recorded(self.enqueued().then_some(ElicitationAnswered {
             prompt_id: fact.prompt_id,
@@ -1955,12 +1499,11 @@ impl RunAggregate {
     /// RecordPromptExpanded: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a run that was enqueued, ended or not,
     /// nothing on a stream with none.
-    #[handles_fact(RecordPromptExpanded)]
-    fn hook_prompt_expanded(
+    fn decide_record_prompt_expanded(
         &self,
         fact: RecordPromptExpanded,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<PromptExpanded>, Bug> {
         let _ = ctx;
         recorded(self.enqueued().then_some(PromptExpanded {
             prompt_id: fact.prompt_id,
@@ -1977,12 +1520,11 @@ impl RunAggregate {
     /// RecordInstructionsLoaded: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a run that was enqueued, ended or not,
     /// nothing on a stream with none.
-    #[handles_fact(RecordInstructionsLoaded)]
-    fn hook_instructions_loaded(
+    fn decide_record_instructions_loaded(
         &self,
         fact: RecordInstructionsLoaded,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<InstructionsLoaded>, Bug> {
         let _ = ctx;
         recorded(self.enqueued().then_some(InstructionsLoaded {
             prompt_id: fact.prompt_id,
@@ -1998,12 +1540,11 @@ impl RunAggregate {
     /// RecordTaskCreated: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a run that was enqueued, ended or not,
     /// nothing on a stream with none.
-    #[handles_fact(RecordTaskCreated)]
-    fn hook_task_created(
+    fn decide_record_task_created(
         &self,
         fact: RecordTaskCreated,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<TaskCreated>, Bug> {
         let _ = ctx;
         recorded(self.enqueued().then_some(TaskCreated {
             prompt_id: fact.prompt_id,
@@ -2016,12 +1557,11 @@ impl RunAggregate {
     /// RecordTaskCompleted: a FACT (it already happened in the engine), so never refused;
     /// recorded as its event on a run that was enqueued, ended or not,
     /// nothing on a stream with none.
-    #[handles_fact(RecordTaskCompleted)]
-    fn hook_task_completed(
+    fn decide_record_task_completed(
         &self,
         fact: RecordTaskCompleted,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<TaskCompleted>, Bug> {
         let _ = ctx;
         recorded(self.enqueued().then_some(TaskCompleted {
             prompt_id: fact.prompt_id,
@@ -2031,112 +1571,1001 @@ impl RunAggregate {
             extra: fact.extra,
         }))
     }
+}
+
+impl crate::domain::Run for RunAggregate {
+    fn enqueue_run(
+        &self,
+        cmd: &EnqueueRun,
+        ctx: &Context,
+    ) -> Result<EnqueueRunEmits<Self>, Failed<EnqueueRunRefuses>> {
+        self.decide_enqueue_run(cmd.clone(), ctx).map(Into::into)
+    }
+
+    fn queue_turn(
+        &self,
+        cmd: &QueueTurn,
+        ctx: &Context,
+    ) -> Result<QueueTurnEmits<Self>, Failed<QueueTurnRefuses>> {
+        self.decide_queue_turn(cmd.clone(), ctx)
+    }
+
+    fn request_stop(
+        &self,
+        cmd: &RequestStop,
+        ctx: &Context,
+    ) -> Result<RequestStopEmits<Self>, Failed<Unrefusable>> {
+        self.decide_request_stop(cmd.clone(), ctx)
+            .map(|event| event.map_or_else(RequestStopEmits::none, Into::into))
+    }
+
+    fn notify_holder(
+        &self,
+        cmd: &NotifyHolder,
+        ctx: &Context,
+    ) -> Result<NotifyHolderEmits<Self>, Failed<NotifyHolderRefuses>> {
+        self.decide_notify_holder(cmd.clone(), ctx)
+            .map(|event| event.map_or_else(NotifyHolderEmits::none, Into::into))
+    }
+
+    fn queue_clear(
+        &self,
+        cmd: &QueueClear,
+        ctx: &Context,
+    ) -> Result<QueueClearEmits<Self>, Failed<QueueClearRefuses>> {
+        self.decide_queue_clear(cmd.clone(), ctx)
+            .map(|event| event.map_or_else(QueueClearEmits::none, Into::into))
+    }
+
+    fn record_clear_fed(
+        &self,
+        fact: &RecordClearFed,
+        ctx: &Context,
+    ) -> Result<RecordClearFedEmits, Bug> {
+        self.decide_record_clear_fed(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordClearFedEmits::none, Into::into))
+    }
+
+    fn record_runner_attached(
+        &self,
+        fact: &RecordRunnerAttached,
+        ctx: &Context,
+    ) -> Result<RecordRunnerAttachedEmits, Bug> {
+        self.decide_record_runner_attached(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordRunnerAttachedEmits::none, Into::into))
+    }
+
+    fn record_run_credential(
+        &self,
+        fact: &RecordRunCredential,
+        ctx: &Context,
+    ) -> Result<RecordRunCredentialEmits, Bug> {
+        self.decide_record_run_credential(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordRunCredentialEmits::none, Into::into))
+    }
+
+    fn record_launch_prepared(
+        &self,
+        fact: &RecordLaunchPrepared,
+        ctx: &Context,
+    ) -> Result<RecordLaunchPreparedEmits, Bug> {
+        self.decide_record_launch_prepared(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordLaunchPreparedEmits::none, Into::into))
+    }
+
+    fn apply_launch_prepared(state: &mut Self, event: &LaunchPrepared, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn record_distill_written(
+        &self,
+        fact: &RecordDistillWritten,
+        ctx: &Context,
+    ) -> Result<RecordDistillWrittenEmits, Bug> {
+        self.decide_record_distill_written(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordDistillWrittenEmits::none, Into::into))
+    }
+
+    fn record_title_written(
+        &self,
+        fact: &RecordTitleWritten,
+        ctx: &Context,
+    ) -> Result<RecordTitleWrittenEmits, Bug> {
+        self.decide_record_title_written(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordTitleWrittenEmits::none, Into::into))
+    }
+
+    fn apply_title_written(state: &mut Self, event: &TitleWritten, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_title_answered(state: &mut Self, event: &TitleAnswered, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_distill_answered(state: &mut Self, event: &DistillAnswered, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_distill_written(state: &mut Self, event: &DistillWritten, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn record_run_noticed(
+        &self,
+        fact: &RecordRunNoticed,
+        ctx: &Context,
+    ) -> Result<RecordRunNoticedEmits, Bug> {
+        self.decide_record_run_noticed(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordRunNoticedEmits::none, Into::into))
+    }
+
+    fn apply_run_noticed(state: &mut Self, event: &RunNoticed, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn record_runner_started(
+        &self,
+        fact: &RecordRunnerStarted,
+        ctx: &Context,
+    ) -> Result<RecordRunnerStartedEmits, Bug> {
+        self.decide_record_runner_started(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordRunnerStartedEmits::none, Into::into))
+    }
+
+    fn record_turn_started(
+        &self,
+        fact: &RecordTurnStarted,
+        ctx: &Context,
+    ) -> Result<RecordTurnStartedEmits, Bug> {
+        self.decide_record_turn_started(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordTurnStartedEmits::none, Into::into))
+    }
+
+    fn record_turn_fed(
+        &self,
+        fact: &RecordTurnFed,
+        ctx: &Context,
+    ) -> Result<RecordTurnFedEmits, Bug> {
+        self.decide_record_turn_fed(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordTurnFedEmits::none, Into::into))
+    }
+
+    fn record_feed_refused(
+        &self,
+        fact: &RecordFeedRefused,
+        ctx: &Context,
+    ) -> Result<RecordFeedRefusedEmits, Bug> {
+        self.decide_record_feed_refused(fact.clone(), ctx)
+    }
+
+    fn record_loadout(
+        &self,
+        fact: &RecordLoadout,
+        ctx: &Context,
+    ) -> Result<RecordLoadoutEmits, Bug> {
+        self.decide_record_loadout(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordLoadoutEmits::none, Into::into))
+    }
+
+    fn record_turn_completed(
+        &self,
+        fact: &RecordTurnCompleted,
+        ctx: &Context,
+    ) -> Result<RecordTurnCompletedEmits, Bug> {
+        self.decide_record_turn_completed(fact.clone(), ctx)
+    }
+
+    fn record_turn_failed(
+        &self,
+        fact: &RecordTurnFailed,
+        ctx: &Context,
+    ) -> Result<RecordTurnFailedEmits, Bug> {
+        self.decide_record_turn_failed(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordTurnFailedEmits::none, Into::into))
+    }
+
+    fn record_turn_cut(
+        &self,
+        fact: &RecordTurnCut,
+        ctx: &Context,
+    ) -> Result<RecordTurnCutEmits, Bug> {
+        self.decide_record_turn_cut(fact.clone(), ctx)
+    }
+
+    fn record_run_exited(
+        &self,
+        fact: &RecordRunExited,
+        ctx: &Context,
+    ) -> Result<RecordRunExitedEmits, Bug> {
+        self.decide_record_run_exited(fact.clone(), ctx)
+    }
+
+    fn record_launch_failed(
+        &self,
+        fact: &RecordLaunchFailed,
+        ctx: &Context,
+    ) -> Result<RecordLaunchFailedEmits, Bug> {
+        self.decide_record_launch_failed(fact.clone(), ctx)
+    }
+
+    fn record_runner_lost(
+        &self,
+        fact: &RecordRunnerLost,
+        ctx: &Context,
+    ) -> Result<RecordRunnerLostEmits, Bug> {
+        self.decide_record_runner_lost(fact.clone(), ctx)
+    }
+
+    fn record_launch_orphaned(
+        &self,
+        fact: &RecordLaunchOrphaned,
+        ctx: &Context,
+    ) -> Result<RecordLaunchOrphanedEmits, Bug> {
+        self.decide_record_launch_orphaned(fact.clone(), ctx)
+    }
+
+    fn record_summary_reported(
+        &self,
+        fact: &RecordSummaryReported,
+        ctx: &Context,
+    ) -> Result<RecordSummaryReportedEmits, Bug> {
+        self.decide_record_summary_reported(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordSummaryReportedEmits::none, Into::into))
+    }
+
+    fn record_final_reported(
+        &self,
+        fact: &RecordFinalReported,
+        ctx: &Context,
+    ) -> Result<RecordFinalReportedEmits, Bug> {
+        self.decide_record_final_reported(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordFinalReportedEmits::none, Into::into))
+    }
+
+    fn record_lease_taken(
+        &self,
+        fact: &RecordLeaseTaken,
+        ctx: &Context,
+    ) -> Result<RecordLeaseTakenEmits, Bug> {
+        self.decide_record_lease_taken(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordLeaseTakenEmits::none, Into::into))
+    }
+
+    fn record_lease_released(
+        &self,
+        fact: &RecordLeaseReleased,
+        ctx: &Context,
+    ) -> Result<RecordLeaseReleasedEmits, Bug> {
+        self.decide_record_lease_released(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordLeaseReleasedEmits::none, Into::into))
+    }
+
+    fn record_lease_lapsed(
+        &self,
+        fact: &RecordLeaseLapsed,
+        ctx: &Context,
+    ) -> Result<RecordLeaseLapsedEmits, Bug> {
+        self.decide_record_lease_lapsed(fact.clone(), ctx)
+    }
+
+    fn answer_run_ask(
+        &self,
+        cmd: &AnswerRunAsk,
+        ctx: &Context,
+    ) -> Result<AnswerRunAskEmits<Self>, Failed<AnswerRunAskRefuses>> {
+        self.decide_answer_run_ask(cmd.clone(), ctx)
+    }
+
+    fn request_grant(
+        &self,
+        cmd: &RequestGrant,
+        ctx: &Context,
+    ) -> Result<RequestGrantEmits<Self>, Failed<RequestGrantRefuses>> {
+        self.decide_request_grant(cmd.clone(), ctx)
+            .map(|event| event.map_or_else(RequestGrantEmits::none, Into::into))
+    }
+
+    fn record_run_asked(
+        &self,
+        fact: &RecordRunAsked,
+        ctx: &Context,
+    ) -> Result<RecordRunAskedEmits, Bug> {
+        self.decide_record_run_asked(fact.clone(), ctx)
+    }
+
+    /// The scheduler's alarm for an ask's expiry is reached: re-checked against the
+    /// ask's own state, it expires the ask only while it waits, for its own alarm at
+    /// the instant it armed ([`asks::decide_expired`]); anything else records nothing.
+    fn record_ask_alarm_reached(
+        &self,
+        fact: &RecordAskAlarmReached,
+        _ctx: &Context,
+    ) -> Result<RecordAskAlarmReachedEmits, Bug> {
+        Ok(asks::decide_expired(&self.run, fact)
+            .map_or_else(RecordAskAlarmReachedEmits::none, Into::into))
+    }
+
+    /// A lease alarm an earlier store armed is reached: a run holds none now, so it
+    /// records nothing and ends nothing.
+    fn record_lease_alarm_reached(
+        &self,
+        _fact: &RecordLeaseAlarmReached,
+        _ctx: &Context,
+    ) -> Result<RecordLeaseAlarmReachedEmits, Bug> {
+        Ok(RecordLeaseAlarmReachedEmits::none())
+    }
+
+    fn record_run_ask_withdrawn(
+        &self,
+        fact: &RecordRunAskWithdrawn,
+        ctx: &Context,
+    ) -> Result<RecordRunAskWithdrawnEmits, Bug> {
+        self.decide_record_run_ask_withdrawn(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordRunAskWithdrawnEmits::none, Into::into))
+    }
+
+    fn apply_run_enqueued(state: &mut Self, event: &RunEnqueued, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_run_credential_issued(
+        state: &mut Self,
+        event: &RunCredentialIssued,
+        page: &PageContext<'_>,
+    ) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_runner_attached_recorded(
+        state: &mut Self,
+        event: &RunnerAttachedRecorded,
+        page: &PageContext<'_>,
+    ) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_runner_started_recorded(
+        state: &mut Self,
+        event: &RunnerStartedRecorded,
+        page: &PageContext<'_>,
+    ) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_turn_queued(state: &mut Self, event: &TurnQueued, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_messages_joined(state: &mut Self, event: &MessagesJoined, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_interrupt_requested(
+        state: &mut Self,
+        event: &InterruptRequested,
+        page: &PageContext<'_>,
+    ) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_turn_started_recorded(
+        state: &mut Self,
+        event: &TurnStartedRecorded,
+        page: &PageContext<'_>,
+    ) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_loadout_recorded(state: &mut Self, event: &LoadoutRecorded, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_clear_queued(state: &mut Self, event: &ClearQueued, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_clear_fed(state: &mut Self, event: &ClearFed, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_feed_gave_up(state: &mut Self, event: &FeedGaveUp, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_feed_refused(state: &mut Self, event: &FeedRefused, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_turn_fed(state: &mut Self, event: &TurnFed, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_turn_completed_recorded(
+        state: &mut Self,
+        event: &TurnCompletedRecorded,
+        page: &PageContext<'_>,
+    ) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_turn_failed_recorded(
+        state: &mut Self,
+        event: &TurnFailedRecorded,
+        page: &PageContext<'_>,
+    ) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_turn_interrupted(state: &mut Self, event: &TurnInterrupted, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_stop_requested(state: &mut Self, event: &StopRequested, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_summary_reported_recorded(
+        state: &mut Self,
+        event: &SummaryReportedRecorded,
+        page: &PageContext<'_>,
+    ) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_final_reported_recorded(
+        state: &mut Self,
+        event: &FinalReportedRecorded,
+        page: &PageContext<'_>,
+    ) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_holder_notified(state: &mut Self, event: &HolderNotified, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_lease_taken(state: &mut Self, event: &LeaseTaken, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_lease_renewed(state: &mut Self, event: &LeaseRenewed, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_lease_released(state: &mut Self, event: &LeaseReleased, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_lease_graced(state: &mut Self, event: &LeaseGraced, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_grant_extended(state: &mut Self, event: &GrantExtended, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_run_asked(state: &mut Self, event: &RunAsked, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_run_ask_answered(state: &mut Self, event: &RunAskAnswered, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_run_ask_expired(state: &mut Self, event: &RunAskExpired, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_run_ask_withdrawn(state: &mut Self, event: &RunAskWithdrawn, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_run_ended(state: &mut Self, event: &RunEnded, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn record_prompt_submitted(
+        &self,
+        fact: &RecordPromptSubmitted,
+        ctx: &Context,
+    ) -> Result<RecordPromptSubmittedEmits, Bug> {
+        self.decide_record_prompt_submitted(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordPromptSubmittedEmits::none, Into::into))
+    }
 
     // The capture events carry no state of the run: its snapshot holds none of
     // them, so it bounds the replay of a long transcript.
-    #[applies(PromptSubmitted)]
-    fn captured_prompt_submitted(&mut self, event: PromptSubmitted, page: &PageContext) {
+    fn apply_prompt_submitted(_state: &mut Self, event: &PromptSubmitted, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
-    #[applies(AssistantTextShown)]
-    fn captured_assistant_text_shown(&mut self, event: AssistantTextShown, page: &PageContext) {
+    fn apply_assistant_text_shown(
+        _state: &mut Self,
+        event: &AssistantTextShown,
+        page: &PageContext<'_>,
+    ) {
         let _ = (event, page);
     }
 
-    #[applies(ToolCalled)]
-    fn captured_tool_called(&mut self, event: ToolCalled, page: &PageContext) {
+    fn apply_tool_called(_state: &mut Self, event: &ToolCalled, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
-    #[applies(ToolStarted)]
-    fn captured_tool_started(&mut self, event: ToolStarted, page: &PageContext) {
+    fn apply_tool_started(_state: &mut Self, event: &ToolStarted, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
-    #[applies(TurnEnded)]
-    fn captured_turn_ended(&mut self, event: TurnEnded, page: &PageContext) {
+    fn apply_turn_ended(_state: &mut Self, event: &TurnEnded, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
-    #[applies(Compacted)]
-    fn captured_compacted(&mut self, event: Compacted, page: &PageContext) {
+    fn apply_compacted(_state: &mut Self, event: &Compacted, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
-    #[applies(CaptureGapped)]
-    fn captured_capture_gapped(&mut self, event: CaptureGapped, page: &PageContext) {
+    fn apply_capture_gapped(_state: &mut Self, event: &CaptureGapped, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
-    #[applies(ConversationCleared)]
-    fn captured_conversation_cleared(&mut self, event: ConversationCleared, page: &PageContext) {
+    fn apply_conversation_cleared(
+        _state: &mut Self,
+        event: &ConversationCleared,
+        page: &PageContext<'_>,
+    ) {
         let _ = (event, page);
     }
 
-    #[applies(ToolFailed)]
-    fn captured_tool_failed(&mut self, event: ToolFailed, page: &PageContext) {
+    fn apply_tool_failed(_state: &mut Self, event: &ToolFailed, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
-    #[applies(TurnFailed)]
-    fn captured_turn_failed(&mut self, event: TurnFailed, page: &PageContext) {
+    fn apply_turn_failed(_state: &mut Self, event: &TurnFailed, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
-    #[applies(SubagentStarted)]
-    fn captured_subagent_started(&mut self, event: SubagentStarted, page: &PageContext) {
+    fn apply_subagent_started(_state: &mut Self, event: &SubagentStarted, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
-    #[applies(SubagentStopped)]
-    fn captured_subagent_stopped(&mut self, event: SubagentStopped, page: &PageContext) {
+    fn apply_subagent_stopped(_state: &mut Self, event: &SubagentStopped, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
-    #[applies(Notified)]
-    fn captured_notified(&mut self, event: Notified, page: &PageContext) {
+    fn apply_notified(_state: &mut Self, event: &Notified, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
-    #[applies(ToolDenied)]
-    fn captured_tool_denied(&mut self, event: ToolDenied, page: &PageContext) {
+    fn apply_tool_denied(_state: &mut Self, event: &ToolDenied, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
-    #[applies(EngineSessionEnded)]
-    fn captured_engine_session_ended(&mut self, event: EngineSessionEnded, page: &PageContext) {
+    fn apply_engine_session_ended(
+        _state: &mut Self,
+        event: &EngineSessionEnded,
+        page: &PageContext<'_>,
+    ) {
         let _ = (event, page);
     }
 
-    #[applies(ElicitationAsked)]
-    fn captured_elicitation_asked(&mut self, event: ElicitationAsked, page: &PageContext) {
+    fn apply_elicitation_asked(
+        _state: &mut Self,
+        event: &ElicitationAsked,
+        page: &PageContext<'_>,
+    ) {
         let _ = (event, page);
     }
 
-    #[applies(ElicitationAnswered)]
-    fn captured_elicitation_answered(&mut self, event: ElicitationAnswered, page: &PageContext) {
+    fn apply_elicitation_answered(
+        _state: &mut Self,
+        event: &ElicitationAnswered,
+        page: &PageContext<'_>,
+    ) {
         let _ = (event, page);
     }
 
-    #[applies(PromptExpanded)]
-    fn captured_prompt_expanded(&mut self, event: PromptExpanded, page: &PageContext) {
+    fn apply_prompt_expanded(_state: &mut Self, event: &PromptExpanded, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
-    #[applies(InstructionsLoaded)]
-    fn captured_instructions_loaded(&mut self, event: InstructionsLoaded, page: &PageContext) {
+    fn apply_instructions_loaded(
+        _state: &mut Self,
+        event: &InstructionsLoaded,
+        page: &PageContext<'_>,
+    ) {
         let _ = (event, page);
     }
 
-    #[applies(TaskCreated)]
-    fn captured_task_created(&mut self, event: TaskCreated, page: &PageContext) {
+    fn apply_task_created(_state: &mut Self, event: &TaskCreated, page: &PageContext<'_>) {
         let _ = (event, page);
     }
 
-    #[applies(TaskCompleted)]
-    fn captured_task_completed(&mut self, event: TaskCompleted, page: &PageContext) {
+    fn apply_task_completed(_state: &mut Self, event: &TaskCompleted, page: &PageContext<'_>) {
         let _ = (event, page);
+    }
+
+    fn record_assistant_text(
+        &self,
+        fact: &RecordAssistantText,
+        ctx: &Context,
+    ) -> Result<RecordAssistantTextEmits, Bug> {
+        self.decide_record_assistant_text(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordAssistantTextEmits::none, Into::into))
+    }
+
+    fn record_tool_call(
+        &self,
+        fact: &RecordToolCall,
+        ctx: &Context,
+    ) -> Result<RecordToolCallEmits, Bug> {
+        self.decide_record_tool_call(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordToolCallEmits::none, Into::into))
+    }
+
+    fn record_tool_started(
+        &self,
+        fact: &RecordToolStarted,
+        ctx: &Context,
+    ) -> Result<RecordToolStartedEmits, Bug> {
+        self.decide_record_tool_started(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordToolStartedEmits::none, Into::into))
+    }
+
+    fn record_turn_ended(
+        &self,
+        fact: &RecordTurnEnded,
+        ctx: &Context,
+    ) -> Result<RecordTurnEndedEmits, Bug> {
+        self.decide_record_turn_ended(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordTurnEndedEmits::none, Into::into))
+    }
+
+    fn record_compaction(
+        &self,
+        fact: &RecordCompaction,
+        ctx: &Context,
+    ) -> Result<RecordCompactionEmits, Bug> {
+        self.decide_record_compaction(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordCompactionEmits::none, Into::into))
+    }
+
+    fn record_capture_gap(
+        &self,
+        fact: &RecordCaptureGap,
+        ctx: &Context,
+    ) -> Result<RecordCaptureGapEmits, Bug> {
+        self.decide_record_capture_gap(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordCaptureGapEmits::none, Into::into))
+    }
+
+    fn record_conversation_cleared(
+        &self,
+        fact: &RecordConversationCleared,
+        ctx: &Context,
+    ) -> Result<RecordConversationClearedEmits, Bug> {
+        self.decide_record_conversation_cleared(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordConversationClearedEmits::none, Into::into))
+    }
+
+    fn record_tool_failed(
+        &self,
+        fact: &RecordToolFailed,
+        ctx: &Context,
+    ) -> Result<RecordToolFailedEmits, Bug> {
+        self.decide_record_tool_failed(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordToolFailedEmits::none, Into::into))
+    }
+
+    fn record_engine_turn_failed(
+        &self,
+        fact: &RecordEngineTurnFailed,
+        ctx: &Context,
+    ) -> Result<RecordEngineTurnFailedEmits, Bug> {
+        self.decide_record_engine_turn_failed(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordEngineTurnFailedEmits::none, Into::into))
+    }
+
+    fn record_subagent_started(
+        &self,
+        fact: &RecordSubagentStarted,
+        ctx: &Context,
+    ) -> Result<RecordSubagentStartedEmits, Bug> {
+        self.decide_record_subagent_started(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordSubagentStartedEmits::none, Into::into))
+    }
+
+    fn record_subagent_stopped(
+        &self,
+        fact: &RecordSubagentStopped,
+        ctx: &Context,
+    ) -> Result<RecordSubagentStoppedEmits, Bug> {
+        self.decide_record_subagent_stopped(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordSubagentStoppedEmits::none, Into::into))
+    }
+
+    fn record_notified(
+        &self,
+        fact: &RecordNotified,
+        ctx: &Context,
+    ) -> Result<RecordNotifiedEmits, Bug> {
+        self.decide_record_notified(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordNotifiedEmits::none, Into::into))
+    }
+
+    fn record_tool_denied(
+        &self,
+        fact: &RecordToolDenied,
+        ctx: &Context,
+    ) -> Result<RecordToolDeniedEmits, Bug> {
+        self.decide_record_tool_denied(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordToolDeniedEmits::none, Into::into))
+    }
+
+    fn record_engine_session_ended(
+        &self,
+        fact: &RecordEngineSessionEnded,
+        ctx: &Context,
+    ) -> Result<RecordEngineSessionEndedEmits, Bug> {
+        self.decide_record_engine_session_ended(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordEngineSessionEndedEmits::none, Into::into))
+    }
+
+    fn record_elicitation_asked(
+        &self,
+        fact: &RecordElicitationAsked,
+        ctx: &Context,
+    ) -> Result<RecordElicitationAskedEmits, Bug> {
+        self.decide_record_elicitation_asked(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordElicitationAskedEmits::none, Into::into))
+    }
+
+    fn record_elicitation_answered(
+        &self,
+        fact: &RecordElicitationAnswered,
+        ctx: &Context,
+    ) -> Result<RecordElicitationAnsweredEmits, Bug> {
+        self.decide_record_elicitation_answered(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordElicitationAnsweredEmits::none, Into::into))
+    }
+
+    fn record_prompt_expanded(
+        &self,
+        fact: &RecordPromptExpanded,
+        ctx: &Context,
+    ) -> Result<RecordPromptExpandedEmits, Bug> {
+        self.decide_record_prompt_expanded(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordPromptExpandedEmits::none, Into::into))
+    }
+
+    fn record_instructions_loaded(
+        &self,
+        fact: &RecordInstructionsLoaded,
+        ctx: &Context,
+    ) -> Result<RecordInstructionsLoadedEmits, Bug> {
+        self.decide_record_instructions_loaded(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordInstructionsLoadedEmits::none, Into::into))
+    }
+
+    fn record_task_created(
+        &self,
+        fact: &RecordTaskCreated,
+        ctx: &Context,
+    ) -> Result<RecordTaskCreatedEmits, Bug> {
+        self.decide_record_task_created(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordTaskCreatedEmits::none, Into::into))
+    }
+
+    fn record_task_completed(
+        &self,
+        fact: &RecordTaskCompleted,
+        ctx: &Context,
+    ) -> Result<RecordTaskCompletedEmits, Bug> {
+        self.decide_record_task_completed(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordTaskCompletedEmits::none, Into::into))
+    }
+
+    /// Snapshots the folded run as its anchor, which holds every field of it.
+    fn snapshot(&self) -> Option<crate::domain::RunState> {
+        Some(anchor_of(&self.run))
+    }
+
+    fn restore(&mut self, anchor: crate::domain::RunState) -> Result<(), Report> {
+        if anchor.schema < ANCHOR_SCHEMA {
+            // A snapshot of an earlier shape lacks what the fold of the open
+            // turns now holds (`started`, `fed`): the run refolds from its
+            // events instead. A snapshot is derived data, so nothing is
+            // migrated.
+            return Err(Report::of(&angzarr_embedded::NotSnapshotted::of::<
+                <crate::domain::RunState as angzarr_embedded::markup::DomainMessage>::Wire,
+            >()));
+        }
+        self.run = state_of(anchor);
+        Ok(())
     }
 }
 

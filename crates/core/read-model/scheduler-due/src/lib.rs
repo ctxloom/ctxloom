@@ -13,8 +13,8 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use angzarr_embedded::angzarr_ports::tombstone;
+use angzarr_embedded::angzarr_router::cpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::angzarr_router::error::CodedError;
-use angzarr_embedded::angzarr_router::hpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::v1::{event_page, EventBook, Uuid};
 use angzarr_embedded::{CatchUp, Payload, PayloadError, ProjectorHandler, Timestamp};
 use scheduler::{instant, stream_text, SchedulerEvent, Stream, SCHEDULER_DOMAIN};
@@ -183,9 +183,12 @@ impl ReadsDue for DueModel {
     }
 }
 
+/// The due model's component name, as `proto/ctxloom/readmodels` declares it.
+pub const NAME: &str = "scheduler-due";
+
 impl ProjectorHandler for DueModel {
     fn name(&self) -> &str {
-        "scheduler-due"
+        NAME
     }
 
     async fn dispatch(&self, request: &ProjectRequest) -> Result<ProjectResponse, CodedError> {

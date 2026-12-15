@@ -26,7 +26,7 @@ pub fn agent_launched_key(session: &str) -> String {
 pub fn agent_launch_book(
     session: &str,
     launch: AgentLaunch,
-) -> Result<angzarr_embedded::v1::CommandBook, crate::IdInvalid> {
+) -> Result<angzarr_embedded::v1::ReferenceBook, crate::IdInvalid> {
     let cover = crate::session_cover(session)?;
     let fact = crate::RecordAgentLaunch {
         launch: Some(launch),

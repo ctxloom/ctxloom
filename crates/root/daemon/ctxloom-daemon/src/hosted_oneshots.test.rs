@@ -26,7 +26,7 @@ fn the_core_serves_the_catalog_of_its_domains() {
     });
     assert!(
         Core::catalog(&core)
-            .domains()
+            .aggregates()
             .any(|d| d == sessions::SESSION_DOMAIN),
         "the sessions domain is registered"
     );

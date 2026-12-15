@@ -16,6 +16,7 @@ syntax = "proto3";
 package io.angzarr.scheduler.v1;
 
 import "google/protobuf/timestamp.proto";
+import "ctxloom/options/v1/options.proto";
 import "io/angzarr/v1/options.proto";
 
 // The scheduler stream, folded from its events: one stream per target
@@ -23,7 +24,7 @@ import "io/angzarr/v1/options.proto";
 message SchedulerState {
   option (io.angzarr.v1.component) = {
     component_name: "scheduler"
-    aggregate: {domain: "scheduler"}
+    aggregate: {aggregate: "scheduler"}
   };
 
   // Optional so a stream no alarm was armed on (a fact for an alarm never
@@ -90,10 +91,10 @@ message CancelAlarm {
 // region facts
 
 // The time fact: `at` is reached for the alarm the target armed as
-// `alarm_id`. Delivered to the TARGET's stream as a fact by the per-domain
-// delivery policy; the target re-checks it against its own arming. It has no
-// scheduler component, so it carries no option: a target ingests it with
-// `#[handles_fact(RecordAlarmReached)]`.
+// `alarm_id`. No component records it: each consumer declares the fact it is
+// delivered in its own proto, with these fields (`Record<Consumer>AlarmReached`),
+// and a delivery policy of the wiring crate sends it to the TARGET's stream; the
+// target re-checks it against its own arming.
 message RecordAlarmReached {
   string alarm_id = 1; // As armed
   google.protobuf.Timestamp at = 2; // The instant armed, not the clock's reading when it fired
@@ -119,6 +120,7 @@ message RecordAlarmDue {
 
 message AlarmArmed {
   option (io.angzarr.v1.event) = {component: "io.angzarr.scheduler.v1.SchedulerState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SchedulerDue"};
 
   Stream target = 1;
   string alarm_id = 2;
@@ -127,6 +129,7 @@ message AlarmArmed {
 
 message AlarmCancelled {
   option (io.angzarr.v1.event) = {component: "io.angzarr.scheduler.v1.SchedulerState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SchedulerDue"};
 
   string alarm_id = 1;
 }
@@ -135,6 +138,11 @@ message AlarmCancelled {
 // policy turns this into RecordAlarmReached on the target.
 message AlarmFired {
   option (io.angzarr.v1.event) = {component: "io.angzarr.scheduler.v1.SchedulerState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.SchedulerSessionsTitleDeliveryPolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.SchedulerRunsLeaseDeliveryPolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.SchedulerRunsAskDeliveryPolicy"};
+  option (io.angzarr.v1.event) = {component: "io.angzarr.scheduler.fixture.policies.v1.SchedulerDummyDeliveryPolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SchedulerDue"};
 
   Stream target = 1;
   string alarm_id = 2;
@@ -153,13 +161,13 @@ message AlarmFired {
 
 // An ArmAlarm with no alarm id.
 message AlarmIdEmpty {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 }
 
 // An ArmAlarm whose target is not the one this stream belongs to: `stream`
 // is the stream commanded, `target` the target asked for.
 message TargetMismatch {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 
   string stream = 1;
   string target = 2;

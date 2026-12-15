@@ -1093,7 +1093,7 @@ impl<E: Edge> Reaper<E> {
     /// is still ended, and the answer is [`Followed::Skipped`].
     async fn orphaned(&self, lost: &Lost<'_>) -> Result<Option<Followed>, LaunchError> {
         let cover = angzarr_embedded::v1::Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(lost.run.clone()),
             edition: None,
         };
@@ -1227,7 +1227,7 @@ fn folded(pages: &[angzarr_embedded::v1::EventPage]) -> runs::RunState {
                 runs::apply(
                     &mut state,
                     &event,
-                    page.sequence,
+                    page.sequence.map_or(0, |at| at.sequence),
                     page.meta.as_ref().and_then(|meta| meta.recorded_at),
                 );
             }

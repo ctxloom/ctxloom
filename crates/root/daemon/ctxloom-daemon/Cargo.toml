@@ -49,6 +49,8 @@ ctxloom-presentation.workspace = true
 container-application.workspace = true
 # The mock engines, registered only under `test-support` (ruling 52).
 ctxloom-store-sqlite.workspace = true
+# The rewrite the carry composes into the store adapter (a driven adapter may not depend on it).
+store-carry.workspace = true
 file-lock.workspace = true
 file-system.workspace = true
 liveness.workspace = true
@@ -142,6 +144,7 @@ ctxloom-daemon = { path = ".", features = ["test-support", "purge"] }
 # A domain that consumes the scheduler, so the daemon's scheduler is proven
 # end to end without an application domain; and a clock a test moves.
 scheduler-fixture.workspace = true
+scheduler-fixture-wiring.workspace = true
 scheduler-ports = { workspace = true, features = ["test-support"] }
 # A projection's view, decoded (S32).
 fixture-program.workspace = true
@@ -179,6 +182,7 @@ purge = [
 test-support = [
     "ctxloom-compose/test-support",
     "ctxloom-store-sqlite/test-support",
+    "store-carry/test-support",
     "library-application/test-support",
     "engine-claude/test-support",
 ]

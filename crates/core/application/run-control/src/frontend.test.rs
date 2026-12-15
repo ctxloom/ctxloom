@@ -150,7 +150,6 @@ fn outcome(reported: &Reported) -> &'static str {
     match reported {
         Reported::Delivered(Delivery::Applied) => "applied",
         Reported::Delivered(Delivery::Duplicate) => "duplicate",
-        Reported::Delivered(Delivery::Parked) => "parked",
         Reported::Delivered(Delivery::Refused { .. } | Delivery::Unaccepted { .. }) => "refused",
         Reported::Delivered(Delivery::NoSuchSession) => "no-such-session",
         Reported::Delivered(Delivery::Unavailable { .. } | Delivery::TimedOut) => "unreached",
@@ -456,18 +455,6 @@ async fn test_a_refused_report_is_said_at_once_and_not_retried() {
             .count(),
         1
     );
-}
-
-/// A report the daemon parks rather than applies is told to the user.
-#[tokio::test]
-async fn test_a_parked_report_is_said() {
-    let mut rig = rig(vec![
-        Reported::Delivered(Delivery::Applied),
-        Reported::Delivered(Delivery::Parked),
-    ]);
-    let done = run(&mut rig).await;
-    assert_eq!(told(&done).len(), 1);
-    assert!(format!("{:?}", told(&done)[0]).contains("parked"));
 }
 
 /// s4-Q14, H3 follow-up: a report the daemon answers no such session is

@@ -8,17 +8,14 @@
 //! constant; `TryFrom<&TypedRefusal>` turns it back for the application,
 //! keyed by the refusal's TYPE and by nothing else.
 
-use angzarr_embedded::markup::{Failed, Refuses, TypedRefusal};
+use angzarr_embedded::markup::{Failed, TypedRefusal};
 
-use crate::{GrantTrust, PlanStale, Refusal, TrustAggregate, TrustRejection};
+use crate::{PlanStale, TrustRejection};
 
 /// A grant whose preview showed `seen` and whose settings are `now`:
 /// refused `PlanStale`, under the status the message declares.
-pub(crate) fn plan_stale(seen: String, now: String) -> Failed<Refuses<TrustAggregate, GrantTrust>> {
-    Failed::Rejected {
-        rejection: Refuses::<TrustAggregate, GrantTrust>::from(PlanStale { seen, now }),
-        status: <PlanStale as Refusal>::REFUSAL_STATUS,
-    }
+pub(crate) fn plan_stale(seen: String, now: String) -> Failed<PlanStale> {
+    Failed::rejected(PlanStale { seen, now })
 }
 
 /// A typed refusal that is none of this domain's.

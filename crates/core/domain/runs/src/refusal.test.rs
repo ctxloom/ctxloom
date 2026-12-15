@@ -1,10 +1,10 @@
 //! A rejection and its typed refusal, both ways.
 
-use angzarr_embedded::markup::{Failed, Refuses, TypedRefusal};
+use angzarr_embedded::markup::{Failed, TypedRefusal};
 
 use super::*;
 use crate::{
-    EnqueueRun, LaunchRefusals, NoPrompt, QueueTurn, Refusal, RequestStop, RunAggregate,
+    EnqueueRunRefuses, LaunchRefusals, NoPrompt, QueueTurnRefuses, Refusal, RequestStop,
     RunRejection, UnknownEngine, UntrustedProjectSettings,
 };
 
@@ -162,11 +162,10 @@ fn a_message_that_is_no_refusal_of_ours_is_none_of_ours() {
 }
 
 /// What `QueueTurn` refuses with for `rejection`.
-fn queue_turn_refuses(rejection: RunRejection) -> Failed<Refuses<RunAggregate, QueueTurn>> {
+fn queue_turn_refuses(rejection: RunRejection) -> Failed<QueueTurnRefuses> {
     refuse!(
         RunRejection,
         rejection,
-        Refuses<RunAggregate, QueueTurn>,
         [Ended => RunIsEnded, TurnInFlight{turn} => TurnInFlight]
     )
 }
@@ -188,14 +187,12 @@ fn a_handler_refuses_with_the_message_of_the_rejection_under_its_declared_status
         ),
     ];
     for (rejection, message, declared) in cases {
-        let Failed::Rejected {
-            rejection: choice,
-            status,
-        } = queue_turn_refuses(rejection)
-        else {
+        let Failed::Rejected(choice) = queue_turn_refuses(rejection) else {
             panic!("a refusal");
         };
-        assert_eq!(TypedRefusal::from(choice), message);
+        let sent = TypedRefusal::from(choice);
+        let status = crate::refusal_status_of(&sent.packed().type_url).expect("a declared status");
+        assert_eq!(sent, message);
         assert_eq!(status, declared);
     }
 }
@@ -214,22 +211,17 @@ fn a_rejection_the_command_lists_no_message_for_is_the_handlers_bug() {
 /// stopped-before-enqueue message, under its declared status.
 #[test]
 fn the_enqueue_refuses_a_stopped_stream_with_its_message_under_its_status() {
-    let Failed::Rejected {
-        rejection: choice,
-        status,
-    } = enqueue_refuses(RunRejection::StoppedBeforeEnqueue)
-    else {
+    let Failed::Rejected(choice) = enqueue_refuses(RunRejection::StoppedBeforeEnqueue) else {
         panic!("a refusal");
     };
-    assert_eq!(
-        TypedRefusal::from(choice),
-        TypedRefusal::of(&StoppedBeforeEnqueue {})
-    );
+    let sent = TypedRefusal::from(choice);
+    let status = crate::refusal_status_of(&sent.packed().type_url).expect("a declared status");
+    assert_eq!(sent, TypedRefusal::of(&StoppedBeforeEnqueue {}));
     assert_eq!(status, <StoppedBeforeEnqueue as Refusal>::REFUSAL_STATUS);
 }
 
 /// What `EnqueueRun` refuses with for `rejection`.
-fn enqueue_refuses(rejection: RunRejection) -> Failed<Refuses<RunAggregate, EnqueueRun>> {
+fn enqueue_refuses(rejection: RunRejection) -> Failed<EnqueueRunRefuses> {
     crate::aggregate::enqueue_refusal(rejection)
 }
 
@@ -280,18 +272,13 @@ fn the_enqueue_refuses_each_pre_launch_check_with_its_message_under_its_status()
         (aggregate, precondition),
     ];
     for (rejection, declared) in cases {
-        let Failed::Rejected {
-            rejection: choice,
-            status,
-        } = enqueue_refuses(rejection.clone())
-        else {
+        let Failed::Rejected(choice) = enqueue_refuses(rejection.clone()) else {
             panic!("a refusal of {rejection:?}");
         };
+        let sent = TypedRefusal::from(choice);
+        let status = crate::refusal_status_of(&sent.packed().type_url).expect("a declared status");
         assert_eq!(status, declared, "{rejection:?}");
-        assert_eq!(
-            RunRejection::try_from(&TypedRefusal::from(choice)),
-            Ok(rejection)
-        );
+        assert_eq!(RunRejection::try_from(&sent), Ok(rejection));
     }
 }
 
@@ -315,10 +302,7 @@ fn the_findings_of_an_aggregate_cross_the_wire_both_ways() {
             },
         ],
     };
-    let Failed::Rejected {
-        rejection: sent, ..
-    } = enqueue_refuses(rejection.clone())
-    else {
+    let Failed::Rejected(sent) = enqueue_refuses(rejection.clone()) else {
         panic!("not rejected");
     };
     let typed: TypedRefusal = sent.into();

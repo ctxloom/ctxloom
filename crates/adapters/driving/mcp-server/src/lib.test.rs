@@ -370,17 +370,16 @@ impl daemon_api_client::DaemonApi for Asking {
             None => std::future::pending().await,
         }
     }
-    async fn handle(
+    async fn record(
         &self,
-        book: daemon_api_client::CommandBook,
+        book: angzarr_embedded::v1::ReferenceBook,
     ) -> Result<bool, daemon_api_client::Called> {
         use prost::Message as _;
-        let fact = match book.page.and_then(|p| p.body) {
-            Some(angzarr_embedded::v1::command_page::Body::Fact(fact)) => fact,
-            other => panic!("not a fact: {other:?}"),
+        let Some(fact) = book.page else {
+            panic!("not a fact: {book:?}");
         };
         let withdrawn =
-            runs_proto::v1::RecordRunAskWithdrawn::decode(fact.payload.unwrap().value.as_slice())
+            runs_proto::v1::RecordRunAskWithdrawn::decode(fact.payload.unwrap().value.as_ref())
                 .unwrap();
         self.seen
             .lock()

@@ -27,10 +27,11 @@
 //!
 //! The run's LEASE (P5): the frontend takes it before its TUI starts
 //! ([`Report::LeaseTaken`], replacing the daemon's launch-phase lease: the
-//! last take holds), renews it to the daemon while the TUI runs (the
-//! composition root's timer, `RenewLease`, which records nothing) and
-//! lets it go once its exit is reported. A frontend that dies, or is frozen,
-//! stops renewing, and the daemon's liveness watch ends the run.
+//! last take holds), keeps it live while the TUI runs by the `WatchRun` stream
+//! it holds open to the daemon, naming its holder (nothing renews), and lets
+//! it go once its exit is reported. A frontend that dies, or is frozen, ends
+//! its stream (HTTP/2 keepalive turns a silent peer into an ended one), and
+//! the daemon's liveness watch ends the run once the lease's time has passed.
 //!
 //! The concurrency (the TUI waited for while the daemon's watch is read for
 //! a stop) is the composition root's: this is the order of the steps, over
@@ -276,7 +277,6 @@ fn undelivered(report: &Report, delivery: &Delivery) -> Notice {
             "the daemon cannot take this client's offer ({})",
             refusal.type_url
         ),
-        Delivery::Parked => "the daemon parked it".to_string(),
         Delivery::TimedOut => "no daemon answered in time".to_string(),
         Delivery::NoSuchSession => "the daemon has no record of this session".to_string(),
         Delivery::Applied | Delivery::Duplicate => String::new(),

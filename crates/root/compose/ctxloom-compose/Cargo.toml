@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 agent-feed-port.workspace = true
 cache-files.workspace = true
+ctxloom-policies.workspace = true
 held-projection.workspace = true
 client-args.workspace = true
 coded-diagnostic.workspace = true

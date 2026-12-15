@@ -193,7 +193,7 @@ impl<E: Edge> run_application::Spawn<RunnerHandoff> for SpawnRunners<E> {
             token.digest().as_bytes(),
         );
         // A projection or downstream failure still wrote the digest.
-        match self.edge.handle(book).await {
+        match self.edge.record(book).await {
             Ok(_)
             | Err(
                 angzarr_embedded::Failure::Projection { .. }

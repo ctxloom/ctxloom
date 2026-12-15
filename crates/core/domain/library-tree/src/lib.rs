@@ -19,9 +19,23 @@
 // one change, so its variants differ in size; a command is built once per
 // change, so the size costs nothing.
 #[allow(dead_code, clippy::large_enum_variant)]
-mod generated {
+pub mod domain {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.library.v1.domain.rs"));
 }
+include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
+// The generated adapters route every command and apply every event in one function each, which
+// grows a line per event and command: allowed here and nowhere else in the crate.
+#[allow(clippy::too_many_lines)]
+mod generated_adapters {
+    include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
+}
+pub use generated_adapters::adapters;
+/// The generated registration reads each component's first implementation at
+/// `crate::default_<component>::Default<Component>`.
+mod default_library {
+    pub use crate::LibraryAggregate as DefaultLibrary;
+}
+include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 mod aggregate;
 mod announce;
 mod key;
@@ -31,14 +45,9 @@ mod rejection;
 mod state;
 mod upcast;
 
-/// The library aggregate's commands, one variant per command type.
-pub type LibraryCommand = LibraryStateCommand;
-/// The library aggregate's events, one variant per event type.
-pub type LibraryEvent = LibraryStateEvent;
-
 pub use aggregate::{LibraryAggregate, FOREIGN_OUTSIDE_WRITER, FOREIGN_WRITERS, TREE_UNREADABLE};
 pub use announce::{announced, Announcement};
-pub use generated::*;
+pub use domain::*;
 pub use key::{
     content_id, etag_of, in_library, listing_book, listing_key, observation_book, observation_key,
 };

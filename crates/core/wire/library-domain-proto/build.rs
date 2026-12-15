@@ -6,7 +6,10 @@ fn main() -> Result<(), angzarr_build::BuildError> {
     // listed proto imports (the shared `type.proto`) changing must rebuild this.
     println!("cargo:rerun-if-changed=../../../../proto/ctxloom");
     angzarr_build::wire(
-        &["ctxloom/library/v1/library.proto"],
+        &[
+            "ctxloom/library/v1/library.proto",
+            "ctxloom/library/v0/library.proto",
+        ],
         &angzarr_build::Includes::vendored(&["../../../../proto"], "../../../../proto/third_party"),
     )
 }

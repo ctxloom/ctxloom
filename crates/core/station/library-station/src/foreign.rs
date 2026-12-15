@@ -251,7 +251,7 @@ impl<R: Recording> Pipeline<'_, R> {
                 revision_failed: String::new(),
             };
             self.recording
-                .send(step_book(tree, &fact, &format!("done:{request_id}:{at}")))
+                .send(step_book(tree, &fact, &format!("done:{request_id}:{at}")).into())
                 .await
                 .map_err(StationError::failed)?;
         }

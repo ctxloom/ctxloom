@@ -227,7 +227,7 @@ pub async fn record_bootstrap<E: Edge>(
         runs::CredentialKind::Bootstrap,
         token.digest().as_bytes(),
     );
-    match edge.handle(book).await {
+    match edge.record(book).await {
         Ok(_) | Err(Failure::Projection { .. } | Failure::Downstream { .. }) => Ok(token),
         Err(other) => Err(format!("{}: {other:?}", errmsg::BOOTSTRAP_UNRECORDED)),
     }
@@ -640,10 +640,18 @@ impl<E: Edge + 'static> Daemon<E> {
         let key = sessions::title_run_key(&owed.session, &owed.retitle, owed.attempt);
         match self
             .edge
-            .handle(sessions::fact_book(cover, &fact, &key))
+            .record(sessions::fact_book(cover, &fact, &key))
             .await
         {
-            Ok(answered) => Ok(Recorded::answered(Gate::OneShotHanded, answered.delivery)),
+            Ok(answered) => Ok(Recorded::answered(
+                Gate::OneShotHanded,
+                match answered {
+                    angzarr_embedded::Answered::Accepted { delivery, .. } => delivery,
+                    angzarr_embedded::Answered::Refused(_) => {
+                        unreachable!("a fact is never refused: it is recorded")
+                    }
+                },
+            )),
             Err(failure) => {
                 if self.complained.insert(key.clone()) {
                     (self.say)(&format!("{key} failed: {failure:?}"));
@@ -1358,7 +1366,7 @@ impl<E: Edge + 'static> Daemon<E> {
             return;
         };
         let cover = angzarr_embedded::v1::Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(root),
             edition: None,
         };
@@ -1526,7 +1534,7 @@ impl<E: Edge + 'static> Daemon<E> {
 
     /// Send `sent` to the store.
     pub(crate) async fn send(&mut self, sent: &Sent) -> Taken {
-        match self.edge.handle(sent.book.clone()).await {
+        match self.edge.send(sent.book.clone()).await {
             Ok(_) => Taken::Done,
             Err(Failure::Rejected(rejected)) => {
                 (self.say)(&format!("{} refused: {}", sent.key, rejected.report()));
@@ -1987,7 +1995,7 @@ impl<E: Edge + 'static> Daemon<E> {
     /// told it at no hook.
     async fn record_loadout(&mut self, at: &RunAt, loadout: runs::Loadout) {
         let book = runs::loadout_book(&at.session, at.incarnation, 0, loadout);
-        if let Err(failure) = self.edge.handle(book).await {
+        if let Err(failure) = self.edge.record(book).await {
             (self.say)(&format!("its loadout was not recorded: {failure:?}"));
         }
     }
@@ -2347,7 +2355,7 @@ impl<E: Edge + 'static> Daemon<E> {
             .find(|page| {
                 matches!(&page.body, Some(angzarr_embedded::v1::event_page::Body::Event(any)) if matches(any))
             })
-            .map(|page| agent_feed_port::Cause::on(&cover.domain, &root, page.sequence))
+            .map(|page| agent_feed_port::Cause::on(&cover.aggregate, &root, page.sequence.map_or(0, |at| at.sequence)))
     }
 
     /// The last page of the run `run` (UUID text) whose event `matches`.
@@ -2357,7 +2365,7 @@ impl<E: Edge + 'static> Daemon<E> {
         matches: impl Fn(&RunEvent) -> bool,
     ) -> Option<agent_feed_port::Cause> {
         let cover = Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(root_of(run).ok()?),
             edition: None,
         };
@@ -2377,7 +2385,7 @@ impl<E: Edge + 'static> Daemon<E> {
     /// engine's end to restart it.
     async fn restart_owed(&self, session: &str) -> Option<agent_feed_port::Cause> {
         let cover = Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(root_of(session).ok()?),
             edition: None,
         };

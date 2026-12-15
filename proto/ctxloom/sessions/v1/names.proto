@@ -7,12 +7,13 @@ syntax = "proto3";
 // removed (destroyed) session's name is never released.
 package ctxloom.sessions.v1;
 
+import "ctxloom/options/v1/options.proto";
 import "io/angzarr/v1/options.proto";
 
 message NameClaimState {
   option (io.angzarr.v1.component) = {
     component_name: "name-claim"
-    aggregate: {domain: "session-names"}
+    aggregate: {aggregate: "session-names"}
   };
 
   string project_id = 1;
@@ -52,6 +53,7 @@ message ReleaseName {
 
 message Claimed {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.NameClaimState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.MintOnClaimPolicy"};
 
   string project_id = 1;
   string harp = 2;
@@ -72,19 +74,19 @@ message Released {
 
 // A claim on a name another session holds.
 message NamesTaken {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_ALREADY_EXISTS;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_ALREADY_EXISTS;
 
   string harp = 1;
 }
 
 // A release of a name nobody holds.
 message NoClaim {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
 }
 
 // A release by a session that does not hold the name.
 message NotHolder {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string harp = 1;
 }

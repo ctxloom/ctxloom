@@ -64,7 +64,7 @@ impl World {
             runtime: String::new(),
         };
         let cover = Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(Uuid::from_bytes(
                 *uuid::Uuid::parse_str(SESSION).unwrap().as_bytes(),
             )),
@@ -156,7 +156,7 @@ async fn an_unknown_domain_is_hidden_and_answered_like_a_missing_one() {
     let edge = world.edge();
     let book = |domain: &str| {
         let cover = Cover {
-            domain: domain.to_string(),
+            aggregate: domain.to_string(),
             root: Some(world.identity.run.clone()),
             edition: None,
         };
@@ -169,18 +169,80 @@ async fn an_unknown_domain_is_hidden_and_answered_like_a_missing_one() {
     let missing = edge.serve(book("nowhere"), Arrival::Ip).await.unwrap_err();
     assert!(matches!(hidden, Unserved::Hidden { .. }));
     let unknown = |domain: &str| {
-        Failure::Kernel(KernelError::Malformed(Malformed::UnknownDomain {
-            domain: domain.to_string(),
+        Failure::Kernel(KernelError::Malformed(Malformed::UnknownAggregate {
+            aggregate: domain.to_string(),
         }))
     };
     assert_eq!(hidden.answer(), unknown("trust"));
     assert_eq!(missing.answer(), unknown("nowhere"));
 }
 
-/// A fact that hits the race cap against a store that loses every race is parked, so the client
-/// stops retrying it, and nothing is persisted (S5 red test ported from Go).
+/// Each read model's descriptor, generated from `proto/ctxloom/readmodels`, derives the aggregates
+/// its catch-up reads (`SOURCES`): the events that name it and the sources it is caught up on
+/// are one set.
+#[test]
+fn each_read_models_declared_sources_are_those_its_catch_up_reads() {
+    use angzarr_embedded::v1::component_descriptor::Kind;
+    let sources_of = |descriptor: angzarr_embedded::v1::ComponentDescriptor| {
+        let Some(Kind::Projector(projector)) = descriptor.kind else {
+            panic!("a projector's descriptor: {descriptor:?}");
+        };
+        let mut sources = projector.input_aggregates;
+        sources.sort();
+        sources
+    };
+    let read = |sources: &[&str]| {
+        let mut sources: Vec<String> = sources.iter().map(|s| (*s).to_string()).collect();
+        sources.sort();
+        sources
+    };
+    assert_eq!(
+        sources_of(daemon_board::descriptor()),
+        read(&daemon_board::SOURCES)
+    );
+    assert_eq!(
+        sources_of(pending_messages::descriptor()),
+        read(&pending_messages::SOURCES)
+    );
+    assert_eq!(
+        sources_of(session_index::descriptor()),
+        read(&session_index::SOURCES)
+    );
+    assert_eq!(
+        sources_of(trust_index::descriptor()),
+        read(&trust_index::SOURCES)
+    );
+    assert_eq!(
+        sources_of(station_index::descriptor()),
+        read(&station_index::SOURCES)
+    );
+    assert_eq!(
+        sources_of(pending_approvals::descriptor()),
+        read(&pending_approvals::SOURCES)
+    );
+    assert_eq!(
+        sources_of(session_timeline::descriptor()),
+        read(&session_timeline::SOURCES)
+    );
+    assert_eq!(
+        sources_of(pending_launches::descriptor()),
+        read(&pending_launches::SOURCES)
+    );
+    assert_eq!(sources_of(run_feed::descriptor()), read(&run_feed::SOURCES));
+    assert_eq!(
+        sources_of(library_checkout::descriptor()),
+        read(&library_checkout::SOURCES)
+    );
+    assert_eq!(
+        sources_of(held_projection::declared(scheduler_due::NAME)),
+        read(&[scheduler::SCHEDULER_DOMAIN])
+    );
+}
+
+/// A fact that hits the race cap against a store that loses every race is answered a failure its
+/// sender holds and resends, and nothing is persisted: angzarr dead-letters no client's fact.
 #[tokio::test]
-async fn a_fact_at_the_race_cap_is_parked_over_app_serve_in() {
+async fn a_fact_at_the_race_cap_is_a_failure_the_sender_holds_over_the_app() {
     let world = World::new().await;
     let facts = Facts::new(world.edge());
     let before = world
@@ -193,10 +255,11 @@ async fn a_fact_at_the_race_cap_is_parked_over_app_serve_in() {
         Fault::Conflict,
         crate::core_link::RACE_RUNS.get() as usize,
     ));
-    assert_eq!(
-        facts.record(&world.identity, exited()).await,
-        Ok(Recorded::Parked)
-    );
+    let answered = facts.record(&world.identity, exited()).await;
+    let Err(runs_application::AppError::Failed { reason }) = answered else {
+        panic!("a failure the sender retries: {answered:?}");
+    };
+    assert!(reason.contains("RETRY_CAP_EXHAUSTED"), "{reason}");
     assert_eq!(
         world
             .edge()
@@ -214,9 +277,22 @@ async fn a_fact_at_the_race_cap_is_parked_over_app_serve_in() {
 mod the_edge_over_trust {
     use super::*;
 
+    /// The events and delivery of an accepted answer.
+    fn accepted(
+        answered: angzarr_embedded::Answered,
+    ) -> (
+        Option<angzarr_embedded::v1::EventBook>,
+        angzarr_embedded::v1::DeliveryOutcome,
+    ) {
+        match answered {
+            angzarr_embedded::Answered::Accepted { events, delivery } => (events, delivery),
+            refused @ angzarr_embedded::Answered::Refused(_) => panic!("refused: {refused:?}"),
+        }
+    }
+
     fn tree() -> Cover {
         Cover {
-            domain: trust::TRUST_DOMAIN.to_string(),
+            aggregate: trust::TRUST_DOMAIN.to_string(),
             root: Some(Uuid::from_bytes([9; 16])),
             edition: None,
         }
@@ -261,15 +337,14 @@ mod the_edge_over_trust {
     #[tokio::test]
     async fn handle_answers_the_addressed_stream() {
         let edge = edge().await;
-        let answered = edge.handle(found()).await.unwrap();
-        let book = answered.events.expect("events");
+        let (events, delivery) = accepted(edge.handle(found()).await.unwrap());
+        let book = events.expect("events");
         assert_eq!(book.cover, Some(tree()));
         assert_eq!(book.pages.len(), 1);
-        assert_eq!(
-            answered.delivery,
-            angzarr_embedded::v1::DeliveryOutcome::Applied
-        );
-        let book = edge.handle(found()).await.unwrap().events.expect("events");
+        assert_eq!(delivery, angzarr_embedded::v1::DeliveryOutcome::Applied);
+        let book = accepted(edge.handle(found()).await.unwrap())
+            .0
+            .expect("events");
         assert_eq!(book.cover, Some(tree()));
         assert!(book.pages.is_empty());
     }
@@ -286,8 +361,8 @@ mod the_edge_over_trust {
             }
         );
         assert!(edge.events(&tree(), 0).await.unwrap().is_empty());
-        let answered = edge.serve(found(), Arrival::Loopback).await.unwrap();
-        assert_eq!(answered.events.expect("events").pages.len(), 1);
+        let (events, _) = accepted(edge.serve(found(), Arrival::Loopback).await.unwrap());
+        assert_eq!(events.expect("events").pages.len(), 1);
         assert_eq!(edge.events(&tree(), 0).await.unwrap().len(), 1);
     }
 
@@ -300,7 +375,10 @@ mod the_edge_over_trust {
         edge.handle(found()).await.unwrap();
         edge.handle(revoke()).await.unwrap();
         let sequences = |pages: Vec<angzarr_embedded::v1::EventPage>| {
-            pages.into_iter().map(|p| p.sequence).collect::<Vec<_>>()
+            pages
+                .into_iter()
+                .map(|p| p.sequence.map_or(0, |at| at.sequence))
+                .collect::<Vec<_>>()
         };
         assert_eq!(sequences(edge.events(&tree(), 0).await.unwrap()), [0, 1]);
         assert_eq!(sequences(edge.events(&tree(), 1).await.unwrap()), [1]);
@@ -349,7 +427,7 @@ async fn the_core_reads_an_old_inform_as_a_marked_wake() {
     use angzarr_embedded::{EventStore, Write};
     let world = World::new().await;
     let cover = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(Uuid::from_bytes(
             *uuid::Uuid::parse_str(SESSION).unwrap().as_bytes(),
         )),
@@ -365,7 +443,7 @@ async fn the_core_reads_an_old_inform_as_a_marked_wake() {
     world
         .store
         .write(Write::append(
-            stream.domain,
+            stream.aggregate,
             stream,
             head,
             &[sessions::recorded_inform(head, "old", "the tests pass")],
@@ -394,7 +472,7 @@ async fn the_cores_edge_reads_an_old_inform_as_a_wake() {
     use angzarr_embedded::{EventStore, Payload, Write};
     let world = World::new().await;
     let cover = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(Uuid::from_bytes(
             *uuid::Uuid::parse_str(SESSION).unwrap().as_bytes(),
         )),
@@ -410,7 +488,7 @@ async fn the_cores_edge_reads_an_old_inform_as_a_wake() {
     world
         .store
         .write(Write::append(
-            stream.domain,
+            stream.aggregate,
             stream,
             head,
             &[sessions::recorded_inform(head, "old", "the tests pass")],
@@ -608,7 +686,7 @@ fn test_an_edge_leaked_past_the_run_is_a_close_error_not_a_drop() {
 fn mint_book(harp: &str) -> CommandBook {
     CommandBook::command_of(
         Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(Uuid::from_bytes(
                 *uuid::Uuid::parse_str(SESSION).unwrap().as_bytes(),
             )),
@@ -663,7 +741,7 @@ async fn a_simple_request_answers_the_named_read_models_views() {
             .as_ref()
             .expect("the index's view")
             .value
-            .as_slice(),
+            .as_ref(),
     )
     .unwrap();
     assert_eq!(session.uid, SESSION);
@@ -712,7 +790,7 @@ async fn a_core_with_no_read_model_refuses_a_simple_request_and_records_nothing(
 async fn a_simple_request_to_a_domain_not_exposed_is_hidden() {
     let core = InProcessCore::start_with(MemoryStore::default(), Projectors::filled).await;
     let mut book = mint_book("amber-swift-owl");
-    book.cover.as_mut().unwrap().domain = projects::PROJECTS_DOMAIN.to_string();
+    book.cover.as_mut().unwrap().aggregate = projects::PROJECTS_DOMAIN.to_string();
     let refused = core
         .edge()
         .serve_sync(book, vec!["session-index".to_string()], Arrival::Loopback)
@@ -743,7 +821,7 @@ async fn a_trust_granted_through_the_edge_is_answered_by_the_trust_index() {
         },
     };
     let cover = Cover {
-        domain: trust::TRUST_DOMAIN.to_string(),
+        aggregate: trust::TRUST_DOMAIN.to_string(),
         root: Some(trust::trust_root(name)),
         edition: None,
     };
@@ -763,7 +841,7 @@ async fn a_trust_granted_through_the_edge_is_answered_by_the_trust_index() {
             .as_ref()
             .expect("the index's view")
             .value
-            .as_slice(),
+            .as_ref(),
     )
     .unwrap();
     assert_eq!(trust.name, name);
@@ -816,7 +894,7 @@ async fn an_observation_through_the_edge_is_answered_by_the_library_checkout() {
     let book = library_tree::observation_book(&tree, &fact);
     let synced = core
         .edge()
-        .serve_sync(
+        .serve_record_sync(
             book.clone(),
             vec!["library-checkout".to_string()],
             Arrival::Loopback,
@@ -829,7 +907,7 @@ async fn an_observation_through_the_edge_is_answered_by_the_library_checkout() {
             .as_ref()
             .expect("the checkout's view")
             .value
-            .as_slice(),
+            .as_ref(),
     )
     .unwrap();
     assert_eq!(state.name, tree.to_string());
@@ -853,7 +931,7 @@ async fn an_observation_through_the_edge_is_answered_by_the_library_checkout() {
     let cover = book.cover.clone().unwrap();
     let again = core
         .edge()
-        .serve_sync(
+        .serve_record_sync(
             book.clone(),
             vec!["library-checkout".to_string()],
             Arrival::Loopback,
@@ -863,7 +941,7 @@ async fn an_observation_through_the_edge_is_answered_by_the_library_checkout() {
     assert_eq!(core.edge().events(&cover, 0).await.unwrap().len(), 1);
     let hidden = core
         .edge()
-        .serve_sync(book, vec!["library-checkout".to_string()], Arrival::Ip)
+        .serve_record_sync(book, vec!["library-checkout".to_string()], Arrival::Ip)
         .await
         .unwrap_err();
     assert!(matches!(hidden, Unserved::Hidden { .. }), "{hidden:?}");
@@ -887,7 +965,7 @@ async fn an_ask_recorded_in_process_is_answered_over_loopback_and_projected() {
         .await
         .unwrap();
     core.edge()
-        .handle(run_asks_support::ask_book(1, 300))
+        .record(run_asks_support::ask_book(1, 300))
         .await
         .unwrap();
     let pending = kept.approvals.clone().unwrap();
@@ -916,7 +994,7 @@ async fn an_ask_recorded_in_process_is_answered_over_loopback_and_projected() {
             .as_ref()
             .expect("the pending approvals' view")
             .value
-            .as_slice(),
+            .as_ref(),
     )
     .unwrap();
     assert_eq!(answered.state, "answered");
@@ -930,7 +1008,7 @@ async fn an_ask_recorded_in_process_is_answered_over_loopback_and_projected() {
         approval: "a".to_string(),
     };
     let names = Cover {
-        domain: approvals::APPROVAL_NAMES_DOMAIN.to_string(),
+        aggregate: approvals::APPROVAL_NAMES_DOMAIN.to_string(),
         root: Some(angzarr_embedded::v1::Uuid::from_bytes([6; 16])),
         edition: None,
     };
@@ -1046,9 +1124,9 @@ mod resume_at_start {
     }
 
     impl ListStreams for Counting {
-        async fn list_streams(&self) -> Result<Vec<Cover>, StoreError> {
+        async fn list_streams(&self, aggregate: Option<&str>) -> Result<Vec<Cover>, StoreError> {
             self.asked().listed += 1;
-            self.inner.list_streams().await
+            self.inner.list_streams(aggregate).await
         }
     }
 
@@ -1066,10 +1144,10 @@ mod resume_at_start {
         let core =
             InProcessCore::start_consuming(store.clone(), |_| Projectors::default(), &[]).await;
         for book in [
-            run_asks_support::enqueue_book(),
-            run_asks_support::ask_book(1, 300),
+            run_ports::Book::Command(run_asks_support::enqueue_book()),
+            run_ports::Book::Fact(run_asks_support::ask_book(1, 300)),
         ] {
-            core.edge().handle(book).await.unwrap();
+            core.edge().send(book).await.unwrap();
         }
         drop(core);
         assert!(
@@ -1154,10 +1232,10 @@ mod resume_at_start {
         let store = Counting::default();
         let core = InProcessCore::start(store.clone()).await;
         for book in [
-            run_asks_support::enqueue_book(),
-            run_asks_support::ask_book(1, 300),
+            run_ports::Book::Command(run_asks_support::enqueue_book()),
+            run_ports::Book::Fact(run_asks_support::ask_book(1, 300)),
         ] {
-            core.edge().handle(book).await.unwrap();
+            core.edge().send(book).await.unwrap();
         }
         assert!(store
             .covers(scheduler::SCHEDULER_DOMAIN)
@@ -1177,7 +1255,7 @@ async fn a_gap_fill_reads_an_old_inform_as_a_wake() {
     use held_projection::Fill;
     let store = Arc::new(MemoryStore::default());
     let cover = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(Uuid::from_bytes(
             *uuid::Uuid::parse_str(SESSION).unwrap().as_bytes(),
         )),
@@ -1186,7 +1264,7 @@ async fn a_gap_fill_reads_an_old_inform_as_a_wake() {
     let stream = StreamRef::try_from(&cover).unwrap();
     store
         .write(Write::append(
-            stream.domain,
+            stream.aggregate,
             stream,
             0,
             &[sessions::recorded_inform(0, "old", "the tests pass")],

@@ -18,8 +18,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use angzarr_embedded::angzarr_ports::tombstone;
+use angzarr_embedded::angzarr_router::cpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::angzarr_router::error::CodedError;
-use angzarr_embedded::angzarr_router::hpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::v1::{event_page, Cover, EventBook};
 use angzarr_embedded::{Any, CatchUp, Payload, PayloadError, ProjectorHandler};
 use held_projection::{Fill, Held, Lock, Model};
@@ -176,7 +176,7 @@ impl LibraryCheckout {
     /// tombstone (a purge's `StreamClosed`) closes the stream: it leaves the
     /// model. Another domain's book is none of its.
     pub fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
-        if book.cover.as_ref().map(|c| c.domain.as_str()) != Some(LIBRARY_DOMAIN) {
+        if book.cover.as_ref().map(|c| c.aggregate.as_str()) != Some(LIBRARY_DOMAIN) {
             return Ok(());
         }
         let root = root_of(book.cover.as_ref());
@@ -193,13 +193,20 @@ impl LibraryCheckout {
             let event = LibraryEvent::from_any(event)?;
             let row = self.rows.entry(root.clone()).or_default();
             let changes = changes_of(row, &event);
-            row.apply_page(&event, page.sequence, page.meta.as_ref());
+            row.apply_page(
+                &event,
+                page.sequence.map_or(0, |at| at.sequence),
+                page.meta.as_ref(),
+            );
             let tree = row.name.clone();
             if let Some(changes) = changes {
                 self.log_change(
                     &root,
                     &event,
-                    (page.sequence, page.meta.as_ref()),
+                    (
+                        page.sequence.map_or(0, |at| at.sequence),
+                        page.meta.as_ref(),
+                    ),
                     tree,
                     changes,
                 );
@@ -434,6 +441,12 @@ impl ProjectorHandler for LibraryCheckouts {
 /// `model` caught up from a store: its catch-up, sharing its fold (S32).
 pub fn caught_up(model: LibraryCheckouts) -> CatchUp<LibraryCheckouts> {
     CatchUp::new(&SOURCES, model).expect("the library checkouts read the library domain")
+}
+
+/// The read model's descriptor, generated from `proto/ctxloom/readmodels`: its name and the
+/// aggregates of the events that name it.
+pub fn descriptor() -> angzarr_embedded::v1::ComponentDescriptor {
+    held_projection::declared(<LibraryCheckout as Model>::NAME)
 }
 
 /// The domains the model folds.

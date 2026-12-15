@@ -21,8 +21,8 @@ use std::sync::Arc;
 use std::collections::BTreeMap;
 
 use angzarr_embedded::angzarr_ports::tombstone;
+use angzarr_embedded::angzarr_router::cpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::angzarr_router::error::CodedError;
-use angzarr_embedded::angzarr_router::hpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::v1::{event_page, Cover, EventBook};
 use angzarr_embedded::{Any, CatchUp, Payload, PayloadError, ProjectorHandler, Timestamp};
 use daemon_proto::v1::{self, log_ask, log_entry::Entry as Arm, log_lifecycle};
@@ -33,6 +33,12 @@ use sessions::{SessionEvent, DRAINED, REHOSTED, RESTARTED, SESSION_DOMAIN};
 
 /// The projector's name.
 pub const SESSION_TIMELINE: &str = "session-timeline";
+
+/// The read model's descriptor, generated from `proto/ctxloom/readmodels`: its name and the
+/// aggregates of the events that name it.
+pub fn descriptor() -> angzarr_embedded::v1::ComponentDescriptor {
+    held_projection::declared(<TimelineIndex as Model>::NAME)
+}
 
 /// The domains the timeline folds.
 pub const SOURCES: [&str; 2] = [SESSION_DOMAIN, RUN_DOMAIN];
@@ -198,7 +204,7 @@ impl TimelineIndex {
     /// tombstone (a purge's `StreamClosed`) closes the stream: what the
     /// index held of it leaves. Another domain's book is none of its.
     pub fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
-        match book.cover.as_ref().map(|cover| cover.domain.as_str()) {
+        match book.cover.as_ref().map(|cover| cover.aggregate.as_str()) {
             Some(SESSION_DOMAIN) => self.project_session(book),
             Some(RUN_DOMAIN) => self.project_ask(book),
             _ => Ok(()),
@@ -253,7 +259,12 @@ impl TimelineIndex {
             }
             if let Some(session) = self.run_sessions.get(&root) {
                 let transcript = self.transcripts.entry(root.clone()).or_default();
-                if let Some(entry) = transcript.fold(&root, page.sequence, recorded, &event) {
+                if let Some(entry) = transcript.fold(
+                    &root,
+                    page.sequence.map_or(0, |at| at.sequence),
+                    recorded,
+                    &event,
+                ) {
                     self.sessions
                         .entry(session.clone())
                         .or_default()

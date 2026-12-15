@@ -232,6 +232,17 @@ impl run_ports::Edge for Refusing {
         })))
     }
 
+    async fn record(
+        &self,
+        _: angzarr_embedded::v1::ReferenceBook,
+    ) -> Result<angzarr_embedded::Answered, Failure<angzarr_embedded::Rejected>> {
+        Err(Failure::Kernel(KernelError::Store(StoreError::Conflict {
+            stream: Box::default(),
+            expected: 0,
+            actual: 1,
+        })))
+    }
+
     async fn events(
         &self,
         cover: &angzarr_embedded::v1::Cover,

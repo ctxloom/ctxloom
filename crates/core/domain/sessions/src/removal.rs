@@ -110,7 +110,7 @@ fn intended(request_id: String, harp: String) -> SessionRemovalIntended {
 /// The request id the command `ctx` carries: its command id.
 fn request_of(ctx: &Context) -> String {
     ctx.command
-        .command_id
+        .input_id
         .as_ref()
         .and_then(|id| uuid::Uuid::from_slice(&id.value).ok())
         .map(|id| id.to_string())

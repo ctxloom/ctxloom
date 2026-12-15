@@ -2,7 +2,7 @@
 //! answer and resumed from, whole, by a fresh instance; and the kernel
 //! resuming a long stream from it instead of its first event.
 
-use angzarr_embedded::markup::Snapshots;
+use crate::domain::Session as _;
 use angzarr_embedded::{SnapshotStore, StreamRef};
 
 use crate::aggregate::tests::{mint, Session, HARP};
@@ -79,7 +79,11 @@ fn a_command_on_a_long_stream_loads_from_its_snapshot_not_from_its_first_event()
         .unwrap()
         .expect("every write stores a snapshot");
     assert_eq!(
-        stored.sequence + 1,
+        stored
+            .sequence
+            .map(|sequence| sequence.sequence)
+            .unwrap_or_default()
+            + 1,
         u64::from(events),
         "at the stream's head"
     );
@@ -101,7 +105,7 @@ fn written_by_main(
     session: &Session,
     owner: Option<&str>,
     pending: &[&str],
-) -> crate::generated::SessionState {
+) -> crate::domain::SessionState {
     let mut anchor = session.aggregate().snapshot().expect("a minted session");
     anchor.owner = owner.map(|session| crate::shared::SessionRef {
         session: session.to_string(),
@@ -113,7 +117,7 @@ fn written_by_main(
     anchor
 }
 
-fn restored(anchor: crate::generated::SessionState) -> crate::SessionState {
+fn restored(anchor: crate::domain::SessionState) -> crate::SessionState {
     let mut aggregate = SessionAggregate::default();
     aggregate.restore(anchor).unwrap();
     aggregate.state().clone()
@@ -159,7 +163,7 @@ fn a_child_restored_from_a_main_snapshot_is_handed_nothing() {
 fn a_snapshot_this_build_wrote_is_restored_as_it_is() {
     let mut anchor = written_by_main(&Session::minted(), None, &["m1", "m2"]);
     anchor.sent_messages = vec!["m1".to_string(), "m2".to_string()];
-    anchor.unhanded = vec![crate::generated::UnhandedMessage {
+    anchor.unhanded = vec![crate::domain::UnhandedMessage {
         message_id: "m2".to_string(),
         delivery: crate::shared::Delivery::Steer,
         sender: None,

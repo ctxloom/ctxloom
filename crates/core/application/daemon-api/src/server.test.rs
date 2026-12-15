@@ -61,67 +61,60 @@ impl World {
     ) -> Arc<World> {
         let (index, pending) = models;
         let mut registry = Registry::new();
+        let once = "each aggregate registers once";
+        sessions::register_session(&mut registry, sessions::SessionAggregate::default).expect(once);
         registry
-            .aggregate_upcast::<sessions::SessionAggregate>(
-                sessions::SessionAggregate::default,
-                sessions::session_upcaster(),
+            .upcast_with(sessions::SESSION_DOMAIN, sessions::session_upcaster())
+            .expect(once);
+        projects::register_project(&mut registry, projects::ProjectAggregate::default).expect(once);
+        projects::register_project_name(&mut registry, projects::ProjectNameAggregate::default)
+            .expect(once);
+        sessions::register_name_claim(&mut registry, sessions::NameClaimAggregate::default)
+            .expect(once);
+        runs::register_run(&mut registry, runs::RunAggregate::default).expect(once);
+        distill_runs::register_distill_run(
+            &mut registry,
+            distill_runs::DistillRunAggregate::default,
+        )
+        .expect(once);
+        trust::register_trust(&mut registry, trust::TrustAggregate::default).expect(once);
+        user_settings::register_user_settings(
+            &mut registry,
+            user_settings::SettingsAggregate::default,
+        )
+        .expect(once);
+        approvals::register_approval_name(&mut registry, approvals::ApprovalNameAggregate::default)
+            .expect(once);
+        library_tree::register_library(&mut registry, library_tree::LibraryAggregate::default)
+            .expect(once);
+        registry
+            .upcast_with(
+                library_tree::LIBRARY_DOMAIN,
+                library_tree::library_upcaster(),
             )
-            .unwrap();
-        registry
-            .aggregate::<projects::ProjectAggregate>(projects::ProjectAggregate::default)
-            .unwrap();
-        registry
-            .aggregate::<projects::ProjectNameAggregate>(projects::ProjectNameAggregate::default)
-            .unwrap();
-        registry
-            .aggregate::<sessions::NameClaimAggregate>(sessions::NameClaimAggregate::default)
-            .unwrap();
-        registry
-            .aggregate::<runs::RunAggregate>(runs::RunAggregate::default)
-            .unwrap();
-        registry
-            .aggregate::<distill_runs::DistillRunAggregate>(
-                distill_runs::DistillRunAggregate::default,
-            )
-            .unwrap();
-        registry
-            .aggregate::<trust::TrustAggregate>(trust::TrustAggregate::default)
-            .unwrap();
-        registry
-            .aggregate::<user_settings::SettingsAggregate>(
-                user_settings::SettingsAggregate::default,
-            )
-            .unwrap();
-        registry
-            .aggregate::<approvals::ApprovalNameAggregate>(
-                approvals::ApprovalNameAggregate::default,
-            )
-            .unwrap();
-        registry
-            .aggregate::<library_tree::LibraryAggregate>(library_tree::LibraryAggregate::default)
-            .unwrap();
+            .expect(once);
         let checkouts = library_checkout::LibraryCheckouts::default();
         registry
-            .projector_handler(&library_checkout::SOURCES, checkouts.clone())
-            .unwrap();
+            .described_projector(library_checkout::descriptor(), checkouts.clone())
+            .expect(once);
         if let Some(index) = index {
             registry
-                .projector_handler(&session_index::SOURCES, index)
-                .unwrap();
+                .described_projector(session_index::descriptor(), index)
+                .expect(once);
         }
         if let Some(pending) = pending {
             registry
-                .projector_handler(&pending_messages::SOURCES, pending)
-                .unwrap();
+                .described_projector(pending_messages::descriptor(), pending)
+                .expect(once);
         }
         let launches = pending_launches::PendingLaunches::default();
         registry
-            .projector_handler(&pending_launches::SOURCES, launches.clone())
-            .unwrap();
+            .described_projector(pending_launches::descriptor(), launches.clone())
+            .expect(once);
         if let Some(board) = board {
             registry
-                .projector_handler(&daemon_board::SOURCES, board)
-                .unwrap();
+                .described_projector(daemon_board::descriptor(), board)
+                .expect(once);
         }
         Arc::new(World {
             registry,
@@ -136,6 +129,47 @@ impl World {
 impl angzarr_embedded::angzarr_ports::CommitNotify for World {
     fn next_commit(&self) -> angzarr_embedded::angzarr_ports::CommitWait {
         self.store.next_commit()
+    }
+}
+
+/// A failure that cannot be a refusal, as one that may.
+fn widen(failure: Failure<std::convert::Infallible>) -> Failure<Rejected> {
+    match failure {
+        Failure::Rejected(never) => match never {},
+        Failure::Downstream {
+            path,
+            error,
+            dead_letters,
+        } => Failure::Downstream {
+            path,
+            error,
+            dead_letters,
+        },
+        Failure::Kernel(error) => Failure::Kernel(error),
+        Failure::Projection {
+            committed,
+            failures,
+            dead_letters,
+        } => Failure::Projection {
+            committed,
+            failures,
+            dead_letters,
+        },
+    }
+}
+
+fn answered(handled: Handled, cover: Option<Cover>) -> Answered {
+    let events = handled
+        .books()
+        .into_iter()
+        .find(|book| book.cover == cover)
+        .unwrap_or(EventBook {
+            cover,
+            ..EventBook::default()
+        });
+    Answered::Accepted {
+        events: Some(events),
+        delivery: handled.delivery(),
     }
 }
 
@@ -155,19 +189,35 @@ impl Edge for World {
             ..OnRetryable::default()
         });
         let cover = book.cover.clone();
-        let handled: Handled = kernel.handle_any(&self.store, book, &sampled).await?;
-        let events = handled
-            .books()
-            .into_iter()
-            .find(|book| book.cover == cover)
-            .unwrap_or(EventBook {
-                cover,
-                ..EventBook::default()
-            });
-        Ok(Answered {
-            events: Some(events),
-            delivery: handled.delivery(),
-        })
+        let handled = match kernel.handle_any(&self.store, book, &sampled).await {
+            Ok(angzarr_embedded::Answer::Accepted(handled)) => handled,
+            Ok(angzarr_embedded::Answer::Refused(rejected)) => {
+                return Err(Failure::Rejected(rejected))
+            }
+            Err(failure) => return Err(widen(failure)),
+        };
+        Ok(answered(handled, cover))
+    }
+
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a test kernel or store of its own"
+    )]
+    async fn record(
+        &self,
+        book: angzarr_embedded::v1::ReferenceBook,
+    ) -> Result<Answered, Failure<Rejected>> {
+        let sampled: Sampled = self.samples.lock().unwrap().next_sample();
+        let kernel = Kernel::new(&self.registry).on_retryable(OnRetryable {
+            max_retries: 0,
+            ..OnRetryable::default()
+        });
+        let cover = book.cover.clone();
+        let handled = kernel
+            .record_any(&self.store, book, &sampled)
+            .await
+            .map_err(widen)?;
+        Ok(answered(handled, cover))
     }
 
     async fn events(&self, cover: &Cover, from: u64) -> Result<Vec<EventPage>, StoreError> {
@@ -541,7 +591,7 @@ impl Fixture {
             sessions::SessionName::parse(&format!("projects/calm-quiet-heron/sessions/{harp}"))
                 .unwrap();
         let cover = Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(runs::run_root(&name.uid(), 1)),
             edition: None,
         };
@@ -591,7 +641,7 @@ impl Fixture {
             ..Default::default()
         };
         let book = sessions::fact_book(cover, &prompt, &format!("prompt:{harp}"));
-        self.world.handle(book).await.unwrap();
+        self.world.record(book).await.unwrap();
     }
 
     /// Mint the session `harp` of the project.
@@ -609,7 +659,7 @@ impl Fixture {
         let name = format!("projects/calm-quiet-heron/sessions/{harp}");
         let root = sessions::SessionName::parse(&name).unwrap().root();
         let cover = Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(root),
             edition: None,
         };
@@ -672,7 +722,7 @@ impl Fixture {
             location: None,
         };
         let run_cover = Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(runs::run_root(&session, 1)),
             edition: None,
         };
@@ -685,7 +735,7 @@ impl Fixture {
             ))
             .await;
         self.world
-            .handle(runs::loadout_book(&session, 1, 0, loadout))
+            .record(runs::loadout_book(&session, 1, 0, loadout))
             .await
             .unwrap();
     }
@@ -695,7 +745,7 @@ impl Fixture {
         let name = format!("projects/calm-quiet-heron/sessions/{harp}");
         let root = sessions::SessionName::parse(&name).unwrap().root();
         let cover = Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(root),
             edition: None,
         };
@@ -720,7 +770,7 @@ impl Fixture {
         let name = |harp: &str| format!("projects/calm-quiet-heron/sessions/{harp}");
         let child_uid = sessions::SessionName::parse(&name(child)).unwrap().uid();
         let cover = |harp: &str| Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(sessions::SessionName::parse(&name(harp)).unwrap().root()),
             edition: None,
         };
@@ -744,7 +794,7 @@ impl Fixture {
         let book = sessions::keyed_book(cover(child), &mint, &format!("mint:{child}"));
         self.world.handle(book).await.unwrap();
         let run_cover = Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
+            aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(runs::run_root(&child_uid, 1)),
             edition: None,
         };
@@ -807,34 +857,34 @@ impl Fixture {
         let name = format!("projects/calm-quiet-heron/sessions/{harp}");
         let root = sessions::SessionName::parse(&name).unwrap().root();
         let cover = Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(root),
             edition: None,
         };
         use angzarr_embedded::markup::DomainMessage;
-        use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Fact, FactOrigin};
+        use angzarr_embedded::v1::FactOrigin;
         let ended = sessions::RecordIncarnationEnded {
             incarnation: 1,
             cause: "runner-exit".to_string(),
             unfinished: Vec::new(),
             unfinished_messages: Vec::new(),
         };
-        let book = CommandBook {
+        let book = angzarr_embedded::v1::ReferenceBook {
             cover: Some(cover),
-            page: Some(CommandPage {
-                body: Some(command_page::Body::Fact(Fact {
-                    payload: Some(
-                        angzarr_embedded::Any::from_msg(&ended.to_wire()).expect("a fact encodes"),
-                    ),
-                    origin: Some(FactOrigin {
+            page: Some(angzarr_embedded::v1::FactPage {
+                payload: Some(
+                    angzarr_embedded::Any::from_msg(&ended.to_wire()).expect("a fact encodes"),
+                ),
+                provenance: Some(angzarr_embedded::v1::fact_page::Provenance::External(
+                    FactOrigin {
                         external_id: format!("incarnation-ended:{harp}:1"),
                         description: String::new(),
-                    }),
-                })),
-                ..CommandPage::default()
+                    },
+                )),
+                ..Default::default()
             }),
         };
-        self.world.handle(book).await.unwrap();
+        self.world.record(book).await.unwrap();
     }
 
     /// The session `harp`'s last run ended: its record's end stamp.
@@ -842,7 +892,7 @@ impl Fixture {
         let name = format!("projects/calm-quiet-heron/sessions/{harp}");
         let root = sessions::SessionName::parse(&name).unwrap().root();
         let cover = Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
             root: Some(root),
             edition: None,
         };
@@ -883,7 +933,7 @@ pub(crate) fn refused<T: Message + Default + prost::Name>(
             assert_eq!(refusal.type_url, T::type_url(), "the refusal's type");
             (
                 code,
-                T::decode(refusal.value.as_slice()).expect("the refusal's bytes"),
+                T::decode(refusal.value.as_ref()).expect("the refusal's bytes"),
             )
         }
         other => panic!("not refused: {other:?}"),
@@ -1672,7 +1722,7 @@ async fn a_run(f: &Fixture, session: &str, incarnation: u32, events: Vec<runs::R
     let pages: Vec<EventPage> = (0..)
         .zip(events)
         .map(|(sequence, event)| EventPage {
-            sequence,
+            sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
             body: Some(angzarr_embedded::v1::event_page::Body::Event(
                 event.to_any(),
             )),
@@ -1685,7 +1735,7 @@ async fn a_run(f: &Fixture, session: &str, incarnation: u32, events: Vec<runs::R
     );
     angzarr_embedded::EventStore::write(
         &f.world.store,
-        Write::append(stream.domain, stream, 0, &pages),
+        Write::append(stream.aggregate, stream, 0, &pages),
     )
     .await
     .unwrap();
@@ -2171,27 +2221,27 @@ async fn get_transcript_refuses_what_has_no_lines() {
 /// on its stream, keyed as a hook keys it.
 async fn prompted(f: &Fixture, harp: &str, prompt_id: &str, prompt: &str) {
     use angzarr_embedded::markup::DomainMessage;
-    use angzarr_embedded::v1::{command_page, CommandPage, Fact, FactOrigin};
+    use angzarr_embedded::v1::FactOrigin;
     let cover = f.first_run(harp).await;
     let fact = runs::RecordPromptSubmitted {
         prompt_id: prompt_id.to_string(),
         prompt: prompt.to_string(),
         ..Default::default()
     };
-    let book = CommandBook {
+    let book = angzarr_embedded::v1::ReferenceBook {
         cover: Some(cover),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(angzarr_embedded::Any::from_msg(&fact.to_wire()).unwrap()),
-                origin: Some(FactOrigin {
+        page: Some(angzarr_embedded::v1::FactPage {
+            payload: Some(angzarr_embedded::Any::from_msg(&fact.to_wire()).unwrap()),
+            provenance: Some(angzarr_embedded::v1::fact_page::Provenance::External(
+                FactOrigin {
                     external_id: format!("hook:prompt:{harp}:{prompt_id}"),
                     description: String::new(),
-                }),
-            })),
-            ..CommandPage::default()
+                },
+            )),
+            ..Default::default()
         }),
     };
-    f.world.handle(book).await.unwrap();
+    f.world.record(book).await.unwrap();
 }
 
 /// GetTranscript answers each entry the session's hooks delivered, and no

@@ -57,7 +57,7 @@ message Change {
 message TreeViewersState {
   option (io.angzarr.v1.component) = {
     component_name: "tree-viewers"
-    aggregate: {domain: "tree-viewers"}
+    aggregate: {aggregate: "tree-viewers"}
   };
 
   // The tree's name.
@@ -130,6 +130,7 @@ message ViewClosed {
 // paths it loaded.
 message Announced {
   option (io.angzarr.v1.event) = {component: "ctxloom.tree_viewers.v1.TreeViewersState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.FanOutToViewersPolicy"};
 
   string tree = 1;
   uint64 seq = 2;

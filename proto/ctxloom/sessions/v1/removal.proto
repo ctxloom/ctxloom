@@ -9,6 +9,7 @@ syntax = "proto3";
 
 package ctxloom.sessions.v1;
 
+import "ctxloom/options/v1/options.proto";
 import "io/angzarr/v1/options.proto";
 
 // A session's removal intended and not yet done (O2): its steps, in order,
@@ -60,6 +61,7 @@ message RemoveSession {
     refuses: "ctxloom.sessions.v1.WithinRetention"
     refuses: "ctxloom.sessions.v1.KeepsSession"
     refuses: "ctxloom.sessions.v1.SessionLockHeld"
+    refuses: "ctxloom.sessions.v1.NoSession"
   };
 
   reserved 1;
@@ -71,6 +73,11 @@ message RemoveSession {
 
 message SessionRemovalIntended {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
   string request_id = 1;
   string harp = 2;
   // `worktrees`, `trash`, `purge`, `purge_trash`, in order.
@@ -89,6 +96,11 @@ message RecordRemovalStepDone {
 
 message RemovalStepDone {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
   string request_id = 1;
   uint32 step = 2;
 }
@@ -99,7 +111,7 @@ message RemovalStepDone {
 // or no lock), without `even_if_live`. Maps back to
 // `sessions-application-refused-not-dead`'s words.
 message SessionLive {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string harp = 1;
   string reason = 2;
@@ -107,7 +119,7 @@ message SessionLive {
 
 // A removal of a session marked keep (`sessions-application-refused-kept`).
 message SessionKept {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string harp = 1;
 }
@@ -115,7 +127,7 @@ message SessionKept {
 // A removal within the transcript retention
 // (`sessions-application-refused-retained`).
 message WithinRetention {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string harp = 1;
   string detail = 2;
@@ -124,7 +136,7 @@ message WithinRetention {
 // A removal a spared or skipped worktree keeps the session from
 // (`isolation-application-keeps-session`): removed whole or not at all.
 message KeepsSession {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string harp = 1;
   uint64 spared = 2;
@@ -136,7 +148,7 @@ message KeepsSession {
 // refused before anything is touched, naming the lock; end the session
 // first (`sessions-session-lock-held`).
 message SessionLockHeld {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string harp = 1;
   // The lock's path, as the daemon found it held.

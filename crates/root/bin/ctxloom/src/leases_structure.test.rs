@@ -153,8 +153,8 @@ fn test_the_one_daemon_lock_is_still_a_file_lock() {
 fn test_the_runs_lease_is_an_alarm_consumer_of_the_daemons_core() {
     let core = source("crates/root/daemon/ctxloom-daemon/src/core_link.rs");
     assert!(
-        count(&core, "DeliverToRuns") > 0,
-        "core_link.rs does not register DeliverToRuns"
+        count(&core, "register_runs_lease") > 0,
+        "core_link.rs does not register the runs lease delivery (register_runs_lease)"
     );
 }
 
@@ -187,15 +187,20 @@ fn test_a_hosted_childs_observations_are_not_buffered_in_a_channel() {
     assert_eq!(count(&serve, &channel), 0, "serve.rs buffers observations");
 }
 
-/// A holder renews at the shared cadence, so the frontend and the daemon
-/// agree and a test sets the time: the frontend reads `renew_every`, and the
+/// A frontend keeps its lease live by the stream it holds open, and renews
+/// nothing: its watch of its run names its holder, no timer renews, and the
 /// test time reaches the daemon a command starts.
 #[test]
-fn test_the_frontend_renews_at_the_shared_cadence_and_the_test_time_reaches_the_daemon() {
+fn test_the_frontend_holds_a_stream_and_renews_nothing_and_the_test_time_reaches_the_daemon() {
     let frontend = source("crates/root/compose/ctxloom-compose/src/frontend.rs");
+    assert_eq!(
+        count(&frontend, "renew_every"),
+        0,
+        "the frontend still renews on a timer"
+    );
     assert!(
-        count(&frontend, "renew_every") > 0,
-        "the frontend does not renew"
+        count(&frontend, "holder: holder.to_string()") > 0,
+        "the frontend's watch does not name its holder"
     );
     let spawn = source("crates/root/compose/ctxloom-compose/src/daemon/mod.rs");
     assert!(

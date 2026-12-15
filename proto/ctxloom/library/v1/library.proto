@@ -63,6 +63,7 @@ syntax = "proto3";
 package ctxloom.library.v1;
 
 import "google/protobuf/timestamp.proto";
+import "ctxloom/options/v1/options.proto";
 import "io/angzarr/v1/options.proto";
 
 // Which kind of tree.
@@ -113,7 +114,7 @@ message DirtyPath {
 message LibraryState {
   option (io.angzarr.v1.component) = {
     component_name: "library"
-    aggregate: {domain: "library"}
+    aggregate: {aggregate: "library"}
   };
 
   // `projects/{p}/checkouts/{c}/library` or `users/me/library`.
@@ -174,7 +175,7 @@ message Resource {
 message RecordTreeObserved {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.library.v1.LibraryState"
-    emits: ["ctxloom.library.v1.TreeObserved"]
+    emits: ["ctxloom.library.v1.TreeObserved", "ctxloom.library.v1.StepApplied", "ctxloom.library.v1.IntentSuperseded"]
   };
 
   string name = 1;
@@ -212,7 +213,7 @@ message RecordTreeObserved {
 message RecordTreeListed {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.library.v1.LibraryState"
-    emits: ["ctxloom.library.v1.TreeObserved"]
+    emits: ["ctxloom.library.v1.TreeObserved", "ctxloom.library.v1.StepApplied", "ctxloom.library.v1.IntentSuperseded"]
   };
 
   string name = 1;
@@ -513,6 +514,8 @@ message External {
 // `resources` and sets `baseline_sequence` to it.
 message TreeObserved {
   option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.LibraryState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.AnnounceTreeChangePolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.LibraryCheckout"};
 
   string name = 1;
   // Its cause: exactly one of `external` and `intended` (a oneof on the
@@ -580,6 +583,7 @@ message Trashed {
 
 message ChangeIntended {
   option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.LibraryState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.LibraryCheckout"};
   Intent intent = 1;
 }
 
@@ -587,6 +591,8 @@ message ChangeIntended {
 // (G4 superseded): a write of ctxloom's own moves its paths' tokens here.
 message StepApplied {
   option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.LibraryState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.AnnounceTreeChangePolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.LibraryCheckout"};
   string request_id = 1;
   uint32 step = 2;
   // `RecordStepDone.observed`, what the step left: every file under the
@@ -605,6 +611,7 @@ message StepApplied {
 
 message ChangeFailed {
   option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.LibraryState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.LibraryCheckout"};
   string request_id = 1;
   uint32 step = 2;
   string ext_err_txt = 3;
@@ -615,6 +622,7 @@ message ChangeFailed {
 // change. Additive.
 message BundleExported {
   option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.LibraryState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.LibraryCheckout"};
   string request_id = 1;
   string bundle = 2;
   string source = 3;
@@ -626,12 +634,14 @@ message BundleExported {
 // and applied as nothing; kept so a stream a 10b daemon wrote replays.
 message HomeRepositoryMade {
   option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.LibraryState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.LibraryCheckout"};
   string name = 1;
 }
 
 // A pending intent whose base an observation changed (Q6, U13).
 message IntentSuperseded {
   option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.LibraryState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.LibraryCheckout"};
   string request_id = 1;
   string by_cause = 2;
 }
@@ -642,6 +652,7 @@ message IntentSuperseded {
 // against it. Additive.
 message TreeInstalled {
   option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.LibraryState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.LibraryCheckout"};
   string request_id = 1;
   uint32 step = 2;
   string identity = 3;
@@ -658,7 +669,7 @@ message TreeInstalled {
 // ABORTED (OQ-10, owner 2026-11-13; AIP-154), angzarr core's since
 // b1445adf.
 message PlanStale {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_ABORTED;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_ABORTED;
   string path = 1;
   // Were the sequence token sent and the path's now.
   reserved 2, 3;
@@ -672,34 +683,34 @@ message PlanStale {
 
 // `library-tree-resource-exists`.
 message ResourceExists {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_ALREADY_EXISTS;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_ALREADY_EXISTS;
   string path = 1;
 }
 
 // `library-tree-no-such-resource`.
 message NoSuchResource {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
   string path = 1;
 }
 
 // `library-tree-no-such-slot`: the slot is not in the state (purged
 // already).
 message NoSuchSlot {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_NOT_FOUND;
   string request_id = 1;
 }
 
 // `library-tree-slot-not-due`: fewer than 7 days (a bug in the caller;
 // nothing is purged early).
 message SlotNotDue {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   string request_id = 1;
   uint32 age_days = 2;
 }
 
 // `library-tree-builtin-read-only` (ruling 127's text, moved).
 message BuiltinReadOnly {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   string bundle = 1;
 }
 
@@ -707,7 +718,7 @@ message BuiltinReadOnly {
 // file. Replaces daemon.proto's `OneChangePerCall` now 10b serves the
 // writes.
 message OneChangePerCall {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
   // Each file it would change, relative to its bundle (else to the tree).
   repeated string paths = 1;
 }
@@ -715,7 +726,7 @@ message OneChangePerCall {
 // A planning failure, as the diagnostic the plan raised (L14). The person
 // is told that diagnostic's own message, from its own catalog.
 message PlanRejected {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
   string code = 1;
   map<string, string> args = 2;
 }

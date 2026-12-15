@@ -1,0 +1,6 @@
+// The lamp's earlier shapes, frozen: what a stream recorded before the current ones, which an
+// upcaster lifts to toy.lamp.v1. Nothing registers a component here.
+syntax = "proto3";
+package toy.lamp.v0;
+
+message SwitchedOn {}

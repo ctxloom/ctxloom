@@ -6,12 +6,18 @@
 /// The generated package, nested as its proto package is.
 pub mod ctxloom {
     pub mod library {
+        /// The frozen shape the upcaster takes (`proto/ctxloom/library/v0`).
+        pub mod v0 {
+            include!(concat!(env!("OUT_DIR"), "/ctxloom.library.v0.rs"));
+        }
         pub mod v1 {
             include!(concat!(env!("OUT_DIR"), "/ctxloom.library.v1.rs"));
         }
     }
 }
 
+/// `ctxloom.library.v0`: the frozen old shape.
+pub use ctxloom::library::v0;
 /// `ctxloom.library.v1`.
 pub use ctxloom::library::v1;
 

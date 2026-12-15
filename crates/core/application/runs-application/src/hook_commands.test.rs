@@ -35,7 +35,7 @@ fn mine(_: &World) -> Credential {
 
 fn session_cover(session: &Uuid) -> Cover {
     Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(session.clone()),
         edition: None,
     }
@@ -45,13 +45,13 @@ fn session_cover(session: &Uuid) -> Cover {
 fn run_cover_of(session: &Uuid) -> Cover {
     let text = uuid::Uuid::from_slice(&session.value).unwrap().to_string();
     Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(&text, 1)),
         edition: None,
     }
 }
 
-fn turn_ended(cover: Cover, external_id: &str) -> angzarr_embedded::v1::CommandBook {
+fn turn_ended(cover: Cover, external_id: &str) -> angzarr_embedded::v1::ReferenceBook {
     fact_book(
         cover,
         runs::RecordTurnEnded {
@@ -80,7 +80,7 @@ async fn a_capture_fact_on_the_callers_session_is_applied_to_the_stream() {
         .await
         .unwrap();
     let answered = session
-        .handle(turn_ended(cover.clone(), "hook:turn-end:s:p1"))
+        .record(turn_ended(cover.clone(), "hook:turn-end:s:p1"))
         .await
         .unwrap();
     assert_eq!(answered.delivery, DeliveryOutcome::Applied);
@@ -103,7 +103,7 @@ async fn a_capture_fact_addressed_to_the_session_is_placed_on_its_run() {
         .await
         .unwrap();
     let answered = session
-        .handle(turn_ended(own.clone(), "hook:turn-end:s:placed"))
+        .record(turn_ended(own.clone(), "hook:turn-end:s:placed"))
         .await
         .unwrap();
     assert_eq!(answered.delivery, DeliveryOutcome::Applied);
@@ -124,12 +124,12 @@ async fn the_same_origin_is_a_duplicate_and_writes_no_page() {
         .await
         .unwrap();
     session
-        .handle(turn_ended(cover.clone(), "hook:turn-end:s:p1"))
+        .record(turn_ended(cover.clone(), "hook:turn-end:s:p1"))
         .await
         .unwrap();
     let after_first = pages(&world, &cover).await;
     let again = session
-        .handle(turn_ended(cover.clone(), "hook:turn-end:s:p1"))
+        .record(turn_ended(cover.clone(), "hook:turn-end:s:p1"))
         .await
         .unwrap();
     assert_eq!(again.delivery, DeliveryOutcome::Duplicate);
@@ -150,7 +150,11 @@ async fn what_the_users_allowlist_forbids_is_answered_as_an_unknown_domain_and_w
     let mine_cover = session_cover(&world.me.identity.session);
     let served = world.edge.served();
     let before = pages(&world, &mine_cover).await;
-    let hidden = |domain: &str| coordinator.commands().unknown_domain(domain).coded();
+    // The coordinator answers a call its gate denies with its permission-denied refusal, keyed and naming the
+    // operation (angzarr decision 14.143), and no longer as the unknown aggregate a hidden one is
+    // answered with by the kernel.
+    let denied =
+        |operation: &'static str| angzarr_coordinator::PermissionDenied { operation }.coded();
     // A command body, of a type a fact could have been.
     let command = session
         .handle(command_book(
@@ -162,10 +166,10 @@ async fn what_the_users_allowlist_forbids_is_answered_as_an_unknown_domain_and_w
         ))
         .await
         .unwrap_err();
-    assert_eq!(command.coded(), hidden(sessions::SESSION_DOMAIN));
+    assert_eq!(command.coded(), denied("handle"));
     // A runner-lifecycle fact the user's processes never report.
     let lifecycle = session
-        .handle(fact_book(
+        .record(fact_book(
             world.me.identity.run_cover(),
             runs::RecordRunnerLost {
                 unfinished: Vec::new(),
@@ -174,7 +178,7 @@ async fn what_the_users_allowlist_forbids_is_answered_as_an_unknown_domain_and_w
         ))
         .await
         .unwrap_err();
-    assert_eq!(lifecycle.coded(), hidden(runs::RUN_DOMAIN));
+    assert_eq!(lifecycle.coded(), denied("record"));
     assert_eq!(world.edge.served(), served, "nothing reached the kernel");
     assert_eq!(pages(&world, &mine_cover).await, before);
 }
@@ -198,10 +202,12 @@ async fn a_bearer_that_is_not_the_users_is_unauthenticated() {
     assert_eq!(refused.coded().code, Code::Unauthenticated);
 }
 
-/// A fact the kernel parks is answered with the fact-dead-lettered spec key and an Internal status,
-/// which reads back as Parked through the infrastructure root.
+/// A fact that loses every write race is answered with the retry-cap-exhausted spec key and an
+/// Aborted status, which reads back as a conflict through the infrastructure root: the sender holds
+/// the fact and resends it. angzarr no longer dead-letters a client's fact (decision 14.120), so
+/// the fact-dead-lettered key is no longer answered.
 #[tokio::test]
-async fn a_fact_the_kernel_parks_is_answered_with_its_spec_key() {
+async fn a_fact_that_loses_every_race_is_answered_with_its_retry_cap_spec_key() {
     let world = World::new().await;
     let coordinator = coordinator(&world);
     let cover = world.me.identity.run_cover();
@@ -212,31 +218,32 @@ async fn a_fact_the_kernel_parks_is_answered_with_its_spec_key() {
         .unwrap();
     world.edge.lose_every_race();
     let parked = session
-        .handle(turn_ended(cover, "hook:turn-end:s:p1"))
+        .record(turn_ended(cover, "hook:turn-end:s:p1"))
         .await
         .unwrap_err();
     let coded = parked.coded();
-    assert_eq!(coded.key, "ANGZARR_REASON_FACT_DEAD_LETTERED");
-    assert_eq!(coded.code, Code::Internal);
+    assert_eq!(coded.key, "ANGZARR_REASON_RETRY_CAP_EXHAUSTED");
+    assert_eq!(coded.code, Code::Aborted);
     assert_eq!(
         Infrastructure::read(coded.code.number(), &[&coded.key]),
-        Some(Infrastructure::Parked),
+        Some(Infrastructure::Conflict),
         "read back through the infrastructure root"
     );
 }
 
-/// An unknown domain is answered as InvalidArgument with an unknown-domain key and the domain as an
-/// arg, matching the kernel's malformed-book answer.
+/// An unknown aggregate is answered as InvalidArgument with an unknown-aggregate key and the
+/// aggregate as an arg, matching the kernel's malformed-book answer (angzarr's pinned revision
+/// renamed domain to aggregate: `Cover.aggregate`, `Malformed::UnknownAggregate`).
 #[tokio::test]
 async fn an_unknown_domain_is_answered_the_way_the_kernel_answers_a_malformed_book() {
     let world = World::new().await;
     let commands = EdgeCommands::new(Arc::clone(&world.edge));
-    let coded = commands.unknown_domain("nowhere").coded();
+    let coded = commands.unknown_aggregate("nowhere").coded();
     assert_eq!(coded.code, Code::InvalidArgument);
-    assert!(coded.key.contains("unknown-domain"), "{}", coded.key);
+    assert!(coded.key.contains("unknown-aggregate"), "{}", coded.key);
     assert_eq!(coded.code, Infrastructure::Malformed.code());
     assert_eq!(
-        coded.args.get("domain").map(String::as_str),
+        coded.args.get("aggregate").map(String::as_str),
         Some("nowhere")
     );
 }
@@ -284,19 +291,36 @@ fn an_edge_failure_made_of_a_coded_answers_that_coded() {
 /// `Coded` the status is built from carries the packed refusal beside the key
 /// and args, so a client reads the refusal's own fields (a delegation limit's
 /// real counts), not its type alone.
-#[test]
-fn a_typed_refusal_crossing_the_coordinator_keeps_its_object() {
-    use angzarr_embedded::angzarr_router::error::CodedError;
-    use angzarr_embedded::v1::ExpectedSequenceMismatch;
-    use runs::{NoRun, Refusal};
+/// A domain's typed refusal crossing the coordinator keeps its object: a refused command is the OK
+/// answer `Refused` carrying the packed refusal the kernel made (angzarr answers a refusal, never a
+/// coded failure), so a client reads the refusal's own fields, not its type alone.
+#[tokio::test]
+async fn a_typed_refusal_crossing_the_coordinator_keeps_its_object() {
+    use angzarr_coordinator::angzarr_coordinator_base::Answer;
+    use angzarr_embedded::{Failure, Rejected};
 
-    let object = angzarr_embedded::pack(&ExpectedSequenceMismatch {
-        expected: 4,
-        head: 7,
-    });
-    let refused = CodedError::refused(<NoRun as Refusal>::REFUSAL_STATUS, object.clone());
-    let coded = super::coded_of_router(refused);
-    assert_eq!(coded.refusal, Some(object));
+    let world = World::new().await;
+    let book = command_book(
+        Cover {
+            aggregate: runs::RUN_DOMAIN.to_string(),
+            root: Some(Uuid::from_bytes([9; 16])),
+            edition: None,
+        },
+        runs::NotifyHolder {
+            text: "t".to_string(),
+        },
+    );
+    let Err(Failure::Rejected(rejected)): Result<_, Failure<Rejected>> =
+        world.edge.handle(book.clone()).await
+    else {
+        panic!("a command to a run nobody enqueued is refused");
+    };
+    let commands = EdgeCommands::new(Arc::clone(&world.edge));
+    let Ok(Answer::Refused(object)) = commands.handle(book).await else {
+        panic!("the coordinator answers the refusal, not a failure");
+    };
+    assert_eq!(&object, rejected.refusal_object());
+    assert!(object.type_url.ends_with("NoRun"), "{}", object.type_url);
 }
 
 /// An edge whose SIMPLE requests answer what it is told, recording what it
@@ -318,6 +342,14 @@ impl Edge for SyncEdge {
     async fn handle(
         &self,
         _: angzarr_embedded::v1::CommandBook,
+    ) -> Result<angzarr_embedded::Answered, angzarr_embedded::Failure<angzarr_embedded::Rejected>>
+    {
+        unreachable!("only SIMPLE requests here")
+    }
+
+    async fn record(
+        &self,
+        _: angzarr_embedded::v1::ReferenceBook,
     ) -> Result<angzarr_embedded::Answered, angzarr_embedded::Failure<angzarr_embedded::Rejected>>
     {
         unreachable!("only SIMPLE requests here")
@@ -352,13 +384,13 @@ impl Edge for SyncEdge {
 async fn handle_sync_is_the_edges_serve_sync_answered_as_synced() {
     let projection = angzarr_embedded::v1::Projection {
         projector: "session-index".to_string(),
-        next_sequence: 3,
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(3)),
         ..angzarr_embedded::v1::Projection::default()
     };
     let edge = Arc::new(SyncEdge {
         asked: std::sync::Mutex::new(Vec::new()),
         answer: Ok(run_ports::SyncAnswered {
-            answered: angzarr_embedded::Answered {
+            answered: angzarr_embedded::Answered::Accepted {
                 events: None,
                 delivery: DeliveryOutcome::Applied,
             },
@@ -366,17 +398,19 @@ async fn handle_sync_is_the_edges_serve_sync_answered_as_synced() {
         }),
     });
     let commands = EdgeCommands::new(Arc::clone(&edge));
-    let synced = commands
+    let angzarr_coordinator::angzarr_coordinator_base::Answer::Accepted(synced) = commands
         .handle_sync(
             command_book(
                 session_cover(&Uuid::from_bytes([1; 16])),
                 sessions::SetKept { kept: true },
             ),
             vec!["session-index".to_string()],
-            angzarr_coordinator::Caller::Client,
         )
         .await
-        .unwrap();
+        .unwrap()
+    else {
+        panic!("a SIMPLE request is accepted");
+    };
     assert_eq!(synced.answered.delivery, DeliveryOutcome::Applied);
     assert_eq!(synced.projections, [projection]);
     assert_eq!(
@@ -391,7 +425,7 @@ async fn handle_sync_is_the_edges_serve_sync_answered_as_synced() {
 /// A SIMPLE request to a domain the edge hides is answered as the kernel's unknown domain, as a
 /// hidden domain is for a plain handle.
 #[tokio::test]
-async fn a_simple_request_the_edge_does_not_serve_is_answered_as_an_unknown_domain() {
+async fn a_simple_request_the_edge_does_not_serve_is_answered_as_an_unknown_aggregate() {
     let edge = Arc::new(SyncEdge {
         asked: std::sync::Mutex::new(Vec::new()),
         answer: Err(run_ports::Unserved::Hidden {
@@ -399,7 +433,7 @@ async fn a_simple_request_the_edge_does_not_serve_is_answered_as_an_unknown_doma
         }),
     });
     let commands = EdgeCommands::new(edge);
-    let hidden = commands.unknown_domain("runs").coded();
+    let hidden = commands.unknown_aggregate("runs").coded();
     let failure = commands
         .handle_sync(
             command_book(
@@ -407,7 +441,6 @@ async fn a_simple_request_the_edge_does_not_serve_is_answered_as_an_unknown_doma
                 sessions::SetKept { kept: true },
             ),
             vec!["session-index".to_string()],
-            angzarr_coordinator::Caller::Client,
         )
         .await
         .unwrap_err();
@@ -432,7 +465,7 @@ async fn a_capture_fact_to_a_session_with_no_record_is_answered_no_such_session(
         .unwrap();
     let nobody = crate::fakes::uuid("5f0c7a52-3333-5333-8333-000000000003");
     let refused = session
-        .handle(turn_ended(run_cover_of(&nobody), "hook:turn-end:n:p1"))
+        .record(turn_ended(run_cover_of(&nobody), "hook:turn-end:n:p1"))
         .await
         .unwrap_err();
     let coded = refused.coded();
@@ -446,7 +479,7 @@ async fn a_capture_fact_to_a_session_with_no_record_is_answered_no_such_session(
     assert_eq!(pages(&world, &run_cover_of(&nobody)).await, 0);
     let mine = world.me.identity.run_cover();
     let answered = session
-        .handle(turn_ended(mine, "hook:turn-end:s:p1"))
+        .record(turn_ended(mine, "hook:turn-end:s:p1"))
         .await
         .unwrap();
     assert_eq!(answered.delivery, DeliveryOutcome::Applied);

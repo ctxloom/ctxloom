@@ -11,23 +11,17 @@
 // prefix by design.
 #![allow(clippy::enum_variant_names)]
 
-use angzarr_embedded::markup::{
-    pack_message, Bug, Context, DomainMessage, FactEmit, Failed, PageContext, Refuses, Report,
-    Snapshots,
-};
-use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
+use angzarr_embedded::markup::{Context, Failed, PageContext, Report};
 
 use crate::refusal::refuse;
-use crate::{
-    BuiltinReadOnly, NoSuchResource, NoSuchSlot, OneChangePerCall, PlanRejected, PlanStale,
-    ResourceExists, SlotNotDue,
-};
+use crate::Bug;
+use crate::*;
 use crate::{
     BundleExported, ChangeFailed, ChangeIntended, ChangeStatus, CreateDirectory, DirtyPath,
-    Evidence, External, HomeRepositoryMade, Intent, IntentSuperseded, Library, LibraryCommand,
-    LibraryEvent, LibraryTreeRejection, MovePath, PurgeSlot, PurgeTrash, RecordBundleExported,
-    RecordStepDone, RecordStepFailed, RecordTreeInstalled, RecordTreeListed, RecordTreeObserved,
-    ReplaceFile, RunSequence, Step, StepApplied, TrashPath, TreeInstalled, TreeObserved, KEEP_DAYS,
+    Evidence, External, HomeRepositoryMade, Intent, IntentSuperseded, Library, LibraryEvent,
+    LibraryTreeRejection, MovePath, PurgeSlot, PurgeTrash, RecordBundleExported, RecordStepDone,
+    RecordStepFailed, RecordTreeInstalled, RecordTreeListed, RecordTreeObserved, ReplaceFile,
+    RunSequence, Step, StepApplied, TrashPath, TreeInstalled, TreeObserved, KEEP_DAYS,
 };
 use std::collections::BTreeMap;
 
@@ -73,7 +67,7 @@ impl LibraryAggregate {
 /// The request id the command of `ctx` is: its command id as UUID text.
 fn request_of(ctx: &Context) -> String {
     ctx.command
-        .command_id
+        .input_id
         .as_ref()
         .and_then(|id| uuid::Uuid::from_slice(&id.value).ok())
         .map(|id| id.to_string())
@@ -361,7 +355,7 @@ fn overtakes(step: &Step, changes: &[crate::Change]) -> bool {
 fn fact_cause(ctx: &Context) -> String {
     match &ctx.command.arm {
         angzarr_embedded::markup::InputArm::Fact {
-            origin: Some(origin),
+            provenance: Some(angzarr_embedded::v1::fact_page::Provenance::External(origin)),
         } => origin.external_id.clone(),
         _ => String::new(),
     }
@@ -430,9 +424,9 @@ impl LibraryAggregate {
 
     /// The observation of `fact`: the paths it records as added, changed or
     /// gone, by content id (the stream holds no bytes).
-    fn observe(&self, fact: RecordTreeObserved, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+    fn observe<E: Observed>(&self, fact: RecordTreeObserved, ctx: &Context) -> Result<E, Bug> {
         let Some(mut observed) = self.observation(fact) else {
-            return recorded(None::<TreeObserved>);
+            return Ok(E::none());
         };
         // A baseline, or a sight past a moved HEAD (a commit, a checkout),
         // is the outside's: its cause is the commits.
@@ -455,14 +449,15 @@ impl LibraryAggregate {
                     .map(|d| (d.path.clone(), d.oid.clone()))
                     .collect();
         if whole {
-            return recorded(Some(StepApplied {
+            return Ok(StepApplied {
                 request_id,
                 step,
                 observed: seen,
                 name: self.library.name.clone(),
                 commit: String::new(),
                 revision_failed: String::new(),
-            }));
+            }
+            .into());
         }
         observed.external = None;
         observed.intended = Some(request_id.clone());
@@ -471,22 +466,22 @@ impl LibraryAggregate {
 
     /// `observed` recorded, then every pending intent but `except` it
     /// overtakes superseded, by this observation's cause (step 10c U13).
-    fn outside(
+    fn outside<E: Observed>(
         &self,
         observed: TreeObserved,
         except: Option<&str>,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<E, Bug> {
         let superseded = self.superseded(&observed.changes, except);
         let by_cause = fact_cause(ctx);
-        let mut events = vec![pack_message(&observed)];
-        events.extend(superseded.into_iter().map(|request_id| {
-            pack_message(&IntentSuperseded {
+        let mut events = E::from(observed);
+        for request_id in superseded {
+            events = events.then_also(IntentSuperseded {
                 request_id,
                 by_cause: by_cause.clone(),
-            })
-        }));
-        Ok(FactEmit::of(events))
+            });
+        }
+        Ok(events)
     }
 }
 
@@ -524,38 +519,41 @@ pub fn listing_changes(held: &BTreeMap<String, String>, found: &[DirtyPath]) -> 
 }
 
 /// An event a fact records, or none.
-fn recorded<E: DomainMessage>(event: Option<E>) -> Result<FactEmit<LibraryAggregate>, Bug> {
-    Ok(FactEmit::of(event.map(|event| pack_message(&event))))
+fn recorded<E>(event: Option<E>) -> Result<Option<E>, Bug> {
+    Ok(event)
 }
 
-/// Snapshots the folded tree as its anchor, which holds every field of it
-/// ([`Library::anchor`] and [`Library::from_anchor`] are each other's inverse).
-impl Snapshots for LibraryAggregate {
-    type Anchor = crate::generated::LibraryState;
-
-    fn snapshot(&self) -> Option<Self::Anchor> {
-        Some(self.library.anchor())
-    }
-
-    fn restore(&mut self, anchor: Self::Anchor) -> Result<(), Report> {
-        self.library = Library::from_anchor(anchor);
-        Ok(())
-    }
+/// What an observation records: [`TreeObserved`] (or the step it is, [`StepApplied`]), then the
+/// intents it overtakes ([`IntentSuperseded`]). Implemented by the Emits of each fact that is an
+/// observation (`RecordTreeObserved`, `RecordTreeListed`), so one decision serves both.
+trait Observed: Sized + From<TreeObserved> + From<StepApplied> + From<IntentSuperseded> {
+    fn none() -> Self;
+    fn then_also(self, next: impl Into<Self>) -> Self;
 }
 
-#[aggregate(domain = "library", command = LibraryCommand, event = LibraryEvent)]
+macro_rules! observed {
+    ($emits:ident) => {
+        impl Observed for $emits {
+            fn none() -> Self {
+                $emits::none()
+            }
+            fn then_also(self, next: impl Into<Self>) -> Self {
+                self.and(next)
+            }
+        }
+    };
+}
+observed!(RecordTreeObservedEmits);
+observed!(RecordTreeListedEmits);
+
 impl LibraryAggregate {
     /// Replace (or create) one file: judged on the built-in bundle and the
     /// plan, then on the content the plan read there.
-    #[handles_cmd(
-        ReplaceFile,
-        refuses(PlanStale, BuiltinReadOnly, PlanRejected, OneChangePerCall)
-    )]
-    fn replace(
+    fn decide_replace_file(
         &self,
         cmd: ReplaceFile,
         ctx: &Context,
-    ) -> Result<Option<ChangeIntended>, Failed<Refuses<Self, ReplaceFile>>> {
+    ) -> Result<Option<ChangeIntended>, Failed<ReplaceFileRefuses>> {
         let checks = Checks {
             plan: true,
             builtin: true,
@@ -573,7 +571,6 @@ impl LibraryAggregate {
                 refuse!(
                     LibraryTreeRejection,
                     rejection,
-                    Refuses<Self, ReplaceFile>,
                     [
                         OneChangePerCall { paths } => OneChangePerCall,
                         PlanStale { path, expected, found } => PlanStale,
@@ -592,17 +589,12 @@ impl LibraryAggregate {
         };
         Ok(Some(self.intent(verb, vec![step], ctx)))
     }
-
     /// A new directory, never over something the record knows is there.
-    #[handles_cmd(
-        CreateDirectory,
-        refuses(ResourceExists, BuiltinReadOnly, PlanRejected)
-    )]
-    fn create(
+    fn decide_create_directory(
         &self,
         cmd: CreateDirectory,
         ctx: &Context,
-    ) -> Result<Option<ChangeIntended>, Failed<Refuses<Self, CreateDirectory>>> {
+    ) -> Result<Option<ChangeIntended>, Failed<CreateDirectoryRefuses>> {
         let checks = Checks {
             plan: true,
             builtin: true,
@@ -613,7 +605,6 @@ impl LibraryAggregate {
                 refuse!(
                     LibraryTreeRejection,
                     rejection,
-                    Refuses<Self, CreateDirectory>,
                     [
                         ResourceExists { path } => ResourceExists,
                         BuiltinReadOnly { bundle } => BuiltinReadOnly,
@@ -631,15 +622,13 @@ impl LibraryAggregate {
         };
         Ok(Some(self.intent(verb, vec![step], ctx)))
     }
-
     /// A path into the trash: it must not be known gone, and its files
     /// must be the one the caller saw.
-    #[handles_cmd(TrashPath, refuses(NoSuchResource, PlanStale, BuiltinReadOnly))]
-    fn trash(
+    fn decide_trash_path(
         &self,
         cmd: TrashPath,
         ctx: &Context,
-    ) -> Result<Option<ChangeIntended>, Failed<Refuses<Self, TrashPath>>> {
+    ) -> Result<Option<ChangeIntended>, Failed<TrashPathRefuses>> {
         let checks = Checks {
             plan: false,
             builtin: true,
@@ -651,7 +640,6 @@ impl LibraryAggregate {
                 refuse!(
                     LibraryTreeRejection,
                     rejection,
-                    Refuses<Self, TrashPath>,
                     [
                         NoSuchResource { path } => NoSuchResource,
                         PlanStale { path, expected, found } => PlanStale,
@@ -669,15 +657,13 @@ impl LibraryAggregate {
         };
         Ok(Some(self.intent(verb, vec![step], ctx)))
     }
-
     /// ctxloom's own move: from a path not known gone, to one not known
     /// there, `from`'s files the ones the plan read.
-    #[handles_cmd(MovePath, refuses(NoSuchResource, ResourceExists, PlanStale))]
-    fn move_path(
+    fn decide_move_path(
         &self,
         cmd: MovePath,
         ctx: &Context,
-    ) -> Result<Option<ChangeIntended>, Failed<Refuses<Self, MovePath>>> {
+    ) -> Result<Option<ChangeIntended>, Failed<MovePathRefuses>> {
         // Into another tree (QUESTIONS 1(a)), where it goes is that tree's
         // record, never this one's: its NOREPLACE rename judges it.
         let here = cmd.to_tree.is_empty();
@@ -689,7 +675,6 @@ impl LibraryAggregate {
                 refuse!(
                     LibraryTreeRejection,
                     rejection,
-                    Refuses<Self, MovePath>,
                     [
                         NoSuchResource { path } => NoSuchResource,
                         ResourceExists { path } => ResourceExists,
@@ -707,15 +692,13 @@ impl LibraryAggregate {
         };
         Ok(Some(self.intent(verb, vec![step], ctx)))
     }
-
     /// A retryable sequence (T28): its evidence judged once, each step's
     /// content judged as its own command's; the steps kept in the intent.
-    #[handles_cmd(RunSequence, refuses(PlanStale, PlanRejected))]
-    fn sequence(
+    fn decide_run_sequence(
         &self,
         cmd: RunSequence,
         ctx: &Context,
-    ) -> Result<Option<ChangeIntended>, Failed<Refuses<Self, RunSequence>>> {
+    ) -> Result<Option<ChangeIntended>, Failed<RunSequenceRefuses>> {
         let checks = Checks {
             plan: true,
             builtin: false,
@@ -737,7 +720,6 @@ impl LibraryAggregate {
                 refuse!(
                     LibraryTreeRejection,
                     rejection,
-                    Refuses<Self, RunSequence>,
                     [
                         PlanStale { path, expected, found } => PlanStale,
                         PlanRejected { code, args } => PlanRejected,
@@ -748,17 +730,15 @@ impl LibraryAggregate {
         intended.intent.foreign = cmd.foreign;
         Ok(Some(intended))
     }
-
     /// The purge of a kept trash slot (G12, L12): the slot must be in the
     /// state and, by the daemon's clock (its age the EVIDENCE: decide reads
     /// no clock), at least [`KEEP_DAYS`] old. Its one step removes the
     /// slot; its `StepApplied` drops it from the state.
-    #[handles_cmd(PurgeTrash, refuses(NoSuchSlot, SlotNotDue))]
-    fn purge(
+    fn decide_purge_trash(
         &self,
         cmd: PurgeTrash,
         ctx: &Context,
-    ) -> Result<Option<ChangeIntended>, Failed<Refuses<Self, PurgeTrash>>> {
+    ) -> Result<Option<ChangeIntended>, Failed<PurgeTrashRefuses>> {
         let refused = if !self.library.trashed.contains_key(&cmd.request_id) {
             Some(LibraryTreeRejection::NoSuchSlot {
                 request_id: cmd.request_id.clone(),
@@ -775,7 +755,6 @@ impl LibraryAggregate {
             return Err(refuse!(
                 LibraryTreeRejection,
                 rejection,
-                Refuses<Self, PurgeTrash>,
                 [
                     NoSuchSlot { request_id } => NoSuchSlot,
                     SlotNotDue { request_id, age_days } => SlotNotDue,
@@ -797,7 +776,6 @@ impl LibraryAggregate {
             ctx,
         )))
     }
-
     /// An observation (L5): recorded when it adds anything to the state, a
     /// tree's first one always (its baseline, L16); another tree's, or one
     /// that adds nothing, records nothing.
@@ -806,24 +784,29 @@ impl LibraryAggregate {
     /// intent's (U3's attribution, by oid): its step done (`StepApplied`)
     /// when that is all it sees and the dirty set is what the step leaves,
     /// else a `TreeObserved` caused by the intent.
-    #[handles_fact(RecordTreeObserved)]
-    fn observed(&self, fact: RecordTreeObserved, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+    fn decide_record_tree_observed(
+        &self,
+        fact: RecordTreeObserved,
+        ctx: &Context,
+    ) -> Result<RecordTreeObservedEmits, Bug> {
         self.observe(fact, ctx)
     }
-
     /// RecordTreeListed (step 10c U13 rework, the scanner): every file the
     /// scan found, compared with the listing the state holds ([`listing_changes`]),
     /// recorded as the observation a read's would be: the first a baseline
     /// of every file, a match nothing, an intent's own change attributed.
-    #[handles_fact(RecordTreeListed)]
-    fn listed(&self, fact: RecordTreeListed, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+    fn decide_record_tree_listed(
+        &self,
+        fact: RecordTreeListed,
+        ctx: &Context,
+    ) -> Result<RecordTreeListedEmits, Bug> {
         // A tree never listed holds no listing: every file is added, and
         // `observation` records it as the tree's baseline.
         let held = self.library.listed();
         let changes = listing_changes(&held, &fact.files);
         if changes.is_empty() && self.library.baselined {
             // What the record lists, a path a step took away left out.
-            return recorded(None::<TreeObserved>);
+            return Ok(RecordTreeListedEmits::none());
         }
         let observed = RecordTreeObserved {
             name: fact.name,
@@ -838,11 +821,13 @@ impl LibraryAggregate {
         };
         self.observe(observed, ctx)
     }
-
     /// A pending intent's next step done: what it left becomes its paths'
     /// record at this event's sequence. A step not pending records nothing.
-    #[handles_fact(RecordStepDone)]
-    fn step_done(&self, fact: RecordStepDone, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+    fn decide_record_step_done(
+        &self,
+        fact: RecordStepDone,
+        ctx: &Context,
+    ) -> Result<Option<StepApplied>, Bug> {
         let _ = ctx;
         let pending = self
             .library
@@ -858,16 +843,14 @@ impl LibraryAggregate {
             revision_failed: fact.revision_failed,
         }))
     }
-
     /// A pending intent's next step, a new directory in the cache, done as
     /// an installed tree (step 10c U4, protos.md §1.2): its sha's tree
     /// whole. A step not next, or not a new directory, records nothing.
-    #[handles_fact(RecordTreeInstalled)]
-    fn tree_was_installed(
+    fn decide_record_tree_installed(
         &self,
         fact: RecordTreeInstalled,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<TreeInstalled>, Bug> {
         let _ = ctx;
         let next_create = self
             .library
@@ -888,10 +871,12 @@ impl LibraryAggregate {
             tree: fact.tree,
         }))
     }
-
     /// A pending intent's step failed: final.
-    #[handles_fact(RecordStepFailed)]
-    fn step_failed(&self, fact: RecordStepFailed, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+    fn decide_record_step_failed(
+        &self,
+        fact: RecordStepFailed,
+        ctx: &Context,
+    ) -> Result<Option<ChangeFailed>, Bug> {
         let _ = ctx;
         let pending = self.library.pending.contains_key(&fact.request_id);
         recorded(pending.then_some(ChangeFailed {
@@ -900,14 +885,12 @@ impl LibraryAggregate {
             ext_err_txt: fact.ext_err_txt,
         }))
     }
-
     /// A bundle of this tree exported, as it was made (AIP-155).
-    #[handles_fact(RecordBundleExported)]
-    fn bundle_exported(
+    fn decide_record_bundle_exported(
         &self,
         fact: RecordBundleExported,
         ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    ) -> Result<Option<BundleExported>, Bug> {
         let _ = ctx;
         recorded(Some(BundleExported {
             request_id: fact.request_id,
@@ -916,70 +899,194 @@ impl LibraryAggregate {
             destination: fact.destination,
         }))
     }
+}
 
-    #[applies(BundleExported)]
-    fn bundle_was_exported(&mut self, event: BundleExported, page: &PageContext) {
-        self.library.apply_page(
-            &LibraryEvent::BundleExported(event),
-            page.sequence,
+impl crate::domain::Library for LibraryAggregate {
+    fn replace_file(
+        &self,
+        cmd: &ReplaceFile,
+        ctx: &Context,
+    ) -> Result<ReplaceFileEmits<Self>, Failed<ReplaceFileRefuses>> {
+        self.decide_replace_file(cmd.clone(), ctx)
+            .map(|event| event.map_or_else(ReplaceFileEmits::none, Into::into))
+    }
+
+    fn create_directory(
+        &self,
+        cmd: &CreateDirectory,
+        ctx: &Context,
+    ) -> Result<CreateDirectoryEmits<Self>, Failed<CreateDirectoryRefuses>> {
+        self.decide_create_directory(cmd.clone(), ctx)
+            .map(|event| event.map_or_else(CreateDirectoryEmits::none, Into::into))
+    }
+
+    fn trash_path(
+        &self,
+        cmd: &TrashPath,
+        ctx: &Context,
+    ) -> Result<TrashPathEmits<Self>, Failed<TrashPathRefuses>> {
+        self.decide_trash_path(cmd.clone(), ctx)
+            .map(|event| event.map_or_else(TrashPathEmits::none, Into::into))
+    }
+
+    fn move_path(
+        &self,
+        cmd: &MovePath,
+        ctx: &Context,
+    ) -> Result<MovePathEmits<Self>, Failed<MovePathRefuses>> {
+        self.decide_move_path(cmd.clone(), ctx)
+            .map(|event| event.map_or_else(MovePathEmits::none, Into::into))
+    }
+
+    fn run_sequence(
+        &self,
+        cmd: &RunSequence,
+        ctx: &Context,
+    ) -> Result<RunSequenceEmits<Self>, Failed<RunSequenceRefuses>> {
+        self.decide_run_sequence(cmd.clone(), ctx)
+            .map(|event| event.map_or_else(RunSequenceEmits::none, Into::into))
+    }
+
+    fn purge_trash(
+        &self,
+        cmd: &PurgeTrash,
+        ctx: &Context,
+    ) -> Result<PurgeTrashEmits<Self>, Failed<PurgeTrashRefuses>> {
+        self.decide_purge_trash(cmd.clone(), ctx)
+            .map(|event| event.map_or_else(PurgeTrashEmits::none, Into::into))
+    }
+
+    fn record_tree_observed(
+        &self,
+        fact: &RecordTreeObserved,
+        ctx: &Context,
+    ) -> Result<RecordTreeObservedEmits, Bug> {
+        self.decide_record_tree_observed(fact.clone(), ctx)
+    }
+
+    fn record_tree_listed(
+        &self,
+        fact: &RecordTreeListed,
+        ctx: &Context,
+    ) -> Result<RecordTreeListedEmits, Bug> {
+        self.decide_record_tree_listed(fact.clone(), ctx)
+    }
+
+    fn record_step_done(
+        &self,
+        fact: &RecordStepDone,
+        ctx: &Context,
+    ) -> Result<RecordStepDoneEmits, Bug> {
+        self.decide_record_step_done(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordStepDoneEmits::none, Into::into))
+    }
+
+    fn record_tree_installed(
+        &self,
+        fact: &RecordTreeInstalled,
+        ctx: &Context,
+    ) -> Result<RecordTreeInstalledEmits, Bug> {
+        self.decide_record_tree_installed(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordTreeInstalledEmits::none, Into::into))
+    }
+
+    fn record_step_failed(
+        &self,
+        fact: &RecordStepFailed,
+        ctx: &Context,
+    ) -> Result<RecordStepFailedEmits, Bug> {
+        self.decide_record_step_failed(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordStepFailedEmits::none, Into::into))
+    }
+
+    fn record_bundle_exported(
+        &self,
+        fact: &RecordBundleExported,
+        ctx: &Context,
+    ) -> Result<RecordBundleExportedEmits, Bug> {
+        self.decide_record_bundle_exported(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordBundleExportedEmits::none, Into::into))
+    }
+
+    fn apply_bundle_exported(state: &mut Self, event: &BundleExported, page: &PageContext<'_>) {
+        state.library.apply_page(
+            &LibraryEvent::BundleExported(event.clone()),
+            page.sequence.sequence,
             page.meta,
         );
     }
 
     /// Never emitted since the git-free ruling (owner 2026-11-18); a 10b
     /// stream's is applied as nothing, so the stream still replays.
-    #[applies(HomeRepositoryMade)]
-    fn home_repository_was_made(&mut self, event: HomeRepositoryMade, page: &PageContext) {
-        self.library.apply_page(
-            &LibraryEvent::HomeRepositoryMade(event),
-            page.sequence,
+    fn apply_home_repository_made(
+        state: &mut Self,
+        event: &HomeRepositoryMade,
+        page: &PageContext<'_>,
+    ) {
+        state.library.apply_page(
+            &LibraryEvent::HomeRepositoryMade(event.clone()),
+            page.sequence.sequence,
             page.meta,
         );
     }
 
-    #[applies(TreeObserved)]
-    fn tree_observed(&mut self, event: TreeObserved, page: &PageContext) {
-        self.library
-            .apply_page(&LibraryEvent::TreeObserved(event), page.sequence, page.meta);
-    }
-
-    #[applies(ChangeIntended)]
-    fn change_intended(&mut self, event: ChangeIntended, page: &PageContext) {
-        self.library.apply_page(
-            &LibraryEvent::ChangeIntended(event),
-            page.sequence,
+    fn apply_tree_observed(state: &mut Self, event: &TreeObserved, page: &PageContext<'_>) {
+        state.library.apply_page(
+            &LibraryEvent::TreeObserved(event.clone()),
+            page.sequence.sequence,
             page.meta,
         );
     }
 
-    #[applies(StepApplied)]
-    fn step_applied(&mut self, event: StepApplied, page: &PageContext) {
-        self.library
-            .apply_page(&LibraryEvent::StepApplied(event), page.sequence, page.meta);
-    }
-
-    #[applies(ChangeFailed)]
-    fn change_failed(&mut self, event: ChangeFailed, page: &PageContext) {
-        self.library
-            .apply_page(&LibraryEvent::ChangeFailed(event), page.sequence, page.meta);
-    }
-
-    #[applies(TreeInstalled)]
-    fn tree_installed(&mut self, event: TreeInstalled, page: &PageContext) {
-        self.library.apply_page(
-            &LibraryEvent::TreeInstalled(event),
-            page.sequence,
+    fn apply_change_intended(state: &mut Self, event: &ChangeIntended, page: &PageContext<'_>) {
+        state.library.apply_page(
+            &LibraryEvent::ChangeIntended(event.clone()),
+            page.sequence.sequence,
             page.meta,
         );
     }
 
-    #[applies(IntentSuperseded)]
-    fn intent_superseded(&mut self, event: IntentSuperseded, page: &PageContext) {
-        self.library.apply_page(
-            &LibraryEvent::IntentSuperseded(event),
-            page.sequence,
+    fn apply_step_applied(state: &mut Self, event: &StepApplied, page: &PageContext<'_>) {
+        state.library.apply_page(
+            &LibraryEvent::StepApplied(event.clone()),
+            page.sequence.sequence,
             page.meta,
         );
+    }
+
+    fn apply_change_failed(state: &mut Self, event: &ChangeFailed, page: &PageContext<'_>) {
+        state.library.apply_page(
+            &LibraryEvent::ChangeFailed(event.clone()),
+            page.sequence.sequence,
+            page.meta,
+        );
+    }
+
+    fn apply_tree_installed(state: &mut Self, event: &TreeInstalled, page: &PageContext<'_>) {
+        state.library.apply_page(
+            &LibraryEvent::TreeInstalled(event.clone()),
+            page.sequence.sequence,
+            page.meta,
+        );
+    }
+
+    fn apply_intent_superseded(state: &mut Self, event: &IntentSuperseded, page: &PageContext<'_>) {
+        state.library.apply_page(
+            &LibraryEvent::IntentSuperseded(event.clone()),
+            page.sequence.sequence,
+            page.meta,
+        );
+    }
+
+    /// Snapshots the folded tree as its anchor, which holds every field of it
+    /// ([`Library::anchor`] and [`Library::from_anchor`] are each other's inverse).
+    fn snapshot(&self) -> Option<crate::domain::LibraryState> {
+        Some(self.library.anchor())
+    }
+
+    fn restore(&mut self, anchor: crate::domain::LibraryState) -> Result<(), Report> {
+        self.library = Library::from_anchor(anchor);
+        Ok(())
     }
 }
 

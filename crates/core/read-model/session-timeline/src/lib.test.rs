@@ -29,7 +29,7 @@ fn book<E: Into<Ev>>(domain: &str, n: u8, first: u64, events: Vec<(i64, E)>) -> 
     let pages: Vec<EventPage> = (first..)
         .zip(events)
         .map(|(sequence, (seconds, event))| EventPage {
-            sequence,
+            sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
             body: Some(event_page::Body::Event(event.into().to_any())),
             meta: Some(EventMeta {
                 recorded_at: Some(at(seconds)),
@@ -37,17 +37,18 @@ fn book<E: Into<Ev>>(domain: &str, n: u8, first: u64, events: Vec<(i64, E)>) -> 
             }),
         })
         .collect();
-    let next = pages.last().map_or(0, |page| page.sequence + 1);
+    let next = pages
+        .last()
+        .map_or(0, |page| page.sequence.map_or(0, |at| at.sequence) + 1);
     EventBook {
         cover: Some(Cover {
-            domain: domain.to_string(),
+            aggregate: domain.to_string(),
             root: Some(Uuid::from_bytes([n; 16])),
             edition: None,
         }),
         pages,
-        next_sequence: next,
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(next)),
         snapshot: None,
-        ..Default::default()
     }
 }
 
@@ -415,14 +416,13 @@ fn a_stream_purged_takes_its_session_out() {
     feed(&mut timeline, 0, vec![(100, minted())]);
     let gone = EventBook {
         cover: Some(Cover {
-            domain: SESSION_DOMAIN.to_string(),
+            aggregate: SESSION_DOMAIN.to_string(),
             root: Some(Uuid::from_bytes([1; 16])),
             edition: None,
         }),
         pages: vec![angzarr_embedded::angzarr_ports::tombstone::page(1)],
-        next_sequence: 2,
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(2)),
         snapshot: None,
-        ..Default::default()
     };
     timeline.project(&gone).unwrap();
     assert!(timeline.entries(&session_id(1)).is_empty());
@@ -776,7 +776,7 @@ fn test_a_lifecycle_that_is_not_an_exit_leaves_the_turn_in_flight() {
 #[test]
 fn test_the_port_folds_what_it_is_handed_and_reports_its_position() {
     use crate::SessionTimelines;
-    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
     use angzarr_embedded::testing::block_on_ready;
     use angzarr_embedded::ProjectorHandler;
     use held_projection::Behindness;
@@ -816,7 +816,7 @@ impl held_projection::Fill for Down {
 #[test]
 fn test_a_timeline_whose_gap_cannot_be_filled_says_it_is_behind() {
     use crate::SessionTimelines;
-    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
     use angzarr_embedded::testing::block_on_ready;
     use angzarr_embedded::ProjectorHandler;
     use held_projection::Behindness;

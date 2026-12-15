@@ -258,9 +258,7 @@ impl DaemonApi for Recorder {
         book: daemon_ports::CommandBook,
         _: Vec<String>,
     ) -> Result<Synced, Called> {
-        let Some(angzarr_embedded::v1::command_page::Body::Command(command)) =
-            book.page.and_then(|page| page.body)
-        else {
+        let Some(command) = book.page else {
             panic!("a command page")
         };
         let url = command.payload.expect("a payload").type_url;

@@ -41,7 +41,6 @@
 
 use std::collections::BTreeSet;
 
-use angzarr_embedded::v1::CommandBook;
 use angzarr_embedded::Timestamp;
 use daemon_board::{run_text, Board, TitleOwed};
 use sessions::{Delivery, SendMessage, SessionRef, SessionState};
@@ -63,24 +62,23 @@ pub const CHILD_ENGINE: &str = "claude-code";
 pub struct Sent {
     pub key: String,
     pub project_id: String,
-    pub book: CommandBook,
+    pub book: run_ports::Book,
 }
 
 impl Sent {
     /// The message this sends and the session (its id text) it is sent to,
     /// when it is a `SendMessage`: what the store holds once it is sent.
     pub fn message(&self) -> Option<(String, String)> {
-        use angzarr_embedded::v1::command_page::Body;
         use angzarr_embedded::Payload as _;
-        let Some(Body::Command(command)) = self.book.page.as_ref()?.body.as_ref() else {
+        let run_ports::Book::Command(book) = &self.book else {
             return None;
         };
         let sessions::SessionCommand::SendMessage(send) =
-            sessions::SessionCommand::from_any(command.payload.as_ref()?).ok()?
+            sessions::SessionCommand::from_any(book.page.as_ref()?.payload.as_ref()?).ok()?
         else {
             return None;
         };
-        let root = self.book.cover.as_ref()?.root.as_ref()?;
+        let root = book.cover.as_ref()?.root.as_ref()?;
         let session = uuid::Uuid::from_slice(&root.value).ok()?;
         Some((session.hyphenated().to_string(), send.message_id))
     }
@@ -89,7 +87,7 @@ impl Sent {
 impl<C: angzarr_embedded::markup::DomainMessage> From<Keyed<C>> for Sent {
     fn from(keyed: Keyed<C>) -> Sent {
         Sent {
-            book: keyed.book(),
+            book: keyed.book().into(),
             key: keyed.key,
             project_id: keyed.project_id,
         }
@@ -99,7 +97,7 @@ impl<C: angzarr_embedded::markup::DomainMessage> From<Keyed<C>> for Sent {
 impl<F: angzarr_embedded::markup::DomainMessage> From<KeyedFact<F>> for Sent {
     fn from(keyed: KeyedFact<F>) -> Sent {
         Sent {
-            book: keyed.book(),
+            book: keyed.book().into(),
             key: keyed.external_id,
             project_id: keyed.project_id,
         }

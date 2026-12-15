@@ -98,6 +98,11 @@ fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     all.extend(isolation_application::diagnostic_samples());
     all.extend(container_application::diagnostic_samples());
     all.extend(held_projection::diagnostic_samples());
+    all.extend(
+        ctxloom_policies::diagnostic_samples()
+            .into_iter()
+            .map(|bug| Box::new(bug) as Box<dyn coded_diagnostic::Diagnostic>),
+    );
     all.extend(worktree_git::diagnostic_samples());
     all.extend(library_api::diagnostic_samples());
     all.extend(library_station::diagnostic_samples());

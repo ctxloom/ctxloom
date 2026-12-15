@@ -1,24 +1,26 @@
 //! A trust through the kernel (`Harness`): granted on a matching etag,
 //! refused stale on another, once only; revoked once only.
 
+use angzarr_embedded::markup::TypedRefusal;
 use angzarr_embedded::testing::{Harness, Samples};
 use angzarr_embedded::v1::Cover;
-use angzarr_embedded::{Failure, Registry};
+use angzarr_embedded::{Answer, Handled, Payload, Registry};
 
 use crate::{
     trust_root, Actor, GrantTrust, RevokeTrust, TrustAggregate, TrustCommand, TrustEvent,
     TrustGranted, TrustRevoked, TRUST_DOMAIN,
 };
 
+/// The trust aggregate as the kernel runs it: its generated adapter.
+type Adapter = crate::adapters::Trust<TrustAggregate>;
+
 const NAME: &str = "projects/amber-quiet-heron/trust";
 
-fn trust() -> Harness<TrustAggregate> {
+fn trust() -> Harness<Adapter> {
     let mut registry = Registry::new();
-    registry
-        .aggregate::<TrustAggregate>(TrustAggregate::default)
-        .unwrap();
+    crate::register_trust(&mut registry, TrustAggregate::default).unwrap();
     let cover = Cover {
-        domain: TRUST_DOMAIN.to_string(),
+        aggregate: TRUST_DOMAIN.to_string(),
         root: Some(trust_root(NAME)),
         edition: None,
     };
@@ -50,19 +52,24 @@ fn revoke() -> RevokeTrust {
 }
 
 fn run(
-    harness: &mut Harness<TrustAggregate>,
+    harness: &mut Harness<Adapter>,
     command: impl Into<TrustCommand>,
 ) -> Result<Vec<TrustEvent>, String> {
-    match harness.when(command).result() {
-        Ok(events) => Ok(events),
-        Err(Failure::Rejected(rejected)) => {
-            let typed = rejected
-                .rejection::<angzarr_embedded::markup::TypedRefusal>()
-                .expect("a typed refusal");
-            let rejection = crate::TrustRejection::try_from(typed).expect("a trust refusal");
+    let before = harness.pages().len();
+    match harness.when(command).handled() {
+        Ok(Answer::Accepted(Handled::Applied(_))) => Ok(harness.pages()[before..]
+            .iter()
+            .map(|page| TrustEvent::from_any(event_any(page)).expect("an event of ours"))
+            .collect()),
+        Ok(Answer::Refused(rejected)) => {
+            let refusal = rejected
+                .refusal::<crate::PlanStale>()
+                .expect("a trust refusal");
+            let typed = TypedRefusal::of(&refusal);
+            let rejection = crate::TrustRejection::try_from(&typed).expect("a trust refusal");
             Err(coded_diagnostic::Diagnostic::code(&rejection).to_string())
         }
-        Err(other) => panic!("not a rejection: {other:?}"),
+        other => panic!("not a rejection: {other:?}"),
     }
 }
 
@@ -163,16 +170,13 @@ fn a_project_trusted_again_after_a_revoke_is_trusted() {
 /// produced.
 #[test]
 fn a_trust_restored_from_its_snapshot_is_the_trust_the_fold_made() {
-    use angzarr_embedded::markup::Snapshots;
     let mut harness = trust();
     run(&mut harness, grant("e-1", "e-1")).unwrap();
     let folded = harness.state();
     assert!(folded.state().trusted && folded.state().user == "alice");
-    let anchor = folded
-        .snapshot()
-        .expect("a granted trust offers a snapshot");
+    let anchor = crate::Trust::snapshot(&folded.0).expect("a granted trust offers a snapshot");
     let mut restored = TrustAggregate::default();
-    restored.restore(anchor).unwrap();
+    crate::Trust::restore(&mut restored, anchor).unwrap();
     assert_eq!(restored.state(), folded.state());
 }
 
@@ -180,13 +184,19 @@ fn a_trust_restored_from_its_snapshot_is_the_trust_the_fold_made() {
 /// actor.
 #[test]
 fn a_revoked_trust_restored_from_its_snapshot_is_still_revoked() {
-    use angzarr_embedded::markup::Snapshots;
     let mut harness = trust();
     run(&mut harness, grant("e-1", "e-1")).unwrap();
     run(&mut harness, revoke()).unwrap();
     let folded = harness.state();
     assert!(!folded.state().trusted);
     let mut restored = TrustAggregate::default();
-    restored.restore(folded.snapshot().unwrap()).unwrap();
+    crate::Trust::restore(&mut restored, crate::Trust::snapshot(&folded.0).unwrap()).unwrap();
     assert_eq!(restored.state(), folded.state());
+}
+
+fn event_any(page: &angzarr_embedded::v1::EventPage) -> &angzarr_embedded::Any {
+    match &page.body {
+        Some(angzarr_embedded::v1::event_page::Body::Event(event)) => event,
+        other => panic!("not a domain event: {other:?}"),
+    }
 }

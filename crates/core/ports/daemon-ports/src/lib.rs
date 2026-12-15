@@ -21,7 +21,7 @@
 use std::fmt;
 use std::future::Future;
 
-pub use angzarr_embedded::v1::{CommandBook, Projection};
+pub use angzarr_embedded::v1::{CommandBook, Projection, ReferenceBook};
 use coded_diagnostic::{code, Arg, Diagnostic, Report};
 use daemon_proto::v1;
 
@@ -196,16 +196,6 @@ pub trait DaemonApi: Send + Sync {
         async { Err(unserved("StopSession")) }
     }
 
-    /// `RenewLease`: a frontend says it is alive. As
-    /// [`DaemonApi::send_message`].
-    fn renew_lease(
-        &self,
-        request: v1::RenewLeaseRequest,
-    ) -> impl Future<Output = Result<v1::RenewLeaseResponse, Called>> + Send {
-        let _ = request;
-        async { Err(unserved("RenewLease")) }
-    }
-
     /// `AnswerApproval`: an ask answered. As [`DaemonApi::send_message`].
     fn answer_approval(
         &self,
@@ -372,6 +362,19 @@ pub trait DaemonApi: Send + Sync {
         async {
             Err(Called::Unimplemented {
                 method: HANDLE.to_string(),
+            })
+        }
+    }
+
+    /// The coordinator's `Record`: `book`, a fact of a domain, recorded
+    /// under the id its origin names (a fact is never refused); whether
+    /// this delivery recorded it. The default is a daemon that serves no
+    /// writes.
+    fn record(&self, book: ReferenceBook) -> impl Future<Output = Result<bool, Called>> + Send {
+        let _ = book;
+        async {
+            Err(Called::Unimplemented {
+                method: RECORD.to_string(),
             })
         }
     }
@@ -610,6 +613,10 @@ pub type NextTopEvent<'a> =
 pub const HANDLE: &str =
     "/io.angzarr.transport.distributed.v1.CommandHandlerCoordinatorService/Handle";
 
+/// The coordinator's `Record`, as a status names it.
+pub const RECORD: &str =
+    "/io.angzarr.transport.distributed.v1.CommandHandlerCoordinatorService/Record";
+
 /// The coordinator's `HandleSync`, as a status names it.
 pub const HANDLE_SYNC: &str =
     "/io.angzarr.transport.distributed.v1.CommandHandlerCoordinatorService/HandleSync";
@@ -631,7 +638,7 @@ impl Synced {
             .iter()
             .find(|projection| projection.projector == projector)
             .and_then(|projection| projection.projection.as_ref())
-            .and_then(|any| any.to_msg().ok())
+            .and_then(|any| <T as prost::Message>::decode(any.value.as_ref()).ok())
     }
 }
 

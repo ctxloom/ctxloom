@@ -8,7 +8,8 @@ use angzarr_proto_transport_distributed::v1::command_handler_coordinator_service
     CommandHandlerCoordinatorService, CommandHandlerCoordinatorServiceServer,
 };
 use angzarr_proto_transport_distributed::v1::{
-    CommandResult, CommandSyncResult, HandleSyncRequest,
+    command_result, command_sync_result, Accepted, AcceptedSync, CommandResult, CommandSyncResult,
+    HandleSyncRequest, RecordSyncRequest,
 };
 use daemon_ports::{Called, DaemonApi};
 use daemon_proto::service::ctxloom_server::{Ctxloom, CtxloomServer};
@@ -588,7 +589,7 @@ impl CommandHandlerCoordinatorService for Coordinator {
         let delivery = match request
             .into_inner()
             .cover
-            .map(|cover| cover.domain)
+            .map(|cover| cover.aggregate)
             .as_deref()
         {
             Some("again") => DeliveryOutcome::Duplicate,
@@ -598,8 +599,10 @@ impl CommandHandlerCoordinatorService for Coordinator {
             _ => return Err(Status::unimplemented("handle")),
         };
         Ok(Response::new(CommandResult {
-            delivery: delivery as i32,
-            ..CommandResult::default()
+            answer: Some(command_result::Answer::Accepted(Accepted {
+                events: None,
+                delivery: delivery as i32,
+            })),
         }))
     }
 
@@ -624,23 +627,32 @@ impl CommandHandlerCoordinatorService for Coordinator {
             _ => DeliveryOutcome::Applied,
         };
         Ok(Response::new(CommandSyncResult {
-            delivery: delivery as i32,
-            projections: projectors
-                .into_iter()
-                .map(|projector| angzarr_embedded::v1::Projection {
-                    projector,
-                    ..angzarr_embedded::v1::Projection::default()
-                })
-                .collect(),
-            ..CommandSyncResult::default()
+            answer: Some(command_sync_result::Answer::Accepted(AcceptedSync {
+                events: None,
+                delivery: delivery as i32,
+                projections: projectors
+                    .into_iter()
+                    .map(|projector| angzarr_embedded::v1::Projection {
+                        projector,
+                        ..angzarr_embedded::v1::Projection::default()
+                    })
+                    .collect(),
+            })),
         }))
     }
 
-    async fn deliver(
+    async fn record(
         &self,
-        _request: Request<angzarr_embedded::v1::ReactionDelivery>,
-    ) -> Result<Response<CommandResult>, Status> {
-        Err(Status::unimplemented("deliver"))
+        _request: Request<angzarr_embedded::v1::ReferenceBook>,
+    ) -> Result<Response<Accepted>, Status> {
+        Err(Status::unimplemented("record"))
+    }
+
+    async fn record_sync(
+        &self,
+        _request: Request<RecordSyncRequest>,
+    ) -> Result<Response<AcceptedSync>, Status> {
+        Err(Status::unimplemented("record_sync"))
     }
 }
 
@@ -731,7 +743,7 @@ async fn a_sharing_client_opens_one_channel_for_every_call() {
     assert!(client
         .handle(angzarr_embedded::v1::CommandBook {
             cover: Some(angzarr_embedded::v1::Cover {
-                domain: "offered".to_string(),
+                aggregate: "offered".to_string(),
                 ..Default::default()
             }),
             ..Default::default()
@@ -781,7 +793,7 @@ async fn every_call_offers_the_clients_packages_and_a_lifecycle_call_the_api_fam
     assert_eq!(trust.etag, OFFER, "a call of any other kind");
     let book = angzarr_embedded::v1::CommandBook {
         cover: Some(angzarr_embedded::v1::Cover {
-            domain: "offered".to_string(),
+            aggregate: "offered".to_string(),
             ..Default::default()
         }),
         ..Default::default()
@@ -1538,7 +1550,7 @@ async fn a_handle_says_applied_or_duplicate() {
     let client = DaemonClient::new(&found, WITHIN, offer());
     let book = |domain: &str| angzarr_embedded::v1::CommandBook {
         cover: Some(angzarr_embedded::v1::Cover {
-            domain: domain.to_string(),
+            aggregate: domain.to_string(),
             ..angzarr_embedded::v1::Cover::default()
         }),
         ..angzarr_embedded::v1::CommandBook::default()
@@ -1682,7 +1694,7 @@ const SESSION: &str = "projects/amber-quiet-heron/sessions/brisk-copper-moth";
 fn held_book(domain: &str) -> HeldCommand {
     let book = angzarr_embedded::v1::CommandBook {
         cover: Some(angzarr_embedded::v1::Cover {
-            domain: domain.to_string(),
+            aggregate: domain.to_string(),
             ..angzarr_embedded::v1::Cover::default()
         }),
         ..angzarr_embedded::v1::CommandBook::default()

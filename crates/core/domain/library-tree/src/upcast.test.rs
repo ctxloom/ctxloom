@@ -6,6 +6,7 @@
 //! field it no longer names); the PAYLOAD tests at the end are the rule's
 //! own, since an outbox, a stream or a dump reads bytes, not events.
 
+use angzarr_embedded::testing::block_on_ready;
 use angzarr_embedded::v1::{Cover, Uuid};
 use angzarr_embedded::{Registry, Stream};
 
@@ -16,9 +17,12 @@ const TREE: &str = "projects/p/checkouts/c/library";
 const PATH: &str = "content/bundles/v2/demo/mcp/docs.yaml";
 const SECRET: &str = "SECRET-HEADER-VALUE";
 
+/// The library aggregate as the kernel runs it: its generated adapter.
+type Adapter = crate::adapters::Library<LibraryAggregate>;
+
 fn cover() -> Cover {
     Cover {
-        domain: LIBRARY_DOMAIN.to_string(),
+        aggregate: LIBRARY_DOMAIN.to_string(),
         root: Some(Uuid::from_bytes([9; 16])),
         edition: None,
     }
@@ -27,8 +31,9 @@ fn cover() -> Cover {
 /// The registry of the domain as the daemon registers it.
 fn registry() -> Registry {
     let mut registry = Registry::new();
+    crate::register_library(&mut registry, LibraryAggregate::default).unwrap();
     registry
-        .aggregate_upcast::<LibraryAggregate>(LibraryAggregate::default, library_upcaster())
+        .upcast_with(LIBRARY_DOMAIN, library_upcaster())
         .unwrap();
     registry
 }
@@ -43,7 +48,7 @@ fn an_old_observation_that_carried_bytes_replays_as_the_ids_it_recorded() {
         "id-1",
         SECRET.as_bytes(),
     )];
-    let stream = Stream::<LibraryAggregate>::replay(cover(), &pages, &registry()).unwrap();
+    let stream = block_on_ready(Stream::<Adapter>::replay(cover(), &pages, &registry())).unwrap();
     let [envelope] = stream.events() else {
         panic!("one event: {:?}", stream.events().len())
     };
@@ -71,8 +76,9 @@ fn an_old_stream_folds_to_the_state_of_one_recorded_without_bytes() {
         SECRET.as_bytes(),
     )];
     let plain = [recorded_with_bytes(0, TREE, PATH, "id-1", b"")];
-    let from_old = Stream::<LibraryAggregate>::replay(cover(), &old, &registry()).unwrap();
-    let from_plain = Stream::<LibraryAggregate>::replay(cover(), &plain, &registry()).unwrap();
+    let from_old = block_on_ready(Stream::<Adapter>::replay(cover(), &old, &registry())).unwrap();
+    let from_plain =
+        block_on_ready(Stream::<Adapter>::replay(cover(), &plain, &registry())).unwrap();
     assert_eq!(from_old.state().state(), from_plain.state().state());
     assert_eq!(
         from_old.state().state().dirty.get(PATH).map(String::as_str),
@@ -91,7 +97,7 @@ fn the_secret_is_nowhere_in_what_a_reader_is_given() {
         "id-1",
         SECRET.as_bytes(),
     )];
-    let stream = Stream::<LibraryAggregate>::replay(cover(), &pages, &registry()).unwrap();
+    let stream = block_on_ready(Stream::<Adapter>::replay(cover(), &pages, &registry())).unwrap();
     assert!(
         !format!("{:?}", stream.events()).contains(SECRET),
         "the replayed event holds no bytes"
@@ -141,7 +147,11 @@ fn the_upcast_payload_holds_no_byte_of_the_file_or_its_sealed_secret() {
         !holds(&upcast.value, b"sealed"),
         "the sealed blob is in the upcast payload"
     );
-    assert_eq!(upcast.type_url, stored.type_url);
+    // The rule answers the current type, not the frozen one it took.
+    assert_eq!(
+        upcast.type_url,
+        <library_domain_proto::v1::TreeObserved as prost::Name>::type_url()
+    );
 }
 
 /// What the upcast payload names is what version 0 named, less the bytes.
@@ -165,7 +175,47 @@ fn the_upcast_payload_is_the_event_less_its_bytes() {
 /// An event with no bytes in it, as this build writes it, is handed on byte for byte.
 #[test]
 fn an_event_this_build_wrote_is_handed_on_unchanged() {
-    let stored = payload_of(&recorded_with_bytes(0, TREE, PATH, "id-1", b""));
+    let mut stored = payload_of(&recorded_with_bytes(0, TREE, PATH, "id-1", b""));
+    // As this build writes it: under the current type's name, which no rule takes.
+    stored.type_url = <library_domain_proto::v1::TreeObserved as prost::Name>::type_url();
     let upcast = library_upcaster().upcast_event(&stored).unwrap();
     assert_eq!(upcast, stored);
+}
+
+/// The domain's registry as the daemon builds it passes angzarr's check: no rule takes a type
+/// the aggregate holds as current, no two rules take one type, and every chain ends in
+/// current types.
+#[test]
+fn the_upcaster_passes_the_registry_check() {
+    let checked = registry().check();
+    assert!(checked.is_ok(), "{:?}", checked.err());
+}
+
+/// Registering a rule that takes a current type, the old same-type recast, is refused, naming the
+/// component and the type (decision 14.155: angzarr refuses an upcaster's problems when it is
+/// registered, where `Registry::check` found them before).
+#[test]
+fn registering_a_rule_taking_a_current_type_is_refused_naming_it() {
+    use angzarr_embedded::Misconfigured;
+    let mut registry = Registry::new();
+    crate::register_library(&mut registry, LibraryAggregate::default).unwrap();
+    let same_type = "ctxloom.library.v1.TreeObserved";
+    let refused = registry
+        .upcast_with(
+            LIBRARY_DOMAIN,
+            angzarr_embedded::Upcaster::new("library-upcaster", LIBRARY_DOMAIN).on_event(
+                same_type,
+                &[same_type],
+                |stored| Ok(stored.clone()),
+            ),
+        )
+        .map(drop)
+        .expect_err("a current type is taken");
+    assert_eq!(
+        refused,
+        Misconfigured::UpcastFromCurrentType {
+            component: "library".to_string(),
+            from_type: same_type.to_string(),
+        }
+    );
 }

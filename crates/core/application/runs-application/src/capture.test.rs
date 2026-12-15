@@ -8,9 +8,9 @@ use std::collections::{BTreeSet, VecDeque};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use angzarr_embedded::v1::{command_page, CommandBook, Uuid};
+use angzarr_embedded::v1::{ReferenceBook, Uuid};
 use angzarr_embedded::Payload;
-use run_ports::{Arrival, Delivery, Edge, FactSink};
+use run_ports::{Delivery, Edge, FactSink};
 use sha2::{Digest, Sha256};
 use surface_ports::{HookEvent, MessageDisplay, ToolCall, ToolStatus};
 
@@ -448,20 +448,20 @@ fn an_observation_is_a_fact_on_the_run_stream_keyed_by_its_id() {
     let observation = &observe(&turn_start("p1", "x"))[0];
     let book = observation.book(&session, &run_of(&session));
     let cover = book.cover.clone().unwrap();
-    assert_eq!(cover.domain, runs::RUN_DOMAIN);
+    assert_eq!(cover.aggregate, runs::RUN_DOMAIN);
     assert_eq!(cover.root, Some(run_of(&session)));
-    let Some(command_page::Body::Fact(fact)) = book.page.unwrap().body else {
+    let Some(fact) = book.page else {
         panic!("a fact body");
     };
     assert_eq!(
-        fact.origin.unwrap().external_id,
+        crate::fakes::origin_of(&fact).external_id.clone(),
         observation.external_id(&session)
     );
     assert_eq!(fact.payload.unwrap().type_url, observation.type_url());
     let flushed = Observation::OutboxFlushed(sessions::RecordOutboxFlushed::default());
     let own = flushed.book(&session, &run_of(&session)).cover.unwrap();
     assert_eq!(
-        (own.domain.as_str(), own.root),
+        (own.aggregate.as_str(), own.root),
         (sessions::SESSION_DOMAIN, Some(session)),
         "the session's own facts stay on its stream"
     );
@@ -474,7 +474,7 @@ fn an_observation_is_a_fact_on_the_run_stream_keyed_by_its_id() {
 #[derive(Default)]
 struct Sink {
     script: Mutex<VecDeque<Delivery>>,
-    got: Mutex<Vec<(CommandBook, Duration)>>,
+    got: Mutex<Vec<(ReferenceBook, Duration)>>,
 }
 
 impl Sink {
@@ -489,7 +489,7 @@ impl Sink {
 impl FactSink for &Sink {
     fn deliver(
         &self,
-        book: CommandBook,
+        book: ReferenceBook,
         _: Option<&daemon_proto::Packages>,
         within: Duration,
     ) -> Delivery {
@@ -507,9 +507,10 @@ fn external_ids(sink: &Sink) -> Vec<String> {
         .lock()
         .unwrap()
         .iter()
-        .map(|(book, _)| match &book.page.as_ref().unwrap().body {
-            Some(command_page::Body::Fact(f)) => f.origin.as_ref().unwrap().external_id.clone(),
-            other => panic!("not a fact: {other:?}"),
+        .map(|(book, _)| {
+            crate::fakes::origin_of(book.page.as_ref().unwrap())
+                .external_id
+                .clone()
         })
         .collect()
 }
@@ -608,7 +609,7 @@ fn a_refusal_of_one_fact_does_not_stop_the_others() {
         Delivery::Refused {
             detail: "not allowlisted".to_string(),
         },
-        Delivery::Parked,
+        Delivery::NoSuchSession,
     ]);
     let report = Capture::new(&sink).record((&uuid(S), &run_of(&uuid(S))), &three_calls(), BUDGET);
     assert_eq!(sink.got.lock().unwrap().len(), 3);
@@ -647,7 +648,7 @@ async fn delivered_to_the_kernel_the_observations_become_events_and_a_redelivery
         BUDGET,
     );
     Capture::new(&sink).record((&session, &run_of(&session)), &event, BUDGET);
-    let books: Vec<CommandBook> = sink
+    let books: Vec<ReferenceBook> = sink
         .got
         .lock()
         .unwrap()
@@ -657,11 +658,7 @@ async fn delivered_to_the_kernel_the_observations_become_events_and_a_redelivery
     assert_eq!(books.len(), 2);
 
     for book in &books {
-        let answered = world
-            .edge
-            .serve(book.clone(), Arrival::Loopback)
-            .await
-            .unwrap();
+        let answered = world.edge.record(book.clone()).await.unwrap();
         assert_eq!(Recorded::of(&answered), Some(Recorded::Applied));
     }
     let pages = world.edge.pages(&cover).await;
@@ -680,11 +677,7 @@ async fn delivered_to_the_kernel_the_observations_become_events_and_a_redelivery
 
     // The hook fires again (the engine retried): nothing more is written.
     for book in &books {
-        let answered = world
-            .edge
-            .serve(book.clone(), Arrival::Loopback)
-            .await
-            .unwrap();
+        let answered = world.edge.record(book.clone()).await.unwrap();
         assert_eq!(Recorded::of(&answered), Some(Recorded::Duplicate));
     }
     assert_eq!(world.edge.pages(&cover).await.len(), before + 2);
@@ -732,10 +725,7 @@ async fn a_gap_delivered_to_the_kernel_is_recorded_once() {
     for expected in [Recorded::Applied, Recorded::Duplicate] {
         let answered = world
             .edge
-            .serve(
-                gap.book(&session, &world.me.identity.run),
-                Arrival::Loopback,
-            )
+            .record(gap.book(&session, &world.me.identity.run))
             .await
             .unwrap();
         assert_eq!(Recorded::of(&answered), Some(expected));
@@ -784,14 +774,14 @@ fn a_capture_fact_applied_with_no_event_had_no_session() {
         incarnation: 1,
     })
     .book(&session, &run_of(&session));
-    let answered = |delivery, events: usize| angzarr_embedded::Answered {
+    let answered = |delivery, events: usize| angzarr_embedded::Answered::Accepted {
         delivery,
         events: Some(angzarr_embedded::v1::EventBook {
             pages: vec![angzarr_embedded::v1::EventPage::default(); events],
             ..angzarr_embedded::v1::EventBook::default()
         }),
     };
-    let nothing = angzarr_embedded::Answered {
+    let nothing = angzarr_embedded::Answered::Accepted {
         delivery: DeliveryOutcome::Applied,
         events: None,
     };
@@ -812,18 +802,23 @@ fn a_capture_fact_applied_with_no_event_had_no_session() {
         &fact,
         &answered(DeliveryOutcome::Duplicate, 0)
     ));
-    // A command, or a fact of no capture (a bind records nothing when it
-    // changes nothing), is never read so.
-    let command = crate::fakes::command_book(
+    // A fact of no capture (a bind records nothing when it changes nothing),
+    // is never read so.
+    let command = crate::fakes::fact_book(
         fact.cover.clone().unwrap(),
-        sessions::SetKept { kept: true },
+        runs::RecordRunExited {
+            code: 0,
+            signal: 0,
+            diagnosis: Default::default(),
+        },
+        "exit:fixture",
     );
     assert!(!no_such_session(
         &command,
         &answered(DeliveryOutcome::Applied, 0)
     ));
     let mut elsewhere = fact.clone();
-    elsewhere.cover.as_mut().unwrap().domain = "sessions".to_string();
+    elsewhere.cover.as_mut().unwrap().aggregate = "sessions".to_string();
     assert!(!no_such_session(
         &elsewhere,
         &answered(DeliveryOutcome::Applied, 0)

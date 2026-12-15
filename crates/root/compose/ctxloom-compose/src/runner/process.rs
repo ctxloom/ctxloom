@@ -134,9 +134,14 @@ pub fn run(
         .build()
         .map_err(|e| Unhosted::Undialed(e.to_string()))?;
     runtime.block_on(async move {
-        let channel = local_dial::pinned_channel(&args.endpoint, &cert, link::DIAL_TIMEOUT)
-            .await
-            .map_err(|e| Unhosted::Undialed(coded_diagnostic::Diagnostic::code(&e).to_string()))?;
+        let channel = local_dial::pinned_channel(
+            &args.endpoint,
+            &cert,
+            link::DIAL_TIMEOUT,
+            local_record::Keepalive::default(),
+        )
+        .await
+        .map_err(|e| Unhosted::Undialed(coded_diagnostic::Diagnostic::code(&e).to_string()))?;
         let attached = link::attach(channel.clone(), bootstrap.trim(), &args.session)
             .await
             .map_err(|unlinked| match unlinked {

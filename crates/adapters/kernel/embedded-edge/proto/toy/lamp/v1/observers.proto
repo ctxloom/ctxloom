@@ -1,0 +1,14 @@
+// A projector of the lamp's events that always fails, written by hand in the tests: this file is
+// its only declaration (angzarr R9). Compiled for its descriptor alone (the lamp's own code
+// generation never sees it; the event naming it is a reference there, skipped).
+syntax = "proto3";
+package toy.lamp.v1;
+import "io/angzarr/v1/options.proto";
+import "toy/lamp/v1/lamp.proto";
+
+message Broken {
+  option (io.angzarr.v1.component) = {
+    component_name: "broken"
+    projector: {}
+  };
+}

@@ -59,7 +59,7 @@ pub fn title_written(
     let written = KeyedFact {
         project_id: due.project_id.clone(),
         cover: angzarr_embedded::v1::Cover {
-            domain: RUN_DOMAIN.to_string(),
+            aggregate: RUN_DOMAIN.to_string(),
             root: Some(angzarr_embedded::v1::Uuid::from_bytes(*run.as_bytes())),
             edition: None,
         },

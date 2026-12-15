@@ -280,7 +280,7 @@ impl<E: run_ports::Edge + 'static> Api<E> {
         let book = sessions::agent_launch_book(child, launch).map_err(ApiError::failed)?;
         self.parts
             .edge
-            .handle(book)
+            .record(book)
             .await
             .map_err(ApiError::failed)?;
         Ok(())

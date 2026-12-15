@@ -1670,7 +1670,7 @@ async fn owed_unminted(edge: &TestEdge, session: &str) {
     ))
     .await
     .unwrap();
-    edge.handle(runs_application::lease_taken_book(
+    edge.record(runs_application::lease_taken_book(
         &runs::run_root(session, 1),
         crate::fakes::HOLDER,
         run_ports::LEASE_SECONDS,
@@ -1703,7 +1703,7 @@ async fn a_run_is_launchable_by_its_own_record_not_by_another_runs() {
 
 async fn queued(edge: &Arc<TestEdge>, message: &str) {
     let cover = angzarr_embedded::v1::Cover {
-        domain: runs::RUN_DOMAIN.to_string(),
+        aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(SESSION, 1)),
         edition: None,
     };

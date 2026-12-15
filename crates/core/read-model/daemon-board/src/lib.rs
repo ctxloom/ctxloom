@@ -22,12 +22,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use angzarr_embedded::angzarr_ports::tombstone;
+use angzarr_embedded::angzarr_router::cpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::angzarr_router::error::CodedError;
-use angzarr_embedded::angzarr_router::hpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::v1::{event_page, Cover, EventBook};
 use angzarr_embedded::Timestamp;
 use angzarr_embedded::{
-    Any, CatchUp, Domain, PageContext, Payload, PayloadError, ProjectorHandler,
+    Aggregate, Any, CatchUp, PageContext, Payload, PayloadError, ProjectorHandler,
 };
 use held_projection::{Fill, Held, Lock, Model};
 use runs::{RunEvent, RunState, TurnFailureClass, RUN_DOMAIN};
@@ -196,7 +196,7 @@ impl Admission {
 /// state does not keep (the launches it made, the clears it was asked).
 #[derive(Default)]
 struct SessionFold {
-    aggregate: SessionAggregate,
+    aggregate: sessions::adapters::Session<SessionAggregate>,
     /// The children it admitted, in the order admitted (its `ChildAdmitted`).
     admitted: Vec<Admission>,
     /// Its own launch, as its own stream recorded it.
@@ -277,7 +277,7 @@ impl Board {
     // One arm per event of the board's streams: its length is their count.
     #[allow(clippy::too_many_lines)]
     pub fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
-        let domain = book.cover.as_ref().map_or("", |c| c.domain.as_str());
+        let domain = book.cover.as_ref().map_or("", |c| c.aggregate.as_str());
         let root = root_text(book);
         if book.pages.is_empty() {
             return Ok(());
@@ -298,12 +298,16 @@ impl Board {
                     closed = false;
                     let at = PageContext {
                         cover: book.cover.as_ref(),
-                        sequence: page.sequence,
+                        sequence: page.sequence.unwrap_or_default(),
                         meta: page.meta.as_ref(),
                     };
                     let event = SessionEvent::from_any(event)?;
                     session.fold(&event);
-                    SessionAggregate::apply(&mut session.aggregate, &event, &at);
+                    <sessions::adapters::Session<SessionAggregate> as Aggregate>::apply(
+                        &mut session.aggregate,
+                        &event,
+                        &at,
+                    );
                 }
                 if !closed {
                     self.sessions.insert(root, session);
@@ -379,7 +383,7 @@ impl Board {
                     runs::apply(
                         &mut run.state,
                         &event,
-                        page.sequence,
+                        page.sequence.map_or(0, |at| at.sequence),
                         page.meta.as_ref().and_then(|meta| meta.recorded_at),
                     );
                 }
@@ -786,7 +790,7 @@ impl Model for Board {
     /// A session stream's state, as the session aggregate folds it; a run
     /// stream has no view here.
     fn view(&self, cover: &Cover) -> Option<Any> {
-        if cover.domain != SESSION_DOMAIN {
+        if cover.aggregate != SESSION_DOMAIN {
             return None;
         }
         let root = cover.root.as_ref()?;
@@ -875,6 +879,12 @@ fn confirmed_end(cause: &runs::EndCause) -> bool {
             | EndCause::IdleReaped
             | EndCause::Drained
     )
+}
+
+/// The read model's descriptor, generated from `proto/ctxloom/readmodels`: its name and the
+/// aggregates of the events that name it.
+pub fn descriptor() -> angzarr_embedded::v1::ComponentDescriptor {
+    held_projection::declared(<Board as Model>::NAME)
 }
 
 /// The domains the board folds.

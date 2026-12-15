@@ -3,38 +3,25 @@
 //! The rules raise a [`SchedulerRejection`]: a stable code, args and English,
 //! which the edge prints. On the wire a command refuses with a typed refusal
 //! MESSAGE of the protos (`proto/io/angzarr/scheduler/v1`), one per rejection,
-//! listed in the `refuses` of the commands that raise it. The `refuse!`
-//! macro turns the one into the other for a handler, and
-//! `TryFrom<&TypedRefusal>` turns it back for the application, keyed by the
-//! refusal's TYPE and by nothing else: the business status a refusal travels
-//! under is its message's `(refusal_status)` option, read here from the
-//! generated constant, and never decides what a person is told.
+//! listed in the `refuses` of the commands that raise it. A handler refuses with
+//! the message (`Failed::rejected`), and `TryFrom<&TypedRefusal>` turns it back
+//! for the application, keyed by the refusal's TYPE and by nothing else.
 
-use angzarr_embedded::markup::TypedRefusal;
+use angzarr_embedded::markup::{Failed, TypedRefusal};
 
-use crate::{AlarmIdEmpty, SchedulerRejection, TargetMismatch};
+use crate::{AlarmIdEmpty, ArmAlarmRefuses, SchedulerRejection, TargetMismatch};
 
-/// What a command handler fails with for `rejection`: the typed refusal
-/// message of the variant, one of the command's `refuses(..)` choice
-/// `$choice` (its `From` each listed message), under the status the message
-/// declares. A rejection the command lists no message for is a bug of the
-/// handler, not a refusal.
-macro_rules! refuse {
-    ($rejection:ident, $value:expr, $choice:ty, [$($variant:ident $({$($field:ident),*})? => $message:ident),* $(,)?]) => {
-        match $value {
-            $(
-                $rejection::$variant $({$($field),*})? => ::angzarr_embedded::markup::Failed::Rejected {
-                    rejection: <$choice>::from($crate::$message { $($($field),*)? }),
-                    status: <$crate::$message as $crate::Refusal>::REFUSAL_STATUS,
-                },
-            )*
-            #[allow(unreachable_patterns)]
-            other => ::angzarr_embedded::markup::Failed::bug(&other),
+/// What an arming fails with for `rejection`: the typed refusal message of the variant, one of
+/// the command's `refuses` choices. Its gRPC status is its message's declared one, read by
+/// type (`Refusal::REFUSAL_STATUS`).
+pub(crate) fn refused(rejection: SchedulerRejection) -> Failed<ArmAlarmRefuses> {
+    match rejection {
+        SchedulerRejection::AlarmIdEmpty => Failed::rejected(AlarmIdEmpty {}),
+        SchedulerRejection::TargetMismatch { stream, target } => {
+            Failed::rejected(TargetMismatch { stream, target })
         }
-    };
+    }
 }
-
-pub(crate) use refuse;
 
 /// A typed refusal that is none of this domain's (no message of the person
 /// reaches: the caller reports the refusal as the runtime made it).

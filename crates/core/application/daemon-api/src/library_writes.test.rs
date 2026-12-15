@@ -145,11 +145,7 @@ async fn test_an_export_made_before_is_answered_from_its_record() {
     };
     let tree = TreeName::home("brisk-copper-moth").unwrap();
     observations
-        .send(library_station::writes::step_book(
-            &tree,
-            &fact,
-            "export:r-1",
-        ))
+        .send(library_station::writes::step_book(&tree, &fact, "export:r-1").into())
         .await
         .expect("recorded");
     let retried = answered_before::<()>(
@@ -235,11 +231,7 @@ async fn test_a_retry_of_a_superseded_write_is_refused_stale() {
         }
     };
     observations
-        .send(library_station::writes::step_book(
-            &tree,
-            &sight(true, "", vec![]),
-            "obs-0",
-        ))
+        .send(library_station::writes::step_book(&tree, &sight(true, "", vec![]), "obs-0").into())
         .await
         .expect("baselined");
     let edit = library_tree::Change {
@@ -250,11 +242,10 @@ async fn test_a_retry_of_a_superseded_write_is_refused_stale() {
         from_path: String::new(),
     };
     observations
-        .send(library_station::writes::step_book(
-            &tree,
-            &sight(false, "obs-0", vec![edit]),
-            "obs-1",
-        ))
+        .send(
+            library_station::writes::step_book(&tree, &sight(false, "obs-0", vec![edit]), "obs-1")
+                .into(),
+        )
         .await
         .expect("edited");
     let mut said = Vec::new();
@@ -907,7 +898,7 @@ async fn applied(w: &super::harness::Writing, request: &str) -> Vec<library_tree
     let (observations, _) = w.api.observing.as_ref().unwrap();
     let root = observations.known(request).expect("the intent").root;
     let cover = Cover {
-        domain: library_tree::LIBRARY_DOMAIN.to_string(),
+        aggregate: library_tree::LIBRARY_DOMAIN.to_string(),
         root: Some(angzarr_embedded::v1::Uuid::from_bytes(
             root.try_into().expect("a uuid"),
         )),

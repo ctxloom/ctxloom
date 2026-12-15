@@ -35,6 +35,7 @@ syntax = "proto3";
 // Through angzarr's coordinator: `HandleSync`, projector `trust-index`.
 package ctxloom.trust.v1;
 
+import "ctxloom/options/v1/options.proto";
 import "io/angzarr/v1/options.proto";
 
 // Who acted.
@@ -46,7 +47,7 @@ message Actor {
 message TrustState {
   option (io.angzarr.v1.component) = {
     component_name: "trust"
-    aggregate: {domain: "trust"}
+    aggregate: {aggregate: "trust"}
   };
 
   // `projects/{harp}/trust`; the stream root is the UUIDv5 of the name in
@@ -100,6 +101,7 @@ message RevokeTrust {
 
 message TrustGranted {
   option (io.angzarr.v1.event) = {component: "ctxloom.trust.v1.TrustState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.TrustIndex"};
 
   string name = 1;
   string project_id = 2;
@@ -108,6 +110,7 @@ message TrustGranted {
 
 message TrustRevoked {
   option (io.angzarr.v1.event) = {component: "ctxloom.trust.v1.TrustState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.TrustIndex"};
 
   string name = 1;
   string project_id = 2;
@@ -120,7 +123,7 @@ message TrustRevoked {
 
 // What the preview showed has changed: preview it again (`trust-plan-stale`).
 message PlanStale {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string seen = 1;
   string now = 2;

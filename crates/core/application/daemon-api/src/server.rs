@@ -384,11 +384,6 @@ pub trait Calls: Send + Sync {
         let _ = request;
         Box::pin(async { Err(not_served("StopSession")) })
     }
-    /// `RenewLease`; as `SendMessage`.
-    fn renew_lease(&self, request: v1::RenewLeaseRequest) -> Answer<'_, v1::RenewLeaseResponse> {
-        let _ = request;
-        Box::pin(async { Err(not_served("RenewLease")) })
-    }
     /// `AnswerApproval`; as `SendMessage`.
     fn answer_approval(
         &self,
@@ -924,10 +919,6 @@ impl<E: Edge + 'static> Calls for Api<E> {
 
     fn stop_session(&self, request: v1::StopSessionRequest) -> Answer<'_, v1::StopSessionResponse> {
         Box::pin(Api::stop_session(self, request))
-    }
-
-    fn renew_lease(&self, request: v1::RenewLeaseRequest) -> Answer<'_, v1::RenewLeaseResponse> {
-        Box::pin(Api::renew_lease(self, request))
     }
 
     fn answer_approval(
@@ -1475,8 +1466,9 @@ pub struct Api<E> {
     /// The sessions watched for the terminal wake, shared with the daemon's
     /// loop; none, `WatchSession` fails and no session is wakeable.
     pub(crate) watches: Option<Arc<daemon_application::WatchPace>>,
-    /// Which frontends are alive, shared with the daemon's loop, which ends
-    /// the run of one that went silent; none, `RenewLease` fails.
+    /// Which holders are alive, shared with the daemon's loop, which ends the
+    /// run of one whose stream has been gone for its lease's time; none, a
+    /// watch keeps nothing alive.
     pub(crate) liveness: Option<Arc<daemon_application::Liveness>>,
     /// What the tasks it detaches (a watch's closing write) are registered
     /// with, so the daemon's exit waits for them before it closes the store.
@@ -2026,7 +2018,7 @@ impl<E: Edge + 'static> Api<E> {
             return Ok(id.to_string());
         };
         let cover = Cover {
-            domain: PROJECT_NAMES_DOMAIN.to_string(),
+            aggregate: PROJECT_NAMES_DOMAIN.to_string(),
             root: Some(name.root()),
             edition: None,
         };
@@ -2085,7 +2077,7 @@ impl<E: Edge + 'static> Api<E> {
                 project_id: id.to_string(),
             };
             let cover = Cover {
-                domain: PROJECT_NAMES_DOMAIN.to_string(),
+                aggregate: PROJECT_NAMES_DOMAIN.to_string(),
                 root: Some(name.root()),
                 edition: None,
             };
@@ -2109,10 +2101,12 @@ impl<E: Edge + 'static> Api<E> {
 
     /// Send `book` through the core: a refusal is the domain's, as it
     /// refused.
-    async fn send(&self, book: angzarr_embedded::v1::CommandBook) -> Result<(), ApiError> {
-        match self.parts.edge.handle(book).await {
+    async fn send(&self, book: impl Into<run_ports::Book>) -> Result<(), ApiError> {
+        match self.parts.edge.send(book.into()).await {
             Ok(_) => Ok(()),
-            Err(Failure::Rejected(rejected)) => Err(ApiRefusal::rejected(&rejected).into()),
+            Err(Failure::Rejected(rejected)) => {
+                Err(ApiRefusal::rejected(&rejected, crate::refusal_status::of(&rejected)).into())
+            }
             Err(other) => Err(ApiError::failed(other)),
         }
     }
@@ -2384,7 +2378,7 @@ pub(crate) fn probe_state(
 /// A project's own stream, rooted on its id (S54).
 fn project_cover(project_id: &str) -> Cover {
     Cover {
-        domain: PROJECTS_DOMAIN.to_string(),
+        aggregate: PROJECTS_DOMAIN.to_string(),
         root: Some(project_id_root(project_id)),
         edition: None,
     }

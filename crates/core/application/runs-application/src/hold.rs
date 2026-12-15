@@ -29,13 +29,13 @@
 //! daemon has (DUPLICATE) is settled; one it refused is set aside with its
 //! refusal said, as a refused fact is.
 //!
-//! A final answer (`Refused`, `Parked`) is never held: a retry would be
+//! A final answer (`Refused`) is never held: a retry would be
 //! answered the same. A held record the daemon is not up to date for (a
 //! downgrade) is kept and passed over, so it blocks nothing after it; a gap
 //! record is delivered as the gap fact in its place (`RecordCaptureGap`,
 //! H3), so the session's record says what is missing; a record that is not
 //! a fact of this session (its external id is not its book's, or its book is
-//! another stream's), and one the daemon finally refused or parked, goes to
+//! another stream's), and one the daemon finally refused, goes to
 //! the hold's set-aside part (never a silent drop, H3) and is said. The hook's time is the
 //! [`HookClock`]'s: the core reads no clock. Nothing here fails: whatever
 //! went wrong is a [`Kept`] in the [`HoldReport`], for the hook to say.
@@ -46,7 +46,7 @@
 
 use std::time::Duration;
 
-use angzarr_embedded::v1::{command_page, CommandBook, Uuid};
+use angzarr_embedded::v1::{ReferenceBook, Uuid};
 use daemon_proto::google::protobuf::Timestamp;
 use daemon_proto::Packages;
 use run_ports::{
@@ -134,15 +134,12 @@ pub struct Kept {
 
 impl Kept {
     /// Whether a flush set it aside (H3: no silent drop): the daemon
-    /// finally refused or parked it, or it is no fact of its hold's session.
+    /// finally refused it, or it is no fact of its hold's session.
     pub fn set_aside(&self) -> bool {
         matches!(
             self.outcome,
             Outcome::Delivered(
-                Delivery::Refused { .. }
-                    | Delivery::Unaccepted { .. }
-                    | Delivery::Parked
-                    | Delivery::NoSuchSession
+                Delivery::Refused { .. } | Delivery::Unaccepted { .. } | Delivery::NoSuchSession
             ) | Outcome::NotHeld(NotHeld::Foreign)
         )
     }
@@ -184,7 +181,7 @@ impl HoldReport {
 #[derive(Clone, Debug, PartialEq)]
 pub struct RunReport {
     pub external_id: String,
-    pub book: CommandBook,
+    pub book: ReferenceBook,
     pub incarnation: u32,
 }
 
@@ -192,7 +189,7 @@ pub struct RunReport {
 /// session's own stream) or a frontend's report (its run's).
 struct Item {
     external_id: String,
-    book: CommandBook,
+    book: ReferenceBook,
     incarnation: u32,
 }
 
@@ -482,7 +479,7 @@ pub struct SessionFlush {
 
 impl SessionFlush {
     /// The records it set aside, in held order: those the daemon finally
-    /// refused or parked, and those that are no fact of the hold's session.
+    /// refused, and those that are no fact of the hold's session.
     pub fn set_aside(&self) -> Vec<&Kept> {
         self.flushed
             .iter()
@@ -765,12 +762,11 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
                     stopped = Some(Left::Unsettled(delivery));
                     break;
                 }
-                // A final answer that is no record (refused, parked) is set
+                // A final answer that is no record (refused) is set
                 // aside, never retried and never dropped (H3).
                 fates[i] = match delivery {
                     Delivery::Refused { .. }
                     | Delivery::Unaccepted { .. }
-                    | Delivery::Parked
                     | Delivery::NoSuchSession => Fate::SetAside,
                     _ => Fate::Cut,
                 };
@@ -809,7 +805,7 @@ struct Pending {
     external_id: String,
     held_at: Option<Timestamp>,
     /// None: a record that is no fact of the session's stream.
-    book: Option<CommandBook>,
+    book: Option<ReferenceBook>,
     /// A keyed command, delivered through the command sink; none for a fact.
     command: Option<HeldCommand>,
     /// The offer a held fact was written under, which its delivery presents.
@@ -951,7 +947,7 @@ fn root_of(session: &Uuid) -> Option<uuid::Uuid> {
 /// an incarnation, of the run stream of that incarnation of the session: a
 /// frontend's report) whose origin is the external id it was held by; none
 /// otherwise.
-fn own_book(fact: &HeldFact, session: &Uuid) -> Option<CommandBook> {
+fn own_book(fact: &HeldFact, session: &Uuid) -> Option<ReferenceBook> {
     let book = fact.decode_book().ok()?;
     let cover = book.cover.as_ref()?;
     let (domain, root) = match fact.incarnation {
@@ -961,13 +957,15 @@ fn own_book(fact: &HeldFact, session: &Uuid) -> Option<CommandBook> {
             (runs::RUN_DOMAIN, runs::run_root(&text, incarnation))
         }
     };
-    if cover.domain != domain || cover.root.as_ref() != Some(&root) {
+    if cover.aggregate != domain || cover.root.as_ref() != Some(&root) {
         return None;
     }
-    let Some(command_page::Body::Fact(body)) = book.page.as_ref()?.body.as_ref() else {
+    let Some(angzarr_embedded::v1::fact_page::Provenance::External(origin)) =
+        book.page.as_ref()?.provenance.as_ref()
+    else {
         return None;
     };
-    (body.origin.as_ref()?.external_id == fact.external_id).then_some(book)
+    (origin.external_id == fact.external_id).then_some(book)
 }
 
 #[cfg(test)]

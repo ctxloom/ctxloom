@@ -21,6 +21,7 @@ syntax = "proto3";
 // CLI by their name, `projects/{project}/approvals/{ask}`.
 package ctxloom.approvals.v1;
 
+import "ctxloom/options/v1/options.proto";
 import "io/angzarr/v1/options.proto";
 
 // What an option does, in engine-neutral words. claude's four are
@@ -71,7 +72,7 @@ enum ApprovalStatus {
 message ApprovalNameState {
   option (io.angzarr.v1.component) = {
     component_name: "approval-name"
-    aggregate: {domain: "approval-names"}
+    aggregate: {aggregate: "approval-names"}
   };
 
   string project_id = 1;
@@ -106,7 +107,7 @@ message ApprovalNameClaimed {
 // Another ask holds the name (`approvals-name-taken`): the daemon mints
 // another.
 message ApprovalNameTaken {
-  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_ALREADY_EXISTS;
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_ALREADY_EXISTS;
 
   string ask_id = 1;
 }

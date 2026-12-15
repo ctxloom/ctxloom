@@ -821,7 +821,7 @@ pub fn left_by(
 /// The cover of `tree`'s stream.
 fn cover_of(tree: &library_tree::TreeName) -> angzarr_embedded::v1::Cover {
     angzarr_embedded::v1::Cover {
-        domain: library_tree::LIBRARY_DOMAIN.to_string(),
+        aggregate: library_tree::LIBRARY_DOMAIN.to_string(),
         root: Some(tree.root()),
         edition: None,
     }
@@ -835,7 +835,8 @@ pub fn command_book(
     intended: &Intended,
     request_id: [u8; 16],
 ) -> angzarr_embedded::v1::CommandBook {
-    use angzarr_embedded::v1::{command_page, Command, CommandPage, Uuid};
+    use angzarr_embedded::v1::Uuid;
+    use angzarr_embedded::CommandBookExt;
     let payload = match intended {
         Intended::Replace(command) => command.clone().to_wire_any(),
         Intended::Create(command) => command.clone().to_wire_any(),
@@ -843,17 +844,8 @@ pub fn command_book(
         Intended::Move(command) => command.clone().to_wire_any(),
         Intended::Sequence(command) => command.clone().to_wire_any(),
     };
-    angzarr_embedded::v1::CommandBook {
-        cover: Some(cover_of(tree)),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Command(Command {
-                payload: Some(payload),
-                handling: None,
-            })),
-            command_id: Some(Uuid::from_bytes(request_id)),
-            ..CommandPage::default()
-        }),
-    }
+    angzarr_embedded::v1::CommandBook::command(cover_of(tree), payload)
+        .with_id(Uuid::from_bytes(request_id))
 }
 
 /// The book that sends the purge `purge` of a kept trash slot to `tree`'s
@@ -864,18 +856,10 @@ pub fn purge_book(
     purge: library_tree::PurgeTrash,
     id: [u8; 16],
 ) -> angzarr_embedded::v1::CommandBook {
-    use angzarr_embedded::v1::{command_page, Command, CommandPage, Uuid};
-    angzarr_embedded::v1::CommandBook {
-        cover: Some(cover_of(tree)),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Command(Command {
-                payload: Some(purge.to_wire_any()),
-                handling: None,
-            })),
-            command_id: Some(Uuid::from_bytes(id)),
-            ..CommandPage::default()
-        }),
-    }
+    use angzarr_embedded::v1::Uuid;
+    use angzarr_embedded::CommandBookExt;
+    angzarr_embedded::v1::CommandBook::command(cover_of(tree), purge.to_wire_any())
+        .with_id(Uuid::from_bytes(id))
 }
 
 /// A command as the `Any` its book carries.
@@ -896,24 +880,17 @@ pub fn step_book<M: angzarr_embedded::markup::DomainMessage>(
     tree: &library_tree::TreeName,
     fact: &M,
     key: &str,
-) -> angzarr_embedded::v1::CommandBook {
-    use angzarr_embedded::v1::{command_page, CommandPage, Fact, FactOrigin};
-    angzarr_embedded::v1::CommandBook {
-        cover: Some(cover_of(tree)),
-        page: Some(CommandPage {
-            body: Some(command_page::Body::Fact(Fact {
-                payload: Some(
-                    angzarr_embedded::Any::from_msg(&fact.to_wire())
-                        .expect("a step's fact encodes"),
-                ),
-                origin: Some(FactOrigin {
-                    external_id: key.to_string(),
-                    description: "a library write's step".to_string(),
-                }),
-            })),
-            ..CommandPage::default()
-        }),
-    }
+) -> angzarr_embedded::v1::ReferenceBook {
+    use angzarr_embedded::v1::FactOrigin;
+    use angzarr_embedded::ReferenceBookExt;
+    angzarr_embedded::v1::ReferenceBook::fact(
+        cover_of(tree),
+        angzarr_embedded::Any::from_msg(&fact.to_wire()).expect("a step's fact encodes"),
+        FactOrigin {
+            external_id: key.to_string(),
+            description: "a library write's step".to_string(),
+        },
+    )
 }
 
 #[cfg(test)]

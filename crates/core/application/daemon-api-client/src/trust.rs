@@ -85,7 +85,7 @@ impl<D: Daemons> Caller<D> {
         key: &str,
     ) -> Result<Trusted, Called> {
         let cover = angzarr_embedded::v1::Cover {
-            domain: TRUST_DOMAIN.to_string(),
+            aggregate: TRUST_DOMAIN.to_string(),
             root: Some(self.trust_name().root()),
             edition: None,
         };

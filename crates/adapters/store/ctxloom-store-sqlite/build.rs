@@ -7,11 +7,13 @@
 const PROTOS: &[&str] = &[
     "ctxloom/type/v1/type.proto",
     "ctxloom/approvals/v1/approvals.proto",
+    "ctxloom/library/v0/library.proto",
     "ctxloom/library/v1/library.proto",
     "ctxloom/projects/v1/projects.proto",
     "ctxloom/runs/v1/runs.proto",
     "ctxloom/runs/v1/capture.proto",
     "ctxloom/runs/v1/distill_runs.proto",
+    "ctxloom/sessions/v0/sessions.proto",
     "ctxloom/sessions/v1/sessions.proto",
     "ctxloom/sessions/v1/capture.proto",
     "ctxloom/sessions/v1/daemon.proto",
@@ -23,19 +25,12 @@ const PROTOS: &[&str] = &[
     "ctxloom/tree_viewers/v1/tree_viewers.proto",
     "ctxloom/trust/v1/trust.proto",
     "io/angzarr/scheduler/v1/scheduler.proto",
-    // The names an old store holds that no current proto names.
-    "history/sessions_package.proto",
 ];
 
 fn main() -> Result<(), angzarr_build::BuildError> {
     println!("cargo:rerun-if-changed=../../../../proto");
-    println!("cargo:rerun-if-changed=history-proto");
-    // `history-proto` is this crate's own directory, outside the API's buf module: the names an
-    // old store holds, compiled here alone.
-    let includes = angzarr_build::Includes::vendored(
-        &["../../../../proto", "history-proto"],
-        "../../../../proto/third_party",
-    );
+    let includes =
+        angzarr_build::Includes::vendored(&["../../../../proto"], "../../../../proto/third_party");
     // protoc's whole set (imports included) lands in `OUT_DIR/angzarr.descriptors`.
     angzarr_build::descriptors(PROTOS, &includes, &[])
 }

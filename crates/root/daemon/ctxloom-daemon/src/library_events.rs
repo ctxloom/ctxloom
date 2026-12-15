@@ -119,7 +119,7 @@ pub(crate) fn event_row(page: &EventPage, show: Option<&dyn Showing>) -> Option<
         return None;
     };
     let kind = any.type_url.rsplit('.').next().unwrap_or_default();
-    let mut row = json!({"type": kind, "sequence": page.sequence});
+    let mut row = json!({"type": kind, "sequence": page.sequence.map(|at| at.sequence)});
     match LibraryEvent::from_any(any) {
         Ok(LibraryEvent::TreeObserved(observed)) => {
             let (before, after) = observed
@@ -307,13 +307,13 @@ impl Harness<'_> {
             .build()
             .map_err(read_error)?;
         runtime.block_on(async {
-            let stores = ctxloom_store_sqlite::Stores::new(self.fs(), self.home().to_path_buf());
+            let stores = crate::carry::stores(self.fs(), self.home());
             let Some(store) = stores.open_existing().await.map_err(read_error)? else {
                 return Ok(document(tree.as_ref(), &[]));
             };
             let read = async {
                 let cover = Cover {
-                    domain: LIBRARY_DOMAIN.to_string(),
+                    aggregate: LIBRARY_DOMAIN.to_string(),
                     root: Some(name.root()),
                     edition: None,
                 };

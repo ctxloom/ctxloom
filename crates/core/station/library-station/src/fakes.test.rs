@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use angzarr_embedded::v1::CommandBook;
 use angzarr_embedded::{Answered, Failure, Rejected};
 use library_tree::TreeName;
 
@@ -103,7 +102,7 @@ impl Lock {
 pub(crate) struct Record {
     /// The intent a retry finds recorded, if any.
     pub(crate) known: Option<library_checkout::Known>,
-    pub(crate) sent: Mutex<Vec<CommandBook>>,
+    pub(crate) sent: Mutex<Vec<run_ports::Book>>,
     /// What happened, in order, when a test asks the record to say so.
     pub(crate) events: Option<std::sync::Arc<Mutex<Vec<String>>>>,
 }
@@ -119,12 +118,15 @@ impl Record {
 }
 
 impl Recording for Record {
-    async fn send(&self, book: CommandBook) -> Result<Answered, Failure<Rejected>> {
+    async fn send(&self, book: run_ports::Book) -> Result<Answered, Failure<Rejected>> {
         if let Some(events) = &self.events {
             events.lock().unwrap().push("send".to_string());
         }
         self.sent.lock().unwrap().push(book);
-        Ok(Answered::default())
+        Ok(Answered::Accepted {
+            events: None,
+            delivery: angzarr_embedded::v1::DeliveryOutcome::Applied,
+        })
     }
 
     fn known(&self, _: &str) -> Option<library_checkout::Known> {

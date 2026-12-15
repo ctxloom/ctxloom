@@ -28,7 +28,6 @@ use super::places::ProjectScratches;
 use angzarr_embedded::angzarr_ports::CommitNotify;
 use angzarr_embedded::angzarr_store_sqlite::SqliteStore;
 use credentials::OsTokenSource;
-use ctxloom_store_sqlite::Stores;
 use daemon_application::{
     ChildHomes, ChildPlans, Daemon, Ears, Folds, OneShots, Place as Told, Ports,
 };
@@ -331,7 +330,7 @@ async fn opened_for_this_build(
     (files, stamp): (&DaemonFiles, &str),
     say: &Say,
 ) -> Result<SqliteStore, String> {
-    let store = Stores::new(Arc::clone(fs), home.to_path_buf())
+    let store = crate::carry::stores(Arc::clone(fs), home)
         .open()
         .await
         .map_err(|e| coded_diagnostic::Diagnostic::code(&e).to_string())?;
@@ -354,7 +353,7 @@ async fn opened_for_this_build(
 
 /// How long the daemon waits, once its store is closed, for the last
 /// connection to the file to close and take the log away
-/// ([`Stores::at_rest`]); it ends the moment the log is gone.
+/// ([`ctxloom_store_sqlite::Stores::at_rest`]); it ends the moment the log is gone.
 const STORE_REST: Duration = Duration::from_secs(5);
 
 /// What the close of the store came to, said; and once it closed, the
@@ -368,7 +367,7 @@ async fn store_closed(
 ) {
     match closed {
         Ok(()) => {
-            let stores = Stores::new(Arc::clone(fs), home.to_path_buf());
+            let stores = crate::carry::stores(Arc::clone(fs), home);
             if !stores.at_rest(STORE_REST) {
                 said(say, "the store's write-ahead log was left behind");
                 said(
@@ -1079,9 +1078,10 @@ async fn start(
     // The sessions their ctxloom MCP server watches (the terminal wake):
     // the API's `WatchSession` watches, the loop publishes each round.
     let watches = daemon_application::WatchPace::new(daemon_application::KEEPALIVE);
-    // Which frontends are alive: their renewals reach it over the API and
-    // the loop ends the run of one that went silent. It is the loop's own
-    // state, kept in memory and never recorded.
+    // Which holders are alive: the streams they hold open (a frontend's
+    // `WatchRun`, a runner's `Attach`) keep it, and the loop ends the run of
+    // one whose stream has been gone for its lease's time. It is the loop's
+    // own state, kept in memory and never recorded.
     let clock = Arc::new(ProcessClock::new(files));
     let liveness = Arc::new(daemon_application::Liveness::new(clock));
     let api = daemon_api::Api::new(daemon_api::Parts {
@@ -1103,7 +1103,7 @@ async fn start(
     .delivering(Arc::new(EngineDeliveries::of(&engines)))
     .watching(watches)
     .holding(holders.clone())
-    .renewing(Arc::clone(&liveness))
+    .tracking(Arc::clone(&liveness))
     // Each older session's MCP server it admits, said in its log.
     .logging(Arc::new(DaemonSays(Arc::clone(say))))
     .running_containers(super::container_work::workers(home, temp, env))
@@ -1127,7 +1127,7 @@ async fn start(
         (&engines, terminals, kept, sealing),
     );
     let distilling = hosted_distilling.write_through(&calls, say);
-    let runners = crate::runner_hosting::Runners::switched(env, &edge, kept);
+    let runners = crate::runner_hosting::Runners::switched(env, &edge, kept, &liveness);
     let listener = listening(
         &edge,
         files,
@@ -1995,6 +1995,22 @@ impl<E: run_ports::Edge + 'static> run_ports::Edge for Dying<E> {
         self.inner.handle(book).await
     }
 
+    async fn record(
+        &self,
+        book: angzarr_embedded::v1::ReferenceBook,
+    ) -> Result<angzarr_embedded::Answered, angzarr_embedded::Failure<angzarr_embedded::Rejected>>
+    {
+        self.inner.record(book).await
+    }
+
+    async fn serve_record(
+        &self,
+        book: angzarr_embedded::v1::ReferenceBook,
+        arrival: run_ports::Arrival,
+    ) -> Result<angzarr_embedded::Answered, run_ports::Unserved> {
+        self.inner.serve_record(book, arrival).await
+    }
+
     async fn serve_sync(
         &self,
         book: angzarr_embedded::v1::CommandBook,
@@ -2049,13 +2065,13 @@ fn dies_at_steps(edge: &Arc<CoreEdge>, files: &DaemonFiles, say: &Say) {
     let files = files.clone();
     // Each command the edge takes, applied or refused, is said as handled.
     let say = Arc::clone(say);
-    edge.hearing(Box::new(move |book| {
-        if let Some(command) = command_of(book) {
+    edge.hearing(Box::new(move |input| {
+        if let Some(command) = command_of(input) {
             said(&say, &format!("handled {command}"));
         }
     }));
-    edge.telling(Box::new(move |book, _| {
-        if let Some(step) = step_of(book) {
+    edge.telling(Box::new(move |input, _| {
+        if let Some(step) = step_of(input) {
             if files.take_die_at(step) {
                 std::process::abort();
             }
@@ -2089,31 +2105,30 @@ fn write_kills(_: &DaemonFiles) -> daemon_api::library_writes::DiesAt {
     Arc::new(|_: &str| {})
 }
 
-/// The name of the command a book carries (a fact is not one), as its
+/// The name of the command an input carries (a fact is not one), as its
 /// message is named: what the log says the daemon `handled` (ONE WRITER:
 /// every write to the store is a command, and a test reads which).
 #[cfg(feature = "test-support")]
-fn command_of(book: &angzarr_embedded::v1::CommandBook) -> Option<String> {
-    use angzarr_embedded::v1::command_page::Body;
-    match book.page.as_ref()?.body.as_ref()? {
-        Body::Command(command) => command
-            .payload
-            .as_ref()?
-            .type_url
-            .rsplit('.')
-            .next()
-            .map(str::to_string),
-        Body::Fact(_) => None,
-    }
+fn command_of(input: run_ports::Input<'_>) -> Option<String> {
+    let run_ports::Input::Command(book) = input else {
+        return None;
+    };
+    book.page
+        .as_ref()?
+        .payload
+        .as_ref()?
+        .type_url
+        .rsplit('.')
+        .next()
+        .map(str::to_string)
 }
 
-/// The kill switch's step a book applied is, if any.
+/// The kill switch's step an input applied is, if any.
 #[cfg(feature = "test-support")]
-fn step_of(book: &angzarr_embedded::v1::CommandBook) -> Option<&'static str> {
-    use angzarr_embedded::v1::command_page::Body;
-    let payload = match book.page.as_ref()?.body.as_ref()? {
-        Body::Command(command) => command.payload.as_ref()?,
-        Body::Fact(fact) => fact.payload.as_ref()?,
+fn step_of(input: run_ports::Input<'_>) -> Option<&'static str> {
+    let payload = match input {
+        run_ports::Input::Command(book) => book.page.as_ref()?.payload.as_ref()?,
+        run_ports::Input::Fact(book) => book.page.as_ref()?.payload.as_ref()?,
     };
     let name = payload.type_url.rsplit('.').next()?;
     Some(match name {

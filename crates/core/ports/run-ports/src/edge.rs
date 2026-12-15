@@ -2,7 +2,7 @@
 
 use std::future::Future;
 
-use angzarr_embedded::v1::{CommandBook, Cover, EventPage, Projection};
+use angzarr_embedded::v1::{CommandBook, Cover, EventPage, Projection, ReferenceBook};
 use angzarr_embedded::{Answered, Failure, KernelError, Malformed, Rejected, StoreError};
 
 /// Where a request arrived from (angzarr-embedded-host's `Arrival`, here as
@@ -31,8 +31,8 @@ impl Unserved {
     pub fn answer(&self) -> Failure<Rejected> {
         match self {
             Unserved::Hidden { domain } => {
-                Failure::Kernel(KernelError::Malformed(Malformed::UnknownDomain {
-                    domain: domain.clone(),
+                Failure::Kernel(KernelError::Malformed(Malformed::UnknownAggregate {
+                    aggregate: domain.clone(),
                 }))
             }
             Unserved::Failed(failure) => failure.clone(),
@@ -40,10 +40,64 @@ impl Unserved {
     }
 }
 
+/// One input the edge takes: a command or a fact, each as the kernel takes it (a fact is a
+/// `ReferenceBook`, recorded, never refused).
+#[derive(Clone, Copy, Debug)]
+pub enum Input<'a> {
+    Command(&'a CommandBook),
+    Fact(&'a ReferenceBook),
+}
+
+impl Input<'_> {
+    /// The stream the input is addressed to.
+    pub fn cover(&self) -> Option<&Cover> {
+        match self {
+            Input::Command(book) => book.cover.as_ref(),
+            Input::Fact(book) => book.cover.as_ref(),
+        }
+    }
+
+    /// The packed message the input carries: the command or the fact.
+    pub fn payload(&self) -> Option<&angzarr_embedded::Any> {
+        match self {
+            Input::Command(book) => book.page.as_ref()?.payload.as_ref(),
+            Input::Fact(book) => book.page.as_ref()?.payload.as_ref(),
+        }
+    }
+}
+
+/// What the coordinator did with an answered input's delivery: applied, or found already
+/// applied (a DUPLICATE). A refusal recorded nothing, so it is the default outcome.
+pub fn delivery_of(answered: &Answered) -> angzarr_embedded::v1::DeliveryOutcome {
+    match answered {
+        Answered::Accepted { delivery, .. } => *delivery,
+        Answered::Refused(_) => angzarr_embedded::v1::DeliveryOutcome::default(),
+    }
+}
+
+/// One book to send, a command's or a fact's: what a port that sends either takes.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Book {
+    Command(CommandBook),
+    Fact(ReferenceBook),
+}
+
+impl From<CommandBook> for Book {
+    fn from(book: CommandBook) -> Book {
+        Book::Command(book)
+    }
+}
+
+impl From<ReferenceBook> for Book {
+    fn from(book: ReferenceBook) -> Book {
+        Book::Fact(book)
+    }
+}
+
 /// What a SIMPLE (`HandleSync`) request answers (T16, S32): the command's
 /// outcome as [`Edge::serve`] answers it, and each projector it named's
 /// projection, in the order first named.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SyncAnswered {
     pub answered: Answered,
     pub projections: Vec<Projection>,
@@ -66,6 +120,22 @@ pub trait Edge: Send + Sync {
         book: CommandBook,
     ) -> impl Future<Output = Result<Answered, Failure<Rejected>>> + Send;
 
+    /// One fact of the core's own, recorded: never refused, not subject to exposure.
+    fn record(
+        &self,
+        book: ReferenceBook,
+    ) -> impl Future<Output = Result<Answered, Failure<Rejected>>> + Send;
+
+    /// `book`, a command or a fact, as the core's own: [`Edge::handle`] or [`Edge::record`].
+    fn send(&self, book: Book) -> impl Future<Output = Result<Answered, Failure<Rejected>>> + Send {
+        async move {
+            match book {
+                Book::Command(book) => self.handle(book).await,
+                Book::Fact(book) => self.record(book).await,
+            }
+        }
+    }
+
     /// One SIMPLE request to the listener (angzarr's `HandleSync`, T16), from
     /// `arrival`: served as [`Edge::serve`] serves it, and answered once each
     /// projector `projectors` names has projected its events, with what each
@@ -78,7 +148,34 @@ pub trait Edge: Send + Sync {
         arrival: Arrival,
     ) -> impl Future<Output = Result<SyncAnswered, Unserved>> + Send {
         let _ = (projectors, arrival);
-        let domain = book.cover.map(|c| c.domain).unwrap_or_default();
+        let domain = book.cover.map(|c| c.aggregate).unwrap_or_default();
+        async move { Err(Unserved::Hidden { domain }) }
+    }
+
+    /// One fact to the listener, from `arrival`: recorded as [`Edge::record`] records it, but
+    /// subject to exposure as [`Edge::serve`] is, so a fact for an aggregate not exposed to where
+    /// it arrived from is answered hidden. An edge that serves none hides every aggregate.
+    fn serve_record(
+        &self,
+        book: ReferenceBook,
+        arrival: Arrival,
+    ) -> impl Future<Output = Result<Answered, Unserved>> + Send {
+        let _ = arrival;
+        let domain = book.cover.map(|c| c.aggregate).unwrap_or_default();
+        async move { Err(Unserved::Hidden { domain }) }
+    }
+
+    /// One fact to the listener, from `arrival`, served as [`Edge::serve_record`] serves it and
+    /// answered once each projector `projectors` names has projected its events (the kernel's
+    /// `record_sync`). An edge that runs no projector serves none: the aggregate is hidden.
+    fn serve_record_sync(
+        &self,
+        book: ReferenceBook,
+        projectors: Vec<String>,
+        arrival: Arrival,
+    ) -> impl Future<Output = Result<SyncAnswered, Unserved>> + Send {
+        let _ = (projectors, arrival);
+        let domain = book.cover.map(|c| c.aggregate).unwrap_or_default();
         async move { Err(Unserved::Hidden { domain }) }
     }
 

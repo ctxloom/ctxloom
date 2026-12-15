@@ -80,6 +80,7 @@ fn sent(of: &PendingMessage) -> SessionEvent {
         text: of.text.clone(),
         sender_turn: None,
         settled: false,
+        requested: None,
         sender: of.sender.clone(),
         in_reply_to: of.in_reply_to.clone(),
     })

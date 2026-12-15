@@ -163,6 +163,7 @@ fn sent(session: &mut Session, ids: &[&str]) {
             engine: String::new(),
             sender_turn: None,
             settled: false,
+            requested: None,
         })]);
     }
 }

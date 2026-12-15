@@ -14,11 +14,11 @@ use isolation_axes::{no_less_contained, Runtime, Workspace};
 
 use crate::wake::wakeable;
 use crate::{
-    live, takes, AdmitInternalChild, AgentLaunch, Child, ChildAdmissionRecorded, ChildAdmitted,
-    ChildEnded, ChildForgotten, ChildLaunchFailed, ClearChild, ClearRequested, CloseSession,
-    Delivery, EndChild, Face, ForgetChild, IncarnationOwed, LaunchChild, MessageSent, MintSession,
-    Origin, RecordChildLaunchFailed, SendMessage, SessionClosed, SessionEvent, SessionRef,
-    SessionRejection, SessionState,
+    degraded, live, takes, AdmitInternalChild, AgentLaunch, Child, ChildAdmissionRecorded,
+    ChildAdmitted, ChildEnded, ChildForgotten, ChildLaunchFailed, ClearChild, ClearRequested,
+    CloseSession, Delivery, EndChild, Face, ForgetChild, IncarnationOwed, LaunchChild, MessageSent,
+    MintSession, Origin, RecordChildLaunchFailed, SendMessage, SessionClosed, SessionEvent,
+    SessionRef, SessionRejection, SessionState,
 };
 
 /// The namespace every keyed command id is derived in:
@@ -109,8 +109,9 @@ pub(crate) fn closed(
 /// was addressed), nor for a notice of a turn that already sent the session
 /// a message; otherwise refused on a closed session, a steer from
 /// a steer, urgent or interrupt from a session that is not the owner, to a
-/// primary nobody watches, and with a delivery the session's engine cannot
-/// honour (S-c); any delivery to a child
+/// primary nobody watches, and on an engine that takes no wake (S-c). A delivery
+/// the engine cannot honour exactly is recorded as the nearest less urgent kind
+/// it can ([`degraded`]), with the kind asked beside it; any delivery to a child
 /// with no incarnation open also owes the next (M2), because each starts a
 /// turn when the session is idle. A primary owes nothing: no policy starts a
 /// run for an owner-less session, so the message waits unhanded for the
@@ -144,7 +145,7 @@ pub(crate) fn message_sent(
     // delivers it at its next turn.
     let unwatched_primary = held.owner.is_none() && !wakeable(held);
     if unwatched_primary && send.record_unwakeable && send.delivery == Delivery::Wake {
-        return Ok(Some((sent(held, send), None)));
+        return Ok(Some((sent(held, send, send.delivery), None)));
     }
     if unwatched_primary {
         return Err(SessionRejection::NotWakeable {
@@ -152,7 +153,7 @@ pub(crate) fn message_sent(
         });
     }
     let takes = takes(held);
-    if !takes.contains(&send.delivery) {
+    let Some(delivered) = degraded(send.delivery, &takes) else {
         return Err(SessionRejection::DeliveryUnsupported {
             delivery: delivery_word(send.delivery).to_string(),
             engine: held.engine.clone(),
@@ -162,23 +163,24 @@ pub(crate) fn message_sent(
                 .collect::<Vec<_>>()
                 .join(", "),
         });
-    }
+    };
     let owed = (held.owner.is_some() && held.open_incarnation.is_none() && held.removal.is_none())
         .then(|| IncarnationOwed {
             incarnation: held.incarnation + 1,
             reason: "wake".to_string(),
             runtime: held.runtime.clone(),
         });
-    Ok(Some((sent(held, send), owed)))
+    Ok(Some((sent(held, send, delivered), owed)))
 }
 
 /// The message `send` records, addressed with what its policy cannot read
 /// from the session: the incarnation open when it was decided (0: none, the
 /// message owes the next), how the session is faced and its engine.
-fn sent(held: &SessionState, send: &SendMessage) -> MessageSent {
+fn sent(held: &SessionState, send: &SendMessage, delivered: Delivery) -> MessageSent {
     MessageSent {
         message_id: send.message_id.clone(),
-        delivery: send.delivery,
+        delivery: delivered,
+        requested: (delivered != send.delivery).then(|| send.delivery.into()),
         text: send.text.clone(),
         sender: send.requester.clone(),
         in_reply_to: send.in_reply_to.clone(),

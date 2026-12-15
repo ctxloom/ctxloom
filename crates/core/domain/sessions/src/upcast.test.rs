@@ -91,6 +91,7 @@ fn an_old_inform_replays_as_a_wake_marked_as_one_once_an_inform() {
             engine: String::new(),
             sender_turn: None,
             settled: true,
+            requested: None,
         }]
     );
 }
@@ -152,6 +153,7 @@ fn a_wake_and_other_events_are_read_as_stored() {
         engine: String::new(),
         sender_turn: None,
         settled: false,
+        requested: None,
     };
     let pages = [page(
         0,
@@ -178,6 +180,7 @@ fn a_message_in_the_current_shape_keeps_its_run_face_and_engine() {
         engine: "claude-code".to_string(),
         sender_turn: None,
         settled: false,
+        requested: None,
     };
     let pages = [page(
         0,
@@ -185,6 +188,31 @@ fn a_message_in_the_current_shape_keeps_its_run_face_and_engine() {
     )];
     let stream = block_on_ready(Stream::<Adapter>::replay(cover(), &pages, &registry())).unwrap();
     assert_eq!(sent_in(&stream), [current]);
+}
+
+/// A message recorded lowered (what was asked beside what was delivered) keeps both when read:
+/// every `MessageSent` is read through version 0, which must carry the field.
+#[test]
+fn a_message_keeps_the_delivery_that_was_asked_when_it_was_lowered() {
+    let lowered = MessageSent {
+        message_id: "m5".to_string(),
+        delivery: Delivery::Steer,
+        text: "now".to_string(),
+        sender: None,
+        in_reply_to: None,
+        run: 1,
+        face: Face::Driven,
+        engine: "opencode".to_string(),
+        sender_turn: None,
+        settled: false,
+        requested: Some(Delivery::Urgent.into()),
+    };
+    let pages = [page(
+        0,
+        &sessions_proto::v1::MessageSent::from(lowered.clone()),
+    )];
+    let stream = block_on_ready(Stream::<Adapter>::replay(cover(), &pages, &registry())).unwrap();
+    assert_eq!(sent_in(&stream), [lowered]);
 }
 
 /// A message recorded before the turn stamp existed (its bytes hold no turn)
@@ -206,6 +234,7 @@ fn a_message_keeps_the_turn_stamp_it_was_recorded_with_and_one_before_it_has_non
             turn: 9,
         }),
         settled: false,
+        requested: None,
     };
     let unstamped = MessageSent {
         message_id: "m5".to_string(),
@@ -359,6 +388,7 @@ fn current_versions_come_back_byte_identical() {
         engine: String::new(),
         sender_turn: None,
         settled: false,
+        requested: None,
     });
     {
         let mut bytes = sent.value.to_vec();
@@ -532,7 +562,7 @@ fn test_the_field_probe_tells_a_missing_field() {
     assert!(current.contains(&9), "sender_turn is field 9: {current:?}");
     let v0 = field_numbers::<super::MessageSentV0>();
     assert!(v0.contains(&9));
-    assert!(!v0.contains(&11), "no field 11: {v0:?}");
+    assert!(!v0.contains(&12), "no field 12: {v0:?}");
     let first = field_numbers::<sessions_proto::v1::SenderTurn>();
     assert!(!first.contains(&3), "a type with two fields has no field 3");
 }
@@ -552,6 +582,7 @@ fn main_message(sequence: u64, id: &str) -> EventPage {
         engine: String::new(),
         sender_turn: None,
         settled: false,
+        requested: None,
     };
     let mut page = super::recorded_inform(sequence, id, "");
     page.body = Some(event_page::Body::Event(Any {

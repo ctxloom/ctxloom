@@ -16,8 +16,10 @@
 use std::io::{self, Write};
 use std::ops::Deref;
 
+mod label;
 mod log;
 
+pub use label::project_label;
 pub use log::write_log_line;
 
 use cli_support::{Failure, Said, Voice};

@@ -467,6 +467,14 @@ fn header_of(frame: &Frame, colour: bool) -> Line<'static> {
             style_of(Tone::Ask, colour),
         ));
     }
+    let mut rest = rest;
+    if let Some(banner) = &frame.asks_banner {
+        spans.push(Span::styled(
+            format!("  {banner}"),
+            style_of(Tone::Ask, colour),
+        ));
+        rest = rest.strip_prefix(&format!("  {banner}")).unwrap_or(rest);
+    }
     spans.push(Span::styled(rest.to_string(), quiet));
     Line::from(spans)
 }

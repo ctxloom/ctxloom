@@ -8,12 +8,39 @@ Feature: deck — the screen's asks, bell and hotkeys
 
   Rule: At a terminal, the screen is an inbox of sessions above the reading pane of the selected one
 
-    Scenario: An ask already waiting when the screen opens does not ring the bell
-      # new: the bell is for news; DRAFT.
+    Scenario: An ask already waiting when the screen opens rings the bell once
+      # Captain's ruling 2026-12-15: an ask waiting at open is news to the person who opens the
+      # deck, so it rings once (it used to ring only for asks made while the screen was open).
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
+      And a child "quiet-silver-fern" of "amber-quiet-heron" whose engine has asked to run "Bash" with "make release"
       When I start "ctxloom deck --format text" in a terminal and read its frames
-      Then the first frame has a row for "brisk-copper-moth" and no line "bell"
+      Then the first frame has a row for "brisk-copper-moth" and the line "bell"
+      And exactly one frame has the line "bell"
+
+    Scenario: The header always says how many asks wait, whatever the filter
+      # Captain's ruling 2026-12-15.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" launched on agent "reviewer"
+      And "brisk-copper-moth"'s engine has also asked to run "Bash" with "rm -rf build/"
+      And a child "quiet-silver-fern" of "amber-quiet-heron" launched on agent "fixer"
+      When I start "ctxloom deck --format text --agent fixer" in a terminal and read its frames
+      Then the first frame's header says "1 ask waiting"
+      And the first frame has no row for "brisk-copper-moth" and none for "amber-quiet-heron"
+
+    Scenario: An ask of a session the filter hides is listed deck-wide and answered from there
+      # Captain's ruling 2026-12-15: filters narrow the session table, never the asks.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" launched on agent "reviewer"
+      And "brisk-copper-moth"'s engine has also asked to run "Bash" with "rm -rf build/"
+      And a child "quiet-silver-fern" of "amber-quiet-heron" launched on agent "fixer"
+      When I start "ctxloom deck --format text --agent fixer" in a terminal and read its frames
+      Then the first frame has no row for "brisk-copper-moth" and none for "amber-quiet-heron"
+      And the first frame's asks section lists "Bash" and "rm -rf build/"
+      When I press "tab"
+      And I press "1"
+      Then the child's engine was told to run the tool
+      And a later frame's header does not say "ask waiting"
 
     Scenario: A new ask rings the bell once, in the frame that shows it
       # new: the bell is a line `bell` in the one frame drawn for the new ask; the terminal

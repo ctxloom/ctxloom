@@ -57,16 +57,18 @@ Feature: deck — what the daemon filters, the client sorts, an ask settles, and
       When a child "steady-lunar-pike" of "amber-quiet-heron" is launched
       Then within 10 seconds a line has "session_changed.session.name" containing "/sessions/steady-lunar-pike"
 
-    Scenario: An ask outside the filter is not sent
-      # new: asks follow their sessions into and out of view; DRAFT.
+    Scenario: An ask outside the filter is sent all the same
+      # Captain's ruling 2026-12-15: filters narrow the session table, never the asks, so a
+      # waiting ask is never unseen. Replaces "An ask outside the filter is not sent".
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" launched on agent "reviewer"
       And a child "quiet-silver-fern" of "amber-quiet-heron" launched on agent "fixer"
       And I start "ctxloom deck --format json --agent reviewer" and read its output as it streams
       When the engine of "quiet-silver-fern" asks to run "Bash" with "make release"
-      And the engine of "brisk-copper-moth" asks to run "Bash" with "rm -rf build/"
+      Then within 10 seconds a line has "approval_asked.approval.child" containing "/sessions/quiet-silver-fern"
+      When the engine of "brisk-copper-moth" asks to run "Bash" with "rm -rf build/"
       Then within 10 seconds a line has "approval_asked.approval.child" containing "/sessions/brisk-copper-moth"
-      And no line read has "approval_asked.approval.child" containing "/sessions/quiet-silver-fern"
+      And no line read has "session_changed.session.name" containing "/sessions/quiet-silver-fern"
 
     Scenario: --state refuses a word that is not a state, before any daemon is reached
       # new: as `session list --state`; DRAFT code.

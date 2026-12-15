@@ -830,6 +830,31 @@ async fn the_snapshot_carries_the_asks_waiting_under_the_sessions_in_view() {
     );
 }
 
+/// A filter narrows the session table, never the asks: an ask on a session the
+/// filters hide is still carried, and told when it is made.
+#[tokio::test]
+async fn a_filter_hiding_the_asking_session_does_not_hide_its_ask() {
+    let f = crate::server::tests::fixture(vec!["calm-quiet-heron"]);
+    let (api, index) = crate::approvals::tests::asking(&f, 300, vec!["tidy-wren"]).await;
+    f.catch_up().await;
+    api.create_approval(crate::approvals::tests::create("toolu_1"))
+        .await
+        .unwrap();
+    crate::approvals::tests::caught(&f, &index).await;
+    let hiding = v1::WatchTopRequest {
+        agents: vec!["an-agent-nobody-has".to_string()],
+        ..request()
+    };
+    let mut stream = api.watch_top(hiding.clone()).await.unwrap();
+    let snapshot = snapshot_of(next_of(&mut stream).await.unwrap());
+    assert!(snapshot.sessions.is_empty(), "the filter hides the session");
+    assert_eq!(snapshot.approvals.len(), 1, "{snapshot:?}");
+    assert_eq!(
+        snapshot.approvals[0].name,
+        "projects/calm-quiet-heron/approvals/ask-tidy-wren"
+    );
+}
+
 /// A new ask made after the snapshot wakes the watch with an approval-asked event.
 #[tokio::test]
 async fn an_ask_made_after_the_snapshot_wakes_the_watch() {

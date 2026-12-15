@@ -153,8 +153,8 @@ struct View {
 
 impl Scene {
     fn view(&self) -> View {
-        let (sessions, known) = self.sessions();
-        let asks = self.asks(&sessions);
+        let (sessions, known, in_scope) = self.sessions();
+        let asks = self.asks(&known, &in_scope);
         View {
             sessions,
             known,
@@ -162,7 +162,15 @@ impl Scene {
         }
     }
 
-    fn sessions(&self) -> (BTreeMap<String, v1::Session>, BTreeSet<String>) {
+    /// The sessions in view, the names of every session of the project(s),
+    /// and the names of those in scope whatever the filters say.
+    fn sessions(
+        &self,
+    ) -> (
+        BTreeMap<String, v1::Session>,
+        BTreeSet<String>,
+        BTreeSet<String>,
+    ) {
         // The rows as the index's folds left them: the index's lock is held
         // only to copy their handle, and everything here is read without it.
         let rows = self.index.rows();
@@ -176,6 +184,11 @@ impl Scene {
             .collect();
         let known = rows.iter().map(|row| row.resource.name.clone()).collect();
         let scoped = self.scoped(rows.iter().map(|row| &row.record));
+        let in_scope = rows
+            .iter()
+            .filter(|row| scoped.contains(&row.record.id))
+            .map(|row| row.resource.name.clone())
+            .collect();
         let resources: Vec<(&SessionRecord, v1::Session)> = rows
             .iter()
             .filter(|row| scoped.contains(&row.record.id))
@@ -215,7 +228,7 @@ impl Scene {
             .filter(|session| self.matches(session))
             .map(|session| (session.name.clone(), session))
             .collect();
-        (sessions, known)
+        (sessions, known, in_scope)
     }
 
     /// The ids of the sessions in scope: all, one, or one with its
@@ -278,20 +291,28 @@ impl Scene {
                 || (!session.owner.is_empty() && request.owners.contains(&harp_of(&session.owner))))
     }
 
-    /// The asks waiting under `sessions`, by name.
-    fn asks(&self, sessions: &BTreeMap<String, v1::Session>) -> BTreeMap<String, v1::Approval> {
+    /// The asks waiting on the sessions in scope, by name. The filters
+    /// narrow the session table, never the asks: an ask on a session the
+    /// filters hide (a one-shot, another agent) is still sent, so a waiting
+    /// ask is never unseen. Only a scope (one session, a subtree) bounds it.
+    fn asks(
+        &self,
+        known: &BTreeSet<String>,
+        in_scope: &BTreeSet<String>,
+    ) -> BTreeMap<String, v1::Approval> {
         let Some(approvals) = &self.approvals else {
             return BTreeMap::new();
         };
-        let projects: BTreeSet<&str> = sessions
-            .keys()
+        let projects: BTreeSet<&str> = known
+            .iter()
+            .map(String::as_str)
             .filter_map(|name| name.split("/sessions/").next())
             .collect();
         let index = approvals.index();
         projects
             .into_iter()
             .flat_map(|project| index.listed(project, None, true))
-            .filter(|row| sessions.contains_key(&row.child_name))
+            .filter(|row| in_scope.contains(&row.child_name))
             .map(|row| (row.name.clone(), row.resource()))
             .collect()
     }

@@ -40,7 +40,10 @@ Feature: deck — the JSON stream: a snapshot first, then what changes, in one s
   A one-session watch carries that session's log without `--log` (it is the
   point of watching one); the other scopes carry a log only for the session
   `--log` names, which must be in scope. Filters and sort apply within the
-  scope. `<harp>` is a session of this project; `--all` or `--here` with a
+  scope. FILTERS NARROW THE SESSION TABLE, NEVER THE ASKS: every ask waiting
+  in the scope reaches the watch whether or not its session passes the
+  filters (a one-shot's ask, an ask of another agent), so no waiting ask is
+  unseen; only a scope bounds the asks. `<harp>` is a session of this project; `--all` or `--here` with a
   `<harp>` is a usage error (a session names its own project). A scoped watch is the same `WatchTop` call as the whole list:
   nothing but the scope in its request differs, so a client such as an
   editor's plugin follows one session without the whole list.
@@ -59,7 +62,8 @@ Feature: deck — the JSON stream: a snapshot first, then what changes, in one s
                       whenever the connection is lost: `reason`; no daemon
                       has been reached, so no snapshot is possible
     snapshot          the first line once a daemon is reached: every session
-                      that matches, and every ask waiting under them
+                      that matches, and every ask waiting in the scope (the
+                      filters do not narrow the asks)
     session_changed   a session now matching, whole (new, or any field changed)
     session_removed   a session no longer in view: `name`, `reason`
                       (`REASON_LEFT_FILTER`, `REASON_DESTROYED`)

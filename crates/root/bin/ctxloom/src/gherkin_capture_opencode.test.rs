@@ -60,9 +60,13 @@ const TOOL_BODY: &str = "built the demo crate";
 /// The digest of [`TOOL_BODY`] (`sha256sum`).
 const TOOL_DIGEST: &str = "f9fc3b8ff40ee1d221c6fceee65a46ef013a24f52d8e8d0a468583460ff18e69";
 
-/// The stub opencode: records its environment, then runs the driver over the
-/// plugin its session home holds.
-const STUB: &str = r#"here="$(dirname "$0")"
+/// The stub opencode: answers the version probe the run makes before it
+/// launches (`opencode --version`, with the run's own environment, not the
+/// session's) and records nothing for it; otherwise records its environment,
+/// then runs the driver over the plugin its session home holds. The version
+/// is the one engine-opencode's preseeded lock names for the plugin package.
+const STUB: &str = r#"[ "${1:-}" = "--version" ] && { echo "opencode 1.18.4"; exit 0; }
+here="$(dirname "$0")"
 for v in CTXLOOM_RUN CTXLOOM_INCARNATION CTXLOOM_DATA_DIR CTXLOOM_SESSION OPENCODE_CONFIG_DIR; do
   eval "[ -n \"\${$v:-}\" ]" || echo "$v" >> "$here/opencode-missing"
 done

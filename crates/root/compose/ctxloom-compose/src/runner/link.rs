@@ -19,7 +19,7 @@ use daemon_proto::runner::{
 };
 use run_control::frontend::{Fed, Inbound, RunLink, Taken};
 use run_ports::BoxFuture;
-use runner_core::{Applied, Cause, Delivery, Message, Queued, Took};
+use runner_core::{Cause, Delivery, Message, Queued, Took};
 use runs_application::Identity;
 use tokio::sync::{mpsc, oneshot};
 use tonic::service::interceptor::InterceptedService;
@@ -326,45 +326,37 @@ fn answer_of(id: String, took: Took) -> TurnRequest {
 }
 
 /// Send what the machine says up, in order, until it says the engine has
-/// ended: each fact recorded by `Record` before the next, each answer to an
-/// order up the control stream. What is said in the runner's log.
+/// ended ([`super::upward::carry`]): each fact recorded by `Record`, each
+/// answer to an order up the control stream. What is said in the runner's log.
 pub(crate) async fn upward(
     channel: Channel,
     attach_key: String,
     who: Identity,
     transcripts: Option<String>,
     control: mpsc::Sender<AttachRequest>,
-    mut from_machine: mpsc::UnboundedReceiver<Upward>,
+    from_machine: mpsc::UnboundedReceiver<Upward>,
     say: impl Fn(String),
 ) {
-    let mut client = RunnerServiceClient::new(channel);
-    while let Some(upward) = from_machine.recv().await {
-        match upward {
-            Upward::Fact(fact) => {
-                for written in runner_core::written(&fact, transcripts.as_deref()) {
-                    let request = super::record_of(&written, &who);
-                    if let Err(status) = client.record(presenting(request, &attach_key)).await {
-                        say(format!("not recorded: {written:?}: {}", status.message()));
-                    }
-                }
-            }
-            Upward::Applied { number, applied } => {
-                let outcome = match applied {
-                    Applied::Done => v1::AppliedOutcome::Done,
-                    Applied::NotApplicable => v1::AppliedOutcome::NotApplicable,
-                };
-                let applied = AttachRequest {
-                    kind: Some(attach_request::Kind::Applied(v1::Applied {
-                        number,
-                        outcome: outcome.into(),
-                        why: String::new(),
-                    })),
-                };
-                let _ = control.send(applied).await;
-            }
-            Upward::Ended => return,
+    let client = RunnerServiceClient::new(channel);
+    let record = |request: v1::RecordRequest| {
+        let mut client = client.clone();
+        let request = presenting(request, &attach_key);
+        async move {
+            client
+                .record(request)
+                .await
+                .map(tonic::Response::into_inner)
         }
-    }
+    };
+    super::upward::carry(
+        record,
+        daemon_api_client::Backoff::for_deadline(daemon_api_client::CHILD_DEFAULT_WAIT),
+        (&who, transcripts.as_deref()),
+        control,
+        from_machine,
+        say,
+    )
+    .await;
 }
 
 /// The terminal run client's end of its run's link: the daemon's feeds

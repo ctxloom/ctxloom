@@ -5,10 +5,12 @@
 //! records what the engine says through its own `Record`.
 
 mod engine;
+mod held;
 mod link;
 mod machine;
 mod process;
 mod up;
+mod upward;
 
 pub use process::{run, RunnerArgs, Unhosted};
 pub use up::record_of;

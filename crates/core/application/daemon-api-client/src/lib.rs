@@ -38,7 +38,7 @@ mod waker;
 pub use ::runs::{LaunchFinding, RunDiagnostic, RunRejection};
 pub use agent_feed_port::{AgentFeed, Gate, Recorded};
 pub use approvals::{ask_of, settled_of, AnswerTarget, Answered, ApprovalAnswers};
-pub use backoff::Backoff;
+pub use backoff::{Backoff, CHILD_DEFAULT_WAIT};
 pub use caller::{
     delivery_of, AgentDescriptions, Caller, ChildWrites, Launch, Outbox, ProjectResolver, Queued,
     Written, HELD_QUEUED,

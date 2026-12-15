@@ -8697,10 +8697,8 @@ fn dropping_the_state_ends_the_blocker_that_held_the_daemon_lock() {
     let mut state = State::default();
     block_daemons(&mut state, &dir, &lock, &unblock);
     assert!(state.blocker.is_some(), "the state owns the blocker");
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !procs::lock_held(&lock) {
-        assert!(Instant::now() < deadline, "the blocker never took the lock");
-        std::thread::sleep(Duration::from_millis(20));
+    if let Err(why) = await_lock_held(&lock, &mut state.holders, DAEMON_WAIT, |_| {}) {
+        panic!("{why}");
     }
     drop(state);
     let held = procs::lock_held(&lock);
@@ -10102,6 +10100,104 @@ pub(super) fn end_her_server(w: &mut World) {
     let server = w.daemon_spec.engine.take().expect("her server");
     let (code, err) = server.finish();
     assert_eq!(code, 0, "her server at the end of its input: {err}");
+}
+
+/// Wait until a process of `holders` holds `lock`: the event is observed, so
+/// a holder that is slow to start (a ctxloom binary starting on a loaded
+/// host) is waited for, and one that has exited without taking the lock is
+/// said at once, not after `bound`, which only guards a hang. `polled` is
+/// told each look's number.
+fn await_lock_held(
+    lock: &Path,
+    holders: &mut [Child],
+    bound: Duration,
+    mut polled: impl FnMut(usize),
+) -> Result<(), String> {
+    let deadline = Instant::now() + bound;
+    for look in 0usize.. {
+        polled(look);
+        if procs::lock_held(lock) {
+            return Ok(());
+        }
+        for holder in holders.iter_mut() {
+            if let Some(status) = holder.try_wait().expect("the holder can be asked") {
+                return Err(format!(
+                    "a holder exited ({status}) without taking the lock"
+                ));
+            }
+        }
+        if Instant::now() >= deadline {
+            return Err(format!("no holder took the lock within {bound:?}"));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    unreachable!("the loop returns")
+}
+
+/// The race of a holder that is slow to take its lock, forced: the holder
+/// takes it only once the test says so, after the wait has looked 50 times
+/// and found it free. A wait that gives up on a fixed count of looks fails;
+/// one that waits for the event passes.
+#[test]
+fn a_holder_slow_to_take_its_lock_is_waited_for_not_given_up_on() {
+    if !files::unix_only() {
+        return;
+    }
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let dir = crate::tests::temp_root().join(format!("holder-slow-{}", std::process::id()));
+    files::mkdirs(&dir);
+    let lock = dir.join("session.lock");
+    let go = dir.join("go");
+    let release = dir.join("release");
+    let late = format!(
+        "while [ ! -e \"$3\" ]; do sleep 0.02; done\n{}",
+        procs::holds_lock(0, 900)
+    );
+    let holder = files::put_program(dir.join("late-holder"), &late);
+    let mut children = vec![Command::new(&holder)
+        .args([lock.as_os_str(), release.as_os_str(), go.as_os_str()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the holder starts")];
+    let looked_free = AtomicBool::new(false);
+    let waited = await_lock_held(&lock, &mut children, DAEMON_WAIT, |look| {
+        if look == 50 && !looked_free.swap(true, Ordering::SeqCst) {
+            files::put(&go, "");
+        }
+    });
+    for child in &mut children {
+        child.kill().ok();
+        child.wait().ok();
+    }
+    files::remove_tree(&dir);
+    assert!(looked_free.load(Ordering::SeqCst), "never looked 50 times");
+    assert_eq!(waited, Ok(()));
+}
+
+/// A holder that exits without taking the lock is said at once: the wait
+/// returns on the exit it observes, not on its bound (an hour here: the
+/// test would not end otherwise).
+#[test]
+fn a_holder_that_exits_without_the_lock_is_said_at_once() {
+    if !files::unix_only() {
+        return;
+    }
+    let dir = crate::tests::temp_root().join(format!("holder-gone-{}", std::process::id()));
+    files::mkdirs(&dir);
+    let lock = dir.join("session.lock");
+    let holder = files::put_program(dir.join("gone"), "exit 3\n");
+    let mut children = vec![Command::new(&holder)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the holder starts")];
+    let waited = await_lock_held(&lock, &mut children, Duration::from_secs(3600), |_| {});
+    files::remove_tree(&dir);
+    let said = waited.expect_err("no lock was taken");
+    assert!(said.contains("exited"), "{said}");
 }
 
 /// The processes a scenario made hold sessions' locks are no child the

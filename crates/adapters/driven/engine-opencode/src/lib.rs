@@ -32,6 +32,7 @@ mod stream;
 mod terminal;
 mod tui;
 mod version;
+mod withhold;
 
 use surface_ports::{
     Claim, EngineSurfaces, HookCodec, Inputs, Kind, Planned, SurfaceError, SurfaceStore, Wiring,

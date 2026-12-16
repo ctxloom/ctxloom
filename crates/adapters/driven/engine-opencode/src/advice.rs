@@ -19,6 +19,15 @@ pub enum OpencodeNotice {
     /// The opencode binary's version could not be read; the session still
     /// launches.
     VersionUnreadable { pinned: String, why: String },
+    /// An MCP server reads a variable (`{env:NAME}`) whose value holds a character that breaks the
+    /// JSON config opencode pastes it into (a double quote, a backslash or a line break): the
+    /// server is not carried. By server, variable and the character's name (`quote`,
+    /// `backslash`, `newline`), never the value.
+    ValueUnreadable {
+        server: String,
+        variable: String,
+        why: String,
+    },
 }
 
 impl fmt::Display for OpencodeNotice {
@@ -33,6 +42,7 @@ impl Diagnostic for OpencodeNotice {
             OpencodeNotice::NoModel { .. } => code!("no-model"),
             OpencodeNotice::VersionMismatch { .. } => code!("version-mismatch"),
             OpencodeNotice::VersionUnreadable { .. } => code!("version-unreadable"),
+            OpencodeNotice::ValueUnreadable { .. } => code!("value-unreadable"),
         }
     }
 
@@ -51,6 +61,15 @@ impl Diagnostic for OpencodeNotice {
                     ("why", why.as_str().into()),
                 ]
             }
+            OpencodeNotice::ValueUnreadable {
+                server,
+                variable,
+                why,
+            } => vec![
+                ("server", server.as_str().into()),
+                ("variable", variable.as_str().into()),
+                ("why", why.as_str().into()),
+            ],
         }
     }
 }
@@ -87,6 +106,11 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(OpencodeNotice::VersionUnreadable {
             pinned: "1.18.4".to_string(),
             why: "no such file".to_string(),
+        }),
+        Box::new(OpencodeNotice::ValueUnreadable {
+            server: "docs".to_string(),
+            variable: "WORK_KEY".to_string(),
+            why: "quote".to_string(),
         }),
         Box::new(crate::FeedFailure::NotReady {
             path: "/tmp/ctxloom-run.json".to_string(),

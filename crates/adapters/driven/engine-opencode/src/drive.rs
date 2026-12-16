@@ -311,6 +311,16 @@ impl Engine for Opencode {
         said
     }
 
+    /// A server reading a variable whose value breaks the config opencode pastes it into is not
+    /// carried.
+    fn withhold(
+        &self,
+        servers: &[surface_ports::McpServer],
+        env: &std::collections::BTreeMap<String, String>,
+    ) -> Vec<run_ports::ServerWithheld> {
+        crate::withhold::withhold(servers, env)
+    }
+
     /// The human's session: the TUI, given her terminal; the prompt (when she
     /// gave one) a flag.
     fn drive_interactive(&self, request: &TurnRequest) -> Result<TurnCommand, EngineError> {

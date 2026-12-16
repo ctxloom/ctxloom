@@ -302,6 +302,19 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
             .unwrap_or_default()
     }
 
+    /// The servers of `servers` the engine of this name will not carry given `env`
+    /// ([`run_ports::Engine::withhold`]); an engine that cannot be driven names none.
+    pub fn withhold(
+        &self,
+        engine: &str,
+        servers: &[surface_ports::McpServer],
+        env: &std::collections::BTreeMap<String, String>,
+    ) -> Vec<run_ports::ServerWithheld> {
+        self.engine(engine)
+            .map(|e| e.withhold(servers, env))
+            .unwrap_or_default()
+    }
+
     /// The names of the engines that can be driven.
     pub fn engines(&self) -> Vec<String> {
         self.engines.iter().map(|e| e.name().to_string()).collect()

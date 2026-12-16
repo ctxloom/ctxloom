@@ -19,7 +19,7 @@ use runs::RunRejection;
 use runs_application::{EnqueueError, EnqueueRequest, Enqueuer, Evidence};
 
 use crate::credential::credential_evidence;
-use crate::one_shot::{settings_of, withhold_governed};
+use crate::one_shot::{settings_of, withhold_unfit};
 
 /// How a hosted child is started, and what its enqueue is judged on.
 #[derive(Clone, Debug, PartialEq)]
@@ -48,19 +48,29 @@ pub struct HostedChild {
 
 /// The hosted child on `engine` that `previewed` plans, `drivable` the
 /// engines the daemon hosts, `base` the engine's own credentials and `env`
-/// the environment the child's launcher sent. A hosted child's prompts are
+/// the environment the child's launcher sent; `port` is the engine itself, which may name servers it
+/// will not carry given that environment (none: it names none). A hosted child's prompts are
 /// its messages (D-N25), so none is asked of the plan.
 pub fn hosted_child(
     previewed: &Previewed,
     engine: &str,
     drivable: &[String],
     base: Credentials,
+    port: Option<&dyn run_ports::Engine>,
     env: &BTreeMap<String, String>,
 ) -> HostedChild {
     // A server that reads a credential the engine's auth setting governs is not carried, as at
     // every launch.
     let mut carried = previewed.plan.clone();
-    let withheld = withhold_governed(&mut carried, engine, base);
+    let withheld = withhold_unfit(
+        &mut carried,
+        engine,
+        base,
+        env,
+        (None, None),
+        &|servers, env| port.map(|p| p.withhold(servers, env)).unwrap_or_default(),
+    )
+    .withheld;
     let plan = &carried;
     let settings = settings_of(plan, engine);
     let policy = settings.credentials(base);

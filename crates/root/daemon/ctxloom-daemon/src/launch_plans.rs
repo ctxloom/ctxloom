@@ -82,7 +82,13 @@ impl daemon_api::LaunchPlans for ApiLaunchPlans {
             .map_or(run_ports::Credentials::NONE, |hosted| {
                 hosted.engine.credentials()
             });
-        let child = run_application::hosted_child(&previewed, &engine, &drivable, base, &caller);
+        let port = self
+            .engines
+            .iter()
+            .find(|hosted| hosted.name() == engine)
+            .map(|hosted| &*hosted.engine);
+        let child =
+            run_application::hosted_child(&previewed, &engine, &drivable, base, port, &caller);
         let credential = child.evidence.credential.clone().unwrap_or_default();
         let env = self
             .engines

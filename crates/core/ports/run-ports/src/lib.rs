@@ -61,8 +61,8 @@ pub use discovery::{
 pub use edge::{delivery_of, widen, Arrival, Book, Edge, Input, SyncAnswered, Unserved};
 pub use engine::{
     copy_in, Advice, Credentials, Engine, EngineError, FailureClass, HomeFile, LaunchSurfaces,
-    LeftOut, Planned, PrepareRequest, Prepared, TurnOutcome, TurnRequest, UserSettings,
-    DATA_DIR_VARIABLE, LIFELINE_VARIABLE, ROOT_VARIABLE,
+    LeftOut, Planned, PrepareRequest, Prepared, ServerWithheld, TurnOutcome, TurnRequest,
+    UserSettings, DATA_DIR_VARIABLE, LIFELINE_VARIABLE, ROOT_VARIABLE,
 };
 pub use env_apply::{apply_env, Dotenv, Ignored, ProjectDotenv};
 /// The engine environment's template vocabulary, for the adapters that hold

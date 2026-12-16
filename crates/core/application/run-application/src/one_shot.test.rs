@@ -4211,6 +4211,52 @@ async fn a_one_shots_grant_names_the_server_it_left_out_and_why() {
     );
 }
 
+/// A server the engine itself withholds is left out of a one-shot's plan, said in the run's notices in the engine's own words, and recorded in the grant by server and variable; the engine was asked with the caller's environment.
+#[tokio::test]
+async fn a_one_shot_honours_the_servers_its_engine_withholds() {
+    let mut script = needing_a_token();
+    script.env = vec![("HOME", "/home/u"), ("CLAUDE_CODE_OAUTH_TOKEN", "t")]; // gitleaks:allow
+    script.server_reads = Some("OTHER");
+    script.engine.withholds = true;
+    let asked = Arc::clone(&script.engine.withheld_asked);
+    let mut rig = rig(script);
+    let done = rig.runs.one_shot(&Flags::default(), &ask()).await;
+    assert!(done.result.is_ok(), "{:?}", done.result.err());
+    assert!(done.notices.iter().any(|n| matches!(n,
+        Notice::Engine(advice) if advice.code() == "run-ports-engine-not-yet")));
+    let enqueued = rig.runs.core.0.enqueued.lock().unwrap().clone().unwrap();
+    let grant = enqueued.grant.expect("the run carries its grant");
+    assert_eq!(grant.mcp_servers, ["ctxloom"], "the server is not carried");
+    assert_eq!(
+        grant.withheld_servers,
+        [runs::WithheldServer {
+            server: "docs".into(),
+            variable: "KEY".into()
+        }]
+    );
+    let seen = asked.lock().unwrap().clone();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].get("HOME").map(String::as_str), Some("/home/u"));
+}
+
+/// An engine that withholds nothing leaves the one-shot's server carried and its grant clean.
+#[tokio::test]
+async fn a_one_shot_carries_every_server_its_engine_does_not_withhold() {
+    let mut script = needing_a_token();
+    script.env = vec![("HOME", "/home/u"), ("CLAUDE_CODE_OAUTH_TOKEN", "t")]; // gitleaks:allow
+    script.server_reads = Some("OTHER");
+    let mut rig = rig(script);
+    rig.runs
+        .one_shot(&Flags::default(), &ask())
+        .await
+        .result
+        .unwrap();
+    let enqueued = rig.runs.core.0.enqueued.lock().unwrap().clone().unwrap();
+    let grant = enqueued.grant.expect("the run carries its grant");
+    assert!(grant.mcp_servers.contains(&"docs".to_string()));
+    assert!(grant.withheld_servers.is_empty());
+}
+
 /// The engine's own credential names stay governed under `auth: none`, where the policy clears them: a server's reference must not quietly put them back.
 #[test]
 fn a_governed_name_stays_governed_where_the_auth_setting_clears_it() {

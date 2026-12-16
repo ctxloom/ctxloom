@@ -8,13 +8,14 @@ use cucumber::{given, then, when};
 use serde_json::Value;
 
 use super::daemon_spec::{
-    end_seeded_run, first_turn_told, run_now, sent_texts, session_events, shown, until,
-    user_launches, DAEMON_WAIT,
+    end_seeded_run, first_turn_told, idle_on_a_claude_terminal, run_now, sent_texts,
+    session_events, shown, until, user_launches,
 };
 use super::World;
 
-/// Long enough for any scenario's own work to be done before it is due.
-const FAR: &str = "30d";
+/// How long a scenario waits for a close: a period is seconds, and the daemon
+/// looks twice within it.
+const LOOKS: std::time::Duration = std::time::Duration::from_secs(60);
 
 fn set_period(w: &mut World, key: &str, value: &str) {
     w.common.set_env(key, value.to_string());
@@ -29,11 +30,31 @@ fn idle_periods(w: &mut World, owned: String, orphan: String, primary: String) {
     set_period(w, "CTXLOOM_CONFIG__SESSION_IDLE_CLOSE_PRIMARY", &primary);
 }
 
-#[given(expr = "only a child's idle period is short")]
-fn only_children_are_short(w: &mut World) {
-    set_period(w, "CTXLOOM_CONFIG__SESSION_IDLE_CLOSE", "2s");
-    set_period(w, "CTXLOOM_CONFIG__SESSION_IDLE_CLOSE_ORPHAN", FAR);
-    set_period(w, "CTXLOOM_CONFIG__SESSION_IDLE_CLOSE_PRIMARY", "2s");
+/// Set one period in the home's configuration. The daemon reads it at each
+/// look, so a period is shortened only once the scenario's sessions stand and
+/// are pinned: a session idle while the scenario is still being built would be
+/// closed before it could be kept.
+fn shorten(w: &mut World, key: &str, period: &str) {
+    let ran = run_now(w, &["config", "set", key, period, "--home"]);
+    assert_eq!(ran.code, 0, "{}", ran.said());
+}
+
+#[given(expr = "the primary idle period is then shortened to {string}")]
+fn primary_period_shortened(w: &mut World, period: String) {
+    shorten(w, "session_idle_close_primary", &period);
+}
+
+/// A child's period, from the daemon's start: long enough that the scenario
+/// can build its sessions and pin one before any is due, short enough to wait
+/// for. The daemon looks twice within it.
+#[given(expr = "a child is closed after {string} idle")]
+fn child_period(w: &mut World, period: String) {
+    set_period(w, "CTXLOOM_CONFIG__SESSION_IDLE_CLOSE", &period);
+}
+
+#[given(expr = "the primary {string} is attached on a terminal")]
+fn primary_attached(w: &mut World, harp: String) {
+    idle_on_a_claude_terminal(w, harp);
 }
 
 #[given(expr = "its owner {string} has ended")]
@@ -55,12 +76,9 @@ fn kept(w: &mut World, harp: String) {
 
 #[when(expr = "the daemon has closed {string} for being idle")]
 fn closed_for_idle(w: &mut World, harp: String) {
-    until(
-        w,
-        &format!("{harp} closed for being idle"),
-        DAEMON_WAIT,
-        |w| idle_closes(w, &harp).then_some(()),
-    );
+    until(w, &format!("{harp} closed for being idle"), LOOKS, |w| {
+        idle_closes(w, &harp).then_some(())
+    });
 }
 
 fn idle_closes(w: &World, harp: &str) -> bool {
@@ -95,15 +113,29 @@ fn owner_told(w: &mut World, owner: String, _child: String) {
     assert_eq!(told, 1);
 }
 
-#[then(expr = "the output directory of {string} still exists")]
-fn output_kept(w: &mut World, harp: String) {
-    let shown = shown(w, &harp);
+/// The session's output directory, as `session show` has it.
+fn output_dir(w: &World, harp: &str) -> std::path::PathBuf {
+    let shown = shown(w, harp);
     let dir = shown["output_dir"]
         .as_str()
         .or_else(|| shown["outputDir"].as_str())
         .unwrap_or_else(|| panic!("no output dir in {shown}"));
+    std::path::PathBuf::from(dir)
+}
+
+const PLAN: &str = "plan.md";
+
+#[given(expr = "the output directory of {string} holds a plan of the person's")]
+fn plan_in_output(w: &mut World, harp: String) {
+    crate::tests::files::put(output_dir(w, &harp).join(PLAN), "the person's plan");
+}
+
+#[then(expr = "the output directory of {string} still holds that plan")]
+fn output_kept(w: &mut World, harp: String) {
+    let plan = output_dir(w, &harp).join(PLAN);
     assert!(
-        crate::tests::files::exists(dir),
-        "{dir} was removed by the close"
+        crate::tests::files::exists(&plan),
+        "{} was removed by the close",
+        plan.display()
     );
 }

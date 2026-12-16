@@ -18,8 +18,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use angzarr_embedded::angzarr_store_sqlite::SqliteStore;
 use angzarr_embedded::v1::Uuid as WireUuid;
 use angzarr_embedded::{
-    Catalog, Kernel, ListStreams, OnRetryable, Processed, Registry, Sampled, Store, StoreError,
-    Timestamp,
+    Catalog, Kernel, ListStreams, OnHandlerFailure, OnRetryable, Processed, Registry, Sampled,
+    Store, StoreError, Timestamp,
 };
 use angzarr_embedded_host::config::Expose;
 use angzarr_embedded_host::stores::Stores;
@@ -629,6 +629,12 @@ where
         let app = App::builder(stores, registry)
             .exposed(exposed.clone())
             .on_retryable(retries)
+            // Captain ruling 2026-12-15, "Skip now, park later": a handler's own failure is
+            // dead-lettered and its position moves on, as before angzarr's per-handler failure
+            // settings. Angzarr's default is PARK, which would hold a stream at the failed event
+            // and stall every ctxloom view of it; do not drop this line until parking is
+            // adopted on purpose.
+            .on_handler_failure(OnHandlerFailure::Skip)
             .spawn_on(Arc::new(angzarr_embedded_host::TokioSpawn::current()))
             .start()
             .await

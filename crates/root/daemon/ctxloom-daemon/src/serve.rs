@@ -2326,7 +2326,8 @@ fn drain_begins(handing_over: bool, deaf: bool, asked: bool) -> bool {
 /// is no longer the one it holds (`held`: removed or replaced, so it
 /// excludes nobody), its home's ctxloom directory is gone, another daemon's discovery replaced its own (`own`, in
 /// `files`) or was removed, or it has had nothing to do for its idle time
-/// ([`why_it_exits`]). It never advertises itself again (owner, 2026-11-17).
+/// ([`why_it_exits`]). It never advertises itself again (owner, 2026-11-17). A store lost
+/// for good or a wedged writer ends it in failure instead ([`crate::store_end`]).
 async fn run<E: run_ports::Edge + 'static>(
     launcher: &mut Daemon<E>,
     core: &InProcessCore<SqliteStore>,
@@ -2347,7 +2348,20 @@ async fn run<E: run_ports::Edge + 'static>(
     let mut handing_over = false;
     let mut staying = Staying::new();
     let mut leaving = false;
+    let watch = crate::store_end::StoreWatch::of(core.runtime_conditions());
     loop {
+        // Taken before the conditions are read, so a change between the two
+        // wakes this round's wait.
+        let store_changed = watch.next_change();
+        // A store lost for good or a wedged writer is mended by a restart
+        // alone: the daemon ends in failure, its supervisor reads that as a
+        // crash and restarts it (owner ruling 2026-12-16). Not while it is
+        // already stopping: that stop, asked for, is clean.
+        if let Some(end) = watch.ended().filter(|_| !stopping) {
+            let detail = end.to_string();
+            said(say, &detail);
+            return Err(detail);
+        }
         shared.tell(
             launcher.hosted_runs(),
             launcher.frontend_pids(),
@@ -2476,7 +2490,11 @@ async fn run<E: run_ports::Edge + 'static>(
         // once; another process's (a CLI command's) is seen by the poll on
         // `change_token` (S-N4: the required fallback).
         // A child's word (its pump) and a drain or a stop wake it too.
-        let _ = tokio::time::timeout(pace.poll, either(commit, shared.wake.notified())).await;
+        let _ = tokio::time::timeout(
+            pace.poll,
+            either(either(commit, shared.wake.notified()), store_changed),
+        )
+        .await;
     }
 }
 

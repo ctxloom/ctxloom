@@ -69,6 +69,7 @@ fn a_store_locked_or_unwritable_runtime_does_not_end_the_daemon() {
 #[test]
 fn a_change_of_the_conditions_wakes_the_watch() {
     let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
         .build()
         .expect("a runtime");
     runtime.block_on(async {

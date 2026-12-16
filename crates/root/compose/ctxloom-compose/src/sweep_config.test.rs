@@ -123,3 +123,48 @@ fn a_config_without_the_retention_has_none_and_a_broken_one_is_an_error() {
     );
     assert!(retention(vec!["session_transcript_retention: [unclosed\n"], &[]).is_err());
 }
+
+fn idle(layers: Vec<&'static str>) -> Result<daemon_application::IdlePeriods, String> {
+    SweepSettings::new(Arc::new(Layers(layers)), Vec::new()).idle_periods()
+}
+
+/// With no key set, the idle periods are the defaults: 48h owned, 12h orphan,
+/// 30d primary.
+#[test]
+fn test_unset_idle_keys_read_as_the_defaults() {
+    assert_eq!(
+        idle(vec!["workspace: worktree\n"]).unwrap(),
+        daemon_application::IdlePeriods::DEFAULT
+    );
+}
+
+/// Each key sets its own kind of session's period.
+#[test]
+fn test_the_idle_keys_set_their_periods() {
+    let periods = idle(vec![
+        "session_idle_close: 1d\nsession_idle_close_orphan: 2h\nsession_idle_close_primary: 2w\n",
+    ])
+    .unwrap();
+    let secs = |s| Some(std::time::Duration::from_secs(s));
+    assert_eq!(periods.owned, secs(86_400));
+    assert_eq!(periods.orphan, secs(7_200));
+    assert_eq!(periods.primary, secs(14 * 86_400));
+}
+
+/// `off` on the main key disables all three.
+#[test]
+fn test_off_in_the_main_key_disables_every_period() {
+    let periods = idle(vec!["session_idle_close: off\n"]).unwrap();
+    assert_eq!(
+        (periods.owned, periods.orphan, periods.primary),
+        (None, None, None)
+    );
+}
+
+/// A malformed value is refused by its key's name, so the daemon never runs
+/// on a guess.
+#[test]
+fn test_a_malformed_idle_period_is_refused_by_name() {
+    let refused = idle(vec!["session_idle_close_orphan: soon\n"]).unwrap_err();
+    assert!(refused.contains("session_idle_close_orphan"), "{refused}");
+}

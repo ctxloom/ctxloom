@@ -334,6 +334,16 @@ fn opencode_env_tool_homes(w: &mut World) {
 )]
 fn opencode_environment(w: &mut World) {
     w.ran().succeeds();
+    // The stub's version is hard-coded (this test crate reaches no
+    // engine-opencode): a pin that moves on shows here, as the notice the run
+    // gives for a version that is not the pinned one.
+    assert!(
+        !w.ran()
+            .output()
+            .contains("opencode plugins are written against"),
+        "the stub's opencode version is not the pinned one: {}",
+        w.ran().said()
+    );
     let dir = w.opencode_dir();
     assert_eq!(
         files::read(dir.join("opencode-missing")).unwrap_or_default(),

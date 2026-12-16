@@ -9,8 +9,8 @@ use angzarr_embedded::v1::{CommandBook, CommandPage, Cover, Uuid};
 use angzarr_embedded::Payload;
 use run_ports::{Bearer, Token, TokenSource};
 use sessions::{
-    ClearChild, CloseSession, DeliverMessages, Delivery, DisarmWake, IssueWake, LaunchChild,
-    RequestRetitle, SendMessage, SessionCommand, SessionRef, SetKept, SetSessionTitle, TargetTrust,
+    ClearChild, CloseSession, Delivery, DisarmWake, IssueWake, LaunchChild, RequestRetitle,
+    SendMessage, SessionCommand, SessionRef, SetKept, SetSessionTitle, TargetTrust,
 };
 
 use crate::gate::url;
@@ -530,7 +530,6 @@ fn a_run_may_send_the_coordinator_commands_of_the_table_and_no_other() {
         url::<SendMessage>(),
         url::<SetSessionTitle>(),
         url::<RequestRetitle>(),
-        url::<DeliverMessages>(),
     ];
     for type_url in &admitted {
         assert!(
@@ -647,20 +646,6 @@ fn stamp_forces_the_requester() {
         let book = stamp(command, session_cover([3; 16]));
         assert_eq!(requester_of(&stamped_command(&book)), Some(me.clone()));
     }
-}
-
-/// A message delivery has no requester, so the stamp addresses it at the run's own session whatever
-/// cover the book named.
-#[test]
-fn stamp_addresses_a_delivery_at_the_runs_own_session() {
-    let book = stamp(
-        DeliverMessages {
-            message_ids: vec!["m".to_string()],
-            wake_nonce: String::new(),
-        },
-        session_cover([9; 16]),
-    );
-    assert_eq!(book.cover, Some(who().session_cover()));
 }
 
 fn launched(book: &CommandBook) -> LaunchChild {

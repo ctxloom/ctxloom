@@ -4663,7 +4663,7 @@ fn lost_and_told(w: &mut World) {
 /// The texts of the messages `harp` was sent, as its stream records them: a
 /// terminal's open run takes each as a turn, which leaves it no longer
 /// pending, so what the session was told is read from what it was sent.
-fn sent_texts(w: &World, harp: &str) -> Vec<String> {
+pub(super) fn sent_texts(w: &World, harp: &str) -> Vec<String> {
     session_events(w, harp)
         .iter()
         .filter(|event| event["type"] == "MessageSent")
@@ -6746,7 +6746,7 @@ fn neither_closed(w: &mut World) {
 /// The events of the session `harp`'s stream, as `ctxloom test
 /// session-events` lists them: each one's type, and its message id when it
 /// has one.
-fn session_events(w: &World, harp: &str) -> Vec<Value> {
+pub(super) fn session_events(w: &World, harp: &str) -> Vec<Value> {
     let ran = run_now(w, &["test", "session-events", harp]);
     assert_eq!(ran.code, 0, "{}", ran.said());
     ran.json()["events"].as_array().cloned().unwrap_or_default()
@@ -9120,7 +9120,7 @@ fn launched_by_orchestrator(w: &mut World, child: &str, agent: &str, task: &str)
 
 /// `child`'s first turn has ended and `owner` was told so; its turns so
 /// far noted, so a later step's are those after them.
-fn first_turn_told(w: &mut World, owner: &str, child: &str) {
+pub(super) fn first_turn_told(w: &mut World, owner: &str, child: &str) {
     let text = format!("child {child} finished its turn");
     until(
         w,
@@ -9491,13 +9491,13 @@ fn socket_recorder() -> String {
 /// that listens on the socket its launch names, so the run's own client posts what the daemon feeds
 /// it, as it does on her terminal. The ctxloom MCP server her engine started is told that socket
 /// and that a run client feeds it, as claude and the launch tell it.
-fn idle_on_a_claude_terminal(w: &mut World, harp: String) {
+pub(super) fn idle_on_a_claude_terminal(w: &mut World, harp: String) {
     end_seeded_run(w, &harp);
     resume_on_a_terminal(w, harp, &terminal_stub(&child_stub()));
 }
 
 /// The seeded run of `harp` ended (`test end-run`), so a real terminal run can take its place.
-fn end_seeded_run(w: &mut World, harp: &str) {
+pub(super) fn end_seeded_run(w: &mut World, harp: &str) {
     let ended = run_now(
         w,
         &[
@@ -9626,43 +9626,11 @@ fn posted_wake(w: &World) -> String {
 
 #[then(regex = r#"^"([^"]+)" was woken, and its next turn began with "([^"]*)"$"#)]
 fn was_woken(w: &mut World, owner: String, text: String) {
-    // The terminal wake: her engine's next prompt is the posted wake line,
-    // and its hook hands the session what woke it.
     if w.daemon_spec.wake_socket.is_some() && w.daemon_spec.run_client {
         // The run's client posted the message itself as the turn's prompt: no wake line, no hook.
         let prompt = posted_wake(w);
         assert!(prompt.contains(&text), "{prompt}");
         assert!(!prompt.starts_with("ctxloom: wake "), "{prompt}");
-        let server = w.daemon_spec.engine.take().expect("her server");
-        let (code, err) = server.finish();
-        assert_eq!(code, 0, "her server at the end of its input: {err}");
-        return;
-    }
-    if w.daemon_spec.wake_socket.is_some() {
-        let line = posted_wake(w);
-        assert!(line.starts_with("ctxloom: wake "), "{line}");
-        let payload = json!({
-            "hook_event_name": "UserPromptSubmit",
-            "session_id": "native-amber",
-            "prompt_id": "prompt-1",
-            "prompt": line,
-        })
-        .to_string();
-        let me = session_name(w, &owner);
-        let (ran, _) = hook_run(w, "UserPromptSubmit", &payload, Some(&me));
-        assert_eq!(ran.code, 0, "{}", ran.said());
-        let answered: Value = serde_json::from_str(ran.stdout.trim())
-            .unwrap_or_else(|_| panic!("the hook's answer: {}", ran.said()));
-        let context = answered["hookSpecificOutput"]["additionalContext"]
-            .as_str()
-            .unwrap_or_else(|| panic!("no context: {answered}"));
-        assert!(context.contains(&text), "{context}");
-        assert!(
-            answered.get("decision").is_none(),
-            "not blocked: {answered}"
-        );
-        // Her engine's end closes the server's input: it exits, its poster
-        // with it.
         let server = w.daemon_spec.engine.take().expect("her server");
         let (code, err) = server.finish();
         assert_eq!(code, 0, "her server at the end of its input: {err}");

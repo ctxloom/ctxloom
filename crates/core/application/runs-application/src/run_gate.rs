@@ -31,7 +31,7 @@ use angzarr_embedded::v1::{CommandBook, Cover, ReferenceBook};
 use angzarr_embedded::Payload;
 use library_tree::LibraryCommand;
 use run_ports::{Bearer, HolderKind, Token, TokenDigest, TokenSource};
-use sessions::{DeliverMessages, LaunchChild, SessionCommand, TargetTrust};
+use sessions::{LaunchChild, SessionCommand, TargetTrust};
 
 use crate::footprint::Denied;
 use crate::gate::url;
@@ -86,7 +86,6 @@ pub fn run_allowlist() -> Allowlist {
         url::<sessions::SendMessage>(),
         url::<sessions::SetSessionTitle>(),
         url::<sessions::RequestRetitle>(),
-        url::<sessions::DeliverMessages>(),
         // A run's ask for more than its footprint.
         url::<runs::RequestGrant>(),
     ]
@@ -479,12 +478,6 @@ impl Gate for RunGate {
             SessionCommand::LaunchChild(asked) => self.evidenced(runner, asked).into(),
             other => other,
         };
-        if matches!(
-            stamped,
-            SessionCommand::DeliverMessages(DeliverMessages { .. })
-        ) {
-            book.cover = Some(identity.session_cover());
-        }
         page.payload = Some(stamped.to_any());
         book
     }

@@ -78,7 +78,8 @@ const OPENER: &str = "{env:";
 /// default, so a reference with one is left as written. opencode substitutes
 /// the TEXT of the config, so a variable holding a `"`, a `\` or a newline
 /// breaks the config it is read into (measured: opencode 1.18.4 refuses to
-/// read it); ctxloom does not police the value.
+/// read it); the engine therefore names a server whose variable holds
+/// one as withheld ([`Engine::withhold`](run_ports::Engine::withhold)).
 pub(crate) fn native_variable(name: &str, default: Option<&str>) -> Option<String> {
     default.is_none().then(|| format!("{{env:{name}}}"))
 }

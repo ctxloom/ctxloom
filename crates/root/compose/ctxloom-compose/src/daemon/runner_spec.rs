@@ -11,12 +11,13 @@ use run_ports::{AuthSetting, ChildPermissions, ChildSpec, EngineSettings, Launch
 
 /// The launch context a runner the daemon spawned is offered for the
 /// incarnation `launch` names: the engine's launch and the child spec it
-/// starts, restarts and resumes the engine from, driven. Its grant, restart
-/// policy, outage settings and paths are absent, so each reads as its
-/// default. An error is the launch not reading as the runner package's.
+/// starts, restarts and resumes the engine from, driven, and the `outage`
+/// settings the runner meets the daemon's absence by. Its grant, restart
+/// policy and paths are absent, so each reads as its default. An error is the launch not reading as the runner package's.
 pub fn launch_context_wire(
     launch: &Launch,
     spec: &ChildSpec,
+    outage: runner_core::Outage,
 ) -> Result<v1::LaunchContext, daemon_proto::Lifted> {
     let wire = daemon_api_contract::launch::to_wire(launch);
     Ok(v1::LaunchContext {
@@ -25,8 +26,19 @@ pub fn launch_context_wire(
         face: v1::Face::Driven.into(),
         launch: Some(daemon_proto::lift(&wire)?),
         child: Some(child_spec_wire(spec)),
+        outage: Some(v1::OutageSettings {
+            notice_after: Some(duration_wire(outage.notice_after)),
+            grace: Some(duration_wire(outage.grace)),
+        }),
         ..v1::LaunchContext::default()
     })
+}
+
+fn duration_wire(of: std::time::Duration) -> daemon_proto::google::protobuf::Duration {
+    daemon_proto::google::protobuf::Duration {
+        seconds: i64::try_from(of.as_secs()).unwrap_or(i64::MAX),
+        nanos: i32::try_from(of.subsec_nanos()).unwrap_or(0),
+    }
 }
 
 /// `spec` on the wire.

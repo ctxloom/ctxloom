@@ -57,6 +57,11 @@ impl OwnerNoticePolicy for OwnerNotice {
         refusal: OwnerNoticePolicyRefusal,
         _ctx: &Refused,
     ) -> Result<Outputs<OwnerNoticePolicyRefusalSends>, Bug> {
+        // An owner closed before its child's run ended is told nothing: a
+        // closed session takes no message, and no one is owed the news.
+        if let OwnerNoticePolicyRefusal::SessionIsClosed(_) = refusal {
+            return Ok(Outputs::new());
+        }
         let refusal = match refusal {
             OwnerNoticePolicyRefusal::NoSession(_) => "NoSession",
             OwnerNoticePolicyRefusal::SessionIsClosed(_) => "SessionIsClosed",
@@ -83,8 +88,14 @@ fn notice(child: &str, ended: &IncarnationEnded) -> Option<(Uuid, SendMessage)> 
         return None;
     }
     let key = format!("{NOTICE_PREFIX}{child}:{}", ended.incarnation);
+    // A close the daemon made for a quiet session is named, so its owner
+    // reads why the child went.
+    let why = match ended.close_cause.as_deref() {
+        Some(sessions::CAUSE_IDLE) => format!(" ({})", sessions::CAUSE_IDLE),
+        _ => String::new(),
+    };
     let text = format!(
-        "child {} ended its run {}: {}",
+        "child {} ended its run {}: {}{why}",
         ended.harp, ended.incarnation, ended.cause
     );
     addressed(&owner.session, key, text, None)
@@ -166,6 +177,11 @@ impl OwnerTurnNoticePolicy for OwnerTurnNotice {
         refusal: OwnerTurnNoticePolicyRefusal,
         _ctx: &Refused,
     ) -> Result<Outputs<OwnerTurnNoticePolicyRefusalSends>, Bug> {
+        // An owner closed before its child's run ended is told nothing: a
+        // closed session takes no message, and no one is owed the news.
+        if let OwnerTurnNoticePolicyRefusal::SessionIsClosed(_) = refusal {
+            return Ok(Outputs::new());
+        }
         let refusal = match refusal {
             OwnerTurnNoticePolicyRefusal::NoSession(_) => "NoSession",
             OwnerTurnNoticePolicyRefusal::SessionIsClosed(_) => "SessionIsClosed",

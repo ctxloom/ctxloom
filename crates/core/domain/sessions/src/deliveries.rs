@@ -6,9 +6,10 @@
 use crate::wake::wakeable;
 use crate::{Delivery, SessionState};
 
-/// The deliveries a child the daemon hosts takes on `engine`: what the
+/// The deliveries a child the daemon hosts takes on `engine` EXACTLY: what the
 /// engine's adapter declares (`run_ports::ChildEngine::deliveries`); the
-/// composition root's test holds this table to the adapters. An engine with
+/// composition root's test holds this table to the adapters, and each adapter's
+/// own test holds its list to what its conversation takes. An engine with
 /// no child adapter takes none.
 pub fn engine_deliveries(engine: &str) -> &'static [Delivery] {
     match engine {
@@ -49,4 +50,28 @@ pub fn takes(held: &SessionState) -> Vec<Delivery> {
         false if wakeable(held) => vec![Delivery::Wake],
         false => Vec::new(),
     }
+}
+
+/// The neutral order of the deliveries, least to most urgent. The wire's
+/// numbers do not follow it.
+const LADDER: [Delivery; 4] = [
+    Delivery::Wake,
+    Delivery::Steer,
+    Delivery::Urgent,
+    Delivery::Interrupt,
+];
+
+/// The delivery an engine that `takes` these carries out for `requested`: the
+/// kind itself when taken, else the nearest LESS urgent kind taken, never a
+/// more urgent one (an engine architecture is described by what it takes, not
+/// by a special case). None when no kind at or below `requested` is taken,
+/// which only an engine that takes no wake gives. The one place a delivery is
+/// lowered.
+pub fn degraded(requested: Delivery, takes: &[Delivery]) -> Option<Delivery> {
+    let at = LADDER.iter().position(|kind| *kind == requested)?;
+    LADDER[..=at]
+        .iter()
+        .rev()
+        .find(|kind| takes.contains(kind))
+        .copied()
 }

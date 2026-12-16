@@ -7,10 +7,7 @@ use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage};
 use angzarr_embedded::{Any, Payload, Timestamp};
 use daemon_board::{run_text, Board};
 use pending_messages::Pending;
-use runs::{
-    run_root, RunEnqueued, RunEvent, RunMode, TurnCompletedRecorded, TurnDelivery,
-    TurnFailedRecorded, TurnFailureClass, TurnQueued, RUN_DOMAIN,
-};
+use runs::{run_root, RunEnqueued, RunEvent, RunMode, RUN_DOMAIN};
 use sessions::{
     AgentLaunch, AgentLaunched, ChildAdmitted, Delivery, EndChild, IncarnationOwed, MessageSent,
     Origin, SendMessage, SessionClosed, SessionEvent, SessionMinted, SessionRef, StopOrdered,
@@ -106,6 +103,7 @@ fn sent(id: &str, delivery: Delivery, text: &str) -> SessionEvent {
         in_reply_to: None,
         sender_turn: None,
         settled: false,
+        requested: None,
     })
 }
 
@@ -129,18 +127,6 @@ fn enqueued() -> RunEvent {
         owner: None,
         engine: String::new(),
         location: None,
-    })
-}
-
-fn queued(ids: &[&str], delivery: TurnDelivery) -> RunEvent {
-    RunEvent::TurnQueued(TurnQueued {
-        session: String::new(),
-        prompt_ref: String::new(),
-        resume: true,
-        message_ids: ids.iter().map(|id| id.to_string()).collect(),
-        delivery,
-
-        requester: None,
     })
 }
 
@@ -975,246 +961,6 @@ fn a_session_with_no_prompt_plans_no_title_step() {
         ..World::default()
     };
     assert!(world.plan().is_empty());
-}
-
-// ------------------------------------------------------- report coalescing
-
-/// A message the child sent its owner, `delivery`, id `id`.
-fn report(id: &str, delivery: Delivery, sender: Option<&str>) -> SessionEvent {
-    SessionEvent::MessageSent(MessageSent {
-        run: 0,
-        face: sessions::Face::Driven,
-        engine: ENGINE.to_string(),
-        message_id: id.to_string(),
-        delivery,
-        text: format!("text of {id}"),
-        sender: sender.map(at),
-        in_reply_to: None,
-        sender_turn: None,
-        settled: false,
-    })
-}
-
-/// A message the child sent in its first incarnation's `turn`, as the daemon
-/// stamps it; `None`, as one recorded before the stamp existed.
-fn report_in_turn(id: &str, turn: Option<u64>) -> SessionEvent {
-    let SessionEvent::MessageSent(sent) = report(id, Delivery::Wake, Some(CHILD)) else {
-        unreachable!()
-    };
-    SessionEvent::MessageSent(MessageSent {
-        sender_turn: turn.map(|turn| sessions::SenderTurn {
-            incarnation: 1,
-            turn,
-        }),
-        ..sent
-    })
-}
-
-/// The ids of the owner's pending messages `world` leaves it, after the hold.
-fn delivered_to_owner(world: &World) -> Vec<String> {
-    let (board, pending) = world.projections();
-    let owed = pending.pending(OWNER);
-    // As the daemon reads it: the notices the hold waits on, from the board,
-    // then which of them the owner's stream holds, from the pending messages.
-    let told = crate::awaited_notices(&board, OWNER)
-        .into_iter()
-        .filter(|key| pending.has_sent(OWNER, key))
-        .collect();
-    crate::unheld(&board, OWNER, &owed, &told)
-        .into_iter()
-        .map(|message| message.message_id)
-        .collect()
-}
-
-fn ids_of(of: &[&str]) -> Vec<String> {
-    of.iter().map(ToString::to_string).collect()
-}
-
-fn child_working(events: Vec<SessionEvent>) -> World {
-    let mut world =
-        World::with_child().hosting(vec![enqueued(), queued(&["m1"], TurnDelivery::Wake)]);
-    world.owner.extend(events);
-    world
-}
-
-/// A child's wake to its owner is recorded at send but held back while the child's turn is in
-/// flight, so the owner reads it with the turn's outcome.
-#[test]
-fn a_childs_wake_to_its_owner_is_held_while_its_turn_is_in_flight() {
-    let world = child_working(vec![report("r1", Delivery::Wake, Some(CHILD))]);
-    assert_eq!(delivered_to_owner(&world), Vec::<String>::new());
-}
-
-/// The child's turn 1, for `m1`, completed.
-fn child_finished() -> World {
-    World::with_child().hosting(vec![
-        enqueued(),
-        queued(&["m1"], TurnDelivery::Wake),
-        RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
-            turn: 1,
-            message_ids: ids_of(&["m1"]),
-            ..Default::default()
-        }),
-    ])
-}
-
-/// The key of the notice of the child's turn `turn` of its first run.
-fn turn_notice_key(turn: u64) -> String {
-    format!(
-        "{}{CHILD}:{}:{turn}",
-        crate::NOTICE_PREFIX,
-        run_text(CHILD, 1)
-    )
-}
-
-/// The turn's end and its notice release the held reports to the owner in the order sent, with the
-/// notice.
-#[test]
-fn the_turns_notice_releases_the_held_reports_in_the_order_sent() {
-    let mut world = child_finished();
-    world.owner.extend([
-        report("r1", Delivery::Wake, Some(CHILD)),
-        report("r2", Delivery::Wake, Some(CHILD)),
-        report(&turn_notice_key(1), Delivery::Wake, None),
-    ]);
-    assert_eq!(
-        delivered_to_owner(&world),
-        ids_of(&["r1", "r2", &turn_notice_key(1)])
-    );
-}
-
-/// A report stays held between its turn's end and the recording of that turn's notice, so the owner
-/// is not woken twice for one child event.
-#[test]
-fn a_report_waits_for_its_turns_notice_after_the_turn_ends() {
-    let mut world = child_finished();
-    world.owner.push(report("r1", Delivery::Wake, Some(CHILD)));
-    assert_eq!(delivered_to_owner(&world), Vec::<String>::new());
-}
-
-/// The hold waits only on a notice the plan owes, so a turn its own owner cut releases the report
-/// at its end.
-#[test]
-fn a_turn_its_owner_interrupted_releases_the_report_at_its_end() {
-    let cut = RunEvent::TurnInterrupted(runs::TurnInterrupted {
-        turn: 1,
-        message_ids: ids_of(&["m1"]),
-        cause: crate::plan::INTERRUPTED.to_string(),
-        requester: Some(runs::Requester {
-            project_id: PROJECT.to_string(),
-            session: OWNER.to_string(),
-        }),
-        output: String::new(),
-        harp: String::new(),
-        owner: None,
-        session: String::new(),
-        engine: String::new(),
-        incarnation: 0,
-    });
-    let mut world =
-        World::with_child().hosting(vec![enqueued(), queued(&["m1"], TurnDelivery::Wake), cut]);
-    world.owner.push(report("r1", Delivery::Wake, Some(CHILD)));
-    assert_eq!(delivered_to_owner(&world), ids_of(&["r1"]));
-}
-
-// ------------------------------------------------- notices of a turn that replied
-
-/// A child's finished turn 1, the owner's stream holding what the child sent
-/// it `sent`.
-fn finished_having_sent(sent: Vec<SessionEvent>) -> World {
-    let mut world = child_finished();
-    world.owner.extend(sent);
-    world
-}
-
-/// A turn that sent its owner a message owes it no notice (its session
-/// records none), so the hold on the child's reports does not wait for one.
-#[test]
-fn the_hold_does_not_wait_for_the_notice_of_a_turn_that_replied() {
-    let world = finished_having_sent(vec![report_in_turn("r1", Some(1))]);
-    assert_eq!(delivered_to_owner(&world), ids_of(&["r1"]));
-}
-
-/// A message of another turn, or one recorded before turns were stamped, does
-/// not show this turn replied: its report still waits for the turn's notice.
-#[test]
-fn the_hold_still_waits_when_the_reply_is_of_another_turn_or_unstamped() {
-    for sent in [report_in_turn("r1", Some(7)), report_in_turn("r1", None)] {
-        let world = finished_having_sent(vec![sent]);
-        assert_eq!(delivered_to_owner(&world), Vec::<String>::new());
-    }
-}
-
-/// A turn that sent only to another session told its owner nothing: the
-/// owner's held report is the child's and stamped for no turn of it.
-#[test]
-fn a_message_to_another_session_does_not_release_the_hold() {
-    let mut world = finished_having_sent(vec![report_in_turn("r0", None)]);
-    world.other.push(report_in_turn("o1", Some(1)));
-    assert_eq!(delivered_to_owner(&world), Vec::<String>::new());
-}
-
-/// A failed turn, or a closed child with its turn open, delivers its held reports instead of
-/// holding them.
-#[test]
-fn an_abnormal_end_still_delivers_the_held_reports() {
-    let failed = RunEvent::TurnFailedRecorded(TurnFailedRecorded {
-        turn: 1,
-        class: TurnFailureClass::EngineError,
-        detail: "boom".to_string(),
-        message_ids: ids_of(&["m1"]),
-        harp: String::new(),
-        owner: None,
-        session: String::new(),
-        engine: String::new(),
-        incarnation: 0,
-    });
-    let mut world = World::with_child().hosting(vec![
-        enqueued(),
-        queued(&["m1"], TurnDelivery::Wake),
-        failed,
-    ]);
-    world.owner.extend([
-        report("r1", Delivery::Wake, Some(CHILD)),
-        report(&turn_notice_key(1), Delivery::Wake, None),
-    ]);
-    assert_eq!(
-        delivered_to_owner(&world),
-        ids_of(&["r1", &turn_notice_key(1)])
-    );
-    // The run was lost with its turn open.
-    let mut lost = child_working(vec![report("r1", Delivery::Wake, Some(CHILD))]);
-    lost.child.push(closed());
-    assert_eq!(delivered_to_owner(&lost), ids_of(&["r1"]), "a closed child");
-}
-
-/// An urgent, steer or interrupt from the child is the escape and is delivered at once even mid-
-/// turn, while a wake stays held.
-#[test]
-fn an_urgent_steer_or_interrupt_from_the_child_bypasses_the_hold() {
-    let world = child_working(vec![
-        report("u", Delivery::Urgent, Some(CHILD)),
-        report("s", Delivery::Steer, Some(CHILD)),
-        report("i", Delivery::Interrupt, Some(CHILD)),
-        report("w", Delivery::Wake, Some(CHILD)),
-    ]);
-    assert_eq!(delivered_to_owner(&world), ids_of(&["u", "s", "i"]));
-}
-
-/// Only a child's wakes to its own owner are held; the user's and another session's reach the owner
-/// at once.
-#[test]
-fn only_a_childs_wake_to_its_own_owner_is_held() {
-    let world = child_working(vec![
-        report("user", Delivery::Wake, None),
-        report(
-            "sibling",
-            Delivery::Wake,
-            Some("0d0d0d0d-0d0d-0d0d-0d0d-0d0d0d0d0d0d"),
-        ),
-        report("held", Delivery::Wake, Some(CHILD)),
-    ]);
-    assert_eq!(delivered_to_owner(&world), ids_of(&["user", "sibling"]));
 }
 
 /// Once minted, an admitted child's first task is sent as its launch's prompt.

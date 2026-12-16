@@ -157,6 +157,7 @@ impl World {
         let command = CloseSession {
             cause: "closed".to_string(),
             requester: by.map(session_ref),
+            idle: None,
         };
         self.handle_session(
             CommandBook::command_of(session_cover(), &SessionCommand::from(command)),

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The base's scenario list for the ratchet (owner ruling 165): `just
 # ratchet-base <base>`. The feature runner, under GHERKIN_RATCHET, is run
-# on the base commit (its tests of one feature file each,
+# on the base commit (its tests of one feature file each, or one per Rule of a ruled feature,
 # `tests::gherkin_features::features::*`, which nextest runs at once and
 # which assemble the one list between them; a base's cluster tests,
 # `tests::gherkin_features::clusters::*`, from before them; or its one

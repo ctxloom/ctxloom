@@ -471,6 +471,7 @@ fn a_session_keeps_its_admissions_and_clears() {
             in_reply_to: None,
             sender_turn: None,
             settled: false,
+            requested: None,
         })
         .to_any(),
         SessionEvent::ClearRequested(ClearRequested {
@@ -2042,6 +2043,7 @@ fn a_project_move_waits_for_every_session_not_proven_settled() {
                 owner: None,
                 engine: "claude-code".to_string(),
                 closed_by: None,
+                close_cause: None,
             })
             .to_any(),
         );

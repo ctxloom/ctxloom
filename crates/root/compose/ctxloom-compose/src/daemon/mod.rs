@@ -22,6 +22,8 @@ pub mod heard;
 mod runner_hosts;
 mod runner_spec;
 mod runner_streams;
+/// How a runner meets the daemon's absence, as the daemon hosting it sets it.
+pub use runner_core::Outage;
 pub use runner_spec::{child_spec_of, child_spec_wire, launch_context_wire};
 pub mod runtime;
 pub use runner_hosts::{DaemonReach, ProcessHosts, RunnerHandoff, SpawnRunners, RUNNER_VERB};

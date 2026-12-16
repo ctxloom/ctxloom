@@ -75,8 +75,10 @@ use angzarr_embedded::Timestamp;
 
 pub use aggregate::SessionAggregate;
 pub use context::{drawn_on, touched, CONFIG_CHANGED};
-pub use daemon::{clear_handed_key, command_id, delivery_word, keyed_book, title_run_key};
-pub use deliveries::{engine_deliveries, takes, told_by_the_daemon};
+pub use daemon::{
+    clear_handed_key, command_id, delivery_word, keyed_book, title_run_key, CAUSE_IDLE,
+};
+pub use deliveries::{degraded, engine_deliveries, takes, told_by_the_daemon};
 pub use domain::*;
 pub use harp::{validate, validate_session_name, RESERVED_PREFIX, RESERVED_REASON};
 pub use ids::{parse_id, request_id, IdInvalid};
@@ -561,15 +563,6 @@ pub fn files_text(files: &[LoadedFile]) -> String {
 pub fn content_redelivery_key(session: &str, deliveries: u32, files: &[LoadedFile]) -> String {
     let hashed = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_URL, files_text(files).as_bytes());
     format!("reinject:{session}:{deliveries}:{hashed}")
-}
-
-/// The external id of a hook's delivery of pending messages `ids` to
-/// `session` in its context epoch `epoch`, with the wake `nonce` its prompt
-/// was (empty: none): `handed:<session>:<epoch>:<nonce>:<ids, comma-joined>`.
-/// A repeat of one delivery in one context is a DUPLICATE; a new context
-/// epoch (a clear, a finished compaction) is a new delivery under a new key.
-pub fn hook_delivery_key(session: &str, epoch: u32, nonce: &str, ids: &[String]) -> String {
-    format!("handed:{session}:{epoch}:{nonce}:{}", ids.join(","))
 }
 
 /// The book that records `fact` on the session stream `cover` names, keyed

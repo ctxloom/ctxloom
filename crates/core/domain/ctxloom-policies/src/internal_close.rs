@@ -46,6 +46,7 @@ impl InternalClosePolicy for InternalClose {
         let refusal = match refusal {
             InternalClosePolicyRefusal::NoSession(_) => "NoSession",
             InternalClosePolicyRefusal::NotOwner(_) => "NotOwner",
+            InternalClosePolicyRefusal::SessionKept(_) => "SessionKept",
         };
         Err(Bug::new(REFUSAL_UNANSWERED)
             .arg("command", "CloseSession")
@@ -62,6 +63,7 @@ fn close_for(written: &DistillWritten) -> Option<(Uuid, CloseSession)> {
         CloseSession {
             cause: DISTILLED.to_string(),
             requester: None,
+            idle: None,
         },
     ))
 }

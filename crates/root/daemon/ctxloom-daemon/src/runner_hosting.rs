@@ -236,6 +236,7 @@ impl Runners {
             dir,
             reach,
             env,
+            outage: ctxloom_compose::daemon::Outage::default(),
         }
     }
 }

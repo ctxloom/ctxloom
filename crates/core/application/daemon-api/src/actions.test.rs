@@ -20,6 +20,11 @@ fn caller() -> Option<v1::Caller> {
 /// The project registered, a terminal session (`amber-quiet-heron`) and its
 /// hosted child (`brisk-copper-moth`) with a run, minted.
 async fn family(f: &Fixture) {
+    family_on(f, "claude-code").await;
+}
+
+/// As [`family`], the child on `engine`.
+async fn family_on(f: &Fixture, engine: &str) {
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-quiet-heron").await;
     let mint = MintSession {
@@ -27,7 +32,7 @@ async fn family(f: &Fixture) {
         project_id: PROJECT.to_string(),
         project_dir: ROOT.to_string(),
         output_dir: format!("{ROOT}/ctxloom/brisk-copper-moth"),
-        engine: "claude-code".to_string(),
+        engine: engine.to_string(),
         origin: Origin::Session,
         started_at: None,
         depth: 1,
@@ -140,6 +145,40 @@ async fn a_steer_from_the_owner_is_taken_by_the_child_it_owns() {
         .await
         .unwrap();
     assert_eq!(shown.pending[0].sender, ROOT_NAME);
+}
+
+/// An urgent to a child on an engine with no urgent (opencode) is recorded, and answered, as a
+/// steer: the nearest less urgent kind it has. On claude, which has it, it is answered urgent.
+#[tokio::test]
+async fn an_urgent_to_an_engine_without_one_is_answered_and_recorded_as_a_steer() {
+    for (engine, delivered) in [("opencode", "steer"), ("claude-code", "urgent")] {
+        let f = fixture_folding(vec!["calm-quiet-heron"]);
+        family_on(&f, engine).await;
+        let mut urgent = send(CHILD_NAME, "urgent", "u-1");
+        urgent.requester = ROOT_NAME.to_string();
+        let sent = f.api.send_message(urgent.clone()).await.unwrap();
+        assert_eq!(sent.delivered.as_deref(), Some(delivered), "{engine}");
+        let shown = f
+            .api
+            .get_session(v1::GetSessionRequest {
+                name: CHILD_NAME.to_string(),
+                detail: false,
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            pending_of(&shown),
+            vec![("u-1".to_string(), delivered.to_string())],
+            "{engine}"
+        );
+        let again = f.api.send_message(urgent).await.unwrap();
+        assert_eq!(again.applied, Some(false), "{engine}");
+        assert_eq!(
+            again.delivered.as_deref(),
+            Some(delivered),
+            "{engine}: a resend is told the same"
+        );
+    }
 }
 
 /// A delivery word that is neither wake nor steer, and a target name that is no session name, are each refused as an invalid name.

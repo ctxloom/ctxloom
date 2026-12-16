@@ -73,3 +73,26 @@ pub struct Outage {
     /// How long the engine has, from the warning, before it is killed.
     pub grace: Duration,
 }
+
+impl Default for Outage {
+    /// What a launch context that carries no settings means: the engine
+    /// hears of an outage after 30 seconds and has 5 minutes from then.
+    /// Zero would warn and kill the engine on the first ticks of any sever.
+    fn default() -> Outage {
+        Outage {
+            notice_after: Duration::from_secs(30),
+            grace: Duration::from_secs(300),
+        }
+    }
+}
+
+/// What a runner holds of the daemon's absence (a hello's `outage`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutageState {
+    /// The daemon is attached.
+    Attached,
+    /// The daemon is gone and the engine has been told nothing yet.
+    Detached,
+    /// The engine was warned: the grace is running.
+    Grace,
+}

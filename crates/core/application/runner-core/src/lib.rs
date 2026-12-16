@@ -22,7 +22,7 @@ mod record;
 mod runner;
 mod warning;
 
-pub use context::{Face, Grant, LaunchContext, Outage, RestartMode, RestartPolicy};
+pub use context::{Face, Grant, LaunchContext, Outage, OutageState, RestartMode, RestartPolicy};
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{RunnerError, EN_US};

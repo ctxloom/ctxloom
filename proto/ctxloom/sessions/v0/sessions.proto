@@ -29,6 +29,8 @@ message MessageSent {
   string engine = 8;
   optional ctxloom.sessions.v1.SenderTurn sender_turn = 9;
   bool settled = 10;
+  // Added after the type froze: an event read through this type keeps it.
+  optional int32 requested = 11;
 }
 
 // `ctxloom.sessions.v1.TitleFailed` as it was written before attempts were

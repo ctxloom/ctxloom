@@ -20,10 +20,15 @@ pub trait Engine {
     /// hook. How the engine took it, or why it would not (a diagnostic's code).
     fn tell(&mut self, cause: &Cause, message: &Message) -> Result<Queued, String>;
 
-    /// Give the engine the outage's warning `message`, or its withdrawal: the
-    /// one input recorded after it is given, so no recorded page is its right
-    /// (design D12 (ii)).
-    fn warn(&mut self, message: &Message) -> Result<Queued, String>;
+    /// Give the engine the outage's warning `message`, under `grant`, the
+    /// page of the grant the daemon recorded at the attach (it cannot be
+    /// recorded when the warning is due: the daemon is gone).
+    fn warn(&mut self, grant: &Cause, message: &Message) -> Result<Queued, String>;
+
+    /// Tell the engine the daemon is back, withdrawing the warning, under
+    /// `grant`, the page of the withdrawal the daemon recorded at the
+    /// re-attach.
+    fn withdraw(&mut self, grant: &Cause, message: &Message) -> Result<Queued, String>;
 
     /// Close the engine's input, so it exits after the turn in flight.
     fn close_input(&mut self);

@@ -172,3 +172,25 @@ fn a_snapshot_this_build_wrote_is_restored_as_it_is() {
     assert_eq!(ids(&state.unhanded), ["m2"]);
     assert_eq!(state.unhanded[0].delivery, crate::Delivery::Steer);
 }
+
+/// The snapshot this build writes never fills field 30 (`pending_messages`): that field is read from an older build's snapshot alone, and a message sent is recorded in `sent_messages`.
+#[test]
+fn a_snapshot_this_build_writes_leaves_the_retired_pending_field_empty() {
+    let mut session = Session::minted();
+    session.given([crate::SessionEvent::MessageSent(crate::MessageSent {
+        message_id: "m1".to_string(),
+        delivery: crate::Delivery::Wake,
+        text: "text".to_string(),
+        sender: None,
+        in_reply_to: None,
+        run: 0,
+        face: crate::Face::Driven,
+        engine: String::new(),
+        sender_turn: None,
+        settled: false,
+        requested: None,
+    })]);
+    let anchor = session.aggregate().snapshot().expect("a minted session");
+    assert!(anchor.pending_messages.is_empty(), "{anchor:?}");
+    assert_eq!(anchor.sent_messages, ["m1"]);
+}

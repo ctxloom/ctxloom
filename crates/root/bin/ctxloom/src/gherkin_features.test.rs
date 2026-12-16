@@ -24,6 +24,16 @@
 //! `two_clusters_at_once_never_see_each_others_daemon_or_files`: two runs of
 //! two features each, at once).
 //!
+//! A feature too slow for one test is RULED (`ruled_features`, opted in by
+//! hand: a test's name is fixed at compile time, so it cannot follow a
+//! file's size): its module is named for the file and each Rule of the file
+//! is a test of the module, named by the Rule's slug
+//! (`tests::gherkin_features::features::cli::daemon::<rule_slug>`,
+//! `gherkin_common::rule_slug`), running only that Rule's scenarios, each
+//! with the feature's Background as ever. nextest's limit then measures a
+//! part; `every_ruled_feature_has_a_test_per_rule` holds the list to the file.
+//! A filter names a ruled feature by `test(/^...::cli::daemon(::|$)/)`.
+//!
 //! `GHERKIN_ONLY=<text>` runs only the features whose path contains it, and
 //! `GHERKIN_SCENARIO=<id>` only the scenario of that id (the ratchet's
 //! re-confirmation, alone); a feature's test that neither leaves in runs
@@ -70,7 +80,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use super::gherkin_common::{
-    feature_files, features_dir, is_pending_feature, outside_id, world_of, Failure, FeatureRun,
+    feature_files, features_dir, is_pending_feature, outside_id, parts_of, rule_of_id, world_of,
+    Failure, FeatureRun, Scope,
 };
 use super::host_var;
 use crate::tests::files;
@@ -92,6 +103,16 @@ fn feature_of_test(module: &str, name: &str) -> String {
     }
 }
 
+/// The feature file a ruled feature's module `module` (its `module_path!()`)
+/// stands for: the module's path below `gherkin_features::features`, each
+/// `::` a `/`, `.feature` added.
+fn feature_of_module(module: &str) -> String {
+    let below = module
+        .split_once("gherkin_features::features::")
+        .map_or("", |(_, rest)| rest);
+    format!("{}.feature", below.replace("::", "/"))
+}
+
 /// The nextest test name of the feature file `rel` (a path under
 /// `features/`): [`feature_of_test`]'s inverse.
 fn test_of_feature(rel: &str) -> String {
@@ -106,7 +127,7 @@ fn test_of_feature(rel: &str) -> String {
 /// outcome. A pending feature is skipped; a pending scenario is left out by
 /// the World's run (`gherkin_common::run_feature`). `rel` is a path under
 /// `features/`, or an absolute path.
-fn run_one(rel: &str, only: Option<&str>) -> Result<FeatureRun, String> {
+fn run_one(rel: &str, scope: Scope<'_>) -> Result<FeatureRun, String> {
     let path = features_dir().join(rel);
     let text = files::read(&path).map_err(|e| format!("{rel}: {e}"))?;
     if is_pending_feature(&text) {
@@ -117,9 +138,9 @@ fn run_one(rel: &str, only: Option<&str>) -> Result<FeatureRun, String> {
         });
     }
     match world_of(&text).map_err(|e| format!("{rel}: {e}"))? {
-        "base" => Ok(super::gherkin::run_only(&path, only)),
-        "surfaces" => Ok(super::gherkin_surfaces::run_only(&path, only)),
-        "isolation" => Ok(super::gherkin_isolation::run_only(&path, only)),
+        "base" => Ok(super::gherkin::run_only(&path, scope)),
+        "surfaces" => Ok(super::gherkin_surfaces::run_only(&path, scope)),
+        "isolation" => Ok(super::gherkin_isolation::run_only(&path, scope)),
         other => Err(format!("{rel}: unknown world {other}")),
     }
 }
@@ -134,9 +155,9 @@ struct Ran {
     steps_failed: Vec<Failure>,
 }
 
-/// Run `features` concurrently, `threads` at a time (`only`: the one
-/// scenario id to run, as `GHERKIN_SCENARIO`).
-fn run_features(features: &[String], only: Option<&str>, threads: usize) -> Ran {
+/// Run `features` concurrently, `threads` at a time (`within`: what of each
+/// to run: a part's Rule, or the one scenario id of `GHERKIN_SCENARIO`).
+fn run_features(features: &[String], within: Scope<'_>, threads: usize) -> Ran {
     let next = AtomicUsize::new(0);
     let failures = Mutex::new(Vec::new());
     let outcomes = Mutex::new(Vec::new());
@@ -147,7 +168,7 @@ fn run_features(features: &[String], only: Option<&str>, threads: usize) -> Ran 
             scope.spawn(|| loop {
                 let i = next.fetch_add(1, Ordering::SeqCst);
                 let Some(rel) = features.get(i) else { break };
-                let (failed, seen) = match run_one(rel, only) {
+                let (failed, seen) = match run_one(rel, within) {
                     Ok(run) if run.passed => (None, run.scenarios),
                     Ok(run) => {
                         steps_failed
@@ -206,15 +227,16 @@ fn scenario_list(outcomes: &[(String, bool)]) -> String {
         .collect()
 }
 
-/// `existing`, a scenario list, with the lines of the features `ran` taken
-/// out and the lines of `ours` (the list of a run of `ran`) put in: sorted by
-/// id, as [`scenario_list`] sorts.
+/// `existing`, a scenario list, with the lines of what `ran` covered taken
+/// out (each an id prefix: a feature, or a part's feature and Rule,
+/// [`covers`]) and the lines of `ours` (the list of a run of `ran`) put in:
+/// sorted by id, as [`scenario_list`] sorts.
 fn merged_list(existing: &str, ran: &[String], ours: &str) -> String {
     let kept = existing
         .lines()
         .filter(|line| {
             let id = line.split_once('\t').map_or(*line, |(_, id)| id);
-            !ran.iter().any(|f| f == feature_of(id))
+            !covers(ran, id)
         })
         .map(str::to_string);
     let mut lines: Vec<String> = kept.chain(ours.lines().map(str::to_string)).collect();
@@ -240,13 +262,24 @@ fn failure_records(text: &str) -> Vec<(String, String)> {
     records
 }
 
-/// `existing`, a failures file, with the records of the features `ran`
+/// Whether a run of `ran` (id prefixes: a feature `f`, or a part's `f :: rule`)
+/// covers the scenario `id`: it is a prefix, or is under one.
+fn covers(ran: &[String], id: &str) -> bool {
+    ran.iter().any(|prefix| {
+        id == prefix
+            || id
+                .strip_prefix(prefix.as_str())
+                .is_some_and(|rest| rest.starts_with(" :: "))
+    })
+}
+
+/// `existing`, a failures file, with the records of what `ran` covered
 /// taken out and those of `ours` put in, sorted by scenario id (stably: a
 /// scenario's records stay in their order), as [`failures_file`] sorts.
 fn merged_failures(existing: &str, ran: &[String], ours: &str) -> String {
     let mut records: Vec<(String, String)> = failure_records(existing)
         .into_iter()
-        .filter(|(id, _)| !ran.iter().any(|f| f == feature_of(id)))
+        .filter(|(id, _)| !covers(ran, id))
         .chain(failure_records(ours))
         .collect();
     records.sort_by(|a, b| a.0.cmp(&b.0));
@@ -356,8 +389,10 @@ fn selected(
 /// Run the feature file `rel`, the one a test of `features` names, when
 /// `GHERKIN_ONLY` and `GHERKIN_SCENARIO` leave it in, then either the
 /// verdict (it passed) or, under `GHERKIN_RATCHET`, its part of the
-/// scenario list.
-fn run_listed(rel: &str) {
+/// scenario list. A test of a ruled feature (`ruled`) runs only the Rule
+/// whose slug is `part`, and `GHERKIN_SCENARIO` leaves it in only for a
+/// scenario of that Rule.
+fn run_listed(rel: &str, part: Option<&str>) {
     let only = host_var("GHERKIN_ONLY")
         .map(|v| v.to_string_lossy().into_owned())
         .unwrap_or_default();
@@ -388,12 +423,23 @@ fn run_listed(rel: &str) {
     if features.is_empty() {
         return;
     }
-    let ran = run_features(&features, scenario.as_deref(), 1);
+    let rule = part.map(|slug| rule_of_part(rel, slug));
+    let scope = match (&scenario, &rule) {
+        (Some(id), Some(rule)) if rule_of_id(id) != Some(rule.as_str()) => return,
+        (Some(id), _) => Scope::Scenario(id),
+        (None, Some(rule)) => Scope::Rule(rule),
+        (None, None) => Scope::Whole,
+    };
+    let ran = run_features(&features, scope, 1);
     if let Some(file) = ratchet {
+        let covered: Vec<String> = match &rule {
+            Some(rule) => vec![format!("{rel} :: {rule}")],
+            None => features.clone(),
+        };
         put_ratchet(
             &file,
             &run_id(),
-            &features,
+            &covered,
             &scenario_list(&ran.outcomes),
             &failures_file(&ran.steps_failed),
         );
@@ -421,6 +467,18 @@ fn run_listed(rel: &str) {
         return;
     }
     assert!(ran.failures.is_empty(), "{}", ran.failures.join("\n"));
+}
+
+/// The name of the Rule of the ruled feature `rel` whose test slug is
+/// `slug`: the feature's Rule that [`rule_slug`] names so.
+fn rule_of_part(rel: &str, slug: &str) -> String {
+    let text = files::read(features_dir().join(rel)).expect("the ruled feature reads");
+    parts_of(&text)
+        .expect("a ruled feature has parts")
+        .into_iter()
+        .find(|(part, _)| part == slug)
+        .unwrap_or_else(|| panic!("{rel} has no Rule of the slug {slug}"))
+        .1
 }
 
 /// Each scenario of `outcomes` red here and not red in `base` (a scenario
@@ -467,6 +525,7 @@ mod features {
                 fn $name() {
                     crate::tests::gherkin_features::run_listed(
                         &crate::tests::gherkin_features::feature_of_test(module_path!(), stringify!($name)),
+                        None,
                     );
                 }
             )*
@@ -475,9 +534,62 @@ mod features {
         };
     }
 
+    /// One test per Rule of a ruled feature (see `ruled_features`): the
+    /// module is named for the feature file, each test for a Rule's slug
+    /// (`gherkin_common::rule_slug`). A feature too slow to be one test
+    /// (nextest's limit measures one test) is listed this way, and
+    /// `every_ruled_feature_has_a_test_per_rule` holds the list to the file.
+    macro_rules! ruled {
+        ($($name:ident),* $(,)?) => {
+            $(
+                /// Runs every scenario of the Rule this test is named for, in
+                /// the feature file its module is named for.
+                #[test]
+                fn $name() {
+                    crate::tests::gherkin_features::run_listed(
+                        &crate::tests::gherkin_features::feature_of_module(module_path!()),
+                        Some(stringify!($name)),
+                    );
+                }
+            )*
+            /// This module's feature (its path) and each of its tests' names.
+            pub(crate) const PARTS: (&str, &[&str]) = (module_path!(), &[$(stringify!($name)),*]);
+        };
+    }
+
     features!(fault_tolerance);
 
     pub(super) mod cli {
+        pub(crate) mod daemon {
+            ruled!(
+                a_command_finds_the_daemon_or_starts,
+                only_the_user_can_find_the_daemon_or,
+                daemon_status_and_daemon_stop_are_for,
+                a_daemon_asked_to_drain_hands_what_it,
+                an_idle_daemon_exits_by_itself,
+                a_hook_delivers_to_the_daemon_never,
+                a_hook_holds_its_facts_until_a_daemon,
+                a_command_of_an_up_to_date_version,
+                a_daemon_killed_at_any_instant_comes,
+                a_write_is_sent_once_more_to_a_new,
+                every_write_to_the_store_is_a_command,
+                the_preview_carries_the_questions_and,
+                a_harp_is_permanent_a_title_is_what,
+                one_store_holds_every_project_s_sessions,
+            );
+        }
+
+        pub(crate) mod session_approvals {
+            ruled!(
+                an_ask_waits_listed_with_its_options,
+                an_ask_nobody_answers_in_time_is_denied,
+                allow_always_is_stored_by_claude_not_by,
+                each_engine_is_asked_through_its_own,
+                a_draining_daemon_still_takes_asks_and,
+                the_terminal_session_s_own_frontend,
+            );
+        }
+
         features!(
             agent,
             atomic_writes,
@@ -492,7 +604,6 @@ mod features {
             content_distill,
             context_status,
             coordination_contract,
-            daemon,
             daemon_compat,
             daemon_stop,
             deck_query,
@@ -513,6 +624,7 @@ mod features {
             fragment,
             fragment_draft_premise,
             home_write,
+            idle_close,
             init,
             leases,
             launch_spec,
@@ -532,7 +644,6 @@ mod features {
             run,
             search,
             session,
-            session_approvals,
             session_child_delivery,
             session_children,
             session_hooks,
@@ -598,7 +709,16 @@ mod features {
     }
 }
 
-/// Every feature test, by the feature file it runs, sorted.
+/// The ruled features' tests: each module's path and its tests' names.
+fn ruled_features() -> Vec<(&'static str, &'static [&'static str])> {
+    vec![
+        features::cli::daemon::PARTS,
+        features::cli::session_approvals::PARTS,
+    ]
+}
+
+/// Every feature test, by the feature file it runs, sorted; a ruled feature
+/// once, whatever its number of parts.
 fn listed() -> Vec<String> {
     let mut all: Vec<String> = [
         features::LISTED,
@@ -609,6 +729,11 @@ fn listed() -> Vec<String> {
     .concat()
     .into_iter()
     .map(|(module, name)| feature_of_test(module, name))
+    .chain(
+        ruled_features()
+            .into_iter()
+            .map(|(module, _)| feature_of_module(module)),
+    )
     .collect();
     all.sort();
     all
@@ -816,8 +941,8 @@ fn two_clusters_at_once_never_see_each_others_daemon_or_files() {
     let one = [feature("one-a"), feature("one-b")];
     let two = [feature("two-a"), feature("two-b")];
     let (a, b) = std::thread::scope(|scope| {
-        let a = scope.spawn(|| run_features(&one, None, 2));
-        let b = scope.spawn(|| run_features(&two, None, 2));
+        let a = scope.spawn(|| run_features(&one, Scope::Whole, 2));
+        let b = scope.spawn(|| run_features(&two, Scope::Whole, 2));
         (a.join().expect("a cluster"), b.join().expect("a cluster"))
     });
     quiet_hook_undone();
@@ -1343,13 +1468,13 @@ fn one_scenario_runs_alone_by_its_id() {
     );
     let feature = path.display().to_string();
     let plain = format!("{feature} :: plain");
-    let run = super::gherkin::run_only(&path, Some(&plain));
+    let run = super::gherkin::run_only(&path, Scope::Scenario(&plain));
     assert_eq!(run.scenarios, vec![(plain, true)]);
     assert!(run.passed);
     let row = format!("{feature} :: outline bad :: | bad | a step no World has |");
-    let run = super::gherkin::run_only(&path, Some(&row));
+    let run = super::gherkin::run_only(&path, Scope::Scenario(&row));
     assert_eq!(run.scenarios, vec![(row, false)]);
-    let run = super::gherkin::run_only(&path, Some("nobody :: none"));
+    let run = super::gherkin::run_only(&path, Scope::Scenario("nobody :: none"));
     assert!(run.scenarios.is_empty(), "{:?}", run.scenarios);
 }
 
@@ -1418,4 +1543,134 @@ fn against_a_base_list_its_red_passes_and_a_new_red_fails() {
             "  added red    f.feature :: new"
         ]
     );
+}
+
+const TWO_RULES: &str = "# world: base
+Feature: f
+  Background:
+    Given a thing
+
+  Rule: First, in its own words!
+    Scenario: a
+      Given a thing
+
+  Rule: Second
+    @pending
+    Scenario: held back
+      Given a thing
+
+  Rule: Third
+    Scenario: c
+      Given a thing
+
+  Rule: Only pending
+    @pending
+    Scenario: d
+      Given a thing
+";
+
+/// A Rule's test is named by its words: lower case, each run of other
+/// characters one underscore, cut at a word, so it reads in a filter and in
+/// a gate log.
+#[test]
+fn a_rules_test_is_named_by_its_words() {
+    use super::gherkin_common::rule_slug;
+    assert_eq!(
+        rule_slug("An idle daemon exits by itself"),
+        "an_idle_daemon_exits_by_itself"
+    );
+    assert_eq!(
+        rule_slug("allow-always is stored, by claude!"),
+        "allow_always_is_stored_by_claude"
+    );
+    assert_eq!(
+        rule_slug("  One store holds every project's sessions"),
+        "one_store_holds_every_project_s_sessions"
+    );
+    assert_eq!(
+        rule_slug("A command finds the daemon, or starts one, and fails when it can do neither"),
+        "a_command_finds_the_daemon_or_starts"
+    );
+}
+
+/// A ruled feature yields one test per Rule that has a scenario to run: a
+/// Rule of only pending scenarios yields none, and a Rule with some pending
+/// still does.
+#[test]
+fn a_ruled_feature_yields_one_part_per_rule_with_a_scenario_to_run() {
+    assert_eq!(
+        parts_of(TWO_RULES).expect("parts"),
+        [
+            (
+                "first_in_its_own_words".to_string(),
+                "First, in its own words!".to_string()
+            ),
+            ("third".to_string(), "Third".to_string()),
+        ]
+    );
+}
+
+/// A scenario outside every Rule, or two Rules of one slug, would leave
+/// scenarios no part runs or tests that share a name: refused.
+#[test]
+fn a_feature_with_a_loose_scenario_or_clashing_rules_has_no_parts() {
+    let loose = "Feature: f\n  Scenario: stray\n    Given a thing\n  Rule: R\n    Scenario: a\n      Given a thing\n";
+    let error = parts_of(loose).expect_err("a loose scenario");
+    assert!(error.contains("stray"), "{error}");
+    let clash = "Feature: f\n  Rule: Same words\n    Scenario: a\n      Given a thing\n  Rule: Same, words!\n    Scenario: b\n      Given a thing\n";
+    let error = parts_of(clash).expect_err("clashing slugs");
+    assert!(error.contains("same_words"), "{error}");
+}
+
+/// Each scenario of a part is its Rule's: by the id's second part.
+#[test]
+fn a_parts_scenarios_are_those_of_its_rule() {
+    use super::gherkin_common::rule_ids;
+    let ids = [
+        "f.feature :: One :: a",
+        "f.feature :: One :: b :: | x |",
+        "f.feature :: Two :: c",
+    ]
+    .map(String::from);
+    assert_eq!(rule_ids(&ids, "One"), &ids[..2]);
+    assert_eq!(rule_ids(&ids, "Two"), &ids[2..]);
+    assert!(rule_ids(&ids, "Three").is_empty());
+}
+
+/// Every ruled feature has exactly one test per Rule of its file, in the
+/// file's order, named by the Rule's slug: a Rule added, renamed or
+/// removed turns this red until the list is changed with it, so no
+/// scenario goes unrun.
+#[test]
+fn every_ruled_feature_has_a_test_per_rule() {
+    for (module, names) in ruled_features() {
+        let rel = feature_of_module(module);
+        let text = files::read(features_dir().join(&rel)).expect("a ruled feature reads");
+        let parts = parts_of(&text).unwrap_or_else(|e| panic!("{rel}: {e}"));
+        let slugs: Vec<&str> = parts.iter().map(|(slug, _)| slug.as_str()).collect();
+        assert_eq!(slugs, names, "{rel}: a test per Rule, by its slug");
+    }
+}
+
+/// A ruled feature's tests are named by its path and a Rule: the module is
+/// the feature, the test the Rule.
+#[test]
+fn a_ruled_features_module_is_its_file() {
+    let module = "ctxloom::tests::gherkin_features::features::cli::daemon";
+    assert_eq!(feature_of_module(module), "cli/daemon.feature");
+}
+
+/// A part's run replaces only its own Rule's lines of the scenario list, so
+/// the other parts of its feature, run by other tests, keep theirs.
+#[test]
+fn a_parts_ratchet_lines_leave_the_other_parts_of_its_feature() {
+    let existing =
+        "green\tf.feature :: One :: a\nred\tf.feature :: Two :: b\ngreen\tg.feature :: x\n";
+    let ran = ["f.feature :: Two".to_string()];
+    assert_eq!(
+        merged_list(existing, &ran, "green\tf.feature :: Two :: b\n"),
+        "green\tf.feature :: One :: a\ngreen\tf.feature :: Two :: b\ngreen\tg.feature :: x\n"
+    );
+    let whole = ["f.feature".to_string()];
+    assert_eq!(merged_list(existing, &whole, ""), "green\tg.feature :: x\n");
 }

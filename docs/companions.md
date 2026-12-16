@@ -89,6 +89,15 @@ profile's curation of commands does not remove a companion's.
 - **MCP servers** claim their names before the profiles' bundles do; a
   profile bundle declaring a name a companion holds is refused as any contest
   for a name is, and `exclude_mcp:` removes a companion's server too.
+  A server may read a variable of the caller's environment with `${env:NAME}`;
+  the engine reads it when it starts the server, so no value is written into
+  the config ctxloom generates. opencode substitutes the reference as raw text
+  into its JSON config, so a server whose variable's current value holds a
+  double quote, a backslash or a line break (CR or LF) is not carried on
+  opencode: the launch says so with the notice `notice-env-value-unreadable`
+  (the server, the variable and which character, never the value), and the
+  grant of `session show` lists the server as left out. An unset variable is
+  not checked. Claude reads the value itself and is unaffected.
 - **Skills** are not delivered: a loadout is one document, and a document
   carries no skill files (only a tree-form bundle does), so there is nothing
   of a skill to deliver. Go delivers none either.

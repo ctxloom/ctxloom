@@ -287,9 +287,12 @@ install profile="dev":
     # than the library refuses what it writes. Not one-time: every repin
     # needs it. Built here, before the daemon is stopped; put in place in the
     # stop window below, before the new daemon starts and writes the
-    # registry. A checkout missing or not at the rev fails the install, with
-    # nothing replaced (scripts/taskloom-install.sh, its self-test in
-    # `just selftest`).
+    # registry. Pinned by rev, it is built in a worktree of its own at the
+    # rev (target/taskloom-install-src), so where the taskloom checkout's
+    # HEAD stands does not matter; under a local pin it is built from the
+    # checkout the pin patches to, as it stands. A checkout missing or a rev
+    # it cannot fetch fails the install, with nothing replaced
+    # (scripts/taskloom-install.sh, its self-test in `just selftest`).
     taskloom_dest=${TASKLOOM_RS_ROOT:-$HOME/.local/share/taskloom-rs}
     taskloom_stage="$target/taskloom-install"
     "{{TOP}}/scripts/taskloom-install.sh" stage {{TOP}} "${TASKLOOM_CHECKOUT:-$HOME/workspace/ctxloom/taskloom}" "$taskloom_stage" "$taskloom_dest"
@@ -557,10 +560,10 @@ guest-binary:
 # Install the guest binary as `ctxloom-guest` in `lib`, beside the daemon's
 # binary (ctxloom-compose's `container_guest::GUEST_FILE`, where the daemon
 # looks), when it is built from the same tree as `built`, the daemon's own
-# binary: the same VERSION and commit. (A dirty tree stamps each build with its
-# own time, so the stamps are compared without it.) A child's `ctxloom version`
-# is then the daemon's. `lib` is the install's, so a test installs to a scratch
-# one.
+# binary: the same VERSION and commit. (A dirty tree's stamp carries the time
+# its tracked files last changed, so the stamps are compared without it.) A
+# child's `ctxloom version` is then the daemon's. `lib` is the install's, so a
+# test installs to a scratch one.
 [group('install')]
 [doc("Build and install the static guest ctxloom beside the daemon's: install-guest <daemon binary> <lib dir>")]
 [no-exit-message]
@@ -1326,6 +1329,7 @@ selftest: _arch-lint-ready
     @{{TOP}}/scripts/nats-install.selftest.sh
     @{{TOP}}/scripts/nats-notices.selftest.sh
     @{{TOP}}/scripts/taskloom-install.selftest.sh
+    @{{TOP}}/scripts/taskloom-for-tests.selftest.sh
     @{{TOP}}/scripts/home-guard.selftest.sh
     @{{TOP}}/scripts/mutation-guard.selftest.sh
     @{{TOP}}/scripts/arch-lint-install.selftest.sh

@@ -9,10 +9,11 @@ use crate::{
     ChildForgotten, ChildLaunchFailed, ClearChild, ClearRequested, CloseSession, Delivery,
     EndChild, ForgetChild, IncarnationOwed, LaunchChild, MessageSent, MintChild, MintSession,
     RecordAgentLaunch, RecordChildAdmission, RecordChildLaunchFailed, RecordIncarnationEnded,
-    RecordTurnRefused, SendMessage, SessionClosed, SessionEvent, SessionRef, TargetTrust,
+    RecordTurnRefused, SendMessage, SessionClosed, SessionEvent, SessionRef, SetKept, TargetTrust,
     TurnRefused,
 };
 use crate::{Face, SenderTurn};
+use crate::{IdleEvidence, CAUSE_IDLE};
 
 /// The stream the harness addresses: root `[7; 16]`, as text.
 const ME: &str = "07070707-0707-0707-0707-070707070707";
@@ -44,6 +45,24 @@ fn close(requester: Option<&str>) -> CloseSession {
     CloseSession {
         cause: "done".to_string(),
         requester: requester.map(at),
+        idle: None,
+    }
+}
+
+/// The daemon's idle close of the session minted at incarnation 1.
+fn idle_close(incarnation: u32) -> CloseSession {
+    CloseSession {
+        cause: CAUSE_IDLE.to_string(),
+        requester: None,
+        idle: Some(IdleEvidence {
+            idle_since: angzarr_embedded::Timestamp {
+                seconds: 50,
+                nanos: 0,
+            },
+            period_seconds: 3600,
+            incarnation,
+            owner_ended: false,
+        }),
     }
 }
 
@@ -105,6 +124,77 @@ fn ended(incarnation: u32) -> RecordIncarnationEnded {
 
 // ----------------------------------------------------------------- close
 
+/// An idle close on its evidence records the close with cause `idle`, and the
+/// evidence on the event so the log shows why.
+#[test]
+fn test_idle_evidence_closes_with_cause_idle_and_records_the_evidence() {
+    let mut session = Session::minted();
+    let events = session.run(idle_close(1)).unwrap();
+    let [SessionEvent::SessionClosed(closed)] = events.as_slice() else {
+        panic!("one close, got {events:?}");
+    };
+    assert_eq!(closed.cause, "idle");
+    assert_eq!(closed.idle_since.map(|at| at.seconds), Some(50));
+    assert_eq!(closed.idle_period_seconds, Some(3600));
+    assert!(session.state().closed);
+    assert_eq!(session.state().closed_cause, "idle");
+}
+
+/// An idle close of a closed session records nothing, as every close.
+#[test]
+fn test_an_idle_close_of_a_closed_session_records_nothing() {
+    let mut session = Session::minted();
+    session.run(close(None)).unwrap();
+    assert!(session.run(idle_close(1)).unwrap().is_empty());
+    assert_eq!(session.state().closed_cause, "done");
+}
+
+/// The pin is the aggregate's own state: a kept session refuses an idle close
+/// however the runner came to send it, and stays open.
+#[test]
+fn test_a_kept_session_refuses_an_idle_close() {
+    let mut session = Session::minted();
+    session.run(SetKept { kept: true }).unwrap();
+    let (code, args) = session.run(idle_close(1)).unwrap_err();
+    assert_eq!(code, "sessions-session-kept");
+    assert_eq!(args["harp"], HARP);
+    assert!(!session.state().closed);
+}
+
+/// Only an idle close is refused by the pin: the human's close of a kept
+/// session still closes it.
+#[test]
+fn test_a_kept_session_is_still_closed_by_the_user() {
+    let mut session = Session::minted();
+    session.run(SetKept { kept: true }).unwrap();
+    assert_eq!(session.run(close(None)).unwrap().len(), 1);
+}
+
+/// Stale evidence loses: the session moved to another incarnation after the
+/// daemon looked, so it was not idle and the close records nothing.
+#[test]
+fn test_stale_idle_evidence_records_nothing() {
+    let mut session = Session::minted();
+    assert!(session.run(idle_close(0)).unwrap().is_empty());
+    assert!(!session.state().closed);
+    assert!(session.run(idle_close(2)).unwrap().is_empty());
+    assert!(!session.state().closed);
+}
+
+/// An old `SessionClosed`, written before the evidence fields, still folds:
+/// the optional fields are additive and read as absent.
+#[test]
+fn test_a_session_closed_without_idle_fields_still_folds() {
+    let old = SessionClosed {
+        cause: "done".to_string(),
+        harp: HARP.to_string(),
+        ..SessionClosed::default()
+    };
+    let mut session = Session::minted();
+    session.given([SessionEvent::SessionClosed(old)]);
+    assert!(session.state().closed);
+}
+
 /// K1: a close is terminal, recorded once with its cause.
 #[test]
 fn a_close_records_the_session_closed_and_a_second_records_nothing() {
@@ -120,6 +210,8 @@ fn a_close_records_the_session_closed_and_a_second_records_nothing() {
             harp: HARP.to_string(),
             owner: None,
             project_id: "calm-otter".to_string(),
+            idle_since: None,
+            idle_period_seconds: None,
         })]
     );
     let state = session.state();
@@ -145,6 +237,8 @@ fn a_close_records_who_asked_for_it() {
             harp: HARP.to_string(),
             owner: Some(at(OWNER)),
             project_id: "calm-otter".to_string(),
+            idle_since: None,
+            idle_period_seconds: None,
         })]
     );
     assert_eq!(owned.state().closed_by, Some(at(OWNER)));
@@ -235,6 +329,7 @@ fn a_message_records_its_id_delivery_text_and_sender() {
             engine: "claude-code".to_string(),
             sender_turn: None,
             settled: false,
+            requested: None,
         })]
     );
 }
@@ -281,6 +376,7 @@ fn heard(id: &str, turn: Option<u64>) -> SessionEvent {
             turn,
         }),
         settled: false,
+        requested: None,
     })
 }
 
@@ -460,10 +556,11 @@ fn watched_on(engine: &str) -> Session {
     session
 }
 
-/// S-c: a delivery the session's engine cannot honour is refused on the
-/// session's own record, naming the mode, the engine and what it takes.
+/// A delivery the session's engine cannot honour exactly is recorded as the nearest less urgent
+/// kind it can (opencode has no urgent: a steer), with what was asked kept beside it; one it can
+/// honour is recorded as asked, with nothing beside it.
 #[test]
-fn a_delivery_the_engine_cannot_honour_is_refused() {
+fn a_delivery_the_engine_cannot_honour_is_recorded_as_the_nearest_it_can() {
     let mut session = Session::new();
     session
         .run(MintSession {
@@ -473,12 +570,92 @@ fn a_delivery_the_engine_cannot_honour_is_refused() {
             ..mint(HARP)
         })
         .unwrap();
+    let events = session.run(send("m1", Delivery::Urgent, None)).unwrap();
+    assert!(
+        matches!(&events[0], SessionEvent::MessageSent(m)
+            if m.delivery == Delivery::Steer && m.requested == Some(Delivery::Urgent)),
+        "{events:?}"
+    );
+    let events = session.run(send("m2", Delivery::Interrupt, None)).unwrap();
+    assert!(
+        matches!(&events[0], SessionEvent::MessageSent(m)
+            if m.delivery == Delivery::Interrupt && m.requested.is_none()),
+        "{events:?}"
+    );
+}
+
+/// An engine with no child adapter takes not even a wake, so a delivery to it has nothing to be
+/// lowered to and is refused, naming the mode, the engine and what it takes.
+#[test]
+fn a_delivery_to_an_engine_that_takes_nothing_is_refused() {
+    let mut session = Session::new();
+    session
+        .run(MintSession {
+            owner: Some(at(OWNER)),
+            depth: 1,
+            engine: "mock".to_string(),
+            ..mint(HARP)
+        })
+        .unwrap();
     let (code, args) = session.run(send("m1", Delivery::Urgent, None)).unwrap_err();
     assert_eq!(code, "sessions-delivery-unsupported");
     assert_eq!(args["delivery"], "urgent");
-    assert_eq!(args["engine"], "opencode");
-    assert_eq!(args["takes"], "wake, steer, interrupt");
-    session.run(send("m2", Delivery::Interrupt, None)).unwrap();
+    assert_eq!(args["engine"], "mock");
+}
+
+/// The degrade is one function over the neutral order wake < steer < urgent < interrupt: the
+/// nearest less urgent kind taken, never a more urgent one, none when not even a wake is taken.
+#[test]
+fn a_delivery_is_lowered_to_the_nearest_less_urgent_kind_taken_and_never_raised() {
+    use crate::degraded;
+    use Delivery::{Interrupt, Steer, Urgent, Wake};
+    let cases: [(Delivery, &[Delivery], Option<Delivery>); 11] = [
+        (Urgent, &[Wake, Steer, Interrupt], Some(Steer)),
+        (Steer, &[Wake, Interrupt], Some(Wake)),
+        (Urgent, &[Wake, Interrupt], Some(Wake)),
+        (Interrupt, &[Wake, Steer, Urgent], Some(Urgent)),
+        (Interrupt, &[Wake, Steer], Some(Steer)),
+        (Interrupt, &[Wake], Some(Wake)),
+        (
+            Interrupt,
+            &[Wake, Steer, Urgent, Interrupt],
+            Some(Interrupt),
+        ),
+        (Wake, &[Wake], Some(Wake)),
+        (Steer, &[Wake, Interrupt, Urgent], Some(Wake)),
+        (Urgent, &[], None),
+        (Wake, &[Steer], None),
+    ];
+    for (asked, takes, expected) in cases {
+        assert_eq!(degraded(asked, takes), expected, "{asked:?} on {takes:?}");
+    }
+}
+
+/// What each hosted engine does with each kind sent to it: claude-code takes all four as asked;
+/// opencode, with no urgent, takes an urgent as a steer and the rest as asked.
+#[test]
+fn each_engine_lowers_each_kind_to_the_nearest_it_takes() {
+    use crate::{degraded, engine_deliveries};
+    let every = [
+        Delivery::Wake,
+        Delivery::Steer,
+        Delivery::Urgent,
+        Delivery::Interrupt,
+    ];
+    for (engine, urgent) in [
+        ("claude-code", Delivery::Urgent),
+        ("opencode", Delivery::Steer),
+    ] {
+        let takes = engine_deliveries(engine);
+        for asked in every {
+            let expected = if asked == Delivery::Urgent {
+                urgent
+            } else {
+                asked
+            };
+            assert_eq!(degraded(asked, takes), Some(expected), "{engine} {asked:?}");
+        }
+    }
 }
 
 /// OD-58: a child on an engine with a child adapter (claude-code, opencode)
@@ -566,14 +743,17 @@ fn a_primary_takes_a_wake_only_while_a_watch_of_it_is_open() {
     }
     let mut watched = watched_on("");
     watched.run(send("m1", Delivery::Wake, None)).unwrap();
-    let (code, args) = watched.run(send("m2", Delivery::Steer, None)).unwrap_err();
-    assert_eq!(code, "sessions-delivery-unsupported");
-    assert_eq!(args["takes"], "wake");
+    let events = watched.run(send("m2", Delivery::Steer, None)).unwrap();
+    assert!(
+        matches!(&events[0], SessionEvent::MessageSent(m)
+            if m.delivery == Delivery::Wake && m.requested == Some(Delivery::Steer)),
+        "a steer to a primary is a wake: {events:?}"
+    );
 }
 
 /// A primary takes a wake with no watch open, whatever its engine (claude-code
 /// or opencode): its run's feed holds the turn until a client attaches, so
-/// acceptance does not wait on one. It takes nothing but a wake.
+/// acceptance does not wait on one. It takes nothing but a wake: the rest are lowered to it.
 #[test]
 fn a_primary_takes_a_wake_with_no_watch_open() {
     for engine in ["claude-code", "opencode"] {
@@ -585,11 +765,12 @@ fn a_primary_takes_a_wake_with_no_watch_open() {
                 .any(|event| matches!(event, SessionEvent::MessageSent(m) if m.message_id == "m1")),
             "{engine}: {events:?}"
         );
-        let (code, args) = unwatched
-            .run(send("m2", Delivery::Steer, None))
-            .unwrap_err();
-        assert_eq!(code, "sessions-delivery-unsupported", "{engine}");
-        assert_eq!(args["takes"], "wake", "{engine}");
+        let events = unwatched.run(send("m2", Delivery::Steer, None)).unwrap();
+        assert!(
+            matches!(&events[0], SessionEvent::MessageSent(m)
+                if m.delivery == Delivery::Wake && m.requested == Some(Delivery::Steer)),
+            "{engine}: {events:?}"
+        );
     }
 }
 
@@ -733,13 +914,10 @@ fn test_message_id_sent_twice_under_new_command_ids_is_one_message() {
             .is_empty(),
         "a repeat while pending"
     );
-    session
-        .run(crate::DeliverMessages {
-            message_ids: vec!["m1".to_string()],
-            wake_nonce: String::new(),
-        })
-        .unwrap();
-    assert!(session.state().pending_messages.is_empty());
+    session.given([SessionEvent::MessagesDelivered(crate::MessagesDelivered {
+        message_ids: vec!["m1".to_string()],
+    })]);
+    assert!(session.state().unhanded.is_empty());
     assert!(
         session
             .run(send("m1", Delivery::Steer, Some(OWNER)))
@@ -748,7 +926,7 @@ fn test_message_id_sent_twice_under_new_command_ids_is_one_message() {
         "a repeat after delivery, even by another delivery"
     );
     assert_eq!(session.state().sent_messages, ["m1"]);
-    assert!(session.state().pending_messages.is_empty());
+    assert!(session.state().unhanded.is_empty());
 }
 
 /// A repeated message id owes no second incarnation either: the first send to
@@ -796,11 +974,17 @@ fn test_turn_refused_is_recorded_and_the_message_stays_pending() {
             sender: None,
         })]
     );
-    assert_eq!(session.state().pending_messages, ["m1"]);
+    let state = session.state();
+    let held: Vec<&str> = state
+        .unhanded
+        .iter()
+        .map(|m| m.message_id.as_str())
+        .collect();
+    assert_eq!(held, ["m1"], "the refused message is held for the next run");
 }
 
-/// A refusal of a message that is not pending (never sent, or delivered
-/// already) means nothing, and records nothing.
+/// A refusal of a message that was never sent, or that the session already
+/// holds for its next run, means nothing, and records nothing.
 #[test]
 fn test_turn_refused_for_a_message_not_pending_records_nothing() {
     let mut session = child();
@@ -808,15 +992,19 @@ fn test_turn_refused_for_a_message_not_pending_records_nothing() {
         .fact(refused("ghost", RUN), "turn-refused:s:ghost:1")
         .is_empty());
     session.run(send("m1", Delivery::Wake, None)).unwrap();
-    session
-        .run(crate::DeliverMessages {
-            message_ids: vec!["m1".to_string()],
-            wake_nonce: String::new(),
-        })
-        .unwrap();
-    assert!(session
-        .fact(refused("m1", RUN), "turn-refused:s:m1:1")
-        .is_empty());
+    assert_eq!(
+        session
+            .fact(refused("m1", RUN), "turn-refused:s:m1:1")
+            .len(),
+        1,
+        "a sent message not held yet is held by its refusal"
+    );
+    assert!(
+        session
+            .fact(refused("m1", RUN), "turn-refused:s:m1:2")
+            .is_empty(),
+        "already held for the next run"
+    );
 }
 
 /// The command id is a pure function of its key: equal keys give equal ids and

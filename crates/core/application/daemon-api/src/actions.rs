@@ -11,11 +11,12 @@
 use crate::answered::Accepted as _;
 use std::sync::Arc;
 
-use angzarr_embedded::v1::{CommandBook, Cover, DeliveryOutcome, Uuid};
+use angzarr_embedded::v1::{event_page, CommandBook, Cover, DeliveryOutcome, Uuid};
+use angzarr_embedded::Payload as _;
 use approvals::ApprovalName;
 use daemon_proto::v1;
 use run_ports::Edge;
-use sessions::{CloseSession, Delivery, SendMessage, SessionName, SessionRef};
+use sessions::{CloseSession, Delivery, SendMessage, SessionEvent, SessionName, SessionRef};
 
 use crate::server::{invalid, Api};
 
@@ -94,10 +95,22 @@ impl<E: Edge + 'static> Api<E> {
     /// switch of a write applied and not yet answered (a test build's
     /// `test-die-after-apply`) is looked at once the core has it.
     async fn command(&self, book: CommandBook) -> Result<bool, ApiError> {
+        Ok(self.command_answered(book).await?.0)
+    }
+
+    /// As [`Self::command`], with the events the core answered it with: the
+    /// addressed stream's, or the duplicate's.
+    async fn command_answered(
+        &self,
+        book: CommandBook,
+    ) -> Result<(bool, Option<angzarr_embedded::v1::EventBook>), ApiError> {
         match self.parts.edge.handle(book).await {
             Ok(answered) => {
                 self.dies_at("done");
-                Ok(answered.delivery() != DeliveryOutcome::Duplicate)
+                Ok((
+                    answered.delivery() != DeliveryOutcome::Duplicate,
+                    answered.events().cloned(),
+                ))
             }
             Err(angzarr_embedded::Failure::Rejected(rejected)) => {
                 Err(ApiRefusal::rejected(&rejected, crate::refusal_status::of(&rejected)).into())
@@ -139,10 +152,21 @@ impl<E: Edge + 'static> Api<E> {
             sender_turn,
             notice_of: None,
         };
-        let applied = self.command_session(&target, &command, &message_id).await?;
+        let cover = Cover {
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
+            root: Some(target.root()),
+            edition: None,
+        };
+        let (applied, events) = self
+            .command_answered(sessions::keyed_book(cover, &command, &message_id))
+            .await?;
+        // What the session recorded the message as: the kind asked, or the
+        // nearest less urgent its engine honours.
+        let delivered = recorded_delivery(events.as_ref(), &message_id);
         Ok(v1::SendMessageResponse {
             message_id,
             applied: Some(applied),
+            delivered,
         })
     }
 
@@ -167,6 +191,7 @@ impl<E: Edge + 'static> Api<E> {
         let command = CloseSession {
             cause: cause.to_string(),
             requester: self.requester_of(&request.requester).await?,
+            idle: None,
         };
         let applied = self
             .command_session(&target, &command, &format!("close:{}", target.uid()))
@@ -294,6 +319,27 @@ impl<E: Edge + 'static> Api<E> {
             applied: Some(applied),
         })
     }
+}
+
+/// The delivery word the `MessageSent` of `message_id` among `events` was
+/// recorded under; none when the answer holds no such event.
+fn recorded_delivery(
+    events: Option<&angzarr_embedded::v1::EventBook>,
+    message_id: &str,
+) -> Option<String> {
+    events?
+        .pages
+        .iter()
+        .filter_map(|page| match &page.body {
+            Some(event_page::Body::Event(any)) => SessionEvent::from_any(any).ok(),
+            _ => None,
+        })
+        .find_map(|event| match event {
+            SessionEvent::MessageSent(sent) if sent.message_id == message_id => {
+                Some(sessions::delivery_word(sent.delivery).to_string())
+            }
+            _ => None,
+        })
 }
 
 #[cfg(test)]

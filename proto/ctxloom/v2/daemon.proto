@@ -717,25 +717,13 @@ service CtxloomService {
   // `projects/{project}/sessions/{session}:deliverHookContext` (AIP-136;
   // 10c, the lean hook RPC, owner budget 2026-11-18: under 20 ms added per
   // hook at p95): a live session's hook asks ONCE for everything it
-  // carries, answered from the projections with no round awaited: a
-  // primary's pending messages of the deliveries asked (each recorded
-  // delivered by `DeliverMessages`, which records an id once, so two hooks
-  // within one round never deliver a message twice), then what the session
-  // is owed (as `RedeliverContext`), within what the messages left, joined
-  // by `setup_application::compose_context` under the hook's one budget.
+  // carries, answered from the projections with no round awaited: the
+  // outbox-clear line, then what the session is owed (as
+  // `RedeliverContext`), joined by `setup_application::compose_context`
+  // under the hook's one budget. It carries no message: a message reaches its
+  // session through its run's feed.
   // Additive (10c).
   rpc DeliverHookContext(DeliverHookContextRequest) returns (DeliverHookContextResponse);
-  // (-- region message-delivery-ack --)
-  // `projects/{project}/sessions/{session}:acknowledgeHookDelivery`
-  // (AIP-136; message delivery, owner 2026-11-19: AT-LEAST-ONCE, never
-  // marked delivered before it has been): the hook, once it has PRINTED
-  // and FLUSHED the context `DeliverHookContext` offered, records the
-  // messages it offered delivered (and redeems the wake its prompt was).
-  // Idempotent per message id: an id already delivered is a no-op. A hook
-  // that dies before this call leaves the messages pending, offered again.
-  // Additive.
-  rpc AcknowledgeHookDelivery(AcknowledgeHookDeliveryRequest) returns (AcknowledgeHookDeliveryResponse);
-  // (-- endregion message-delivery-ack --)
 
   // The rest of the CLI, drafted with the milestone that ports each, by
   // these rules (S33): hooks;
@@ -1727,6 +1715,11 @@ message SendMessageResponse {
   string message_id = 2;
   // Whether this call recorded it: false for an id sent before.
   optional bool applied = 3;
+  // The delivery the message was recorded under (`wake`, `steer`, `urgent`
+  // or `interrupt`): the one asked, or, when the session's engine cannot
+  // honour that exactly, the nearest less urgent kind it can (never a more
+  // urgent one). A sender that asked for another was lowered.
+  optional string delivered = 4;
 }
 
 // `session close`, `child_close`.
@@ -2067,50 +2060,16 @@ message DeliverHookContextResponse {
 
 // 10c (the lean hook RPC): what the hook carries to its engine.
 message HookContext {
-  // The messages delivered, then the owed context, joined; empty: none.
+  // The outbox-clear line, then the owed context, joined; empty: none.
   string context = 1;
-  // The ids of the messages THIS call recorded delivered, in the order
-  // sent (none: it delivered none, a wake line then being stale).
+  // Always empty: the hook delivers no message.
   repeated string delivered = 2;
   // The bundles (and `config`) whose change the owed context answers,
   // sorted.
   repeated string changed = 3;
-  // Message delivery (owner 2026-12-10): `DeliverHookContext` records the
-  // messages delivered BEFORE it returns them, keyed by the session's context
-  // epoch, and hands only the ids whose record was not a DUPLICATE. `offered`
-  // is the ids of the messages whose elements `context` carries, in the order
-  // sent (the same ids as `delivered` (2)); the hook sends nothing
-  // afterwards. (A wake prompt with none offered is stale.)
+  // Always empty: the hook offers no message.
   repeated string offered = 4;
 }
-
-// (-- region message-delivery-ack --)
-// Message delivery (owner 2026-11-19): the hook's ack after it printed.
-// LEGACY since 2026-12-10: `DeliverHookContext` records what it hands, and a
-// current hook sends no ack; kept for a hook of an earlier build.
-message AcknowledgeHookDeliveryRequest {
-  // `projects/{project}/sessions/{session}`.
-  string name = 1 [(google.api.field_behavior) = REQUIRED];
-  // The ids `HookContext.offered` named, which the hook has printed and
-  // flushed; none: only the wake is redeemed.
-  repeated string message_ids = 2 [(google.api.field_behavior) = OPTIONAL];
-  // The wake the hook's prompt was; empty: none.
-  string wake_nonce = 3 [(google.api.field_behavior) = OPTIONAL];
-  // The client's working context (needs.proto).
-  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
-}
-
-// The answer of `AcknowledgeHookDelivery`: the `HookDeliveryAcknowledged`.
-message AcknowledgeHookDeliveryResponse {
-  HookDeliveryAcknowledged hook_delivery_acknowledged = 1;
-}
-
-message HookDeliveryAcknowledged {
-  // The ids this call recorded delivered (those still pending; an id
-  // already acknowledged is not among them).
-  repeated string delivered = 1;
-}
-// (-- endregion message-delivery-ack --)
 
 // 10c (U13): what the hook carries to its engine: the re-assembled context,
 // framed, as the engine's delivery put it; empty when none is owed, or this

@@ -358,8 +358,8 @@ changed anything, and is served while the daemon drains.
   shape; a delivery that is no word is `reason: "delivery"`),
   `SessionNotFound`, `ctxloom.sessions.v1.SessionIsClosed` and `NotOwner`,
   `ctxloom.sessions.v1.SessionNotWakeable` (a delivery to a terminal session no
-  ctxloom MCP server watches), `DeliveryUnsupported` (a delivery the target's
-  engine cannot take; never weakened to another), `PrimaryIsNotHosted` (a stop of a terminal session: its
+  ctxloom MCP server watches), `DeliveryUnsupported` (the target's engine takes no wake, so a delivery
+  has nothing to be lowered to: any other is delivered as the nearest less urgent kind it takes), `PrimaryIsNotHosted` (a stop of a terminal session: its
   own `ctxloom run` holds its engine) and `SessionRunIsEnded` (a stop of a
   session whose run has ended), and for an answer
   `ctxloom.approvals.v1.ApprovalUnknown`, `ApprovalIsSettled`,

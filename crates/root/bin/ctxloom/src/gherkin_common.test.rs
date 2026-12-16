@@ -1141,24 +1141,138 @@ impl Timings {
 ///
 /// A whole feature's scenarios run at once, [`SCENARIOS_AT_ONCE`] at a
 /// time, each a cucumber run of its own on a thread of its own
-/// ([`scenario_ids`], then this with `only` naming it): within one cucumber
+/// ([`scenario_ids`], then this with `scope` naming it): within one cucumber
 /// run they take turns, because every step blocks its one executor thread.
 /// Each scenario has a temporary root of its own, so nothing one runs is
 /// another's. Under `GHERKIN_TIMINGS` (and for a feature whose scenarios
 /// cannot be listed, so its parse error is reported as before) the feature
 /// is one run, its scenarios one at a time.
-pub(crate) fn run_feature<W>(file: &Path, only: Option<&str>) -> FeatureRun
+pub(crate) fn run_feature<W>(file: &Path, scope: Scope<'_>) -> FeatureRun
 where
     W: cucumber::World + cucumber::codegen::WorldInventory + fmt::Debug,
 {
-    if only.is_none() && !Timings::asked().on() {
-        if let Some(ids) = scenario_ids(file).filter(|ids| !ids.is_empty()) {
-            return run_scenarios_at_once(&ids, scenarios_at_once(), |id| {
-                run_feature_whole::<W>(file, Some(id))
-            });
+    match scope {
+        Scope::Scenario(id) => run_feature_whole::<W>(file, Some(id)),
+        Scope::Rule(rule) => {
+            let ids = scenario_ids(file)
+                .map(|ids| rule_ids(&ids, rule))
+                .unwrap_or_default();
+            let at_once = if Timings::asked().on() {
+                1
+            } else {
+                scenarios_at_once()
+            };
+            run_scenarios_at_once(&ids, at_once, |id| run_feature_whole::<W>(file, Some(id)))
+        }
+        Scope::Whole => {
+            if !Timings::asked().on() {
+                if let Some(ids) = scenario_ids(file).filter(|ids| !ids.is_empty()) {
+                    return run_scenarios_at_once(&ids, scenarios_at_once(), |id| {
+                        run_feature_whole::<W>(file, Some(id))
+                    });
+                }
+            }
+            run_feature_whole::<W>(file, None)
         }
     }
-    run_feature_whole::<W>(file, only)
+}
+
+/// What of a feature one run covers: all of it, one scenario by its id, or
+/// one Rule by its name (a part of a ruled feature, [`parts_of`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Scope<'a> {
+    Whole,
+    Scenario(&'a str),
+    Rule(&'a str),
+}
+
+/// The ids of `ids` (a feature's, [`scenario_ids`]) that are scenarios of
+/// the Rule named `rule`: the second of an id's ` :: ` parts, when it has
+/// three or more (a feature's id is its file, then its Rule, then its
+/// scenario, an outline row's last).
+pub(crate) fn rule_ids(ids: &[String], rule: &str) -> Vec<String> {
+    ids.iter()
+        .filter(|id| rule_of_id(id) == Some(rule))
+        .cloned()
+        .collect()
+}
+
+/// The Rule a scenario id names, when it is a Rule's.
+pub(crate) fn rule_of_id(id: &str) -> Option<&str> {
+    let mut parts = id.split(" :: ");
+    let (_, rule, _) = (parts.next()?, parts.next()?, parts.next()?);
+    Some(rule)
+}
+
+/// A Rule's name as the readable identifier of its test: lower case, each
+/// run of other characters one `_`, cut to [`SLUG_MAX`] at a word.
+pub(crate) fn rule_slug(name: &str) -> String {
+    let mut slug = String::new();
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() {
+            slug.push(c.to_ascii_lowercase());
+        } else if !slug.ends_with('_') {
+            slug.push('_');
+        }
+    }
+    let slug = slug.trim_matches('_');
+    if slug.len() <= SLUG_MAX {
+        return slug.to_string();
+    }
+    let cut = &slug[..SLUG_MAX];
+    let cut = cut.rsplit_once('_').map_or(cut, |(words, _)| words);
+    cut.trim_end_matches('_').to_string()
+}
+
+/// How long a Rule's test name may be.
+pub(crate) const SLUG_MAX: usize = 40;
+
+/// A feature's parts for its text: each Rule that has a scenario that is not
+/// `@pending` (whatever the build's flavour, so the parts are the same in
+/// both), as its test's slug and its name, in the file's order. Refused
+/// when a scenario stands outside every Rule (no part would run it), when a
+/// slug is not a Rust identifier, or when two Rules have one slug.
+pub(crate) fn parts_of(text: &str) -> Result<Vec<(String, String)>, String> {
+    use cucumber::feature::Ext as _;
+    let feature = Feature::parse(text, GherkinEnv::default()).map_err(|e| e.to_string())?;
+    let feature = join_spaced_placeholders(feature)
+        .expand_examples()
+        .map_err(|e| e.to_string())?;
+    if let Some(loose) = feature
+        .scenarios
+        .iter()
+        .find(|s| !is_pending(&feature, None, s))
+    {
+        return Err(format!(
+            "the scenario {:?} is outside every Rule, so no part runs it",
+            loose.name
+        ));
+    }
+    let mut parts: Vec<(String, String)> = Vec::new();
+    for rule in &feature.rules {
+        if rule
+            .scenarios
+            .iter()
+            .all(|s| is_pending(&feature, Some(rule), s))
+        {
+            continue;
+        }
+        let slug = rule_slug(&rule.name);
+        if !slug.starts_with(|c: char| c.is_ascii_lowercase()) {
+            return Err(format!(
+                "the Rule {:?} has the slug {slug:?}, which is not an identifier",
+                rule.name
+            ));
+        }
+        if let Some((_, other)) = parts.iter().find(|(seen, _)| *seen == slug) {
+            return Err(format!(
+                "the Rules {other:?} and {:?} share the slug {slug:?}",
+                rule.name
+            ));
+        }
+        parts.push((slug, rule.name.clone()));
+    }
+    Ok(parts)
 }
 
 /// How many scenarios of one feature run at once: nextest already runs as

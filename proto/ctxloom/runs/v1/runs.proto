@@ -1426,6 +1426,44 @@ message RecordClearFed {
   string clear_id = 1;
 }
 
+// The runner of this run may warn its engine once, when the daemon is gone:
+// the daemon records it at each attach, while it is up, because a record needs
+// the daemon and the warning is needed when there is none. `attach` is the
+// runner's attach ordinal. Keyed `outage-warn:<run>:<attach>`, so a resend of
+// one attach's grant is a DUPLICATE and grants nothing. The fold keeps nothing.
+message RecordOutageWarnGranted {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.runs.v1.RunState"
+    emits: ["ctxloom.runs.v1.OutageWarnGranted"]
+  };
+
+  uint64 attach = 1;
+}
+
+message OutageWarnGranted {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+
+  uint64 attach = 1;
+}
+
+// The daemon is back after an outage that warned the runner's engine: the
+// daemon records it at the runner's re-attach, so the engine is told once.
+// `attach` is the runner's attach ordinal; keyed `outage-back:<run>:<attach>`.
+message RecordOutageWarnWithdrawn {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.runs.v1.RunState"
+    emits: ["ctxloom.runs.v1.OutageWarnWithdrawn"]
+  };
+
+  uint64 attach = 1;
+}
+
+message OutageWarnWithdrawn {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+
+  uint64 attach = 1;
+}
+
 message ClearFed {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};

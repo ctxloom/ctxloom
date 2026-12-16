@@ -316,13 +316,6 @@ impl DaemonClient {
                         Ok(asked) => answered(self.close_session(asked).await, |r| r.applied),
                         Err(refused) => refused,
                     }
-                } else if name == v1::AcknowledgeHookDeliveryRequest::full_name() {
-                    match request::<v1::AcknowledgeHookDeliveryRequest>(command, value) {
-                        Ok(asked) => {
-                            answered(self.acknowledge_hook_delivery(asked).await, |_| None)
-                        }
-                        Err(refused) => refused,
-                    }
                 } else {
                     unreadable(
                         &command.key,
@@ -879,18 +872,6 @@ impl DaemonApi for DaemonClient {
         request: v1::DeliverHookContextRequest,
     ) -> Result<v1::HookContext, Called> {
         call!(self, deliver_hook_context, "DeliverHookContext", request)
-    }
-
-    async fn acknowledge_hook_delivery(
-        &self,
-        request: v1::AcknowledgeHookDeliveryRequest,
-    ) -> Result<v1::HookDeliveryAcknowledged, Called> {
-        call!(
-            self,
-            acknowledge_hook_delivery,
-            "AcknowledgeHookDelivery",
-            request
-        )
     }
 
     async fn watch_library(

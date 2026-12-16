@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use run_ports::{ChildError, ChildObservation, Exit, TurnOutcome};
 
-use crate::fakes::{crashed, driven, granting, launch, quit, secs, Did, Rig};
+use crate::fakes::{crashed, driven, grant, granting, launch, quit, secs, Did, Rig};
 use crate::{
     Applied, Cause, Delivery, Face, Fact, Killed, Message, NativeTool, Queued, RestartMode,
     RunnerError, Took, Up,
@@ -668,6 +668,145 @@ fn an_outage_is_invisible_until_notice_after_then_warned_once() {
     );
 }
 
+/// The warning is given during the gap under the grant the attach recorded, and the engine is
+/// told it with that grant's page as its right.
+#[test]
+fn the_warning_is_given_during_the_gap_under_the_attachs_grant() {
+    let mut rig = running(driven());
+
+    rig.runner.severed();
+    rig.wait(secs(30));
+
+    assert_eq!(rig.engine.told(), ids(&["grace-warning:1"]));
+    assert_eq!(rig.engine.grant_of("grace-warning:1"), Some(grant(1)));
+}
+
+/// A grant is spent by the warning it gives: a second outage in the same attach, with no fresh
+/// grant, warns nobody, though its grace still runs and ends the engine.
+#[test]
+fn a_second_outage_in_one_attach_without_a_fresh_grant_gives_no_warning() {
+    let mut rig = running(driven());
+    rig.runner.severed();
+    rig.wait(secs(30));
+    rig.runner.restored();
+
+    rig.runner.severed();
+    rig.wait(secs(30));
+
+    assert!(!rig.engine.told().contains(&"grace-warning:2".to_string()));
+    rig.wait(secs(300));
+    assert_eq!(rig.engine.did().last(), Some(&Did::Kill));
+}
+
+/// A fresh grant, from the next attach, arms the next outage's warning.
+#[test]
+fn a_fresh_grant_arms_the_next_outages_warning() {
+    let mut rig = running(driven());
+    rig.runner.severed();
+    rig.wait(secs(30));
+    rig.runner.restored();
+    rig.runner.grant_warning(grant(2));
+
+    rig.runner.severed();
+    rig.wait(secs(30));
+
+    assert_eq!(rig.engine.grant_of("grace-warning:2"), Some(grant(2)));
+}
+
+/// The same grant delivered twice (a resend) arms nothing once it is spent: the runner acts on
+/// each grant once.
+#[test]
+fn a_spent_grant_delivered_again_does_not_arm_a_second_warning() {
+    let mut rig = running(driven());
+    rig.runner.severed();
+    rig.wait(secs(30));
+    rig.runner.restored();
+    rig.runner.grant_warning(grant(1));
+
+    rig.runner.severed();
+    rig.wait(secs(30));
+
+    assert!(!rig.engine.told().contains(&"grace-warning:2".to_string()));
+}
+
+/// A warning given, then the daemon back: the daemon's recorded word that it is back (the page of
+/// the attach's `OutageWarnWithdrawn`) lets the engine be told once, under that page.
+#[test]
+fn a_warned_outage_then_back_gives_one_withdrawal_under_the_recorded_page() {
+    let mut rig = running(driven());
+    rig.runner.severed();
+    rig.wait(secs(30));
+    rig.runner.restored();
+
+    rig.runner.withdraw_warning(grant(2));
+
+    assert_eq!(
+        rig.engine.told(),
+        ids(&["grace-warning:1", "grace-withdrawn:1"])
+    );
+    assert_eq!(rig.engine.grant_of("grace-withdrawn:1"), Some(grant(2)));
+}
+
+/// An outage that gave no warning has nothing to withdraw: the daemon's word that it is back tells
+/// the engine nothing.
+#[test]
+fn an_outage_never_warned_then_back_gives_no_withdrawal() {
+    let mut rig = running(driven());
+    rig.runner.severed();
+    rig.wait(secs(5));
+    rig.runner.restored();
+
+    rig.runner.withdraw_warning(grant(2));
+
+    assert!(rig.engine.told().is_empty());
+}
+
+/// The same recorded page delivered again (a resend) withdraws nothing a second time.
+#[test]
+fn a_resent_withdrawal_page_tells_the_engine_nothing_more() {
+    let mut rig = running(driven());
+    rig.runner.severed();
+    rig.wait(secs(30));
+    rig.runner.restored();
+    rig.runner.withdraw_warning(grant(2));
+    rig.runner.withdraw_warning(grant(2));
+
+    assert_eq!(
+        rig.engine.told(),
+        ids(&["grace-warning:1", "grace-withdrawn:1"])
+    );
+}
+
+/// The runner says what it holds of the outage, as its Hello does: attached, detached with no
+/// warning given, or in the grace once warned.
+#[test]
+fn the_runner_reports_its_outage_as_attached_detached_or_in_grace() {
+    let mut rig = running(driven());
+    assert_eq!(rig.runner.outage_state(), crate::OutageState::Attached);
+
+    rig.runner.severed();
+    assert_eq!(rig.runner.outage_state(), crate::OutageState::Detached);
+
+    rig.wait(secs(30));
+    assert_eq!(rig.runner.outage_state(), crate::OutageState::Grace);
+}
+
+/// A launch context that carries no outage settings means the defaults, under which a sever
+/// shorter than the notice delay warns nobody and kills nothing.
+#[test]
+fn a_sever_shorter_than_the_default_notice_neither_warns_nor_kills() {
+    let mut context = driven();
+    context.outage = crate::Outage::default();
+    let mut rig = running(context);
+
+    rig.runner.severed();
+    rig.wait(secs(29));
+
+    assert!(rig.engine.told().is_empty());
+    assert!(!rig.engine.did().contains(&Did::Kill));
+    assert!(!rig.runner.ended());
+}
+
 /// Ready-to-die during the grace closes the engine and ends the runner, and its facts are held
 /// until the link is restored.
 #[test]
@@ -771,8 +910,8 @@ fn a_crash_before_the_warning_restarts_by_policy_and_holds_the_report() {
 
 // 7. link restored inside the grace
 
-/// A link restored inside the grace flushes the held facts in order, tells the engine the warning
-/// is withdrawn, and cancels the kill.
+/// A link restored inside the grace flushes the held facts in order, and cancels the kill; the
+/// engine hears the warning is withdrawn once the daemon's recorded word for it arrives.
 #[test]
 fn a_link_restored_inside_the_grace_flushes_in_order_and_withdraws_the_warning() {
     let mut rig = running(driven());
@@ -784,6 +923,7 @@ fn a_link_restored_inside_the_grace_flushes_in_order_and_withdraws_the_warning()
     rig.runner.observe(turn_answered(&["m1"]));
     rig.wait(secs(30));
     rig.runner.restored();
+    rig.runner.withdraw_warning(grant(2));
 
     assert_eq!(
         rig.link.sent(),
@@ -919,6 +1059,7 @@ fn a_restored_link_does_not_withdraw_a_warning_never_given() {
     rig.wait(secs(5));
 
     rig.runner.restored();
+    rig.runner.withdraw_warning(grant(2));
 
     assert!(rig.engine.told().is_empty());
 }
@@ -932,6 +1073,7 @@ fn a_restored_link_does_not_withdraw_a_warning_from_an_engine_told_to_die() {
     rig.runner.ready_to_die();
 
     rig.runner.restored();
+    rig.runner.withdraw_warning(grant(2));
 
     assert_eq!(rig.engine.told(), ids(&["grace-warning:1"]));
 }
@@ -945,6 +1087,7 @@ fn a_restored_link_does_not_withdraw_a_warning_from_an_engine_that_crashed() {
     rig.runner.observe(exited(crashed()));
 
     rig.runner.restored();
+    rig.runner.withdraw_warning(grant(2));
 
     assert_eq!(rig.engine.told(), ids(&["grace-warning:1"]));
 }

@@ -127,6 +127,56 @@ fn event_says(w: &mut World, kind: String, path: String, expected: String) {
     assert_eq!(text_of(found), expected, "{kind} {path}: {event}");
 }
 
+/// A stand-in `opencode` that answers nothing and exits, set as the engine's command in her home
+/// config: a launch reaches it only after the plan has decided what it carries.
+const OPENCODE_STAND_IN: &str = "#!/bin/sh\nexit 0\n";
+
+#[given("a stand-in opencode that ends its turn at once")]
+fn stand_in_opencode(w: &mut World) {
+    let program = files::put_program(
+        w.common
+            .project
+            .home()
+            .join("fake-opencode")
+            .join("opencode"),
+        OPENCODE_STAND_IN,
+    );
+    let kept = w
+        .common
+        .project
+        .read_home(".ctxloom/library/config.yaml")
+        .unwrap_or_else(|| "schema_version: 9\n".to_string());
+    w.common.project.write_home(
+        ".ctxloom/library/config.yaml",
+        &format!(
+            "{kept}\nengines:\n  opencode:\n    command: {}\n",
+            program.display()
+        ),
+    );
+}
+
+/// The bundle's MCP server, which reads `variable` of the caller's environment (`${env:NAME}`).
+#[given(expr = "the bundle {string} ships the MCP server {string} reading the variable {string}")]
+fn bundle_ships_reading_server(w: &mut World, bundle: String, server: String, variable: String) {
+    w.common.project.write(
+        &format!(".ctxloom/content/bundles/v2/{bundle}/mcp/{server}.yaml"),
+        &format!("command: j-reading-server\nenv:\n  KEY: \"${{env:{variable}}}\"\n"),
+    );
+}
+
+#[then(expr = "the record's {word} event says {string} does not contain {string}")]
+fn event_lacks(w: &mut World, kind: String, path: String, unexpected: String) {
+    let record = record(w);
+    let event = run_event(&record, &kind)
+        .unwrap_or_else(|| panic!("no run recorded a {kind}: {}", w.common.ran().said()));
+    let found =
+        at(&event, &path).unwrap_or_else(|| panic!("the {kind} row says no {path}: {event}"));
+    assert!(
+        !text_of(found).contains(&unexpected),
+        "{kind} {path} holds {unexpected:?}: {event}"
+    );
+}
+
 #[then(expr = "the record's {word} event says {string} contains {string}")]
 fn event_contains(w: &mut World, kind: String, path: String, expected: String) {
     let record = record(w);

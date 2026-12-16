@@ -89,10 +89,12 @@ message SessionState {
   // The nonce of the last wake, when it was disarmed unanswered and no
   // wake was issued or redeemed after it; empty otherwise.
   string wake_unanswered = 29;
-  // 10c (the lean hook RPC, owner budget 2026-11-18): the ids of the
-  // messages sent to it and not yet delivered, in the order sent, so a
-  // `DeliverMessages` records each id once whatever asks again (two hooks
-  // within one round deliver a message once). Additive.
+  // Written by an older build only: the ids of the messages sent and not yet
+  // delivered, in the order sent. This build never writes it and its state
+  // holds no such list; `sessions::upcast::snapshot` reads it from a stored
+  // snapshot and seeds `unhanded` and `sent_messages` from it. Snapshots are
+  // decoded before any upcaster sees their bytes, so the field cannot be
+  // `reserved` while such a snapshot may still be restored.
   repeated string pending_messages = 30;
   // Step 10e Stage 2a: the restart the session owes (`RestartOwed`), until
   // the next incarnation is owed (which closes it); absent when none is.
@@ -781,6 +783,10 @@ message IncarnationEnded {
   // The session's engine, so the policy that tells the owner knows whether a
   // runner hosts the child without reading the session.
   string engine = 7;
+  // When the session was closed at this end, the cause of its close (`idle`
+  // for one the daemon made for a quiet session), so the owner's notice can
+  // name it. Absent for an open session and in an event written without it.
+  optional string close_cause = 8;
 }
 
 // RETIRED (owner 2026-11-15: the stop latch is removed): never emitted;

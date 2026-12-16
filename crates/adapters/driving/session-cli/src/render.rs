@@ -135,7 +135,7 @@ pub(crate) fn session_text(session: &v1::Session, out: &mut dyn Write) -> io::Re
         let plural = if count == 1 { "" } else { "s" };
         writeln!(
             out,
-            "pending:  {count} message{plural} no turn has carried yet"
+            "pending:  {count} message{plural} not fed to a run yet"
         )?;
         for message in &session.pending {
             let first = message.text.lines().next().unwrap_or_default();
@@ -160,7 +160,7 @@ pub(crate) fn session_text(session: &v1::Session, out: &mut dyn Write) -> io::Re
         for left_out in &grant.withheld_servers {
             writeln!(
                 out,
-                "          not carried: {} (it reads {}, a credential the engine's auth setting governs)",
+                "          not carried: {} (it reads {})",
                 left_out.server, left_out.variable
             )?;
         }

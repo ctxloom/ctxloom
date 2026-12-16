@@ -577,7 +577,7 @@ fn show_in_text_names_the_owner_the_close_the_children_and_the_pending() {
         "closed:   yes",
         "children: 1 held",
         "  projects/calm-otter/sessions/calm-dusty-wren",
-        "pending:  2 messages no turn has carried yet",
+        "pending:  2 messages not fed to a run yet",
         "  m1 (wake): when you are next on",
         "  m2 (wake): now",
     ] {
@@ -615,7 +615,7 @@ fn show_in_text_names_what_its_run_was_given_and_how_its_last_turn_failed() {
     for line in [
         "granted:  MCP servers ctxloom, review-tools",
         r#"          permissions {"defaultMode":"plan"}"#,
-        "          not carried: docs (it reads ANTHROPIC_AUTH_TOKEN, a credential the engine's auth setting governs)",
+        "          not carried: docs (it reads ANTHROPIC_AUTH_TOKEN)",
         "failed:   rate-limited: its last turn ran into its rate limit",
         "          429",
     ] {
@@ -2360,6 +2360,7 @@ impl Writes {
             session: session(harp, v1::session::State::Live),
             id: id.to_string(),
             applied: !self.duplicate,
+            delivered: None,
             queued: None,
         }
     }
@@ -2385,7 +2386,13 @@ impl daemon_api_client::ChildWrites for Writes {
             .lock()
             .unwrap()
             .push(format!("send {target} {delivery:?} {text} {id:?}"));
-        Ok(self.written(target, id.unwrap_or("minted")))
+        let mut written = self.written(target, id.unwrap_or("minted"));
+        // The daemon's engine here has no urgent: it records a steer.
+        written.delivered = Some(match delivery {
+            sessions_application::Delivery::Urgent => "steer".to_string(),
+            other => sessions_application::delivery_word(other).to_string(),
+        });
+        Ok(written)
     }
 
     async fn clear(
@@ -2563,6 +2570,29 @@ fn a_send_carries_its_urgency_text_and_id_and_says_a_duplicate() {
         ],
     );
     assert_eq!(ran.out, "brisk-copper-moth: m1 already recorded\n");
+}
+
+/// A send the target's engine could not honour as asked says what it was lowered to; one it
+/// honoured says nothing more.
+#[test]
+fn a_send_says_when_its_delivery_was_lowered() {
+    let ran = child_go(
+        &Writes::default(),
+        Format::Text,
+        &[
+            "send",
+            "--session",
+            "brisk-copper-moth",
+            "urgent",
+            "stop",
+            "--id",
+            "m2",
+        ],
+    );
+    assert_eq!(
+        ran.out,
+        "brisk-copper-moth: m2 recorded, lowered to steer\n"
+    );
 }
 
 /// A send with no delivery is a usage error that names the four deliveries.

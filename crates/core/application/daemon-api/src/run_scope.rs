@@ -29,7 +29,6 @@ pub const RUN_SCOPED: &[&str] = &[
     "GetApproval",
     "WaitApproval",
     "DeliverHookContext",
-    "AcknowledgeHookDelivery",
     "RedeliverContext",
     "CloseSession",
     "CreateHandOff",

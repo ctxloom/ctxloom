@@ -667,24 +667,41 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
 
   Rule: A write is sent once more to a new daemon, and is applied once
 
-    Scenario Outline: A write whose daemon is killed under it is retried once on a new daemon, and applied once
-      # new: every write carries the id its command chose.
+    Scenario: Each write whose daemon is killed under it is retried once on a new daemon, and applied once
+      # new: every write carries the id its command chose. One child serves every write, each killed in turn, so the
+      # daemon and the child are set up once; `session close` goes last, as it ends the child the others write to.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" that is open and idle
-      And the daemon will be killed outright after the write is applied, before it is answered
-      When I run '<write>'
+      Given the daemon will be killed outright after the write is applied, before it is answered
+      When I run 'ctxloom session send --session brisk-copper-moth wake "check the tests"'
       Then the command succeeds
       And the command started a new daemon and sent the write once more, under the same id
       And the write was applied once, and its second delivery was a duplicate
-
-      Examples:
-        | write                                                       |
-        | ctxloom session send --session brisk-copper-moth wake "check the tests" |
-        | ctxloom session close brisk-copper-moth                     |
-        | ctxloom session keep brisk-copper-moth                      |
-        | ctxloom session title brisk-copper-moth "the auth refactor" |
-        | ctxloom bundle create notes --description "my notes"        |
-        | ctxloom config set engines.claude-code.command claude-beta  |
+      Given the daemon will be killed outright after the write is applied, before it is answered
+      When I run 'ctxloom session keep brisk-copper-moth'
+      Then the command succeeds
+      And the command started a new daemon and sent the write once more, under the same id
+      And the write was applied once, and its second delivery was a duplicate
+      Given the daemon will be killed outright after the write is applied, before it is answered
+      When I run 'ctxloom session title brisk-copper-moth "the auth refactor"'
+      Then the command succeeds
+      And the command started a new daemon and sent the write once more, under the same id
+      And the write was applied once, and its second delivery was a duplicate
+      Given the daemon will be killed outright after the write is applied, before it is answered
+      When I run 'ctxloom bundle create notes --description "my notes"'
+      Then the command succeeds
+      And the command started a new daemon and sent the write once more, under the same id
+      And the write was applied once, and its second delivery was a duplicate
+      Given the daemon will be killed outright after the write is applied, before it is answered
+      When I run 'ctxloom config set engines.claude-code.command claude-beta'
+      Then the command succeeds
+      And the command started a new daemon and sent the write once more, under the same id
+      And the write was applied once, and its second delivery was a duplicate
+      Given the daemon will be killed outright after the write is applied, before it is answered
+      When I run 'ctxloom session close brisk-copper-moth'
+      Then the command succeeds
+      And the command started a new daemon and sent the write once more, under the same id
+      And the write was applied once, and its second delivery was a duplicate
 
     Scenario: A bundle export whose daemon is killed under it is answered on a new daemon with what it made, made once
       # new: AIP-155 (owner ruling 2026-11-18, night: a retried export is answered with its original result). Draft spec text, for the owner's review before release.

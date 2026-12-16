@@ -182,9 +182,12 @@ pub trait ChildEngine: Send + Sync {
     /// The protocol the child speaks on its stdin and stdout.
     fn stdio(&self) -> Stdio;
 
-    /// The deliveries the engine honours: what a send's capability evidence
-    /// is made of. A delivery outside it is refused at the send, never
-    /// weakened. Every engine takes at least [`MessageDelivery::Wake`].
+    /// The deliveries the engine honours EXACTLY: each kind listed is mapped
+    /// to the engine's native action that keeps its neutral meaning, and one
+    /// left out is delivered as the nearest less urgent kind listed
+    /// (`sessions::degraded`), so the list describes the engine's architecture
+    /// and no adapter lowers anything itself (`.plan/delivery-priority-map.md`).
+    /// Every engine takes at least [`MessageDelivery::Wake`].
     fn deliveries(&self) -> &'static [MessageDelivery];
 
     /// The permissions document a hosted child runs on, made from its

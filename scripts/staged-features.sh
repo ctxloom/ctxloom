@@ -11,7 +11,10 @@
 # A feature's test is named by its path under the binary's `features/`:
 # its directories are modules, its file name (without `.feature`) the test,
 # so `crates/root/bin/ctxloom/features/cli/agent.feature` is
-# `tests::gherkin_features::features::cli::agent` (`test_of_feature`).
+# `tests::gherkin_features::features::cli::agent` (`test_of_feature`). A
+# ruled feature (`ruled_features`) is a module of that name, with a test per
+# Rule below it (`...::cli::daemon::<rule_slug>`), so the filter takes the
+# name and what is under it.
 # A staged feature that is deleted names a test nobody has, which selects
 # nothing.
 set -euo pipefail
@@ -23,7 +26,7 @@ while IFS= read -r path; do
         "$features"*.feature)
             rel=${path#"$features"}
             rel=${rel%.feature}
-            staged+=("test(=$prefix${rel//\//::})")
+            staged+=("test(/^$prefix${rel//\//::}(::|\$)/)")
             ;;
     esac
 done

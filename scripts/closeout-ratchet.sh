@@ -4,7 +4,7 @@
 # gates of `just closeout` (build, lint (which holds lint-os), lint-deps, test, lint-proto,
 # proto-breaking, and test-locks-landing, which refuses a present .ltk/locks.yaml: a branch's test locks do not land; no mutation, which runs weekly on CI, owner ruling
 # 2026-12-09), each as usual, but for one thing: the
-# feature runner (its tests of one feature file each, `tests::gherkin_features::features::*`) may fail, so long
+# feature runner (its tests of one feature file each, or one per Rule of a ruled feature, `tests::gherkin_features::features::*`) may fail, so long
 # as the scenarios red on the slice are a SUBSET of those red on the base.
 # A slice may turn red green; it may never add a red scenario or break a
 # green one (scripts/ratchet-judge.sh).

@@ -1223,13 +1223,13 @@ common_steps!();
 /// Run one feature file with this World: whether it passed, and each
 /// scenario's outcome.
 pub(super) fn run(file: &std::path::Path) -> super::gherkin_common::FeatureRun {
-    run_only(file, None)
+    run_only(file, super::gherkin_common::Scope::Whole)
 }
 
-/// [`run`], only the scenario whose id is `only` when one is named.
+/// [`run`], only what `scope` names.
 pub(super) fn run_only(
     file: &std::path::Path,
-    only: Option<&str>,
+    scope: super::gherkin_common::Scope<'_>,
 ) -> super::gherkin_common::FeatureRun {
-    super::gherkin_common::run_feature::<World>(file, only)
+    super::gherkin_common::run_feature::<World>(file, scope)
 }

@@ -10,13 +10,14 @@ use serde_json::{json, Value};
 
 use super::{rewrite, stores};
 
-const OLD_DB: &[u8] = include_bytes!("../../../bin/ctxloom/fixtures/store/ctxloom-migration-7.db");
+const OLD_DB: &[u8] =
+    include_bytes!("../../../bin/ctxloom-acceptance/fixtures/store/ctxloom-migration-7.db");
 const OLD_WAL: &[u8] =
-    include_bytes!("../../../bin/ctxloom/fixtures/store/ctxloom-migration-7.db-wal");
+    include_bytes!("../../../bin/ctxloom-acceptance/fixtures/store/ctxloom-migration-7.db-wal");
 const OLD_SHM: &[u8] =
-    include_bytes!("../../../bin/ctxloom/fixtures/store/ctxloom-migration-7.db-shm");
+    include_bytes!("../../../bin/ctxloom-acceptance/fixtures/store/ctxloom-migration-7.db-shm");
 const SEED: &str =
-    include_str!("../../../bin/ctxloom/fixtures/store/ctxloom-migration-7.export.jsonl");
+    include_str!("../../../bin/ctxloom-acceptance/fixtures/store/ctxloom-migration-7.export.jsonl");
 
 /// An old-shaped `MessageSent`, as the previous build's export wrote it: the retired inform, by
 /// name.

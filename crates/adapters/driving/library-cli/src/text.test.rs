@@ -1,6 +1,6 @@
 //! The text forms, held to Go's renderers (`internal/adapters/cli`: the
 //! `render*` and `print*` functions named on each test) and the goldens of
-//! `crates/root/bin/ctxloom/fixtures/golden`.
+//! `crates/root/bin/ctxloom-acceptance/fixtures/golden`.
 
 use library_application::{
     AgentRow, AgentShow, BundleList, BundleRow, ItemList, ItemRow, Notice, ProfileList, ProfileRow,

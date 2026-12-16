@@ -1,6 +1,6 @@
 //! What the application answers in the corners the scenario tests leave:
 //! each test names the Go behaviour (a Gherkin scenario, a Go test, or a
-//! golden of `crates/root/bin/ctxloom/fixtures/golden`) it holds.
+//! golden of `crates/root/bin/ctxloom-acceptance/fixtures/golden`) it holds.
 
 use crate::bundles::library_preview;
 use crate::fakes::{plain, Setup, CONFIG, ENVELOPE};

@@ -11,11 +11,13 @@ use crate::Stores;
 /// The frozen store of angzarr's migrations 1 to 7, written by the previous generation (a
 /// `ctxloom test seed-session` run): its pages are in the earlier wire.
 const OLD_DB: &[u8] =
-    include_bytes!("../../../../root/bin/ctxloom/fixtures/store/ctxloom-migration-7.db");
-const OLD_WAL: &[u8] =
-    include_bytes!("../../../../root/bin/ctxloom/fixtures/store/ctxloom-migration-7.db-wal");
-const OLD_SHM: &[u8] =
-    include_bytes!("../../../../root/bin/ctxloom/fixtures/store/ctxloom-migration-7.db-shm");
+    include_bytes!("../../../../root/bin/ctxloom-acceptance/fixtures/store/ctxloom-migration-7.db");
+const OLD_WAL: &[u8] = include_bytes!(
+    "../../../../root/bin/ctxloom-acceptance/fixtures/store/ctxloom-migration-7.db-wal"
+);
+const OLD_SHM: &[u8] = include_bytes!(
+    "../../../../root/bin/ctxloom-acceptance/fixtures/store/ctxloom-migration-7.db-shm"
+);
 
 /// The OS path of `path` on `fs`, which SQLite opens.
 fn real(fs: &Rooted, path: &str) -> std::path::PathBuf {

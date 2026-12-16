@@ -15,13 +15,16 @@ use crate::{judge, CarryError, Generation, StoreOpenError, Stores};
 /// The previous generation's store, as the previous build left it closed: db, log and shared
 /// memory (`fixtures/store/ctxloom-migration-7.*`, with the export that build's verb made).
 const OLD_DB: &[u8] =
-    include_bytes!("../../../../root/bin/ctxloom/fixtures/store/ctxloom-migration-7.db");
-const OLD_WAL: &[u8] =
-    include_bytes!("../../../../root/bin/ctxloom/fixtures/store/ctxloom-migration-7.db-wal");
-const OLD_SHM: &[u8] =
-    include_bytes!("../../../../root/bin/ctxloom/fixtures/store/ctxloom-migration-7.db-shm");
-const SEED: &str =
-    include_str!("../../../../root/bin/ctxloom/fixtures/store/ctxloom-migration-7.export.jsonl");
+    include_bytes!("../../../../root/bin/ctxloom-acceptance/fixtures/store/ctxloom-migration-7.db");
+const OLD_WAL: &[u8] = include_bytes!(
+    "../../../../root/bin/ctxloom-acceptance/fixtures/store/ctxloom-migration-7.db-wal"
+);
+const OLD_SHM: &[u8] = include_bytes!(
+    "../../../../root/bin/ctxloom-acceptance/fixtures/store/ctxloom-migration-7.db-shm"
+);
+const SEED: &str = include_str!(
+    "../../../../root/bin/ctxloom-acceptance/fixtures/store/ctxloom-migration-7.export.jsonl"
+);
 
 const HOME: &str = "/home/u/.ctxloom";
 

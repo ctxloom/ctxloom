@@ -1,6 +1,6 @@
 //! The application's behaviour over in-memory ports. Each test names the Go
 //! behaviour (a Gherkin scenario, a Go test, or a golden of
-//! `crates/root/bin/ctxloom/fixtures/golden`) it holds the application to.
+//! `crates/root/bin/ctxloom-acceptance/fixtures/golden`) it holds the application to.
 
 use crate::fakes::{plain, Setup, CONFIG, ENVELOPE};
 use crate::{AppError, AssembleRequest, ItemKind, Notice, SearchRequest};

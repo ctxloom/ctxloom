@@ -141,8 +141,9 @@ async fn test_a_pending_outbox_is_refused_and_nothing_is_left() {
 /// it was, with nothing made beside it.
 #[tokio::test]
 async fn test_a_store_of_the_previous_generation_is_refused_naming_the_previous_build() {
-    const OLD: &[u8] =
-        include_bytes!("../../../../root/bin/ctxloom/fixtures/store/ctxloom-migration-7.db");
+    const OLD: &[u8] = include_bytes!(
+        "../../../../root/bin/ctxloom-acceptance/fixtures/store/ctxloom-migration-7.db"
+    );
     let fs = Arc::new(Rooted::temp().unwrap());
     let stores = Stores::new(fs.clone(), at(HOME));
     fs.create_dir_all(Path::new(&at(HOME)), os::Mode::from_bits(0o700))
@@ -173,10 +174,11 @@ async fn test_a_store_of_the_previous_generation_is_refused_naming_the_previous_
 #[test]
 fn test_an_export_from_before_migration_12_is_read_as_the_current_one_is() {
     const OLD: &str = include_str!(
-        "../../../../root/bin/ctxloom/fixtures/store/ctxloom-current-9786f60.export.jsonl"
+        "../../../../root/bin/ctxloom-acceptance/fixtures/store/ctxloom-current-9786f60.export.jsonl"
     );
-    const NOW: &str =
-        include_str!("../../../../root/bin/ctxloom/fixtures/store/ctxloom-current.export.jsonl");
+    const NOW: &str = include_str!(
+        "../../../../root/bin/ctxloom-acceptance/fixtures/store/ctxloom-current.export.jsonl"
+    );
     let pool = angzarr_store_transfer::descriptor_pool(&[super::DESCRIPTORS]).unwrap();
     let old = angzarr_store_transfer::check(OLD.as_bytes(), &pool).expect("the old export loads");
     let now = angzarr_store_transfer::check(NOW.as_bytes(), &pool).expect("the new export loads");

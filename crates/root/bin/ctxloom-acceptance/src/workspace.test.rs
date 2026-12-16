@@ -603,7 +603,7 @@ fn test_the_status_scan_finds_each_spelling() {
 /// the test and find the real `~/.ctxloom` as its project.
 #[test]
 fn test_every_spawn_in_a_directory_hands_the_child_its_temporary_root() {
-    let src = super::repo_root().join("crates/root/bin/ctxloom/src");
+    let src = super::repo_root().join("crates/root/bin/ctxloom-acceptance/src");
     let mut missing = Vec::new();
     let mut spawners = 0;
     for path in files::children(&src) {
@@ -628,7 +628,7 @@ fn test_every_spawn_in_a_directory_hands_the_child_its_temporary_root() {
 /// killed or not, and ends what it hosts.
 #[test]
 fn test_every_spawn_with_a_cleared_environment_hands_the_child_its_lifeline() {
-    let src = super::repo_root().join("crates/root/bin/ctxloom/src");
+    let src = super::repo_root().join("crates/root/bin/ctxloom-acceptance/src");
     let mut missing = Vec::new();
     let mut spawners = 0;
     for path in files::children(&src) {

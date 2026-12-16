@@ -44,6 +44,31 @@ fn old_layout(w: &mut World) {
     }
 }
 
+#[given("the home keeps a lock at its root, as before the library directory")]
+fn old_lock(w: &mut World) {
+    files::put(data_dir(w).join("lock.yaml"), "locked: {}\n");
+}
+
+#[given("the home keeps only its config at its root, as before the library directory")]
+fn old_config_only(w: &mut World) {
+    old_layout(w);
+    let data = data_dir(w);
+    for name in MOVED.iter().filter(|name| **name != "config.yaml") {
+        if files::exists(data.join(name)) {
+            files::remove_tree(data.join(name));
+        }
+    }
+    files::put(data.join("state/checkout"), "OLD-ROOT-HARP");
+}
+
+#[given("the home library holds only a config of its own, written since")]
+fn written_library_config(w: &mut World) {
+    files::put(
+        library(w).join("config.yaml"),
+        "schema_version: 9\n# written since\n",
+    );
+}
+
 #[given(expr = "the home's tree has the identity {string}")]
 fn tree_identity(w: &mut World, harp: String) {
     files::put(data_dir(w).join("state/checkout"), harp);

@@ -14,10 +14,15 @@ Feature: library layout — the home library is a directory of its own, a reposi
 
   Rule: A home that still holds its library at its root is refused until it is migrated
 
-    Scenario: A command that reads the home's config says which verb moves it
-      # new: D-layout. A config that moved must never be read as absent.
+    The home's config is the exception (owner 2026-12-16): a config still at the
+    root is read there, as it is, and a write puts it in the library. Every other
+    library file at the root is refused.
+
+    Scenario: A command that reads the home's library says which verb moves it
+      # new: D-layout. A library file that moved must never be read as absent.
       Given an initialized ctxloom project
       And the home keeps its library files at its root, as before the library directory
+      And the home keeps a lock at its root, as before the library directory
       When I run "ctxloom bundle list"
       Then the command fails
       And the output contains "ctxloom library migrate"
@@ -26,6 +31,7 @@ Feature: library layout — the home library is a directory of its own, a reposi
       # new: D-layout. One layout: the old place is never read, and a home that moved is never read as empty.
       Given an empty project directory that is a git repository
       And the home keeps its library files at its root, as before the library directory
+      And the home keeps a lock at its root, as before the library directory
       When I run "<command>"
       Then the command fails
       And the output contains "ctxloom library migrate"
@@ -42,6 +48,28 @@ Feature: library layout — the home library is a directory of its own, a reposi
         | ctxloom deps list                               |
         | ctxloom doctor                                  |
         | ctxloom bundle list --format json               |
+
+    Scenario: A home whose only old file is its config is read and served, not refused
+      # new: upcast on read, owner 2026-12-16. Nothing is moved or made by a read.
+      Given an initialized ctxloom project
+      And the home keeps only its config at its root, as before the library directory
+      When I run "ctxloom config show --format json"
+      Then the command succeeds
+      And the home's file ".ctxloom/config.yaml" exists
+      And the home's file ".ctxloom/library" does not exist
+
+    Scenario: A migration completes a library that is only a config written since
+      # new: "migrate completes it", owner 2026-12-16. The library's config wins; the root's is kept.
+      Given an initialized ctxloom project
+      And the home keeps only its config at its root, as before the library directory
+      And the home library holds only a config of its own, written since
+      When I run "ctxloom library migrate"
+      Then the command succeeds
+      And the home's file ".ctxloom/library/config.yaml" contains "written since"
+      And the home's file ".ctxloom/library/state/checkout" contains "OLD-ROOT-HARP"
+      And the home's file ".ctxloom/library-pre-migrate/config.yaml" exists
+      And the home's file ".ctxloom/config.yaml" does not exist
+      And the home library is a repository of ctxloom's own
 
     Scenario: A migrated tree keeps its identity, so its stream continues
       # new: D-layout. The tree's harp is in state/checkout and moves with it.

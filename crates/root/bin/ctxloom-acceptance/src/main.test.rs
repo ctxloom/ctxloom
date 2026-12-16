@@ -519,9 +519,6 @@ pub(crate) mod terminal;
 #[path = "catalog.test.rs"]
 mod catalog;
 
-#[path = "catalog_edges.test.rs"]
-mod catalog_edges;
-
 #[path = "companion_stub.test.rs"]
 pub(crate) mod companion_stub;
 

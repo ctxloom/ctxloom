@@ -12,7 +12,7 @@ nextest-version = { required = "0.9.98", recommended = "0.9.146" }
 # documented way to do work once per run and hand its result to the tests.
 experimental = ["setup-scripts"]
 
-# Build the programs the `ctxloom` package's acceptance tests run, once per
+# Build the programs the `ctxloom-acceptance` package's tests run, once per
 # run, and name them to the tests (CTXLOOM_TEST_BINARY,
 # CTXLOOM_TEST_COMPANION_STUB). Without it each test process built them
 # itself: about 2.3 s of cargo per test, 406 tests in about 57-80 s. A cold

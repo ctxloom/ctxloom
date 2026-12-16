@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # nextest's setup script `build-binaries` (.config/nextest.toml, owner ruling
-# 144): build the programs the acceptance tests of the `ctxloom` package run,
+# 144): build the programs the acceptance tests of the `ctxloom-acceptance` package run,
 # ONCE per nextest run, and name each built executable to every test through
 # $NEXTEST_ENV (https://nexte.st/docs/configuration/setup-scripts/). Without
 # it each test process (nextest runs one per test) built them itself, a cargo

@@ -2326,7 +2326,8 @@ fn drain_begins(handing_over: bool, deaf: bool, asked: bool) -> bool {
 /// is no longer the one it holds (`held`: removed or replaced, so it
 /// excludes nobody), its home's ctxloom directory is gone, another daemon's discovery replaced its own (`own`, in
 /// `files`) or was removed, or it has had nothing to do for its idle time
-/// ([`why_it_exits`]). It never advertises itself again (owner, 2026-11-17).
+/// ([`why_it_exits`]). It never advertises itself again (owner, 2026-11-17). A store lost
+/// for good or a wedged writer ends it in failure instead ([`crate::store_end`]).
 async fn run<E: run_ports::Edge + 'static>(
     launcher: &mut Daemon<E>,
     core: &InProcessCore<SqliteStore>,
@@ -2347,7 +2348,12 @@ async fn run<E: run_ports::Edge + 'static>(
     let mut handing_over = false;
     let mut staying = Staying::new();
     let mut leaving = false;
+    let watch = crate::store_end::StoreWatch::of(core.runtime_conditions());
     loop {
+        // Taken before the conditions are read, so a change between the two
+        // wakes this round's wait.
+        let store_changed = watch.next_change();
+        store_ended(&watch, stopping, say)?;
         shared.tell(
             launcher.hosted_runs(),
             launcher.frontend_pids(),
@@ -2451,32 +2457,67 @@ async fn run<E: run_ports::Edge + 'static>(
         shared.round_done(round);
         // A session it prepares (asked for, or its frontend's TUI running)
         // keeps it: its frontend is a client it serves (U5).
-        let idle = idle_limit(files, pace);
-        if keeps_running(busy, launcher.hosting(), terminals.hosting()) {
-            quiet_since = Instant::now();
-            said_idle_passed(files, say, "what it hosts");
-        } else if quiet_since.elapsed() >= idle {
-            // M9: a run any process started and has not ended (an
-            // interactive session the CLI runs) keeps it, once the runs
-            // whose owner is gone are ended; asked only at the idle limit,
-            // which is when it matters.
-            match launcher.live_run_count() {
-                0 => {
-                    said(say, "idle: exiting");
-                    return Ok(());
-                }
-                _ => {
-                    quiet_since = Instant::now();
-                    said_idle_passed(files, say, "a live run");
-                }
-            }
+        let kept = keeps_running(busy, launcher.hosting(), terminals.hosting());
+        if idle_exit(&mut quiet_since, kept, launcher, (files, pace), say) {
+            return Ok(());
         }
         // The push: a commit through this process's store handles (the
         // daemon's own writes, its listener's hooks) wakes the next round at
         // once; another process's (a CLI command's) is seen by the poll on
         // `change_token` (S-N4: the required fallback).
         // A child's word (its pump) and a drain or a stop wake it too.
-        let _ = tokio::time::timeout(pace.poll, either(commit, shared.wake.notified())).await;
+        let woken = either(either(commit, shared.wake.notified()), store_changed);
+        let _ = tokio::time::timeout(pace.poll, woken).await;
+    }
+}
+
+/// One round's idle accounting: what keeps the daemon (`kept`) restarts its quiet time; once it
+/// has been quiet for the idle limit and no run any process started is live, it is to exit.
+fn idle_exit<E: run_ports::Edge + 'static>(
+    quiet_since: &mut Instant,
+    kept: bool,
+    launcher: &Daemon<E>,
+    (files, pace): (&DaemonFiles, Pace),
+    say: &Say,
+) -> bool {
+    if kept {
+        *quiet_since = Instant::now();
+        said_idle_passed(files, say, "what it hosts");
+    } else if quiet_since.elapsed() >= idle_limit(files, pace) {
+        // M9: a run any process started and has not ended (an
+        // interactive session the CLI runs) keeps it, once the runs
+        // whose owner is gone are ended; asked only at the idle limit,
+        // which is when it matters.
+        match launcher.live_run_count() {
+            0 => {
+                said(say, "idle: exiting");
+                return true;
+            }
+            _ => {
+                *quiet_since = Instant::now();
+                said_idle_passed(files, say, "a live run");
+            }
+        }
+    }
+    false
+}
+
+/// A store lost for good or a wedged writer is mended by a restart alone: the
+/// daemon ends in failure, said and returned as the coded cause, which its
+/// supervisor reads as a crash and restarts (owner ruling 2026-12-16). Not
+/// while it is already `stopping`: that stop, asked for, is clean.
+fn store_ended(
+    watch: &crate::store_end::StoreWatch,
+    stopping: bool,
+    say: &Say,
+) -> Result<(), String> {
+    match watch.ended().filter(|_| !stopping) {
+        Some(end) => {
+            let detail = end.to_string();
+            said(say, &detail);
+            Err(detail)
+        }
+        None => Ok(()),
     }
 }
 

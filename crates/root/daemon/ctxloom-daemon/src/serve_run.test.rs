@@ -450,3 +450,91 @@ fn a_start_up_the_switch_fails_answers_its_why_and_succeeds_without_it() {
         world.core.close().await.expect("closes");
     });
 }
+
+/// A store lost for good ends the loop with the coded cause as an error (so the daemon exits
+/// non-zero and its supervisor restarts it), however long its idle time is, and logs it.
+#[test]
+fn a_store_lost_for_good_ends_the_loop_with_its_coded_cause() {
+    use angzarr_embedded::v1::RuntimeCondition;
+    runtime().block_on(|| async {
+        let (kept, say) = lines();
+        let pace = pace(Duration::from_secs(3600));
+        let world = Loop::new(pace, say).await;
+        world
+            .core
+            .runtime_conditions()
+            .set(RuntimeCondition::StoreLost, None);
+        let ended = world.run(pace, &no_lifeline()).await;
+        let detail = ended.expect_err("a lost store ends the daemon in failure");
+        assert!(detail.starts_with("ctxloom-daemon-store-lost"), "{detail}");
+        assert!(said(&kept, &detail), "{:?}", kept.lock().unwrap());
+    });
+}
+
+/// The same for a wedged writer.
+#[test]
+fn a_wedged_writer_ends_the_loop_with_its_coded_cause() {
+    use angzarr_embedded::v1::RuntimeCondition;
+    runtime().block_on(|| async {
+        let (_kept, say) = lines();
+        let pace = pace(Duration::from_secs(3600));
+        let world = Loop::new(pace, say).await;
+        world
+            .core
+            .runtime_conditions()
+            .set(RuntimeCondition::WriterWedged, None);
+        let detail = world
+            .run(pace, &no_lifeline())
+            .await
+            .expect_err("a wedged writer ends the daemon in failure");
+        assert!(
+            detail.starts_with("ctxloom-daemon-store-wedged"),
+            "{detail}"
+        );
+    });
+}
+
+/// A condition that happens while the loop waits ends it at once: the loop is woken by the change
+/// (angzarr's `changed`), not by its poll, which here is an hour.
+#[test]
+fn a_store_lost_while_the_loop_waits_wakes_it() {
+    use angzarr_embedded::v1::RuntimeCondition;
+    runtime().block_on(|| async {
+        let (_kept, say) = lines();
+        let pace = Pace {
+            poll: Duration::from_secs(3600),
+            ..pace(Duration::from_secs(3600))
+        };
+        let world = Loop::new(pace, say).await;
+        let conditions = world.core.runtime_conditions();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            conditions.set(RuntimeCondition::StoreLost, None);
+        });
+        let detail = world
+            .run(pace, &no_lifeline())
+            .await
+            .expect_err("the loop ended on the change");
+        assert!(detail.starts_with("ctxloom-daemon-store-lost"), "{detail}");
+    });
+}
+
+/// STORE_LOCKED and UNWRITABLE only report not-ready: the loop keeps serving (here, to its idle
+/// exit, which is clean).
+#[test]
+fn a_locked_or_unwritable_store_does_not_end_the_loop() {
+    use angzarr_embedded::v1::RuntimeCondition;
+    runtime().block_on(|| async {
+        let (kept, say) = lines();
+        let pace = pace(Duration::from_millis(300));
+        let world = Loop::new(pace, say).await;
+        let conditions = world.core.runtime_conditions();
+        conditions.set(RuntimeCondition::StoreLocked, None);
+        conditions.set(RuntimeCondition::Unwritable, None);
+        world
+            .run(pace, &no_lifeline())
+            .await
+            .expect("exited cleanly");
+        assert!(said(&kept, "idle: exiting"), "{:?}", kept.lock().unwrap());
+    });
+}

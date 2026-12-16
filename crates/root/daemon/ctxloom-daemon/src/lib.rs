@@ -40,6 +40,7 @@ mod run_asks_support;
 mod run_record;
 mod runner_hosting;
 mod scheduling;
+mod store_end;
 pub use scheduling::SchedulerDues;
 mod carry;
 mod container_work;
@@ -123,6 +124,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     let mut samples = ctxloom_store_sqlite::diagnostic_samples();
     samples.extend(store_carry::diagnostic_samples());
     samples.extend(project_move::diagnostic_samples());
+    samples.extend(store_end::diagnostic_samples());
     samples
 }
 

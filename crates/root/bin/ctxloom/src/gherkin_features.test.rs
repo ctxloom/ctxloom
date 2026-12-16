@@ -24,6 +24,16 @@
 //! `two_clusters_at_once_never_see_each_others_daemon_or_files`: two runs of
 //! two features each, at once).
 //!
+//! A feature too slow for one test is RULED (`ruled_features`, opted in by
+//! hand: a test's name is fixed at compile time, so it cannot follow a
+//! file's size): its module is named for the file and each Rule of the file
+//! is a test of the module, named by the Rule's slug
+//! (`tests::gherkin_features::features::cli::daemon::<rule_slug>`,
+//! `gherkin_common::rule_slug`), running only that Rule's scenarios, each
+//! with the feature's Background as ever. nextest's limit then measures a
+//! part; `every_ruled_feature_has_a_test_per_rule` holds the list to the file.
+//! A filter names a ruled feature by `test(/^...::cli::daemon(::|$)/)`.
+//!
 //! `GHERKIN_ONLY=<text>` runs only the features whose path contains it, and
 //! `GHERKIN_SCENARIO=<id>` only the scenario of that id (the ratchet's
 //! re-confirmation, alone); a feature's test that neither leaves in runs

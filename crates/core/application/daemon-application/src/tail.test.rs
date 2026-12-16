@@ -115,7 +115,7 @@ impl RunLog for Stream {
 }
 
 fn broken() -> StoreError {
-    StoreError::Unavailable(Cause::new("test.read-failed", []))
+    StoreError::transient(Cause::new("test.read-failed", []))
 }
 
 fn notice() -> v1::run_event::Event {

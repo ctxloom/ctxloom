@@ -805,7 +805,7 @@ impl held_projection::Fill for Down {
         Result<Vec<EventPage>, angzarr_embedded::StoreError>,
     > {
         Box::pin(async {
-            Err(angzarr_embedded::StoreError::Unavailable(
+            Err(angzarr_embedded::StoreError::transient(
                 angzarr_embedded::angzarr_ports::Cause::new("down", []),
             ))
         })

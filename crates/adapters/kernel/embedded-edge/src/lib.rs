@@ -424,7 +424,7 @@ fn store_error(error: KernelError) -> StoreError {
             sequence: 0,
             reason: Cause::new(UPCAST_FAILED, []),
         },
-        _ => StoreError::Unavailable(Cause::new(READ_FAILED, [])),
+        _ => StoreError::transient(Cause::new(READ_FAILED, [])),
     }
 }
 

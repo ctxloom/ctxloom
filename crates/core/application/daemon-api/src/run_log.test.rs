@@ -251,7 +251,7 @@ impl Counting {
     }
 
     fn broken(&self) -> StoreError {
-        StoreError::Unavailable(Cause::new("test.read-failed", []))
+        StoreError::transient(Cause::new("test.read-failed", []))
     }
 }
 

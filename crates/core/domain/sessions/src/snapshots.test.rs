@@ -188,6 +188,7 @@ fn a_snapshot_this_build_writes_leaves_the_retired_pending_field_empty() {
         engine: String::new(),
         sender_turn: None,
         settled: false,
+        requested: None,
     })]);
     let anchor = session.aggregate().snapshot().expect("a minted session");
     assert!(anchor.pending_messages.is_empty(), "{anchor:?}");

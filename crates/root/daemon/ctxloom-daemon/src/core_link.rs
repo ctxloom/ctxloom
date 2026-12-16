@@ -653,6 +653,14 @@ where
         }
     }
 
+    /// The application's own runtime conditions (shared): what the daemon
+    /// watches for a store lost for good or a wedged writer.
+    pub(crate) fn runtime_conditions(
+        &self,
+    ) -> angzarr_embedded::angzarr_ports::runtime_readiness::RuntimeConditions {
+        self.app.runtime_conditions()
+    }
+
     /// The edge the use cases take.
     pub fn edge(&self) -> Arc<EmbeddedEdge<CoreStores<S>>> {
         Arc::clone(&self.edge)

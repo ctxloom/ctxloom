@@ -10,3 +10,8 @@ ctxloom-daemon-project-move-io = moving a project's directories to its one id st
 ctxloom-daemon-project-move-repair = the checkout { $checkout } was moved but git could not reconnect it with its repository: { $detail }
 ctxloom-daemon-project-move-repair-fix = run `git worktree repair` in { $checkout }
 ctxloom-daemon-project-move-own-home = a test build refused to move projects in the account's own ctxloom home { $home }
+
+ctxloom-daemon-store-lost = the daemon's store is lost for good ({ $cause }): the daemon exits so its supervisor restarts it
+ctxloom-daemon-store-lost-fix = restore or repair the store's file under the ctxloom home if it is gone or damaged; the supervisor restarts the daemon meanwhile
+ctxloom-daemon-store-wedged = the daemon's store writer is wedged ({ $cause }): the daemon exits so its supervisor restarts it
+ctxloom-daemon-store-wedged-fix = if it recurs, find the process holding the store's write lock

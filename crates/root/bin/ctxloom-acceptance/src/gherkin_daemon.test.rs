@@ -547,7 +547,7 @@ fn pid_in(dir: &Path, name: &str) -> Option<u32> {
 }
 
 /// `kill -KILL pid`: whether it was sent.
-fn kill_outright(pid: u32) -> bool {
+pub(super) fn kill_outright(pid: u32) -> bool {
     std::process::Command::new("kill")
         .args(["-KILL", &pid.to_string()])
         .status()
@@ -647,6 +647,7 @@ pub(super) fn hold_owner_live(w: &mut World, owner: &str) {
 /// ends. (A hosted opencode child is this one long-lived process.)
 const OPENCODE_CHILD_STUB: &str = r#"here=$(dirname "$0")
 echo started >> "$here/starts"
+printf '%s\n' "$PPID" > "$here/runner-pid"
 exec python3 -I -c '
 import json, sys, os
 
@@ -880,6 +881,7 @@ pub(super) fn child_stub() -> String {
 }
 
 const CHILD_STUB_HEAD: &str = r#"here=$(dirname "$0")
+printf '%s\n' "$PPID" > "$here/runner-pid"
 pwd >> "$here/child-cwds"
 printf '%s\n' "$*" >> "$here/child-args"
 env > "$here/child-env"
@@ -2690,7 +2692,7 @@ const HELD_ROUND: &str = "test-hold-at: held at round";
 /// Hold the daemon's rounds, and wait until it says it is held (so no round
 /// is in flight): what is seeded from here to [`release_rounds`] is seen by
 /// the daemon's next round whole, never half-seeded.
-fn hold_rounds(w: &World) {
+pub(super) fn hold_rounds(w: &World) {
     files::put(daemon_dir(w).join(HOLD_AT), "round\n");
     until(w, "the daemon held at its round", DAEMON_WAIT, |w| {
         daemon_log_text(w).contains(HELD_ROUND).then_some(())
@@ -2698,7 +2700,7 @@ fn hold_rounds(w: &World) {
 }
 
 /// Let the daemon's rounds go on.
-fn release_rounds(w: &World) {
+pub(super) fn release_rounds(w: &World) {
     files::remove(daemon_dir(w).join(HOLD_AT));
 }
 

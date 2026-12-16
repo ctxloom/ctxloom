@@ -23,6 +23,8 @@ use crate::LibError;
 
 /// Where the originals are kept, beside the library, with their manifest.
 pub const BACKUP_DIR: &str = MIGRATION_BACKUP_DIR;
+/// The home config's name.
+const CONFIG: &str = config_files::CONFIG_FILE_NAME;
 /// The manifest in the backup: what moved, what was split, how to go back.
 pub const MANIFEST: &str = "MIGRATED";
 /// The library as it is built, before it is put in place.
@@ -133,7 +135,12 @@ pub fn migrate_home(
     // Beside a backup directory, anything of the library still at the root is an unfinished move
     // (the state and the cache included, which readers do not refuse for).
     let unfinished = backup_there && !present.is_empty();
-    if library_there && !unfinished && !config_files::holds_old_layout(fs.as_ref(), home) {
+    let partial = library_there && !present.is_empty() && is_upcast_partial(fs.as_ref(), &library);
+    if library_there
+        && !unfinished
+        && !partial
+        && !config_files::holds_old_layout(fs.as_ref(), home)
+    {
         return Ok(Migration::AlreadyMigrated);
     }
     if present.is_empty() {
@@ -144,6 +151,9 @@ pub fn migrate_home(
             "daemon",
             format!("the daemon (pid {pid}) is serving this home and its writes would recreate files at the old root: run `ctxloom daemon stop`, then migrate"),
         ));
+    }
+    if partial {
+        return complete_partial(fs, home, &present, seams);
     }
     if library_there && backup_there {
         return finish(fs, home, &present, seams);
@@ -201,6 +211,94 @@ pub fn migrate_home(
         backup,
         repository,
         resumed: false,
+    }))
+}
+
+/// Whether `library` is what a config write on an old-layout home leaves, or a completion of it
+/// cut off: its `config.yaml`, no repository, and nothing but the names a migration moves (and
+/// the secrets overlay). A library holding anything else is somebody's own.
+fn is_upcast_partial(fs: &dyn Fs, library: &Path) -> bool {
+    if fs.symlink_metadata(&library.join(".git")).is_ok()
+        || fs.symlink_metadata(&library.join(CONFIG)).is_err()
+    {
+        return false;
+    }
+    let Ok(entries) = fs.read_dir(library) else {
+        return false;
+    };
+    entries.iter().all(|entry| {
+        let name = entry.name.to_string_lossy();
+        MOVED.contains(&name.as_ref()) || name == SECRETS_DIR
+    })
+}
+
+/// Complete a library that is only what a config write left (see [`is_upcast_partial`]): the old
+/// names it lacks are copied in whole from staging (the library's own files, its config first,
+/// win), its repository is made, and every original, the root's config included, is moved into
+/// the backup.
+fn complete_partial(
+    fs: &Arc<dyn Fs>,
+    home: &Path,
+    present: &[&str],
+    seams: &Seams<'_>,
+) -> Result<Migration, LibError> {
+    let library = home_library(home);
+    let backup = home.join(BACKUP_DIR);
+    let staging = home.join(STAGING);
+    if fs.symlink_metadata(&staging).is_ok() {
+        fs.remove_dir_all(&staging)
+            .map_err(|e| failed("staging", e))?;
+    }
+    fs.create_dir_all(&staging, Mode::DIR)
+        .map_err(|e| failed("staging", e))?;
+    let mut secrets: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    let mut split = Vec::new();
+    let mut staged = Vec::new();
+    for name in present {
+        if fs.symlink_metadata(&library.join(name)).is_ok() {
+            continue;
+        }
+        copy(
+            fs.as_ref(),
+            &home.join(name),
+            &staging.join(name),
+            name,
+            &mut |rel, text| split_server(rel, text, &mut secrets, &mut split),
+        )?;
+        staged.push((*name).to_string());
+    }
+    write_overlays(fs.as_ref(), &staging, &secrets)?;
+    if fs.symlink_metadata(&staging.join(SECRETS_DIR)).is_ok() {
+        if fs.symlink_metadata(&library.join(SECRETS_DIR)).is_ok() {
+            return Err(failed(
+                "secrets",
+                format!(
+                    "{} is there already: move it aside, then run the migration again",
+                    library.join(SECRETS_DIR).display()
+                ),
+            ));
+        }
+        staged.push(SECRETS_DIR.to_string());
+    }
+    reached(seams, Step::Staged, false)?;
+    prepare_backup(fs.as_ref(), home, present, &split)?;
+    reached(seams, Step::Prepared, false)?;
+    for name in &staged {
+        fs.rename_noreplace(&staging.join(name), &library.join(name))
+            .map_err(|e| failed_placed("library", e))?;
+    }
+    fs.remove_dir_all(&staging)
+        .map_err(|e| failed_placed("staging", e))?;
+    let repository =
+        (seams.own)(&library.display().to_string()).map_err(|e| failed_placed("repository", e))?;
+    reached(seams, Step::Placed, true)?;
+    let moved = move_originals(fs.as_ref(), home, present, seams)?;
+    Ok(Migration::Done(Migrated {
+        moved,
+        split,
+        backup,
+        repository,
+        resumed: true,
     }))
 }
 

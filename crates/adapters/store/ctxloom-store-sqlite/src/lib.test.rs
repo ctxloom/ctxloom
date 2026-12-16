@@ -305,7 +305,7 @@ async fn test_a_store_that_predates_the_embedded_store_is_refused_to_write_and_t
     let error = stores.open().await.err().expect("refused");
     assert_eq!(refusal_args(&error), expected, "to write");
     let error = stores.open_existing().await.err().expect("refused");
-    let StoreError::Unavailable(cause) = error else {
+    let StoreError::Unavailable { cause, .. } = error else {
         panic!("not Unavailable: {error:?}");
     };
     assert_eq!(cause.code, "sqlite-store-opener-predates-embedded");
@@ -336,7 +336,7 @@ async fn test_the_port_refuses_a_store_that_predates_the_embedded_store_and_hold
         .await
         .err()
         .expect("refused to write");
-    let StoreError::Unavailable(cause) = &error else {
+    let StoreError::Unavailable { cause, .. } = &error else {
         panic!("not Unavailable: {error:?}");
     };
     assert_eq!(cause.code, "sqlite-store-opener-predates-embedded");
@@ -344,7 +344,7 @@ async fn test_the_port_refuses_a_store_that_predates_the_embedded_store_and_hold
         .await
         .err()
         .expect("refused to read");
-    let StoreError::Unavailable(cause) = &error else {
+    let StoreError::Unavailable { cause, .. } = &error else {
         panic!("not Unavailable: {error:?}");
     };
     assert_eq!(cause.code, "sqlite-store-opener-predates-embedded");

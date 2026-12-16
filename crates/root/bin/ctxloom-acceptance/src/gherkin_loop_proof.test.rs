@@ -81,6 +81,58 @@ fn posted_in_one(w: &mut World, text: String) {
     assert_eq!(holding, 1, "{:?}", posts(w));
 }
 
+/// Send `signal` to the process of her terminal's `ctxloom run`, which holds the run's client.
+fn signal_her_run(w: &World, signal: &str) {
+    let pid = w
+        .daemon_spec
+        .run
+        .as_ref()
+        .expect("her terminal's ctxloom run")
+        .id();
+    let sent = Command::new("kill")
+        .args([&format!("-{signal}"), &pid.to_string()])
+        .status()
+        .expect("kill runs");
+    assert!(
+        sent.success(),
+        "the SIG{signal} was sent to her ctxloom run"
+    );
+}
+
+#[given("her run's client is held, so that nothing feeds her terminal")]
+fn her_client_held(w: &mut World) {
+    // SIGSTOP: the process that follows her run's feed takes nothing until it is let go.
+    signal_her_run(w, "STOP");
+}
+
+#[when("her run's client is let go")]
+fn her_client_let_go(w: &mut World) {
+    signal_her_run(w, "CONT");
+}
+
+#[then(expr = "{string} lists {string} as pending")]
+fn lists_as_pending(w: &mut World, harp: String, text: String) {
+    until(w, &format!("{text:?} listed pending"), DAEMON_WAIT, |w| {
+        shown(w, &harp)["pending"]
+            .as_array()
+            .is_some_and(|pending| pending.iter().any(|m| m["text"] == text.as_str()))
+            .then_some(())
+    });
+}
+
+#[then(
+    expr = "her engine's socket was posted {string}, {string} and {string} in that order, and no more"
+)]
+fn posted_three_in_order(w: &mut World, first: String, second: String, third: String) {
+    let posts = posts_when(w, 3);
+    for (post, text) in posts.iter().zip([&first, &second, &third]) {
+        assert!(
+            post.contains(text.as_str()),
+            "{text:?} in its place: {posts:?}"
+        );
+    }
+}
+
 #[then(expr = "nothing was posted on her engine's socket")]
 fn nothing_posted(w: &mut World) {
     let posts = posts(w);

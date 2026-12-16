@@ -202,6 +202,59 @@ fn an_empty_library_directory_beside_old_files_is_migrated_into() {
     assert!(fixtures::fs().metadata(&home.join("config.yaml")).is_err());
 }
 
+/// What a config write on an old-layout home leaves (the library holds only the written
+/// `config.yaml`, no repository) is an unfinished migration: `migrate` completes it. The library's
+/// config wins, the root's is kept whole in the backup, and the rest moves as in any migration.
+#[test]
+fn a_library_holding_only_a_written_config_beside_old_files_is_completed() {
+    let root = fixtures::root();
+    let home = old_home(root.root());
+    fixtures::mkdirs(home.join("library"));
+    fixtures::put_mode(
+        home.join("library/config.yaml"),
+        "schema_version: 9\nwritten: later\n",
+        0o644,
+    );
+    let seen = std::sync::Mutex::new(Vec::new());
+    let own = |tree: &str| -> Result<bool, Failure> {
+        seen.lock().unwrap().push(tree.to_string());
+        Ok(true)
+    };
+    let seams = Seams {
+        own: &own,
+        ..plain()
+    };
+    let done = migrate_home(&fixtures::fs(), &home, &seams).unwrap();
+    assert!(matches!(done, Migration::Done(_)), "{done:?}");
+    let library = home.join("library");
+    assert_eq!(
+        read(library.join("config.yaml")),
+        "schema_version: 9\nwritten: later\n",
+        "the library's config wins"
+    );
+    assert_eq!(read(library.join("remotes.yaml")), "remotes: {}\n");
+    assert_eq!(read(library.join("state/checkout")), "brisk-copper-moth\n");
+    assert!(!read(library.join(SERVER)).contains("SECRET-HEADER-VALUE"));
+    assert!(fixtures::fs().metadata(&library.join("secrets")).is_ok());
+    let backup = home.join(BACKUP_DIR);
+    assert_eq!(
+        read(backup.join("config.yaml")),
+        "schema_version: 9\n",
+        "the root's config is kept"
+    );
+    assert!(fixtures::fs().metadata(&backup.join(MANIFEST)).is_ok());
+    for old in ["config.yaml", "remotes.yaml", "content", "state"] {
+        assert!(fixtures::fs().metadata(&home.join(old)).is_err(), "{old}");
+    }
+    assert_eq!(
+        seen.lock().unwrap().as_slice(),
+        [library.display().to_string()],
+        "the repository is made in the library"
+    );
+    let again = migrate_home(&fixtures::fs(), &home, &seams).unwrap();
+    assert!(matches!(again, Migration::AlreadyMigrated), "{again:?}");
+}
+
 /// A library that holds files of its own beside old ones is not overwritten, and says so.
 #[test]
 fn a_library_holding_files_beside_old_files_is_refused_not_overwritten() {

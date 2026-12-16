@@ -57,6 +57,43 @@ Feature: the primary's loop — it launches a child, messages it, hears back, is
       Then the child received "look at main.rs" exactly once
       And her engine's socket was posted 2 wakes in all, the last holding "child brisk-copper-moth finished its turn"
 
+  Rule: A wake queued for a terminal and never fed is told once by the daemon that comes after
+
+    Scenario: A wake nobody fed is posted once after the daemon is replaced, and not again after another
+      # new: a turn queued and never recorded fed (no run client to take it) is owed, not lost, across a restart.
+      Given Alice's session "amber-quiet-heron" is idle in her terminal, the ctxloom MCP server its engine started watching it
+      And her run's client is held, so that nothing feeds her terminal
+      When "amber-quiet-heron" is sent the wake "while no one was feeding"
+      Then "amber-quiet-heron" lists "while no one was feeding" as pending
+      And nothing was posted on her engine's socket
+      When the daemon is killed outright
+      And a ctxloom daemon starts serving for this home
+      Then "amber-quiet-heron" is watched again by the next daemon, and its run was not ended lost
+      When her run's client is let go
+      Then her engine's socket was posted 1 wakes in all, the last holding "while no one was feeding"
+      When the daemon is killed outright
+      And a ctxloom daemon starts serving for this home
+      Then "amber-quiet-heron" is watched again by the next daemon, and its run was not ended lost
+      When "amber-quiet-heron" is sent the wake "and one after"
+      Then her engine's socket was posted "while no one was feeding" once, and "and one after" once after it
+
+  Rule: Wakes owed to a terminal when its client attaches are posted in the order they were sent
+
+    Scenario: Three wakes nobody fed are posted in the order sent after the daemon is replaced
+      # new: three turns owed at the attach are told in feed order, each once.
+      Given Alice's session "amber-quiet-heron" is idle in her terminal, the ctxloom MCP server its engine started watching it
+      And her run's client is held, so that nothing feeds her terminal
+      When "amber-quiet-heron" is sent the wake "first one"
+      And "amber-quiet-heron" is sent the wake "second one"
+      And "amber-quiet-heron" is sent the wake "third one"
+      Then "amber-quiet-heron" lists "third one" as pending
+      And nothing was posted on her engine's socket
+      When the daemon is killed outright
+      And a ctxloom daemon starts serving for this home
+      Then "amber-quiet-heron" is watched again by the next daemon, and its run was not ended lost
+      When her run's client is let go
+      Then her engine's socket was posted "first one", "second one" and "third one" in that order, and no more
+
   Rule: A message waiting for an ended primary is told to its resumed terminal once
 
     Scenario: A wake sent while her session was ended is posted when she resumes it, and not again

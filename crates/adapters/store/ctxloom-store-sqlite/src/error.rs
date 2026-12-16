@@ -247,7 +247,7 @@ impl StoreOpenError {
     /// `StoreError`.
     pub fn into_store_error(self) -> StoreError {
         match self {
-            StoreOpenError::UnsafeProject(unsafe_id) => StoreError::Unavailable(Cause::new(
+            StoreOpenError::UnsafeProject(unsafe_id) => StoreError::unwritable(Cause::new(
                 unsafe_id.static_code(),
                 unsafe_id
                     .id()
@@ -255,7 +255,7 @@ impl StoreOpenError {
             )),
             StoreOpenError::Open(error) => error.into_store_error(),
             StoreOpenError::ProjectDirUnmade { path, detail } => {
-                StoreError::Unavailable(Cause::new(
+                StoreError::unwritable(Cause::new(
                     code!("project-dir-unmade"),
                     [
                         ("path", PortArg::Str(path)),
@@ -264,7 +264,7 @@ impl StoreOpenError {
                 ))
             }
             StoreOpenError::PreviousGeneration { path, level } => {
-                StoreError::Unavailable(Cause::new(
+                StoreError::unwritable(Cause::new(
                     code!("previous-generation"),
                     [
                         ("path", PortArg::Str(path)),
@@ -272,7 +272,7 @@ impl StoreOpenError {
                     ],
                 ))
             }
-            StoreOpenError::Carry(error) => StoreError::Unavailable(Cause::new(
+            StoreOpenError::Carry(error) => StoreError::unwritable(Cause::new(
                 code!("carry-failed"),
                 [("detail", PortArg::Str(error.to_string()))],
             )),

@@ -9,7 +9,7 @@
 
 use std::time::Duration;
 
-use cucumber::{given, then};
+use cucumber::{given, then, when};
 
 use super::daemon_spec::{self, run_events, until, DAEMON_WAIT};
 use super::World;
@@ -185,6 +185,56 @@ fn child_received_once(w: &mut World, text: String) {
 fn engine_restarted_received_once(w: &mut World, text: String) {
     until(w, "the child's engine started again", DAEMON_WAIT, |w| {
         (starts(w) >= 2).then_some(())
+    });
+    received_exactly_once(w, &text);
+}
+
+#[given("the daemon's rounds are held")]
+fn rounds_held(w: &mut World) {
+    daemon_spec::hold_rounds(w);
+}
+
+#[when("the daemon's rounds are let go")]
+fn rounds_let_go(w: &mut World) {
+    daemon_spec::release_rounds(w);
+}
+
+/// The runner the child's engine runs under: the process that started the engine, as the stand-in
+/// recorded it at its last start.
+fn runner_pid(w: &World) -> u32 {
+    files::read(engine_dir(w).join("runner-pid"))
+        .ok()
+        .and_then(|text| text.trim().parse().ok())
+        .expect("the stand-in engine recorded the runner that started it")
+}
+
+#[given("the child's runner is killed outright")]
+fn runner_killed(w: &mut World) {
+    let pid = runner_pid(w);
+    assert!(
+        daemon_spec::kill_outright(pid),
+        "the runner {pid} was killed"
+    );
+}
+
+#[then(expr = "{string}'s stream records {string} sent, and its engine has not received it")]
+fn recorded_sent_not_received(w: &mut World, harp: String, text: String) {
+    until(w, &format!("{text:?} recorded sent"), DAEMON_WAIT, |w| {
+        daemon_spec::session_events(w, &harp)
+            .iter()
+            .any(|e| e["type"] == "MessageSent" && e["text"] == text.as_str())
+            .then_some(())
+    });
+    let seen = prompts(w);
+    assert_eq!(receipts(w, &text), 0, "its prompts: {seen:?}");
+}
+
+#[then(
+    expr = "the child's engine has been started {int} times, and it received {string} exactly once"
+)]
+fn engine_started_times_received_once(w: &mut World, times: usize, text: String) {
+    until(w, "the child's engine started again", DAEMON_WAIT, |w| {
+        (starts(w) >= times).then_some(())
     });
     received_exactly_once(w, &text);
 }

@@ -1285,3 +1285,89 @@ async fn a_gap_fill_reads_an_old_inform_as_a_wake() {
     };
     assert_eq!(sent.delivery, sessions::Delivery::Wake);
 }
+
+/// An application-wide failure setting of SKIP: a ctxloom projector that fails on an event has
+/// the event dead-lettered and its position moved on, so the stream's later events are still
+/// handed to it. Angzarr's own default (PARK) would hold the stream at the failed event and
+/// hand it nothing more, which for ctxloom's read models is a stalled view.
+mod a_failing_projector_skips {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use angzarr_embedded::angzarr_router::cpb;
+    use angzarr_embedded::angzarr_router::error::CodedError;
+    use angzarr_embedded::v1::{component_descriptor, ComponentDescriptor, ProjectorDescriptor};
+    use angzarr_embedded::{Processed, ProjectorHandler};
+
+    use super::*;
+
+    /// The projector's name in the store's record.
+    const FAILING: &str = "failing-runs-view";
+
+    /// Handed books, across the one test that reads it.
+    static HANDED: AtomicUsize = AtomicUsize::new(0);
+
+    /// A projector of the runs' events that fails on every one it is handed.
+    struct AlwaysFails;
+
+    impl ProjectorHandler for AlwaysFails {
+        fn name(&self) -> &str {
+            FAILING
+        }
+
+        async fn dispatch(
+            &self,
+            _request: &cpb::ProjectRequest,
+        ) -> Result<cpb::ProjectResponse, CodedError> {
+            HANDED.fetch_add(1, Ordering::SeqCst);
+            Err(CodedError::bug("test-view-down", []))
+        }
+    }
+
+    fn register_failing(registry: &mut angzarr_embedded::Registry) {
+        let descriptor = ComponentDescriptor {
+            name: FAILING.to_string(),
+            rules_version: "test".to_string(),
+            kind: Some(component_descriptor::Kind::Projector(ProjectorDescriptor {
+                input_aggregates: vec![runs::RUN_DOMAIN.to_string()],
+            })),
+        };
+        registry
+            .described_projector(descriptor, AlwaysFails)
+            .expect("the failing projector registers");
+    }
+
+    /// Two events land on one run's stream while its projector fails on each: the projector is
+    /// handed both and its position moves past both, where PARK would stop it at the first.
+    #[tokio::test]
+    async fn test_a_failing_projector_is_handed_the_streams_later_events() {
+        let store = MemoryStore::default();
+        let core = InProcessCore::start_consuming(
+            store.clone(),
+            |_| Projectors::default(),
+            &[register_failing],
+        )
+        .await;
+        for book in [
+            run_ports::Book::Command(run_asks_support::enqueue_book()),
+            run_ports::Book::Fact(run_asks_support::ask_book(1, 300)),
+        ] {
+            core.edge().send(book).await.unwrap();
+        }
+        let position = store
+            .processed(FAILING)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|(cover, _)| *cover == run_asks_support::run_cover())
+            .map(|(_, at)| at);
+        assert!(
+            HANDED.load(Ordering::SeqCst) >= 2,
+            "parked at its first failure, the projector is handed nothing after it"
+        );
+        assert!(
+            position.is_some_and(|at| at >= 2),
+            "the position moved past each failed event: {position:?}"
+        );
+        drop(core);
+    }
+}

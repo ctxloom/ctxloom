@@ -687,6 +687,26 @@ fn a_wedged_server_that_survives_the_kill_is_not_restarted_over() {
     assert!(world.killed.borrow().len() >= 2, "killed again");
 }
 
+/// A kill that cannot be sent says why, once for each attempt, beside "still there": a log that
+/// names only the server that did not go cannot tell a server that outlives a kill from a kill that
+/// was never sent (a `PATH` without `kill` was the second, ninety times over).
+#[test]
+fn a_kill_that_could_not_be_sent_says_why() {
+    let world = World::new(vec![forever(|since| match since < secs(5) {
+        true => ready(),
+        false => answers(Health::Down, None),
+    })]);
+    world.kill_fails.set(true);
+    world.stop_at.set(Some(secs(60)));
+    assert_eq!(world.run(), Ended::Stopped);
+    let said = world.said.borrow();
+    let unsent = said
+        .iter()
+        .filter(|l| l.contains("the kill could not be sent: not permitted"))
+        .count();
+    assert!(unsent >= 2, "each attempt says why: {said:?}");
+}
+
 /// A FIRST server that exits before it was ever seen serving ends supervision, naming why; a second
 /// start would be the same start (owner ruling D26, 2026-12-05).
 #[test]

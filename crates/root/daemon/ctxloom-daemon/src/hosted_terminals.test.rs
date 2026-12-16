@@ -133,7 +133,7 @@ impl Edge for Counting {
 
     async fn events(&self, cover: &Cover, from: u64) -> Result<Vec<EventPage>, StoreError> {
         if self.failing.load(Ordering::SeqCst) {
-            return Err(StoreError::Unavailable(
+            return Err(StoreError::transient(
                 angzarr_embedded::angzarr_ports::Cause::new("test.read-failed", []),
             ));
         }

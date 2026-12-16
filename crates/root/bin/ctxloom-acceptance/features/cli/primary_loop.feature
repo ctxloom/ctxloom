@@ -32,6 +32,17 @@ Feature: the primary's loop — it launches a child, messages it, hears back, is
       Then the child received "look at main.rs" exactly once
       And her engine's socket was posted 2 wakes in all, the last holding "child brisk-copper-moth finished its turn"
 
+  Rule: A child's report reaches its terminal owner once, as message text
+
+    Scenario: A report its child sends is posted to the primary's terminal once, after the turn's notice
+      # new: the report reaches the owner's terminal through its run's client, never through a prompt hook.
+      Given Alice's session "amber-quiet-heron" is idle in her terminal, the ctxloom MCP server its engine started watching it
+      When the engine of "amber-quiet-heron" calls "child_launch" for "brisk-copper-moth" with agent "librarian" and task "say what guidance you were given"
+      Then her engine's socket was posted 1 wakes in all, the last holding "child brisk-copper-moth finished its turn"
+      When "brisk-copper-moth" reports "REPORT-FROM-CHILD" to "amber-quiet-heron"
+      Then her engine's socket was posted 2 wakes in all, the last holding "REPORT-FROM-CHILD"
+      And her engine's socket was posted "REPORT-FROM-CHILD" in exactly one of its posts
+
   Rule: A daemon killed mid-loop is replaced, and nothing told before it is told again
 
     Scenario: The next daemon tells the primary what comes after, and the child its message once

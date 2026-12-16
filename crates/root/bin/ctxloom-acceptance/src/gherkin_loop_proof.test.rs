@@ -53,6 +53,34 @@ fn posted_once_then(w: &mut World, first: String, then: String) {
     assert!(posts[1].contains(&then), "{then:?} second: {posts:?}");
 }
 
+#[when(expr = "{string} reports {string} to {string}")]
+fn reports_to(w: &mut World, child: String, text: String, owner: String) {
+    let name = session_name(w, &child);
+    let mut env = env_of(w);
+    env.push(("CTXLOOM_SESSION".to_string(), name));
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let sent = w.common.project.run_with(
+        &env,
+        &[
+            "session",
+            "send",
+            "--session",
+            &owner,
+            "wake",
+            &text,
+            "--id",
+            "report-1",
+        ],
+    );
+    assert_eq!(sent.code, 0, "{}", sent.said());
+}
+
+#[then(expr = "her engine's socket was posted {string} in exactly one of its posts")]
+fn posted_in_one(w: &mut World, text: String) {
+    let holding = posts(w).iter().filter(|post| post.contains(&text)).count();
+    assert_eq!(holding, 1, "{:?}", posts(w));
+}
+
 #[then(expr = "nothing was posted on her engine's socket")]
 fn nothing_posted(w: &mut World) {
     let posts = posts(w);

@@ -9491,7 +9491,7 @@ fn socket_recorder() -> String {
 /// that listens on the socket its launch names, so the run's own client posts what the daemon feeds
 /// it, as it does on her terminal. The ctxloom MCP server her engine started is told that socket
 /// and that a run client feeds it, as claude and the launch tell it.
-fn idle_on_a_claude_terminal(w: &mut World, harp: String) {
+pub(super) fn idle_on_a_claude_terminal(w: &mut World, harp: String) {
     end_seeded_run(w, &harp);
     resume_on_a_terminal(w, harp, &terminal_stub(&child_stub()));
 }

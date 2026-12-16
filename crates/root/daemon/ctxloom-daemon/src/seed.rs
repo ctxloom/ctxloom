@@ -330,6 +330,12 @@ impl Harness<'_> {
                         row["sender"] = sender.session.into();
                     }
                 }
+                // Why a session was closed (`idle` for the daemon's own).
+                if let Ok(sessions::SessionEvent::SessionClosed(closed)) =
+                    <sessions::SessionEvent as Payload>::from_any(&event)
+                {
+                    row["cause"] = closed.cause.into();
+                }
                 // What a re-assembly handed the engine, by size and digest
                 // (step 10c U13), and what a loadout names.
                 if let Ok(sessions::SessionEvent::ContextRedelivered(handed)) =

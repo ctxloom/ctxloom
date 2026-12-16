@@ -1329,6 +1329,7 @@ selftest: _arch-lint-ready
     @{{TOP}}/scripts/nats-install.selftest.sh
     @{{TOP}}/scripts/nats-notices.selftest.sh
     @{{TOP}}/scripts/taskloom-install.selftest.sh
+    @{{TOP}}/scripts/taskloom-for-tests.selftest.sh
     @{{TOP}}/scripts/home-guard.selftest.sh
     @{{TOP}}/scripts/mutation-guard.selftest.sh
     @{{TOP}}/scripts/arch-lint-install.selftest.sh

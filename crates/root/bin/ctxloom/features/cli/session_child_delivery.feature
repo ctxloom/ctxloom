@@ -120,6 +120,30 @@ Feature: a message sent to a child reaches its engine once, on every engine
         | claude-code | brisk-copper-moth |
         | opencode    | quiet-silver-fern |
 
+  Rule: A message sent to a child whose runner is gone is told once by the daemon that comes after
+
+    Scenario Outline: A message sent to a child with no runner and no turn in flight is told once after the daemon is killed, and not again after another
+      # new: the restart of the daemon that hosts the child, with a message owed to a run no runner serves.
+      Given an initialized ctxloom project
+      And an open, idle child "<child>" on engine "<engine>"
+      And the daemon's rounds are held
+      And the child's runner is killed outright
+      When I run 'ctxloom session send --session <child> wake "check the tests" --id m1'
+      Then the command succeeds
+      And "<child>"'s stream records "check the tests" sent, and its engine has not received it
+      When the daemon is killed outright
+      And the daemon's rounds are let go
+      And a ctxloom daemon starts serving for this home
+      Then the child's engine is started again, and it received "check the tests" exactly once
+      When the daemon is killed outright
+      And a ctxloom daemon starts serving for this home
+      Then the child's engine has been started 3 times, and it received "check the tests" exactly once
+
+      Examples:
+        | engine      | child             |
+        | claude-code | brisk-copper-moth |
+        | opencode    | quiet-silver-fern |
+
   Rule: What the engine replays when its session is loaded again is history, never a message to tell again
 
     Scenario: An opencode child whose session is loaded again, its history replayed, is told no message again

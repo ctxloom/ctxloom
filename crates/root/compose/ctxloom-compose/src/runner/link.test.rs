@@ -6,8 +6,8 @@ use daemon_proto::runner::{attach_response, LaunchContext, Welcome};
 use tonic::service::Interceptor as _;
 
 use super::{
-    first_hello, granted, hello_with_outage, offering, settled, withdrawn, Awaiting, Offering,
-    Settled, Unlinked,
+    feed_in_order, first_hello, granted, hello_with_outage, offering, settled, withdrawn, Awaiting,
+    Offering, Settled, Unlinked,
 };
 
 fn welcome() -> Option<attach_response::Kind> {
@@ -151,4 +151,55 @@ fn test_only_the_outage_back_message_is_read_as_a_withdrawal_page() {
     let read = withdrawn(&back).expect("a withdrawal page");
     assert_eq!((read.stream.as_str(), read.sequence), ("runs/r", 3));
     assert!(withdrawn(&attach_response::Kind::Welcome(Welcome::default())).is_none());
+}
+
+/// The turns the daemon tells ready are fed one at a time, in the order told: a turn's feed does not
+/// start while the turn before it is still being fed, so what a re-attach lists as owed is posted
+/// in the feed's sequence order, never in the order the feeds happen to finish.
+#[tokio::test]
+async fn test_turns_told_ready_are_fed_one_at_a_time_in_the_order_told() {
+    use std::sync::{Arc, Mutex};
+    let log = Arc::new(Mutex::new(Vec::<String>::new()));
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let (ready, turns) = tokio::sync::mpsc::channel(8);
+    let feeding = {
+        let (log, gate) = (Arc::clone(&log), Arc::clone(&gate));
+        tokio::spawn(feed_in_order(
+            turns,
+            move |turn: daemon_proto::runner::TurnRef| {
+                let (log, gate) = (Arc::clone(&log), Arc::clone(&gate));
+                async move {
+                    log.lock().unwrap().push(format!("start {}", turn.turn));
+                    if turn.turn == "1" {
+                        gate.notified().await;
+                    }
+                    log.lock().unwrap().push(format!("end {}", turn.turn));
+                }
+            },
+        ))
+    };
+    for turn in ["1", "2", "3"] {
+        ready
+            .send(daemon_proto::runner::TurnRef {
+                run: "r".to_string(),
+                turn: turn.to_string(),
+            })
+            .await
+            .unwrap();
+    }
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(
+        *log.lock().unwrap(),
+        ["start 1"],
+        "turn 1 is still being fed: nothing after it has started"
+    );
+    gate.notify_one();
+    drop(ready);
+    feeding.await.unwrap();
+    assert_eq!(
+        *log.lock().unwrap(),
+        ["start 1", "end 1", "start 2", "end 2", "start 3", "end 3"]
+    );
 }

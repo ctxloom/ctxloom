@@ -493,8 +493,8 @@ pub(crate) async fn attach_run(
     })
 }
 
-/// The control stream of a run client: each `TurnReady` opens its Turn
-/// stream; a close, a stop or a dismissal is a [`Inbound::Stop`]. The
+/// The control stream of a run client: each `TurnReady` is queued to be fed in the order the
+/// daemon told it ([`feed_in_order`]); a close, a stop or a dismissal is a [`Inbound::Stop`]. The
 /// stream's end drops the sender, which the client reads as a lost link.
 async fn run_orders(
     channel: Channel,
@@ -510,17 +510,22 @@ async fn run_orders(
     // ends a run's attachment when the client's side of it closes, and a client
     // that dropped it here was dismissed the moment it attached.
     let _held_open = up;
+    let (ready, turns) = mpsc::channel(CONTROL_UP);
+    let stop_to = to_client.clone();
+    tokio::spawn(feed_in_order(turns, move |turn| {
+        run_feeds(
+            channel.clone(),
+            attach_key.clone(),
+            turn,
+            to_client.clone(),
+            Arc::clone(&routes),
+        )
+    }));
     while let Ok(Some(message)) = down.message().await {
         match message.kind {
-            Some(attach_response::Kind::TurnReady(ready)) => {
-                if let Some(turn) = ready.turn {
-                    tokio::spawn(run_feeds(
-                        channel.clone(),
-                        attach_key.clone(),
-                        turn,
-                        to_client.clone(),
-                        Arc::clone(&routes),
-                    ));
+            Some(attach_response::Kind::TurnReady(ready_turn)) => {
+                if let Some(turn) = ready_turn.turn {
+                    let _ = ready.send(turn).await;
                 }
             }
             Some(
@@ -528,11 +533,26 @@ async fn run_orders(
                 | attach_response::Kind::Stop(_)
                 | attach_response::Kind::Dismiss(_),
             ) => {
-                let _ = to_client.send(Inbound::Stop).await;
+                let _ = stop_to.send(Inbound::Stop).await;
                 return;
             }
             _ => {}
         }
+    }
+}
+
+/// Feed each turn of `ready`, which the daemon told in sequence order, through `feed`, one at a
+/// time: a turn's Turn stream is open until the client has answered each of its messages, so the
+/// next turn's is opened after that, and what the daemon lists as owed at an attach is posted in
+/// the order it listed it. Each turn's own at-most-once gate (the daemon records it fed before it
+/// sends it) is the daemon's and is untouched.
+async fn feed_in_order<F, Fut>(mut ready: mpsc::Receiver<v1::TurnRef>, mut feed: F)
+where
+    F: FnMut(v1::TurnRef) -> Fut,
+    Fut: std::future::Future<Output = ()>,
+{
+    while let Some(turn) = ready.recv().await {
+        feed(turn).await;
     }
 }
 

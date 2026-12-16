@@ -120,6 +120,19 @@ fn lists_as_pending(w: &mut World, harp: String, text: String) {
     });
 }
 
+#[then(
+    expr = "her engine's socket was posted {string}, {string} and {string} in that order, and no more"
+)]
+fn posted_three_in_order(w: &mut World, first: String, second: String, third: String) {
+    let posts = posts_when(w, 3);
+    for (post, text) in posts.iter().zip([&first, &second, &third]) {
+        assert!(
+            post.contains(text.as_str()),
+            "{text:?} in its place: {posts:?}"
+        );
+    }
+}
+
 #[then(expr = "nothing was posted on her engine's socket")]
 fn nothing_posted(w: &mut World) {
     let posts = posts(w);

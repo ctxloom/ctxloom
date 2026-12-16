@@ -351,10 +351,16 @@ excessive_nesting = "warn"
 # nor their dependencies (2026-12-15, the owner's ruling, the same in
 # angzarr, after the sccache and opt-level trial): a backtrace still names
 # functions (symbols are kept), but not file:line, and a debugger shows no
-# variables. The test profile inherits it. The release and ci-artifact
-# profiles are their own and unaffected.
+# variables. The workspace's own crates build at opt-level 0 (cargo's dev
+# default) and dependencies at opt-level 2 (the same ruling): a cold build
+# pays once for optimised dependencies, and tests that spend their time in
+# them (prost, sqlite, tokio) run faster. The test profile inherits it. The
+# release and ci-artifact profiles are their own and unaffected.
 [profile.dev]
 debug = 0
+
+[profile.dev.package."*"]
+opt-level = 2
 
 [profile.release]
 opt-level = 3

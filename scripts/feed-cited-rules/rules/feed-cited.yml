@@ -4,7 +4,7 @@ severity: error
 message: Recorded::cited is a runner's token, and only the runner's engine feed may take it.
 note: >
   The token says the daemon cited a page it recorded (a TurnQueued, a
-  ClearHanded) when it told the runner to act, and the runner acts on each
+  ClearHanded, the OutageWarned grant) when it told the runner to act, and the runner acts on each
   cause once (design D12 (i)). The runner's engine feed
   (crates/root/compose/ctxloom-compose/src/runner/engine.rs) is the one place
   that holds such a citation. Anywhere else a token is minted from an answer

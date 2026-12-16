@@ -77,9 +77,10 @@ fn child_engine(name: &str, program: &str) -> Result<Arc<dyn ChildEngine>, Unhos
     Err(Unhosted::NoEngine(name.to_string()))
 }
 
-/// The launch context `wire` as the machine takes it: driven, its grant,
-/// restart policy and outage settings the defaults until the daemon sends
-/// them (the daemon restarts its children itself meanwhile).
+/// The launch context `wire` as the machine takes it: driven, its grant and
+/// restart policy the defaults (the daemon restarts its children itself
+/// meanwhile), its outage settings the daemon's, or the defaults of an
+/// older daemon that sent none.
 fn context_of(
     wire: &daemon_proto::runner::LaunchContext,
 ) -> Result<runner_core::LaunchContext, Unhosted> {
@@ -105,12 +106,30 @@ fn context_of(
             backoff_first: std::time::Duration::ZERO,
             backoff_max: std::time::Duration::ZERO,
         },
-        outage: runner_core::Outage {
-            notice_after: std::time::Duration::ZERO,
-            grace: std::time::Duration::ZERO,
-        },
+        outage: outage_of(wire.outage.as_ref()),
         resume_note: wire.resume_note_path.clone(),
     })
+}
+
+/// The outage settings the daemon sent; the defaults for none, or for a
+/// setting it left out.
+fn outage_of(sent: Option<&daemon_proto::runner::OutageSettings>) -> runner_core::Outage {
+    let default = runner_core::Outage::default();
+    let seconds = |of: &Option<daemon_proto::google::protobuf::Duration>, or| {
+        of.as_ref().map_or(or, |d| {
+            std::time::Duration::new(
+                u64::try_from(d.seconds).unwrap_or(0),
+                u32::try_from(d.nanos).unwrap_or(0),
+            )
+        })
+    };
+    match sent {
+        Some(sent) => runner_core::Outage {
+            notice_after: seconds(&sent.notice_after, default.notice_after),
+            grace: seconds(&sent.grace, default.grace),
+        },
+        None => default,
+    }
 }
 
 /// What the daemon's refusal `status` of the runner's attach is: its offer
@@ -218,3 +237,7 @@ pub fn run(
         Ok(())
     })
 }
+
+#[cfg(test)]
+#[path = "process.test.rs"]
+mod tests;

@@ -309,6 +309,8 @@ fn fold(
         RunEvent::TurnFed(fed) => mark_fed(state, fed),
         RunEvent::ClearQueued(queued) => state.clears.push(queued.clear_id.clone()),
         RunEvent::ClearFed(_) => {}
+        // The runner holds the right; the run's state keeps nothing of it.
+        RunEvent::OutageWarnGranted(_) | RunEvent::OutageWarnWithdrawn(_) => {}
         // Given up: the run owes them no more, and the count starts again.
         RunEvent::FeedGaveUp(gave) => {
             for id in &gave.message_ids {

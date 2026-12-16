@@ -557,6 +557,72 @@ pub(crate) async fn tell_owed(
     Ok(())
 }
 
+/// Record `record` (a fact of the runner's attach number `attach`), then,
+/// only when this is its first recording, tell the runner the page it cites
+/// with the message `told` makes of it: the right to the model input is
+/// recorded first (rule 6). A DUPLICATE answer (the same attach's, resent) and
+/// a record that failed tell nothing, so the runner holds no right.
+async fn record_then_tell(
+    (acting, registry, run): (&Acting, &Registry, &str),
+    record: Option<daemon_proto::runner::RecordRequest>,
+    attach: u64,
+    told: fn(Cause) -> attach_response::Kind,
+) {
+    let Some(record) = record else {
+        return;
+    };
+    let Ok(answered) = acting.writes.record(&acting.credential, None, record).await else {
+        return;
+    };
+    let applied = answered.accepted.is_some_and(|accepted| {
+        accepted.delivery == i32::from(daemon_proto::runner::WriteDelivery::Applied)
+    });
+    if applied {
+        let cause = Cause {
+            stream: format!("runs/{run}"),
+            sequence: attach,
+        };
+        let _ = registry.send(run, told(cause));
+    }
+}
+
+/// The records of a runner's attach number `hello.attach` that gate what its
+/// engine is told while the daemon is gone and when it is back, each made
+/// while the daemon is up. One of the outage warning's grant, for the next
+/// outage. Another, that the daemon is back, when the hello says the last
+/// outage warned the engine (the withdrawal's right). A runner that counts no
+/// attach (zero) is granted nothing.
+async fn record_outage_rights(
+    acting: &Acting,
+    registry: &Registry,
+    run: &str,
+    hello: &daemon_proto::runner::Hello,
+) {
+    let attach = hello.attach;
+    if attach == 0 {
+        return;
+    }
+    let at = (acting, registry, run);
+    record_then_tell(at, turn::outage_warn_record(run, attach), attach, |cause| {
+        attach_response::Kind::OutageWarnGrant(daemon_proto::runner::OutageWarnGrant {
+            cause: Some(cause),
+        })
+    })
+    .await;
+    let warned = matches!(
+        hello.state.as_ref().and_then(|state| state.outage.as_ref()),
+        Some(daemon_proto::runner::runner_state::Outage::Grace(_))
+    );
+    if warned {
+        record_then_tell(at, turn::outage_back_record(run, attach), attach, |cause| {
+            attach_response::Kind::OutageBack(daemon_proto::runner::OutageBack {
+                cause: Some(cause),
+            })
+        })
+        .await;
+    }
+}
+
 /// A control message that is only an answer, with its number.
 fn answer(kind: attach_response::Kind) -> AttachResponse {
     AttachResponse {
@@ -634,6 +700,7 @@ impl RunnerService for RunnerServer {
                 false => credential.clone(),
             },
         };
+        record_outage_rights(&acting, &self.registry, &run, &hello).await;
         tokio::spawn(async move {
             // The stream is the runner's liveness: held until this task, which
             // reads it, ends.

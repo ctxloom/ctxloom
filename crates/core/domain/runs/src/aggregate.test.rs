@@ -2248,6 +2248,60 @@ fn test_a_clear_recorded_fed_is_a_fact_of_the_run() {
         .is_empty());
 }
 
+/// The grant of one outage warning, recorded at an attach, is a fact of a live run: it says the
+/// runner may warn its engine once when the daemon is gone.
+#[test]
+fn test_an_outage_warning_granted_at_an_attach_is_a_fact_of_the_live_run() {
+    let mut run = Run::enqueued();
+    let events = run.fact(
+        crate::RecordOutageWarnGranted { attach: 2 },
+        "outage-warn:r:2",
+    );
+    assert!(
+        matches!(&events[..], [RunEvent::OutageWarnGranted(g)] if g.attach == 2),
+        "{events:?}"
+    );
+    let mut never = Run::new();
+    assert!(never
+        .fact(
+            crate::RecordOutageWarnGranted { attach: 2 },
+            "outage-warn:r:2"
+        )
+        .is_empty());
+}
+
+/// The grant of one attach is keyed apart from the next attach's, and by the run it is of.
+#[test]
+fn test_the_outage_warning_grant_key_names_the_run_and_the_attach() {
+    assert_eq!(crate::outage_warn_key("r", 2), "outage-warn:r:2");
+    assert_ne!(
+        crate::outage_warn_key("r", 2),
+        crate::outage_warn_key("r", 3)
+    );
+}
+
+/// That the daemon is back after a warned outage is a fact of a live run, keyed by the attach.
+#[test]
+fn test_the_daemon_back_after_a_warned_outage_is_a_fact_of_the_live_run() {
+    let mut run = Run::enqueued();
+    let events = run.fact(
+        crate::RecordOutageWarnWithdrawn { attach: 2 },
+        "outage-back:r:2",
+    );
+    assert!(
+        matches!(&events[..], [RunEvent::OutageWarnWithdrawn(g)] if g.attach == 2),
+        "{events:?}"
+    );
+    let mut never = Run::new();
+    assert!(never
+        .fact(
+            crate::RecordOutageWarnWithdrawn { attach: 2 },
+            "outage-back:r:2"
+        )
+        .is_empty());
+    assert_eq!(crate::outage_back_key("r", 2), "outage-back:r:2");
+}
+
 fn owed(id: &str) -> crate::OwedMessage {
     crate::OwedMessage {
         message_id: id.to_string(),

@@ -98,7 +98,8 @@ fn the_launch_context_carries_the_runs_incarnation_launch_and_child_spec() {
         SessionHome::Session,
         ChildPermissions::Refuse,
     );
-    let context = launch_context_wire(&launch(run), &child).expect("it reads");
+    let context = launch_context_wire(&launch(run), &child, runner_core::Outage::default())
+        .expect("it reads");
     assert_eq!(context.incarnation, "2");
     assert_eq!(context.run_root, run);
     assert_eq!(context.face(), v1::Face::Driven);
@@ -107,4 +108,25 @@ fn the_launch_context_carries_the_runs_incarnation_launch_and_child_spec() {
     assert_eq!(carried.at.expect("its address").run, run);
     assert_eq!(child_spec_of(context.child.expect("the child spec")), child);
     assert!(!context.one_turn);
+}
+
+/// The outage settings the daemon is configured with travel in the launch context, to the second.
+#[test]
+fn the_launch_context_carries_the_outage_settings_it_was_given() {
+    let run = "5f0c7a52-1111-5111-8111-000000000001";
+    let child = spec(
+        AuthSetting::Builtin,
+        SessionHome::Session,
+        ChildPermissions::Refuse,
+    );
+    let outage = runner_core::Outage {
+        notice_after: Duration::from_secs(45),
+        grace: Duration::from_secs(600),
+    };
+
+    let context = launch_context_wire(&launch(run), &child, outage).expect("it reads");
+
+    let carried = context.outage.expect("the outage settings");
+    assert_eq!(carried.notice_after.expect("notice_after").seconds, 45);
+    assert_eq!(carried.grace.expect("grace").seconds, 600);
 }

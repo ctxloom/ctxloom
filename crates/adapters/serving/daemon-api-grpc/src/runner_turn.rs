@@ -59,6 +59,33 @@ pub(super) fn clear_handed_record(session: &str, clear_id: &str) -> Option<Recor
     )
 }
 
+/// The `Record` of the grant of an outage warning at the runner's attach
+/// number `attach`, on `run`'s stream; none for a run that is no UUID.
+pub(super) fn outage_warn_record(run: &str, attach: u64) -> Option<RecordRequest> {
+    let root = uuid::Uuid::parse_str(run).ok()?;
+    let root = Uuid {
+        value: root.as_bytes().to_vec().into(),
+    };
+    record_of_book(
+        OwnStream::Run,
+        runs_application::outage_warn_book(&root, attach),
+    )
+}
+
+/// The `Record` that the daemon is back, at the runner's attach number
+/// `attach`, after an outage that warned the engine of `run`; none for a run
+/// that is no UUID.
+pub(super) fn outage_back_record(run: &str, attach: u64) -> Option<RecordRequest> {
+    let root = uuid::Uuid::parse_str(run).ok()?;
+    let root = Uuid {
+        value: root.as_bytes().to_vec().into(),
+    };
+    record_of_book(
+        OwnStream::Run,
+        runs_application::outage_back_book(&root, attach),
+    )
+}
+
 /// The `Record` that the clear `clear_id` was handed to `run`'s runner, on the
 /// run's stream: the feed owes it no more.
 pub(super) fn clear_fed_record(run: &str, clear_id: &str) -> Option<RecordRequest> {

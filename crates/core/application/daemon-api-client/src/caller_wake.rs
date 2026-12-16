@@ -68,12 +68,10 @@ impl<D: Daemons> Caller<D> {
     }
 
     /// `DeliverHookContext` of this caller's own session (10c, the lean
-    /// hook RPC): all its hook `carried_by` carries, in ONE call: its
-    /// pending messages of `deliveries` (with the wake `nonce` its prompt
-    /// is, empty for none), which the daemon records delivered BEFORE it
-    /// returns them (owner 2026-12-10: the hook acknowledges nothing after
-    /// it printed), then what it is owed, within `budget` characters (0: the
-    /// whole), at `cwd`.
+    /// hook RPC): all its hook `carried_by` carries, in ONE call: the outbox
+    /// line a prompt's hook (`deliveries` named) says, then what it is owed,
+    /// within `budget` characters (0: the whole), at `cwd`. A hook carries no
+    /// message; `nonce` is the wake its prompt is, empty for none.
     pub async fn hook_context(
         &self,
         carried_by: &str,
@@ -93,31 +91,5 @@ impl<D: Daemons> Caller<D> {
             }),
         };
         on_daemon!(self, |api| api.deliver_hook_context(request.clone()).await)
-    }
-
-    /// `AcknowledgeHookDelivery` of this caller's own session: LEGACY, for a
-    /// hook of an earlier build (message delivery, 2026-11-19), which printed
-    /// the context `hook_context` offered and then recorded `ids` delivered
-    /// and the wake `nonce` its prompt was (empty: none) redeemed; the ids
-    /// this call recorded. Idempotent. No current hook sends it.
-    pub async fn acknowledge_hook_delivery(
-        &self,
-        ids: &[String],
-        nonce: &str,
-        cwd: &str,
-    ) -> Result<Vec<String>, CallError> {
-        let request = v1::AcknowledgeHookDeliveryRequest {
-            name: self.own()?.to_string(),
-            message_ids: ids.to_vec(),
-            wake_nonce: nonce.to_string(),
-            caller: Some(v1::Caller {
-                cwd: cwd.to_string(),
-                ..self.context().clone()
-            }),
-        };
-        let acknowledged = on_daemon!(self, |api| api
-            .acknowledge_hook_delivery(request.clone())
-            .await)?;
-        Ok(acknowledged.delivered)
     }
 }

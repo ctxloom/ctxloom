@@ -155,7 +155,10 @@ fn test_an_unbound_childs_unfinished_task_is_pending_again_once() {
     ));
     assert_eq!(ends(&world), [(1, "orphaned".to_string())]);
     assert_eq!(session_state(&world).open_incarnation, Some(2));
-    assert_eq!(session_state(&world).pending_messages, ["m1"]);
+    assert!(
+        session_state(&world).unhanded.is_empty(),
+        "handed to the fresh run"
+    );
 }
 
 /// The wedge: the run's end committed but the session's end never did (the

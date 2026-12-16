@@ -55,7 +55,6 @@ fn no_other_gate_is_cited() {
     );
     for gate in [
         Gate::ContextRedelivered,
-        Gate::MessagesDelivered,
         Gate::WakeIssued,
         Gate::OneShotHanded,
     ] {

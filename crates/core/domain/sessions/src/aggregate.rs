@@ -265,29 +265,6 @@ impl SessionAggregate {
             )
         })
     }
-    /// The messages a primary's hook delivered, and the wake its prompt
-    /// redeemed.
-    fn decide_deliver_messages(
-        &self,
-        cmd: DeliverMessages,
-        ctx: &Context,
-    ) -> Result<DeliverMessagesEmits<Self>, Failed<NoSession>> {
-        let _ = ctx;
-        let (delivered, redeemed) = wake::delivered(&self.session, &cmd).map_err(|rejection| {
-            refuse!(
-                SessionRejection,
-                rejection,
-                [NoSession => NoSession]
-            )
-        })?;
-        Ok(delivered
-            .map_or_else(DeliverMessagesEmits::none, Into::into)
-            .then(move |_: &Self, _: &Context| {
-                Ok::<_, Failed<NoSession>>(
-                    redeemed.map_or_else(DeliverMessagesEmits::none, Into::into),
-                )
-            }))
-    }
     /// Remove the session (O2): judged on its evidence, then intended under
     /// the request id, its steps listed ([`crate::RemovalStep`]).
     fn decide_remove_session(
@@ -870,14 +847,6 @@ impl crate::domain::Session for SessionAggregate {
             .map(|event| event.map_or_else(DisarmWakeEmits::none, Into::into))
     }
 
-    fn deliver_messages(
-        &self,
-        cmd: &DeliverMessages,
-        ctx: &Context,
-    ) -> Result<DeliverMessagesEmits<Self>, Failed<NoSession>> {
-        self.decide_deliver_messages(cmd.clone(), ctx)
-    }
-
     fn remove_session(
         &self,
         cmd: &RemoveSession,
@@ -1336,9 +1305,10 @@ impl crate::domain::Session for SessionAggregate {
     }
 
     fn restore(&mut self, anchor: crate::domain::SessionState) -> Result<(), Report> {
+        let stored = anchor.pending_messages.clone();
         let mut session =
             SessionState::try_from(anchor.to_wire()).map_err(|error| Report::of(&error))?;
-        crate::upcast::snapshot(&mut session);
+        crate::upcast::snapshot(&mut session, &stored);
         self.session = session;
         Ok(())
     }

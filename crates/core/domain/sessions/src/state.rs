@@ -86,9 +86,6 @@ pub struct SessionState {
     /// The ids of the pending messages a wake was issued for, in the order
     /// woken, dropped once delivered: what a restarted poster starts from.
     pub woken: Vec<String>,
-    /// The ids of the messages sent and not yet delivered, in the order
-    /// sent: what a `DeliverMessages` may still record (the lean hook RPC).
-    pub pending_messages: Vec<String>,
     /// The messages not yet handed to a run, in the order they became so
     /// (sent with no run to take them, given back by an ended run, refused by
     /// the run they were queued on): `PendingHanded` hands and clears them.
@@ -178,7 +175,8 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
             wake_outstanding: value.wake_outstanding,
             wake_unanswered: value.wake_unanswered,
             woken: value.woken,
-            pending_messages: value.pending_messages,
+            // Retired: only an older build wrote it (see `upcast::snapshot`).
+            pending_messages: Vec::new(),
             unhanded: value.unhanded.into_iter().map(Into::into).collect(),
             clears_owed: value.clears_owed,
             sent_messages: value.sent_messages,
@@ -263,7 +261,6 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
             wake_outstanding: value.wake_outstanding,
             wake_unanswered: value.wake_unanswered,
             woken: value.woken,
-            pending_messages: value.pending_messages,
             unhanded: value
                 .unhanded
                 .into_iter()

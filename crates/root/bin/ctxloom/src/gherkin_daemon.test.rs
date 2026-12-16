@@ -9626,43 +9626,11 @@ fn posted_wake(w: &World) -> String {
 
 #[then(regex = r#"^"([^"]+)" was woken, and its next turn began with "([^"]*)"$"#)]
 fn was_woken(w: &mut World, owner: String, text: String) {
-    // The terminal wake: her engine's next prompt is the posted wake line,
-    // and its hook hands the session what woke it.
     if w.daemon_spec.wake_socket.is_some() && w.daemon_spec.run_client {
         // The run's client posted the message itself as the turn's prompt: no wake line, no hook.
         let prompt = posted_wake(w);
         assert!(prompt.contains(&text), "{prompt}");
         assert!(!prompt.starts_with("ctxloom: wake "), "{prompt}");
-        let server = w.daemon_spec.engine.take().expect("her server");
-        let (code, err) = server.finish();
-        assert_eq!(code, 0, "her server at the end of its input: {err}");
-        return;
-    }
-    if w.daemon_spec.wake_socket.is_some() {
-        let line = posted_wake(w);
-        assert!(line.starts_with("ctxloom: wake "), "{line}");
-        let payload = json!({
-            "hook_event_name": "UserPromptSubmit",
-            "session_id": "native-amber",
-            "prompt_id": "prompt-1",
-            "prompt": line,
-        })
-        .to_string();
-        let me = session_name(w, &owner);
-        let (ran, _) = hook_run(w, "UserPromptSubmit", &payload, Some(&me));
-        assert_eq!(ran.code, 0, "{}", ran.said());
-        let answered: Value = serde_json::from_str(ran.stdout.trim())
-            .unwrap_or_else(|_| panic!("the hook's answer: {}", ran.said()));
-        let context = answered["hookSpecificOutput"]["additionalContext"]
-            .as_str()
-            .unwrap_or_else(|| panic!("no context: {answered}"));
-        assert!(context.contains(&text), "{context}");
-        assert!(
-            answered.get("decision").is_none(),
-            "not blocked: {answered}"
-        );
-        // Her engine's end closes the server's input: it exits, its poster
-        // with it.
         let server = w.daemon_spec.engine.take().expect("her server");
         let (code, err) = server.finish();
         assert_eq!(code, 0, "her server at the end of its input: {err}");

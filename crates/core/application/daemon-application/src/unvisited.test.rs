@@ -297,11 +297,14 @@ async fn test_a_wake_to_an_ended_primary_owes_nothing_and_its_resume_is_accepted
     rig.round().await;
     assert!(!rig.open(OPENER).await, "a primary's wake owes nothing");
     let board = rig.daemon.board.projector().board();
-    assert_eq!(
-        board.session(OPENER).unwrap().pending_messages,
-        ["m1"],
-        "the message waits for the resume"
-    );
+    let waiting: Vec<&str> = board
+        .session(OPENER)
+        .unwrap()
+        .unhanded
+        .iter()
+        .map(|m| m.message_id.as_str())
+        .collect();
+    assert_eq!(waiting, ["m1"], "the message waits for the resume");
     rig.edge
         .handle(angzarr_embedded::CommandBookExt::command_of(
             session_cover(OPENER),

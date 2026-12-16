@@ -260,8 +260,9 @@ fn session_minted() -> Versions<sessions_proto::v1::SessionMinted> {
 }
 
 /// A snapshot written by the build that kept the session's undelivered
-/// messages in `pending_messages` alone, as the current one reads it: the ids
-/// it holds that `sent_messages` (which that build never wrote) does not are
+/// messages in `pending_messages` alone (field 30 of the snapshot's wire form,
+/// `stored`; this build never writes it and the state holds no such list): the
+/// ids it holds that `sent_messages` (which that build never wrote) does not are
 /// the build's own. A snapshot is a stored shape with no stamp, so it is told
 /// by its contents.
 ///
@@ -275,9 +276,8 @@ fn session_minted() -> Versions<sessions_proto::v1::SessionMinted> {
 ///
 /// Either way the ids join `sent_messages`, so a message sent again records
 /// nothing. Business logic reads only the current fields.
-pub(crate) fn snapshot(state: &mut crate::SessionState) {
-    let stored: Vec<String> = state
-        .pending_messages
+pub(crate) fn snapshot(state: &mut crate::SessionState, stored: &[String]) {
+    let stored: Vec<String> = stored
         .iter()
         .filter(|id| !state.sent_messages.contains(id))
         .cloned()

@@ -424,24 +424,6 @@ impl DaemonApi for Fake {
         })
     }
 
-    async fn acknowledge_hook_delivery(
-        &self,
-        r: v1::AcknowledgeHookDeliveryRequest,
-    ) -> Result<v1::HookDeliveryAcknowledged, Called> {
-        let caller = r.caller.unwrap_or_default();
-        self.ask(&format!(
-            "hook-ack {} {} {} [{}] {}",
-            r.name,
-            caller.cwd,
-            caller.client.map(|c| c.program).unwrap_or_default(),
-            r.message_ids.join(","),
-            r.wake_nonce
-        ));
-        Ok(v1::HookDeliveryAcknowledged {
-            delivered: r.message_ids,
-        })
-    }
-
     async fn send_message(
         &self,
         r: v1::SendMessageRequest,
@@ -1983,10 +1965,10 @@ async fn a_repurpose_is_applied_when_only_its_clear_or_only_its_title_was_new() 
     }
 }
 
-/// A hook's two calls carry the caller's own context (its client) with the
+/// A hook's call carries the caller's own context (its client) with the
 /// hook's working directory laid over it.
 #[tokio::test]
-async fn a_hooks_context_and_acknowledgement_carry_the_callers_client_and_the_hooks_cwd() {
+async fn a_hooks_context_carries_the_callers_client_and_the_hooks_cwd() {
     let world = World::new();
     let caller = world.caller(false);
     let context = caller
@@ -1994,17 +1976,11 @@ async fn a_hooks_context_and_acknowledgement_carry_the_callers_client_and_the_ho
         .await
         .unwrap();
     assert_eq!(context.offered, ["m1"]);
-    let acknowledged = caller
-        .acknowledge_hook_delivery(&["m1".to_string()], "nonce1", "/work/dir")
-        .await
-        .unwrap();
-    assert_eq!(acknowledged, ["m1"]);
     assert_eq!(
         world.asked(),
-        [
-            format!("1:hook-context {ME} /work/dir ctxloom 500 [inform,wake] nonce1"),
-            format!("2:hook-ack {ME} /work/dir ctxloom [m1] nonce1"),
-        ]
+        [format!(
+            "1:hook-context {ME} /work/dir ctxloom 500 [inform,wake] nonce1"
+        )]
     );
 }
 

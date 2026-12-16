@@ -205,16 +205,6 @@ impl Ctxloom for Fake {
         }))
     }
 
-    async fn acknowledge_hook_delivery(
-        &self,
-        request: Request<v1::AcknowledgeHookDeliveryRequest>,
-    ) -> Result<Response<v1::HookDeliveryAcknowledged>, Status> {
-        self.admit(&request)?;
-        Ok(Response::new(v1::HookDeliveryAcknowledged {
-            delivered: request.into_inner().message_ids,
-        }))
-    }
-
     async fn create_hand_off(
         &self,
         request: Request<v1::CreateHandOffRequest>,
@@ -1583,8 +1573,8 @@ fn what_remains_of_a_deadline_is_its_distance_from_now_and_nothing_once_past() {
     assert_eq!(unset, Duration::ZERO);
 }
 
-/// A trust, an approval's life (asked, listed, answered, waited on), a hook's context redelivery
-/// and acknowledgement, and a hand-off are each answered as the daemon answers them.
+/// A trust, an approval's life (asked, listed, answered, waited on), a hook's context redelivery,
+/// and a hand-off are each answered as the daemon answers them.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn trusts_approvals_hooks_and_hand_offs_are_answered_as_the_daemon_answers() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -1664,14 +1654,6 @@ async fn trusts_approvals_hooks_and_hand_offs_are_answered_as_the_daemon_answers
         .await
         .unwrap();
     assert_eq!(hooked.context, "hook-2");
-    let acknowledged = client
-        .acknowledge_hook_delivery(v1::AcknowledgeHookDeliveryRequest {
-            message_ids: vec!["m1".to_string()],
-            ..v1::AcknowledgeHookDeliveryRequest::default()
-        })
-        .await
-        .unwrap();
-    assert_eq!(acknowledged.delivered, ["m1"]);
     let handed = client
         .create_hand_off(v1::CreateHandOffRequest {
             hand_off_id: "h-1".to_string(),
@@ -1775,14 +1757,9 @@ async fn a_held_request_is_sent_as_its_method() {
         ..v1::CloseSessionRequest::default()
     };
     assert_eq!(
-        delivered(client.clone(), held_request(&close)).await,
+        delivered(client, held_request(&close)).await,
         Delivery::Applied,
         "the fake closes it: applied"
-    );
-    let ack = v1::AcknowledgeHookDeliveryRequest::default();
-    assert_eq!(
-        delivered(client, held_request(&ack)).await,
-        Delivery::Applied
     );
 }
 

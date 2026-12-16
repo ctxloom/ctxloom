@@ -27,14 +27,13 @@ pub use title::{
 };
 
 pub use plan::{
-    awaited_notices, plan, RunAt, Scene, Sent, Step, StuckLetter, CHILD_ENGINE, CHILD_ENGINES,
-    ENDED_CLOSED, ENDED_DRAINED, ENDED_RESTARTED,
+    plan, RunAt, Scene, Sent, Step, StuckLetter, CHILD_ENGINE, CHILD_ENGINES, ENDED_CLOSED,
+    ENDED_DRAINED, ENDED_RESTARTED,
 };
 
 use angzarr_embedded::markup::DomainMessage;
 use angzarr_embedded::v1::{CommandBook, Cover, FactOrigin, ReferenceBook, Uuid};
 use angzarr_embedded::{Any, ReferenceBookExt};
-use pending_messages::PendingMessage;
 use runs::RUN_DOMAIN;
 use sessions::{
     Child, CloseSession, Delivery, EndChild, ForgetChild, RecordChildLaunchFailed, SendMessage,
@@ -106,74 +105,6 @@ pub fn run_cover(session: &str, incarnation: u32) -> Cover {
         root: Some(runs::run_root(session, incarnation)),
         edition: None,
     }
-}
-
-// --------------------------------------------------------------- delivery
-
-/// The messages of `pending`, an owner's, in the order sent, that are not held
-/// back. A child's wake to its owner is recorded at send but held while the
-/// child's turn is in flight, and after the turn ends until the notice that
-/// end owes the owner is recorded (`told`, of [`awaited_notices`]), so the
-/// owner reads it in one bundle with the turn's outcome and is woken once,
-/// never for the message and then again for the notice. Only a wake from a
-/// child to its own owner is held: an urgent, a steer and an interrupt bypass
-/// the hold; a message from the user, the daemon or any other session is
-/// delivered at once; and a closed child, or one whose last turn owes no
-/// notice or has had it recorded, holds nothing.
-///
-/// `told` is the keys of [`awaited_notices`] the owner's stream holds,
-/// copied out of the pending messages (one projection's lock at a time).
-/// Deterministic: it reads no clock.
-pub fn unheld(
-    board: &daemon_board::Board,
-    owner: &str,
-    pending: &[PendingMessage],
-    told: &std::collections::BTreeSet<String>,
-) -> Vec<PendingMessage> {
-    let busy = |child: &str| {
-        let Some(session) = board.session(child) else {
-            return false;
-        };
-        let held_by_owner = session
-            .owner
-            .as_ref()
-            .is_some_and(|its_owner| its_owner.session == owner);
-        let in_flight = session
-            .open_incarnation
-            .and_then(|incarnation| board.run(child, incarnation))
-            .is_some_and(|run| run.live() && !run.state.turns.is_empty());
-        // A turn that sent the owner a message owes it no notice (the
-        // owner's session records none), so the message waiting here is
-        // what told it.
-        let replied =
-            plan::last_ended_turn(board, child, session).is_some_and(|(incarnation, ended)| {
-                pending.iter().any(|message| {
-                    message
-                        .sender
-                        .as_ref()
-                        .is_some_and(|sender| sender.session == child)
-                        && message.sender_turn.as_ref().is_some_and(|turn| {
-                            turn.incarnation == incarnation && turn.turn == ended.turn
-                        })
-                })
-            });
-        let untold = !replied
-            && plan::last_turn_notice(board, child, session)
-                .is_some_and(|key| !told.contains(&key));
-        held_by_owner && (in_flight || untold) && !session.closed
-    };
-    pending
-        .iter()
-        .filter(|message| {
-            let held = message.delivery == Delivery::Wake
-                && message
-                    .sender
-                    .as_ref()
-                    .is_some_and(|sender| busy(&sender.session));
-            !held
-        })
-        .cloned()
-        .collect()
 }
 
 // ---------------------------------------------------------------- cascade

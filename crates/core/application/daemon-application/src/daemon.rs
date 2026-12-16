@@ -1198,7 +1198,7 @@ impl<E: Edge + 'static> Daemon<E> {
     }
 
     /// Whether the guidance given the child of `run` is still pending (not
-    /// yet a turn of its run).
+    /// yet recorded fed to its run).
     fn guidance_pending(&self, run: &str) -> bool {
         let (Some(id), Some(hosted)) = (self.guided.get(run), self.hosted.get(run)) else {
             return false;

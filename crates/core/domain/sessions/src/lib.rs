@@ -563,15 +563,6 @@ pub fn content_redelivery_key(session: &str, deliveries: u32, files: &[LoadedFil
     format!("reinject:{session}:{deliveries}:{hashed}")
 }
 
-/// The external id of a hook's delivery of pending messages `ids` to
-/// `session` in its context epoch `epoch`, with the wake `nonce` its prompt
-/// was (empty: none): `handed:<session>:<epoch>:<nonce>:<ids, comma-joined>`.
-/// A repeat of one delivery in one context is a DUPLICATE; a new context
-/// epoch (a clear, a finished compaction) is a new delivery under a new key.
-pub fn hook_delivery_key(session: &str, epoch: u32, nonce: &str, ids: &[String]) -> String {
-    format!("handed:{session}:{epoch}:{nonce}:{}", ids.join(","))
-}
-
 /// The book that records `fact` on the session stream `cover` names, keyed
 /// by `external_id`, so a repeat is answered DUPLICATE.
 pub fn fact_book(

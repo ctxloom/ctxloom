@@ -108,32 +108,11 @@ impl SessionTail {
     }
 }
 
-/// `session`'s signal as the projections stand now.
+/// `session`'s signal as the projections stand now: its pending messages and
+/// its wake.
 fn signal_now(pending: &PendingMessages, board: &Boards, session: &str) -> v1::SessionSignal {
-    let pending = released(pending, board, session);
-    daemon_application::signal_of(&pending, board.board().session(session))
-}
-
-/// The messages pending for `session` that no hold keeps back
-/// (`session_policies::unheld`), read one projection's lock at a time: the
-/// notices its children's reports wait on off the board, then what is owed
-/// and which of those notices its stream holds out of the pending messages,
-/// then the board again for the hold.
-pub(crate) fn released(
-    pending: &PendingMessages,
-    board: &Boards,
-    session: &str,
-) -> Vec<pending_messages::PendingMessage> {
-    let awaited = session_policies::awaited_notices(&board.board(), session);
-    let (owed, told) = {
-        let held = pending.pending();
-        let told: std::collections::BTreeSet<String> = awaited
-            .into_iter()
-            .filter(|key| held.has_sent(session, key))
-            .collect();
-        (held.pending(session), told)
-    };
-    session_policies::unheld(&board.board(), session, &owed, &told)
+    let owed = pending.pending().pending(session);
+    daemon_application::signal_of(&owed, board.board().session(session))
 }
 
 /// What `session show` says of a session's wake: `outstanding`, `not

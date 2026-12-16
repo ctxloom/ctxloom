@@ -1502,18 +1502,3 @@ fn a_retitle_counts_its_own_failures_and_a_title_ends_them() {
         .fact(title_failed("", 1, RETRYABLE), "title-failed:s::1")
         .is_empty());
 }
-
-/// Tests that a hook's delivery key names the session, the epoch, the wake
-/// and the ids, so the same messages in a new context epoch are a different
-/// delivery, and a repeat in the same epoch is the same one.
-#[test]
-fn a_hook_delivery_key_differs_by_context_epoch_and_repeats_within_one() {
-    use crate::hook_delivery_key;
-    let ids = vec!["m1".to_string(), "m2".to_string()];
-    let first = hook_delivery_key("s", 0, "", &ids);
-    assert_eq!(first, hook_delivery_key("s", 0, "", &ids));
-    assert_ne!(first, hook_delivery_key("s", 1, "", &ids));
-    assert_ne!(first, hook_delivery_key("t", 0, "", &ids));
-    assert_ne!(first, hook_delivery_key("s", 0, "0123456789abcdef", &ids));
-    assert_ne!(first, hook_delivery_key("s", 0, "", &ids[..1]));
-}

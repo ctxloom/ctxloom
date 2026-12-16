@@ -781,7 +781,7 @@ impl RunAggregate {
     /// The daemon fed a turn's (or a join's) messages to the child's LLM:
     /// recorded on an enqueued run, ended or not (a fed record states the
     /// past: the run may have ended between the feed and it). The aggregate
-    /// folds nothing from it; the pending-messages buffer drops what it names.
+    /// folds nothing from it; the pending-messages model settles what it names.
     fn decide_record_turn_fed(
         &self,
         fact: RecordTurnFed,

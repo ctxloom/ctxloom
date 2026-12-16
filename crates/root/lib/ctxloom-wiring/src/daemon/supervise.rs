@@ -418,7 +418,11 @@ fn watch(means: &Means<'_>, server: &mut dyn Server) -> Watched {
                 for line in (means.capture)(server.id()) {
                     (means.say)(&line);
                 }
-                if (means.kill)(server.id()).is_ok() && gone(means, server) {
+                let killed = (means.kill)(server.id());
+                if let Err(why) = &killed {
+                    (means.say)(&format!("the kill could not be sent: {why}"));
+                }
+                if killed.is_ok() && gone(means, server) {
                     return Watched::Wedged {
                         why: "the server did not serve and was killed".to_string(),
                         served: seen.served,

@@ -305,7 +305,7 @@ fn a_home_not_yet_migrated_is_not_given_a_library() {
     let root = fixtures::root();
     let home = root.root().join("home").join(".ctxloom");
     fixtures::mkdirs(&home);
-    fixtures::put_mode(home.join("config.yaml"), "schema_version: 9\n", 0o644);
+    fixtures::put_mode(home.join("lock.yaml"), "schema_version: 9\n", 0o644);
     let gits = super::CallerGits {
         fs: fixtures::fs(),
         home: home.clone(),
@@ -461,7 +461,7 @@ fn a_reads_unmigrated_home_is_refused_not_observed_as_empty() {
     let root = fixtures::root();
     let home = root.root().join("home").join(".ctxloom");
     fixtures::mkdirs(&home);
-    fixtures::put_mode(home.join("config.yaml"), "schema_version: 9\n", 0o644);
+    fixtures::put_mode(home.join("lock.yaml"), "schema_version: 9\n", 0o644);
     let gits = super::CallerGits {
         fs: fixtures::fs(),
         home: home.clone(),

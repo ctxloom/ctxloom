@@ -1192,23 +1192,61 @@ fn test_a_secret_file_that_cannot_be_read_names_its_path_and_never_its_bytes() {
 // files where they were is refused, never read as empty: its config would
 // otherwise vanish from every command until someone noticed.
 
-/// A home with the old layout (a config at its root, no library directory) is refused with the
-/// verb that moves it, on any read of its layers.
+/// A home whose config is still at its root (no library directory) is read as it is: the config
+/// is lifted into the library's place on read, and nothing is moved or refused.
 #[test]
-fn test_a_home_with_the_old_layout_is_refused_until_it_is_migrated() {
+fn test_a_home_config_at_the_old_root_is_read_where_it_is() {
     let fs = rooted();
     file(&fs, "/home/u/.ctxloom/config.yaml", "schema_version: 8\n");
-    let refused = files_of(fs, project_app()).layers().unwrap_err();
-    assert_eq!(refused.code(), "config-files-home-not-migrated");
-    let args: Vec<(String, String)> = refused
-        .args()
-        .into_iter()
-        .map(|(name, arg)| (name.to_string(), format!("{arg:?}")))
-        .collect();
-    assert!(
-        args.iter()
-            .any(|(name, value)| name == "library" && value.contains("/home/u/.ctxloom/library")),
-        "it names where the library is: {args:?}"
+    let files = files_of(fs.clone(), project_app());
+    let layers = files.layers().unwrap();
+    assert_eq!(layers.len(), 1);
+    assert_eq!(layers[0].text, "schema_version: 8\n");
+    assert!(layers[0].path.ends_with("/home/u/.ctxloom/config.yaml"));
+    assert_eq!(
+        files.layer(Scope::Home).unwrap().unwrap().text,
+        "schema_version: 8\n"
+    );
+    // reading made nothing
+    assert!(fs
+        .metadata(Path::new(&at("/home/u/.ctxloom/library")))
+        .is_err());
+}
+
+/// With no project the one file both scopes name is the old root's too.
+#[test]
+fn test_a_home_config_at_the_old_root_is_read_with_no_project() {
+    let fs = rooted();
+    file(&fs, "/home/u/.ctxloom/config.yaml", "schema_version: 8\n");
+    let app = AppDir {
+        path: PathBuf::from(at("/home/u/.ctxloom/library")),
+        source: Source::Home,
+        ignored_root: None,
+    };
+    let layers = files_of(fs, app).layers().unwrap();
+    assert_eq!(layers.len(), 1);
+    assert_eq!(layers[0].text, "schema_version: 8\n");
+}
+
+/// A write lands in the library, seeded by what was read from the old root: from then on the
+/// library's file is the home's, and the old one is left as it was.
+#[test]
+fn test_a_write_over_an_old_root_config_lands_in_the_library_and_then_wins() {
+    let fs = rooted();
+    file(&fs, "/home/u/.ctxloom/config.yaml", "schema_version: 8\n");
+    let files = files_of(fs.clone(), project_app());
+    files
+        .write_layer(Scope::Home, "schema_version: 8\nextra: 1\n")
+        .unwrap();
+    assert_eq!(
+        files.layer(Scope::Home).unwrap().unwrap().text,
+        "schema_version: 8\nextra: 1\n"
+    );
+    assert_eq!(files.layers().unwrap().len(), 1);
+    assert_eq!(
+        fs.read_to_string(Path::new(&at("/home/u/.ctxloom/config.yaml")))
+            .unwrap(),
+        "schema_version: 8\n"
     );
 }
 
@@ -1253,12 +1291,15 @@ fn test_an_empty_home_is_not_the_old_layout() {
 }
 
 /// A library directory that is there but empty (made by anything) does not hide a home's old
-/// files: the home is refused, not read as empty.
+/// config: it is read from the root; and does not hide old library files, which are refused.
 #[test]
 fn test_an_empty_library_directory_does_not_hide_the_old_layout() {
     let fs = rooted();
     dir(&fs, "/home/u/.ctxloom/library");
     file(&fs, "/home/u/.ctxloom/config.yaml", "schema_version: 8\n");
+    let layers = files_of(fs.clone(), project_app()).layers().unwrap();
+    assert_eq!(layers.len(), 1);
+    file(&fs, "/home/u/.ctxloom/lock.yaml", "x\n");
     let refused = files_of(fs, project_app()).layers().unwrap_err();
     assert_eq!(refused.code(), "config-files-home-not-migrated");
 }
@@ -1280,6 +1321,11 @@ fn test_originals_left_beside_a_backup_are_the_old_layout_even_with_a_library() 
         "no backup: the library wins"
     );
     dir(&fs, "/home/u/.ctxloom/library-pre-migrate");
+    assert!(
+        files_of(fs.clone(), project_app()).layers().unwrap().len() == 1,
+        "the library's config still wins"
+    );
+    file(&fs, "/home/u/.ctxloom/lock.yaml", "x\n");
     let refused = files_of(fs, project_app()).layers().unwrap_err();
     assert_eq!(refused.code(), "config-files-home-not-migrated");
 }

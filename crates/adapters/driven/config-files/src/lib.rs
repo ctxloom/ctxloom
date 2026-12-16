@@ -82,22 +82,34 @@ pub fn holds_old_layout(fs: &dyn Fs, home: &Path) -> bool {
 /// manifest that says the way back.
 pub const MIGRATION_BACKUP_DIR: &str = "library-pre-migrate";
 
-/// The refusal of a home that still holds its library at the old place, naming the verb that
-/// moves it: what every reader of the home answers with, so a home that moved is never read as
-/// empty.
+/// What the old layout held that is read where it is: the home config, lifted into the library's
+/// place on read ([`ConfigFilesFs`]). Every other old file is refused until it is migrated.
+const READ_IN_PLACE: [&str; 1] = [CONFIG_FILE_NAME];
+
+/// The refusal of a home that still holds its library files (other than its config, which is
+/// read from the old place) at the old place, naming the verb that moves them: what every reader
+/// of the home answers with, so a home that moved is never read as empty.
 pub fn refuse_old_layout(fs: &dyn Fs, home: &Path) -> Result<(), Failure> {
-    if !holds_old_layout(fs, home) {
-        return Ok(());
-    }
+    let library = home_library(home);
+    let unfinished = fs.metadata(&home.join(MIGRATION_BACKUP_DIR)).is_ok();
     let first = OLD_LAYOUT
         .iter()
+        .filter(|name| !READ_IN_PLACE.contains(name))
         .map(|name| home.join(name))
-        .find(|at| fs.metadata(at).is_ok())
-        .unwrap_or_else(|| home.to_path_buf());
-    Err(Box::new(ConfigFileError::HomeNotMigrated {
-        path: first.display().to_string(),
-        library: home_library(home).display().to_string(),
-    }))
+        .find(|at| {
+            fs.metadata(at).is_ok()
+                && (unfinished
+                    || at
+                        .file_name()
+                        .is_some_and(|name| fs.metadata(&library.join(name)).is_err()))
+        });
+    match first {
+        None => Ok(()),
+        Some(path) => Err(Box::new(ConfigFileError::HomeNotMigrated {
+            path: path.display().to_string(),
+            library: library.display().to_string(),
+        })),
+    }
 }
 
 /// The home library of the data directory `home`: where the home layer's
@@ -320,6 +332,21 @@ impl ConfigFilesFs {
         }
     }
 
+    /// Where the file `path` is read: the home library's config, where the library does not hold
+    /// it yet and the home's root still does (the layout before the library), is read from the
+    /// root. A write always lands in the library, so from then on the library's file is the home's.
+    fn readable(&self, path: PathBuf) -> PathBuf {
+        let library_config = home_library(&self.home).join(CONFIG_FILE_NAME);
+        let old = self.home.join(CONFIG_FILE_NAME);
+        if path == library_config
+            && self.fs.metadata(&path).is_err()
+            && self.fs.metadata(&old).is_ok()
+        {
+            return old;
+        }
+        path
+    }
+
     /// The file's text, or none where it is not there.
     fn read_layer(&self, path: &Path) -> Result<Option<LayerText>, Failure> {
         let shown = path.display().to_string();
@@ -351,7 +378,7 @@ impl ConfigFiles for ConfigFilesFs {
     }
 
     fn layer(&self, scope: Scope) -> Result<Option<LayerText>, Failure> {
-        self.read_layer(&self.layer_file(scope))
+        self.read_layer(&self.readable(self.layer_file(scope)))
     }
 
     fn layer_path(&self, scope: Scope) -> String {
@@ -437,7 +464,7 @@ impl ConfigFiles for ConfigFilesFs {
         }
         let mut layers = Vec::new();
         for path in paths {
-            layers.extend(self.read_layer(&path)?);
+            layers.extend(self.read_layer(&self.readable(path))?);
         }
         Ok(layers)
     }

@@ -91,5 +91,5 @@ fn registry() -> &'static (Registry<Wire>, Decoders) {
 }
 
 #[cfg(test)]
-#[path = "giveup.test.rs"]
+#[path = "give_up.test.rs"]
 mod tests;

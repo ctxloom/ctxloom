@@ -22,7 +22,7 @@ use super::pid;
 use super::stop_error::StopError;
 use super::supervise_run;
 use super::*;
-use ctxloom_compose::daemon::giveup::GiveUp;
+use run_ports::GiveUp;
 
 schema!(
     /// `daemon status` and `daemon stop`'s value: the daemons, and in

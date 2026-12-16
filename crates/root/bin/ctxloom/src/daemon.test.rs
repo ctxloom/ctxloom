@@ -1026,7 +1026,7 @@ fn plant_give_up(world: &World, stamp: &str) -> std::path::PathBuf {
     let dir = world.project.home().join(".ctxloom/daemon");
     files::mkdirs(&dir);
     let record = dir.join("daemon.gaveup");
-    let gave_up = ctxloom_compose::daemon::giveup::GiveUp {
+    let gave_up = run_ports::GiveUp {
         stamp: stamp.to_string(),
         at_unix_seconds: 1_796_638_500,
         why: "5 crashes with no 10 minutes of healthy service between, the last: exit 32"
@@ -3226,13 +3226,10 @@ fn health_of(world: &World) -> Option<Probed> {
     .ok()?;
     let found = run_ports::Discovery::decode(&bytes)?;
     Some(
-        match (
-            ctxloom_compose::daemon::live(&found),
-            ctxloom_compose::daemon::ready(&found),
-        ) {
-            (true, true) => Probed::Ready,
-            (true, false) => Probed::Warming,
-            _ => Probed::Other,
+        match hook_sink_grpc::daemon_health(&found, std::time::Duration::from_secs(1)) {
+            hook_sink_grpc::Health::Ready => Probed::Ready,
+            hook_sink_grpc::Health::Warming => Probed::Warming,
+            hook_sink_grpc::Health::Stalled | hook_sink_grpc::Health::Down => Probed::Other,
         },
     )
 }

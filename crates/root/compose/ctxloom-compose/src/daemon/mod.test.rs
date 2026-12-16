@@ -1445,7 +1445,7 @@ fn a_holder_that_gave_up_ends_the_wait_without_a_replacement() {
 fn recorded(world: &crate::fixtures::World, stamp: &str) -> super::DaemonFiles {
     let files = super::files_of(&world.wiring());
     files
-        .record_give_up(&super::giveup::GiveUp {
+        .record_give_up(&run_ports::GiveUp {
             stamp: stamp.to_string(),
             at_unix_seconds: 1_796_638_500,
             why: "5 crashes in a row".to_string(),

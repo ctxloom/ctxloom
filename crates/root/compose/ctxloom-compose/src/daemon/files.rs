@@ -9,12 +9,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::giveup::GiveUp;
 use crate::LibError;
 use file_system::{Fs, Perms};
 use local_instance::{FileNames, InstanceError, InstanceFiles};
 pub use local_instance::{Instance, Unheld};
 use os::Mode;
+use run_ports::GiveUp;
 use run_ports::{
     DaemonExtra, Discovery, DiscoveryError, DAEMON_DIR, DAEMON_LOCK_FILE, DISCOVERY_FILE,
 };

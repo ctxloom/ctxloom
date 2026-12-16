@@ -19,6 +19,7 @@ mod engine;
 mod env_apply;
 mod future;
 mod git;
+mod give_up;
 mod held;
 mod hook;
 mod host;
@@ -72,6 +73,7 @@ pub use env_template::{
 };
 pub use future::BoxFuture;
 pub use git::{git_config, GitUser, GIT_CONFIG_FILE};
+pub use give_up::{GiveUp, GIVE_UP_FORMAT};
 pub use held::{
     up_to_date, Batch, Bound, Fate, GapWhy, Held, HeldBody, HeldCommand, HeldEntry, HeldFact,
     HeldFacts, HeldGap, HoldError, HoldSummary, Settle, Settled, APPEND_WAIT, GAP_SLACK, HELD_DIR,

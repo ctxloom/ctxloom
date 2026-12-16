@@ -340,7 +340,7 @@ fn a_stopped_supervisor_says_so_and_lists_no_daemon() {
 #[test]
 fn daemon_status_says_what_the_supervisor_gave_up_on() {
     use super::Status;
-    let gave_up = ctxloom_compose::daemon::giveup::GiveUp {
+    let gave_up = run_ports::GiveUp {
         stamp: "v0.7.0-abc1234-20261207T101500".to_string(),
         at_unix_seconds: 1_796_638_500,
         why: "5 crashes with no 10 minutes of healthy service between".to_string(),

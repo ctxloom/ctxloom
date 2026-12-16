@@ -443,6 +443,30 @@ fn a_listener_whose_certificate_is_not_the_pinned_one_is_down_and_hears_nothing(
     assert!(seen.lock().unwrap().is_empty(), "no call reached it");
 }
 
+/// The daemon a discovery names is checked at its advertised endpoint over its advertised
+/// certificate: a daemon that is alive and registers no readiness service of its own is ready, and one
+/// presenting another certificate is down.
+#[test]
+fn a_daemons_health_is_read_at_its_discovered_endpoint_over_its_certificate() {
+    let (server, _) = serve_health(SERVING);
+    let found = |cert: &run_ports::PublicCert| run_ports::Discovery {
+        stamp: "v0.1.0-abc1234".to_string(),
+        pid: 1,
+        endpoint: server.url.clone(),
+        cert: cert.clone(),
+        bearer: run_ports::Token::from_text(&"4f".repeat(32)).unwrap(),
+        home: "/home/u".to_string(),
+    };
+    assert_eq!(
+        daemon_health(&found(cert().public()), BUDGET),
+        Health::Ready
+    );
+    assert_eq!(
+        daemon_health(&found(own_cert().public()), BUDGET),
+        Health::Down
+    );
+}
+
 /// A health check of a port nobody listens on is down.
 #[test]
 fn a_port_nobody_listens_on_is_down() {

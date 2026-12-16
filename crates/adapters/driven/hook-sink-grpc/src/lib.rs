@@ -414,6 +414,19 @@ pub fn health(endpoint: &str, cert: &PublicCert, within: Duration, readiness: &s
     })
 }
 
+/// The health of the daemon `found` names within `within`: [`health`] over
+/// the certificate it advertised, with readiness the daemon API's own health
+/// service. The one place that knows which service is the daemon's readiness,
+/// for the composition's liveness checks and the acceptance tests alike.
+pub fn daemon_health(found: &run_ports::Discovery, within: Duration) -> Health {
+    health(
+        &found.endpoint,
+        &found.cert,
+        within,
+        daemon_proto::service::ctxloom_server::SERVICE_NAME,
+    )
+}
+
 #[cfg(test)]
 #[path = "lib.test.rs"]
 mod tests;

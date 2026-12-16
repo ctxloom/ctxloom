@@ -17,7 +17,6 @@ mod home_config;
 pub use home_config::{config_unreadable, home_config, scope_settings};
 pub mod files;
 pub mod flush;
-pub mod giveup;
 pub mod heard;
 mod runner_hosts;
 mod runner_spec;
@@ -440,7 +439,7 @@ fn own_build(env: &EnvSnapshot) -> Option<String> {
 }
 
 /// Why a daemon of the build `stamp` is not to be started: its supervisor
-/// gave up on it and left a record ([`giveup::GiveUp`]). A record of another
+/// gave up on it and left a record ([`run_ports::GiveUp`]). A record of another
 /// build is stale (a new install may have fixed the cause) and is removed;
 /// none, or one this build cannot read, refuses nothing.
 pub fn give_up_refusal(files: &DaemonFiles, stamp: &str) -> Option<LibError> {
@@ -1453,17 +1452,7 @@ pub fn health(found: &run_ports::Discovery) -> Health {
 
 /// [`health`], asked for `within`.
 pub fn health_within(found: &run_ports::Discovery, within: Duration) -> Health {
-    // Readiness is the daemon API's own health service, named by the
-    // generated service's constant. A daemon that registers no readiness
-    // service answers the check of it as an unknown service, which the probe
-    // reads as ready when liveness is serving: such a daemon is ready once it
-    // is bound.
-    hook_sink_grpc::health(
-        &found.endpoint,
-        &found.cert,
-        within,
-        daemon_proto::service::ctxloom_server::SERVICE_NAME,
-    )
+    hook_sink_grpc::daemon_health(found, within)
 }
 
 /// What a client that CALLS the daemon makes of `health`: a warming daemon

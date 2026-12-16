@@ -161,6 +161,8 @@ os = { workspace = true, features = ["test-support"] }
 daemon-client.workspace = true
 daemon-proto.workspace = true
 run-ports.workspace = true
+# `daemon_health`: the probe the daemon tests ask a daemon's readiness with.
+hook-sink-grpc.workspace = true
 # A session's hold, written as a hook writes it (s4-Q14, H4).
 fact-spool.workspace = true
 tokio = { workspace = true, features = ["rt", "time", "net"] }

@@ -9,8 +9,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ctxloom_compose::daemon::files::{DaemonFiles, Unheld};
-use ctxloom_compose::daemon::giveup::GiveUp;
 use ctxloom_compose::daemon::{self, Health};
+use run_ports::GiveUp;
 
 use super::broker::{BrokerMeans, Guard};
 use super::broker_run::{broker_means, sibling_of, Real};

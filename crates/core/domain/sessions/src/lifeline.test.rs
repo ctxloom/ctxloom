@@ -74,6 +74,7 @@ fn an_end_closes_the_incarnation_and_notices_the_parent() {
             owner: None,
             engine: "claude-code".to_string(),
             closed_by: None,
+            close_cause: None,
         })]
     );
     assert_eq!(session.state().open_incarnation, None);
@@ -122,6 +123,7 @@ fn no_end_owes_a_relaunch_and_an_idle_reap_notices_nobody() {
             owner: None,
             engine: "claude-code".to_string(),
             closed_by: None,
+            close_cause: None,
         })]
     );
 }
@@ -450,6 +452,7 @@ fn a_loss_forgets_the_rehosts_older_than_the_counting_window() {
         owner: None,
         engine: "claude-code".to_string(),
         closed_by: None,
+        close_cause: None,
     });
     let counted_over_all = {
         let mut all = held.clone();
@@ -505,6 +508,7 @@ fn a_rehost_of_a_closed_child_is_refused() {
         .run(crate::CloseSession {
             requester: None,
             cause: "closed".to_string(),
+            idle: None,
         })
         .unwrap();
     let (code, _) = session.run(rehost("")).unwrap_err();
@@ -526,6 +530,7 @@ fn bound_ended_and_closed() -> Session {
         .run(crate::CloseSession {
             requester: None,
             cause: "closed".to_string(),
+            idle: None,
         })
         .unwrap();
     assert!(session.state().closed);
@@ -743,6 +748,7 @@ fn a_restart_of_a_closed_session_is_refused() {
         .run(crate::CloseSession {
             requester: None,
             cause: "closed".to_string(),
+            idle: None,
         })
         .unwrap();
     let (code, args) = session
@@ -817,6 +823,7 @@ fn an_unbound_childs_loss_starts_it_fresh_without_noticing_the_owner() {
                 owner: Some(owner_ref()),
                 engine: "claude-code".to_string(),
                 closed_by: None,
+                close_cause: None,
             }),
             SessionEvent::IncarnationOwed(IncarnationOwed {
                 incarnation: 2,
@@ -869,6 +876,7 @@ fn an_unbound_closed_childs_loss_records_only_the_end() {
         .run(crate::CloseSession {
             cause: "done".to_string(),
             requester: Some(owner_ref()),
+            idle: None,
         })
         .unwrap();
     let events = session.fact(ended(1, "orphaned"), "end:s:1");
@@ -891,6 +899,7 @@ fn test_end_after_a_close_records_who_closed_the_session() {
         .run(crate::CloseSession {
             cause: "done".to_string(),
             requester: Some(owner_ref()),
+            idle: None,
         })
         .unwrap();
     let events = closed.fact(ended(1, "closed"), "end:s:1");
@@ -1316,4 +1325,39 @@ fn no_opener_opens_a_run_while_the_sessions_removal_is_open() {
         }
         assert_eq!(session.state().open_incarnation, None, "{opener:?}");
     }
+}
+
+/// The end of a run on a session closed for sitting idle says so, so the
+/// owner's notice can name it; an end on an open session says nothing of a
+/// close.
+#[test]
+fn test_an_end_after_an_idle_close_carries_the_close_cause() {
+    let mut open = Session::minted();
+    let events = open.fact(ended(1, "closed"), "end:s:1");
+    let SessionEvent::IncarnationEnded(end) = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!(end.close_cause, None);
+
+    let mut closed = Session::minted();
+    closed
+        .run(crate::CloseSession {
+            cause: crate::CAUSE_IDLE.to_string(),
+            requester: None,
+            idle: Some(crate::IdleEvidence {
+                idle_since: angzarr_embedded::Timestamp {
+                    seconds: 1,
+                    nanos: 0,
+                },
+                period_seconds: 60,
+                incarnation: 1,
+                owner_ended: false,
+            }),
+        })
+        .unwrap();
+    let events = closed.fact(ended(1, "closed"), "end:s:1");
+    let SessionEvent::IncarnationEnded(end) = &events[0] else {
+        panic!("{events:?}");
+    };
+    assert_eq!(end.close_cause.as_deref(), Some("idle"));
 }

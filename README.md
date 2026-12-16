@@ -153,6 +153,42 @@ A child's `wake` to its owner is held until the child's turn ends and arrives
 in one message with how the turn ended; `urgent`, `steer` and `interrupt` are
 delivered at once.
 
+### Idle sessions are closed
+
+The daemon closes a session that has sat quiet past a period, whether or not
+its owner is still around (a child whose orchestrator ended can be closed by
+no other session). Quiet means: no turn in flight, no message or permission
+ask owed it, no terminal attached, and nothing it holds (a child) busy. The
+close is the same one `ctxloom session close` makes, with the cause `idle`, and
+the owner of a child is told once, in its notice of the child's run ending
+("closed (idle)").
+
+| Key (config, any layer) | Applies to | Default |
+|---|---|---|
+| `session_idle_close` | a session whose owner still has a run open | `48h` |
+| `session_idle_close_orphan` | a session whose owner has no run open, or is closed | `12h` |
+| `session_idle_close_primary` | a session with no owner (yours, in a terminal) | `30d` |
+
+Each takes an age such as `90m`, `48h` or `30d`, or `off`. `session_idle_close:
+off` disables all three unless one of the others is set; a value that is neither
+is refused by its key's name when the config is read, and a zero age is
+refused, never read as "everything is idle". The daemon reads the keys from its
+home's config on each look (about once a minute, or twice within the shortest period when that is less), so an edit needs no restart.
+
+What never closes: a session with a turn in flight, a message or ask owed, or
+a terminal attached; a session you pinned with `ctxloom session keep <session>`
+(the pin also keeps its transcript from age purges; `--undo` releases it); and
+any session within one period of the daemon's start, so a daemon that was down
+for days does not find everything idle at once. An owner is as recent as its
+most recent child, and is not closed while a child is busy.
+
+A close is terminal for the session, which cannot be resumed unless it is
+reopened explicitly, but it removes nothing: the session's branches,
+worktrees, output directory and history all stay. It is in the default build:
+it destroys no event-store history. (Removal, by contrast, needs
+`ctxloom-purge`: `ctxloom session remove` is not in the default `ctxloom`
+build.)
+
 ### Doctor and credentials
 
 `ctxloom doctor` checks that each engine in use has a credential. When the

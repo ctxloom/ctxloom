@@ -325,8 +325,8 @@ pub struct Daemon<E: Edge> {
     index: CatchUp<SessionIndexes>,
     trusts: CatchUp<trust_index::TrustIndexes>,
     pub(crate) stations: CatchUp<station_index::StationIndexes>,
-    approvals: CatchUp<pending_approvals::PendingApprovals>,
-    timelines: CatchUp<session_timeline::SessionTimelines>,
+    pub(crate) approvals: CatchUp<pending_approvals::PendingApprovals>,
+    pub(crate) timelines: CatchUp<session_timeline::SessionTimelines>,
     checkouts: CatchUp<library_checkout::LibraryCheckouts>,
     /// What each live session is owed (step 10c U13 rework), its
     /// positions in the store; none until [`Daemon::owing`].
@@ -364,7 +364,7 @@ pub struct Daemon<E: Edge> {
     workspaces: Option<Arc<dyn ChildWorkspaces>>,
     /// Whether it hands what it hosts over to the next daemon (OD-3
     /// extended, s4-Q4): asked to drain ([`Daemon::hand_over`]).
-    handing_over: bool,
+    pub(crate) handing_over: bool,
     /// The runs of the children it ended to hand them over: each one's
     /// incarnation ends `drained` at its exit.
     drained: BTreeSet<String>,
@@ -382,11 +382,14 @@ pub struct Daemon<E: Edge> {
     /// Its clock (OD-54), which times a hand-over's period; none, a busy
     /// child is waited for until its turn ends.
     pub(crate) clock: Option<Arc<dyn Monotonic>>,
+    /// The bound on a quiet session: where its periods are read and when it
+    /// last looked.
+    pub(crate) idle: crate::idle::IdleWatch,
     /// Whether a round has run since it started: the first is timed.
     ticked: bool,
     /// The wall clock a titler's backoff is measured on; none, the epoch
     /// (no backoff passes).
-    dated: Option<Arc<dyn crate::WallClock>>,
+    pub(crate) dated: Option<Arc<dyn crate::WallClock>>,
     /// The wall-clock instant this daemon started (when it was given its
     /// wall clock): the evidence a lease's lapse is fenced by, so a holder
     /// this daemon has not heard from is given a full lease time from here.
@@ -525,6 +528,7 @@ impl<E: Edge + 'static> Daemon<E> {
             restarting: BTreeSet::new(),
             clock: None,
             ticked: false,
+            idle: crate::idle::IdleWatch::default(),
             dated: None,
             started: None,
             stuck_source: None,
@@ -789,6 +793,12 @@ impl<E: Edge + 'static> Daemon<E> {
     /// from within its lease's time.
     pub fn keeping_liveness(mut self, liveness: Arc<crate::Liveness>) -> Daemon<E> {
         self.liveness = Some(liveness);
+        self
+    }
+
+    /// The daemon, closing each session quiet past the periods `config` says.
+    pub fn closing_idle(mut self, config: Box<dyn crate::IdleConfig>) -> Daemon<E> {
+        self.idle.config = Some(config);
         self
     }
 
@@ -1439,6 +1449,8 @@ impl<E: Edge + 'static> Daemon<E> {
         // What no one visits is bounded by the same liveness, on the board just stepped.
         busy |= self.watch_unvisited().await;
         self.step_the_other_models(store, catalog).await;
+        // On the timelines and asks just stepped.
+        busy |= self.watch_idle().await;
         if any_handed(handed(&board), handed(&pending)) {
             self.refused.clear();
         }

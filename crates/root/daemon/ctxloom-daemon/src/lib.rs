@@ -25,6 +25,7 @@ mod heartbeat;
 mod hold_watch;
 mod hosted_oneshots;
 mod hosted_terminals;
+mod idle_config;
 mod key_files;
 mod launch_plans;
 mod loadouts;

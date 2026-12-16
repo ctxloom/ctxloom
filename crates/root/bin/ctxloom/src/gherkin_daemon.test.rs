@@ -4663,7 +4663,7 @@ fn lost_and_told(w: &mut World) {
 /// The texts of the messages `harp` was sent, as its stream records them: a
 /// terminal's open run takes each as a turn, which leaves it no longer
 /// pending, so what the session was told is read from what it was sent.
-fn sent_texts(w: &World, harp: &str) -> Vec<String> {
+pub(super) fn sent_texts(w: &World, harp: &str) -> Vec<String> {
     session_events(w, harp)
         .iter()
         .filter(|event| event["type"] == "MessageSent")
@@ -6746,7 +6746,7 @@ fn neither_closed(w: &mut World) {
 /// The events of the session `harp`'s stream, as `ctxloom test
 /// session-events` lists them: each one's type, and its message id when it
 /// has one.
-fn session_events(w: &World, harp: &str) -> Vec<Value> {
+pub(super) fn session_events(w: &World, harp: &str) -> Vec<Value> {
     let ran = run_now(w, &["test", "session-events", harp]);
     assert_eq!(ran.code, 0, "{}", ran.said());
     ran.json()["events"].as_array().cloned().unwrap_or_default()
@@ -9120,7 +9120,7 @@ fn launched_by_orchestrator(w: &mut World, child: &str, agent: &str, task: &str)
 
 /// `child`'s first turn has ended and `owner` was told so; its turns so
 /// far noted, so a later step's are those after them.
-fn first_turn_told(w: &mut World, owner: &str, child: &str) {
+pub(super) fn first_turn_told(w: &mut World, owner: &str, child: &str) {
     let text = format!("child {child} finished its turn");
     until(
         w,
@@ -9497,7 +9497,7 @@ fn idle_on_a_claude_terminal(w: &mut World, harp: String) {
 }
 
 /// The seeded run of `harp` ended (`test end-run`), so a real terminal run can take its place.
-fn end_seeded_run(w: &mut World, harp: &str) {
+pub(super) fn end_seeded_run(w: &mut World, harp: &str) {
     let ended = run_now(
         w,
         &[

@@ -60,6 +60,7 @@ fn every_guarded_command_is_stamped_with_the_credentials_requester() {
         CloseSession {
             cause: "c".to_string(),
             requester: forged(),
+            idle: None,
         }
         .into(),
         SendMessage {

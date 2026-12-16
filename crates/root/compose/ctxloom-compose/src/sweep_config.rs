@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use client_args::Flags;
 use ctxloom_ports::{ConfigFiles, Failure};
+use daemon_application::IdlePeriods;
 use library_application::load_config as load;
 use reclaim_application::SweepConfig;
 
@@ -32,6 +33,23 @@ impl SweepConfig for SweepSettings {
 
     fn retention(&mut self) -> Result<Option<String>, Failure> {
         self.key("session_transcript_retention")
+    }
+}
+
+impl SweepSettings {
+    /// How long a session may sit quiet before the daemon closes it, as the
+    /// layered configuration says (each unset key at its default). A value
+    /// that is no period is refused by its key's name, as a configuration
+    /// that cannot be read is by its cause: the daemon closes nothing on a
+    /// guess.
+    pub fn idle_periods(&self) -> Result<IdlePeriods, String> {
+        let text = |key| self.key(key).map_err(|why| why.to_string());
+        IdlePeriods::parse(
+            text("session_idle_close")?.as_deref(),
+            text("session_idle_close_orphan")?.as_deref(),
+            text("session_idle_close_primary")?.as_deref(),
+        )
+        .map_err(|refused| refused.to_string())
     }
 }
 

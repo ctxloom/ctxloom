@@ -454,6 +454,8 @@ mod capture_opencode;
 
 #[path = "gherkin_daemon.test.rs"]
 mod daemon_spec;
+#[path = "gherkin_idle_close.test.rs"]
+mod idle_close;
 #[path = "gherkin_workspace.test.rs"]
 mod workspace;
 

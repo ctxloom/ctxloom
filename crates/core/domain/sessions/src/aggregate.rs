@@ -199,7 +199,7 @@ impl SessionAggregate {
             refuse!(
                 SessionRejection,
                 rejection,
-                [NoSession => NoSession, NotOwner{requester} => NotOwner]
+                [NoSession => NoSession, NotOwner{requester} => NotOwner, SessionKept{harp} => SessionKept]
             )
         })
     }

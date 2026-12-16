@@ -1,0 +1,45 @@
+# world: base
+# new: the daemon closes a session that sat idle past its period.
+Feature: idle sessions are closed — the daemon retires what no one is using
+
+  A session quiet past its period (no turn in flight, no message or ask owed,
+  no frontend attached) is closed by the daemon, orphan or not, with the
+  cause `idle`. A child whose owner has ended waits the shorter orphan period;
+  a session with no owner, the primary one. `ctxloom session keep` pins a
+  session, and a pinned session is never closed. A close keeps the session's
+  branches, worktrees and output directory and destroys no history, so it is
+  in every build; it is terminal: a closed session cannot be resumed unless it
+  is reopened explicitly. `session_idle_close`, `session_idle_close_orphan`
+  and `session_idle_close_primary` set the periods (default 48h, 12h, 30d);
+  `off` disables one. The scenarios wait for what the daemon records, and
+  never sleep: a periods's second is real time.
+
+  Scenario: An orphaned child idle past the period is closed, its work kept
+    Given the idle periods are "30d" for a child, "2s" for an orphan and "30d" for a primary
+    And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
+    And its owner "amber-quiet-heron" has ended
+    When the daemon has closed "brisk-copper-moth" for being idle
+    Then "brisk-copper-moth" is closed with the cause "idle"
+    And the output directory of "brisk-copper-moth" still exists
+    And "amber-quiet-heron" is told once that "brisk-copper-moth" was closed as idle
+
+  Scenario: A primary with an attached terminal is never closed
+    Given only a child's idle period is short
+    And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
+    When the daemon has closed "brisk-copper-moth" for being idle
+    Then "amber-quiet-heron" is still open
+
+  Scenario: A kept session is never closed
+    Given only a child's idle period is short
+    And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
+    And another child "olive-quiet-finch" of "amber-quiet-heron" that is open and idle
+    And the session "brisk-copper-moth" is kept
+    When the daemon has closed "olive-quiet-finch" for being idle
+    Then "brisk-copper-moth" is still open
+
+  Scenario: A session mid-turn is never closed
+    Given only a child's idle period is short
+    And a child "brisk-copper-moth" that is in the middle of a turn
+    And another child "olive-quiet-finch" of "amber-quiet-heron" that is open and idle
+    When the daemon has closed "olive-quiet-finch" for being idle
+    Then "brisk-copper-moth" is still open

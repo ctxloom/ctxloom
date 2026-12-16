@@ -253,6 +253,18 @@ impl ApprovalIndex {
             .cloned()
     }
 
+    /// Whether an ask is waiting on `session` or under it as a root: a
+    /// session whose person has yet to answer is waiting, not abandoned.
+    pub fn waiting_for(&self, session: &str) -> bool {
+        self.rows.values().any(|row| {
+            row.state == State::Waiting
+                && [&row.child, &row.root]
+                    .into_iter()
+                    .flatten()
+                    .any(|who| who.session == session)
+        })
+    }
+
     /// The asks under the project `parent` (`projects/{project}`, the root's
     /// project), oldest first: only those under the root session named
     /// `root` when one is, and only those waiting when `waiting`.

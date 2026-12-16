@@ -45,6 +45,7 @@ impl CloseCascadePolicy for CloseCascade {
         let refusal = match refusal {
             CloseCascadePolicyRefusal::NoSession(_) => "NoSession",
             CloseCascadePolicyRefusal::NotOwner(_) => "NotOwner",
+            CloseCascadePolicyRefusal::SessionKept(_) => "SessionKept",
         };
         Err(Bug::new(REFUSAL_UNANSWERED)
             .arg("command", "CloseSession")
@@ -70,6 +71,7 @@ fn cascade(closed: &SessionClosed, owner: &str) -> Result<Outputs<CloseCascadePo
                         project_id: closed.project_id.clone(),
                         session: owner.to_string(),
                     }),
+                    idle: None,
                 },
             ))
         })

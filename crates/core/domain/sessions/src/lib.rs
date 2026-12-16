@@ -75,7 +75,9 @@ use angzarr_embedded::Timestamp;
 
 pub use aggregate::SessionAggregate;
 pub use context::{drawn_on, touched, CONFIG_CHANGED};
-pub use daemon::{clear_handed_key, command_id, delivery_word, keyed_book, title_run_key};
+pub use daemon::{
+    clear_handed_key, command_id, delivery_word, keyed_book, title_run_key, CAUSE_IDLE,
+};
 pub use deliveries::{degraded, engine_deliveries, takes, told_by_the_daemon};
 pub use domain::*;
 pub use harp::{validate, validate_session_name, RESERVED_PREFIX, RESERVED_REASON};

@@ -9,10 +9,11 @@ use crate::{
     ChildForgotten, ChildLaunchFailed, ClearChild, ClearRequested, CloseSession, Delivery,
     EndChild, ForgetChild, IncarnationOwed, LaunchChild, MessageSent, MintChild, MintSession,
     RecordAgentLaunch, RecordChildAdmission, RecordChildLaunchFailed, RecordIncarnationEnded,
-    RecordTurnRefused, SendMessage, SessionClosed, SessionEvent, SessionRef, TargetTrust,
+    RecordTurnRefused, SendMessage, SessionClosed, SessionEvent, SessionRef, SetKept, TargetTrust,
     TurnRefused,
 };
 use crate::{Face, SenderTurn};
+use crate::{IdleEvidence, CAUSE_IDLE};
 
 /// The stream the harness addresses: root `[7; 16]`, as text.
 const ME: &str = "07070707-0707-0707-0707-070707070707";
@@ -44,6 +45,24 @@ fn close(requester: Option<&str>) -> CloseSession {
     CloseSession {
         cause: "done".to_string(),
         requester: requester.map(at),
+        idle: None,
+    }
+}
+
+/// The daemon's idle close of the session minted at incarnation 1.
+fn idle_close(incarnation: u32) -> CloseSession {
+    CloseSession {
+        cause: CAUSE_IDLE.to_string(),
+        requester: None,
+        idle: Some(IdleEvidence {
+            idle_since: angzarr_embedded::Timestamp {
+                seconds: 50,
+                nanos: 0,
+            },
+            period_seconds: 3600,
+            incarnation,
+            owner_ended: false,
+        }),
     }
 }
 
@@ -105,6 +124,77 @@ fn ended(incarnation: u32) -> RecordIncarnationEnded {
 
 // ----------------------------------------------------------------- close
 
+/// An idle close on its evidence records the close with cause `idle`, and the
+/// evidence on the event so the log shows why.
+#[test]
+fn test_idle_evidence_closes_with_cause_idle_and_records_the_evidence() {
+    let mut session = Session::minted();
+    let events = session.run(idle_close(1)).unwrap();
+    let [SessionEvent::SessionClosed(closed)] = events.as_slice() else {
+        panic!("one close, got {events:?}");
+    };
+    assert_eq!(closed.cause, "idle");
+    assert_eq!(closed.idle_since.map(|at| at.seconds), Some(50));
+    assert_eq!(closed.idle_period_seconds, Some(3600));
+    assert!(session.state().closed);
+    assert_eq!(session.state().closed_cause, "idle");
+}
+
+/// An idle close of a closed session records nothing, as every close.
+#[test]
+fn test_an_idle_close_of_a_closed_session_records_nothing() {
+    let mut session = Session::minted();
+    session.run(close(None)).unwrap();
+    assert!(session.run(idle_close(1)).unwrap().is_empty());
+    assert_eq!(session.state().closed_cause, "done");
+}
+
+/// The pin is the aggregate's own state: a kept session refuses an idle close
+/// however the runner came to send it, and stays open.
+#[test]
+fn test_a_kept_session_refuses_an_idle_close() {
+    let mut session = Session::minted();
+    session.run(SetKept { kept: true }).unwrap();
+    let (code, args) = session.run(idle_close(1)).unwrap_err();
+    assert_eq!(code, "sessions-session-kept");
+    assert_eq!(args["harp"], HARP);
+    assert!(!session.state().closed);
+}
+
+/// Only an idle close is refused by the pin: the human's close of a kept
+/// session still closes it.
+#[test]
+fn test_a_kept_session_is_still_closed_by_the_user() {
+    let mut session = Session::minted();
+    session.run(SetKept { kept: true }).unwrap();
+    assert_eq!(session.run(close(None)).unwrap().len(), 1);
+}
+
+/// Stale evidence loses: the session moved to another incarnation after the
+/// daemon looked, so it was not idle and the close records nothing.
+#[test]
+fn test_stale_idle_evidence_records_nothing() {
+    let mut session = Session::minted();
+    assert!(session.run(idle_close(0)).unwrap().is_empty());
+    assert!(!session.state().closed);
+    assert!(session.run(idle_close(2)).unwrap().is_empty());
+    assert!(!session.state().closed);
+}
+
+/// An old `SessionClosed`, written before the evidence fields, still folds:
+/// the optional fields are additive and read as absent.
+#[test]
+fn test_a_session_closed_without_idle_fields_still_folds() {
+    let old = SessionClosed {
+        cause: "done".to_string(),
+        harp: HARP.to_string(),
+        ..SessionClosed::default()
+    };
+    let mut session = Session::minted();
+    session.given([SessionEvent::SessionClosed(old)]);
+    assert!(session.state().closed);
+}
+
 /// K1: a close is terminal, recorded once with its cause.
 #[test]
 fn a_close_records_the_session_closed_and_a_second_records_nothing() {
@@ -120,6 +210,8 @@ fn a_close_records_the_session_closed_and_a_second_records_nothing() {
             harp: HARP.to_string(),
             owner: None,
             project_id: "calm-otter".to_string(),
+            idle_since: None,
+            idle_period_seconds: None,
         })]
     );
     let state = session.state();
@@ -145,6 +237,8 @@ fn a_close_records_who_asked_for_it() {
             harp: HARP.to_string(),
             owner: Some(at(OWNER)),
             project_id: "calm-otter".to_string(),
+            idle_since: None,
+            idle_period_seconds: None,
         })]
     );
     assert_eq!(owned.state().closed_by, Some(at(OWNER)));

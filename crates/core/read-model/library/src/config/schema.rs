@@ -86,6 +86,9 @@ enum Pat {
     /// A span of rust-support's grammar, or `now` ([`super::span`]).
     Span,
     ListWindow,
+    /// `off`, or an age that is not zero: how long a session sits quiet before
+    /// the daemon closes it.
+    IdlePeriod,
     /// A systemd size (digits, at most one of `KMGTPE`), or `none`.
     Size,
     PrefixKey,
@@ -104,6 +107,7 @@ impl Pat {
             Pat::Age => "^[0-9]+(d|w|h|m|s)$",
             Pat::Span => "now, or a span such as 5m, 1h30m or 1.5h",
             Pat::ListWindow => "^(all|0|[0-9]+(d|w|h|m|s))$",
+            Pat::IdlePeriod => "off, or a non-zero age such as 48h or 30d",
             Pat::Size => "a size such as 8G or 512M, or none",
             Pat::PrefixKey => "^ctrl[-+].$",
             Pat::HostPath => "an absolute path, or ~ or ~/...",
@@ -117,6 +121,13 @@ impl Pat {
             Pat::Age => age(s),
             Pat::Span => duration_text::parse(s).is_ok(),
             Pat::ListWindow => s == "all" || s == "0" || age(s),
+            Pat::IdlePeriod => {
+                s == "off"
+                    || (age(s)
+                        && s.trim_end_matches(char::is_alphabetic)
+                            .chars()
+                            .any(|c| c != '0'))
+            }
             Pat::Size => s == "none" || size(s),
             Pat::HostPath => host_path(s),
             Pat::ContainerPath => s.starts_with('/'),
@@ -467,6 +478,9 @@ fn root() -> Node {
             ("session_reap_age", pattern(Pat::Age)),
             ("session_purge_age", pattern(Pat::Age)),
             ("session_transcript_retention", pattern(Pat::Age)),
+            ("session_idle_close", pattern(Pat::IdlePeriod)),
+            ("session_idle_close_orphan", pattern(Pat::IdlePeriod)),
+            ("session_idle_close_primary", pattern(Pat::IdlePeriod)),
             // plan supersedes Go: D28, json and text only
             ("non_tty_format", choice(&["json", "text"])),
         ],

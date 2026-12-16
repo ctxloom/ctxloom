@@ -783,6 +783,10 @@ message IncarnationEnded {
   // The session's engine, so the policy that tells the owner knows whether a
   // runner hosts the child without reading the session.
   string engine = 7;
+  // When the session was closed at this end, the cause of its close (`idle`
+  // for one the daemon made for a quiet session), so the owner's notice can
+  // name it. Absent for an open session and in an event written without it.
+  optional string close_cause = 8;
 }
 
 // RETIRED (owner 2026-11-15: the stop latch is removed): never emitted;

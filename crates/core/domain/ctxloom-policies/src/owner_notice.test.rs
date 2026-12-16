@@ -48,6 +48,7 @@ fn ended(cause: &str, notice_parent: bool, owner: Option<SessionRef>) -> Incarna
         owner,
         engine: "claude-code".to_string(),
         closed_by: None,
+        close_cause: None,
     }
 }
 
@@ -595,4 +596,58 @@ fn an_opencode_childs_turn_end_gets_a_policy_notice() {
             "claude-code: {event:?}"
         );
     }
+}
+
+/// A child closed for sitting idle is told to its owner as such, still in the
+/// one keyed notice of its run's end.
+#[test]
+fn test_an_idle_closed_childs_notice_names_idle() {
+    let idle = IncarnationEnded {
+        close_cause: Some(sessions::CAUSE_IDLE.to_string()),
+        ..ended("closed", true, Some(owner_ref()))
+    };
+    let (_, message) = super::notice("child-1", &idle).unwrap();
+    assert_eq!(message.message_id, "notice:child-1:2");
+    assert_eq!(
+        message.text,
+        "child amber-swift-owl ended its run 2: closed (idle)"
+    );
+}
+
+/// A close for another reason, or an end that closed nothing, reads as before.
+#[test]
+fn test_a_close_for_another_reason_is_worded_as_before() {
+    let by_user = IncarnationEnded {
+        close_cause: Some("closed by the user".to_string()),
+        ..ended("closed", true, Some(owner_ref()))
+    };
+    let (_, message) = super::notice("child-1", &by_user).unwrap();
+    assert_eq!(
+        message.text,
+        "child amber-swift-owl ended its run 2: closed"
+    );
+}
+
+/// The owner was closed before the child's run ended (an idle owner and its
+/// idle child are closed in one round, the child first, its run ending after):
+/// the notice finds a closed owner. That
+/// is no one's bug and owes nothing: the refusal is answered with no send, so
+/// it does not dead-letter.
+#[test]
+fn test_a_notice_to_a_closed_owner_is_dropped_not_dead_lettered() {
+    let mut world = World::new();
+    world.mint(OWNER_BYTES, None);
+    world.mint(CHILD_BYTES, Some(owner_ref()));
+    for bytes in [CHILD_BYTES, OWNER_BYTES] {
+        world.handle(CommandBook::command_of(
+            cover(bytes),
+            &SessionCommand::from(sessions::CloseSession {
+                cause: "idle".to_string(),
+                requester: None,
+                idle: None,
+            }),
+        ));
+    }
+    world.end_child_run();
+    assert!(world.notices().is_empty());
 }

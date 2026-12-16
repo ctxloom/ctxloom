@@ -510,6 +510,10 @@ message MessageSent {
   // way (it recorded no face): its consumption is not in this stream, so a
   // child is never handed it again. Set only by the read-time upcast.
   bool settled = 10;
+  // What the sender asked for, when the session's engine could not honour it
+  // exactly and `delivery` is the nearest less urgent kind it can (never a
+  // more urgent one); absent when the message was delivered as asked.
+  optional ctxloom.type.v1.Delivery requested = 11;
 }
 
 // How a message's addressee is faced, as the policy that turns the message

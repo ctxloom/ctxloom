@@ -161,6 +161,7 @@ impl Recast<sessions_proto::v1::MessageSent> {
             engine: old.engine,
             sender_turn: old.sender_turn,
             settled,
+            requested: old.requested,
         }
     }
 }
@@ -307,6 +308,7 @@ pub fn recorded_inform(sequence: u64, id: &str, text: &str) -> angzarr_embedded:
         engine: String::new(),
         sender_turn: None,
         settled: false,
+        requested: None,
     };
     let command =
         Uuid::from_bytes([u8::try_from(sequence).unwrap_or(u8::MAX).saturating_add(1); 16]);

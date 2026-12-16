@@ -22,7 +22,9 @@
 //!   killed, the prompts reply `cancelled`), and the message is held FIRST
 //!   and written once they have replied: it gets its own turn;
 //! - urgent: opencode has no way to end a turn without killing its work, so
-//!   it is refused ([`FeedError::DeliveryUnsupported`]), never weakened;
+//!   it does not declare it and the send lowers it to a steer
+//!   (`sessions::degraded`); one that reaches here anyway is refused
+//!   ([`FeedError::DeliveryUnsupported`]);
 //! - clear: `session/new` on the same process (opencode has no `/clear`),
 //!   when idle, else held in order; its new session id is the rotation.
 //!

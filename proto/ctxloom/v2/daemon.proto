@@ -1727,6 +1727,11 @@ message SendMessageResponse {
   string message_id = 2;
   // Whether this call recorded it: false for an id sent before.
   optional bool applied = 3;
+  // The delivery the message was recorded under (`wake`, `steer`, `urgent`
+  // or `interrupt`): the one asked, or, when the session's engine cannot
+  // honour that exactly, the nearest less urgent kind it can (never a more
+  // urgent one). A sender that asked for another was lowered.
+  optional string delivered = 4;
 }
 
 // `session close`, `child_close`.

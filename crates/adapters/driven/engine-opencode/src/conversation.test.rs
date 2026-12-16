@@ -279,6 +279,31 @@ fn a_message_id_the_conversation_already_took_is_dropped() {
     );
 }
 
+/// What the adapter declares is what its conversation takes with a turn in flight, and the other way
+/// round: a declared delivery is never refused, and an undeclared one is (the send lowers it first, so the adapter never guesses a kind).
+#[test]
+fn every_delivery_is_declared_exactly_when_the_conversation_takes_it() {
+    use run_ports::ChildEngine;
+    let declared = crate::Opencode::default().deliveries();
+    for delivery in [
+        MessageDelivery::Wake,
+        MessageDelivery::Steer,
+        MessageDelivery::Urgent,
+        MessageDelivery::Interrupt,
+    ] {
+        let mut conversation = opened();
+        conversation
+            .send(message("m-1", "go"), MessageDelivery::Wake)
+            .unwrap();
+        let sent = conversation.send(message("m-x", "now"), delivery);
+        assert_eq!(
+            declared.contains(&delivery),
+            !matches!(sent, Err(FeedError::DeliveryUnsupported { .. })),
+            "{delivery:?}: {sent:?}"
+        );
+    }
+}
+
 /// opencode cannot end a turn without killing its work, so an urgent delivery is refused instead of weakened, and later messages work normally.
 #[test]
 fn an_urgent_is_refused_and_nothing_is_asked() {

@@ -139,7 +139,10 @@ deliveries:
 `steer`, `urgent` and `interrupt` act on a running turn, so they are for your
 own children and from the user. A hosted child takes the deliveries its engine
 does (`claude-code`: all four; `opencode`: no `urgent`); a delivery the engine
-cannot take is refused, `sessions-delivery-unsupported`, never weakened. A
+cannot take exactly is delivered as the nearest LESS urgent kind it can (wake <
+steer < urgent < interrupt; never a more urgent one), and the send's answer
+names what it became (`opencode`: `urgent` is delivered as `steer`). An engine
+that takes no wake at all refuses it, `sessions-delivery-unsupported`. A
 primary session (the one running in your terminal) takes `wake` alone, and only
 while its ctxloom MCP server is connected (a session started with
 `--no-context` has none): otherwise it is refused, `sessions-not-wakeable`. A

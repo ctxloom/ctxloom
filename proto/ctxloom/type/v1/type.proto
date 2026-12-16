@@ -13,8 +13,9 @@ syntax = "proto3";
 package ctxloom.type.v1;
 
 // How a message reaches its turn (D12), engine-neutral, least to most
-// disruptive. The engine's adapter maps each to what it can do; one it cannot
-// honour is refused on the evidence of what it can (S-c), never weakened.
+// disruptive. The engine's adapter declares the kinds it honours exactly; one
+// it does not is delivered as the nearest less urgent kind it does, never a
+// more urgent one (a session with no wake to lower to refuses it).
 enum Delivery {
   DELIVERY_UNSPECIFIED = 0;
   reserved 1;

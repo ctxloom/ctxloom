@@ -162,7 +162,7 @@ fn every_tool_offered_is_described_in_the_approved_words() {
         ("transcript_show", "Show a session's transcript, its lines as its hooks have delivered them so far."),
         ("context_assemble", "Load the fragments you chose from this project's premise index, by the names it lists."),
         ("child_launch", "Launch a child of yours: a session of its own, run by the user's daemon, that takes its task as its first turn and stays open between tasks until you close it. Give it its task when you launch it, or send it one after: a child with no task sits idle. To have it work in another ctxloom project, give that project's directory as `project` (relative to your own project's root); it runs there on that project's own config, and only once the user has trusted that project. Prefer children launched this way to your engine's own subagents; each is a recorded, resumable session of its own that the user can see and steer. A child has neither its engine's own subagents nor its engine's own message tool: it delegates by launching children of its own, and reaches you, as you reach it, with message_send. Give it a `title` saying in a few words what it is for; without one, the titler names it from its task. Give it an `agent`, chosen by its purpose from the project's agent list; a launch that names none is refused, and the refusal names the agents."),
-        ("message_send", "Send a message to a session: one of your children, your owner (`to` is `parent`), or any session in any project by its full name (as session_list gives it). `delivery` says how it reaches the session: wake (the default: start a turn if it is idle, else wait for its turn to end, then start one), steer (join the turn in flight without cutting it, read once its running tools finish), urgent (end the turn in flight at its next point, without an error, then start a turn on it; not every engine has it) or interrupt (cut the turn in flight now, killing its running tools, then start a turn on it). steer, urgent and interrupt are for your own children and from the user; any other sender is refused. A child's wake to its owner is held until the child's turn ends and arrives in one message with how the turn ended; send urgent when the owner must read it at once. A delivery the session's engine cannot take is refused, never weakened. To answer a message, send back with its id as `in_reply_to`. A child has no way to ask the human a question itself (its engine's own AskUserQuestion is denied and nothing would answer it): send the question to your parent with this tool, and your coordinator puts it to the human."),
+        ("message_send", "Send a message to a session: one of your children, your owner (`to` is `parent`), or any session in any project by its full name (as session_list gives it). `delivery` says how it reaches the session: wake (the default: start a turn if it is idle, else wait for its turn to end, then start one), steer (join the turn in flight without cutting it, read once its running tools finish), urgent (end the turn in flight at its next point, without an error, then start a turn on it; an engine without it takes it as a steer, or a wake) or interrupt (cut the turn in flight now, killing its running tools, then start a turn on it). steer, urgent and interrupt are for your own children and from the user; any other sender is refused. A child's wake to its owner is held until the child's turn ends and arrives in one message with how the turn ended; send urgent when the owner must read it at once. A delivery the session's engine cannot honour exactly is lowered to the nearest less urgent kind it can (never raised), and the answer names the kind delivered (`lowered` says what was asked and what it became). To answer a message, send back with its id as `in_reply_to`. A child has no way to ask the human a question itself (its engine's own AskUserQuestion is denied and nothing would answer it): send the question to your parent with this tool, and your coordinator puts it to the human."),
         ("child_close", "Close one of your children: its engine is ended, and it takes no more messages."),
         ("child_clear", "Clear one of your children's conversation, as its engine's own /clear does."),
         ("child_repurpose", "Turn one of your children to a new task in one call: its conversation is cleared, as child_clear does, its title is set to say what it now does, and the task is sent to it as a wake. The child keeps its name and its agent and stays open; use this to reuse a child that has finished instead of launching another."),
@@ -445,6 +445,7 @@ impl daemon_api_client::DaemonApi for Launching {
         Ok(daemon_proto::v1::SendMessageResponse {
             message_id: r.request_id,
             applied: Some(true),
+            delivered: Some(r.delivery),
         })
     }
     async fn close_session(
@@ -1110,6 +1111,7 @@ fn a_queued_write_is_answered_queued_with_its_key_and_notice() {
         session: daemon_proto::v1::Session::default(),
         id: "id-1".to_string(),
         applied: true,
+        delivered: None,
         queued: None,
     };
     assert_eq!(
@@ -1118,6 +1120,7 @@ fn a_queued_write_is_answered_queued_with_its_key_and_notice() {
     );
     let queued = daemon_api_client::Written {
         applied: false,
+        delivered: None,
         queued: Some(daemon_api_client::Queued {
             key: "id-1".to_string(),
             notice: daemon_proto::v1::Notice {
@@ -1225,4 +1228,26 @@ fn a_session_granted_no_children_is_not_offered_child_launch() {
     assert!(super::offers(Some(0), "message_send"));
     assert!(super::offers(Some(2), "child_launch"));
     assert!(super::offers(None, "child_launch"));
+}
+
+/// A message the target's engine could not honour as asked is answered with what it was lowered
+/// to, beside its id; one it honoured is answered with its id alone.
+#[test]
+fn a_message_answer_says_when_the_delivery_was_lowered() {
+    let written = |delivered: &str| daemon_api_client::Written {
+        session: daemon_proto::v1::Session::default(),
+        id: "m-1".to_string(),
+        applied: true,
+        delivered: Some(delivered.to_string()),
+        queued: None,
+    };
+    let lowered: serde_json::Value =
+        serde_json::from_str(&super::answered_message(&written("steer"), "urgent")).unwrap();
+    assert_eq!(
+        lowered,
+        json!({"message_id": "m-1", "lowered": {"requested": "urgent", "delivered": "steer"}})
+    );
+    let honoured: serde_json::Value =
+        serde_json::from_str(&super::answered_message(&written("urgent"), "urgent")).unwrap();
+    assert_eq!(honoured, json!({"message_id": "m-1"}));
 }

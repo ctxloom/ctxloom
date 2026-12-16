@@ -235,6 +235,7 @@ fn a_message_records_its_id_delivery_text_and_sender() {
             engine: "claude-code".to_string(),
             sender_turn: None,
             settled: false,
+            requested: None,
         })]
     );
 }
@@ -281,6 +282,7 @@ fn heard(id: &str, turn: Option<u64>) -> SessionEvent {
             turn,
         }),
         settled: false,
+        requested: None,
     })
 }
 
@@ -460,10 +462,11 @@ fn watched_on(engine: &str) -> Session {
     session
 }
 
-/// S-c: a delivery the session's engine cannot honour is refused on the
-/// session's own record, naming the mode, the engine and what it takes.
+/// A delivery the session's engine cannot honour exactly is recorded as the nearest less urgent
+/// kind it can (opencode has no urgent: a steer), with what was asked kept beside it; one it can
+/// honour is recorded as asked, with nothing beside it.
 #[test]
-fn a_delivery_the_engine_cannot_honour_is_refused() {
+fn a_delivery_the_engine_cannot_honour_is_recorded_as_the_nearest_it_can() {
     let mut session = Session::new();
     session
         .run(MintSession {
@@ -473,12 +476,92 @@ fn a_delivery_the_engine_cannot_honour_is_refused() {
             ..mint(HARP)
         })
         .unwrap();
+    let events = session.run(send("m1", Delivery::Urgent, None)).unwrap();
+    assert!(
+        matches!(&events[0], SessionEvent::MessageSent(m)
+            if m.delivery == Delivery::Steer && m.requested == Some(Delivery::Urgent)),
+        "{events:?}"
+    );
+    let events = session.run(send("m2", Delivery::Interrupt, None)).unwrap();
+    assert!(
+        matches!(&events[0], SessionEvent::MessageSent(m)
+            if m.delivery == Delivery::Interrupt && m.requested.is_none()),
+        "{events:?}"
+    );
+}
+
+/// An engine with no child adapter takes not even a wake, so a delivery to it has nothing to be
+/// lowered to and is refused, naming the mode, the engine and what it takes.
+#[test]
+fn a_delivery_to_an_engine_that_takes_nothing_is_refused() {
+    let mut session = Session::new();
+    session
+        .run(MintSession {
+            owner: Some(at(OWNER)),
+            depth: 1,
+            engine: "mock".to_string(),
+            ..mint(HARP)
+        })
+        .unwrap();
     let (code, args) = session.run(send("m1", Delivery::Urgent, None)).unwrap_err();
     assert_eq!(code, "sessions-delivery-unsupported");
     assert_eq!(args["delivery"], "urgent");
-    assert_eq!(args["engine"], "opencode");
-    assert_eq!(args["takes"], "wake, steer, interrupt");
-    session.run(send("m2", Delivery::Interrupt, None)).unwrap();
+    assert_eq!(args["engine"], "mock");
+}
+
+/// The degrade is one function over the neutral order wake < steer < urgent < interrupt: the
+/// nearest less urgent kind taken, never a more urgent one, none when not even a wake is taken.
+#[test]
+fn a_delivery_is_lowered_to_the_nearest_less_urgent_kind_taken_and_never_raised() {
+    use crate::degraded;
+    use Delivery::{Interrupt, Steer, Urgent, Wake};
+    let cases: [(Delivery, &[Delivery], Option<Delivery>); 11] = [
+        (Urgent, &[Wake, Steer, Interrupt], Some(Steer)),
+        (Steer, &[Wake, Interrupt], Some(Wake)),
+        (Urgent, &[Wake, Interrupt], Some(Wake)),
+        (Interrupt, &[Wake, Steer, Urgent], Some(Urgent)),
+        (Interrupt, &[Wake, Steer], Some(Steer)),
+        (Interrupt, &[Wake], Some(Wake)),
+        (
+            Interrupt,
+            &[Wake, Steer, Urgent, Interrupt],
+            Some(Interrupt),
+        ),
+        (Wake, &[Wake], Some(Wake)),
+        (Steer, &[Wake, Interrupt, Urgent], Some(Wake)),
+        (Urgent, &[], None),
+        (Wake, &[Steer], None),
+    ];
+    for (asked, takes, expected) in cases {
+        assert_eq!(degraded(asked, takes), expected, "{asked:?} on {takes:?}");
+    }
+}
+
+/// What each hosted engine does with each kind sent to it: claude-code takes all four as asked;
+/// opencode, with no urgent, takes an urgent as a steer and the rest as asked.
+#[test]
+fn each_engine_lowers_each_kind_to_the_nearest_it_takes() {
+    use crate::{degraded, engine_deliveries};
+    let every = [
+        Delivery::Wake,
+        Delivery::Steer,
+        Delivery::Urgent,
+        Delivery::Interrupt,
+    ];
+    for (engine, urgent) in [
+        ("claude-code", Delivery::Urgent),
+        ("opencode", Delivery::Steer),
+    ] {
+        let takes = engine_deliveries(engine);
+        for asked in every {
+            let expected = if asked == Delivery::Urgent {
+                urgent
+            } else {
+                asked
+            };
+            assert_eq!(degraded(asked, takes), Some(expected), "{engine} {asked:?}");
+        }
+    }
 }
 
 /// OD-58: a child on an engine with a child adapter (claude-code, opencode)
@@ -566,14 +649,17 @@ fn a_primary_takes_a_wake_only_while_a_watch_of_it_is_open() {
     }
     let mut watched = watched_on("");
     watched.run(send("m1", Delivery::Wake, None)).unwrap();
-    let (code, args) = watched.run(send("m2", Delivery::Steer, None)).unwrap_err();
-    assert_eq!(code, "sessions-delivery-unsupported");
-    assert_eq!(args["takes"], "wake");
+    let events = watched.run(send("m2", Delivery::Steer, None)).unwrap();
+    assert!(
+        matches!(&events[0], SessionEvent::MessageSent(m)
+            if m.delivery == Delivery::Wake && m.requested == Some(Delivery::Steer)),
+        "a steer to a primary is a wake: {events:?}"
+    );
 }
 
 /// A primary takes a wake with no watch open, whatever its engine (claude-code
 /// or opencode): its run's feed holds the turn until a client attaches, so
-/// acceptance does not wait on one. It takes nothing but a wake.
+/// acceptance does not wait on one. It takes nothing but a wake: the rest are lowered to it.
 #[test]
 fn a_primary_takes_a_wake_with_no_watch_open() {
     for engine in ["claude-code", "opencode"] {
@@ -585,11 +671,12 @@ fn a_primary_takes_a_wake_with_no_watch_open() {
                 .any(|event| matches!(event, SessionEvent::MessageSent(m) if m.message_id == "m1")),
             "{engine}: {events:?}"
         );
-        let (code, args) = unwatched
-            .run(send("m2", Delivery::Steer, None))
-            .unwrap_err();
-        assert_eq!(code, "sessions-delivery-unsupported", "{engine}");
-        assert_eq!(args["takes"], "wake", "{engine}");
+        let events = unwatched.run(send("m2", Delivery::Steer, None)).unwrap();
+        assert!(
+            matches!(&events[0], SessionEvent::MessageSent(m)
+                if m.delivery == Delivery::Wake && m.requested == Some(Delivery::Steer)),
+            "{engine}: {events:?}"
+        );
     }
 }
 

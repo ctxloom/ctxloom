@@ -80,8 +80,9 @@ pub enum FeedError {
     Closed,
     /// Writing to the engine, or stopping it, failed.
     Io { ext_err_txt: String },
-    /// A delivery the engine cannot honour reached it: the send's capability
-    /// evidence should have refused it first; it is never weakened.
+    /// A delivery the engine does not declare reached it: the send lowers a
+    /// delivery to one the engine takes first (`sessions::degraded`), so this
+    /// is a defect upstream; the adapter does not guess a kind for it.
     DeliveryUnsupported { delivery: &'static str },
     /// The runner hosting the child of `run` is not attached to this daemon:
     /// nothing was sent.

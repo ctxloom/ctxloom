@@ -431,6 +431,19 @@ fn answered_id(id_field: &str, written: &daemon_api_client::Written) -> String {
     answer.to_string()
 }
 
+/// A message's answer, `{message_id}` as [`answered_id`] has it; when the
+/// target's engine could not honour the `asked` delivery exactly, also
+/// `lowered` naming what was asked and the nearest less urgent kind it was
+/// delivered as, so the sender sees it was lowered.
+fn answered_message(written: &daemon_api_client::Written, asked: &str) -> String {
+    let mut answer: Value =
+        serde_json::from_str(&answered_id("message_id", written)).unwrap_or_else(|_| json!({}));
+    if let Some(delivered) = written.lowered_from(asked) {
+        answer["lowered"] = json!({"requested": asked, "delivered": delivered});
+    }
+    answer.to_string()
+}
+
 /// The engine, asked a question (step 10c U11): the rmcp peer of the call,
 /// or a test's stand-in.
 pub(crate) trait Elicit: Sync {
@@ -549,9 +562,13 @@ pub(crate) async fn dispatch<D: Daemons, E: Elicit>(
                 .message(&target, delivery, body, None, reply)
                 .await
                 .map_err(failed)?;
+            let asked = args
+                .get("delivery")
+                .and_then(Value::as_str)
+                .unwrap_or("wake");
             Ok(vec![
                 compact::touched(&written.session).to_string(),
-                answered_id("message_id", &written),
+                answered_message(&written, asked),
             ])
         }
         "child_close" => {

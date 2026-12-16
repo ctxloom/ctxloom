@@ -487,6 +487,11 @@ impl DaemonApi for Fake {
         Ok(v1::SendMessageResponse {
             message_id: r.request_id,
             applied: Some(!self.seen.lock().unwrap().duplicate_send),
+            // The daemon's engines here have no urgent: it answers a steer.
+            delivered: Some(match r.delivery.as_str() {
+                "urgent" => "steer".to_string(),
+                other => other.to_string(),
+            }),
         })
     }
 
@@ -922,6 +927,26 @@ async fn a_send_names_its_target_and_sender_and_keeps_the_id_it_minted() {
         world.commands().is_empty(),
         "no command of the client's own"
     );
+}
+
+/// A send is told what the daemon recorded it as: the kind asked when its engine honours it, and
+/// the nearest less urgent one when it does not, which the sender can see by `lowered_from`.
+#[tokio::test]
+async fn a_send_is_told_the_delivery_the_daemon_recorded_it_as() {
+    let world = World::new();
+    let caller = world.caller(true);
+    let urgent = caller
+        .send("brisk-copper-moth", sessions::Delivery::Urgent, "stop")
+        .await
+        .unwrap();
+    assert_eq!(urgent.delivered.as_deref(), Some("steer"));
+    assert_eq!(urgent.lowered_from("urgent"), Some("steer"));
+    let wake = caller
+        .send("brisk-copper-moth", sessions::Delivery::Wake, "hi")
+        .await
+        .unwrap();
+    assert_eq!(wake.delivered.as_deref(), Some("wake"));
+    assert_eq!(wake.lowered_from("wake"), None);
 }
 
 /// S8: a daemon killed after it applied the write is reached again, and the

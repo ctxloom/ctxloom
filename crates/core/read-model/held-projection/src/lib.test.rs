@@ -191,7 +191,7 @@ impl Fill for Store {
         let fails = self.fails.load(Ordering::SeqCst);
         Box::pin(async move {
             if fails {
-                return Err(StoreError::Unavailable(
+                return Err(StoreError::transient(
                     angzarr_embedded::angzarr_ports::Cause::new("down", []),
                 ));
             }

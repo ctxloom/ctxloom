@@ -123,6 +123,7 @@ async fn test_a_pending_outbox_is_refused_and_nothing_is_left() {
             outbox: &[entry],
             cleared: &[],
             dead_letters: &[],
+            removed_letters: &[],
         })
         .await
         .unwrap();

@@ -148,12 +148,18 @@ enum Resume {
     Never,
 }
 
-impl<S: Store + Processed + ListStreams + Send + Sync> Stores for CoreStores<S> {
+impl<S: Store + Processed + ListStreams + Send + Sync + 'static> Stores for CoreStores<S> {
     type Key = ();
     type Store = Arc<S>;
 
     async fn store(&self, _key: &()) -> Result<Arc<S>, StoreError> {
         Ok(Arc::clone(&self.store))
+    }
+
+    // The one store the core keeps: angzarr's own name for it, which its
+    // health reports and its refusals name.
+    fn named(&self, _key: &()) -> String {
+        angzarr_embedded_host::ONE_STORE.to_string()
     }
 
     // The daemon's resume at start runs the policy work a crash (or a
@@ -428,7 +434,7 @@ impl<S: Store + Send + Sync> held_projection::Fill for StoreFill<S> {
 /// The in-process core over one store.
 pub struct InProcessCore<S>
 where
-    S: Store + Processed + ListStreams + Send + Sync,
+    S: Store + Processed + ListStreams + Send + Sync + 'static,
 {
     app: Arc<App<CoreStores<S>>>,
     edge: Arc<EmbeddedEdge<CoreStores<S>>>,
@@ -693,7 +699,7 @@ where
 /// A copy of an [`InProcessCore`]: its application, edge and store, shared.
 pub struct SharedCore<S>
 where
-    S: Store + Processed + ListStreams + Send + Sync,
+    S: Store + Processed + ListStreams + Send + Sync + 'static,
 {
     app: Arc<App<CoreStores<S>>>,
     edge: Arc<EmbeddedEdge<CoreStores<S>>>,
@@ -702,7 +708,7 @@ where
 
 impl<S> Clone for SharedCore<S>
 where
-    S: Store + Processed + ListStreams + Send + Sync,
+    S: Store + Processed + ListStreams + Send + Sync + 'static,
 {
     fn clone(&self) -> SharedCore<S> {
         SharedCore {

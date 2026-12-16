@@ -78,6 +78,9 @@ pub struct Folds {
     pub launches: pending_launches::PendingLaunches,
     /// The sites' station attachments: what the station lapse watch reads.
     pub stations: station_index::StationIndexes,
+    /// What each run owes its client: what a client attaching to a run is
+    /// told, so a run no new event reaches after a restart is still listed.
+    pub run_feed: run_feed::RunFeed,
 }
 
 /// A child the daemon hosts: its run, the runner's identity and its control.
@@ -331,6 +334,9 @@ pub struct Daemon<E: Edge> {
     /// What each live session is owed (step 10c U13 rework), its
     /// positions in the store; none until [`Daemon::owing`].
     pub(crate) launches: CatchUp<PendingLaunches>,
+    /// What each run owes its client, caught up at the start: the kernel folds it inline from
+    /// there, and a run no new event reaches would otherwise be unknown to it.
+    pub(crate) run_feed: CatchUp<run_feed::RunFeed>,
     pub(crate) hosted: BTreeMap<String, Hosted>,
     pub(crate) done: BTreeSet<String>,
     /// Steps refused this time round: tried again once the store changes.
@@ -510,6 +516,7 @@ impl<E: Edge + 'static> Daemon<E> {
             timelines: session_timeline::caught_up(folds.timelines),
             checkouts: library_checkout::caught_up(folds.checkouts),
             launches: pending_launches::caught_up(folds.launches),
+            run_feed: run_feed::caught_up(folds.run_feed),
             hosted: BTreeMap::new(),
             done: BTreeSet::new(),
             refused: BTreeSet::new(),
@@ -1020,6 +1027,11 @@ impl<E: Edge + 'static> Daemon<E> {
             .await
             .map_err(|e| format!("the pending launches' catch-up: {e:?}"))?;
         lap.said(&mut self.say, "the pending launches' catch-up");
+        self.run_feed
+            .step(store, catalog)
+            .await
+            .map_err(|e| format!("the run feed's catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the run feed's catch-up");
         self.close_stale_watches().await;
         let swept = self.sweep().await?;
         lap.said(&mut self.say, "the sweep");

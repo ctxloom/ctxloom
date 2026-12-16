@@ -2245,6 +2245,7 @@ fn launcher(
             checkouts: kept.checkouts.clone().unwrap_or_default(),
             launches: kept.launches.clone().unwrap_or_default(),
             stations: kept.stations.clone().unwrap_or_default(),
+            run_feed: kept.run_feed.clone().unwrap_or_default(),
         },
         say: Box::new(move |line: &str| said(&say, line)),
     })

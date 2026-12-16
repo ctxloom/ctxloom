@@ -448,7 +448,13 @@ pub const SOURCES: [&str; 1] = [RUN_DOMAIN];
 /// An empty feed on the projector port, held in memory, to catch up from a
 /// store.
 pub fn catch_up() -> CatchUp<RunFeed> {
-    CatchUp::new(&SOURCES, RunFeed::default()).expect("the run feed reads the run domain")
+    caught_up(RunFeed::default())
+}
+
+/// `model` caught up from a store: its catch-up, sharing its fold with the kernel's inline one
+/// (a page already folded is not folded again).
+pub fn caught_up(model: RunFeed) -> CatchUp<RunFeed> {
+    CatchUp::new(&SOURCES, model).expect("the run feed reads the run domain")
 }
 
 #[cfg(test)]

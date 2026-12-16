@@ -812,6 +812,7 @@ async fn test_start_up_says_how_long_each_step_took() {
             "start-up: the session timelines' catch-up took 5 ms",
             "start-up: the library checkouts' catch-up took 5 ms",
             "start-up: the pending launches' catch-up took 5 ms",
+            "start-up: the run feed's catch-up took 5 ms",
             "start-up: the sweep took 5 ms",
             "start-up: the unrun titles' record took 5 ms",
             "start-up: the owed distills' write took 5 ms",
@@ -1552,6 +1553,76 @@ async fn enqueue_first_run(edge: &Arc<TestEdge>, session: &str) {
         })
         .await
         .unwrap();
+}
+
+/// A terminal run's turn queued and never fed before a restart is listed as owed by a fresh
+/// daemon at its start, with no new event on the run's stream: the run feed is caught up with the
+/// store's log like every read model the daemon answers from, so a client attaching after the
+/// restart is told what its run owes.
+#[tokio::test]
+async fn a_fresh_daemon_holds_the_turn_an_adopted_terminal_run_was_owed_at_its_start() {
+    let edge = Arc::new(TestEdge::new());
+    mint(&edge, CHILD, "kid", "claude-code", None).await;
+    runs_application::Enqueuer::new(Arc::clone(&edge))
+        .enqueue(runs_application::EnqueueRequest {
+            session: CHILD.to_string(),
+            owner: None,
+            harp: String::new(),
+            open_incarnation: None,
+            incarnation: 1,
+            mode: runs::RunMode::Interactive,
+            evidence: runs_application::Evidence::passing("claude-code"),
+            grant: None,
+            spec: None,
+            location: None,
+            footprint: Default::default(),
+        })
+        .await
+        .unwrap();
+    let run = Cover {
+        aggregate: runs::RUN_DOMAIN.to_string(),
+        root: Some(runs::run_root(CHILD, 1)),
+        edition: None,
+    };
+    let queue = runs::QueueTurn {
+        session: CHILD.to_string(),
+        prompt_ref: String::new(),
+        resume: false,
+        message_ids: vec!["m1".to_string()],
+        delivery: runs::TurnDelivery::Wake,
+        requester: None,
+    };
+    edge.handle(CommandBook::command_of(
+        run.clone(),
+        &runs::RunCommand::from(queue),
+    ))
+    .await
+    .unwrap();
+    let folds = Folds::default();
+    let mut daemon = Daemon::new(Ports {
+        folds: folds.clone(),
+        ..ports(
+            &edge,
+            vec![hosted("claude-code")],
+            Plans::default(),
+            Box::new(|_| {}),
+        )
+    });
+    let root = run.root.clone().expect("a run root");
+    assert!(
+        folds.run_feed.feed().owed(&root, 0).is_empty(),
+        "nothing folded yet"
+    );
+    daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
+    let owed = folds.run_feed.feed().owed(&root, 0);
+    let held: Vec<Vec<String>> = owed
+        .into_iter()
+        .filter_map(|owed| match owed.item {
+            run_feed::Owing::Turn(turn) => Some(turn.message_ids),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(held, [["m1".to_string()]], "the turn is owed at the start");
 }
 
 /// The owner's condition on a FRESH daemon: every read model it plans and

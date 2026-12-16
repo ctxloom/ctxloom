@@ -149,10 +149,16 @@ fn daemon_status_text_shows_each_readiness_probe_and_why_one_failed() {
                 Outcome::Failed,
                 Some(daemon_proto::v1::Notice {
                     code: "angzarr-ports-store-unavailable".to_string(),
-                    args: vec![daemon_proto::v1::NeedArg {
-                        name: "cause".to_string(),
-                        value: "disk gone".to_string(),
-                    }],
+                    args: vec![
+                        daemon_proto::v1::NeedArg {
+                            name: "class".to_string(),
+                            value: "transient".to_string(),
+                        },
+                        daemon_proto::v1::NeedArg {
+                            name: "cause".to_string(),
+                            value: "disk gone".to_string(),
+                        },
+                    ],
                     text: String::new(),
                 }),
             ),
@@ -164,7 +170,9 @@ fn daemon_status_text_shows_each_readiness_probe_and_why_one_failed() {
     let whys = super::probe_whys(&daemon, &catalog);
     let text = said_text(&super::Status(Some(daemon), Vec::new(), whys, None, None));
     assert!(
-        text.contains("probe event-store: failed: the store is unavailable: disk gone\n"),
+        text.contains(
+            "probe event-store: failed: the store is unavailable (transient): disk gone\n"
+        ),
         "{text}"
     );
     assert!(text.contains("probe engine: pending\n"), "{text}");

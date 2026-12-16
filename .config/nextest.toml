@@ -64,12 +64,12 @@ setup = 'guard-homes-windows'
 
 [[profile.default.scripts]]
 platform = 'cfg(unix)'
-filter = 'package(ctxloom)'
+filter = 'package(ctxloom-acceptance)'
 setup = 'build-binaries'
 
 [[profile.default.scripts]]
 platform = 'cfg(windows)'
-filter = 'package(ctxloom)'
+filter = 'package(ctxloom-acceptance)'
 setup = 'build-binaries-windows'
 
 [profile.default]
@@ -127,7 +127,7 @@ deps-windows = { max-threads = 1 }
 # few minutes each; unasked (no CTXLOOM_LIVE=1) it is skipped and the
 # feature takes seconds. First, so no broader override takes it.
 [[profile.default.overrides]]
-filter = 'package(ctxloom) & test(=tests::gherkin_features::features::journeys::j003000_quick_start)'
+filter = 'package(ctxloom-acceptance) & test(=tests::gherkin_features::features::journeys::j003000_quick_start)'
 slow-timeout = { period = "60s", terminate-after = 30, grace-period = "10s" }
 
 [[profile.default.overrides]]
@@ -138,7 +138,7 @@ filter = '''
     | package(daemon-api-grpc)
     | package(forge-github)
     | (package(ctxloom-compose) & test(/^capture::tests::/))
-    | (package(ctxloom) & test(/^tests::hook::/))
+    | (package(ctxloom-acceptance) & test(/^tests::hook::/))
 '''
 test-group = 'ports'
 
@@ -217,7 +217,7 @@ test-group = 'ports'
 [[profile.default.overrides]]
 platform = 'cfg(windows)'
 filter = '''
-    package(ctxloom) & (
+    package(ctxloom-acceptance) & (
         test(/^tests::gherkin_features::features::cli::daemon::/)
         | test(=tests::gherkin_features::features::cli::shutdown)
         | test(=tests::gherkin_features::features::cli::session_children)
@@ -237,7 +237,7 @@ slow-timeout = { period = "60s", terminate-after = 16, grace-period = "10s" }
 [[profile.default.overrides]]
 platform = 'cfg(target_os = "macos")'
 filter = '''
-    package(ctxloom) & (
+    package(ctxloom-acceptance) & (
         test(/^tests::gherkin_features::features::cli::daemon::/)
         | test(=tests::gherkin_features::features::cli::shutdown)
         | test(=tests::gherkin_features::features::cli::session_children)
@@ -252,13 +252,13 @@ slow-timeout = { period = "60s", terminate-after = 5, grace-period = "10s" }
 
 [[profile.default.overrides]]
 platform = 'cfg(windows)'
-filter = 'package(ctxloom) & test(/^tests::gherkin_features::features::journeys::/)'
+filter = 'package(ctxloom-acceptance) & test(/^tests::gherkin_features::features::journeys::/)'
 slow-timeout = { period = "30s", terminate-after = 8, grace-period = "10s" }
 
 [[profile.default.overrides]]
 platform = 'cfg(windows)'
 filter = '''
-    package(ctxloom) & (
+    package(ctxloom-acceptance) & (
         test(=tests::gherkin_features::features::cli::bundle)
         | test(=tests::gherkin_features::features::cli::fragment)
         | test(=tests::gherkin_features::features::cli::fragment_draft_premise)
@@ -287,7 +287,7 @@ slow-timeout = { period = "30s", terminate-after = 15, grace-period = "10s" }
 [[profile.default.overrides]]
 platform = 'cfg(windows)'
 filter = '''
-    package(ctxloom) & (
+    package(ctxloom-acceptance) & (
         test(=tests::gherkin_features::features::cli::deps)
         | test(=tests::gherkin_features::features::cli::deps_pins)
         | test(=tests::gherkin_features::features::cli::deps_trees)
@@ -308,7 +308,7 @@ test-group = 'deps-windows'
 [[profile.default.overrides]]
 platform = 'cfg(windows)'
 filter = '''
-    package(ctxloom) & (
+    package(ctxloom-acceptance) & (
         test(=tests::gherkin_features::features::cli::remote)
         | test(=tests::gherkin_features::features::cli::deps)
         | test(=tests::gherkin_features::features::cli::deps_pins)
@@ -327,13 +327,13 @@ slow-timeout = { period = "30s", terminate-after = 12, grace-period = "10s" }
 # of its own, the rest of the setup cluster keeping its 180 s.
 [[profile.default.overrides]]
 platform = 'cfg(windows)'
-filter = 'package(ctxloom) & test(=tests::gherkin_features::features::cli::doctor)'
+filter = 'package(ctxloom-acceptance) & test(=tests::gherkin_features::features::cli::doctor)'
 slow-timeout = { period = "30s", terminate-after = 10, grace-period = "10s" }
 
 [[profile.default.overrides]]
 platform = 'cfg(windows)'
 filter = '''
-    package(ctxloom) & (
+    package(ctxloom-acceptance) & (
         test(=tests::gherkin_features::features::cli::init)
         | test(=tests::gherkin_features::features::cli::manage)
         | test(=tests::gherkin_features::features::cli::auth)
@@ -349,7 +349,7 @@ slow-timeout = { period = "30s", terminate-after = 6, grace-period = "10s" }
 [[profile.default.overrides]]
 platform = 'cfg(windows)'
 filter = '''
-    package(ctxloom) & (
+    package(ctxloom-acceptance) & (
         test(=tests::gherkin_features::features::cli::session)
         | test(=tests::gherkin_features::features::cli::session_hooks)
         | test(=tests::gherkin_features::features::cli::session_remove)
@@ -361,7 +361,7 @@ slow-timeout = { period = "30s", terminate-after = 7, grace-period = "10s" }
 
 [[profile.default.overrides]]
 filter = '''
-    package(ctxloom) & (
+    package(ctxloom-acceptance) & (
         test(/^tests::gherkin_features::features::cli::daemon::/)
         | test(=tests::gherkin_features::features::cli::run)
     )
@@ -370,7 +370,7 @@ slow-timeout = { period = "30s", terminate-after = 6, grace-period = "10s" }
 
 [[profile.default.overrides]]
 filter = '''
-    package(ctxloom) & (
+    package(ctxloom-acceptance) & (
         test(=tests::gherkin_features::features::cli::agent)
         | test(/^tests::gherkin_features::features::cli::session_approvals::/)
         | test(=tests::gherkin_features::features::cli::library_changes)
@@ -382,7 +382,7 @@ slow-timeout = { period = "30s", terminate-after = 5, grace-period = "10s" }
 # most scenarios of any, most of which wait on a daemon's push; 300 s (30 s x 10) everywhere (macOS timed out at the default
 # 120 s in CI run 46344123362; Windows ran it with its scenarios skipped).
 [[profile.default.overrides]]
-filter = 'package(ctxloom) & test(/^tests::gherkin_features::features::cli::deck_/)'
+filter = 'package(ctxloom-acceptance) & test(/^tests::gherkin_features::features::cli::deck_/)'
 slow-timeout = { period = "30s", terminate-after = 10, grace-period = "10s" }
 
 # The Windows and macOS subset CI runs on a branch push (owner ruling

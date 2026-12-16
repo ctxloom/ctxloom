@@ -95,10 +95,7 @@ tonic = { version = "0.14", default-features = false, features = ["channel", "co
 bearer-token.workspace = true
 run-ports.workspace = true
 tidemark.workspace = true
-# The give-up record: a protobuf message behind a tidemark format, as the discovery file is.
-tidemark-prost.workspace = true
 prost.workspace = true
-time.workspace = true
 run-application.workspace = true
 run-control.workspace = true
 run-launcher.workspace = true

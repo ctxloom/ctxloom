@@ -40,7 +40,10 @@ pub(crate) fn binary() -> &'static Path {
                 "ctxloom-companion-stub",
             ])
             .arg("--manifest-path")
-            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../ctxloom/Cargo.toml"
+            ))
             .env("CARGO_TARGET_DIR", target_dir);
         if profile_dir.file_name().is_some_and(|p| p == "release") {
             build.arg("--release");

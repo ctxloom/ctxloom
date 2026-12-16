@@ -68,7 +68,15 @@ unset RATCHET_BASE_UNDER_LOCK
 
 exec 7> "$top/target/.ratchet-base.lock"
 flock 7
+# The runner's place in the base: the acceptance tests live in
+# `ctxloom-acceptance`; a base from before that crate held them in the `ctxloom`
+# binary crate, and is judged by its own package and files.
 runner=crates/root/bin/ctxloom/src/gherkin_features.test.rs
+runner_package=ctxloom
+if g -C "$top" cat-file -e "$base_sha:crates/root/bin/ctxloom-acceptance/src/gherkin_features.test.rs" 2>/dev/null; then
+    runner=crates/root/bin/ctxloom-acceptance/src/gherkin_features.test.rs
+    runner_package=ctxloom-acceptance
+fi
 wt=$(dirname "$top")/.$(basename "$top").ratchet-base
 stamp=$cache_dir/worktree.stamp
 work=$(mktemp -d)
@@ -111,7 +119,7 @@ if [ ! -d "$wt" ] || [ "$(cat "$stamp" 2>/dev/null)" != "$want" ] \
     g -C "$wt" read-tree -u --reset HEAD
     for teacher in $emitter $chooser; do
         g -C "$top" diff --binary --no-color --no-ext-diff "$teacher^" "$teacher" \
-            -- 'crates/root/bin/ctxloom/src/gherkin*.test.rs' > "$work/teacher.patch"
+            -- "$(dirname "$runner")/gherkin*.test.rs" > "$work/teacher.patch"
         if ! g -C "$wt" apply --whitespace=nowarn "$work/teacher.patch" 2> "$work/apply.err"; then
             echo "FAIL ratchet-base: $short predates the runner HEAD's ratchet needs, and its commit ${teacher:0:7} does not apply to it; merge the base's line into it first" >&2
             head -n 10 "$work/apply.err" >&2
@@ -145,7 +153,7 @@ run_features() {
     # The quiet flags are named here and not left to .config/nextest.toml: the
     # base is an older tree, whose own file may not set them.
     (cd "$wt" && "${scrub[@]}" "CARGO_TARGET_DIR=$top/target/ratchet-base" CARGO_INCREMENTAL=0 "GHERKIN_RATCHET=$list" "$@" \
-        "${cap[@]}" "$top/gates/jobserver.sh" cargo nextest run --manifest-path "$wt/Cargo.toml" --package ctxloom --no-fail-fast --no-tests=fail \
+        "${cap[@]}" "$top/gates/jobserver.sh" cargo nextest run --manifest-path "$wt/Cargo.toml" --package "$runner_package" --no-fail-fast --no-tests=fail \
         --status-level fail --final-status-level fail --success-output never --failure-output final \
         --hide-progress-bar --cargo-quiet -E "$runner_tests") \
         >> "$log" 2>&1 7>&-

@@ -8,7 +8,7 @@
 #
 # - CTXLOOM_TEST_BINARY: `ctxloom` with `test-support,purge` (`test-support` alone when
 #   CTXLOOM_TEST_FLAVOUR=plain)
-#   (crates/root/bin/ctxloom/src/main.test.rs `binary()`);
+#   (crates/root/bin/ctxloom-acceptance/src/main.test.rs `binary()`);
 # - CTXLOOM_TEST_COMPANION_STUB: `ctxloom-companion-stub`
 #   (companion_stub.test.rs `binary()`);
 # - PATH: led by `taskloom` at the rev Cargo.lock pins (below).
@@ -41,7 +41,7 @@ stub=$(built ctxloom-companion-stub --package stub-companion)
 # the package writes, and a plain one (`just build`'s, in this checkout while
 # a test run goes on) over it made the tests run a binary with no test-support,
 # whose account home is the real one, and reach the owner's real daemon.
-# (crates/root/bin/ctxloom/src/main.test.rs `TEST_BINARIES`.) A plain build
+# (crates/root/bin/ctxloom-acceptance/src/main.test.rs `TEST_BINARIES`.) A plain build
 # can also land between this script's build and its copy, so the copy is
 # CHECKED: it must have the `test` noun only a test-support build has, else it
 # is built and copied again (three times), and the run fails rather than test

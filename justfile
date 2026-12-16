@@ -72,7 +72,7 @@ features_prepare := ""
 # test` and `test-pkg`. Off it, they are ignored, and nextest lists them so.
 # pty-process builds on no Windows, and a target-specific dependency is
 # refused by `lint-os`, so no manifest can turn it on by OS.
-test_feature_rules := if os() == "linux" { "ctxloom=ctxloom/pty-unix pty-unix=pty-unix/pty-process" } else { "" }
+test_feature_rules := if os() == "linux" { "ctxloom-acceptance=ctxloom-acceptance/pty-unix pty-unix=pty-unix/pty-process" } else { "" }
 
 # No judge of a red commit (owner ruling of 2026-11-13, fast hooks): a red
 # commit off the default branch goes through, and the landing gate's ratchet
@@ -1139,7 +1139,7 @@ mutants-shard shard out="target/logs/mutants-shard" package="": _mutants-no-feat
         exit 0
     fi
     ratchet=()
-    if grep -q '^crates/root/bin/ctxloom/' "$work/files"; then
+    if grep -q '^crates/root/bin/ctxloom-acceptance/' "$work/files"; then
         just --justfile {{TOP}}/justfile ratchet-base HEAD
         list={{TOP}}/target/ratchet/$(git -C {{TOP}} rev-parse HEAD).list
         red=$(grep -c '^red' "$list" || true)

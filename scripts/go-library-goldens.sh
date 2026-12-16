@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Regenerate the Go-parity goldens for the library read side (S1):
-# crates/root/bin/ctxloom/fixtures/golden/<id>.stdout and <id>.exit, from
+# crates/root/bin/ctxloom-acceptance/fixtures/golden/<id>.stdout and <id>.exit, from
 # Go ctxloom's own output on the same fixtures.
 #
 #   scripts/go-library-goldens.sh [GO_CTXLOOM_BINARY] [id ...]
@@ -24,7 +24,7 @@
 # strip_self_companion.py says exactly how).
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
-fx=$here/crates/root/bin/ctxloom/fixtures
+fx=$here/crates/root/bin/ctxloom-acceptance/fixtures
 go_bin=${1:-${GO_CTXLOOM:-ctxloom}}
 shift || true
 only=("$@")

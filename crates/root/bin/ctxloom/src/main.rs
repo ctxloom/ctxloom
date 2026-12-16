@@ -217,5 +217,5 @@ fn main() -> ExitCode {
 }
 
 #[cfg(test)]
-#[path = "main.test.rs"]
-mod tests;
+#[path = "catalog_edges.test.rs"]
+mod catalog_edges;

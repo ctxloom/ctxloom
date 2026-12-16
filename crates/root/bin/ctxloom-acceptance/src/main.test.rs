@@ -231,7 +231,10 @@ pub(crate) fn binary() -> &'static Path {
                 },
             ])
             .arg("--manifest-path")
-            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../ctxloom/Cargo.toml"
+            ))
             .env("CARGO_TARGET_DIR", target_dir);
         if host_var("RUSTC").is_none() {
             build.env("RUSTC", rustc_beside(Path::new(env!("CARGO"))));

@@ -1,7 +1,7 @@
 [package]
 name = "ctxloom"
 version = "0.1.0"
-description = "The ctxloom binary: the composition root (S0 holds the acceptance tests and an empty main)"
+description = "The ctxloom binary: the composition root (its acceptance tests are the ctxloom-acceptance crate)"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -11,7 +11,6 @@ publish.workspace = true
 coded-diagnostic.workspace = true
 presentation.workspace = true
 ctxloom-presentation.workspace = true
-angzarr-yaml.workspace = true
 cache-files.workspace = true
 container-application.workspace = true
 container-cli.workspace = true
@@ -67,16 +66,8 @@ process-env.workspace = true
 duration-text.workspace = true
 bearer-token.workspace = true
 project-dir.workspace = true
-# The Unix pseudo-terminal adapter, for the terminal steps (`pty-unix`).
-pty-unix = { workspace = true, optional = true }
 
 [features]
-# A pseudo-terminal for the acceptance tests' terminal steps
-# (terminal.test.rs): the Unix adapter, on pty-process. Off, the tests that
-# need it are ignored (nextest lists them as not run). It cannot be on in a
-# Windows build: pty-process does not build there. Never a default: the test
-# gates turn it on, on Linux (the justfile's `test_feature_rules`).
-pty-unix = ["dep:pty-unix", "pty-unix/pty-process"]
 # `session remove` (and `sweep`), the destroy of a whole session (owner
 # rulings 94, 94b, 98): off in a plain build, where the verbs are unknown (scripts/plain-destroy-check.sh,
 # run by `just build`). The acceptance tests build the binary with it.
@@ -140,40 +131,6 @@ test-support = [
     "daemon-api-client/test-support",
     "daemon-ports/test-support",
 ]
-
-[dev-dependencies]
-fixture-program.workspace = true
-# `hook_run`: the run the hook is told its facts go to (`CTXLOOM_RUN`).
-runs.workspace = true
-# `english_for!`: a diagnostic rendered by its own catalog, for the steps that
-# assert what init said by the catalog's words.
-presentation = { workspace = true, features = ["test-support"] }
-# A GitHub API on a local port, for the acceptance tests: no network.
-forge-github = { workspace = true, features = ["test-support"] }
-cucumber.workspace = true
-# Records a passing `@cast` scenario as an asciicast (gherkin_cast.test.rs).
-popcorn-pickle = { git = "https://github.com/benjaminabbitt/popcorn-pickle", rev = "df0e76ab23d2ee57985121d55f07061c2a08e5fd" }
-futures = "0.3"
-serde_json.workspace = true
-file-system = { workspace = true, features = ["test-support"] }
-os = { workspace = true, features = ["test-support"] }
-# The daemon's API, called as a client calls it (slice 2 step 5).
-daemon-client.workspace = true
-daemon-proto.workspace = true
-run-ports.workspace = true
-# `daemon_health`: the probe the daemon tests ask a daemon's readiness with.
-hook-sink-grpc.workspace = true
-# A session's hold, written as a hook writes it (s4-Q14, H4).
-fact-spool.workspace = true
-tokio = { workspace = true, features = ["rt", "time", "net"] }
-# A trust's grant time, read back as RFC 3339 text (step 8 U1).
-time.workspace = true
-# A terminal's screen, parsed from what a program on a pseudo-terminal
-# printed: the Quick Start journey's steps wait on its text (terminal.test.rs).
-vt100 = "0.18"
-# The pseudo-terminal port the terminal steps drive (the adapter is picked
-# by feature: `pty-unix`).
-pty-ports.workspace = true
 
 [lints]
 workspace = true

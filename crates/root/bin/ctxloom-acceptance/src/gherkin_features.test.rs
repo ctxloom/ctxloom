@@ -785,7 +785,7 @@ fn every_feature_file_has_a_test_of_its_own() {
 /// file name the test.
 #[test]
 fn a_features_test_is_named_by_its_path() {
-    let module = "ctxloom::tests::gherkin_features::features";
+    let module = "ctxloom_acceptance::tests::gherkin_features::features";
     assert_eq!(
         feature_of_test(&format!("{module}::cli"), "agent"),
         "cli/agent.feature"
@@ -817,7 +817,10 @@ fn a_features_test_is_named_by_its_path() {
     for rel in feature_files() {
         let test = test_of_feature(&rel);
         let (module, name) = test.rsplit_once("::").expect("a path");
-        assert_eq!(feature_of_test(&format!("ctxloom::{module}"), name), rel);
+        assert_eq!(
+            feature_of_test(&format!("ctxloom_acceptance::{module}"), name),
+            rel
+        );
     }
 }
 
@@ -1656,7 +1659,7 @@ fn every_ruled_feature_has_a_test_per_rule() {
 /// the feature, the test the Rule.
 #[test]
 fn a_ruled_features_module_is_its_file() {
-    let module = "ctxloom::tests::gherkin_features::features::cli::daemon";
+    let module = "ctxloom_acceptance::tests::gherkin_features::features::cli::daemon";
     assert_eq!(feature_of_module(module), "cli/daemon.feature");
 }
 

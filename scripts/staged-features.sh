@@ -10,7 +10,7 @@
 #
 # A feature's test is named by its path under the binary's `features/`:
 # its directories are modules, its file name (without `.feature`) the test,
-# so `crates/root/bin/ctxloom/features/cli/agent.feature` is
+# so `crates/root/bin/ctxloom-acceptance/features/cli/agent.feature` is
 # `tests::gherkin_features::features::cli::agent` (`test_of_feature`). A
 # ruled feature (`ruled_features`) is a module of that name, with a test per
 # Rule below it (`...::cli::daemon::<rule_slug>`), so the filter takes the
@@ -18,7 +18,7 @@
 # A staged feature that is deleted names a test nobody has, which selects
 # nothing.
 set -euo pipefail
-features=crates/root/bin/ctxloom/features/
+features=crates/root/bin/ctxloom-acceptance/features/
 prefix=tests::gherkin_features::features::
 staged=()
 while IFS= read -r path; do
@@ -30,9 +30,9 @@ while IFS= read -r path; do
             ;;
     esac
 done
-set="not (package(ctxloom) & test(/^${prefix}/))"
+set="not (package(ctxloom-acceptance) & test(/^${prefix}/))"
 if [ "${#staged[@]}" -gt 0 ]; then
     joined=$(printf ' | %s' "${staged[@]}")
-    set="$set | (package(ctxloom) & (${joined# | }))"
+    set="$set | (package(ctxloom-acceptance) & (${joined# | }))"
 fi
 printf '%s\n' "$set"

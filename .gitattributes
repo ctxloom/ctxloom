@@ -9,4 +9,4 @@
 # whose sizes and digests are the golden's; the binary's Go-parity outputs):
 # never converted, by any checkout or commit.
 crates/adapters/driven/content-fs/testdata/** -text
-crates/root/bin/ctxloom/fixtures/golden/** -text
+crates/root/bin/ctxloom-acceptance/fixtures/golden/** -text

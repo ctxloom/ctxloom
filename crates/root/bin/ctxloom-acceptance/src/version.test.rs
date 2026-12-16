@@ -1,15 +1,16 @@
 //! `version.feature`: `version --format json` is `{name, version,
 //! lock_protocol}`, and every spelling of version agrees. The version is the
-//! build's stamp (build.rs): its shape and its version are asserted, never a
+//! build's stamp (build.rs): its version is asserted, never a
 //! literal, since a dirty tree's stamp carries its build's time.
 
 use super::Env;
-use crate::stamp;
 use crate::tests::files;
 
-/// `version` is a whole stamp, of the version Cargo.toml (and VERSION) say.
+/// `version` is the stamp of the version Cargo.toml (and VERSION) say. Its
+/// shape is not asserted here: the binary refuses to run without a whole
+/// stamp (`unstamped::checked`, held by the binary's own tests), so a binary
+/// that answered has one.
 fn assert_stamped(version: &str) {
-    assert!(stamp::valid(version), "not a version stamp: {version:?}");
     // A tagged release is the version alone; every other build adds its hash.
     let release = format!("v{}", env!("CARGO_PKG_VERSION"));
     assert!(

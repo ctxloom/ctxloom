@@ -33,6 +33,9 @@ updates:
   - file: crates/root/bin/ctxloom/Cargo.toml
     path: package.version
     template: "{{MajorMinorPatch}}{{PreReleaseWithDash}}"
+  - file: crates/root/bin/ctxloom-acceptance/Cargo.toml
+    path: package.version
+    template: "{{MajorMinorPatch}}{{PreReleaseWithDash}}"
 
 logging:
   output: "console"

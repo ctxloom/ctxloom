@@ -1,0 +1,70 @@
+[package]
+name = "ctxloom-acceptance"
+version = "0.1.0"
+description = "The acceptance tests: the real `ctxloom` binary, run as a separate process, against the Gherkin features"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# A test-only crate: the tests are `src/main.test.rs` and what it names. It
+# links no product code that a test does not name, so an edit to the
+# composition root or to a CLI crate does not rebuild it.
+[dependencies]
+# The Unix pseudo-terminal adapter, for the terminal steps (`pty-unix`).
+pty-unix = { workspace = true, optional = true }
+
+[features]
+# A pseudo-terminal for the acceptance tests' terminal steps
+# (terminal.test.rs): the Unix adapter, on pty-process. Off, the tests that
+# need it are ignored (nextest lists them as not run). It cannot be on in a
+# Windows build: pty-process does not build there. Never a default: the test
+# gates turn it on, on Linux (the justfile's `test_feature_rules`).
+pty-unix = ["dep:pty-unix", "pty-unix/pty-process"]
+
+[dev-dependencies]
+angzarr-yaml.workspace = true
+daemon-api-contract.workspace = true
+daemon-ports.workspace = true
+duration-text.workspace = true
+file-lock.workspace = true
+library.workspace = true
+library-application.workspace = true
+process-env.workspace = true
+scope-systemd.workspace = true
+sessions.workspace = true
+fixture-program.workspace = true
+# `hook_run`: the run the hook is told its facts go to (`CTXLOOM_RUN`).
+runs.workspace = true
+# `english_for!`: a diagnostic rendered by its own catalog, for the steps that
+# assert what init said by the catalog's words.
+presentation = { workspace = true, features = ["test-support"] }
+# A GitHub API on a local port, for the acceptance tests: no network.
+forge-github = { workspace = true, features = ["test-support"] }
+cucumber.workspace = true
+# Records a passing `@cast` scenario as an asciicast (gherkin_cast.test.rs).
+popcorn-pickle = { git = "https://github.com/benjaminabbitt/popcorn-pickle", rev = "df0e76ab23d2ee57985121d55f07061c2a08e5fd" }
+futures = "0.3"
+serde_json.workspace = true
+file-system = { workspace = true, features = ["test-support"] }
+os = { workspace = true, features = ["test-support"] }
+# The daemon's API, called as a client calls it.
+daemon-client.workspace = true
+daemon-proto.workspace = true
+run-ports.workspace = true
+# `daemon_health`: a daemon's readiness, asked as the composition asks it.
+hook-sink-grpc.workspace = true
+# A session's hold, written as a hook writes it.
+fact-spool.workspace = true
+tokio = { workspace = true, features = ["rt", "time", "net"] }
+# A trust's grant time, read back as RFC 3339 text.
+time.workspace = true
+# A terminal's screen, parsed from what a program on a pseudo-terminal
+# printed: the Quick Start journey's steps wait on its text.
+vt100 = "0.18"
+# The pseudo-terminal port the terminal steps drive (the adapter is picked
+# by feature: `pty-unix`).
+pty-ports.workspace = true
+
+[lints]
+workspace = true

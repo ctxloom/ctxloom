@@ -10,7 +10,12 @@ publish.workspace = true
 [dependencies]
 angzarr-embedded.workspace = true
 held-projection.workspace = true
+hex.workspace = true
+projection-ports.workspace = true
+prost.workspace = true
 runs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 sessions.workspace = true
 uuid.workspace = true
 
@@ -22,6 +27,7 @@ uuid.workspace = true
 # `purge`: the tests purge a stream, as a session's destroy does; only a test
 # build has the Purge API.
 angzarr-embedded = { workspace = true, features = ["test-support", "sqlite", "purge"] }
+projection-ports = { workspace = true, features = ["test-support"] }
 test-dir.workspace = true
 mutants.workspace = true
 tokio = { workspace = true, features = ["macros"] }

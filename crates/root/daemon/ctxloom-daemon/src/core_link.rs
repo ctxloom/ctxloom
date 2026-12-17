@@ -194,7 +194,7 @@ impl Projectors {
 
     /// [`Projectors::filled`], with the read models that keep a projection of their own started
     /// over one under `dir` (`<dir>/<name>.db`, one SQLite file per projector, reached through
-    /// `fs`): the pending messages, the run feed and the session timelines. A start restores each from its rows and its
+    /// `fs`): the pending messages, the run feed, the pending launches and the session timelines. A start restores each from its rows and its
     /// catch-up resumes from the marks stored with them, so neither refolds from sequence 0.
     ///
     /// A projection that cannot be opened is DERIVED data, so its model is held in memory as
@@ -221,6 +221,11 @@ impl Projectors {
             run_feed::RunFeed::stored(Some(fill()), p)
         }) {
             kept.run_feed = Some(model);
+        }
+        if let Some(model) = keep::<pending_launches::Pending, _>(fs, dir, &mut unopened, |p| {
+            pending_launches::PendingLaunches::stored(Some(fill()), p)
+        }) {
+            kept.launches = Some(model);
         }
         if let Some(model) =
             keep::<session_timeline::TimelineIndex, _>(fs, dir, &mut unopened, |p| {

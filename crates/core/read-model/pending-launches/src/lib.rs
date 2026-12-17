@@ -21,12 +21,17 @@
 //!
 //! It is a held projection ([`PendingLaunches`]): the daemon's kernel folds it
 //! inline after each commit, and a process's first [`catch_up`] step rebuilds
-//! it from each stream's start. No clock, no soft ceiling.
+//! it from each stream's start. Started over a projection of its own
+//! ([`PendingLaunches::stored`]) it keeps what each fold changed in rows written with the
+//! stream's mark, restores them at a start and resumes its catch-up from the stored marks, so
+//! nothing refolds from sequence 0. No clock, no soft ceiling.
 
 mod leases;
+mod stored;
 
 use held_projection::{Held, Lock, Model};
-use std::collections::BTreeMap;
+use projection_ports::{Doc, Op, Projection, ProjectionError, Shape};
+use std::collections::{BTreeMap, BTreeSet};
 
 use angzarr_embedded::angzarr_ports::tombstone;
 use angzarr_embedded::angzarr_router::cpb::{ProjectRequest, ProjectResponse};
@@ -150,6 +155,19 @@ pub struct Pending {
     places: BTreeMap<String, Place>,
     /// The leases open on the runs, folded beside them (P5).
     leases: Leases,
+    /// What changed since the last commit to the projection.
+    dirty: Dirty,
+}
+
+/// What the projection has not yet been told: each thing's row is put where the model still
+/// holds it and deleted where it does not.
+#[derive(Default)]
+struct Dirty {
+    runs: BTreeSet<Key>,
+    /// Run streams, by root: the key they name, the loadout not yet placed and the lease.
+    roots: BTreeSet<Vec<u8>>,
+    owed: BTreeSet<Key>,
+    places: BTreeSet<String>,
 }
 
 fn root_of(book: &EventBook) -> Vec<u8> {
@@ -183,16 +201,26 @@ impl Pending {
         for step in steps(book) {
             match (domain, step) {
                 (RUN_DOMAIN, Step::Closed) => {
+                    self.dirty.roots.insert(root.clone());
                     self.leases.forget(&root);
                     self.forget_run(&root);
                 }
                 (RUN_DOMAIN, Step::Event(event)) => {
                     let event = RunEvent::from_any(event)?;
+                    self.dirty.roots.insert(root.clone());
                     self.leases.fold(&root, event.clone());
                     self.fold_run(&root, event);
                 }
                 (SESSION_DOMAIN, Step::Closed) => {
-                    self.owed.retain(|_, owner| *owner != root);
+                    let gone = &mut self.dirty.owed;
+                    self.owed.retain(|key, owner| {
+                        let keep = *owner != root;
+                        if !keep {
+                            gone.insert(key.clone());
+                        }
+                        keep
+                    });
+                    self.dirty.places.insert(text_of(&root));
                     self.places.remove(&text_of(&root));
                 }
                 (SESSION_DOMAIN, Step::Event(event)) => {
@@ -213,6 +241,8 @@ impl Pending {
         let Some(agent) = self.unplaced.remove(root) else {
             return;
         };
+        self.dirty.places.insert(session.clone());
+        self.dirty.roots.insert(root.to_vec());
         self.places
             .entry(session)
             .or_default()
@@ -223,6 +253,7 @@ impl Pending {
     fn forget_run(&mut self, root: &[u8]) {
         self.unplaced.remove(root);
         if let Some(key) = self.keys.remove(root) {
+            self.dirty.runs.insert(key.clone());
             self.runs.remove(&key);
         }
     }
@@ -231,6 +262,8 @@ impl Pending {
         match event {
             RunEvent::RunEnqueued(enqueued) => {
                 let key = (enqueued.session, enqueued.incarnation);
+                self.dirty.runs.insert(key.clone());
+                self.dirty.owed.insert(key.clone());
                 self.owed.remove(&key);
                 self.keys.insert(root.to_vec(), key.clone());
                 self.runs.insert(
@@ -253,12 +286,14 @@ impl Pending {
             RunEvent::RunnerStartedRecorded(_) => {
                 if let Some(key) = self.keys.get(root) {
                     if let Some(stage @ Stage::Waiting(..)) = self.runs.get_mut(key) {
+                        self.dirty.runs.insert(key.clone());
                         *stage = Stage::Started;
                     }
                 }
             }
             RunEvent::RunEnded(_) => {
                 if let Some(key) = self.keys.get(root) {
+                    self.dirty.runs.insert(key.clone());
                     self.runs.insert(key.clone(), Stage::Past);
                 }
             }
@@ -271,10 +306,12 @@ impl Pending {
             SessionEvent::IncarnationOwed(owed) => {
                 let key = (text_of(root), owed.incarnation);
                 if !self.runs.contains_key(&key) {
+                    self.dirty.owed.insert(key.clone());
                     self.owed.insert(key, root.to_vec());
                 }
             }
             SessionEvent::SessionMinted(minted) => {
+                self.dirty.places.insert(text_of(root));
                 let place = self.places.entry(text_of(root)).or_default();
                 place.project_dir = minted.project_dir;
                 place.project_id = minted.project_id;
@@ -284,6 +321,7 @@ impl Pending {
                 place.minted = true;
             }
             SessionEvent::EngineSessionBound(bound) => {
+                self.dirty.places.insert(text_of(root));
                 self.places.entry(text_of(root)).or_default().native_id = bound.native_id;
             }
             _ => {}
@@ -400,6 +438,19 @@ fn steps(book: &EventBook) -> impl Iterator<Item = Step<'_>> {
 
 impl Model for Pending {
     const NAME: &'static str = "pending-launches";
+    const SHAPE: Option<Shape> = Some(stored::SHAPE);
+
+    fn row_changes(&self) -> Vec<Op> {
+        stored::changes(self)
+    }
+
+    fn rows_saved(&mut self) {
+        self.dirty = Dirty::default();
+    }
+
+    fn rows_restore(&mut self, docs: Vec<Doc>) -> Result<(), ProjectionError> {
+        stored::restore(self, docs)
+    }
 
     fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
         Pending::project(self, book)
@@ -418,6 +469,27 @@ impl Model for Pending {
 pub struct PendingLaunches(Held<Pending>);
 
 impl PendingLaunches {
+    /// The model kept in `store`: restored from its rows, its catch-up resuming from the marks
+    /// committed with them. `fill` reads what a gap is owed.
+    pub fn stored(
+        fill: Option<std::sync::Arc<dyn held_projection::Fill>>,
+        store: std::sync::Arc<dyn Projection>,
+    ) -> Result<PendingLaunches, ProjectionError> {
+        Held::stored(fill, store).map(PendingLaunches)
+    }
+
+    /// Where a catch-up of the model resumes: its stored marks; none when held in memory.
+    pub fn positions(
+        &self,
+    ) -> Option<std::sync::Arc<dyn angzarr_embedded::angzarr_bus::Positions>> {
+        self.0.positions()
+    }
+
+    /// Why the last commit to the projection failed, if it did.
+    pub fn unpersisted(&self) -> Option<String> {
+        self.0.unpersisted()
+    }
+
     /// An empty model whose gaps are read through `fill`.
     pub fn filled(fill: std::sync::Arc<dyn held_projection::Fill>) -> PendingLaunches {
         PendingLaunches(Held::new(Some(fill)))
@@ -476,7 +548,11 @@ pub fn catch_up() -> CatchUp<PendingLaunches> {
 /// `launches` caught up from a store: its catch-up, sharing its fold with
 /// the kernel's inline one.
 pub fn caught_up(launches: PendingLaunches) -> CatchUp<PendingLaunches> {
-    CatchUp::new(&SOURCES, launches).expect("the pending launches read the session and run domains")
+    match launches.positions() {
+        Some(positions) => CatchUp::tracked(&SOURCES, launches, positions),
+        None => CatchUp::new(&SOURCES, launches),
+    }
+    .expect("the pending launches read the session and run domains")
 }
 
 /// `error`, an event the model cannot read, as the projector port's bug: its

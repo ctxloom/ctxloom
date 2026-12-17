@@ -35,12 +35,12 @@ pub struct OpenLease {
 
 /// One run's lease as the stream says it.
 #[derive(Clone, Debug, Default)]
-struct Held {
-    session: String,
-    incarnation: u32,
-    lease: Option<(String, u32)>,
-    started: bool,
-    ended: bool,
+pub(crate) struct Held {
+    pub(crate) session: String,
+    pub(crate) incarnation: u32,
+    pub(crate) lease: Option<(String, u32)>,
+    pub(crate) started: bool,
+    pub(crate) ended: bool,
 }
 
 /// The open leases, folded from the run streams.
@@ -71,6 +71,16 @@ impl Leases {
             }
         }
         Ok(())
+    }
+
+    /// What the model holds of the run stream `root`.
+    pub(crate) fn held(&self, root: &[u8]) -> Option<&Held> {
+        self.runs.get(root)
+    }
+
+    /// The run stream `root` as it stood: what a start restores.
+    pub(crate) fn restore(&mut self, root: Vec<u8>, held: Held) {
+        self.runs.insert(root, held);
     }
 
     /// The run stream `root` was purged: what the model held of it goes.

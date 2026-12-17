@@ -976,9 +976,9 @@ where
     }
 }
 
-/// The destroy's purge, announced: `App::purge` runs the kernel's purge, which
-/// folds the tombstone into every projector registered on the stream before
-/// the call answers, as a commit's events are. Nothing else purges a stream
+/// The destroy's purge, announced: `App::purge` purges, then drives the bus, which hands the
+/// tombstone to every projector registered on the stream before the call answers, as a commit's
+/// events are. Nothing else purges a stream
 /// of this core: a store's own `Purge::purge` is heard by no projector.
 #[cfg(feature = "purge")]
 impl<S> sessions_application::Announcing for SharedCore<S>
@@ -999,43 +999,9 @@ where
         stream: angzarr_embedded::StreamRef<'_>,
         expected: u64,
     ) -> Result<u64, angzarr_embedded::Failure<std::convert::Infallible>> {
-        let cover = stream.to_cover();
-        let removed = self.app.purge(&cover, expected, &sample()).await?;
-        self.announce_purge(&cover).await;
-        Ok(removed)
-    }
-}
-
-#[cfg(feature = "purge")]
-impl<S> SharedCore<S>
-where
-    S: Store + Processed + ListStreams + Outbox + Changes + FeedCursors + Send + Sync + 'static,
-{
-    /// Hand every projector the tombstone of the stream `cover`, which `App::purge` appends and
-    /// does not announce on a bus-fed kernel: it drives no bus after a purge, so no receiver is
-    /// handed the tombstone until some later call's drive, which reads from its own start. A
-    /// projector that does not read the stream's aggregate refuses the ask
-    /// (`RequestInvalid`) and is passed over; any other failure of a projector is its own
-    /// handler's (dead-lettered and degraded), as every other reaction's, never the destroy's.
-    async fn announce_purge(&self, cover: &angzarr_embedded::v1::Cover) {
-        let names: Vec<String> = self
-            .app
-            .registry()
-            .catalog()
-            .projector_names()
-            .map(str::to_string)
-            .collect();
-        for name in names {
-            let _ = self
-                .app
-                .catch_up(
-                    &(),
-                    &name,
-                    angzarr_embedded::CatchUpScope::Stream(cover.clone()),
-                    &sample(),
-                )
-                .await;
-        }
+        self.app
+            .purge(&stream.to_cover(), expected, &sample())
+            .await
     }
 }
 

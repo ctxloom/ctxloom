@@ -5,7 +5,7 @@
 use crate::testing::{accepted, fact_book, RunAdapter};
 use angzarr_embedded::angzarr_ports::memory::MemoryStore;
 use angzarr_embedded::markup::DomainMessage;
-use angzarr_embedded::testing::{block_on_ready as ready, Samples};
+use angzarr_embedded::testing::{block_on_ready as ready, Driven, Samples};
 use angzarr_embedded::v1::{event_page, CommandBook, Cover};
 use angzarr_embedded::{CommandBookExt as _, Kernel, OnRetryable, Payload, Registry, StreamRef};
 use runs::{
@@ -83,7 +83,7 @@ impl World {
 
     fn run_book(&mut self, book: CommandBook) {
         let sampled = self.samples.next_sample();
-        accepted(ready(self.kernel().handle::<RunAdapter, _>(
+        accepted(ready(Driven::new(self.kernel()).handle::<RunAdapter, _>(
             &self.store,
             book,
             &sampled,
@@ -124,7 +124,7 @@ impl World {
 
     fn fact(&mut self, fact: impl DomainMessage, external_id: &str) {
         let sampled = self.samples.next_sample();
-        ready(self.kernel().record::<RunAdapter, _>(
+        ready(Driven::new(self.kernel()).record::<RunAdapter, _>(
             &self.store,
             fact_book(run_cover(), fact, external_id),
             &sampled,

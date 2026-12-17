@@ -1107,7 +1107,7 @@ fn handle_sync_answers_the_session_as_its_resource_named_by_both_harps() {
         root: Some(sessions::project_id_root("calm-otter")),
         edition: None,
     };
-    let kernel = Kernel::new(&registry);
+    let kernel = angzarr_embedded::testing::Driven::new(Kernel::new(&registry));
     ready(kernel.handle_any(
         &store,
         angzarr_embedded::CommandBookExt::command_of(project, &named),

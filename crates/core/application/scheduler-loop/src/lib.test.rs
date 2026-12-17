@@ -639,7 +639,7 @@ fn a_crash_between_the_firing_and_its_delivery_is_delivered_once_by_resume() {
     // The scheduler's fact commits and the process dies before the bus hands it to the delivery
     // policy: a kernel fed by the bus runs none of the receivers.
     let crashing = Crashing {
-        kernel: w.kernel().fed_by_bus(),
+        kernel: w.kernel(),
         store: &w.store,
     };
     let mut scheduler = SchedulerLoop::new();

@@ -4,7 +4,7 @@
 
 use crate::testing::{accepted, SessionAdapter};
 use angzarr_embedded::angzarr_ports::memory::MemoryStore;
-use angzarr_embedded::testing::{block_on_ready as ready, Samples};
+use angzarr_embedded::testing::{block_on_ready as ready, Driven, Samples};
 use angzarr_embedded::v1::{event_page, CommandBook, Cover, Uuid};
 use angzarr_embedded::{
     CommandBookExt as _, Handled, Kernel, OnRetryable, Payload as _, Registry, Sampled, StreamRef,
@@ -77,11 +77,13 @@ impl World {
         command: impl Into<SessionCommand>,
         sampled: &Sampled,
     ) -> Handled {
-        accepted(ready(self.kernel().handle::<SessionAdapter, _>(
-            &self.store,
-            CommandBook::command_of(cover(byte), &command.into()),
-            sampled,
-        )))
+        accepted(ready(
+            Driven::new(self.kernel()).handle::<SessionAdapter, _>(
+                &self.store,
+                CommandBook::command_of(cover(byte), &command.into()),
+                sampled,
+            ),
+        ))
     }
 
     /// Session `byte`, owned by `owner` when one is named.

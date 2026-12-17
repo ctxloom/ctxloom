@@ -4,7 +4,7 @@
 
 use crate::testing::{accepted, NameClaimAdapter, SessionAdapter};
 use angzarr_embedded::angzarr_ports::memory::MemoryStore;
-use angzarr_embedded::testing::{block_on_ready as ready, Samples};
+use angzarr_embedded::testing::{block_on_ready as ready, Driven, Samples};
 use angzarr_embedded::v1::{event_page, CommandBook, Cover, ReferenceBook, Uuid};
 use angzarr_embedded::{
     CommandBookExt as _, Handled, Kernel, OnRetryable, Payload, Registry, Sampled, StreamRef,
@@ -97,21 +97,16 @@ impl World {
 
     fn handle_session(&mut self, book: CommandBook) -> Handled {
         let sampled = self.samples.next_sample();
-        accepted(ready(self.kernel().handle::<SessionAdapter, _>(
-            &self.store,
-            book,
-            &sampled,
-        )))
+        accepted(ready(
+            Driven::new(self.kernel()).handle::<SessionAdapter, _>(&self.store, book, &sampled),
+        ))
     }
 
     /// `book`, a fact of a session, recorded at the next sample.
     fn record_session(&mut self, book: ReferenceBook) -> Handled {
         let sampled = self.samples.next_sample();
-        ready(
-            self.kernel()
-                .record::<SessionAdapter, _>(&self.store, book, &sampled),
-        )
-        .unwrap_or_else(|failure| panic!("{failure:?}"))
+        ready(Driven::new(self.kernel()).record::<SessionAdapter, _>(&self.store, book, &sampled))
+            .unwrap_or_else(|failure| panic!("{failure:?}"))
     }
 
     fn session(&mut self, root: Uuid, command: impl Into<SessionCommand>) -> Handled {
@@ -135,11 +130,13 @@ impl World {
             edition: None,
         };
         let sampled = self.samples.next_sample();
-        accepted(ready(self.kernel().handle::<NameClaimAdapter, _>(
-            &self.store,
-            CommandBook::command_of(cover, &command),
-            &sampled,
-        )));
+        accepted(ready(
+            Driven::new(self.kernel()).handle::<NameClaimAdapter, _>(
+                &self.store,
+                CommandBook::command_of(cover, &command),
+                &sampled,
+            ),
+        ));
     }
 
     /// The launch the daemon records on the child's own stream at hand-off.
@@ -179,11 +176,13 @@ impl World {
             harp: CHILD_HARP.to_string(),
             output_dir: format!("/out/{CHILD_HARP}"),
         });
-        accepted(ready(self.kernel().handle::<SessionAdapter, _>(
-            &self.store,
-            CommandBook::command_of(session_cover(owner_root()), &command),
-            sampled,
-        )))
+        accepted(ready(
+            Driven::new(self.kernel()).handle::<SessionAdapter, _>(
+                &self.store,
+                CommandBook::command_of(session_cover(owner_root()), &command),
+                sampled,
+            ),
+        ))
     }
 
     fn admit_internal(&mut self) -> Handled {

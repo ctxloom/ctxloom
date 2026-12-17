@@ -4,7 +4,7 @@
 use crate::testing::{accepted, fact_book, RunAdapter, SessionAdapter};
 use angzarr_embedded::angzarr_ports::memory::MemoryStore;
 use angzarr_embedded::markup::DomainMessage;
-use angzarr_embedded::testing::{block_on_ready as ready, Samples};
+use angzarr_embedded::testing::{block_on_ready as ready, Driven, Samples};
 use angzarr_embedded::v1::{event_page, CommandBook, Cover, Uuid};
 use angzarr_embedded::{CommandBookExt as _, Kernel, OnRetryable, Payload, Registry, StreamRef};
 use runs::{
@@ -154,10 +154,10 @@ impl World {
     )]
     fn handle(&mut self, book: CommandBook) {
         let sampled = self.samples.next_sample();
-        let kernel = Kernel::new(&self.registry).on_retryable(OnRetryable {
+        let kernel = Driven::new(Kernel::new(&self.registry).on_retryable(OnRetryable {
             max_retries: 0,
             ..OnRetryable::default()
-        });
+        }));
         accepted(ready(kernel.handle::<SessionAdapter, _>(
             &self.store,
             book,
@@ -171,10 +171,10 @@ impl World {
     )]
     fn record_session(&mut self, book: angzarr_embedded::v1::ReferenceBook) {
         let sampled = self.samples.next_sample();
-        let kernel = Kernel::new(&self.registry).on_retryable(OnRetryable {
+        let kernel = Driven::new(Kernel::new(&self.registry).on_retryable(OnRetryable {
             max_retries: 0,
             ..OnRetryable::default()
-        });
+        }));
         ready(kernel.record::<SessionAdapter, _>(&self.store, book, &sampled))
             .unwrap_or_else(|failure| panic!("{failure:?}"));
     }
@@ -434,10 +434,10 @@ impl World {
     )]
     fn run_cmd(&mut self, command: impl Into<RunCommand>) {
         let sampled = self.samples.next_sample();
-        let kernel = Kernel::new(&self.registry).on_retryable(OnRetryable {
+        let kernel = Driven::new(Kernel::new(&self.registry).on_retryable(OnRetryable {
             max_retries: 0,
             ..OnRetryable::default()
-        });
+        }));
         let book = CommandBook::command_of(run_cover(), &command.into());
         accepted(ready(kernel.handle::<RunAdapter, _>(
             &self.store,
@@ -452,10 +452,10 @@ impl World {
     )]
     fn run_fact(&mut self, fact: impl DomainMessage, external_id: &str) {
         let sampled = self.samples.next_sample();
-        let kernel = Kernel::new(&self.registry).on_retryable(OnRetryable {
+        let kernel = Driven::new(Kernel::new(&self.registry).on_retryable(OnRetryable {
             max_retries: 0,
             ..OnRetryable::default()
-        });
+        }));
         let book = fact_book(run_cover(), fact, external_id);
         ready(kernel.record::<RunAdapter, _>(&self.store, book, &sampled))
             .unwrap_or_else(|failure| panic!("{failure:?}"));

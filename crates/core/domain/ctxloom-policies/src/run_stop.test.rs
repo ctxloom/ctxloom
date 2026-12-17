@@ -4,7 +4,7 @@
 
 use crate::testing::{accepted, fact_book, RunAdapter, SessionAdapter};
 use angzarr_embedded::angzarr_ports::memory::MemoryStore;
-use angzarr_embedded::testing::{block_on_ready as ready, Samples};
+use angzarr_embedded::testing::{block_on_ready as ready, Driven, Samples};
 use angzarr_embedded::v1::{event_page, CommandBook, Cover, ReferenceBook, Uuid};
 use angzarr_embedded::{
     CommandBookExt as _, Handled, Kernel, OnRetryable, Payload, Registry, Sampled, StreamRef,
@@ -78,24 +78,19 @@ impl World {
     }
 
     fn handle_session(&self, book: CommandBook, sampled: &Sampled) -> Handled {
-        accepted(ready(self.kernel().handle::<SessionAdapter, _>(
-            &self.store,
-            book,
-            sampled,
-        )))
+        accepted(ready(
+            Driven::new(self.kernel()).handle::<SessionAdapter, _>(&self.store, book, sampled),
+        ))
     }
 
     fn record_session(&self, book: ReferenceBook, sampled: &Sampled) -> Handled {
-        ready(
-            self.kernel()
-                .record::<SessionAdapter, _>(&self.store, book, sampled),
-        )
-        .unwrap_or_else(|failure| panic!("{failure:?}"))
+        ready(Driven::new(self.kernel()).record::<SessionAdapter, _>(&self.store, book, sampled))
+            .unwrap_or_else(|failure| panic!("{failure:?}"))
     }
 
     fn handle_run(&mut self, book: CommandBook) {
         let sampled = self.samples.next_sample();
-        accepted(ready(self.kernel().handle::<RunAdapter, _>(
+        accepted(ready(Driven::new(self.kernel()).handle::<RunAdapter, _>(
             &self.store,
             book,
             &sampled,

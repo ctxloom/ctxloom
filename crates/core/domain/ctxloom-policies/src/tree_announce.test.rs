@@ -8,7 +8,7 @@
 
 use crate::testing::{accepted, fact_book, LibraryAdapter, TreeViewersAdapter};
 use angzarr_embedded::angzarr_ports::memory::MemoryStore;
-use angzarr_embedded::testing::{block_on_ready as ready, Samples};
+use angzarr_embedded::testing::{block_on_ready as ready, Driven, Samples};
 use angzarr_embedded::v1::{event_page, CommandBook, Cover};
 use angzarr_embedded::{CommandBookExt as _, Kernel, OnRetryable, Payload, Registry, StreamRef};
 use library_tree::{
@@ -116,10 +116,10 @@ fn test_library_change_is_announced_to_a_viewer_of_the_tree() {
         clippy::disallowed_methods,
         reason = "a test kernel or store of its own"
     )]
-    let kernel = Kernel::new(&registry).on_retryable(OnRetryable {
+    let kernel = Driven::new(Kernel::new(&registry).on_retryable(OnRetryable {
         max_retries: 0,
         ..OnRetryable::default()
-    });
+    }));
 
     let open = OpenView {
         tree: TREE.to_string(),

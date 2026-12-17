@@ -5,7 +5,7 @@
 
 use crate::testing::{accepted, SessionAdapter, TreeViewersAdapter};
 use angzarr_embedded::angzarr_ports::memory::MemoryStore;
-use angzarr_embedded::testing::{block_on_ready as ready, Samples};
+use angzarr_embedded::testing::{block_on_ready as ready, Driven, Samples};
 use angzarr_embedded::v1::{event_page, CommandBook, Cover, Uuid};
 use angzarr_embedded::{CommandBookExt as _, Kernel, OnRetryable, Payload, Registry, StreamRef};
 use sessions::{
@@ -69,21 +69,17 @@ impl World {
     fn session_command(&mut self, command: impl Into<SessionCommand>) {
         let sampled = self.samples.next_sample();
         let book = CommandBook::command_of(session_cover(), &command.into());
-        accepted(ready(self.kernel().handle::<SessionAdapter, _>(
-            &self.store,
-            book,
-            &sampled,
-        )));
+        accepted(ready(
+            Driven::new(self.kernel()).handle::<SessionAdapter, _>(&self.store, book, &sampled),
+        ));
     }
 
     fn viewers_command(&mut self, command: impl Into<TreeViewersCommand>) {
         let sampled = self.samples.next_sample();
         let book = CommandBook::command_of(viewers_cover(), &command.into());
-        accepted(ready(self.kernel().handle::<TreeViewersAdapter, _>(
-            &self.store,
-            book,
-            &sampled,
-        )));
+        accepted(ready(
+            Driven::new(self.kernel()).handle::<TreeViewersAdapter, _>(&self.store, book, &sampled),
+        ));
     }
 
     /// A live session, and a run of it viewing the tree with `FILE` at `id`.

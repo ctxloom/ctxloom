@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use angzarr_embedded::testing::{MemoryStore, Samples};
+use angzarr_embedded::testing::{Driven, MemoryStore, Samples};
 use angzarr_embedded::v1::{CommandBook, Cover, EventBook, EventPage, ReferenceBook, Uuid};
 use angzarr_embedded::{
     Answer, Answered, CommandBookExt, Failure, Handled, Kernel, OnRetryable, Payload, Registry,
@@ -172,10 +172,10 @@ impl Edge for TestEdge {
             sampled.now.seconds += clock.skew;
             clock.at = sampled.now.seconds;
         }
-        let kernel = Kernel::new(&self.registry).on_retryable(OnRetryable {
+        let kernel = Driven::new(Kernel::new(&self.registry).on_retryable(OnRetryable {
             max_retries: 0,
             ..OnRetryable::default()
-        });
+        }));
         let cover = book.cover.clone();
         // Boxed: the kernel's future is large, and every caller that awaits
         // this method holds it in its own, so the test threads' 2 MiB.
@@ -200,10 +200,10 @@ impl Edge for TestEdge {
             sampled.now.seconds += clock.skew;
             clock.at = sampled.now.seconds;
         }
-        let kernel = Kernel::new(&self.registry).on_retryable(OnRetryable {
+        let kernel = Driven::new(Kernel::new(&self.registry).on_retryable(OnRetryable {
             max_retries: 0,
             ..OnRetryable::default()
-        });
+        }));
         let cover = book.cover.clone();
         let handled = Box::pin(kernel.record_any(&self.store, book, &sampled))
             .await

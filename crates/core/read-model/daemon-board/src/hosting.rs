@@ -1,7 +1,8 @@
 //! The hosting projector's state (step 10e Stage 2a): what each agent's
 //! engine is doing, as the session and run streams say it, folded by the
-//! board from sequence 0 on every start of the process (an ephemeral
-//! subscription's fold; no durable mark).
+//! board: from sequence 0 on every start of the process where the board is held in memory (an
+//! ephemeral subscription's fold), from the marks stored with its rows where it keeps a
+//! projection ([`crate::Boards::stored`]).
 //!
 //! The state is LOCAL to the projector and DERIVED, never stored: the
 //! session aggregate decides whether a restart is owed (`RestartOwed`, in its

@@ -1930,9 +1930,13 @@ version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
  "held-projection",
+ "hex",
  "mutants",
+ "projection-ports",
  "prost",
  "runs",
+ "serde",
+ "serde_json",
  "sessions",
  "sessions-proto",
  "tokio",

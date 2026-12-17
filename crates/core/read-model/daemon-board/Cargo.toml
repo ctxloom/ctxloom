@@ -16,13 +16,20 @@ uuid.workspace = true
 # projector port.
 sessions-proto.workspace = true
 held-projection.workspace = true
+# The rows the board keeps its fold in, written with the fold that made them.
+projection-ports.workspace = true
+prost.workspace = true
+# The rows' bodies are JSON.
+serde.workspace = true
+serde_json.workspace = true
+hex.workspace = true
 
 [dev-dependencies]
 # The Bus proof (`src/bus.test.rs`): the board served as an ephemeral projector
 # subscription over the in-memory store; tests only.
 angzarr-embedded = { workspace = true, features = ["test-support"] }
 mutants.workspace = true
-prost.workspace = true
+projection-ports = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["macros"] }
 
 [lints]

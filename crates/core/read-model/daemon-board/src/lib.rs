@@ -11,12 +11,15 @@
 //! it leaves the board, and what follows starts afresh.
 //!
 //! It is HELD in memory ([`catch_up`] is a `CatchUp::new`), rebuilt from each
-//! stream's start by a daemon's first step. On the projector port it is a
+//! stream's start by a daemon's first step; started over a projection of its own
+//! ([`Boards::stored`]) it keeps each stream's fold as a row written with the fold that made
+//! it, restores them at a start and resumes its catch-up from the stored marks. On the projector port it is a
 //! [`Held`] (S32): the same instance is registered in the daemon's kernel,
 //! answering a session stream's state (`ctxloom.sessions.state.v1.SessionState`)
 //! as its view.
 
 mod hosting;
+mod stored;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -30,6 +33,7 @@ use angzarr_embedded::{
     Aggregate, Any, CatchUp, PageContext, Payload, PayloadError, ProjectorHandler,
 };
 use held_projection::{Fill, Held, Lock, Model};
+use projection_ports::{Doc, Op, Projection as Store, ProjectionError, Shape};
 use runs::{RunEvent, RunState, TurnFailureClass, RUN_DOMAIN};
 use sessions::{
     AgentLaunch, ChildAdmitted, IncarnationEnded, Origin, SessionAggregate, SessionEvent,
@@ -241,6 +245,16 @@ pub struct Board {
     sessions: BTreeMap<String, SessionFold>,
     /// Each run stream, by its root's text.
     runs: BTreeMap<String, RunFold>,
+    /// What changed since the last commit to the projection.
+    dirty: Dirty,
+}
+
+/// What the projection has not yet been told: the streams folded (or forgotten), by their root's
+/// text.
+#[derive(Default)]
+struct Dirty {
+    sessions: BTreeSet<String>,
+    runs: BTreeSet<String>,
 }
 
 /// A stream root as UUID text; a root that is no UUID is empty.
@@ -284,6 +298,7 @@ impl Board {
         }
         match domain {
             SESSION_DOMAIN => {
+                self.dirty.sessions.insert(root.clone());
                 let mut session = self.sessions.remove(&root).unwrap_or_default();
                 let mut closed = false;
                 for page in &book.pages {
@@ -314,6 +329,7 @@ impl Board {
                 }
             }
             RUN_DOMAIN => {
+                self.dirty.runs.insert(root.clone());
                 let mut run = self.runs.remove(&root).unwrap_or_default();
                 let mut closed = false;
                 for page in &book.pages {
@@ -782,6 +798,19 @@ impl Board {
 
 impl Model for Board {
     const NAME: &'static str = "daemon-board";
+    const SHAPE: Option<Shape> = Some(stored::SHAPE);
+
+    fn row_changes(&self) -> Vec<Op> {
+        stored::changes(self)
+    }
+
+    fn rows_saved(&mut self) {
+        self.dirty = Dirty::default();
+    }
+
+    fn rows_restore(&mut self, docs: Vec<Doc>) -> Result<(), ProjectionError> {
+        stored::restore(self, docs)
+    }
 
     fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
         Board::project(self, book)
@@ -810,6 +839,29 @@ impl Model for Board {
 pub struct Boards(Held<Board>);
 
 impl Boards {
+    /// The board kept in `store`: restored from its rows, the catch-up resuming from the marks
+    /// committed with them. `fill` reads what a gap is owed.
+    ///
+    /// # Errors
+    ///
+    /// [`ProjectionError`] where the projection cannot be read or holds rows this build cannot.
+    pub fn stored(
+        fill: Option<Arc<dyn Fill>>,
+        store: Arc<dyn Store>,
+    ) -> Result<Boards, ProjectionError> {
+        Held::stored(fill, store).map(Boards)
+    }
+
+    /// Where a catch-up of the board resumes: its stored marks; none when held in memory.
+    pub fn positions(&self) -> Option<Arc<dyn angzarr_embedded::angzarr_bus::Positions>> {
+        self.0.positions()
+    }
+
+    /// Why the last commit to the projection failed, if it did.
+    pub fn unpersisted(&self) -> Option<String> {
+        self.0.unpersisted()
+    }
+
     /// An empty board whose gaps are read through `fill`.
     pub fn filled(fill: Arc<dyn Fill>) -> Boards {
         Boards(Held::new(Some(fill)))
@@ -898,7 +950,11 @@ pub fn catch_up() -> CatchUp<Boards> {
 
 /// `boards` caught up from a store: its catch-up, sharing its fold (S32).
 pub fn caught_up(boards: Boards) -> CatchUp<Boards> {
-    CatchUp::new(&SOURCES, boards).expect("the board reads the session and run domains")
+    match boards.positions() {
+        Some(positions) => CatchUp::tracked(&SOURCES, boards, positions),
+        None => CatchUp::new(&SOURCES, boards),
+    }
+    .expect("the board reads the session and run domains")
 }
 
 /// Whether a titler run ended with no answer, for want of a daemon to see it

@@ -1395,6 +1395,15 @@ async fn test_a_restart_restores_the_run_feed_from_its_projection_not_from_the_s
     assert!(feed.feed().face(&run).is_some(), "folded live");
     let sessions = kept.index.clone().unwrap().index().records();
     assert!(!sessions.is_empty(), "the session index folded live");
+    let on_board: Vec<String> = kept
+        .board
+        .clone()
+        .unwrap()
+        .board()
+        .sessions()
+        .map(|(id, _)| id.to_string())
+        .collect();
+    assert!(!on_board.is_empty(), "the board folded live");
     drop((world, feed, kept));
 
     let (restarted, notes) = Projectors::stored(&Arc::new(MemoryStore::default()), &fs, dir);
@@ -1403,6 +1412,20 @@ async fn test_a_restart_restores_the_run_feed_from_its_projection_not_from_the_s
     assert!(
         feed.feed().face(&run).is_some(),
         "restored from the projection, the store holding nothing"
+    );
+    let board = restarted.board.unwrap();
+    assert_eq!(
+        board
+            .board()
+            .sessions()
+            .map(|(id, _)| id.to_string())
+            .collect::<Vec<_>>(),
+        on_board,
+        "the board is restored from its projection, the store holding nothing"
+    );
+    assert!(
+        board.positions().is_some(),
+        "its catch-up resumes from stored marks"
     );
     let index = restarted.index.unwrap();
     assert_eq!(
@@ -1426,6 +1449,7 @@ async fn test_a_restart_restores_the_run_feed_from_its_projection_not_from_the_s
         "pending-launches",
         "session-timeline",
         "session-index",
+        "daemon-board",
     ] {
         assert!(
             fs.exists(&dir.join(format!("{name}.db"))).unwrap(),
@@ -1450,7 +1474,7 @@ async fn test_a_projection_that_cannot_open_is_said_and_the_model_is_held_in_mem
     )
     .unwrap();
     let (kept, notes) = Projectors::stored(&Arc::new(MemoryStore::default()), &fs, dir);
-    assert_eq!(notes.len(), 8, "{notes:?}");
+    assert_eq!(notes.len(), 9, "{notes:?}");
     assert!(notes[0].contains("pending-messages"));
     assert!(
         kept.pending.unwrap().positions().is_none(),

@@ -2115,3 +2115,6 @@ fn only_a_confirmed_cause_reads_ended_and_every_other_reads_unproven() {
         assert_eq!(crate::confirmed_end(&cause), confirmed(cause), "{cause:?}");
     }
 }
+
+#[path = "stored.test.rs"]
+mod kept;

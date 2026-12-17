@@ -49,7 +49,7 @@ where
             .list_streams(None)
             .await?
             .into_iter()
-            .map(|cover| cover.aggregate),
+            .map(|(cover, _head)| cover.aggregate),
     );
     let mut letters = Vec::new();
     for aggregate in &aggregates {

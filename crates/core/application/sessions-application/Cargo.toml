@@ -12,8 +12,8 @@ exit-code.workspace = true
 coded-diagnostic.workspace = true
 angzarr-embedded.workspace = true
 # A session's transcript is its typed log entries.
-# Each command run through the kernel, as every context runs one.
-angzarr-embedded-runner.workspace = true
+# The refusal and the unrun reason of each command run through the kernel, as every context reports them.
+kernel-runner.workspace = true
 ports.workspace = true
 session-index.workspace = true
 projects.workspace = true

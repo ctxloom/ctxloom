@@ -8,11 +8,10 @@ use std::path::Path;
 /// `tasks-lib` brings its own graph, so the pins must agree. angzarr's, then
 /// rust-support's: a second source of a crate is a second type, and two
 /// `Diagnostic` traits do not compose.
-const ONE_OF_EACH: [&str; 14] = [
+const ONE_OF_EACH: [&str; 13] = [
     "angzarr-proto",
     "angzarr-ports",
     "angzarr-embedded",
-    "angzarr-embedded-runner",
     "sqlite-store-opener",
     "coded-diagnostic",
     "presentation",
@@ -46,6 +45,17 @@ fn test_the_lock_holds_one_of_each_angzarr_crate() {
         }
     }
     assert!(wrong.is_empty(), "one of each is required: {wrong:?}");
+}
+
+/// angzarr's embedded runner is not a dependency: `Refusal` and `Unrun` are taskloom's
+/// `kernel-runner`'s.
+#[test]
+fn test_the_lock_holds_no_angzarr_embedded_runner() {
+    let lock = include_str!("../../../../../Cargo.lock");
+    assert!(
+        !lock.contains("name = \"angzarr-embedded-runner\""),
+        "taskloom's kernel-runner holds the refusal and the unrun reason"
+    );
 }
 
 /// Every package of the lock that comes from git, by name, each with the

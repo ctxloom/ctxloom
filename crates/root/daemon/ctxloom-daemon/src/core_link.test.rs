@@ -1124,7 +1124,10 @@ mod resume_at_start {
     }
 
     impl ListStreams for Counting {
-        async fn list_streams(&self, aggregate: Option<&str>) -> Result<Vec<Cover>, StoreError> {
+        async fn list_streams(
+            &self,
+            aggregate: Option<&str>,
+        ) -> Result<Vec<(Cover, u64)>, StoreError> {
             self.asked().listed += 1;
             self.inner.list_streams(aggregate).await
         }

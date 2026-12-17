@@ -68,10 +68,6 @@ crate = "angzarr-embedded-host"
 allow = ["AGPL-3.0-only WITH AdditionRef-angzarr-runtime-exception"]
 
 [[licenses.exceptions]]
-crate = "angzarr-embedded-runner"
-allow = ["AGPL-3.0-only WITH AdditionRef-angzarr-runtime-exception"]
-
-[[licenses.exceptions]]
 crate = "angzarr-ports"
 allow = ["AGPL-3.0-only WITH AdditionRef-angzarr-runtime-exception"]
 

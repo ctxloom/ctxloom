@@ -98,7 +98,8 @@ The structure that holds this is one crate, `agent-feed-port` (`crates/core/feed
   nothing. `Recorded::applied(gate, applied)` is the same for a client's
   answer (a bool: applied or not).
 - `Gate` names the fact an input is gated by: `ContextRedelivered`,
-  `WakeIssued`, `TurnQueued`, `ClearHanded`, `OneShotHanded`. `Recorded::gate()`
+  `TurnQueued`, `ClearHanded`, `OneShotHanded`, `OutageWarned`,
+  `OutageWithdrawn`. `Recorded::gate()`
   says which a token is for.
 - `Recorded::pending()` is the one token not minted from an answer: the token of
   a buffered entry (a `TurnQueued` or `MessagesJoined` the pending-messages
@@ -126,7 +127,6 @@ How each gate's token is made:
 
 | Gate | Where the answer is taken |
 |---|---|
-| `WakeIssued` | the MCP server's wake poster (`act_on` in `mcp-server`'s `wake.rs`) records the wake through `Caller::issue_wake`, and builds a token with `Recorded::applied`; a DUPLICATE is forgotten, not posted |
 | `ContextRedelivered` | `daemon-api`'s reactions record `RecordContextRedelivered` keyed by the positions it covers, and build the token from the coordinator's `delivery` |
 | `ClearHanded` | the daemon's run loop records `RecordClearHanded` (external id `clear-handed:<session>:<clear_id>`) before it hands the clear to the child, and builds the token with `Recorded::answered`; a DUPLICATE answer returns `Taken::Done` without a clear |
 | `TurnQueued` | the turn feed, below: the daemon's `deliver` takes the token from the answer to `QueueTurn` (`Recorded::answered`); its `feed` takes `Recorded::pending()` for an entry the buffer holds |
@@ -138,11 +138,6 @@ clear on the fact. A record that COMMITTED is handed: `Daemon::clear` treats a
 `Projection` or `Downstream` failure after the commit as the first recording,
 because its retry is answered DUPLICATE and would hand nothing; only a failure
 that committed nothing is retried.
-
-**The woken set.** `WakeIssued` carries `woken`, the ids of the pending messages
-the wake is for. `SessionState.woken` folds it (kept in the order woken, deduplicated) and
-drops an id once `MessagesDelivered` covers it. A restarted poster starts from
-that folded set, so it does not wake for the same messages again.
 
 **The turn feed.** A turn is two records and a feed: `QueueTurn` records it
 (`TurnQueued`, or `MessagesJoined` for a steer taken into the turn in flight, on
@@ -361,9 +356,8 @@ start-up sweep (`Daemon::start_up`, `sweep`) judges each run on that alone.
   next `RenewLease` keeps it. A frontend that stays silent past its lease's
   time has its lapse recorded (`RecordLeaseLapsed`), which ends the run. The
   frontend renews to the new daemon,
-  the engine's hooks reach it (a hook that finds no daemon starts one), the
-  MCP server's watch reopens, and messages sent after are delivered by the next
-  hook, once. The run is never ended `RunnerLost` while its frontend lives
+  the engine's hooks reach it (a hook that finds no daemon starts one), and
+  messages sent after are fed through the run's client, once. The run is never ended `RunnerLost` while its frontend lives
   (`adopt.rs`).
 - **A hosted child is re-hosted, never adopted.** Its engine runs on pipes the
   daemon owns, so it ends with them (its input ends with the daemon; claude

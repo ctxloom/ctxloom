@@ -1,54 +1,8 @@
-//! The terminal wake's journal on the session (owner ruling 2026-11-18): a
-//! primary terminal session's ctxloom MCP server posts a wake on its engine's
-//! messaging socket, a best-effort nudge. The session's pending messages are
-//! the truth; the wake only starts the turn whose prompt's hook delivers
-//! them. One wake is outstanding at a time; a wake not answered in time is
-//! disarmed (the messages wait for the next prompt); a prompt that is the
-//! wake line redeems it. A disarm and a redeem of one wake race: whichever
-//! comes second records nothing that changes the outcome, and either order
-//! ends with the wake answered when its turn did start.
+//! What the session holds of the messages and clears it owes a run: the
+//! messages sent and not yet handed to a run (`unhanded`), the clears owed,
+//! and what is handed over once an incarnation's run is enqueued.
 
-use crate::{
-    live, DisarmWake, IssueWake, RecordTurnRefused, RecordWatchClosed, RecordWatchOpened,
-    SessionEvent, SessionRejection, SessionState, TurnRefused, WakeDisarmed, WakeIssued,
-    WatchClosed, WatchOpened,
-};
-
-/// What a wake's issue records: refused on a closed session and while
-/// another wake is outstanding.
-pub(crate) fn wake_issued(
-    held: &SessionState,
-    issue: &IssueWake,
-) -> Result<WakeIssued, SessionRejection> {
-    let held = live(held)?;
-    if held.closed {
-        return Err(SessionRejection::SessionClosed {
-            harp: held.harp.clone(),
-        });
-    }
-    if !held.wake_outstanding.is_empty() {
-        return Err(SessionRejection::WakeOutstanding {
-            nonce: held.wake_outstanding.clone(),
-        });
-    }
-    Ok(WakeIssued {
-        nonce: issue.nonce.clone(),
-        woken: issue.woken.clone(),
-    })
-}
-
-/// What a disarm records: the outstanding wake `disarm` names, disarmed;
-/// nothing for any other.
-pub(crate) fn wake_disarmed(
-    held: &SessionState,
-    disarm: &DisarmWake,
-) -> Result<Option<WakeDisarmed>, SessionRejection> {
-    let held = live(held)?;
-    let outstanding = !disarm.nonce.is_empty() && held.wake_outstanding == disarm.nonce;
-    Ok(outstanding.then(|| WakeDisarmed {
-        nonce: disarm.nonce.clone(),
-    }))
-}
+use crate::{live, RecordTurnRefused, SessionEvent, SessionState, TurnRefused};
 
 /// What a run's refusal of a message's turn records: the refusal, for a
 /// message the live session was sent and does not already hold unhanded;
@@ -110,33 +64,15 @@ pub(crate) fn handed(held: &SessionState, run: u32) -> Option<crate::PendingHand
     )
 }
 
-/// `event` folded into the session's wake.
+/// `event` folded into the session's owed messages and clears.
 pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
     match event {
         SessionEvent::ClearRequested(asked) => state.clears_owed.push(asked.clear_id.clone()),
         SessionEvent::ClearHanded(handed) => state.clears_owed.retain(|id| *id != handed.clear_id),
-        SessionEvent::WakeIssued(issued) => {
-            state.wake_outstanding = issued.nonce.clone();
-            state.wake_unanswered.clear();
-            for id in &issued.woken {
-                if !state.woken.contains(id) {
-                    state.woken.push(id.clone());
-                }
-            }
-        }
-        SessionEvent::WakeDisarmed(disarmed) => {
-            state.wake_outstanding.clear();
-            state.wake_unanswered = disarmed.nonce.clone();
-        }
-        SessionEvent::WakeRedeemed(_) => {
-            state.wake_outstanding.clear();
-            state.wake_unanswered.clear();
-        }
         SessionEvent::MessageSent(sent) => {
-            // No run to take it: it waits for the next. A settled message (an
-            // older build's) was consumed outside this stream, so only a
-            // primary holds it, for its own `MessagesDelivered` to remove; a
-            // child is never handed its history again.
+            // No run to take it: it waits for the next. A settled message was
+            // consumed outside this stream, so only a primary holds it; a child
+            // is never handed its history again.
             if sent.run == 0 && (!sent.settled || state.owner.is_none()) {
                 unhand(state, &sent.message_id, sent.delivery, sent.sender.as_ref());
             }
@@ -153,12 +89,6 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
                     state.heard_in.push(heard);
                 }
             }
-        }
-        SessionEvent::MessagesDelivered(delivered) => {
-            state
-                .unhanded
-                .retain(|held| !delivered.message_ids.contains(&held.message_id));
-            state.woken.retain(|id| !delivered.message_ids.contains(id));
         }
         SessionEvent::TurnRefused(refused) => {
             unhand(
@@ -178,41 +108,14 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
                 .unhanded
                 .retain(|held| !ids.contains(&held.message_id.as_str()));
         }
-        SessionEvent::WatchOpened(opened) => {
-            if !state.watchers.contains(&opened.watcher) {
-                state.watchers.push(opened.watcher.clone());
-            }
-        }
-        SessionEvent::WatchClosed(closed) => state.watchers.retain(|w| *w != closed.watcher),
         _ => {}
     }
 }
 
-/// Whether a wake is offered the session: a watch of it is recorded open (the
-/// terminal wake), or it has an engine, whose run's feed holds a message's
-/// turn until a client attaches and resumes, so acceptance does not depend on
-/// a client being attached. A session the mint named no engine is not taken
-/// for one with the default engine.
+/// Whether a wake is offered the session: it has an engine, whose run's feed
+/// holds a message's turn until a client attaches and resumes, so acceptance
+/// does not depend on a client being attached. A session the mint named no
+/// engine is not taken for one with the default engine.
 pub fn wakeable(held: &SessionState) -> bool {
-    !held.watchers.is_empty() || !held.engine.is_empty()
+    !held.engine.is_empty()
 }
-
-/// What a watch's opening records: once per watcher, on a live session.
-pub(crate) fn watch_opened(held: &SessionState, fact: &RecordWatchOpened) -> Option<WatchOpened> {
-    let open = held.watchers.contains(&fact.watcher);
-    (live(held).is_ok() && !open && !fact.watcher.is_empty()).then(|| WatchOpened {
-        watcher: fact.watcher.clone(),
-    })
-}
-
-/// What a watch's end records: the close of a watcher that holds one open.
-pub(crate) fn watch_closed(held: &SessionState, fact: &RecordWatchClosed) -> Option<WatchClosed> {
-    held.watchers.contains(&fact.watcher).then(|| WatchClosed {
-        watcher: fact.watcher.clone(),
-        cause: fact.cause.clone(),
-    })
-}
-
-#[cfg(test)]
-#[path = "wake.test.rs"]
-mod tests;

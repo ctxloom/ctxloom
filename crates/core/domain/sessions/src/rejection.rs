@@ -51,10 +51,8 @@ pub enum SessionRejection {
         engine: String,
         takes: String,
     },
-    /// A message to a session nobody can wake: no watch of it is open.
+    /// A message to a session nobody can wake: it names no engine.
     NotWakeable { harp: String },
-    /// A wake while another is outstanding (the terminal wake).
-    WakeOutstanding { nonce: String },
     /// A resume of a name no session holds (owner ruling 115).
     SessionUnknown { harp: String },
     /// A resume of a session `session remove` destroyed.
@@ -165,7 +163,6 @@ impl Diagnostic for SessionRejection {
             SessionRejection::LessContainedChild { .. } => code!("less-contained-child"),
             SessionRejection::DeliveryUnsupported { .. } => code!("delivery-unsupported"),
             SessionRejection::NotWakeable { .. } => code!("not-wakeable"),
-            SessionRejection::WakeOutstanding { .. } => code!("wake-outstanding"),
             SessionRejection::SessionUnknown { .. } => code!("session-unknown"),
             SessionRejection::SessionDestroyed { .. } => code!("session-destroyed"),
             SessionRejection::SessionRunning { .. } => code!("session-running"),
@@ -235,7 +232,6 @@ impl Diagnostic for SessionRejection {
                 text("engine", engine),
                 text("takes", takes),
             ],
-            SessionRejection::WakeOutstanding { nonce } => vec![("nonce", nonce.as_str().into())],
             SessionRejection::EngineMismatch {
                 harp,
                 engine,
@@ -342,9 +338,6 @@ fn rejection_samples() -> Vec<Box<dyn Diagnostic>> {
             takes: "wake, steer, interrupt".to_string(),
         }),
         Box::new(SessionRejection::NotWakeable { harp: harp() }),
-        Box::new(SessionRejection::WakeOutstanding {
-            nonce: "0123456789abcdef".to_string(),
-        }),
         Box::new(SessionRejection::SessionUnknown { harp: harp() }),
         Box::new(SessionRejection::SessionDestroyed { harp: harp() }),
         Box::new(SessionRejection::SessionRunning { harp: harp() }),

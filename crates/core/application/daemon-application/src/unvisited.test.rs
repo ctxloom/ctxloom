@@ -22,7 +22,6 @@ const OPENER: &str = "5f0c7a52-4444-5444-8444-000000000004";
 const PARENT: &str = "5f0c7a52-4444-5444-8444-000000000005";
 const FRONTEND: &str = "frontend:4242";
 const DAEMON: &str = "daemon:1";
-const WATCHER: &str = "mcp:1";
 
 struct Rig {
     edge: Arc<TestEdge>,
@@ -98,7 +97,7 @@ impl Rig {
         }
     }
 
-    /// `OPENER`, a wakeable primary (a watch of it is open) whose first
+    /// `OPENER`, a wakeable primary (it names an engine) whose first
     /// incarnation ended, as a session is when a wake is sent to it.
     async fn an_ended_wakeable_primary(&self) {
         mint(&self.edge, OPENER, "opener", "claude-code", None).await;
@@ -111,10 +110,6 @@ impl Rig {
                     engine_version: None,
                 },
             ))
-            .await
-            .unwrap();
-        self.edge
-            .record(sessions::watch_opened_book(OPENER, WATCHER).unwrap())
             .await
             .unwrap();
         runs_application::Facts::new(Arc::clone(&self.edge))

@@ -125,50 +125,6 @@ fn the_owed_restart_crosses_the_wire_with_the_state() {
     assert_eq!(crate::SessionState::try_from(wire).unwrap(), state);
 }
 
-/// A watch's facts are on the session's own stream (its stable id the root)
-/// under the key naming the session, the watcher and the direction.
-#[test]
-fn a_watch_opened_and_closed_book_is_on_the_sessions_stream_under_its_key() {
-    use angzarr_embedded::v1::fact_page::Provenance;
-    let session = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
-    let key_of = |book: &angzarr_embedded::v1::ReferenceBook| {
-        let Some(Provenance::External(origin)) = book.page.clone().and_then(|p| p.provenance)
-        else {
-            panic!("a fact")
-        };
-        origin.external_id
-    };
-    let uuid = uuid::Uuid::parse_str(session).unwrap();
-    let opened = crate::watch_opened_book(session, "mcp:1").unwrap();
-    let cover = opened.cover.clone().unwrap();
-    assert_eq!(cover.aggregate, SESSION_DOMAIN);
-    assert_eq!(cover.root.unwrap().value, uuid.as_bytes().to_vec());
-    assert_eq!(key_of(&opened), format!("watch:{session}:mcp:1:open"));
-    let closed = crate::watch_closed_book(session, "mcp:1", "dropped").unwrap();
-    assert_eq!(key_of(&closed), format!("watch:{session}:mcp:1:close"));
-    assert_eq!(closed.cover.unwrap().aggregate, SESSION_DOMAIN);
-}
-
-/// A watch's fact lands on the session's own stream or on none: a session id
-/// that is no UUID (or the nil one) is refused, never addressed as the nil
-/// UUID's stream.
-#[test]
-fn a_watch_of_a_session_id_that_is_no_uuid_is_refused_not_sent_to_the_nil_stream() {
-    for session in ["not a uuid", "", "00000000-0000-0000-0000-000000000000"] {
-        let invalid = crate::IdInvalid {
-            id: session.to_string(),
-        };
-        assert_eq!(
-            crate::watch_opened_book(session, "mcp:1").unwrap_err(),
-            invalid
-        );
-        assert_eq!(
-            crate::watch_closed_book(session, "mcp:1", "dropped").unwrap_err(),
-            invalid
-        );
-    }
-}
-
 // ------------------------------------------------------------ generated_title
 
 use crate::{generated_title, GENERATED_TITLE_CHARS};

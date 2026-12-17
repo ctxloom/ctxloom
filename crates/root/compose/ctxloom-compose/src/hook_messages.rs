@@ -76,8 +76,7 @@ impl HookContexts for DaemonHookContexts {
     fn hook_context(
         &self,
         hook: &str,
-        urgencies: &[&str],
-        wake: &str,
+        prompt: bool,
         budget: usize,
     ) -> Result<HookCarried, Unanswered> {
         // No session named: nothing waits for it, which is an answer.
@@ -86,12 +85,11 @@ impl HookContexts for DaemonHookContexts {
         }
         let (caller, cwd) = self.caller().ok_or(Unanswered)?;
         let answered = self
-            .within(caller.hook_context(hook, (urgencies, wake), budget, &cwd))
+            .within(caller.hook_context(hook, prompt, budget, &cwd))
             .ok_or(Unanswered)?
             .map_err(|_| Unanswered)?;
         Ok(HookCarried {
             context: answered.context,
-            offered: answered.offered,
         })
     }
 }

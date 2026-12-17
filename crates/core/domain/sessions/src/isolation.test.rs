@@ -175,12 +175,6 @@ fn incarnation_owed_records_the_runtime_it_is_given() {
         },
         "end:s:1",
     );
-    session.fact(
-        crate::RecordWatchOpened {
-            watcher: "mcp:1".to_string(),
-        },
-        "watch:s:mcp:1:open",
-    );
     let events = session
         .run(SendMessage {
             message_id: "m1".to_string(),

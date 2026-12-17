@@ -25,7 +25,7 @@ Feature: the primary's loop — it launches a child, messages it, hears back, is
 
     Scenario: The primary's launch, its message and the child's two turn ends each reach their engine once
       # new: the primary's whole loop on a terminal run client, each message counted.
-      Given Alice's session "amber-quiet-heron" is idle in her terminal, the ctxloom MCP server its engine started watching it
+      Given Alice's session "amber-quiet-heron" is idle in her terminal, the ctxloom MCP server its engine started
       When the engine of "amber-quiet-heron" calls "child_launch" for "brisk-copper-moth" with agent "librarian" and task "say what guidance you were given"
       Then her engine's socket was posted 1 wakes in all, the last holding "child brisk-copper-moth finished its turn"
       When the engine of "amber-quiet-heron" calls "message_send" for "brisk-copper-moth" with wake "look at main.rs"
@@ -36,7 +36,7 @@ Feature: the primary's loop — it launches a child, messages it, hears back, is
 
     Scenario: A report its child sends is posted to the primary's terminal once, after the turn's notice
       # new: the report reaches the owner's terminal through its run's client, never through a prompt hook.
-      Given Alice's session "amber-quiet-heron" is idle in her terminal, the ctxloom MCP server its engine started watching it
+      Given Alice's session "amber-quiet-heron" is idle in her terminal, the ctxloom MCP server its engine started
       When the engine of "amber-quiet-heron" calls "child_launch" for "brisk-copper-moth" with agent "librarian" and task "say what guidance you were given"
       Then her engine's socket was posted 1 wakes in all, the last holding "child brisk-copper-moth finished its turn"
       When "brisk-copper-moth" reports "REPORT-FROM-CHILD" to "amber-quiet-heron"
@@ -47,7 +47,7 @@ Feature: the primary's loop — it launches a child, messages it, hears back, is
 
     Scenario: The next daemon tells the primary what comes after, and the child its message once
       # new: a daemon killed mid-loop, nothing told before it told again.
-      Given Alice's session "amber-quiet-heron" is idle in her terminal, the ctxloom MCP server its engine started watching it
+      Given Alice's session "amber-quiet-heron" is idle in her terminal, the ctxloom MCP server its engine started
       When the engine of "amber-quiet-heron" calls "child_launch" for "brisk-copper-moth" with agent "librarian" and task "say what guidance you were given"
       Then her engine's socket was posted 1 wakes in all, the last holding "child brisk-copper-moth finished its turn"
       When the daemon is killed outright
@@ -61,7 +61,7 @@ Feature: the primary's loop — it launches a child, messages it, hears back, is
 
     Scenario: A wake nobody fed is posted once after the daemon is replaced, and not again after another
       # new: a turn queued and never recorded fed (no run client to take it) is owed, not lost, across a restart.
-      Given Alice's session "amber-quiet-heron" is idle in her terminal, the ctxloom MCP server its engine started watching it
+      Given Alice's session "amber-quiet-heron" is idle in her terminal, the ctxloom MCP server its engine started
       And her run's client is held, so that nothing feeds her terminal
       When "amber-quiet-heron" is sent the wake "while no one was feeding"
       Then "amber-quiet-heron" lists "while no one was feeding" as pending
@@ -81,7 +81,7 @@ Feature: the primary's loop — it launches a child, messages it, hears back, is
 
     Scenario: Three wakes nobody fed are posted in the order sent after the daemon is replaced
       # new: three turns owed at the attach are told in feed order, each once.
-      Given Alice's session "amber-quiet-heron" is idle in her terminal, the ctxloom MCP server its engine started watching it
+      Given Alice's session "amber-quiet-heron" is idle in her terminal, the ctxloom MCP server its engine started
       And her run's client is held, so that nothing feeds her terminal
       When "amber-quiet-heron" is sent the wake "first one"
       And "amber-quiet-heron" is sent the wake "second one"
@@ -99,7 +99,7 @@ Feature: the primary's loop — it launches a child, messages it, hears back, is
     Scenario: A wake sent while her session was ended is posted when she resumes it, and not again
       # new: a wake waiting for an ended primary reaches its resumed terminal once.
       Given Alice's session "amber-quiet-heron" has ended, and was sent the wake "while you were out"
-      When Alice resumes "amber-quiet-heron" on her terminal, the ctxloom MCP server its engine started watching it
+      When Alice resumes "amber-quiet-heron" on her terminal, the ctxloom MCP server its engine started
       And "amber-quiet-heron" is sent the wake "and one after"
       Then her engine's socket was posted "while you were out" once, and "and one after" once after it
 

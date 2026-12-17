@@ -71,12 +71,9 @@ struct Inbound {
     sent: Vec<PendingMessage>,
     /// Closed: nothing it was sent is owed any more.
     closed: bool,
-    /// The ids a primary's hook delivered (the terminal wake): fed by
-    /// no run's turn, delivered all the same.
-    delivered: BTreeSet<String>,
     /// The ids of `sent`, to tell a sent message from an unknown id.
     sent_ids: BTreeSet<String>,
-    /// The ids sent and neither fed by a run nor delivered: what is
+    /// The ids sent and not fed by a run: what is
     /// pending while the session is open. Kept by the fold, so what is owed
     /// is read, not searched for.
     unsettled: BTreeSet<String>,
@@ -89,7 +86,7 @@ struct Inbound {
 struct Dirty {
     /// Messages, by session and position sent.
     messages: BTreeSet<(String, usize)>,
-    /// Sessions whose document (closed, ids delivered early) changed.
+    /// Sessions whose document (closed) changed.
     sessions: BTreeSet<String>,
     /// Sessions a tombstone forgot.
     dropped: BTreeSet<String>,
@@ -313,7 +310,7 @@ impl Pending {
     }
 
     /// One run fewer of `session` fed `id`; with none left it is pending
-    /// again, if it was sent and not delivered.
+    /// again, if it was sent.
     fn unfeed(&mut self, session: &str, id: &str) {
         let Some(ids) = self.fed_by.get_mut(session) else {
             return;
@@ -330,7 +327,7 @@ impl Pending {
             self.fed_by.remove(session);
         }
         if let Some(inbound) = self.sessions.get_mut(session) {
-            if inbound.sent_ids.contains(id) && !inbound.delivered.contains(id) {
+            if inbound.sent_ids.contains(id) {
                 inbound.unsettled.insert(id.to_string());
                 self.dirty.touch(inbound, session, id);
             }
@@ -357,7 +354,7 @@ impl Pending {
                 let fed = self.fed_in(session, &sent.message_id);
                 let inbound = self.sessions.entry(session.to_string()).or_default();
                 inbound.sent_ids.insert(sent.message_id.clone());
-                if !fed && !inbound.delivered.contains(&sent.message_id) {
+                if !fed {
                     inbound.unsettled.insert(sent.message_id.clone());
                 }
                 let at = inbound.sent.len();
@@ -387,15 +384,6 @@ impl Pending {
                 self.sessions.entry(session.to_string()).or_default().closed = false;
                 self.dirty.sessions.insert(session.to_string());
             }
-            SessionEvent::MessagesDelivered(delivered) => {
-                let inbound = self.sessions.entry(session.to_string()).or_default();
-                for id in &delivered.message_ids {
-                    inbound.unsettled.remove(id);
-                    self.dirty.touch(inbound, session, id);
-                }
-                self.dirty.sessions.insert(session.to_string());
-                inbound.delivered.extend(delivered.message_ids);
-            }
             _ => return,
         }
         self.refresh(session);
@@ -409,7 +397,7 @@ impl Pending {
     }
 
     /// Whether `session` (its id text) was ever sent the message
-    /// `message_id`, whether a run fed it, it was delivered, or the
+    /// `message_id`, whether a run fed it or the
     /// session has closed since: what its stream holds, not what is owed.
     pub fn has_sent(&self, session: &str, message_id: &str) -> bool {
         self.sessions

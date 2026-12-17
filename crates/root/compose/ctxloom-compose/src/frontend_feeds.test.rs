@@ -61,13 +61,6 @@ fn test_a_claude_terminal_has_a_client_and_a_post_to_a_dead_socket_is_refused() 
     let mut launch = terminal_launch(engine_claude::NAME);
     let feeding = Feeding::of(&wiring, &answer("secret"), &mut launch).unwrap();
     assert!(launch.args.contains(&"--messaging-socket-path".to_string()));
-    assert_eq!(
-        launch
-            .env
-            .get(run_ports::RUN_CLIENT_VARIABLE)
-            .map(String::as_str),
-        Some("1")
-    );
     assert!(block_on(feeding.poster.post(&fed(1, "hi"))).is_err());
 }
 
@@ -79,7 +72,6 @@ fn test_an_engine_with_no_feed_has_no_run_client() {
     let mut launch = terminal_launch("mock");
     assert!(Feeding::of(&wiring, &answer("secret"), &mut launch).is_none());
     assert!(launch.args.is_empty());
-    assert!(!launch.env.contains_key(run_ports::RUN_CLIENT_VARIABLE));
 }
 
 /// Runs `future` to its end on a runtime of its own, as the client's task does (a post goes to a
@@ -93,7 +85,7 @@ fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
 }
 
 /// An opencode terminal run gets a client: its launch asks for port 0 and names the password only
-/// in its environment and the rendezvous its plugin writes, the run client is marked, and the feed
+/// in its environment and the rendezvous its plugin writes, and the feed
 /// posts the fed message to the server that rendezvous names, as the prompt of the session it
 /// names, with that password.
 #[test]
@@ -111,13 +103,6 @@ fn test_an_opencode_terminal_has_a_client_that_posts_where_its_plugin_says_with_
     assert_eq!(launch.args[at + 1], "0");
     let password = launch.env["OPENCODE_SERVER_PASSWORD"].clone();
     assert!(!launch.args.iter().any(|a| a.contains(&password)));
-    assert_eq!(
-        launch
-            .env
-            .get(run_ports::RUN_CLIENT_VARIABLE)
-            .map(String::as_str),
-        Some("1")
-    );
     let rendezvous = launch.env[engine_opencode::RENDEZVOUS_VARIABLE].clone();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
     let port = listener.local_addr().unwrap().port();

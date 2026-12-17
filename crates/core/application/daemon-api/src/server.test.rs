@@ -43,13 +43,6 @@ impl World {
         World::watching((None, None), Some(board))
     }
 
-    /// The kernel with `index` registered as an inline projector, as the
-    /// daemon's kernel registers it: it is folded in the call that commits a
-    /// book, before the call is answered.
-    pub(crate) fn folding(index: Option<SessionIndexes>) -> Arc<World> {
-        World::watching((index, None), None)
-    }
-
     /// The kernel with the read models given registered inline, as the daemon's
     /// is: `models` are the session index and the pending messages.
     fn watching(

@@ -165,9 +165,7 @@ fn test_no_watch_is_counted_in_memory() {
     let name = ["Session", "Watches"].concat();
     let mut held = Vec::new();
     for rel in [
-        "crates/core/application/daemon-application/src/watches.rs",
         "crates/core/application/daemon-application/src/lib.rs",
-        "crates/core/application/daemon-api/src/watch.rs",
         "crates/root/daemon/ctxloom-daemon/src/serve.rs",
     ] {
         if count(&source(rel), &name) > 0 {

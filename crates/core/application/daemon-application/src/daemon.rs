@@ -1032,7 +1032,6 @@ impl<E: Edge + 'static> Daemon<E> {
             .await
             .map_err(|e| format!("the run feed's catch-up: {e:?}"))?;
         lap.said(&mut self.say, "the run feed's catch-up");
-        self.close_stale_watches().await;
         let swept = self.sweep().await?;
         lap.said(&mut self.say, "the sweep");
         self.record_unrun_titles().await;

@@ -639,7 +639,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       # new: owner ruling 2026-12-05: the engine's hooks and its server's watch reach the next daemon, and nothing is delivered twice.
       Given an initialized ctxloom project
       And Alice's session "amber-quiet-heron" is running
-      And Alice's session "amber-quiet-heron" is idle in her terminal, the ctxloom MCP server its engine started watching it
+      And Alice's session "amber-quiet-heron" is idle in her terminal, the ctxloom MCP server its engine started
       When the daemon is killed outright, and her engine's next hook starts another
       Then "amber-quiet-heron" is watched again by the next daemon, and its run was not ended lost
       When "amber-quiet-heron" is sent the wake "adopted-token-7f3a"

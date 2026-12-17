@@ -409,46 +409,46 @@ pub(crate) fn world_of(
     World { setup, store, mem }
 }
 
-/// Each call a hook made: its hook, deliveries, budget and wake.
-pub(crate) type Asked = Arc<std::sync::Mutex<Vec<(String, Vec<String>, usize, String)>>>;
+/// Each call a hook made: its hook, whether it was a prompt's, and its budget.
+pub(crate) type Asked = Arc<std::sync::Mutex<Vec<(String, bool, usize)>>>;
 
-/// A daemon as a hook's one call reaches it (`DeliverHookContext`): the
-/// session's pending messages, unless the daemon did not answer (`None`),
-/// handed (the real daemon records them delivered first), then `owed`,
-/// joined within the budget, as the daemon joins them.
-#[derive(Default)]
+/// A daemon as a hook's one call reaches it (`DeliverHookContext`): what the
+/// session is `owed`, unless the daemon did not answer (`answers` false).
 pub(crate) struct Inbox {
-    pub(crate) pending: std::sync::Mutex<Option<Vec<crate::HookMessage>>>,
+    /// Whether the daemon answers in time.
+    pub(crate) answers: bool,
     /// What the session is owed (U13).
     pub(crate) owed: String,
-    /// Each call's hook, deliveries, budget and wake, in order.
+    /// Each call's hook, whether a prompt's, and budget, in order.
     pub(crate) asked: Asked,
+}
+
+impl Default for Inbox {
+    fn default() -> Inbox {
+        Inbox {
+            answers: true,
+            owed: String::new(),
+            asked: Asked::default(),
+        }
+    }
 }
 
 impl crate::HookContexts for Inbox {
     fn hook_context(
         &self,
         hook: &str,
-        deliveries: &[&str],
-        wake: &str,
+        prompt: bool,
         budget: usize,
     ) -> Result<crate::HookCarried, crate::Unanswered> {
-        self.asked.lock().unwrap().push((
-            hook.to_string(),
-            deliveries.iter().map(ToString::to_string).collect(),
-            budget,
-            wake.to_string(),
-        ));
-        let pending = self
-            .pending
+        self.asked
             .lock()
             .unwrap()
-            .clone()
-            .ok_or(crate::Unanswered)?;
-        let offered = crate::messages_context(&pending, deliveries, "amber-quiet-heron", budget);
-        Ok(crate::HookCarried {
-            context: crate::compose_context(&[&offered.context, &self.owed]),
-            offered: offered.ids,
-        })
+            .push((hook.to_string(), prompt, budget));
+        match self.answers {
+            true => Ok(crate::HookCarried {
+                context: self.owed.clone(),
+            }),
+            false => Err(crate::Unanswered),
+        }
     }
 }

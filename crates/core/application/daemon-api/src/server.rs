@@ -434,12 +434,6 @@ pub trait Calls: Send + Sync {
         let _ = (owed, handed);
         daemon_application::TitleHost::Skip
     }
-    /// `WatchSession` (the terminal wake): the session's signals, a stream
-    /// the edge pumps from a blocking thread.
-    fn watch_session(&self, request: v1::WatchSessionRequest) -> Answer<'_, crate::SessionTail> {
-        let _ = request;
-        Box::pin(async { Err(not_served("WatchSession")) })
-    }
     /// `WatchApprovals` (`ctxloom run`'s bell): the asks, a stream the edge
     /// pumps from a task.
     fn watch_approvals(
@@ -619,13 +613,6 @@ impl<E: Edge + 'static> Calls for Api<E> {
         Box::pin(async move {
             self.open()?;
             Api::get_session(self, request).await
-        })
-    }
-
-    fn watch_session(&self, request: v1::WatchSessionRequest) -> Answer<'_, crate::SessionTail> {
-        Box::pin(async move {
-            self.open()?;
-            Api::watch_session(self, request).await
         })
     }
 
@@ -1447,16 +1434,10 @@ pub struct Api<E> {
     /// The `container` verbs' work, run as the daemon (owner, 2026-12-03);
     /// none, they fail.
     pub(crate) containers: Option<Arc<dyn crate::containers::ContainerWork>>,
-    /// The sessions watched for the terminal wake, shared with the daemon's
-    /// loop; none, `WatchSession` fails and no session is wakeable.
-    pub(crate) watches: Option<Arc<daemon_application::WatchPace>>,
     /// Which holders are alive, shared with the daemon's loop, which ends the
     /// run of one whose stream has been gone for its lease's time; none, a
     /// watch keeps nothing alive.
     pub(crate) liveness: Option<Arc<daemon_application::Liveness>>,
-    /// What the tasks it detaches (a watch's closing write) are registered
-    /// with, so the daemon's exit waits for them before it closes the store.
-    pub(crate) holders: crate::Holders,
     /// The daemon's log, which says each older client it agreed to; none,
     /// nothing is said.
     pub(crate) log: Option<Arc<dyn DaemonLog>>,
@@ -1490,9 +1471,7 @@ impl<E: Edge + 'static> Api<E> {
             observing: None,
             write_dies_at: None,
             caches: None,
-            watches: None,
             liveness: None,
-            holders: crate::Holders::default(),
             log: None,
             me: std::sync::OnceLock::new(),
             deliveries: None,
@@ -2200,10 +2179,8 @@ impl<E: Edge + 'static> Api<E> {
                         board.session(id).map(|held| held.harp.clone())
                     });
             }
-            // The terminal wake: whether its MCP server watches it (a watch
-            // recorded open on its session), and its wake.
+            // Whether a wake reaches it: it names an engine.
             session.wakeable = board.session(&record.id).is_some_and(sessions::wakeable);
-            session.wake = crate::watch::wake_of(board.session(&record.id)).to_string();
         }
         Ok(session)
     }

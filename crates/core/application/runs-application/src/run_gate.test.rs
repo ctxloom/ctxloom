@@ -9,8 +9,8 @@ use angzarr_embedded::v1::{CommandBook, CommandPage, Cover, Uuid};
 use angzarr_embedded::Payload;
 use run_ports::{Bearer, Token, TokenSource};
 use sessions::{
-    ClearChild, CloseSession, Delivery, DisarmWake, IssueWake, LaunchChild, RequestRetitle,
-    SendMessage, SessionCommand, SessionRef, SetKept, SetSessionTitle, TargetTrust,
+    ClearChild, CloseSession, Delivery, LaunchChild, RequestRetitle, SendMessage, SessionCommand,
+    SessionRef, SetKept, SetSessionTitle, TargetTrust,
 };
 
 use crate::gate::url;
@@ -537,11 +537,9 @@ fn a_run_may_send_the_coordinator_commands_of_the_table_and_no_other() {
             "{type_url}"
         );
     }
-    // Wakes and the run's own keep-alive are not on the table (design 8.1,
+    // The run's own keep-alive is not on the table (design 8.1,
     // settled); neither is anything the user alone may send.
     let refused = [
-        url::<IssueWake>(),
-        url::<DisarmWake>(),
         url::<SetKept>(),
         url::<CloseSession>(),
         url::<runs::RequestStop>(),

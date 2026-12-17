@@ -126,7 +126,7 @@ pub(crate) fn closed(
 /// was addressed), nor for a notice of a turn that already sent the session
 /// a message; otherwise refused on a closed session, a steer from
 /// a steer, urgent or interrupt from a session that is not the owner, to a
-/// primary nobody watches, and on an engine that takes no wake (S-c). A delivery
+/// primary with no engine, and on an engine that takes no wake (S-c). A delivery
 /// the engine cannot honour exactly is recorded as the nearest less urgent kind
 /// it can ([`degraded`]), with the kind asked beside it; any delivery to a child
 /// with no incarnation open also owes the next (M2), because each starts a
@@ -156,15 +156,15 @@ pub(crate) fn message_sent(
     if send.delivery != Delivery::Wake {
         owner_may(held, send.requester.as_ref())?;
     }
-    // A primary that is not wakeable (no watch of it open, its engine none a
-    // runner hosts): nothing starts a turn on it, so no delivery reaches it. A daemon's notice is recorded all the same, as
-    // pending with no wake and no run owed: the primary's prompt hook
-    // delivers it at its next turn.
-    let unwatched_primary = held.owner.is_none() && !wakeable(held);
-    if unwatched_primary && send.record_unwakeable && send.delivery == Delivery::Wake {
+    // A primary that is not wakeable (it names no engine): nothing starts a
+    // turn on it, so no delivery reaches it. A daemon's notice is recorded all
+    // the same, as pending with no run owed: the first run it is handed to
+    // carries it.
+    let unwakeable_primary = held.owner.is_none() && !wakeable(held);
+    if unwakeable_primary && send.record_unwakeable && send.delivery == Delivery::Wake {
         return Ok(Some((sent(held, send, send.delivery), None)));
     }
-    if unwatched_primary {
+    if unwakeable_primary {
         return Err(SessionRejection::NotWakeable {
             harp: held.harp.clone(),
         });

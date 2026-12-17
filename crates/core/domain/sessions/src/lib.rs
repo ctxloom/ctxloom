@@ -170,8 +170,6 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         SessionEvent::RetitleRequested(requested) => state.retitle = requested.id.clone(),
         // The owed context's records: no state of the session of their own.
         SessionEvent::ContentOwed(_) | SessionEvent::ContextRedelivered(_) => {}
-        // The watches of the session, and so whether a wake is offered it.
-        SessionEvent::WatchOpened(_) | SessionEvent::WatchClosed(_) => wake::apply(state, event),
         SessionEvent::SessionRemovalIntended(_) | SessionEvent::RemovalStepDone(_) => {
             removal::apply(state, event)
         }
@@ -210,13 +208,8 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         | SessionEvent::OutboxNoticeSaid(_) => {
             outbox::apply(state, event, recorded_at);
         }
-        // The terminal wake's journal, and the messages still pending, so a
-        // delivery records each once (the lean hook RPC).
-        SessionEvent::WakeIssued(_)
-        | SessionEvent::WakeDisarmed(_)
-        | SessionEvent::WakeRedeemed(_)
-        | SessionEvent::MessageSent(_)
-        | SessionEvent::MessagesDelivered(_)
+        // The messages still pending, so a delivery records each once.
+        SessionEvent::MessageSent(_)
         // A refused turn leaves its message pending, and owed a run again; a
         // hand-over to a run clears what it hands.
         | SessionEvent::TurnRefused(_)
@@ -565,41 +558,6 @@ pub(crate) fn session_cover(session: &str) -> Result<angzarr_embedded::v1::Cover
         root: Some(angzarr_embedded::v1::Uuid::from_bytes(*id.as_bytes())),
         edition: None,
     })
-}
-
-/// The fact that `watcher` opened a watch of `session`
-/// (`watch:<session>:<watcher>:open`: one watcher's watch is one).
-pub fn watch_opened_book(
-    session: &str,
-    watcher: &str,
-) -> Result<angzarr_embedded::v1::ReferenceBook, IdInvalid> {
-    let fact = RecordWatchOpened {
-        watcher: watcher.to_string(),
-    };
-    Ok(fact_book(
-        session_cover(session)?,
-        &fact,
-        &format!("watch:{session}:{watcher}:open"),
-    ))
-}
-
-/// The fact that `watcher`'s watch of `session` ended, for `cause` (the log's
-/// word: `ended`, `dropped`, `daemon-start`), keyed
-/// `watch:<session>:<watcher>:close`.
-pub fn watch_closed_book(
-    session: &str,
-    watcher: &str,
-    cause: &str,
-) -> Result<angzarr_embedded::v1::ReferenceBook, IdInvalid> {
-    let fact = RecordWatchClosed {
-        watcher: watcher.to_string(),
-        cause: cause.to_string(),
-    };
-    Ok(fact_book(
-        session_cover(session)?,
-        &fact,
-        &format!("watch:{session}:{watcher}:close"),
-    ))
 }
 
 /// The book that records `bind` on the session stream `cover` names: a Fact

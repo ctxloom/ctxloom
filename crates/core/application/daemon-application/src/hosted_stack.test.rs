@@ -76,11 +76,7 @@ fn reached() -> Vec<(&'static str, usize)> {
         ),
         (
             "a_child_past_its_rehost_budget_stays_ended_and_its_owner_is_told",
-            deepest(|| past_the_rehost_budget(true)),
-        ),
-        (
-            "a_child_past_its_rehost_budget_tells_an_owner_nobody_watches",
-            deepest(|| past_the_rehost_budget(false)),
+            deepest(past_the_rehost_budget),
         ),
     ]
 }

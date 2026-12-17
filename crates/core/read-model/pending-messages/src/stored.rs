@@ -1,9 +1,8 @@
 //! The pending messages' rows: what each session was sent and what has settled it, kept in the
 //! model's own projection so a start restores it instead of refolding every session and run.
 //!
-//! Three collections. `sessions` holds a document per session (closed or open, and the ids a
-//! delivery named before the message arrived). `messages` holds a row per message sent, in the
-//! order sent, with whether it was delivered and whether it is still unsettled: the rows a turn
+//! Three collections. `sessions` holds a document per session (closed or open). `messages` holds
+//! a row per message sent, in the order sent, with whether it is still unsettled: the rows a turn
 //! prep reads. `runs` holds what each run stream recorded fed. The bodies are JSON of the types
 //! below, derived data under a schema number: a change of them bumps [`SCHEMA`] and the
 //! projection is cleared and refolded, never upcast.
@@ -18,7 +17,7 @@ use sessions::{Delivery, SenderTurn, SessionRef};
 
 use crate::{Carried, Inbound, PendingMessage};
 
-pub(crate) const SCHEMA: u32 = 1;
+pub(crate) const SCHEMA: u32 = 2;
 
 pub(crate) const SESSIONS: Collection = Collection {
     name: "sessions",
@@ -60,8 +59,6 @@ pub(crate) const SHAPE: Shape = Shape {
 #[derive(Serialize, Deserialize)]
 struct StoredSession {
     closed: bool,
-    /// Ids a delivery named that no message of the session has arrived for.
-    early_delivered: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -72,7 +69,6 @@ struct StoredMessage {
     sender: Option<(String, String)>,
     in_reply_to: Option<String>,
     sender_turn: Option<(u32, u64)>,
-    delivered: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -108,11 +104,6 @@ pub(crate) fn session_ops(session: &str, inbound: &Inbound) -> Op {
         index: vec![text(session)],
         body: body(&StoredSession {
             closed: inbound.closed,
-            early_delivered: inbound
-                .delivered
-                .difference(&inbound.sent_ids)
-                .cloned()
-                .collect(),
         }),
     })
 }
@@ -140,7 +131,6 @@ pub(crate) fn message_op(session: &str, at: usize, inbound: &Inbound) -> Option<
                 .sender_turn
                 .as_ref()
                 .map(|turn| (turn.incarnation, turn.turn)),
-            delivered: inbound.delivered.contains(&message.message_id),
         }),
     }))
 }
@@ -181,25 +171,22 @@ pub(crate) fn run_op(root: &[u8], run: Option<&Carried>) -> Op {
     }
 }
 
-fn message_of(stored: StoredMessage) -> Result<(PendingMessage, bool), ProjectionError> {
+fn message_of(stored: StoredMessage) -> Result<PendingMessage, ProjectionError> {
     let delivery =
         Delivery::try_from(stored.delivery).map_err(|e| corrupt(format!("delivery: {e}")))?;
-    Ok((
-        PendingMessage {
-            message_id: stored.message_id,
-            delivery,
-            text: stored.text,
-            sender: stored.sender.map(|(project_id, session)| SessionRef {
-                project_id,
-                session,
-            }),
-            in_reply_to: stored.in_reply_to,
-            sender_turn: stored
-                .sender_turn
-                .map(|(incarnation, turn)| SenderTurn { incarnation, turn }),
-        },
-        stored.delivered,
-    ))
+    Ok(PendingMessage {
+        message_id: stored.message_id,
+        delivery,
+        text: stored.text,
+        sender: stored.sender.map(|(project_id, session)| SessionRef {
+            project_id,
+            session,
+        }),
+        in_reply_to: stored.in_reply_to,
+        sender_turn: stored
+            .sender_turn
+            .map(|(incarnation, turn)| SenderTurn { incarnation, turn }),
+    })
 }
 
 /// A session's message rows as the messages they hold, in the order sent.
@@ -207,7 +194,7 @@ pub(crate) fn messages_of(rows: Vec<Doc>) -> Result<Vec<PendingMessage>, Project
     rows.into_iter()
         .map(|row| {
             let stored: StoredMessage = serde_json::from_slice(&row.body).map_err(corrupt)?;
-            message_of(stored).map(|(message, _)| message)
+            message_of(stored)
         })
         .collect()
 }
@@ -228,7 +215,6 @@ pub(crate) fn restore(docs: Vec<Doc>) -> Result<Restored, ProjectionError> {
         let stored: StoredSession = serde_json::from_slice(&doc.body).map_err(corrupt)?;
         let inbound = sessions.entry(doc.key.clone()).or_default();
         inbound.closed = stored.closed;
-        inbound.delivered.extend(stored.early_delivered);
     }
     let mut messages: Vec<(&Doc, StoredMessage)> = Vec::new();
     for doc in docs.iter().filter(|doc| doc.collection == "messages") {
@@ -241,7 +227,7 @@ pub(crate) fn restore(docs: Vec<Doc>) -> Result<Restored, ProjectionError> {
             return Err(corrupt("a message row without its session"));
         };
         let unsettled = matches!(doc.index.get(2), Some(Cell::Integer(1)));
-        let (message, delivered) = message_of(stored)?;
+        let message = message_of(stored)?;
         let inbound = sessions.entry(session.clone()).or_default();
         let id = message.message_id.clone();
         inbound
@@ -250,9 +236,6 @@ pub(crate) fn restore(docs: Vec<Doc>) -> Result<Restored, ProjectionError> {
             .or_default()
             .push(inbound.sent.len());
         inbound.sent_ids.insert(id.clone());
-        if delivered {
-            inbound.delivered.insert(id.clone());
-        }
         if unsettled {
             inbound.unsettled.insert(id);
         }

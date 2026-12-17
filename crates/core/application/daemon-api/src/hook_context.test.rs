@@ -83,20 +83,6 @@ fn name() -> String {
     format!("projects/calm-quiet-heron/sessions/{HARP}")
 }
 
-/// A watch of the session opened: it can be woken.
-async fn watch(f: &Fixture) {
-    f.world
-        .record(
-            sessions::watch_opened_book(
-                &sessions::SessionName::parse(&name()).unwrap().uid(),
-                "mcp:1",
-            )
-            .unwrap(),
-        )
-        .await
-        .unwrap();
-}
-
 /// `text` sent to the session as the wake `id`.
 async fn send(f: &Fixture, id: &str, text: &str) {
     let root = sessions::SessionName::parse(&name()).unwrap().root();
@@ -123,21 +109,18 @@ async fn send(f: &Fixture, id: &str, text: &str) {
 async fn holding_one() -> Fixture {
     let f = fixture(vec![]);
     f.mint(HARP).await;
-    watch(&f).await;
     send(&f, "m1", "the first words").await;
     f.catch_up().await;
     f.catch_up_pending().await;
     f
 }
 
-/// A prompt's hook: its informs and wakes, the prompt the wake `nonce`
-/// (empty: a human's).
-fn at_a_prompt(nonce: &str) -> v1::DeliverHookContextRequest {
+/// A prompt's hook.
+fn at_a_prompt() -> v1::DeliverHookContextRequest {
     v1::DeliverHookContextRequest {
         name: name(),
         carried_by: "UserPromptSubmit".to_string(),
-        deliveries: vec!["wake".to_string()],
-        wake_nonce: nonce.to_string(),
+        prompt: true,
         ..v1::DeliverHookContextRequest::default()
     }
 }
@@ -146,13 +129,11 @@ fn at_a_prompt(nonce: &str) -> v1::DeliverHookContextRequest {
 #[tokio::test]
 async fn test_a_prompts_hook_carries_no_message_and_leaves_it_pending() {
     let f = holding_one().await;
-    let answered = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    let answered = f.api.deliver_hook_context(at_a_prompt()).await.unwrap();
     assert!(
         !answered.context.contains("the first words"),
         "{answered:?}"
     );
-    assert!(answered.delivered.is_empty(), "{answered:?}");
-    assert!(answered.offered.is_empty(), "{answered:?}");
     f.catch_up().await;
     f.catch_up_pending().await;
     let uid = sessions::SessionName::parse(&name()).unwrap().uid();
@@ -171,8 +152,7 @@ async fn test_a_prompts_hook_carries_no_message_and_leaves_it_pending() {
 async fn test_a_session_the_index_does_not_hold_is_refused_without_a_round() {
     let f = fixture(vec![]);
     f.mint(HARP).await;
-    watch(&f).await;
-    let refused = f.api.deliver_hook_context(at_a_prompt("")).await;
+    let refused = f.api.deliver_hook_context(at_a_prompt()).await;
     assert!(
         matches!(refused, Err(crate::ApiError::Refused(_))),
         "{refused:?}"
@@ -210,7 +190,7 @@ fn clear_line() -> String {
     setup_application::outbox_clear_line(2, 1, 0)
 }
 
-/// A tool call's hook: delivers no message.
+/// A tool call's hook: no prompt's.
 fn at_a_tool() -> v1::DeliverHookContextRequest {
     v1::DeliverHookContextRequest {
         name: name(),
@@ -220,7 +200,7 @@ fn at_a_tool() -> v1::DeliverHookContextRequest {
 }
 
 /// Q-N6: the agent learns its outbox is clear ONCE, at its next prompt,
-/// through the hook context. A hook that carries no message (a tool call's)
+/// through the hook context. A tool call's hook
 /// does not say it, and a prompt after it still does.
 #[tokio::test]
 async fn test_a_clear_outbox_is_said_to_the_agent_once_at_its_next_prompt() {
@@ -229,11 +209,10 @@ async fn test_a_clear_outbox_is_said_to_the_agent_once_at_its_next_prompt() {
     flushed(&f, 0).await;
     let tool = f.api.deliver_hook_context(at_a_tool()).await.unwrap();
     assert!(tool.context.is_empty(), "{tool:?}");
-    let first = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    let first = f.api.deliver_hook_context(at_a_prompt()).await.unwrap();
     assert_eq!(first.context, clear_line());
-    assert!(first.offered.is_empty(), "no message offered, no wake");
     f.catch_up().await;
-    let second = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    let second = f.api.deliver_hook_context(at_a_prompt()).await.unwrap();
     assert!(second.context.is_empty(), "said once: {second:?}");
 }
 
@@ -244,7 +223,7 @@ async fn test_a_queued_outbox_says_nothing_to_the_agent() {
     let f = fixture(vec![]);
     f.mint(HARP).await;
     flushed(&f, 3).await;
-    let said = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    let said = f.api.deliver_hook_context(at_a_prompt()).await.unwrap();
     assert!(said.context.is_empty(), "{said:?}");
 }
 
@@ -256,16 +235,13 @@ async fn test_a_restart_replaying_the_stream_does_not_say_the_clear_again() {
     let f = fixture(vec![]);
     f.mint(HARP).await;
     flushed(&f, 0).await;
-    let first = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    let first = f.api.deliver_hook_context(at_a_prompt()).await.unwrap();
     assert_eq!(first.context, clear_line());
     let restarted = f
         .restarted()
         .await
         .delivering(Arc::new(Engines(Arc::new(Printing))));
-    let replayed = restarted
-        .deliver_hook_context(at_a_prompt(""))
-        .await
-        .unwrap();
+    let replayed = restarted.deliver_hook_context(at_a_prompt()).await.unwrap();
     assert!(
         replayed.context.is_empty(),
         "a replay feeds the LLM nothing: {replayed:?}"
@@ -280,9 +256,9 @@ async fn test_a_stale_projection_cannot_hand_the_clear_line_twice() {
     let f = fixture(vec![]);
     f.mint(HARP).await;
     flushed(&f, 0).await;
-    let first = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    let first = f.api.deliver_hook_context(at_a_prompt()).await.unwrap();
     assert_eq!(first.context, clear_line());
-    let stale = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    let stale = f.api.deliver_hook_context(at_a_prompt()).await.unwrap();
     assert!(stale.context.is_empty(), "{stale:?}");
 }
 
@@ -296,10 +272,10 @@ async fn test_a_budget_with_no_room_leaves_the_clear_line_unsaid_and_unrecorded(
     flushed(&f, 0).await;
     let squeezed = v1::DeliverHookContextRequest {
         budget: 5,
-        ..at_a_prompt("")
+        ..at_a_prompt()
     };
     let none = f.api.deliver_hook_context(squeezed).await.unwrap();
     assert!(none.context.is_empty(), "{none:?}");
-    let later = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    let later = f.api.deliver_hook_context(at_a_prompt()).await.unwrap();
     assert_eq!(later.context, clear_line(), "still to be said");
 }

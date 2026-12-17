@@ -60,7 +60,7 @@ pub use runner::{
 /// How many of a watched run's events wait for its caller to read them.
 const WATCH_BUFFER: usize = 16;
 
-/// How many watch streams (`WatchRun`, `WatchLibrary`, `WatchSession`,
+/// How many watch streams (`WatchRun`, `WatchLibrary`,
 /// `WatchApprovals`, `WatchTop`) one principal may hold open at once. Each costs a task and a
 /// buffer for as long as it is held, so a caller that opens them without
 /// ending any is refused, not served until the daemon is out of memory. Sixty
@@ -1221,42 +1221,6 @@ impl Ctxloom for Served {
                     if tell.send(Ok(change)).await.is_err() {
                         return;
                     }
-                }
-            }
-        });
-        Ok(Response::new(Box::pin(ReceiverStream::new(heard))))
-    }
-
-    /// The session's signals (the terminal wake), awaited on a task of its
-    /// own (no thread parked): the first at once, then each change, and the
-    /// same signal again each keepalive, so a client that is gone is noticed
-    /// when the next send cannot be made.
-    async fn watch_session(
-        &self,
-        request: Request<v1::WatchSessionRequest>,
-    ) -> Result<Response<BoxStream<v1::SessionSignal>>, Status> {
-        let place = self.watch_place()?;
-        let mut tail = self
-            .answer(request, |calls, message| async move {
-                calls.watch_session(message).await
-            })
-            .await?
-            .into_inner();
-        let (tell, heard) = tokio::sync::mpsc::channel(WATCH_BUFFER);
-        pump(&self.holders, place, async move {
-            loop {
-                let keepalive = tail.keepalive();
-                let signal = tokio::select! {
-                    changed = tokio::time::timeout(keepalive, tail.next_change()) => {
-                        match changed {
-                            Ok(signal) => signal,
-                            Err(_) => tail.current().await,
-                        }
-                    }
-                    () = tell.closed() => return,
-                };
-                if tell.send(Ok(signal)).await.is_err() {
-                    return;
                 }
             }
         });

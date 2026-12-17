@@ -19,9 +19,8 @@ use angzarr_embedded::{Answer, Handled, Kernel, OnRetryable, Payload, Registry, 
 use coded_diagnostic::{Arg, Diagnostic};
 
 use crate::{
-    BindEngineSession, EngineSessionBound, KeptChanged, MintSession, Origin, Rotation,
-    SessionAggregate, SessionCommand, SessionEvent, SessionRejection, SessionState, SetKept,
-    SESSION_DOMAIN,
+    BindEngineSession, EngineSessionBound, KeptChanged, MintSession, Origin, SessionAggregate,
+    SessionCommand, SessionEvent, SessionRejection, SessionState, SetKept, SESSION_DOMAIN,
 };
 
 pub(crate) const HARP: &str = "amber-swift-owl";
@@ -286,14 +285,6 @@ fn bind(native_id: &str, transcript_path: &str) -> BindEngineSession {
         native_id: native_id.to_string(),
         transcript_path: transcript_path.to_string(),
         engine_version: None,
-    }
-}
-
-fn rotation(native_id: &str, transcript_path: &str, rotated_at: Timestamp) -> Rotation {
-    Rotation {
-        native_id: native_id.to_string(),
-        transcript_path: transcript_path.to_string(),
-        rotated_at: Some(rotated_at),
     }
 }
 

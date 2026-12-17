@@ -2,7 +2,7 @@
 # NOT ported: nothing; new (P5, owner rulings 2026-11-25 "Liveness: LEASES, in P5", pattern 3 of the messages-only design).
 
 @doc
-Feature: leases — a runner holds its run by recorded facts, its stop and notices are commands it follows, and a watch is a recorded fact
+Feature: leases — a runner holds its run by recorded facts, and its stop and notices are commands it follows
 
   LIVENESS AND CONTROL ARE FACTS (the messages-only design, pattern 3). A run
   is held by a LEASE: its holder (the launcher that owes it a runner, then
@@ -15,8 +15,7 @@ Feature: leases — a runner holds its run by recorded facts, its stop and notic
   (`LeaseGraced`), so a holder that was alive while no daemon served can
   renew to the new one. A frontend is stopped and told by commands on its
   run's stream (`StopRequested`, `HolderNotified`), never by a `<pid>.stop`
-  or `<pid>.notice` file; a session is WAKEABLE while a watch of it is
-  recorded open (`WatchOpened`, `WatchClosed` on the session's stream).
+  or `<pid>.notice` file.
 
   The scenarios read the record (`ctxloom test record`, every stream of the
   one store). `CTXLOOM_TEST_LEASE_SECONDS` (test-support) is the lease's time
@@ -78,46 +77,15 @@ Feature: leases — a runner holds its run by recorded facts, its stop and notic
       And the session's human was told at once "ctxloom is shutting down: this session will be stopped in 2s; finish and exit"
       And the session's run records the holder told, then the stop requested, in that order
 
-  Rule: A watch of a session is a recorded fact, whatever the session's engine
+  Rule: A session with an engine is wakeable
 
-    # The server that opens the watch is given claude's socket, the only wake an engine
-    # exports today: the watch's recording does not depend on the session's engine.
-    Scenario: A server's watch is a recorded fact, and the session is wakeable
-      # new: P5 (replaces `SessionWatches`: the daemon's in-memory count of open `WatchSession` calls).
-      Given an initialized ctxloom project
-      And Alice's opencode session "amber-quiet-heron" is running
-      And Alice's session "amber-quiet-heron" is idle in her terminal, the ctxloom MCP server its engine started watching it
-      Then the session's stream records a watch opened
-      And "amber-quiet-heron" is wakeable
-
-    Scenario: A watch that ends is recorded closed
-      # new: P5 (replaces `SessionWatches`).
-      Given an initialized ctxloom project
-      And Alice's opencode session "amber-quiet-heron" is running
-      And Alice's session "amber-quiet-heron" is idle in her terminal, the ctxloom MCP server its engine started watching it
-      When her engine ends and its server's input closes
-      Then the session's stream records that watch closed
-
-  Rule: A session with an engine is wakeable with no watch
-
-    Scenario Outline: A primary is wakeable before any watch of it is recorded
-      # new: a run client feeds a terminal, so acceptance does not wait on a watch.
+    Scenario Outline: A primary is wakeable
+      # new: a run client feeds a terminal, so acceptance does not wait on a client attaching.
       Given an initialized ctxloom project
       And Alice's <session> "amber-quiet-heron" is running
       Then "amber-quiet-heron" is wakeable
-      And the session's stream records no watch opened
 
       Examples:
         | session          |
         | session          |
         | opencode session |
-
-  Rule: A daemon that starts closes the watches the daemon before it left open
-
-    Scenario: A daemon that starts closes the watches the daemon before it left open
-      # new: P5 (a watch's stream dies with its daemon; the recorded fact must not outlive it).
-      Given an initialized ctxloom project
-      And Alice's opencode session "amber-quiet-heron" is running
-      And Alice's session "amber-quiet-heron" is idle in her terminal, the ctxloom MCP server its engine started watching it
-      When the daemon is killed and the next command starts another
-      Then the session's stream records that watch closed by the daemon's start

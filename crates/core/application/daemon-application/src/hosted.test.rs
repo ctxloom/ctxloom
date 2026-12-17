@@ -839,11 +839,6 @@ impl World {
             },
         )
         .await;
-        // A primary is told of its children only while someone watches it.
-        self.edge
-            .record(sessions::watch_opened_book(session, "test-watcher").unwrap())
-            .await
-            .unwrap();
     }
 
     /// A child of the owner, hosted.
@@ -2453,18 +2448,10 @@ async fn a_clear_already_handed_gives_no_token_and_reaches_no_engine() {
 /// re-hosted again: it stays ended, and its owner is told it ended.
 #[tokio::test]
 async fn a_child_past_its_rehost_budget_stays_ended_and_its_owner_is_told() {
-    past_the_rehost_budget(true).await;
+    past_the_rehost_budget().await;
 }
 
-/// The notice is the daemon's own: an owner nobody watches at that instant
-/// (its watcher reopens a moment after the daemon starts) is still told, the
-/// notice recorded without a wake for its next prompt to deliver.
-#[tokio::test]
-async fn a_child_past_its_rehost_budget_tells_an_owner_nobody_watches() {
-    past_the_rehost_budget(false).await;
-}
-
-pub(crate) async fn past_the_rehost_budget(owner_watched: bool) {
+pub(crate) async fn past_the_rehost_budget() {
     let mut world = killed_with_a_bound_child().await;
     let facts = runs_application::Facts::new(Arc::clone(&world.edge));
     for n in 1..=60 {
@@ -2489,15 +2476,6 @@ pub(crate) async fn past_the_rehost_budget(owner_watched: bool) {
         .start_up(&world.edge.store, world.edge.catalog())
         .await
         .unwrap();
-    // A daemon's start closes the watches the last one held; the owner's
-    // is opened again, as its client's would be.
-    if owner_watched {
-        world
-            .edge
-            .record(sessions::watch_opened_book(OWNER, "test-watcher-after-start").unwrap())
-            .await
-            .unwrap();
-    }
     for _ in 0..3 {
         world.tick().await;
     }

@@ -211,36 +211,6 @@ impl SessionAggregate {
             None => emit,
         })
     }
-    /// Issue the terminal wake (one outstanding at a time).
-    fn decide_issue_wake(
-        &self,
-        cmd: IssueWake,
-        ctx: &Context,
-    ) -> Result<WakeIssued, Failed<IssueWakeRefuses>> {
-        let _ = ctx;
-        wake::wake_issued(&self.session, &cmd).map_err(|rejection| {
-            refuse!(
-                SessionRejection,
-                rejection,
-                [NoSession => NoSession, SessionClosed{harp} => SessionIsClosed, WakeOutstanding{nonce} => WakeOutstanding]
-            )
-        })
-    }
-    /// Disarm the outstanding wake; nothing for any other.
-    fn decide_disarm_wake(
-        &self,
-        cmd: DisarmWake,
-        ctx: &Context,
-    ) -> Result<Option<WakeDisarmed>, Failed<NoSession>> {
-        let _ = ctx;
-        wake::wake_disarmed(&self.session, &cmd).map_err(|rejection| {
-            refuse!(
-                SessionRejection,
-                rejection,
-                [NoSession => NoSession]
-            )
-        })
-    }
     /// Remove the session (O2): judged on its evidence, then intended under
     /// the request id, its steps listed ([`crate::RemovalStep`]).
     fn decide_remove_session(
@@ -505,24 +475,6 @@ impl SessionAggregate {
             files: fact.files,
         }))
     }
-    /// A watch of the session was opened.
-    fn decide_record_watch_opened(
-        &self,
-        fact: RecordWatchOpened,
-        ctx: &Context,
-    ) -> Result<Option<WatchOpened>, Bug> {
-        let _ = ctx;
-        record(wake::watch_opened(&self.session, &fact))
-    }
-    /// A watch of the session ended.
-    fn decide_record_watch_closed(
-        &self,
-        fact: RecordWatchClosed,
-        ctx: &Context,
-    ) -> Result<Option<WatchClosed>, Bug> {
-        let _ = ctx;
-        record(wake::watch_closed(&self.session, &fact))
-    }
     /// A run refused the turn a pending message was queued as.
     fn decide_record_turn_refused(
         &self,
@@ -751,23 +703,6 @@ impl crate::domain::Session for SessionAggregate {
         self.decide_send_message(cmd.clone(), ctx)
     }
 
-    fn issue_wake(
-        &self,
-        cmd: &IssueWake,
-        ctx: &Context,
-    ) -> Result<IssueWakeEmits<Self>, Failed<IssueWakeRefuses>> {
-        self.decide_issue_wake(cmd.clone(), ctx).map(Into::into)
-    }
-
-    fn disarm_wake(
-        &self,
-        cmd: &DisarmWake,
-        ctx: &Context,
-    ) -> Result<DisarmWakeEmits<Self>, Failed<NoSession>> {
-        self.decide_disarm_wake(cmd.clone(), ctx)
-            .map(|event| event.map_or_else(DisarmWakeEmits::none, Into::into))
-    }
-
     fn remove_session(
         &self,
         cmd: &RemoveSession,
@@ -933,24 +868,6 @@ impl crate::domain::Session for SessionAggregate {
             .map(|event| event.map_or_else(RecordContextRedeliveredEmits::none, Into::into))
     }
 
-    fn record_watch_opened(
-        &self,
-        fact: &RecordWatchOpened,
-        ctx: &Context,
-    ) -> Result<RecordWatchOpenedEmits, Bug> {
-        self.decide_record_watch_opened(fact.clone(), ctx)
-            .map(|event| event.map_or_else(RecordWatchOpenedEmits::none, Into::into))
-    }
-
-    fn record_watch_closed(
-        &self,
-        fact: &RecordWatchClosed,
-        ctx: &Context,
-    ) -> Result<RecordWatchClosedEmits, Bug> {
-        self.decide_record_watch_closed(fact.clone(), ctx)
-            .map(|event| event.map_or_else(RecordWatchClosedEmits::none, Into::into))
-    }
-
     fn record_turn_refused(
         &self,
         fact: &RecordTurnRefused,
@@ -1007,14 +924,6 @@ impl crate::domain::Session for SessionAggregate {
     }
 
     fn apply_pending_handed(state: &mut Self, event: &PendingHanded, page: &PageContext<'_>) {
-        fold(&mut state.session, event.clone().into(), page);
-    }
-
-    fn apply_watch_opened(state: &mut Self, event: &WatchOpened, page: &PageContext<'_>) {
-        fold(&mut state.session, event.clone().into(), page);
-    }
-
-    fn apply_watch_closed(state: &mut Self, event: &WatchClosed, page: &PageContext<'_>) {
         fold(&mut state.session, event.clone().into(), page);
     }
 
@@ -1116,26 +1025,6 @@ impl crate::domain::Session for SessionAggregate {
     }
 
     fn apply_clear_handed(state: &mut Self, event: &ClearHanded, page: &PageContext<'_>) {
-        fold(&mut state.session, event.clone().into(), page);
-    }
-
-    fn apply_wake_issued(state: &mut Self, event: &WakeIssued, page: &PageContext<'_>) {
-        fold(&mut state.session, event.clone().into(), page);
-    }
-
-    fn apply_wake_disarmed(state: &mut Self, event: &WakeDisarmed, page: &PageContext<'_>) {
-        fold(&mut state.session, event.clone().into(), page);
-    }
-
-    fn apply_wake_redeemed(state: &mut Self, event: &WakeRedeemed, page: &PageContext<'_>) {
-        fold(&mut state.session, event.clone().into(), page);
-    }
-
-    fn apply_messages_delivered(
-        state: &mut Self,
-        event: &MessagesDelivered,
-        page: &PageContext<'_>,
-    ) {
         fold(&mut state.session, event.clone().into(), page);
     }
 

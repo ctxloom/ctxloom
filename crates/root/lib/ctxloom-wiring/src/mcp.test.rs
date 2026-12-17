@@ -1,44 +1,5 @@
 //! `mcp serve` composed.
 
-/// A wake's nonce is of the shape its line is read back by, so a wake posted with it is known as a
-/// wake by the prompt's hook, and each wake gets a fresh one.
-#[test]
-fn a_wakes_nonce_reads_back_from_its_line_and_each_is_fresh() {
-    let nonce = super::nonce();
-    assert_eq!(
-        run_ports::wake_nonce(&run_ports::wake_line(&nonce)),
-        Some(nonce.as_str())
-    );
-    assert_ne!(super::nonce(), nonce);
-}
-
-/// What a claude terminal exported to its MCP server: where its messaging socket is.
-fn claude_exported(name: &str) -> Option<String> {
-    (name == engine_claude::SOCKET_VARIABLE).then(|| "/tmp/claude.sock".to_string())
-}
-
-/// A claude terminal with no run client (one started without `ctxloom run`'s client, so nothing
-/// else feeds it) is still woken: its MCP server posts the wake on the socket claude exported.
-#[test]
-fn a_claude_terminal_with_no_run_client_is_woken_by_its_mcp_server() {
-    assert!(super::terminal_poster(true, &claude_exported, false, test_fs()).is_some());
-}
-
-/// A claude terminal whose run has a client is fed by it alone: its MCP server posts no wake of its
-/// own, or each message would start two turns.
-#[test]
-fn a_claude_terminal_with_a_run_client_is_woken_by_the_client_alone() {
-    assert!(super::terminal_poster(true, &claude_exported, true, test_fs()).is_none());
-}
-
-/// A hosted child's deliveries are the daemon's, and a terminal that exported no socket has nothing
-/// to post on: neither is given a poster.
-#[test]
-fn a_hosted_child_or_a_terminal_with_no_socket_posts_no_wake() {
-    assert!(super::terminal_poster(false, &claude_exported, false, test_fs()).is_none());
-    assert!(super::terminal_poster(true, &|_| None, false, test_fs()).is_none());
-}
-
 /// The argument the engine's hosted entry carries parses in the MCP server and means it posts no
 /// wakes.
 #[test]
@@ -264,9 +225,4 @@ fn the_limit_the_daemon_tells_is_read_and_a_bad_one_grants_none() {
     assert_eq!(super::delegation_limit_of(Some("3")), Some(3));
     assert_eq!(super::delegation_limit_of(Some(" 0 ")), Some(0));
     assert_eq!(super::delegation_limit_of(Some("many")), Some(0));
-}
-
-/// A filesystem the opencode wake reads its rendezvous through.
-fn test_fs() -> std::sync::Arc<dyn file_system::Fs> {
-    std::sync::Arc::new(file_system::Rooted::temp().unwrap())
 }

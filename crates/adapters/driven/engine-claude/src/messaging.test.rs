@@ -66,7 +66,7 @@ fn a_post_to_no_listener_fails_saying_where() {
     .unwrap();
     let failed = wake
         .post_wake(
-            Recorded::applied(Gate::WakeIssued, true).expect("a recorded wake"),
+            Recorded::applied(Gate::TurnQueued, true).expect("a recorded wake"),
             LINE,
         )
         .unwrap_err();
@@ -75,38 +75,6 @@ fn a_post_to_no_listener_fails_saying_where() {
         "{failed}"
     );
     assert!(!failed.contains("secret-token-value"), "{failed}");
-}
-
-/// The terminal wake port binds exactly where claude exported its socket and nowhere else.
-#[test]
-fn the_terminal_wake_port_binds_where_claude_exported_its_socket() {
-    use run_ports::TerminalWake as _;
-    assert!(TerminalWake.bind(&exported(&[])).is_none());
-    assert!(TerminalWake
-        .bind(&exported(&[(SOCKET_VARIABLE, "/tmp/cc-socks/1.sock")]))
-        .is_some());
-}
-
-/// What the terminal wake port binds posts to claude's socket and reports where it failed when none listens.
-#[test]
-fn the_terminal_wake_port_posts_on_claudes_socket() {
-    use run_ports::TerminalWake as _;
-    let wake = TerminalWake
-        .bind(&exported(&[(
-            SOCKET_VARIABLE,
-            "/nonexistent/ctxloom-wake-test.sock",
-        )]))
-        .unwrap();
-    let failed = wake
-        .post_wake(
-            Recorded::applied(Gate::WakeIssued, true).expect("a recorded wake"),
-            LINE,
-        )
-        .unwrap_err();
-    assert!(
-        failed.contains("/nonexistent/ctxloom-wake-test.sock"),
-        "{failed}"
-    );
 }
 
 fn terminal_launch(engine: &str) -> run_ports::Launch {

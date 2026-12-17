@@ -101,17 +101,15 @@ message SendMessage {
   string text = 3;
   // The requester, a plain address (absent, the user).
   optional ctxloom.type.v1.SessionRef requester = 4;
-  // The session's engine and watches decide what it takes; the command
-  // carries no capability evidence.
+  // The session's engine decides what it takes; the command carries no
+  // capability evidence.
   reserved 5;
   // The id of the message this one answers, when it is an answer: a question
   // is a send, its answer a send back naming it (additive).
   optional string in_reply_to = 6;
   // Set by the daemon's own notices alone (no request carries it): a wake to
-  // a primary no watch of which is open is still recorded, as pending with
-  // no wake issued and no run owed, for the session's prompt hook to deliver
-  // at its next turn. Every other send to such a primary is refused
-  // `SessionNotWakeable`.
+  // a primary with no engine is still recorded, as pending with no run owed.
+  // Every other send to such a primary is refused `SessionNotWakeable`.
   bool record_unwakeable = 7;
   // The turn the requester was in when it sent this, stamped by the daemon
   // from the sender's run (no client sets it). Absent: unknown, and a policy
@@ -288,42 +286,6 @@ message RecordChildAdmission {
   uint32 depth = 4;
 }
 
-// The terminal wake (owner ruling 2026-11-18): a primary terminal
-// session's ctxloom MCP server is about to post a wake on its engine's
-// messaging socket. One wake is outstanding at a time: refused
-// `WakeOutstanding` while another is. Keyed `wake:<session>:<nonce>`. A
-// wake is a nudge, never the message: what it wakes the session for is its
-// pending messages, which its next prompt's hook delivers.
-message IssueWake {
-  option (io.angzarr.v1.command) = {
-    component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.WakeIssued"]
-    refuses: "ctxloom.sessions.v1.NoSession"
-    refuses: "ctxloom.sessions.v1.SessionIsClosed"
-    refuses: "ctxloom.sessions.v1.WakeOutstanding"
-  };
-
-  // The wake's nonce: 16 hex digits, minted by the poster.
-  string nonce = 1;
-  // The ids of the pending messages this wake is woken for (rule 6: a
-  // restarted poster must not wake for them again). Additive.
-  repeated string woken = 2;
-}
-
-// The outstanding wake `nonce`, not answered within its time (60 s), is
-// disarmed: the messages wait for the next prompt. Records nothing when
-// `nonce` is not the outstanding wake (redeemed first: the race's other
-// side). Keyed `disarm:<session>:<nonce>`.
-message DisarmWake {
-  option (io.angzarr.v1.command) = {
-    component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.WakeDisarmed"]
-    refuses: "ctxloom.sessions.v1.NoSession"
-  };
-
-  string nonce = 1;
-}
-
 // endregion commands
 
 // region facts
@@ -339,38 +301,6 @@ message RecordChildLaunchFailed {
   optional ctxloom.type.v1.SessionRef child = 1;
   // The refusal's code, never a credential or a secret (M4).
   string reason = 2;
-}
-
-// A WATCH of the session was opened (P5, pattern 3 of the messages-only
-// design): a primary terminal session's ctxloom MCP server follows the
-// session's stream to post its engine's wake, and says so. A session is
-// WAKEABLE while a watch of it is recorded open, which is what a wake is
-// offered on (`session_policies::supported`); the daemon's memory of its
-// open `WatchSession` calls is gone. Keyed `watch:<session>:<watcher>:open`;
-// a watch opened twice by one watcher is one. Recorded only on a live session.
-message RecordWatchOpened {
-  option (io.angzarr.v1.fact) = {
-    component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.WatchOpened"]
-  };
-
-  // The watcher's identity as it names itself, `mcp:<pid>`.
-  string watcher = 1;
-}
-
-// The watch ended: the watcher said so, or the daemon serving it saw its
-// stream drop, or a started daemon closed what the daemon before it left
-// open (`cause`, free text for the log: `ended`, `dropped`, `daemon-start`).
-// Keyed `watch:<session>:<watcher>:close:<n>`. Records nothing for a watcher
-// that holds none open.
-message RecordWatchClosed {
-  option (io.angzarr.v1.fact) = {
-    component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.WatchClosed"]
-  };
-
-  string watcher = 1;
-  string cause = 2;
 }
 
 // A run refused the turn a message was queued as (the run has ended, or a
@@ -718,81 +648,6 @@ message ChildForgotten {
   optional ctxloom.type.v1.SessionRef child = 1;
 }
 
-// A wake was posted to the session's engine (the terminal wake).
-message WakeIssued {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-
-  string nonce = 1;
-  // The ids of the pending messages it woke for (`IssueWake.woken`). Additive.
-  repeated string woken = 2;
-}
-
-// The outstanding wake was not answered in time, and is no longer awaited.
-message WakeDisarmed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-
-  string nonce = 1;
-}
-
-// The outstanding wake started a turn: its prompt was the wake line.
-message WakeRedeemed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-
-  string nonce = 1;
-}
-
-// A primary's hook delivered these messages to its engine.
-message MessagesDelivered {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-
-  repeated string message_ids = 1;
-}
-
-// A watch of the session was opened by `watcher`.
-message WatchOpened {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-
-  string watcher = 1;
-}
-
-// A watch of the session ended.
-message WatchClosed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-
-  string watcher = 1;
-  string cause = 2;
-}
-
 // A run refused the turn a pending message was queued as. The message
 // stays pending; the fold records the refusal against it.
 message TurnRefused {
@@ -995,21 +850,13 @@ message DeliveryUnsupported {
   string takes = 3;
 }
 
-// A message to a session nobody can wake: no ctxloom MCP server watches it
-// (as with `--no-context`), so no delivery reaches it.
+// A message to a session nobody can wake: it names no engine, so no
+// delivery reaches it.
 message SessionNotWakeable {
   option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   // The session's harp.
   string harp = 1;
-}
-
-// A wake while another is outstanding (the terminal wake: one at a time).
-message WakeOutstanding {
-  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
-
-  // The outstanding wake's nonce.
-  string nonce = 1;
 }
 
 // endregion refusals

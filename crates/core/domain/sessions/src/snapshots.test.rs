@@ -8,10 +8,6 @@ use angzarr_embedded::{SnapshotStore, StreamRef};
 use crate::aggregate::tests::{mint, Session, HARP};
 use crate::{BindEngineSession, SessionAggregate, SetKept};
 
-fn at(seconds: i64) -> angzarr_embedded::Timestamp {
-    angzarr_embedded::Timestamp { seconds, nanos: 0 }
-}
-
 /// A session with a history: minted, bound, rotated and kept.
 fn lived() -> Session {
     let mut session = Session::new();

@@ -1,7 +1,6 @@
 //! What a session takes: the deliveries its own record says it can be sent.
 //! A message command carries no capability evidence; the target's aggregate
-//! decides from the engine and owner its launch recorded and the watches
-//! recorded open.
+//! decides from the engine and owner its launch recorded.
 
 use crate::wake::wakeable;
 use crate::{Delivery, SessionState};
@@ -25,8 +24,8 @@ pub fn engine_deliveries(engine: &str) -> &'static [Delivery] {
 }
 
 /// The deliveries the daemon's own notices may be sent `held`
-/// (`SendMessage.record_unwakeable`): a primary's, wakeable or not, because a notice to an unwatched primary is recorded without
-/// a wake and its next prompt delivers it; a child's, what its engine takes.
+/// (`SendMessage.record_unwakeable`): a primary's, wakeable or not, because a notice to an engine-less primary is recorded and
+/// waits for its first run; a child's, what its engine takes.
 pub fn told_by_the_daemon(held: &SessionState) -> Vec<Delivery> {
     match driven(held) {
         true => takes(held),
@@ -41,9 +40,8 @@ fn driven(held: &SessionState) -> bool {
 }
 
 /// The deliveries `held` takes: a driven session the daemon hosts takes what
-/// its engine does; a primary takes a wake only while it is wakeable (a watch
-/// of it open, the terminal wake, or an engine a runner hosts), never the
-/// rest; any other session none.
+/// its engine does; a primary takes a wake only while it is wakeable (it names
+/// an engine), never the rest; any other session none.
 pub fn takes(held: &SessionState) -> Vec<Delivery> {
     match driven(held) {
         true => engine_deliveries(&held.engine).to_vec(),

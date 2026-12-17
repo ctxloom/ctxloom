@@ -31,11 +31,8 @@ sessions-less-contained-child-fix = launch the child on { $owner } or a more con
 sessions-child-target-missing-fix = launch into a project this daemon has registered, and plan the child with `CreateHandOff` first
 sessions-delivery-unsupported = the session's engine { $engine } cannot take a message delivered as { $delivery }; it takes { $takes }
 sessions-delivery-unsupported-fix = send it as one of the deliveries the engine takes
-# The terminal wake: DRAFT wording (2026-11-18), the owner's to approve.
-sessions-not-wakeable = { $harp } cannot be woken: no ctxloom MCP server is connected to its engine (a session run with --no-context has none), so no message reaches it
-sessions-not-wakeable-fix = tell the person at { $harp } another way, or start it with its ctxloom context
-# DRAFT (the terminal wake, 2026-11-18).
-sessions-wake-outstanding = a wake ({ $nonce }) is already outstanding: one at a time
+sessions-not-wakeable = { $harp } cannot be woken: it names no engine, so no message reaches it
+sessions-not-wakeable-fix = tell the person at { $harp } another way
 sessions-session-unknown = there is no session named { $harp }
 sessions-session-unknown-fix = list the sessions with `ctxloom session list`
 sessions-session-destroyed = session { $harp } was removed, and cannot be resumed

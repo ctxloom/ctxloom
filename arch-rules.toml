@@ -252,11 +252,6 @@ to = "agent-feed-port"
 reason = "rule 6: redelivered context is handed behind a ContextRedelivered answer"
 
 [[exception]]
-from = "daemon-api-client"
-to = "agent-feed-port"
-reason = "rule 6: the client vocabulary the MCP server's wake poster mints WakeIssued tokens from"
-
-[[exception]]
 from = "run-launcher"
 to = "agent-feed-port"
 reason = "rule 6: the redelivered-context hand takes the token"

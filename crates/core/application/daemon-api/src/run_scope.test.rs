@@ -348,8 +348,6 @@ fn writers() -> Vec<Writer> {
         writer("stop", false),
         writer("restart", false),
         writer("delete_session", false),
-        writer("issue_wake", false),
-        writer("disarm_wake", false),
         writer("answer_approval", false),
         writer("grant_trust", false),
         writer("revoke_trust", false),
@@ -386,8 +384,6 @@ async fn drive(method: &str, caller: &Caller<Reached>) {
                 .delete_session("brisk-copper-moth", v1::DeleteSessionRequest::default())
                 .await,
         ),
-        "issue_wake" => drop(caller.issue_wake("n", &[]).await),
-        "disarm_wake" => drop(caller.disarm_wake("n").await),
         "answer_approval" => drop(
             caller
                 .answer_approval(&v1::Approval::default(), "allow", "")
@@ -436,7 +432,6 @@ const NOT_WRITERS: &[&str] = &[
     "assemble",
     "create_fragment",
     "repurpose",
-    "watch_own",
     "hook_context",
     "list_approvals",
     "approval",
@@ -463,8 +458,8 @@ fn every_public_async_method_of_the_client_callers_is_classified() {
             include_str!("../../daemon-api-client/src/caller.rs"),
         ),
         (
-            "caller_wake.rs",
-            include_str!("../../daemon-api-client/src/caller_wake.rs"),
+            "caller_hook.rs",
+            include_str!("../../daemon-api-client/src/caller_hook.rs"),
         ),
         (
             "approvals.rs",

@@ -34,8 +34,6 @@ pub use feed::{
 pub enum Gate {
     /// `ContextRedelivered`, keyed by the positions it covers.
     ContextRedelivered,
-    /// `WakeIssued`, keyed `wake:<session>:<nonce>`.
-    WakeIssued,
     /// `TurnQueued` on the run's stream, keyed `send:<trigger>`.
     TurnQueued,
     /// `ClearHanded` on the child's session stream, keyed
@@ -66,7 +64,7 @@ pub enum Gate {
 ///
 /// ```compile_fail
 /// use agent_feed_port::{Gate, Recorded};
-/// let _ = Recorded { gate: Gate::WakeIssued };
+/// let _ = Recorded { gate: Gate::OneShotHanded };
 /// ```
 ///
 /// ```compile_fail

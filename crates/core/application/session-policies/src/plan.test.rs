@@ -185,13 +185,11 @@ impl World {
         world
     }
 
-    /// The owner holding the child, the child minted for it.
-    /// A child of a primary owner whose ctxloom MCP server watches it: the
-    /// owner takes a wake, so its child's reports reach it.
+    /// The owner holding the child, the child minted for it: the owner takes
+    /// a wake, so its child's reports reach it.
     fn with_child() -> World {
         let mut world = World::launched("");
         world.child.extend(minted("kid", Some(OWNER)));
-        world.owner.push(watched());
         world
     }
 
@@ -281,13 +279,6 @@ impl World {
             letters: &self.letters,
         })
     }
-}
-
-/// A watch of the session opened: it can be woken (the terminal wake).
-fn watched() -> SessionEvent {
-    SessionEvent::WatchOpened(sessions::WatchOpened {
-        watcher: "mcp".to_string(),
-    })
 }
 
 fn keys(steps: &[Step]) -> Vec<&str> {

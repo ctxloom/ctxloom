@@ -181,21 +181,6 @@ fn the_user_may_take_and_release_a_runs_lease_as_facts_and_never_record_its_laps
         .is_err());
 }
 
-/// A watcher may record a session watch opening and closing as facts of the session.
-#[test]
-fn the_user_may_record_a_watch_of_a_session_opened_and_closed() {
-    let list = user_allowlist();
-    for type_url in [
-        url::<sessions::RecordWatchOpened>(),
-        url::<sessions::RecordWatchClosed>(),
-    ] {
-        assert!(
-            list.permits_body(BodyKind::Fact, &type_url).is_ok(),
-            "{type_url}"
-        );
-    }
-}
-
 /// The user may grant and revoke a project's trust as trust-domain commands and not as facts.
 #[test]
 fn the_user_may_grant_and_revoke_a_projects_trust_as_commands() {

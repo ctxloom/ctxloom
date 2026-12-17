@@ -71,7 +71,6 @@ impl<E: Edge + 'static> Api<E> {
         Ok(v1::HookContext {
             context: compose_context(&[&cleared, &owed.context]),
             changed: owed.changed,
-            ..v1::HookContext::default()
         })
     }
 
@@ -79,8 +78,7 @@ impl<E: Edge + 'static> Api<E> {
     /// the first to hand it (Q-N6, rule 6): the fact `OutboxNoticeSaid` is
     /// RECORDED, keyed by the clear it says, BEFORE the line is returned, and
     /// a DUPLICATE answer (another hook, or a projection that has not yet
-    /// folded it) hands nothing. Only a hook that delivers messages (a
-    /// prompt's) says it, and only when `room` characters hold the line; it
+    /// folded it) hands nothing. Only a prompt's hook says it, and only when `room` characters hold the line; it
     /// never wakes the agent.
     pub(crate) async fn outbox_clear(
         &self,
@@ -95,7 +93,7 @@ impl<E: Edge + 'static> Api<E> {
         }) else {
             return Ok(String::new());
         };
-        if request.deliveries.is_empty() {
+        if !request.prompt {
             return Ok(String::new());
         }
         let line = outbox_clear_line(outbox.delivered, outbox.duplicate, outbox.set_aside);

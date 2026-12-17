@@ -109,12 +109,6 @@ impl TerminalWake {
 }
 
 impl run_ports::TerminalWake for TerminalWake {
-    /// opencode's session exports no endpoint to bind from afterwards; the
-    /// launch names where its plugin will say ([`TerminalWake::prepare`]).
-    fn bind(&self, _exported: &dyn Fn(&str) -> Option<String>) -> Option<Arc<dyn AgentFeed>> {
-        None
-    }
-
     fn prepare(&self, launch: &mut Launch, rendezvous: &Path) -> Option<Arc<dyn AgentFeed>> {
         if launch.engine != crate::NAME {
             return None;

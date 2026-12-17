@@ -1792,7 +1792,6 @@ dependencies = [
 name = "daemon-api-client"
 version = "0.1.0"
 dependencies = [
- "agent-feed-port",
  "angzarr-embedded",
  "angzarr-yaml",
  "approvals",

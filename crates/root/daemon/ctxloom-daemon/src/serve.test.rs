@@ -893,61 +893,6 @@ fn the_daemon_serves_on_a_runtime_of_its_workers() {
     );
 }
 
-/// Every line a daemon of build `stamp` says serving to its idle end in `home`.
-fn said_serving(root: &file_system::Rooted, home: &std::path::Path, stamp: &str) -> Vec<String> {
-    let temp = root.root().join("tmp");
-    fixtures::mkdirs(&temp);
-    let home_text = home.display().to_string();
-    let place = super::Place {
-        stamp: stamp.to_string(),
-        home: home.to_path_buf(),
-        instance_lock: root.root().join("instance.lock"),
-        temp,
-        os: std::env::consts::OS.to_string(),
-        user_home: None,
-        engines: Vec::new(),
-        env: Arc::new(process_env::EnvSnapshot::of([("HOME", home_text.as_str())])),
-    };
-    let pace = super::Pace {
-        idle: Duration::from_millis(300),
-        poll: Duration::from_millis(20),
-        hand_over: Duration::from_secs(1),
-    };
-    let lines: Arc<Mutex<Vec<String>>> = Arc::default();
-    let log = Arc::clone(&lines);
-    let say: Box<dyn FnMut(&str) + Send> =
-        Box::new(move |line: &str| log.lock().unwrap().push(line.to_string()));
-    super::serve(fixtures::fs(), place, pace, say).expect("served to its idle end");
-    let said = lines.lock().unwrap().clone();
-    said
-}
-
-/// A build purges the snapshots of an earlier build at its start, once: its restart keeps what it
-/// wrote, a different build purges again, and the log says so.
-#[test]
-fn a_daemon_purges_snapshots_once_for_each_build_it_starts_as() {
-    let root = fixtures::root();
-    let home = root.root().join("home");
-    fixtures::mkdirs(&home);
-    let purged = |lines: &[String], stamp: &str| {
-        lines.iter().any(|line| {
-            line.starts_with(&format!("snapshots purged for build {stamp}: "))
-                && line.ends_with(" removed")
-        })
-    };
-    let first = said_serving(&root, &home, "v0.0.0-first");
-    assert!(purged(&first, "v0.0.0-first"), "a new home: {first:?}");
-    let again = said_serving(&root, &home, "v0.0.0-first");
-    assert!(
-        !again
-            .iter()
-            .any(|line| line.starts_with("snapshots purged")),
-        "the same build restarting: {again:?}"
-    );
-    let next = said_serving(&root, &home, "v0.0.0-second");
-    assert!(purged(&next, "v0.0.0-second"), "another build: {next:?}");
-}
-
 /// A lifeline is alive while its lock is held and cut when the lock is free or its file is gone,
 /// never an error that reads as alive, reading it never recreates the file, and no named lifeline
 /// is never cut.

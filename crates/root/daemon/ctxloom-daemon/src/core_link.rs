@@ -223,6 +223,11 @@ impl Projectors {
     fn register(self, registry: &mut Registry) {
         // The registrations are fixed here, so a failure is a bug of this
         // function, found by the first start.
+        // Snapshots: each aggregate below declares its state message (`AggregateDecl.state`, in a
+        // `<input package>.state.vN` package of its own), and angzarr offers a stored snapshot
+        // only when its type is that declared state, replaying the stream otherwise. The store's
+        // snapshots are never purged, so the invariant is the one that keeps them true: a change
+        // to an aggregate's fold bumps that aggregate's `.state.vN` package (`v1` to `v2`).
         if let Some(board) = self.board {
             register_projector(
                 registry,

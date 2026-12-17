@@ -539,33 +539,3 @@ fn a_give_up_file_that_is_garbage_reads_as_none() {
     fixtures::put_mode(files.path(super::GIVE_UP_FILE), "garbage", 0o600);
     assert_eq!(files.give_up(), None);
 }
-
-/// The build whose start last purged the snapshots is recorded beside the log and read back, a newer build replacing it, and nothing is recorded until a purge says so.
-#[test]
-fn the_build_that_last_purged_snapshots_is_recorded_and_read_back() {
-    let (root, home) = home();
-    let files = files(&root, &home);
-    assert_eq!(files.snapshot_build(), None, "none recorded yet");
-    files.record_snapshot_build("v0.7.0-aaaaaaa").unwrap();
-    assert_eq!(files.snapshot_build().as_deref(), Some("v0.7.0-aaaaaaa"));
-    files.record_snapshot_build("v0.7.0-bbbbbbb").unwrap();
-    assert_eq!(
-        files.snapshot_build().as_deref(),
-        Some("v0.7.0-bbbbbbb"),
-        "the newer build replaces it"
-    );
-}
-
-/// The snapshot-build record is owner-only (0600).
-#[test]
-fn the_snapshot_build_file_is_the_users_alone() {
-    let (root, home) = home();
-    let fs = fixtures::fs();
-    let files = files(&root, &home);
-    files.record_snapshot_build("v0.7.0-aaaaaaa").unwrap();
-    let path = files.dir().join(super::SNAPSHOT_BUILD_FILE);
-    // Mode bits are unix's alone.
-    if os::host().flavor() == os::Flavor::Unix {
-        assert_eq!(fs.metadata(&path).unwrap().mode.unwrap().bits(), 0o600);
-    }
-}

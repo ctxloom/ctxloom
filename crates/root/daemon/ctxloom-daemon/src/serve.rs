@@ -38,7 +38,6 @@ use runs_application::UserGate;
 use session_files::SessionDirs;
 
 use super::files::{DaemonFiles, Instance, Unheld};
-use super::snapshots::snapshots_for_this_build;
 use crate::hosted_oneshots::HostedDistilling;
 use crate::phases::Phases;
 use crate::{heartbeat, probes, InProcessCore, Pace, Projectors};
@@ -175,7 +174,7 @@ pub(crate) fn serve(
     // Boxed: the daemon's whole start and loop is this one future, and a
     // caller's thread (a test's) keeps it on its stack otherwise.
     let served = runtime.block_on(Box::pin(async move {
-        let (core, kept) = opened_core(&fs, home, (&files, &stamp), (&say, &phases)).await?;
+        let (core, kept) = opened_core(&fs, home, (&say, &phases)).await?;
         // Under test-support, the kill switch at a step (U6), on every book
         // the core applies: the launcher's, its one-shots', its clients'.
         #[cfg(feature = "test-support")]
@@ -293,18 +292,18 @@ pub(crate) fn serve(
     served.map_err(Unserved::Failed)
 }
 
-/// The store opened and its snapshots held to this build, then the core
-/// started over it with the read models registered in its kernel (S32), so a
-/// SIMPLE request waits for them; the launcher catches the same folds up for
-/// what other processes commit. Each is said with how long it took.
+/// The store opened, then the core started over it with the read models registered in its kernel
+/// (S32), so a SIMPLE request waits for them; the launcher catches the same folds up for what
+/// other processes commit. Each is said with how long it took. No snapshot is purged: angzarr
+/// offers one only when its type is the aggregate's declared state, so a build whose fold changed
+/// declares another state package and replays instead.
 async fn opened_core(
     fs: &Arc<dyn Fs>,
     home: &Path,
-    (files, stamp): (&DaemonFiles, &str),
     (say, phases): (&Say, &Phases),
 ) -> Result<(InProcessCore<SqliteStore>, Projectors), String> {
-    let store = opened_for_this_build(fs, home, (files, stamp), say).await?;
-    said(say, &phases.lap("the store's open and snapshot purge"));
+    let store = opened(fs, home).await?;
+    said(say, &phases.lap("the store's open"));
     // The holds an earlier build kept, naming types this one does not know, before anything is
     // served.
     set_aside_unknown_holds(fs, home, say);
@@ -323,35 +322,12 @@ async fn opened_core(
 }
 
 #[expect(clippy::disallowed_methods, reason = "the daemon is the one writer")]
-/// The store, opened to write. A snapshot an earlier build wrote is a fold
-/// this one may not make: they are purged once per build
-/// ([`snapshots_for_this_build`]), said when they were. A purge that fails
-/// closes the store (ruling 131: closed, not dropped) and fails the start.
-async fn opened_for_this_build(
-    fs: &Arc<dyn Fs>,
-    home: &Path,
-    (files, stamp): (&DaemonFiles, &str),
-    say: &Say,
-) -> Result<SqliteStore, String> {
-    let store = ctxloom_store_sqlite::Stores::new(Arc::clone(fs), home)
+/// The store, opened to write.
+async fn opened(fs: &Arc<dyn Fs>, home: &Path) -> Result<SqliteStore, String> {
+    ctxloom_store_sqlite::Stores::new(Arc::clone(fs), home)
         .open()
         .await
-        .map_err(|e| coded_diagnostic::Diagnostic::code(&e).to_string())?;
-    match snapshots_for_this_build(&store, files, stamp).await {
-        Ok(Some(removed)) => {
-            said(
-                say,
-                &format!("snapshots purged for build {stamp}: {removed} removed"),
-            );
-            Ok(store)
-        }
-        Ok(None) => Ok(store),
-        Err(failed) => {
-            let _ = store.close().await;
-            said(say, &format!("the start failed: {failed}"));
-            Err(failed.to_string())
-        }
-    }
+        .map_err(|e| coded_diagnostic::Diagnostic::code(&e).to_string())
 }
 
 /// How long the daemon waits, once its store is closed, for the last

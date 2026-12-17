@@ -1474,6 +1474,7 @@ dependencies = [
  "session-timeline",
  "sessions",
  "sessions-application",
+ "sessions-proto",
  "setup-api",
  "setup-application",
  "station",

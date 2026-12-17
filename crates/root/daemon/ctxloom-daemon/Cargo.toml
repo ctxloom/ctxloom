@@ -131,6 +131,8 @@ fact-spool.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+# The stale-snapshot test encodes a session state under another type URL.
+sessions-proto.workspace = true
 # The token a test feed takes (rule 6).
 agent-feed-port.workspace = true
 # The run a terminal's bootstrap token is minted on, as the fakes enqueue it.

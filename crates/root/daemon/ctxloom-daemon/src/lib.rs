@@ -53,7 +53,6 @@ mod serve;
 mod store_export;
 pub use store_export::{export_store, EXPORT_WORD, STORE_VERB};
 mod setup_reads;
-mod snapshots;
 mod station_desk;
 #[cfg(feature = "test-support")]
 mod store_tests;
@@ -514,6 +513,9 @@ mod capture_tests;
 #[cfg(test)]
 #[path = "flush.test.rs"]
 mod flush_tests;
+#[cfg(test)]
+#[path = "stale_snapshots.test.rs"]
+mod stale_snapshots_tests;
 #[cfg(test)]
 #[path = "lib.test.rs"]
 mod tests;

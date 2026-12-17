@@ -184,7 +184,7 @@ fn test_an_export_from_before_migration_12_is_read_as_the_current_one_is() {
     let old = angzarr_store_transfer::check(OLD.as_bytes(), &pool).expect("the old export loads");
     let now = angzarr_store_transfer::check(NOW.as_bytes(), &pool).expect("the new export loads");
     assert_eq!(old.ledger, (1..=11).collect::<Vec<u64>>());
-    assert_eq!(now.ledger, (1..=14).collect::<Vec<u64>>());
+    assert_eq!(now.ledger, (1..=15).collect::<Vec<u64>>());
     assert!(!old.rows.is_empty());
     assert_eq!(old.rows, now.rows, "the rows are the same");
     assert!(old.left_out.is_empty());
@@ -210,7 +210,7 @@ fn test_an_export_of_schema_3_is_read_as_the_current_one_is() {
     let old = angzarr_store_transfer::check(OLD.as_bytes(), &pool).expect("the old export loads");
     let now = angzarr_store_transfer::check(NOW.as_bytes(), &pool).expect("the new export loads");
     assert_eq!(old.ledger, (1..=12).collect::<Vec<u64>>());
-    assert_eq!(now.ledger, (1..=14).collect::<Vec<u64>>());
+    assert_eq!(now.ledger, (1..=15).collect::<Vec<u64>>());
     assert!(!old.rows.is_empty());
     assert_eq!(old.rows, now.rows, "the rows are the same");
     assert!(old.left_out.is_empty());
@@ -236,7 +236,7 @@ fn test_an_export_of_schema_4_is_read_as_the_current_one_is() {
     let old = angzarr_store_transfer::check(OLD.as_bytes(), &pool).expect("the old export loads");
     let now = angzarr_store_transfer::check(NOW.as_bytes(), &pool).expect("the new export loads");
     assert_eq!(old.ledger, (1..=13).collect::<Vec<u64>>());
-    assert_eq!(now.ledger, (1..=14).collect::<Vec<u64>>());
+    assert_eq!(now.ledger, (1..=15).collect::<Vec<u64>>());
     assert!(!old.rows.is_empty());
     assert_eq!(old.rows, now.rows, "the rows are the same");
     assert!(old.left_out.is_empty());

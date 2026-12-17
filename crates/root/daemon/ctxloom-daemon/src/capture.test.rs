@@ -24,7 +24,7 @@ const SESSION: &str = "projects/amber-quiet-heron/sessions/amber-swift-owl";
 const HARP: &str = "amber-swift-owl";
 
 type Store = FaultyStore<MemoryStore>;
-type TheEdge = EmbeddedEdge<crate::CoreStores<Store>>;
+type TheEdge = EmbeddedEdge<std::sync::Arc<Store>>;
 
 fn session_id() -> Uuid {
     Uuid::from_bytes(
@@ -1095,8 +1095,7 @@ async fn two_hooks_of_one_session_at_once_record_each_fact_once_in_held_order() 
 
 // ----------------------------- the fold is fresh (owner, H3's condition)
 
-type SqliteEdge =
-    EmbeddedEdge<crate::CoreStores<angzarr_embedded::angzarr_store_sqlite::SqliteStore>>;
+type SqliteEdge = EmbeddedEdge<std::sync::Arc<angzarr_embedded::angzarr_store_sqlite::SqliteStore>>;
 
 /// The daemon's listener over `edge` (any core), as [`a_daemon`] serves one.
 async fn listening<E: Edge + 'static>(

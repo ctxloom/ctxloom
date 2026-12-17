@@ -21,7 +21,7 @@ import "io/angzarr/v1/options.proto";
 message RunState {
   option (io.angzarr.v1.component) = {
     component_name: "run"
-    aggregate: {aggregate: "runs"}
+    aggregate: {aggregate: "runs" state: "ctxloom.runs.v1.RunState"}
   };
 
   string session = 1;

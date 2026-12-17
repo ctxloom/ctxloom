@@ -57,7 +57,7 @@ message Change {
 message TreeViewersState {
   option (io.angzarr.v1.component) = {
     component_name: "tree-viewers"
-    aggregate: {aggregate: "tree-viewers"}
+    aggregate: {aggregate: "tree-viewers" state: "ctxloom.tree_viewers.v1.TreeViewersState"}
   };
 
   // The tree's name.

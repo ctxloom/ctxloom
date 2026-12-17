@@ -105,7 +105,7 @@ message ClaimOnAdmissionPolicy {
     component_name: "policy-claim-on-admission"
     policy: {
       output_aggregate: "session-names"
-      sends: ["ctxloom.sessions.v1.ClaimName", "ctxloom.sessions.v1.RecordChildLaunchFailed"]
+      sends: ["ctxloom.sessions.names.v1.ClaimName", "ctxloom.sessions.v1.RecordChildLaunchFailed"]
     }
   };
 }

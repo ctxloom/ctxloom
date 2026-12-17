@@ -22,8 +22,8 @@ fn encoded(discovery: &Discovery) -> String {
     String::from_utf8(discovery.to_record().unwrap().encode()).unwrap()
 }
 
-fn wire() -> daemon_proto::v1::Discovery {
-    daemon_proto::v1::Discovery {
+fn wire() -> daemon_proto::discovery::v1::Discovery {
+    daemon_proto::discovery::v1::Discovery {
         format: 1,
         pid: 4242,
         endpoint: "https://127.0.0.1:40123".to_string(),
@@ -77,7 +77,7 @@ fn an_old_protobuf_file_is_read_as_the_discovery_it_was() {
 /// bad bearer, or a missing stamp or home all read as no discovery.
 #[test]
 fn anything_unreadable_is_no_discovery() {
-    let with = |change: fn(&mut daemon_proto::v1::Discovery)| {
+    let with = |change: fn(&mut daemon_proto::discovery::v1::Discovery)| {
         let mut message = wire();
         change(&mut message);
         message.encode_to_vec()

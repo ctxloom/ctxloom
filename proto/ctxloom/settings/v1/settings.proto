@@ -20,7 +20,7 @@ import "io/angzarr/v1/options.proto";
 message UserSettingsState {
   option (io.angzarr.v1.component) = {
     component_name: "user-settings"
-    aggregate: {aggregate: "user-settings"}
+    aggregate: {aggregate: "user-settings" state: "ctxloom.settings.v1.UserSettingsState"}
   };
 
   // The file kind to its latest recorded content id. No snapshot ever held

@@ -13,12 +13,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     angzarr_build::wire(
         &[
             "ctxloom/sessions/v1/sessions.proto",
-            "ctxloom/sessions/v1/names.proto",
+            "ctxloom/sessions/names/v1/names.proto",
             "ctxloom/sessions/v1/removal.proto",
             "ctxloom/sessions/v1/capture.proto",
             "ctxloom/sessions/v1/outbox.proto",
             "ctxloom/sessions/v1/daemon.proto",
-            "ctxloom/sessions/v0/sessions.proto",
         ],
         &angzarr_build::Includes::vendored(&["../../../../proto"], "../../../../proto/third_party"),
     )?;
@@ -29,8 +28,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         out.join("refusals.rs"),
         refusal_status::refusals(
             &set,
-            &["ctxloom.sessions.v1"],
-            "crate::v1",
+            &[
+                ("ctxloom.sessions.v1", "crate::v1"),
+                ("ctxloom.sessions.names.v1", "crate::names::v1"),
+            ],
             "::prost::Name",
             true,
         )?,

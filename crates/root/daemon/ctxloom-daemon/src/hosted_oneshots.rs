@@ -20,10 +20,10 @@ use run_application::{Core, Done, RunError};
 use run_control::Answer;
 use run_ports::Edge;
 
-use crate::{CoreStores, InProcessCore, Wiring};
+use crate::{InProcessCore, Wiring};
 
 impl Core for InProcessCore<SqliteStore> {
-    type Edge = EmbeddedEdge<CoreStores<SqliteStore>>;
+    type Edge = EmbeddedEdge<Arc<SqliteStore>>;
     type Store = SqliteStore;
 
     fn edge(&self) -> Arc<Self::Edge> {
@@ -40,7 +40,7 @@ impl Core for InProcessCore<SqliteStore> {
 }
 
 impl Core for crate::SharedCore<SqliteStore> {
-    type Edge = EmbeddedEdge<CoreStores<SqliteStore>>;
+    type Edge = EmbeddedEdge<Arc<SqliteStore>>;
     type Store = SqliteStore;
 
     fn edge(&self) -> Arc<Self::Edge> {
@@ -506,7 +506,7 @@ fn title_failure(
 /// attempt, its key making a resend a duplicate. A write that fails is left:
 /// the session stays owed and is hosted again.
 async fn record_title_failure(
-    edge: &Arc<EmbeddedEdge<CoreStores<SqliteStore>>>,
+    edge: &Arc<EmbeddedEdge<Arc<SqliteStore>>>,
     request: &run_control::OneShot,
     done: &Done<Answer>,
 ) {

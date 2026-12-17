@@ -18,7 +18,7 @@ use ctxloom_compose::capture::{Deadline, EdgeSink};
 use ctxloom_compose::daemon::flush::*;
 use runs_application::SessionFlush;
 
-type TheEdge = embedded_edge::EmbeddedEdge<crate::CoreStores<MemoryStore>>;
+type TheEdge = embedded_edge::EmbeddedEdge<std::sync::Arc<MemoryStore>>;
 
 const OWN: &str = "v0.2.0-aaaaaaa";
 const OLDER: &str = "v0.1.0-bbbbbbb";

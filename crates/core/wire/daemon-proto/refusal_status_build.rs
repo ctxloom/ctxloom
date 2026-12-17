@@ -67,15 +67,15 @@ pub(crate) enum Field<'a> {
 }
 
 /// Every top-level message of the packages `packages` that declares a refusal
-/// status, with it, as a `Refusal` trait and one impl per message: `types` names
-/// where the message's Rust type lives (`crate::v1`), and `supertrait` is what
+/// status, with it, as a `Refusal` trait and one impl per message: each of `packages` is a proto
+/// package and where its messages' Rust types live (`("ctxloom.sessions.v1", "crate::v1")`), and
+/// `supertrait` is what
 /// `Refusal` extends (`::prost::Name`, or nothing). `lookup` also generates
 /// `refusal_status_of`, the by-type-URL table: only the wire crates, which own the
 /// messages' wire form, carry it; a domain crate re-exports its wire crate's.
 pub(crate) fn refusals(
     set: &[u8],
-    packages: &[&str],
-    types: &str,
+    packages: &[(&str, &str)],
     supertrait: &str,
     lookup: bool,
 ) -> Result<String, String> {
@@ -95,12 +95,12 @@ pub(crate) fn refusals(
                 _ => {}
             }
         }
-        if !packages.contains(&package.as_str()) {
+        let Some((_, types)) = packages.iter().find(|(wanted, _)| *wanted == package) else {
             continue;
-        }
+        };
         for message in messages {
             if let Some((name, status)) = declared(message)? {
-                found.push((name, package.clone(), status));
+                found.push((name, package.clone(), status, (*types).to_string()));
             }
         }
     }
@@ -115,7 +115,7 @@ pub(crate) fn refusals(
          /// `google.rpc.Code` number its `(ctxloom.options.v1.refusal_status)` declares.\n\
          pub trait Refusal{bound} {{\n    const REFUSAL_STATUS: i32;\n}}\n"
     );
-    for (name, _, status) in &found {
+    for (name, _, status, types) in &found {
         source.push_str(&format!(
             "\nimpl Refusal for {types}::{name} {{\n    const REFUSAL_STATUS: i32 = {status};\n}}\n"
         ));
@@ -128,7 +128,7 @@ pub(crate) fn refusals(
              pub fn refusal_status_of(type_url: &str) -> Option<i32> {\n\
              \x20   match type_url.rsplit('/').next().unwrap_or(type_url) {\n",
         );
-        for (name, package, status) in &found {
+        for (name, package, status, _) in &found {
             source.push_str(&format!(
                 "        \"{package}.{name}\" => Some({status}),\n"
             ));

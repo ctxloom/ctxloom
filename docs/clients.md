@@ -68,7 +68,7 @@ rust-support's local transport (written atomically):
 | `extra.home` | the ctxloom home it serves |
 
 A daemon of an earlier ctxloom wrote the file as one `ctxloom.v1.Discovery` in
-protobuf binary encoding (`proto/ctxloom/v1/discovery.proto`; `format` 1, the
+protobuf binary encoding (`proto/ctxloom/daemon/discovery/v1/discovery.proto`; `format` 1, the
 same facts as fields 2 to 8). A ctxloom client still reads that file, so a
 daemon already running when its client is upgraded is found; a daemon written
 by this release is not readable as protobuf.

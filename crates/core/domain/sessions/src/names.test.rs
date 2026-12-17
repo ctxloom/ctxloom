@@ -211,7 +211,7 @@ fn the_claim_state_round_trips_through_its_wire_form() {
     let mut names = Claim::new();
     names.run(claim(FIRST)).unwrap();
     let state = names.state();
-    let wire = sessions_proto::v1::NameClaimState::from(state.clone());
+    let wire = sessions_proto::names::v1::NameClaimState::from(state.clone());
     assert_eq!(NameClaimState::try_from(wire).unwrap(), state);
 }
 
@@ -255,7 +255,7 @@ fn a_claim_restored_from_its_snapshot_is_the_claim_the_fold_made() {
     assert_eq!(folded.state().session, SECOND);
     let anchor = folded.snapshot().expect("a claimed name offers a snapshot");
     let mut restored = NameClaimAggregate::default();
-    crate::domain::NameClaim::restore(&mut restored, anchor).unwrap();
+    crate::name_claims::NameClaim::restore(&mut restored, anchor).unwrap();
     assert_eq!(restored.state(), folded.state());
 }
 

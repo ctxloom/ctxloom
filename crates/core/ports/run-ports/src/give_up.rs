@@ -7,11 +7,11 @@
 //! have fixed the cause); `ctxloom daemon start` clears it.
 //!
 //! The file is one `ctxloom.v1.GiveUp` in protobuf's binary encoding behind
-//! a tidemark `format`, as the discovery file is (`proto/ctxloom/v1/give_up.proto`).
+//! a tidemark `format`, as the discovery file is (`proto/ctxloom/daemon/giveup/v1/give_up.proto`).
 
 use std::sync::OnceLock;
 
-use daemon_proto::v1::GiveUp as Wire;
+use daemon_proto::giveup::v1::GiveUp as Wire;
 use prost::Message;
 use tidemark::{Registry, Version};
 use tidemark_prost::Decoders;

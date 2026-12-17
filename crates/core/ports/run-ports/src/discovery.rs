@@ -11,7 +11,7 @@
 //! whose extra fields are the binary's stamp and the home the daemon serves
 //! ([`DaemonExtra`]). A daemon older than that wrote it as one
 //! `ctxloom.v1.Discovery` in protobuf's binary encoding
-//! (`proto/ctxloom/v1/discovery.proto`); [`Discovery::load`] still reads that
+//! (`proto/ctxloom/daemon/discovery/v1/discovery.proto`); [`Discovery::load`] still reads that
 //! shape, so a daemon already running when its client is upgraded is found.
 //! [`Discovery::decode`] answers `None` for anything it cannot read (the
 //! daemon is then treated as absent); [`Discovery::load`] says why: a
@@ -154,7 +154,7 @@ impl Discovery {
     fn load_protobuf(bytes: &[u8]) -> Result<Discovery, DiscoveryError> {
         // The format is a field of the message itself: read it first, then
         // let the registry say whether this build reads that version.
-        let stamped = daemon_proto::v1::Discovery::decode(bytes)
+        let stamped = daemon_proto::discovery::v1::Discovery::decode(bytes)
             .map_err(|_| DiscoveryError::Unreadable)?
             .format;
         let (registry, decoders) = registry();
@@ -185,14 +185,15 @@ impl Discovery {
 /// The file's versions: the one registry its bytes are read through, by the
 /// `format` they carry. One exists (1); a step is added beside it when the
 /// message changes.
-fn registry() -> &'static (Registry<daemon_proto::v1::Discovery>, Decoders) {
-    static REGISTRY: OnceLock<(Registry<daemon_proto::v1::Discovery>, Decoders)> = OnceLock::new();
+fn registry() -> &'static (Registry<daemon_proto::discovery::v1::Discovery>, Decoders) {
+    static REGISTRY: OnceLock<(Registry<daemon_proto::discovery::v1::Discovery>, Decoders)> =
+        OnceLock::new();
     REGISTRY.get_or_init(|| {
         (
             Registry::builder(DISCOVERY_FORMAT, DISCOVERY_FORMAT)
                 .build()
                 .unwrap_or_else(|e| panic!("the Discovery versions do not chain: {e}")),
-            Decoders::new().at::<daemon_proto::v1::Discovery>(DISCOVERY_FORMAT),
+            Decoders::new().at::<daemon_proto::discovery::v1::Discovery>(DISCOVERY_FORMAT),
         )
     })
 }

@@ -96,7 +96,6 @@ mod through_an_app {
     use angzarr_embedded::v1::{CommandBook, Cover, EventPage, Uuid};
     use angzarr_embedded::{pack, CommandBookExt, Registry, Sampled, Timestamp};
     use angzarr_embedded_host::config::Expose;
-    use angzarr_embedded_host::stores::OneStore;
     use angzarr_embedded_host::App;
     use run_ports::{Arrival, Edge, Unserved};
 
@@ -144,10 +143,10 @@ mod through_an_app {
         clippy::disallowed_methods,
         reason = "a test kernel or store of its own"
     )]
-    async fn edge() -> EmbeddedEdge<OneStore<MemoryStore>> {
+    async fn edge() -> EmbeddedEdge<Arc<MemoryStore>> {
         let mut registry = Registry::new();
         register_lamp(&mut registry, LampAggregate::default).unwrap();
-        let app = App::builder(OneStore::new(MemoryStore::default()), registry)
+        let app = App::builder(Arc::new(MemoryStore::default()), registry)
             .exposed([(DOMAIN.to_string(), Expose::Loopback)].into())
             .spawn_on(Arc::new(angzarr_embedded_host::TokioSpawn::current()))
             .start()
@@ -224,7 +223,7 @@ mod through_an_app {
         rule: fn(
             &angzarr_embedded::Any,
         ) -> Result<angzarr_embedded::Any, angzarr_embedded::UpcastError>,
-    ) -> EmbeddedEdge<OneStore<MemoryStore>> {
+    ) -> EmbeddedEdge<Arc<MemoryStore>> {
         let mut registry = Registry::new();
         register_lamp(&mut registry, LampAggregate::default).unwrap();
         registry
@@ -234,7 +233,7 @@ mod through_an_app {
                     .on_event(source, answers, rule),
             )
             .unwrap();
-        let app = App::builder(OneStore::new(store), registry)
+        let app = App::builder(Arc::new(store), registry)
             .exposed([(DOMAIN.to_string(), Expose::Loopback)].into())
             .spawn_on(Arc::new(angzarr_embedded_host::TokioSpawn::current()))
             .start()
@@ -404,7 +403,7 @@ mod through_an_app {
         reason = "a test kernel or store of its own"
     )]
     async fn broken_edge() -> (
-        EmbeddedEdge<OneStore<MemoryStore>>,
+        EmbeddedEdge<Arc<MemoryStore>>,
         Arc<std::sync::Mutex<Vec<String>>>,
     ) {
         let mut registry = Registry::new();
@@ -419,7 +418,7 @@ mod through_an_app {
                 Broken,
             )
             .unwrap();
-        let app = App::builder(OneStore::new(MemoryStore::default()), registry)
+        let app = App::builder(Arc::new(MemoryStore::default()), registry)
             .exposed([(DOMAIN.to_string(), Expose::Loopback)].into())
             .spawn_on(Arc::new(angzarr_embedded_host::TokioSpawn::current()))
             .start()
@@ -492,7 +491,7 @@ mod through_an_app {
     /// What an edge told of the books it applied: each one's arrival.
     type Told = Arc<std::sync::Mutex<Vec<Arrival>>>;
 
-    fn telling(edge: &EmbeddedEdge<OneStore<MemoryStore>>) -> Told {
+    fn telling(edge: &EmbeddedEdge<Arc<MemoryStore>>) -> Told {
         let told: Told = Arc::default();
         let tell = Arc::clone(&told);
         assert!(

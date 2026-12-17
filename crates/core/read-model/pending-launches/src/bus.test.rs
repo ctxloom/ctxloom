@@ -33,10 +33,11 @@
 
 use std::future::Future;
 use std::num::NonZeroUsize;
-use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+
+use angzarr_embedded::angzarr_ports::BoxFuture;
 
 use angzarr_embedded::angzarr_bus::{
     drain_to_heads, stop, Bus as _, Credit, Following, Scope, Subscription,
@@ -51,7 +52,7 @@ use angzarr_embedded::testing::MemoryStore;
 use angzarr_embedded::v1::EventBook;
 use angzarr_embedded::{
     Bus, BusPolicy, CatchUp, CommitNotify, Host, Kernel, Misconfigured, Outbox, Processed, Purge,
-    ReadStore, Registry, Store, StreamRef, Timestamp, Wait, Watch, Write,
+    ReadStore, Registry, Store, StreamRef, Time, Watch, Write,
 };
 use runs::{EndCause, RunMode, RUN_DOMAIN};
 use sessions::SESSION_DOMAIN;
@@ -249,37 +250,50 @@ fn rigs() -> Vec<Rig> {
 /// A timer that never fires: only a commit wakes the bus.
 struct Never;
 
-impl Wait for Never {
-    fn wait(&self, _: Duration) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+impl Time for Never {
+    fn sleep(&self, _: Duration) -> BoxFuture<'_, ()> {
         Box::pin(std::future::pending())
     }
 
+    fn now(&self) -> Instant {
+        clock()
+    }
+
     fn draw(&self) -> f64 {
-        0.0
+        0.5
     }
 }
 
 /// A timer that fires after the interval it is asked for.
 struct Ticks;
 
-impl Wait for Ticks {
-    fn wait(&self, after: Duration) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+impl Time for Ticks {
+    fn sleep(&self, after: Duration) -> BoxFuture<'_, ()> {
         Box::pin(tokio::time::sleep(after))
     }
 
+    fn now(&self) -> Instant {
+        clock()
+    }
+
     fn draw(&self) -> f64 {
-        0.0
+        0.5
     }
 }
 
 /// How often a polling bus looks.
 const POLL: Duration = Duration::from_millis(15);
 
-fn clock() -> Timestamp {
-    Timestamp {
-        seconds: 50,
-        nanos: 0,
-    }
+/// The instant [`Time::now`] answers in: the trait's own type, which the core's clock ban would
+/// refuse anywhere else. These timers read no clock.
+#[expect(
+    clippy::disallowed_types,
+    reason = "Time::now's signature names std::time::SystemTime; these test timers answer a fixed instant"
+)]
+type Instant = std::time::SystemTime;
+
+fn clock() -> Instant {
+    Instant::UNIX_EPOCH + Duration::from_secs(50)
 }
 
 /// The model the bus feeds, counting what it was handed, and pausing (a
@@ -464,7 +478,7 @@ async fn live<S: Backend, D: Future>(
 ) -> D::Output {
     let registry = Registry::new();
     let kernel = Kernel::new(&registry);
-    let wait: &dyn Wait = match rig.wake {
+    let wait: &dyn Time = match rig.wake {
         Wake::Push => &Never,
         Wake::PushAndPoll | Wake::Poll => &Ticks,
     };
@@ -476,7 +490,7 @@ async fn live<S: Backend, D: Future>(
         Follow::Changes => Following::Changes(store),
         Follow::FullScan => Following::FullScan,
     };
-    let mut host = Host::new(store, &kernel, &clock, wait, every, following);
+    let mut host = Host::new(store, &kernel, wait, every, following);
     if !matches!(rig.wake, Wake::Poll) {
         host = host.pushed_by(store);
     }
@@ -484,9 +498,18 @@ async fn live<S: Backend, D: Future>(
     subscribe(&mut bus, shared, instances);
     let idles = Arc::new(Idles::default());
     let marks = Arc::clone(&idles);
-    // Never fired: the serve ends when the driver does (a crash).
+    // A serve's start catches nothing up: the history the store holds is asked for, as a drain
+    // asks for it, and its stop is let go, so the serve ends only when the driver does (a
+    // crash).
+    let scope = Scope::of(SESSION_DOMAIN, &[RUN_DOMAIN]);
+    let (_drained, mut watching) = drain_to_heads(store, &bus.standing(), &[(NAME, &scope)])
+        .await
+        .expect("the heads are read");
     let (_handle, never) = stop();
-    let serve = bus.serve(never, move |_| marks.mark());
+    let serve = bus.serve(never, move |report| {
+        watching(report);
+        marks.mark();
+    });
     tokio::select! {
         biased;
         out = driver(idles) => out,
@@ -503,7 +526,7 @@ async fn live<S: Backend, D: Future>(
 async fn drain<S: Backend>(store: &S, rig: Rig, shared: &Shared, instances: usize) {
     let registry = Registry::new();
     let kernel = Kernel::new(&registry);
-    let wait: &dyn Wait = match rig.wake {
+    let wait: &dyn Time = match rig.wake {
         Wake::Push => &Never,
         Wake::PushAndPoll | Wake::Poll => &Ticks,
     };
@@ -511,14 +534,14 @@ async fn drain<S: Backend>(store: &S, rig: Rig, shared: &Shared, instances: usiz
         Follow::Changes => Following::Changes(store),
         Follow::FullScan => Following::FullScan,
     };
-    let mut host = Host::new(store, &kernel, &clock, wait, POLL, following);
+    let mut host = Host::new(store, &kernel, wait, POLL, following);
     if !matches!(rig.wake, Wake::Poll) {
         host = host.pushed_by(store);
     }
     let mut bus = Bus::new(host);
     subscribe(&mut bus, shared, instances);
     let scope = Scope::of(SESSION_DOMAIN, &[RUN_DOMAIN]);
-    let (stop, report) = drain_to_heads(store, &[(NAME, &scope)])
+    let (stop, report) = drain_to_heads(store, &bus.standing(), &[(NAME, &scope)])
         .await
         .expect("the heads are read");
     tokio::time::timeout(BOUND, bus.serve(stop, report))

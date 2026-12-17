@@ -70,19 +70,19 @@ pub struct ProjectNameState {
     pub project_id: String,
 }
 
-impl From<ProjectNameState> for projects_proto::v1::ProjectNameState {
+impl From<ProjectNameState> for projects_proto::names::v1::ProjectNameState {
     fn from(value: ProjectNameState) -> Self {
-        projects_proto::v1::ProjectNameState {
+        projects_proto::names::v1::ProjectNameState {
             harp: value.harp,
             project_id: value.project_id,
         }
     }
 }
 
-impl TryFrom<projects_proto::v1::ProjectNameState> for ProjectNameState {
+impl TryFrom<projects_proto::names::v1::ProjectNameState> for ProjectNameState {
     type Error = WireError;
 
-    fn try_from(value: projects_proto::v1::ProjectNameState) -> Result<Self, WireError> {
+    fn try_from(value: projects_proto::names::v1::ProjectNameState) -> Result<Self, WireError> {
         Ok(ProjectNameState {
             harp: value.harp,
             project_id: value.project_id,

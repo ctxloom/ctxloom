@@ -175,7 +175,7 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
             wake_outstanding: value.wake_outstanding,
             wake_unanswered: value.wake_unanswered,
             woken: value.woken,
-            // Retired: only an older build wrote it (see `upcast::snapshot`).
+            // Retired: no build writes it.
             pending_messages: Vec::new(),
             unhanded: value.unhanded.into_iter().map(Into::into).collect(),
             clears_owed: value.clears_owed,
@@ -340,9 +340,9 @@ pub struct NameClaimState {
     pub claimed: bool,
 }
 
-impl From<NameClaimState> for sessions_proto::v1::NameClaimState {
+impl From<NameClaimState> for sessions_proto::names::v1::NameClaimState {
     fn from(value: NameClaimState) -> Self {
-        sessions_proto::v1::NameClaimState {
+        sessions_proto::names::v1::NameClaimState {
             project_id: value.project_id,
             harp: value.harp,
             session: value.session,
@@ -351,10 +351,10 @@ impl From<NameClaimState> for sessions_proto::v1::NameClaimState {
     }
 }
 
-impl TryFrom<sessions_proto::v1::NameClaimState> for NameClaimState {
+impl TryFrom<sessions_proto::names::v1::NameClaimState> for NameClaimState {
     type Error = WireError;
 
-    fn try_from(value: sessions_proto::v1::NameClaimState) -> Result<Self, WireError> {
+    fn try_from(value: sessions_proto::names::v1::NameClaimState) -> Result<Self, WireError> {
         Ok(NameClaimState {
             project_id: value.project_id,
             harp: value.harp,

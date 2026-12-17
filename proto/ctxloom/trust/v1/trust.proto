@@ -47,7 +47,7 @@ message Actor {
 message TrustState {
   option (io.angzarr.v1.component) = {
     component_name: "trust"
-    aggregate: {aggregate: "trust"}
+    aggregate: {aggregate: "trust" state: "ctxloom.trust.v1.TrustState"}
   };
 
   // `projects/{harp}/trust`; the stream root is the UUIDv5 of the name in

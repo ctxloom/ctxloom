@@ -63,9 +63,6 @@ impl World {
         let mut registry = Registry::new();
         let once = "each aggregate registers once";
         sessions::register_session(&mut registry, sessions::SessionAggregate::default).expect(once);
-        registry
-            .upcast_with(sessions::SESSION_DOMAIN, sessions::session_upcaster())
-            .expect(once);
         projects::register_project(&mut registry, projects::ProjectAggregate::default).expect(once);
         projects::register_project_name(&mut registry, projects::ProjectNameAggregate::default)
             .expect(once);
@@ -86,12 +83,6 @@ impl World {
         approvals::register_approval_name(&mut registry, approvals::ApprovalNameAggregate::default)
             .expect(once);
         library_tree::register_library(&mut registry, library_tree::LibraryAggregate::default)
-            .expect(once);
-        registry
-            .upcast_with(
-                library_tree::LIBRARY_DOMAIN,
-                library_tree::library_upcaster(),
-            )
             .expect(once);
         let checkouts = library_checkout::LibraryCheckouts::default();
         registry

@@ -1760,3 +1760,168 @@ fn a_hold_cut_again_and_again_does_not_grow_without_bound() {
     assert!(size < 10 * framed("a0"), "the hold file is {size} bytes");
     assert_eq!(spool.count(&s).unwrap(), 1);
 }
+
+/// A fact held with a real `ReferenceBook` whose page carries a payload of `type_url`.
+fn fact_of_type(id: &str, type_url: &str) -> HeldFact {
+    use angzarr_embedded::v1::{FactPage, ReferenceBook};
+    let book = ReferenceBook {
+        cover: None,
+        page: Some(FactPage {
+            payload: Some(angzarr_embedded::Any {
+                type_url: type_url.to_string(),
+                value: Vec::new().into(),
+            }),
+            ..Default::default()
+        }),
+    };
+    HeldFact::of_book(
+        "v0.2.0-abcdef0",
+        "projects/p/sessions/brisk-copper-moth",
+        id,
+        &book,
+        None,
+    )
+}
+
+/// A command held as a coordinator `CommandBook` whose page carries a payload of `type_url`.
+fn command_of_type(key: &str, type_url: &str) -> HeldCommand {
+    use angzarr_embedded::v1::{CommandBook, CommandPage};
+    let book = CommandBook {
+        cover: None,
+        page: Some(CommandPage {
+            payload: Some(angzarr_embedded::Any {
+                type_url: type_url.to_string(),
+                value: Vec::new().into(),
+            }),
+            ..Default::default()
+        }),
+    };
+    HeldCommand::of_book(
+        "v0.2.0-abcdef0",
+        "projects/p/sessions/brisk-copper-moth",
+        key,
+        &book,
+        None,
+    )
+}
+
+/// The type names this build knows, for the sweep of the holds that name others.
+fn known(name: &str) -> bool {
+    matches!(
+        name,
+        "ctxloom.runs.v1.RecordPromptSubmitted" | "ctxloom.v1.SendMessageRequest"
+    )
+}
+
+const UNKNOWN_TYPE: &str = "type.googleapis.com/ctxloom.runs.v1.Gone";
+const KNOWN_TYPE: &str = "type.googleapis.com/ctxloom.runs.v1.RecordPromptSubmitted";
+
+/// A hold that names a type this build does not know is moved aside whole, as the bytes it was, to `<root>.held.unknown-<stamp>`; never read or delivered again, never deleted, and its locks and index are reaped. The holds that name known types stay held.
+#[test]
+fn a_hold_naming_an_unknown_type_is_moved_aside_whole() {
+    let (fs, spool) = spool();
+    let (old, current) = (root(1), root(2));
+    spool.hold(&old, fact_of_type("a", UNKNOWN_TYPE)).unwrap();
+    spool.hold(&current, fact_of_type("b", KNOWN_TYPE)).unwrap();
+    let before = fs.read(&spool.hold_path(&old)).unwrap();
+    let moved = spool.set_aside_unknown(&known, "T0").unwrap();
+    assert_eq!((moved.files, moved.records), (1, 1));
+    let aside = spool.dir().join(format!("{old}.held.unknown-T0"));
+    assert_eq!(moved.moved, std::slice::from_ref(&aside));
+    assert_eq!(fs.read(&aside).unwrap(), before, "the bytes as they were");
+    assert!(!fs.exists(&spool.hold_path(&old)).unwrap());
+    assert!(!fs.exists(&spool.index_path(&old)).unwrap());
+    assert!(!fs.exists(&spool.append_lock_path(&old)).unwrap());
+    assert_eq!(spool.sessions().unwrap(), [current]);
+    assert_eq!(held(&spool, &current), ["b"], "a known hold is untouched");
+}
+
+/// A hold with one record of an unknown type among known ones is moved whole: the file is the unit set aside, so nothing of it is delivered half-understood.
+#[test]
+fn a_hold_with_one_unknown_record_among_known_ones_is_moved_whole() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    spool.hold(&s, fact_of_type("a", KNOWN_TYPE)).unwrap();
+    spool.hold(&s, fact_of_type("b", UNKNOWN_TYPE)).unwrap();
+    spool.hold(&s, fact_of_type("c", KNOWN_TYPE)).unwrap();
+    let moved = spool.set_aside_unknown(&known, "T0").unwrap();
+    assert_eq!((moved.files, moved.records), (1, 3));
+    assert!(fs
+        .exists(&spool.dir().join(format!("{s}.held.unknown-T0")))
+        .unwrap());
+    assert_eq!(spool.sessions().unwrap(), Vec::<Uuid>::new());
+}
+
+/// A held command is judged by its payload's type, a book's page or a request's type URL, as a fact is.
+#[test]
+fn a_held_command_naming_an_unknown_type_sets_its_hold_aside() {
+    let (_fs, spool) = spool();
+    let (book, request, fine) = (root(1), root(2), root(3));
+    spool
+        .hold_command(&book, command_of_type("k1", UNKNOWN_TYPE))
+        .unwrap();
+    let mut gone = command("k2");
+    gone.body = HeldBody::Request {
+        type_url: "type.googleapis.com/ctxloom.v1.RemovedRequest".to_string(),
+        value: Vec::new(),
+    };
+    spool.hold_command(&request, gone).unwrap();
+    spool.hold_command(&fine, command("k3")).unwrap();
+    let moved = spool.set_aside_unknown(&known, "T0").unwrap();
+    assert_eq!((moved.files, moved.records), (2, 2));
+    assert_eq!(spool.sessions().unwrap(), [fine]);
+}
+
+/// A hold that holds only gaps, or records whose books do not decode, names no type: it stays, as the flush's own judgement of it stands.
+#[test]
+fn a_hold_naming_no_type_stays() {
+    let (_fs, spool) = spool();
+    let (opaque, gaps) = (root(1), root(2));
+    spool.hold(&opaque, fact("a")).unwrap();
+    let small = spool.clone().bounded(10, 1 << 20);
+    small.hold(&gaps, fact("b")).unwrap();
+    let moved = spool.set_aside_unknown(&known, "T0").unwrap();
+    assert_eq!((moved.files, moved.records), (0, 0));
+    assert_eq!(spool.sessions().unwrap(), [opaque, gaps]);
+}
+
+/// A hold another process is taking is left for the next sweep, and a sweep with nothing to move moves nothing, so a second changes nothing.
+#[test]
+fn a_hold_being_taken_is_left_and_a_second_sweep_moves_nothing() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    spool.hold(&s, fact_of_type("a", UNKNOWN_TYPE)).unwrap();
+    let taken = spool.take(&s).unwrap().unwrap();
+    let skipped = spool.set_aside_unknown(&known, "T0").unwrap();
+    assert_eq!((skipped.files, skipped.records), (0, 0));
+    drop(taken);
+    let moved = spool.set_aside_unknown(&known, "T0").unwrap();
+    assert_eq!(moved.files, 1);
+    let again = spool.set_aside_unknown(&known, "T0").unwrap();
+    assert_eq!(again.files, 0);
+    assert!(fs
+        .exists(&spool.dir().join(format!("{s}.held.unknown-T0")))
+        .unwrap());
+}
+
+/// A name already taken is never written over: the set-aside takes the next free one, and the file already there is as it was.
+#[test]
+fn a_set_aside_never_writes_over_a_file() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    let taken = spool.dir().join(format!("{s}.held.unknown-T0"));
+    spool.hold(&s, fact_of_type("a", UNKNOWN_TYPE)).unwrap();
+    fs.write_atomic(
+        &taken,
+        b"mine",
+        file_system::Perms::Exact(Mode::PRIVATE_FILE),
+    )
+    .unwrap();
+    let moved = spool.set_aside_unknown(&known, "T0").unwrap();
+    assert_eq!(moved.files, 1);
+    assert_eq!(fs.read(&taken).unwrap(), b"mine");
+    assert_eq!(
+        moved.moved,
+        [spool.dir().join(format!("{s}.held.unknown-T0-1"))]
+    );
+}

@@ -119,9 +119,11 @@ impl KernelEdge {
         Kernel::new(&self.registry).on_retryable(OnRetryable {
             max_retries: 0,
             max_race_runs: RACE_RUNS,
-            initial_backoff: std::time::Duration::ZERO,
-            max_backoff: std::time::Duration::ZERO,
-            ..OnRetryable::default()
+            backoff: angzarr_embedded::Backoff {
+                initial: std::time::Duration::ZERO,
+                max: std::time::Duration::ZERO,
+                ..OnRetryable::default().backoff
+            },
         })
     }
 

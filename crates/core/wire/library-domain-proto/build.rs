@@ -11,10 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // listed proto imports (the shared `type.proto`) changing must rebuild this.
     println!("cargo:rerun-if-changed=../../../../proto/ctxloom");
     angzarr_build::wire(
-        &[
-            "ctxloom/library/v1/library.proto",
-            "ctxloom/library/v0/library.proto",
-        ],
+        &["ctxloom/library/v1/library.proto"],
         &angzarr_build::Includes::vendored(&["../../../../proto"], "../../../../proto/third_party"),
     )?;
     // The refusals' declared statuses, read from the descriptor set `wire` wrote.
@@ -24,8 +21,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         out.join("refusals.rs"),
         refusal_status::refusals(
             &set,
-            &["ctxloom.library.v1"],
-            "crate::v1",
+            &[("ctxloom.library.v1", "crate::v1")],
             "::prost::Name",
             true,
         )?,

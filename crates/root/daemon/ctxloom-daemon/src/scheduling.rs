@@ -117,12 +117,6 @@ impl Wait for Woken {
             let _ = tokio::time::timeout(backoff, self.0.notified()).await;
         })
     }
-
-    // The loop draws no jitter.
-    #[cfg_attr(test, mutants::skip)]
-    fn draw(&self) -> f64 {
-        0.0
-    }
 }
 
 /// The clock, its last reading kept: what the tick after it ran at.

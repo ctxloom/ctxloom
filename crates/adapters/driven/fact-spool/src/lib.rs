@@ -68,9 +68,10 @@ use std::time::Duration;
 use file_lock::{LockError, Locked};
 use file_system::{Fs, Open, Perms};
 use os::Mode;
+use prost::Message as _;
 use run_ports::{
-    Batch, Bound, Fate, GapWhy, Held, HeldCommand, HeldEntry, HeldFact, HeldFacts, HeldGap,
-    HoldError, HoldSummary, Settle, Settled, APPEND_WAIT, GAP_SLACK, HELD_DIR, HOME_BOUND,
+    Batch, Bound, Fate, GapWhy, Held, HeldBody, HeldCommand, HeldEntry, HeldFact, HeldFacts,
+    HeldGap, HoldError, HoldSummary, Settle, Settled, APPEND_WAIT, GAP_SLACK, HELD_DIR, HOME_BOUND,
     SESSION_BOUND,
 };
 use uuid::Uuid;
@@ -88,6 +89,18 @@ pub type Pause = Box<dyn FnMut() -> Result<(), LockError> + Send>;
 
 /// What makes the append lock's pause for a lock path.
 type Pauses = Arc<dyn Fn(&Path) -> Pause + Send + Sync>;
+
+/// What [`Spool::set_aside_unknown`] moved: the holds that named a type the caller does not
+/// know, where they went and how many records they kept.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SetAsideUnknown {
+    /// The holds moved aside.
+    pub files: u64,
+    /// The facts and commands those holds kept (a gap is a hole, not a record).
+    pub records: u64,
+    /// Where each went, `<root>.held.unknown-<stamp>`, in the order of its root.
+    pub moved: Vec<PathBuf>,
+}
 
 /// The holds of one ctxloom home.
 #[derive(Clone)]
@@ -148,6 +161,69 @@ impl Spool {
     /// corruption.
     fn longest(&self) -> u64 {
         self.session_bound.saturating_add(GAP_SLACK)
+    }
+
+    /// Every hold whose records name a type `known` does not know (a record a build before the
+    /// types moved wrote) moved aside whole, as the file it was, to `<root>.held.unknown-<stamp>`
+    /// (the next free `-<n>` when that is taken: nothing is written over a file): never read,
+    /// delivered or deleted again. A hold another process is taking is left for the next sweep, and
+    /// a hold in a format this build does not read is never touched. `known` is asked each type's
+    /// full name (`ctxloom.runs.v1.RecordPromptSubmitted`). A record whose book does not decode
+    /// names no type, and a gap none: a hold of those stays, as the flush's own judgement of it
+    /// stands.
+    pub fn set_aside_unknown(
+        &self,
+        known: &dyn Fn(&str) -> bool,
+        stamp: &str,
+    ) -> Result<SetAsideUnknown, HoldError> {
+        let mut done = SetAsideUnknown::default();
+        for session in self.sessions()? {
+            let Some(flush) = self.flush_lock(&session)? else {
+                continue;
+            };
+            let append = self.append_lock(&session)?;
+            let path = self.hold_path(&session);
+            let Some(bytes) = self.read(&path)? else {
+                self.reap(&session, &append, Some(&flush))?;
+                continue;
+            };
+            let Ok(mut scan) = frame::scan(&bytes, self.longest()) else {
+                continue;
+            };
+            self.skip_cut(&session, &path, bytes.len() as u64, &mut scan);
+            let entries = scan.entries.iter().map(|(entry, _)| entry);
+            if !entries.clone().any(|entry| names_unknown(entry, known)) {
+                continue;
+            }
+            let records = entries
+                .filter(|entry| !matches!(entry, HeldEntry::Gap(_)))
+                .count() as u64;
+            let aside = self.moved_aside(&session, &path, stamp)?;
+            remove(&*self.fs, &self.index_path(&session))?;
+            self.reap(&session, &append, Some(&flush))?;
+            done.files += 1;
+            done.records += records;
+            done.moved.push(aside);
+        }
+        Ok(done)
+    }
+
+    /// `path`, `session`'s hold, renamed to the first free `<root>.held.unknown-<stamp>[-<n>]`,
+    /// which is where it went.
+    fn moved_aside(&self, session: &Uuid, path: &Path, stamp: &str) -> Result<PathBuf, HoldError> {
+        for n in 0u32.. {
+            let name = match n {
+                0 => format!("{session}.held.unknown-{stamp}"),
+                n => format!("{session}.held.unknown-{stamp}-{n}"),
+            };
+            let to = self.dir.join(name);
+            match self.fs.rename_noreplace(path, &to) {
+                Ok(()) => return Ok(to),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(io_error(&to, &e)),
+            }
+        }
+        unreachable!("u32 set-aside names")
     }
 
     /// The holds' directory.
@@ -1032,6 +1108,29 @@ fn earlier(
     b: &daemon_proto::google::protobuf::Timestamp,
 ) -> bool {
     (a.seconds, a.nanos) < (b.seconds, b.nanos)
+}
+
+/// Whether `entry` names a type `known` does not know: its payload's, the page of its book or the
+/// request's type URL.
+fn names_unknown(entry: &HeldEntry, known: &dyn Fn(&str) -> bool) -> bool {
+    let url = match entry {
+        HeldEntry::Fact(fact) => fact
+            .decode_book()
+            .ok()
+            .and_then(|book| book.page)
+            .and_then(|page| page.payload)
+            .map(|payload| payload.type_url),
+        HeldEntry::Command(command) => match &command.body {
+            HeldBody::Book(bytes) => angzarr_embedded::v1::CommandBook::decode(bytes.as_slice())
+                .ok()
+                .and_then(|book| book.page)
+                .and_then(|page| page.payload)
+                .map(|payload| payload.type_url),
+            HeldBody::Request { type_url, .. } => Some(type_url.clone()),
+        },
+        HeldEntry::Gap(_) => None,
+    };
+    url.is_some_and(|url| !known(url.rsplit('/').next().unwrap_or(&url)))
 }
 
 fn remove(fs: &dyn Fs, path: &Path) -> Result<(), HoldError> {

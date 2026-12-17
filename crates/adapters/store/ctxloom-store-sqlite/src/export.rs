@@ -36,6 +36,17 @@ pub const EXPORT_FILE_NAME: &str = "ctxloom.db.export.jsonl";
 pub(crate) const DESCRIPTORS: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/angzarr.descriptors"));
 
+/// Whether a message of `full_name` (`ctxloom.sessions.v1.RecordEnd`) is one a store of this build
+/// can hold: a command, fact, event, snapshot or refusal of a domain it runs. A name an earlier
+/// build wrote under a package the message has since left is none.
+pub fn holds_type(full_name: &str) -> bool {
+    static POOL: std::sync::OnceLock<Option<angzarr_store_transfer::DescriptorPool>> =
+        std::sync::OnceLock::new();
+    POOL.get_or_init(|| angzarr_store_transfer::descriptor_pool(&[DESCRIPTORS]).ok())
+        .as_ref()
+        .is_some_and(|pool| pool.get_message_by_name(full_name).is_some())
+}
+
 /// What was exported.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Exported {

@@ -4,16 +4,20 @@
 //! and shown in `daemon status`.
 //!
 //! The event store is always in the list, probed through the store port's
-//! own `health` (each adapter answers for itself), never through code that
-//! knows which adapter it is. A service the daemon will not use has no
+//! own `head` (each adapter answers for itself) of a stream no one writes,
+//! never through code that knows which adapter it is. A service the daemon will not use has no
 //! entry: probing it would hold the daemon back for something it does not
 //! need.
 
-use angzarr_embedded::EventStore;
+use angzarr_embedded::{EventStore, StreamRef};
 use daemon_proto::v1::readiness_probe::Outcome;
 use daemon_proto::v1::{self, ReadinessProbe};
 
 use crate::foreign::notice_of;
+
+/// The aggregate of the stream the event store probe reads the head of: one
+/// no one writes, so the read of it is empty and creates nothing.
+const PROBE_AGGREGATE: &str = "ctxloom-health-probe";
 
 /// The event store's name in the list.
 pub(crate) const EVENT_STORE: &str = "event-store";
@@ -56,7 +60,10 @@ impl Probes {
         let mut reports = Vec::with_capacity(self.0.len());
         for probe in &self.0 {
             let asked = match probe {
-                Probe::EventStore => store.health().await,
+                Probe::EventStore => store
+                    .head(StreamRef::main(PROBE_AGGREGATE, uuid::Uuid::nil()))
+                    .await
+                    .map(|_| ()),
             };
             reports.push(match asked {
                 Ok(()) => report(*probe, Outcome::Passed, None),

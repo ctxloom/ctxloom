@@ -14,7 +14,6 @@ use angzarr_embedded::v1::{
 };
 use angzarr_embedded::{Any, CommandBookExt, OnRetryable, Registry};
 use angzarr_embedded_host::config::Expose;
-use angzarr_embedded_host::stores::OneStore;
 use angzarr_embedded_host::App;
 use angzarr_proto_transport_distributed::v1::command_handler_coordinator_service_client::CommandHandlerCoordinatorServiceClient;
 use embedded_edge::EmbeddedEdge;
@@ -30,7 +29,7 @@ use local_record::PublicCert;
 
 const LOOPBACK_ANY_PORT: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
 
-type TheEdge = EmbeddedEdge<OneStore<MemoryStore>>;
+type TheEdge = EmbeddedEdge<Arc<MemoryStore>>;
 
 const SESSION: &str = "5f0c7a52-1111-5111-8111-000000000001";
 const OTHER_SESSION: &str = "5f0c7a52-2222-5222-8222-000000000002";
@@ -166,12 +165,14 @@ impl World {
         let retries = OnRetryable {
             max_retries: 0,
             max_race_runs: std::num::NonZeroU32::new(3).unwrap(),
-            initial_backoff: std::time::Duration::ZERO,
-            multiplier: 1.0,
-            max_backoff: std::time::Duration::ZERO,
-            jitter: 0.0,
+            backoff: angzarr_embedded::Backoff {
+                initial: std::time::Duration::ZERO,
+                multiplier: 1.0,
+                max: std::time::Duration::ZERO,
+                jitter: 0.0,
+            },
         };
-        let app = App::builder(OneStore::new(MemoryStore::default()), registry)
+        let app = App::builder(Arc::new(MemoryStore::default()), registry)
             .exposed(exposed)
             .on_retryable(retries)
             .spawn_on(Arc::new(angzarr_embedded_host::TokioSpawn::current()))

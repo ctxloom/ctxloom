@@ -1305,11 +1305,8 @@ impl crate::domain::Session for SessionAggregate {
     }
 
     fn restore(&mut self, anchor: crate::domain::SessionState) -> Result<(), Report> {
-        let stored = anchor.pending_messages.clone();
-        let mut session =
+        self.session =
             SessionState::try_from(anchor.to_wire()).map_err(|error| Report::of(&error))?;
-        crate::upcast::snapshot(&mut session, &stored);
-        self.session = session;
         Ok(())
     }
 }

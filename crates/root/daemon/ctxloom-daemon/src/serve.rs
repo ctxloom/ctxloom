@@ -305,6 +305,9 @@ async fn opened_core(
 ) -> Result<(InProcessCore<SqliteStore>, Projectors), String> {
     let store = opened_for_this_build(fs, home, (files, stamp), say).await?;
     said(say, &phases.lap("the store's open and snapshot purge"));
+    // The holds an earlier build kept, naming types this one does not know, before anything is
+    // served.
+    set_aside_unknown_holds(fs, home, say);
     let mut kept = Projectors::default();
     let mut unkept = Vec::new();
     let projections = home.join("projections");
@@ -335,7 +338,7 @@ async fn opened_for_this_build(
     (files, stamp): (&DaemonFiles, &str),
     say: &Say,
 ) -> Result<SqliteStore, String> {
-    let store = crate::carry::stores(Arc::clone(fs), home)
+    let store = ctxloom_store_sqlite::Stores::new(Arc::clone(fs), home)
         .open()
         .await
         .map_err(|e| coded_diagnostic::Diagnostic::code(&e).to_string())?;
@@ -372,7 +375,7 @@ async fn store_closed(
 ) {
     match closed {
         Ok(()) => {
-            let stores = crate::carry::stores(Arc::clone(fs), home);
+            let stores = ctxloom_store_sqlite::Stores::new(Arc::clone(fs), home);
             if !stores.at_rest(STORE_REST) {
                 said(say, "the store's write-ahead log was left behind");
                 said(
@@ -1349,6 +1352,21 @@ async fn move_split_projects<E: run_ports::Edge + 'static>(
     }
 }
 
+/// Every hold under the home that names a type this build does not know (an earlier build's, for
+/// streams of a store this one never reads) moved aside, the count said ([`crate::held_set_aside`]).
+/// A sweep that fails is said and the start goes on: the holds stay where they were, for the
+/// flush's own judgement of each record.
+fn set_aside_unknown_holds(fs: &Arc<dyn Fs>, home: &Path, say: &Say) {
+    match crate::held_set_aside::sweep(fs, home, seconds_now(), &crate::held_set_aside::knows) {
+        Ok(Some(set_aside)) => said(say, &set_aside.to_string()),
+        Ok(None) => {}
+        Err(error) => said(
+            say,
+            &format!("the holds were not swept for types this build does not know: {error}"),
+        ),
+    }
+}
+
 /// `listener` and the URL it is reached at; it is stopped when it has none.
 async fn endpoint_of(listener: HookListener) -> Result<(HookListener, String), String> {
     match run_ports::endpoint_url("127.0.0.1", listener.local_addr().port()) {
@@ -1967,7 +1985,7 @@ async fn listening(
 }
 
 /// The edge of the daemon's core, which the launcher writes through.
-pub(crate) type CoreEdge = embedded_edge::EmbeddedEdge<crate::CoreStores<SqliteStore>>;
+pub(crate) type CoreEdge = embedded_edge::EmbeddedEdge<std::sync::Arc<SqliteStore>>;
 
 /// The edge the coordinator serves the clients' writes through: the core's.
 #[cfg(not(feature = "test-support"))]

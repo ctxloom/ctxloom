@@ -49,6 +49,11 @@ const RUNNER: &str = "ctxloom.runner.v1";
 /// here too, in the same compile.
 const TYPES: &str = "ctxloom.type.v1";
 
+/// The packages of the daemon's on-disk file formats, each its own (`ctxloom.daemon.discovery.v1`,
+/// `ctxloom.daemon.giveup.v1`): raw binary files, never sent over the API, so no family a client
+/// offers and no JSON.
+const FILE_FORMATS: &[&str] = &["ctxloom.daemon.discovery.v1", "ctxloom.daemon.giveup.v1"];
+
 #[path = "refusal_status_build.rs"]
 mod refusal_status;
 
@@ -59,8 +64,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     angzarr_build::wire(
         &[
             "ctxloom/v1/daemon.proto",
-            "ctxloom/v1/discovery.proto",
-            "ctxloom/v1/give_up.proto",
+            "ctxloom/daemon/discovery/v1/discovery.proto",
+            "ctxloom/daemon/giveup/v1/give_up.proto",
             "ctxloom/v1/held.proto",
             "ctxloom/v1/launch.proto",
             "ctxloom/v1/needs.proto",
@@ -84,7 +89,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let set = std::fs::read(out.join("angzarr.descriptors"))?;
     std::fs::write(
         out.join("refusals.rs"),
-        refusal_status::refusals(&set, &[PACKAGE], "crate::v1", "::prost::Name", true)?,
+        refusal_status::refusals(&set, &[(PACKAGE, "crate::v1")], "::prost::Name", true)?,
     )?;
     std::fs::write(out.join("carries.rs"), carries(&set)?)?;
     std::fs::write(out.join("schema_names.rs"), schema_names(&set)?)?;
@@ -136,6 +141,7 @@ fn json(out: &Path, set: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
             || file.package() == NEXT
             || file.package() == RUNNER
             || file.package() == TYPES
+            || FILE_FORMATS.contains(&file.package())
             || WELL_KNOWN.contains(&file.name())
     });
     let filtered = fds.encode_to_vec();

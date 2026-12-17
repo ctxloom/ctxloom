@@ -6,7 +6,10 @@
 
 #[allow(dead_code)]
 mod domain {
-    include!(concat!(env!("OUT_DIR"), "/ctxloom.runs.v1.domain.rs"));
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/ctxloom.runs.distill.v1.domain.rs"
+    ));
 }
 include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
 /// The generated registration reads each component's first implementation at

@@ -105,9 +105,7 @@ fn every_message_of_the_second_package_has_the_first_ones_fields() {
         .filter(|name| !second.contains_key(*name))
         .collect();
     assert!(
-        formats.iter().all(
-            |name| name.starts_with("Held") || ["Discovery", "GiveUp"].contains(&name.as_str())
-        ),
+        formats.iter().all(|name| name.starts_with("Held")),
         "{formats:?}"
     );
 }

@@ -146,7 +146,7 @@ fn a_discovery_file_an_older_daemon_wrote_is_still_read() {
     let (root, home) = home();
     let files = files(&root, &home);
     let found = sample();
-    let old = daemon_proto::v1::Discovery {
+    let old = daemon_proto::discovery::v1::Discovery {
         format: 1,
         pid: found.pid,
         endpoint: found.endpoint.clone(),

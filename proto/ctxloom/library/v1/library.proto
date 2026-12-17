@@ -114,7 +114,7 @@ message DirtyPath {
 message LibraryState {
   option (io.angzarr.v1.component) = {
     component_name: "library"
-    aggregate: {aggregate: "library"}
+    aggregate: {aggregate: "library" state: "ctxloom.library.v1.LibraryState"}
   };
 
   // `projects/{p}/checkouts/{c}/library` or `users/me/library`.
@@ -533,8 +533,8 @@ message TreeObserved {
   reserved 8;
   reserved "in_motion";
   // Was `repeated FileContent contents = 9` (D-ids-only: the stream holds
-  // no bytes; an old event that carries the field reads as the current one,
-  // see `library_upcaster`).
+  // no bytes; an event that carries the field reads as the current one,
+  // the field's bytes unknown).
   reserved 9;
   reserved "contents";
 }

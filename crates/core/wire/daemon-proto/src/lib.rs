@@ -55,6 +55,27 @@ pub mod ctxloom {
             }
         }
     }
+    /// The daemon's on-disk file formats, a package each (`proto/ctxloom/daemon`).
+    pub mod daemon {
+        /// `ctxloom.daemon.discovery.v1`: the discovery file.
+        pub mod discovery {
+            pub mod v1 {
+                include!(concat!(
+                    env!("OUT_DIR"),
+                    "/json/ctxloom.daemon.discovery.v1.rs"
+                ));
+            }
+        }
+        /// `ctxloom.daemon.giveup.v1`: the supervisor's give-up record.
+        pub mod giveup {
+            pub mod v1 {
+                include!(concat!(
+                    env!("OUT_DIR"),
+                    "/json/ctxloom.daemon.giveup.v1.rs"
+                ));
+            }
+        }
+    }
     /// The shared value types of `ctxloom.type.v1`
     /// (`proto/ctxloom/type/v1`), generated here for the runner's messages.
     pub mod r#type {
@@ -128,6 +149,10 @@ pub use ctxloom::v1;
 
 /// `ctxloom.v2`.
 pub use ctxloom::v2;
+
+/// `ctxloom.daemon.discovery.v1` and `ctxloom.daemon.giveup.v1`: the daemon's on-disk file
+/// formats, each a package of its own.
+pub use ctxloom::daemon::{discovery, giveup};
 
 /// `ctxloom.runner.v1`: the runner protocol, the messages of the per-session
 /// control stream (`Attach`) and the per-turn stream (`Turn`) a session's

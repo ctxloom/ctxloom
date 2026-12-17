@@ -4,9 +4,9 @@
 //! `App::serve_in`. No transport: UDS, TCP and gRPC are not here.
 //! `core_link.test.rs` runs the wiring.
 //!
-//! The core keeps its store in an `Arc` of its own ([`CoreStores`]), not
-//! angzarr-embedded-host's `OneStore`, so the store can be had back once
-//! every holder is let go and closed ([`InProcessCore::close`], rulings
+//! The core keeps its store in an `Arc` of its own, which the application
+//! takes as its `Stores` (one store, key `()`), so the store can be had back
+//! once every holder is let go and closed ([`InProcessCore::close`], rulings
 //! 131, 140): a store dropped is closed on the driver's thread whenever that
 //! runs, which a process that exits first never lets it do.
 
@@ -18,18 +18,17 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use angzarr_embedded::angzarr_store_sqlite::SqliteStore;
 use angzarr_embedded::v1::Uuid as WireUuid;
 use angzarr_embedded::{
-    Catalog, Kernel, ListStreams, OnHandlerFailure, OnRetryable, Processed, Registry, Sampled,
-    Store, StoreError, Timestamp,
+    Backoff, Catalog, Kernel, ListStreams, OnHandlerFailure, OnRetryable, Processed, Registry,
+    Sampled, Store, StoreError, Timestamp,
 };
 use angzarr_embedded_host::config::Expose;
-use angzarr_embedded_host::stores::Stores;
 use angzarr_embedded_host::App;
 use embedded_edge::EmbeddedEdge;
-use library_tree::{library_upcaster, LibraryAggregate};
+use library_tree::LibraryAggregate;
 use projects::{ProjectAggregate, ProjectNameAggregate};
 use runs::RunAggregate;
 use scheduler::SchedulerAggregate;
-use sessions::{session_upcaster, NameClaimAggregate, SessionAggregate};
+use sessions::{NameClaimAggregate, SessionAggregate};
 use station::StationAggregate;
 use std::num::NonZeroU32;
 use trust::TrustAggregate;
@@ -129,16 +128,8 @@ fn sessions_title_retry(registry: &mut Registry) {
     ctxloom_policies::register_title_retry(registry);
 }
 
-/// The core's one store, as the application resolves it: every call's key
-/// is `()`, shared with the core that keeps it, so it can be closed once
-/// the application is let go. The daemon's is resumed at start (as
-/// `OneStore`); a CLI command's never is (owner ruling 2026-11-16).
-pub struct CoreStores<S> {
-    store: Arc<S>,
-    resumed: Resume,
-}
-
-/// Whether a core resumes, at its start, the policy work its store owes.
+/// Whether a core resumes, at its start, the policy work its store owes
+/// ([`angzarr_embedded_host::AppBuilder::resume_at_start`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Resume {
     /// The daemon's core: its outbox sent at start; no catch-up.
@@ -146,33 +137,6 @@ enum Resume {
     /// A CLI command's core: nothing scanned. It registers no policy and
     /// commits nothing a policy's source holds, so it owes none.
     Never,
-}
-
-impl<S: Store + Processed + ListStreams + Send + Sync + 'static> Stores for CoreStores<S> {
-    type Key = ();
-    type Store = Arc<S>;
-
-    async fn store(&self, _key: &()) -> Result<Arc<S>, StoreError> {
-        Ok(Arc::clone(&self.store))
-    }
-
-    // The one store the core keeps: angzarr's own name for it, which its
-    // health reports and its refusals name.
-    fn named(&self, _key: &()) -> String {
-        angzarr_embedded_host::ONE_STORE.to_string()
-    }
-
-    // The daemon's start sends the outbox each store left unsent and catches nothing up: a
-    // handler is handed a stream's events when one commits to it. Policy work owed at a crash
-    // (an arming not yet made, an alarm fired and not yet delivered) stays owed until an event
-    // lands on its stream, so an idle stream's alarm can be lost after a crash until
-    // angzarr's change-feed cursor recovers it (`scheduling.test.rs`, ignored until then).
-    fn at_start(&self) -> Vec<()> {
-        match self.resumed {
-            Resume::AtStart => vec![()],
-            Resume::Never => Vec::new(),
-        }
-    }
 }
 
 /// The read models a core registers in its kernel's registry (S32, T16):
@@ -434,6 +398,18 @@ fn register_projector(
         .unwrap_or_else(|failure| panic!("{what}: {failure:?}"));
 }
 
+/// Each domain's upcaster: the rules that read an event a past build recorded in an old shape as
+/// the current one, for every reader of the stream at once (the aggregate's load, each
+/// projector, each policy: angzarr applies a domain's upcaster on all of them). Stored events are
+/// permanent, nothing rewrites a stream, so a shape change of a stored event lands here as a rule
+/// of its domain's upcaster, never as a decode tolerance in a reader. None today: the first
+/// change to a stored shape after the current protos adds the first. The one list both the
+/// core's registry ([`InProcessCore::begin`]) and the gap fill ([`StoreFill`]) read, so a rule
+/// is in both.
+fn domain_upcasters() -> Vec<angzarr_embedded::Upcaster> {
+    Vec::new()
+}
+
 /// The code of the cause a gap's upcast failure is reported under.
 const FILL_UPCAST_FAILED: &str = "fill-upcast-failed";
 
@@ -442,19 +418,20 @@ const FILL_UPCAST_FAILED: &str = "fill-upcast-failed";
 /// an old-shape payload must reach the fold in its current shape.
 struct StoreFill<S> {
     store: Arc<S>,
-    /// Each upcasting domain's rules, the same constructors the core registers in
-    /// [`InProcessCore::begin`]: the fill runs while the kernel resumes, before the
-    /// registry's catalog can be reached, so it holds the rules rather than the
-    /// catalog. A new upcaster belongs in both.
+    /// Each upcasting domain's rules, [`domain_upcasters`], the same the core registers in
+    /// [`InProcessCore::begin`]: the fill runs while the kernel resumes, before the registry's
+    /// catalog can be reached, so it holds the rules rather than the catalog.
     upcasters: Vec<angzarr_embedded::Upcaster>,
 }
 
 impl<S> StoreFill<S> {
     fn new(store: Arc<S>) -> Self {
-        StoreFill {
-            store,
-            upcasters: vec![session_upcaster(), library_upcaster()],
-        }
+        Self::with(store, domain_upcasters())
+    }
+
+    /// A fill that reads through `upcasters`.
+    fn with(store: Arc<S>, upcasters: Vec<angzarr_embedded::Upcaster>) -> Self {
+        StoreFill { store, upcasters }
     }
 }
 
@@ -511,8 +488,8 @@ pub struct InProcessCore<S>
 where
     S: Store + Processed + ListStreams + Send + Sync + 'static,
 {
-    app: Arc<App<CoreStores<S>>>,
-    edge: Arc<EmbeddedEdge<CoreStores<S>>>,
+    app: Arc<App<Arc<S>>>,
+    edge: Arc<EmbeddedEdge<Arc<S>>>,
     store: Arc<S>,
 }
 
@@ -617,18 +594,8 @@ where
         projectors(&store).register(&mut registry);
         // The registrations are fixed here, so a failure is a bug of this
         // function, found by the first start.
-        // Stored events are permanent: nothing rewrites a stream a past build
-        // recorded, so each shape the domain has left is read through an
-        // upcaster, by every reader of the stream at once (the aggregate's
-        // load, each projector, each policy: angzarr applies a domain's
-        // upcaster on all of them). The rules are `sessions::session_upcaster`'s;
-        // this registration is where the next one belongs, never a decode
-        // tolerance in a reader.
         sessions::register_session(&mut registry, SessionAggregate::default)
             .expect("the sessions aggregate registers");
-        registry
-            .upcast_with(sessions::SESSION_DOMAIN, session_upcaster())
-            .expect("the sessions upcaster registers");
         sessions::register_name_claim(&mut registry, NameClaimAggregate::default)
             .expect("the session names aggregate registers");
         runs::register_run(&mut registry, RunAggregate::default)
@@ -651,9 +618,6 @@ where
         // loopback alone.
         library_tree::register_library(&mut registry, LibraryAggregate::default)
             .expect("the library aggregate registers");
-        registry
-            .upcast_with(library_tree::LIBRARY_DOMAIN, library_upcaster())
-            .expect("the library upcaster registers");
         // The user's own engine settings (P3): one stream, written by the
         // daemon's own edge alone, so it is exposed to nobody.
         user_settings::register_user_settings(
@@ -684,6 +648,17 @@ where
         // and the daemon's clock loop alone, so it is exposed to nobody.
         scheduler::register_scheduler(&mut registry, SchedulerAggregate::default)
             .expect("the scheduler aggregate registers");
+        // Stored events are permanent: each domain's upcaster ([`domain_upcasters`]) reads a shape
+        // a past build recorded as the current one, for every reader of the stream at once. After
+        // the aggregates, which it is refused for one not registered.
+        // Stored events are permanent: each domain's upcaster ([`domain_upcasters`]) reads a shape
+        // a past build recorded as the current one, for every reader of the stream at once.
+        for upcaster in domain_upcasters() {
+            let domain = upcaster.aggregate().to_string();
+            registry
+                .upcast_with(&domain, upcaster)
+                .expect("a domain's upcaster registers");
+        }
         // The cross-domain policies, registered in one place.
         ctxloom_policies::register(&mut registry);
         for consumer in consumers {
@@ -698,18 +673,26 @@ where
         let retries = OnRetryable {
             max_retries: 0,
             max_race_runs: RACE_RUNS,
-            initial_backoff: Duration::ZERO,
-            multiplier: 1.0,
-            max_backoff: Duration::ZERO,
-            jitter: 0.0,
+            backoff: Backoff {
+                initial: Duration::ZERO,
+                multiplier: 1.0,
+                max: Duration::ZERO,
+                jitter: 0.0,
+            },
         };
-        let stores = CoreStores {
-            store: Arc::clone(&store),
-            resumed,
+        let builder = App::builder(Arc::clone(&store), registry);
+        // A CLI command's core resumes nothing: its start opens and reads no store.
+        let builder = match resumed {
+            Resume::AtStart => builder,
+            Resume::Never => builder.resume_at_start([]),
         };
-        let app = App::builder(stores, registry)
+        let app = builder
             .exposed(exposed.clone())
             .on_retryable(retries)
+            // The kernel's default time is inert (no wait, no deadline): the daemon runs on
+            // the runtime's timer, so a held delivery, a retry and a simple call's deadline
+            // are real.
+            .time_with(Arc::new(angzarr_embedded_host::TokioTime::new()))
             // Captain ruling 2026-12-15, "Skip now, park later": a handler's own failure is
             // dead-lettered and its position moves on, as before angzarr's per-handler failure
             // settings. Angzarr's default is PARK, which would hold a stream at the failed event
@@ -737,7 +720,7 @@ where
     }
 
     /// The edge the use cases take.
-    pub fn edge(&self) -> Arc<EmbeddedEdge<CoreStores<S>>> {
+    pub fn edge(&self) -> Arc<EmbeddedEdge<Arc<S>>> {
         Arc::clone(&self.edge)
     }
 
@@ -784,8 +767,8 @@ pub struct SharedCore<S>
 where
     S: Store + Processed + ListStreams + Send + Sync + 'static,
 {
-    app: Arc<App<CoreStores<S>>>,
-    edge: Arc<EmbeddedEdge<CoreStores<S>>>,
+    app: Arc<App<Arc<S>>>,
+    edge: Arc<EmbeddedEdge<Arc<S>>>,
     store: Arc<S>,
 }
 
@@ -806,7 +789,7 @@ impl<S> SharedCore<S>
 where
     S: Store + Processed + ListStreams + Send + Sync + 'static,
 {
-    pub fn edge(&self) -> Arc<EmbeddedEdge<CoreStores<S>>> {
+    pub fn edge(&self) -> Arc<EmbeddedEdge<Arc<S>>> {
         Arc::clone(&self.edge)
     }
 

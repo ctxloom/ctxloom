@@ -4494,9 +4494,13 @@ dependencies = [
  "angzarr-embedded",
  "daemon-proto",
  "held-projection",
+ "hex",
  "mutants",
+ "projection-ports",
  "prost",
  "runs",
+ "serde",
+ "serde_json",
  "uuid",
 ]
 
@@ -6651,7 +6655,11 @@ version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
  "held-projection",
+ "hex",
  "mutants",
+ "projection-ports",
+ "serde",
+ "serde_json",
  "station",
 ]
 
@@ -7391,8 +7399,12 @@ dependencies = [
  "angzarr-embedded",
  "daemon-proto",
  "held-projection",
+ "hex",
  "mutants",
+ "projection-ports",
  "prost",
+ "serde",
+ "serde_json",
  "trust",
 ]
 

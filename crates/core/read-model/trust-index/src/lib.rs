@@ -8,9 +8,14 @@
 //! It is HELD in memory, like `pending-messages`: registered in the daemon's
 //! kernel ([`TrustIndexes`] on the projector port, S32) and caught up from
 //! the store by the daemon's loop ([`caught_up`]), so a trust a daemon
-//! before this one recorded is listed too.
+//! before this one recorded is listed too. Started over a projection of its own
+//! ([`TrustIndexes::stored`]) it keeps each trust as a row written with the fold that changed it,
+//! restores them at a start and resumes its catch-up from the stored marks, so nothing refolds
+//! from sequence 0.
 
-use std::collections::BTreeMap;
+mod stored;
+
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use angzarr_embedded::angzarr_ports::tombstone;
@@ -19,6 +24,7 @@ use angzarr_embedded::angzarr_router::error::CodedError;
 use angzarr_embedded::v1::{event_page, Cover, EventBook};
 use angzarr_embedded::{Any, CatchUp, Payload, PayloadError, ProjectorHandler, Timestamp};
 use held_projection::{Fill, Held, Lock, Model};
+use projection_ports::{Doc, Op, Projection, ProjectionError, Shape};
 use trust::{TrustEvent, TRUST_DOMAIN};
 
 /// A project's trust, as its stream says it.
@@ -52,6 +58,8 @@ impl TrustRow {
 pub struct TrustIndex {
     /// Each trust stream's row, by its root.
     rows: BTreeMap<Vec<u8>, TrustRow>,
+    /// The streams folded since their rows were last committed.
+    dirty: BTreeSet<Vec<u8>>,
 }
 
 fn root_of(cover: Option<&Cover>) -> Vec<u8> {
@@ -75,6 +83,9 @@ impl TrustIndex {
             return Ok(());
         }
         let root = root_of(book.cover.as_ref());
+        if !book.pages.is_empty() {
+            self.dirty.insert(root.clone());
+        }
         for page in &book.pages {
             if tombstone::is(page) {
                 self.rows.remove(&root);
@@ -140,6 +151,19 @@ impl TrustIndex {
 
 impl Model for TrustIndex {
     const NAME: &'static str = "trust-index";
+    const SHAPE: Option<Shape> = Some(stored::SHAPE);
+
+    fn row_changes(&self) -> Vec<Op> {
+        stored::changes(self)
+    }
+
+    fn rows_saved(&mut self) {
+        self.dirty.clear();
+    }
+
+    fn rows_restore(&mut self, docs: Vec<Doc>) -> Result<(), ProjectionError> {
+        stored::restore(self, docs)
+    }
 
     fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
         TrustIndex::project(self, book)
@@ -159,6 +183,25 @@ impl Model for TrustIndex {
 pub struct TrustIndexes(Held<TrustIndex>);
 
 impl TrustIndexes {
+    /// The index kept in `store`: restored from its rows, its catch-up resuming from the marks
+    /// committed with them. `fill` reads what a gap is owed.
+    pub fn stored(
+        fill: Option<Arc<dyn Fill>>,
+        store: Arc<dyn Projection>,
+    ) -> Result<TrustIndexes, ProjectionError> {
+        Held::stored(fill, store).map(TrustIndexes)
+    }
+
+    /// Where a catch-up of the index resumes: its stored marks; none when held in memory.
+    pub fn positions(&self) -> Option<Arc<dyn angzarr_embedded::angzarr_bus::Positions>> {
+        self.0.positions()
+    }
+
+    /// Why the last commit to the projection failed, if it did.
+    pub fn unpersisted(&self) -> Option<String> {
+        self.0.unpersisted()
+    }
+
     /// An empty index whose gaps are read through `fill`.
     pub fn filled(fill: Arc<dyn Fill>) -> TrustIndexes {
         TrustIndexes(Held::new(Some(fill)))
@@ -192,7 +235,11 @@ impl ProjectorHandler for TrustIndexes {
 
 /// `model` caught up from a store: its catch-up, sharing its fold (S32).
 pub fn caught_up(model: TrustIndexes) -> CatchUp<TrustIndexes> {
-    CatchUp::new(&SOURCES, model).expect("the trust index reads the trust domain")
+    match model.positions() {
+        Some(positions) => CatchUp::tracked(&SOURCES, model, positions),
+        None => CatchUp::new(&SOURCES, model),
+    }
+    .expect("the trust index reads the trust domain")
 }
 
 /// The read model's descriptor, generated from `proto/ctxloom/readmodels`: its name and the

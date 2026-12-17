@@ -222,6 +222,11 @@ impl Projectors {
         }) {
             kept.run_feed = Some(model);
         }
+        if let Some(model) = keep::<trust_index::TrustIndex, _>(fs, dir, &mut unopened, |p| {
+            trust_index::TrustIndexes::stored(Some(fill()), p)
+        }) {
+            kept.trusts = Some(model);
+        }
         if let Some(model) = keep::<pending_launches::Pending, _>(fs, dir, &mut unopened, |p| {
             pending_launches::PendingLaunches::stored(Some(fill()), p)
         }) {

@@ -158,24 +158,20 @@ fn the_user_may_report_a_terminal_s_start_and_exit_and_no_other_runner_fact() {
     }
 }
 
-/// A run's holder takes and releases the lease as facts only; the lapse is the daemon's own and the
+/// A run's holder takes the lease as a fact only; the lapse is the daemon's own and the
 /// user cannot record it.
 #[test]
-fn the_user_may_take_and_release_a_runs_lease_as_facts_and_never_record_its_lapse() {
+fn the_user_may_take_a_runs_lease_as_a_fact_and_never_record_its_lapse() {
     let list = user_allowlist();
-    for type_url in [
-        url::<runs::RecordLeaseTaken>(),
-        url::<runs::RecordLeaseReleased>(),
-    ] {
-        assert!(
-            list.permits_body(BodyKind::Fact, &type_url).is_ok(),
-            "{type_url}"
-        );
-        assert!(
-            list.permits_body(BodyKind::Command, &type_url).is_err(),
-            "{type_url}"
-        );
-    }
+    let type_url = url::<runs::RecordLeaseTaken>();
+    assert!(
+        list.permits_body(BodyKind::Fact, &type_url).is_ok(),
+        "{type_url}"
+    );
+    assert!(
+        list.permits_body(BodyKind::Command, &type_url).is_err(),
+        "{type_url}"
+    );
     assert!(list
         .permits_body(BodyKind::Fact, &url::<runs::RecordLeaseLapsed>())
         .is_err());

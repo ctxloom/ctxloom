@@ -7,8 +7,7 @@
 //!    written, the engine's command built, the env entries applied, the program
 //!    found, the command checked); a launch that fails here has started
 //!    nothing, and is a `RecordLaunchFailed`;
-//! 2. `RecordRunnerAttached` is recorded, then the launch is SPAWNED
-//!    ([`RunnerLauncher::start`]), and only then are `RecordRunnerStarted` (with the
+//! 2. the launch is SPAWNED ([`RunnerLauncher::start`]), and only then are `RecordRunnerStarted` (with the
 //!    pid the spawn gave) and `RecordTurnStarted` recorded, while the command runs:
 //!    the pending launches clear on `RecordRunnerStarted` (not on a runner's first
 //!    word, which a spawned and silent turn never says), so a catch-up that
@@ -65,12 +64,6 @@ const ORPHANED: &str = "orphaned";
 
 /// The turn a one-shot takes.
 const TURN: u64 = 1;
-
-/// The name a runner attaches with.
-const RUNNER: &str = "host-launcher";
-
-/// What the runner speaks: one command per turn.
-const PROTOCOL: &str = "turn-as-command";
 
 /// What came of one launch.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -478,7 +471,6 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
                 });
             }
         };
-        self.record(&who, attached()).await?;
         if order.interactive {
             // The terminal session's opening prompt, like every prompt of it,
             // is its hooks' to record (the engine submits it and its prompt
@@ -850,13 +842,6 @@ fn turn_started() -> RunnerFact {
     RunnerFact::TurnStarted(runs::RecordTurnStarted {
         turn: TURN,
         message_ids: Vec::new(),
-    })
-}
-
-fn attached() -> RunnerFact {
-    RunnerFact::RunnerAttached(runs::RecordRunnerAttached {
-        runner_id: RUNNER.to_string(),
-        protocol: PROTOCOL.to_string(),
     })
 }
 

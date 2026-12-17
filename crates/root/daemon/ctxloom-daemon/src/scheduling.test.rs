@@ -793,10 +793,9 @@ mod leases {
 }
 
 // A titler's backoff (production's consumers, the scheduler on a fake
-// clock): a retryable failure arms its retry, and the alarm reached is
-// delivered to the session, which records the retry due. RED when the
-// sessions' title-retry policies are not among `ALARM_CONSUMERS`: no alarm
-// is armed and no retry is ever owed.
+// clock): a retryable failure arms its retry, and the alarm fires at its
+// backoff, which wakes the daemon's round. RED when the sessions' title-retry
+// policy is not among `ALARM_CONSUMERS`: no alarm is armed and none fires.
 mod title_retries {
     use std::sync::Arc;
     use std::time::Duration;
@@ -849,17 +848,8 @@ mod title_retries {
             .collect()
     }
 
-    async fn retries_due(core: &Core) -> usize {
-        events(core)
-            .await
-            .iter()
-            .filter(|(event, _)| matches!(event, SessionEvent::TitleRetryDue(_)))
-            .count()
-    }
-
-    /// A retryable titler failure arms its retry alarm, and the alarm reached is delivered to the
-    /// session, which records the retry due at its backoff and not before; red if the sessions'
-    /// title-retry policies are not among the alarm consumers.
+    /// A retryable titler failure arms its retry alarm, which fires at its backoff and not
+    /// before; red if the sessions' title-retry policy is not among the alarm consumers.
     #[test]
     fn a_retryable_title_failure_is_owed_its_retry_at_its_backoff() {
         let (fs, runtime) = home();
@@ -919,11 +909,17 @@ mod title_retries {
             let (said, say) = log();
             let mut scheduler = scheduler(&core, dues, &clock, say);
             scheduler.ticked_at(before).await;
-            assert_eq!(retries_due(&core).await, 0, "not yet");
+            assert!(
+                !said
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|line| line.starts_with("alarm fired")),
+                "not yet"
+            );
             clock.set(due);
             scheduler.wake();
             scheduler.fired(1).await;
-            assert_eq!(retries_due(&core).await, 1);
             assert!(
                 said.lock()
                     .unwrap()

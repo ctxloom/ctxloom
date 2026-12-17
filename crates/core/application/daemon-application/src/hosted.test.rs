@@ -1873,8 +1873,7 @@ async fn a_hosted_childs_run_asked_to_stop_is_ended_and_the_child_stays_open() {
 
 // ---------------------------------------------------------------- U6
 
-/// The lease events the child's first run holds, in order: who took it, and
-/// when it was let go.
+/// The lease events the child's first run holds, in order: who took it.
 async fn lease_events(world: &World) -> Vec<String> {
     world
         .run_events()
@@ -1884,7 +1883,6 @@ async fn lease_events(world: &World) -> Vec<String> {
             RunEvent::LeaseTaken(taken) => {
                 Some(format!("taken {} {}", taken.holder, taken.ttl_seconds))
             }
-            RunEvent::LeaseReleased(_) => Some("released".to_string()),
             _ => None,
         })
         .collect()
@@ -4399,11 +4397,11 @@ async fn title_events(world: &World) -> Vec<sessions::TitleSet> {
 }
 
 /// The answer is offered to its session, which records it as a generated
-/// title once, and the run records it was dealt with.
+/// title once.
 #[tokio::test]
 async fn a_titlers_answer_becomes_the_sessions_generated_title_once() {
     let mut t = titling(true).await;
-    let run = titler_run(&t.world, "\"Fixing the build\"\nthanks").await;
+    titler_run(&t.world, "\"Fixing the build\"\nthanks").await;
     t.world.tick().await;
     t.world.tick().await;
     assert_eq!(
@@ -4412,17 +4410,6 @@ async fn a_titlers_answer_becomes_the_sessions_generated_title_once() {
             title: "Fixing the build".to_string(),
             generated: true,
         }]
-    );
-    let recorded: Vec<RunEvent> = events(&t.world.edge, &run)
-        .await
-        .iter()
-        .map(|any| RunEvent::from_any(any).unwrap())
-        .collect();
-    assert!(
-        recorded
-            .iter()
-            .any(|event| matches!(event, RunEvent::TitleWritten(w) if w.applied)),
-        "{recorded:?}"
     );
     t.world.tick().await;
     assert_eq!(title_events(&t.world).await.len(), 1, "once");

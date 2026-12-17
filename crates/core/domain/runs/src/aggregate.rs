@@ -20,17 +20,15 @@ use crate::DistillAnswered;
 use crate::*;
 use crate::{
     apply, run_root, ClearFed, ClearQueued, CredentialKind, DistillWritten, EndCause, EnqueueRun,
-    FeedGaveUp, FeedRefused, FinalReportedRecorded, LaunchPrepared, LoadoutRecorded,
-    OutageWarnGranted, QueueClear, QueueTurn, RecordClearFed, RecordDistillWritten,
-    RecordFeedRefused, RecordFinalReported, RecordLaunchFailed, RecordLaunchOrphaned,
-    RecordLaunchPrepared, RecordLoadout, RecordOutageWarnGranted, RecordRunCredential,
-    RecordRunExited, RecordRunNoticed, RecordRunnerAttached, RecordRunnerLost, RecordRunnerStarted,
-    RecordSummaryReported, RecordTitleWritten, RecordTurnCompleted, RecordTurnCut,
-    RecordTurnFailed, RecordTurnFed, RecordTurnStarted, RequestStop, RunCredentialIssued,
-    RunDiagnosis, RunEnded, RunEnqueued, RunNoticed, RunRejection, RunState,
-    RunnerAttachedRecorded, RunnerStartedRecorded, StopRequested, SummaryReportedRecorded,
-    TitleAnswered, TitleWritten, TurnCompletedRecorded, TurnFailedRecorded, TurnFed,
-    TurnInterrupted, TurnQueued, TurnStartedRecorded,
+    FeedGaveUp, FeedRefused, LaunchPrepared, LoadoutRecorded, OutageWarnGranted, QueueClear,
+    QueueTurn, RecordClearFed, RecordDistillWritten, RecordFeedRefused, RecordLaunchFailed,
+    RecordLaunchOrphaned, RecordLaunchPrepared, RecordLoadout, RecordOutageWarnGranted,
+    RecordRunCredential, RecordRunExited, RecordRunNoticed, RecordRunnerLost, RecordRunnerStarted,
+    RecordTurnCompleted, RecordTurnCut, RecordTurnFailed, RecordTurnFed, RecordTurnStarted,
+    RequestStop, RunCredentialIssued, RunDiagnosis, RunEnded, RunEnqueued, RunNoticed,
+    RunRejection, RunState, RunnerStartedRecorded, StopRequested, TitleAnswered,
+    TurnCompletedRecorded, TurnFailedRecorded, TurnFed, TurnInterrupted, TurnQueued,
+    TurnStartedRecorded,
 };
 use crate::{DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
 // What the engine's hooks observed (`capture.proto`).
@@ -58,9 +56,8 @@ use crate::{
     RunMode, UnknownEngine, UntrustedProjectSettings,
 };
 use crate::{
-    HolderNotified, InterruptRequested, LaunchFinding, LeaseGraced, LeaseReleased, LeaseRenewed,
-    LeaseTaken, MessagesJoined, NotifyHolder, RecordLeaseLapsed, RecordLeaseReleased,
-    RecordLeaseTaken, TurnDelivery,
+    HolderNotified, InterruptRequested, LaunchFinding, LeaseTaken, MessagesJoined, NotifyHolder,
+    RecordLeaseLapsed, RecordLeaseTaken, TurnDelivery,
 };
 
 /// The instant the page was recorded.
@@ -525,7 +522,6 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::state_layer::RunState {
         loadout: run.loadout.clone(),
         loadout_epoch: run.loadout_epoch,
         viewed_trees: run.viewed_trees.clone(),
-        runner_attached: run.runner_attached,
         runner_started: run.runner_started.clone(),
         launch_prepared: run.launch_prepared,
         turn_in_flight: run.turn_in_flight,
@@ -547,10 +543,8 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::state_layer::RunState {
         stop_requested: run.stop_requested,
         stop_cause: run.stop_cause.clone(),
         stop_requester: run.stop_requester.clone(),
-        summaries: run.summaries,
         clears: run.clears.clone(),
         refusals: run.refusals.clone().into_iter().collect(),
-        final_reported: run.final_reported,
         ended: run.ended,
         grant: run.grant.clone(),
         lease: run.lease.as_ref().map(|lease| crate::domain::LeaseState {
@@ -563,7 +557,6 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::state_layer::RunState {
         answer: run.answer.clone(),
         distill_written: run.distill_written,
         title: run.title.clone(),
-        title_written: run.title_written,
         noticed: run.noticed,
         bootstrap_digest: run.bootstrap_digest.clone(),
         attach_digest: run.attach_digest.clone(),
@@ -585,7 +578,6 @@ pub(crate) fn state_of(anchor: crate::state_layer::RunState) -> RunState {
         loadout: anchor.loadout,
         loadout_epoch: anchor.loadout_epoch,
         viewed_trees: anchor.viewed_trees,
-        runner_attached: anchor.runner_attached,
         runner_started: anchor.runner_started,
         launch_prepared: anchor.launch_prepared,
         turn_in_flight: anchor.turn_in_flight,
@@ -607,10 +599,8 @@ pub(crate) fn state_of(anchor: crate::state_layer::RunState) -> RunState {
         stop_requested: anchor.stop_requested,
         stop_cause: anchor.stop_cause,
         stop_requester: anchor.stop_requester,
-        summaries: anchor.summaries,
         clears: anchor.clears,
         refusals: anchor.refusals.into_iter().collect(),
-        final_reported: anchor.final_reported,
         ended: anchor.ended,
         grant: anchor.grant,
         lease: anchor.lease.map(|lease| crate::Lease {
@@ -623,7 +613,6 @@ pub(crate) fn state_of(anchor: crate::state_layer::RunState) -> RunState {
         answer: anchor.answer,
         distill_written: anchor.distill_written,
         title: anchor.title,
-        title_written: anchor.title_written,
         noticed: anchor.noticed,
         bootstrap_digest: anchor.bootstrap_digest,
         attach_digest: anchor.attach_digest,
@@ -765,17 +754,6 @@ impl RunAggregate {
             attach: fact.attach,
         }))
     }
-    fn decide_record_runner_attached(
-        &self,
-        fact: RecordRunnerAttached,
-        ctx: &Context,
-    ) -> Result<Option<RunnerAttachedRecorded>, Bug> {
-        let _ = ctx;
-        recorded(self.live().then_some(RunnerAttachedRecorded {
-            runner_id: fact.runner_id,
-            protocol: fact.protocol,
-        }))
-    }
     /// The digest of a credential the daemon issued the run's runner: recorded
     /// once per kind while the run is live. A digest is a SHA-256, never a
     /// token.
@@ -823,19 +801,6 @@ impl RunAggregate {
             end: fact.end,
             notices: fact.notices,
             session: self.run.session.clone(),
-        }))
-    }
-    /// What a titler run's answer came to: recorded once, for a run whose
-    /// purpose is a title's and that has an answer.
-    fn decide_record_title_written(
-        &self,
-        fact: RecordTitleWritten,
-        ctx: &Context,
-    ) -> Result<Option<TitleWritten>, Bug> {
-        let _ = ctx;
-        let due = self.run.title.is_some() && self.run.answer.is_some() && !self.run.title_written;
-        recorded(due.then_some(TitleWritten {
-            applied: fact.applied,
         }))
     }
     /// What the daemon says of a run after its end: recorded once, for a run
@@ -1070,13 +1035,7 @@ impl RunAggregate {
             String::new(),
             fact.diagnosis,
         );
-        // The run's orderly end lets its holder's lease go first, so no
-        // lapse follows an exit.
-        let mut out = RecordRunExitedEmits::none();
-        if ended.is_some() && self.run.lease.is_some() {
-            out = out.and(LeaseReleased {});
-        }
-        out = asks::withdrawn_with(out, &self.run, &ended);
+        let out = asks::withdrawn_with(RecordRunExitedEmits::none(), &self.run, &ended);
         Ok(match ended {
             Some(ended) => out.and(ended),
             None => out,
@@ -1137,34 +1096,6 @@ impl RunAggregate {
             ),
         )
     }
-    /// A model's claim: advisory evidence, recorded and nothing else (owner
-    /// ruling 2026-11-04, item 16). Total: it applies in every state.
-    fn decide_record_summary_reported(
-        &self,
-        fact: RecordSummaryReported,
-        ctx: &Context,
-    ) -> Result<Option<SummaryReportedRecorded>, Bug> {
-        let _ = ctx;
-        recorded(self.enqueued().then_some(SummaryReportedRecorded {
-            turn: fact.turn,
-            ordinal: fact.ordinal,
-            scope: fact.scope,
-            text_ref: fact.text_ref,
-        }))
-    }
-    /// A model's final claim: notifies, transitions nothing (it neither ends
-    /// the run nor revokes a credential). Total.
-    fn decide_record_final_reported(
-        &self,
-        fact: RecordFinalReported,
-        ctx: &Context,
-    ) -> Result<Option<FinalReportedRecorded>, Bug> {
-        let _ = ctx;
-        recorded(self.enqueued().then_some(FinalReportedRecorded {
-            turn: fact.turn,
-            text_ref: fact.text_ref,
-        }))
-    }
     /// A holder took the run's lease, replacing any (the last take holds).
     fn decide_record_lease_taken(
         &self,
@@ -1180,15 +1111,6 @@ impl RunAggregate {
                 },
             ),
         )
-    }
-    /// The holder let it go.
-    fn decide_record_lease_released(
-        &self,
-        fact: RecordLeaseReleased,
-        ctx: &Context,
-    ) -> Result<Option<LeaseReleased>, Bug> {
-        let _ = ctx;
-        recorded(self.held_by(&fact.holder).map(|_| LeaseReleased {}))
     }
     /// The daemon's liveness watch found the holder of the lease silent for
     /// longer than its time: ends a run whose holder stopped renewing
@@ -1738,15 +1660,6 @@ impl crate::domain::Run for RunAggregate {
             .map(|event| event.map_or_else(RecordOutageWarnWithdrawnEmits::none, Into::into))
     }
 
-    fn record_runner_attached(
-        &self,
-        fact: &RecordRunnerAttached,
-        ctx: &Context,
-    ) -> Result<RecordRunnerAttachedEmits, Bug> {
-        self.decide_record_runner_attached(fact.clone(), ctx)
-            .map(|event| event.map_or_else(RecordRunnerAttachedEmits::none, Into::into))
-    }
-
     fn record_run_credential(
         &self,
         fact: &RecordRunCredential,
@@ -1781,24 +1694,6 @@ impl crate::domain::Run for RunAggregate {
     ) -> Result<RecordDistillWrittenEmits, Bug> {
         self.decide_record_distill_written(fact.clone(), ctx)
             .map(|event| event.map_or_else(RecordDistillWrittenEmits::none, Into::into))
-    }
-
-    fn record_title_written(
-        &self,
-        fact: &RecordTitleWritten,
-        ctx: &Context,
-    ) -> Result<RecordTitleWrittenEmits, Bug> {
-        self.decide_record_title_written(fact.clone(), ctx)
-            .map(|event| event.map_or_else(RecordTitleWrittenEmits::none, Into::into))
-    }
-
-    fn apply_title_written(state: &mut Self, event: &TitleWritten, page: &PageContext<'_>) {
-        apply(
-            &mut state.run,
-            &event.clone().into(),
-            page.sequence.sequence,
-            recorded_of(page),
-        );
     }
 
     fn apply_title_answered(state: &mut Self, event: &TitleAnswered, page: &PageContext<'_>) {
@@ -1947,24 +1842,6 @@ impl crate::domain::Run for RunAggregate {
         self.decide_record_launch_orphaned(fact.clone(), ctx)
     }
 
-    fn record_summary_reported(
-        &self,
-        fact: &RecordSummaryReported,
-        ctx: &Context,
-    ) -> Result<RecordSummaryReportedEmits, Bug> {
-        self.decide_record_summary_reported(fact.clone(), ctx)
-            .map(|event| event.map_or_else(RecordSummaryReportedEmits::none, Into::into))
-    }
-
-    fn record_final_reported(
-        &self,
-        fact: &RecordFinalReported,
-        ctx: &Context,
-    ) -> Result<RecordFinalReportedEmits, Bug> {
-        self.decide_record_final_reported(fact.clone(), ctx)
-            .map(|event| event.map_or_else(RecordFinalReportedEmits::none, Into::into))
-    }
-
     fn record_lease_taken(
         &self,
         fact: &RecordLeaseTaken,
@@ -1972,15 +1849,6 @@ impl crate::domain::Run for RunAggregate {
     ) -> Result<RecordLeaseTakenEmits, Bug> {
         self.decide_record_lease_taken(fact.clone(), ctx)
             .map(|event| event.map_or_else(RecordLeaseTakenEmits::none, Into::into))
-    }
-
-    fn record_lease_released(
-        &self,
-        fact: &RecordLeaseReleased,
-        ctx: &Context,
-    ) -> Result<RecordLeaseReleasedEmits, Bug> {
-        self.decide_record_lease_released(fact.clone(), ctx)
-            .map(|event| event.map_or_else(RecordLeaseReleasedEmits::none, Into::into))
     }
 
     fn record_lease_lapsed(
@@ -2028,16 +1896,6 @@ impl crate::domain::Run for RunAggregate {
             .map_or_else(RecordAskAlarmReachedEmits::none, Into::into))
     }
 
-    /// A lease alarm an earlier store armed is reached: a run holds none now, so it
-    /// records nothing and ends nothing.
-    fn record_lease_alarm_reached(
-        &self,
-        _fact: &RecordLeaseAlarmReached,
-        _ctx: &Context,
-    ) -> Result<RecordLeaseAlarmReachedEmits, Bug> {
-        Ok(RecordLeaseAlarmReachedEmits::none())
-    }
-
     fn record_run_ask_withdrawn(
         &self,
         fact: &RecordRunAskWithdrawn,
@@ -2059,19 +1917,6 @@ impl crate::domain::Run for RunAggregate {
     fn apply_run_credential_issued(
         state: &mut Self,
         event: &RunCredentialIssued,
-        page: &PageContext<'_>,
-    ) {
-        apply(
-            &mut state.run,
-            &event.clone().into(),
-            page.sequence.sequence,
-            recorded_of(page),
-        );
-    }
-
-    fn apply_runner_attached_recorded(
-        state: &mut Self,
-        event: &RunnerAttachedRecorded,
         page: &PageContext<'_>,
     ) {
         apply(
@@ -2263,32 +2108,6 @@ impl crate::domain::Run for RunAggregate {
         );
     }
 
-    fn apply_summary_reported_recorded(
-        state: &mut Self,
-        event: &SummaryReportedRecorded,
-        page: &PageContext<'_>,
-    ) {
-        apply(
-            &mut state.run,
-            &event.clone().into(),
-            page.sequence.sequence,
-            recorded_of(page),
-        );
-    }
-
-    fn apply_final_reported_recorded(
-        state: &mut Self,
-        event: &FinalReportedRecorded,
-        page: &PageContext<'_>,
-    ) {
-        apply(
-            &mut state.run,
-            &event.clone().into(),
-            page.sequence.sequence,
-            recorded_of(page),
-        );
-    }
-
     fn apply_holder_notified(state: &mut Self, event: &HolderNotified, page: &PageContext<'_>) {
         apply(
             &mut state.run,
@@ -2299,33 +2118,6 @@ impl crate::domain::Run for RunAggregate {
     }
 
     fn apply_lease_taken(state: &mut Self, event: &LeaseTaken, page: &PageContext<'_>) {
-        apply(
-            &mut state.run,
-            &event.clone().into(),
-            page.sequence.sequence,
-            recorded_of(page),
-        );
-    }
-
-    fn apply_lease_renewed(state: &mut Self, event: &LeaseRenewed, page: &PageContext<'_>) {
-        apply(
-            &mut state.run,
-            &event.clone().into(),
-            page.sequence.sequence,
-            recorded_of(page),
-        );
-    }
-
-    fn apply_lease_released(state: &mut Self, event: &LeaseReleased, page: &PageContext<'_>) {
-        apply(
-            &mut state.run,
-            &event.clone().into(),
-            page.sequence.sequence,
-            recorded_of(page),
-        );
-    }
-
-    fn apply_lease_graced(state: &mut Self, event: &LeaseGraced, page: &PageContext<'_>) {
         apply(
             &mut state.run,
             &event.clone().into(),

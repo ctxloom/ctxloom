@@ -106,7 +106,7 @@ pub type AlarmConsumer = fn(&mut Registry);
 /// (owner ruling 2026-11-16: the daemon commits every trigger, an ask and
 /// its answer or withdrawal alike) and resumed at its start: a run's ask
 /// expiry (step 8 U5, D12). A CLI command's core registers none.
-pub const ALARM_CONSUMERS: &[AlarmConsumer] = &[ask_expiry, runs_lease, sessions_title_retry];
+pub const ALARM_CONSUMERS: &[AlarmConsumer] = &[ask_expiry, sessions_title_retry];
 
 /// A run's ask expiry: an ask arms `run-ask-expiry:<run>:<request id>` for its
 /// time, its answer or withdrawal cancels it, and the alarm reached is
@@ -115,16 +115,9 @@ fn ask_expiry(registry: &mut Registry) {
     ctxloom_policies::register_ask_expiry(registry);
 }
 
-/// A run's lease: no alarm is armed for it (the daemon's liveness watch ends a
-/// lapsed run), but the alarms an earlier store armed are still delivered to
-/// the run, which settles them.
-fn runs_lease(registry: &mut Registry) {
-    ctxloom_policies::register_runs_lease(registry);
-}
-
 /// A titler's backoff: a retryable failure arms `title-retry:<session>:<attempt>`
-/// at its recording plus the backoff, and the alarm reached is delivered to the
-/// session, which records the retry due if the failure is still the one held.
+/// at its recording plus the backoff; the alarm's firing is a commit that wakes
+/// the daemon's round, which finds the retry owed.
 fn sessions_title_retry(registry: &mut Registry) {
     ctxloom_policies::register_title_retry(registry);
 }

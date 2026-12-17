@@ -166,7 +166,6 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         SessionEvent::TitleSet(_) | SessionEvent::TitleFailed(_) => {
             on_title(state, event, recorded_at)
         }
-        SessionEvent::TitleRetryDue(_) => {}
         SessionEvent::RetitleRequested(requested) => state.retitle = requested.id.clone(),
         // The owed context's records: no state of the session of their own.
         SessionEvent::ContentOwed(_) | SessionEvent::ContextRedelivered(_) => {}
@@ -463,24 +462,6 @@ fn title_failed(held: &SessionState, failed: &RecordTitleFailed) -> Option<Title
             kind: failed.kind,
             inputs: failed.inputs.clone(),
         }
-    })
-}
-
-/// What the scheduler's alarm reached records: the next titler attempt owed,
-/// when `alarm` is the retry alarm armed for the failure held, at the instant
-/// it was armed, on a live session whose failure is retryable; else `None`.
-fn title_retry_due(
-    held: &SessionState,
-    root: &[u8],
-    alarm: &RecordTitleAlarmReached,
-) -> Option<TitleRetryDue> {
-    let failed_at = held.title_failed_at?;
-    let failures = held.title_failures;
-    let retryable = held.title_failure_kind == i32::from(TitleFailureKind::Retryable);
-    let ours = alarm.alarm_id == title_retry_alarm(root, failures);
-    let due = title_retry_at(failed_at, failures) == Some(alarm.at);
-    (live(held).is_ok() && retryable && ours && due).then(|| TitleRetryDue {
-        attempt: failures + 1,
     })
 }
 

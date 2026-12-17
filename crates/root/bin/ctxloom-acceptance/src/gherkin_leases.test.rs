@@ -231,45 +231,10 @@ fn ended_by_lapse(w: &mut World, seconds: u64) {
     assert_eq!(ended["detail"], "lease expired", "{ended}");
 }
 
-#[then("the run's stream records no lease released")]
-fn no_release(w: &mut World) {
-    let record = record(w);
-    let events = run_events(&record, &harp_of(&record));
-    assert_eq!(
-        position(&events, "LeaseReleased"),
-        None,
-        "{:?}",
-        types(&events)
-    );
-}
-
-#[then("the run's stream records the lease released, then the run's end for its runner's exit")]
-fn released_then_ended(w: &mut World) {
-    let record = eventually("the run's end", WAIT, || {
-        let record = record(w);
-        let events = run_events(&record, &harp_of(&record));
-        position(&events, "RunEnded").map(|_| record)
-    });
-    let events = run_events(&record, &harp_of(&record));
-    let released = position(&events, "LeaseReleased");
-    let ended = position(&events, "RunEnded").expect("ended");
-    assert!(released.is_some_and(|r| r < ended), "{:?}", types(&events));
-    assert_eq!(events[ended]["cause"], "RunnerExit", "{:?}", events[ended]);
-}
-
 #[then(expr = "the session's run is still not ended after {int} seconds")]
 fn not_ended_after(w: &mut World, seconds: u64) {
     std::thread::sleep(Duration::from_secs(seconds));
     not_ended(w);
-}
-
-#[then("the session's run records no renewal and no grace")]
-fn no_renewal_or_grace(w: &mut World) {
-    let record = record(w);
-    let events = run_events(&record, &harp_of(&record));
-    for liveness in ["LeaseRenewed", "LeaseGraced"] {
-        assert_eq!(position(&events, liveness), None, "{:?}", types(&events));
-    }
 }
 
 #[then("the session's run has not ended")]

@@ -315,7 +315,7 @@ async fn test_a_wake_to_an_ended_primary_owes_nothing_and_its_resume_is_accepted
 }
 
 /// A run that gets a lease before the bound is forgotten by the watch, not
-/// ended: when its lease is released with it still owed, its time starts over.
+/// ended.
 #[tokio::test]
 async fn test_a_run_that_gets_its_lease_before_the_bound_is_forgotten() {
     let mut rig = Rig::new();
@@ -327,24 +327,6 @@ async fn test_a_run_that_gets_its_lease_before_the_bound_is_forgotten() {
     rig.pass(LEASE_SECONDS / 2 + 2);
     rig.round().await;
     assert!(rig.run_ends().await.is_empty(), "leased, so not unvisited");
-    rig.edge
-        .record(runs_application::lease_book(
-            &runs::run_root(OPENER, 1),
-            &runs::RecordLeaseReleased {
-                holder: FRONTEND.to_string(),
-            },
-            &format!("{FRONTEND}:release"),
-        ))
-        .await
-        .unwrap();
-    rig.round().await;
-    assert!(
-        rig.run_ends().await.is_empty(),
-        "seen anew: the time before its lease is not counted"
-    );
-    rig.pass(LEASE_SECONDS + 1);
-    rig.round().await;
-    assert_eq!(rig.run_ends().await, [runs::EndCause::LaunchOrphaned]);
 }
 
 /// The daemon's own lease of a child's run, and a hosted one-shot's, is a

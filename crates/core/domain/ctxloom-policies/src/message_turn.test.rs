@@ -199,7 +199,7 @@ impl World {
     }
 
     /// The events on the session stream, in order.
-    fn session_events(&self) -> Vec<SessionEvent> {
+    pub(crate) fn session_events(&self) -> Vec<SessionEvent> {
         let cover = session_cover();
         let stream = StreamRef::try_from(&cover).unwrap();
         ready(angzarr_embedded::EventStore::read(
@@ -302,7 +302,7 @@ fn session_ref(session: &str) -> SessionRef {
 }
 
 /// A terminal run's enqueue, its checks passing.
-fn enqueue() -> EnqueueRun {
+pub(crate) fn enqueue() -> EnqueueRun {
     EnqueueRun {
         session: session_text(),
         incarnation: 1,

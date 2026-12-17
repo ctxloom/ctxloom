@@ -17,11 +17,11 @@ use angzarr_embedded::{
 use coded_diagnostic::{Arg, Diagnostic};
 
 use crate::{
-    run_root, CredentialEvidence, EndCause, EnqueueRun, Grant, QueueTurn, RecordFinalReported,
-    RecordLaunchFailed, RecordLaunchOrphaned, RecordRunExited, RecordRunnerAttached,
-    RecordRunnerLost, RecordRunnerStarted, RecordSummaryReported, RecordTurnCompleted,
-    RecordTurnFailed, RecordTurnFed, RecordTurnStarted, RequestStop, RunAggregate, RunCommand,
-    RunEnded, RunEvent, RunMode, RunRejection, RunState, TurnFailureClass, RUN_DOMAIN,
+    run_root, CredentialEvidence, EndCause, EnqueueRun, Grant, QueueTurn, RecordLaunchFailed,
+    RecordLaunchOrphaned, RecordRunExited, RecordRunnerLost, RecordRunnerStarted,
+    RecordTurnCompleted, RecordTurnFailed, RecordTurnFed, RecordTurnStarted, RequestStop,
+    RunAggregate, RunCommand, RunEnded, RunEvent, RunMode, RunRejection, RunState,
+    TurnFailureClass, RUN_DOMAIN,
 };
 
 pub(crate) const SESSION: &str = "5f0c7a52-1111-5111-8111-000000000001";
@@ -804,100 +804,11 @@ fn a_stop_request_is_recorded_once_and_does_not_end_the_run() {
     assert_eq!(state.ended, None);
 }
 
-/// A summary is a claim the model records as evidence: it counts the summary and
-/// changes nothing else about the run.
-#[test]
-fn a_summary_claim_is_recorded_and_transitions_nothing() {
-    let mut run = Run::enqueued();
-    run.command(queue_turn()).unwrap();
-    let before = run.state();
-    let events = run.fact(summary(1, 0), "report:r:1:0");
-    assert!(matches!(
-        events.as_slice(),
-        [RunEvent::SummaryReportedRecorded(_)]
-    ));
-    let after = run.state();
-    assert_eq!(after.summaries, 1);
-    assert_eq!(
-        RunState {
-            summaries: 0,
-            ..after
-        },
-        before,
-        "nothing else of the run changed"
-    );
-}
-
-/// A final report is recorded as evidence for the parent and does not end the run or
-/// free its turn, so the session stays resumable.
-#[test]
-fn a_final_claim_is_recorded_and_ends_nothing() {
-    let mut run = Run::enqueued();
-    run.command(queue_turn()).unwrap();
-    let events = run.fact(final_claim(1), "final:r:1");
-    assert!(matches!(
-        events.as_slice(),
-        [RunEvent::FinalReportedRecorded(_)]
-    ));
-    let state = run.state();
-    assert_eq!(state.final_reported, Some(1));
-    assert_eq!(state.ended, None, "the run did not end");
-    assert_eq!(
-        state.turn_in_flight,
-        Some(1),
-        "the runner's turn is the runner's"
-    );
-    assert!(!run
-        .harness
-        .pages()
-        .iter()
-        .any(|page| RunEvent::from_any(event_any(page))
-            .is_ok_and(|e| matches!(e, RunEvent::RunEnded(_)))));
-}
-
-/// A claim is idempotent by its external id, while a summary under a new ordinal is a
-/// second claim.
-#[test]
-fn a_claim_again_is_a_duplicate_and_a_new_ordinal_is_a_new_claim() {
-    let mut run = Run::enqueued();
-    run.fact(summary(1, 0), "report:r:1:0");
-    let again = run.record(fact_book(summary(1, 0), "report:r:1:0"));
-    assert!(matches!(again, Handled::Duplicate(..)));
-    run.fact(summary(1, 1), "report:r:1:1");
-    assert_eq!(run.state().summaries, 2);
-}
-
 type State = (&'static str, fn() -> Run);
-
-fn summary(turn: u64, ordinal: u32) -> RecordSummaryReported {
-    RecordSummaryReported {
-        turn,
-        ordinal,
-        scope: "progress".to_string(),
-        text_ref: "text:1".to_string(),
-    }
-}
-
-fn final_claim(turn: u64) -> RecordFinalReported {
-    RecordFinalReported {
-        turn,
-        text_ref: "text:final".to_string(),
-    }
-}
 
 /// One book of every fact the run takes, and its name.
 fn facts() -> Vec<(ReferenceBook, &'static str)> {
     vec![
-        (
-            fact_book(
-                RecordRunnerAttached {
-                    runner_id: "r".to_string(),
-                    protocol: "v1".to_string(),
-                },
-                "attach",
-            ),
-            "attach",
-        ),
         (
             fact_book(
                 RecordRunnerStarted {
@@ -956,8 +867,6 @@ fn facts() -> Vec<(ReferenceBook, &'static str)> {
             ),
             "launch",
         ),
-        (fact_book(summary(1, 0), "summary"), "summary"),
-        (fact_book(final_claim(1), "final"), "final"),
         (fact_book(fed(1, &["m-1"]), "fed"), "fed"),
         (
             fact_book(
@@ -988,7 +897,7 @@ fn facts() -> Vec<(ReferenceBook, &'static str)> {
 fn every_fact_applies_in_every_state() {
     // The domain's facts are not an enum the compiler can match on; the count
     // is the guard: a new fact in runs.proto fails here until it is added above.
-    assert_eq!(facts().len(), 12, "one case per fact of the runs proto");
+    assert_eq!(facts().len(), 9, "one case per fact of the runs proto");
     let states: [State; 5] = [
         ("never enqueued", Run::new),
         ("enqueued", Run::enqueued),
@@ -1024,21 +933,6 @@ fn every_fact_applies_in_every_state() {
             );
         }
     }
-}
-
-/// A runner attaching is recorded and marks the run's runner as attached.
-#[test]
-fn a_runner_attaching_is_recorded_on_the_run() {
-    let mut run = Run::enqueued();
-    let events = run.fact(
-        RecordRunnerAttached {
-            runner_id: "r1".to_string(),
-            protocol: "v1".to_string(),
-        },
-        "attach:r:r1",
-    );
-    assert_eq!(events.len(), 1);
-    assert!(run.state().runner_attached);
 }
 
 /// A runner credential's digest is recorded once per kind while the run is live, a
@@ -1095,25 +989,15 @@ fn a_credential_digest_is_recorded_once_per_kind_and_only_while_the_run_is_live(
 /// restore with no digest and the rest of the run as it was.
 #[test]
 fn a_run_stream_from_before_credentials_folds_unchanged() {
-    let mut run = Run::enqueued();
-    run.fact(
-        RecordRunnerAttached {
-            runner_id: "r1".to_string(),
-            protocol: "v1".to_string(),
-        },
-        "attach:r:r1",
-    );
+    let run = Run::enqueued();
     let state = run.state();
-    assert!(state.runner_attached);
     assert_eq!((state.bootstrap_digest, state.attach_digest), (None, None));
     let old_anchor = crate::state_layer::RunState {
         session: SESSION.to_string(),
         incarnation: 1,
-        runner_attached: true,
         ..Default::default()
     };
     let restored = crate::aggregate::state_of(old_anchor);
-    assert!(restored.runner_attached);
     assert_eq!(restored.attach_digest, None);
     assert_eq!(restored.bootstrap_digest, None);
 }
@@ -1683,61 +1567,6 @@ fn a_distills_outcome_is_recorded_once_for_an_answered_distill_run_alone() {
     assert!(plain.fact(outcome(), "distill:r").is_empty());
 }
 
-/// A title outcome is recorded once, only for a run whose spec marks it a titler and
-/// that has an answer.
-#[test]
-fn a_titles_outcome_is_recorded_once_for_an_answered_titler_run_alone() {
-    let outcome = || crate::RecordTitleWritten { applied: true };
-    let mut run = Run::new();
-    let mut command = enqueue();
-    command.spec = Some(crate::LaunchSpec {
-        title: Some(crate::TitlePurpose {
-            session: "s".to_string(),
-            project_id: "p".to_string(),
-            retitle: String::new(),
-            attempt: 1,
-            inputs: String::new(),
-        }),
-        ..Default::default()
-    });
-    run.command(command).unwrap();
-    assert_eq!(
-        run.state().title.as_ref().map(|t| t.session.as_str()),
-        Some("s")
-    );
-    assert!(
-        run.fact(outcome(), "title-written:r").is_empty(),
-        "no answer yet: nothing to write"
-    );
-    run.command(queue_turn()).unwrap();
-    run.fact(
-        RecordTurnCompleted {
-            turn: 1,
-            answer: "A title".to_string(),
-            ..Default::default()
-        },
-        "turn:r:1:completed",
-    );
-    assert_eq!(run.fact(outcome(), "title-written:r").len(), 1);
-    assert!(run.state().title_written);
-    assert!(
-        run.fact(outcome(), "title-written:r:again").is_empty(),
-        "once"
-    );
-    // An ordinary run's answer is no titler's.
-    let mut plain = Run::enqueued();
-    plain.command(queue_turn()).unwrap();
-    plain.fact(
-        RecordTurnCompleted {
-            turn: 1,
-            answer: "x".to_string(),
-            ..Default::default()
-        },
-        "turn:r:1:completed",
-    );
-    assert!(plain.fact(outcome(), "title-written:r").is_empty());
-}
-
 /// The diagnosis a host gives an end fact is recorded on RunEnded itself, and a run
 /// ended without one records none.
 #[test]
@@ -1952,7 +1781,6 @@ fn full_run() -> RunState {
             profiles: Vec::new(),
         }),
         loadout_epoch: 4,
-        runner_attached: true,
         bootstrap_digest: Some(vec![5; 32]),
         attach_digest: Some(vec![6; 32]),
         runner_started: Some(crate::RunnerStartedRecorded {
@@ -1966,10 +1794,8 @@ fn full_run() -> RunState {
         stop_requested: true,
         stop_cause: "drained".to_string(),
         stop_requester: Some(requester()),
-        summaries: 4,
         clears: vec!["c-1".to_string()],
         refusals: std::collections::BTreeMap::from([("m-2".to_string(), 2)]),
-        final_reported: Some(9),
         ended: Some(crate::EndCause::Drained),
         grant: Some(Grant {
             mcp_servers: vec!["ctxloom".to_string()],
@@ -2003,7 +1829,6 @@ fn full_run() -> RunState {
             attempt: 2,
             inputs: "in".to_string(),
         }),
-        title_written: true,
         native_bound: true,
         noticed: true,
         asks: full_asks(),

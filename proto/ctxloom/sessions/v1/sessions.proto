@@ -326,36 +326,6 @@ message TitleFailed {
   string inputs = 5;
 }
 
-// The scheduler's alarm for a titler's backoff was reached and the session,
-// re-checking it against its own failures, is owed its next attempt: a record
-// that wakes the daemon's round, folding nothing.
-message TitleRetryDue {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-
-  // The attempt it makes owed: the failures held plus one.
-  uint32 attempt = 1;
-}
-
-// The scheduler's alarm for a titler's backoff is reached, delivered to the
-// session it was armed for by the wiring crate's title-delivery policy. The
-// session re-checks it against its own failures: it records `TitleRetryDue`
-// only for the retry alarm armed for the failure it holds, at the instant it
-// was armed, so a stale or foreign alarm records nothing.
-message RecordTitleAlarmReached {
-  option (io.angzarr.v1.fact) = {
-    component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.TitleRetryDue"]
-  };
-
-  string alarm_id = 1; // As armed
-  google.protobuf.Timestamp at = 2; // The instant armed, not the clock's reading when it fired
-}
-
 // endregion events
 
 // region lifeline (S5; plan 3.1)

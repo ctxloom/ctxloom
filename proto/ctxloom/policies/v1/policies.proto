@@ -242,28 +242,6 @@ message ArmsTitleRetryPolicy {
   };
 }
 
-// A fired titler-retry alarm is delivered to its session.
-message SchedulerSessionsTitleDeliveryPolicy {
-  option (io.angzarr.v1.component) = {
-    component_name: "policy-scheduler-sessions-title-delivery"
-    policy: {
-      output_aggregate: "sessions"
-      sends: ["ctxloom.sessions.v1.RecordTitleAlarmReached"]
-    }
-  };
-}
-
-// A fired lease alarm of an earlier store is delivered to its run.
-message SchedulerRunsLeaseDeliveryPolicy {
-  option (io.angzarr.v1.component) = {
-    component_name: "policy-scheduler-runs-lease-delivery"
-    policy: {
-      output_aggregate: "runs"
-      sends: ["ctxloom.runs.v1.RecordLeaseAlarmReached"]
-    }
-  };
-}
-
 // A fired ask-expiry alarm is delivered to its run.
 message SchedulerRunsAskDeliveryPolicy {
   option (io.angzarr.v1.component) = {

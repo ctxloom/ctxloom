@@ -444,17 +444,15 @@ fn events_of(pages: Vec<EventPage>) -> Vec<angzarr_embedded::Any> {
 pub fn names(events: &[RunEvent]) -> Vec<&'static str> {
     events
         .iter()
-        // The lease and the loadout are the rig's own setup, and the exit's
-        // own release, not the launcher's doing.
+        // The lease and the loadout are the rig's own setup, not the launcher's doing.
         .filter(|event| {
             !matches!(
                 event,
-                RunEvent::LeaseTaken(_) | RunEvent::LeaseReleased(_) | RunEvent::LoadoutRecorded(_)
+                RunEvent::LeaseTaken(_) | RunEvent::LoadoutRecorded(_)
             )
         })
         .map(|event| match event {
             RunEvent::RunEnqueued(_) => "RunEnqueued",
-            RunEvent::RunnerAttachedRecorded(_) => "RunnerAttached",
             RunEvent::RunnerStartedRecorded(_) => "RunnerStarted",
             RunEvent::TurnStartedRecorded(_) => "TurnStarted",
             RunEvent::TurnCompletedRecorded(_) => "TurnCompleted",

@@ -689,16 +689,6 @@ message RequestGrant {
 
 // region facts (what already happened: recorded, never refused)
 
-message RecordRunnerAttached {
-  option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.RunnerAttachedRecorded"]
-  };
-
-  string runner_id = 1;
-  string protocol = 2;
-}
-
 // Which of a run's two credentials a digest is of (design 3.6). The bootstrap
 // token is minted at launch and buys one exchange; the attach key is what the
 // exchange answers with and what the runner's gate admits. Only the digest is
@@ -862,7 +852,7 @@ message RecordTurnCut {
 message RecordRunExited {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.LeaseReleased", "ctxloom.runs.v1.RunAskWithdrawn"]
+    emits: ["ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskWithdrawn"]
   };
 
   int32 code = 1;
@@ -925,44 +915,13 @@ message RecordLaunchOrphaned {
   };
 }
 
-// The model's CLAIMS (owner ruling 2026-11-04, item 16): what the model said or
-// produced, recorded as facts. Advisory (a provenance, not a permission: one
-// principal, the user, since slice 2): a claim changes no transition. `turn` and `ordinal` are stamped by
-// the runner side, never chosen by the model, and the external id derives from
-// them (`report:<run>:<turn>:<ordinal>`, `final:<run>:<turn>`). References
-// (run, turn, text_ref), not embedded authority.
-message RecordSummaryReported {
-  option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.SummaryReportedRecorded"]
-  };
-
-  uint64 turn = 1;
-  uint32 ordinal = 2;
-  string scope = 3;
-  string text_ref = 4;
-}
-
-// The model says its work is done. A CLAIM: it notifies the parent and
-// transitions nothing; acceptance is a separate refusable command by a decider
-// role. It does not end the run or revoke a credential.
-message RecordFinalReported {
-  option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.FinalReportedRecorded"]
-  };
-
-  uint64 turn = 1;
-  string text_ref = 2;
-}
-
 // A run's LEASE: the claim that its runner, or the launcher that owes it one,
 // is alive. Only the changes of state are recorded as facts: the holder takes
-// it and releases it when it is done, and the daemon records its lapse. That
-// the holder is still alive is never recorded: the daemon's liveness watch
-// holds it in memory (a holder renews to the daemon over `RenewLease`, and a
-// restarted daemon adopts the open leases of live holders from their next
-// renewal). Nothing probes a process, a pid or a file.
+// it, the run's end ends it, and the daemon records its lapse. That the
+// holder is still alive is never recorded: the daemon's liveness watch holds
+// it in memory (a holder keeps its stream open to the daemon, and a restarted
+// daemon adopts the open leases of live holders). Nothing probes a process, a
+// pid or a file.
 //
 // The holder takes it with the first facts after the enqueue, keyed
 // `lease:<run>:<holder>:take`. Recorded only on a run that is live.
@@ -977,18 +936,6 @@ message RecordLeaseTaken {
   string holder = 1;
   // How long it lasts from the instant this fact is recorded.
   uint32 ttl_seconds = 2;
-}
-
-// The holder is done with the lease (its runner's exit was reported, or its
-// launcher started the runner and a runner's lease follows): it cancels the
-// expiry. Records nothing for another holder or no lease.
-message RecordLeaseReleased {
-  option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.LeaseReleased"]
-  };
-
-  string holder = 1;
 }
 
 // The daemon's liveness watch found the lease's holder silent for longer
@@ -1124,20 +1071,6 @@ message RunCredentialIssued {
   bytes digest = 2;
 }
 
-message RunnerAttachedRecorded {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
-
-  string runner_id = 1;
-  string protocol = 2;
-}
-
 // A terminal session's launch, prepared by the daemon for its frontend (owner
 // 2026-11-28: the launch is a record, not a hand-off in memory): the engine
 // process the frontend starts on the user's terminal. `launch` is the
@@ -1256,32 +1189,6 @@ message DistillAnswered {
   // The project's root the write is planned in, and the run's session.
   string cwd = 10;
   string session = 11;
-}
-
-// What a titler run's answer came to: the policy on the recorded answer offered
-// it to the session as a suggested title (`applied`), or found it unusable
-// (`applied` false: nothing was offered). Whether the session took the offer
-// is its own decision, in its stream. Keyed `title-written:<run>`, once.
-message RecordTitleWritten {
-  option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.TitleWritten"]
-  };
-
-  bool applied = 1;
-}
-
-message TitleWritten {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
-
-  bool applied = 1;
 }
 
 // What the daemon said of a run AFTER its end (additive): the notices of a
@@ -1681,36 +1588,6 @@ message TurnInterrupted {
   uint32 incarnation = 10;
 }
 
-message SummaryReportedRecorded {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
-
-  uint64 turn = 1;
-  uint32 ordinal = 2;
-  string scope = 3;
-  string text_ref = 4;
-}
-
-message FinalReportedRecorded {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
-
-  uint64 turn = 1;
-  string text_ref = 2;
-}
-
 // The exactly-once end, whatever the cause.
 message RunEnded {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
@@ -1789,48 +1666,6 @@ message LeaseTaken {
 
   string holder = 1;
   uint32 ttl_seconds = 2;
-}
-
-// No longer recorded: a renewal is the daemon's in-memory liveness, never an
-// event. Stores written before that hold it; it folds as a no-op.
-message LeaseRenewed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
-
-  uint32 ttl_seconds = 1;
-}
-
-// The lease was let go: no expiry is owed.
-message LeaseReleased {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
-}
-
-// No longer recorded: a restarted daemon's grace is in-memory liveness. Stores
-// written before that hold it; it folds as a no-op.
-message LeaseGraced {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
-
-  uint32 ttl_seconds = 1;
 }
 
 // The holder was told `text`; its frontend shows it on its terminal.
@@ -1933,16 +1768,6 @@ message RecordAskAlarmReached {
     component: "ctxloom.runs.v1.Run"
     emits: ["ctxloom.runs.v1.RunAskExpired"]
   };
-
-  string alarm_id = 1; // As armed
-  google.protobuf.Timestamp at = 2; // The instant armed, not the clock's reading when it fired
-}
-
-// A lease alarm of an earlier store is reached. A run holds no lease alarm
-// now (its lease lapses by the record's own clock), so the fact is taken and
-// records nothing: an alarm an old store armed must not end a run.
-message RecordLeaseAlarmReached {
-  option (io.angzarr.v1.fact) = {component: "ctxloom.runs.v1.Run"};
 
   string alarm_id = 1; // As armed
   google.protobuf.Timestamp at = 2; // The instant armed, not the clock's reading when it fired

@@ -3,8 +3,8 @@ use angzarr_embedded::testing::block_on_ready as ready;
 use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
 use angzarr_embedded::{Any, Payload, ProjectorHandler};
 use runs::{
-    run_root, EndCause, RunEnded, RunEnqueued, RunEvent, RunMode, RunnerAttachedRecorded,
-    RunnerStartedRecorded, TurnStartedRecorded, RUN_DOMAIN,
+    run_root, EndCause, RunEnded, RunEnqueued, RunEvent, RunMode, RunnerStartedRecorded,
+    TurnStartedRecorded, RUN_DOMAIN,
 };
 use sessions::{IncarnationOwed, SessionEvent, SESSION_DOMAIN};
 
@@ -83,13 +83,6 @@ fn later(n: u8, incarnation: u32, sequence: u64, event: RunEvent) -> EventBook {
         run_root(&session, incarnation),
         vec![page(sequence, event.to_any())],
     )
-}
-
-fn attached() -> RunEvent {
-    RunEvent::RunnerAttachedRecorded(RunnerAttachedRecorded {
-        runner_id: "r".to_string(),
-        protocol: "v1".to_string(),
-    })
 }
 
 fn ended_by(cause: EndCause) -> RunEvent {
@@ -222,13 +215,12 @@ fn a_started_runner_that_says_nothing_is_not_owed_again() {
     assert!(silent.launches().is_empty());
 }
 
-/// An attach or a turn start with no recorded runner start does not clear the launch: by this model's reckoning the run was never launched, so it is still owed.
+/// A turn start with no recorded runner start does not clear the launch: by this model's reckoning the run was never launched, so it is still owed.
 #[test]
 fn a_sign_of_life_without_a_start_does_not_clear_the_launch() {
     let model = fold(&[
         enqueued(1, 1, RunMode::OneShot),
         enqueued(2, 1, RunMode::Structured),
-        later(1, 1, 1, attached()),
         later(
             2,
             1,

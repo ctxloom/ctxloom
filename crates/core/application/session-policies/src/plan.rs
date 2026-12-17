@@ -30,8 +30,7 @@
 //! - stop (S19, OD-57): a hosted child whose run was asked to stop has its
 //!   run stopped, the child left open;
 //! - title: a live untitled session with a prompt is owed a titler, hosted
-//!   once, `title:<session>` (the policy of [`crate::title_written`] follows
-//!   its answer).
+//!   once, `title:<session>` (the `TitleAnswer` policy offers its answer).
 //!
 //! Only this project's sessions are planned, though one board holds every
 //! project's (the one store, T14); a step on one of them reaches across to

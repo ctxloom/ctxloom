@@ -1,9 +1,9 @@
 //! A titler's backoff through the scheduler: a retryable failure arms
 //! `title-retry:<session>:<attempt>` at the failure's recorded time plus its
-//! backoff, and the alarm reached is delivered to the session, which
-//! re-checks it against its own failures and records [`crate::TitleRetryDue`],
-//! the record that wakes the daemon's round. No poll loop runs for it; a
-//! cap or a needs-change failure arms nothing.
+//! backoff. The alarm's firing is a commit on the scheduler's stream, which
+//! wakes the daemon's round; the round finds the retry owed by the session's
+//! own failures and the clock. No poll loop runs for it; a cap or a
+//! needs-change failure arms nothing.
 
 use angzarr_embedded::v1::{Cover, Uuid};
 use angzarr_embedded::Timestamp;

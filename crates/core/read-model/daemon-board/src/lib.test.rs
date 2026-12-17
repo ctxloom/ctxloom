@@ -1285,7 +1285,7 @@ fn a_retitle_owes_a_titled_session_a_title_until_its_titler_run_is_enqueued() {
     let owed = board.titles_owed(NOW);
     assert_eq!(owed.len(), 1);
     assert_eq!(owed[0].retitle, "q1");
-    let mut run = titling(None, false);
+    let mut run = titling(None);
     if let RunEvent::RunEnqueued(enqueued) = RunEvent::from_any(&run[0]).unwrap() {
         let mut spec = enqueued.spec.clone().unwrap();
         spec.title.as_mut().unwrap().retitle = "q1".to_string();
@@ -1394,12 +1394,7 @@ fn a_session_whose_titler_failed_is_not_owed_that_attempt_again_but_a_retitle_is
 fn an_automatic_titler_run_does_not_answer_a_later_retitle() {
     let mut board = prompted(Origin::Session, None, &["x"]);
     board
-        .project(&book(
-            RUN_DOMAIN,
-            run_root(TITLER, 1),
-            0,
-            titling(None, false),
-        ))
+        .project(&book(RUN_DOMAIN, run_root(TITLER, 1), 0, titling(None)))
         .unwrap();
     more(
         &mut board,
@@ -1413,7 +1408,7 @@ fn an_automatic_titler_run_does_not_answer_a_later_retitle() {
 
 /// The titler run's events for `ID`'s title: enqueued under its own session,
 /// answered when `answer` is.
-fn titling(answer: Option<&str>, written: bool) -> Vec<Any> {
+fn titling(answer: Option<&str>) -> Vec<Any> {
     let mut events = vec![RunEvent::RunEnqueued(RunEnqueued {
         engine: String::new(),
         face: None,
@@ -1458,9 +1453,6 @@ fn titling(answer: Option<&str>, written: bool) -> Vec<Any> {
             .to_any(),
         );
     }
-    if written {
-        events.push(RunEvent::TitleWritten(runs::TitleWritten { applied: true }).to_any());
-    }
     events
 }
 
@@ -1470,42 +1462,9 @@ fn a_session_with_a_title_run_enqueued_is_no_longer_owed() {
     let mut board = prompted(Origin::Session, None, &["x"]);
     assert_eq!(board.titles_owed(NOW).len(), 1);
     board
-        .project(&book(
-            RUN_DOMAIN,
-            run_root(TITLER, 1),
-            0,
-            titling(None, false),
-        ))
+        .project(&book(RUN_DOMAIN, run_root(TITLER, 1), 0, titling(None)))
         .unwrap();
     assert!(board.titles_owed(NOW).is_empty());
-}
-
-/// A titler run with an answer is due its title written until the write is
-/// recorded; with no answer it is not due.
-#[test]
-fn a_title_run_is_due_until_title_written() {
-    let due_of = |answer: Option<&str>, written: bool| {
-        let mut board = Board::new();
-        board
-            .project(&book(
-                RUN_DOMAIN,
-                run_root(TITLER, 1),
-                0,
-                titling(answer, written),
-            ))
-            .unwrap();
-        board.titles_due()
-    };
-    assert!(due_of(None, false).is_empty(), "no answer");
-    let due = due_of(Some("A title"), false);
-    let [one] = due.as_slice() else {
-        panic!("one due: {due:?}");
-    };
-    assert_eq!(one.session, ID);
-    assert_eq!(one.project_id, "calm-otter");
-    assert_eq!(one.answer, "A title");
-    assert_eq!(one.run, run_text(TITLER, 1));
-    assert!(due_of(Some("A title"), true).is_empty(), "written");
 }
 
 const NOW: Timestamp = Timestamp {
@@ -1529,7 +1488,7 @@ fn failed(attempt: u32, kind: sessions::TitleFailureKind) -> SessionEvent {
 
 /// A titler run for `ID`'s automatic title, attempt `attempt`, ended by `end`.
 fn attempt_run(attempt: u32, end: Option<runs::EndCause>, answered: bool) -> Vec<Any> {
-    let mut events = titling(answered.then_some("A title"), false);
+    let mut events = titling(answered.then_some("A title"));
     if let RunEvent::RunEnqueued(enqueued) = RunEvent::from_any(&events[0]).unwrap() {
         let mut spec = enqueued.spec.clone().unwrap();
         spec.title.as_mut().unwrap().attempt = attempt;

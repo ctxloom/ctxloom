@@ -189,7 +189,6 @@ fn entries_without_removal() -> Vec<(BodyKind, String)> {
         url::<runs::RecordRunExited>(),
         url::<runs::RecordLaunchFailed>(),
         url::<runs::RecordLeaseTaken>(),
-        url::<runs::RecordLeaseReleased>(),
     ]
     .into_iter()
     .chain(capture)

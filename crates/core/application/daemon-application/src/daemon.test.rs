@@ -885,23 +885,6 @@ impl crate::Monotonic for Passing {
     }
 }
 
-/// How many lease events (taken, renewed, graced, released) `CHILD`'s first
-/// run holds beyond its take.
-async fn lease_events(edge: &TestEdge) -> usize {
-    events(edge, &run_cover())
-        .await
-        .iter()
-        .filter(|any| {
-            matches!(
-                RunEvent::from_any(any),
-                Ok(RunEvent::LeaseRenewed(_)
-                    | RunEvent::LeaseGraced(_)
-                    | RunEvent::LeaseReleased(_))
-            )
-        })
-        .count()
-}
-
 /// How many events `CHILD`'s first run holds.
 async fn run_event_count(edge: &TestEdge) -> usize {
     events(edge, &run_cover()).await.len()
@@ -999,7 +982,6 @@ async fn the_daemon_renews_no_lease_it_holds() {
         daemon.tick(&edge.store, edge.catalog(), false).await;
     }
     assert_eq!(run_event_count(&edge).await, before);
-    assert_eq!(lease_events(&edge).await, 0);
 }
 
 /// A dead holder is still declared dead on time: a frontend that stops

@@ -754,32 +754,6 @@ impl<E: Edge + 'static> Daemon<E> {
         busy
     }
 
-    /// The titler runs the board lists as answered and not yet written:
-    /// each answer offered to its session as a suggested title (the session
-    /// decides), then recorded on the run as dealt with. A suggestion not
-    /// delivered leaves the run due. A run lost with no answer is recorded as
-    /// a failed attempt first. Whether any was due.
-    async fn write_titles(&mut self) -> bool {
-        let mut busy = self.record_lost_titles().await;
-        let due = self.board.projector().board().titles_due();
-        for title in due {
-            let Some((suggest, written)) = session_policies::title_written(&title) else {
-                if self.complained.insert(format!("title:{}", title.run)) {
-                    (self.say)(&format!("a title's answer not offered: {}", title.run));
-                }
-                continue;
-            };
-            busy = true;
-            if let Some(suggest) = suggest {
-                if matches!(self.send(&Sent::from(suggest)).await, Taken::Again) {
-                    continue;
-                }
-            }
-            self.send(&Sent::from(written)).await;
-        }
-        busy
-    }
-
     /// The daemon, its start-up sweep delivering, through `holds`, the hold
     /// of each session whose run it judges, before it judges it (OD-59 (2):
     /// the ONE named exception to "the daemon never reads a hold").
@@ -1469,7 +1443,7 @@ impl<E: Edge + 'static> Daemon<E> {
         // 2a): its engine is ended, and its next incarnation resumed by the
         // plan's re-host once it has exited.
         busy |= self.restart_the_due(board.is_ok()).await;
-        busy |= self.write_titles().await;
+        busy |= self.record_lost_titles().await;
         if self.handing_over {
             busy |= self.guide_the_busy().await;
             busy |= self.end_the_idle().await;

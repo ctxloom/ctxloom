@@ -7,13 +7,12 @@ Feature: leases — a runner holds its run by recorded facts, and its stop and n
   LIVENESS AND CONTROL ARE FACTS (the messages-only design, pattern 3). A run
   is held by a LEASE: its holder (the launcher that owes it a runner, then
   the runner's frontend or the daemon that hosts it) records that it is
-  alive (`LeaseTaken`, `LeaseRenewed`, `LeaseReleased` on the run's stream)
-  and the scheduler's alarm `run-lease:<run>` ends a run whose holder stopped
-  saying so (a started run for runner loss, one still owed a runner
-  orphaned). Nothing probes an advisory file lock, a pid or a file. A daemon
-  that has just started grants every open lease one more period
-  (`LeaseGraced`), so a holder that was alive while no daemon served can
-  renew to the new one. A frontend is stopped and told by commands on its
+  alive (`LeaseTaken` on the run's stream), and the daemon's liveness watch
+  ends a run whose holder stopped saying so (`RecordLeaseLapsed`: a started
+  run for runner loss, one still owed a runner orphaned). Nothing probes an
+  advisory file lock, a pid or a file. A daemon that has just started
+  grants every open lease one more period, so a holder that was alive while
+  no daemon served can keep its stream open to the new one. A frontend is stopped and told by commands on its
   run's stream (`StopRequested`, `HolderNotified`), never by a `<pid>.stop`
   or `<pid>.notice` file.
 
@@ -28,15 +27,13 @@ Feature: leases — a runner holds its run by recorded facts, and its stop and n
   the design states: a holder that died is noticed within the lease's time,
   not at once.
 
-  A renewal is delivered to the daemon serving or dropped, never held in the
-  fact-spool (a held renewal flushed late would extend a lease on stale
-  evidence). With no daemon serving, `ctxloom daemon stop` starts none (a
-  daemon it started would be the running binary's and receive old holds), so
-  there is nothing to ask.
+  With no daemon serving, `ctxloom daemon stop` starts none (a daemon it
+  started would be the running binary's and receive old holds), so there is
+  nothing to ask.
 
-  Rule: A run whose holder stopped renewing is ended by its lease's alarm
+  Rule: A run whose holder went silent is ended by its lease's lapse
 
-    Scenario: A frontend that stopped renewing ends its run for runner loss though its session's lock is still held
+    Scenario: A frontend that went silent ends its run for runner loss though its session's lock is still held
       # new: P5 (replaces the sweep's probe of the session's lock: `RunLocks::session`, `Sweeper`).
       Given the lease of a run lasts 3600 seconds
       And an interactive session "amber-swift-owl" whose assistant is running on its terminal
@@ -45,18 +42,8 @@ Feature: leases — a runner holds its run by recorded facts, and its stop and n
       When the session's frontend is frozen, its file locks still held
       And the daemon's clock passes the lease's time
       Then within 30 seconds the session's run is ended for runner loss, its detail saying the lease expired
-      And the run's stream records no lease released
 
-    Scenario: An orderly end releases the lease before the run ends, so no lapse is ever recorded
-      # new: P5 (replaces the run's own lock let go "once RecordRunnerStarted is recorded" and the session's lock let go "after the exit is reported").
-      Given the lease of a run lasts 3 seconds
-      And an interactive session "amber-swift-owl" whose assistant is running on its terminal
-      And the session's run records a lease taken by its frontend
-      When I run "ctxloom daemon stop now"
-      Then the command succeeds
-      And the run's stream records the lease released, then the run's end for its runner's exit
-
-  Rule: A renewed lease keeps a run live across a daemon restart
+  Rule: A live holder keeps a run live across a daemon restart
 
     Scenario: A daemon that starts adopts the open lease, and its live holder keeps the run past the lease's time without recording anything
       # new: P5 (replaces the start-up sweep's and the adoption's probe of the locks: `Sweeper`, `adopt.rs`).
@@ -65,7 +52,6 @@ Feature: leases — a runner holds its run by recorded facts, and its stop and n
       And the session's run records a lease taken by its frontend
       When the daemon is killed and the next command starts another
       Then the session's run is still not ended after 7 seconds
-      And the session's run records no renewal and no grace
 
   Rule: A frontend is stopped and told by commands on its run's stream
 

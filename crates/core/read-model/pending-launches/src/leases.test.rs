@@ -6,8 +6,8 @@
 use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
 use angzarr_embedded::{Any, Payload};
 use runs::{
-    run_root, EndCause, LeaseGraced, LeaseReleased, LeaseRenewed, LeaseTaken, RunEnded,
-    RunEnqueued, RunEvent, RunMode, RunnerStartedRecorded, RUN_DOMAIN,
+    run_root, EndCause, LeaseTaken, RunEnded, RunEnqueued, RunEvent, RunMode,
+    RunnerStartedRecorded, RUN_DOMAIN,
 };
 
 use crate::leases::{Leases, OpenLease};
@@ -115,27 +115,9 @@ fn a_lease_of_a_started_run_says_so() {
     );
 }
 
-/// A renewal or a grace leaves the open lease listed unchanged.
+/// The run ending closes its lease.
 #[test]
-fn a_renewal_and_a_grace_keep_it_listed_as_it_was() {
-    let events = vec![
-        enqueued(),
-        taken("frontend:4242"),
-        RunEvent::LeaseRenewed(LeaseRenewed { ttl_seconds: 30 }),
-        RunEvent::LeaseGraced(LeaseGraced { ttl_seconds: 30 }),
-    ];
-    assert_eq!(open(events), vec![lease("frontend:4242", false)]);
-}
-
-/// Releasing a lease, or the run ending, closes it.
-#[test]
-fn a_release_and_a_runs_end_close_it() {
-    let released = vec![
-        enqueued(),
-        taken("frontend:4242"),
-        RunEvent::LeaseReleased(LeaseReleased {}),
-    ];
-    assert_eq!(open(released), vec![]);
+fn a_runs_end_closes_it() {
     let ended = vec![
         enqueued(),
         taken("frontend:4242"),

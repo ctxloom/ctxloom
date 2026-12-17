@@ -31,7 +31,6 @@ pub struct RunState {
     /// How the run is faced, as its enqueue recorded it; none reads as
     /// driven.
     pub face: Option<Face>,
-    pub runner_attached: bool,
     /// What the launcher said of the runner it started (runtime, workspace,
     /// pid), once it did.
     pub runner_started: Option<RunnerStartedRecorded>,
@@ -49,22 +48,15 @@ pub struct RunState {
     /// (absent, the user); empty until it was.
     pub stop_cause: String,
     pub stop_requester: Option<crate::Requester>,
-    /// How many summary claims the model has recorded: advisory evidence, no
-    /// transition (owner ruling 2026-11-04, item 16).
-    pub summaries: u32,
     /// The ids of the clears queued on the run, so one is queued once.
     pub clears: Vec<String>,
     /// How many times in a row the engine refused each message, by id.
     pub refusals: std::collections::BTreeMap<String, u32>,
-    /// The turn of the model's final claim, if it made one. A CLAIM: the run
-    /// stays live and its next turn queueable.
-    pub final_reported: Option<u64>,
     pub ended: Option<EndCause>,
     /// What the run was given, as its `RunEnqueued` journaled it (step 9):
     /// none on a run enqueued before the record existed.
     pub grant: Option<Grant>,
-    /// The lease the run is held by: none until one was taken and after it
-    /// was released.
+    /// The lease the run is held by: none until one was taken.
     pub lease: Option<Lease>,
     /// The last text its holder was told.
     pub told: Option<String>,
@@ -78,8 +70,6 @@ pub struct RunState {
     /// What the run is for when it is a session's titler, as its
     /// `RunEnqueued` recorded it.
     pub title: Option<crate::TitlePurpose>,
-    /// A titler's answer was offered, or found unusable, and recorded as such.
-    pub title_written: bool,
     /// What the daemon said of the run after its end was recorded.
     pub noticed: bool,
     /// The digest of the bootstrap token minted for the run's runner, once
@@ -285,7 +275,6 @@ fn fold(
             state.distill = enqueued.spec.as_ref().and_then(|spec| spec.distill.clone());
             state.title = enqueued.spec.as_ref().and_then(|spec| spec.title.clone());
         }
-        RunEvent::RunnerAttachedRecorded(_) => state.runner_attached = true,
         RunEvent::RunCredentialIssued(issued) => match issued.kind {
             crate::CredentialKind::Bootstrap => {
                 state.bootstrap_digest = Some(issued.digest.clone())
@@ -357,20 +346,13 @@ fn fold(
         | RunEvent::InstructionsLoaded(_)
         | RunEvent::TaskCreated(_)
         | RunEvent::TaskCompleted(_) => {}
-        RunEvent::TitleWritten(_) => state.title_written = true,
         RunEvent::TurnFailedRecorded(failed) => {
             free_the_gate(state, failed.turn, &failed.message_ids);
         }
         RunEvent::StopRequested(stop) => stop_requested(state, stop),
         RunEvent::TurnInterrupted(cut) => free_the_gate(state, cut.turn, &cut.message_ids),
-        RunEvent::SummaryReportedRecorded(_) => state.summaries += 1,
-        RunEvent::FinalReportedRecorded(reported) => state.final_reported = Some(reported.turn),
         RunEvent::RunEnded(ended) => state.ended = Some(ended.cause),
         RunEvent::LeaseTaken(taken) => state.lease = Some(lease_taken(taken, recorded)),
-        // A renewal and a grace are no longer recorded: stores written before
-        // that hold them, and they move nothing (liveness is the daemon's).
-        RunEvent::LeaseRenewed(_) | RunEvent::LeaseGraced(_) => {}
-        RunEvent::LeaseReleased(_) => state.lease = None,
         RunEvent::HolderNotified(told) => state.told = Some(told.text.clone()),
         RunEvent::RunNoticed(_) => state.noticed = true,
         RunEvent::GrantExtended(extended) => crate::grants::fold_extended(state, extended),

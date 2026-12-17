@@ -1,6 +1,6 @@
 //! A run's lease: the claim of the holder of a run (its launcher, then its
 //! runner) that it is alive. The facts that change its state are recorded: a
-//! take, a release, and a lapse (`RecordLeaseLapsed`, which the daemon's
+//! take and a lapse (`RecordLeaseLapsed`, which the daemon's
 //! liveness watch records for a holder it has not heard from within the
 //! lease's time, and which ends the run for runner loss, or orphaned when no
 //! runner was started; [`LEASE_EXPIRED`] is the end's detail). That a holder
@@ -24,12 +24,7 @@ pub const LOST_TURN: &str = "its host was lost while the turn was in flight";
 /// The detail of the `RunEnded` a lapsed lease records.
 pub const LEASE_EXPIRED: &str = "lease expired";
 
-/// What the id of a lease alarm an earlier store armed begins with: the run holds no lease
-/// alarm now, but the scheduler may still fire one, and the run settles it as nothing.
-pub const LEASE_ALARM_PREFIX: &str = "run-lease:";
-
-/// The folded lease of a run: none until one was taken, none after it was
-/// released.
+/// The folded lease of a run: none until one was taken.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Lease {
     /// Who holds it, as the holder named itself.

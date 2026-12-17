@@ -11,7 +11,11 @@ syntax = "proto3";
 // arrive out of order, so the aggregate is idempotent:
 //   - opening a view that is present with the same loadout records nothing;
 //   - closing a view that is not present is not refused: it is REMEMBERED,
-//     so an open that arrives after it is ignored (a run never reopens);
+//     so an open that arrives after it is ignored (a run never reopens), and
+//     the memory is dropped once that open has landed, so the remembered
+//     closes stay bounded by the runs whose close is ahead of their open;
+//     closing a view that is present leaves nothing remembered (its open has
+//     landed);
 //   - an announcement records exactly the viewers whose loaded paths the
 //     change touches, and the change itself.
 //
@@ -69,11 +73,12 @@ message TreeViewers {
 
 // A run loaded `paths` of the tree. Present with the same paths: nothing is
 // recorded. Present with others: the viewer's paths are replaced. Closed
-// already: ignored.
+// already (its close arrived first): no view is made, and the remembered
+// close is dropped, recorded as `ViewClosed`.
 message OpenView {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.tree_viewers.v1.TreeViewers"
-    emits: ["ctxloom.tree_viewers.v1.ViewOpened"]
+    emits: ["ctxloom.tree_viewers.v1.ViewOpened", "ctxloom.tree_viewers.v1.ViewClosed"]
   };
 
   string tree = 1;

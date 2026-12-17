@@ -146,23 +146,72 @@ fn a_close_removes_the_present_viewer() {
     assert!(harness.state().state().viewers.is_empty());
 }
 
-/// A re-delivered close records nothing.
+/// The `closed` set stays bounded (Q7): a close of a view that is present leaves nothing behind,
+/// since its open has landed.
 #[test]
-fn a_repeated_close_records_nothing() {
+fn a_close_of_a_present_view_leaves_no_closed_key() {
     let mut harness = tree();
     run(&mut harness, open(viewer("s1", "r1", &["a.md"])));
     run(&mut harness, close("s1", "r1"));
-    assert_eq!(run(&mut harness, close("s1", "r1")), vec![]);
+    assert!(harness.state().state().closed.is_empty());
+    assert!(harness.state().state().viewers.is_empty());
 }
 
-/// A close that arrives before its open is not refused, and the open that
-/// follows it leaves no viewer.
+/// A close that arrives before its open is remembered, once: the same close again records
+/// nothing while it is remembered.
 #[test]
-fn an_out_of_order_close_then_open_leaves_no_viewer() {
+fn a_repeated_close_of_a_remembered_close_records_nothing() {
     let mut harness = tree();
     run(&mut harness, close("s1", "r1"));
+    assert_eq!(run(&mut harness, close("s1", "r1")), vec![]);
+    assert_eq!(harness.state().state().closed.len(), 1);
+}
+
+/// A close that arrives before its open is not refused, the open that follows it leaves no viewer,
+/// and the close is dropped once that open has landed: the closed set holds nothing for a run
+/// whose open and close have both arrived.
+#[test]
+fn an_out_of_order_close_then_open_leaves_no_viewer_and_no_closed_key() {
+    let mut harness = tree();
+    run(&mut harness, close("s1", "r1"));
+    assert_eq!(harness.state().state().closed.len(), 1, "remembered");
     let opened = run(&mut harness, open(viewer("s1", "r1", &["a.md"])));
-    assert_eq!(opened, vec![]);
+    assert_eq!(
+        opened,
+        vec![TreeViewersEvent::ViewClosed(ViewClosed {
+            tree: TREE.to_string(),
+            viewer: key("s1", "r1"),
+        })],
+        "the late open settles the remembered close"
+    );
+    assert!(harness.state().state().viewers.is_empty());
+    assert!(
+        harness.state().state().closed.is_empty(),
+        "dropped once its open landed"
+    );
+    assert_eq!(
+        run(&mut harness, announce(1, &["a.md"])),
+        vec![],
+        "and nobody is announced to"
+    );
+}
+
+/// The closed set is bounded by the runs whose close is ahead of their open, however many runs
+/// came and went on the tree.
+#[test]
+fn the_closed_set_does_not_grow_with_the_runs_that_came_and_went() {
+    let mut harness = tree();
+    for n in 0..50 {
+        let run_id = format!("r{n}");
+        run(&mut harness, open(viewer("s1", &run_id, &["a.md"])));
+        run(&mut harness, close("s1", &run_id));
+    }
+    for n in 50..60 {
+        let run_id = format!("r{n}");
+        run(&mut harness, close("s1", &run_id));
+        run(&mut harness, open(viewer("s1", &run_id, &["a.md"])));
+    }
+    assert!(harness.state().state().closed.is_empty());
     assert!(harness.state().state().viewers.is_empty());
 }
 
@@ -218,13 +267,12 @@ fn an_announcement_skips_a_closed_viewer() {
     assert_eq!(run(&mut harness, announce(3, &["a.md"])), vec![]);
 }
 
-/// A snapshot restores to the same viewers and the same closed keys, and a
-/// restored close still ignores a late open.
+/// A snapshot restores to the same viewers and the same closed keys (a close ahead of its open),
+/// and a restored close still ignores a late open.
 #[test]
 fn a_snapshot_round_trips_the_viewers_and_the_closed_keys() {
     let mut harness = tree();
     run(&mut harness, open(viewer("s1", "r1", &["a.md", "b.md"])));
-    run(&mut harness, open(viewer("s2", "r9", &["c.md"])));
     run(&mut harness, close("s2", "r9"));
     let aggregate = harness.state().clone();
     let anchor = crate::domain::TreeViewers::snapshot(&aggregate.0).expect("a snapshot");

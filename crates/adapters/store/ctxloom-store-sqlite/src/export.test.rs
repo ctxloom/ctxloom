@@ -27,6 +27,19 @@ async fn rested() -> (Arc<Rooted>, Stores) {
     (fs, stores)
 }
 
+/// The ledger and schema of the export THIS BUILD makes of a store of its own: the migrations it
+/// ships and the export schema its transfer writes, read from the export itself so the next
+/// migration or schema of angzarr makes no literal stale.
+async fn built_ledger_and_schema() -> (Vec<u64>, u32) {
+    let (fs, stores) = rested().await;
+    let exported = stores.export(None).await.unwrap();
+    let text = fs.read_to_string(&exported.path).unwrap();
+    let pool = angzarr_store_transfer::descriptor_pool(&[super::DESCRIPTORS]).unwrap();
+    let made =
+        angzarr_store_transfer::check(text.as_bytes(), &pool).expect("the build's export loads");
+    (made.ledger, made.to)
+}
+
 /// The names in the home, sorted.
 fn names(fs: &Rooted) -> Vec<String> {
     let mut found: Vec<String> = fs
@@ -124,6 +137,8 @@ async fn test_a_pending_outbox_is_refused_and_nothing_is_left() {
             cleared: &[],
             dead_letters: &[],
             removed_letters: &[],
+            claimed: &[],
+            parks: &[],
         })
         .await
         .unwrap();
@@ -172,8 +187,8 @@ async fn test_a_store_of_the_previous_generation_is_refused_naming_the_previous_
 /// The export this generation's frozen store made at angzarr 9786f60 (ledger 1 to 11, before the
 /// outbox trigger column of migration 0012) is read by the transfer's import as the export now
 /// made is: the header's ledger is information, and the rows are the same.
-#[test]
-fn test_an_export_from_before_migration_12_is_read_as_the_current_one_is() {
+#[tokio::test]
+async fn test_an_export_from_before_migration_12_is_read_as_the_current_one_is() {
     const OLD: &str = include_str!(
         "../../../../root/bin/ctxloom-acceptance/fixtures/store/ctxloom-current-9786f60.export.jsonl"
     );
@@ -184,22 +199,27 @@ fn test_an_export_from_before_migration_12_is_read_as_the_current_one_is() {
     let old = angzarr_store_transfer::check(OLD.as_bytes(), &pool).expect("the old export loads");
     let now = angzarr_store_transfer::check(NOW.as_bytes(), &pool).expect("the new export loads");
     assert_eq!(old.ledger, (1..=11).collect::<Vec<u64>>());
-    assert_eq!(now.ledger, (1..=15).collect::<Vec<u64>>());
+    let (built, schema) = built_ledger_and_schema().await;
+    assert_eq!(
+        now.ledger, built,
+        "the current fixture is this build's export"
+    );
+    assert_eq!(now.to, schema);
     assert!(!old.rows.is_empty());
     assert_eq!(old.rows, now.rows, "the rows are the same");
     assert!(old.left_out.is_empty());
     assert_eq!(
         (old.from, old.to),
-        (3, 5),
-        "the transfer lifts schema 3 to 5"
+        (3, schema),
+        "the transfer lifts schema 3 to the current one"
     );
 }
 
 /// The export this generation's frozen store made at angzarr 70b81a4 (export schema 3, ledger 1 to
 /// 12, before the runtime-store migration 0013) is read by the transfer's import as the export now
-/// made (schema 5) is: the rows are the same, and the transfer's own steps lift schema 3 to 5.
-#[test]
-fn test_an_export_of_schema_3_is_read_as_the_current_one_is() {
+/// made is: the rows are the same, and the transfer's own steps lift schema 3 to the current one.
+#[tokio::test]
+async fn test_an_export_of_schema_3_is_read_as_the_current_one_is() {
     const OLD: &str = include_str!(
         "../../../../root/bin/ctxloom-acceptance/fixtures/store/ctxloom-current-70b81a4.export.jsonl"
     );
@@ -210,22 +230,27 @@ fn test_an_export_of_schema_3_is_read_as_the_current_one_is() {
     let old = angzarr_store_transfer::check(OLD.as_bytes(), &pool).expect("the old export loads");
     let now = angzarr_store_transfer::check(NOW.as_bytes(), &pool).expect("the new export loads");
     assert_eq!(old.ledger, (1..=12).collect::<Vec<u64>>());
-    assert_eq!(now.ledger, (1..=15).collect::<Vec<u64>>());
+    let (built, schema) = built_ledger_and_schema().await;
+    assert_eq!(
+        now.ledger, built,
+        "the current fixture is this build's export"
+    );
+    assert_eq!(now.to, schema);
     assert!(!old.rows.is_empty());
     assert_eq!(old.rows, now.rows, "the rows are the same");
     assert!(old.left_out.is_empty());
     assert_eq!(
         (old.from, old.to),
-        (3, 5),
-        "the transfer lifts schema 3 to 5"
+        (3, schema),
+        "the transfer lifts schema 3 to the current one"
     );
 }
 
 /// The export this generation's frozen store made at angzarr baa6647 (export schema 4, ledger 1 to
 /// 13, before the dead letters were kept by id) is read by the transfer's import as the export now
-/// made (schema 5) is: the rows are the same, and the transfer's own step lifts schema 4 to 5.
-#[test]
-fn test_an_export_of_schema_4_is_read_as_the_current_one_is() {
+/// made is: the rows are the same, and the transfer's own step lifts schema 4 to the current one.
+#[tokio::test]
+async fn test_an_export_of_schema_4_is_read_as_the_current_one_is() {
     const OLD: &str = include_str!(
         "../../../../root/bin/ctxloom-acceptance/fixtures/store/ctxloom-current-baa6647.export.jsonl"
     );
@@ -236,13 +261,18 @@ fn test_an_export_of_schema_4_is_read_as_the_current_one_is() {
     let old = angzarr_store_transfer::check(OLD.as_bytes(), &pool).expect("the old export loads");
     let now = angzarr_store_transfer::check(NOW.as_bytes(), &pool).expect("the new export loads");
     assert_eq!(old.ledger, (1..=13).collect::<Vec<u64>>());
-    assert_eq!(now.ledger, (1..=15).collect::<Vec<u64>>());
+    let (built, schema) = built_ledger_and_schema().await;
+    assert_eq!(
+        now.ledger, built,
+        "the current fixture is this build's export"
+    );
+    assert_eq!(now.to, schema);
     assert!(!old.rows.is_empty());
     assert_eq!(old.rows, now.rows, "the rows are the same");
     assert!(old.left_out.is_empty());
     assert_eq!(
         (old.from, old.to),
-        (4, 5),
-        "the transfer lifts schema 4 to 5"
+        (4, schema),
+        "the transfer lifts schema 4 to the current one"
     );
 }

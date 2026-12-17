@@ -72,21 +72,21 @@ pub trait Model: Default + Send + 'static {
     /// data is derived: a changed shape clears it and the model refolds).
     const SHAPE: Option<Shape> = None;
 
-    /// The rows that changed since the last [`Model::settled`], as the
+    /// The rows that changed since the last [`Model::rows_saved`], as the
     /// projection's operations: a document put for what stands, deleted for
     /// what the fold removed. Read after each fold, committed with the
     /// stream's mark.
-    fn changes(&self) -> Vec<Op> {
+    fn row_changes(&self) -> Vec<Op> {
         Vec::new()
     }
 
-    /// The operations of [`Model::changes`] were committed: forget them. A
+    /// The operations of [`Model::row_changes`] were committed: forget them. A
     /// commit that failed is not settled, so the next fold's carries them.
-    fn settled(&mut self) {}
+    fn rows_saved(&mut self) {}
 
     /// Rebuild the model from the documents its projection holds (a start
     /// over a kept projection); the marks restore where it is on each stream.
-    fn restore(&mut self, docs: Vec<Doc>) -> Result<(), ProjectionError> {
+    fn rows_restore(&mut self, docs: Vec<Doc>) -> Result<(), ProjectionError> {
         let _ = docs;
         Ok(())
     }
@@ -268,7 +268,7 @@ impl<M: Model> Guarded<M> {
     fn persist(&mut self, store: &dyn Projection, key: Key, next: u64, at: Option<Timestamp>) {
         let (domain, root, edition) = key;
         let commit = Commit {
-            ops: self.model.changes(),
+            ops: self.model.row_changes(),
             mark: Some(StreamMark {
                 domain,
                 root,
@@ -279,7 +279,7 @@ impl<M: Model> Guarded<M> {
         };
         match store.commit(commit) {
             Ok(()) => {
-                self.model.settled();
+                self.model.rows_saved();
                 self.unpersisted = None;
             }
             Err(failed) => self.unpersisted = Some(failed.to_string()),
@@ -446,7 +446,7 @@ impl<M: Model> Held<M> {
         }
         let loaded = store.load()?;
         let mut guarded = Guarded::<M>::default();
-        guarded.model.restore(loaded.docs)?;
+        guarded.model.rows_restore(loaded.docs)?;
         for mark in loaded.marks {
             let key = (mark.domain, mark.root, mark.edition);
             let at = mark.at.map(|(seconds, nanos)| Timestamp { seconds, nanos });

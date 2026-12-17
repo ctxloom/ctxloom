@@ -306,11 +306,16 @@ async fn opened_core(
     let store = opened_for_this_build(fs, home, (files, stamp), say).await?;
     said(say, &phases.lap("the store's open and snapshot purge"));
     let mut kept = Projectors::default();
+    let mut unkept = Vec::new();
+    let projections = home.join("projections");
     let core = InProcessCore::start_with(store, |store| {
-        kept = Projectors::filled(store);
+        (kept, unkept) = Projectors::stored(store, fs.as_ref(), &projections);
         kept.clone()
     })
     .await;
+    for line in &unkept {
+        said(say, line);
+    }
     said(
         say,
         &phases.lap("the core's start (read models registered)"),

@@ -1409,3 +1409,70 @@ mod a_failing_projector_skips {
         drop(core);
     }
 }
+
+/// A daemon start over the projections its read models keep restores the run feed and the pending
+/// messages from their files: here from an EMPTY store, so nothing could have been refolded. The
+/// run a first start enqueued is known to the restarted feed, and the sessions' messages file is
+/// there too.
+#[tokio::test]
+async fn test_a_restart_restores_the_run_feed_from_its_projection_not_from_the_store() {
+    use file_system::Fs as _;
+    let fs = file_system::Rooted::temp().unwrap();
+    let dir = std::path::Path::new("/home/u/.ctxloom/projections");
+    let store = FaultyStore::<MemoryStore>::default();
+    let mut kept = Projectors::default();
+    let mut notes = Vec::new();
+    let core = InProcessCore::start_with(store.clone(), |store| {
+        (kept, notes) = Projectors::stored(store, &fs, dir);
+        kept.clone()
+    })
+    .await;
+    assert!(notes.is_empty(), "{notes:?}");
+    let world = World::minted_on(store, core).await;
+    let run = world.identity.run.clone();
+    let feed = kept.run_feed.clone().unwrap();
+    assert!(feed.feed().face(&run).is_some(), "folded live");
+    drop((world, feed, kept));
+
+    let (restarted, notes) = Projectors::stored(&Arc::new(MemoryStore::default()), &fs, dir);
+    assert!(notes.is_empty(), "{notes:?}");
+    let feed = restarted.run_feed.unwrap();
+    assert!(
+        feed.feed().face(&run).is_some(),
+        "restored from the projection, the store holding nothing"
+    );
+    use angzarr_embedded::angzarr_bus::Positions as _;
+    let positions = feed.positions().expect("a kept feed has positions");
+    let marks = angzarr_embedded::testing::block_on_ready(positions.marks("run-feed")).unwrap();
+    assert!(!marks.is_empty(), "its catch-up resumes from stored marks");
+    for name in ["run-feed", "pending-messages"] {
+        assert!(
+            fs.exists(&dir.join(format!("{name}.db"))).unwrap(),
+            "{name} has a file of its own"
+        );
+    }
+}
+
+/// A projection that cannot be opened (its path is a file) is said, and its model is held in
+/// memory: the start goes on and the model refolds, as it did before projections were kept.
+#[tokio::test]
+async fn test_a_projection_that_cannot_open_is_said_and_the_model_is_held_in_memory() {
+    use file_system::{Fs, Perms};
+    let fs = file_system::Rooted::temp().unwrap();
+    let dir = std::path::Path::new("/home/u/.ctxloom/projections");
+    fs.create_dir_all(dir.parent().unwrap(), os::Mode::from_bits(0o700))
+        .unwrap();
+    fs.write_atomic(
+        dir,
+        b"not a directory",
+        Perms::Exact(os::Mode::PRIVATE_FILE),
+    )
+    .unwrap();
+    let (kept, notes) = Projectors::stored(&Arc::new(MemoryStore::default()), &fs, dir);
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert!(notes[0].contains("pending-messages"));
+    assert!(
+        kept.pending.unwrap().positions().is_none(),
+        "held in memory"
+    );
+}

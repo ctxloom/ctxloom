@@ -10,11 +10,16 @@ publish.workspace = true
 [dependencies]
 angzarr-embedded.workspace = true
 held-projection.workspace = true
+hex.workspace = true
+projection-ports.workspace = true
 runs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 # `block_on_ready` for dispatching a book to the projector in a test.
 angzarr-embedded = { workspace = true, features = ["test-support"] }
+projection-ports = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

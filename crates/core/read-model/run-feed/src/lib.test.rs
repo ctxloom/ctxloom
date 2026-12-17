@@ -674,3 +674,206 @@ fn test_the_refusal_count_survives_a_re_feed() {
     assert_eq!(owed.len(), 1, "{owed:?}");
     assert_eq!(owed[0].attempts, 2);
 }
+
+// ---------------------------------------------------------- the feed kept in its projection
+
+use std::sync::Arc;
+
+use angzarr_embedded::angzarr_bus::Positions;
+use projection_ports::MemoryProjection;
+
+fn projection() -> Arc<MemoryProjection> {
+    Arc::new(MemoryProjection::new(
+        <Feed as held_projection::Model>::SHAPE.expect("the run feed keeps a projection"),
+    ))
+}
+
+/// A feed started over `store`: what a daemon start does.
+fn started(store: &Arc<MemoryProjection>) -> RunFeed {
+    RunFeed::stored(None, store.clone()).unwrap()
+}
+
+/// `events`, each as a book of its own at its sequence from `from`, handed to `feed`: the way a
+/// run's commits reach the projector one at a time.
+fn hand(feed: &RunFeed, from: u64, events: Vec<RunEvent>) {
+    for (at, event) in events.into_iter().enumerate() {
+        let sequence = from + at as u64;
+        ready(feed.dispatch(&ProjectRequest {
+            events: Some(book(root(), vec![page(sequence, event)])),
+        }))
+        .unwrap();
+    }
+}
+
+/// What the feed owes the run, in memory.
+fn owed_in_memory(feed: &RunFeed) -> Vec<Owed> {
+    feed.feed().owed(&root(), 0)
+}
+
+/// A restart restores the feed from its projection and hands nothing again: the run's events a
+/// restart is handed a second time (the catch-up from the stored mark can overlap by a book) are
+/// passed over, so a refusal is not counted twice, which a refold from 0 would do.
+#[test]
+fn test_a_restart_does_not_refold_the_run_from_0() {
+    let store = projection();
+    let events = vec![
+        enqueued(None),
+        queued(&["a"]),
+        fed(1, &["a"]),
+        refused(1, &["a"]),
+    ];
+    hand(&started(&store), 0, events.clone());
+
+    let feed = started(&store);
+    assert_eq!(
+        owed_in_memory(&feed)[0].attempts,
+        1,
+        "restored, not refolded"
+    );
+    hand(&feed, 0, events);
+    assert_eq!(
+        owed_in_memory(&feed)[0].attempts,
+        1,
+        "handed again, folded once"
+    );
+    assert_eq!(feed.feed().face(&root()), Some(Face::Driven));
+}
+
+/// What a restarted feed owes is what a feed folded from 0 owes: the held and attempt marks, the
+/// turn in flight and the face included.
+#[test]
+fn test_a_restored_feed_answers_as_a_refold_from_0_does() {
+    let store = projection();
+    let events = vec![
+        enqueued(Some(Face::Terminal)),
+        queued(&["a"]),
+        queued(&["b"]),
+        joined(1, &["c"]),
+        fed(1, &["a"]),
+        refused(2, &["b"]),
+        stopped(),
+    ];
+    hand(&started(&store), 0, events.clone());
+    let restored = started(&store);
+    let refolded = fold(events);
+    assert_eq!(owed_in_memory(&restored), refolded.owed(&root(), 0));
+    assert_eq!(
+        restored.feed().in_flight(&root()),
+        refolded.in_flight(&root())
+    );
+    assert_eq!(restored.feed().face(&root()), Some(Face::Terminal));
+}
+
+/// Turn prep asks the projection what is owed after a sequence (startup is also a turn prep): the
+/// answer is the one the in-memory feed gives, before and after a restart.
+#[test]
+fn test_the_undelivered_turns_are_queried_from_the_projection_at_turn_prep_and_at_startup() {
+    let store = projection();
+    let live = started(&store);
+    hand(
+        &live,
+        0,
+        vec![
+            enqueued(None),
+            queued(&["a"]),
+            queued(&["b"]),
+            queued(&["c"]),
+        ],
+    );
+    for after in [0, 1, 2, 3] {
+        assert_eq!(
+            live.owed_stored(&root(), after).unwrap(),
+            live.feed().owed(&root(), after),
+            "turn prep after {after}"
+        );
+    }
+    drop(live);
+
+    let restarted = started(&store);
+    assert_eq!(
+        sequences(&restarted.owed_stored(&root(), 0).unwrap()),
+        vec![1, 2, 3],
+        "startup is a turn prep: the undelivered turns are still owed"
+    );
+}
+
+/// A turn recorded fed is never owed again: not by the projection, not after a restart, and not
+/// when the restart is handed its `TurnFed` a second time (a DUPLICATE answer delivers nothing).
+#[test]
+fn test_a_delivered_turn_is_never_owed_again() {
+    let store = projection();
+    let live = started(&store);
+    hand(
+        &live,
+        0,
+        vec![
+            enqueued(None),
+            queued(&["a"]),
+            queued(&["b"]),
+            fed(1, &["a"]),
+        ],
+    );
+    assert_eq!(sequences(&live.owed_stored(&root(), 0).unwrap()), vec![2]);
+    drop(live);
+
+    let restarted = started(&store);
+    assert_eq!(
+        sequences(&restarted.owed_stored(&root(), 0).unwrap()),
+        vec![2]
+    );
+    hand(&restarted, 3, vec![fed(1, &["a"])]);
+    assert_eq!(
+        sequences(&restarted.owed_stored(&root(), 0).unwrap()),
+        vec![2]
+    );
+    assert_eq!(sequences(&owed_in_memory(&restarted)), vec![2]);
+}
+
+/// A run that ended owes its end alone, in the projection as in memory, across a restart.
+#[test]
+fn test_an_ended_run_owes_its_end_alone_after_a_restart() {
+    let store = projection();
+    hand(
+        &started(&store),
+        0,
+        vec![enqueued(None), queued(&["a"]), ended()],
+    );
+    let restarted = started(&store);
+    let owed = restarted.owed_stored(&root(), 0).unwrap();
+    assert_eq!(sequences(&owed), vec![2]);
+    assert!(matches!(owed[0].item, Owing::End(_)));
+    assert_eq!(owed, owed_in_memory(&restarted));
+    assert!(restarted.owed_stored(&root(), 2).unwrap().is_empty());
+}
+
+/// A purged run's tombstone deletes its rows: nothing of it is owed or restored.
+#[test]
+fn test_a_purged_run_is_forgotten_by_the_projection() {
+    let store = projection();
+    let live = started(&store);
+    hand(&live, 0, vec![enqueued(None), queued(&["a"])]);
+    let mut closed = book(root(), vec![tombstone::page(2)]);
+    closed.next_sequence = Some(angzarr_embedded::v1::Sequence::at(3));
+    ready(live.dispatch(&ProjectRequest {
+        events: Some(closed),
+    }))
+    .unwrap();
+    assert!(live.owed_stored(&root(), 0).unwrap().is_empty());
+    let restarted = started(&store);
+    assert!(owed_in_memory(&restarted).is_empty());
+    assert_eq!(restarted.feed().face(&root()), None);
+}
+
+/// A restarted feed offers its catch-up the stored marks, so the catch-up is handed the run from
+/// where the feed is, not from 0.
+#[test]
+fn test_the_catch_up_of_a_stored_feed_resumes_from_its_marks() {
+    let store = projection();
+    hand(&started(&store), 0, vec![enqueued(None), queued(&["a"])]);
+    let positions = started(&store)
+        .positions()
+        .expect("a stored feed has positions");
+    let marks = ready(positions.marks("run-feed")).unwrap();
+    assert_eq!(marks.len(), 1);
+    assert_eq!(marks[0].1, 2, "the next sequence owed on the run's stream");
+}

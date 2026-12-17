@@ -1445,6 +1445,8 @@ dependencies = [
  "presentation",
  "process-env",
  "project-registry",
+ "projection-ports",
+ "projection-sqlite",
  "projects",
  "prost",
  "reclaim-application",
@@ -4516,9 +4518,13 @@ dependencies = [
  "angzarr-embedded",
  "daemon-proto",
  "held-projection",
+ "hex",
  "mutants",
+ "projection-ports",
  "prost",
  "runs",
+ "serde",
+ "serde_json",
  "sessions",
  "uuid",
 ]
@@ -5380,7 +5386,11 @@ version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
  "held-projection",
+ "hex",
+ "projection-ports",
  "runs",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

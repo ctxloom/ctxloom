@@ -67,7 +67,7 @@ impl Model for Kept {
         None
     }
 
-    fn changes(&self) -> Vec<Op> {
+    fn row_changes(&self) -> Vec<Op> {
         self.dirty
             .iter()
             .map(|root| match self.pages.get(root) {
@@ -88,11 +88,11 @@ impl Model for Kept {
             .collect()
     }
 
-    fn settled(&mut self) {
+    fn rows_saved(&mut self) {
         self.dirty.clear();
     }
 
-    fn restore(&mut self, docs: Vec<Doc>) -> Result<(), ProjectionError> {
+    fn rows_restore(&mut self, docs: Vec<Doc>) -> Result<(), ProjectionError> {
         for doc in docs {
             let root: u8 = doc.key.parse().unwrap();
             let sequences = doc

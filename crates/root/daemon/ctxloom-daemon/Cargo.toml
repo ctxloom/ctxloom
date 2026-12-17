@@ -115,6 +115,9 @@ daemon-board.workspace = true
 # with its catch-ups, their gaps filled from the store.
 session-index.workspace = true
 held-projection.workspace = true
+# The read models that keep a projection of their own (a SQLite file each) and its port.
+projection-ports.workspace = true
+projection-sqlite.workspace = true
 session-policies.workspace = true
 # The daemon's one launcher (T18), which the root only composes.
 daemon-application.workspace = true

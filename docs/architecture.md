@@ -1,7 +1,7 @@
 # How the parts talk: architecture as built
 
 This page is for a contributor or an agent about to change one of these paths:
-how aggregates, projectors and runners exchange work, how an agent's LLM is
+how aggregates, projectors, policies and reactors exchange work, how an agent's LLM is
 guarded from replays, the client's outbox, the daemon's lifecycle, client
 admission, and typed errors. It describes the code as it stands and names
 symbols, not lines. Numbers (timeouts, caps) live in the README's "The daemon"
@@ -16,7 +16,7 @@ says so.
 ctxloom is hexagonal around CQRS and event sourcing on angzarr. A crate's
 directory is its role (`crates/<ring>/<role>/<crate>`): `core/domain` holds
 the aggregates (the write side), `core/read-model` the projectors (the query
-side), `core/application` the handlers and runners, `adapters/*` the ports'
+side), `core/application` the handlers, policies and reactors, `adapters/*` the ports'
 implementations and the servers, `root/*` the compositions.
 
 Six rules govern how they communicate (the numbers are the owner rulings'; code
@@ -31,8 +31,9 @@ comments cite "rule 2" and "rule 6"):
    another projector's handle or read model, and waits on none. Reusing
    another read model's pure fold functions or value types is code reuse and
    is allowed.
-3. **Projectors feed back through the coordinator.** A projector, policy or
-   runner that drives work sends commands and records facts through the
+3. **Policies and reactors feed back through the coordinator.** A policy or
+   reactor (an event-woken component that may do I/O; see the architecture
+   fragment's "four kinds of component") that drives work sends commands and records facts through the
    coordinator, keyed (a fact by its external id, a command by a minted id),
    so a resend is a DUPLICATE. It never mutates an aggregate's state.
 4. **The daemon is the one writer.** Only the daemon opens the store or the
@@ -40,7 +41,7 @@ comments cite "rule 2" and "rule 6"):
    projection the daemon serves.
 5. **The write side never reads a projection.** An aggregate decides on its own
    state and the evidence in the command; a domain depends on no read model.
-   Application handlers, runners and policies around it may read projections
+   Application handlers, reactors and policies around it may read projections
    and put what a decision needs into the command.
 6. **Replay never feeds an agent's LLM.** Section 2.
 
@@ -50,8 +51,8 @@ flowchart LR
     Edge --> Agg["aggregate (core/domain)"]
     Agg -->|"events"| Proj["projector (core/read-model)"]
     Proj -->|"read answered by the daemon"| CLI
-    Runner["policy / runner (core/application)"] -->|"keyed command or fact"| Edge
-    Proj -.->|"a runner reads a projection"| Runner
+    Runner["policy / reactor (core/application)"] -->|"keyed command or fact"| Edge
+    Proj -.->|"a reactor reads a projection"| Runner
 ```
 
 A projector has no edge to another projector; that absence is the diagram.

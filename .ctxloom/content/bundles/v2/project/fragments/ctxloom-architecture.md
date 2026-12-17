@@ -24,6 +24,44 @@ Every crate is at `crates/<ring>/<role>/<crate>`; the path is the architecture.
 - `adapters/driving`: the CLI, MCP and gRPC, translation only.
 - `root`: composition.
 
+## The four kinds of component
+
+Every piece of the system that handles a message is exactly one of these.
+
+| Kind | Woken by | May do I/O | Outputs |
+|---|---|---|---|
+| **Aggregate** | a command or fact | no | events, or a refusal |
+| **Projector** | events | no (a pure fold) | a read model, nothing else |
+| **Policy** | events | no (a pure function of the event) | commands to ONE aggregate |
+| **Reactor** | events | **yes** | commands and facts, through the coordinator |
+
+A **reactor** is woken by an event and does the work the event asks for: the
+things a pure component may not do.
+- **It is triggered, not polling.** It reacts to the event that owes the work,
+  not to a loop that scans a read model on a timer.
+- **It may do I/O.** It can read the filesystem and projections, spawn
+  processes, or call an engine or an outside service.
+- **It feeds back ONLY as keyed commands or facts through the coordinator**
+  (rule 3). It never writes state directly.
+- **It is safe to run twice.** A redelivered event is harmless, and a restart
+  that redelivers the event resumes the work.
+- **Its private in-memory state is its own and rebuildable.** It never hands
+  that state to another component (rule 1).
+- **A reactor that feeds an LLM is gated by a keyed fact recorded before the
+  hand-off** (rule 6).
+
+Examples:
+- the launcher: `RunEnqueued`, then it spawns the runner, then
+  `RecordRunnerStarted`;
+- the engine feed: a queued turn, then `RecordTurnFed`, then it tells the
+  engine;
+- the daemon's Start: `IncarnationOwed`, then the pre-launch checks, then
+  `EnqueueRun`;
+- one-shot hosting.
+
+"Runner" means only the process that hosts an engine (`runner-core`), never a
+kind of component.
+
 ## How the parts may talk: the message-flow rules
 
 These are the baselines. Each is enforced by a mechanical check in the gate,
@@ -43,8 +81,8 @@ never by review alone.
      wait on it.
    - A projector that needs some data folds the events that carry it, or that
      data is first made an aggregate's event.
-3. **Projectors may feed back into aggregates.**
-   - A projector, policy or runner that drives work sends commands and
+3. **Policies and reactors feed back into aggregates.**
+   - A policy or reactor that drives work sends commands and
      records facts, through the coordinator, keyed (a fact by its external
      id, a command by a minted id), so a resend is a DUPLICATE.
    - It never mutates an aggregate's state or another stream's store
@@ -58,7 +96,7 @@ never by review alone.
    - An aggregate decides on its own state and on the evidence in the
      command. It holds no read model and reads none.
    - Everything around the aggregate MAY read projections: application
-     handlers, runners and policies. The daemon's command handler can look up
+     handlers, reactors and policies. The daemon's command handler can look up
      what a decision needs and put it in the command as evidence.
    - Rule 2 still binds projectors: a projector folds events and never reads
      another projector's read model.
@@ -102,7 +140,7 @@ that touches that path.
   role depend on the store adapter and the kernel host.
 - **No in-memory hand-offs:** ast-grep rules over `core/application` and
   `root` that refuse a shared mutable table, channel or condition variable
-  between handlers. A runner's own private state is allowed by name in the
+  between handlers. A reactor's own private state is allowed by name in the
   allow file, with the reason beside it.
 - **Dependency direction:** `arch-rules.toml` (`just lint-arch`), as for
   every role.
@@ -126,7 +164,7 @@ the messages-only phases still have to remove:
 - P5: the pumps' channel.
 
 Each entry names its phase. Every phase ends with its own entries at zero,
-and nothing may be added. After P5 the file holds only a runner's own
+and nothing may be added. After P5 the file holds only a reactor's own
 private state.
 
 Every error carries a stable crate-prefixed code, args and an en-US Fluent

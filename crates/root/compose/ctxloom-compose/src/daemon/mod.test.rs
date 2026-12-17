@@ -1079,7 +1079,7 @@ fn a_discovery_file_newer_than_this_client_reads_is_refused_and_starts_no_daemon
     let fs = wiring.fs();
     let perms = || file_system::Perms::Exact(os::Mode::from_bits(0o600));
     // The file a daemon of another format wrote: the older daemon's message.
-    let mut wire = daemon_proto::v1::Discovery {
+    let mut wire = daemon_proto::discovery::v1::Discovery {
         format: 1,
         pid: found.pid,
         endpoint: found.endpoint.clone(),

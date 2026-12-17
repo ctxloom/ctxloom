@@ -148,3 +148,33 @@ fn a_snapshot_this_build_writes_leaves_the_retired_pending_field_empty() {
     assert!(anchor.pending_messages.is_empty(), "{anchor:?}");
     assert_eq!(anchor.sent_messages, ["m1"]);
 }
+
+// ------------------------------------------------------ the folded state kept outside the stream
+
+/// A session's folded state as bytes and back is the state the fold made, and an aggregate
+/// built from it is the aggregate the fold made: what a read model that keeps its sessions in a
+/// database of its own restores from.
+#[test]
+fn a_session_state_kept_as_bytes_restores_the_aggregate_the_fold_made() {
+    let session = lived();
+    let folded = session.aggregate();
+    let bytes = folded.state().to_wire_bytes();
+    let state = crate::SessionState::from_wire_bytes(&bytes).unwrap();
+    assert_eq!(&state, folded.state());
+    let rebuilt = SessionAggregate::from_state(state);
+    assert_eq!(rebuilt.state(), folded.state());
+}
+
+/// The state of a stream holding only a launch (no mint yet) is kept as it stands too.
+#[test]
+fn a_state_with_nothing_minted_keeps_as_bytes_too() {
+    let state = crate::SessionState::default();
+    let back = crate::SessionState::from_wire_bytes(&state.to_wire_bytes()).unwrap();
+    assert_eq!(back, state);
+}
+
+/// Bytes that are no state are said, not folded into a default.
+#[test]
+fn bytes_that_are_no_state_are_refused() {
+    assert!(crate::SessionState::from_wire_bytes(&[0xff, 0xff, 0xff]).is_err());
+}

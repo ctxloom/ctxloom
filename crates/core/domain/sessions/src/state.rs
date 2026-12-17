@@ -128,6 +128,52 @@ pub struct SessionState {
     pub removal: Option<crate::OpenRemoval>,
 }
 
+/// Why bytes are no session state: they do not decode, or what they decode to is no state.
+#[derive(Debug, PartialEq)]
+pub enum StateBytesError {
+    /// The bytes are not the state message.
+    Undecodable(prost::DecodeError),
+    /// The message holds what a state cannot.
+    Unholdable(WireError),
+}
+
+impl std::fmt::Display for StateBytesError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StateBytesError::Undecodable(why) => write!(f, "{}: {why}", errmsg::UNDECODABLE),
+            StateBytesError::Unholdable(why) => write!(f, "{}: {why}", errmsg::UNHOLDABLE),
+        }
+    }
+}
+
+impl std::error::Error for StateBytesError {}
+
+mod errmsg {
+    pub const UNDECODABLE: &str = "the bytes are not a session state";
+    pub const UNHOLDABLE: &str = "the session state holds what a session cannot";
+}
+
+impl SessionState {
+    /// The state as its wire message's bytes (`ctxloom.sessions.state.v1.SessionState`): what a
+    /// read model keeps of a session outside the stream.
+    pub fn to_wire_bytes(&self) -> Vec<u8> {
+        use prost::Message as _;
+        sessions_proto::state::v1::SessionState::from(self.clone()).encode_to_vec()
+    }
+
+    /// The state `bytes` hold, as [`SessionState::to_wire_bytes`] wrote them.
+    ///
+    /// # Errors
+    ///
+    /// [`StateBytesError`] where the bytes are not a state this build can hold.
+    pub fn from_wire_bytes(bytes: &[u8]) -> Result<SessionState, StateBytesError> {
+        use prost::Message as _;
+        let wire = sessions_proto::state::v1::SessionState::decode(bytes)
+            .map_err(StateBytesError::Undecodable)?;
+        SessionState::try_from(wire).map_err(StateBytesError::Unholdable)
+    }
+}
+
 impl From<SessionState> for sessions_proto::state::v1::SessionState {
     fn from(value: SessionState) -> Self {
         sessions_proto::state::v1::SessionState {

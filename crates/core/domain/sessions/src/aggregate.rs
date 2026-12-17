@@ -42,6 +42,12 @@ impl SessionAggregate {
             .and_then(|run| wake::handed(&self.session, run))
     }
 
+    /// The aggregate holding `session`, as its fold left it: what a read model that kept the
+    /// state restores a session from, to go on folding its stream.
+    pub fn from_state(session: SessionState) -> SessionAggregate {
+        SessionAggregate { session }
+    }
+
     /// The folded session.
     pub fn state(&self) -> &SessionState {
         &self.session

@@ -132,7 +132,9 @@ pub use retry::{
     TITLE_RETRYABLE_ATTEMPTS, TITLE_RETRY_ALARM_PREFIX,
 };
 pub use shared::{Delivery, LoadedFile, Loadout, SessionRef};
-pub use state::{Child, NameClaimState, SessionState, NAMES_DOMAIN, SESSION_DOMAIN};
+pub use state::{
+    Child, NameClaimState, SessionState, StateBytesError, NAMES_DOMAIN, SESSION_DOMAIN,
+};
 pub use wake::wakeable;
 
 /// Fold a mint: every value the session holds from then on.

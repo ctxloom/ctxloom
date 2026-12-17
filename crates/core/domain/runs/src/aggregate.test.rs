@@ -2027,6 +2027,44 @@ fn a_run_with_every_field_set_is_the_run_its_anchor_restores() {
     );
 }
 
+/// A run kept as its state message's bytes is restored whole, every field of it, and an empty run
+/// too: what a read model that keeps its runs outside the stream restores from.
+#[test]
+fn a_run_with_every_field_set_is_the_run_its_bytes_restore() {
+    let run = full_run();
+    assert_eq!(
+        RunState::from_wire_bytes(&run.to_wire_bytes()).unwrap(),
+        run
+    );
+    let empty = RunState::default();
+    assert_eq!(
+        RunState::from_wire_bytes(&empty.to_wire_bytes()).unwrap(),
+        empty
+    );
+}
+
+/// Bytes that are no state are refused, and so are the bytes of a state of an earlier shape: the
+/// holder refolds from the events, nothing is migrated.
+#[test]
+fn test_bytes_that_are_no_run_or_a_run_of_an_earlier_shape_are_refused() {
+    use angzarr_embedded::markup::DomainMessage as _;
+    use prost::Message as _;
+    assert!(matches!(
+        RunState::from_wire_bytes(&[0xff, 0xff, 0xff]),
+        Err(crate::StateBytesError::Undecodable(_))
+    ));
+    let mut anchor = crate::aggregate::anchor_of(&full_run());
+    anchor.schema = 0;
+    let earlier = anchor.to_wire().encode_to_vec();
+    assert_eq!(
+        RunState::from_wire_bytes(&earlier),
+        Err(crate::StateBytesError::Superseded {
+            held: 0,
+            now: crate::ANCHOR_SCHEMA
+        })
+    );
+}
+
 /// Restoring a snapshot of a folded run yields the run the fold made.
 #[test]
 fn a_run_restored_from_its_snapshot_is_the_run_the_fold_made() {

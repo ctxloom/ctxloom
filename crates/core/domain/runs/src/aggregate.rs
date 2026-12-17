@@ -436,7 +436,73 @@ fn launch_refused(
 /// The shape of the anchor this build writes and restores: 2 held each open
 /// turn's `started` and `fed`, 3 held the clears queued, 4 held each open turn's messages with their delivery and requester, 5 holds the refusal counts. An anchor of a lower one is refused, and the run
 /// refolds from its events.
-const ANCHOR_SCHEMA: u32 = 5;
+pub const ANCHOR_SCHEMA: u32 = 5;
+
+/// Why bytes are no run state this build holds.
+#[derive(Debug, PartialEq)]
+pub enum StateBytesError {
+    /// The bytes are not the state message.
+    Undecodable(prost::DecodeError),
+    /// The message holds what a run cannot.
+    Unholdable(angzarr_embedded::WireError),
+    /// The state is of an earlier shape ([`ANCHOR_SCHEMA`]): its holder refolds from the events.
+    Superseded { held: u32, now: u32 },
+}
+
+impl std::fmt::Display for StateBytesError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StateBytesError::Undecodable(why) => write!(f, "{}: {why}", errmsg::UNDECODABLE),
+            StateBytesError::Unholdable(why) => write!(f, "{}: {why}", errmsg::UNHOLDABLE),
+            StateBytesError::Superseded { held, now } => {
+                write!(
+                    f,
+                    "{}: shape {held}, this build holds {now}",
+                    errmsg::SUPERSEDED
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for StateBytesError {}
+
+mod errmsg {
+    pub const UNDECODABLE: &str = "the bytes are not a run state";
+    pub const UNHOLDABLE: &str = "the run state holds what a run cannot";
+    pub const SUPERSEDED: &str = "the run state is of an earlier shape";
+}
+
+impl RunState {
+    /// The state as its wire message's bytes (`ctxloom.runs.state.v1.RunState`): what a read
+    /// model keeps of a run outside the stream.
+    pub fn to_wire_bytes(&self) -> Vec<u8> {
+        use angzarr_embedded::markup::DomainMessage as _;
+        use prost::Message as _;
+        anchor_of(self).to_wire().encode_to_vec()
+    }
+
+    /// The state `bytes` hold, as [`RunState::to_wire_bytes`] wrote them.
+    ///
+    /// # Errors
+    ///
+    /// [`StateBytesError`] where the bytes are not a state this build holds.
+    pub fn from_wire_bytes(bytes: &[u8]) -> Result<RunState, StateBytesError> {
+        use angzarr_embedded::markup::DomainMessage as _;
+        use prost::Message as _;
+        let wire = <<crate::state_layer::RunState as angzarr_embedded::markup::DomainMessage>::Wire>::decode(bytes)
+            .map_err(StateBytesError::Undecodable)?;
+        let anchor =
+            crate::state_layer::RunState::from_wire(wire).map_err(StateBytesError::Unholdable)?;
+        if anchor.schema < ANCHOR_SCHEMA {
+            return Err(StateBytesError::Superseded {
+                held: anchor.schema,
+                now: ANCHOR_SCHEMA,
+            });
+        }
+        Ok(state_of(anchor))
+    }
+}
 
 /// The run as its anchor.
 pub(crate) fn anchor_of(run: &RunState) -> crate::state_layer::RunState {

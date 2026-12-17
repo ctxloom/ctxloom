@@ -1405,7 +1405,7 @@ async fn test_a_restart_restores_the_run_feed_from_its_projection_not_from_the_s
     let positions = feed.positions().expect("a kept feed has positions");
     let marks = angzarr_embedded::testing::block_on_ready(positions.marks("run-feed")).unwrap();
     assert!(!marks.is_empty(), "its catch-up resumes from stored marks");
-    for name in ["run-feed", "pending-messages"] {
+    for name in ["run-feed", "pending-messages", "session-timeline"] {
         assert!(
             fs.exists(&dir.join(format!("{name}.db"))).unwrap(),
             "{name} has a file of its own"
@@ -1429,7 +1429,7 @@ async fn test_a_projection_that_cannot_open_is_said_and_the_model_is_held_in_mem
     )
     .unwrap();
     let (kept, notes) = Projectors::stored(&Arc::new(MemoryStore::default()), &fs, dir);
-    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert_eq!(notes.len(), 3, "{notes:?}");
     assert!(notes[0].contains("pending-messages"));
     assert!(
         kept.pending.unwrap().positions().is_none(),

@@ -194,7 +194,7 @@ impl Projectors {
 
     /// [`Projectors::filled`], with the read models that keep a projection of their own started
     /// over one under `dir` (`<dir>/<name>.db`, one SQLite file per projector, reached through
-    /// `fs`): the pending messages and the run feed. A start restores each from its rows and its
+    /// `fs`): the pending messages, the run feed and the session timelines. A start restores each from its rows and its
     /// catch-up resumes from the marks stored with them, so neither refolds from sequence 0.
     ///
     /// A projection that cannot be opened is DERIVED data, so its model is held in memory as
@@ -212,33 +212,22 @@ impl Projectors {
         let mut unopened = Vec::new();
         let fill =
             || -> Arc<dyn held_projection::Fill> { Arc::new(StoreFill::new(Arc::clone(store))) };
-        match open_projection::<pending_messages::Pending>(fs, dir) {
-            Ok(projection) => {
-                match pending_messages::PendingMessages::stored(Some(fill()), projection) {
-                    Ok(model) => kept.pending = Some(model),
-                    Err(failed) => unopened.push(unopened_line(
-                        <pending_messages::Pending as held_projection::Model>::NAME,
-                        &failed,
-                    )),
-                }
-            }
-            Err(failed) => unopened.push(unopened_line(
-                <pending_messages::Pending as held_projection::Model>::NAME,
-                &failed,
-            )),
+        if let Some(model) = keep::<pending_messages::Pending, _>(fs, dir, &mut unopened, |p| {
+            pending_messages::PendingMessages::stored(Some(fill()), p)
+        }) {
+            kept.pending = Some(model);
         }
-        match open_projection::<run_feed::Feed>(fs, dir) {
-            Ok(projection) => match run_feed::RunFeed::stored(Some(fill()), projection) {
-                Ok(model) => kept.run_feed = Some(model),
-                Err(failed) => unopened.push(unopened_line(
-                    <run_feed::Feed as held_projection::Model>::NAME,
-                    &failed,
-                )),
-            },
-            Err(failed) => unopened.push(unopened_line(
-                <run_feed::Feed as held_projection::Model>::NAME,
-                &failed,
-            )),
+        if let Some(model) = keep::<run_feed::Feed, _>(fs, dir, &mut unopened, |p| {
+            run_feed::RunFeed::stored(Some(fill()), p)
+        }) {
+            kept.run_feed = Some(model);
+        }
+        if let Some(model) =
+            keep::<session_timeline::TimelineIndex, _>(fs, dir, &mut unopened, |p| {
+                session_timeline::SessionTimelines::stored(Some(fill()), p)
+            })
+        {
+            kept.timelines = Some(model);
         }
         (kept, unopened)
     }
@@ -361,6 +350,25 @@ impl Projectors {
                 checkouts,
                 "the library checkouts register",
             );
+        }
+    }
+}
+
+/// The read model `M` started over its own projection by `start`; none, the reason pushed on
+/// `unopened`, where the projection cannot be opened or restored.
+fn keep<M: held_projection::Model, T>(
+    fs: &dyn file_system::Fs,
+    dir: &std::path::Path,
+    unopened: &mut Vec<String>,
+    start: impl FnOnce(
+        Arc<dyn projection_ports::Projection>,
+    ) -> Result<T, projection_ports::ProjectionError>,
+) -> Option<T> {
+    match open_projection::<M>(fs, dir).and_then(start) {
+        Ok(model) => Some(model),
+        Err(failed) => {
+            unopened.push(unopened_line(M::NAME, &failed));
+            None
         }
     }
 }

@@ -827,3 +827,182 @@ fn test_a_timeline_whose_gap_cannot_be_filled_says_it_is_behind() {
     .unwrap_err();
     assert_eq!(timelines.behind().len(), 1);
 }
+
+// ------------------------------------------------------ the timelines kept in their projection
+
+mod kept {
+    use std::sync::Arc;
+
+    use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
+    use angzarr_embedded::testing::block_on_ready;
+    use angzarr_embedded::ProjectorHandler;
+    use projection_ports::MemoryProjection;
+
+    use super::*;
+    use crate::SessionTimelines;
+
+    fn projection() -> Arc<MemoryProjection> {
+        Arc::new(MemoryProjection::new(
+            <TimelineIndex as held_projection::Model>::SHAPE
+                .expect("the timelines keep a projection"),
+        ))
+    }
+
+    /// The timelines started over `store`: what a daemon start does.
+    fn opened(store: &Arc<MemoryProjection>) -> SessionTimelines {
+        SessionTimelines::stored(None, store.clone()).unwrap()
+    }
+
+    fn hand(timelines: &SessionTimelines, books: &[EventBook]) {
+        for one in books {
+            block_on_ready(timelines.dispatch(&ProjectRequest {
+                events: Some(one.clone()),
+            }))
+            .unwrap();
+        }
+    }
+
+    fn settled() -> RunEvent {
+        RunEvent::RunAskAnswered(RunAskAnswered {
+            request_id: "toolu-a".to_string(),
+            option: "allow-once".to_string(),
+            kind: OptionKind::AllowOnce,
+            message: String::new(),
+        })
+    }
+
+    /// A session, its run (a prompt and a started tool) and an ask of another run.
+    fn story() -> Vec<EventBook> {
+        vec![
+            book(SESSION_DOMAIN, 1, 0, vec![(100, minted())]),
+            book(RUN_DOMAIN, 7, 0, vec![(99, enqueued())]),
+            book(
+                RUN_DOMAIN,
+                7,
+                1,
+                vec![(110, prompt("go")), (111, started("t1", "Bash"))],
+            ),
+            book(RUN_DOMAIN, 9, 0, vec![(120, ask(1))]),
+            book(SESSION_DOMAIN, 1, 1, vec![(130, owed("rehost"))]),
+        ]
+    }
+
+    /// What came after, which needs the run's session, its transcript's fold and the ask
+    /// restored.
+    fn afterwards() -> Vec<EventBook> {
+        vec![
+            book(RUN_DOMAIN, 9, 1, vec![(140, settled())]),
+            book(RUN_DOMAIN, 7, 3, vec![(150, called("t1", "Bash"))]),
+        ]
+    }
+
+    fn answers(timelines: &SessionTimelines) -> (Vec<Entry>, Option<i64>, bool, Option<String>) {
+        let index = timelines.index();
+        let session = session_id(1);
+        (
+            index.entries(&session),
+            index.last_activity_at(&session).map(|t| t.seconds),
+            index.is_working(&session),
+            index.waiting_on(&session).map(|(tool, _)| tool),
+        )
+    }
+
+    /// A restart restores the timelines from the rows (the store is not asked) and its catch-up
+    /// resumes from the marks, not from 0.
+    #[test]
+    fn test_a_restart_restores_the_timelines_without_a_refold_from_0() {
+        let store = projection();
+        hand(&opened(&store), &story());
+        let restarted = opened(&store);
+        let entries = restarted.index().entries(&session_id(1));
+        assert_eq!(entries.len(), 5, "{:?}", words(&entries));
+        let marks = block_on_ready(
+            restarted
+                .positions()
+                .expect("a stored timeline has positions")
+                .marks("session-timeline"),
+        )
+        .unwrap();
+        let next = |domain: &str, root: u8| {
+            marks
+                .iter()
+                .find(|(cover, _)| {
+                    cover.aggregate == domain
+                        && cover.root.as_ref().map(|r| r.value.to_vec()) == Some(vec![root; 16])
+                })
+                .map(|(_, next)| *next)
+        };
+        assert_eq!(next(SESSION_DOMAIN, 1), Some(2));
+        assert_eq!(next(RUN_DOMAIN, 7), Some(3));
+        assert_eq!(next(RUN_DOMAIN, 9), Some(1));
+    }
+
+    /// A restored timeline answers as a fold from 0 does, and goes on folding as one: the ask
+    /// settles against its name, the run's late page keeps its session.
+    #[test]
+    fn test_a_restored_timeline_equals_a_refold_from_0_and_folds_on_as_it_does() {
+        let store = projection();
+        hand(&opened(&store), &story());
+        let restored = opened(&store);
+        let refolded = SessionTimelines::default();
+        hand(&refolded, &story());
+        assert_eq!(answers(&restored), answers(&refolded));
+        let after = restored.index().after(&session_id(1), 2);
+        assert_eq!(after, refolded.index().after(&session_id(1), 2));
+
+        hand(&restored, &afterwards());
+        hand(&refolded, &afterwards());
+        assert_eq!(answers(&restored), answers(&refolded));
+        let entries = restored.index().entries(&session_id(1));
+        assert!(words(&entries).contains(&"answered".to_string()));
+        assert_eq!(
+            ask_of(entries.iter().find(|e| word_of(e) == "answered").unwrap()).ask,
+            "ask-a",
+            "the ask's name survived the restart"
+        );
+    }
+
+    /// The same books handed again (a restart's catch-up can overlap by a book) fold nothing
+    /// twice, before and after a restart.
+    #[test]
+    fn test_books_handed_again_fold_nothing_twice() {
+        let store = projection();
+        let live = opened(&store);
+        hand(&live, &story());
+        let once = answers(&live);
+        hand(&live, &story());
+        assert_eq!(answers(&live), once, "handed again live");
+        drop(live);
+        let restarted = opened(&store);
+        hand(&restarted, &story());
+        assert_eq!(answers(&restarted), once, "handed again after a restart");
+        let again = opened(&store);
+        assert_eq!(answers(&again), once, "and the rows say the same");
+    }
+
+    /// A purged session's rows go, and the entries beyond the bound are not restored.
+    #[test]
+    fn test_a_purge_and_the_bound_are_kept_by_the_rows() {
+        let store = projection();
+        let live = opened(&store);
+        let many: Vec<(i64, Ev)> = std::iter::once((1, minted()))
+            .chain((0..crate::KEPT as i64 + 10).map(|i| (10 + i, owed("rehost"))))
+            .collect();
+        hand(&live, &[book(SESSION_DOMAIN, 1, 0, many)]);
+        let restored = opened(&store);
+        assert_eq!(restored.index().entries(&session_id(1)).len(), crate::KEPT);
+        let live_entries = live.index().entries(&session_id(1));
+        assert_eq!(restored.index().entries(&session_id(1)), live_entries);
+
+        let mut closed = book(SESSION_DOMAIN, 1, 0, Vec::<(i64, Ev)>::new());
+        closed
+            .pages
+            .push(angzarr_embedded::angzarr_ports::tombstone::page(
+                crate::KEPT as u64 + 11,
+            ));
+        closed.next_sequence = Some(angzarr_embedded::v1::Sequence::at(crate::KEPT as u64 + 12));
+        hand(&live, &[closed]);
+        assert!(live.index().entries(&session_id(1)).is_empty());
+        assert!(opened(&store).index().entries(&session_id(1)).is_empty());
+    }
+}

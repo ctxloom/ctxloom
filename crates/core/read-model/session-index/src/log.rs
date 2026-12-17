@@ -67,6 +67,27 @@ impl Projection {
     pub fn entries(&self) -> u64 {
         self.entries
     }
+
+    /// The last page folded of each run's stream, by the run's root: with
+    /// [`Projection::entries`], all a fold remembers, for a model that keeps
+    /// the fold in a database of its own.
+    pub fn high_water(&self) -> impl Iterator<Item = (&[u8], u64)> {
+        self.high_water
+            .iter()
+            .map(|(run, at)| (run.as_slice(), *at))
+    }
+
+    /// A log as it stood holding `entries`, each run's stream folded to its
+    /// high water ([`Projection::high_water`]).
+    pub fn restored(
+        entries: u64,
+        high_water: impl IntoIterator<Item = (Vec<u8>, u64)>,
+    ) -> Projection {
+        Projection {
+            entries,
+            high_water: high_water.into_iter().collect(),
+        }
+    }
 }
 
 /// The size of the tool call's input: as recorded, else (a call recorded

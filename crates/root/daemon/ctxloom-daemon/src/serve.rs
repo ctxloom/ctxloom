@@ -1073,7 +1073,6 @@ async fn start(
         commits: core.store_handle(),
         hosting: Arc::clone(shared) as Arc<dyn daemon_api::Hosting>,
         states: Arc::new(Locks::new(fs, home, liveness_record(kept))),
-        harps: Arc::new(FreshHarps),
         about: about(&stamp, seconds_now(), pace),
         broker: broker_link(fs, home, files).await,
     })
@@ -1096,9 +1095,6 @@ async fn start(
         super::places::ProjectPlaces::at((fs, home, temp), liveness_record(kept)),
         Arc::new(super::places::StorePurges(core.share())),
     );
-    // Before anything is served, so no session of this daemon starts
-    // meanwhile: each split project's directories moved to its one id.
-    move_split_projects(fs, home, env, (core, kept), &api, say).await;
     let calls = served(
         api,
         (fs, files, trash_clock(env)?, env),
@@ -1251,76 +1247,6 @@ fn child_outputs(home: &Path, temp: &Path, kept: &Projectors) -> Arc<ChildOutput
             .clone()
             .map(|index| Arc::new(IndexPlaces(index)) as Arc<dyn OwnerPlaces>),
     })
-}
-
-/// The move of each split project's directories to its one id (owner
-/// rulings 2026-12-08 and 2026-12-09, `project_move`), from the projects the
-/// kept session index holds: each move said in the log, each refusal by its
-/// code (tried again at the next start), each move made whole recorded on
-/// the project's stream, which is what lets a client name it by its harp.
-async fn move_split_projects<E: run_ports::Edge + 'static>(
-    fs: &Arc<dyn Fs>,
-    home: &Path,
-    env: &Arc<process_env::EnvSnapshot>,
-    (core, kept): (&InProcessCore<SqliteStore>, &Projectors),
-    api: &daemon_api::Api<E>,
-    say: &Say,
-) {
-    use super::project_move::{Mover, Split};
-    let Some(index) = &kept.index else {
-        return;
-    };
-    // A fresh daemon's index is empty until its start-up catches it up,
-    // which comes after this: asked now it would name no project, and the
-    // move would move nothing and say nothing.
-    if let Err(failed) = session_index::SessionIndex::caught_up(index.clone())
-        .step(core.store(), core.catalog())
-        .await
-    {
-        return said(
-            say,
-            &format!("no project moved: the session index's catch-up: {failed:?}"),
-        );
-    }
-    // The board is read for open runs, and is as empty as the index until caught
-    // up: with none, no move is judged safe.
-    let Some(board) = &kept.board else {
-        return said(say, "no project moved: no board to read the open runs from");
-    };
-    if let Err(failed) = daemon_board::caught_up(board.clone())
-        .step(core.store(), core.catalog())
-        .await
-    {
-        return said(
-            say,
-            &format!("no project moved: the board's catch-up: {failed:?}"),
-        );
-    }
-    let projects: Vec<Split> = index
-        .index()
-        .projects()
-        .into_iter()
-        .map(|row| Split {
-            uid: row.project_id,
-            harp: row.harp,
-            root: row.root,
-        })
-        .collect();
-    let mover = match Mover::new(Arc::clone(fs), home, Arc::clone(env), liveness_record(kept)) {
-        Ok(mover) => mover,
-        Err(refused) => return said(say, &format!("no project moved: {refused}")),
-    };
-    for whole in mover.move_all(&projects, &mut |line| said(say, line)) {
-        if let Err(failed) = api.record_project_id_moved(&whole.uid, &whole.harp).await {
-            said(
-                say,
-                &format!(
-                    "project {} moved, its move not recorded: {failed}",
-                    whole.uid
-                ),
-            );
-        }
-    }
 }
 
 /// Every hold under the home that names a type this build does not know (an earlier build's, for
@@ -3241,15 +3167,6 @@ impl daemon_api::SessionStates for Locks {
             LockState::Free => session_index::State::Ended,
             LockState::Unproven => session_index::State::Unknown,
         }
-    }
-}
-
-/// Fresh project harps, minted as a CLI command's are.
-struct FreshHarps;
-
-impl daemon_api::Harps for FreshHarps {
-    fn fresh(&self) -> Vec<String> {
-        crate::fresh_project_harps()
     }
 }
 

@@ -2,12 +2,11 @@
 //! keyed by: the one resolver the daemon's path factories call (owner ruling
 //! 2026-12-09).
 //!
-//! DIRECTORY NAMING IS TASKLOOM'S; IDENTITY IS THE ID-MOVED FACT. taskloom's
+//! DIRECTORY NAMING IS TASKLOOM'S; IDENTITY IS THE ID (ruling K4). taskloom's
 //! registry renamed the directory and keeps the old id as an alias of the
 //! new, so it is asked (a pinned read, which follows aliases) what the
 //! directory is called now. Which project a client means is never decided
-//! here: that is the project stream's `ProjectIdMoved`
-//! (`daemon_api::Api::resolve_project`).
+//! here (`daemon_api::Api::resolve_project`).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

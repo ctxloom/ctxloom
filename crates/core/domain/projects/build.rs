@@ -12,28 +12,15 @@ mod refusal_status;
 
 const PROTOS: &[&str] = &[
     "ctxloom/projects/v1/projects.proto",
-    "ctxloom/projects/names/v1/names.proto",
     "ctxloom/projects/state/v1/state.proto",
-    "ctxloom/projects/names/state/v1/state.proto",
 ];
 const WIRE: &[(&str, &str)] = &[
     ("ctxloom.projects.v1", "::projects_proto::v1"),
-    ("ctxloom.projects.names.v1", "::projects_proto::names::v1"),
     ("ctxloom.projects.state.v1", "::projects_proto::state::v1"),
-    (
-        "ctxloom.projects.names.state.v1",
-        "::projects_proto::names::state::v1",
-    ),
 ];
-/// The project-name claim's layer is included at its own path, apart from the project's.
 const DOMAIN: &[(&str, &str)] = &[
     ("ctxloom.projects.v1", "crate::domain"),
-    ("ctxloom.projects.names.v1", "crate::project_names"),
     ("ctxloom.projects.state.v1", "crate::state_layer"),
-    (
-        "ctxloom.projects.names.state.v1",
-        "crate::project_names_state_layer",
-    ),
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -47,15 +34,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     angzarr_build::register_with(PROTOS, &includes, &[], DOMAIN)?;
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR")?);
     let set = std::fs::read(out.join("angzarr.descriptors"))?;
-    let refusals = refusal_status::refusals(
-        &set,
-        &[
-            ("ctxloom.projects.v1", "crate::domain"),
-            ("ctxloom.projects.names.v1", "crate::project_names"),
-        ],
-        "",
-        false,
-    )?;
+    let refusals =
+        refusal_status::refusals(&set, &[("ctxloom.projects.v1", "crate::domain")], "", false)?;
     std::fs::write(out.join("refusals.rs"), refusals)?;
     Ok(())
 }

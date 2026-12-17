@@ -122,14 +122,6 @@ impl ports::Names for Minted {
     }
 }
 
-/// How many fresh harps a project's naming tries before it gives up (S54).
-const PROJECT_HARP_TRIES: usize = 3;
-
-/// Fresh harps a project may be named with, tried in order.
-pub fn fresh_project_harps() -> Vec<String> {
-    (0..PROJECT_HARP_TRIES).map(|_| session_name()).collect()
-}
-
 /// A newly minted session's harp: two adjectives and a noun.
 pub fn session_name() -> String {
     HarpNames.project_id()

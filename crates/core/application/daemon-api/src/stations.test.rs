@@ -28,7 +28,7 @@ impl Stations for Answering {
 /// not a generic failure.
 #[tokio::test]
 async fn test_a_daemon_wired_with_no_stations_answers_unimplemented() {
-    let f = fixture(vec![]);
+    let f = fixture();
     let api = f.restarted().await;
     let status = api
         .get_site_status(v1::GetSiteStatusRequest::default())
@@ -45,7 +45,7 @@ async fn test_a_daemon_wired_with_no_stations_answers_unimplemented() {
 /// With a station use case wired, the RPC reaches it.
 #[tokio::test]
 async fn test_a_wired_station_use_case_answers_the_rpc() {
-    let f = fixture(vec![]);
+    let f = fixture();
     let with = f
         .restarted()
         .await

@@ -73,8 +73,8 @@ impl<E: run_ports::Engine + 'static> crate::reactions::Deliveries for Engines<E>
 }
 
 /// The fixture with a daemon whose engine carries a context at a prompt.
-fn fixture(harps: Vec<&'static str>) -> Fixture {
-    let mut f = bare_fixture(harps);
+fn fixture() -> Fixture {
+    let mut f = bare_fixture();
     f.api = f.api.delivering(Arc::new(Engines(Arc::new(Printing))));
     f
 }
@@ -107,7 +107,7 @@ async fn send(f: &Fixture, id: &str, text: &str) {
 
 /// A primary `HARP` holding the wake `m1`, every projection caught up.
 async fn holding_one() -> Fixture {
-    let f = fixture(vec![]);
+    let f = fixture();
     f.mint(HARP).await;
     send(&f, "m1", "the first words").await;
     f.catch_up().await;
@@ -150,7 +150,7 @@ async fn test_a_prompts_hook_carries_no_message_and_leaves_it_pending() {
 /// A session the index does not yet hold is refused at once, never waited for.
 #[tokio::test]
 async fn test_a_session_the_index_does_not_hold_is_refused_without_a_round() {
-    let f = fixture(vec![]);
+    let f = fixture();
     f.mint(HARP).await;
     let refused = f.api.deliver_hook_context(at_a_prompt()).await;
     assert!(
@@ -204,7 +204,7 @@ fn at_a_tool() -> v1::DeliverHookContextRequest {
 /// does not say it, and a prompt after it still does.
 #[tokio::test]
 async fn test_a_clear_outbox_is_said_to_the_agent_once_at_its_next_prompt() {
-    let f = fixture(vec![]);
+    let f = fixture();
     f.mint(HARP).await;
     flushed(&f, 0).await;
     let tool = f.api.deliver_hook_context(at_a_tool()).await.unwrap();
@@ -220,7 +220,7 @@ async fn test_a_clear_outbox_is_said_to_the_agent_once_at_its_next_prompt() {
 /// CLI's to know, not a line for the agent.
 #[tokio::test]
 async fn test_a_queued_outbox_says_nothing_to_the_agent() {
-    let f = fixture(vec![]);
+    let f = fixture();
     f.mint(HARP).await;
     flushed(&f, 3).await;
     let said = f.api.deliver_hook_context(at_a_prompt()).await.unwrap();
@@ -232,7 +232,7 @@ async fn test_a_queued_outbox_says_nothing_to_the_agent() {
 /// of it having been said is on the session's stream.
 #[tokio::test]
 async fn test_a_restart_replaying_the_stream_does_not_say_the_clear_again() {
-    let f = fixture(vec![]);
+    let f = fixture();
     f.mint(HARP).await;
     flushed(&f, 0).await;
     let first = f.api.deliver_hook_context(at_a_prompt()).await.unwrap();
@@ -253,7 +253,7 @@ async fn test_a_restart_replaying_the_stream_does_not_say_the_clear_again() {
 /// DUPLICATE by the stream and hands nothing, so the line is handed once.
 #[tokio::test]
 async fn test_a_stale_projection_cannot_hand_the_clear_line_twice() {
-    let f = fixture(vec![]);
+    let f = fixture();
     f.mint(HARP).await;
     flushed(&f, 0).await;
     let first = f.api.deliver_hook_context(at_a_prompt()).await.unwrap();
@@ -267,7 +267,7 @@ async fn test_a_stale_projection_cannot_hand_the_clear_line_twice() {
 /// unrecorded, to be said at the next prompt.
 #[tokio::test]
 async fn test_a_budget_with_no_room_leaves_the_clear_line_unsaid_and_unrecorded() {
-    let f = fixture(vec![]);
+    let f = fixture();
     f.mint(HARP).await;
     flushed(&f, 0).await;
     let squeezed = v1::DeliverHookContextRequest {

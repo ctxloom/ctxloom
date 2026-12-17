@@ -77,8 +77,8 @@ fn a_registrations_refusals_are_the_projects_domains() {
     })
     .unwrap();
     assert_eq!(code_of(&changed), "projects-identity-changed");
-    let mismatch = Any::from_msg(&projects_proto::v1::ProjectHarpMismatch::default()).unwrap();
-    assert_eq!(code_of(&mismatch), "projects-harp-mismatch");
+    let invalid = Any::from_msg(&projects_proto::v1::ProjectHarpInvalid::default()).unwrap();
+    assert_eq!(code_of(&invalid), "projects-harp-invalid");
 }
 
 /// A refusal of a type no crate here knows is none of these.
@@ -170,18 +170,19 @@ fn a_configurations_refusals_are_the_daemons() {
     );
 }
 
-/// A project with no name is the projects domain's refusal.
+/// A project id that is no harp is the projects domain's refusal.
 #[test]
-fn an_unnamed_project_is_the_projects_domains() {
-    let unnamed = Any::from_msg(&projects_proto::v1::UnnamedProject {
-        project_id: "p-1".to_string(),
+fn a_project_id_that_is_no_harp_is_the_projects_domains() {
+    let invalid = Any::from_msg(&projects_proto::v1::ProjectHarpInvalid {
+        harp: "a/b".to_string(),
+        reason: "separator".to_string(),
     })
     .unwrap();
     assert_eq!(
-        rejection_of(&unnamed),
+        rejection_of(&invalid),
         Some(Rejection::Projects(daemon_ports::report_of_pairs(
-            "projects-not-named",
-            &[("project_id", "p-1")]
+            "projects-harp-invalid",
+            &[("harp", "a/b"), ("reason", "separator")]
         )))
     );
 }

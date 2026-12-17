@@ -227,7 +227,7 @@ async fn owed_to(f: &crate::server::tests::Fixture, id: &str) {
 /// handed again is a DUPLICATE, and with nothing owed nothing is collected.
 #[tokio::test]
 async fn test_a_change_recorded_while_a_context_is_handed_stays_owed() {
-    let f = crate::server::tests::fixture(vec![]);
+    let f = crate::server::tests::fixture();
     f.mint("amber-swift-owl").await;
     f.loaded("amber-swift-owl", assembled()).await;
     owed_to(&f, "v1").await;
@@ -316,7 +316,7 @@ async fn test_a_change_recorded_while_a_context_is_handed_stays_owed() {
 /// index does not take v1 for given because it was delivered once.
 #[tokio::test]
 async fn test_a_file_changed_and_changed_back_is_delivered_each_time() {
-    let f = crate::server::tests::fixture(vec![]);
+    let f = crate::server::tests::fixture();
     f.mint("amber-swift-owl").await;
     f.loaded("amber-swift-owl", assembled()).await;
     let engine = Counting::default();
@@ -345,7 +345,7 @@ async fn test_a_file_changed_and_changed_back_is_delivered_each_time() {
 /// reaches it: not a render thrown away, a feed that did not happen.
 #[tokio::test]
 async fn test_a_duplicate_delivery_never_reaches_the_engines_feed() {
-    let f = crate::server::tests::fixture(vec![]);
+    let f = crate::server::tests::fixture();
     f.mint("amber-swift-owl").await;
     f.loaded("amber-swift-owl", assembled()).await;
     owed_to(&f, "v1").await;
@@ -372,7 +372,7 @@ async fn test_a_duplicate_delivery_never_reaches_the_engines_feed() {
 /// what was handed.
 #[tokio::test]
 async fn test_a_delivery_over_its_budget_gives_the_changed_fragments_alone() {
-    let f = crate::server::tests::fixture(vec![]);
+    let f = crate::server::tests::fixture();
     f.mint("amber-swift-owl").await;
     f.loaded("amber-swift-owl", assembled()).await;
     owed_to(&f, "v1").await;
@@ -490,7 +490,7 @@ async fn listed(world: &crate::server::tests::World, tree: &library_tree::TreeNa
 async fn test_a_watcher_is_told_each_change_its_trees_record() {
     use std::sync::Arc;
     use std::time::Duration;
-    let f = crate::server::tests::fixture(vec![]);
+    let f = crate::server::tests::fixture();
     let world = Arc::clone(&f.world);
     let gits = Arc::new(crate::server::tests::Gits::default());
     let api = f

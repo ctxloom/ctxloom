@@ -293,7 +293,7 @@ fn test_a_purged_session_leaves_no_rows_and_is_not_restored() {
     );
 }
 
-/// A project stream's registration is kept, and a closed project stream takes its harp with it.
+/// A project stream's registration is kept, and a closed project stream takes its row with it.
 #[test]
 fn test_a_projects_registration_is_restored_and_a_closed_one_is_forgotten() {
     let store = projection();
@@ -301,13 +301,13 @@ fn test_a_projects_registration_is_restored_and_a_closed_one_is_forgotten() {
     hand(live.projector(), project_book(Some("river"), 1));
     assert_eq!(
         live.projector().index().project_harp("calm-otter"),
-        Some("river")
+        Some("calm-otter")
     );
     drop(live);
     let restarted = opened(&store);
     assert_eq!(
         restarted.projector().index().project_harp("calm-otter"),
-        Some("river")
+        Some("calm-otter")
     );
     let mut closed = project_book(None, 2);
     closed

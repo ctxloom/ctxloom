@@ -88,7 +88,7 @@ impl<E: run_ports::Edge + 'static> crate::Api<E> {
             .parts
             .index
             .index()
-            .project_named_by(name.project().harp());
+            .project_identified_by(name.project().harp());
         let root = row.map(|row| row.root).filter(|root| !root.is_empty());
         let root = root.ok_or_else(|| {
             ApiError::from(ApiRefusal::of(&v1::ProjectNotFound {
@@ -115,7 +115,7 @@ impl<E: run_ports::Edge + 'static> crate::Api<E> {
                 self.parts
                     .index
                     .index()
-                    .project_named_by(trust.project().harp())
+                    .project_identified_by(trust.project().harp())
             })
             .map(|row| row.root)
             .unwrap_or_default()

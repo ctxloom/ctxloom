@@ -119,7 +119,7 @@ fn replaced(path: &str) -> library_tree::Step {
 #[tokio::test]
 async fn test_an_export_made_before_is_answered_from_its_record() {
     use std::sync::Arc;
-    let f = crate::server::tests::fixture(vec![]);
+    let f = crate::server::tests::fixture();
     let gits = Arc::new(crate::server::tests::Gits::default());
     let api = f
         .api
@@ -180,7 +180,7 @@ async fn test_an_export_made_before_is_answered_from_its_record() {
 #[tokio::test]
 async fn test_a_retry_of_a_superseded_write_is_refused_stale() {
     use std::sync::Arc;
-    let f = crate::server::tests::fixture(vec![]);
+    let f = crate::server::tests::fixture();
     let gits = Arc::new(crate::server::tests::Gits::default());
     let api = f
         .api
@@ -316,7 +316,7 @@ fn test_an_export_s_recorded_source_is_spelled_as_its_answer_spells_it() {
 #[test]
 fn test_a_write_done_before_answers_its_trees_etag_and_place() {
     use std::sync::Arc;
-    let f = crate::server::tests::fixture(vec![]);
+    let f = crate::server::tests::fixture();
     let gits = Arc::new(crate::server::tests::Gits::default());
     let api = f
         .api
@@ -401,7 +401,7 @@ fn test_the_builders_keep_what_they_are_given() {
     use std::sync::{Arc, Mutex};
     let told = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&told);
-    let bare = crate::server::tests::fixture(vec![]).api;
+    let bare = crate::server::tests::fixture().api;
     assert!(bare.deps.is_none() && bare.deliveries.is_none() && bare.foreign.is_none());
     let api = bare
         .writing_deps(Arc::new(NoPlans))

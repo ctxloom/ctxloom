@@ -615,7 +615,7 @@ impl<E: Edge + 'static> Api<E> {
             .parts
             .index
             .index()
-            .project_named_by(name.project().harp());
+            .project_identified_by(name.project().harp());
         let Some(row) = row else {
             return Ok(None);
         };
@@ -943,7 +943,7 @@ impl<E: Edge + 'static> Api<E> {
                 let index = self.parts.index.index();
                 index
                     .project_harp(&record.project_id)
-                    .and_then(|harp| index.project_named_by(harp))
+                    .and_then(|harp| index.project_identified_by(harp))
                     .map(|row| row.root)
                     .filter(|root| !root.is_empty())
             };
@@ -1071,7 +1071,7 @@ impl<E: Edge + 'static> Api<E> {
             .into_iter()
             .find(|name| !name.is_empty() && *name != EVERY_PROJECT)?;
         let harp = ProjectName::parse(project).ok()?.harp().to_string();
-        let row = self.parts.index.index().project_named_by(&harp)?;
+        let row = self.parts.index.index().project_identified_by(&harp)?;
         Some(row.root).filter(|root| !root.is_empty())
     }
 

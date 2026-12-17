@@ -73,9 +73,11 @@ impl DaemonApi for Daemon {
             }),
             _ => Err(Called::Refused {
                 code: 9,
-                refusal: Any::from_msg(&projects_proto::v1::ProjectHarpMismatch {
+                refusal: Any::from_msg(&projects_proto::v1::ProjectIdentityMismatch {
                     project: "projects/calm-otter".to_string(),
-                    expected: "far-heron".to_string(),
+                    root: "/work/calm".to_string(),
+                    registered_commit: "a".to_string(),
+                    found_commit: "b".to_string(),
                 })
                 .unwrap(),
             }),
@@ -324,7 +326,7 @@ async fn a_refused_registration_is_the_sessions_domains() {
     .unwrap_err();
     assert_eq!(
         coded_diagnostic::Diagnostic::code(&refused),
-        "projects-harp-mismatch"
+        "projects-identity-changed"
     );
     assert_eq!(refused.exit(), Exit::REFUSED);
 }

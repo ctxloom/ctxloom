@@ -29,7 +29,7 @@ pub(crate) const OWNER: &str = "5f0c7a52-1111-5111-8111-000000000001";
 pub(crate) const CHILD: &str = "5f0c7a52-2222-5222-8222-000000000002";
 /// The child's resource name: its project's harp (named in `hosting`) and
 /// its own.
-const CHILD_NAME: &str = "projects/calm-quiet-heron/sessions/kid";
+const CHILD_NAME: &str = "projects/calm-otter/sessions/kid";
 /// The engine the tests host children on.
 const ENGINE: &str = "claude-code";
 
@@ -750,11 +750,11 @@ impl World {
             .await;
     }
 
-    /// The project named `calm-quiet-heron`, as a registration names it.
+    /// The project `calm-otter` (its id is its harp), as a registration records it.
     async fn name_project(&self) {
-        let named = projects::ProjectCommand::from(projects::NameProject {
+        let named = projects::ProjectCommand::from(projects::RegisterProject {
             project_id: "calm-otter".to_string(),
-            harp: "calm-quiet-heron".to_string(),
+            ..projects::RegisterProject::default()
         });
         let cover = Cover {
             aggregate: projects::PROJECTS_DOMAIN.to_string(),
@@ -2055,7 +2055,7 @@ async fn a_hosted_child_is_planned_with_its_projects_trust() {
         let mut world = World::new(Box::new(TrustSeen(Arc::clone(&seen))));
         world.name_project().await;
         if grant {
-            let name = "projects/calm-quiet-heron/trust";
+            let name = "projects/calm-otter/trust";
             let granted = trust::GrantTrust {
                 name: name.to_string(),
                 project_id: "calm-otter".to_string(),
@@ -3090,7 +3090,7 @@ async fn a_hosted_childs_loadout_covers_the_home_and_its_projects_trees_only() {
         &library_tree::TreeName::home("brisk-copper-moth").unwrap(),
     )
     .await;
-    observed(&world, &checkout("calm-quiet-heron")).await;
+    observed(&world, &checkout("calm-otter")).await;
     observed(&world, &checkout("other-quiet-heron")).await;
     world.mint(OWNER, "boss", None).await;
     world.mint(CHILD, "kid", Some(OWNER)).await;
@@ -3099,7 +3099,7 @@ async fn a_hosted_childs_loadout_covers_the_home_and_its_projects_trees_only() {
     assert_eq!(
         covered_trees(&world).await,
         [
-            "projects/calm-quiet-heron/checkouts/brisk-copper-moth/library",
+            "projects/calm-otter/checkouts/brisk-copper-moth/library",
             library_tree::HOME_TREE,
         ]
     );

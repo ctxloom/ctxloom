@@ -101,7 +101,7 @@ fn env() -> Option<v1::EnvVars> {
 #[tokio::test]
 async fn each_setup_read_is_answered_where_the_caller_stands() {
     let told = Arc::new(Told::default());
-    let api = fixture(vec![])
+    let api = fixture()
         .api
         .reading(Arc::new(Rooted))
         .reading_setup(Arc::clone(&told) as Arc<dyn SetupReads>);
@@ -190,7 +190,7 @@ async fn each_setup_read_is_answered_where_the_caller_stands() {
 /// naming why, and never answers an empty report.
 #[tokio::test]
 async fn a_daemon_with_no_setup_reads_fails_them() {
-    let api = fixture(vec![]).api.reading(Arc::new(Rooted));
+    let api = fixture().api.reading(Arc::new(Rooted));
     let failed = api
         .check_manage(v1::CheckManageRequest {
             project: "users/me".to_string(),

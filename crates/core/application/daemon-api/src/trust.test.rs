@@ -58,7 +58,7 @@ fn an_etag_names_the_settings_and_changes_with_any_of_them() {
 /// GetTrust previews the settings read at the project's registered root, sorted by path, with the etag of what it showed; an unregistered project and a malformed name are refused.
 #[tokio::test]
 async fn get_trust_previews_at_the_registered_root_sorted_with_its_etag() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let settings = Arc::new(Settings::default());
     *settings.said.lock().unwrap() = vec![
         setting("engines.claude-code.command", "/opt/their-claude"),
@@ -110,7 +110,7 @@ async fn get_trust_previews_at_the_registered_root_sorted_with_its_etag() {
 /// is (nothing in the daemon reads a library tree outside the observation).
 #[tokio::test]
 async fn get_trust_observes_the_projects_tree_before_it_reads_its_settings() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.catch_up().await;
     let gits = Arc::new(crate::server::tests::Gits::default());
@@ -137,7 +137,7 @@ async fn get_trust_observes_the_projects_tree_before_it_reads_its_settings() {
 /// A daemon wired with no trust reader fails GetTrust and ListTrusts, and trusts no project for a launch.
 #[tokio::test]
 async fn a_daemon_that_reads_no_trust_fails_both_calls() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let got = f
         .api
         .get_trust(v1::GetTrustRequest {
@@ -171,7 +171,7 @@ async fn sent(
 /// A granted trust is listed and shown trusted with its actor and grant time, and is trusted for launches until a revoke takes it away.
 #[tokio::test]
 async fn a_granted_trust_is_listed_and_shown_until_it_is_revoked() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     let index = trust_index::TrustIndexes::default();
     let api = f.restarted().await.trusting(Trusting {
@@ -236,7 +236,7 @@ async fn a_granted_trust_is_listed_and_shown_until_it_is_revoked() {
 /// A draining daemon refuses GetTrust and ListTrusts with the draining refusal.
 #[tokio::test]
 async fn a_draining_daemon_refuses_both_calls() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let api = f.restarted().await.trusting(Trusting {
         trusts: Arc::new(Settings::default()) as Arc<dyn Trusts>,
         index: trust_index::TrustIndexes::default(),

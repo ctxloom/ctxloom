@@ -81,7 +81,7 @@ impl LaunchPlans for Kept {
 /// A fixture whose project is registered and whose owner is minted, its
 /// plans `kept`.
 async fn with_owner(kept: &Arc<Kept>) -> (Fixture, crate::Api<crate::server::tests::World>) {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-quiet-heron").await;
     f.catch_up().await;
@@ -341,7 +341,7 @@ async fn a_hand_offs_answer_seals_its_environment_and_keeps_nothing() {
 /// than send a secret in the clear.
 #[tokio::test]
 async fn a_daemon_that_seals_nothing_answers_no_hand_off() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-quiet-heron").await;
     f.catch_up().await;

@@ -467,7 +467,7 @@ async fn built(
     versioned: Option<bool>,
     now: i64,
 ) -> Writing {
-    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    let f = fixture_folding();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.catch_up().await;
     let mems = Arc::new(Mutex::new(Vec::new()));

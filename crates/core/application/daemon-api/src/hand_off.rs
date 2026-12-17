@@ -149,7 +149,7 @@ fn target_of(
         return Ok((own.clone(), own_row.clone()));
     }
     let target = ProjectName::parse(project).map_err(|rejection| invalid(project, &rejection))?;
-    let row = index.project_named_by(target.harp()).ok_or_else(|| {
+    let row = index.project_identified_by(target.harp()).ok_or_else(|| {
         ApiError::from(ApiRefusal::of(&v1::ProjectNotFound {
             name: project.to_string(),
         }))
@@ -305,7 +305,7 @@ impl<E: run_ports::Edge + 'static> Api<E> {
             .ok_or_else(|| failed("this daemon seals nothing".to_string()))?;
         let (row, target, target_row, owner) = {
             let index = self.parts.index.index();
-            let row = index.project_named_by(project.harp()).ok_or_else(|| {
+            let row = index.project_identified_by(project.harp()).ok_or_else(|| {
                 ApiError::from(ApiRefusal::of(&v1::ProjectNotFound {
                     name: request.parent.clone(),
                 }))

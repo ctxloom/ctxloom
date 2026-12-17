@@ -25,7 +25,7 @@ pub(crate) struct Registered {
 pub(crate) fn row_of(index: &SessionIndexes, project: &str) -> Option<session_index::ProjectRow> {
     let index = index.index();
     index
-        .project_named_by(project)
+        .project_identified_by(project)
         .or_else(|| index.project_identified_by(project))
 }
 

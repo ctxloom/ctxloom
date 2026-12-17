@@ -16,7 +16,7 @@ use run_ports::{widen, Edge, Unserved};
 use session_index::{SessionIndex, SessionIndexes, State};
 use sessions::{MintSession, Origin};
 
-use super::{About, Api, Calls, DaemonLog, Harps, Hosting, Parts, SessionStates};
+use super::{About, Api, Calls, DaemonLog, Hosting, Parts, SessionStates};
 pub(crate) use crate::destroy::tests::FakePlaces;
 use crate::{ApiError, ApiRefusal};
 
@@ -57,8 +57,6 @@ impl World {
         let once = "each aggregate registers once";
         sessions::register_session(&mut registry, sessions::SessionAggregate::default).expect(once);
         projects::register_project(&mut registry, projects::ProjectAggregate::default).expect(once);
-        projects::register_project_name(&mut registry, projects::ProjectNameAggregate::default)
-            .expect(once);
         sessions::register_name_claim(&mut registry, sessions::NameClaimAggregate::default)
             .expect(once);
         runs::register_run(&mut registry, runs::RunAggregate::default).expect(once);
@@ -341,15 +339,6 @@ impl SessionStates for Locks {
     }
 }
 
-/// The harps a test offers, in order.
-struct Offered(Vec<&'static str>);
-
-impl Harps for Offered {
-    fn fresh(&self) -> Vec<String> {
-        self.0.iter().map(|h| h.to_string()).collect()
-    }
-}
-
 pub(crate) struct Fixture {
     pub(crate) world: Arc<World>,
     pub(crate) index: SessionIndexes,
@@ -366,18 +355,18 @@ pub(crate) struct Fixture {
     pub(crate) api: Api<World>,
 }
 
-pub(crate) fn fixture(harps: Vec<&'static str>) -> Fixture {
-    fixture_over(harps, false)
+pub(crate) fn fixture() -> Fixture {
+    fixture_over(false)
 }
 
 /// A fixture whose kernel folds the session index and the pending messages
 /// inline, as the daemon's does, so what a destroy's purge announces reaches
 /// them.
-pub(crate) fn fixture_folding(harps: Vec<&'static str>) -> Fixture {
-    fixture_over(harps, true)
+pub(crate) fn fixture_folding() -> Fixture {
+    fixture_over(true)
 }
 
-fn fixture_over(harps: Vec<&'static str>, inline: bool) -> Fixture {
+fn fixture_over(inline: bool) -> Fixture {
     let board = daemon_board::Boards::default();
     let index = SessionIndexes::default();
     let pending = pending_messages::PendingMessages::default();
@@ -400,7 +389,6 @@ fn fixture_over(harps: Vec<&'static str>, inline: bool) -> Fixture {
         commits: Arc::clone(&world) as Arc<dyn angzarr_embedded::angzarr_ports::CommitNotify>,
         hosting: Arc::clone(&hosting) as Arc<dyn Hosting>,
         states: Arc::clone(&locks) as Arc<dyn SessionStates>,
-        harps: Arc::new(Offered(harps)),
         about: About {
             pid: 4242,
             version: "0.1.0+abc".to_string(),
@@ -428,21 +416,6 @@ fn fixture_over(harps: Vec<&'static str>, inline: bool) -> Fixture {
         timelines,
         api,
     }
-}
-
-/// A fixture where the project `id`, once resolved, is named `harp`, apart
-/// from its id, as a project named before one project, one id was: another
-/// project (its id no harp) already holds `id` as its name.
-pub(crate) async fn named_apart(id: &'static str, harp: &'static str) -> Fixture {
-    let f = fixture(vec![id, harp]);
-    f.api
-        .resolve_project(v1::ResolveProjectRequest {
-            project_id: format!("squatter:{id}"),
-            ..resolve(COMMIT, "")
-        })
-        .await
-        .unwrap();
-    f
 }
 
 impl Fixture {
@@ -498,7 +471,6 @@ impl Fixture {
                 as Arc<dyn angzarr_embedded::angzarr_ports::CommitNotify>,
             hosting: Arc::clone(&self.hosting) as Arc<dyn Hosting>,
             states: Arc::clone(&self.locks) as Arc<dyn SessionStates>,
-            harps: Arc::new(Offered(Vec::new())),
             about: About::default(),
             broker: None,
         })
@@ -520,7 +492,6 @@ impl Fixture {
                 as Arc<dyn angzarr_embedded::angzarr_ports::CommitNotify>,
             hosting: Arc::clone(&self.hosting) as Arc<dyn Hosting>,
             states: Arc::clone(&self.locks) as Arc<dyn SessionStates>,
-            harps: Arc::new(Offered(Vec::new())),
             about: About::default(),
             broker: Some(links),
         })
@@ -538,7 +509,6 @@ impl Fixture {
                 as Arc<dyn angzarr_embedded::angzarr_ports::CommitNotify>,
             hosting: Arc::clone(&self.hosting) as Arc<dyn Hosting>,
             states: Arc::clone(&self.locks) as Arc<dyn SessionStates>,
-            harps: Arc::new(Offered(Vec::new())),
             about: About::default(),
             broker: None,
         })
@@ -887,7 +857,7 @@ pub(crate) fn refused<T: Message + Default + prost::Name>(
 /// GetDaemon: what the daemon says of itself, what it hosts, its idle time.
 #[tokio::test]
 async fn get_daemon_says_what_it_hosts_and_how_long_it_has_been_idle() {
-    let f = fixture(vec![]);
+    let f = fixture();
     f.hosting.hosted.lock().unwrap().push(v1::HostedRun {
         session: "projects/calm-quiet-heron/sessions/brisk-copper-moth".to_string(),
         harp: "brisk-copper-moth".to_string(),
@@ -917,7 +887,7 @@ async fn get_daemon_says_what_it_hosts_and_how_long_it_has_been_idle() {
 /// answers at once with what it could read, and says which it left out.
 #[tokio::test]
 async fn get_daemon_answers_without_a_busy_lock_and_says_which_it_left_out() {
-    let f = fixture(vec![]);
+    let f = fixture();
     f.hosting.hosted.lock().unwrap().push(v1::HostedRun {
         session: "projects/calm-quiet-heron/sessions/brisk-copper-moth".to_string(),
         harp: "brisk-copper-moth".to_string(),
@@ -948,7 +918,7 @@ async fn get_daemon_answers_without_a_busy_lock_and_says_which_it_left_out() {
 /// With nothing busy there is no marker.
 #[tokio::test]
 async fn get_daemon_has_no_busy_marker_when_no_lock_is_held() {
-    let f = fixture(vec![]);
+    let f = fixture();
     let daemon = f.api.get_daemon().await.unwrap();
     assert!(daemon
         .warnings
@@ -961,7 +931,7 @@ async fn get_daemon_has_no_busy_marker_when_no_lock_is_held() {
 /// 2026-12-04: health NOT_SERVING plus a phase).
 #[tokio::test]
 async fn get_daemon_says_its_lifecycle_phase() {
-    let f = fixture(vec![]);
+    let f = fixture();
     let phase = |daemon: v1::Daemon| v1::daemon::Phase::try_from(daemon.phase);
     assert_eq!(
         phase(f.api.get_daemon().await.unwrap()),
@@ -979,7 +949,7 @@ async fn get_daemon_says_its_lifecycle_phase() {
 /// nothing.
 #[tokio::test]
 async fn get_daemon_warns_while_its_start_up_catch_up_has_failed() {
-    let f = fixture(vec![]);
+    let f = fixture();
     assert!(f.api.get_daemon().await.unwrap().warnings.is_empty());
     let why = "the board's catch-up: the store is locked".to_string();
     *f.hosting.start_up.lock().unwrap() = Some(why.clone());
@@ -1018,7 +988,7 @@ async fn the_calls_warnings_are_the_daemons_standing_ones() {
 /// answer, and both stop saying it once the projector has caught up.
 #[tokio::test]
 async fn a_projection_behind_is_a_standing_warning_until_it_catches_up() {
-    let f = fixture(vec![]);
+    let f = fixture();
     assert!(Calls::warnings(&f.api).is_empty());
     let behind = held_projection::Behind {
         projector: "session-index",
@@ -1044,7 +1014,7 @@ async fn a_projection_behind_is_a_standing_warning_until_it_catches_up() {
 /// search say it for each session they list.
 #[tokio::test]
 async fn a_sessions_reads_say_when_its_stream_last_changed_as_folded() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-swift-owl").await;
     f.catch_up().await;
@@ -1091,7 +1061,7 @@ async fn a_sessions_reads_say_when_its_stream_last_changed_as_folded() {
 /// and only then: nothing behind, nothing; behind, the newest instant folded.
 #[tokio::test]
 async fn a_read_carries_its_as_of_notice_only_while_its_projection_is_behind() {
-    let f = fixture(vec![]);
+    let f = fixture();
     assert!(Calls::as_of(&f.api, &["session-index"]).is_empty());
     *f.hosting.behind.lock().unwrap() = vec![held_projection::Behind {
         projector: "session-index",
@@ -1118,7 +1088,7 @@ async fn a_read_carries_its_as_of_notice_only_while_its_projection_is_behind() {
 /// StopDaemon with nothing hosted: asked to drain.
 #[tokio::test]
 async fn stop_daemon_hosting_nothing_stops_it() {
-    let f = fixture(vec![]);
+    let f = fixture();
     let daemon = f
         .api
         .stop_daemon(v1::StopDaemonRequest::default())
@@ -1132,7 +1102,7 @@ async fn stop_daemon_hosting_nothing_stops_it() {
 /// them first.
 #[tokio::test]
 async fn stop_daemon_hosting_a_live_run_is_refused_unless_even_if_live() {
-    let f = fixture(vec![]);
+    let f = fixture();
     f.hosting.hosted.lock().unwrap().push(v1::HostedRun {
         harp: "brisk-copper-moth".to_string(),
         ..v1::HostedRun::default()
@@ -1158,7 +1128,7 @@ async fn stop_daemon_hosting_a_live_run_is_refused_unless_even_if_live() {
 
 /// The fixture's daemon hosting the child `brisk-copper-moth`.
 fn hosting_a_child() -> Fixture {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.hosting.hosted.lock().unwrap().push(v1::HostedRun {
         harp: "brisk-copper-moth".to_string(),
         ..v1::HostedRun::default()
@@ -1233,7 +1203,7 @@ async fn a_drain_of_a_daemon_hosting_children_warns_at_once() {
 async fn a_drain_hosting_nothing_warns_of_nothing() {
     let f = hosting_a_child();
     assert!(f.api.get_daemon().await.unwrap().warnings.is_empty());
-    let f = fixture(vec![]);
+    let f = fixture();
     let daemon = f.api.stop_daemon(drain_asked()).await.unwrap();
     assert!(daemon.warnings.is_empty(), "{:?}", daemon.warnings);
 }
@@ -1371,149 +1341,85 @@ fn a_draining_refusal_is_told_in_its_words() {
     );
 }
 
-/// Project registration: the first resolution names the project with the
-/// first free harp offered and registers its identity; it answers the
-/// project's resource name.
+/// Project registration (ruling K4: the id IS the harp): the first resolution registers the
+/// project's root and identity and answers its resource name, `projects/{id}`.
 #[tokio::test]
-async fn resolve_project_names_and_registers_on_first_sight() {
-    let f = fixture(vec!["calm-quiet-heron", "far-heron"]);
+async fn resolve_project_registers_on_first_sight() {
+    let f = fixture();
     let project = f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     assert_eq!(
         project,
         v1::Project {
-            name: "projects/calm-quiet-heron".to_string(),
+            name: format!("projects/{PROJECT}"),
             root: ROOT.to_string(),
             uid: PROJECT.to_string(),
             git_common_dir: COMMON.to_string(),
             root_commit: COMMIT.to_string(),
         }
     );
-    // Again, from a worktree and expecting its harp: the same project.
-    let again = v1::ResolveProjectRequest {
-        root: "/work/calm-wt".to_string(),
+    // The display name is for display only: the directory of the primary checkout.
+    assert_eq!(f.api.project(PROJECT).await.unwrap().name, "calm");
+}
+
+/// The root is the LAST root seen (unit 3): a recheck from another root of the same
+/// repository moves it, and alternating between two roots moves it each time (the order is forced
+/// by calling the resolutions in it, never raced).
+#[tokio::test]
+async fn resolve_project_keeps_the_last_root_seen() {
+    let f = fixture();
+    let from = |root: &str| v1::ResolveProjectRequest {
+        root: root.to_string(),
         caller: Some(v1::Caller {
-            cwd: "/work/calm-wt".to_string(),
+            cwd: root.to_string(),
             ..v1::Caller::default()
         }),
-        ..resolve(COMMIT, "projects/calm-quiet-heron")
+        ..resolve(COMMIT, "")
     };
-    assert_eq!(f.api.resolve_project(again).await.unwrap(), project);
-}
-
-/// One project, one id (owner ruling 2026-12-08): a new
-/// project is named by its own id where that id is free, so its session
-/// names and its marker (which keys its homes, locks, worktrees and task
-/// log) say the same project.
-#[tokio::test]
-async fn resolve_project_names_a_new_project_by_its_own_id() {
-    let f = fixture(vec!["calm-quiet-heron"]);
-    let project = f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
-    assert_eq!(project.name, format!("projects/{PROJECT}"));
-    assert_eq!(project.uid, PROJECT);
-}
-
-/// A harp another project holds is passed over for the next: an id that is
-/// no harp takes the first harp offered, and a project whose own id another
-/// project holds as its name takes the next.
-#[tokio::test]
-async fn resolve_project_passes_over_a_taken_harp() {
-    let f = fixture(vec![PROJECT, "far-heron"]);
-    let other = f
-        .api
-        .resolve_project(v1::ResolveProjectRequest {
-            project_id: "other:project".to_string(),
-            ..resolve(COMMIT, "")
-        })
-        .await
-        .unwrap();
-    assert_eq!(other.name, format!("projects/{PROJECT}"));
-    let project = f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
-    assert_eq!(project.name, "projects/far-heron");
-}
-
-/// The uid a project was registered under before one project, one id: not
-/// itself a harp, so it was named with the first harp offered.
-const OLD_UID: &str = "old:marker";
-
-/// A fixture where the project `OLD_UID` is named `PROJECT` (the id its
-/// checkout's marker now holds), its directories moved to that harp when
-/// `moved`.
-async fn split_project(moved: bool) -> Fixture {
-    let f = fixture(vec![PROJECT, "far-heron"]);
-    let old = f
-        .api
-        .resolve_project(v1::ResolveProjectRequest {
-            project_id: OLD_UID.to_string(),
-            ..resolve(COMMIT, "")
-        })
-        .await
-        .unwrap();
-    assert_eq!(old.name, format!("projects/{PROJECT}"));
-    if moved {
-        f.api
-            .record_project_id_moved(OLD_UID, PROJECT)
-            .await
-            .unwrap();
+    for root in [
+        ROOT,
+        "/work/calm-wt",
+        ROOT,
+        "/work/calm-wt",
+        "/work/calm-wt",
+    ] {
+        let project = f.api.resolve_project(from(root)).await.unwrap();
+        assert_eq!(project.root, root, "the last root seen");
+        assert_eq!(f.api.project(PROJECT).await.unwrap().root, root);
     }
-    f
 }
 
-/// One project, one id (owner rulings 2026-12-08 and 2026-12-09): once a
-/// split project's directories and marker have moved to its harp, its
-/// client names it by the harp, and that is the project registered under its
-/// old uid, its stream's root: named as before, nothing minted.
+/// An id that is no harp is refused (the id IS the harp), coded, and registers nothing.
 #[tokio::test]
-async fn resolve_project_by_a_moved_projects_harp_is_that_project() {
-    let f = split_project(true).await;
-    let project = f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
-    assert_eq!(project.name, format!("projects/{PROJECT}"));
-    assert_eq!(project.uid, OLD_UID);
-    let again = f
+async fn resolve_project_with_an_id_that_is_no_harp_is_refused() {
+    let f = fixture();
+    let (code, invalid): (_, projects_proto::v1::ProjectHarpInvalid) = refused(
+        f.api
+            .resolve_project(v1::ResolveProjectRequest {
+                project_id: "other:project".to_string(),
+                ..resolve(COMMIT, "")
+            })
+            .await,
+    );
+    assert_eq!(code, 3, "INVALID_ARGUMENT");
+    assert_eq!(invalid.harp, "other:project");
+    assert!(f
         .api
-        .resolve_project(resolve(COMMIT, &format!("projects/{PROJECT}")))
+        .project("other:project")
         .await
-        .unwrap();
-    assert_eq!(again, project);
-}
-
-/// A harp another project holds is that project only when its move is
-/// recorded: until then the id is a project of its own, passed over to the
-/// next harp, as `resolve_project_passes_over_a_taken_harp` pins.
-#[tokio::test]
-async fn resolve_project_by_a_harp_held_by_a_project_not_moved_is_another_project() {
-    let f = split_project(false).await;
-    let project = f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
-    assert_eq!(project.uid, PROJECT);
-    assert_eq!(project.name, "projects/far-heron");
-}
-
-/// Recording a move twice, or for a harp the project is not named with,
-/// changes nothing: the project resolves by its own harp alone.
-#[tokio::test]
-async fn record_project_id_moved_is_idempotent_and_only_for_its_own_harp() {
-    let f = split_project(true).await;
-    f.api
-        .record_project_id_moved(OLD_UID, PROJECT)
-        .await
-        .unwrap();
-    f.api
-        .record_project_id_moved(OLD_UID, "far-heron")
-        .await
-        .unwrap();
-    assert!(f.api.project(OLD_UID).await.unwrap().id_moved);
-    let project = f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
-    assert_eq!(project.uid, OLD_UID);
+        .unwrap()
+        .project_id
+        .is_empty());
 }
 
 /// A changed root commit is refused, naming the registered project.
 #[tokio::test]
 async fn resolve_project_with_another_root_commit_is_refused() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     let other = "2222222222222222222222222222222222222222";
     let (_, changed): (_, projects_proto::v1::ProjectIdentityMismatch) =
         refused(f.api.resolve_project(resolve(other, "")).await);
-    assert_eq!(changed.project, "projects/calm-quiet-heron");
+    assert_eq!(changed.project, format!("projects/{PROJECT}"));
     assert_eq!(changed.found_commit, other);
 }
 
@@ -1522,7 +1428,7 @@ async fn resolve_project_with_another_root_commit_is_refused() {
 /// after: its empty identity again is refused, as is another commit.
 #[tokio::test]
 async fn resolve_project_outside_git_adopts_its_first_identity_then_is_strict() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let outside = v1::ResolveProjectRequest {
         git_common_dir: String::new(),
         ..resolve("", "")
@@ -1543,7 +1449,7 @@ async fn resolve_project_outside_git_adopts_its_first_identity_then_is_strict() 
     assert_eq!(adopted.name, first.name);
     let (_, changed): (_, projects_proto::v1::ProjectIdentityMismatch) =
         refused(f.api.resolve_project(outside).await);
-    assert_eq!(changed.project, "projects/calm-quiet-heron");
+    assert_eq!(changed.project, format!("projects/{PROJECT}"));
     assert_eq!(changed.registered_commit, COMMIT);
     assert_eq!(changed.found_commit, "");
     let other = "2222222222222222222222222222222222222222";
@@ -1552,48 +1458,11 @@ async fn resolve_project_outside_git_adopts_its_first_identity_then_is_strict() 
     assert_eq!(changed.found_commit, other);
 }
 
-/// A client that expected another project is refused, naming the registered.
-#[tokio::test]
-async fn resolve_project_expecting_another_harp_is_refused() {
-    let f = fixture(vec!["calm-quiet-heron"]);
-    f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
-    let (_, mismatch): (_, projects_proto::v1::ProjectHarpMismatch) = refused(
-        f.api
-            .resolve_project(resolve(COMMIT, "projects/far-heron"))
-            .await,
-    );
-    assert_eq!(mismatch.project, "projects/calm-quiet-heron");
-    assert_eq!(mismatch.expected, "far-heron");
-}
-
-/// A directory in no project, and a malformed expected name, are refused.
-#[tokio::test]
-async fn resolve_project_with_no_project_or_a_bad_name_is_refused() {
-    let f = fixture(vec!["calm-quiet-heron"]);
-    let none = v1::ResolveProjectRequest {
-        project_id: String::new(),
-        ..resolve(COMMIT, "")
-    };
-    let (code, unknown): (_, v1::ProjectUnknown) = refused(f.api.resolve_project(none).await);
-    assert_eq!(
-        code,
-        <v1::ProjectUnknown as daemon_proto::Refusal>::REFUSAL_STATUS
-    );
-    assert_eq!(unknown.cwd, ROOT);
-    let (code, invalid): (_, v1::NameInvalid) =
-        refused(f.api.resolve_project(resolve(COMMIT, "calm/x")).await);
-    assert_eq!(
-        code,
-        <v1::NameInvalid as daemon_proto::Refusal>::REFUSAL_STATUS
-    );
-    assert_eq!(invalid.name, "calm/x");
-}
-
 /// GetProject reads the warm index: the project by its harp, its
 /// registration with it; one nothing holds is not found.
 #[tokio::test]
 async fn get_project_answers_the_registered_project() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let resolved = f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.catch_up().await;
     let got = f
@@ -1622,7 +1491,7 @@ async fn get_project_answers_the_registered_project() {
 /// lock's; one nothing holds is not found; a name that is none, invalid.
 #[tokio::test]
 async fn get_session_answers_the_session_by_its_name() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-swift-owl").await;
     f.catch_up().await;
@@ -1690,7 +1559,7 @@ async fn a_run(f: &Fixture, session: &str, incarnation: u32, events: Vec<runs::R
 /// last turn failed.
 #[tokio::test]
 async fn get_session_says_what_its_latest_run_was_given_and_how_its_last_turn_failed() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-swift-owl").await;
     f.catch_up().await;
@@ -1766,7 +1635,7 @@ async fn get_session_says_what_its_latest_run_was_given_and_how_its_last_turn_fa
 /// internal and is listed.
 #[tokio::test]
 async fn list_sessions_leaves_out_the_internal_oneshots_unless_asked() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-swift-owl").await;
     f.mint_as("title-copper-moth", Origin::Internal).await;
@@ -1804,7 +1673,7 @@ async fn list_sessions_leaves_out_the_internal_oneshots_unless_asked() {
 /// A listing asks each session's lock state by the project's id, since the lock lives in the ctxloom home, found by id rather than by directory.
 #[tokio::test]
 async fn a_sessions_state_is_asked_of_its_project_by_id() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-swift-owl").await;
     f.catch_up().await;
@@ -1828,7 +1697,7 @@ async fn a_sessions_state_is_asked_of_its_project_by_id() {
 /// and the unknown stay. `ended` and `oneshots` are independent filters.
 #[tokio::test]
 async fn list_sessions_leaves_out_the_ended_unless_asked() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-swift-owl").await;
     f.mint("ended-copper-moth").await;
@@ -1880,7 +1749,7 @@ async fn list_sessions_leaves_out_the_ended_unless_asked() {
 /// SearchSessions follows the listing's rule for ended sessions.
 #[tokio::test]
 async fn search_sessions_leaves_out_the_ended_unless_asked() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-swift-owl").await;
     f.mint("ended-copper-moth").await;
@@ -1917,7 +1786,7 @@ async fn search_sessions_leaves_out_the_ended_unless_asked() {
 /// A listing names a project's sessions, filtered by state, scoped to one project or every project, and empty for a project with none.
 #[tokio::test]
 async fn list_sessions_lists_a_projects_sessions_by_state() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-swift-owl").await;
     f.mint("ended-copper-moth").await;
@@ -1971,7 +1840,7 @@ async fn list_sessions_lists_a_projects_sessions_by_state() {
 /// title.
 #[tokio::test]
 async fn search_sessions_matches_every_word() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-swift-owl").await;
     f.mint("quiet-copper-moth").await;
@@ -1997,7 +1866,7 @@ async fn search_sessions_matches_every_word() {
 /// person's own one-shot run is searched.
 #[tokio::test]
 async fn search_sessions_leaves_out_the_internal_oneshots_unless_asked() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-swift-owl").await;
     f.mint_as("title-copper-moth", Origin::Internal).await;
@@ -2039,7 +1908,7 @@ async fn search_sessions_leaves_out_the_internal_oneshots_unless_asked() {
 /// ListSessions does.
 #[tokio::test]
 async fn get_session_answers_its_record_and_reads_fresh() {
-    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    let f = fixture_folding();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-swift-owl").await;
     let name = "projects/calm-quiet-heron/sessions/amber-swift-owl";
@@ -2079,7 +1948,7 @@ async fn get_session_answers_its_record_and_reads_fresh() {
 /// A live session's end is blank, whatever its record's last end stamp.
 #[tokio::test]
 async fn a_live_sessions_end_is_blank() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-swift-owl").await;
     f.mint("ended-copper-moth").await;
@@ -2107,7 +1976,7 @@ async fn a_live_sessions_end_is_blank() {
 /// reason, not merely its shape.
 #[tokio::test]
 async fn a_name_whose_segment_is_no_harp_says_why() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let name = "projects/calm-quiet-heron/sessions/ amber";
     let (_, invalid): (_, v1::NameInvalid) = refused(
         f.api
@@ -2126,7 +1995,7 @@ async fn a_name_whose_segment_is_no_harp_says_why() {
 /// no session's transcript, invalid.
 #[tokio::test]
 async fn get_transcript_refuses_what_has_no_lines() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-swift-owl").await;
     f.catch_up().await;
@@ -2192,7 +2061,7 @@ async fn prompted(f: &Fixture, harp: &str, prompt_id: &str, prompt: &str) {
 /// blank one.
 #[tokio::test]
 async fn get_transcript_answers_each_captured_line() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-swift-owl").await;
     prompted(&f, "amber-swift-owl", "p1", "first words").await;
@@ -2351,7 +2220,7 @@ impl ctxloom_ports::Operations for NoOperations {
 /// them; a plain one forgets nothing.
 #[tokio::test]
 async fn test_an_assembly_asked_to_refresh_forgets_what_was_seen_first() {
-    let f = fixture(vec![]);
+    let f = fixture();
     let gits = Arc::new(Gits::default());
     let api = f.api.observing(observing(&f.world, &gits));
     let forgot = || gits.forgot.load(std::sync::atomic::Ordering::SeqCst);
@@ -2387,7 +2256,7 @@ impl DaemonLog for Kept {
 #[test]
 fn the_api_says_each_lifted_offer_in_its_log_and_an_own_offer_nothing() {
     let log = Arc::new(Kept::default());
-    let api = fixture(vec![])
+    let api = fixture()
         .api
         .logging(Arc::clone(&log) as Arc<dyn DaemonLog>);
     let own = daemon_api_contract::negotiate(
@@ -2418,7 +2287,7 @@ impl crate::BrokerLinks for FakeLink {
 /// GetDaemon carries the daemon's link to its broker as the link says it, and none where the daemon has none.
 #[tokio::test]
 async fn get_daemon_carries_the_daemons_link_to_its_broker() {
-    let fixture = fixture_over(Vec::new(), false);
+    let fixture = fixture_over(false);
     let link = v1::BrokerLink {
         url: "nats://127.0.0.1:4222".to_string(),
         connected: true,

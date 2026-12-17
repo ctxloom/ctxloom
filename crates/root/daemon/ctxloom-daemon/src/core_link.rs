@@ -26,7 +26,7 @@ use angzarr_embedded_host::config::Expose;
 use angzarr_embedded_host::App;
 use embedded_edge::EmbeddedEdge;
 use library_tree::LibraryAggregate;
-use projects::{ProjectAggregate, ProjectNameAggregate};
+use projects::ProjectAggregate;
 use runs::RunAggregate;
 use scheduler::SchedulerAggregate;
 use sessions::{NameClaimAggregate, SessionAggregate};
@@ -684,11 +684,9 @@ where
             .expect("the session names aggregate registers");
         runs::register_run(&mut registry, RunAggregate::default)
             .expect("the runs aggregate registers");
-        // A project's harp (S54): the project and its harp's claim.
+        // A project (ruling K4: its id is its harp).
         projects::register_project(&mut registry, ProjectAggregate::default)
             .expect("the projects aggregate registers");
-        projects::register_project_name(&mut registry, ProjectNameAggregate::default)
-            .expect("the project-names aggregate registers");
         // A project's trust (step 8 U1): the user's, on loopback alone.
         trust::register_trust(&mut registry, TrustAggregate::default)
             .expect("the trust aggregate registers");

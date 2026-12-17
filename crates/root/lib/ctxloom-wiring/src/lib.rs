@@ -26,10 +26,10 @@ pub use ctxloom_compose::{
     setup, signals, sweep_config,
 };
 pub use ctxloom_compose::{
-    checkout_file, checkout_harp, checkout_tree, daemon_sink, engines, fresh_project_harps,
-    mint_checkout_harp, registry, run_id, session_name, Deadline, EdgeSink, HoldingRecording,
-    HookReach, HookRecording, HookSink, LibError, Minting, ProcessEnv, RunIds, SessionIds,
-    SweepSettings, Unreachable, Wiring, PROJECT_MARKER,
+    checkout_file, checkout_harp, checkout_tree, daemon_sink, engines, mint_checkout_harp,
+    registry, run_id, session_name, Deadline, EdgeSink, HoldingRecording, HookReach, HookRecording,
+    HookSink, LibError, Minting, ProcessEnv, RunIds, SessionIds, SweepSettings, Unreachable,
+    Wiring, PROJECT_MARKER,
 };
 #[cfg(feature = "test-support")]
 pub use ctxloom_compose::{store_verb, test_error};

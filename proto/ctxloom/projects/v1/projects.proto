@@ -1,21 +1,13 @@
 syntax = "proto3";
 
-// A project's harp (owner S54, accepted): a session's resource name is
-// `projects/{project-harp}/sessions/{session-harp}` (S42), so each project
-// has a harp of its own, minted ONCE and never changed, as a session's is.
-// Two aggregates in the one store (T14), each in a package of its own:
+// A project (ruling K4): its id IS its harp, held in the committed
+// `.ctxloom/project` marker, and a session's resource name is
+// `projects/{project-id}/sessions/{session-harp}` (S42). One aggregate in the
+// one store: one stream per project, its root the UUIDv5 of its resource name
+// `projects/{id}`, so a project is unique for the user because a stream is.
 //
-// - `projects` (this package): one stream per project, its root the UUIDv5 of
-//   its resource name `projects/{harp}` (ruling K4: the project's id IS its
-//   harp, held in the committed `.ctxloom/project` marker), holding the harp
-//   it was named with;
-// - `project-names` (`ctxloom.projects.names.v1`): one claim stream per harp
-//   text, its root UUIDv5 of the harp in the user's project-names namespace,
-//   so a project harp is unique for the user because a stream is.
-//
-// A project is named by claiming a harp for it first (`ClaimProjectName`),
-// then `NameProject`; a project already named records nothing, whatever
-// harp is asked, and keeps the one it has.
+// A project has a name too, for display only: it is never an address, a key
+// or a path.
 package ctxloom.projects.v1;
 
 import "ctxloom/options/v1/options.proto";
@@ -30,19 +22,6 @@ message Project {
     component_name: "project"
     aggregate: {aggregate: "projects" state: "ctxloom.projects.state.v1.ProjectState"}
   };
-}
-
-// Name the project `harp`, once. A project already named records nothing
-// (its harp is permanent); its stream says the harp it has.
-message NameProject {
-  option (io.angzarr.v1.command) = {
-    component: "ctxloom.projects.v1.Project"
-    emits: ["ctxloom.projects.v1.ProjectNamed"]
-    refuses: "ctxloom.projects.v1.ProjectHarpInvalid"
-  };
-
-  string project_id = 1;
-  string harp = 2;
 }
 
 // A seal key of the project was seen (owner 2026-11-27: the projects
@@ -71,42 +50,13 @@ message SealKeySeen {
   bool current = 3;
 }
 
-// The daemon moved the project's directories from its id to its harp
-// (owner rulings 2026-12-08 and 2026-12-09), so a client that names the
-// project by its harp is this project. External id
-// `project-id-moved:<project id>:<harp>`, so a resend is a DUPLICATE;
-// recorded once, and only for the harp the project is named with. Never
-// refused.
-message RecordProjectIdMoved {
-  option (io.angzarr.v1.fact) = {
-    component: "ctxloom.projects.v1.Project"
-    emits: ["ctxloom.projects.v1.ProjectIdMoved"]
-  };
-
-  string harp = 1;
-}
-
-message ProjectIdMoved {
-  option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.Project"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-
-  string harp = 1;
-}
-
-message ProjectNamed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.Project"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-
-  string project_id = 1;
-  string harp = 2;
-}
-
 // Register the project's root and its VCS identity on first sight, or
 // recheck them on every later access (owner, 2026-11-12, project
-// registration): a project registered records nothing again, and is
-// refused when its root commit is not the one registered (another
-// repository at its place) or when the client expected another harp. The
-// project must be named first (S54): its harp is what a refusal names.
+// registration). A recheck from the same root records nothing; one from
+// another root of the same repository records the move (`ProjectRootChanged`:
+// the root is the LAST one seen); one whose root commit is not the one
+// registered (another repository at its place) is refused. A project id that
+// is no harp is refused: the id IS the harp (ruling K4).
 //
 // A project registered outside git (an empty VCS identity) ADOPTS the first
 // identity it is seen with, a git common dir and a root commit, as the
@@ -115,19 +65,17 @@ message ProjectNamed {
 message RegisterProject {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.projects.v1.Project"
-    emits: ["ctxloom.projects.v1.ProjectRegistered", "ctxloom.projects.v1.ProjectIdentityAdopted"]
-    refuses: "ctxloom.projects.v1.UnnamedProject"
+    emits: ["ctxloom.projects.v1.ProjectRegistered", "ctxloom.projects.v1.ProjectIdentityAdopted", "ctxloom.projects.v1.ProjectRootChanged"]
+    refuses: "ctxloom.projects.v1.ProjectHarpInvalid"
     refuses: "ctxloom.projects.v1.ProjectIdentityMismatch"
-    refuses: "ctxloom.projects.v1.ProjectHarpMismatch"
   };
 
   string project_id = 1;
   string root = 2;
   string git_common_dir = 3;
   string root_commit = 4;
-  // The project harp the client expects (the one its session names); empty
-  // when it expects none.
-  string expected_harp = 5;
+  // The project's name for display (a human's label): never an address.
+  string name = 5;
 }
 
 message ProjectRegistered {
@@ -138,11 +86,13 @@ message ProjectRegistered {
   string root = 2;
   string git_common_dir = 3;
   string root_commit = 4;
+  // The display-only name it was registered with.
+  string name = 5;
 }
 
 // A project registered with an empty VCS identity took the first one it was
-// seen with (owner, 2026-11-12, after step 5). Its root stays the one
-// registered.
+// seen with (owner, 2026-11-12, after step 5), from `root`, the root it was
+// seen at: the last root seen.
 message ProjectIdentityAdopted {
   option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.Project"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
@@ -150,23 +100,27 @@ message ProjectIdentityAdopted {
   string project_id = 1;
   string git_common_dir = 2;
   string root_commit = 3;
+  string root = 4;
+}
+
+// The project was seen from another root than the one held (a second clone, a
+// worktree, the directory moved): the root is the last one seen.
+message ProjectRootChanged {
+  option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.Project"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+
+  string root = 1;
 }
 
 // region refusals
 
-// A project named with a harp that is no harp.
+// A project whose id is no harp (ruling K4: the id IS the harp): the marker's
+// id is not a name a project can have.
 message ProjectHarpInvalid {
   option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_INVALID_ARGUMENT;
 
   string harp = 1;
   string reason = 2;
-}
-
-// A registration of a project that has no harp yet.
-message UnnamedProject {
-  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
-
-  string project_id = 1;
 }
 
 // A recheck whose repository is not the one registered: its root commit
@@ -180,15 +134,6 @@ message ProjectIdentityMismatch {
   string root = 2;
   string registered_commit = 3;
   string found_commit = 4;
-}
-
-// A recheck that expected another project harp than the registered one.
-message ProjectHarpMismatch {
-  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
-
-  // `projects/{project}`, the registered project.
-  string project = 1;
-  string expected = 2;
 }
 
 // endregion refusals

@@ -1,6 +1,6 @@
 //! The sessions application: what the daemon's session use cases share. A
 //! session's writes are commands SENT to the owner of the store
-//! ([`Dispatch`]); a project is named through them ([`name_through`]); a
+//! ([`Dispatch`]); a project daemon-side is recorded through them ([`register_rootless`]); a
 //! remove is the daemon's (daemon-api's `DeleteSession`, over the types here
 //! and [`purge`]). The ports are the only way out: this crate does no I/O,
 //! keeps no clock and starts no runtime, and opens no store.
@@ -26,7 +26,7 @@ pub use dispatch::{failed as dispatch_failed, refused, Dispatch, Sending, Sent};
 pub use error::diagnostic_samples;
 pub use error::{AppError, DestroysAuthored, DestroysHeld, Refusal, CATALOGS, EN_US};
 pub use ports::{Project, Timestamp};
-pub use projects::{name_through, name_with, ProjectHarp};
+pub use projects::register_rootless;
 #[cfg(feature = "purge")]
 pub use purge::{purge, Announcing};
 pub use registry::{registry, DEFAULT_RETENTION_DAYS};

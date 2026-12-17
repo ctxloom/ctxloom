@@ -79,7 +79,7 @@ fn pending_of(session: &v1::Session) -> Vec<(String, String)> {
 /// client gave, and the same id sent again is the same message.
 #[tokio::test]
 async fn a_wake_is_recorded_under_the_clients_id_and_sent_again_is_one_message() {
-    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    let f = fixture_folding();
     family(&f).await;
     let sent = f
         .api
@@ -111,7 +111,7 @@ async fn a_wake_is_recorded_under_the_clients_id_and_sent_again_is_one_message()
 /// A send with no message id is given one, and sending again under that id applies nothing.
 #[tokio::test]
 async fn a_send_with_no_id_is_given_one_the_client_can_send_again() {
-    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    let f = fixture_folding();
     family(&f).await;
     let first = f
         .api
@@ -130,7 +130,7 @@ async fn a_send_with_no_id_is_given_one_the_client_can_send_again() {
 /// A child on claude takes a steer from its owner, named as the requester.
 #[tokio::test]
 async fn a_steer_from_the_owner_is_taken_by_the_child_it_owns() {
-    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    let f = fixture_folding();
     family(&f).await;
     let mut steer = send(CHILD_NAME, "steer", "s-1");
     steer.requester = ROOT_NAME.to_string();
@@ -152,7 +152,7 @@ async fn a_steer_from_the_owner_is_taken_by_the_child_it_owns() {
 #[tokio::test]
 async fn an_urgent_to_an_engine_without_one_is_answered_and_recorded_as_a_steer() {
     for (engine, delivered) in [("opencode", "steer"), ("claude-code", "urgent")] {
-        let f = fixture_folding(vec!["calm-quiet-heron"]);
+        let f = fixture_folding();
         family_on(&f, engine).await;
         let mut urgent = send(CHILD_NAME, "urgent", "u-1");
         urgent.requester = ROOT_NAME.to_string();
@@ -184,7 +184,7 @@ async fn an_urgent_to_an_engine_without_one_is_answered_and_recorded_as_a_steer(
 /// A delivery word that is neither wake nor steer, and a target name that is no session name, are each refused as an invalid name.
 #[tokio::test]
 async fn a_word_that_is_no_delivery_is_refused_as_a_name_invalid_for_it() {
-    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    let f = fixture_folding();
     family(&f).await;
     let (_, invalid): (_, v1::NameInvalid) =
         refused(f.api.send_message(send(CHILD_NAME, "shout", "m")).await);
@@ -201,7 +201,7 @@ async fn a_word_that_is_no_delivery_is_refused_as_a_name_invalid_for_it() {
 /// primary with an engine is wakeable unwatched.)
 #[tokio::test]
 async fn a_wake_to_a_primary_nobody_watches_is_refused_and_writes_nothing() {
-    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    let f = fixture_folding();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint_on("amber-quiet-heron", Origin::Session, "").await;
     let (_, refusal): (_, sessions_proto::v1::SessionNotWakeable) =
@@ -221,7 +221,7 @@ async fn a_wake_to_a_primary_nobody_watches_is_refused_and_writes_nothing() {
 /// A closed session takes no message, and a session nobody recorded is refused as missing.
 #[tokio::test]
 async fn a_closed_session_takes_no_message_and_a_session_nobody_recorded_is_not_found() {
-    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    let f = fixture_folding();
     family(&f).await;
     f.close("brisk-copper-moth").await;
     let (_, closed): (_, sessions_proto::v1::SessionIsClosed) =
@@ -245,7 +245,7 @@ fn close(name: &str) -> v1::CloseSessionRequest {
 /// says it applied nothing.
 #[tokio::test]
 async fn a_close_closes_the_session_and_a_second_close_applies_nothing() {
-    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    let f = fixture_folding();
     family(&f).await;
     let closed = f.api.close_session(close(CHILD_NAME)).await.unwrap();
     assert_eq!(closed.applied, Some(true));
@@ -257,7 +257,7 @@ async fn a_close_closes_the_session_and_a_second_close_applies_nothing() {
 /// Closing a session nobody recorded is refused as not found, naming it.
 #[tokio::test]
 async fn a_close_of_a_session_nobody_recorded_is_not_found() {
-    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    let f = fixture_folding();
     family(&f).await;
     let nobody = "projects/calm-quiet-heron/sessions/pale-grey-owl";
     let (_, missing): (_, v1::SessionNotFound) = refused(f.api.close_session(close(nobody)).await);
@@ -275,7 +275,7 @@ fn stop(name: &str) -> v1::StopSessionRequest {
 /// stays open and a second stop of that run applies nothing.
 #[tokio::test]
 async fn a_stop_asks_the_hosted_sessions_run_to_stop_once() {
-    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    let f = fixture_folding();
     family(&f).await;
     let stopped = f.api.stop_session(stop(CHILD_NAME)).await.unwrap();
     assert_eq!(stopped.applied, Some(true));
@@ -289,7 +289,7 @@ async fn a_stop_asks_the_hosted_sessions_run_to_stop_once() {
 /// Stopping a terminal session, or one whose run already ended, is refused with a typed refusal of its own for each.
 #[tokio::test]
 async fn a_stop_of_a_terminal_session_or_an_ended_one_is_refused_in_its_own_words() {
-    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    let f = fixture_folding();
     family(&f).await;
     let (_, primary): (_, v1::PrimaryIsNotHosted) =
         refused(f.api.stop_session(stop(ROOT_NAME)).await);
@@ -304,7 +304,7 @@ async fn a_stop_of_a_terminal_session_or_an_ended_one_is_refused_in_its_own_word
 /// is refused `NotOwner`, naming it, as the kernel coded it.
 #[tokio::test]
 async fn a_steer_from_a_session_that_does_not_own_the_target_is_refused_naming_it() {
-    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    let f = fixture_folding();
     family(&f).await;
     f.mint("calm-grey-fox").await;
     let stranger = "projects/calm-quiet-heron/sessions/calm-grey-fox";
@@ -318,7 +318,7 @@ async fn a_steer_from_a_session_that_does_not_own_the_target_is_refused_naming_i
 /// daemon's own key still answers it closed, and says it applied nothing.
 #[tokio::test]
 async fn a_close_of_a_session_closed_another_way_applies_nothing() {
-    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    let f = fixture_folding();
     family(&f).await;
     f.close("brisk-copper-moth").await;
     let closed = f.api.close_session(close(CHILD_NAME)).await.unwrap();
@@ -332,7 +332,7 @@ async fn a_close_of_a_session_closed_another_way_applies_nothing() {
 /// stamped none (an unknown turn).
 #[tokio::test]
 async fn a_send_from_a_session_is_stamped_with_the_turn_it_was_in() {
-    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    let f = fixture_folding();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-quiet-heron").await;
     f.report_while_working("amber-quiet-heron", "brisk-copper-moth", "r0", "working")

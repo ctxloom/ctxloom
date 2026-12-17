@@ -700,7 +700,7 @@ impl<E: Edge + 'static> Api<E> {
         // identity was judged when it was, and a re-registration without
         // the caller's git identity would be refused against it.
         let known = match recorded {
-            Some(_) => self.project(&project_id).await?.harp,
+            Some(_) => self.project(&project_id).await?.project_id,
             None => String::new(),
         };
         let project_name = match known.is_empty() {

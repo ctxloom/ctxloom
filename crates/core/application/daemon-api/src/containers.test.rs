@@ -136,7 +136,7 @@ async fn drained<T>(mut stream: ContainerStream<T>) -> Vec<Result<T, ApiError>> 
 #[tokio::test]
 async fn a_check_is_answered_by_the_daemons_work_at_the_callers_directory() {
     let told = Arc::new(Told::default());
-    let api = fixture(vec![])
+    let api = fixture()
         .api
         .reading(Arc::new(Rooted))
         .running_containers(Arc::clone(&told) as Arc<dyn ContainerWork>);
@@ -157,7 +157,7 @@ async fn a_check_is_answered_by_the_daemons_work_at_the_callers_directory() {
 /// A build tells its output lines in order and then the image it built.
 #[tokio::test]
 async fn a_build_streams_its_output_then_its_result() {
-    let api = fixture(vec![])
+    let api = fixture()
         .api
         .reading(Arc::new(Rooted))
         .running_containers(Arc::new(Told::default()));
@@ -185,7 +185,7 @@ async fn a_build_streams_its_output_then_its_result() {
 /// A build that fails ends its stream with the failure, after what it said.
 #[tokio::test]
 async fn a_failed_build_ends_the_stream_with_the_failure_after_its_output() {
-    let api = fixture(vec![])
+    let api = fixture()
         .api
         .reading(Arc::new(Rooted))
         .running_containers(Arc::new(Told {
@@ -210,7 +210,7 @@ async fn a_failed_build_ends_the_stream_with_the_failure_after_its_output() {
 /// A prune is a plan unless it is told to apply.
 #[tokio::test]
 async fn a_prune_without_apply_says_what_would_be_removed() {
-    let api = fixture(vec![])
+    let api = fixture()
         .api
         .reading(Arc::new(Rooted))
         .running_containers(Arc::new(Told::default()));
@@ -235,7 +235,7 @@ async fn a_prune_without_apply_says_what_would_be_removed() {
 /// A daemon wired with no container work refuses, never answers for nothing.
 #[tokio::test]
 async fn a_daemon_with_no_container_work_fails_the_call() {
-    let api = fixture(vec![]).api.reading(Arc::new(Rooted));
+    let api = fixture().api.reading(Arc::new(Rooted));
     let failed = api
         .check_container(v1::CheckContainerRequest {
             project: "users/me".to_string(),

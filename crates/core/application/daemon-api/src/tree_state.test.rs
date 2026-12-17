@@ -70,7 +70,7 @@ mod answers {
     /// A daemon that observes no library says it serves no tree state (unimplemented), not that something broke; one that does, asked for no tree, says the request is invalid.
     #[tokio::test]
     async fn a_tree_state_that_cannot_be_asked_is_unimplemented_or_invalid() {
-        let f = fixture(vec!["calm-quiet-heron"]);
+        let f = fixture();
         let none = f
             .api
             .get_tree_state(v1::GetTreeStateRequest {

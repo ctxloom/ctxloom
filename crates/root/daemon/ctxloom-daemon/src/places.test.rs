@@ -13,10 +13,6 @@ impl crate::board_liveness::RunRecord for Unproven {
     fn run_open(&self, _: &str, _: &str) -> Option<bool> {
         None
     }
-
-    fn unsettled(&self, _: &str) -> Vec<String> {
-        Vec::new()
-    }
 }
 
 /// A run record in which every session has no run open.
@@ -25,10 +21,6 @@ struct Idle;
 impl crate::board_liveness::RunRecord for Idle {
     fn run_open(&self, _: &str, _: &str) -> Option<bool> {
         Some(false)
-    }
-
-    fn unsettled(&self, _: &str) -> Vec<String> {
-        Vec::new()
     }
 }
 

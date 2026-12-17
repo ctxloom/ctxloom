@@ -110,59 +110,32 @@ impl Harness<'_> {
         ctxloom_store_sqlite::SqliteStores::new(self.fs(), self.home().to_path_buf())
     }
 
-    /// The project `project` (the cwd's for none) and its harp, named first
-    /// as a run names it (slice 2 M1): by the commands that name it, sent
-    /// through the edge of a core over the store (the daemon's own
-    /// composition, as the daemon names a project), the core then let go,
-    /// closed, so the file holds the commands with no log beside it.
-    pub(crate) async fn named(
-        &self,
-        project: Option<&str>,
-    ) -> Result<(Project, String), TestError> {
-        self.named_by(project, None).await
-    }
-
-    /// The cwd's project named `harp`, a name other than its id: a project
-    /// split from its id, as one registered before a project was named by its
-    /// own id is, for the tests of the move that joins them.
-    #[cfg(test)]
-    pub(crate) async fn named_apart(&self, harp: &str) -> Result<(Project, String), TestError> {
-        self.named_by(None, Some(harp)).await
-    }
-
+    /// The project `project` (the cwd's for none) and its harp (its id, ruling K4), recorded
+    /// first as a run records it: by the command that registers it, sent through the edge of a
+    /// core over the store (the daemon's own composition), the core then let go, closed, so
+    /// the file holds the commands with no log beside it.
     #[expect(
         clippy::disallowed_methods,
         reason = "the daemon crate's test-support seed plants before any daemon serves: it opens the store as the daemon's composition does"
     )]
-    async fn named_by(
+    pub(crate) async fn named(
         &self,
         project: Option<&str>,
-        apart: Option<&str>,
     ) -> Result<(Project, String), TestError> {
         let project = self.identity().for_write(project).map_err(seed_error_of)?;
         let stores = ctxloom_store_sqlite::Stores::new(self.fs(), self.home());
         let store = stores.open_for(&project.id).await.map_err(seed_error)?;
         let core = crate::InProcessCore::start(store).await;
         let mut dispatch = crate::EdgeDispatch { edge: core.edge() };
-        let named = match apart {
-            Some(harp) => {
-                sessions_application::name_with(&mut dispatch, &project, &[harp.to_string()]).await
-            }
-            None => {
-                sessions_application::name_through(
-                    &mut dispatch,
-                    &project,
-                    &crate::fresh_project_harps(),
-                )
-                .await
-            }
-        }
-        .map_err(|e| seed_error(coded_diagnostic::Diagnostic::code(&e)));
+        let registered = sessions_application::register_rootless(&mut dispatch, &project)
+            .await
+            .map_err(|e| seed_error(coded_diagnostic::Diagnostic::code(&e)));
         drop(dispatch);
         let closed = core.close().await.map_err(seed_error);
-        let named = named?;
+        registered?;
         closed?;
-        Ok((project, named.harp))
+        let harp = project.id.clone();
+        Ok((project, harp))
     }
 }
 

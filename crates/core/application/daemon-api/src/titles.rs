@@ -86,8 +86,8 @@ impl<E: Edge + 'static> Api<E> {
         TitleHost::Host {
             request: Box::new(HostRequest {
                 project: Some(HostProject {
+                    harp: row.project_id.clone(),
                     id: row.project_id,
-                    harp: row.harp,
                     root: row.root,
                 }),
                 cwd: owed.project_dir.clone(),

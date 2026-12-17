@@ -28,7 +28,7 @@ async fn next_of(stream: &mut crate::TopStream) -> Option<v1::TopEvent> {
 }
 
 async fn opened(harps: &[&str]) -> Fixture {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     for harp in harps {
         f.mint(harp).await;
@@ -47,7 +47,7 @@ fn request() -> v1::WatchTopRequest {
 /// The top view leaves an internal one-shot out unless asked for, or scoped to.
 #[tokio::test]
 async fn the_top_view_leaves_out_the_oneshots_unless_asked_or_scoped_to() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-swift-owl").await;
     f.mint_as("title-copper-moth", sessions::Origin::Internal)
@@ -437,7 +437,7 @@ async fn a_log_asked_for_a_session_nobody_has_is_refused_and_not_waited_for() {
 /// loadout, or another agent's, is left out; no filter keeps them all.
 #[tokio::test]
 async fn a_filter_on_an_agent_keeps_only_sessions_whose_loadout_names_it() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     for harp in ["amber-swift-owl", "brisk-copper-moth", "calm-plain-wren"] {
         f.mint(harp).await;
@@ -759,7 +759,7 @@ async fn mint_elsewhere(f: &Fixture, project_harp: &str, project_id: &str, harp:
 /// An owner filter naming a session of another project is refused in the project that lacks it, and accepted in that project and under every project.
 #[tokio::test]
 async fn an_owner_filter_naming_a_session_of_another_project_is_refused_there_only() {
-    let f = crate::server::tests::fixture(vec!["calm-quiet-heron", "far-heron"]);
+    let f = crate::server::tests::fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.api
         .resolve_project(v1::ResolveProjectRequest {
@@ -794,7 +794,7 @@ async fn an_owner_filter_naming_a_session_of_another_project_is_refused_there_on
 /// An owner filter keeps the sessions that owner owns and no others.
 #[tokio::test]
 async fn an_owner_filter_keeps_the_sessions_that_owner_has_and_no_others() {
-    let f = crate::server::tests::fixture(vec!["calm-quiet-heron"]);
+    let f = crate::server::tests::fixture();
     let (api, _index) = crate::approvals::tests::asking(&f, 300, vec!["tidy-wren"]).await;
     f.catch_up().await;
     let mut stream = api
@@ -814,7 +814,7 @@ async fn an_owner_filter_keeps_the_sessions_that_owner_has_and_no_others() {
 /// The snapshot carries the approval asks waiting under the sessions in view.
 #[tokio::test]
 async fn the_snapshot_carries_the_asks_waiting_under_the_sessions_in_view() {
-    let f = crate::server::tests::fixture(vec!["calm-quiet-heron"]);
+    let f = crate::server::tests::fixture();
     let (api, index) = crate::approvals::tests::asking(&f, 300, vec!["tidy-wren"]).await;
     f.catch_up().await;
     api.create_approval(crate::approvals::tests::create("toolu_1"))
@@ -834,7 +834,7 @@ async fn the_snapshot_carries_the_asks_waiting_under_the_sessions_in_view() {
 /// filters hide is still carried, and told when it is made.
 #[tokio::test]
 async fn a_filter_hiding_the_asking_session_does_not_hide_its_ask() {
-    let f = crate::server::tests::fixture(vec!["calm-quiet-heron"]);
+    let f = crate::server::tests::fixture();
     let (api, index) = crate::approvals::tests::asking(&f, 300, vec!["tidy-wren"]).await;
     f.catch_up().await;
     api.create_approval(crate::approvals::tests::create("toolu_1"))
@@ -858,7 +858,7 @@ async fn a_filter_hiding_the_asking_session_does_not_hide_its_ask() {
 /// A new ask made after the snapshot wakes the watch with an approval-asked event.
 #[tokio::test]
 async fn an_ask_made_after_the_snapshot_wakes_the_watch() {
-    let f = crate::server::tests::fixture(vec!["calm-quiet-heron"]);
+    let f = crate::server::tests::fixture();
     let (api, index) = crate::approvals::tests::asking(&f, 300, vec!["tidy-wren"]).await;
     f.catch_up().await;
     let mut stream = api.watch_top(request()).await.unwrap();
@@ -880,7 +880,7 @@ async fn an_ask_made_after_the_snapshot_wakes_the_watch() {
 /// A session destroyed after it left the view is told as removed for destruction, and the watch of every session stays open for the next.
 #[tokio::test]
 async fn a_session_destroyed_after_leaving_the_view_does_not_end_a_watch_of_every_session() {
-    let f = crate::server::tests::fixture_folding(vec!["calm-quiet-heron"]);
+    let f = crate::server::tests::fixture_folding();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-swift-owl").await;
     f.catch_up().await;
@@ -937,7 +937,7 @@ async fn asked_watch() -> (
     crate::TopStream,
     v1::Approval,
 ) {
-    let f = crate::server::tests::fixture(vec!["calm-quiet-heron"]);
+    let f = crate::server::tests::fixture();
     let (api, index) =
         crate::approvals::tests::asking(&f, 300, vec!["aaa-wren", "zzz-otter"]).await;
     f.catch_up().await;
@@ -992,7 +992,7 @@ async fn an_ask_already_told_is_not_told_again_when_another_is_made() {
 /// A session destroyed while in view is told as removed, and the watch stays open while others remain.
 #[tokio::test]
 async fn a_session_destroyed_while_in_view_does_not_end_a_watch_with_others_left() {
-    let f = crate::server::tests::fixture_folding(vec!["calm-quiet-heron"]);
+    let f = crate::server::tests::fixture_folding();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-swift-owl").await;
     f.mint("brisk-fox").await;
@@ -1034,7 +1034,7 @@ async fn a_session_destroyed_while_in_view_does_not_end_a_watch_with_others_left
 /// A subtree scope holds the whole chain of a session's descendants at any depth, and not unrelated sessions.
 #[tokio::test]
 async fn a_subtree_scope_holds_the_whole_chain_of_descendants() {
-    let f = crate::server::tests::fixture(vec!["calm-quiet-heron"]);
+    let f = crate::server::tests::fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     // A chain four deep, minted newest first so a single pass cannot find it.
     let mut previous = String::new();
@@ -1100,7 +1100,7 @@ async fn mint_owned(f: &Fixture, harp: &str, owner: &str) {
 #[tokio::test]
 async fn the_top_view_says_titling_is_off_where_the_config_names_no_titling_agent() {
     let failure_in = |layer: &'static str| async move {
-        let f = fixture(vec!["calm-quiet-heron"]);
+        let f = fixture();
         f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
         f.mint("amber-swift-owl").await;
         f.prompt("amber-swift-owl").await;

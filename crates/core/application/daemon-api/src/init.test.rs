@@ -419,13 +419,8 @@ async fn named_by(
     known: Option<&'static str>,
     completing: bool,
 ) -> (String, ProjectState) {
-    use crate::server::tests::{fixture, named_apart, observing, resolve, Gits, COMMIT, ROOT};
-    // A known project was named before one project, one id: apart from its
-    // id, so keeping its name is told from naming it anew.
-    let mut f = match known {
-        Some(id) => named_apart(id, "calm-quiet-heron").await,
-        None => fixture(vec!["calm-quiet-heron", "far-heron"]),
-    };
+    use crate::server::tests::{fixture, observing, resolve, Gits, COMMIT, ROOT};
+    let mut f = fixture();
     if let Some(id) = known {
         let request = v1::ResolveProjectRequest {
             project_id: id.to_string(),
@@ -434,7 +429,7 @@ async fn named_by(
         f.api.resolve_project(request).await.unwrap();
     }
     let gits = std::sync::Arc::new(Gits::default());
-    let api = std::mem::replace(&mut f.api, fixture(vec![]).api);
+    let api = std::mem::replace(&mut f.api, fixture().api);
     let api = api
         .reading(std::sync::Arc::new(Marked(marked)))
         .observing(observing(&f.world, &gits));
@@ -492,7 +487,10 @@ async fn test_init_with_no_marker_mints_a_new_project_id() {
 async fn test_init_keeps_the_id_its_marker_records_when_the_registry_knows_it() {
     let (id, state) = named_for(Some("calm-otter"), Some("calm-otter")).await;
     assert_eq!(id, "calm-otter");
-    assert_eq!(state.harp, "calm-quiet-heron", "the project keeps its name");
+    assert_eq!(
+        state.project_id, "calm-otter",
+        "the project is the one registered"
+    );
 }
 
 /// Init at a root whose marker names an id the registry does not know registers that id.
@@ -508,5 +506,8 @@ async fn test_init_registers_the_id_its_marker_records_when_the_registry_does_no
 async fn test_completing_a_half_made_ctxloom_keeps_the_id_its_marker_records() {
     let (id, state) = named_by(Some("calm-otter"), Some("calm-otter"), true).await;
     assert_eq!(id, "calm-otter");
-    assert_eq!(state.harp, "calm-quiet-heron", "the project keeps its name");
+    assert_eq!(
+        state.project_id, "calm-otter",
+        "the project is the one registered"
+    );
 }

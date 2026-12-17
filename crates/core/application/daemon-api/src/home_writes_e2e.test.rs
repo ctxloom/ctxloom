@@ -183,14 +183,14 @@ async fn replace_is_owned(footprint: runs::Footprint) -> bool {
 /// With nothing narrowed, a distill run's runner may replace its target on the home library.
 #[tokio::test]
 async fn an_enabled_entry_lets_the_runner_replace_its_target() {
-    let api = fixture(vec!["calm-quiet-heron"]).api;
+    let api = fixture().api;
     assert!(replace_is_owned(footprint_enqueued(&api).await).await);
 }
 
 /// A narrowing recorded through the RPC leaves the entry out of a run enqueued after it, and the gate refuses the runner's replace on the home library.
 #[tokio::test]
 async fn a_narrowed_entry_is_refused_to_a_run_enqueued_after() {
-    let api = fixture(vec!["calm-quiet-heron"]).api;
+    let api = fixture().api;
     api.update_home_write(v1::UpdateHomeWriteRequest {
         entry: "distill-target".to_string(),
         disabled: true,

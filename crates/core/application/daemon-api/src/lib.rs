@@ -138,7 +138,7 @@ pub use runner_attach::{
     Pending, RunOwed, StreamMissing, WriteEmpty,
 };
 pub use server::{
-    About, Answer, Api, BrokerLinks, Calls, DaemonLog, Glance, Harps, Hosting, Observing, Parts,
+    About, Answer, Api, BrokerLinks, Calls, DaemonLog, Glance, Hosting, Observing, Parts,
     SessionStates,
 };
 /// The one joiner and placer of a log's words, for the screen and `session

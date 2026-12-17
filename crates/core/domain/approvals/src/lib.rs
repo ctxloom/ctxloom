@@ -3,8 +3,8 @@
 //! stays here is the ask's NAME, `ask-<adjective>-<noun>` (D9, Q7), unique
 //! among the asks of its project by a claim stream of its own in
 //! `approval-names` ([`name_root`]), the rejections an answer is told with
-//! ([`ApprovalsRejection`]), and the proto package whose option types the
-//! runs' asks carry.
+//! ([`ApprovalsRejection`]). The ask's option types are `ctxloom.approvals.v1`'s, which the runs'
+//! asks carry; this crate holds the name claim's package, `ctxloom.approvals.names.v1`.
 //!
 //! - [`ApprovalNameAggregate`]: an ask's name claimed for it.
 
@@ -12,7 +12,10 @@
 // names), so its payload enums' variants differ in size.
 #[allow(dead_code, clippy::too_many_lines, clippy::large_enum_variant)]
 mod domain {
-    include!(concat!(env!("OUT_DIR"), "/ctxloom.approvals.v1.domain.rs"));
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/ctxloom.approvals.names.v1.domain.rs"
+    ));
 }
 include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
 /// The status a refusal message of a type URL declares: the wire crate's table, the one source.

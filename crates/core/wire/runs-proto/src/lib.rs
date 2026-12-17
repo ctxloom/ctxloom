@@ -5,6 +5,11 @@
 /// The generated package, nested as its proto package is.
 pub mod ctxloom {
     pub mod runs {
+        pub mod distill {
+            pub mod v1 {
+                include!(concat!(env!("OUT_DIR"), "/ctxloom.runs.distill.v1.rs"));
+            }
+        }
         pub mod v1 {
             include!(concat!(env!("OUT_DIR"), "/ctxloom.runs.v1.rs"));
             // The shared value types this package's messages carry. The runs
@@ -32,6 +37,7 @@ pub mod ctxloom {
 }
 
 /// `ctxloom.runs.v1`.
+pub use ctxloom::runs::distill;
 pub use ctxloom::runs::v1;
 
 // The refusals' declared statuses, generated from the protos.

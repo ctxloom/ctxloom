@@ -26,12 +26,23 @@
 pub mod domain {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.sessions.v1.domain.rs"));
 }
+/// The name-claim aggregate's own package (`ctxloom.sessions.names.v1`): its layer, apart from
+/// the session's.
+#[allow(dead_code)]
+pub mod name_claims {
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/ctxloom.sessions.names.v1.domain.rs"
+    ));
+}
 include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
 /// The status a refusal message of a type URL declares: the wire crate's table, the one source.
 pub use sessions_proto::refusal_status_of;
 // The generated adapters route every command and apply every event in one function each, which
-// grows a line per event and command: allowed here and nowhere else in the crate.
-#[allow(clippy::too_many_lines)]
+// grows a line per event and command, and sit in a module per proto package (the session's and the
+// name claim's), which nests them one level deeper: allowed here and nowhere else in the crate,
+// as the runs domain's are.
+#[allow(clippy::too_many_lines, clippy::excessive_nesting)]
 mod generated_adapters {
     include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
 }
@@ -68,7 +79,6 @@ mod rejection;
 mod removal;
 mod retry;
 mod state;
-mod upcast;
 mod wake;
 
 use angzarr_embedded::Timestamp;
@@ -80,6 +90,8 @@ pub use daemon::{
 };
 pub use deliveries::{degraded, engine_deliveries, takes, told_by_the_daemon};
 pub use domain::*;
+// The name-claim layer's own handler context (`Bug`, `Context`, ...) is not re-exported: it would
+// collide with the session layer's. A caller names it at `name_claims`.
 pub use harp::{validate, validate_session_name, RESERVED_PREFIX, RESERVED_REASON};
 pub use ids::{parse_id, request_id, IdInvalid};
 pub use launch::{
@@ -87,6 +99,11 @@ pub use launch::{
 };
 pub use lifeline::{CAUSE_ORPHANED, DRAINED, REHOSTED, REHOST_BUDGET, RESTARTED};
 pub use name::{project_id_root, root_of, ProjectName, SessionName, NAMESPACE};
+pub use name_claims::{
+    ClaimName, ClaimNameEmits, Claimed, NameClaim, NameClaimCommand, NameClaimEvent,
+    NameClaimOutput, NameClaimRoot, NamesTaken, NoClaim, NotHolder, ReleaseName, ReleaseNameEmits,
+    ReleaseNameRefuses, Released,
+};
 pub use names::NameClaimAggregate;
 pub use outbox::outbox_said_key;
 pub use refusal::NotOurs;
@@ -100,9 +117,6 @@ pub use retry::{
 };
 pub use shared::{Delivery, LoadedFile, Loadout, SessionRef};
 pub use state::{Child, NameClaimState, SessionState, NAMES_DOMAIN, SESSION_DOMAIN};
-#[cfg(any(test, feature = "test-support"))]
-pub use upcast::recorded_inform;
-pub use upcast::{session_upcaster, INFORM_RECAST_NOTE};
 pub use wake::wakeable;
 
 /// Fold a mint: every value the session holds from then on.

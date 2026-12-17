@@ -533,8 +533,8 @@ message TreeObserved {
   reserved 8;
   reserved "in_motion";
   // Was `repeated FileContent contents = 9` (D-ids-only: the stream holds
-  // no bytes; an old event that carries the field reads as the current one,
-  // see `library_upcaster`).
+  // no bytes; an event that carries the field reads as the current one,
+  // the field's bytes unknown).
   reserved 9;
   reserved "contents";
 }

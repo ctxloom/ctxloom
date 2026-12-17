@@ -15,7 +15,7 @@ mod refusal_status;
 const PROTOS: &[&str] = &[
     "ctxloom/type/v1/type.proto",
     "ctxloom/sessions/v1/sessions.proto",
-    "ctxloom/sessions/v1/names.proto",
+    "ctxloom/sessions/names/v1/names.proto",
     "ctxloom/sessions/v1/removal.proto",
     "ctxloom/sessions/v1/capture.proto",
     "ctxloom/sessions/v1/outbox.proto",
@@ -23,11 +23,15 @@ const PROTOS: &[&str] = &[
 ];
 const WIRE: &[(&str, &str)] = &[
     ("ctxloom.sessions.v1", "::sessions_proto::v1"),
+    ("ctxloom.sessions.names.v1", "::sessions_proto::names::v1"),
     ("ctxloom.type.v1", "::sessions_proto::ctxloom::r#type::v1"),
 ];
 /// The shared value types' domain layer is this crate's own copy (`shared`), which the
 /// package's messages name.
-const DOMAIN: &[(&str, &str)] = &[("ctxloom.type.v1", "crate::shared")];
+const DOMAIN: &[(&str, &str)] = &[
+    ("ctxloom.type.v1", "crate::shared"),
+    ("ctxloom.sessions.names.v1", "crate::name_claims"),
+];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Every proto of the tree, not only the ones named below: a message a
@@ -40,8 +44,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     angzarr_build::register_with(PROTOS, &includes, &[], DOMAIN)?;
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR")?);
     let set = std::fs::read(out.join("angzarr.descriptors"))?;
-    let refusals =
-        refusal_status::refusals(&set, &["ctxloom.sessions.v1"], "crate::domain", "", false)?;
+    let refusals = refusal_status::refusals(
+        &set,
+        &[
+            ("ctxloom.sessions.v1", "crate::domain"),
+            ("ctxloom.sessions.names.v1", "crate::name_claims"),
+        ],
+        "",
+        false,
+    )?;
     std::fs::write(out.join("refusals.rs"), refusals)?;
     Ok(())
 }

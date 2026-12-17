@@ -52,7 +52,7 @@ pub use carry::{Carried, Rewrite, RewriteRefused, Stamp};
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{CarryError, ExportError, StoreOpenError, EN_US};
-pub use export::{Exported, EXPORT_FILE_NAME};
+pub use export::{holds_type, Exported, EXPORT_FILE_NAME};
 pub use generation::{judge, Generation};
 pub use sqlite_store_opener::OpenError;
 pub use sqlite_store_opener::EN_US as OPENER_EN_US;

@@ -315,49 +315,57 @@ fn files(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
     }
 }
 
+/// The version of a `vN` directory name; none for another name.
+fn version_dir(name: &str) -> Option<u32> {
+    name.strip_prefix('v')?.parse().ok()
+}
+
+/// The families under `dir` (the package `prefix`'s directory) and the newest `vN` each holds:
+/// a directory holding `vN` directories is a family named by its path (`ctxloom.sessions.names`),
+/// and one that holds more directories besides is the family of its `vN`s and the parent of
+/// the others. Packages are versioned as deep in their name as they go, so a family may sit
+/// below another's directory.
+fn families_under(dir: &Path, prefix: &str, found: &mut Vec<(String, u32)>) {
+    let mut newest = None;
+    for child in files::children(dir) {
+        let name = child.file_name().unwrap().to_string_lossy().into_owned();
+        if !files::is_dir(&child) {
+            continue;
+        }
+        match version_dir(&name) {
+            Some(version) => newest = newest.max(Some(version)),
+            None => families_under(&child, &format!("{prefix}.{name}"), found),
+        }
+    }
+    if let Some(newest) = newest {
+        found.push((prefix.to_string(), newest));
+    }
+}
+
 /// The daemon's `accepts` is a table in `daemon-api-contract`, floor and
 /// current of each family: it must name every family under `proto/ctxloom/`
 /// and the newest `vN` each holds as its current, so a new package cannot be
 /// added without the table (and so `offer` and `accepts`) following.
 ///
+/// A family is a directory path (`ctxloom/sessions/names` is `ctxloom.sessions.names`), the
+/// versions its `vN` children: the package of `ctxloom/sessions/names/v1` is
+/// `ctxloom.sessions.names.v1`.
+///
 /// `NOT_FAMILIES` are the packages that are imported and never offered: their
 /// directories hold value types alone, with no service, so no peer negotiates
 /// them (`ctxloom.type`, owner ruling 2026-12-09); likewise `ctxloom.options` (ctxloom's own
-/// proto options), `ctxloom.policies` (the policy wiring's messages) and `ctxloom.readmodels`
-/// (the read models' projector markers, compiled for their descriptors).
+/// proto options), `ctxloom.policies` (the policy wiring's messages), `ctxloom.readmodels`
+/// (the read models' projector markers, compiled for their descriptors) and `ctxloom.daemon.*`
+/// (the daemon's on-disk file formats, read and written by processes of one account, never
+/// sent over the API).
 #[test]
 fn test_the_accepted_families_are_the_proto_directories_with_their_newest_version() {
-    const NOT_FAMILIES: [&str; 4] = ["type", "options", "policies", "readmodels"];
+    const NOT_FAMILIES: [&str; 5] = ["type", "options", "policies", "readmodels", "daemon"];
     let proto = super::repo_root().join("proto/ctxloom");
     let mut on_disk = Vec::new();
     // `ctxloom/v1`, `ctxloom/v2`: the daemon API's own packages, version
     // directories at the root; the newest is the family's current.
-    let api: Vec<u32> = files::children(&proto)
-        .iter()
-        .filter_map(|child| {
-            let name = child.file_name().unwrap().to_string_lossy().into_owned();
-            name.strip_prefix('v')
-                .map(|version| version.parse::<u32>().unwrap())
-        })
-        .collect();
-    if let Some(newest) = api.into_iter().max() {
-        on_disk.push(("ctxloom".to_string(), newest));
-    }
-    for family in files::children(&proto) {
-        let name = family.file_name().unwrap().to_string_lossy().into_owned();
-        if name.starts_with('v') || NOT_FAMILIES.contains(&name.as_str()) {
-            continue;
-        }
-        let newest = files::children(&family)
-            .iter()
-            .map(|version| {
-                let version = version.file_name().unwrap().to_string_lossy().into_owned();
-                version.strip_prefix('v').unwrap().parse::<u32>().unwrap()
-            })
-            .max()
-            .unwrap();
-        on_disk.push((format!("ctxloom.{name}"), newest));
-    }
+    families_under_root(&proto, &NOT_FAMILIES, &mut on_disk);
     on_disk.sort();
     let mut accepted: Vec<(String, u32)> = daemon_api_contract::accepts()
         .into_iter()
@@ -370,6 +378,23 @@ fn test_the_accepted_families_are_the_proto_directories_with_their_newest_versio
         proto.display()
     );
     assert_eq!(accepted, on_disk);
+}
+
+/// [`families_under`] for `proto/ctxloom` itself, the daemon API's `vN` directories at its root
+/// and the families of its other directories, but the `skipped` ones.
+fn families_under_root(proto: &Path, skipped: &[&str], found: &mut Vec<(String, u32)>) {
+    let mut api = None;
+    for child in files::children(proto) {
+        let name = child.file_name().unwrap().to_string_lossy().into_owned();
+        match version_dir(&name) {
+            Some(version) => api = api.max(Some(version)),
+            None if skipped.contains(&name.as_str()) => {}
+            None => families_under(&child, &format!("ctxloom.{name}"), found),
+        }
+    }
+    if let Some(newest) = api {
+        found.push(("ctxloom".to_string(), newest));
+    }
 }
 
 /// Exclusions, stated: `target/` and `.git/` (build output and VCS state)

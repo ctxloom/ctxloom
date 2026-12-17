@@ -14,7 +14,10 @@ fn test_type_url_names_each_message_by_full_name() {
         v1::BindEngineSession::type_url(),
         "/ctxloom.sessions.v1.BindEngineSession"
     );
-    assert_eq!(v1::Claimed::type_url(), "/ctxloom.sessions.v1.Claimed");
+    assert_eq!(
+        crate::names::v1::Claimed::type_url(),
+        "/ctxloom.sessions.names.v1.Claimed"
+    );
 }
 
 /// The generated shared delivery, failure-class and session-reference types match the shared `type` proto's definitions.

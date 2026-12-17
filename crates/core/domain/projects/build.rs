@@ -10,8 +10,16 @@
 #[path = "../../wire/daemon-proto/refusal_status_build.rs"]
 mod refusal_status;
 
-const PROTOS: &[&str] = &["ctxloom/projects/v1/projects.proto"];
-const WIRE: &[(&str, &str)] = &[("ctxloom.projects.v1", "::projects_proto::v1")];
+const PROTOS: &[&str] = &[
+    "ctxloom/projects/v1/projects.proto",
+    "ctxloom/projects/names/v1/names.proto",
+];
+const WIRE: &[(&str, &str)] = &[
+    ("ctxloom.projects.v1", "::projects_proto::v1"),
+    ("ctxloom.projects.names.v1", "::projects_proto::names::v1"),
+];
+/// The project-name claim's layer is included at its own path, apart from the project's.
+const DOMAIN: &[(&str, &str)] = &[("ctxloom.projects.names.v1", "crate::project_names")];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Every proto of the tree, not only the ones named below: a message a
@@ -19,13 +27,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=../../../../proto/ctxloom");
     let includes =
         angzarr_build::Includes::vendored(&["../../../../proto"], "../../../../proto/third_party");
-    angzarr_build::markup_domain(PROTOS, &includes, WIRE)?;
-    angzarr_build::adapters(PROTOS, &includes, &[])?;
-    angzarr_build::register(PROTOS, &includes, &[])?;
+    angzarr_build::markup_domain_with(PROTOS, &includes, WIRE, DOMAIN)?;
+    angzarr_build::adapters_with(PROTOS, &includes, &[], DOMAIN)?;
+    angzarr_build::register_with(PROTOS, &includes, &[], DOMAIN)?;
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR")?);
     let set = std::fs::read(out.join("angzarr.descriptors"))?;
-    let refusals =
-        refusal_status::refusals(&set, &["ctxloom.projects.v1"], "crate::domain", "", false)?;
+    let refusals = refusal_status::refusals(
+        &set,
+        &[
+            ("ctxloom.projects.v1", "crate::domain"),
+            ("ctxloom.projects.names.v1", "crate::project_names"),
+        ],
+        "",
+        false,
+    )?;
     std::fs::write(out.join("refusals.rs"), refusals)?;
     Ok(())
 }

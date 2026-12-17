@@ -43,9 +43,12 @@ struct Family {
     current: u32,
 }
 
-/// Every family under `proto/ctxloom/`: the daemon API and the domains'.
-/// `floor == current` until a family has a second package.
-const FAMILIES: [Family; 11] = [
+/// Every family of packages under `proto/ctxloom/` that a peer sends: the daemon API and the
+/// domains' inputs, each aggregate that has a package of its own (`ctxloom.sessions.names`) a
+/// family of its own, versioned apart. The value-type, option, policy and read-model packages are
+/// imported and never offered (`ctxloom.type`, `ctxloom.options`, `ctxloom.policies`,
+/// `ctxloom.readmodels`), nor are the daemon's on-disk file formats (`ctxloom.daemon.*`). `floor == current` until a family has a second package.
+const FAMILIES: [Family; 15] = [
     Family {
         name: "ctxloom",
         floor: 1,
@@ -53,6 +56,11 @@ const FAMILIES: [Family; 11] = [
     },
     Family {
         name: "ctxloom.approvals",
+        floor: 1,
+        current: 1,
+    },
+    Family {
+        name: "ctxloom.approvals.names",
         floor: 1,
         current: 1,
     },
@@ -67,6 +75,11 @@ const FAMILIES: [Family; 11] = [
         current: 1,
     },
     Family {
+        name: "ctxloom.projects.names",
+        floor: 1,
+        current: 1,
+    },
+    Family {
         name: RUNNER_FAMILY,
         floor: 1,
         current: 1,
@@ -77,7 +90,17 @@ const FAMILIES: [Family; 11] = [
         current: 1,
     },
     Family {
+        name: "ctxloom.runs.distill",
+        floor: 1,
+        current: 1,
+    },
+    Family {
         name: "ctxloom.sessions",
+        floor: 1,
+        current: 1,
+    },
+    Family {
+        name: "ctxloom.sessions.names",
         floor: 1,
         current: 1,
     },

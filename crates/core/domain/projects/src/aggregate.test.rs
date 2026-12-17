@@ -394,7 +394,7 @@ fn the_project_states_round_trip_through_the_wire() {
         harp: HARP.to_string(),
         project_id: PROJECT.to_string(),
     };
-    let wire = projects_proto::v1::ProjectNameState::from(claim.clone());
+    let wire = projects_proto::names::v1::ProjectNameState::from(claim.clone());
     assert_eq!(
         (wire.harp.as_str(), wire.project_id.as_str()),
         (HARP, PROJECT)
@@ -541,9 +541,9 @@ fn a_project_name_restored_from_its_snapshot_is_the_claim_the_fold_made() {
     claim.when(claim_for(PROJECT)).result().unwrap();
     let folded = claim.state();
     assert_eq!(folded.state().project_id, PROJECT);
-    let anchor =
-        crate::domain::ProjectName::snapshot(&folded.0).expect("a held harp offers a snapshot");
+    let anchor = crate::project_names::ProjectName::snapshot(&folded.0)
+        .expect("a held harp offers a snapshot");
     let mut restored = ProjectNameAggregate::default();
-    crate::domain::ProjectName::restore(&mut restored, anchor).unwrap();
+    crate::project_names::ProjectName::restore(&mut restored, anchor).unwrap();
     assert_eq!(restored.state(), folded.state());
 }

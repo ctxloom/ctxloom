@@ -32,9 +32,6 @@ const DOMAIN: &[(&str, &str)] = &[
     ("ctxloom.type.v1", "crate::shared"),
     ("ctxloom.approvals.v1", "crate::approval_types"),
 ];
-/// The approval-name aggregate is the approvals crate's; here its package serves the asks' option
-/// types alone, so its component is never adapted, described or registered.
-const NOT_HERE: &[&str] = &["approval-names"];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Every proto of the tree, not only the ones named below: a message a
@@ -43,12 +40,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let includes =
         angzarr_build::Includes::vendored(&["../../../../proto"], "../../../../proto/third_party");
     angzarr_build::markup_domain_with(PROTOS, &includes, WIRE, DOMAIN)?;
-    angzarr_build::adapters_with(PROTOS, &includes, NOT_HERE, DOMAIN)?;
-    angzarr_build::register_with(PROTOS, &includes, NOT_HERE, DOMAIN)?;
+    angzarr_build::adapters_with(PROTOS, &includes, &[], DOMAIN)?;
+    angzarr_build::register_with(PROTOS, &includes, &[], DOMAIN)?;
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR")?);
     let set = std::fs::read(out.join("angzarr.descriptors"))?;
     let refusals =
-        refusal_status::refusals(&set, &["ctxloom.runs.v1"], "crate::domain", "", false)?;
+        refusal_status::refusals(&set, &[("ctxloom.runs.v1", "crate::domain")], "", false)?;
     std::fs::write(out.join("refusals.rs"), refusals)?;
     Ok(())
 }

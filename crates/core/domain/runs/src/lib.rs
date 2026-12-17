@@ -34,10 +34,8 @@ include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 mod shared {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.type.v1.domain.rs"));
 }
-// The approvals' option and status types a run's asks carry: this crate's own
-// generated copy, of which the asks use the option types alone: the
-// package's aggregate layer is generated with it and never registered here, so
-// its handler imports go unused in this copy.
+// The approvals' option and status types a run's asks carry (`ctxloom.approvals.v1`, a package of
+// types alone): this crate's own generated copy.
 #[allow(
     dead_code,
     unused_imports,

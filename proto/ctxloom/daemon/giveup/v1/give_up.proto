@@ -7,7 +7,7 @@ syntax = "proto3";
 // atomically, holding one `GiveUp` in protobuf's binary encoding behind a
 // tidemark `format`, as the discovery file is. `ctxloom-compose`'s
 // `daemon::giveup` is its codec.
-package ctxloom.v1;
+package ctxloom.daemon.giveup.v1;
 
 // Why the supervisor stopped, for which build, and when.
 message GiveUp {

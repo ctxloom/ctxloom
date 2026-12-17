@@ -1,0 +1,60 @@
+syntax = "proto3";
+
+// An approval ask's NAME, claimed per project (Q7): one stream per name in the
+// `approval-names` domain, rooted on UUIDv5(the project's namespace, the
+// name), so a name is unique among asks because a stream is (as a session's
+// harp is in `session-names`). The ask itself is held by its run
+// (`ctxloom.runs.v1`); its option and status types are
+// `ctxloom.approvals.v1`'s.
+package ctxloom.approvals.names.v1;
+
+import "ctxloom/options/v1/options.proto";
+import "io/angzarr/v1/options.proto";
+
+// An ask's NAME, claimed per project (Q7): one stream per name in the
+// `approval-names` domain, rooted on UUIDv5(the project's namespace, the
+// name), so a name is unique among asks because a stream is (as a session's
+// harp is in `session-names`). No look at session harps: an ask's name
+// begins `ask-`, which no session's may.
+message ApprovalNameState {
+  option (io.angzarr.v1.component) = {
+    component_name: "approval-name"
+    aggregate: {aggregate: "approval-names" state: "ctxloom.approvals.names.v1.ApprovalNameState"}
+  };
+
+  string project_id = 1;
+  string ask_id = 2;
+  // The root of the ask's stream that holds the name (its UUID's text);
+  // empty while free.
+  string approval = 3;
+}
+
+// Take the name for an ask. Claiming it again for the same ask records
+// nothing (a retry); for another ask it is refused.
+message ClaimApprovalName {
+  option (io.angzarr.v1.command) = {
+    component: "ctxloom.approvals.names.v1.ApprovalNameState"
+    emits: ["ctxloom.approvals.names.v1.ApprovalNameClaimed"]
+    refuses: "ctxloom.approvals.names.v1.ApprovalNameTaken"
+  };
+
+  string project_id = 1;
+  string ask_id = 2;
+  string approval = 3;
+}
+
+message ApprovalNameClaimed {
+  option (io.angzarr.v1.event) = {component: "ctxloom.approvals.names.v1.ApprovalNameState"};
+
+  string project_id = 1;
+  string ask_id = 2;
+  string approval = 3;
+}
+
+// Another ask holds the name (`approvals-name-taken`): the daemon mints
+// another.
+message ApprovalNameTaken {
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_ALREADY_EXISTS;
+
+  string ask_id = 1;
+}

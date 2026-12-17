@@ -271,7 +271,7 @@ impl ProjectNameAggregate {
     }
 }
 
-impl crate::domain::ProjectName for ProjectNameAggregate {
+impl crate::project_names::ProjectName for ProjectNameAggregate {
     /// Take the harp for a project; nothing when its holder asks again.
     fn claim_project_name(
         &self,
@@ -311,12 +311,14 @@ impl crate::domain::ProjectName for ProjectNameAggregate {
     /// Snapshots the folded state as its anchor, through the state's wire form:
     /// a state its anchor cannot hold (a required field not yet recorded) offers
     /// none, and the stream is replayed whole.
-    fn snapshot(&self) -> Option<crate::domain::ProjectNameState> {
-        <crate::domain::ProjectNameState as DomainMessage>::from_wire(self.claim.clone().into())
-            .ok()
+    fn snapshot(&self) -> Option<crate::project_names::ProjectNameState> {
+        <crate::project_names::ProjectNameState as DomainMessage>::from_wire(
+            self.claim.clone().into(),
+        )
+        .ok()
     }
 
-    fn restore(&mut self, anchor: crate::domain::ProjectNameState) -> Result<(), Report> {
+    fn restore(&mut self, anchor: crate::project_names::ProjectNameState) -> Result<(), Report> {
         self.claim =
             ProjectNameState::try_from(anchor.to_wire()).map_err(|error| Report::of(&error))?;
         Ok(())

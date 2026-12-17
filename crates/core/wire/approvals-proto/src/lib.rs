@@ -5,6 +5,11 @@
 /// The generated package, nested as its proto package is.
 pub mod ctxloom {
     pub mod approvals {
+        pub mod names {
+            pub mod v1 {
+                include!(concat!(env!("OUT_DIR"), "/ctxloom.approvals.names.v1.rs"));
+            }
+        }
         pub mod v1 {
             include!(concat!(env!("OUT_DIR"), "/ctxloom.approvals.v1.rs"));
         }
@@ -12,6 +17,7 @@ pub mod ctxloom {
 }
 
 /// `ctxloom.approvals.v1`.
+pub use ctxloom::approvals::names;
 pub use ctxloom::approvals::v1;
 
 // The refusals' declared statuses, generated from the protos.

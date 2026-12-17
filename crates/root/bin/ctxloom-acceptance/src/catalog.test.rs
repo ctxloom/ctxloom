@@ -271,7 +271,7 @@ fn test_the_binary_reports_the_diagnostics_of_every_crate_composed_in() {
     // "angzarr-ports" is the store's own error the opener carries
     // (`OpenError::Store`), sampled with the opener's. "angzarr-store-transfer"
     // is the store carry's transfer (the export and the import of a store's
-    // rows) and "store-carry" the carry's own, both sampled with the carry's. "ctxloom" is the binary's own (an
+    // rows), sampled with the store adapter's. "ctxloom" is the binary's own (an
     // unusable version stamp).
     let composed = [
         "angzarr-ports",
@@ -334,7 +334,6 @@ fn test_the_binary_reports_the_diagnostics_of_every_crate_composed_in() {
         "setup-cli",
         "sqlite-store-opener",
         "station-cli",
-        "store-carry",
         "surface-ports",
         "tasks-ports",
         "worktree-git",

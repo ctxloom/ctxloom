@@ -45,7 +45,6 @@ mod name;
 mod refusal;
 mod rejection;
 mod state;
-mod upcast;
 
 pub use aggregate::{LibraryAggregate, FOREIGN_OUTSIDE_WRITER, FOREIGN_WRITERS, TREE_UNREADABLE};
 pub use announce::{announced, Announcement};
@@ -59,9 +58,6 @@ pub use refusal::NotOurs;
 pub use rejection::diagnostic_samples;
 pub use rejection::{LibraryTreeRejection, EN_US};
 pub use state::{cause_of, Library, Resource, Slot, KEEP_DAYS, LIBRARY_DOMAIN};
-pub use upcast::library_upcaster;
-#[cfg(any(test, feature = "test-support"))]
-pub use upcast::recorded_with_bytes;
 
 #[cfg(test)]
 #[path = "lib.test.rs"]

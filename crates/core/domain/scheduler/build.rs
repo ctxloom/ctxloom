@@ -25,8 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let set = std::fs::read(out.join("angzarr.descriptors"))?;
     let refusals = refusal_status::refusals(
         &set,
-        &["io.angzarr.scheduler.v1"],
-        "crate::domain",
+        &[("io.angzarr.scheduler.v1", "crate::domain")],
         "",
         false,
     )?;

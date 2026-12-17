@@ -17,6 +17,16 @@
 mod domain {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.projects.v1.domain.rs"));
 }
+/// The project-name claim's own package (`ctxloom.projects.names.v1`): its layer, apart from the
+/// project's. Generated: the layer's handler context is imported whole and this claim's handlers
+/// use some of it.
+#[allow(dead_code, unused_imports)]
+mod project_names {
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/ctxloom.projects.names.v1.domain.rs"
+    ));
+}
 include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
 /// The status a refusal message of a type URL declares: the wire crate's table, the one source.
 pub use projects_proto::refusal_status_of;
@@ -37,6 +47,12 @@ mod state;
 
 pub use aggregate::{fold_project, ProjectAggregate, ProjectNameAggregate};
 pub use domain::*;
+// The name-claim layer's own handler context (`Bug`, `Context`, ...) is not re-exported: it would
+// collide with the project layer's.
+pub use project_names::{
+    ClaimProjectName, ClaimProjectNameEmits, ProjectName, ProjectNameClaimed, ProjectNameCommand,
+    ProjectNameEvent, ProjectNameOutput, ProjectNameRoot, ProjectNameTaken,
+};
 pub use refusal::NotOurs;
 #[cfg(any(test, feature = "test-support"))]
 pub use rejection::diagnostic_samples;

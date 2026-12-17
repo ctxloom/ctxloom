@@ -3,8 +3,7 @@
 //! fresh store of this build's, and the old store is kept beside it, never deleted.
 //!
 //! The adapter judges a store ([`crate::judge`]) and does the file work; what the rewrite does to
-//! a record is the caller's, handed in as a [`Rewrite`] (the daemon composes `store-carry`'s,
-//! which this driven adapter may not depend on).
+//! a record is the caller's, handed in as a [`Rewrite`].
 
 use std::io::{BufRead as _, BufReader, BufWriter, Write as _};
 use std::path::{Path, PathBuf};

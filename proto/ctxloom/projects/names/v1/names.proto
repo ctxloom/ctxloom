@@ -1,0 +1,52 @@
+syntax = "proto3";
+
+// The project-name claim (T14): one claim stream per harp text, its root the
+// UUIDv5 of the harp in the user's project-names namespace, so a project harp
+// is unique for the user because a stream is. A project takes a harp first
+// (`ClaimProjectName`); `ctxloom.projects.v1.NameProject` then names it.
+package ctxloom.projects.names.v1;
+
+import "ctxloom/options/v1/options.proto";
+import "io/angzarr/v1/options.proto";
+
+message ProjectNameState {
+  option (io.angzarr.v1.component) = {
+    component_name: "project-name"
+    aggregate: {aggregate: "project-names" state: "ctxloom.projects.names.v1.ProjectNameState"}
+  };
+
+  string harp = 1;
+  // The project that holds the harp; empty while it is free.
+  string project_id = 2;
+}
+
+// Take the harp for `project_id`. Refused `sessions-project-name-taken`
+// while another project holds it; the holder asking again records nothing.
+message ClaimProjectName {
+  option (io.angzarr.v1.command) = {
+    component: "ctxloom.projects.names.v1.ProjectNameState"
+    emits: ["ctxloom.projects.names.v1.ProjectNameClaimed"]
+    refuses: "ctxloom.projects.names.v1.ProjectNameTaken"
+  };
+
+  string harp = 1;
+  string project_id = 2;
+}
+
+message ProjectNameClaimed {
+  option (io.angzarr.v1.event) = {component: "ctxloom.projects.names.v1.ProjectNameState"};
+
+  string harp = 1;
+  string project_id = 2;
+}
+
+// region refusals
+
+// A claim on a project harp another project holds.
+message ProjectNameTaken {
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_ALREADY_EXISTS;
+
+  string harp = 1;
+}
+
+// endregion refusals

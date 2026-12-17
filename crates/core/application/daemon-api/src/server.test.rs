@@ -59,8 +59,6 @@ impl World {
         projects::register_project(&mut registry, projects::ProjectAggregate::default).expect(once);
         projects::register_project_name(&mut registry, projects::ProjectNameAggregate::default)
             .expect(once);
-        sessions::register_name_claim(&mut registry, sessions::NameClaimAggregate::default)
-            .expect(once);
         runs::register_run(&mut registry, runs::RunAggregate::default).expect(once);
         distill_runs::register_distill_run(
             &mut registry,

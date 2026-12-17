@@ -6,9 +6,8 @@
 //! Its transcript is what its hooks would deliver, a capture fact on its
 //! stream (owner ruling 87a: no transcript file).
 //!
-//! It mints WITHOUT the session-name claim: the claim is the owner's design
-//! (D5 Q1) and its tests await review. When it lands, the real mint (S6)
-//! takes the claim first and this seed goes through it.
+//! A name is kept unique by its stream (its root is the name's), so a name
+//! seeded twice is refused by the second mint.
 
 use std::path::Path;
 use std::time::{Duration, SystemTime};
@@ -17,8 +16,7 @@ use angzarr_embedded::angzarr_ports::{Changes, FeedCursors};
 use angzarr_embedded::testing::Driven;
 use angzarr_embedded::v1::{CommandBook, Cover, FactOrigin, ReferenceBook, Uuid};
 use angzarr_embedded::{
-    CommandBookExt, Kernel, Outbox, Payload, Processed, ReadStore, ReferenceBookExt, Sampled,
-    Store, Timestamp,
+    CommandBookExt, Kernel, Outbox, Payload, Processed, ReferenceBookExt, Sampled, Store, Timestamp,
 };
 use ctxloom_store_sqlite::SqliteStores;
 use file_system::{Open, Perms};
@@ -27,8 +25,8 @@ use ports::{Clock, CommandIds, Project, ProjectIdentity};
 use run_ports::Book;
 use session_ports::ProjectStores;
 use sessions::{
-    BindEngineSession, ClaimName, MintSession, NameClaimCommand, Origin, SessionAggregate,
-    SessionCommand, SetKept, NAMES_DOMAIN, SESSION_DOMAIN,
+    BindEngineSession, MintSession, Origin, SessionAggregate, SessionCommand, SetKept,
+    SESSION_DOMAIN,
 };
 use system::System;
 
@@ -469,8 +467,6 @@ impl Harness<'_> {
             )
         };
         let started = before(seed.started_ago);
-        // The name first, as the real mint takes it (plan 3.1).
-        claim_name(store, &project.id, seed, &name, started).await?;
         let mint = seed_mint(seed, &project.id, (&cwd, &output_dir), started);
         run(started, mint.into()).await?;
         if let Some((native_id, transcript_path)) = &seed.native {
@@ -757,40 +753,6 @@ fn first_prompt(cover: &Cover, session: &str, harp: &str) -> Result<ReferenceBoo
 /// A report from a port, as a seed error.
 fn seed_error_of(report: coded_diagnostic::Report) -> TestError {
     seed_error(coded_diagnostic::Diagnostic::code(&report))
-}
-
-/// Claim the session's name, first, as the real mint does.
-async fn claim_name<
-    S: Store + ReadStore + Processed + Outbox + Changes + FeedCursors + Send + Sync,
->(
-    store: &S,
-    project_id: &str,
-    seed: &Seed,
-    name: &sessions::SessionName,
-    started: Timestamp,
-) -> Result<(), TestError> {
-    let claim = NameClaimCommand::from(ClaimName {
-        project_id: project_id.to_string(),
-        harp: seed.harp.clone(),
-        session: name.uid(),
-    });
-    let claims = sessions_application::registry();
-    let cover = Cover {
-        aggregate: NAMES_DOMAIN.to_string(),
-        root: Some(name.root()),
-        edition: None,
-    };
-    let sampled = Sampled {
-        now: started,
-        command_id: System.command_id(),
-    };
-    write_book(
-        store,
-        &claims,
-        Book::Command(CommandBook::command(cover, claim.to_any())),
-        &sampled,
-    )
-    .await
 }
 
 #[cfg(test)]

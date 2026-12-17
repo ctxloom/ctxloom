@@ -4672,7 +4672,14 @@ async fn two_concurrent_launches_at_the_limit_admit_exactly_one() {
     let world = World::new(Box::new(Plans));
     let mut world = world;
     world.mint(OWNER, "boss", None).await;
-    let launch = |child: &str| {
+    // Each child's launch is recorded before its owner admits it, so the
+    // mint the admission sets off succeeds and releases no slot: the owner's
+    // own stream alone is the arbiter.
+    for (child, harp) in [(CHILD, "kid"), (CHILD_TWO, "kid-two")] {
+        let launched = world.inputs.launch(child, harp);
+        world.record_launch(child, launched).await;
+    }
+    let launch = |child: &str, harp: &str| {
         let book = CommandBook::command_of(
             session_cover(OWNER),
             &sessions::SessionCommand::from(sessions::LaunchChild {
@@ -4687,13 +4694,13 @@ async fn two_concurrent_launches_at_the_limit_admit_exactly_one() {
                 requester: None,
                 runtime: "host".to_string(),
                 workspace: "none".to_string(),
-                harp: String::new(),
+                harp: harp.to_string(),
                 output_dir: "/work/out/kid".to_string(),
             }),
         );
         world.edge.handle(book)
     };
-    let (first, second) = tokio::join!(launch(CHILD), launch(CHILD_TWO));
+    let (first, second) = tokio::join!(launch(CHILD, "kid"), launch(CHILD_TWO, "kid-two"));
     assert_eq!(
         [first.is_ok(), second.is_ok()]
             .iter()

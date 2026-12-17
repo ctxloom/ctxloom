@@ -3,7 +3,7 @@
 
 use exit_code::{Exit, ExitClass};
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use angzarr_embedded::testing::MemoryStore;
@@ -31,21 +31,13 @@ use crate::{Core, Parts, Place, Planner, RunError, Runs};
 
 /// The edge the use cases see, over the test edge, with two ways to be
 /// unfaithful that a test turns on: a run stream shown without its end, and a
-/// claim of a name answered as the release of a name nobody holds (a refusal
-/// that is not the name being taken).
+/// session's mint refused.
 #[derive(Default)]
 struct Seen {
     edge: Arc<TestEdge>,
     hide_end: AtomicBool,
-    claims_refused: AtomicBool,
-    /// The next claim of a name finds another session's claim of it made in
-    /// between choosing the name and claiming it.
-    claim_raced: AtomicBool,
-    /// A session's mint refused (its harp sent as one no session may have),
-    /// after its name was claimed.
+    /// A session's mint refused (its harp sent as one no session may have).
     mint_refused: AtomicBool,
-    /// The claims of a name that were made.
-    claims: AtomicUsize,
     /// Every command and fact handled, in the order they happened (ruling
     /// 73f's order).
     timeline: Timeline,
@@ -128,13 +120,6 @@ impl Edge for Seen {
     }
 
     async fn handle(&self, book: CommandBook) -> Result<Answered, Failure<Rejected>> {
-        let names = book
-            .cover
-            .as_ref()
-            .is_some_and(|c| c.aggregate == sessions::NAMES_DOMAIN);
-        if names {
-            self.claims.fetch_add(1, Ordering::SeqCst);
-        }
         let what = sent(&book);
         if let Some(command) = book.page.as_ref() {
             use angzarr_embedded::Payload;
@@ -163,38 +148,6 @@ impl Edge for Seen {
                         .await;
                 }
             }
-        }
-        if names && self.claim_raced.swap(false, Ordering::SeqCst) {
-            use angzarr_embedded::Payload;
-            if let Some(command) = book.page.as_ref() {
-                if let Some(Ok(sessions::NameClaimCommand::ClaimName(mut mine))) = command
-                    .payload
-                    .as_ref()
-                    .map(sessions::NameClaimCommand::from_any)
-                {
-                    mine.session = "5f0c7a52-4444-5444-8444-000000000004".to_string();
-                    let theirs = sessions::NameClaimCommand::from(mine);
-                    self.edge
-                        .handle(CommandBook::command_of(
-                            book.cover.clone().unwrap_or_default(),
-                            &theirs,
-                        ))
-                        .await
-                        .unwrap();
-                }
-            }
-        }
-        if names && self.claims_refused.load(Ordering::SeqCst) {
-            let release = sessions::NameClaimCommand::from(sessions::ReleaseName {
-                session: "none".to_string(),
-            });
-            return self
-                .edge
-                .handle(CommandBook::command_of(
-                    book.cover.unwrap_or_default(),
-                    &release,
-                ))
-                .await;
         }
         self.held(&what).await;
         let answered = self.edge.handle(book).await;
@@ -957,9 +910,16 @@ async fn a_fatal_startup_finding_refuses_the_run_before_any_session() {
         RunError::Plan(plan) if matches!(**plan, PlanError::StartupAborted { .. })
     ));
     assert!(rig.runner.seen.lock().unwrap().is_empty());
-    // Rulings 73e, 73f: the enqueue judged it, and refused it before a name was
-    // claimed or a session minted.
-    assert_eq!(edge_timeline(&rig), ["EnqueueRun refused"]);
+    // The session is minted first (it owes its first incarnation); the enqueue
+    // judged the run and refused it, and the incarnation the mint owed is ended.
+    assert_eq!(
+        edge_timeline(&rig),
+        [
+            "MintSession",
+            "EnqueueRun refused",
+            "RecordIncarnationEnded"
+        ]
+    );
 }
 
 /// A one-shot gets exactly one turn: an empty prompt asks nothing.
@@ -1140,81 +1100,13 @@ async fn a_project_that_cannot_be_told_starts_nothing() {
         matches!(&error, RunError::Project(report) if report.code() == "ports-registry-locked")
     );
     assert!(rig.runner.seen.lock().unwrap().is_empty());
-    // The proposal for ruling 73f: the project is told once the run is
-    // enqueued, and a project that cannot be told ends the run it enqueued, so
-    // no run is left owed a runner; no name was claimed and nothing served.
-    assert_eq!(
-        edge_timeline(&rig),
-        ["EnqueueRun", "RecordLeaseTaken", "RecordLaunchFailed"]
-    );
+    // The project is told before anything is written: a project that cannot
+    // be told leaves no session, no run and nothing owed.
+    assert!(edge_timeline(&rig).is_empty(), "{:?}", edge_timeline(&rig));
 }
 
-/// The mint is the first thing that can fail, and the name is claimed first: a
-/// name another session holds is not taken, and another is tried.
-#[tokio::test]
-async fn a_name_already_claimed_is_passed_over_for_the_next() {
-    let mut rig = rig(Script::answering());
-    // Another session already holds the first name.
-    claim(
-        &rig.edge,
-        "amber-swift-owl",
-        "5f0c7a52-2222-5222-8222-000000000002",
-    )
-    .await;
-    let answer = rig
-        .runs
-        .one_shot(&Flags::default(), &ask())
-        .await
-        .result
-        .unwrap();
-    assert_eq!(answer.harp, "calm-quiet-fox");
-}
-
-/// When every candidate name is already claimed, the run is refused with the names-taken
-/// refusal naming the last name tried, and its enqueued run is ended.
-#[tokio::test]
-async fn names_that_are_all_taken_refuse_the_run_with_the_kernels_refusal() {
-    let mut rig = rig(Script {
-        names: vec!["a-a-a", "b-b-b", "c-c-c"],
-        ..Script::answering()
-    });
-    for (n, harp) in ["a-a-a", "b-b-b", "c-c-c"].iter().enumerate() {
-        claim(
-            &rig.edge,
-            harp,
-            &format!("5f0c7a52-3333-5333-8333-00000000000{n}"),
-        )
-        .await;
-    }
-    let error = rig
-        .runs
-        .one_shot(&Flags::default(), &ask())
-        .await
-        .result
-        .unwrap_err();
-    assert!(
-        matches!(&error, RunError::Session(CoreError::Refused { code, .. }) if code == "sessions-names-taken"),
-        "{error:?}"
-    );
-    assert_eq!(error.exit(), Exit::REFUSED);
-    assert_eq!(names_taken_of(&error), "c-c-c");
-    assert!(rig.runner.seen.lock().unwrap().is_empty());
-    // The run was enqueued before the names were tried, so it is ended; nothing
-    // was served.
-    let timeline = edge_timeline(&rig);
-    assert_eq!(timeline.first().map(String::as_str), Some("EnqueueRun"));
-    assert_eq!(
-        timeline.last().map(String::as_str),
-        Some("RecordLaunchFailed")
-    );
-    assert!(
-        !timeline.iter().any(|t| t == "serve" || t == "certificate"),
-        "{timeline:?}"
-    );
-}
-
-/// The name a names-taken refusal says is taken: its message says `{ $harp }`,
-/// so the refusal must carry it.
+/// The name a session-exists refusal says is taken: its message says
+/// `{ $harp }`, so the refusal must carry it.
 fn names_taken_of(error: &RunError) -> String {
     match error {
         RunError::Session(CoreError::Refused { args, .. }) => {
@@ -1222,29 +1114,6 @@ fn names_taken_of(error: &RunError) -> String {
         }
         other => panic!("{other:?}"),
     }
-}
-
-/// A name chosen free that another run claims first is the claim refused
-/// `NamesTaken`, read by the refusal's type: the run's refusal for names taken,
-/// not an unexplained failure, and no other name is tried.
-#[tokio::test]
-async fn a_claim_lost_to_another_run_is_the_names_taken_refusal() {
-    let mut rig = rig(Script::answering());
-    rig.runs.core.0.claim_raced.store(true, Ordering::SeqCst);
-    let error = rig
-        .runs
-        .one_shot(&Flags::default(), &ask())
-        .await
-        .result
-        .unwrap_err();
-    assert!(
-        matches!(&error, RunError::Session(CoreError::Refused { code, .. }) if code == "sessions-names-taken"),
-        "{error:?}"
-    );
-    assert_eq!(error.exit(), Exit::REFUSED);
-    assert_eq!(names_taken_of(&error), "amber-swift-owl");
-    assert_eq!(rig.runs.core.0.claims.load(Ordering::SeqCst), 1);
-    assert!(rig.runner.seen.lock().unwrap().is_empty());
 }
 
 /// A rate-limited turn surfaces as a turn error with the engine's detail and a failed exit.
@@ -1344,10 +1213,10 @@ async fn an_answer_of_nothing_is_an_error_not_an_empty_success() {
     assert!(matches!(error, RunError::EmptyAnswer));
 }
 
-/// A name claimed for a session whose mint then fails is given back, the mint's refusal is the
-/// run's error, and the enqueued run is ended.
+/// A mint that is refused is the run's error, and nothing is enqueued after it:
+/// the name was chosen on the filesystem and no claim exists to give back.
 #[tokio::test]
-async fn a_name_claimed_for_a_mint_that_fails_is_released() {
+async fn a_refused_mint_is_the_runs_error_and_enqueues_nothing() {
     let mut rig = rig(Script::answering());
     rig.runs.core.0.mint_refused.store(true, Ordering::SeqCst);
     let error = rig
@@ -1360,63 +1229,12 @@ async fn a_name_claimed_for_a_mint_that_fails_is_released() {
         matches!(&error, RunError::Session(CoreError::Refused { code, .. }) if code == "sessions-harp-invalid"),
         "{error:?}"
     );
-    assert_eq!(
-        claim_events(&rig.edge, "amber-swift-owl").await,
-        ["Claimed", "Released"]
-    );
     let timeline = edge_timeline(&rig);
-    assert_eq!(
-        timeline.last().map(String::as_str),
-        Some("RecordLaunchFailed")
+    assert!(
+        !timeline.iter().any(|t| t.starts_with("EnqueueRun")),
+        "the session is minted first: a refused mint enqueues no run: {timeline:?}"
     );
-}
-
-/// The events of `harp`'s claim stream, by their short type names.
-async fn claim_events(edge: &TestEdge, harp: &str) -> Vec<String> {
-    use run_ports::Edge;
-    let cover = angzarr_embedded::v1::Cover {
-        aggregate: sessions::NAMES_DOMAIN.to_string(),
-        root: Some(
-            sessions::SessionName::new(PROJECT_HARP, harp)
-                .unwrap()
-                .root(),
-        ),
-        edition: None,
-    };
-    edge.events(&cover, 0)
-        .await
-        .unwrap()
-        .iter()
-        .filter_map(|page| match &page.body {
-            Some(event_page::Body::Event(any)) => {
-                any.type_url.rsplit('.').next().map(str::to_string)
-            }
-            _ => None,
-        })
-        .collect()
-}
-
-/// Claim `harp` for `session` in the names domain, as another run has.
-async fn claim(edge: &TestEdge, harp: &str, session: &str) {
-    use angzarr_embedded::CommandBookExt;
-    use run_ports::Edge;
-    let claim = sessions::NameClaimCommand::from(sessions::ClaimName {
-        project_id: "calm-otter".to_string(),
-        harp: harp.to_string(),
-        session: session.to_string(),
-    });
-    let cover = angzarr_embedded::v1::Cover {
-        aggregate: sessions::NAMES_DOMAIN.to_string(),
-        root: Some(
-            sessions::SessionName::new(PROJECT_HARP, harp)
-                .unwrap()
-                .root(),
-        ),
-        edition: None,
-    };
-    edge.handle(angzarr_embedded::v1::CommandBook::command_of(cover, &claim))
-        .await
-        .unwrap();
+    assert!(rig.runner.seen.lock().unwrap().is_empty());
 }
 
 /// The human's session: the same plan and the same launch, her terminal given to
@@ -1463,31 +1281,6 @@ async fn an_interactive_run_that_cannot_start_its_engine_says_so() {
     let mut rig = rig(script);
     let done = rig.runs.interactive(&Flags::default(), &ask()).await;
     assert!(matches!(done.result, Err(RunError::NotStarted { .. })));
-}
-
-/// A refusal of the claim that is not the name being taken is the run's error
-/// at once: another name would be refused the same way.
-#[tokio::test]
-async fn a_claim_refused_for_another_reason_is_not_tried_again_with_another_name() {
-    let mut rig = rig(Script::answering());
-    rig.runs.core.0.claims_refused.store(true, Ordering::SeqCst);
-    let error = rig
-        .runs
-        .one_shot(&Flags::default(), &ask())
-        .await
-        .result
-        .unwrap_err();
-    assert!(
-        matches!(&error, RunError::Session(CoreError::Refused { code, .. }) if code == "sessions-no-claim"),
-        "{error:?}"
-    );
-    assert_eq!(rig.runs.core.0.claims.load(Ordering::SeqCst), 1);
-    assert!(rig.runner.seen.lock().unwrap().is_empty());
-    assert_eq!(
-        edge_timeline(&rig),
-        ["EnqueueRun", "RecordLeaseTaken", "RecordLaunchFailed"],
-        "the enqueued run is ended"
-    );
 }
 
 /// A launch that left no end to the run in its stream is an error naming the
@@ -1562,7 +1355,6 @@ async fn a_one_shot_with_no_env_credential_is_refused_before_anything_is_made() 
     );
     assert_eq!(error.code(), "runs-no-credential");
     assert_eq!(error.exit(), Exit::REFUSED);
-    assert_eq!(rig.runs.core.0.claims.load(Ordering::SeqCst), 0);
     assert!(rig.runner.seen.lock().unwrap().is_empty());
 }
 
@@ -1620,7 +1412,6 @@ async fn a_one_shot_on_a_file_only_source_is_refused_before_its_session() {
     );
     assert_eq!(error.code(), "runs-file-only-credential");
     assert_eq!(error.exit(), Exit::REFUSED);
-    assert_eq!(rig.runs.core.0.claims.load(Ordering::SeqCst), 0);
     assert!(rig.runner.seen.lock().unwrap().is_empty());
 }
 
@@ -2052,7 +1843,6 @@ async fn a_failure_after_the_mint_ends_the_run_its_session_was_made_for() {
                 .unwrap()
         };
         assert!(matches!(error, RunError::Lock(_)), "{error:?}");
-        assert_eq!(rig.runs.core.0.claims.load(Ordering::SeqCst), 1);
         assert!(rig.runner.seen.lock().unwrap().is_empty());
         assert!(rig.runner.seen_terminal.lock().unwrap().is_empty());
         after_its_session_the_run_ended(&rig);
@@ -2381,13 +2171,13 @@ async fn a_permit_spelling_for_the_path_the_run_builds_or_for_home_changes_nothi
 
 // ---- every pre-launch check, decided by the run's enqueue (owner rulings 73, 73a-f) ----
 
-/// A run that failed after its session was made: the enqueued run is ended
-/// (a `RecordLaunchFailed`), and nothing is written into its directory (ruling
-/// 87a: the run's end is its stream's).
+/// A run that failed after its session was made: the session was minted first,
+/// the enqueued run is ended (a `RecordLaunchFailed`), and nothing is written
+/// into its directory (ruling 87a: the run's end is its stream's).
 fn after_its_session_the_run_ended(rig: &Rig) {
     let timeline = edge_timeline(rig);
     let at = |what: &str| timeline.iter().position(|t| t == what);
-    assert!(at("EnqueueRun") < at("MintSession"), "{timeline:?}");
+    assert!(at("MintSession") < at("EnqueueRun"), "{timeline:?}");
     assert!(at("RecordLaunchFailed").is_some(), "{timeline:?}");
     let names = rig.records.names("amber-swift-owl");
     assert!(names.iter().all(|n| n.starts_with("home/")), "{names:?}");
@@ -2545,12 +2335,11 @@ async fn the_findings_the_prompt_and_the_engine_fail_together() {
     assert_eq!(error.exit(), Exit::FATAL_FINDINGS);
 }
 
-/// The proposal for ruling 73f's residue: the enqueue is sent before a name is
-/// claimed or a session minted, so a REFUSED run leaves nothing: no name, no
-/// session in the store or on disk, no run event (a refusal journals nothing),
-/// The user sees the refusal and nothing else.
+/// A run refused by its enqueue's pre-launch checks has its session minted first (the
+/// mint owes the first incarnation), no run event (a refusal journals nothing) and nothing
+/// on disk; the incarnation the mint owed is ended, so nothing stays owed.
 #[tokio::test]
-async fn a_refused_run_claims_no_name_and_mints_no_session() {
+async fn a_refused_run_ends_the_incarnation_its_mint_owed() {
     for interactive in [false, true] {
         let mut script = needing_a_token();
         script.prompt = "";
@@ -2575,19 +2364,22 @@ async fn a_refused_run_claims_no_name_and_mints_no_session() {
         assert!(failed);
         assert_eq!(
             edge_timeline(&rig),
-            ["EnqueueRun refused"],
+            [
+                "MintSession",
+                "EnqueueRun refused",
+                "RecordIncarnationEnded"
+            ],
             "interactive {interactive}"
         );
-        assert_eq!(rig.runs.core.0.claims.load(Ordering::SeqCst), 0);
         assert!(rig.records.names("amber-swift-owl").is_empty());
     }
 }
 
-/// Ruling 73f's order for a run that starts: enqueued (its checks judged),
-/// then named and minted; no certificate is minted and no listener served
-/// (slice 4 U7).
+/// The order for a run that starts: named on the filesystem and minted first (the mint owes
+/// its first incarnation), then enqueued (its checks judged); no certificate is minted and no
+/// listener served (slice 4 U7).
 #[tokio::test]
-async fn a_run_is_enqueued_then_named_and_minted() {
+async fn a_run_is_minted_then_enqueued() {
     for interactive in [false, true] {
         let mut script = Script::answering();
         if interactive {
@@ -2611,7 +2403,12 @@ async fn a_run_is_enqueued_then_named_and_minted() {
         let first: Vec<&str> = timeline.iter().take(4).map(String::as_str).collect();
         assert_eq!(
             first,
-            ["EnqueueRun", "RecordLeaseTaken", "ClaimName", "MintSession"],
+            [
+                "MintSession",
+                "EnqueueRun",
+                "RecordLeaseTaken",
+                "RecordLoadout"
+            ],
             "interactive {interactive}"
         );
     }
@@ -2781,10 +2578,10 @@ async fn a_refused_run_takes_no_lock_and_a_failed_one_lets_its_lock_go() {
     assert_eq!(held, released, "every lock taken was let go");
 }
 
-/// A name whose session directory already exists on disk is passed over for the next name
-/// without being claimed.
+/// A name whose session directory already exists on disk is passed over for the next name:
+/// the filesystem decides, and only the name used is minted.
 #[tokio::test]
-async fn a_name_whose_directory_exists_is_passed_over_unclaimed() {
+async fn a_name_whose_directory_exists_is_passed_over() {
     let mut rig = rig(Script::answering());
     let mut records = rig.records.clone();
     run_ports::SessionRecords::write(&mut records, "amber-swift-owl", "home/settings.json", b"{}")
@@ -2798,17 +2595,15 @@ async fn a_name_whose_directory_exists_is_passed_over_unclaimed() {
     assert_eq!(answer.harp, "calm-quiet-fox");
     let timeline = edge_timeline(&rig);
     assert_eq!(
-        timeline
-            .iter()
-            .filter(|t| t.starts_with("ClaimName"))
-            .count(),
+        timeline.iter().filter(|t| *t == "MintSession").count(),
         1,
-        "only the name used was claimed: {timeline:?}"
+        "only the name used was minted: {timeline:?}"
     );
 }
 
-/// When every candidate name already has a session directory, the run is refused as names-
-/// taken, no session is minted and the enqueued run is ended.
+/// When every candidate name already has a session directory, the run is refused
+/// session-exists naming the last name tried, before anything is written: no session is
+/// minted and no run enqueued.
 #[tokio::test]
 async fn names_whose_directories_all_exist_refuse_the_run_as_taken() {
     let mut rig = rig(Script {
@@ -2826,19 +2621,14 @@ async fn names_whose_directories_all_exist_refuse_the_run_as_taken() {
         .result
         .unwrap_err();
     assert!(
-        matches!(&error, RunError::Session(CoreError::Refused { code, .. }) if code == "sessions-names-taken"),
+        matches!(&error, RunError::Session(CoreError::Refused { code, .. }) if code == "sessions-session-exists"),
         "{error:?}"
     );
+    assert_eq!(names_taken_of(&error), "c-c-c");
     let timeline = edge_timeline(&rig);
     assert!(
-        !timeline
-            .iter()
-            .any(|t| t.starts_with("ClaimName") || t == "MintSession"),
-        "{timeline:?}"
-    );
-    assert_eq!(
-        timeline.last().map(String::as_str),
-        Some("RecordLaunchFailed")
+        timeline.is_empty(),
+        "no free name fails before anything is written: {timeline:?}"
     );
 }
 
@@ -2906,16 +2696,20 @@ async fn a_run_that_fails_after_its_mint_closes_its_incarnation() {
     );
 }
 
-/// A refused run mints nothing, so its session has no stream and no incarnation to close.
+/// A refused run's session is minted first, so its stream holds the mint and the end of the
+/// incarnation the mint owed, as a failed launch.
 #[tokio::test]
-async fn a_refused_run_has_no_incarnation_to_close() {
+async fn a_refused_run_closes_the_incarnation_its_mint_owed() {
     let mut rig = rig(Script {
         prompt: "",
         ..Script::answering()
     });
     let _ = rig.runs.one_shot(&Flags::default(), &ask()).await;
     let session = enqueued_session(&rig);
-    assert!(session_events(&rig.edge, &session).await.is_empty());
+    assert_eq!(
+        incarnations_ended(&rig, &session).await,
+        [(1, "launch-failed".to_string())]
+    );
 }
 
 /// Ruling 85: a run whose engine's command never started closes its
@@ -3078,23 +2872,18 @@ async fn a_resume_of_a_name_no_session_holds_is_refused_and_launches_nothing() {
     assert!(rig.runner.seen.lock().unwrap().is_empty());
 }
 
-/// A destroyed session's name stays claimed (ruling 94c); its stream is gone.
+/// A destroyed session's stream is gone, and no claim of its name outlives it:
+/// the name's stream holds nothing, so there is no session to resume.
 #[tokio::test]
 async fn a_resume_of_a_destroyed_session_is_refused() {
     let mut rig = rig(Script::answering());
-    claim(
-        &rig.edge,
-        "gone-grey-heron",
-        "5f0c7a52-4444-5444-8444-000000000001",
-    )
-    .await;
     let error = rig
         .runs
         .one_shot(&Flags::default(), &resume("gone-grey-heron"))
         .await
         .result
         .unwrap_err();
-    assert_eq!(refused_code(&error), "sessions-session-destroyed");
+    assert_eq!(refused_code(&error), "sessions-session-unknown");
     assert!(rig.runner.seen.lock().unwrap().is_empty());
 }
 
@@ -3764,7 +3553,7 @@ const HOLDER: &str = "daemon:7";
 
 /// P5: the process that enqueues a run takes its lease at once, so it is the
 /// run's holder (and launches it); the lease is the first fact after the
-/// enqueue, never a lock file.
+/// enqueue (which follows the session's mint), never a lock file.
 #[tokio::test]
 async fn the_process_that_enqueues_a_run_takes_its_lease() {
     for interactive in [false, true] {
@@ -3786,6 +3575,7 @@ async fn the_process_that_enqueues_a_run_takes_its_lease() {
         assert_eq!(
             timeline
                 .iter()
+                .skip(1)
                 .take(2)
                 .map(String::as_str)
                 .collect::<Vec<_>>(),
@@ -3995,7 +3785,6 @@ async fn an_internal_session_claims_no_project_name_and_is_named_under_its_purpo
             .unwrap()
             .uid()
     );
-    assert_eq!(titler.runs.core.0.claims.load(Ordering::SeqCst), 0);
     let mut distiller = rig(Script::answering());
     let answer = distiller
         .runs
@@ -4012,7 +3801,6 @@ async fn an_internal_session_claims_no_project_name_and_is_named_under_its_purpo
     let events = session_events(&distiller.edge, &answer.session).await;
     assert!(events.iter().any(|e| matches!(e,
         sessions::SessionEvent::SessionMinted(m) if m.harp.starts_with("distill-"))));
-    assert_eq!(distiller.runs.core.0.claims.load(Ordering::SeqCst), 0);
 }
 
 /// A server's `${env:NAME}` rides the launch as a pass-through of NAME (the engine reads it from its own environment), once, and not where the engine block already sets NAME.

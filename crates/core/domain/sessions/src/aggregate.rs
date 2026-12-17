@@ -164,19 +164,26 @@ impl SessionAggregate {
         let _ = ctx;
         record(title_failed(&self.session, &fact))
     }
-    /// Close the session: terminal (K1); nothing on one already closed.
+    /// Close the session: terminal (K1); nothing on one already closed. A
+    /// close the owner asks of a child not yet minted is recorded as an
+    /// intent, which the mint records as its close.
     fn decide_close_session(
         &self,
         cmd: CloseSession,
         ctx: &Context,
-    ) -> Result<Option<SessionClosed>, Failed<CloseSessionRefuses>> {
+    ) -> Result<CloseSessionEmits<Self>, Failed<CloseSessionRefuses>> {
         let _ = ctx;
-        daemon::closed(&self.session, &cmd).map_err(|rejection| {
+        let closing = daemon::closed(&self.session, &cmd).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
                 [NoSession => NoSession, NotOwner{requester} => NotOwner, SessionKept{harp} => SessionKept]
             )
+        })?;
+        Ok(match closing {
+            Some(daemon::Closing::Closed(closed)) => CloseSessionEmits::from(closed),
+            Some(daemon::Closing::Intended(intended)) => CloseSessionEmits::from(intended),
+            None => CloseSessionEmits::none(),
         })
     }
     /// Send the session a message (D12); a wake to a session with no run
@@ -287,27 +294,32 @@ impl SessionAggregate {
             )
         })
     }
-    /// Mint the child this stream holds the launch and admission of; records
-    /// nothing on a stream that holds neither (a name's claim answered by a
-    /// session that is no child's).
+    /// Mint the child its owner admitted, on the admission's whole evidence
+    /// in `cmd` and the stream's own launch record. A resend records nothing;
+    /// the owner's close of the child before this records the close after the
+    /// mint, with no incarnation owed.
     fn decide_mint_child(
         &self,
         cmd: MintChild,
         ctx: &Context,
     ) -> Result<MintChildEmits<Self>, Failed<MintChildRefuses>> {
-        let _ = (cmd, ctx);
-        let Some(mint) = daemon::child_minted(&self.session) else {
-            return Ok(MintChildEmits::none());
-        };
-        let taken = !self.session.harp.is_empty();
-        let minted = session_minted(&self.session, taken, &mint).map_err(|rejection| {
+        let _ = ctx;
+        let refused = |rejection: SessionRejection| {
             refuse!(
                 SessionRejection,
                 rejection,
-                [SessionExists{harp} => SessionExists, HarpInvalid{harp, reason} => HarpInvalid]
+                [SessionExists{harp} => SessionExists, HarpInvalid{harp, reason} => HarpInvalid, ChildTargetMissing{field} => ChildTargetMissing]
             )
-        })?;
-        Ok(MintChildEmits::from(minted).and(lifeline::first_owed(&mint.runtime)))
+        };
+        let (mint, closed) = match daemon::child_minted(&self.session, &cmd).map_err(refused)? {
+            daemon::Minted::Again => return Ok(MintChildEmits::none()),
+            daemon::Minted::New { mint, closed } => (mint, closed),
+        };
+        let minted = session_minted(&self.session, false, &mint).map_err(refused)?;
+        Ok(match closed {
+            Some(closed) => MintChildEmits::from(minted).and(*closed),
+            None => MintChildEmits::from(minted).and(lifeline::first_owed(&mint.runtime)),
+        })
     }
     /// Resume the session (owner ruling 115): owe its next incarnation.
     fn decide_resume_session(
@@ -379,7 +391,7 @@ impl SessionAggregate {
         &self,
         cmd: EndChild,
         ctx: &Context,
-    ) -> Result<Option<ChildEnded>, Failed<NoSession>> {
+    ) -> Result<Option<ChildReleased>, Failed<NoSession>> {
         let _ = ctx;
         daemon::child_ended(&self.session, &cmd).map_err(|rejection| {
             refuse!(
@@ -394,7 +406,7 @@ impl SessionAggregate {
         &self,
         cmd: ForgetChild,
         ctx: &Context,
-    ) -> Result<Option<ChildForgotten>, Failed<NoSession>> {
+    ) -> Result<Option<ChildReleased>, Failed<NoSession>> {
         let _ = ctx;
         daemon::child_forgotten(&self.session, &cmd).map_err(|rejection| {
             refuse!(
@@ -410,7 +422,7 @@ impl SessionAggregate {
         &self,
         fact: RecordChildLaunchFailed,
         ctx: &Context,
-    ) -> Result<Option<ChildLaunchFailed>, Bug> {
+    ) -> Result<Option<ChildReleased>, Bug> {
         let _ = ctx;
         record(daemon::launch_failed(&self.session, &fact))
     }
@@ -589,25 +601,6 @@ impl SessionAggregate {
             launch: fact.launch,
         }))
     }
-    /// RecordChildAdmission: a FACT (the owner's decision already happened),
-    /// recorded on the child's own stream before its mint, once (the first
-    /// is the owner's); never refused.
-    fn decide_record_child_admission(
-        &self,
-        fact: RecordChildAdmission,
-        ctx: &Context,
-    ) -> Result<RecordChildAdmissionEmits, Bug> {
-        let _ = ctx;
-        if self.session.admission.is_some() {
-            return Ok(RecordChildAdmissionEmits::none());
-        }
-        Ok(RecordChildAdmissionEmits::from(ChildAdmissionRecorded {
-            project_id: fact.project_id,
-            project_dir: fact.project_dir,
-            output_dir: fact.output_dir,
-            depth: fact.depth,
-        }))
-    }
 }
 
 impl crate::domain::Session for SessionAggregate {
@@ -688,7 +681,6 @@ impl crate::domain::Session for SessionAggregate {
         ctx: &Context,
     ) -> Result<CloseSessionEmits<Self>, Failed<CloseSessionRefuses>> {
         self.decide_close_session(cmd.clone(), ctx)
-            .map(|event| event.map_or_else(CloseSessionEmits::none, Into::into))
     }
 
     fn send_message(
@@ -1016,22 +1008,6 @@ impl crate::domain::Session for SessionAggregate {
             .map(|event| event.map_or_else(RecordAgentLaunchEmits::none, Into::into))
     }
 
-    fn record_child_admission(
-        &self,
-        fact: &RecordChildAdmission,
-        ctx: &Context,
-    ) -> Result<RecordChildAdmissionEmits, Bug> {
-        self.decide_record_child_admission(fact.clone(), ctx)
-    }
-
-    fn apply_child_admission_recorded(
-        state: &mut Self,
-        event: &ChildAdmissionRecorded,
-        page: &PageContext<'_>,
-    ) {
-        fold(&mut state.session, event.clone().into(), page);
-    }
-
     fn apply_child_admitted(state: &mut Self, event: &ChildAdmitted, page: &PageContext<'_>) {
         fold(&mut state.session, event.clone().into(), page);
     }
@@ -1040,21 +1016,14 @@ impl crate::domain::Session for SessionAggregate {
         fold(&mut state.session, event.clone().into(), page);
     }
 
-    fn apply_child_launch_failed(
-        state: &mut Self,
-        event: &ChildLaunchFailed,
-        page: &PageContext<'_>,
-    ) {
+    fn apply_child_released(state: &mut Self, event: &ChildReleased, page: &PageContext<'_>) {
         fold(&mut state.session, event.clone().into(), page);
     }
 
-    fn apply_child_ended(state: &mut Self, event: &ChildEnded, page: &PageContext<'_>) {
+    fn apply_close_intended(state: &mut Self, event: &CloseIntended, page: &PageContext<'_>) {
         fold(&mut state.session, event.clone().into(), page);
     }
 
-    fn apply_child_forgotten(state: &mut Self, event: &ChildForgotten, page: &PageContext<'_>) {
-        fold(&mut state.session, event.clone().into(), page);
-    }
     /// Snapshots the folded state as its anchor, through the state's wire form:
     /// a state its anchor cannot hold (a required field not yet recorded) offers
     /// none, and the stream is replayed whole.

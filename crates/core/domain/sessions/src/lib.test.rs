@@ -2,14 +2,13 @@
 //! The rules a stream decides are `aggregate.test.rs`'s, through
 //! angzarr-embedded's kernel.
 
-use crate::{diagnostic_samples, EN_US, NAMES_DOMAIN, SESSION_DOMAIN};
+use crate::{diagnostic_samples, EN_US, SESSION_DOMAIN};
 
 /// The domains are spelled as the markup takes them, literals in the
 /// `#[aggregate]` attributes; the constants are what the rest of ctxloom reads.
 #[test]
 fn the_domain_names_are_the_ones_the_plan_gives() {
     assert_eq!(SESSION_DOMAIN, "sessions");
-    assert_eq!(NAMES_DOMAIN, "session-names");
 }
 
 /// Every code is prefixed with the crate's name and has a message that uses

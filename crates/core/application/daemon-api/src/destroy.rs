@@ -16,8 +16,8 @@
 //! purged, which destroys the stream the record is on, so that step is not
 //! recorded: the stream's tombstone is the record that it is done. A retry of
 //! a removal still open resumes it at the first step not done, never judged
-//! again; one done is answered applied from the store's facts (its name
-//! claimed, its stream closed).
+//! again; one done is answered applied from the store's facts (its stream
+//! closed).
 //!
 //! A removal is reclaim-application's [`reclaim_application::remove`], the
 //! one safe order both verbs share: the session's scratch worktrees
@@ -45,9 +45,7 @@ use reclaim_application::{
 use run_ports::Edge;
 use session_index::{Retained, Retention, SessionRecord, View};
 use session_ports::{FileItem, SessionFiles};
-use sessions::{
-    NameClaimEvent, ProjectName, SessionName, SessionRef, NAMES_DOMAIN, SESSION_DOMAIN,
-};
+use sessions::{ProjectName, SessionName, SessionRef, SESSION_DOMAIN};
 use sessions_application::{
     AppError, Class, FilePlan, PlanItem, Refusal, Removal, RemoveRequest, State,
     DEFAULT_RETENTION_DAYS, REMOVE_VERB,
@@ -221,7 +219,7 @@ impl<E: Edge + 'static> Removing<'_, E> {
     /// closed and its owner told, its stream and each of its runs'
     /// (UUIDv5(session, 1..=n)) purged from the one store through the
     /// kernel, which hands each tombstone to every read model registered on
-    /// the stream (`Purges`); how many events. The name's claim is kept (94c).
+    /// the stream (`Purges`); how many events.
     async fn purge_streams(&self, record: &SessionRecord) -> Result<u64, AppError> {
         let session = uuid::Uuid::parse_str(&record.id)
             .map_err(|e| app_failed(&format!("the session id {}: {e}", record.id)))?;
@@ -876,9 +874,8 @@ impl<E: Edge + 'static> Api<E> {
 
     /// A destroy retried after a restart (its request id's first result
     /// gone with the daemon that applied it), answered from the store's
-    /// facts: the name claimed by its session, and the session's stream
-    /// closed (its last event a purge's tombstone), is a session destroyed;
-    /// anything else names no session.
+    /// facts: a session's stream closed (its last event a purge's tombstone)
+    /// is a session destroyed; anything else names no session.
     async fn destroyed(
         &self,
         text: &str,
@@ -892,28 +889,13 @@ impl<E: Edge + 'static> Api<E> {
         let failed = |e: angzarr_embedded::StoreError| ApiError::Failed {
             detail: e.to_string(),
         };
-        let claims = self
-            .parts
-            .edge
-            .events(&cover(NAMES_DOMAIN), 0)
-            .await
-            .map_err(failed)?;
-        let claimed = claims.iter().any(|page| match &page.body {
-            Some(angzarr_embedded::v1::event_page::Body::Event(event)) => {
-                matches!(
-                    NameClaimEvent::from_any(event),
-                    Ok(NameClaimEvent::Claimed(claim)) if claim.session == name.uid()
-                )
-            }
-            _ => false,
-        });
         let session = self
             .parts
             .edge
             .events(&cover(SESSION_DOMAIN), 0)
             .await
             .map_err(failed)?;
-        match claimed && run_ports::is_closed(&session) {
+        match run_ports::is_closed(&session) {
             true => Ok(v1::DeleteSessionResponse {
                 name: text.to_string(),
                 harp: name.harp().to_string(),

@@ -1,5 +1,4 @@
-//! The session and the name claim, folded from their events, and their wire
-//! forms.
+//! The session, folded from its events, and its wire form.
 
 use angzarr_embedded::{Timestamp, WireError};
 
@@ -7,9 +6,6 @@ use crate::{Origin, Rotation, SessionRef};
 
 /// The sessions domain's name: every session stream's `Cover.domain`.
 pub const SESSION_DOMAIN: &str = "sessions";
-
-/// The name claims' domain: every claim stream's `Cover.domain`.
-pub const NAMES_DOMAIN: &str = "session-names";
 
 /// The session, folded from its events. Derived values (its summary, its
 /// state now) are computed when read, never stored.
@@ -111,8 +107,9 @@ pub struct SessionState {
     pub grant: Option<crate::Grant>,
     /// The launch recorded before its mint, which `MintChild` mints from.
     pub launch: Option<crate::AgentLaunch>,
-    /// The owner's admission, recorded before the mint.
-    pub admission: Option<crate::ChildAdmissionRecorded>,
+    /// The close recorded before the session was minted (`CloseIntended`),
+    /// which the mint records as its `SessionClosed`.
+    pub close_intended: Option<crate::CloseIntended>,
     /// The removal intended and not yet done (`removal.rs`); none when none is.
     pub removal: Option<crate::OpenRemoval>,
 }
@@ -229,9 +226,9 @@ impl From<SessionState> for sessions_proto::state::v1::SessionState {
             driven: value.driven,
             grant: value.grant.map(sessions_proto::v1::Grant::from),
             launch: value.launch.map(sessions_proto::v1::AgentLaunch::from),
-            admission: value
-                .admission
-                .map(sessions_proto::v1::ChildAdmissionRecorded::from),
+            close_intended: value
+                .close_intended
+                .map(sessions_proto::v1::CloseIntended::from),
             removal: value.removal.map(Into::into),
         }
     }
@@ -318,9 +315,9 @@ impl TryFrom<sessions_proto::state::v1::SessionState> for SessionState {
             driven: value.driven,
             grant: value.grant.map(crate::Grant::try_from).transpose()?,
             launch: value.launch.map(crate::AgentLaunch::try_from).transpose()?,
-            admission: value
-                .admission
-                .map(crate::ChildAdmissionRecorded::try_from)
+            close_intended: value
+                .close_intended
+                .map(crate::CloseIntended::try_from)
                 .transpose()?,
             removal: value
                 .removal
@@ -355,43 +352,6 @@ impl TryFrom<sessions_proto::v1::Child> for Child {
         Ok(Child {
             session: value.session.map(SessionRef::try_from).transpose()?,
             root: value.root,
-        })
-    }
-}
-
-/// A name's claim, folded from its events: held by a session, or free.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct NameClaimState {
-    pub project_id: String,
-    pub harp: String,
-    /// The stable id of the holder; empty while the name is free.
-    pub session: String,
-    /// Whether the stream has history.
-    pub claimed: bool,
-}
-
-impl From<NameClaimState> for sessions_proto::names::state::v1::NameClaimState {
-    fn from(value: NameClaimState) -> Self {
-        sessions_proto::names::state::v1::NameClaimState {
-            project_id: value.project_id,
-            harp: value.harp,
-            session: value.session,
-            claimed: value.claimed,
-        }
-    }
-}
-
-impl TryFrom<sessions_proto::names::state::v1::NameClaimState> for NameClaimState {
-    type Error = WireError;
-
-    fn try_from(
-        value: sessions_proto::names::state::v1::NameClaimState,
-    ) -> Result<Self, WireError> {
-        Ok(NameClaimState {
-            project_id: value.project_id,
-            harp: value.harp,
-            session: value.session,
-            claimed: value.claimed,
         })
     }
 }

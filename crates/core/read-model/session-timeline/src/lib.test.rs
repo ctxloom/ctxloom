@@ -478,12 +478,11 @@ fn the_other_lifecycle_events_are_typed_with_their_run_and_cause() {
             ),
             (
                 150,
-                Ev::from(SessionEvent::ChildLaunchFailed(
-                    sessions::ChildLaunchFailed {
-                        reason: "no credential".to_string(),
-                        ..Default::default()
-                    },
-                )),
+                Ev::from(SessionEvent::ChildReleased(sessions::ChildReleased {
+                    child: None,
+                    cause: sessions::ReleaseCause::LaunchFailed,
+                    detail: "no credential".to_string(),
+                })),
             ),
         ],
     );

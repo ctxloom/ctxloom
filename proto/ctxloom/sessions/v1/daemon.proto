@@ -47,7 +47,7 @@ message TargetTrust {
 message CloseSession {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.SessionClosed"]
+    emits: ["ctxloom.sessions.v1.SessionClosed", "ctxloom.sessions.v1.CloseIntended"]
     refuses: "ctxloom.sessions.v1.NoSession"
     refuses: "ctxloom.sessions.v1.NotOwner"
     refuses: "ctxloom.sessions.v1.SessionKept"
@@ -229,7 +229,7 @@ message ChildEnvEntry {
 message EndChild {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.ChildEnded"]
+    emits: ["ctxloom.sessions.v1.ChildReleased"]
     refuses: "ctxloom.sessions.v1.NoSession"
   };
 
@@ -242,48 +242,42 @@ message EndChild {
 message ForgetChild {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.ChildForgotten"]
+    emits: ["ctxloom.sessions.v1.ChildReleased"]
     refuses: "ctxloom.sessions.v1.NoSession"
   };
 
   optional ctxloom.type.v1.SessionRef child = 1;
 }
 
-// Mint the child this stream holds the pre-mint launch of (`AgentLaunched`,
-// recorded at its hand-off): the session's harp, engine, owner, title and
-// axes are the launch's, the rest is the owner's admission's. Sent once the
-// child's name is claimed. Keyed
-// `mint:<child uid>`.
+// Mint the child its owner admitted (`ChildAdmitted`): the command carries the
+// admission's whole evidence, and the mint is decided on that and the stream's
+// own state. KEYED BY THE ADMISSION (`mint:<child uid>`), so a resend, even
+// under another command id, finds the same session minted for the same owner
+// and name and records nothing: only a mint that finds another's session
+// there is refused. The close of an unminted child, recorded before this
+// (`CloseIntended`), is recorded as the mint's `SessionClosed`, with no
+// incarnation owed.
 message MintChild {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.SessionMinted", "ctxloom.sessions.v1.IncarnationOwed"]
+    emits: ["ctxloom.sessions.v1.SessionMinted", "ctxloom.sessions.v1.IncarnationOwed", "ctxloom.sessions.v1.SessionClosed"]
     refuses: "ctxloom.sessions.v1.SessionExists"
     refuses: "ctxloom.sessions.v1.HarpInvalid"
     refuses: "ctxloom.sessions.v1.ChildTargetMissing"
   };
 
-  // What the mint needs beyond the launch is the stream's own recorded
-  // admission (`RecordChildAdmission`): the command carries no evidence.
-  reserved 1 to 4;
-  reserved "project_id", "project_dir", "output_dir", "depth";
-}
-
-// The owner's admission of this child, recorded on the CHILD's stream by the
-// admission policy, so the mint decides on the stream's own state (a policy
-// sees one event, and the name's claim carries none of this). Keyed
-// `admission:<child uid>`: a resend answers DUPLICATE.
-message RecordChildAdmission {
-  option (io.angzarr.v1.fact) = {
-    component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.ChildAdmissionRecorded"]
-  };
-
-  string project_id = 1;
-  string project_dir = 2;
-  string output_dir = 3;
+  string harp = 1;
+  string project_id = 2;
+  string project_dir = 3;
+  string output_dir = 4;
   // The owner's depth plus one.
-  uint32 depth = 4;
+  uint32 depth = 5;
+  optional ctxloom.type.v1.SessionRef owner = 6;
+  string runtime = 7;
+  string workspace = 8;
+  // The child's own stable id: the address a refusal of the mint names to the
+  // owner (`RecordChildLaunchFailed`). The aggregate decides on none of it.
+  string session = 9;
 }
 
 // endregion commands
@@ -295,7 +289,7 @@ message RecordChildAdmission {
 message RecordChildLaunchFailed {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.ChildLaunchFailed"]
+    emits: ["ctxloom.sessions.v1.ChildReleased"]
   };
 
   optional ctxloom.type.v1.SessionRef child = 1;
@@ -365,6 +359,18 @@ message SessionClosed {
   optional google.protobuf.Timestamp idle_since = 8;
   // For an idle close: the period it had sat idle past, in seconds.
   optional uint32 idle_period_seconds = 9;
+}
+
+// A session's owner closed it before it was minted (its mint is still owed):
+// recorded as an intent on the unminted stream, and the mint then records
+// `SessionMinted` and `SessionClosed` with no incarnation. Recorded only for a
+// close that names a requester (the owner's cascade); a user's close of a
+// session that is not there is still `NoSession`.
+message CloseIntended {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
+
+  string cause = 1;
+  optional ctxloom.type.v1.SessionRef requester = 2;
 }
 
 // A closed session was reopened (owner 2026-11-15: an explicit resume
@@ -579,8 +585,7 @@ message AgentLaunched {
 // `AgentLaunched` does.
 message ChildAdmitted {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.AdmissionToChildPolicy"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.ClaimOnAdmissionPolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.MintOnAdmissionPolicy"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -591,41 +596,33 @@ message ChildAdmitted {
   string child_root = 2;
   // The child's depth: the owner's plus one.
   uint32 depth = 3;
-  // What the child's name claim and mint are made from (`LaunchChild`), and
-  // the owner (its own address), so a policy can claim the child's name,
-  // mint it, and tell the owner when either fails.
+  // What the child's mint is made from (`LaunchChild`), and the owner (its
+  // own address), so a policy can mint the child and tell the owner when the
+  // mint is refused.
   string harp = 4;
   string output_dir = 5;
   optional ctxloom.type.v1.SessionRef owner = 6;
+  // The axes the child is admitted on, so its mint carries them.
+  string runtime = 7;
+  string workspace = 8;
 }
 
-message ChildAdmissionRecorded {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-
-  string project_id = 1;
-  string project_dir = 2;
-  string output_dir = 3;
-  uint32 depth = 4;
+// Why an owner stopped holding a child.
+enum ReleaseCause {
+  RELEASE_CAUSE_UNSPECIFIED = 0;
+  // The child ended (its session closed); `detail` is the close's cause.
+  RELEASE_CAUSE_ENDED = 1;
+  // The owner forgot the child, before the child's purge.
+  RELEASE_CAUSE_FORGOTTEN = 2;
+  // The child could not be minted (a real refusal of its mint); `detail` is
+  // the refusal's code, never a credential or a secret (M4).
+  RELEASE_CAUSE_LAUNCH_FAILED = 3;
 }
 
-message ChildLaunchFailed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-
-  optional ctxloom.type.v1.SessionRef child = 1;
-  string reason = 2;
-}
-
-message ChildEnded {
+// The owner stopped holding a child: it ended, it was forgotten, or its
+// launch failed (`cause`). One event for the three, so a reader of the
+// owner's stream folds one thing.
+message ChildReleased {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
@@ -634,18 +631,8 @@ message ChildEnded {
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
   optional ctxloom.type.v1.SessionRef child = 1;
-  string cause = 2;
-}
-
-message ChildForgotten {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-
-  optional ctxloom.type.v1.SessionRef child = 1;
+  ReleaseCause cause = 2;
+  string detail = 3;
 }
 
 // A run refused the turn a pending message was queued as. The message

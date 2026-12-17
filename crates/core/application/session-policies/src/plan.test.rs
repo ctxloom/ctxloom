@@ -458,9 +458,10 @@ fn a_closed_child_its_owner_released_is_not_ended_again() {
     world.child.push(closed());
     world
         .owner
-        .push(SessionEvent::ChildEnded(sessions::ChildEnded {
+        .push(SessionEvent::ChildReleased(sessions::ChildReleased {
             child: Some(at(CHILD)),
-            cause: "done".to_string(),
+            cause: sessions::ReleaseCause::Ended,
+            detail: "done".to_string(),
         }));
     assert!(world.plan().is_empty());
 }

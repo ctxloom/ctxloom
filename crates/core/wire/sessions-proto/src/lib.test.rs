@@ -15,8 +15,8 @@ fn test_type_url_names_each_message_by_full_name() {
         "/ctxloom.sessions.v1.BindEngineSession"
     );
     assert_eq!(
-        crate::names::v1::Claimed::type_url(),
-        "/ctxloom.sessions.names.v1.Claimed"
+        v1::ChildReleased::type_url(),
+        "/ctxloom.sessions.v1.ChildReleased"
     );
 }
 

@@ -60,8 +60,6 @@ impl TestEdge {
         let mut registry = Registry::new();
         let once = "each aggregate registers once";
         sessions::register_session(&mut registry, sessions::SessionAggregate::default).expect(once);
-        sessions::register_name_claim(&mut registry, sessions::NameClaimAggregate::default)
-            .expect(once);
         runs::register_run(&mut registry, runs::RunAggregate::default).expect(once);
         // A project's harp, which a session's resource name is built on.
         projects::register_project(&mut registry, projects::ProjectAggregate::default).expect(once);

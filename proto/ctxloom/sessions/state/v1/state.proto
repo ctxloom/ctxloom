@@ -143,9 +143,11 @@ message SessionState {
   // The launch recorded on its own stream before its mint (`AgentLaunched`),
   // which `MintChild` mints from; absent: none was recorded.
   optional ctxloom.sessions.v1.AgentLaunch launch = 53;
-  // The owner's admission of this child, recorded on its own stream
-  // (`ChildAdmissionRecorded`), which `MintChild` mints with; absent: none.
-  optional ctxloom.sessions.v1.ChildAdmissionRecorded admission = 54;
+  reserved 54;
+  reserved "admission";
+  // The close recorded before the session was minted (`CloseIntended`), which
+  // the mint records as its `SessionClosed`; absent: none.
+  optional ctxloom.sessions.v1.CloseIntended close_intended = 59;
   // The removal intended and not yet done (`removal.proto`); none when none
   // is. Additive.
   optional ctxloom.sessions.v1.OpenRemoval removal = 55;

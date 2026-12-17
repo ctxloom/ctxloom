@@ -76,11 +76,13 @@ fn what_cannot_be_run_is_refused_and_what_went_wrong_in_a_run_failed() {
     });
     assert_eq!(unknown.exit(), Exit::REFUSED);
     let refused = RunError::Session(CoreError::Refused {
-        code: "sessions-names-taken".to_string(),
+        code: "sessions-session-exists".to_string(),
         args: Default::default(),
     });
     assert_eq!(refused.exit(), Exit::REFUSED);
-    assert!(matches!(&refused.args()[0].1, Arg::Str(reason) if reason == "sessions-names-taken"));
+    assert!(
+        matches!(&refused.args()[0].1, Arg::Str(reason) if reason == "sessions-session-exists")
+    );
     for failed in [
         RunError::EmptyAnswer,
         RunError::NotStarted {

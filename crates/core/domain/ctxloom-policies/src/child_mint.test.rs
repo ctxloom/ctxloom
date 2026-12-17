@@ -1,8 +1,8 @@
-//! The child-mint policies end to end: the session and name-claim aggregates
-//! over one in-memory store, driven through `Kernel::handle`, which runs the
-//! policy steps each committed event sets off.
+//! The child-mint policy end to end: the session aggregate over one in-memory
+//! store, driven through `Kernel::handle`, which runs the policy steps each
+//! committed event sets off.
 
-use crate::testing::{accepted, NameClaimAdapter, SessionAdapter};
+use crate::testing::{accepted, SessionAdapter};
 use angzarr_embedded::angzarr_ports::memory::MemoryStore;
 use angzarr_embedded::testing::{block_on_ready as ready, Driven, Samples};
 use angzarr_embedded::v1::{event_page, CommandBook, Cover, ReferenceBook, Uuid};
@@ -10,9 +10,8 @@ use angzarr_embedded::{
     CommandBookExt as _, Handled, Kernel, OnRetryable, Payload, Registry, Sampled, StreamRef,
 };
 use sessions::{
-    AgentLaunch, ClaimName, LaunchChild, MintSession, NameClaimAggregate, NameClaimCommand,
-    NameClaimEvent, Origin, SessionAggregate, SessionCommand, SessionEvent, SessionName,
-    SessionRef, TargetTrust, SESSION_DOMAIN,
+    AgentLaunch, LaunchChild, MintSession, Origin, SessionAggregate, SessionCommand, SessionEvent,
+    SessionName, SessionRef, TargetTrust, SESSION_DOMAIN,
 };
 
 const PROJECT: &str = "calm-otter";
@@ -57,7 +56,6 @@ impl World {
     fn new() -> World {
         let mut registry = Registry::new();
         sessions::register_session(&mut registry, SessionAggregate::default).unwrap();
-        sessions::register_name_claim(&mut registry, NameClaimAggregate::default).unwrap();
         crate::register(&mut registry);
         let mut world = World {
             registry,
@@ -114,29 +112,6 @@ impl World {
             session_cover(root),
             &command.into(),
         ))
-    }
-
-    /// A name's claim made directly, as another session's mint makes it.
-    fn claim(&mut self, session: &str) {
-        let name = child_name();
-        let command = NameClaimCommand::from(ClaimName {
-            project_id: PROJECT.to_string(),
-            harp: CHILD_HARP.to_string(),
-            session: session.to_string(),
-        });
-        let cover = Cover {
-            aggregate: "session-names".to_string(),
-            root: Some(name.root()),
-            edition: None,
-        };
-        let sampled = self.samples.next_sample();
-        accepted(ready(
-            Driven::new(self.kernel()).handle::<NameClaimAdapter, _>(
-                &self.store,
-                CommandBook::command_of(cover, &command),
-                &sampled,
-            ),
-        ));
     }
 
     /// The launch the daemon records on the child's own stream at hand-off.
@@ -207,29 +182,6 @@ impl World {
     fn child_events(&self) -> Vec<SessionEvent> {
         self.session_events(child_name().root())
     }
-
-    fn claims(&self) -> Vec<NameClaimEvent> {
-        let cover = Cover {
-            aggregate: "session-names".to_string(),
-            root: Some(child_name().root()),
-            edition: None,
-        };
-        let stream = StreamRef::try_from(&cover).unwrap();
-        ready(angzarr_embedded::EventStore::read(
-            &self.store,
-            stream,
-            0,
-            None,
-        ))
-        .unwrap()
-        .pages
-        .iter()
-        .map(|page| match &page.body {
-            Some(event_page::Body::Event(event)) => NameClaimEvent::from_any(event).unwrap(),
-            other => panic!("not a domain event: {other:?}"),
-        })
-        .collect()
-    }
 }
 
 /// The names of the events, in order.
@@ -238,95 +190,135 @@ fn names(events: &[SessionEvent]) -> Vec<&'static str> {
         .iter()
         .map(|event| match event {
             SessionEvent::AgentLaunched(_) => "AgentLaunched",
-            SessionEvent::ChildAdmissionRecorded(_) => "ChildAdmissionRecorded",
             SessionEvent::SessionMinted(_) => "SessionMinted",
             SessionEvent::IncarnationOwed(_) => "IncarnationOwed",
+            SessionEvent::SessionClosed(_) => "SessionClosed",
             SessionEvent::ChildAdmitted(_) => "ChildAdmitted",
-            SessionEvent::ChildLaunchFailed(_) => "ChildLaunchFailed",
+            SessionEvent::ChildReleased(_) => "ChildReleased",
             _ => "other",
         })
         .collect()
 }
 
-/// An admitted child has its admission recorded, its name claimed and then
-/// itself minted, each exactly once, in that order.
+/// An admitted child is minted once, with the admission's evidence, owing its
+/// first incarnation.
 #[test]
-fn test_admitted_child_is_claimed_then_minted_once() {
+fn test_admitted_child_is_minted_once() {
     let mut world = World::new();
     world.record_launch();
     world.launch_child();
     assert_eq!(
         names(&world.child_events()),
-        [
-            "AgentLaunched",
-            "ChildAdmissionRecorded",
-            "SessionMinted",
-            "IncarnationOwed"
-        ]
+        ["AgentLaunched", "SessionMinted", "IncarnationOwed"]
     );
-    assert_eq!(world.claims().len(), 1);
-    let SessionEvent::SessionMinted(minted) = &world.child_events()[2] else {
+    let SessionEvent::SessionMinted(minted) = &world.child_events()[1] else {
         panic!("not a mint");
     };
     assert_eq!(minted.harp, CHILD_HARP);
     assert_eq!(minted.output_dir, format!("/out/{CHILD_HARP}"));
+    assert_eq!(minted.project_dir, "/work/proj");
     assert_eq!(minted.depth, 1);
     assert_eq!(minted.owner, Some(owner_ref()));
+    assert_eq!(minted.runtime, "host");
 }
 
-/// A resend of the owner's launch repeats neither the admission, the claim
-/// nor the mint.
+/// A resend of the owner's launch repeats neither the admission nor the mint.
 #[test]
 fn test_resent_launch_repeats_nothing() {
     let mut world = World::new();
     world.record_launch();
     world.launch_child();
-    let before = (world.child_events().len(), world.claims().len());
+    let before = world.child_events().len();
     let again = world.launch_child();
     assert!(matches!(
         again,
         Handled::Applied(_) | Handled::Duplicate(..)
     ));
-    assert_eq!(
-        (world.child_events().len(), world.claims().len()),
-        before,
-        "{:?}",
-        names(&world.child_events())
-    );
+    assert_eq!(world.child_events().len(), before);
 }
 
-/// A name another session holds fails the launch on the owner: the owner
-/// records the child's launch failed and holds it no more, the child is not
-/// minted, and nothing is dead-lettered.
+/// RACE (forced): the admission is delivered to the policy a SECOND time under
+/// a command id of its own (the owner's launch resent under a new key), after
+/// the child was minted. The mint finds its own child there and records
+/// nothing: the child survives, and the owner still holds it (no
+/// `ChildReleased`).
 #[test]
-fn test_taken_name_fails_the_launch_on_the_owner() {
+fn test_a_redelivered_admission_never_kills_a_minted_child() {
     let mut world = World::new();
     world.record_launch();
-    world.claim("another-session");
     world.launch_child();
+    let minted = world.child_events();
+    // A second admission of the same child, under a new command id: the
+    // owner admits it again (its fold already holds the child) and the policy
+    // sends a second mint under a new id.
+    world.launch_child();
+    assert_eq!(world.child_events(), minted, "the child is untouched");
     let owner = world.session_events(owner_root());
     assert!(
-        names(&owner).contains(&"ChildLaunchFailed"),
+        !names(&owner).contains(&"ChildReleased"),
         "{:?}",
         names(&owner)
     );
-    assert!(!names(&world.child_events()).contains(&"SessionMinted"));
-    for domain in [SESSION_DOMAIN, "session-names"] {
-        let lettered = ready(angzarr_embedded::DeadLetterStore::dead_lettered(
-            &world.store,
-            domain,
-        ))
-        .unwrap();
-        assert!(lettered.is_empty(), "{domain}: {lettered:?}");
-    }
 }
 
-/// A name's claim answered by a session that is no child's (a primary's own
-/// mint follows its claim) mints nothing.
+/// A mint another owner's session answers fails the launch on the owner: it
+/// records the launch failed (the refusal's code) and holds the child no
+/// more, and nothing is dead-lettered.
 #[test]
-fn test_claim_of_a_non_child_mints_nothing() {
+fn test_a_real_refusal_of_the_mint_fails_the_launch_on_the_owner() {
     let mut world = World::new();
-    let stranger = child_name().uid();
-    world.claim(&stranger);
+    world.record_launch();
+    // Another owner's session holds the name's stream.
+    world.session(
+        child_name().root(),
+        MintSession {
+            harp: CHILD_HARP.to_string(),
+            project_id: PROJECT.to_string(),
+            project_dir: "/work/other".to_string(),
+            output_dir: "/out/other".to_string(),
+            engine: "claude-code".to_string(),
+            origin: Origin::Session,
+            started_at: None,
+            depth: 0,
+            owner: None,
+            workspace: String::new(),
+            title: None,
+            runtime: String::new(),
+        },
+    );
+    world.launch_child();
+    let owner = world.session_events(owner_root());
+    let released = owner
+        .iter()
+        .find_map(|event| match event {
+            SessionEvent::ChildReleased(released) => Some(released),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("the owner released the child: {:?}", names(&owner)));
+    assert_eq!(released.cause, sessions::ReleaseCause::LaunchFailed);
+    assert_eq!(released.detail, "sessions-session-exists");
+    let lettered = ready(angzarr_embedded::DeadLetterStore::dead_lettered(
+        &world.store,
+        SESSION_DOMAIN,
+    ))
+    .unwrap();
+    assert!(lettered.is_empty(), "{lettered:?}");
+}
+
+/// A child whose launch record was never written is refused by its mint,
+/// naming the field: the launch fails on the owner, never silently.
+#[test]
+fn test_a_mint_with_no_launch_record_fails_the_launch_on_the_owner() {
+    let mut world = World::new();
+    world.launch_child();
+    let owner = world.session_events(owner_root());
+    let released = owner
+        .iter()
+        .find_map(|event| match event {
+            SessionEvent::ChildReleased(released) => Some(released),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("the owner released the child: {:?}", names(&owner)));
+    assert_eq!(released.detail, "sessions-child-target-missing");
     assert!(world.child_events().is_empty());
 }

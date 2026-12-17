@@ -1,16 +1,15 @@
 //! The sessions domain. A session is one aggregate: its stream's root is the
 //! UUIDv5 of its resource name, `projects/{project}/sessions/{session}`
 //! ([`SessionName`], owner 2026-11-12, slice 2 B3/re-root), both harps
-//! minted once and never changed. The name is kept unique by a claim stream
-//! of its own at the same root, domain `session-names` (a destroyed
-//! session's name stays claimed).
+//! minted once and never changed. A name is free when no session of the
+//! project holds its directory, which the application checks on the
+//! filesystem; a name may be reused.
 //!
 //! The domain types, their wire conversions, their `DomainMessage` impls and
 //! the [`SessionCommand`] and [`SessionEvent`] payloads are generated from
 //! `proto/ctxloom/sessions/v1` (angzarr-build's markup layer);
 //! [`SessionState`] and the rules are this crate's, and [`SessionAggregate`]
-//! and [`NameClaimAggregate`] are the aggregates angzarr-embedded runs, on
-//! those payloads.
+//! is the aggregate angzarr-embedded runs, on those payloads.
 //!
 //! The rules are Go's, from `internal/core/sessions` (release/0.7): its
 //! `BindSession` (a repeat of the bound id records nothing; a different id
@@ -34,30 +33,12 @@ pub mod state_layer {
         "/ctxloom.sessions.state.v1.domain.rs"
     ));
 }
-/// The aggregate's state, in the package of its own (`ctxloom.sessions.names.state.v1`): its layer.
-#[allow(dead_code, clippy::too_many_lines, clippy::large_enum_variant)]
-pub mod name_claims_state_layer {
-    include!(concat!(
-        env!("OUT_DIR"),
-        "/ctxloom.sessions.names.state.v1.domain.rs"
-    ));
-}
-/// The name-claim aggregate's own package (`ctxloom.sessions.names.v1`): its layer, apart from
-/// the session's.
-#[allow(dead_code)]
-pub mod name_claims {
-    include!(concat!(
-        env!("OUT_DIR"),
-        "/ctxloom.sessions.names.v1.domain.rs"
-    ));
-}
 include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
 /// The status a refusal message of a type URL declares: the wire crate's table, the one source.
 pub use sessions_proto::refusal_status_of;
 // The generated adapters route every command and apply every event in one function each, which
-// grows a line per event and command, and sit in a module per proto package (the session's and the
-// name claim's), which nests them one level deeper: allowed here and nowhere else in the crate,
-// as the runs domain's are.
+// grows a line per event and command, and sit in a module per proto package, which nests them
+// one level deeper: allowed here and nowhere else in the crate, as the runs domain's are.
 #[allow(clippy::too_many_lines, clippy::excessive_nesting)]
 mod generated_adapters {
     include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
@@ -67,9 +48,6 @@ pub use generated_adapters::adapters;
 /// `crate::default_<component>::Default<Component>`.
 mod default_session {
     pub use crate::SessionAggregate as DefaultSession;
-}
-mod default_name_claim {
-    pub use crate::NameClaimAggregate as DefaultNameClaim;
 }
 include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 // The shared value types (`proto/ctxloom/type/v1`): this crate's own
@@ -88,7 +66,6 @@ mod ids;
 mod launch;
 mod lifeline;
 mod name;
-mod names;
 mod outbox;
 mod refusal;
 mod rejection;
@@ -106,8 +83,6 @@ pub use daemon::{
 };
 pub use deliveries::{degraded, engine_deliveries, takes, told_by_the_daemon};
 pub use domain::*;
-// The name-claim layer's own handler context (`Bug`, `Context`, ...) is not re-exported: it would
-// collide with the session layer's. A caller names it at `name_claims`.
 pub use harp::{validate, validate_session_name, RESERVED_PREFIX, RESERVED_REASON};
 pub use ids::{parse_id, request_id, IdInvalid};
 pub use launch::{
@@ -115,12 +90,6 @@ pub use launch::{
 };
 pub use lifeline::{CAUSE_ORPHANED, DRAINED, REHOSTED, REHOST_BUDGET, RESTARTED};
 pub use name::{project_id_root, root_of, ProjectName, SessionName, NAMESPACE};
-pub use name_claims::{
-    ClaimName, ClaimNameEmits, Claimed, NameClaim, NameClaimCommand, NameClaimEvent,
-    NameClaimOutput, NameClaimRoot, NamesTaken, NoClaim, NotHolder, ReleaseName, ReleaseNameEmits,
-    ReleaseNameRefuses, Released,
-};
-pub use names::NameClaimAggregate;
 pub use outbox::outbox_said_key;
 pub use refusal::NotOurs;
 #[cfg(any(test, feature = "test-support"))]
@@ -132,9 +101,7 @@ pub use retry::{
     TITLE_RETRYABLE_ATTEMPTS, TITLE_RETRY_ALARM_PREFIX,
 };
 pub use shared::{Delivery, LoadedFile, Loadout, SessionRef};
-pub use state::{
-    Child, NameClaimState, SessionState, StateBytesError, NAMES_DOMAIN, SESSION_DOMAIN,
-};
+pub use state::{Child, SessionState, StateBytesError, SESSION_DOMAIN};
 pub use wake::wakeable;
 
 /// Fold a mint: every value the session holds from then on.
@@ -198,7 +165,6 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
                 .and_then(|launch| launch.grant.clone());
             state.launch = launched.launch.clone();
         }
-        SessionEvent::ChildAdmissionRecorded(recorded) => state.admission = Some(recorded.clone()),
         // A titler launch handed is the read side's, as a clear handed is.
         SessionEvent::OneShotHanded(_) => {}
         // Where its outbox stands: a flusher's draining and flushed facts.
@@ -214,11 +180,10 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         | SessionEvent::TurnRefused(_)
         | SessionEvent::PendingHanded(_) => wake::apply(state, event),
         SessionEvent::SessionClosed(_)
+        | SessionEvent::CloseIntended(_)
         | SessionEvent::SessionReopened(_)
         | SessionEvent::ChildAdmitted(_)
-        | SessionEvent::ChildLaunchFailed(_)
-        | SessionEvent::ChildEnded(_)
-        | SessionEvent::ChildForgotten(_) => daemon::apply(state, event),
+        | SessionEvent::ChildReleased(_) => daemon::apply(state, event),
     }
 }
 

@@ -1,4 +1,4 @@
-//! Why a command to a session, or to a name's claim, was refused.
+//! Why a command to a session was refused.
 
 use std::fmt;
 
@@ -17,12 +17,6 @@ pub enum SessionRejection {
     /// A resource name that is not one (owner, 2026-11-12, slice 2 B3):
     /// `reason` is `shape`, or the harp grammar's for the segment.
     NameMalformed { name: String, reason: String },
-    /// A claim on a name another session holds.
-    NamesTaken { harp: String },
-    /// A release of a name nobody holds.
-    NoClaim,
-    /// A release by a session that does not hold the name.
-    NotHolder { harp: String },
     /// A command from a session that is not the target's owner (D25, S-f);
     /// `requester` is its stable id.
     NotOwner { requester: String },
@@ -148,9 +142,6 @@ impl Diagnostic for SessionRejection {
             SessionRejection::NoSession => code!("no-session"),
             SessionRejection::HarpInvalid { .. } => code!("harp-invalid"),
             SessionRejection::NameMalformed { .. } => code!("name-malformed"),
-            SessionRejection::NamesTaken { .. } => code!("names-taken"),
-            SessionRejection::NoClaim => code!("no-claim"),
-            SessionRejection::NotHolder { .. } => code!("not-holder"),
             SessionRejection::NotOwner { .. } => code!("not-owner"),
             SessionRejection::SessionClosed { .. } => code!("session-closed"),
             SessionRejection::OwnerClosed { .. } => code!("owner-closed"),
@@ -182,8 +173,6 @@ impl Diagnostic for SessionRejection {
     fn args(&self) -> Vec<(&str, Arg)> {
         match self {
             SessionRejection::SessionExists { harp }
-            | SessionRejection::NamesTaken { harp }
-            | SessionRejection::NotHolder { harp }
             | SessionRejection::SessionClosed { harp }
             | SessionRejection::OwnerClosed { harp }
             | SessionRejection::NoOpenIncarnation { harp }
@@ -259,7 +248,7 @@ impl Diagnostic for SessionRejection {
                 ("limit", u64::from(*limit).into()),
                 ("recent", u64::from(*recent).into()),
             ],
-            SessionRejection::NoSession | SessionRejection::NoClaim => Vec::new(),
+            SessionRejection::NoSession => Vec::new(),
             SessionRejection::NameMalformed { name, reason } => vec![
                 ("name", name.as_str().into()),
                 ("reason", reason.as_str().into()),
@@ -290,7 +279,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     samples
 }
 
-/// The samples of the session and name-claim rejections.
+/// The samples of the session rejections.
 #[cfg(any(test, feature = "test-support"))]
 fn rejection_samples() -> Vec<Box<dyn Diagnostic>> {
     let harp = || "amber-swift-owl".to_string();
@@ -305,9 +294,6 @@ fn rejection_samples() -> Vec<Box<dyn Diagnostic>> {
             name: "projects/calm-otter/owl".to_string(),
             reason: "shape".to_string(),
         }),
-        Box::new(SessionRejection::NamesTaken { harp: harp() }),
-        Box::new(SessionRejection::NoClaim),
-        Box::new(SessionRejection::NotHolder { harp: harp() }),
         Box::new(SessionRejection::NotOwner {
             requester: "0b0e5f4e-7c1d-4f6a-9d3e-2a1b0c9d8e7f".to_string(),
         }),

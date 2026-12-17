@@ -1,10 +1,11 @@
 //! The one-shot run: a prompt, one turn, the answer.
 //!
 //! In one process, in order: the library plans the run (the agent or profile,
-//! the assembled context, the engine, the startup findings); the run's own
-//! lock is taken (rulings 86, 92) and the run enqueued, its pre-launch checks
-//! judged by the run itself; the project is told, a name claimed (never one
-//! whose directory exists, defect 3) and the session minted; the session's
+//! the assembled context, the engine, the startup findings); the session's
+//! name is chosen on the filesystem (never one whose directory exists, defect
+//! 3), the project is told and the session minted, which owes its first
+//! incarnation; the run's own lock is taken (rulings 86, 92) and the run
+//! enqueued, its pre-launch checks judged by the run itself; the session's
 //! lock is taken for the run's life (defect 1); the launcher, caught up on
 //! the store, finds it owed a runner, drives the engine for one turn (its
 //! hooks deliver to the user's daemon, to the session the engine is told by
@@ -33,9 +34,8 @@ use runs_application::{
     AppError as CoreError, EnqueueError, EnqueueRequest, Enqueued, Enqueuer, Evidence,
 };
 use sessions::{
-    ClaimName, MintSession, NameClaimCommand, NameClaimEvent, Origin, ReleaseName, ResumeSession,
-    SessionCommand, SessionEvent, SessionName, SessionRejection, SessionState, NAMES_DOMAIN,
-    SESSION_DOMAIN,
+    MintSession, Origin, ResumeSession, SessionCommand, SessionEvent, SessionName,
+    SessionRejection, SessionState, SESSION_DOMAIN,
 };
 
 use crate::credential::{credential_evidence, holds, share_login};
@@ -45,7 +45,8 @@ use run_control::{Answer, Ended, OneShot};
 /// What a command came to: its answer or its error, and what it noticed.
 pub type Done<T> = run_control::Done<T, RunError>;
 
-/// How many names are tried for a session before a taken one is the error.
+/// How many names are tried for a session before a taken one is the error: a
+/// name is taken when its session directory is there.
 const NAME_TRIES: usize = 3;
 
 /// Why an incarnation ended (ruling 85, Go's causes): its engine ran and
@@ -600,42 +601,20 @@ where
     }
 
     /// The session named `harp`, if it can be resumed as far as a read says:
-    /// a name no session holds is `SessionUnknown`, a claimed name whose
-    /// stream holds nothing (`session remove` destroyed it, its claim kept,
-    /// ruling 94c) `SessionIsDestroyed`, and a session whose lock another
-    /// process holds `SessionRunning`. Runs other processes left are swept
-    /// first (the launcher's step: an owner found dead ends its incarnation,
-    /// ruling 93), so a crashed session's open incarnation does not keep it.
+    /// a name whose session stream holds nothing is `SessionUnknown` (the
+    /// stream's root is the name's, so no claim is read), and a session whose
+    /// lock another process holds `SessionRunning`. Runs other processes left
+    /// are swept first (the launcher's step: an owner found dead ends its
+    /// incarnation, ruling 93), so a crashed session's open incarnation does
+    /// not keep it.
     async fn resumable(&mut self, harp: &str) -> Result<Resume, RunError> {
         let refuse = RunError::Resume;
         self.launch().await?;
         self.identity.for_write(None).map_err(RunError::Project)?;
-        let edge = self.core.edge();
-        let failed = |e: &dyn std::fmt::Display| {
-            RunError::Session(CoreError::Failed {
-                reason: e.to_string(),
-            })
-        };
-        let mut holder = None;
-        for any in event_bodies(
-            &edge
-                .events(&self.claim_cover(harp).map_err(no_name)?, 0)
-                .await
-                .map_err(|e| failed(&e))?,
-        ) {
-            match NameClaimEvent::from_any(any).map_err(|e| failed(&e))? {
-                NameClaimEvent::Claimed(claimed) => holder = Some(claimed.session),
-                NameClaimEvent::Released(_) => holder = None,
-            }
-        }
-        let Some(session) = holder else {
-            return Err(refuse(SessionRejection::SessionUnknown {
-                harp: harp.to_string(),
-            }));
-        };
+        let session = self.name_of(harp).map_err(no_name)?.uid();
         let state = self.session_state(&session).await?;
         if state.harp.is_empty() {
-            return Err(refuse(SessionRejection::SessionDestroyed {
+            return Err(refuse(SessionRejection::SessionUnknown {
                 harp: harp.to_string(),
             }));
         }
@@ -729,13 +708,14 @@ where
         (self.planner.plan(flags, &run), seen)
     }
 
-    /// Everything a run does before its engine is launched (owner rulings
-    /// 73f, 73g, in this order): the run's lock taken and the run enqueued,
-    /// its pre-launch checks judged by the run itself; the project told, a
-    /// name claimed, the session minted and its lock taken; the order placed
-    /// and the primary handed her login. A refused run has made nothing (its
-    /// run lock let go); a failure after the enqueue ends the run it enqueued
-    /// and its session's incarnation.
+    /// Everything a run does before its engine is launched, in this order:
+    /// the name chosen on the filesystem (no free name fails here, before
+    /// anything is written), the project told and the session MINTED first,
+    /// which owes its first incarnation; then the run enqueued, its
+    /// pre-launch checks judged by the run itself, the session's lock taken,
+    /// the order placed and the primary handed her login. A run refused or
+    /// failed after the mint ends the incarnation the mint owed, so nothing
+    /// stays owed; a failure after the enqueue ends the run it enqueued too.
     async fn ready(
         &mut self,
         (mut previewed, seen): (Previewed, Option<crate::Snapshot>),
@@ -761,11 +741,11 @@ where
             _ => None,
         };
         let (session, incarnation, chosen) = match derived {
-            // An internal session is named under what it is for, and claims
+            // An internal session is named under what it is for, and takes
             // no project name (owner ruling Q4): its name is its own to derive.
             Some(harp) if resume.is_none() => {
                 let session = self.name_of(&harp).map_err(no_name)?.uid();
-                (session, 1, Some(Chosen { harp, free: true }))
+                (session, 1, Some(Chosen { harp }))
             }
             _ => self.placing(resume.as_ref(), &engine, axis.word()).await?,
         };
@@ -775,22 +755,8 @@ where
             session,
             incarnation,
         };
-        let enqueued = match self
-            .enqueue_recorded(&previewed, request, &placed, interactive, &withheld)
-            .await
-        {
-            Ok(enqueued) => enqueued,
-            Err(error) => {
-                if matches!(error, RunError::Refused(_)) {
-                    notices.extend(findings_beside_refusal(&previewed.fatal));
-                }
-                if resume.is_some() {
-                    self.incarnation_ended(&placed.session, incarnation, LAUNCH_FAILED)
-                        .await;
-                }
-                return Err(error);
-            }
-        };
+        // The session first: a resume owed its incarnation already
+        // (`placing`), a new session is minted here, owing its first.
         let session = placed.session.clone();
         let made = match (&resume, chosen) {
             (Some(resume), _) => Ok(resume.harp.clone()),
@@ -805,9 +771,20 @@ where
                 reason: "no name was chosen".to_string(),
             })),
         };
-        let harp = match made {
-            Ok(harp) => harp,
-            Err(error) => return Err(self.abandon(&enqueued.run, (error, notices)).await),
+        let harp = made?;
+        let enqueued = match self
+            .enqueue_recorded(&previewed, request, &placed, interactive, &withheld)
+            .await
+        {
+            Ok(enqueued) => enqueued,
+            Err(error) => {
+                if matches!(error, RunError::Refused(_)) {
+                    notices.extend(findings_beside_refusal(&previewed.fatal));
+                }
+                self.incarnation_ended(&placed.session, incarnation, LAUNCH_FAILED)
+                    .await;
+                return Err(error);
+            }
         };
         // What its plan draws on, recorded on its run.
         if let Err(error) = self
@@ -1097,8 +1074,8 @@ where
             .unwrap_or(run_ports::Credentials::NONE)
     }
 
-    /// The project told, a name claimed and the session minted on it, for
-    /// the run already enqueued. The session's harp.
+    /// The project told and the session minted on the chosen name: its harp.
+    /// The mint owes the session's first incarnation.
     async fn make(
         &mut self,
         session: &str,
@@ -1108,16 +1085,18 @@ where
         minting: Minting<'_>,
     ) -> Result<String, RunError> {
         let project = self.identity.for_write(None).map_err(RunError::Project)?;
-        self.mint(&project, session, chosen, engine, axis, minting)
-            .await
+        let Chosen { harp } = chosen;
+        self.mint_on(&project, engine, session, &harp, axis, minting)
+            .await?;
+        Ok(harp)
     }
 
     /// Where the run is placed before it is enqueued: its session's id, its
     /// incarnation, and a new session's harp. A resume owes its session the
     /// next incarnation first (owner ruling 115), so a refused resume has
     /// burned no run stream; a new session's stable id is the UUIDv5 of its
-    /// name (slice 2 B3), so its harp is chosen now and claimed after the
-    /// enqueue, with its first incarnation.
+    /// name (slice 2 B3), so its harp is chosen now (the filesystem says it is
+    /// free) and minted before the enqueue, with its first incarnation.
     async fn placing(
         &mut self,
         resume: Option<&Resume>,
@@ -1136,16 +1115,6 @@ where
         Ok((session, 1, Some(chosen)))
     }
 
-    /// The claim stream of the name `harp`: its name's root (slice 2 B3), the
-    /// session's own.
-    fn claim_cover(&self, harp: &str) -> Result<Cover, SessionRejection> {
-        Ok(Cover {
-            aggregate: NAMES_DOMAIN.to_string(),
-            root: Some(self.name_of(harp)?.root()),
-            edition: None,
-        })
-    }
-
     /// The resource name of the session `harp` of this run's project (slice
     /// 2 B3): its project's harp, named at the project's resolution, and its
     /// own.
@@ -1153,47 +1122,21 @@ where
         SessionName::new(&self.place.project_harp, harp)
     }
 
-    /// Whether `harp`'s claim stream holds no claim now.
-    async fn unclaimed(&self, harp: &str) -> Result<bool, RunError> {
-        let pages = self
-            .core
-            .edge()
-            .events(&self.claim_cover(harp).map_err(no_name)?, 0)
-            .await
-            .map_err(|e| {
-                RunError::Session(CoreError::Failed {
-                    reason: e.to_string(),
-                })
-            })?;
-        let mut held = false;
-        for any in event_bodies(&pages) {
-            match NameClaimEvent::from_any(any) {
-                Ok(NameClaimEvent::Claimed(_)) => held = true,
-                Ok(NameClaimEvent::Released(_)) => held = false,
-                Err(_) => {}
-            }
-        }
-        Ok(!held)
-    }
-
-    /// The harp a new session is minted on, chosen before its run is
-    /// enqueued (its stable id is its name's): the first fresh harp whose
-    /// directory is not there (defect 3) and whose name nobody holds; else
-    /// the last tried, marked taken, so the run it is enqueued for ends
-    /// refused `NamesTaken` and claims nothing.
+    /// The harp a new session is minted on, chosen before anything is
+    /// written (its stable id is its name's): the first fresh harp whose
+    /// session directory is not there. The FILESYSTEM decides: a name is free
+    /// when its directory does not exist. None free within the tries fails
+    /// the run `SessionExists`, having written nothing.
     async fn choose(&mut self) -> Result<Chosen, RunError> {
         let mut last = None;
         for _ in 0..NAME_TRIES {
             let harp = self.harps.session_harp();
-            if !self.dirs.exists(&harp) && self.unclaimed(&harp).await? {
-                return Ok(Chosen { harp, free: true });
+            if !self.dirs.exists(&harp) {
+                return Ok(Chosen { harp });
             }
             last = Some(harp);
         }
-        Ok(Chosen {
-            harp: last.unwrap_or_default(),
-            free: false,
-        })
+        Err(RunError::Session(session_exists(&last.unwrap_or_default())))
     }
 
     /// End the enqueued `run` of `session` that `error` stopped before its
@@ -1523,69 +1466,6 @@ where
         })
     }
 
-    /// Claim the chosen name and mint the session on it: its harp. A name
-    /// taken (by its directory, or a claim another run made since it was
-    /// chosen: the claim refused `NamesTaken`, read by the refusal's type) is
-    /// the run's refusal. A mint refused after its name was claimed gives
-    /// the name back (review finding 7), best effort: the mint's refusal is
-    /// the error.
-    async fn mint(
-        &mut self,
-        project: &Project,
-        session: &str,
-        chosen: Chosen,
-        engine: &str,
-        axis: run_launcher::Axis,
-        minting: Minting<'_>,
-    ) -> Result<String, RunError> {
-        let edge = self.core.edge();
-        let Chosen { harp, free } = chosen;
-        if minting.origin == Origin::Internal {
-            // No project name claim (owner ruling Q4): the session's name is
-            // derived under what it is for, and its stream is its own.
-            self.mint_on(project, engine, session, &harp, axis, minting)
-                .await?;
-            return Ok(harp);
-        }
-        if !free {
-            return Err(RunError::Session(names_taken(&harp)));
-        }
-        let claim = NameClaimCommand::from(ClaimName {
-            project_id: project.id.clone(),
-            harp: harp.clone(),
-            session: session.to_string(),
-        });
-        let cover = self.claim_cover(&harp).map_err(no_name)?;
-        match edge
-            .handle(angzarr_embedded::v1::CommandBook::command_of(
-                cover.clone(),
-                &claim,
-            ))
-            .await
-        {
-            Ok(_) => {
-                let minted = self
-                    .mint_on(project, engine, session, &harp, axis, minting)
-                    .await;
-                if minted.is_err() {
-                    let release = NameClaimCommand::from(ReleaseName {
-                        session: session.to_string(),
-                    });
-                    let _ = edge
-                        .handle(angzarr_embedded::v1::CommandBook::command_of(
-                            cover, &release,
-                        ))
-                        .await;
-                }
-                minted.map(|()| harp)
-            }
-            Err(Failure::Rejected(rejected)) if refused_taken(&rejected) => {
-                Err(RunError::Session(names_taken(&harp)))
-            }
-            Err(failure) => Err(RunError::Session(CoreError::from_failure(failure))),
-        }
-    }
-
     async fn mint_on(
         &self,
         project: &Project,
@@ -1760,25 +1640,16 @@ fn no_name(rejection: SessionRejection) -> RunError {
     })
 }
 
-/// A new session's harp, chosen before its run is enqueued: `free` when
-/// no directory or claim held it then.
+/// A new session's harp, chosen before anything is written: no directory
+/// held it then.
 struct Chosen {
     harp: String,
-    free: bool,
 }
 
-/// Whether a claim was refused because the name is taken: the refusal's
-/// TYPE, read back as the domain's rejection, never its code's text.
-fn refused_taken(rejected: &angzarr_embedded::Rejected) -> bool {
-    rejected
-        .rejection::<angzarr_embedded::markup::TypedRefusal>()
-        .and_then(|typed| SessionRejection::try_from(typed).ok())
-        .is_some_and(|rejection| matches!(rejection, SessionRejection::NamesTaken { .. }))
-}
-
-/// The refusal of a run whose names were all taken, the last being `harp`.
-fn names_taken(harp: &str) -> CoreError {
-    let rejection = SessionRejection::NamesTaken {
+/// The refusal of a run whose names were all taken (their session directories
+/// are there), the last being `harp`.
+fn session_exists(harp: &str) -> CoreError {
+    let rejection = SessionRejection::SessionExists {
         harp: harp.to_string(),
     };
     CoreError::Refused {

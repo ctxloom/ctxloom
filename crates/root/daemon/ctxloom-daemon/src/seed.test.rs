@@ -139,9 +139,9 @@ fn a_live_seed_asked_for_a_run_has_its_first_run_enqueued_and_nothing_captured()
     );
 }
 
-/// Seeding a name already claimed is refused as a seed error with a detail.
+/// Seeding a name a session already holds is refused as a seed error with a detail.
 #[test]
-fn a_name_already_claimed_is_refused_as_a_seed_error() {
+fn a_name_already_held_is_refused_as_a_seed_error() {
     let world = World::new("seed-claimed");
     let wiring = world.wiring();
     Harness(&wiring).seed_session(&seed()).unwrap();
@@ -215,51 +215,6 @@ fn a_seeded_session_is_minted_bound_and_captured_on_its_stream() {
         run.iter().any(|t| t == "PromptSubmitted"),
         "PromptSubmitted in {run:?}"
     );
-}
-
-/// How many events the name `harp` holds on its claim stream.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the daemon crate's test-support reads the store as the daemon's composition does, before any daemon serves"
-)]
-async fn claims_held(wiring: &ctxloom_compose::Wiring, harp: &str) -> usize {
-    use angzarr_embedded::v1::Cover;
-    use angzarr_embedded::{EventStore, StreamRef};
-    use session_ports::ProjectStores;
-    let harness = Harness(wiring);
-    let (project, project_harp) = harness.named(None).await.unwrap();
-    let mut stores = harness.stores();
-    let store = stores.open(&project).await.unwrap();
-    let name = sessions::SessionName::new(&project_harp, harp).unwrap();
-    let cover = Cover {
-        aggregate: sessions::NAMES_DOMAIN.to_string(),
-        root: Some(name.root()),
-        edition: None,
-    };
-    let slice = store
-        .read(StreamRef::try_from(&cover).unwrap(), 0, None)
-        .await
-        .unwrap();
-    stores.close().await.unwrap();
-    slice.pages.len()
-}
-
-/// The seed claims the session's name first, as the real mint does, so the name's claim stream
-/// holds the claim.
-#[test]
-fn a_seeded_session_has_claimed_its_name() {
-    let world = World::new("seed-claims");
-    let wiring = world.wiring();
-    let held = || {
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap()
-            .block_on(claims_held(&wiring, HARP))
-    };
-    assert_eq!(held(), 0);
-    Harness(&wiring).seed_session(&seed()).unwrap();
-    assert_eq!(held(), 1);
 }
 
 /// A project is born under its one id: named for the first time it is named

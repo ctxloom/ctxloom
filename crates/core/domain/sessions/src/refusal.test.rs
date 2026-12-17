@@ -29,15 +29,6 @@ fn table() -> Vec<(TypedRefusal, SessionRejection)> {
             },
         ),
         (
-            TypedRefusal::of(&NamesTaken { harp: harp() }),
-            SessionRejection::NamesTaken { harp: harp() },
-        ),
-        (TypedRefusal::of(&NoClaim {}), SessionRejection::NoClaim),
-        (
-            TypedRefusal::of(&NotHolder { harp: harp() }),
-            SessionRejection::NotHolder { harp: harp() },
-        ),
-        (
             TypedRefusal::of(&NotOwner {
                 requester: "r".to_string(),
             }),
@@ -154,7 +145,7 @@ fn a_handler_refuses_with_the_message_of_the_rejection_under_its_declared_status
 #[test]
 fn a_rejection_the_command_lists_no_message_for_is_the_handlers_bug() {
     assert!(matches!(
-        close_refuses(SessionRejection::NoClaim),
+        close_refuses(SessionRejection::DelegationLimit { limit: 1, open: 1 }),
         Failed::Bug(_)
     ));
 }

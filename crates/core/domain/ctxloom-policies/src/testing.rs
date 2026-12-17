@@ -9,8 +9,6 @@ use angzarr_embedded::{Answer, Any, Failure, Handled, ReferenceBookExt as _};
 
 /// The session aggregate as the kernel runs it.
 pub(crate) type SessionAdapter = sessions::adapters::Session<sessions::SessionAggregate>;
-/// The session-names claim as the kernel runs it.
-pub(crate) type NameClaimAdapter = sessions::adapters::NameClaim<sessions::NameClaimAggregate>;
 /// The run aggregate as the kernel runs it.
 pub(crate) type RunAdapter = runs::adapters::Run<runs::RunAggregate>;
 /// The tree-viewers aggregate as the kernel runs it.

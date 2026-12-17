@@ -1166,30 +1166,12 @@ fn delete_as(name: &str, request_id: &str) -> v1::DeleteSessionRequest {
     }
 }
 
-/// `harp`'s name claimed by its session, as a mint's claim leaves it.
-async fn claimed(f: &Fixture, harp: &str) {
-    let name = sessions::SessionName::parse(&name_of(harp)).unwrap();
-    let cover = Cover {
-        aggregate: sessions::NAMES_DOMAIN.to_string(),
-        root: Some(name.root()),
-        edition: None,
-    };
-    let claim = sessions::ClaimName {
-        project_id: PROJECT.to_string(),
-        harp: harp.to_string(),
-        session: name.uid(),
-    };
-    let book = sessions::keyed_book(cover, &claim, &format!("claim:{harp}"));
-    f.world.handle(book).await.unwrap();
-}
-
 /// S8, O2: a destroy retried with its request id, already applied, is
-/// answered applied (from the store: its name claimed, its stream empty),
+/// answered applied (from the store: its stream closed by the purge),
 /// not `SessionNotFound`, and nothing is destroyed twice.
 #[tokio::test]
 async fn a_destroy_retried_with_its_request_id_answers_its_first_result() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
-    claimed(&f, HARP).await;
     let first = f
         .api
         .delete_session(delete_as(NAME, "req-1"))
@@ -1242,7 +1224,6 @@ async fn session_events(f: &Fixture, session: uuid::Uuid) -> Vec<String> {
 #[tokio::test]
 async fn a_removal_is_intended_on_the_session_stream_and_resumed_by_its_retry() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
-    claimed(&f, HARP).await;
     f.places.held().fail_purge = true;
     let failed = f.api.delete_session(delete_as(NAME, "req-1")).await;
     assert!(failed.is_err(), "{failed:?}");
@@ -1284,7 +1265,6 @@ async fn a_removal_is_intended_on_the_session_stream_and_resumed_by_its_retry() 
 #[tokio::test]
 async fn a_destroy_with_no_request_id_is_not_answered_twice() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
-    claimed(&f, HARP).await;
     f.api.delete_session(delete(NAME, true)).await.unwrap();
     let (_, missing): (_, v1::SessionNotFound) =
         refused(f.api.delete_session(delete(NAME, true)).await);
@@ -1292,12 +1272,12 @@ async fn a_destroy_with_no_request_id_is_not_answered_twice() {
 }
 
 /// After a restart the daemon holds no first result: a retried destroy of a
-/// session the store says was destroyed (its name claimed, its stream empty)
-/// is answered applied from those facts; a name never claimed is not found.
+/// session the store says was destroyed (its stream closed by the purge)
+/// is answered applied from those facts; a name that never held a session is
+/// not found.
 #[tokio::test]
 async fn after_a_restart_a_retried_destroy_is_answered_from_the_stores_facts() {
     let f = finished(HARP, transcript_and_notes(HARP)).await;
-    claimed(&f, HARP).await;
     f.api
         .delete_session(delete_as(NAME, "req-1"))
         .await

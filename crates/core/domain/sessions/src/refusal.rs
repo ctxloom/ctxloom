@@ -14,10 +14,10 @@ use angzarr_embedded::markup::TypedRefusal;
 
 use crate::{
     ChildOutputUnplaced, ChildTargetMissing, DelegationLimit, DeliveryUnsupported, EngineMismatch,
-    HarpInvalid, IsolationAxisInvalid, LessContainedChild, NamesTaken, NoClaim, NoNativeSession,
-    NoOpenIncarnation, NoRunToRestart, NoSession, NotHolder, NotOwner, OwnerIsClosed,
-    RehostBudgetSpent, SessionExists, SessionIsClosed, SessionIsDestroyed, SessionNotWakeable,
-    SessionRejection, SessionRunning, SessionUnknown, UntrustedTarget, WorkspaceMismatch,
+    HarpInvalid, IsolationAxisInvalid, LessContainedChild, NoNativeSession, NoOpenIncarnation,
+    NoRunToRestart, NoSession, NotOwner, OwnerIsClosed, RehostBudgetSpent, SessionExists,
+    SessionIsClosed, SessionIsDestroyed, SessionNotWakeable, SessionRejection, SessionRunning,
+    SessionUnknown, UntrustedTarget, WorkspaceMismatch,
 };
 
 /// What a command handler fails with for `rejection`: the typed refusal
@@ -44,7 +44,7 @@ pub(crate) use refuse;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct NotOurs;
 
-/// The rejection a session or name-claim command's typed refusal is, by its type.
+/// The rejection a session command's typed refusal is, by its type.
 impl TryFrom<&TypedRefusal> for SessionRejection {
     type Error = NotOurs;
 
@@ -57,15 +57,6 @@ impl TryFrom<&TypedRefusal> for SessionRejection {
         }
         if let Some(HarpInvalid { harp, reason }) = refusal.object() {
             return Ok(SessionRejection::HarpInvalid { harp, reason });
-        }
-        if let Some(NamesTaken { harp }) = refusal.object() {
-            return Ok(SessionRejection::NamesTaken { harp });
-        }
-        if refusal.object::<NoClaim>().is_some() {
-            return Ok(SessionRejection::NoClaim);
-        }
-        if let Some(NotHolder { harp }) = refusal.object() {
-            return Ok(SessionRejection::NotHolder { harp });
         }
         if let Some(removal) = removal_rejection(refusal) {
             return Ok(removal);

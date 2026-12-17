@@ -15,35 +15,23 @@ mod refusal_status;
 const PROTOS: &[&str] = &[
     "ctxloom/type/v1/type.proto",
     "ctxloom/sessions/v1/sessions.proto",
-    "ctxloom/sessions/names/v1/names.proto",
     "ctxloom/sessions/v1/removal.proto",
     "ctxloom/sessions/v1/capture.proto",
     "ctxloom/sessions/v1/outbox.proto",
     "ctxloom/sessions/v1/daemon.proto",
     "ctxloom/sessions/state/v1/state.proto",
-    "ctxloom/sessions/names/state/v1/state.proto",
 ];
 const WIRE: &[(&str, &str)] = &[
     ("ctxloom.sessions.v1", "::sessions_proto::v1"),
-    ("ctxloom.sessions.names.v1", "::sessions_proto::names::v1"),
     ("ctxloom.type.v1", "::sessions_proto::ctxloom::r#type::v1"),
     ("ctxloom.sessions.state.v1", "::sessions_proto::state::v1"),
-    (
-        "ctxloom.sessions.names.state.v1",
-        "::sessions_proto::names::state::v1",
-    ),
 ];
 /// The shared value types' domain layer is this crate's own copy (`shared`), which the
 /// package's messages name.
 const DOMAIN: &[(&str, &str)] = &[
     ("ctxloom.sessions.v1", "crate::domain"),
     ("ctxloom.type.v1", "crate::shared"),
-    ("ctxloom.sessions.names.v1", "crate::name_claims"),
     ("ctxloom.sessions.state.v1", "crate::state_layer"),
-    (
-        "ctxloom.sessions.names.state.v1",
-        "crate::name_claims_state_layer",
-    ),
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -57,15 +45,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     angzarr_build::register_with(PROTOS, &includes, &[], DOMAIN)?;
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR")?);
     let set = std::fs::read(out.join("angzarr.descriptors"))?;
-    let refusals = refusal_status::refusals(
-        &set,
-        &[
-            ("ctxloom.sessions.v1", "crate::domain"),
-            ("ctxloom.sessions.names.v1", "crate::name_claims"),
-        ],
-        "",
-        false,
-    )?;
+    let refusals =
+        refusal_status::refusals(&set, &[("ctxloom.sessions.v1", "crate::domain")], "", false)?;
     std::fs::write(out.join("refusals.rs"), refusals)?;
     Ok(())
 }

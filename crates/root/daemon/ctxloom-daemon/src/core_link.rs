@@ -29,7 +29,7 @@ use library_tree::LibraryAggregate;
 use projects::{ProjectAggregate, ProjectNameAggregate};
 use runs::RunAggregate;
 use scheduler::SchedulerAggregate;
-use sessions::{NameClaimAggregate, SessionAggregate};
+use sessions::SessionAggregate;
 use station::StationAggregate;
 use std::num::NonZeroU32;
 use trust::TrustAggregate;
@@ -680,8 +680,6 @@ where
         // function, found by the first start.
         sessions::register_session(&mut registry, SessionAggregate::default)
             .expect("the sessions aggregate registers");
-        sessions::register_name_claim(&mut registry, NameClaimAggregate::default)
-            .expect("the session names aggregate registers");
         runs::register_run(&mut registry, RunAggregate::default)
             .expect("the runs aggregate registers");
         // A project's harp (S54): the project and its harp's claim.

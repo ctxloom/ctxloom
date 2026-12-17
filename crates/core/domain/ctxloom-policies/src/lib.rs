@@ -36,14 +36,8 @@ mod default_run_end_to_incarnation_end_policy {
 mod default_close_cascade_policy {
     pub(crate) use crate::close_cascade::CloseCascade as DefaultCloseCascadePolicy;
 }
-mod default_admission_to_child_policy {
-    pub(crate) use crate::child_mint::AdmissionToChild as DefaultAdmissionToChildPolicy;
-}
-mod default_claim_on_admission_policy {
-    pub(crate) use crate::child_mint::ClaimOnAdmission as DefaultClaimOnAdmissionPolicy;
-}
-mod default_mint_on_claim_policy {
-    pub(crate) use crate::child_mint::MintOnClaim as DefaultMintOnClaimPolicy;
+mod default_mint_on_admission_policy {
+    pub(crate) use crate::child_mint::MintOnAdmission as DefaultMintOnAdmissionPolicy;
 }
 mod default_owner_notice_policy {
     pub(crate) use crate::owner_notice::OwnerNotice as DefaultOwnerNoticePolicy;
@@ -132,9 +126,7 @@ pub fn register(registry: &mut Registry) {
         register_turn_end_to_hand_over_policy::<crate::default_turn_end_to_hand_over_policy::DefaultTurnEndToHandOverPolicy> => "turn-end hand-over policy",
         register_run_end_to_incarnation_end_policy::<crate::default_run_end_to_incarnation_end_policy::DefaultRunEndToIncarnationEndPolicy> => "run-end policy",
         register_close_cascade_policy::<crate::default_close_cascade_policy::DefaultCloseCascadePolicy> => "close-cascade policy",
-        register_admission_to_child_policy::<crate::default_admission_to_child_policy::DefaultAdmissionToChildPolicy> => "child-admission policy",
-        register_claim_on_admission_policy::<crate::default_claim_on_admission_policy::DefaultClaimOnAdmissionPolicy> => "child-claim policy",
-        register_mint_on_claim_policy::<crate::default_mint_on_claim_policy::DefaultMintOnClaimPolicy> => "mint-on-claim policy",
+        register_mint_on_admission_policy::<crate::default_mint_on_admission_policy::DefaultMintOnAdmissionPolicy> => "mint-on-admission policy",
         register_owner_notice_policy::<crate::default_owner_notice_policy::DefaultOwnerNoticePolicy> => "owner-notice policy",
         register_owner_turn_notice_policy::<crate::default_owner_turn_notice_policy::DefaultOwnerTurnNoticePolicy> => "owner turn-notice policy",
         register_close_stops_run_policy::<crate::default_close_stops_run_policy::DefaultCloseStopsRunPolicy> => "close-stops-run policy",

@@ -14,11 +14,11 @@ use isolation_axes::{no_less_contained, Runtime, Workspace};
 
 use crate::wake::wakeable;
 use crate::{
-    degraded, live, takes, AgentLaunch, Child, ChildAdmissionRecorded, ChildAdmitted, ChildEnded,
-    ChildForgotten, ChildLaunchFailed, ClearChild, ClearRequested, CloseSession, Delivery,
-    EndChild, Face, ForgetChild, IncarnationOwed, LaunchChild, MessageSent, MintSession, Origin,
-    RecordChildLaunchFailed, SendMessage, SessionClosed, SessionEvent, SessionRef,
-    SessionRejection, SessionState,
+    degraded, live, takes, Child, ChildAdmitted, ChildReleased, ClearChild, ClearRequested,
+    CloseIntended, CloseSession, Delivery, EndChild, Face, ForgetChild, IncarnationOwed,
+    LaunchChild, MessageSent, MintChild, MintSession, Origin, RecordChildLaunchFailed,
+    ReleaseCause, SendMessage, SessionClosed, SessionEvent, SessionRef, SessionRejection,
+    SessionState,
 };
 
 /// The namespace every keyed command id is derived in:
@@ -86,12 +86,34 @@ fn open(held: &SessionState) -> Result<&SessionState, SessionRejection> {
     Ok(held)
 }
 
+/// What a close of a stream records: the close, or, on a stream holding no
+/// session yet, the intent to close it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Closing {
+    Closed(SessionClosed),
+    Intended(CloseIntended),
+}
+
 /// What a close records: refused from a session that is not the owner;
-/// nothing on a session already closed.
+/// nothing on a session already closed. On a stream holding no session, a
+/// close a session (the owner's cascade) asked for is recorded as an INTENT
+/// that the child's mint then records as its close; a close asked for by the
+/// user of a session that is not there is still `NoSession`.
 pub(crate) fn closed(
     held: &SessionState,
     close: &CloseSession,
-) -> Result<Option<SessionClosed>, SessionRejection> {
+) -> Result<Option<Closing>, SessionRejection> {
+    if held.harp.is_empty() {
+        let Some(requester) = &close.requester else {
+            return Err(SessionRejection::NoSession);
+        };
+        return Ok(held.close_intended.is_none().then(|| {
+            Closing::Intended(CloseIntended {
+                cause: close.cause.clone(),
+                requester: Some(requester.clone()),
+            })
+        }));
+    }
     let held = live(held)?;
     owner_may(held, close.requester.as_ref())?;
     if let Some(idle) = &close.idle {
@@ -104,20 +126,22 @@ pub(crate) fn closed(
             });
         }
     }
-    Ok((!held.closed).then(|| SessionClosed {
-        idle_since: close.idle.as_ref().map(|idle| idle.idle_since),
-        idle_period_seconds: close.idle.as_ref().map(|idle| idle.period_seconds),
-        cause: close.cause.clone(),
-        requester: close.requester.clone(),
-        children: held
-            .children
-            .iter()
-            .filter_map(|child| child.session.clone())
-            .collect(),
-        open_incarnation: held.open_incarnation,
-        harp: held.harp.clone(),
-        owner: held.owner.clone(),
-        project_id: held.project_id.clone(),
+    Ok((!held.closed).then(|| {
+        Closing::Closed(SessionClosed {
+            idle_since: close.idle.as_ref().map(|idle| idle.idle_since),
+            idle_period_seconds: close.idle.as_ref().map(|idle| idle.period_seconds),
+            cause: close.cause.clone(),
+            requester: close.requester.clone(),
+            children: held
+                .children
+                .iter()
+                .filter_map(|child| child.session.clone())
+                .collect(),
+            open_incarnation: held.open_incarnation,
+            harp: held.harp.clone(),
+            owner: held.owner.clone(),
+            project_id: held.project_id.clone(),
+        })
     }))
 }
 
@@ -256,6 +280,13 @@ pub(crate) fn child_launched(
     launch: &LaunchChild,
 ) -> Result<ChildAdmitted, SessionRejection> {
     let held = live(held)?;
+    // The stream's root is the owner's identity: a command that reaches the
+    // decision with none is refused, never admitted under an empty owner.
+    if me.is_empty() {
+        return Err(SessionRejection::ChildTargetMissing {
+            field: "owner".to_string(),
+        });
+    }
     if let Some(requester) = &launch.requester {
         if requester.session != me || requester.project_id != held.project_id {
             return Err(SessionRejection::NotOwner {
@@ -332,37 +363,82 @@ pub(crate) fn child_launched(
             project_id: held.project_id.clone(),
             session: me.to_string(),
         }),
+        runtime: launch.runtime.clone(),
+        workspace: launch.workspace.clone(),
     })
 }
 
-/// The mint of the child whose stream `held` is: made from the launch the
-/// stream recorded before it (`AgentLaunched`) and the owner's admission
-/// recorded beside it (`ChildAdmissionRecorded`). None while the stream holds
-/// either: a name's claim answered by a stream that is no child's (a
-/// primary's own mint follows its claim) mints nothing, and neither does one
-/// of an engine no runner hosts: the daemon loop mints it.
-pub(crate) fn child_minted(held: &SessionState) -> Option<MintSession> {
-    let (launch, admission) = held.launch.as_ref().zip(held.admission.as_ref())?;
-    Some(mint_of(launch, admission))
+/// What a child's mint records.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Minted {
+    /// The session is there already, minted for this owner under this name:
+    /// the mint is its own resend, and records nothing.
+    Again,
+    /// The mint, and the close recorded before it if the owner closed the
+    /// child unminted (`CloseIntended`).
+    New {
+        mint: Box<MintSession>,
+        closed: Option<Box<SessionClosed>>,
+    },
 }
 
-/// The mint of the child `launch` describes, at the place and depth
-/// `admission` records.
-pub(crate) fn mint_of(launch: &AgentLaunch, admission: &ChildAdmissionRecorded) -> MintSession {
-    MintSession {
-        harp: launch.harp.clone(),
-        project_id: admission.project_id.clone(),
-        project_dir: admission.project_dir.clone(),
-        output_dir: admission.output_dir.clone(),
+/// The mint `held` (the child's stream) and `cmd` (the owner's admission, in
+/// full) decide. A resend finds the same session minted for the same owner
+/// under the same name and records nothing, so it can never kill a child that
+/// was minted; another session's stream there is `SessionExists`. The
+/// launch's engine and title are the stream's own launch record's (the
+/// `AgentLaunched` the daemon wrote at its hand-off): a stream with none
+/// refuses, naming the field.
+pub(crate) fn child_minted(
+    held: &SessionState,
+    cmd: &MintChild,
+) -> Result<Minted, SessionRejection> {
+    if !held.harp.is_empty() {
+        return match held.harp == cmd.harp && held.owner == cmd.owner {
+            true => Ok(Minted::Again),
+            false => Err(SessionRejection::SessionExists {
+                harp: held.harp.clone(),
+            }),
+        };
+    }
+    let Some(launch) = held.launch.as_ref() else {
+        return Err(SessionRejection::ChildTargetMissing {
+            field: "launch".to_string(),
+        });
+    };
+    let mint = Box::new(MintSession {
+        harp: cmd.harp.clone(),
+        project_id: cmd.project_id.clone(),
+        project_dir: cmd.project_dir.clone(),
+        output_dir: cmd.output_dir.clone(),
         engine: launch.engine.clone(),
         origin: Origin::Agent,
         started_at: None,
-        depth: admission.depth,
-        owner: launch.owner.clone(),
-        workspace: launch.workspace.clone(),
+        depth: cmd.depth,
+        owner: cmd.owner.clone(),
+        workspace: cmd.workspace.clone(),
         title: launch.title.clone(),
-        runtime: launch.runtime.clone(),
-    }
+        runtime: cmd.runtime.clone(),
+    });
+    // Only the owner's own close of the unminted child counts.
+    let closed = held
+        .close_intended
+        .as_ref()
+        .filter(|intent| intent.requester == cmd.owner)
+        .map(|intent| {
+            Box::new(SessionClosed {
+                idle_since: None,
+                idle_period_seconds: None,
+                cause: intent.cause.clone(),
+                requester: intent.requester.clone(),
+                children: Vec::new(),
+                open_incarnation: None,
+                harp: cmd.harp.clone(),
+                owner: cmd.owner.clone(),
+                project_id: cmd.project_id.clone(),
+            })
+        });
+    Ok(Minted::New { mint, closed })
 }
 
 /// `parsed`, an axis word read, or the refusal naming the axis and the word.
@@ -391,11 +467,12 @@ fn holds(held: &SessionState, child: Option<&SessionRef>) -> bool {
 pub(crate) fn child_ended(
     held: &SessionState,
     end: &EndChild,
-) -> Result<Option<ChildEnded>, SessionRejection> {
+) -> Result<Option<ChildReleased>, SessionRejection> {
     let held = live(held)?;
-    Ok(holds(held, end.child.as_ref()).then(|| ChildEnded {
+    Ok(holds(held, end.child.as_ref()).then(|| ChildReleased {
         child: end.child.clone(),
-        cause: end.cause.clone(),
+        cause: ReleaseCause::Ended,
+        detail: end.cause.clone(),
     }))
 }
 
@@ -404,10 +481,12 @@ pub(crate) fn child_ended(
 pub(crate) fn child_forgotten(
     held: &SessionState,
     forget: &ForgetChild,
-) -> Result<Option<ChildForgotten>, SessionRejection> {
+) -> Result<Option<ChildReleased>, SessionRejection> {
     let held = live(held)?;
-    Ok(holds(held, forget.child.as_ref()).then(|| ChildForgotten {
+    Ok(holds(held, forget.child.as_ref()).then(|| ChildReleased {
         child: forget.child.clone(),
+        cause: ReleaseCause::Forgotten,
+        detail: String::new(),
     }))
 }
 
@@ -416,10 +495,11 @@ pub(crate) fn child_forgotten(
 pub(crate) fn launch_failed(
     held: &SessionState,
     failed: &RecordChildLaunchFailed,
-) -> Option<ChildLaunchFailed> {
-    (live(held).is_ok() && holds(held, failed.child.as_ref())).then(|| ChildLaunchFailed {
+) -> Option<ChildReleased> {
+    (live(held).is_ok() && holds(held, failed.child.as_ref())).then(|| ChildReleased {
         child: failed.child.clone(),
-        reason: failed.reason.clone(),
+        cause: ReleaseCause::LaunchFailed,
+        detail: failed.reason.clone(),
     })
 }
 
@@ -431,6 +511,8 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
             state.closed_cause = closed.cause.clone();
             state.closed_by = closed.requester.clone();
         }
+        // The owner closed it before its mint: held until the mint records it.
+        SessionEvent::CloseIntended(intended) => state.close_intended = Some(intended.clone()),
         // An explicit resume reopened it (owner 2026-11-15): it takes work
         // again, and its close's cause is cleared.
         SessionEvent::SessionReopened(_) => {
@@ -438,8 +520,7 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
             state.closed_cause.clear();
             state.closed_by = None;
         }
-        // The owner's admission, and the legacy record of a launch that
-        // carried every input (still folded: it holds the child as well).
+        // The owner's admission: it holds the child from here.
         SessionEvent::ChildAdmitted(ChildAdmitted {
             child, child_root, ..
         }) => {
@@ -450,9 +531,7 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
                 });
             }
         }
-        SessionEvent::ChildEnded(ChildEnded { child, .. })
-        | SessionEvent::ChildForgotten(ChildForgotten { child })
-        | SessionEvent::ChildLaunchFailed(ChildLaunchFailed { child, .. }) => {
+        SessionEvent::ChildReleased(ChildReleased { child, .. }) => {
             state.children.retain(|c| c.session != *child);
         }
         _ => {}

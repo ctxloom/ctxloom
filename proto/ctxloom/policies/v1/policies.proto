@@ -88,35 +88,14 @@ message CloseCascadePolicy {
   };
 }
 
-// An owner's ChildAdmitted is recorded on the child's own stream.
-message AdmissionToChildPolicy {
+// An owner's ChildAdmitted mints the child, with the admission's whole evidence;
+// a real refusal of the mint fails the launch on the owner.
+message MintOnAdmissionPolicy {
   option (io.angzarr.v1.component) = {
-    component_name: "policy-admission-to-child"
+    component_name: "policy-mint-on-admission"
     policy: {
       output_aggregate: "sessions"
-      sends: ["ctxloom.sessions.v1.RecordChildAdmission"]
-    }
-  };
-}
-
-// An owner's ChildAdmitted claims the child's name; a taken name fails the launch on the owner.
-message ClaimOnAdmissionPolicy {
-  option (io.angzarr.v1.component) = {
-    component_name: "policy-claim-on-admission"
-    policy: {
-      output_aggregate: "session-names"
-      sends: ["ctxloom.sessions.names.v1.ClaimName", "ctxloom.sessions.v1.RecordChildLaunchFailed"]
-    }
-  };
-}
-
-// A name's Claimed mints the session that holds it.
-message MintOnClaimPolicy {
-  option (io.angzarr.v1.component) = {
-    component_name: "policy-mint-on-claim"
-    policy: {
-      output_aggregate: "sessions"
-      sends: ["ctxloom.sessions.v1.MintChild"]
+      sends: ["ctxloom.sessions.v1.MintChild", "ctxloom.sessions.v1.RecordChildLaunchFailed"]
     }
   };
 }

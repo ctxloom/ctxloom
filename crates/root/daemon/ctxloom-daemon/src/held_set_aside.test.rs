@@ -35,7 +35,9 @@ fn held_fact(id: &str, type_url: &str) -> HeldFact {
 #[test]
 fn a_message_is_known_by_the_package_it_is_in_now() {
     assert!(knows("ctxloom.runs.v1.RecordPromptSubmitted"));
-    assert!(knows("ctxloom.sessions.names.v1.ClaimName"));
+    assert!(knows("ctxloom.sessions.v1.SendMessage"));
+    // A message the build deleted (the session-name claim) is no longer known.
+    assert!(!knows("ctxloom.sessions.names.v1.ClaimName"));
     assert!(knows("ctxloom.v1.SendMessageRequest"));
     assert!(!knows("ctxloom.sessions.v1.ClaimName"));
     assert!(!knows("ctxloom.sessions.v0.MessageSent"));

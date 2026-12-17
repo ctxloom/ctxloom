@@ -5,11 +5,11 @@
 
 use crate::aggregate::tests::{mint, Session, HARP};
 use crate::{
-    AgentLaunch, AgentLaunched, Child, ChildAdmitted, ChildEnded, ChildForgotten,
-    ChildLaunchFailed, ClearChild, ClearRequested, CloseSession, Delivery, EndChild, ForgetChild,
-    IncarnationOwed, LaunchChild, MessageSent, MintChild, MintSession, RecordAgentLaunch,
-    RecordChildAdmission, RecordChildLaunchFailed, RecordIncarnationEnded, RecordTurnRefused,
-    SendMessage, SessionClosed, SessionEvent, SessionRef, SetKept, TargetTrust, TurnRefused,
+    AgentLaunch, AgentLaunched, Child, ChildAdmitted, ChildReleased, ClearChild, ClearRequested,
+    CloseIntended, CloseSession, Delivery, EndChild, ForgetChild, IncarnationOwed, LaunchChild,
+    MessageSent, MintChild, MintSession, RecordAgentLaunch, RecordChildLaunchFailed,
+    RecordIncarnationEnded, RecordTurnRefused, ReleaseCause, SendMessage, SessionClosed,
+    SessionEvent, SessionRef, SetKept, TargetTrust, TurnRefused,
 };
 use crate::{Face, SenderTurn};
 use crate::{IdleEvidence, CAUSE_IDLE};
@@ -1007,6 +1007,8 @@ fn a_launch_records_the_child_on_the_owner() {
             harp: "brisk-wren".to_string(),
             output_dir: "/out".to_string(),
             owner: Some(at(ME)),
+            runtime: "host".to_string(),
+            workspace: "none".to_string(),
         })]
     );
     assert_eq!(
@@ -1135,23 +1137,25 @@ fn the_owner_stops_holding_a_child_that_ended_failed_or_was_forgotten() {
         .unwrap();
     assert_eq!(
         events,
-        vec![SessionEvent::ChildEnded(ChildEnded {
+        vec![SessionEvent::ChildReleased(ChildReleased {
             child: Some(at(CHILD)),
-            cause: "closed".to_string(),
+            cause: ReleaseCause::Ended,
+            detail: "closed".to_string(),
         })]
     );
     let failed = owner.fact(
         RecordChildLaunchFailed {
             child: Some(at(STRANGER)),
-            reason: "sessions-names-taken".to_string(),
+            reason: "sessions-session-exists".to_string(),
         },
         "launch-failed:o:s",
     );
     assert_eq!(
         failed,
-        vec![SessionEvent::ChildLaunchFailed(ChildLaunchFailed {
+        vec![SessionEvent::ChildReleased(ChildReleased {
             child: Some(at(STRANGER)),
-            reason: "sessions-names-taken".to_string(),
+            cause: ReleaseCause::LaunchFailed,
+            detail: "sessions-session-exists".to_string(),
         })]
     );
     let forgotten = owner
@@ -1161,8 +1165,10 @@ fn the_owner_stops_holding_a_child_that_ended_failed_or_was_forgotten() {
         .unwrap();
     assert_eq!(
         forgotten,
-        vec![SessionEvent::ChildForgotten(ChildForgotten {
+        vec![SessionEvent::ChildReleased(ChildReleased {
             child: Some(at(OWNER)),
+            cause: ReleaseCause::Forgotten,
+            detail: String::new(),
         })]
     );
     assert!(owner.state().children.is_empty());
@@ -1353,24 +1359,20 @@ fn launched_child() -> Session {
     session
 }
 
+/// The mint the owner's admission of the child `launched_child` holds the
+/// launch of sends: the whole evidence, in the command.
 fn mint_child() -> MintChild {
-    MintChild {}
-}
-
-fn admission() -> RecordChildAdmission {
-    RecordChildAdmission {
+    MintChild {
+        harp: "brisk-wren".to_string(),
         project_id: "calm-otter".to_string(),
         project_dir: "/work/proj".to_string(),
         output_dir: "/out".to_string(),
         depth: 1,
+        owner: Some(at(OWNER)),
+        runtime: "host".to_string(),
+        workspace: "none".to_string(),
+        session: CHILD.to_string(),
     }
-}
-
-/// A child's stream with its launch and its owner's admission recorded.
-fn admitted_child() -> Session {
-    let mut session = launched_child();
-    session.fact(admission(), "admission:child");
-    session
 }
 
 /// A close carries the children the session held open and the run it had
@@ -1399,10 +1401,10 @@ fn a_close_after_its_run_ended_carries_no_open_run() {
     assert_eq!(closed.open_incarnation, None);
 }
 
-/// The admission carries what the name claim and the mint need: the launch's
-/// name, the outputs folder and the owner's own address.
+/// The admission carries what the mint needs: the launch's name, the outputs
+/// folder, the axes and the owner's own address.
 #[test]
-fn an_admitted_child_carries_its_name_outputs_and_owner() {
+fn an_admitted_child_carries_its_name_outputs_axes_and_owner() {
     let mut owner = Session::minted();
     let events = owner.run(launch(CHILD, Some(ME))).unwrap();
     let [SessionEvent::ChildAdmitted(admitted)] = events.as_slice() else {
@@ -1411,13 +1413,17 @@ fn an_admitted_child_carries_its_name_outputs_and_owner() {
     assert_eq!(admitted.harp, "brisk-wren");
     assert_eq!(admitted.output_dir, "/out");
     assert_eq!(admitted.owner, Some(at(ME)));
+    assert_eq!(
+        (admitted.runtime.as_str(), admitted.workspace.as_str()),
+        ("host", "none")
+    );
 }
 
-/// MintChild mints the child from its own pre-mint launch, owing its first
-/// incarnation, with the admission's project, directories and depth.
+/// MintChild mints the child from the admission's evidence in the command and
+/// its own recorded launch, owing its first incarnation.
 #[test]
-fn a_child_is_minted_from_its_own_recorded_launch() {
-    let mut child = admitted_child();
+fn a_child_is_minted_from_the_admissions_evidence_and_its_own_launch() {
+    let mut child = launched_child();
     let events = child.run(mint_child()).unwrap();
     let [SessionEvent::SessionMinted(minted), SessionEvent::IncarnationOwed(owed)] =
         events.as_slice()
@@ -1429,82 +1435,160 @@ fn a_child_is_minted_from_its_own_recorded_launch() {
     assert_eq!(minted.owner, Some(at(OWNER)));
     assert_eq!(minted.title.as_deref(), Some("port it"));
     assert_eq!((minted.depth, minted.output_dir.as_str()), (1, "/out"));
+    assert_eq!(minted.project_dir, "/work/proj");
     assert_eq!((owed.incarnation, owed.reason.as_str()), (1, "first"));
 }
 
-/// A stream with no recorded launch has nothing to mint from: nothing is
-/// recorded (a name's claim answered by a primary's own stream is not a
-/// child's), and no refusal is dead-lettered.
+/// A stream with no recorded launch has nothing to take the engine from: the
+/// mint is REFUSED, naming the field, and records nothing (never a silent
+/// nothing: the owner learns the launch failed).
 #[test]
-fn minting_a_child_with_no_recorded_launch_records_nothing() {
+fn minting_a_child_with_no_recorded_launch_is_refused_naming_the_field() {
     let mut empty = Session::new();
-    assert!(empty.run(mint_child()).unwrap().is_empty());
+    let (code, args) = empty.run(mint_child()).unwrap_err();
+    assert_eq!(code, "sessions-child-target-missing");
+    assert_eq!(args["field"], "launch");
 }
 
-/// A resent mint finds the session there: refused as any second mint is.
+/// RACE (forced): the owner's mint is sent twice, as a reactor's redelivery
+/// does, under two command ids. The second finds the child it minted for the
+/// same owner under the same name and records NOTHING: not `SessionExists`,
+/// which would fail the launch on the owner and kill a minted child.
 #[test]
-fn minting_a_child_twice_is_refused() {
-    let mut child = admitted_child();
+fn a_resent_mint_records_nothing_and_the_minted_child_survives() {
+    let mut child = launched_child();
     child.run(mint_child()).unwrap();
-    let said = child.run(mint_child()).unwrap_err();
-    assert_eq!(said.0, "sessions-session-exists");
+    let minted = child.state().clone();
+    assert!(child.run(mint_child()).unwrap().is_empty());
+    assert_eq!(child.state(), minted);
+    assert_eq!(child.state().owner, Some(at(OWNER)));
+    assert_eq!(child.state().open_incarnation, Some(1));
 }
 
-/// A launch that ended before it was refused or failed is told to its
-/// session by the lifeline's own end fact, with the causes the launch effect
-/// records: the end carries the session's name and owner for the owner's notice.
+/// A mint that finds ANOTHER owner's session under the name is a real
+/// refusal: `SessionExists`, the one the launch fails on.
 #[test]
-fn a_refused_or_failed_launch_is_recorded_as_an_end_with_its_cause() {
-    for cause in ["launch-refused", "launch-failed"] {
-        let mut child = child();
-        let events = child.fact(
-            RecordIncarnationEnded {
-                incarnation: 1,
-                cause: cause.to_string(),
-                unfinished: Vec::new(),
+fn a_mint_that_finds_another_owners_session_there_is_refused() {
+    let mut child = launched_child();
+    child.run(mint_child()).unwrap();
+    let (code, args) = child
+        .run(MintChild {
+            owner: Some(at(STRANGER)),
+            ..mint_child()
+        })
+        .unwrap_err();
+    assert_eq!(code, "sessions-session-exists");
+    assert_eq!(args["harp"], "brisk-wren");
+}
 
-                unfinished_messages: Vec::new(),
-            },
-            "end-1",
-        );
-        let [SessionEvent::IncarnationEnded(ended)] = events.as_slice() else {
-            panic!("expected one end, got {events:?}");
-        };
-        assert_eq!(ended.cause, cause);
-        assert!(ended.notice_parent);
-        assert_eq!(ended.owner, Some(at(OWNER)));
+/// A mint of a harp that cannot be a name is refused `HarpInvalid`.
+#[test]
+fn a_mint_of_an_invalid_harp_is_refused() {
+    let mut child = launched_child();
+    let (code, _) = child
+        .run(MintChild {
+            harp: "a/b".to_string(),
+            ..mint_child()
+        })
+        .unwrap_err();
+    assert_eq!(code, "sessions-harp-invalid");
+}
+
+fn close_by(requester: &str) -> CloseSession {
+    CloseSession {
+        cause: "cascade".to_string(),
+        requester: Some(at(requester)),
+        idle: None,
     }
 }
 
-/// An admission is recorded on the child's own stream once, whatever the
-/// stream holds, and a resend with the same key records nothing.
+/// ORDER 1 (forced): the owner's close reaches the child BEFORE its mint. It is
+/// recorded as an intent on the unminted stream (not refused `NoSession`), and
+/// the mint then records the session and its close, with NO incarnation owed.
 #[test]
-fn a_child_admission_is_recorded_once_on_the_childs_stream() {
-    let mut child = Session::new();
-    let events = child.fact(admission(), "admission:child");
-    let [SessionEvent::ChildAdmissionRecorded(recorded)] = events.as_slice() else {
-        panic!("expected one recorded admission, got {events:?}");
-    };
-    assert_eq!((recorded.depth, recorded.output_dir.as_str()), (1, "/out"));
-    assert_eq!(child.state().admission.as_ref(), Some(recorded));
-    assert!(child.fact(admission(), "admission:child").is_empty());
-}
-
-/// A launch with no admission recorded is not minted: the admission is what
-/// says where the child works and how deep it is. Nothing is recorded.
-#[test]
-fn minting_a_child_with_no_recorded_admission_records_nothing() {
+fn a_close_before_the_mint_is_an_intent_the_mint_records_as_the_close() {
     let mut child = launched_child();
-    assert!(child.run(mint_child()).unwrap().is_empty());
+    let events = child.run(close_by(OWNER)).unwrap();
+    assert_eq!(
+        events,
+        vec![SessionEvent::CloseIntended(CloseIntended {
+            cause: "cascade".to_string(),
+            requester: Some(at(OWNER)),
+        })]
+    );
+    // A second close is the same intent: nothing more.
+    assert!(child.run(close_by(OWNER)).unwrap().is_empty());
+    let events = child.run(mint_child()).unwrap();
+    let [SessionEvent::SessionMinted(_), SessionEvent::SessionClosed(closed)] = events.as_slice()
+    else {
+        panic!("expected a mint and its close, got {events:?}");
+    };
+    assert_eq!(closed.cause, "cascade");
+    assert_eq!(closed.requester, Some(at(OWNER)));
+    assert_eq!(closed.owner, Some(at(OWNER)));
+    assert_eq!(closed.harp, "brisk-wren");
+    assert!(child.state().closed);
+    assert_eq!(child.state().open_incarnation, None);
+    assert_eq!(child.state().incarnation, 0, "no incarnation was owed");
 }
 
-/// An admission already recorded is not recorded again, whatever key it
-/// comes under: the owner's first stands.
+/// ORDER 2 (forced): the mint comes first, and the close then closes the
+/// minted child as it closes any session; the intent was never recorded.
 #[test]
-fn a_second_admission_under_another_key_records_nothing() {
-    let mut child = Session::new();
-    child.fact(admission(), "admission:one");
-    assert!(child.fact(admission(), "admission:two").is_empty());
+fn a_close_after_the_mint_closes_the_minted_child() {
+    let mut child = launched_child();
+    child.run(mint_child()).unwrap();
+    let events = child.run(close_by(OWNER)).unwrap();
+    let [SessionEvent::SessionClosed(closed)] = events.as_slice() else {
+        panic!("expected one close, got {events:?}");
+    };
+    assert_eq!(closed.requester, Some(at(OWNER)));
+    assert!(child.state().closed);
+    assert_eq!(child.state().close_intended, None);
+}
+
+/// Only the owner's close counts: another session's close of the unminted
+/// stream is held, but the mint for the real owner does not record it.
+#[test]
+fn a_close_intent_of_another_session_is_not_the_owners_close() {
+    let mut child = launched_child();
+    child.run(close_by(STRANGER)).unwrap();
+    let events = child.run(mint_child()).unwrap();
+    assert!(
+        matches!(
+            events.as_slice(),
+            [
+                SessionEvent::SessionMinted(_),
+                SessionEvent::IncarnationOwed(_)
+            ]
+        ),
+        "{events:?}"
+    );
+    assert!(!child.state().closed);
+}
+
+/// A close the USER asks of a stream holding no session is still `NoSession`:
+/// only a session's close (the owner's cascade) is held as an intent.
+#[test]
+fn a_users_close_of_a_stream_holding_no_session_is_still_refused() {
+    let mut empty = launched_child();
+    let (code, _) = empty.run(close(None)).unwrap_err();
+    assert_eq!(code, "sessions-no-session");
+}
+
+/// A launch decided with no stream root is refused (never admitted under an
+/// empty owner), whatever the requester.
+#[test]
+fn a_launch_with_no_owner_identity_is_refused() {
+    let owner = Session::minted();
+    let held = owner.state().clone();
+    let said = crate::daemon::child_launched(&held, "", &launch(CHILD, None)).unwrap_err();
+    assert_eq!(
+        said,
+        crate::SessionRejection::ChildTargetMissing {
+            field: "owner".to_string()
+        }
+    );
 }
 
 /// A message sent to an open run is the run's own (its turn is queued by the

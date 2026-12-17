@@ -198,8 +198,12 @@ fn lifecycle(event: &SessionEvent) -> Option<v1::LogEntry> {
         SessionEvent::SessionReopened(reopened) => {
             lifecycle_entry(Kind::Reopened, 0, &reopened.cause)
         }
-        SessionEvent::ChildLaunchFailed(failed) => {
-            lifecycle_entry(Kind::LaunchFailed, 0, &failed.reason)
+        // The owner's record that a child's launch failed; its other releases
+        // (the child ended, or was forgotten) are no entry of the owner's log.
+        SessionEvent::ChildReleased(released)
+            if released.cause == sessions::ReleaseCause::LaunchFailed =>
+        {
+            lifecycle_entry(Kind::LaunchFailed, 0, &released.detail)
         }
         _ => return None,
     })

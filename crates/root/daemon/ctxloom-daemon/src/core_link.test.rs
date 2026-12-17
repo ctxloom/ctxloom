@@ -1441,7 +1441,6 @@ async fn test_a_restart_restores_the_run_feed_from_its_projection_not_from_the_s
         feed.feed().face(&run).is_some(),
         "restored from the projection, the store holding nothing"
     );
-    use angzarr_embedded::angzarr_bus::Positions as _;
     let positions = feed.positions().expect("a kept feed has positions");
     let marks = angzarr_embedded::testing::block_on_ready(positions.marks("run-feed")).unwrap();
     assert!(!marks.is_empty(), "its catch-up resumes from stored marks");

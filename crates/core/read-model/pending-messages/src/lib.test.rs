@@ -842,7 +842,6 @@ fn a_fed_record_folded_before_its_message_still_settles_it() {
 
 use std::sync::Arc;
 
-use angzarr_embedded::angzarr_bus::Positions;
 use projection_ports::MemoryProjection;
 
 fn projection() -> Arc<MemoryProjection> {

@@ -679,7 +679,6 @@ fn test_the_refusal_count_survives_a_re_feed() {
 
 use std::sync::Arc;
 
-use angzarr_embedded::angzarr_bus::Positions;
 use projection_ports::MemoryProjection;
 
 fn projection() -> Arc<MemoryProjection> {

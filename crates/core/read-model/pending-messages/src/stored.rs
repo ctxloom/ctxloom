@@ -217,10 +217,10 @@ pub(crate) fn closed(doc: &Doc) -> Result<bool, ProjectionError> {
     Ok(stored.closed)
 }
 
-/// The sessions' inbound state and the runs' records the documents hold.
-pub(crate) fn restore(
-    docs: Vec<Doc>,
-) -> Result<(BTreeMap<String, Inbound>, BTreeMap<Vec<u8>, Carried>), ProjectionError> {
+/// What the documents hold: each session's inbound state, and each run stream's record.
+pub(crate) type Restored = (BTreeMap<String, Inbound>, BTreeMap<Vec<u8>, Carried>);
+
+pub(crate) fn restore(docs: Vec<Doc>) -> Result<Restored, ProjectionError> {
     let mut sessions: BTreeMap<String, Inbound> = BTreeMap::new();
     let mut runs: BTreeMap<Vec<u8>, Carried> = BTreeMap::new();
     for doc in docs.iter().filter(|doc| doc.collection == "sessions") {

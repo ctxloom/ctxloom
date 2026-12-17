@@ -40,7 +40,9 @@ fn session_state(world: &World) -> SessionState {
     state
 }
 
-/// Run every policy step still owed by position, as a daemon does at start.
+/// Run the kernel's resume: since angzarr 14.166 it sends only what a process
+/// manager's outbox left unsent and never reads a stream's history, so it no
+/// longer runs inline policy work owed at a crash.
 fn resume(world: &mut World) {
     let sampled = world.samples.next_sample();
     ready(world.kernel().resume(&world.store, &sampled)).unwrap();
@@ -164,7 +166,11 @@ fn test_an_unbound_childs_unfinished_task_is_pending_again_once() {
 /// The wedge: the run's end committed but the session's end never did (the
 /// daemon died between the two). A resume of the policies records the end,
 /// and a second resume records nothing more.
+///
+/// Asserts recovery of inline policy work owed at a crash, which angzarr no
+/// longer does at a start; accepted until its bus-for-everything lands.
 #[test]
+#[ignore = "owed policy work and fired alarms are not recovered at restart until angzarr's change-feed cursor (14.166 amendment) lands; un-ignore then (Captain 2026-12-16)"]
 fn test_a_lost_incarnation_end_is_recorded_when_the_policies_resume() {
     let mut world = world_without_the_policy();
     world.mint(None);

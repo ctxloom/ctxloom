@@ -419,7 +419,7 @@ async fn a_run_with_a_write_grant_is_listed_no_library_fact() {
     let library = [
         crate::message_url::<library_tree::RecordStepDone>(),
         crate::message_url::<library_tree::RecordStepFailed>(),
-        crate::message_url::<library_tree::RecordTreeObserved>(),
+        crate::message_url::<library_tree::RecordTreeListed>(),
     ];
     let mut reads = footprint();
     reads.trees[0].access = runs::GrantAccess::Read;

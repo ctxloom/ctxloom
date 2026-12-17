@@ -1,6 +1,6 @@
 //! A run's library intents and facts (design 5, S13). A run is allowed NONE of
 //! the three facts that would bind it to an intent (`RecordStepDone`,
-//! `RecordStepFailed`, `RecordTreeObserved`): each is refused at
+//! `RecordStepFailed`, `RecordTreeListed`): each is refused at
 //! the gate by the allowlist, and `test_a_run_is_refused_each_of_the_three_at_the_gate`
 //! pins it, so a widening is deliberate.
 //!
@@ -191,7 +191,7 @@ fn test_a_run_is_refused_each_of_the_three_at_the_gate() {
     for fact in [
         url::<library_tree::RecordStepDone>(),
         url::<library_tree::RecordStepFailed>(),
-        url::<library_tree::RecordTreeObserved>(),
+        url::<library_tree::RecordTreeListed>(),
     ] {
         assert!(
             principal

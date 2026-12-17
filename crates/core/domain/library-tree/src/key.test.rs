@@ -1,4 +1,4 @@
-//! The observation's key: ids alone, chained on the last cause.
+//! The listing's key: ids alone, chained on the last cause.
 
 use sha2::{Digest, Sha256};
 
@@ -13,64 +13,62 @@ fn dirty(path: &str, oid: &str) -> DirtyPath {
     }
 }
 
-/// An observation's key is the tree, the hashed last cause, the head and the hashed
-/// dirty lines.
+/// A listing's key is the tree, the hashed last cause and the hashed file lines.
 #[test]
-fn the_key_is_the_tree_the_hashed_cause_the_head_and_the_hashed_dirty_lines() {
-    let key = observation_key(TREE, "c-0", "h-1", &[dirty("b", "2"), dirty("a", "1")]);
+fn the_key_is_the_tree_the_hashed_cause_and_the_hashed_file_lines() {
+    let key = listing_key(TREE, "c-0", &[dirty("b", "2"), dirty("a", "1")]);
     let cause = hex::encode(Sha256::digest(b"c-0"));
     let lines = hex::encode(Sha256::digest(b"a\x001\nb\x002\n"));
-    assert_eq!(key, format!("obs:{TREE}:{cause}:h-1:{lines}"));
+    assert_eq!(key, format!("listed:{TREE}:{cause}:{lines}"));
 }
 
-/// The dirty set is hashed in path order, so the key does not depend on the order an
-/// observer listed it.
+/// The files are hashed in path order, so the key does not depend on the order a scanner
+/// listed them.
 #[test]
-fn the_dirty_set_is_keyed_in_path_order_whatever_order_it_came_in() {
+fn the_files_are_keyed_in_path_order_whatever_order_they_came_in() {
     assert_eq!(
-        observation_key(TREE, "c", "h", &[dirty("b", "2"), dirty("a", "1")]),
-        observation_key(TREE, "c", "h", &[dirty("a", "1"), dirty("b", "2")]),
+        listing_key(TREE, "c", &[dirty("b", "2"), dirty("a", "1")]),
+        listing_key(TREE, "c", &[dirty("a", "1"), dirty("b", "2")]),
     );
 }
 
-/// Changing the tree, cause, head or any dirty path or id changes the key, so distinct
-/// observations never collide.
+/// Changing the tree, cause or any file's path or id changes the key, so distinct listings
+/// never collide.
 #[test]
 fn each_part_of_what_was_seen_changes_the_key() {
-    let base = observation_key(TREE, "c", "h", &[dirty("a", "1")]);
+    let base = listing_key(TREE, "c", &[dirty("a", "1")]);
     for other in [
-        observation_key("users/me/library", "c", "h", &[dirty("a", "1")]),
-        observation_key(TREE, "c2", "h", &[dirty("a", "1")]),
-        observation_key(TREE, "c", "h2", &[dirty("a", "1")]),
-        observation_key(TREE, "c", "h", &[dirty("a", "2")]),
-        observation_key(TREE, "c", "h", &[dirty("b", "1")]),
-        observation_key(TREE, "c", "h", &[]),
+        listing_key("users/me/library", "c", &[dirty("a", "1")]),
+        listing_key(TREE, "c2", &[dirty("a", "1")]),
+        listing_key(TREE, "c", &[dirty("a", "2")]),
+        listing_key(TREE, "c", &[dirty("b", "1")]),
+        listing_key(TREE, "c", &[]),
     ] {
         assert_ne!(base, other);
     }
 }
 
-/// A path and its object id cannot be run together to forge another pair's key.
+/// A path and its content id cannot be run together to forge another pair's key.
 #[test]
 fn a_path_and_its_oid_cannot_be_confused_across_the_separator() {
     assert_ne!(
-        observation_key(TREE, "c", "h", &[dirty("a", "b1")]),
-        observation_key(TREE, "c", "h", &[dirty("ab", "1")]),
+        listing_key(TREE, "c", &[dirty("a", "b1")]),
+        listing_key(TREE, "c", &[dirty("ab", "1")]),
     );
 }
 
-/// Because each key chains on the last cause, a tree that flips between two dirty sets
+/// Because each key chains on the last cause, a tree that flips between two listings
 /// never repeats a key and so is never wrongly deduplicated.
 #[test]
 fn a_to_b_to_a_to_b_never_repeats_a_key_because_each_chains_on_the_last() {
-    // Each key becomes the next observation's last cause, as the record
-    // folds it: the dirty sets repeat, the keys never do.
+    // Each key becomes the next listing's last cause, as the record folds it: the listings
+    // repeat, the keys never do.
     let a: Vec<DirtyPath> = Vec::new();
     let b = vec![dirty("content/bundles/v2/demo/bundle.yaml", "b0b")];
     let mut cause = "baseline".to_string();
     let mut keys = Vec::new();
     for seen in [&b, &a, &b, &a, &b] {
-        let key = observation_key(TREE, &cause, "h", seen);
+        let key = listing_key(TREE, &cause, seen);
         keys.push(key.clone());
         cause = key;
     }
@@ -80,26 +78,20 @@ fn a_to_b_to_a_to_b_never_repeats_a_key_because_each_chains_on_the_last() {
     assert_eq!(unique.len(), keys.len(), "{keys:?}");
 }
 
-/// An observation is sent as a fact on the tree's stream, keyed by what it saw and
-/// carrying its wire payload.
+/// A listing is sent as a fact on the tree's stream, keyed by what it saw and carrying its
+/// wire payload.
 #[test]
-fn an_observations_book_is_a_fact_on_the_trees_stream_keyed_by_what_it_saw() {
+fn a_listings_book_is_a_fact_on_the_trees_stream_keyed_by_what_it_saw() {
     use angzarr_embedded::markup::DomainMessage as _;
     use angzarr_embedded::v1::fact_page::Provenance;
     let project = sessions::ProjectName::parse("projects/amber-quiet-heron").unwrap();
     let tree = TreeName::checkout(project, "brisk-copper-moth").unwrap();
-    let fact = RecordTreeObserved {
+    let fact = crate::RecordTreeListed {
         name: tree.to_string(),
-        kind: crate::TreeKind::Checkout,
         base_cause: "c-0".to_string(),
-        head_before: "h-0".to_string(),
-        head_after: "h-1".to_string(),
-        tree_after: "t".to_string(),
-        changes: Vec::new(),
-        dirty_after: vec![dirty("a", "1")],
-        baseline: false,
+        files: vec![dirty("a", "1")],
     };
-    let book = observation_book(&tree, &fact);
+    let book = listing_book(&tree, &fact);
     let cover = book.cover.unwrap();
     assert_eq!(cover.aggregate, crate::LIBRARY_DOMAIN);
     assert_eq!(cover.root, Some(tree.root()));
@@ -109,11 +101,11 @@ fn an_observations_book_is_a_fact_on_the_trees_stream_keyed_by_what_it_saw() {
     };
     assert_eq!(
         origin.external_id,
-        observation_key(TREE, "c-0", "h-1", &[dirty("a", "1")])
+        listing_key(TREE, "c-0", &[dirty("a", "1")])
     );
     assert!(!origin.description.is_empty());
     let payload = sent.payload.unwrap();
-    let back = <library_domain_proto::v1::RecordTreeObserved as prost::Message>::decode(
+    let back = <library_domain_proto::v1::RecordTreeListed as prost::Message>::decode(
         payload.value.as_ref(),
     )
     .unwrap();

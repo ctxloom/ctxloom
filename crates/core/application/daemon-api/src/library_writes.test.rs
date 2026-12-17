@@ -211,40 +211,29 @@ async fn test_a_retry_of_a_superseded_write_is_refused_stale() {
     };
     // What the tree holds at the path now is the hand edit's id.
     let tree = trees.seen[0].1.tree.clone();
-    let sight = |baseline: bool, base_cause: &str, changes: Vec<library_tree::Change>| {
-        library_tree::RecordTreeObserved {
-            name: tree.to_string(),
-            kind: library_tree::TreeKind::Checkout,
-            base_cause: base_cause.to_string(),
-            head_before: "h-0".to_string(),
-            head_after: "h-0".to_string(),
-            tree_after: "t-0".to_string(),
-            dirty_after: changes
-                .iter()
-                .map(|change| library_tree::DirtyPath {
-                    path: change.path.clone(),
-                    oid: change.to_oid.clone(),
-                })
-                .collect(),
-            changes,
-            baseline,
-        }
+    let sight = |base_cause: &str, files: &[(&str, &str)]| library_tree::RecordTreeListed {
+        name: tree.to_string(),
+        base_cause: base_cause.to_string(),
+        files: files
+            .iter()
+            .map(|(path, oid)| library_tree::DirtyPath {
+                path: path.to_string(),
+                oid: oid.to_string(),
+            })
+            .collect(),
     };
     observations
-        .send(library_station::writes::step_book(&tree, &sight(true, "", vec![]), "obs-0").into())
+        .send(library_station::writes::step_book(&tree, &sight("", &[]), "obs-0").into())
         .await
         .expect("baselined");
-    let edit = library_tree::Change {
-        path: path.to_string(),
-        status: library_tree::ChangeStatus::Modified,
-        from_oid: "a".to_string(),
-        to_oid: "by-hand".to_string(),
-        from_path: String::new(),
-    };
     observations
         .send(
-            library_station::writes::step_book(&tree, &sight(false, "obs-0", vec![edit]), "obs-1")
-                .into(),
+            library_station::writes::step_book(
+                &tree,
+                &sight("obs-0", &[(path, "by-hand")]),
+                "obs-1",
+            )
+            .into(),
         )
         .await
         .expect("edited");

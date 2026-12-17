@@ -12,11 +12,12 @@ message LibraryState {
   string name = 1;
   // Absent until the first observation.
   optional ctxloom.library.v1.TreeKind kind = 2;
-  // The commit last seen; empty for a repository with none yet.
-  string head = 3;
-  // The library's tree id at `head`; empty when none.
-  string tree = 4;
-  // What git saw differing from `head`, by path.
+  // Was `string head = 3` and `string tree = 4` (git's commit and tree id:
+  // never sent since the scanner).
+  reserved 3, 4;
+  reserved "head", "tree";
+  // The listing: every path the record holds, at its content id (empty for
+  // a path a step or an observation took away).
   map<string, string> dirty = 5;
   // The cause last recorded: a fact's external id, or (10b) a command's id.
   // The next observation's key chains on it (L4).
@@ -28,9 +29,9 @@ message LibraryState {
   // G4 superseded: per path, the last event that named it. Folded by
   // `apply` from each event's page sequence; never sent in a fact.
   map<string, ctxloom.library.v1.Resource> resources = 9;
-  // The sequence of the tree's last baseline: the sequence of every path no
-  // event has named since.
-  uint64 baseline_sequence = 10;
+  // Was `uint64 baseline_sequence = 10` (no reader beyond the fold).
+  reserved 10;
+  reserved "baseline_sequence";
   // Was `bool home_repository_made = 11` (G3, gone with the git-free
   // ruling).
   reserved 11;

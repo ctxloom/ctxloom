@@ -299,7 +299,7 @@ fn test_a_stations_allowlist_is_closed_and_separate_from_a_runs() {
     ));
     for fact in [
         url::<runs::RecordRunnerStarted>(),
-        url::<library_tree::RecordTreeObserved>(),
+        url::<library_tree::RecordTreeListed>(),
         url::<runs::RecordToolCall>(),
         "type.example/ctxloom.station.v1.RecordOwedDone".to_string(),
     ] {
@@ -368,7 +368,6 @@ fn test_the_user_recut_drops_library_commands_and_step_facts_only() {
         assert!(recut.permits_body(*kind, url).is_err(), "re-cut: {url}");
     }
     let kept = [
-        (BodyKind::Fact, url::<library_tree::RecordTreeObserved>()),
         (BodyKind::Fact, url::<library_tree::RecordTreeListed>()),
         (BodyKind::Command, url::<sessions::SendMessage>()),
         (BodyKind::Command, url::<runs::RequestStop>()),

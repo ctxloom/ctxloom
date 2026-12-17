@@ -12,8 +12,8 @@ use angzarr_embedded::testing::{block_on_ready as ready, Driven, Samples};
 use angzarr_embedded::v1::{event_page, CommandBook, Cover};
 use angzarr_embedded::{CommandBookExt as _, Kernel, OnRetryable, Payload, Registry, StreamRef};
 use library_tree::{
-    tree_root, Change as TreeChange, ChangeStatus, LibraryAggregate, LibraryEvent,
-    RecordTreeObserved, TreeKind, LIBRARY_DOMAIN,
+    tree_root, Change as TreeChange, ChangeStatus, DirtyPath, LibraryAggregate, LibraryEvent,
+    RecordTreeListed, LIBRARY_DOMAIN,
 };
 use tree_viewers::{
     tree_viewers_root, Change, OpenView, TreeViewersAggregate, TreeViewersCommand,
@@ -35,9 +35,7 @@ fn modified(path: &str, to: &str) -> TreeChange {
     TreeChange {
         path: path.to_string(),
         status: ChangeStatus::Modified,
-        from_oid: "old".to_string(),
         to_oid: to.to_string(),
-        from_path: String::new(),
     }
 }
 
@@ -83,22 +81,18 @@ fn viewers_cover() -> Cover {
     }
 }
 
-fn observation(
-    base_cause: &str,
-    head: &str,
-    changes: Vec<TreeChange>,
-    baseline: bool,
-) -> RecordTreeObserved {
-    RecordTreeObserved {
+/// A scanner's listing of `files` (path, content id) against the cause it read.
+fn listing(base_cause: &str, files: &[(&str, &str)]) -> RecordTreeListed {
+    RecordTreeListed {
         name: TREE.to_string(),
-        kind: TreeKind::Checkout,
         base_cause: base_cause.to_string(),
-        head_before: "h-0".to_string(),
-        head_after: head.to_string(),
-        tree_after: format!("tree-of-{head}"),
-        changes,
-        dirty_after: Default::default(),
-        baseline,
+        files: files
+            .iter()
+            .map(|(path, oid)| DirtyPath {
+                path: path.to_string(),
+                oid: oid.to_string(),
+            })
+            .collect(),
     }
 }
 
@@ -139,18 +133,11 @@ fn test_library_change_is_announced_to_a_viewer_of_the_tree() {
         &sampled,
     )));
 
-    let fact = |fact: RecordTreeObserved, key: &str| fact_book(library_cover(), fact, key);
-    for (book, key) in [
-        (fact(observation("", "h-0", Vec::new(), true), "k0"), "k0"),
-        (
-            fact(
-                observation("k0", "h-1", vec![modified(FILE, "new")], false),
-                "k1",
-            ),
-            "k1",
-        ),
+    let fact = |fact: RecordTreeListed, key: &str| fact_book(library_cover(), fact, key);
+    for book in [
+        fact(listing("", &[]), "k0"),
+        fact(listing("k0", &[(FILE, "new")]), "k1"),
     ] {
-        let _ = key;
         let sampled = samples.next_sample();
         ready(kernel.record::<LibraryAdapter, _>(&store, book, &sampled))
             .unwrap_or_else(|failure| panic!("{failure:?}"));

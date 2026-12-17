@@ -3054,20 +3054,14 @@ async fn covered_trees(world: &World) -> Vec<String> {
 
 /// A first observation of `tree`, a library tree, recorded on the world's edge.
 async fn observed(world: &World, tree: &library_tree::TreeName) {
-    let fact = library_tree::RecordTreeObserved {
+    let fact = library_tree::RecordTreeListed {
         name: tree.to_string(),
-        kind: library_tree::kind_of(&tree.to_string()),
         base_cause: String::new(),
-        head_before: "h".to_string(),
-        head_after: "h".to_string(),
-        tree_after: "t".to_string(),
-        changes: Vec::new(),
-        dirty_after: Vec::new(),
-        baseline: true,
+        files: Vec::new(),
     };
     world
         .edge
-        .record(library_tree::observation_book(tree, &fact))
+        .record(library_tree::listing_book(tree, &fact))
         .await
         .unwrap();
 }

@@ -129,7 +129,7 @@ pub(crate) fn notice_of(recorded: &library_checkout::Recorded) -> v1::LibraryCha
             .map(|changed| v1::ChangeSummary {
                 path: changed.path.clone(),
                 status: changed.status.clone(),
-                from_path: changed.from_path.clone(),
+                from_path: String::new(),
             })
             .collect(),
         observed_at: Some(daemon_proto::google::protobuf::Timestamp {

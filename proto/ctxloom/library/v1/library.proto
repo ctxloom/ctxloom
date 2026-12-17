@@ -32,14 +32,13 @@ syntax = "proto3";
 // them from the revision (`LibraryVcs::show`), on the machine that holds the
 // files. A secret inside a library file is therefore never in the stream.
 //
-// AN OBSERVATION IS A FACT (L5). Every read observes the tree first:
-//   - `rev-parse` for HEAD and the library's tree id;
-//   - `status --porcelain=v2 -z -uall --no-optional-locks` over the pathspec;
-//   - `hash-object --path` of each dirty path;
-//   - `diff-tree -M` between the last-seen and the current HEAD, when the
-//     tree id moved.
-// When anything differs from the state, ONE `RecordTreeObserved` lists
-// every change. A read that sees nothing new records nothing.
+// AN OBSERVATION IS A FACT (L5). The daemon's scanner lists a tree's files with
+// their content ids (`RecordTreeListed`); when the listing differs from the
+// state's, the aggregate records the outside's changes as ONE `TreeObserved`
+// (a path added, changed or gone, by content id), never the whole listing. An
+// observation of exactly a pending step's own new ids is that step done
+// (`StepApplied`), and what it saw beside them is the outside's. A read that
+// sees nothing new records nothing.
 //
 // EACH RESOURCE HAS A SEQUENCE (G4 superseded, owner 2026-11-16, night).
 // An event that names a path ties the path's git id to the event's own
@@ -53,7 +52,7 @@ syntax = "proto3";
 // (`RecordTreeListed`), in any directory, in git or not. Nothing here is
 // refused for git's sake, no git operation in progress is recorded, and
 // ctxloom makes no repository and no commit. RESERVED, never reused: the
-// `in_motion` fields (TreeObserved 8, RecordTreeObserved 10,
+// `in_motion` fields (TreeObserved 8,
 // RecordTreeListed 5, Evidence 4), `Evidence.in_git` (5), `.ignored` (6)
 // and `.root` (7), `LibraryState.home_repository_made` (11); the messages
 // `Motion`, `RecordHomeRepositoryMade`, `TreeInMotion`, `NotInGit` and
@@ -74,18 +73,16 @@ enum TreeKind {
   HOME = 2;
 }
 
-// How a path changed, as git says it.
+// How a path changed. A move is a DELETED and an ADDED (L7).
 enum ChangeStatus {
   CHANGE_STATUS_UNSPECIFIED = 0;
   ADDED = 1;
   MODIFIED = 2;
   DELETED = 3;
-  // A rename git reports: `diff-tree -M`'s `R`, or porcelain v2's `2 R`
-  // for a staged rename. `from_path` is where it was. A move made without
-  // git is a DELETED and an ADDED (L7).
-  RENAMED = 4;
-  // A file became a symlink or the reverse (`T`).
-  TYPE_CHANGED = 5;
+  // Git's rename and type change (4 RENAMED, 5 TYPE_CHANGED): the library is
+  // git-free, and the scanner's listing yields neither.
+  reserved 4, 5;
+  reserved "RENAMED", "TYPE_CHANGED";
 }
 
 // One path that changed. Paths are relative to the tree's root (its
@@ -93,12 +90,14 @@ enum ChangeStatus {
 message Change {
   string path = 1;
   ChangeStatus status = 2;
-  // Absent for ADDED.
-  string from_oid = 3;
-  // Absent for DELETED.
+  // Was `string from_oid = 3` (what the state held: derivable from it).
+  reserved 3;
+  reserved "from_oid";
+  // The content id it has now; absent for DELETED.
   string to_oid = 4;
-  // RENAMED only.
-  string from_path = 5;
+  // Was `string from_path = 5` (a git rename: never observed).
+  reserved 5;
+  reserved "from_path";
 }
 
 // A path git sees differing from HEAD, and its blob id now (absent when
@@ -134,39 +133,6 @@ message Resource {
 
 // region facts
 
-// What a read saw, when it differs from the state. The external id is
-// `obs:{tree}:{H(last_cause)}:{head_after}:{H(sorted dirty)}`. It carries
-// NO sequence (owner: "external changes will come in as facts w/out
-// sequence numbers"): the `TreeObserved` it produces is given one when the
-// aggregate records it, and that is what each change's oid is tied to.
-message RecordTreeObserved {
-  option (io.angzarr.v1.fact) = {
-    component: "ctxloom.library.v1.Library"
-    emits: ["ctxloom.library.v1.TreeObserved", "ctxloom.library.v1.StepApplied", "ctxloom.library.v1.IntentSuperseded"]
-  };
-
-  string name = 1;
-  TreeKind kind = 2;
-  // The `last_cause` the observer read, so a fact made against an older
-  // state is recognised (its key differs, and the aggregate records what
-  // it adds to the state it has).
-  string base_cause = 3;
-  string head_before = 4;
-  string head_after = 5;
-  string tree_after = 6;
-  // Every change since the state, sorted by path.
-  repeated Change changes = 7;
-  // The whole dirty set after, sorted by path: the state's next `dirty`.
-  repeated DirtyPath dirty_after = 8;
-  // The tree's first observation (L16): `changes` lists what was dirty
-  // then, and nothing of what HEAD holds.
-  bool baseline = 9;
-  // Was `optional Motion in_motion = 10` (L11, gone: the library is
-  // git-free).
-  reserved 10;
-  reserved "in_motion";
-}
-
 // 10c (U13 rework, the scanner; owner 2026-11-18): every file of a tree's
 // library as the daemon's scanner found it walking the tree, each with its
 // content id (the SHA-256 of its bytes, ctxloom's digest; never git's).
@@ -184,7 +150,9 @@ message RecordTreeListed {
   };
 
   string name = 1;
-  TreeKind kind = 2;
+  // Was `TreeKind kind = 2` (unused: the kind is derived from the name).
+  reserved 2;
+  reserved "kind";
   // The `last_cause` the scanner read.
   string base_cause = 3;
   // Every file found, sorted by path, its `oid` the content id.
@@ -233,6 +201,11 @@ message RecordStepDone {
 
   string request_id = 1;
   uint32 step = 2;
+  // What the step left. A cache install (a `deps pull`'s or `deps upgrade`'s
+  // `CreateDirectory`, the sha's tree installed whole) leaves the directory's
+  // path and git's tree id of what was installed; a path outside the library's
+  // pathspec is tied to the event's sequence in `resources` and is not in the
+  // listing.
   repeated DirtyPath observed = 3;
   // The revision the version control recorded the step's change as (git's
   // commit id), by whoever made it; empty where none was made (a tree that
@@ -257,27 +230,6 @@ message RecordStepFailed {
   uint32 step = 2;
   // The OS's or git's own text, verbatim.
   string ext_err_txt = 3;
-}
-
-// 10c (U4, L9): a pinned commit's tree, installed whole into the cache
-// (`cache/bundles/<segments>/<bundle>/<sha>/`, gitignored, outside the
-// pathspec), completing a `deps pull`'s or `deps upgrade`'s `CreateDirectory`
-// step in place of `RecordStepDone`. Its presence and its `.identity` marker
-// are all a read checks. Like every fact it carries ids and no sequence (G4
-// superseded). Additive.
-message RecordTreeInstalled {
-  option (io.angzarr.v1.fact) = {
-    component: "ctxloom.library.v1.Library"
-    emits: ["ctxloom.library.v1.TreeInstalled"]
-  };
-
-  string request_id = 1;
-  uint32 step = 2;
-  // `<remote canonical>//bundles/<bundle>`.
-  string identity = 3;
-  string sha = 4;
-  // git's tree id of the installed tree.
-  string tree = 5;
 }
 
 // endregion
@@ -469,39 +421,35 @@ message RunSequence {
 
 // region events
 
-// Where an observation's changes came from.
-message External {
-  string head_before = 1;
-  string head_after = 2;
-}
-
-// Recorded at a sequence of the tree's stream (its page's): `apply` sets
-// each change's `path` to `{that sequence, to_oid}` in `resources` (a
-// rename's `from_path` to `{that sequence, ""}`); a baseline resets
-// `resources` and sets `baseline_sequence` to it.
+// What a scan saw of a tree that differs from the state, made outside
+// ctxloom (an editor, a commit, a checkout, a pull): the paths added, changed
+// or gone with the content id each has now, and nothing else (the whole
+// listing is the fold of every such change). Recorded at a sequence of the
+// tree's stream (its page's): `apply` sets each change's `path` to `{that
+// sequence, to_oid}` in `resources` and in the listing; a baseline (the
+// tree's first listing) resets both first.
 message TreeObserved {
   option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.Library"};
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.AnnounceTreeChangePolicy"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.LibraryCheckout"};
 
   string name = 1;
-  // Its cause: exactly one of `external` and `intended` (a oneof on the
-  // wire; see the header).
-  // Made outside ctxloom: an editor, a commit, a checkout, a pull.
-  // ctxloom cannot tell which, and does not claim to.
-  optional External external = 2;
-  // 10b: the observation saw an intent's own new ids (U3's attribution).
-  optional string intended = 3;
+  // Was `optional External external = 2` (git's heads, never sent since the
+  // scanner) and `optional string intended = 3` (an intent's step seen
+  // beside outside changes: now its own `StepApplied`).
+  reserved 2, 3;
+  reserved "external", "intended";
   repeated Change changes = 4;
-  repeated DirtyPath dirty_after = 5;
-  string tree_after = 6;
+  // Was `repeated DirtyPath dirty_after = 5` (the whole listing again) and
+  // `string tree_after = 6` (git's tree id).
+  reserved 5, 6;
+  reserved "dirty_after", "tree_after";
   bool baseline = 7;
   // Was `optional Motion in_motion = 8` (gone: the library is git-free).
   reserved 8;
   reserved "in_motion";
   // Was `repeated FileContent contents = 9` (D-ids-only: the stream holds
-  // no bytes; an event that carries the field reads as the current one,
-  // the field's bytes unknown).
+  // no bytes).
   reserved 9;
   reserved "contents";
 }
@@ -602,20 +550,6 @@ message IntentSuperseded {
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.LibraryCheckout"};
   string request_id = 1;
   string by_cause = 2;
-}
-
-// 10c (U4, L9): `RecordTreeInstalled`, recorded at a sequence: `apply` sets
-// `resources["cache/bundles/<segments>/<bundle>/<sha>"]` to `{that sequence,
-// tree}`. The cache is immutable by sha, so no client compares a token
-// against it. Additive.
-message TreeInstalled {
-  option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.Library"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.LibraryCheckout"};
-  string request_id = 1;
-  uint32 step = 2;
-  string identity = 3;
-  string sha = 4;
-  string tree = 5;
 }
 
 // endregion

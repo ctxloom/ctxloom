@@ -9,22 +9,22 @@ use run_ports::Edge;
 
 use crate::{Api, ApiError};
 
-/// `tree`'s state: its files at their content ids in path order and the
-/// commit last seen; empty when the record holds no such tree.
+/// `tree`'s state: its files at their content ids in path order; empty when the record holds
+/// no such tree. The wire's `head` stays empty: the record holds no commit (the wire field goes
+/// with the proto split).
 pub(crate) fn tree_state_of(tree: &str, library: Option<&Library>) -> v1::TreeState {
-    let (head, entries) = library
+    let entries = library
         .map(|library| {
-            let entries = library
+            library
                 .listed()
                 .into_iter()
                 .map(|(path, content_id)| v1::TreeEntry { path, content_id })
-                .collect();
-            (library.head.clone(), entries)
+                .collect()
         })
         .unwrap_or_default();
     v1::TreeState {
         tree: tree.to_string(),
-        head,
+        head: String::new(),
         entries,
     }
 }

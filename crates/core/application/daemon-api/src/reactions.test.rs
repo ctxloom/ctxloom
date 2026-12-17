@@ -14,7 +14,6 @@ fn a_recorded_change_is_a_thin_notice_to_a_watcher_of_its_tree() {
         changes: vec![library_checkout::Changed {
             path: "content/bundles/v2/demo/fragments/rules.md".to_string(),
             status: "added".to_string(),
-            from_path: String::new(),
         }],
         recorded_at: (100, 5),
     };
@@ -464,7 +463,6 @@ async fn listed(world: &crate::server::tests::World, tree: &library_tree::TreeNa
     use run_ports::Edge as _;
     let fact = library_tree::RecordTreeListed {
         name: tree.to_string(),
-        kind: tree.kind(),
         base_cause: world
             .checkouts
             .checkouts()

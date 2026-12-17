@@ -1477,18 +1477,12 @@ async fn trusted(edge: &TestEdge, name: &str) {
 async fn observed(edge: &TestEdge) -> library_tree::TreeName {
     let project = sessions::ProjectName::parse("projects/calm-quiet-heron").unwrap();
     let tree = library_tree::TreeName::checkout(project, "brisk-copper-moth").unwrap();
-    let fact = library_tree::RecordTreeObserved {
+    let fact = library_tree::RecordTreeListed {
         name: tree.to_string(),
-        kind: library_tree::TreeKind::Checkout,
         base_cause: String::new(),
-        head_before: String::new(),
-        head_after: "h-0".to_string(),
-        tree_after: "t-0".to_string(),
-        changes: Vec::new(),
-        dirty_after: Vec::new(),
-        baseline: true,
+        files: Vec::new(),
     };
-    edge.record(library_tree::observation_book(&tree, &fact))
+    edge.record(library_tree::listing_book(&tree, &fact))
         .await
         .unwrap();
     tree

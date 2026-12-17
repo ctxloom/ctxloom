@@ -24,14 +24,14 @@ use sessions::ProjectName;
 use crate::StationNotice;
 
 /// Whether a scan that found `files` is what `held` already lists: a
-/// tree listed before (never a git-era one, which held no listing), the
-/// same paths at the same content ids (a path a step took away, held with
-/// an empty id, absent). Such a scan records nothing.
+/// tree listed before, the same paths at the same content ids (a path a
+/// step took away, held with an empty id, absent). Such a scan records
+/// nothing.
 pub fn listed_as_held(
     held: &library_tree::Library,
     files: &std::collections::BTreeMap<String, String>,
 ) -> bool {
-    held.baselined && held.head.is_empty() && held.tree.is_empty() && held.listed() == *files
+    held.baselined && held.listed() == *files
 }
 
 /// Where a checkout's harp is kept (`<tree>/state/checkout`, out of git),
@@ -356,7 +356,6 @@ impl<E: Edge> Observations<E> {
         if !listed_as_held(&held, &files) {
             let fact = RecordTreeListed {
                 name: tree.to_string(),
-                kind: tree.kind(),
                 base_cause: held.last_cause.clone(),
                 files: files
                     .into_iter()

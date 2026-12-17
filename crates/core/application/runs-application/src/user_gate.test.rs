@@ -227,7 +227,7 @@ fn the_user_may_send_the_library_domains_commands_and_facts() {
         url::<library_tree::RunSequence>(),
     ];
     let facts = [
-        url::<library_tree::RecordTreeObserved>(),
+        url::<library_tree::RecordTreeListed>(),
         url::<library_tree::RecordStepDone>(),
         url::<library_tree::RecordStepFailed>(),
     ];

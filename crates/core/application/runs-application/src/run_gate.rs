@@ -100,7 +100,7 @@ pub fn run_allowlist() -> Allowlist {
 /// stamp: its writes. The one list a station acting for a run is allowed too.
 ///
 /// A run is allowed NONE of the three facts that bind it to an intent:
-/// `RecordStepDone`, `RecordStepFailed` and `RecordTreeObserved`. The step-fact
+/// `RecordStepDone`, `RecordStepFailed` and `RecordTreeListed`. The step-fact
 /// half of the binding machinery is built and tested but off, since nothing lists
 /// those messages: `fact_denial` holds a step done's observed paths to the
 /// grant's.

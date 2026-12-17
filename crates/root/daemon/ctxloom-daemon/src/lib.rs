@@ -90,7 +90,7 @@ use ctxloom_compose::fixtures;
 use ctxloom_compose::run_id;
 #[cfg(feature = "test-support")]
 use ctxloom_compose::{checkout_harp, checkout_tree, Minting, SeedArgs, TestError};
-use ctxloom_compose::{fresh_project_harps, session_name, LibError, Wiring};
+use ctxloom_compose::{fresh_project_harps, session_harp, LibError, Wiring};
 
 /// The daemon's composition as the command line takes it (handed in by the
 /// binary): `daemon serve` and, under `test-support`, the hidden commands that read or write the store.

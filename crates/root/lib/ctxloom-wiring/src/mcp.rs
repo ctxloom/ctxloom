@@ -66,7 +66,7 @@ pub fn serve(
     // `child_launch` names a child that names none (slice 4 U3).
     .map(|caller| {
         caller
-            .naming(Box::new(crate::session_name))
+            .naming(Box::new(crate::session_harp))
             .resolving(resolver)
             // Keyed writes that find no daemon wait in the session's hold.
             .outboxed(outbox)

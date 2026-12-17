@@ -281,7 +281,7 @@ pub fn run(
         )),
         TestVerb::Sample { empty } => answer_sample(speaker, out, empty),
         TestVerb::Diagnostics => output(diagnostics(samples, speaker, out)),
-        TestVerb::SessionId => output(writeln!(out, "{}", crate::session_name())),
+        TestVerb::SessionId => output(writeln!(out, "{}", crate::session_harp())),
         TestVerb::RunId {
             session,
             incarnation,

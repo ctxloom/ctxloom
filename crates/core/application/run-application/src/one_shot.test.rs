@@ -13,7 +13,7 @@ use client_args::Flags;
 use client_args::RunRequest;
 use coded_diagnostic::{Diagnostic, Report};
 use library_application::{AppError as PlanError, DryRun, FindingRow, Notice, Outcome, Previewed};
-use ports::{Names, Project, ProjectIdentity};
+use ports::{Project, ProjectIdentity};
 use run_launcher::fakes::{
     names as event_names, run_events, session_events, Credentialed, MemoryRecords, ScriptedEngine,
     ScriptedRunner, TestEdge,
@@ -358,14 +358,8 @@ impl ProjectIdentity for FixedProject {
 
 struct ScriptedNames(VecDeque<String>);
 
-impl Names for ScriptedNames {
-    fn task_id(&mut self) -> String {
-        unreachable!("a run names a project-shaped session")
-    }
-    fn task_id_for(&mut self, _: &str, _: u64) -> String {
-        unreachable!("a run names a project-shaped session")
-    }
-    fn project_id(&mut self) -> String {
+impl run_ports::SessionHarps for ScriptedNames {
+    fn session_harp(&mut self) -> String {
         self.0.pop_front().expect("a name was scripted")
     }
 }
@@ -642,7 +636,7 @@ fn rig(script: Script) -> Rig {
                 .collect(),
         }),
         identity: Box::new(FixedProject(script.project_error)),
-        names: Box::new(ScriptedNames(
+        harps: Box::new(ScriptedNames(
             script.names.iter().map(|n| n.to_string()).collect(),
         )),
         enqueuer: Enqueuer::new(Arc::clone(&seen)),

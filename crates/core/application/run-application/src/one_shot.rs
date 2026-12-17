@@ -26,7 +26,7 @@ use angzarr_embedded::{Catalog, CommandBookExt, Failure, Payload, Processed, Rea
 use client_args::Flags;
 use client_args::RunRequest;
 use library_application::{AppError as PlanError, FindingRow, Notice, Outcome, Previewed};
-use ports::{Names, Project, ProjectIdentity};
+use ports::{Project, ProjectIdentity};
 use run_launcher::{Launched, Launcher, Order, Outcome as Turn};
 use run_ports::{Edge, LoginLinks, RunnerLauncher, SessionRecords};
 use runs_application::{
@@ -171,7 +171,7 @@ pub struct Runs<K: Core, L: RunnerLauncher, R: SessionRecords> {
     pub(crate) core: K,
     pub(crate) planner: Box<dyn Planner>,
     pub(crate) identity: Box<dyn ProjectIdentity>,
-    pub(crate) names: Box<dyn Names>,
+    pub(crate) harps: Box<dyn run_ports::SessionHarps>,
     pub(crate) enqueuer: Enqueuer<K::Edge>,
     pub(crate) launcher: Launcher<K::Edge, L, R>,
     pub(crate) dirs: Box<dyn SessionRecords>,
@@ -436,7 +436,7 @@ pub struct Parts<K: Core, L: RunnerLauncher, R: SessionRecords> {
     pub core: K,
     pub planner: Box<dyn Planner>,
     pub identity: Box<dyn ProjectIdentity>,
-    pub names: Box<dyn Names>,
+    pub harps: Box<dyn run_ports::SessionHarps>,
     pub enqueuer: Enqueuer<K::Edge>,
     pub launcher: Launcher<K::Edge, L, R>,
     /// The session directories, asked whether a harp's exists (defect 3).
@@ -471,7 +471,7 @@ where
             core: parts.core,
             planner: parts.planner,
             identity: parts.identity,
-            names: parts.names,
+            harps: parts.harps,
             enqueuer: parts.enqueuer,
             launcher: parts.launcher,
             dirs: parts.dirs,
@@ -756,7 +756,7 @@ where
                 request
                     .distill
                     .as_ref()
-                    .map(|_| format!("distill-{}", self.names.project_id()))
+                    .map(|_| format!("distill-{}", self.harps.session_harp()))
             }),
             _ => None,
         };
@@ -1184,7 +1184,7 @@ where
     async fn choose(&mut self) -> Result<Chosen, RunError> {
         let mut last = None;
         for _ in 0..NAME_TRIES {
-            let harp = self.names.project_id();
+            let harp = self.harps.session_harp();
             if !self.dirs.exists(&harp) && self.unclaimed(&harp).await? {
                 return Ok(Chosen { harp, free: true });
             }

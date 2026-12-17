@@ -278,13 +278,13 @@ impl library_station::CheckoutHarps for TreeHarps {
         ctxloom_compose::checkout::mint_checkout_harp(
             self.0.as_ref(),
             std::path::Path::new(tree),
-            crate::session_name,
+            crate::session_harp,
         )
         .map_err(|e| Box::new(e) as ctxloom_ports::Failure)
     }
 
     fn fresh(&self) -> String {
-        crate::session_name()
+        crate::session_harp()
     }
 }
 

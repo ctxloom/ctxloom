@@ -17,7 +17,6 @@ use client_args::Flags;
 use coded_diagnostic::Report;
 use daemon_ports::Daemons;
 use file_system::Fs;
-use harp_names::HarpNames;
 use host_launcher::HostLauncher;
 use library_application::Library;
 use ports::{Names, Project, ProjectIdentity};
@@ -188,7 +187,7 @@ where
         core,
         planner: Box::new(library),
         identity: Box::new(Told(project)),
-        names: Box::new(HarpNames),
+        harps: Box::new(crate::SessionHarpMint),
         enqueuer,
         launcher,
         dirs: Box::new(SessionDirs::new(

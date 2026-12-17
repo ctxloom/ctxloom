@@ -1365,7 +1365,7 @@ fn caller_in_project<'a>(
         // working directory names it (step 8 Q1).
         let base = wiring.env().cwd().unwrap_or_default();
         caller
-            .naming(Box::new(crate::session_name))
+            .naming(Box::new(crate::session_harp))
             .resolving(project_resolver(wiring, base))
     })
     .map_err(|e| {

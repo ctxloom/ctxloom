@@ -4,15 +4,28 @@
 
 use harp_core::{ADJECTIVES, NOUNS};
 
-use super::{run_id, session_name};
+use super::{project_harp, run_id, session_harp};
 
 const SESSION: &str = "0197a5c0-1b6e-7a41-8c3d-5e2f4a9b7d10";
 
-/// A minted session name is two adjectives and a noun drawn from the harp word lists.
+/// A minted session harp is two adjectives and a noun drawn from the harp word lists.
 #[test]
-fn test_a_session_name_is_two_adjectives_and_a_noun() {
+fn test_a_session_harp_is_two_adjectives_and_a_noun() {
     for _ in 0..20 {
-        let name = session_name();
+        let name = session_harp();
+        let words: Vec<&str> = name.split('-').collect();
+        assert_eq!(words.len(), 3, "{name}");
+        assert!(ADJECTIVES.contains(&words[0]) && ADJECTIVES.contains(&words[1]));
+        assert!(NOUNS.contains(&words[2]));
+    }
+}
+
+/// A minted project harp has the same shape, and is minted by its own name: a
+/// project's harp is never read off a function that says it mints a session's.
+#[test]
+fn test_a_project_harp_is_two_adjectives_and_a_noun() {
+    for _ in 0..20 {
+        let name = project_harp();
         let words: Vec<&str> = name.split('-').collect();
         assert_eq!(words.len(), 3, "{name}");
         assert!(ADJECTIVES.contains(&words[0]) && ADJECTIVES.contains(&words[1]));

@@ -1,7 +1,7 @@
 //! ctxloom's wiring: the core's ports over their default adapters, built
 //! once for the binary and the tests.
 //!
-//! - [`session_name`]: a session's harp, `adjective-adjective-noun`, from
+//! - [`session_harp`], [`project_harp`]: a session's and a project's harp, `adjective-adjective-noun`, from
 //!   taskloom's `harp-names` (its project-id shape) behind the `Names` port.
 //! - [`run_id`]: a run's id, UUIDv5 of its session and incarnation (D5 Q4),
 //!   so the same incarnation of the same session is the same run.
@@ -127,12 +127,28 @@ const PROJECT_HARP_TRIES: usize = 3;
 
 /// Fresh harps a project may be named with, tried in order.
 pub fn fresh_project_harps() -> Vec<String> {
-    (0..PROJECT_HARP_TRIES).map(|_| session_name()).collect()
+    (0..PROJECT_HARP_TRIES).map(|_| project_harp()).collect()
+}
+
+/// A newly minted project's harp: two adjectives and a noun.
+pub fn project_harp() -> String {
+    HarpNames.project_id()
 }
 
 /// A newly minted session's harp: two adjectives and a noun.
-pub fn session_name() -> String {
+pub fn session_harp() -> String {
     HarpNames.project_id()
+}
+
+/// The session harps a run names a new session with: [`session_harp`], as the
+/// run's port.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SessionHarpMint;
+
+impl run_ports::SessionHarps for SessionHarpMint {
+    fn session_harp(&mut self) -> String {
+        session_harp()
+    }
 }
 
 /// The run id of `incarnation` of `session`: UUIDv5, in the session's

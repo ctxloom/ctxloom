@@ -13,6 +13,13 @@ use sqlx::{Connection, Executor, Row, SqliteConnection};
 
 use crate::{schema, statements, unavailable};
 
+/// A statement's text as sqlx 0.9 takes runtime text: asserted safe. Every statement of this file is
+/// built by sea-query (identifiers quoted, every value bound apart from the text) from the shape's
+/// declared names, or is one of the file's own table names that sqlite_master reports, quoted when dropped.
+fn safe(sql: String) -> sqlx::AssertSqlSafe<String> {
+    sqlx::AssertSqlSafe(sql)
+}
+
 pub(crate) type Reply<T> = Sender<Result<T, ProjectionError>>;
 
 /// One call to the writer.
@@ -136,10 +143,10 @@ async fn connect(file: &std::path::Path) -> Result<SqliteConnection, sqlx::Error
 /// whether it cleared one.
 async fn prepare(conn: &mut SqliteConnection, shape: &Shape) -> Result<bool, sqlx::Error> {
     let fingerprint = shape.fingerprint();
-    conn.execute(schema::meta().build(SqliteQueryBuilder).as_str())
+    conn.execute(safe(schema::meta().build(SqliteQueryBuilder)))
         .await?;
     let (sql, values) = statements::stamp_read();
-    let stamped: Option<String> = sqlx::query_with(&sql, values)
+    let stamped: Option<String> = sqlx::query_with(safe(sql), values)
         .fetch_optional(&mut *conn)
         .await?
         .map(|row| row.get(0));
@@ -148,24 +155,26 @@ async fn prepare(conn: &mut SqliteConnection, shape: &Shape) -> Result<bool, sql
     }
     let mut tx = conn.begin().await?;
     let (sql, values) = statements::tables();
-    let names: Vec<String> = sqlx::query_with(&sql, values)
+    let names: Vec<String> = sqlx::query_with(safe(sql), values)
         .fetch_all(&mut *tx)
         .await?
         .iter()
         .map(|row| row.get(0))
         .collect();
     for table in names {
-        tx.execute(statements::drop_table(&table).as_str()).await?;
+        tx.execute(safe(statements::drop_table(&table))).await?;
     }
-    tx.execute(schema::meta().build(SqliteQueryBuilder).as_str())
+    tx.execute(safe(schema::meta().build(SqliteQueryBuilder)))
         .await?;
-    tx.execute(schema::marks().build(SqliteQueryBuilder).as_str())
+    tx.execute(safe(schema::marks().build(SqliteQueryBuilder)))
         .await?;
     for statement in schema::collections(shape) {
-        tx.execute(statement.as_str()).await?;
+        tx.execute(safe(statement)).await?;
     }
     let (sql, values) = statements::stamp_write(&fingerprint);
-    sqlx::query_with(&sql, values).execute(&mut *tx).await?;
+    sqlx::query_with(safe(sql), values)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     // A file with no stamp was new, or one a build before stamping made: only a stamp
     // that differed says a shape changed under stored rows.
@@ -191,7 +200,7 @@ async fn commit_to(
     }
     let mut tx = conn.begin().await.map_err(|e| storage(name, e))?;
     for (sql, values) in built {
-        sqlx::query_with(&sql, values)
+        sqlx::query_with(safe(sql), values)
             .execute(&mut *tx)
             .await
             .map_err(|e| storage(name, e))?;
@@ -231,7 +240,7 @@ async fn query_of(
 ) -> Result<Vec<Doc>, ProjectionError> {
     let collection = statements::declared(name, shape, query.collection)?;
     let (sql, values) = statements::select(name, shape, query)?;
-    let rows = sqlx::query_with(&sql, values)
+    let rows = sqlx::query_with(safe(sql), values)
         .fetch_all(&mut *conn)
         .await
         .map_err(|e| storage(name, e))?;
@@ -258,7 +267,7 @@ async fn marks_of(
     name: &str,
 ) -> Result<Vec<StreamMark>, ProjectionError> {
     let (sql, values) = statements::marks();
-    let rows = sqlx::query_with(&sql, values)
+    let rows = sqlx::query_with(safe(sql), values)
         .fetch_all(&mut *conn)
         .await
         .map_err(|e| storage(name, e))?;

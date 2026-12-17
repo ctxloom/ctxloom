@@ -175,7 +175,8 @@ where
     let coordinator = Coordinator::new(EdgeCommands::new(edge), (), gate);
     // The coordinator's tasks run on the daemon's own tokio runtime, which this is called within.
     let spawn = Arc::new(angzarr_embedded_host::TokioSpawn::current());
-    CommandHandlerCoordinatorServiceServer::new(Served::new(Arc::new(coordinator), spawn))
+    let time = Arc::new(angzarr_embedded_host::TokioTime::new());
+    CommandHandlerCoordinatorServiceServer::new(Served::new(Arc::new(coordinator), spawn, time))
         .max_decoding_message_size(MAX_REQUEST_BYTES)
 }
 

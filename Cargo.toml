@@ -335,6 +335,10 @@ agent-client-protocol = { version = "=5.2.0", default-features = false }
 # futures' executor, on a thread of the child's.
 futures = "0.3"
 uuid = { version = "1", features = ["v5", "v7"] }
+# The daemon's subscriber for the `tracing` events angzarr logs its own failures
+# with (Captain, 2026-12-17): written into daemon.log. `fmt` alone, no ANSI, no
+# env-filter (its `Targets` reads the same `RUST_LOG` words without a regex).
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 
 [workspace.lints.clippy]
 invisible_characters = "deny"

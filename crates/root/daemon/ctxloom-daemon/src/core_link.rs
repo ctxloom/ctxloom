@@ -129,47 +129,6 @@ fn sessions_title_retry(registry: &mut Registry) {
     ctxloom_policies::register_title_retry(registry);
 }
 
-/// What a daemon is told of a receiver (a policy, a process manager or a projector) that failed
-/// on an event after the commit that set it off: the receiver's name, the stream and sequence,
-/// and the failure's code. The caller of the commit is never told (a reaction's failure is not
-/// the caller's); the work stays owed, and this is where it is said.
-pub type Told = Arc<dyn Fn(&str, &str, &str) + Send + Sync>;
-
-/// The application's report callback over `told`: each receiver's failure on an event is told,
-/// as the stream it failed on, its sequence, and the failure's code; so is a subscription that
-/// has not started (its start, and why), and a serve that ended on a failure (the subscriptions
-/// it served, and why), so no failure of the bus's own is silent.
-fn reported_to(
-    told: Told,
-) -> impl Fn(&angzarr_embedded_host::bus::Report<'_>) + Send + Sync + 'static {
-    use angzarr_embedded::coded_diagnostic::Diagnostic as _;
-    use angzarr_embedded_host::bus::Report;
-    move |report| match report {
-        Report::Served(angzarr_embedded::angzarr_bus::Report::Failed(failed)) => {
-            let at = failed
-                .sequence
-                .map_or(failed.stream.aggregate.clone(), |sequence| {
-                    format!("{} at {sequence}", failed.stream.aggregate)
-                });
-            told(&failed.subscription, &at, failed.cause.code());
-        }
-        Report::Served(angzarr_embedded::angzarr_bus::Report::Unstarted(unstarted)) => {
-            let subscription = match unstarted {
-                angzarr_embedded::angzarr_bus::Unstarted::MarksUnread { subscription, .. }
-                | angzarr_embedded::angzarr_bus::Unstarted::CursorOverflowed { subscription } => {
-                    subscription
-                }
-            };
-            told(subscription, "its start", unstarted.code());
-        }
-        Report::ServeFailed {
-            subscriptions,
-            failure,
-        } => told(&subscriptions.join(", "), "its serve", failure.code()),
-        Report::Served(angzarr_embedded::angzarr_bus::Report::Handled { .. }) => {}
-    }
-}
-
 /// Whether a core resumes, at its start, the policy work its store owes
 /// ([`angzarr_embedded_host::AppBuilder::resume_at_start`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -681,7 +640,7 @@ where
     /// (no alarm consumer), and no resume at start (owner ruling
     /// 2026-11-16): the daemon's core alone pays for owed policy work.
     pub async fn start(store: S) -> InProcessCore<S> {
-        InProcessCore::begin(store, |_| Projectors::default(), &[], (Resume::Never, None)).await
+        InProcessCore::begin(store, |_| Projectors::default(), &[], Resume::Never).await
     }
 
     /// The daemon's core: [`InProcessCore::start`]'s, with the read models
@@ -695,21 +654,6 @@ where
         InProcessCore::start_consuming(store, projectors, ALARM_CONSUMERS).await
     }
 
-    /// [`InProcessCore::start_with`], told (`told`) of each receiver that fails after a commit.
-    pub async fn start_telling(
-        store: S,
-        projectors: impl FnOnce(&Arc<S>) -> Projectors,
-        told: Told,
-    ) -> InProcessCore<S> {
-        InProcessCore::begin(
-            store,
-            projectors,
-            ALARM_CONSUMERS,
-            (Resume::AtStart, Some(told)),
-        )
-        .await
-    }
-
     /// [`InProcessCore::start_with`], `consumers` the domains that arm
     /// alarms (production's are [`ALARM_CONSUMERS`]; a test's its own).
     pub(crate) async fn start_consuming(
@@ -717,7 +661,7 @@ where
         projectors: impl FnOnce(&Arc<S>) -> Projectors,
         consumers: &[AlarmConsumer],
     ) -> InProcessCore<S> {
-        InProcessCore::begin(store, projectors, consumers, (Resume::AtStart, None)).await
+        InProcessCore::begin(store, projectors, consumers, Resume::AtStart).await
     }
 
     #[expect(clippy::disallowed_methods, reason = "the daemon is the one writer")]
@@ -725,7 +669,7 @@ where
         store: S,
         projectors: impl FnOnce(&Arc<S>) -> Projectors,
         consumers: &[AlarmConsumer],
-        (resumed, told): (Resume, Option<Told>),
+        resumed: Resume,
     ) -> InProcessCore<S> {
         let store = Arc::new(store);
         let mut registry = Registry::new();
@@ -833,10 +777,9 @@ where
             Resume::AtStart => builder,
             Resume::Never => builder.resume_at_start([]),
         };
-        let builder = match told {
-            Some(told) => builder.on_serve_report(reported_to(told)),
-            None => builder,
-        };
+        // No `on_serve_report`: angzarr logs what a bus's serve reports of its failures with
+        // `tracing` whether or not a host is told, and the daemon's subscriber
+        // (`crate::tracing_log`) says them in its log, so each is said once.
         let app = builder
             .exposed(exposed.clone())
             .on_retryable(retries)

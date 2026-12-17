@@ -41,6 +41,7 @@ mod run_record;
 mod runner_hosting;
 mod scheduling;
 mod store_end;
+mod tracing_log;
 pub use scheduling::SchedulerDues;
 mod container_work;
 mod held_set_aside;
@@ -230,6 +231,8 @@ pub(crate) fn be_the_daemon(
         env: Arc::clone(wiring.env()),
     };
     log_panics(wiring.fs(), files.log_path());
+    // angzarr's own failures, logged with `tracing`, are lines of this log too, the daemon's alone.
+    tracing_log::install(logger(wiring.fs(), files.log_path()), env.utf8("RUST_LOG"));
     #[cfg(feature = "test-support")]
     let start = env.utf8(START_VARIABLE).map(str::to_string);
     let fs = wiring.fs();

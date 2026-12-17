@@ -68,6 +68,8 @@ duration-text.workspace = true
 ports.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "sync", "time"] }
 uuid.workspace = true
+# angzarr's own failures, logged with `tracing`, into daemon.log.
+tracing-subscriber.workspace = true
 projects.workspace = true
 sessions.workspace = true
 runs.workspace = true

@@ -26,7 +26,7 @@ import "io/angzarr/v1/options.proto";
 message SessionState {
   option (io.angzarr.v1.component) = {
     component_name: "session"
-    aggregate: {aggregate: "sessions"}
+    aggregate: {aggregate: "sessions" state: "ctxloom.sessions.v1.SessionState"}
   };
 
   // The harp: the session's own name, minted once and never changed.

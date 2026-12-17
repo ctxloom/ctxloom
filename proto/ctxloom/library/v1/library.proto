@@ -114,7 +114,7 @@ message DirtyPath {
 message LibraryState {
   option (io.angzarr.v1.component) = {
     component_name: "library"
-    aggregate: {aggregate: "library"}
+    aggregate: {aggregate: "library" state: "ctxloom.library.v1.LibraryState"}
   };
 
   // `projects/{p}/checkouts/{c}/library` or `users/me/library`.

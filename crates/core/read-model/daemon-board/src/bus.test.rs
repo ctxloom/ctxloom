@@ -4,17 +4,17 @@
 //! is fed once, fed again from 0 by a process that starts later, or dropped
 //! (a crash) between a restart's request and its turn's end. Tests only.
 
-use std::future::Future;
 use std::num::NonZeroUsize;
-use std::pin::Pin;
 use std::time::Duration;
+
+use angzarr_embedded::angzarr_ports::BoxFuture;
 
 use angzarr_embedded::angzarr_bus::drain_to_heads;
 use angzarr_embedded::angzarr_bus::{Bus as _, Credit, Following, Scope, Subscription};
 use angzarr_embedded::angzarr_router::router::DynProjectorHandler;
 use angzarr_embedded::testing::MemoryStore;
 use angzarr_embedded::v1::EventBook;
-use angzarr_embedded::{Bus, Host, Kernel, Registry, Store, StreamRef, Timestamp, Wait, Write};
+use angzarr_embedded::{Bus, Host, Kernel, Registry, Store, StreamRef, Time, Write};
 use runs::{run_root, RUN_DOMAIN};
 use sessions::{RestartReason, SESSION_DOMAIN};
 
@@ -31,21 +31,30 @@ const NAME: &str = "daemon-board";
 /// A timer that never fires: the bus is drained once and stops.
 struct Never;
 
-impl Wait for Never {
-    fn wait(&self, _: Duration) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+impl Time for Never {
+    fn sleep(&self, _: Duration) -> BoxFuture<'_, ()> {
         Box::pin(std::future::pending())
     }
 
+    fn now(&self) -> Instant {
+        clock()
+    }
+
     fn draw(&self) -> f64 {
-        0.0
+        0.5
     }
 }
 
-fn clock() -> Timestamp {
-    Timestamp {
-        seconds: 50,
-        nanos: 0,
-    }
+/// The instant [`Time::now`] answers in: the trait's own type, which the core's clock ban would
+/// refuse anywhere else. These timers read no clock.
+#[expect(
+    clippy::disallowed_types,
+    reason = "Time::now's signature names std::time::SystemTime; these test timers answer a fixed instant"
+)]
+type Instant = std::time::SystemTime;
+
+fn clock() -> Instant {
+    Instant::UNIX_EPOCH + Duration::from_secs(50)
 }
 
 async fn append<S: Store + Sync>(store: &S, b: &EventBook) {
@@ -71,14 +80,14 @@ async fn append<S: Store + Sync>(store: &S, b: &EventBook) {
 async fn serve(store: &MemoryStore, boards: &Boards) {
     let registry = Registry::new();
     let kernel = Kernel::new(&registry);
-    let host = Host::new(store, &kernel, &clock, &Never, BOUND, Following::FullScan);
+    let host = Host::new(store, &kernel, &Never, BOUND, Following::FullScan);
     let mut bus = Bus::new(host);
     let projector: Box<dyn DynProjectorHandler> = Box::new(boards.clone());
     let credit = Credit::new(NonZeroUsize::new(2).expect("some instances"));
     let scope = Scope::of(SESSION_DOMAIN, &[RUN_DOMAIN]);
     // The serve ends once the subscription has handled every event the
     // store held when it began: the bus has no idle to stop at.
-    let (stop, report) = drain_to_heads(store, &[(NAME, &scope)])
+    let (stop, report) = drain_to_heads(store, &bus.standing(), &[(NAME, &scope)])
         .await
         .expect("the heads are read");
     bus.subscribe(Subscription::projector(scope, credit, projector).ephemeral())

@@ -52,7 +52,7 @@ enum StationCredentialKind {
 message StationState {
   option (io.angzarr.v1.component) = {
     component_name: "station"
-    aggregate: {aggregate: "station"}
+    aggregate: {aggregate: "station" state: "ctxloom.station.v1.StationState"}
   };
 
   // The site's id, as the first command named it.

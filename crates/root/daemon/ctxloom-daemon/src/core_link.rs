@@ -4,9 +4,9 @@
 //! `App::serve_in`. No transport: UDS, TCP and gRPC are not here.
 //! `core_link.test.rs` runs the wiring.
 //!
-//! The core keeps its store in an `Arc` of its own ([`CoreStores`]), not
-//! angzarr-embedded-host's `OneStore`, so the store can be had back once
-//! every holder is let go and closed ([`InProcessCore::close`], rulings
+//! The core keeps its store in an `Arc` of its own, which the application
+//! takes as its `Stores` (one store, key `()`), so the store can be had back
+//! once every holder is let go and closed ([`InProcessCore::close`], rulings
 //! 131, 140): a store dropped is closed on the driver's thread whenever that
 //! runs, which a process that exits first never lets it do.
 
@@ -18,11 +18,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use angzarr_embedded::angzarr_store_sqlite::SqliteStore;
 use angzarr_embedded::v1::Uuid as WireUuid;
 use angzarr_embedded::{
-    Catalog, Kernel, ListStreams, OnHandlerFailure, OnRetryable, Processed, Registry, Sampled,
-    Store, StoreError, Timestamp,
+    Backoff, Catalog, Kernel, ListStreams, OnHandlerFailure, OnRetryable, Processed, Registry,
+    Sampled, Store, StoreError, Timestamp,
 };
 use angzarr_embedded_host::config::Expose;
-use angzarr_embedded_host::stores::Stores;
 use angzarr_embedded_host::App;
 use embedded_edge::EmbeddedEdge;
 use library_tree::{library_upcaster, LibraryAggregate};
@@ -129,16 +128,8 @@ fn sessions_title_retry(registry: &mut Registry) {
     ctxloom_policies::register_title_retry(registry);
 }
 
-/// The core's one store, as the application resolves it: every call's key
-/// is `()`, shared with the core that keeps it, so it can be closed once
-/// the application is let go. The daemon's is resumed at start (as
-/// `OneStore`); a CLI command's never is (owner ruling 2026-11-16).
-pub struct CoreStores<S> {
-    store: Arc<S>,
-    resumed: Resume,
-}
-
-/// Whether a core resumes, at its start, the policy work its store owes.
+/// Whether a core resumes, at its start, the policy work its store owes
+/// ([`angzarr_embedded_host::AppBuilder::resume_at_start`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Resume {
     /// The daemon's core: its outbox sent at start; no catch-up.
@@ -146,33 +137,6 @@ enum Resume {
     /// A CLI command's core: nothing scanned. It registers no policy and
     /// commits nothing a policy's source holds, so it owes none.
     Never,
-}
-
-impl<S: Store + Processed + ListStreams + Send + Sync + 'static> Stores for CoreStores<S> {
-    type Key = ();
-    type Store = Arc<S>;
-
-    async fn store(&self, _key: &()) -> Result<Arc<S>, StoreError> {
-        Ok(Arc::clone(&self.store))
-    }
-
-    // The one store the core keeps: angzarr's own name for it, which its
-    // health reports and its refusals name.
-    fn named(&self, _key: &()) -> String {
-        angzarr_embedded_host::ONE_STORE.to_string()
-    }
-
-    // The daemon's start sends the outbox each store left unsent and catches nothing up: a
-    // handler is handed a stream's events when one commits to it. Policy work owed at a crash
-    // (an arming not yet made, an alarm fired and not yet delivered) stays owed until an event
-    // lands on its stream, so an idle stream's alarm can be lost after a crash until
-    // angzarr's change-feed cursor recovers it (`scheduling.test.rs`, ignored until then).
-    fn at_start(&self) -> Vec<()> {
-        match self.resumed {
-            Resume::AtStart => vec![()],
-            Resume::Never => Vec::new(),
-        }
-    }
 }
 
 /// The read models a core registers in its kernel's registry (S32, T16):
@@ -441,8 +405,8 @@ pub struct InProcessCore<S>
 where
     S: Store + Processed + ListStreams + Send + Sync + 'static,
 {
-    app: Arc<App<CoreStores<S>>>,
-    edge: Arc<EmbeddedEdge<CoreStores<S>>>,
+    app: Arc<App<Arc<S>>>,
+    edge: Arc<EmbeddedEdge<Arc<S>>>,
     store: Arc<S>,
 }
 
@@ -628,18 +592,26 @@ where
         let retries = OnRetryable {
             max_retries: 0,
             max_race_runs: RACE_RUNS,
-            initial_backoff: Duration::ZERO,
-            multiplier: 1.0,
-            max_backoff: Duration::ZERO,
-            jitter: 0.0,
+            backoff: Backoff {
+                initial: Duration::ZERO,
+                multiplier: 1.0,
+                max: Duration::ZERO,
+                jitter: 0.0,
+            },
         };
-        let stores = CoreStores {
-            store: Arc::clone(&store),
-            resumed,
+        let builder = App::builder(Arc::clone(&store), registry);
+        // A CLI command's core resumes nothing: its start opens and reads no store.
+        let builder = match resumed {
+            Resume::AtStart => builder,
+            Resume::Never => builder.resume_at_start([]),
         };
-        let app = App::builder(stores, registry)
+        let app = builder
             .exposed(exposed.clone())
             .on_retryable(retries)
+            // The kernel's default time is inert (no wait, no deadline): the daemon runs on
+            // the runtime's timer, so a held delivery, a retry and a simple call's deadline
+            // are real.
+            .time_with(Arc::new(angzarr_embedded_host::TokioTime::new()))
             // Captain ruling 2026-12-15, "Skip now, park later": a handler's own failure is
             // dead-lettered and its position moves on, as before angzarr's per-handler failure
             // settings. Angzarr's default is PARK, which would hold a stream at the failed event
@@ -667,7 +639,7 @@ where
     }
 
     /// The edge the use cases take.
-    pub fn edge(&self) -> Arc<EmbeddedEdge<CoreStores<S>>> {
+    pub fn edge(&self) -> Arc<EmbeddedEdge<Arc<S>>> {
         Arc::clone(&self.edge)
     }
 
@@ -714,8 +686,8 @@ pub struct SharedCore<S>
 where
     S: Store + Processed + ListStreams + Send + Sync + 'static,
 {
-    app: Arc<App<CoreStores<S>>>,
-    edge: Arc<EmbeddedEdge<CoreStores<S>>>,
+    app: Arc<App<Arc<S>>>,
+    edge: Arc<EmbeddedEdge<Arc<S>>>,
     store: Arc<S>,
 }
 
@@ -736,7 +708,7 @@ impl<S> SharedCore<S>
 where
     S: Store + Processed + ListStreams + Send + Sync + 'static,
 {
-    pub fn edge(&self) -> Arc<EmbeddedEdge<CoreStores<S>>> {
+    pub fn edge(&self) -> Arc<EmbeddedEdge<Arc<S>>> {
         Arc::clone(&self.edge)
     }
 

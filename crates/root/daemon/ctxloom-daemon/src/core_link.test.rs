@@ -17,7 +17,7 @@ use crate::{run_asks_support, run_id, InProcessCore, Projectors};
 const SESSION: &str = "5f0c7a52-1111-5111-8111-000000000001";
 
 type Core = InProcessCore<FaultyStore<MemoryStore>>;
-type TheEdge = EmbeddedEdge<crate::CoreStores<FaultyStore<MemoryStore>>>;
+type TheEdge = EmbeddedEdge<std::sync::Arc<FaultyStore<MemoryStore>>>;
 
 struct World {
     core: Core,
@@ -384,6 +384,29 @@ mod the_edge_over_trust {
         assert_eq!(sequences(edge.events(&tree(), 1).await.unwrap()), [1]);
         assert!(edge.events(&tree(), 2).await.unwrap().is_empty());
     }
+}
+
+/// Every aggregate the daemon registers names its state message, so it is snapshotted: an
+/// aggregate declared without `state` is never snapshotted or cached and rebuilds from its
+/// whole stream on every load, silently, so the registry is held to name one for each.
+#[tokio::test]
+async fn every_registered_aggregate_names_its_state_and_so_is_snapshotted() {
+    let core = InProcessCore::start_with(MemoryStore::default(), Projectors::filled).await;
+    let catalog = core.catalog();
+    let aggregates: Vec<&str> = catalog.aggregates().collect();
+    assert!(
+        aggregates.len() >= 12,
+        "the daemon's aggregates are registered: {aggregates:?}"
+    );
+    let unsnapshotted: Vec<&str> = aggregates
+        .iter()
+        .copied()
+        .filter(|aggregate| catalog.state(aggregate).is_none())
+        .collect();
+    assert!(
+        unsnapshotted.is_empty(),
+        "aggregates with no `state` in their proto option are never snapshotted: {unsnapshotted:?}"
+    );
 }
 
 /// The pending-launches projector catches up from the core's own store and catalog: a run enqueued

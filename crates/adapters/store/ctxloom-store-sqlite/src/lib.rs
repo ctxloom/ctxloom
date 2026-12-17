@@ -38,6 +38,7 @@ mod generation;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use angzarr_embedded::angzarr_store_sqlite::connect::{Backer, Settings};
 use angzarr_embedded::angzarr_store_sqlite::SqliteStore;
 use angzarr_embedded::StoreError;
 use file_system::Fs;
@@ -59,6 +60,25 @@ pub use sqlite_store_opener::EN_US as OPENER_EN_US;
 /// The store's file name: beside taskloom's `state.db`, never the same file.
 pub const FILE_NAME: &str = "ctxloom.db";
 
+/// The settings every open of the store is made with: the store's defaults, and a backer, so a
+/// store with a migration pending is backed up first rather than refused. Its time is the
+/// runtime's timer, and its filesystem the operating system's: the opener opens the file at
+/// its real path, and the backup is made beside it at one.
+fn backed_up() -> Settings {
+    let fs = match std::env::current_dir() {
+        Ok(cwd) => file_system::Os::new(os::host(), &cwd),
+        Err(why) => Ok(file_system::Os::without_cwd(os::host(), why)),
+    }
+    .unwrap_or_else(|why| file_system::Os::without_cwd(os::host(), why));
+    Settings {
+        backer: Some(Backer {
+            time: Arc::new(angzarr_embedded_host::TokioTime::new()),
+            fs: Arc::new(fs),
+        }),
+        ..Settings::default()
+    }
+}
+
 /// The ctxloom store under one home.
 pub struct Stores {
     fs: Arc<dyn Fs>,
@@ -76,7 +96,7 @@ impl Stores {
     /// The store under `home`, on `fs`; not opened yet.
     pub fn new(fs: Arc<dyn Fs>, home: impl Into<PathBuf>) -> Stores {
         Stores {
-            opener: Opener::new(Arc::clone(&fs), FILE_NAME),
+            opener: Opener::new(Arc::clone(&fs), FILE_NAME).with_settings(backed_up()),
             fs,
             home: home.into(),
             dirs: Arc::new(session_ports::SameDirs),

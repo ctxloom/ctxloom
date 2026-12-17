@@ -51,7 +51,7 @@ fn advancing_carries_nanoseconds_into_seconds() {
 }
 
 /// A recording wait returns immediately, keeps each requested duration in
-/// order, and draws no jitter.
+/// order.
 #[test]
 fn a_recording_wait_returns_at_once_and_remembers_each_wait() {
     let wait = RecordingWait::new();
@@ -61,7 +61,6 @@ fn a_recording_wait_returns_at_once_and_remembers_each_wait() {
         wait.waits(),
         vec![Duration::from_secs(3), Duration::from_millis(5)]
     );
-    assert_eq!(wait.draw(), 0.0);
 }
 
 /// An advancing wait moves its clock forward by the duration waited, so

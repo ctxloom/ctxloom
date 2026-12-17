@@ -44,8 +44,8 @@ impl Clock for FakeClock {
     }
 }
 
-/// A [`Wait`] that returns at once, recording each wait it was asked for; its
-/// draw is fixed. Optionally it moves a [`FakeClock`] by each wait, so a
+/// A [`Wait`] that returns at once, recording each wait it was asked for.
+/// Optionally it moves a [`FakeClock`] by each wait, so a
 /// looping test sees time pass without sleeping.
 #[derive(Debug, Default)]
 pub struct RecordingWait<'c> {
@@ -86,9 +86,5 @@ impl Wait for RecordingWait<'_> {
             clock.advance(backoff);
         }
         Box::pin(std::future::ready(()))
-    }
-
-    fn draw(&self) -> f64 {
-        0.0
     }
 }

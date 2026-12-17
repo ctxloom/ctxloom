@@ -30,6 +30,9 @@ session-ports.workspace = true
 # The opening itself: the directory, the path on disk, the refusal of a store
 # from before the embedded store. This crate is the file name and the port.
 sqlite-store-opener.workspace = true
+# The backup before a migration is named by the host's time: the runtime's timer, as the
+# application's own.
+angzarr-embedded-host.workspace = true
 
 [build-dependencies]
 angzarr-build.workspace = true

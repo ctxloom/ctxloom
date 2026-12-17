@@ -14,8 +14,7 @@ pub mod containers;
 mod core_link;
 mod dead_letters;
 pub use core_link::{
-    AlarmConsumer, CoreStores, InProcessCore, Projectors, SharedCore, SystemClock, Unclosed,
-    ALARM_CONSUMERS,
+    AlarmConsumer, InProcessCore, Projectors, SharedCore, SystemClock, Unclosed, ALARM_CONSUMERS,
 };
 mod deps;
 mod edge_dispatch;

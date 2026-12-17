@@ -1962,7 +1962,7 @@ async fn listening(
 }
 
 /// The edge of the daemon's core, which the launcher writes through.
-pub(crate) type CoreEdge = embedded_edge::EmbeddedEdge<crate::CoreStores<SqliteStore>>;
+pub(crate) type CoreEdge = embedded_edge::EmbeddedEdge<std::sync::Arc<SqliteStore>>;
 
 /// The edge the coordinator serves the clients' writes through: the core's.
 #[cfg(not(feature = "test-support"))]

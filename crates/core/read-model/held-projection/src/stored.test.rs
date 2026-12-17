@@ -7,8 +7,9 @@ use std::sync::{Arc, Mutex};
 
 use angzarr_embedded::angzarr_ports::tombstone;
 use angzarr_embedded::angzarr_proto::v1::EventMeta;
+use angzarr_embedded::angzarr_proto::v1::{AngzarrReason, Sequence};
 use angzarr_embedded::angzarr_router::cpb::{
-    ClearRequest, ListPositionsRequest, PositionsRequest, ProjectRequest,
+    AdvanceRequest, ClearRequest, ListPositionsRequest, PositionsRequest, ProjectRequest,
 };
 use angzarr_embedded::testing::block_on_ready;
 use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
@@ -303,13 +304,28 @@ fn test_the_catch_up_resumes_from_the_stored_marks() {
     let mut marks = block_on_ready(positions.marks("kept")).unwrap();
     marks.sort_by_key(|(cover, _)| cover.root.as_ref().unwrap().value[0]);
     assert_eq!(marks, vec![(cover(1), 3), (cover(2), 1)]);
+}
+
+/// The bus records an event its handler did not handle (dead-lettered and passed) through the
+/// tracker; for a keeper that is an advance from the mark the bus read: the mark moves, and no
+/// other stream's does.
+#[test]
+fn test_the_trackers_record_of_a_passed_event_advances_the_stored_mark() {
+    let store = Arc::new(Memory::default());
+    hand(&started(&store), book(1, 0..3));
+    hand(&started(&store), book(2, 0..1));
+    let positions = started(&store).positions().expect("a kept model has them");
+    assert!(positions.self_recorded());
     block_on_ready(positions.record("kept", &cover(1), (3, 9))).unwrap();
-    assert_eq!(store.marks().unwrap().len(), 2);
-    assert_eq!(
-        store.marks().unwrap()[0].next,
-        3,
-        "the marks move with a commit alone"
-    );
+    let next_of = |root: u8| {
+        store
+            .marks()
+            .unwrap()
+            .into_iter()
+            .find(|mark| mark.root == [root; 16])
+            .map(|mark| mark.next)
+    };
+    assert_eq!((next_of(1), next_of(2)), (Some(9), Some(1)));
 }
 
 /// The identity of the event store as a position ask carries it.
@@ -604,4 +620,122 @@ fn test_a_stored_held_offers_its_positions() {
     let store = Arc::new(Memory::default());
     assert!(started(&store).positions().is_some());
     assert!(Held::<Kept>::default().positions().is_none());
+}
+
+/// An advance of stream `root` to `past`, from the position `held` the caller read (None: it read
+/// none).
+fn advance_of(root: u8, past: u64, held: Option<u64>) -> AdvanceRequest {
+    AdvanceRequest {
+        stream: Some(cover(root)),
+        past: Some(Sequence::at(past)),
+        held: held.map(Sequence::at),
+        store: None,
+    }
+}
+
+fn advanced(
+    held: &Held<Kept>,
+    request: &AdvanceRequest,
+) -> Result<(), angzarr_embedded::angzarr_router::error::CodedError> {
+    let keeper = ProjectorHandler::keeper(held).expect("a kept model keeps its own position");
+    block_on_ready(keeper.advance(request)).map(|_| ())
+}
+
+/// A keeper at `held` records `past` as applied in one commit, and the view is unchanged: an
+/// event passed over without being handed (a deleted letter) still moves the position.
+#[test]
+fn test_advance_at_the_held_position_records_past() {
+    let store = Arc::new(Memory::default());
+    let held = started(&store);
+    hand(&held, book(1, 0..3));
+    let commits = store.commits.load(Ordering::SeqCst);
+    advanced(&held, &advance_of(1, 3, Some(2))).unwrap();
+    assert_eq!(answered(&held, &ask(&[1], None)), [(1, 3)]);
+    assert_eq!(store.commits.load(Ordering::SeqCst), commits + 1);
+    assert_eq!(held.lock().pages[&1].clone(), [0, 1, 2]);
+}
+
+/// A stream never seen is held at nothing: an advance from no position records `past`.
+#[test]
+fn test_advance_of_an_unseen_stream_from_no_position_records_past() {
+    let store = Arc::new(Memory::default());
+    let held = started(&store);
+    advanced(&held, &advance_of(1, 0, None)).unwrap();
+    assert_eq!(answered(&held, &ask(&[1], None)), [(1, 0)]);
+}
+
+/// A recorded advance holds across a restart: the mark is the file's.
+#[test]
+fn test_an_advanced_position_survives_a_restart() {
+    let store = Arc::new(Memory::default());
+    let held = started(&store);
+    hand(&held, book(1, 0..1));
+    advanced(&held, &advance_of(1, 1, Some(0))).unwrap();
+    let restarted = started(&store);
+    assert_eq!(answered(&restarted, &ask(&[1], None)), [(1, 1)]);
+}
+
+/// At `past` or beyond, nothing changes and nothing is committed.
+#[test]
+fn test_advance_at_or_past_past_changes_nothing() {
+    let store = Arc::new(Memory::default());
+    let held = started(&store);
+    hand(&held, book(1, 0..5));
+    let commits = store.commits.load(Ordering::SeqCst);
+    advanced(&held, &advance_of(1, 4, Some(2))).unwrap();
+    advanced(&held, &advance_of(1, 2, Some(0))).unwrap();
+    assert_eq!(answered(&held, &ask(&[1], None)), [(1, 4)]);
+    assert_eq!(store.commits.load(Ordering::SeqCst), commits);
+}
+
+/// Anywhere else is refused POSITION_MOVED, naming the position the caller read and the one held,
+/// and the position stays where it was.
+#[test]
+fn test_advance_from_any_other_position_is_refused_position_moved() {
+    let store = Arc::new(Memory::default());
+    let held = started(&store);
+    hand(&held, book(1, 0..3));
+    let commits = store.commits.load(Ordering::SeqCst);
+    let refused = advanced(&held, &advance_of(1, 9, Some(0))).unwrap_err();
+    assert_eq!(refused.code, AngzarrReason::PositionMoved.as_str_name());
+    assert_eq!(refused.extras["expected"], "1");
+    assert_eq!(refused.extras["actual"], "3");
+    assert_eq!(answered(&held, &ask(&[1], None)), [(1, 2)]);
+    assert_eq!(store.commits.load(Ordering::SeqCst), commits);
+}
+
+/// A caller that read no position, against a stream the keeper has seen, is refused too.
+#[test]
+fn test_advance_from_no_position_against_a_seen_stream_is_refused() {
+    let store = Arc::new(Memory::default());
+    let held = started(&store);
+    hand(&held, book(1, 0..1));
+    let refused = advanced(&held, &advance_of(1, 5, None)).unwrap_err();
+    assert_eq!(refused.code, AngzarrReason::PositionMoved.as_str_name());
+    assert_eq!(refused.extras["expected"], "0");
+    assert_eq!(refused.extras["actual"], "1");
+}
+
+/// After an advance the stream resumes from `past`: a page at `past` is passed over, the next folds.
+#[test]
+fn test_a_fold_after_an_advance_resumes_past_it() {
+    let store = Arc::new(Memory::default());
+    let held = started(&store);
+    hand(&held, book(1, 0..2));
+    advanced(&held, &advance_of(1, 2, Some(1))).unwrap();
+    hand(&held, book(1, 2..4));
+    assert_eq!(held.lock().pages[&1].clone(), [0, 1, 3]);
+    assert_eq!(answered(&held, &ask(&[1], None)), [(1, 3)]);
+}
+
+/// A commit that fails is said, and the position does not move.
+#[test]
+fn test_a_failed_advance_commit_is_said_and_moves_nothing() {
+    let store = Arc::new(Memory::default());
+    let held = started(&store);
+    hand(&held, book(1, 0..1));
+    store.failing.store(true, Ordering::SeqCst);
+    advanced(&held, &advance_of(1, 1, Some(0))).unwrap_err();
+    store.failing.store(false, Ordering::SeqCst);
+    assert_eq!(answered(&held, &ask(&[1], None)), [(1, 0)]);
 }

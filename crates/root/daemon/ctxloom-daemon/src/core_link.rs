@@ -227,6 +227,11 @@ impl Projectors {
         }) {
             kept.trusts = Some(model);
         }
+        if let Some(model) = keep::<station_index::StationIndex, _>(fs, dir, &mut unopened, |p| {
+            station_index::StationIndexes::stored(Some(fill()), p)
+        }) {
+            kept.stations = Some(model);
+        }
         if let Some(model) = keep::<pending_launches::Pending, _>(fs, dir, &mut unopened, |p| {
             pending_launches::PendingLaunches::stored(Some(fill()), p)
         }) {

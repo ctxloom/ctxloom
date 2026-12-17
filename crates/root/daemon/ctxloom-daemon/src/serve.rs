@@ -2354,6 +2354,10 @@ async fn run<E: run_ports::Edge + 'static>(
         // wakes this round's wait.
         let store_changed = watch.next_change();
         store_ended(&watch, stopping, say)?;
+        // Said only: neither condition changes health, readiness or the loop.
+        for drain in watch.drains() {
+            said(say, &drain.to_string());
+        }
         shared.tell(
             launcher.hosted_runs(),
             launcher.frontend_pids(),

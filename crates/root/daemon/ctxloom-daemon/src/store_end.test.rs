@@ -4,7 +4,7 @@ use angzarr_embedded::angzarr_ports::runtime_readiness::RuntimeConditions;
 use angzarr_embedded::v1::{Diagnostic as Cause, RuntimeCondition};
 use coded_diagnostic::Diagnostic;
 
-use super::{StoreEnd, StoreWatch};
+use super::{Drain, DrainChange, StoreEnd, StoreWatch};
 
 fn failure(code: &str) -> Option<Cause> {
     Some(Cause {
@@ -96,4 +96,58 @@ fn every_store_end_has_its_message_with_exactly_its_args() {
         let names: Vec<&str> = sample.args().into_iter().map(|(n, _)| n).collect();
         assert_eq!(names, ["cause"], "{}", sample.code());
     }
+}
+
+/// STORE_LOCKED and UNWRITABLE are logged when they start and when they clear, once each, and
+/// change nothing else: the watch's end stays none.
+#[test]
+fn a_store_locked_or_unwritable_runtime_is_reported_starting_and_clearing_once() {
+    let conditions = RuntimeConditions::new();
+    let watch = StoreWatch::of(conditions.clone());
+    assert_eq!(watch.drains(), Vec::new(), "nothing holds");
+
+    conditions.set(
+        RuntimeCondition::StoreLocked,
+        failure("angzarr-ports-store-locked"),
+    );
+    assert_eq!(
+        watch.drains(),
+        vec![Drain::Locked(DrainChange::Started {
+            cause: "angzarr-ports-store-locked".to_string()
+        })]
+    );
+    assert_eq!(watch.drains(), Vec::new(), "said once while it holds");
+
+    conditions.set(RuntimeCondition::Unwritable, None);
+    assert_eq!(
+        watch.drains(),
+        vec![Drain::Unwritable(DrainChange::Started {
+            cause: "none".to_string()
+        })]
+    );
+
+    conditions.clear(RuntimeCondition::StoreLocked);
+    conditions.clear(RuntimeCondition::Unwritable);
+    assert_eq!(
+        watch.drains(),
+        vec![
+            Drain::Locked(DrainChange::Cleared),
+            Drain::Unwritable(DrainChange::Cleared)
+        ]
+    );
+    assert_eq!(watch.drains(), Vec::new());
+    assert_eq!(watch.ended(), None, "neither ends the daemon");
+}
+
+/// The line said names the condition and whether it started or cleared.
+#[test]
+fn a_drain_line_names_the_condition_and_what_it_did() {
+    let started = Drain::Locked(DrainChange::Started {
+        cause: "c".to_string(),
+    });
+    assert_eq!(started.to_string(), "store locked: started (cause c)");
+    assert_eq!(
+        Drain::Unwritable(DrainChange::Cleared).to_string(),
+        "store unwritable: cleared"
+    );
 }

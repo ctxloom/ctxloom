@@ -1709,3 +1709,56 @@ async fn test_a_start_over_a_replaced_store_clears_the_stored_projections() {
     drop(kept);
     core.close().await.unwrap();
 }
+
+/// A bus's own failures are told, not only a receiver's on an event: a subscription that has not
+/// started, and a serve that ended on a failure, are each said with what they concern, so a
+/// stalled chain is never silent.
+mod the_bus_failures_are_told {
+    use std::sync::Mutex;
+
+    use angzarr_embedded::angzarr_bus::{Report as BusReport, Unstarted};
+    use angzarr_embedded_host::bus::Report;
+
+    use super::*;
+
+    fn told_of(report: &Report<'_>) -> Vec<(String, String, String)> {
+        let said = Arc::new(Mutex::new(Vec::new()));
+        let into = Arc::clone(&said);
+        let tell = crate::core_link::reported_to(Arc::new(move |receiver, at, code| {
+            into.lock()
+                .unwrap()
+                .push((receiver.to_string(), at.to_string(), code.to_string()));
+        }));
+        tell(report);
+        let told = said.lock().unwrap().clone();
+        told
+    }
+
+    /// A subscription that has not started is told, by its name and `its start`.
+    #[test]
+    fn test_a_subscription_that_has_not_started_is_told() {
+        let unstarted = Unstarted::CursorOverflowed {
+            subscription: "child-mint".to_string(),
+        };
+        let told = told_of(&Report::Served(&BusReport::Unstarted(&unstarted)));
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0].0, "child-mint");
+        assert_eq!(told[0].1, "its start");
+    }
+
+    /// A serve that ended on a failure is told, under the subscriptions it served.
+    #[test]
+    fn test_a_serve_that_ended_on_a_failure_is_told_with_its_subscriptions() {
+        let failure = KernelError::Malformed(Malformed::UnknownAggregate {
+            aggregate: "x".to_string(),
+        });
+        let subscriptions = ["a".to_string(), "b".to_string()];
+        let told = told_of(&Report::ServeFailed {
+            subscriptions: &subscriptions,
+            failure: &failure,
+        });
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0].0, "a, b");
+        assert_eq!(told[0].1, "its serve");
+    }
+}

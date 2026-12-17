@@ -44,6 +44,11 @@ fn primary_period_shortened(w: &mut World, period: String) {
     shorten(w, "session_idle_close_primary", &period);
 }
 
+#[given(expr = "the child idle period is then shortened to {string}")]
+fn child_period_shortened(w: &mut World, period: String) {
+    shorten(w, "session_idle_close", &period);
+}
+
 /// A child's period, from the daemon's start: long enough that the scenario
 /// can build its sessions and pin one before any is due, short enough to wait
 /// for. The daemon looks twice within it.

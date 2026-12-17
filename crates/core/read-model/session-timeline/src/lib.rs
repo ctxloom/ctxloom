@@ -573,6 +573,11 @@ impl ProjectorHandler for SessionTimelines {
     async fn dispatch(&self, request: &ProjectRequest) -> Result<ProjectResponse, CodedError> {
         self.0.dispatch(request).await
     }
+
+    /// The read model keeps its own position when it keeps a projection of its own.
+    fn keeper(&self) -> Option<&dyn angzarr_embedded::angzarr_router::router::PositionKeeper> {
+        self.0.keeper()
+    }
 }
 
 /// `model` caught up from a store, sharing its fold.

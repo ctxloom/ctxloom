@@ -27,7 +27,7 @@ use std::thread::JoinHandle;
 
 use file_system::Fs;
 use projection_ports::{
-    Commit, Doc, Projection, ProjectionError, Query, Shape, Snapshot, StreamMark,
+    Adopted, Commit, Doc, Projection, ProjectionError, Query, Shape, Snapshot, StreamMark,
 };
 
 use worker::{Job, Opened};
@@ -126,6 +126,14 @@ impl Projection for SqliteProjection {
 
     fn query(&self, query: &Query) -> Result<Vec<Doc>, ProjectionError> {
         self.call("", |reply| Job::Query(query.clone(), reply))
+    }
+
+    fn adopt(&self, store: &[u8]) -> Result<Adopted, ProjectionError> {
+        self.call("", |reply| Job::Adopt(store.to_vec(), reply))
+    }
+
+    fn clear(&self) -> Result<(), ProjectionError> {
+        self.call("", Job::Clear)
     }
 
     fn was_cleared(&self) -> bool {

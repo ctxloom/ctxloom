@@ -528,6 +528,11 @@ impl ProjectorHandler for PendingLaunches {
     async fn dispatch(&self, request: &ProjectRequest) -> Result<ProjectResponse, CodedError> {
         self.0.dispatch(request).await
     }
+
+    /// The read model keeps its own position when it keeps a projection of its own.
+    fn keeper(&self) -> Option<&dyn angzarr_embedded::angzarr_router::router::PositionKeeper> {
+        self.0.keeper()
+    }
 }
 
 /// The read model's descriptor, generated from `proto/ctxloom/readmodels`: its name and the

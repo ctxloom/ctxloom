@@ -7,13 +7,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use crate::{
-    Cell, Commit, Doc, Op, Projection, ProjectionError, Query, Shape, Snapshot, StreamMark,
+    Adopted, Cell, Commit, Doc, Op, Projection, ProjectionError, Query, Shape, Snapshot, StreamMark,
 };
 
 #[derive(Default)]
 struct Held {
     docs: BTreeMap<(&'static str, String), Doc>,
     marks: Vec<StreamMark>,
+    /// The identity of the event store the rows were folded from, once stamped.
+    identity: Option<Vec<u8>>,
 }
 
 /// A [`Projection`] with no file.
@@ -117,6 +119,7 @@ impl Projection for MemoryProjection {
                 } => {
                     self.column_of(collection, column)?;
                 }
+                Op::Unmark { .. } => {}
             }
         }
         let mut held = self.held();
@@ -136,6 +139,15 @@ impl Projection for MemoryProjection {
                     let at = self.column_of(collection, column)?;
                     held.docs
                         .retain(|(name, _), doc| *name != collection || doc.index[at] != equals);
+                }
+                Op::Unmark {
+                    domain,
+                    root,
+                    edition,
+                } => {
+                    held.marks.retain(|kept| {
+                        (&kept.domain, &kept.root, &kept.edition) != (&domain, &root, &edition)
+                    });
                 }
             }
         }
@@ -186,6 +198,26 @@ impl Projection for MemoryProjection {
             });
         }
         Ok(found)
+    }
+
+    fn adopt(&self, store: &[u8]) -> Result<Adopted, ProjectionError> {
+        let mut held = self.held();
+        let ours = held.identity.as_deref() == Some(store);
+        let empty = held.marks.is_empty() && held.docs.is_empty();
+        held.identity = Some(store.to_vec());
+        if ours || empty {
+            return Ok(Adopted::Kept);
+        }
+        held.docs.clear();
+        held.marks.clear();
+        Ok(Adopted::Cleared)
+    }
+
+    fn clear(&self) -> Result<(), ProjectionError> {
+        let mut held = self.held();
+        held.docs.clear();
+        held.marks.clear();
+        Ok(())
     }
 
     fn was_cleared(&self) -> bool {

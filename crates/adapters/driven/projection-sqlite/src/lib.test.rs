@@ -5,8 +5,8 @@ use std::path::Path;
 
 use file_system::{Fs, Rooted};
 use projection_ports::{
-    Cell, Collection, ColumnKind, Commit, Doc, IndexColumn, Op, Projection, ProjectionError, Query,
-    Shape, StateType, StreamMark,
+    Adopted, Cell, Collection, ColumnKind, Commit, Doc, IndexColumn, Op, Projection,
+    ProjectionError, Query, Shape, StateType, StreamMark,
 };
 
 use super::SqliteProjection;
@@ -359,4 +359,136 @@ fn test_a_projection_made_for_another_state_type_is_cleared_at_open() {
     assert!(moved.was_cleared());
     let loaded = moved.load().unwrap();
     assert!(loaded.docs.is_empty() && loaded.marks.is_empty());
+}
+
+/// A file folded from one store and opened again over the SAME store keeps its rows and marks:
+/// the identity it was stamped with is in the file, so it survives the reopen.
+#[test]
+fn test_the_identity_survives_a_reopen_and_the_same_store_keeps_the_rows() {
+    let fs = Rooted::temp().unwrap();
+    let projection = open(&fs);
+    assert_eq!(projection.adopt(&[7; 16]).unwrap(), Adopted::Kept);
+    projection
+        .commit(Commit {
+            ops: vec![put(owed("r1", 3, "turn"))],
+            mark: Some(mark(4)),
+        })
+        .unwrap();
+    drop(projection);
+
+    let projection = open(&fs);
+    assert_eq!(projection.adopt(&[7; 16]).unwrap(), Adopted::Kept);
+    let loaded = projection.load().unwrap();
+    assert_eq!(loaded.docs, vec![owed("r1", 3, "turn")]);
+    assert_eq!(loaded.marks, vec![mark(4)]);
+}
+
+/// A file opened over a store with another identity (the history under it was replaced) is
+/// cleared, documents and marks, and stamped with the new identity: it refolds from nothing.
+#[test]
+fn test_a_file_opened_over_another_store_is_cleared_and_restamped() {
+    let fs = Rooted::temp().unwrap();
+    let projection = open(&fs);
+    projection.adopt(&[7; 16]).unwrap();
+    projection
+        .commit(Commit {
+            ops: vec![put(owed("r1", 3, "turn"))],
+            mark: Some(mark(4)),
+        })
+        .unwrap();
+    drop(projection);
+
+    let projection = open(&fs);
+    assert_eq!(projection.adopt(&[8; 16]).unwrap(), Adopted::Cleared);
+    let loaded = projection.load().unwrap();
+    assert!(
+        loaded.docs.is_empty() && loaded.marks.is_empty(),
+        "{loaded:?}"
+    );
+    drop(projection);
+
+    let projection = open(&fs);
+    assert_eq!(
+        projection.adopt(&[8; 16]).unwrap(),
+        Adopted::Kept,
+        "the new identity is the file's now"
+    );
+}
+
+/// Rows in a file no store ever stamped (a build before projections kept an identity made it)
+/// belong to no known store: adopting one clears them; an empty unstamped file is just stamped.
+#[test]
+fn test_a_file_no_store_stamped_is_cleared_only_if_it_holds_rows() {
+    let fs = Rooted::temp().unwrap();
+    let projection = open(&fs);
+    projection
+        .commit(Commit {
+            ops: vec![put(owed("r1", 3, "turn"))],
+            mark: Some(mark(4)),
+        })
+        .unwrap();
+    assert_eq!(projection.adopt(&[7; 16]).unwrap(), Adopted::Cleared);
+    assert!(projection.load().unwrap().docs.is_empty());
+
+    let empty = Rooted::temp().unwrap();
+    assert_eq!(open(&empty).adopt(&[7; 16]).unwrap(), Adopted::Kept);
+}
+
+/// A clear removes every document and mark from the file and keeps its identity.
+#[test]
+fn test_a_clear_empties_the_file_and_keeps_its_identity() {
+    let fs = Rooted::temp().unwrap();
+    let projection = open(&fs);
+    projection.adopt(&[7; 16]).unwrap();
+    projection
+        .commit(Commit {
+            ops: vec![put(owed("r1", 3, "turn")), put(owed("r2", 4, "turn"))],
+            mark: Some(mark(5)),
+        })
+        .unwrap();
+    projection.clear().unwrap();
+    let loaded = projection.load().unwrap();
+    assert!(loaded.docs.is_empty() && loaded.marks.is_empty());
+    assert_eq!(projection.adopt(&[7; 16]).unwrap(), Adopted::Kept);
+}
+
+/// An unmark removes one stream's mark in the same transaction as the commit's documents.
+#[test]
+fn test_an_unmark_removes_one_streams_mark_with_the_commits_documents() {
+    let fs = Rooted::temp().unwrap();
+    let projection = open(&fs);
+    let other = StreamMark {
+        root: vec![9; 16],
+        ..mark(2)
+    };
+    projection
+        .commit(Commit {
+            ops: vec![put(owed("r1", 3, "turn"))],
+            mark: Some(mark(4)),
+        })
+        .unwrap();
+    projection
+        .commit(Commit {
+            ops: Vec::new(),
+            mark: Some(other.clone()),
+        })
+        .unwrap();
+    projection
+        .commit(Commit {
+            ops: vec![
+                Op::Delete {
+                    collection: "owed",
+                    key: "r1/3".to_string(),
+                },
+                Op::Unmark {
+                    domain: "runs".to_string(),
+                    root: vec![7; 16],
+                    edition: None,
+                },
+            ],
+            mark: None,
+        })
+        .unwrap();
+    assert_eq!(projection.marks().unwrap(), vec![other]);
+    assert!(projection.load().unwrap().docs.is_empty());
 }

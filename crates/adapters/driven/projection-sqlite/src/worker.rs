@@ -5,7 +5,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::thread::JoinHandle;
 
 use projection_ports::{
-    Cell, ColumnKind, Commit, Doc, ProjectionError, Query, Shape, Snapshot, StreamMark,
+    Adopted, Cell, ColumnKind, Commit, Doc, ProjectionError, Query, Shape, Snapshot, StreamMark,
 };
 use sea_query::SqliteQueryBuilder;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous};
@@ -28,6 +28,8 @@ pub(crate) enum Job {
     Marks(Reply<Vec<StreamMark>>),
     Commit(Commit, Reply<()>),
     Query(Query, Reply<Vec<Doc>>),
+    Adopt(Vec<u8>, Reply<Adopted>),
+    Clear(Reply<()>),
     Stop,
 }
 
@@ -120,6 +122,12 @@ pub(crate) fn spawn(
                     }
                     Job::Query(query, reply) => {
                         let _ = reply.send(query_of(&mut conn, &name, &shape, &query).await);
+                    }
+                    Job::Adopt(store, reply) => {
+                        let _ = reply.send(adopt_to(&mut conn, &name, &shape, &store).await);
+                    }
+                    Job::Clear(reply) => {
+                        let _ = reply.send(clear_all(&mut conn, &name, &shape).await);
                     }
                     Job::Stop => break,
                 }
@@ -293,4 +301,65 @@ async fn marks_of(
         });
     }
     Ok(marks)
+}
+
+/// The store's identity as the file keeps it: lowercase hex.
+fn hex(identity: &[u8]) -> String {
+    identity.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Every document and mark of the file deleted, in one transaction.
+async fn clear_all(
+    conn: &mut SqliteConnection,
+    name: &str,
+    shape: &Shape,
+) -> Result<(), ProjectionError> {
+    let mut tx = conn.begin().await.map_err(|e| storage(name, e))?;
+    for table in shape
+        .collections
+        .iter()
+        .map(|collection| schema::table_of(collection.name))
+        .chain(std::iter::once(schema::MARKS.to_string()))
+    {
+        let (sql, values) = statements::delete_all(&table);
+        sqlx::query_with(safe(sql), values)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| storage(name, e))?;
+    }
+    tx.commit().await.map_err(|e| storage(name, e))
+}
+
+/// Stamp the file with the store's identity, clearing it first when it holds rows of another
+/// store or of none known: the replaced-store guard.
+async fn adopt_to(
+    conn: &mut SqliteConnection,
+    name: &str,
+    shape: &Shape,
+    store: &[u8],
+) -> Result<Adopted, ProjectionError> {
+    let wanted = hex(store);
+    let (sql, values) = statements::identity_read();
+    let stamped: Option<String> = sqlx::query_with(safe(sql), values)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(|e| storage(name, e))?
+        .map(|row| row.get(0));
+    if stamped.as_deref() == Some(wanted.as_str()) {
+        return Ok(Adopted::Kept);
+    }
+    let held = !marks_of(conn, name).await?.is_empty();
+    if held {
+        clear_all(conn, name, shape).await?;
+    }
+    let (sql, values) = statements::identity_write(&wanted);
+    sqlx::query_with(safe(sql), values)
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| storage(name, e))?;
+    Ok(if held {
+        Adopted::Cleared
+    } else {
+        Adopted::Kept
+    })
 }

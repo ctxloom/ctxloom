@@ -29,8 +29,6 @@ pub mod blocking_side;
 pub mod holding;
 mod stored;
 
-pub use stored::StoredPositions;
-
 use std::collections::BTreeMap;
 use std::ops::Deref;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -39,6 +37,7 @@ use angzarr_embedded::angzarr_ports::tombstone;
 use angzarr_embedded::angzarr_ports::BoxFuture;
 use angzarr_embedded::angzarr_router::cpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::angzarr_router::error::CodedError;
+use angzarr_embedded::angzarr_router::router::{DynProjectorHandler, PositionKeeper};
 use angzarr_embedded::v1::{Cover, EventBook, EventPage};
 use angzarr_embedded::{Any, PayloadError, ProjectorHandler, StoreError, Timestamp};
 use projection_ports::{Commit, Doc, Op, Projection, ProjectionError, Shape, StreamMark};
@@ -469,11 +468,12 @@ impl<M: Model> Held<M> {
         })
     }
 
-    /// Where a catch-up of this model resumes: its projection's marks. None
-    /// for a model held in memory, which a catch-up folds from 0.
+    /// Where a catch-up of this model resumes: its own positions, listed through its keeper (its
+    /// projection's marks). None for a model held in memory, which a catch-up folds from 0.
     pub fn positions(&self) -> Option<Arc<dyn angzarr_embedded::angzarr_bus::Positions>> {
-        let store = self.inner.store.as_ref()?;
-        Some(Arc::new(StoredPositions::new(Arc::clone(store))))
+        let handler: Arc<dyn DynProjectorHandler> = Arc::new(self.clone());
+        let kept = angzarr_embedded::KeptPositions::of(handler)?;
+        Some(Arc::new(kept))
     }
 
     /// The model's own database, where it keeps one: what a turn prep queries.
@@ -698,6 +698,15 @@ impl<M: Model> std::future::Future for Changed<'_, M> {
 impl<M: Model> ProjectorHandler for Held<M> {
     fn name(&self) -> &str {
         M::NAME
+    }
+
+    /// A held model over a projection keeps its own position (decision 14.172): its marks are
+    /// committed with its rows, so angzarr keeps none for it and asks ([`stored`]).
+    fn keeper(&self) -> Option<&dyn PositionKeeper> {
+        self.inner
+            .store
+            .as_ref()
+            .map(|_| self as &dyn PositionKeeper)
     }
 
     async fn dispatch(&self, request: &ProjectRequest) -> Result<ProjectResponse, CodedError> {

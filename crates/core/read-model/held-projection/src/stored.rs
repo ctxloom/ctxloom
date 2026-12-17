@@ -1,77 +1,265 @@
-//! A catch-up's positions over a held model's own projection: the marks
-//! committed with its rows ARE where it is, so a catch-up resumes from them and
-//! records nothing of its own.
+//! A held model's own position, kept in its projection (decision 14.172): the marks committed
+//! with its rows ARE where it is, so angzarr keeps no position for it and asks, in batches, and a
+//! restart resumes from what its file says. [`Held`] answers angzarr's [`PositionKeeper`] from
+//! the file, never from memory:
+//!
+//! - **`Positions`** says the last sequence the file holds a mark for on each stream asked;
+//! - **`ListPositions`** lists every mark, a page at a time;
+//! - **`Clear`** forgets named streams (their rows and marks, as a tombstone's fold deletes them)
+//!   or every stream, before a rebuild hands them from their start.
+//!
+//! Every ask may carry the identity of the event store the positions are read from. A projection
+//! stamped with another identity, or holding rows no store stamped, is cleared before it answers,
+//! and its model with it: the history under its rows was replaced, so it refolds from the start.
 
 use std::sync::Arc;
 
-use angzarr_embedded::angzarr_bus::Positions;
-use angzarr_embedded::angzarr_ports::{Arg, BoxFuture, Cause, StoreError, Unavailability};
-use angzarr_embedded::v1::{Cover, Uuid};
-use projection_ports::{Projection, ProjectionError};
+use angzarr_embedded::angzarr_ports::{tombstone, BoxFuture};
+use angzarr_embedded::angzarr_router::cpb::{
+    ClearRequest, ClearResponse, ListPositionsRequest, ListPositionsResponse, PositionsRequest,
+    PositionsResponse, StreamPosition,
+};
+use angzarr_embedded::angzarr_router::error::CodedError;
+use angzarr_embedded::angzarr_router::router::PositionKeeper;
+use angzarr_embedded::v1::{Cover, EventBook, Sequence, Uuid};
+use projection_ports::{Adopted, Commit, Op, Projection, ProjectionError, StreamMark};
 
-/// The projection's marks as a catch-up's positions (`CatchUp::tracked`).
-/// Not atomic with outputs: a projector's.
-pub struct StoredPositions {
-    store: Arc<dyn Projection>,
+use crate::{key, Guarded, Held, Key, Model};
+
+/// How many positions a `ListPositions` page holds when the ask names no size.
+const PAGE: usize = 500;
+
+/// `failed` as the keeper's own failure: its code and its text args, which angzarr reports as
+/// the projector's silence (it hands the projector nothing it cannot place).
+fn unanswered(failed: &ProjectionError) -> CodedError {
+    use coded_diagnostic::{Arg, Diagnostic as _};
+    let args = failed
+        .args()
+        .into_iter()
+        .filter_map(|(name, arg)| match arg {
+            Arg::Str(value) => Some((name.to_string(), value)),
+            _ => None,
+        });
+    CodedError::bug(failed.code(), args)
 }
 
-impl StoredPositions {
-    pub fn new(store: Arc<dyn Projection>) -> StoredPositions {
-        StoredPositions { store }
+/// The stream a mark is of, as the fold tells streams apart.
+fn key_of(mark: &StreamMark) -> Key {
+    (mark.domain.clone(), mark.root.clone(), mark.edition.clone())
+}
+
+/// `mark` as the position angzarr is told: the last sequence applied, one before the next owed.
+/// None for a mark that holds nothing applied.
+fn position_of(mark: &StreamMark) -> Option<StreamPosition> {
+    let applied = mark.next.checked_sub(1)?;
+    Some(StreamPosition {
+        stream: Some(Cover {
+            aggregate: mark.domain.clone(),
+            root: (!mark.root.is_empty()).then(|| Uuid {
+                value: mark.root.clone().into(),
+            }),
+            edition: mark.edition.clone(),
+        }),
+        sequence: Some(Sequence::at(applied)),
+    })
+}
+
+impl<M: Model> Held<M> {
+    /// The model's projection, which a model kept in memory does not have: it keeps no position
+    /// of its own and is never asked.
+    fn kept(&self) -> Result<&Arc<dyn Projection>, ProjectionError> {
+        self.inner
+            .store
+            .as_ref()
+            .ok_or_else(|| ProjectionError::Unavailable {
+                projection: M::NAME.to_string(),
+                ext_err_txt: "the model keeps no projection".to_string(),
+            })
+    }
+
+    /// The projection stamped with the identity of the event store `under` an ask names, as the
+    /// guard against a replaced store: one stamped with another identity, or holding rows no
+    /// store stamped, is cleared and the model with it. No identity (a bus's tracker holds no
+    /// store) leaves everything as it is.
+    fn adopted(&self, under: Option<&Uuid>) -> Result<(), ProjectionError> {
+        let (Some(store), projection) = (under, self.kept()?) else {
+            return Ok(());
+        };
+        let mut guarded = self.guarded();
+        if projection.adopt(&store.value)? == Adopted::Cleared {
+            *guarded = Guarded::default();
+            drop(guarded);
+            Self::wake(&self.inner.following);
+            Self::wake(&self.inner.revised);
+        }
+        Ok(())
+    }
+
+    /// The marks the projection holds, in a stable order: the positions it answers from.
+    fn marks_in_order(&self) -> Result<Vec<StreamMark>, ProjectionError> {
+        let mut marks = self.kept()?.marks()?;
+        marks.sort_by_key(key_of);
+        Ok(marks)
+    }
+
+    /// The positions of `streams`, asked under `under`.
+    fn positions_of(
+        &self,
+        streams: &[Cover],
+        under: Option<&Uuid>,
+    ) -> Result<PositionsResponse, ProjectionError> {
+        self.adopted(under)?;
+        let marks = self.marks_in_order()?;
+        let positions = streams
+            .iter()
+            .filter_map(|stream| {
+                let wanted = key(stream);
+                let mark = marks.iter().find(|mark| key_of(mark) == wanted)?;
+                position_of(mark)
+            })
+            .collect();
+        Ok(PositionsResponse { positions })
+    }
+
+    /// One page of every position, the page named by `request`'s token (the index of its first).
+    fn positions_listed(
+        &self,
+        request: &ListPositionsRequest,
+    ) -> Result<ListPositionsResponse, ProjectionError> {
+        self.adopted(request.store.as_ref())?;
+        let held: Vec<StreamPosition> = self
+            .marks_in_order()?
+            .iter()
+            .filter_map(position_of)
+            .collect();
+        let from = request
+            .page_token
+            .parse::<usize>()
+            .unwrap_or(0)
+            .min(held.len());
+        let size = match request.page_size {
+            0 => PAGE,
+            size => usize::try_from(size).unwrap_or(PAGE),
+        };
+        let to = from.saturating_add(size).min(held.len());
+        Ok(ListPositionsResponse {
+            positions: held[from..to].to_vec(),
+            next_page_token: if to < held.len() {
+                to.to_string()
+            } else {
+                String::new()
+            },
+        })
+    }
+
+    /// Everything forgotten: the projection emptied and the model with it.
+    fn forgotten_all(&self) -> Result<(), ProjectionError> {
+        let mut guarded = self.guarded();
+        self.kept()?.clear()?;
+        *guarded = Guarded::default();
+        drop(guarded);
+        Self::wake(&self.inner.following);
+        Self::wake(&self.inner.revised);
+        Ok(())
+    }
+
+    /// `stream` forgotten as a purge forgets it: the model is handed a tombstone at where it is,
+    /// so it drops the stream's rows, and the mark goes with the rows in one commit.
+    fn forgotten(&self, stream: &Cover) -> Result<(), ProjectionError> {
+        let wanted = key(stream);
+        let mut guarded = self.guarded();
+        let held = guarded.seen.get(&wanted).map(|seen| seen.next);
+        let marked = self
+            .kept()?
+            .marks()?
+            .iter()
+            .any(|mark| key_of(mark) == wanted);
+        let Some(next) = held.or(marked.then_some(0)) else {
+            return Ok(());
+        };
+        let book = EventBook {
+            cover: Some(stream.clone()),
+            pages: vec![tombstone::page(next)],
+            snapshot: None,
+            next_sequence: Some(Sequence::at(next + 1)),
+        };
+        guarded
+            .model
+            .project(&book)
+            .map_err(|failed| ProjectionError::Corrupt {
+                projection: M::NAME.to_string(),
+                ext_err_txt: failed.to_string(),
+            })?;
+        guarded.folds += 1;
+        guarded.seen.remove(&wanted);
+        guarded.behind.remove(&wanted);
+        let mut ops = guarded.model.row_changes();
+        ops.push(Op::Unmark {
+            domain: wanted.0,
+            root: wanted.1,
+            edition: wanted.2,
+        });
+        match self.kept()?.commit(Commit { ops, mark: None }) {
+            Ok(()) => {
+                guarded.model.rows_saved();
+                guarded.unpersisted = None;
+                drop(guarded);
+                Self::wake(&self.inner.following);
+                Self::wake(&self.inner.revised);
+                Ok(())
+            }
+            Err(failed) => {
+                guarded.unpersisted = Some(failed.to_string());
+                Err(failed)
+            }
+        }
     }
 }
 
-/// `failed` as the store's own "unavailable", which a catch-up holds and
-/// retries: the next step reads the marks again. It is worded by this
-/// crate's port message, `projection-ports-unavailable`.
-fn unavailable(failed: ProjectionError) -> StoreError {
-    StoreError::Unavailable {
-        class: Unavailability::Transient,
-        cause: Cause::new(
-            "projection-ports-unavailable",
-            [
-                ("projection", Arg::Str(String::new())),
-                ("ext_err_txt", Arg::Str(failed.to_string())),
-            ],
-        ),
-    }
-}
-
-impl Positions for StoredPositions {
-    fn atomic_with_outputs(&self) -> bool {
-        false
-    }
-
-    /// Nothing to record: the fold committed the mark with its rows.
-    fn record<'a>(
+impl<M: Model> PositionKeeper for Held<M> {
+    fn positions<'a>(
         &'a self,
-        _name: &'a str,
-        _stream: &'a Cover,
-        _moved: (u64, u64),
-    ) -> BoxFuture<'a, Result<(), StoreError>> {
-        Box::pin(async { Ok(()) })
+        req: &'a PositionsRequest,
+    ) -> BoxFuture<'a, Result<PositionsResponse, CodedError>> {
+        let (streams, store) = (req.streams.clone(), req.store.clone());
+        Box::pin(async move {
+            self.off_worker(move |held| held.positions_of(&streams, store.as_ref()))
+                .await
+                .map_err(|failed| unanswered(&failed))
+        })
     }
 
-    fn marks<'a>(&'a self, _name: &'a str) -> BoxFuture<'a, Result<Vec<(Cover, u64)>, StoreError>> {
+    fn list_positions<'a>(
+        &'a self,
+        req: &'a ListPositionsRequest,
+    ) -> BoxFuture<'a, Result<ListPositionsResponse, CodedError>> {
+        let request = req.clone();
         Box::pin(async move {
-            let marks = self.store.marks().map_err(unavailable)?;
-            Ok(marks
-                .into_iter()
-                .filter(|mark| mark.next > 0)
-                .map(|mark| {
-                    let root = (!mark.root.is_empty()).then(|| Uuid {
-                        value: mark.root.into(),
-                    });
-                    (
-                        Cover {
-                            aggregate: mark.domain,
-                            root,
-                            edition: mark.edition,
-                        },
-                        mark.next,
-                    )
-                })
-                .collect())
+            self.off_worker(move |held| held.positions_listed(&request))
+                .await
+                .map_err(|failed| unanswered(&failed))
+        })
+    }
+
+    fn clear<'a>(
+        &'a self,
+        req: &'a ClearRequest,
+    ) -> BoxFuture<'a, Result<ClearResponse, CodedError>> {
+        let request = req.clone();
+        Box::pin(async move {
+            self.off_worker(move |held| {
+                held.adopted(request.store.as_ref())?;
+                if request.all {
+                    return held.forgotten_all();
+                }
+                request
+                    .streams
+                    .iter()
+                    .try_for_each(|stream| held.forgotten(stream))
+            })
+            .await
+            .map(|()| ClearResponse {})
+            .map_err(|failed| unanswered(&failed))
         })
     }
 }

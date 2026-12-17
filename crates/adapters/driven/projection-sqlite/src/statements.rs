@@ -115,6 +115,16 @@ pub(crate) fn op(projection: &str, shape: &Shape, op: &Op) -> Result<Built, Proj
                 .and_where(Expr::col(column(name)).eq(value(equals)))
                 .build_sqlx(SqliteQueryBuilder))
         }
+        Op::Unmark {
+            domain,
+            root,
+            edition,
+        } => Ok(sea_query::Query::delete()
+            .from_table(column(MARKS))
+            .and_where(Expr::col(column("domain")).eq(domain.clone()))
+            .and_where(Expr::col(column("root")).eq(root.clone()))
+            .and_where(Expr::col(column("edition")).eq(edition.clone().unwrap_or_default()))
+            .build_sqlx(SqliteQueryBuilder)),
     }
 }
 
@@ -187,6 +197,36 @@ pub(crate) fn select(
     }
     select.order_by(column("key"), Order::Asc);
     Ok(select.build_sqlx(SqliteQueryBuilder))
+}
+
+/// The identity of the store the rows were folded from, read.
+pub(crate) fn identity_read() -> Built {
+    sea_query::Query::select()
+        .column(column("value"))
+        .from(column(META))
+        .and_where(Expr::col(column("name")).eq("store"))
+        .build_sqlx(SqliteQueryBuilder)
+}
+
+/// The identity of the store the rows were folded from, written.
+pub(crate) fn identity_write(identity: &str) -> Built {
+    sea_query::Query::insert()
+        .into_table(column(META))
+        .columns(["name", "value"].map(column))
+        .values_panic(["store".into(), identity.into()])
+        .on_conflict(
+            OnConflict::column(column("name"))
+                .update_column(column("value"))
+                .to_owned(),
+        )
+        .build_sqlx(SqliteQueryBuilder)
+}
+
+/// Every row of `table` deleted.
+pub(crate) fn delete_all(table: &str) -> Built {
+    sea_query::Query::delete()
+        .from_table(column(table))
+        .build_sqlx(SqliteQueryBuilder)
 }
 
 /// The shape's stamp, read.

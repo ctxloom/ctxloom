@@ -1496,7 +1496,7 @@ async fn test_a_restart_restores_the_run_feed_from_its_projection_not_from_the_s
         "its catch-up resumes from stored marks"
     );
     let positions = feed.positions().expect("a kept feed has positions");
-    let marks = angzarr_embedded::testing::block_on_ready(positions.marks("run-feed")).unwrap();
+    let marks = positions.marks("run-feed").await.unwrap();
     assert!(!marks.is_empty(), "its catch-up resumes from stored marks");
     for name in [
         "pending-approvals",
@@ -1538,4 +1538,174 @@ async fn test_a_projection_that_cannot_open_is_said_and_the_model_is_held_in_mem
         kept.pending.unwrap().positions().is_none(),
         "held in memory"
     );
+}
+
+/// Every persisted read model keeps its own position (decision 14.172): it answers angzarr's
+/// asks from the file of its own, so angzarr keeps none for it; the two kept in memory only are
+/// tracked as before.
+#[test]
+fn test_the_nine_stored_projections_keep_their_own_position() {
+    use angzarr_embedded::ProjectorHandler;
+    let fs = file_system::Rooted::temp().unwrap();
+    let dir = std::path::Path::new("/home/u/.ctxloom/projections");
+    let (kept, notes) = Projectors::stored(&Arc::new(MemoryStore::default()), &fs, dir);
+    assert!(notes.is_empty(), "{notes:?}");
+    let keeps = [
+        (
+            "pending-messages",
+            kept.pending.as_ref().map(|m| m.keeper().is_some()),
+        ),
+        (
+            "run-feed",
+            kept.run_feed.as_ref().map(|m| m.keeper().is_some()),
+        ),
+        (
+            "session-timeline",
+            kept.timelines.as_ref().map(|m| m.keeper().is_some()),
+        ),
+        (
+            "pending-launches",
+            kept.launches.as_ref().map(|m| m.keeper().is_some()),
+        ),
+        (
+            "trust-index",
+            kept.trusts.as_ref().map(|m| m.keeper().is_some()),
+        ),
+        (
+            "station-index",
+            kept.stations.as_ref().map(|m| m.keeper().is_some()),
+        ),
+        (
+            "pending-approvals",
+            kept.approvals.as_ref().map(|m| m.keeper().is_some()),
+        ),
+        (
+            "session-index",
+            kept.index.as_ref().map(|m| m.keeper().is_some()),
+        ),
+        (
+            "daemon-board",
+            kept.board.as_ref().map(|m| m.keeper().is_some()),
+        ),
+    ];
+    for (name, keeps) in keeps {
+        assert_eq!(keeps, Some(true), "{name} answers its own position");
+    }
+    assert_eq!(kept.due.as_ref().map(|m| m.keeper().is_some()), Some(false));
+    assert_eq!(
+        kept.checkouts.as_ref().map(|m| m.keeper().is_some()),
+        Some(false)
+    );
+}
+
+/// A session minted through `edge`.
+async fn minted_through(
+    edge: &Arc<EmbeddedEdge<Arc<angzarr_embedded::angzarr_store_sqlite::SqliteStore>>>,
+) {
+    let mint = sessions::MintSession {
+        harp: "amber-swift-owl".to_string(),
+        project_id: "calm-otter".to_string(),
+        project_dir: "/w".to_string(),
+        output_dir: "/o".to_string(),
+        engine: "claude-code".to_string(),
+        origin: sessions::Origin::Session,
+        started_at: None,
+        depth: 0,
+        owner: None,
+        workspace: String::new(),
+        title: None,
+        runtime: String::new(),
+    };
+    let cover = Cover {
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
+        root: Some(Uuid::from_bytes(
+            *uuid::Uuid::parse_str(SESSION).unwrap().as_bytes(),
+        )),
+        edition: None,
+    };
+    edge.handle(CommandBook::command_of(
+        cover,
+        &sessions::SessionCommand::from(mint),
+    ))
+    .await
+    .unwrap();
+}
+
+/// A daemon started over a store REPLACED since the projections were folded (another identity:
+/// the history under their rows is gone) clears each stored projection at its start, so no read
+/// model serves the old store's rows; started over the SAME store, the projections stand and
+/// nothing is refolded.
+#[tokio::test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a test kernel or store of its own"
+)]
+async fn test_a_start_over_a_replaced_store_clears_the_stored_projections() {
+    use file_system::Fs as _;
+    let fs = Arc::new(file_system::Rooted::temp().unwrap());
+    let dir = std::path::Path::new("/home/u/.ctxloom/projections");
+    let stores = ctxloom_store_sqlite::Stores::new(
+        fs.clone(),
+        os::host().flavor().from_top("/home/u/.ctxloom"),
+    );
+    let started = |store: angzarr_embedded::angzarr_store_sqlite::SqliteStore| {
+        let fs = Arc::clone(&fs);
+        async move {
+            let mut kept = Projectors::default();
+            let core = InProcessCore::start_with(store, |store| {
+                kept = Projectors::stored(store, fs.as_ref(), dir).0;
+                kept.clone()
+            })
+            .await;
+            (core, kept)
+        }
+    };
+
+    let (core, kept) = started(stores.open().await.unwrap()).await;
+    minted_through(&core.edge()).await;
+    assert_eq!(kept.index.as_ref().unwrap().index().records().len(), 1);
+    drop(kept);
+    core.close().await.unwrap();
+
+    let (core, kept) = started(stores.open().await.unwrap()).await;
+    assert_eq!(
+        kept.index.as_ref().unwrap().index().records().len(),
+        1,
+        "the same store: the projection stands, restored from its file"
+    );
+    drop(kept);
+    core.close().await.unwrap();
+
+    // The store is replaced: a new file, a new identity; the projections' files stay.
+    let db = stores.path();
+    for file in [
+        db.clone(),
+        db.with_extension("db-wal"),
+        db.with_extension("db-shm"),
+    ] {
+        if fs.exists(&file).unwrap() {
+            fs.remove_file(&file).unwrap();
+        }
+    }
+    let (core, kept) = started(stores.open().await.unwrap()).await;
+    assert!(
+        kept.index.as_ref().unwrap().index().records().is_empty(),
+        "the replaced store: no row of the old one is served"
+    );
+    assert!(kept
+        .board
+        .as_ref()
+        .unwrap()
+        .board()
+        .sessions()
+        .next()
+        .is_none());
+    minted_through(&core.edge()).await;
+    assert_eq!(
+        kept.index.as_ref().unwrap().index().records().len(),
+        1,
+        "and it refolds from the new store's events"
+    );
+    drop(kept);
+    core.close().await.unwrap();
 }

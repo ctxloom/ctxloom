@@ -292,6 +292,42 @@ impl Projectors {
         (kept, unopened)
     }
 
+    /// Every stored projection stamped with the identity of the event store it is about to be
+    /// folded from (`EventStore::identity`), at the start and before anything is asked of it:
+    /// the replaced-store guard. A projection stamped with another identity, or holding rows no
+    /// store stamped, is cleared and its model with it, so no read model serves the rows of a
+    /// store that is gone; it refolds from the store it has now. A store that names no identity
+    /// stamps nothing; a projection that cannot be read is cleared by the first ask that finds it,
+    /// as every other fault of derived data.
+    async fn adopt_store(&self, identity: Option<angzarr_embedded::angzarr_ports::Uuid>) {
+        use angzarr_embedded::ProjectorHandler as _;
+        let Some(identity) = identity else {
+            return;
+        };
+        let ask = angzarr_embedded::angzarr_router::cpb::PositionsRequest {
+            streams: Vec::new(),
+            store: Some(WireUuid::from_bytes(*identity.as_bytes())),
+        };
+        macro_rules! stamp {
+            ($($model:expr),* $(,)?) => {$(
+                if let Some(keeper) = $model.as_ref().and_then(|model| model.keeper()) {
+                    let _stamped = keeper.positions(&ask).await;
+                }
+            )*};
+        }
+        stamp!(
+            self.board,
+            self.pending,
+            self.index,
+            self.trusts,
+            self.stations,
+            self.approvals,
+            self.timelines,
+            self.launches,
+            self.run_feed
+        );
+    }
+
     /// Every read model held, asked where it is behind.
     pub fn behindness(&self) -> Vec<Arc<dyn held_projection::Behindness>> {
         fn each<T: held_projection::Behindness + Clone + 'static>(
@@ -682,7 +718,13 @@ where
         // The application's codec: each event a call reads back is decoded once, however many
         // handlers it is handed to, and handed to each typed.
         registry.codec(crate::app_codec::app_codec());
-        projectors(&store).register(&mut registry);
+        let projectors = projectors(&store);
+        // Each stored projection is stamped with this store's identity before anything is asked
+        // of it. A store that cannot say stamps none; the first ask finds out.
+        projectors
+            .adopt_store(store.identity().await.ok().flatten())
+            .await;
+        projectors.register(&mut registry);
         // The registrations are fixed here, so a failure is a bug of this
         // function, found by the first start.
         sessions::register_session(&mut registry, SessionAggregate::default)

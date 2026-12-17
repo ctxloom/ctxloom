@@ -51,6 +51,13 @@ pub enum Op {
         column: &'static str,
         equals: Cell,
     },
+    /// The mark of the stream, if any: the projector is nowhere on it, and is handed it from
+    /// its start. Committed with the documents the stream's clearing deletes.
+    Unmark {
+        domain: String,
+        root: Vec<u8>,
+        edition: Option<String>,
+    },
 }
 
 /// Where the projector is on one stream: the next sequence it is owed, and the
@@ -122,6 +129,18 @@ pub struct Snapshot {
     pub marks: Vec<StreamMark>,
 }
 
+/// What [`Projection::adopt`] did to what the projection held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Adopted {
+    /// The projection is the store's (stamped before with its identity, or new and empty and
+    /// stamped now): what it holds stands.
+    Kept,
+    /// It held rows of another store, or of none it knew: every document and mark was removed
+    /// and the projection stamped with the store's identity; the projector refolds from the
+    /// event store.
+    Cleared,
+}
+
 /// A projector's database. Calls block: the caller is on the blocking side (a
 /// fold runs there), and an adapter serialises them on its one writer.
 pub trait Projection: Send + Sync {
@@ -137,6 +156,17 @@ pub trait Projection: Send + Sync {
 
     /// The documents `query` asks for.
     fn query(&self, query: &Query) -> Result<Vec<Doc>, ProjectionError>;
+
+    /// Stamp the projection with `store`, the identity of the event store it is folded from
+    /// (`EventStore::identity`), the first time one is given it and whenever it is asked under
+    /// one: the replaced-store guard. A projection stamped with another identity, or holding
+    /// rows no store stamped, is cleared of every document and mark and stamped anew
+    /// ([`Adopted::Cleared`]); one holding nothing, or stamped with this identity, is left as it
+    /// is ([`Adopted::Kept`]). The stamp lives with the rows, so it survives a restart.
+    fn adopt(&self, store: &[u8]) -> Result<Adopted, ProjectionError>;
+
+    /// Every document and mark removed, atomically, the identity stamp kept: a rebuild's start.
+    fn clear(&self) -> Result<(), ProjectionError>;
 
     /// Whether opening cleared the projection because its shape changed (or it
     /// could not be read): the projector refolds from the event store.

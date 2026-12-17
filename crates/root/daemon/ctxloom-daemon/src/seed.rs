@@ -13,10 +13,12 @@
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
+use angzarr_embedded::angzarr_ports::{Changes, FeedCursors};
+use angzarr_embedded::testing::Driven;
 use angzarr_embedded::v1::{CommandBook, Cover, FactOrigin, ReferenceBook, Uuid};
 use angzarr_embedded::{
-    CommandBookExt, Kernel, Payload, Processed, ReadStore, ReferenceBookExt, Sampled, Store,
-    Timestamp,
+    CommandBookExt, Kernel, Outbox, Payload, Processed, ReadStore, ReferenceBookExt, Sampled,
+    Store, Timestamp,
 };
 use ctxloom_store_sqlite::SqliteStores;
 use file_system::{Open, Perms};
@@ -211,13 +213,15 @@ fn seed_error(detail: impl ToString) -> TestError {
     clippy::disallowed_methods,
     reason = "the daemon crate's test-support seed plants before any daemon serves: it writes the store as the daemon's composition does"
 )]
-pub(crate) async fn write_book<S: Store>(
+pub(crate) async fn write_book<S: Store + Outbox + Processed + Changes + FeedCursors>(
     store: &S,
     registry: &angzarr_embedded::Registry,
     book: Book,
     sampled: &Sampled,
 ) -> Result<(), TestError> {
-    let kernel = Kernel::new(registry);
+    // Driven: a kernel alone feeds no policy, so the run's end would owe the session's
+    // incarnation nothing; each write is followed by the bus's drive, as the daemon's own are.
+    let kernel = Driven::new(Kernel::new(registry));
     match book {
         Book::Command(book) => match kernel
             .handle_any(store, book, sampled)
@@ -238,7 +242,7 @@ pub(crate) async fn write_book<S: Store>(
 }
 
 /// `books` written to the run stream through the seed's registry, as of `at`.
-pub(crate) async fn write_run_books<S: Store>(
+pub(crate) async fn write_run_books<S: Store + Outbox + Processed + Changes + FeedCursors>(
     store: &S,
     books: Vec<Book>,
     at: Timestamp,
@@ -759,7 +763,9 @@ fn seed_error_of(report: coded_diagnostic::Report) -> TestError {
 }
 
 /// Claim the session's name, first, as the real mint does.
-async fn claim_name<S: Store + ReadStore + Processed + Send + Sync>(
+async fn claim_name<
+    S: Store + ReadStore + Processed + Outbox + Changes + FeedCursors + Send + Sync,
+>(
     store: &S,
     project_id: &str,
     seed: &Seed,

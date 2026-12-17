@@ -189,6 +189,8 @@ test-support = [
     "ctxloom-store-sqlite/test-support",
     "library-application/test-support",
     "engine-claude/test-support",
+    # `testing::Driven`: the seed and record writes feed the bus a kernel alone does not.
+    "angzarr-embedded/test-support",
 ]
 
 [lints]

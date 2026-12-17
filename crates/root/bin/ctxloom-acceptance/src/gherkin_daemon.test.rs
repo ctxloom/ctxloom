@@ -2195,6 +2195,12 @@ fn serving_newer(w: &mut World) {
 fn serving_this(w: &mut World) {
     // It outlives the scenario's steps: a stop must find it serving.
     start_daemon_idling(w, SPAWNED_IDLE_SECONDS);
+    // Serving is READY: a hook in a session starts no daemon, and one that finds a daemon still
+    // warming (its start-up delivers the home's holds first) holds its facts.
+    until(w, "the daemon past its start-up", DAEMON_WAIT, |w| {
+        let status = run_now(w, &["daemon", "status", "--format", "json"]);
+        (status.json()["daemons"][0]["phase"] == "PHASE_SERVING").then_some(())
+    });
     w.common
         .set_env(IDLE_VARIABLE, SPAWNED_IDLE_SECONDS.to_string());
 }

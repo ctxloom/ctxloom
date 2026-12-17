@@ -3,10 +3,12 @@
 //! record` prints every stream it holds, and `ctxloom test seed-rehosts`
 //! plants a child's past re-hosts, each with its recorded instant.
 
+use angzarr_embedded::angzarr_ports::{Changes, FeedCursors};
+use angzarr_embedded::testing::Driven;
 use angzarr_embedded::v1::{event_page, CommandBook, Cover, FactOrigin, ReferenceBook};
 use angzarr_embedded::{
-    CommandBookExt, EventStore, Kernel, ListStreams, Payload, ReadStore, ReferenceBookExt, Sampled,
-    StreamRef, Timestamp,
+    CommandBookExt, EventStore, Kernel, ListStreams, Outbox, Payload, ReadStore, ReferenceBookExt,
+    Sampled, StreamRef, Timestamp,
 };
 use ports::{Clock, CommandIds};
 use serde_json::{json, Value};
@@ -339,6 +341,9 @@ where
         + ReadStore
         + ListStreams
         + angzarr_embedded::Processed
+        + Outbox
+        + Changes
+        + FeedCursors
         + Send
         + Sync,
 {
@@ -376,7 +381,7 @@ where
         let registry = &registry;
         let sampled = sampled(seconds_ago);
         async move {
-            Kernel::new(registry)
+            Driven::new(Kernel::new(registry))
                 .record_any(store, book, &sampled)
                 .await
                 .map(drop)
@@ -395,7 +400,7 @@ where
         let registry = &registry;
         let sampled = sampled(seconds_ago);
         async move {
-            Kernel::new(registry)
+            Driven::new(Kernel::new(registry))
                 .handle_any(store, book, &sampled)
                 .await
                 .map(drop)

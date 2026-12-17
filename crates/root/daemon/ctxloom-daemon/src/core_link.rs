@@ -166,7 +166,7 @@ fn reported_to(
             subscriptions,
             failure,
         } => told(&subscriptions.join(", "), "its serve", failure.code()),
-        Report::Served(_) => {}
+        Report::Served(angzarr_embedded::angzarr_bus::Report::Handled { .. }) => {}
     }
 }
 

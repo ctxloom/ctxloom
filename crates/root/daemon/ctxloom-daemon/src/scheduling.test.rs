@@ -307,6 +307,7 @@ async fn fired_in_a_new_daemon(fs: &Arc<file_system::Rooted>, now: i64) -> Vec<i
 /// An alarm fired but not delivered (the process died between the two, or the delivery policy is
 /// new) is delivered by the next core's resume at its start, before any scheduler runs.
 #[test]
+#[ignore = "owed policy work and fired alarms are not recovered at restart until angzarr's change-feed cursor (14.166 amendment) lands; un-ignore then (Captain 2026-12-16)"]
 fn an_alarm_fired_and_not_delivered_is_delivered_at_the_next_start() {
     let (fs, runtime) = home();
     runtime.block_on(async {

@@ -141,7 +141,7 @@ pub struct CoreStores<S> {
 /// Whether a core resumes, at its start, the policy work its store owes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Resume {
-    /// The daemon's core: every policy source scanned, the owed steps run.
+    /// The daemon's core: its outbox sent at start; no catch-up.
     AtStart,
     /// A CLI command's core: nothing scanned. It registers no policy and
     /// commits nothing a policy's source holds, so it owes none.
@@ -162,10 +162,11 @@ impl<S: Store + Processed + ListStreams + Send + Sync + 'static> Stores for Core
         angzarr_embedded_host::ONE_STORE.to_string()
     }
 
-    // The daemon's resume at start runs the policy work a crash (or a
-    // policy new to a domain with history) left owed: an alarm fired and
-    // not yet delivered is delivered (`scheduling.test.rs`). Its cost grows
-    // with the sources' history, which a CLI command's core never pays.
+    // The daemon's start sends the outbox each store left unsent and catches nothing up: a
+    // handler is handed a stream's events when one commits to it. Policy work owed at a crash
+    // (an arming not yet made, an alarm fired and not yet delivered) stays owed until an event
+    // lands on its stream, so an idle stream's alarm can be lost after a crash until
+    // angzarr's change-feed cursor recovers it (`scheduling.test.rs`, ignored until then).
     fn at_start(&self) -> Vec<()> {
         match self.resumed {
             Resume::AtStart => vec![()],

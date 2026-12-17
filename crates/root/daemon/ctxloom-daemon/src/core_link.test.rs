@@ -1182,6 +1182,7 @@ mod resume_at_start {
     /// An owed arming stays owed through a command core's start and is paid by the daemon's next
     /// start, which arms the ask's alarm (owner ruling 2026-11-16).
     #[tokio::test]
+    #[ignore = "owed policy work and fired alarms are not recovered at restart until angzarr's change-feed cursor (14.166 amendment) lands; un-ignore then (Captain 2026-12-16)"]
     async fn owed_policy_work_waits_for_the_daemons_start() {
         let store = an_owed_arming().await;
         drop(InProcessCore::start(store.clone()).await);
@@ -1206,24 +1207,17 @@ mod resume_at_start {
         drop(daemon);
     }
 
-    /// The daemon's core resumes at start by scanning each policy source's covers (the runs'
-    /// and the scheduler's) without listing every stream of the store (owner ruling 2026-11-16).
+    /// The daemon's core catches up nothing at start: no stream is listed, no domain's covers
+    /// scanned, no handler's record read. Every handler is handed a stream's events when one
+    /// commits to it (angzarr, decision 14.166).
     #[tokio::test]
-    async fn the_daemons_core_start_scans_every_policy_source() {
+    async fn the_daemons_core_start_catches_up_nothing() {
         let store = an_owed_arming().await;
         let core = InProcessCore::start_with(store.clone(), |_| Projectors::default()).await;
         let asked = store.asked();
-        assert_eq!(asked.listed, 0, "the resume asks each source's covers");
-        assert!(
-            asked.covered.contains(&runs::RUN_DOMAIN.to_string()),
-            "{asked:?}"
-        );
-        assert!(
-            asked
-                .covered
-                .contains(&scheduler::SCHEDULER_DOMAIN.to_string()),
-            "{asked:?}"
-        );
+        assert_eq!(asked.listed, 0, "{asked:?}");
+        assert!(asked.covered.is_empty(), "{asked:?}");
+        assert!(asked.processed.is_empty(), "{asked:?}");
         drop(asked);
         drop(core);
     }

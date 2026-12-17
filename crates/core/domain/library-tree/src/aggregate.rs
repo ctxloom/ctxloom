@@ -18,10 +18,10 @@ use crate::Bug;
 use crate::*;
 use crate::{
     BundleExported, ChangeFailed, ChangeIntended, ChangeStatus, CreateDirectory, DirtyPath,
-    Evidence, External, HomeRepositoryMade, Intent, IntentSuperseded, Library, LibraryEvent,
-    LibraryTreeRejection, MovePath, PurgeSlot, PurgeTrash, RecordBundleExported, RecordStepDone,
-    RecordStepFailed, RecordTreeInstalled, RecordTreeListed, RecordTreeObserved, ReplaceFile,
-    RunSequence, Step, StepApplied, TrashPath, TreeInstalled, TreeObserved, KEEP_DAYS,
+    Evidence, External, Intent, IntentSuperseded, Library, LibraryEvent, LibraryTreeRejection,
+    MovePath, PurgeSlot, PurgeTrash, RecordBundleExported, RecordStepDone, RecordStepFailed,
+    RecordTreeInstalled, RecordTreeListed, RecordTreeObserved, ReplaceFile, RunSequence, Step,
+    StepApplied, TrashPath, TreeInstalled, TreeObserved, KEEP_DAYS,
 };
 use std::collections::BTreeMap;
 
@@ -1011,20 +1011,6 @@ impl crate::domain::Library for LibraryAggregate {
     fn apply_bundle_exported(state: &mut Self, event: &BundleExported, page: &PageContext<'_>) {
         state.library.apply_page(
             &LibraryEvent::BundleExported(event.clone()),
-            page.sequence.sequence,
-            page.meta,
-        );
-    }
-
-    /// Never emitted since the git-free ruling (owner 2026-11-18); a 10b
-    /// stream's is applied as nothing, so the stream still replays.
-    fn apply_home_repository_made(
-        state: &mut Self,
-        event: &HomeRepositoryMade,
-        page: &PageContext<'_>,
-    ) {
-        state.library.apply_page(
-            &LibraryEvent::HomeRepositoryMade(event.clone()),
             page.sequence.sequence,
             page.meta,
         );

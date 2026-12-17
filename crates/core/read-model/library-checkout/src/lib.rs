@@ -249,7 +249,6 @@ impl LibraryCheckout {
                 (&superseded.request_id, Some(End::Superseded))
             }
             // The tree's, naming no intent (G3).
-            LibraryEvent::HomeRepositoryMade(_) => return,
             // Step 10c U4 makes it complete its pull's step, as a
             // `StepApplied` does; nothing records one yet.
             LibraryEvent::TreeInstalled(_) => return,

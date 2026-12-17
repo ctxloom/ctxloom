@@ -1289,6 +1289,47 @@ async fn a_gap_fill_reads_an_old_inform_as_a_wake() {
     assert_eq!(sent.delivery, sessions::Delivery::Wake);
 }
 
+/// A held read model's gap fill reads a LIBRARY stream through the library upcaster too: a tree
+/// observation recorded in an old shape reaches the library checkout in its current type (stored-data
+/// rule: old shape read, never refused or dropped).
+#[tokio::test]
+async fn a_gap_fill_reads_an_old_tree_observation_as_the_current_one() {
+    use angzarr_embedded::{EventStore, Write};
+    use held_projection::Fill;
+    let store = Arc::new(MemoryStore::default());
+    let cover = Cover {
+        aggregate: library_tree::LIBRARY_DOMAIN.to_string(),
+        root: Some(Uuid::from_bytes(
+            *uuid::Uuid::parse_str(SESSION).unwrap().as_bytes(),
+        )),
+        edition: None,
+    };
+    let stream = StreamRef::try_from(&cover).unwrap();
+    store
+        .write(Write::append(
+            stream.aggregate,
+            stream,
+            0,
+            &[library_tree::recorded_with_bytes(
+                0, "home", "a.md", "id-1", b"bytes",
+            )],
+        ))
+        .await
+        .unwrap();
+    let read = super::StoreFill::new(Arc::clone(&store))
+        .pages(&cover, 0, 1)
+        .await
+        .unwrap();
+    let Some(angzarr_embedded::v1::event_page::Body::Event(event)) = &read[0].body else {
+        panic!("{read:?}");
+    };
+    assert_eq!(
+        event.type_url,
+        <library_domain_proto::v1::TreeObserved as prost::Name>::type_url(),
+        "read in the current shape, not the frozen one"
+    );
+}
+
 /// An application-wide failure setting of SKIP: a ctxloom projector that fails on an event has
 /// the event dead-lettered and its position moved on, so the stream's later events are still
 /// handed to it. Angzarr's own default (PARK) would hold the stream at the failed event and

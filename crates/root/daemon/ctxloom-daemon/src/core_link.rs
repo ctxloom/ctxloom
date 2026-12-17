@@ -371,18 +371,18 @@ const FILL_UPCAST_FAILED: &str = "fill-upcast-failed";
 /// an old-shape payload must reach the fold in its current shape.
 struct StoreFill<S> {
     store: Arc<S>,
-    /// The sessions domain's rules, the same `session_upcaster` the core
-    /// registers in [`InProcessCore::begin`]: the fill runs while the kernel
-    /// resumes, before the registry's catalog can be reached, so it holds
-    /// the rules rather than the catalog. A new upcaster belongs in both.
-    sessions: angzarr_embedded::Upcaster,
+    /// Each upcasting domain's rules, the same constructors the core registers in
+    /// [`InProcessCore::begin`]: the fill runs while the kernel resumes, before the
+    /// registry's catalog can be reached, so it holds the rules rather than the
+    /// catalog. A new upcaster belongs in both.
+    upcasters: Vec<angzarr_embedded::Upcaster>,
 }
 
 impl<S> StoreFill<S> {
     fn new(store: Arc<S>) -> Self {
         StoreFill {
             store,
-            sessions: session_upcaster(),
+            upcasters: vec![session_upcaster(), library_upcaster()],
         }
     }
 }
@@ -400,9 +400,13 @@ impl<S: Store + Send + Sync> held_projection::Fill for StoreFill<S> {
         Box::pin(async move {
             let stream = angzarr_embedded::StreamRef::try_from(cover)?;
             let pages = self.store.read(stream, from, Some(to)).await?.pages;
-            if cover.aggregate != self.sessions.aggregate() {
+            let Some(upcaster) = self
+                .upcasters
+                .iter()
+                .find(|upcaster| upcaster.aggregate() == cover.aggregate)
+            else {
                 return Ok(pages);
-            }
+            };
             pages
                 .into_iter()
                 .map(|mut page| {
@@ -410,7 +414,7 @@ impl<S: Store + Send + Sync> held_projection::Fill for StoreFill<S> {
                     else {
                         return Ok(page);
                     };
-                    let upcast = self.sessions.upcast_event(event).map_err(|error| {
+                    let upcast = upcaster.upcast_event(event).map_err(|error| {
                         StoreError::unreadable(
                             cover.clone(),
                             page.sequence.map_or(0, |at| at.sequence),

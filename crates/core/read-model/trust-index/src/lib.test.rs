@@ -21,6 +21,7 @@ fn granted(harp: &str, user: &str) -> TrustEvent {
         actor: Actor {
             user: user.to_string(),
         },
+        etag: "e-1".to_string(),
     })
 }
 

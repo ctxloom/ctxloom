@@ -36,10 +36,13 @@ Feature: idle sessions are closed — the daemon retires what no one is using
 
   Scenario: A kept session is never closed
     # new: the idle close.
-    Given a child is closed after "8s" idle
-    And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
+    # The period is shortened only once both sessions stand and one is kept: building them
+    # takes as long as the machine is loaded, and a session idle meanwhile would be closed
+    # before it could be kept.
+    Given a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
     And another child "olive-quiet-finch" of "amber-quiet-heron" that is open and idle
     And the session "brisk-copper-moth" is kept
+    And the child idle period is then shortened to "2s"
     When the daemon has closed "olive-quiet-finch" for being idle
     Then "brisk-copper-moth" is still open
 

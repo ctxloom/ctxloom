@@ -1734,6 +1734,7 @@ mod the_bus_failures_are_told {
         told
     }
 
+    /// A subscription that has not started is told, by its name and `its start`.
     #[test]
     fn test_a_subscription_that_has_not_started_is_told() {
         let unstarted = Unstarted::CursorOverflowed {
@@ -1745,6 +1746,7 @@ mod the_bus_failures_are_told {
         assert_eq!(told[0].1, "its start");
     }
 
+    /// A serve that ended on a failure is told, under the subscriptions it served.
     #[test]
     fn test_a_serve_that_ended_on_a_failure_is_told_with_its_subscriptions() {
         let failure = KernelError::Malformed(Malformed::UnknownAggregate {

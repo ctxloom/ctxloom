@@ -43,6 +43,7 @@ mod scheduling;
 mod store_end;
 pub use scheduling::SchedulerDues;
 mod container_work;
+mod held_set_aside;
 #[cfg(feature = "test-support")]
 mod library_events;
 #[cfg(feature = "test-support")]
@@ -120,6 +121,7 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     let mut samples = ctxloom_store_sqlite::diagnostic_samples();
+    samples.extend(held_set_aside::diagnostic_samples());
     samples.extend(project_move::diagnostic_samples());
     samples.extend(store_end::diagnostic_samples());
     samples

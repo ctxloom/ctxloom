@@ -11,7 +11,6 @@
 
 use std::any::Any;
 use std::fmt;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use coded_diagnostic::{code, Arg, Diagnostic};
@@ -42,7 +41,6 @@ pub struct KeySet {
     current: KeyInfo,
     earlier: Vec<KeyInfo>,
     material: Arc<dyn Any + Send + Sync>,
-    announced: Arc<AtomicBool>,
 }
 
 impl KeySet {
@@ -57,7 +55,6 @@ impl KeySet {
             current,
             earlier,
             material,
-            announced: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -72,12 +69,6 @@ impl KeySet {
     /// The adapter's own material, for the sealer that made it.
     pub fn material(&self) -> &Arc<dyn Any + Send + Sync> {
         &self.material
-    }
-
-    /// Whether this set is announced for the first time: true once, however
-    /// many clones ask (the keys' ids are then told to the project's stream).
-    pub fn announce(&self) -> bool {
-        !self.announced.swap(true, Ordering::SeqCst)
     }
 }
 
@@ -119,12 +110,6 @@ pub trait ProjectSecrets: Send + Sync {
 pub trait Sealer: Send + Sync {
     fn seal(&self, keys: &KeySet, field: &str, plain: &[u8]) -> Result<Vec<u8>, SealingError>;
     fn open(&self, keys: &KeySet, field: &str, sealed: &[u8]) -> Result<Vec<u8>, SealingError>;
-}
-
-/// Where a project's key ids are told to its stream (a fact through the
-/// coordinator): fire and forget, a resend being a DUPLICATE.
-pub trait KeysSeen: Send + Sync {
-    fn seen(&self, project: &str, keys: &KeySet);
 }
 
 /// Why a value could not be sealed or opened.

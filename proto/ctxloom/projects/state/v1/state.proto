@@ -18,11 +18,8 @@ message ProjectState {
   string root = 3;
   string git_common_dir = 4;
   string root_commit = 5;
-  reserved 6, 9;
-  reserved "removals", "id_moved";
-  // The seal keys the project's launches have been sealed with (owner
-  // 2026-11-27): each key's id to its fingerprint, and the id of the current
-  // one. Never key material: a lost key is told by its id.
-  map<string, string> seal_keys = 7;
-  string current_seal_key = 8;
+  // Not held: the removals live on the session's own stream (`removal.proto`), the project's
+  // directories are keyed by its id, and the seal key ids (7, 8) nothing read.
+  reserved 6, 7, 8, 9;
+  reserved "removals", "id_moved", "seal_keys", "current_seal_key";
 }

@@ -248,8 +248,6 @@ struct StoredProject {
     root: String,
     git_common_dir: String,
     root_commit: String,
-    seal_keys: BTreeMap<String, String>,
-    current_seal_key: String,
 }
 
 fn corrupt(why: impl std::fmt::Display) -> ProjectionError {
@@ -424,8 +422,6 @@ impl From<&ProjectRow> for StoredProject {
             root: row.root.clone(),
             git_common_dir: row.git_common_dir.clone(),
             root_commit: row.root_commit.clone(),
-            seal_keys: row.seal_keys.clone(),
-            current_seal_key: row.current_seal_key.clone(),
         }
     }
 }
@@ -451,8 +447,6 @@ pub(crate) fn restore(index: &mut SessionIndex, docs: Vec<Doc>) -> Result<(), Pr
                 root: stored.root,
                 git_common_dir: stored.git_common_dir,
                 root_commit: stored.root_commit,
-                seal_keys: stored.seal_keys,
-                current_seal_key: stored.current_seal_key,
             },
         );
     }

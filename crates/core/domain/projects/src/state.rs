@@ -17,10 +17,6 @@ pub struct ProjectState {
     pub root: String,
     pub git_common_dir: String,
     pub root_commit: String,
-    /// The seal keys seen, by id, each with its fingerprint (never a key).
-    pub seal_keys: std::collections::BTreeMap<String, String>,
-    /// The id of the project's current seal key; empty until one is seen.
-    pub current_seal_key: String,
 }
 
 impl From<ProjectState> for projects_proto::state::v1::ProjectState {
@@ -31,8 +27,6 @@ impl From<ProjectState> for projects_proto::state::v1::ProjectState {
             root: value.root,
             git_common_dir: value.git_common_dir,
             root_commit: value.root_commit,
-            seal_keys: value.seal_keys.into_iter().collect(),
-            current_seal_key: value.current_seal_key,
         }
     }
 }
@@ -47,8 +41,6 @@ impl TryFrom<projects_proto::state::v1::ProjectState> for ProjectState {
             root: value.root,
             git_common_dir: value.git_common_dir,
             root_commit: value.root_commit,
-            seal_keys: value.seal_keys.into_iter().collect(),
-            current_seal_key: value.current_seal_key,
         })
     }
 }

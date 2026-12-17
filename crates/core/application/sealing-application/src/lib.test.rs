@@ -1,9 +1,8 @@
 use std::any::Any;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use run_ports::{
-    KeyInfo, KeySet, KeysSeen, ProjectEvidence, ProjectFacts, ProjectSecrets, Sealer, Sealing,
-    SealingError,
+    KeyInfo, KeySet, ProjectEvidence, ProjectFacts, ProjectSecrets, Sealer, Sealing, SealingError,
 };
 
 use super::ProjectSealing;
@@ -74,18 +73,6 @@ impl Sealer for Tagging {
     }
 }
 
-#[derive(Default)]
-struct Told(Mutex<Vec<(String, String)>>);
-
-impl KeysSeen for Told {
-    fn seen(&self, project: &str, keys: &KeySet) {
-        self.0
-            .lock()
-            .unwrap()
-            .push((project.to_string(), keys.current().id.clone()));
-    }
-}
-
 fn set(id: &str, earlier: &[&str]) -> KeySet {
     let material: Arc<dyn Any + Send + Sync> = Arc::new(());
     KeySet::new(
@@ -95,24 +82,15 @@ fn set(id: &str, earlier: &[&str]) -> KeySet {
     )
 }
 
-fn sealing(keys: KeySet) -> (ProjectSealing, Arc<Told>) {
-    let told = Arc::new(Told::default());
-    (
-        ProjectSealing::new(
-            Arc::new(Facts),
-            Arc::new(Secrets(keys)),
-            Arc::new(Tagging),
-            Arc::clone(&told) as Arc<dyn KeysSeen>,
-        ),
-        told,
-    )
+fn sealing(keys: KeySet) -> ProjectSealing {
+    ProjectSealing::new(Arc::new(Facts), Arc::new(Secrets(keys)), Arc::new(Tagging))
 }
 
 /// A registered project's secret is sealed and opened again with that project's keys, recovering
 /// the original value.
 #[test]
 fn a_projects_secret_is_sealed_and_opened_with_its_keys() {
-    let (sealing, _) = sealing(set("k-1", &[]));
+    let sealing = sealing(set("k-1", &[]));
     let sealed = sealing.seal("demo", "TOKEN", b"sk-secret").unwrap();
     assert_eq!(
         sealing.open("demo", "TOKEN", &sealed).unwrap(),
@@ -120,50 +98,34 @@ fn a_projects_secret_is_sealed_and_opened_with_its_keys() {
     );
 }
 
-/// The project's key ids are reported once however many values are sealed, so the observer is not
-/// told per value.
-#[test]
-fn the_keys_ids_are_told_once_however_many_values_are_sealed() {
-    let (sealing, told) = sealing(set("k-1", &[]));
-    for field in ["A", "B", "C"] {
-        sealing.seal("demo", field, b"v").unwrap();
-    }
-    assert_eq!(
-        *told.0.lock().unwrap(),
-        [("demo".to_string(), "k-1".to_string())]
-    );
-}
-
-/// Sealing for a project the daemon does not know fails as unregistered and reports no key.
+/// Sealing for a project the daemon does not know fails as unregistered.
 #[test]
 fn a_project_the_daemon_does_not_know_is_unregistered() {
-    let (sealing, told) = sealing(set("k-1", &[]));
+    let sealing = sealing(set("k-1", &[]));
     assert!(matches!(
         sealing.seal("stranger", "A", b"v"),
         Err(SealingError::Unregistered { ref project }) if project == "stranger"
     ));
-    assert!(told.0.lock().unwrap().is_empty(), "nothing told of no key");
 }
 
 /// A project whose row holds no id has no key, so sealing fails as unregistered and the secrets
 /// port is never asked.
 #[test]
 fn a_project_with_no_id_is_unregistered() {
-    let (sealing, told) = sealing(set("k-1", &[]));
+    let sealing = sealing(set("k-1", &[]));
     assert!(matches!(
         sealing.seal("nameless", "A", b"v"),
         Err(SealingError::Unregistered { ref project }) if project == "nameless"
     ));
-    assert!(told.0.lock().unwrap().is_empty());
 }
 
 /// A value sealed to a key the project no longer holds fails naming the key and project, and opens
 /// again once the key is among the earlier keys.
 #[test]
 fn a_value_sealed_to_a_lost_key_names_the_key_and_the_project() {
-    let (old, _) = sealing(set("k-old", &[]));
+    let old = sealing(set("k-old", &[]));
     let sealed = old.seal("demo", "A", b"v").unwrap();
-    let (now, _) = sealing(set("k-new", &[]));
+    let now = sealing(set("k-new", &[]));
     assert_eq!(
         now.open("demo", "A", &sealed).unwrap_err(),
         SealingError::UnknownKey {
@@ -171,6 +133,6 @@ fn a_value_sealed_to_a_lost_key_names_the_key_and_the_project() {
             key_id: "k-old".to_string()
         }
     );
-    let (rotated, _) = sealing(set("k-new", &["k-old"]));
+    let rotated = sealing(set("k-new", &["k-old"]));
     assert_eq!(rotated.open("demo", "A", &sealed).unwrap(), b"v");
 }

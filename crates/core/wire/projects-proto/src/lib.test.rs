@@ -13,8 +13,6 @@ fn test_every_message_is_in_the_projects_package() {
         v1::ProjectRegistered::type_url(),
         v1::ProjectIdentityAdopted::type_url(),
         v1::ProjectRootChanged::type_url(),
-        v1::RecordSealKeySeen::type_url(),
-        v1::SealKeySeen::type_url(),
     ] {
         assert!(url.starts_with("/ctxloom.projects.v1."), "{url}");
     }

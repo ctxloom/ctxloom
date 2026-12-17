@@ -7,9 +7,9 @@
 )]
 
 use angzarr_embedded::markup::TypedRefusal;
-use angzarr_embedded::testing::{block_on_ready, Harness, Samples};
-use angzarr_embedded::v1::{Cover, FactOrigin, ReferenceBook};
-use angzarr_embedded::{Kernel, OnRetryable, ReferenceBookExt, Registry, Rejected};
+use angzarr_embedded::testing::{Harness, Samples};
+use angzarr_embedded::v1::Cover;
+use angzarr_embedded::{Registry, Rejected};
 
 use sessions::{project_id_root, ProjectName, SessionName};
 
@@ -302,7 +302,6 @@ fn the_project_state_round_trips_through_the_wire() {
         root: ROOT.to_string(),
         git_common_dir: COMMON.to_string(),
         root_commit: COMMIT.to_string(),
-        ..ProjectState::default()
     };
     let wire = projects_proto::state::v1::ProjectState::from(project.clone());
     assert_eq!(wire.project_id, PROJECT);
@@ -316,69 +315,6 @@ fn the_project_state_round_trips_through_the_wire() {
         (ROOT, COMMON, COMMIT)
     );
     assert_eq!(ProjectState::try_from(wire).unwrap(), project);
-}
-
-/// Record `fact` on the project under the external id `id`, as the
-/// application does. What it recorded.
-fn record<F: angzarr_embedded::markup::DomainMessage>(
-    project: &mut Harness<ProjectAdapter>,
-    fact: &F,
-    id: &str,
-) -> usize {
-    let book = ReferenceBook::fact(
-        project.cover().clone(),
-        angzarr_embedded::Any::from_msg(&fact.to_wire()).unwrap(),
-        FactOrigin {
-            external_id: id.to_string(),
-            description: String::new(),
-        },
-    );
-    let sampled = Samples::starting_at(100_000).next_sample();
-    let kernel = Kernel::new(project.registry()).on_retryable(OnRetryable {
-        max_retries: 0,
-        ..OnRetryable::default()
-    });
-    match block_on_ready(kernel.record::<ProjectAdapter, _>(project.store(), book, &sampled))
-        .expect("a fact is never refused")
-    {
-        angzarr_embedded::Handled::Applied(recorded) => {
-            recorded.books().iter().map(|book| book.pages.len()).sum()
-        }
-        _ => 0,
-    }
-}
-
-/// Record a seal key seen, as the application does: a fact keyed by project,
-/// key and whether it is current. What it recorded.
-fn key_seen(project: &mut Harness<ProjectAdapter>, key_id: &str, current: bool) -> usize {
-    let fact = crate::RecordSealKeySeen {
-        key_id: key_id.to_string(),
-        fingerprint: format!("fp-{key_id}"),
-        current,
-    };
-    record(
-        project,
-        &fact,
-        &format!("sealkey:{PROJECT}:{key_id}:{current}"),
-    )
-}
-
-/// Owner 2026-11-27: the project's stream holds the ids of its seal keys and
-/// which is current, never a key; a key seen again, or the current one told
-/// again, records nothing.
-#[test]
-fn a_seal_key_seen_is_recorded_once_and_moves_the_current_one() {
-    let mut project = project();
-    assert_eq!(key_seen(&mut project, "k-1", true), 1, "a first key");
-    assert_eq!(key_seen(&mut project, "k-1", true), 0, "told again");
-    assert_eq!(key_seen(&mut project, "k-0", false), 1, "an earlier key");
-    assert_eq!(key_seen(&mut project, "k-0", false), 0, "told again");
-    assert_eq!(key_seen(&mut project, "k-0", true), 1, "made current");
-    let held = project.state();
-    let state = held.state();
-    assert_eq!(state.current_seal_key, "k-0");
-    assert_eq!(state.seal_keys.len(), 2);
-    assert_eq!(state.seal_keys["k-1"], "fp-k-1");
 }
 
 /// A snapshot of the project resumes as the project the fold made.

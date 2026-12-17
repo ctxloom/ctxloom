@@ -128,16 +128,14 @@ fn a_value_sealed_to_a_key_the_set_lost_is_an_unknown_key_naming_its_id() {
     assert_eq!(key_id, old.current().id);
 }
 
-/// A key set identifies keys by id and fingerprint, its Debug output never shows key
-/// material, and announcing it happens once across all clones.
+/// A key set identifies keys by id and fingerprint, and its Debug output never shows key
+/// material.
 #[test]
 fn a_key_set_names_its_keys_by_id_and_fingerprint_and_debug_shows_no_key() {
     let set = keys(KEY);
     assert!(set.current().id.starts_with("k-"));
     assert_eq!(set.current().fingerprint.len(), 32);
     assert!(!format!("{set:?}").contains(KEY));
-    assert!(set.announce(), "the first announcement");
-    assert!(!set.clone().announce(), "told once, by any clone");
 }
 
 /// A project's first sealing generates a 256-bit key and keeps it in ctxloom's home under the

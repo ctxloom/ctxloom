@@ -1,22 +1,19 @@
 //! Sealing as the launch use cases ask for it (owner ruling 2026-11-27, per
 //! project): a project's secret is sealed with ITS key set, which the
 //! secrets port gives only for evidence this layer gathers first (the
-//! project's id). The first time
-//! a key set is used its key ids are told (`KeysSeen`, a fact to the
-//! projects aggregate: ids and fingerprints, never keys). A value sealed to a
+//! project's id). A value sealed to a
 //! key the project's set no longer holds is a typed diagnostic naming the key
 //! and the project.
 
 use std::sync::Arc;
 
-use run_ports::{KeySet, KeysSeen, ProjectFacts, ProjectSecrets, Sealer, Sealing, SealingError};
+use run_ports::{KeySet, ProjectFacts, ProjectSecrets, Sealer, Sealing, SealingError};
 
 /// [`Sealing`] over a project's facts, secrets and sealer.
 pub struct ProjectSealing {
     facts: Arc<dyn ProjectFacts>,
     secrets: Arc<dyn ProjectSecrets>,
     sealer: Arc<dyn Sealer>,
-    seen: Arc<dyn KeysSeen>,
 }
 
 impl ProjectSealing {
@@ -24,17 +21,15 @@ impl ProjectSealing {
         facts: Arc<dyn ProjectFacts>,
         secrets: Arc<dyn ProjectSecrets>,
         sealer: Arc<dyn Sealer>,
-        seen: Arc<dyn KeysSeen>,
     ) -> ProjectSealing {
         ProjectSealing {
             facts,
             secrets,
             sealer,
-            seen,
         }
     }
 
-    /// `project`'s keys, announced the first time they are used.
+    /// `project`'s keys.
     fn keys(&self, project: &str) -> Result<KeySet, SealingError> {
         let evidence = self
             .facts
@@ -43,11 +38,7 @@ impl ProjectSealing {
             .ok_or_else(|| SealingError::Unregistered {
                 project: project.to_string(),
             })?;
-        let keys = self.secrets.key_set(project, &evidence)?;
-        if keys.announce() {
-            self.seen.seen(project, &keys);
-        }
-        Ok(keys)
+        self.secrets.key_set(project, &evidence)
     }
 }
 

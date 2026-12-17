@@ -1404,7 +1404,6 @@ fn a_project_is_found_by_its_id_with_its_registration() {
             root: "/work/calm".to_string(),
             git_common_dir: "/work/calm/.git".to_string(),
             root_commit: "c0ffee".to_string(),
-            ..Default::default()
         }
     );
     assert_eq!(index.index().project_harp("calm-otter"), Some("calm-otter"));

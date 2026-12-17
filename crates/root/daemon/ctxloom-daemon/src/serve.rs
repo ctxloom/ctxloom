@@ -183,7 +183,7 @@ pub(crate) fn serve(
         // project's seal key is its own (owner ruling 2026-11-27): the one
         // ctxloom generated for it, or its trusted `.env`'s; one set each.
         sweeps_seal_key_temps(&fs, home, &say);
-        let sealing = project_sealing(&fs, (&kept, &core.edge()), home);
+        let sealing = project_sealing(&fs, &kept, home);
         let (one_shots, distilling) = one_shots_over(
             &core,
             (home, &temp),
@@ -1467,30 +1467,22 @@ fn trusting(kept: &Projectors, (home, temp): (&Path, &Path)) -> daemon_api::Trus
 }
 
 /// The daemon's sealing: each project's key set, the key ctxloom generated for
-/// it, cached by the key file's stat, the ids
-/// of its keys told to the project's stream through the core's own edge.
+/// it, cached by the key file's stat.
 fn project_sealing(
     fs: &Arc<dyn Fs>,
-    (kept, edge): (&Projectors, &Arc<CoreEdge>),
+    kept: &Projectors,
     home: &Path,
 ) -> Arc<dyn run_ports::Sealing> {
     let index = kept.index.clone().unwrap_or_default();
     let secrets = ctxloom_sealing::StoredSecrets::new(Arc::clone(fs), home);
     Arc::new(sealing_application::ProjectSealing::new(
-        Arc::new(super::project_secrets::Registered {
-            index: index.clone(),
-        }),
+        Arc::new(super::project_secrets::Registered { index }),
         Arc::new(super::project_secrets::Cached::new(
             Arc::clone(fs),
             Arc::new(secrets),
             home,
         )),
         Arc::new(ctxloom_sealing::AngzarrSealer),
-        Arc::new(super::project_secrets::Announcing {
-            edge: Arc::clone(edge),
-            index,
-            runtime: tokio::runtime::Handle::current(),
-        }),
     ))
 }
 

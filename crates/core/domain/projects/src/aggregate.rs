@@ -8,12 +8,11 @@ use sessions::{validate, SessionRejection};
 
 use crate::refusal::refuse;
 use crate::{
-    Bug, ProjectEvent, ProjectIdentityAdopted, ProjectRegistered, ProjectRejection,
-    ProjectRootChanged, ProjectState, RecordSealKeySeen, RecordSealKeySeenEmits, RegisterProject,
-    RegisterProjectEmits, RegisterProjectRefuses, SealKeySeen,
+    ProjectEvent, ProjectIdentityAdopted, ProjectRegistered, ProjectRejection, ProjectRootChanged,
+    ProjectState, RegisterProject, RegisterProjectEmits, RegisterProjectRefuses,
 };
 
-/// The project aggregate: its harp, folded from its stream.
+/// The project aggregate: a project folded from its stream.
 #[derive(Clone, Debug, Default)]
 pub struct ProjectAggregate {
     project: ProjectState,
@@ -96,31 +95,6 @@ impl crate::domain::Project for ProjectAggregate {
         Ok(RegisterProjectEmits::none())
     }
 
-    /// A seal key of the project seen: recorded when it is new or becomes the
-    /// current one, nothing otherwise (a resend, a key already held).
-    fn record_seal_key_seen(
-        &self,
-        fact: &RecordSealKeySeen,
-        _ctx: &Context,
-    ) -> Result<RecordSealKeySeenEmits, Bug> {
-        let new = !self.project.seal_keys.contains_key(&fact.key_id);
-        let moves = fact.current && self.project.current_seal_key != fact.key_id;
-        Ok(if new || moves {
-            SealKeySeen {
-                key_id: fact.key_id.clone(),
-                fingerprint: fact.fingerprint.clone(),
-                current: fact.current,
-            }
-            .into()
-        } else {
-            RecordSealKeySeenEmits::none()
-        })
-    }
-
-    fn apply_seal_key_seen(state: &mut Self, event: &SealKeySeen, _page: &PageContext<'_>) {
-        fold_project(&mut state.project, ProjectEvent::SealKeySeen(event.clone()));
-    }
-
     fn apply_project_registered(
         state: &mut Self,
         event: &ProjectRegistered,
@@ -190,12 +164,6 @@ pub fn fold_project(state: &mut ProjectState, event: ProjectEvent) {
             }
         }
         ProjectEvent::ProjectRootChanged(changed) => state.root = changed.root,
-        ProjectEvent::SealKeySeen(seen) => {
-            if seen.current {
-                state.current_seal_key = seen.key_id.clone();
-            }
-            state.seal_keys.insert(seen.key_id, seen.fingerprint);
-        }
         ProjectEvent::ProjectRegistered(_) | ProjectEvent::ProjectIdentityAdopted(_) => {}
     }
 }

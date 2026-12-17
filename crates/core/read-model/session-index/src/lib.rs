@@ -354,11 +354,6 @@ pub struct ProjectRow {
     pub root: String,
     pub git_common_dir: String,
     pub root_commit: String,
-    /// The seal keys of the project seen, by id with their fingerprints
-    /// (never a key), and the id of the current one: what a lost key is
-    /// told by.
-    pub seal_keys: std::collections::BTreeMap<String, String>,
-    pub current_seal_key: String,
 }
 
 /// One session as a view of every session shows it, kept up to date as the
@@ -545,10 +540,6 @@ impl SessionIndex {
                 root: std::mem::take(&mut row.root),
                 git_common_dir: std::mem::take(&mut row.git_common_dir),
                 root_commit: std::mem::take(&mut row.root_commit),
-                // The index keeps no removal (O2): the daemon reads them
-                // from the project's stream.
-                seal_keys: std::mem::take(&mut row.seal_keys),
-                current_seal_key: std::mem::take(&mut row.current_seal_key),
             };
             projects::fold_project(&mut state, ProjectEvent::from_any(event)?);
             *row = ProjectRow {
@@ -557,8 +548,6 @@ impl SessionIndex {
                 root: state.root,
                 git_common_dir: state.git_common_dir,
                 root_commit: state.root_commit,
-                seal_keys: state.seal_keys,
-                current_seal_key: state.current_seal_key,
             };
         }
         Ok(())

@@ -225,7 +225,8 @@ fn test_reading_creates_nothing() {
     // The reads are the daemon's (slice 2 step 6), and a session read names
     // no project, so it mints no project id (owner ruling 2026-11-14), so
     // a project with none lists nothing, asking no daemon: what is there is
-    // at most the daemon's own (its directory, the one store it keeps); no
+    // at most the daemon's own (its directory, the one store it keeps, and the
+    // directory of its read models' own database files, made as it opens its core); no
     // identity, session, transcript or store of a read's.
     let top = files::children(home.env.home());
     assert_eq!(
@@ -236,7 +237,8 @@ fn test_reading_creates_nothing() {
     for entry in files::children(home.env.home().join(".ctxloom")) {
         let name = entry.file_name().unwrap().to_string_lossy().to_string();
         assert!(
-            ["daemon", "projects"].contains(&name.as_str()) || name.starts_with("ctxloom.db"),
+            ["daemon", "projections", "projects"].contains(&name.as_str())
+                || name.starts_with("ctxloom.db"),
             "{name} is no daemon's"
         );
     }

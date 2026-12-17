@@ -154,6 +154,13 @@ mod errmsg {
 }
 
 impl SessionState {
+    /// The fully-qualified proto type name of the state's wire message
+    /// (`ctxloom.sessions.state.v<N>.SessionState`), read from the generated type: what a holder
+    /// of [`SessionState::to_wire_bytes`] bytes records them against.
+    pub fn wire_type_name() -> String {
+        <sessions_proto::state::v1::SessionState as prost::Name>::full_name()
+    }
+
     /// The state as its wire message's bytes (`ctxloom.sessions.state.v1.SessionState`): what a
     /// read model keeps of a session outside the stream.
     pub fn to_wire_bytes(&self) -> Vec<u8> {

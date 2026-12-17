@@ -17,7 +17,8 @@
 //! - `projects`: a project stream's registration.
 //!
 //! The session rows ([`crate::SessionRow`]) are not stored: they are derived from what is
-//! restored. A change of what is stored bumps [`SCHEMA`]: the projection is cleared and refolded,
+//! restored. A change of what is stored bumps [`SCHEMA`]; a change of the session state's type (its package
+//! moves with a change of the fold) is in the shape too. Either way the projection is cleared and refolded,
 //! never upcast.
 
 use std::collections::BTreeMap;
@@ -25,7 +26,7 @@ use std::collections::BTreeMap;
 use angzarr_embedded::Timestamp;
 use daemon_proto::v1::LogEntry;
 use projection_ports::{
-    Cell, Collection, ColumnKind, Doc, IndexColumn, Op, ProjectionError, Shape,
+    Cell, Collection, ColumnKind, Doc, IndexColumn, Op, ProjectionError, Shape, StateType,
 };
 use prost::Message;
 use serde::{Deserialize, Serialize};
@@ -76,6 +77,7 @@ const PROJECTS: Collection = Collection {
 
 pub(crate) const SHAPE: Shape = Shape {
     schema: SCHEMA,
+    state_types: &[StateType(SessionState::wire_type_name)],
     collections: &[
         STREAMS,
         CONTEXT,

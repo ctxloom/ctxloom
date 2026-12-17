@@ -60,6 +60,7 @@ const RUNS: Collection = Collection {
 
 pub(crate) const SHAPE: Shape = Shape {
     schema: SCHEMA,
+    state_types: &[],
     collections: &[ENTRIES, SESSIONS, RUNS],
 };
 

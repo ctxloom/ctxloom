@@ -376,3 +376,20 @@ fn test_rows_that_are_no_state_refuse_the_start() {
         assert!(Boards::stored(None, store).is_err(), "{collection}");
     }
 }
+
+/// The shape names the state types the rows hold, so a state package bumped by a change of the
+/// fold clears the projection and refolds it.
+#[test]
+fn test_the_shape_names_the_state_types_the_rows_hold() {
+    let fingerprint = <Board as held_projection::Model>::SHAPE
+        .expect("a shape")
+        .fingerprint();
+    assert!(
+        fingerprint.contains("ctxloom.sessions.state.v1.SessionState"),
+        "{fingerprint}"
+    );
+    assert!(
+        fingerprint.contains("ctxloom.runs.state.v1.RunState"),
+        "{fingerprint}"
+    );
+}

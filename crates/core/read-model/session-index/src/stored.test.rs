@@ -345,3 +345,16 @@ fn test_rows_that_are_no_session_state_refuse_the_start() {
         .unwrap();
     assert!(SessionIndexes::stored(None, store).is_err());
 }
+
+/// The shape names the state types the rows hold, so a state package bumped by a change of the
+/// fold clears the projection and refolds it.
+#[test]
+fn test_the_shape_names_the_state_types_the_rows_hold() {
+    let fingerprint = <SessionIndex as held_projection::Model>::SHAPE
+        .expect("a shape")
+        .fingerprint();
+    assert!(
+        fingerprint.contains("ctxloom.sessions.state.v1.SessionState"),
+        "{fingerprint}"
+    );
+}

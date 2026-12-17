@@ -39,12 +39,41 @@ impl Cell {
     }
 }
 
+/// The fully-qualified proto type name of an aggregate's state that a projector stores as bytes,
+/// read from its generated type (never written by hand), so a change of that aggregate's fold,
+/// which moves the state to a package of its own, is a change of the declaration.
+#[derive(Clone, Copy)]
+pub struct StateType(pub fn() -> String);
+
+impl StateType {
+    /// The type's fully-qualified name.
+    pub fn name(&self) -> String {
+        (self.0)()
+    }
+}
+
+impl std::fmt::Debug for StateType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("StateType").field(&self.name()).finish()
+    }
+}
+
+impl PartialEq for StateType {
+    fn eq(&self, other: &StateType) -> bool {
+        self.name() == other.name()
+    }
+}
+
+impl Eq for StateType {}
+
 /// A projector's whole declaration. `schema` is its generation: bumping it
-/// (or any change to `collections`) clears the database.
+/// (or any change to `collections` or `state_types`) clears the database.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shape {
     pub schema: u32,
     pub collections: &'static [Collection],
+    /// The state types of the aggregates whose state the projector stores as proto bytes.
+    pub state_types: &'static [StateType],
 }
 
 impl Shape {
@@ -65,6 +94,9 @@ impl Shape {
                 text.push_str(&format!("{}:{:?},", column.name, column.kind));
             }
             text.push(')');
+        }
+        for state in self.state_types {
+            text.push_str(&format!(";state={}", state.name()));
         }
         text
     }

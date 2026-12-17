@@ -474,6 +474,13 @@ mod errmsg {
 }
 
 impl RunState {
+    /// The fully-qualified proto type name of the state's wire message
+    /// (`ctxloom.runs.state.v<N>.RunState`), read from the generated type: what a holder of
+    /// [`RunState::to_wire_bytes`] bytes records them against.
+    pub fn wire_type_name() -> String {
+        <<crate::state_layer::RunState as angzarr_embedded::markup::DomainMessage>::Wire as prost::Name>::full_name()
+    }
+
     /// The state as its wire message's bytes (`ctxloom.runs.state.v1.RunState`): what a read
     /// model keeps of a run outside the stream.
     pub fn to_wire_bytes(&self) -> Vec<u8> {

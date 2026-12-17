@@ -6,7 +6,7 @@ use std::path::Path;
 use file_system::{Fs, Rooted};
 use projection_ports::{
     Cell, Collection, ColumnKind, Commit, Doc, IndexColumn, Op, Projection, ProjectionError, Query,
-    Shape, StreamMark,
+    Shape, StateType, StreamMark,
 };
 
 use super::SqliteProjection;
@@ -30,6 +30,7 @@ const OWED: Collection = Collection {
 const SHAPE: Shape = Shape {
     schema: 1,
     collections: &[OWED],
+    state_types: &[],
 };
 
 fn open(fs: &Rooted) -> SqliteProjection {
@@ -314,4 +315,48 @@ async fn test_a_call_from_an_async_task_blocks_without_nesting_a_runtime() {
         })
         .unwrap();
     assert_eq!(projection.load().unwrap().docs.len(), 1);
+}
+
+fn state_v1() -> String {
+    "ctxloom.example.state.v1.Thing".to_string()
+}
+
+fn state_v2() -> String {
+    "ctxloom.example.state.v2.Thing".to_string()
+}
+
+/// A projection that stores an aggregate's state is cleared at open when the state type it was
+/// made for is not the one now declared (the state package moved with a change of the fold), and
+/// kept when it is the same: the projector refolds, nothing is upcast.
+#[test]
+fn test_a_projection_made_for_another_state_type_is_cleared_at_open() {
+    const V1: &[StateType] = &[StateType(state_v1)];
+    const V2: &[StateType] = &[StateType(state_v2)];
+    let fs = Rooted::temp().unwrap();
+    let before = Shape {
+        state_types: V1,
+        ..SHAPE
+    };
+    let after = Shape {
+        state_types: V2,
+        ..SHAPE
+    };
+    let projection = SqliteProjection::open(&fs, Path::new(DIR), "feed", before).unwrap();
+    projection
+        .commit(Commit {
+            ops: vec![put(owed("r1", 0, "old"))],
+            mark: Some(mark(1)),
+        })
+        .unwrap();
+    drop(projection);
+
+    let same = SqliteProjection::open(&fs, Path::new(DIR), "feed", before).unwrap();
+    assert!(!same.was_cleared(), "the same state type is kept");
+    assert_eq!(same.load().unwrap().docs.len(), 1);
+    drop(same);
+
+    let moved = SqliteProjection::open(&fs, Path::new(DIR), "feed", after).unwrap();
+    assert!(moved.was_cleared());
+    let loaded = moved.load().unwrap();
+    assert!(loaded.docs.is_empty() && loaded.marks.is_empty());
 }

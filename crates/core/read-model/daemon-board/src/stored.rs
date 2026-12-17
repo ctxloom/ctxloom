@@ -10,10 +10,11 @@
 //!   last turn failed, the words its end was recorded with and its first prompt.
 //!
 //! A change of what is stored bumps [`SCHEMA`], which also follows the shape of the run state
-//! ([`runs::ANCHOR_SCHEMA`]): the projection is cleared and refolded, never upcast.
+//! ([`runs::ANCHOR_SCHEMA`]); the shape also names the state types, so a state package bumped by
+//! a change of a fold clears the projection: the projection is cleared and refolded, never upcast.
 
 use angzarr_embedded::{Any, Payload};
-use projection_ports::{Collection, Doc, Op, ProjectionError, Shape};
+use projection_ports::{Collection, Doc, Op, ProjectionError, Shape, StateType};
 use prost::Message;
 use runs::{RunState, TurnFailureClass};
 use serde::{Deserialize, Serialize};
@@ -42,6 +43,10 @@ const RUNS: Collection = Collection {
 
 pub(crate) const SHAPE: Shape = Shape {
     schema: SCHEMA,
+    state_types: &[
+        StateType(SessionState::wire_type_name),
+        StateType(RunState::wire_type_name),
+    ],
     collections: &[SESSIONS, RUNS],
 };
 

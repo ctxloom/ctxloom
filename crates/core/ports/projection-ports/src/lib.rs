@@ -22,7 +22,7 @@ mod shape;
 pub use memory::MemoryProjection;
 
 pub use error::ProjectionError;
-pub use shape::{Cell, Collection, ColumnKind, IndexColumn, Shape};
+pub use shape::{Cell, Collection, ColumnKind, IndexColumn, Shape, StateType};
 
 /// One document: a body (the projector's own encoding) under a key, with its
 /// index cells, in the order its collection declares its index columns.

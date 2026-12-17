@@ -43,6 +43,7 @@ impl Model for Kept {
     const NAME: &'static str = "kept";
     const SHAPE: Option<Shape> = Some(Shape {
         schema: 1,
+        state_types: &[],
         collections: &[PAGES],
     });
 

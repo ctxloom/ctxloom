@@ -49,6 +49,7 @@ pub(crate) const OWED: Collection = Collection {
 
 pub(crate) const SHAPE: Shape = Shape {
     schema: SCHEMA,
+    state_types: &[],
     collections: &[RUNS, OWED],
 };
 

@@ -1393,6 +1393,8 @@ async fn test_a_restart_restores_the_run_feed_from_its_projection_not_from_the_s
     let run = world.identity.run.clone();
     let feed = kept.run_feed.clone().unwrap();
     assert!(feed.feed().face(&run).is_some(), "folded live");
+    let sessions = kept.index.clone().unwrap().index().records();
+    assert!(!sessions.is_empty(), "the session index folded live");
     drop((world, feed, kept));
 
     let (restarted, notes) = Projectors::stored(&Arc::new(MemoryStore::default()), &fs, dir);
@@ -1401,6 +1403,16 @@ async fn test_a_restart_restores_the_run_feed_from_its_projection_not_from_the_s
     assert!(
         feed.feed().face(&run).is_some(),
         "restored from the projection, the store holding nothing"
+    );
+    let index = restarted.index.unwrap();
+    assert_eq!(
+        index.index().records(),
+        sessions,
+        "the session index is restored from its projection, the store holding nothing"
+    );
+    assert!(
+        index.positions().is_some(),
+        "its catch-up resumes from stored marks"
     );
     let positions = feed.positions().expect("a kept feed has positions");
     let marks = angzarr_embedded::testing::block_on_ready(positions.marks("run-feed")).unwrap();
@@ -1413,6 +1425,7 @@ async fn test_a_restart_restores_the_run_feed_from_its_projection_not_from_the_s
         "pending-messages",
         "pending-launches",
         "session-timeline",
+        "session-index",
     ] {
         assert!(
             fs.exists(&dir.join(format!("{name}.db"))).unwrap(),
@@ -1437,7 +1450,7 @@ async fn test_a_projection_that_cannot_open_is_said_and_the_model_is_held_in_mem
     )
     .unwrap();
     let (kept, notes) = Projectors::stored(&Arc::new(MemoryStore::default()), &fs, dir);
-    assert_eq!(notes.len(), 7, "{notes:?}");
+    assert_eq!(notes.len(), 8, "{notes:?}");
     assert!(notes[0].contains("pending-messages"));
     assert!(
         kept.pending.unwrap().positions().is_none(),

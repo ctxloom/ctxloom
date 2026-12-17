@@ -2126,3 +2126,6 @@ fn the_running_printed_size_equals_printed_bytes_after_several_appends() {
         }
     }
 }
+
+#[path = "stored.test.rs"]
+mod kept;

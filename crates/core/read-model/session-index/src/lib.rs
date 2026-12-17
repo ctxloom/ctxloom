@@ -22,6 +22,10 @@
 //! - A session's transcript (typed `LogEntry`s) is folded from its capture events
 //!   too ([`SessionIndex::transcript`], [`Projection`]): no file holds it
 //!   (owner ruling 87a), so a read, live or not, sees what was delivered.
+//! - Started over a projection of its own ([`SessionIndexes::stored`]) it keeps what it folded as
+//!   rows written with the fold that made them, restores them at a start and resumes its catch-up
+//!   from the stored marks, so nothing refolds from sequence 0. The rows ([`SessionRow`]s) are
+//!   derived again from what is restored.
 //! - [`title_of`] is a session's title, [`Retention`] the rule that keeps its
 //!   transcript, and [`stamp`] the instants as the rows show them.
 
@@ -29,12 +33,13 @@ pub mod conversation;
 pub mod log;
 mod retention;
 pub mod stamp;
+mod stored;
 #[cfg(test)]
 mod tally;
 mod title;
 mod view;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use angzarr_embedded::angzarr_ports::tombstone;
@@ -45,6 +50,7 @@ use angzarr_embedded::{
     Aggregate, Any, CatchUp, PageContext, Payload, PayloadError, ProjectorHandler, Timestamp,
 };
 use held_projection::{Fill, Held, Lock, Model};
+use projection_ports::{Doc, Op, Projection as Store, ProjectionError, Shape};
 use projects::{ProjectEvent, PROJECTS_DOMAIN};
 use runs::{RunEvent, RUN_DOMAIN};
 use sessions::{
@@ -412,12 +418,40 @@ pub struct SessionIndex {
     rows: SessionRows,
     /// Moved each time a fold changes a row ([`Model::revision`]).
     revision: u64,
+    /// What changed since the last commit to the projection.
+    dirty: Dirty,
+}
+
+/// What the projection has not yet been told, by the root of the stream each concerns.
+#[derive(Default)]
+struct Dirty {
+    /// Session streams folded (or forgotten).
+    streams: BTreeSet<Vec<u8>>,
+    /// Sessions whose loadout, its epoch or what they are owed changed.
+    context: BTreeSet<Vec<u8>>,
+    /// Sessions whose transcript's fold changed.
+    transcripts: BTreeSet<Vec<u8>>,
+    /// Transcript lines made, by session and arrival number.
+    entries: BTreeSet<(Vec<u8>, u64)>,
+    /// Sessions whose transcript was forgotten: every line of it goes.
+    dropped: BTreeSet<Vec<u8>>,
+    /// Sessions whose places changed.
+    places: BTreeSet<Vec<u8>>,
+    /// Run streams whose session or incarnation changed.
+    runs: BTreeSet<Vec<u8>>,
+    /// Project streams folded (or forgotten).
+    projects: BTreeSet<Vec<u8>>,
 }
 
 /// A session's transcript as folded so far.
 struct Folded {
     projection: Projection,
     entries: Vec<daemon_proto::v1::LogEntry>,
+    /// The arrival number of each of `entries`, in step with it: how many lines the transcript
+    /// had made before it. What a line's row is keyed by, since its `seq` moves.
+    arrivals: Vec<u64>,
+    /// How many lines the transcript has made.
+    arrived: u64,
     /// What `entries` print as ([`printed_bytes`]), kept as each arrives so a
     /// listing reads one number and no entry.
     printed: u64,
@@ -442,6 +476,8 @@ impl Folded {
         let place = self.entries.partition_point(|held| at(held) <= at(&entry));
         entry.seq = place as u64;
         self.entries.insert(place, entry);
+        self.arrivals.insert(place, self.arrived);
+        self.arrived += 1;
         for (seq, later) in self.entries.iter_mut().enumerate().skip(place + 1) {
             later.seq = seq as u64;
         }
@@ -461,8 +497,11 @@ impl SessionIndex {
 
     /// `index` caught up from a store: its catch-up, sharing its fold (S32).
     pub fn caught_up(index: SessionIndexes) -> CatchUp<SessionIndexes> {
-        CatchUp::new(&SOURCES, index)
-            .expect("a session index reads the sessions, projects and runs")
+        match index.positions() {
+            Some(positions) => CatchUp::tracked(&SOURCES, index, positions),
+            None => CatchUp::new(&SOURCES, index),
+        }
+        .expect("a session index reads the sessions, projects and runs")
     }
 
     /// The harp the project `project_id` was named with (S54), if it was.
@@ -497,11 +536,13 @@ impl SessionIndex {
         for page in &book.pages {
             if tombstone::is(page) {
                 self.projects.remove(&root);
+                self.dirty.projects.insert(root.clone());
                 continue;
             }
             let Some(event_page::Body::Event(event)) = &page.body else {
                 continue;
             };
+            self.dirty.projects.insert(root.clone());
             let row = self.projects.entry(root.clone()).or_default();
             let mut state = projects::ProjectState {
                 project_id: std::mem::take(&mut row.project_id),
@@ -571,14 +612,23 @@ impl SessionIndex {
             self.roots.insert(uuid_text(&root), root.clone());
         }
         let mut session = self.streams.remove(&root).unwrap_or_default();
+        self.dirty.streams.insert(root.clone());
         let mut closed = false;
         for page in &book.pages {
             if tombstone::is(page) {
-                self.transcripts.remove(&root);
-                self.run_sessions.retain(|_, session| *session != root);
+                self.forget_transcript(&root);
+                let runs = &mut self.dirty.runs;
+                self.run_sessions.retain(|run, session| {
+                    let keep = *session != root;
+                    if !keep {
+                        runs.insert(run.clone());
+                    }
+                    keep
+                });
                 self.loadouts.remove(&root);
                 self.loadout_epochs.remove(&root);
                 self.owing.remove(&root);
+                self.dirty.context.insert(root.clone());
                 session = sessions::adapters::Session::default();
                 closed = true;
                 continue;
@@ -619,6 +669,7 @@ impl SessionIndex {
     fn handed(&mut self, root: &[u8], event: &SessionEvent) {
         match event {
             SessionEvent::ContentOwed(owed) => {
+                self.dirty.context.insert(root.to_vec());
                 let mut changed = owed.changed.clone();
                 changed.sort_by(|a, b| a.path.cmp(&b.path));
                 let owing = self.owing.entry(root.to_vec()).or_default();
@@ -646,6 +697,7 @@ impl SessionIndex {
                 }
             }
             SessionEvent::ContextRedelivered(redelivered) => {
+                self.dirty.context.insert(root.to_vec());
                 self.owing
                     .entry(root.to_vec())
                     .or_default()
@@ -653,6 +705,14 @@ impl SessionIndex {
             }
             _ => {}
         }
+    }
+
+    /// The transcript of the session `root` forgotten, every line of it with it.
+    fn forget_transcript(&mut self, root: &[u8]) {
+        self.transcripts.remove(root);
+        self.dirty.transcripts.remove(root);
+        self.dirty.entries.retain(|(of, _)| of != root);
+        self.dirty.dropped.insert(root.to_vec());
     }
 
     /// Fold `event`, page `sequence` of the stream rooted at `root` recorded
@@ -664,12 +724,15 @@ impl SessionIndex {
         recorded: Timestamp,
         event: &RunEvent,
     ) {
+        self.dirty.transcripts.insert(session.to_vec());
         let folded = self
             .transcripts
             .entry(session.to_vec())
             .or_insert_with(|| Folded {
                 projection: Projection::new(),
                 entries: Vec::new(),
+                arrivals: Vec::new(),
+                arrived: 0,
                 printed: 0,
                 last: None,
                 epoch: 0,
@@ -683,6 +746,9 @@ impl SessionIndex {
             }
             folded.printed += view::printed_len(&entry);
             folded.insert_by_time(entry);
+            self.dirty
+                .entries
+                .insert((session.to_vec(), folded.arrived - 1));
             // A new context: a clear, and a compaction once finished (its
             // BEFORE leaves the context as it was).
             match event {
@@ -706,6 +772,7 @@ impl SessionIndex {
                 let session = uuid::Uuid::parse_str(&enqueued.session).ok()?;
                 self.run_incarnations
                     .insert(run.to_vec(), enqueued.incarnation);
+                self.dirty.runs.insert(run.to_vec());
                 (session.as_bytes().to_vec(), enqueued.incarnation)
             }
             _ => (
@@ -713,6 +780,7 @@ impl SessionIndex {
                 *self.run_incarnations.get(run)?,
             ),
         };
+        self.dirty.places.insert(session.clone());
         let place = self
             .places
             .entry(session.clone())
@@ -747,6 +815,7 @@ impl SessionIndex {
             if tombstone::is(page) {
                 self.run_sessions.remove(&run);
                 self.run_incarnations.remove(&run);
+                self.dirty.runs.insert(run.clone());
                 continue;
             }
             let Some(event_page::Body::Event(event)) = &page.body else {
@@ -758,6 +827,7 @@ impl SessionIndex {
                     if let Ok(session) = uuid::Uuid::parse_str(&enqueued.session) {
                         let root = session.as_bytes().to_vec();
                         self.run_sessions.insert(run.clone(), root);
+                        self.dirty.runs.insert(run.clone());
                     }
                     touched.extend(self.locate(&run, &event));
                 }
@@ -780,6 +850,7 @@ impl SessionIndex {
                         .insert(root.clone(), (run.clone(), recorded.epoch));
                     self.loadouts
                         .insert(root.clone(), session_loadout(&recorded.loadout));
+                    self.dirty.context.insert(root.clone());
                     touched.push(root);
                 }
                 _ => {
@@ -1124,6 +1195,19 @@ impl SessionIndex {
 
 impl Model for SessionIndex {
     const NAME: &'static str = "session-index";
+    const SHAPE: Option<Shape> = Some(stored::SHAPE);
+
+    fn row_changes(&self) -> Vec<Op> {
+        stored::changes(self)
+    }
+
+    fn rows_saved(&mut self) {
+        self.dirty = Dirty::default();
+    }
+
+    fn rows_restore(&mut self, docs: Vec<Doc>) -> Result<(), ProjectionError> {
+        stored::restore(self, docs)
+    }
 
     fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
         SessionIndex::project(self, book)
@@ -1152,6 +1236,29 @@ impl Model for SessionIndex {
 pub struct SessionIndexes(Held<SessionIndex>);
 
 impl SessionIndexes {
+    /// The index kept in `store`: restored from its rows, the catch-up resuming from the marks
+    /// committed with them. `fill` reads what a gap is owed.
+    ///
+    /// # Errors
+    ///
+    /// [`ProjectionError`] where the projection cannot be read or holds rows this build cannot.
+    pub fn stored(
+        fill: Option<Arc<dyn Fill>>,
+        store: Arc<dyn Store>,
+    ) -> Result<SessionIndexes, ProjectionError> {
+        Held::stored(fill, store).map(SessionIndexes)
+    }
+
+    /// Where a catch-up of the index resumes: its stored marks; none when held in memory.
+    pub fn positions(&self) -> Option<Arc<dyn angzarr_embedded::angzarr_bus::Positions>> {
+        self.0.positions()
+    }
+
+    /// Why the last commit to the projection failed, if it did.
+    pub fn unpersisted(&self) -> Option<String> {
+        self.0.unpersisted()
+    }
+
     /// An empty index whose gaps are read through `fill`.
     pub fn filled(fill: Arc<dyn Fill>) -> SessionIndexes {
         SessionIndexes(Held::new(Some(fill)))

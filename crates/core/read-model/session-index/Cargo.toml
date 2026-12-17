@@ -16,7 +16,10 @@ pending-messages.workspace = true
 # the projector port.
 daemon-proto.workspace = true
 held-projection.workspace = true
+# The rows the index keeps its fold in, written with the fold that made them.
+projection-ports.workspace = true
 projects.workspace = true
+prost.workspace = true
 runs.workspace = true
 uuid.workspace = true
 sessions.workspace = true
@@ -24,7 +27,8 @@ sessions.workspace = true
 time.workspace = true
 # A tool input's digest, as a result's is (an older event keeps its text).
 sha2.workspace = true
-# The canonical transcript is JSON lines.
+# The canonical transcript is JSON lines; the rows' bodies are JSON.
+serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
@@ -34,7 +38,7 @@ serde_json.workspace = true
 # build has the Purge API.
 angzarr-embedded = { workspace = true, features = ["test-support", "purge"] }
 mutants.workspace = true
-prost.workspace = true
+projection-ports = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

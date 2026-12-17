@@ -593,6 +593,7 @@ fn a_stream_the_model_cannot_read_is_reported_and_the_others_still_fire() {
 /// An alarm fired but not delivered before a crash is delivered once by the next process's resume,
 /// and resuming again delivers nothing more.
 #[test]
+#[ignore = "owed policy work and fired alarms are not recovered at restart until angzarr's change-feed cursor (14.166 amendment) lands; un-ignore then (Captain 2026-12-16)"]
 fn a_crash_between_the_firing_and_its_delivery_is_delivered_once_by_resume() {
     // The scheduler records AlarmFired but no delivery policy is registered
     // (the process died before it ran, or the policy is new).

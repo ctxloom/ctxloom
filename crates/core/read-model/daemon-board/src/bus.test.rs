@@ -14,7 +14,7 @@ use angzarr_embedded::angzarr_bus::{Bus as _, Credit, Following, Scope, Subscrip
 use angzarr_embedded::angzarr_router::router::DynProjectorHandler;
 use angzarr_embedded::testing::MemoryStore;
 use angzarr_embedded::v1::EventBook;
-use angzarr_embedded::{Bus, Host, Kernel, Registry, Store, StreamRef, Time, Write};
+use angzarr_embedded::{Bus, Host, Kernel, Registry, Store, StreamRef, Time, UnixTime, Write};
 use runs::{run_root, RUN_DOMAIN};
 use sessions::{RestartReason, SESSION_DOMAIN};
 
@@ -36,7 +36,7 @@ impl Time for Never {
         Box::pin(std::future::pending())
     }
 
-    fn now(&self) -> Instant {
+    fn now(&self) -> UnixTime {
         clock()
     }
 
@@ -45,16 +45,8 @@ impl Time for Never {
     }
 }
 
-/// The instant [`Time::now`] answers in: the trait's own type, which the core's clock ban would
-/// refuse anywhere else. These timers read no clock.
-#[expect(
-    clippy::disallowed_types,
-    reason = "Time::now's signature names std::time::SystemTime; these test timers answer a fixed instant"
-)]
-type Instant = std::time::SystemTime;
-
-fn clock() -> Instant {
-    Instant::UNIX_EPOCH + Duration::from_secs(50)
+fn clock() -> UnixTime {
+    UnixTime::from_since_epoch(Duration::from_secs(50))
 }
 
 async fn append<S: Store + Sync>(store: &S, b: &EventBook) {

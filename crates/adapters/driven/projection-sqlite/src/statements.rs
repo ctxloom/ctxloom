@@ -3,8 +3,8 @@
 use projection_ports::{
     Cell, Collection, ColumnKind, Doc, Op, ProjectionError, Query, Shape, StreamMark,
 };
-use sea_query::{Alias, Expr, Iden, OnConflict, Order, SqliteQueryBuilder, Value};
-use sea_query_binder::{SqlxBinder, SqlxValues};
+use sea_query::{Alias, Expr, ExprTrait, Iden, OnConflict, Order, SqliteQueryBuilder, Value};
+use sea_query_sqlx::{SqlxBinder, SqlxValues};
 
 use crate::schema::{table_of, MARKS, META};
 
@@ -74,8 +74,7 @@ pub(crate) fn put(projection: &str, shape: &Shape, doc: &Doc) -> Result<Built, P
         });
     }
     let mut columns = vec![column("key"), column("body")];
-    let mut values: Vec<sea_query::SimpleExpr> =
-        vec![doc.key.clone().into(), doc.body.clone().into()];
+    let mut values: Vec<sea_query::Expr> = vec![doc.key.clone().into(), doc.body.clone().into()];
     for (cell, def) in doc.index.iter().zip(collection.index) {
         columns.push(column(def.name));
         values.push(value(cell).into());

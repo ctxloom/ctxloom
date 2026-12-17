@@ -52,7 +52,7 @@ use angzarr_embedded::testing::MemoryStore;
 use angzarr_embedded::v1::EventBook;
 use angzarr_embedded::{
     Bus, BusPolicy, CatchUp, CommitNotify, Host, Kernel, Misconfigured, Outbox, Processed, Purge,
-    ReadStore, Registry, Store, StreamRef, Time, Watch, Write,
+    ReadStore, Registry, Store, StreamRef, Time, UnixTime, Watch, Write,
 };
 use runs::{EndCause, RunMode, RUN_DOMAIN};
 use sessions::SESSION_DOMAIN;
@@ -255,7 +255,7 @@ impl Time for Never {
         Box::pin(std::future::pending())
     }
 
-    fn now(&self) -> Instant {
+    fn now(&self) -> UnixTime {
         clock()
     }
 
@@ -272,7 +272,7 @@ impl Time for Ticks {
         Box::pin(tokio::time::sleep(after))
     }
 
-    fn now(&self) -> Instant {
+    fn now(&self) -> UnixTime {
         clock()
     }
 
@@ -284,16 +284,8 @@ impl Time for Ticks {
 /// How often a polling bus looks.
 const POLL: Duration = Duration::from_millis(15);
 
-/// The instant [`Time::now`] answers in: the trait's own type, which the core's clock ban would
-/// refuse anywhere else. These timers read no clock.
-#[expect(
-    clippy::disallowed_types,
-    reason = "Time::now's signature names std::time::SystemTime; these test timers answer a fixed instant"
-)]
-type Instant = std::time::SystemTime;
-
-fn clock() -> Instant {
-    Instant::UNIX_EPOCH + Duration::from_secs(50)
+fn clock() -> UnixTime {
+    UnixTime::from_since_epoch(Duration::from_secs(50))
 }
 
 /// The model the bus feeds, counting what it was handed, and pausing (a

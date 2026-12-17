@@ -310,10 +310,20 @@ async fn opened_core(
     let mut kept = Projectors::default();
     let mut unkept = Vec::new();
     let projections = home.join("projections");
-    let core = InProcessCore::start_with(store, |store| {
-        (kept, unkept) = Projectors::stored(store, fs.as_ref(), &projections);
-        kept.clone()
-    })
+    let told_say = Arc::clone(say);
+    let core = InProcessCore::start_telling(
+        store,
+        |store| {
+            (kept, unkept) = Projectors::stored(store, fs.as_ref(), &projections);
+            kept.clone()
+        },
+        Arc::new(move |receiver, at, code| {
+            said(
+                &told_say,
+                &format!("ERROR: the receiver {receiver} failed on {at} after a commit: {code}; the work stays owed and is handed again at the stream's next event"),
+            );
+        }),
+    )
     .await;
     for line in &unkept {
         said(say, line);

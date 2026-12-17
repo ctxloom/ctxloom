@@ -942,6 +942,7 @@ fn hand(shared: &Shared, book: &EventBook) {
     angzarr_embedded::testing::block_on_ready(ProjectorHandler::dispatch(
         shared,
         &ProjectRequest {
+            resequenced: false,
             events: Some(book.clone()),
         },
     ))

@@ -152,7 +152,10 @@ fn test_a_fold_dispatched_from_a_task_takes_its_lock_on_the_blocking_side() {
     let folded = runtime.block_on(async move {
         tokio::spawn(async move {
             folding
-                .dispatch(&ProjectRequest { events: Some(book) })
+                .dispatch(&ProjectRequest {
+                    events: Some(book),
+                    resequenced: false,
+                })
                 .await
                 .map(|_| ())
         })

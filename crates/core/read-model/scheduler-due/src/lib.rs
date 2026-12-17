@@ -194,7 +194,10 @@ impl ProjectorHandler for DueModel {
     async fn dispatch(&self, request: &ProjectRequest) -> Result<ProjectResponse, CodedError> {
         let events = request.events.clone().unwrap_or_default();
         self.due().project(&events).map_err(|error| bug(&error))?;
-        Ok(ProjectResponse { projection: None })
+        Ok(ProjectResponse {
+            projection: None,
+            preview: None,
+        })
     }
 }
 

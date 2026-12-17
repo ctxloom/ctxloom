@@ -349,6 +349,7 @@ fn the_model_is_a_projector_that_reads_both_domains() {
     let model = PendingLaunches::default();
     assert_eq!(model.name(), "pending-launches");
     let request = ProjectRequest {
+        resequenced: false,
         events: Some(enqueued(1, 1, RunMode::OneShot)),
     };
     ready(model.dispatch(&request)).unwrap();
@@ -369,6 +370,7 @@ fn an_unreadable_event_fails_the_projector_with_a_code_and_the_type_url() {
         },
     );
     let error = ready(model.dispatch(&ProjectRequest {
+        resequenced: false,
         events: Some(book(RUN_DOMAIN, root, vec![stranger])),
     }))
     .unwrap_err();
@@ -710,6 +712,7 @@ mod kept {
     fn hand(launches: &PendingLaunches, books: &[EventBook]) {
         for one in books {
             ready(launches.dispatch(&ProjectRequest {
+                resequenced: false,
                 events: Some(one.clone()),
             }))
             .unwrap();

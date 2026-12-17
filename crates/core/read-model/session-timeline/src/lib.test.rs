@@ -784,6 +784,7 @@ fn test_the_port_folds_what_it_is_handed_and_reports_its_position() {
     assert_eq!(timelines.position(), 0);
     assert!(timelines.behind().is_empty());
     let response = block_on_ready(timelines.dispatch(&ProjectRequest {
+        resequenced: false,
         events: Some(book(SESSION_DOMAIN, 1, 0, vec![(100, minted())])),
     }))
     .unwrap();
@@ -822,6 +823,7 @@ fn test_a_timeline_whose_gap_cannot_be_filled_says_it_is_behind() {
     use held_projection::Behindness;
     let timelines = SessionTimelines::filled(std::sync::Arc::new(Down));
     block_on_ready(timelines.dispatch(&ProjectRequest {
+        resequenced: false,
         events: Some(book(SESSION_DOMAIN, 1, 5, vec![(100, minted())])),
     }))
     .unwrap_err();
@@ -856,6 +858,7 @@ mod kept {
     fn hand(timelines: &SessionTimelines, books: &[EventBook]) {
         for one in books {
             block_on_ready(timelines.dispatch(&ProjectRequest {
+                resequenced: false,
                 events: Some(one.clone()),
             }))
             .unwrap();

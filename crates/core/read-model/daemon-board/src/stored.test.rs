@@ -23,6 +23,7 @@ fn opened(store: &Arc<MemoryProjection>) -> Boards {
 fn hand(boards: &Boards, books: &[EventBook]) {
     for one in books {
         ready(boards.dispatch(&ProjectRequest {
+            resequenced: false,
             events: Some(one.clone()),
         }))
         .unwrap();

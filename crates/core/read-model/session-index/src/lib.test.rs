@@ -1177,7 +1177,11 @@ fn project_book(harp: Option<&str>, next_sequence: u64) -> angzarr_embedded::v1:
 fn hand(index: &SessionIndexes, book: angzarr_embedded::v1::EventBook) {
     use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
     use angzarr_embedded::ProjectorHandler;
-    ready(index.dispatch(&ProjectRequest { events: Some(book) })).unwrap();
+    ready(index.dispatch(&ProjectRequest {
+        events: Some(book),
+        resequenced: false,
+    }))
+    .unwrap();
 }
 
 /// A session's resource names it by its project's harp and its own, summarises it by its first prompt, and carries its times, kept and closed flags, incarnation, and owner and children by name.
@@ -1389,9 +1393,10 @@ fn a_filled_model_reads_a_gap_through_its_fill() {
         snapshot: None,
         next_sequence: Some(angzarr_embedded::v1::Sequence::at(3)),
     };
-    angzarr_embedded::testing::block_on_ready(
-        model.dispatch(&ProjectRequest { events: Some(late) }),
-    )
+    angzarr_embedded::testing::block_on_ready(model.dispatch(&ProjectRequest {
+        events: Some(late),
+        resequenced: false,
+    }))
     .unwrap();
     assert_eq!(*fill.0.lock().unwrap(), [(0, 2)]);
 }

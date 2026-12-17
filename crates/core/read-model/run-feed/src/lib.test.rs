@@ -295,6 +295,7 @@ fn the_model_is_a_projector_that_folds_the_run_domain() {
     let model = RunFeed::default();
     assert_eq!(model.name(), "run-feed");
     ready(model.dispatch(&ProjectRequest {
+        resequenced: false,
         events: Some(book(
             root(),
             vec![page(0, enqueued(None)), page(1, queued(&["a"]))],
@@ -312,6 +313,7 @@ fn the_model_is_a_projector_that_folds_the_run_domain() {
     };
     let other = run_root(SESSION, 9);
     let error = ready(model.dispatch(&ProjectRequest {
+        resequenced: false,
         events: Some(book(other, vec![stranger])),
     }))
     .unwrap_err();
@@ -324,6 +326,7 @@ fn a_fold_moves_the_position_and_is_read_off_the_worker() {
     let model = RunFeed::default();
     let before = model.position();
     ready(model.dispatch(&ProjectRequest {
+        resequenced: false,
         events: Some(book(
             root(),
             vec![page(0, enqueued(None)), page(1, queued(&["a"]))],
@@ -698,6 +701,7 @@ fn hand(feed: &RunFeed, from: u64, events: Vec<RunEvent>) {
     for (at, event) in events.into_iter().enumerate() {
         let sequence = from + at as u64;
         ready(feed.dispatch(&ProjectRequest {
+            resequenced: false,
             events: Some(book(root(), vec![page(sequence, event)])),
         }))
         .unwrap();
@@ -854,6 +858,7 @@ fn test_a_purged_run_is_forgotten_by_the_projection() {
     let mut closed = book(root(), vec![tombstone::page(2)]);
     closed.next_sequence = Some(angzarr_embedded::v1::Sequence::at(3));
     ready(live.dispatch(&ProjectRequest {
+        resequenced: false,
         events: Some(closed),
     }))
     .unwrap();

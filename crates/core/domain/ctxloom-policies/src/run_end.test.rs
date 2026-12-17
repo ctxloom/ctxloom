@@ -1,10 +1,8 @@
 //! The run-end policy end to end over one in-memory store: a run's end is
 //! told to its session as the end of that incarnation.
 
-use crate::message_turn::tests::{
-    bare_registry, fact_book, run_cover, session_cover, session_text, World,
-};
-use angzarr_embedded::testing::block_on_ready as ready;
+use crate::message_turn::tests::{fact_book, run_cover, session_cover, session_text, World};
+use angzarr_embedded::testing::{block_on_ready as ready, Driven};
 use angzarr_embedded::v1::event_page;
 use angzarr_embedded::CommandBookExt as _;
 use angzarr_embedded::{Payload, StreamRef};
@@ -40,12 +38,10 @@ fn session_state(world: &World) -> SessionState {
     state
 }
 
-/// Run the kernel's resume: since angzarr 14.166 it sends only what a process
-/// manager's outbox left unsent and never reads a stream's history, so it no
-/// longer runs inline policy work owed at a crash.
-fn resume(world: &mut World) {
-    let sampled = world.samples.next_sample();
-    ready(world.kernel().resume(&world.store, &sampled)).unwrap();
+/// A start of the process: each receiver is handed what changed since its restart cursor
+/// (`Since::Restart`), so the policy work a crash left owed is done.
+fn restart(world: &World) {
+    ready(Driven::new(world.kernel()).drive(&world.store, None, None)).unwrap();
 }
 
 /// The incarnation ends the session recorded, as (incarnation, cause).
@@ -57,14 +53,6 @@ fn ends(world: &World) -> Vec<(u32, String)> {
             _ => None,
         })
         .collect()
-}
-
-/// A world whose registry holds the aggregates but no policy: the daemon as
-/// it was when it crashed before the policy ran.
-fn world_without_the_policy() -> World {
-    let mut world = World::new();
-    world.registry = bare_registry();
-    world
 }
 
 /// A run's end records the end of its session's incarnation, once, whatever
@@ -163,19 +151,18 @@ fn test_an_unbound_childs_unfinished_task_is_pending_again_once() {
     );
 }
 
-/// The wedge: the run's end committed but the session's end never did (the
-/// daemon died between the two). A resume of the policies records the end,
-/// and a second resume records nothing more.
-///
-/// Asserts recovery of inline policy work owed at a crash, which angzarr no
-/// longer does at a start; accepted until its bus-for-everything lands.
+/// The wedge: the run's end committed but the session's end never did (the daemon died between
+/// the two). The next start hands the policy the end it was owed, which records the session's, and
+/// a second start records nothing more.
 #[test]
-#[ignore = "owed policy work and fired alarms are not recovered at restart until angzarr's change-feed cursor (14.166 amendment) lands; un-ignore then (Captain 2026-12-16)"]
 fn test_a_lost_incarnation_end_is_recorded_when_the_policies_resume() {
-    let mut world = world_without_the_policy();
+    let mut world = World::new();
     world.mint(None);
     world.enqueue_run();
-    world.record_run(fact_book(
+    // The first start saved each receiver's restart cursor.
+    restart(&world);
+    // The run's end commits and the process dies before the bus hands it to the policy.
+    world.record_run_then_die(fact_book(
         run_cover(1),
         RecordRunExited {
             code: 0,
@@ -187,17 +174,14 @@ fn test_a_lost_incarnation_end_is_recorded_when_the_policies_resume() {
     assert_eq!(ends(&world), [], "the end was lost");
     assert_eq!(session_state(&world).open_incarnation, Some(1), "the wedge");
 
-    let mut registry = bare_registry();
-    crate::register(&mut registry);
-    world.registry = registry;
-    resume(&mut world);
+    restart(&world);
     assert_eq!(ends(&world), [(1, "runner-exit".to_string())]);
     assert_eq!(
         session_state(&world).open_incarnation,
         None,
         "no longer wedged"
     );
-    resume(&mut world);
+    restart(&world);
     assert_eq!(ends(&world), [(1, "runner-exit".to_string())], "once");
 }
 

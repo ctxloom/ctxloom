@@ -8,6 +8,7 @@
 // limit") on angzarr 70b81a4: the daemon's deeply nested async code needs the room.
 #![recursion_limit = "256"]
 
+mod app_codec;
 mod board_liveness;
 mod broker_link;
 pub mod containers;

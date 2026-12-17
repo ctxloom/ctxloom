@@ -198,6 +198,7 @@ async fn test_the_run_feed_projection_serves_dues_and_wakes_on_a_fold() {
     ];
     model
         .dispatch(&ProjectRequest {
+            resequenced: false,
             events: Some(EventBook {
                 cover: Some(Cover {
                     aggregate: RUN_DOMAIN.to_string(),

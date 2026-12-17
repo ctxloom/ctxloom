@@ -429,6 +429,7 @@ fn an_unreadable_event_fails_the_projector_with_a_code_and_the_type_url() {
         meta: None,
     };
     let error = ready(model.dispatch(&ProjectRequest {
+        resequenced: false,
         events: Some(book(vec![stranger], 1)),
     }))
     .unwrap_err();
@@ -446,6 +447,7 @@ fn the_model_reads_as_what_it_folded() {
     use angzarr_embedded::ProjectorHandler;
     let model = DueModel::default();
     ready(model.dispatch(&ProjectRequest {
+        resequenced: false,
         events: Some(book(vec![page(0, armed("a", 100), 1)], 1)),
     }))
     .unwrap();

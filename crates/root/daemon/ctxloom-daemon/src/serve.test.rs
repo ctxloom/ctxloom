@@ -268,6 +268,7 @@ fn what_the_daemon_hosts_is_the_children_of_the_round_and_the_live_one_shots_of_
     let hand =
         |pages: Vec<EventPage>| {
             angzarr_embedded::testing::block_on_ready(board.dispatch(&ProjectRequest {
+                resequenced: false,
                 events:
                     Some(
                         EventBook {
@@ -1851,7 +1852,11 @@ fn the_board_limits_are_the_grants_the_launches_recorded() {
             pages,
             snapshot: None,
         };
-        ready(boards.dispatch(&ProjectRequest { events: Some(book) })).unwrap();
+        ready(boards.dispatch(&ProjectRequest {
+            events: Some(book),
+            resequenced: false,
+        }))
+        .unwrap();
     };
     let (granted, bare) = (Uuid::from_bytes([1; 16]), Uuid::from_bytes([2; 16]));
     project(
@@ -1911,6 +1916,7 @@ async fn the_board_limits_are_read_from_inside_a_task_on_the_blocking_side() {
     let boards = daemon_board::Boards::default();
     boards
         .dispatch(&ProjectRequest {
+            resequenced: false,
             events: Some(EventBook {
                 cover: Some(Cover {
                     aggregate: sessions::SESSION_DOMAIN.to_string(),

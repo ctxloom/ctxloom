@@ -201,6 +201,7 @@ fn the_projector_folds_under_its_name_and_gives_no_view() {
     use held_projection::Model as _;
     let model = StationIndexes::default();
     let response = ready(model.dispatch(&ProjectRequest {
+        resequenced: false,
         events: Some(on("h", STATION_DOMAIN, 0, vec![host("h")])),
     }))
     .unwrap();
@@ -240,6 +241,7 @@ mod kept {
     fn hand(index: &StationIndexes, books: &[EventBook]) {
         for one in books {
             ready(index.dispatch(&ProjectRequest {
+                resequenced: false,
                 events: Some(one.clone()),
             }))
             .unwrap();

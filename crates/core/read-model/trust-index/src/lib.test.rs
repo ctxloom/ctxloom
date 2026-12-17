@@ -193,6 +193,7 @@ fn the_projection_is_the_streams_trust_as_its_resource() {
     use prost::Message as _;
     let model = TrustIndexes::default();
     let view = ready(model.dispatch(&ProjectRequest {
+        resequenced: false,
         events: Some(on(
             "amber",
             TRUST_DOMAIN,
@@ -279,6 +280,7 @@ mod kept {
     fn hand(index: &TrustIndexes, books: &[EventBook]) {
         for one in books {
             ready(index.dispatch(&ProjectRequest {
+                resequenced: false,
                 events: Some(one.clone()),
             }))
             .unwrap();

@@ -146,8 +146,19 @@ mod through_an_app {
     async fn edge() -> EmbeddedEdge<Arc<MemoryStore>> {
         let mut registry = Registry::new();
         register_lamp(&mut registry, LampAggregate::default).unwrap();
+        // A reaction's failure is no caller's: the application tells its host's report callback.
+        let said: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+        let reported = Arc::clone(&said);
         let app = App::builder(Arc::new(MemoryStore::default()), registry)
             .exposed([(DOMAIN.to_string(), Expose::Loopback)].into())
+            .on_serve_report(move |report| {
+                if let angzarr_embedded_host::bus::Report::Served(
+                    angzarr_embedded::angzarr_bus::Report::Failed(failed),
+                ) = report
+                {
+                    reported.lock().unwrap().push(failed.subscription.clone());
+                }
+            })
             .spawn_on(Arc::new(angzarr_embedded_host::TokioSpawn::current()))
             .start()
             .await
@@ -418,8 +429,19 @@ mod through_an_app {
                 Broken,
             )
             .unwrap();
+        // A reaction's failure is no caller's: the application tells its host's report callback.
+        let said: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+        let reported = Arc::clone(&said);
         let app = App::builder(Arc::new(MemoryStore::default()), registry)
             .exposed([(DOMAIN.to_string(), Expose::Loopback)].into())
+            .on_serve_report(move |report| {
+                if let angzarr_embedded_host::bus::Report::Served(
+                    angzarr_embedded::angzarr_bus::Report::Failed(failed),
+                ) = report
+                {
+                    reported.lock().unwrap().push(failed.subscription.clone());
+                }
+            })
             .spawn_on(Arc::new(angzarr_embedded_host::TokioSpawn::current()))
             .start()
             .await
@@ -436,7 +458,6 @@ mod through_an_app {
             }
         })
         .exposed([(DOMAIN.to_string(), Expose::Loopback)].into());
-        let said: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
         let tell = Arc::clone(&said);
         assert!(edge.failing(Box::new(move |projector, _| {
             tell.lock().unwrap().push(projector.to_string());
@@ -445,7 +466,7 @@ mod through_an_app {
     }
 
     /// A command that committed is answered its success when only a projector failed
-    /// afterwards, and the failure is still told for the log.
+    /// afterwards, and the failure is told to the application's report callback for the log.
     #[tokio::test]
     async fn handle_answers_success_when_only_a_projection_failed() {
         let (edge, said) = broken_edge().await;

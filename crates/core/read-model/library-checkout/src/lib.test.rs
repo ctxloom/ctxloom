@@ -193,6 +193,7 @@ fn the_projection_is_the_trees_state_message() {
     use prost::Message as _;
     let model = LibraryCheckouts::default();
     let view = ready(model.dispatch(&ProjectRequest {
+        resequenced: false,
         events: Some(on(LIBRARY_DOMAIN, 0, vec![observed(true, &[(FILE, "f1")])])),
     }))
     .unwrap()

@@ -392,11 +392,13 @@ fn the_port_folds_what_a_catch_up_hands_it() {
     let boards = Boards::default();
     assert_eq!(boards.name(), "daemon-board");
     let request = ProjectRequest {
+        resequenced: false,
         events: Some(book(SESSION_DOMAIN, root(), 0, minted(None))),
     };
     ready(boards.dispatch(&request)).unwrap();
     assert!(boards.board().session(ID).is_some());
     let garbled = ProjectRequest {
+        resequenced: false,
         events: Some(book(
             SESSION_DOMAIN,
             root(),
@@ -512,6 +514,7 @@ fn the_projection_of_a_session_stream_is_its_state() {
     use prost::Message as _;
     let boards = Boards::default();
     let request = ProjectRequest {
+        resequenced: false,
         events: Some(book(SESSION_DOMAIN, root(), 0, minted(None))),
     };
     let view = ready(boards.dispatch(&request))
@@ -563,9 +566,10 @@ fn a_filled_model_reads_a_gap_through_its_fill() {
         snapshot: None,
         next_sequence: Some(angzarr_embedded::v1::Sequence::at(3)),
     };
-    angzarr_embedded::testing::block_on_ready(
-        model.dispatch(&ProjectRequest { events: Some(late) }),
-    )
+    angzarr_embedded::testing::block_on_ready(model.dispatch(&ProjectRequest {
+        events: Some(late),
+        resequenced: false,
+    }))
     .unwrap();
     assert_eq!(*fill.0.lock().unwrap(), [(0, 2)]);
 }
@@ -878,6 +882,7 @@ fn the_live_runs_of_a_mode_are_those_enqueued_and_not_ended() {
     let hand = |root: Uuid, events: Vec<Any>| {
         angzarr_embedded::testing::block_on_ready(board.dispatch(
             &angzarr_embedded::angzarr_router::cpb::ProjectRequest {
+                resequenced: false,
                 events: Some(book(RUN_DOMAIN, root, 0, events)),
             },
         ))
@@ -1079,11 +1084,13 @@ fn the_port_reports_its_position_what_awaits_it_and_where_it_is_behind() {
     assert_eq!(boards.awaiting(), 0);
     assert!(boards.behind().is_empty());
     ready(boards.dispatch(&ProjectRequest {
+        resequenced: false,
         events: Some(book(SESSION_DOMAIN, root(), 0, minted(None))),
     }))
     .unwrap();
     assert_eq!(boards.position(), 1);
     ready(boards.dispatch(&ProjectRequest {
+        resequenced: false,
         events: Some(book(SESSION_DOMAIN, root(), 5, minted(None))),
     }))
     .unwrap_err();

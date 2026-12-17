@@ -87,9 +87,12 @@ fn book(root: u8, sequences: std::ops::Range<u64>, cause: &str) -> EventBook {
 }
 
 fn hand(held: &Held<Pages>, book: EventBook) -> Option<Any> {
-    block_on_ready(held.dispatch(&ProjectRequest { events: Some(book) }))
-        .unwrap()
-        .projection
+    block_on_ready(held.dispatch(&ProjectRequest {
+        events: Some(book),
+        resequenced: false,
+    }))
+    .unwrap()
+    .projection
 }
 
 fn folded(held: &Held<Pages>) -> Vec<(u8, u64)> {
@@ -225,6 +228,7 @@ fn a_fill_that_fails_is_said_and_the_next_book_retries_it() {
     let held = Held::<Pages>::new(Some(store.clone()));
     hand(&held, book(1, 0..1, "a"));
     let failed = block_on_ready(held.dispatch(&ProjectRequest {
+        resequenced: false,
         events: Some(book(1, 3..4, "a")),
     }))
     .expect_err("a gap the store cannot fill is the handler's error");
@@ -306,7 +310,11 @@ impl Model for Counted {
 }
 
 fn hand_counted(held: &Held<Counted>, book: EventBook) {
-    block_on_ready(held.dispatch(&ProjectRequest { events: Some(book) })).unwrap();
+    block_on_ready(held.dispatch(&ProjectRequest {
+        events: Some(book),
+        resequenced: false,
+    }))
+    .unwrap();
 }
 
 /// A stream re-handed from 0 (the catch-up after the kernel) reaches the model only for the pages it was not already given.
@@ -505,6 +513,7 @@ fn a_projector_behind_after_a_failed_fill_says_where_until_a_fold_fills_it() {
     assert!(held.behind().is_empty());
     hand(&held, book(1, 0..1, "a"));
     let _ = block_on_ready(held.dispatch(&ProjectRequest {
+        resequenced: false,
         events: Some(book(1, 3..4, "a")),
     }))
     .expect_err("the fill fails");
@@ -517,6 +526,7 @@ fn a_projector_behind_after_a_failed_fill_says_where_until_a_fold_fills_it() {
 
     // Still failing: still behind, the range as asked now.
     let _ = block_on_ready(held.dispatch(&ProjectRequest {
+        resequenced: false,
         events: Some(book(1, 4..5, "a")),
     }))
     .expect_err("the fill fails again");
@@ -547,6 +557,7 @@ fn a_catch_up_that_hands_the_stream_whole_clears_the_mark() {
     let held = Held::<Pages>::new(Some(store));
     hand(&held, book(1, 0..1, "a"));
     let _ = block_on_ready(held.dispatch(&ProjectRequest {
+        resequenced: false,
         events: Some(book(1, 3..4, "a")),
     }));
     assert_eq!(held.behind().len(), 1);
@@ -592,6 +603,7 @@ fn a_projector_behind_says_the_instant_it_folded_to() {
     let held = Held::<Pages>::new(Some(store));
     hand(&held, book(1, 0..2, "a"));
     let _ = block_on_ready(held.dispatch(&ProjectRequest {
+        resequenced: false,
         events: Some(book(1, 5..6, "a")),
     }));
     let behind = held.behind();
@@ -645,6 +657,7 @@ impl Model for Watching {
 fn the_fold_of_a_dispatch_is_a_live_hold() {
     let held = Held::<Watching>::default();
     block_on_ready(held.dispatch(&ProjectRequest {
+        resequenced: false,
         events: Some(book(1, 0..1, "a")),
     }))
     .unwrap();
@@ -697,6 +710,7 @@ fn behind_waits_for_a_held_model_lock_and_answers_once_it_is_let_go() {
 
 fn dispatch_other(held: &Held<Other>) {
     block_on_ready(held.dispatch(&ProjectRequest {
+        resequenced: false,
         events: Some(book(1, 0..1, "a")),
     }))
     .unwrap();
@@ -747,6 +761,7 @@ fn test_a_lock_taken_inside_a_fold_is_refused() {
     REACHED.with(|reached| *reached.borrow_mut() = Some(Held::new(None)));
     let nested = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         block_on_ready(reaching.dispatch(&ProjectRequest {
+            resequenced: false,
             events: Some(book(1, 0..1, "a")),
         }))
         .unwrap();
@@ -796,7 +811,11 @@ impl Model for Revised {
 }
 
 fn hand_revised(held: &Held<Revised>, book: EventBook) {
-    block_on_ready(held.dispatch(&ProjectRequest { events: Some(book) })).unwrap();
+    block_on_ready(held.dispatch(&ProjectRequest {
+        events: Some(book),
+        resequenced: false,
+    }))
+    .unwrap();
 }
 
 /// A fold that leaves the model's rows as they were moves the position (every watcher is woken) but not the revision, so a view of the rows is not woken.

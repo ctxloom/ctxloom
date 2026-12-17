@@ -370,6 +370,7 @@ fn the_projector_port_folds_the_book_it_is_handed() {
     let m1 = message("m1", Delivery::Wake);
     let model = PendingMessages::default();
     let request = ProjectRequest {
+        resequenced: false,
         events: Some(on_session(1, 0, vec![sent(&m1)])),
     };
     ready(model.dispatch(&request)).unwrap();
@@ -386,10 +387,13 @@ fn the_projection_is_the_sessions_pending_messages_as_its_resource() {
     let m2 = message("m2", Delivery::Steer);
     let model = PendingMessages::default();
     let hand = |book| {
-        ready(model.dispatch(&ProjectRequest { events: Some(book) }))
-            .unwrap()
-            .projection
-            .expect("a view")
+        ready(model.dispatch(&ProjectRequest {
+            events: Some(book),
+            resequenced: false,
+        }))
+        .unwrap()
+        .projection
+        .expect("a view")
     };
     hand(on_session(1, 0, vec![sent(&m1), sent(&m2)]));
     let view = hand(on_run(1, 1, 0, &[&["m1"]]));
@@ -447,9 +451,10 @@ fn a_filled_model_reads_a_gap_through_its_fill() {
         snapshot: None,
         next_sequence: Some(angzarr_embedded::v1::Sequence::at(3)),
     };
-    angzarr_embedded::testing::block_on_ready(
-        model.dispatch(&ProjectRequest { events: Some(late) }),
-    )
+    angzarr_embedded::testing::block_on_ready(model.dispatch(&ProjectRequest {
+        events: Some(late),
+        resequenced: false,
+    }))
     .unwrap();
     assert_eq!(*fill.0.lock().unwrap(), [(0, 2)]);
 }
@@ -857,7 +862,11 @@ fn started(store: &Arc<MemoryProjection>) -> PendingMessages {
 
 /// `book` handed to the projector, as the kernel or a catch-up hands it.
 fn hand(model: &PendingMessages, book: EventBook) {
-    ready(model.dispatch(&ProjectRequest { events: Some(book) })).unwrap();
+    ready(model.dispatch(&ProjectRequest {
+        events: Some(book),
+        resequenced: false,
+    }))
+    .unwrap();
 }
 
 fn undelivered_ids(model: &PendingMessages, n: u8) -> Vec<String> {

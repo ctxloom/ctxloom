@@ -76,10 +76,23 @@ message PolicyDecl {
   repeated string sends = 2;
 }
 
-// A projector's declaration: nothing. Its sources are derived from the
-// events it names; one handler serves them all, with no cross-stream order
+// A projector's declaration. Its sources are derived from the events it
+// names; one handler serves them all, with no cross-stream order
 // (docs/design/component-options.md §4 and §5).
-message ProjectorDecl {}
+message ProjectorDecl {
+  // Whether it can project an event handed to it out of order, behind
+  // events it has already projected: only then is a replay of its letter
+  // whose event is below its position handed to it, resequenced; unset,
+  // that replay is recorded FAILED ANGZARR_REASON_REPLAY_NOT_RESEQUENCEABLE
+  // (decision 14.168; docs/design/event-receivers.md §4.1).
+  bool accepts_resequenced = 1;
+  // Whether it keeps its own position: per stream, the last sequence it
+  // applied, stored in the transaction that writes its view, ignoring any
+  // page at or below it. Set, angzarr keeps no position for it and asks
+  // it (ProjectorService.Positions) wherever it needs one; unset, angzarr
+  // tracks it (decision 14.172; docs/design/projectors.md §7).
+  bool keeps_position = 2;
+}
 
 // Marks a message as a COMMAND: a request its aggregate decides and may
 // refuse (decision 14.91). Owned by exactly one aggregate. A message

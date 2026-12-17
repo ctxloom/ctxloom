@@ -6,7 +6,7 @@
 //! fact `RecordAlarmDue` under the deterministic id `alarm:<stream>/<alarm_id>@<at>`
 //! and the arming event's correlation. The scheduler re-checks it and records
 //! `AlarmFired`; the target's delivery policy then delivers the alarm to its
-//! target, all inside that one kernel call. [`SchedulerLoop::run`] repeats `tick`
+//! target, all inside that one call. [`SchedulerLoop::run`] repeats `tick`
 //! over a [`Clock`] and a [`Wait`]; tests drive `tick`.
 //!
 //! The model is the loop's own ([`SchedulerLoop::new`]), or one it shares
@@ -28,7 +28,7 @@ use angzarr_embedded::angzarr_ports::Changes;
 use angzarr_embedded::markup::pack_message;
 use angzarr_embedded::v1::{event_page, Cover, FactOrigin, ReferenceBook, Uuid};
 use angzarr_embedded::{
-    CatchUp, Failure, Handled, Kernel, Payload, Processed, ProjectorHandler, ReadStore,
+    Catalog, CatchUp, Failure, Handled, Payload, Processed, ProjectorHandler, ReadStore,
     ReferenceBookExt, Sampled, Store, Timestamp,
 };
 use scheduler::{alarm_external_id, stream_for, RecordAlarmDue, SchedulerEvent, SCHEDULER_DOMAIN};
@@ -39,6 +39,21 @@ use std::convert::Infallible;
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{LoopError, EN_US};
+
+/// Where the loop sends its clock facts: the application, which records each as a call and
+/// feeds the receivers it sets off before it answers, never a bare kernel (a bare kernel's
+/// call hands nothing to a policy, a process manager or a projector).
+pub trait Sends: Send + Sync {
+    /// The catalog of what is registered: how the due model's catch-up upcasts a stream.
+    fn catalog(&self) -> &Catalog;
+
+    /// `book`, a fact, recorded as of `sampled`; what the call answered.
+    fn record(
+        &self,
+        book: ReferenceBook,
+        sampled: &Sampled,
+    ) -> impl std::future::Future<Output = Result<Handled, Failure<Infallible>>> + Send;
+}
 
 /// What the scheduler did with one alarm that was due.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -110,7 +125,7 @@ impl<M: ProjectorHandler + ReadsDue> SchedulerLoop<M> {
     /// `now`. No sleeping and no clock: `now` is the caller's.
     pub async fn tick<S>(
         &mut self,
-        kernel: &Kernel<'_>,
+        sends: &impl Sends,
         store: &S,
         now: Timestamp,
     ) -> Result<Tick, LoopError>
@@ -120,7 +135,7 @@ impl<M: ProjectorHandler + ReadsDue> SchedulerLoop<M> {
         let mut tick = Tick::default();
         let caught = self
             .due
-            .step_if_changed(store, kernel.registry().catalog())
+            .step_if_changed(store, sends.catalog())
             .await
             .map_err(|error| LoopError::CatchUpFailed {
                 reason: error.to_string(),
@@ -134,7 +149,7 @@ impl<M: ProjectorHandler + ReadsDue> SchedulerLoop<M> {
             .read_due(move |due| due.due_at_or_before(&now))
             .await;
         for alarm in due {
-            match fire(kernel, store, &alarm, now).await {
+            match fire(sends, &alarm, now).await {
                 Ok(sent) => tick.sent.push((alarm, sent)),
                 Err(code) => tick.failed.push((alarm, code)),
             }
@@ -152,7 +167,7 @@ impl<M: ProjectorHandler + ReadsDue> SchedulerLoop<M> {
     /// so. Returns when it does not, or at an error.
     pub async fn run<S>(
         &mut self,
-        kernel: &Kernel<'_>,
+        sends: &impl Sends,
         store: &S,
         clock: &dyn Clock,
         wait: &dyn Wait,
@@ -164,7 +179,7 @@ impl<M: ProjectorHandler + ReadsDue> SchedulerLoop<M> {
     {
         loop {
             let now = clock.now();
-            let tick = self.tick(kernel, store, now).await?;
+            let tick = self.tick(sends, store, now).await?;
             if !more(&tick) {
                 return Ok(());
             }
@@ -188,14 +203,9 @@ pub fn pause(now: &Timestamp, next: Option<&Timestamp>, every: Duration) -> Dura
     until.min(every)
 }
 
-/// The clock's fact for `alarm`, sent to the kernel; what it came to, or the
+/// The clock's fact for `alarm`, sent to the application; what it came to, or the
 /// failure's code.
-async fn fire<S: Store>(
-    kernel: &Kernel<'_>,
-    store: &S,
-    alarm: &DueAlarm,
-    now: Timestamp,
-) -> Result<Sent, String> {
+async fn fire(sends: &impl Sends, alarm: &DueAlarm, now: Timestamp) -> Result<Sent, String> {
     let external_id = alarm_external_id(&alarm.target, &alarm.alarm_id, &alarm.at);
     let cover = Cover {
         aggregate: SCHEDULER_DOMAIN.to_string(),
@@ -223,7 +233,7 @@ async fn fire<S: Store>(
         now,
         command_id: Uuid::default(),
     };
-    match kernel.record_any(store, book, &sampled).await {
+    match sends.record(book, &sampled).await {
         Ok(Handled::Applied(recorded)) => {
             let root = cover.root.as_ref();
             let fired = recorded

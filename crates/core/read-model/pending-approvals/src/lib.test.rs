@@ -385,6 +385,7 @@ fn the_projection_is_the_streams_ask_as_its_resource() {
     use prost::Message as _;
     let model = PendingApprovals::default();
     let view = ready(model.dispatch(&ProjectRequest {
+        resequenced: false,
         events: Some(on(
             1,
             APPROVALS_DOMAIN,
@@ -502,6 +503,7 @@ mod kept {
     fn hand(index: &PendingApprovals, books: &[EventBook]) {
         for one in books {
             ready(index.dispatch(&ProjectRequest {
+                resequenced: false,
                 events: Some(one.clone()),
             }))
             .unwrap();

@@ -199,7 +199,11 @@ fn book(root: u8, sequences: std::ops::Range<u64>) -> EventBook {
 }
 
 fn hand(held: &Held<Kept>, book: EventBook) {
-    block_on_ready(held.dispatch(&ProjectRequest { events: Some(book) })).unwrap();
+    block_on_ready(held.dispatch(&ProjectRequest {
+        events: Some(book),
+        resequenced: false,
+    }))
+    .unwrap();
 }
 
 fn started(store: &Arc<Memory>) -> Held<Kept> {

@@ -99,6 +99,7 @@ pub(crate) async fn connect(files: &DaemonFiles, on: bool) -> Option<Arc<BrokerC
             prefix: PREFIX.to_string(),
             ..Settings::default()
         },
+        Arc::new(crate::app_codec::app_codec()),
     );
     Some(Arc::new(BrokerConnection {
         client,

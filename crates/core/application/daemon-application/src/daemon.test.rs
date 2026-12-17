@@ -718,6 +718,7 @@ async fn folded_by_the_kernel(
     use angzarr_embedded::ProjectorHandler as _;
     let pages = edge.events(&cover, 0).await.unwrap();
     let request = ProjectRequest {
+        resequenced: false,
         events: Some(EventBook {
             next_sequence: Some(angzarr_embedded::v1::Sequence::at(
                 pages.last().map_or(0, |page| {

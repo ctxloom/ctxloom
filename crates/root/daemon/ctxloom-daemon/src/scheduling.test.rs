@@ -304,13 +304,19 @@ async fn fired_in_a_new_daemon(fs: &Arc<file_system::Rooted>, now: i64) -> Vec<i
     passed
 }
 
-/// An alarm fired but not delivered (the process died between the two, or the delivery policy is
-/// new) is delivered by the next core's resume at its start, before any scheduler runs.
+/// An alarm fired but not delivered (the process died between the two, or the delivery policy was
+/// not registered) is delivered by the next core's start, which hands each receiver what changed
+/// since its restart cursor, before any scheduler runs.
 #[test]
-#[ignore = "owed policy work and fired alarms are not recovered at restart until angzarr's change-feed cursor (14.166 amendment) lands; un-ignore then (Captain 2026-12-16)"]
 fn an_alarm_fired_and_not_delivered_is_delivered_at_the_next_start() {
     let (fs, runtime) = home();
     runtime.block_on(async {
+        // A first daemon start: each receiver's restart cursor is saved at the feed's position, as
+        // it is at the first start of any store. A receiver subscribed for the first time is
+        // handed nothing of the history before it.
+        let (first, dues) = core_over(&fs, CONSUMERS).await;
+        drop(dues);
+        first.close().await.unwrap();
         let (core, dues) = core_over(&fs, &[dummy_undelivered]).await;
         let clock = Arc::new(FakeClock::at(1_000));
         let (_said, say) = log();

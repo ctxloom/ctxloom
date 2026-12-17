@@ -121,6 +121,18 @@ impl World {
         .unwrap_or_else(|failure| panic!("{failure:?}"));
     }
 
+    /// `book`, a fact of the run, recorded at the next sample by a process that dies as it
+    /// commits: a kernel fed by the bus hands no receiver anything.
+    pub(crate) fn record_run_then_die(&mut self, book: ReferenceBook) {
+        let sampled = self.samples.next_sample();
+        ready(
+            self.kernel()
+                .fed_by_bus()
+                .record::<RunAdapter, _>(&self.store, book, &sampled),
+        )
+        .unwrap_or_else(|failure| panic!("{failure:?}"));
+    }
+
     /// A session of `owner` (a driven child) or none (a primary), watched when
     /// a primary so that it takes a wake.
     pub(crate) fn mint(&mut self, owner: Option<&str>) {

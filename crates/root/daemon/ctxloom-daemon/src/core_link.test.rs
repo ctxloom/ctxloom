@@ -1075,10 +1075,60 @@ mod resume_at_start {
         }
     }
 
+    impl angzarr_embedded::Outbox for Counting {
+        async fn pending(
+            &self,
+            limit: usize,
+        ) -> Result<Vec<angzarr_embedded::OutboxEntry>, StoreError> {
+            self.inner.pending(limit).await
+        }
+
+        async fn clear(&self, owner: &str, ids: &[uuid::Uuid]) -> Result<u64, StoreError> {
+            self.inner.clear(owner, ids).await
+        }
+    }
+
+    impl angzarr_embedded::angzarr_ports::Changes for Counting {
+        async fn changes_cursor(
+            &self,
+        ) -> Result<angzarr_embedded::angzarr_ports::ChangeCursor, StoreError> {
+            self.inner.changes_cursor().await
+        }
+
+        async fn changed_since(
+            &self,
+            since: &angzarr_embedded::angzarr_ports::ChangeCursor,
+            limit: usize,
+        ) -> Result<angzarr_embedded::angzarr_ports::Changed, StoreError> {
+            self.inner.changed_since(since, limit).await
+        }
+    }
+
+    impl angzarr_embedded::angzarr_ports::FeedCursors for Counting {
+        async fn feed_cursor(
+            &self,
+            key: &str,
+        ) -> Result<Option<angzarr_embedded::angzarr_ports::ChangeCursor>, StoreError> {
+            self.inner.feed_cursor(key).await
+        }
+
+        async fn keep_feed_cursor(
+            &self,
+            key: &str,
+            cursor: &angzarr_embedded::angzarr_ports::ChangeCursor,
+        ) -> Result<(), StoreError> {
+            self.inner.keep_feed_cursor(key, cursor).await
+        }
+    }
+
     /// A store holding one ask whose arming is owed: recorded by a core
     /// with no alarm consumer, so no policy has handled it yet.
     async fn an_owed_arming() -> Counting {
         let store = Counting::default();
+        // A first daemon start: each receiver's restart cursor is saved at the feed's position, as
+        // it is at the first start of any store. A receiver subscribed for the first time is
+        // handed nothing of the history before it.
+        drop(InProcessCore::start_with(store.clone(), |_| Projectors::default()).await);
         let core =
             InProcessCore::start_consuming(store.clone(), |_| Projectors::default(), &[]).await;
         for book in [
@@ -1117,7 +1167,6 @@ mod resume_at_start {
     /// An owed arming stays owed through a command core's start and is paid by the daemon's next
     /// start, which arms the ask's alarm (owner ruling 2026-11-16).
     #[tokio::test]
-    #[ignore = "owed policy work and fired alarms are not recovered at restart until angzarr's change-feed cursor (14.166 amendment) lands; un-ignore then (Captain 2026-12-16)"]
     async fn owed_policy_work_waits_for_the_daemons_start() {
         let store = an_owed_arming().await;
         drop(InProcessCore::start(store.clone()).await);
@@ -1285,11 +1334,13 @@ async fn a_gap_fill_with_no_upcaster_hands_the_pages_on_as_stored() {
     assert_eq!(read, vec![page]);
 }
 
-/// An application-wide failure setting of SKIP: a ctxloom projector that fails on an event has
-/// the event dead-lettered and its position moved on, so the stream's later events are still
-/// handed to it. Angzarr's own default (PARK) would hold the stream at the failed event and
-/// hand it nothing more, which for ctxloom's read models is a stalled view.
-mod a_failing_projector_skips {
+/// A projector that fails on an event, in the application run sync inline: a handler run inline has
+/// no failure setting (angzarr's driven bus ignores the application-wide SKIP; nothing in a call
+/// retries or backs off). Its failure is not the caller's, the event is dead-lettered, and the
+/// projector's position STAYS at the failed event, its work owed: it is handed that event again
+/// at the stream's next event, ahead of anything later, so a failure that never clears holds the
+/// stream's later events back from that projector.
+mod a_failing_projector_stays_owed {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use angzarr_embedded::angzarr_router::cpb;
@@ -1328,6 +1379,7 @@ mod a_failing_projector_skips {
             rules_version: "test".to_string(),
             kind: Some(component_descriptor::Kind::Projector(ProjectorDescriptor {
                 input_aggregates: vec![runs::RUN_DOMAIN.to_string()],
+                ..ProjectorDescriptor::default()
             })),
         };
         registry
@@ -1335,10 +1387,12 @@ mod a_failing_projector_skips {
             .expect("the failing projector registers");
     }
 
-    /// Two events land on one run's stream while its projector fails on each: the projector is
-    /// handed both and its position moves past both, where PARK would stop it at the first.
+    /// Two events land on one run's stream while its projector fails on each: the commits
+    /// stand, the failed event is dead-lettered once, the projector's position stays at it (it
+    /// has none), and the stream's next event hands it the failed event again.
     #[tokio::test]
-    async fn test_a_failing_projector_is_handed_the_streams_later_events() {
+    async fn test_a_failing_projector_stays_at_the_failed_event_and_is_handed_it_again() {
+        use angzarr_embedded::angzarr_ports::DeadLetterStore;
         let store = MemoryStore::default();
         let core = InProcessCore::start_consuming(
             store.clone(),
@@ -1350,7 +1404,10 @@ mod a_failing_projector_skips {
             run_ports::Book::Command(run_asks_support::enqueue_book()),
             run_ports::Book::Fact(run_asks_support::ask_book(1, 300)),
         ] {
-            core.edge().send(book).await.unwrap();
+            core.edge()
+                .send(book)
+                .await
+                .expect("a receiver's failure is not the caller's");
         }
         let position = store
             .processed(FAILING)
@@ -1359,14 +1416,15 @@ mod a_failing_projector_skips {
             .into_iter()
             .find(|(cover, _)| *cover == run_asks_support::run_cover())
             .map(|(_, at)| at);
+        assert_eq!(position, None, "the position stays at the failed event");
         assert!(
             HANDED.load(Ordering::SeqCst) >= 2,
-            "parked at its first failure, the projector is handed nothing after it"
+            "the next event hands the failed one again"
         );
-        assert!(
-            position.is_some_and(|at| at >= 2),
-            "the position moved past each failed event: {position:?}"
-        );
+        let cover = run_asks_support::run_cover();
+        let stream = angzarr_embedded::StreamRef::try_from(&cover).unwrap();
+        let letters = store.dead_letters(stream).await.unwrap();
+        assert_eq!(letters.len(), 1, "the failed event is dead-lettered once");
         drop(core);
     }
 }

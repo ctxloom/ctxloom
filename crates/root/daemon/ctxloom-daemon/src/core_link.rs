@@ -15,10 +15,11 @@ use std::sync::Arc;
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use angzarr_embedded::angzarr_ports::{Changes, FeedCursors};
 use angzarr_embedded::angzarr_store_sqlite::SqliteStore;
 use angzarr_embedded::v1::Uuid as WireUuid;
 use angzarr_embedded::{
-    Backoff, Catalog, Kernel, ListStreams, OnHandlerFailure, OnRetryable, Processed, Registry,
+    Backoff, Catalog, ListStreams, OnHandlerFailure, OnRetryable, Outbox, Processed, Registry,
     Sampled, Store, StoreError, Timestamp,
 };
 use angzarr_embedded_host::config::Expose;
@@ -126,6 +127,33 @@ fn runs_lease(registry: &mut Registry) {
 /// session, which records the retry due if the failure is still the one held.
 fn sessions_title_retry(registry: &mut Registry) {
     ctxloom_policies::register_title_retry(registry);
+}
+
+/// What a daemon is told of a receiver (a policy, a process manager or a projector) that failed
+/// on an event after the commit that set it off: the receiver's name, the stream and sequence,
+/// and the failure's code. The caller of the commit is never told (a reaction's failure is not
+/// the caller's); the work stays owed, and this is where it is said.
+pub type Told = Arc<dyn Fn(&str, &str, &str) + Send + Sync>;
+
+/// The application's report callback over `told`: each receiver's failure on an event is told,
+/// as the stream it failed on, its sequence, and the failure's code.
+fn reported_to(
+    told: Told,
+) -> impl Fn(&angzarr_embedded_host::bus::Report<'_>) + Send + Sync + 'static {
+    use angzarr_embedded::coded_diagnostic::Diagnostic as _;
+    move |report| {
+        if let angzarr_embedded_host::bus::Report::Served(
+            angzarr_embedded::angzarr_bus::Report::Failed(failed),
+        ) = report
+        {
+            let at = failed
+                .sequence
+                .map_or(failed.stream.aggregate.clone(), |sequence| {
+                    format!("{} at {sequence}", failed.stream.aggregate)
+                });
+            told(&failed.subscription, &at, failed.cause.code());
+        }
+    }
 }
 
 /// Whether a core resumes, at its start, the policy work its store owes
@@ -531,7 +559,7 @@ impl<S: Store + Send + Sync> held_projection::Fill for StoreFill<S> {
 /// The in-process core over one store.
 pub struct InProcessCore<S>
 where
-    S: Store + Processed + ListStreams + Send + Sync + 'static,
+    S: Store + Processed + ListStreams + Outbox + Changes + FeedCursors + Send + Sync + 'static,
 {
     app: Arc<App<Arc<S>>>,
     edge: Arc<EmbeddedEdge<Arc<S>>>,
@@ -593,7 +621,7 @@ impl InProcessCore<SqliteStore> {
 
 impl<S> InProcessCore<S>
 where
-    S: Store + Processed + ListStreams + Send + Sync + 'static,
+    S: Store + Processed + ListStreams + Outbox + Changes + FeedCursors + Send + Sync + 'static,
 {
     /// A CLI command's core over `store`: the sessions, runs, trust,
     /// library, approvals and scheduler aggregates registered; sessions and
@@ -603,7 +631,7 @@ where
     /// (no alarm consumer), and no resume at start (owner ruling
     /// 2026-11-16): the daemon's core alone pays for owed policy work.
     pub async fn start(store: S) -> InProcessCore<S> {
-        InProcessCore::begin(store, |_| Projectors::default(), &[], Resume::Never).await
+        InProcessCore::begin(store, |_| Projectors::default(), &[], (Resume::Never, None)).await
     }
 
     /// The daemon's core: [`InProcessCore::start`]'s, with the read models
@@ -617,6 +645,21 @@ where
         InProcessCore::start_consuming(store, projectors, ALARM_CONSUMERS).await
     }
 
+    /// [`InProcessCore::start_with`], told (`told`) of each receiver that fails after a commit.
+    pub async fn start_telling(
+        store: S,
+        projectors: impl FnOnce(&Arc<S>) -> Projectors,
+        told: Told,
+    ) -> InProcessCore<S> {
+        InProcessCore::begin(
+            store,
+            projectors,
+            ALARM_CONSUMERS,
+            (Resume::AtStart, Some(told)),
+        )
+        .await
+    }
+
     /// [`InProcessCore::start_with`], `consumers` the domains that arm
     /// alarms (production's are [`ALARM_CONSUMERS`]; a test's its own).
     pub(crate) async fn start_consuming(
@@ -624,7 +667,7 @@ where
         projectors: impl FnOnce(&Arc<S>) -> Projectors,
         consumers: &[AlarmConsumer],
     ) -> InProcessCore<S> {
-        InProcessCore::begin(store, projectors, consumers, Resume::AtStart).await
+        InProcessCore::begin(store, projectors, consumers, (Resume::AtStart, None)).await
     }
 
     #[expect(clippy::disallowed_methods, reason = "the daemon is the one writer")]
@@ -632,10 +675,13 @@ where
         store: S,
         projectors: impl FnOnce(&Arc<S>) -> Projectors,
         consumers: &[AlarmConsumer],
-        resumed: Resume,
+        (resumed, told): (Resume, Option<Told>),
     ) -> InProcessCore<S> {
         let store = Arc::new(store);
         let mut registry = Registry::new();
+        // The application's codec: each event a call reads back is decoded once, however many
+        // handlers it is handed to, and handed to each typed.
+        registry.codec(crate::app_codec::app_codec());
         projectors(&store).register(&mut registry);
         // The registrations are fixed here, so a failure is a bug of this
         // function, found by the first start.
@@ -731,6 +777,10 @@ where
             Resume::AtStart => builder,
             Resume::Never => builder.resume_at_start([]),
         };
+        let builder = match told {
+            Some(told) => builder.on_serve_report(reported_to(told)),
+            None => builder,
+        };
         let app = builder
             .exposed(exposed.clone())
             .on_retryable(retries)
@@ -739,10 +789,12 @@ where
             // are real.
             .time_with(Arc::new(angzarr_embedded_host::TokioTime::new()))
             // Captain ruling 2026-12-15, "Skip now, park later": a handler's own failure is
-            // dead-lettered and its position moves on, as before angzarr's per-handler failure
-            // settings. Angzarr's default is PARK, which would hold a stream at the failed event
-            // and stall every ctxloom view of it; do not drop this line until parking is
-            // adopted on purpose.
+            // dead-lettered and its position moves on, where angzarr's default (PARK) would hold
+            // the stream at the failed event. The setting is followed by a served bus only: this
+            // application is fed by a driven bus (run sync inline), which ignores it, so a
+            // failure leaves the handler's position at the event, its work owed, handed again
+            // at the stream's next event. Do not drop this line until parking is adopted on
+            // purpose.
             .on_handler_failure(OnHandlerFailure::Skip)
             .spawn_on(Arc::new(angzarr_embedded_host::TokioSpawn::current()))
             .start()
@@ -810,7 +862,7 @@ where
 /// A copy of an [`InProcessCore`]: its application, edge and store, shared.
 pub struct SharedCore<S>
 where
-    S: Store + Processed + ListStreams + Send + Sync + 'static,
+    S: Store + Processed + ListStreams + Outbox + Changes + FeedCursors + Send + Sync + 'static,
 {
     app: Arc<App<Arc<S>>>,
     edge: Arc<EmbeddedEdge<Arc<S>>>,
@@ -819,7 +871,7 @@ where
 
 impl<S> Clone for SharedCore<S>
 where
-    S: Store + Processed + ListStreams + Send + Sync + 'static,
+    S: Store + Processed + ListStreams + Outbox + Changes + FeedCursors + Send + Sync + 'static,
 {
     fn clone(&self) -> SharedCore<S> {
         SharedCore {
@@ -832,7 +884,7 @@ where
 
 impl<S> SharedCore<S>
 where
-    S: Store + Processed + ListStreams + Send + Sync + 'static,
+    S: Store + Processed + ListStreams + Outbox + Changes + FeedCursors + Send + Sync + 'static,
 {
     pub fn edge(&self) -> Arc<EmbeddedEdge<Arc<S>>> {
         Arc::clone(&self.edge)
@@ -852,10 +904,33 @@ where
         self.app.registry().catalog()
     }
 
-    /// The kernel the application runs, its settings the application's:
-    /// what the daemon's scheduler sends its clock facts through.
-    pub(crate) fn kernel(&self) -> Kernel<'_> {
+    /// The kernel the application runs, its settings the application's: what a test reads a
+    /// stream's state through. A call made through it feeds no receiver; the application's
+    /// own calls do.
+    #[cfg(test)]
+    pub(crate) fn kernel(&self) -> angzarr_embedded::Kernel<'_> {
         self.app.kernel()
+    }
+}
+
+/// The daemon's scheduler sends its clock facts through the application, which records each as a
+/// call and feeds the policies, process managers and projectors it sets off before it answers:
+/// the kernel alone feeds none of them.
+impl<S> scheduler_loop::Sends for SharedCore<S>
+where
+    S: Store + Processed + ListStreams + Outbox + Changes + FeedCursors + Send + Sync + 'static,
+{
+    fn catalog(&self) -> &Catalog {
+        self.app.registry().catalog()
+    }
+
+    async fn record(
+        &self,
+        book: angzarr_embedded::v1::ReferenceBook,
+        sampled: &Sampled,
+    ) -> Result<angzarr_embedded::Handled, angzarr_embedded::Failure<std::convert::Infallible>>
+    {
+        self.app.record(book, sampled).await
     }
 }
 
@@ -866,16 +941,59 @@ where
 #[cfg(feature = "purge")]
 impl<S> sessions_application::Announcing for SharedCore<S>
 where
-    S: Store + Processed + ListStreams + angzarr_embedded::Purge + Send + Sync + 'static,
+    S: Store
+        + Processed
+        + ListStreams
+        + Outbox
+        + Changes
+        + FeedCursors
+        + angzarr_embedded::Purge
+        + Send
+        + Sync
+        + 'static,
 {
     async fn purge(
         &self,
         stream: angzarr_embedded::StreamRef<'_>,
         expected: u64,
     ) -> Result<u64, angzarr_embedded::Failure<std::convert::Infallible>> {
-        self.app
-            .purge(&stream.to_cover(), expected, &sample())
-            .await
+        let cover = stream.to_cover();
+        let removed = self.app.purge(&cover, expected, &sample()).await?;
+        self.announce_purge(&cover).await;
+        Ok(removed)
+    }
+}
+
+#[cfg(feature = "purge")]
+impl<S> SharedCore<S>
+where
+    S: Store + Processed + ListStreams + Outbox + Changes + FeedCursors + Send + Sync + 'static,
+{
+    /// Hand every projector the tombstone of the stream `cover`, which `App::purge` appends and
+    /// does not announce on a bus-fed kernel: it drives no bus after a purge, so no receiver is
+    /// handed the tombstone until some later call's drive, which reads from its own start. A
+    /// projector that does not read the stream's aggregate refuses the ask
+    /// (`RequestInvalid`) and is passed over; any other failure of a projector is its own
+    /// handler's (dead-lettered and degraded), as every other reaction's, never the destroy's.
+    async fn announce_purge(&self, cover: &angzarr_embedded::v1::Cover) {
+        let names: Vec<String> = self
+            .app
+            .registry()
+            .catalog()
+            .projector_names()
+            .map(str::to_string)
+            .collect();
+        for name in names {
+            let _ = self
+                .app
+                .catch_up(
+                    &(),
+                    &name,
+                    angzarr_embedded::CatchUpScope::Stream(cover.clone()),
+                    &sample(),
+                )
+                .await;
+        }
     }
 }
 

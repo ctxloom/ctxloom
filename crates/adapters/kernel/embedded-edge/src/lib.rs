@@ -302,16 +302,9 @@ impl<R: Stores<Key = ()>> Edge for EmbeddedEdge<R> {
         }
         let cover = book.cover.clone();
         let told = self.applied.get().map(|_| book.clone());
-        let store = self
-            .app
-            .stores()
-            .store(&())
-            .await
-            .map_err(|error| Unserved::Failed(Failure::Kernel(KernelError::Store(error))))?;
         let synced = self
             .app
-            .kernel()
-            .handle_sync(&store, book, &projectors, &(self.sample)())
+            .handle_sync(book, &projectors, &(self.sample)())
             .await;
         let answer = match synced {
             Ok(Answer::Accepted(synced)) => SyncAnswered {

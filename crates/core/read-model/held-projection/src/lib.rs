@@ -766,7 +766,10 @@ impl<M: Model> ProjectorHandler for Held<M> {
         if revised {
             Self::wake(&self.inner.revised);
         }
-        Ok(ProjectResponse { projection })
+        Ok(ProjectResponse {
+            projection,
+            preview: None,
+        })
     }
 }
 

@@ -23,12 +23,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use angzarr_embedded::angzarr_ports::Changes;
+use angzarr_embedded::angzarr_ports::{Changes, FeedCursors};
 use angzarr_embedded::angzarr_router::cpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::angzarr_router::error::CodedError;
 use angzarr_embedded::v1::{Cover, EventBook};
 use angzarr_embedded::{
-    Any, ListStreams, PayloadError, Processed, ProjectorHandler, ReadStore, Store, Timestamp,
+    Any, ListStreams, Outbox, PayloadError, Processed, ProjectorHandler, ReadStore, Store,
+    Timestamp,
 };
 use held_projection::{Fill, Held, Model};
 use scheduler_due::{Due, ReadsDue};
@@ -171,7 +172,16 @@ pub(crate) fn start<S>(
     say: Say,
 ) -> Scheduler
 where
-    S: Store + ReadStore + Processed + ListStreams + Changes + Send + Sync + 'static,
+    S: Store
+        + ReadStore
+        + Processed
+        + ListStreams
+        + Changes
+        + Outbox
+        + FeedCursors
+        + Send
+        + Sync
+        + 'static,
 {
     let stopping = Arc::new(AtomicBool::new(false));
     let woken = Arc::clone(&dues.woken);
@@ -206,17 +216,25 @@ async fn looped<S>(
     every: Duration,
     (stopping, told, say): (Arc<AtomicBool>, watch::Sender<Ticked>, Say),
 ) where
-    S: Store + ReadStore + Processed + ListStreams + Changes + Send + Sync + 'static,
+    S: Store
+        + ReadStore
+        + Processed
+        + ListStreams
+        + Changes
+        + Outbox
+        + FeedCursors
+        + Send
+        + Sync
+        + 'static,
 {
     let wait = Woken(Arc::clone(&dues.woken));
-    let kernel = core.kernel();
     let mut scheduler = SchedulerLoop::sharing(dues);
     // The first tick is the one that folds every scheduler stream from its
     // start, so how long it took is said: a slow start is read from it.
     let mut first_tick = Some(std::time::Instant::now());
     loop {
         let ran = scheduler
-            .run(&kernel, core.store(), &clock, &wait, every, |tick| {
+            .run(&core, core.store(), &clock, &wait, every, |tick| {
                 if let Some(began) = first_tick.take() {
                     say(&format!(
                         "start-up: the scheduler's first tick took {} ms (its model folded from the store's start)",

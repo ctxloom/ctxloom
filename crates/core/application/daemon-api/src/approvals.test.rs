@@ -386,6 +386,7 @@ async fn a_wait_is_answered_once_its_ask_is_settled_and_not_before() {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         later
             .dispatch(&angzarr_embedded::angzarr_router::cpb::ProjectRequest {
+                resequenced: false,
                 events: Some(settled),
             })
             .await
@@ -424,6 +425,7 @@ async fn every_approvals_call_is_served_while_the_daemon_drains() {
         use angzarr_embedded::ProjectorHandler as _;
         index
             .dispatch(&angzarr_embedded::angzarr_router::cpb::ProjectRequest {
+                resequenced: false,
                 events: Some(withdrawn),
             })
             .await

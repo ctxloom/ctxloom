@@ -1,0 +1,21 @@
+[package]
+name = "projection-ports"
+version = "0.1.0"
+description = "What a projector's own database offers the core: documents in declared collections, a stream mark moved in the same commit, and a query over declared index columns. No SQL, no I/O."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+coded-diagnostic.workspace = true
+
+[dev-dependencies]
+mutants.workspace = true
+
+[features]
+# `diagnostic_samples`, for the binary's catalog test.
+test-support = []
+
+[lints]
+workspace = true

@@ -27,6 +27,10 @@ presentation = ["presentation", "*-presentation"]
 # (step 10, G9: git-cli, the one git runner of remote-git and
 # worktree-git).
 support = ["git-cli", "hook-line"]
+# The projection port (projector-databases design, ruling R1): the one port a read model
+# folds into, a document store with no SQL and no I/O. Named, so that `core/read-model` gains
+# this edge alone and no other port crate.
+projection = ["projection-ports"]
 # The client's daemon-API vocabulary (owner ruling 2026-12-03, client
 # boundary): the daemon API's shared contract and its client half, the only
 # application crates a frontend may see without a ledger entry (hook-relay: what
@@ -65,8 +69,8 @@ allow = ["core/domain", "core/wire"]
 rule = "the core depends on the core only, and a domain never depends on a read model"
 
 [roles."core/read-model"]
-allow = ["core/read-model", "core/domain", "core/wire"]
-rule = "the core depends on the core only, and a read model never depends on the application layer"
+allow = ["core/read-model", "core/domain", "core/wire", "@projection"]
+rule = "the core depends on the core only, and a read model never depends on the application layer; its one port is the projection port (@projection), the document store it folds into"
 
 [roles."core/ports"]
 allow = ["core/ports", "core/domain", "core/wire"]

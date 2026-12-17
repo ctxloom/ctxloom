@@ -11,6 +11,7 @@ publish.workspace = true
 angzarr-embedded.workspace = true
 coded-diagnostic.workspace = true
 hex.workspace = true
+projection-ports.workspace = true
 tokio.workspace = true
 
 [build-dependencies]

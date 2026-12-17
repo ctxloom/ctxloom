@@ -1189,6 +1189,7 @@ dependencies = [
  "presentation",
  "process-env",
  "project-dir",
+ "projection-ports",
  "projects",
  "reclaim-application",
  "remote-git",
@@ -1337,6 +1338,7 @@ dependencies = [
  "process-env",
  "project-dir",
  "project-registry",
+ "projection-ports",
  "prost",
  "reclaim-application",
  "remote-git",
@@ -2989,6 +2991,7 @@ dependencies = [
  "coded-diagnostic",
  "hex",
  "mutants",
+ "projection-ports",
  "tokio",
 ]
 
@@ -4781,6 +4784,28 @@ dependencies = [
  "tidemark-files",
  "tidemark-yaml",
  "time",
+]
+
+[[package]]
+name = "projection-ports"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic",
+ "mutants",
+]
+
+[[package]]
+name = "projection-sqlite"
+version = "0.1.0"
+dependencies = [
+ "file-system",
+ "mutants",
+ "os",
+ "projection-ports",
+ "sea-query",
+ "sea-query-binder",
+ "sqlx",
+ "tokio",
 ]
 
 [[package]]

@@ -27,6 +27,9 @@
 
 pub mod blocking_side;
 pub mod holding;
+mod stored;
+
+pub use stored::StoredPositions;
 
 use std::collections::BTreeMap;
 use std::ops::Deref;
@@ -38,6 +41,7 @@ use angzarr_embedded::angzarr_router::cpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::angzarr_router::error::CodedError;
 use angzarr_embedded::v1::{Cover, EventBook, EventPage};
 use angzarr_embedded::{Any, PayloadError, ProjectorHandler, StoreError, Timestamp};
+use projection_ports::{Commit, Doc, Op, Projection, ProjectionError, Shape, StreamMark};
 
 /// A read model a [`Held`] folds: its fold, one stream's book at a time as
 /// the projector port hands it, and its view of a stream.
@@ -60,6 +64,31 @@ pub trait Model: Default + Send + 'static {
     /// [`Held::revised`]. A model that keeps no such count leaves it at 0.
     fn revision(&self) -> u64 {
         0
+    }
+
+    /// The declaration of the model's own database; `None` (the default)
+    /// holds the model in memory only. With one, a [`Held::stored`] model keeps its
+    /// rows, and where it is on each stream, in its projection (the stored
+    /// data is derived: a changed shape clears it and the model refolds).
+    const SHAPE: Option<Shape> = None;
+
+    /// The rows that changed since the last [`Model::settled`], as the
+    /// projection's operations: a document put for what stands, deleted for
+    /// what the fold removed. Read after each fold, committed with the
+    /// stream's mark.
+    fn changes(&self) -> Vec<Op> {
+        Vec::new()
+    }
+
+    /// The operations of [`Model::changes`] were committed: forget them. A
+    /// commit that failed is not settled, so the next fold's carries them.
+    fn settled(&mut self) {}
+
+    /// Rebuild the model from the documents its projection holds (a start
+    /// over a kept projection); the marks restore where it is on each stream.
+    fn restore(&mut self, docs: Vec<Doc>) -> Result<(), ProjectionError> {
+        let _ = docs;
+        Ok(())
     }
 }
 
@@ -155,6 +184,9 @@ struct Guarded<M> {
     /// range, until a fold passes it. State of the fold, so it is as true
     /// for every holder of the handle as the model itself.
     behind: BTreeMap<Key, Range>,
+    /// Why the last commit to the projection failed; none when the last
+    /// succeeded (or the model is held in memory only).
+    unpersisted: Option<String>,
 }
 
 /// A missing range `from..to` of one stream.
@@ -162,7 +194,11 @@ type Range = (u64, u64);
 
 impl<M: Model> Guarded<M> {
     /// Fold what of `book` the model is owed, as the module says.
-    fn admit(&mut self, book: &EventBook) -> Result<Admitted, PayloadError> {
+    fn admit(
+        &mut self,
+        book: &EventBook,
+        store: Option<&dyn Projection>,
+    ) -> Result<Admitted, PayloadError> {
         let cover = book.cover.clone().unwrap_or_default();
         let key = key(&cover);
         let held = self.seen.get(&key).map_or(0, |seen| seen.next);
@@ -215,14 +251,39 @@ impl<M: Model> Guarded<M> {
         // After a tombstone the stream starts afresh; what is newest is the
         // newest folded since, but never earlier than before (time only
         // moves on).
-        self.seen.insert(
-            key,
-            Seen {
-                next: last + 1,
-                at: later(before, newest),
-            },
-        );
+        let at = later(before, newest);
+        self.seen.insert(key.clone(), Seen { next: last + 1, at });
+        if let Some(store) = store {
+            self.persist(store, key, last + 1, at);
+        }
         Ok(Admitted::Folded)
+    }
+}
+
+impl<M: Model> Guarded<M> {
+    /// Commit what the fold changed with the mark of the stream it folded. A
+    /// failure is kept (the model has folded, and is right in memory): the
+    /// changes stay unsettled, so the next commit carries them, and the mark
+    /// never moves ahead of its rows.
+    fn persist(&mut self, store: &dyn Projection, key: Key, next: u64, at: Option<Timestamp>) {
+        let (domain, root, edition) = key;
+        let commit = Commit {
+            ops: self.model.changes(),
+            mark: Some(StreamMark {
+                domain,
+                root,
+                edition,
+                next,
+                at: at.map(|at| (at.seconds, at.nanos)),
+            }),
+        };
+        match store.commit(commit) {
+            Ok(()) => {
+                self.model.settled();
+                self.unpersisted = None;
+            }
+            Err(failed) => self.unpersisted = Some(failed.to_string()),
+        }
     }
 }
 
@@ -234,6 +295,8 @@ pub struct Held<M> {
 struct Inner<M> {
     guarded: Mutex<Guarded<M>>,
     fill: Option<Arc<dyn Fill>>,
+    /// The model's own database, where it keeps one ([`Held::stored`]).
+    store: Option<Arc<dyn Projection>>,
     /// The model's position and who awaits its change: a future's waker, so
     /// a watch is a task, not a thread parked on a channel.
     following: Mutex<Following>,
@@ -356,10 +419,72 @@ impl<M: Model> Held<M> {
             inner: Arc::new(Inner {
                 guarded: Mutex::new(Guarded::default()),
                 fill,
+                store: None,
                 following: Mutex::new(Following::default()),
                 revised: Mutex::new(Following::default()),
             }),
         }
+    }
+
+    /// A model kept in `store`: its documents restored into it and the marks
+    /// into where it is on each stream, so what it folded before is neither
+    /// folded again nor asked of the event store again. Each later fold commits
+    /// its changes with the stream's mark. `fill` reads what a gap is owed.
+    ///
+    /// Refused for a model that declares no [`Model::SHAPE`], and for a
+    /// projection that cannot be read.
+    pub fn stored(
+        fill: Option<Arc<dyn Fill>>,
+        store: Arc<dyn Projection>,
+    ) -> Result<Held<M>, ProjectionError> {
+        if M::SHAPE.is_none() {
+            return Err(ProjectionError::Malformed {
+                projection: M::NAME.to_string(),
+                collection: String::new(),
+                ext_err_txt: "the model declares no shape to keep".to_string(),
+            });
+        }
+        let loaded = store.load()?;
+        let mut guarded = Guarded::<M>::default();
+        guarded.model.restore(loaded.docs)?;
+        for mark in loaded.marks {
+            let key = (mark.domain, mark.root, mark.edition);
+            let at = mark.at.map(|(seconds, nanos)| Timestamp { seconds, nanos });
+            guarded.seen.insert(
+                key,
+                Seen {
+                    next: mark.next,
+                    at,
+                },
+            );
+        }
+        Ok(Held {
+            inner: Arc::new(Inner {
+                guarded: Mutex::new(guarded),
+                fill,
+                store: Some(store),
+                following: Mutex::new(Following::default()),
+                revised: Mutex::new(Following::default()),
+            }),
+        })
+    }
+
+    /// Where a catch-up of this model resumes: its projection's marks. None
+    /// for a model held in memory, which a catch-up folds from 0.
+    pub fn positions(&self) -> Option<Arc<dyn angzarr_embedded::angzarr_bus::Positions>> {
+        let store = self.inner.store.as_ref()?;
+        Some(Arc::new(StoredPositions::new(Arc::clone(store))))
+    }
+
+    /// The model's own database, where it keeps one: what a turn prep queries.
+    pub fn projection(&self) -> Option<&Arc<dyn Projection>> {
+        self.inner.store.as_ref()
+    }
+
+    /// Why the model's last commit to its projection failed; none when it
+    /// succeeded or the model keeps no projection.
+    pub fn unpersisted(&self) -> Option<String> {
+        self.guarded().unpersisted.clone()
     }
 
     /// The model's state, locked: every taking of the lock, a read model's
@@ -583,7 +708,11 @@ impl<M: Model> ProjectorHandler for Held<M> {
             .off_worker(move |held| {
                 let mut guarded = held.guarded();
                 let revision = guarded.model.revision();
-                (guarded.folds, revision, guarded.admit(&owed))
+                (
+                    guarded.folds,
+                    revision,
+                    guarded.admit(&owed, held.inner.store.as_deref()),
+                )
             })
             .await;
         let admitted = admitted.map_err(|e| bug(&e))?;
@@ -596,9 +725,11 @@ impl<M: Model> ProjectorHandler for Held<M> {
                 Ok(mut pages) => {
                     pages.extend(book.pages.iter().cloned());
                     let whole = EventBook { pages, ..book };
-                    self.off_worker(move |held| held.guarded().admit(&whole))
-                        .await
-                        .map_err(|e| bug(&e))?;
+                    self.off_worker(move |held| {
+                        held.guarded().admit(&whole, held.inner.store.as_deref())
+                    })
+                    .await
+                    .map_err(|e| bug(&e))?;
                 }
                 Err(error) => {
                     let behind = key(&cover);

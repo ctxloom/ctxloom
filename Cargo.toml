@@ -119,6 +119,8 @@ scheduler-due = { path = "crates/core/read-model/scheduler-due" }
 pending-launches = { path = "crates/core/read-model/pending-launches" }
 pending-messages = { path = "crates/core/read-model/pending-messages" }
 held-projection = { path = "crates/core/read-model/held-projection" }
+projection-ports = { path = "crates/core/ports/projection-ports" }
+projection-sqlite = { path = "crates/adapters/driven/projection-sqlite" }
 daemon-board = { path = "crates/core/read-model/daemon-board" }
 station-proto = { path = "crates/core/wire/station-proto" }
 trust-proto = { path = "crates/core/wire/trust-proto" }
@@ -296,6 +298,12 @@ clap_complete = "4.5"
 mutants = "0.0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# A projector's own SQLite database (projector-databases design): the versions angzarr's store
+# uses (angzarr-store-sqlite), so the lock holds one copy of each. Statements are built with
+# sea-query and bound through sqlx; only projection-sqlite links them.
+sea-query = "0.32"
+sea-query-binder = { version = "0.7", features = ["sqlx-sqlite"] }
+sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio", "migrate", "macros"] }
 # The editor command is split as a shell splits it (owner ruling, 2026-12-04).
 shell-words = "1.1.1"
 # The TUI wrap (owner ruling, 2026-12-04).

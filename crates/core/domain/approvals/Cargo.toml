@@ -31,6 +31,6 @@ test-support = []
 workspace = true
 
 [package.metadata.cargo-machete]
-# The generated domain layer (include!d from OUT_DIR) names ::approvals_proto::v1,
+# The generated domain layer (include!d from OUT_DIR) names ::approvals_proto::names::v1,
 # build.rs's extern path; machete does not read generated code.
 ignored = ["approvals-proto"]

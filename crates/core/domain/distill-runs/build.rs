@@ -3,8 +3,8 @@
 //! registration, generated into `OUT_DIR` from the protos (it declares no refusal). Generated
 //! code is never committed.
 
-const PROTOS: &[&str] = &["ctxloom/runs/v1/distill_runs.proto"];
-const WIRE: &[(&str, &str)] = &[("ctxloom.runs.v1", "::runs_proto::v1")];
+const PROTOS: &[&str] = &["ctxloom/runs/distill/v1/distill_runs.proto"];
+const WIRE: &[(&str, &str)] = &[("ctxloom.runs.distill.v1", "::runs_proto::distill::v1")];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Every proto of the tree, not only the ones named below: a message a

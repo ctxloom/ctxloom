@@ -21,8 +21,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         out.join("refusals.rs"),
         refusal_status::refusals(
             &set,
-            &["ctxloom.trust.v1"],
-            "crate::v1",
+            &[("ctxloom.trust.v1", "crate::v1")],
             "::prost::Name",
             true,
         )?,

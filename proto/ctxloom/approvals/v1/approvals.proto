@@ -1,8 +1,9 @@
 syntax = "proto3";
 
-// APPROVALS: the option types of a permission ask, and the claim of an ask's
-// name. The ask itself is held by its RUN (`runs.proto`: `RecordRunAsked`,
-// `AnswerRunAsk`, `RunAsked`, ...), keyed by the engine's request id; it is
+// APPROVALS: the option and status types of a permission ask. (The claim of an
+// ask's name is `ctxloom.approvals.names.v1`.) The ask itself is held by its
+// RUN (`runs.proto`: `RecordRunAsked`, `AnswerRunAsk`, `RunAsked`, ...), keyed
+// by the engine's request id; it is
 // routed to the HUMAN (S25: no agent answers), answered once, withdrawn when
 // its engine cancels it or its run ends, or denied when its time runs out
 // (S26). Where the ask is heard depends on the engine:
@@ -20,9 +21,6 @@ syntax = "proto3";
 // Asks are listed under the session tree's ROOT and answered from the user's
 // CLI by their name, `projects/{project}/approvals/{ask}`.
 package ctxloom.approvals.v1;
-
-import "ctxloom/options/v1/options.proto";
-import "io/angzarr/v1/options.proto";
 
 // What an option does, in engine-neutral words. claude's four are
 // ALLOW_ONCE, ALLOW_SESSION, ALLOW_ALWAYS and REJECT_ONCE. ACP's are its own
@@ -61,55 +59,3 @@ enum ApprovalStatus {
   APPROVAL_STATUS_EXPIRED = 3;
   APPROVAL_STATUS_WITHDRAWN = 4;
 }
-
-// region names
-
-// An ask's NAME, claimed per project (Q7): one stream per name in the
-// `approval-names` domain, rooted on UUIDv5(the project's namespace, the
-// name), so a name is unique among asks because a stream is (as a session's
-// harp is in `session-names`). No look at session harps: an ask's name
-// begins `ask-`, which no session's may.
-message ApprovalNameState {
-  option (io.angzarr.v1.component) = {
-    component_name: "approval-name"
-    aggregate: {aggregate: "approval-names"}
-  };
-
-  string project_id = 1;
-  string ask_id = 2;
-  // The root of the ask's stream that holds the name (its UUID's text);
-  // empty while free.
-  string approval = 3;
-}
-
-// Take the name for an ask. Claiming it again for the same ask records
-// nothing (a retry); for another ask it is refused.
-message ClaimApprovalName {
-  option (io.angzarr.v1.command) = {
-    component: "ctxloom.approvals.v1.ApprovalNameState"
-    emits: ["ctxloom.approvals.v1.ApprovalNameClaimed"]
-    refuses: "ctxloom.approvals.v1.ApprovalNameTaken"
-  };
-
-  string project_id = 1;
-  string ask_id = 2;
-  string approval = 3;
-}
-
-message ApprovalNameClaimed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.approvals.v1.ApprovalNameState"};
-
-  string project_id = 1;
-  string ask_id = 2;
-  string approval = 3;
-}
-
-// Another ask holds the name (`approvals-name-taken`): the daemon mints
-// another.
-message ApprovalNameTaken {
-  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_ALREADY_EXISTS;
-
-  string ask_id = 1;
-}
-
-// endregion

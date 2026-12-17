@@ -14,7 +14,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &[
             "ctxloom/runs/v1/runs.proto",
             "ctxloom/runs/v1/capture.proto",
-            "ctxloom/runs/v1/distill_runs.proto",
+            "ctxloom/runs/distill/v1/distill_runs.proto",
         ],
         &angzarr_build::Includes::vendored(&["../../../../proto"], "../../../../proto/third_party"),
     )?;
@@ -25,8 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         out.join("refusals.rs"),
         refusal_status::refusals(
             &set,
-            &["ctxloom.runs.v1"],
-            "crate::v1",
+            &[("ctxloom.runs.v1", "crate::v1")],
             "::prost::Name",
             true,
         )?,

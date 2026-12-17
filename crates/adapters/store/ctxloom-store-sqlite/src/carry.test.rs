@@ -36,7 +36,8 @@ fn home() -> PathBuf {
     PathBuf::from(at(HOME))
 }
 
-/// A rewrite that renames the events that left the sessions package, and nothing else.
+/// A rewrite that renames the events that left the sessions package (and the claims that left
+/// their domains' packages for packages of their own), and nothing else.
 fn moves() -> Rewrite {
     fn moved(value: &Value) -> Value {
         match value {
@@ -47,8 +48,12 @@ fn moves() -> Rewrite {
                         let carried = match (key.as_str(), value) {
                             ("@type", Value::String(url)) => Value::String(
                                 url.replace(
-                                    "ctxloom.sessions.v1.ProjectName",
-                                    "ctxloom.projects.v1.ProjectName",
+                                    "ctxloom.sessions.v1.ProjectNameClaimed",
+                                    "ctxloom.projects.names.v1.ProjectNameClaimed",
+                                )
+                                .replace(
+                                    "ctxloom.sessions.v1.Claimed",
+                                    "ctxloom.sessions.names.v1.Claimed",
                                 )
                                 .replace(
                                     "ctxloom.sessions.v1.ProjectNamed",

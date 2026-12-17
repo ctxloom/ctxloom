@@ -3,15 +3,15 @@ syntax = "proto3";
 // A project's harp (owner S54, accepted): a session's resource name is
 // `projects/{project-harp}/sessions/{session-harp}` (S42), so each project
 // has a harp of its own, minted ONCE and never changed, as a session's is.
-// Two aggregates in the one store (T14):
+// Two aggregates in the one store (T14), each in a package of its own:
 //
-// - `projects`: one stream per project, its root the UUIDv5 of its resource
-//   name `projects/{harp}` (ruling K4: the project's id IS its harp, held in
-//   the committed `.ctxloom/project` marker), holding the harp it was named
-//   with;
-// - `project-names`: one claim stream per harp text, its root UUIDv5 of the
-//   harp in the user's project-names namespace, so a project harp is unique
-//   for the user because a stream is.
+// - `projects` (this package): one stream per project, its root the UUIDv5 of
+//   its resource name `projects/{harp}` (ruling K4: the project's id IS its
+//   harp, held in the committed `.ctxloom/project` marker), holding the harp
+//   it was named with;
+// - `project-names` (`ctxloom.projects.names.v1`): one claim stream per harp
+//   text, its root UUIDv5 of the harp in the user's project-names namespace,
+//   so a project harp is unique for the user because a stream is.
 //
 // A project is named by claiming a harp for it first (`ClaimProjectName`),
 // then `NameProject`; a project already named records nothing, whatever
@@ -175,37 +175,6 @@ message ProjectIdentityAdopted {
   string root_commit = 3;
 }
 
-message ProjectNameState {
-  option (io.angzarr.v1.component) = {
-    component_name: "project-name"
-    aggregate: {aggregate: "project-names"}
-  };
-
-  string harp = 1;
-  // The project that holds the harp; empty while it is free.
-  string project_id = 2;
-}
-
-// Take the harp for `project_id`. Refused `sessions-project-name-taken`
-// while another project holds it; the holder asking again records nothing.
-message ClaimProjectName {
-  option (io.angzarr.v1.command) = {
-    component: "ctxloom.projects.v1.ProjectNameState"
-    emits: ["ctxloom.projects.v1.ProjectNameClaimed"]
-    refuses: "ctxloom.projects.v1.ProjectNameTaken"
-  };
-
-  string harp = 1;
-  string project_id = 2;
-}
-
-message ProjectNameClaimed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectNameState"};
-
-  string harp = 1;
-  string project_id = 2;
-}
-
 // region refusals
 
 // A project named with a harp that is no harp.
@@ -214,13 +183,6 @@ message ProjectHarpInvalid {
 
   string harp = 1;
   string reason = 2;
-}
-
-// A claim on a project harp another project holds.
-message ProjectNameTaken {
-  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_ALREADY_EXISTS;
-
-  string harp = 1;
 }
 
 // A registration of a project that has no harp yet.

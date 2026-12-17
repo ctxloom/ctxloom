@@ -9,8 +9,8 @@
 #[path = "../../wire/daemon-proto/refusal_status_build.rs"]
 mod refusal_status;
 
-const PROTOS: &[&str] = &["ctxloom/approvals/v1/approvals.proto"];
-const WIRE: &[(&str, &str)] = &[("ctxloom.approvals.v1", "::approvals_proto::v1")];
+const PROTOS: &[&str] = &["ctxloom/approvals/names/v1/names.proto"];
+const WIRE: &[(&str, &str)] = &[("ctxloom.approvals.names.v1", "::approvals_proto::names::v1")];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Every proto of the tree, not only the ones named below: a message a
@@ -23,8 +23,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     angzarr_build::register(PROTOS, &includes, &[])?;
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR")?);
     let set = std::fs::read(out.join("angzarr.descriptors"))?;
-    let refusals =
-        refusal_status::refusals(&set, &["ctxloom.approvals.v1"], "crate::domain", "", false)?;
+    let refusals = refusal_status::refusals(
+        &set,
+        &[("ctxloom.approvals.names.v1", "crate::domain")],
+        "",
+        false,
+    )?;
     std::fs::write(out.join("refusals.rs"), refusals)?;
     Ok(())
 }

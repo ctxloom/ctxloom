@@ -13,7 +13,7 @@ const PROTOS: &[&str] = &[
     "ctxloom/type/v1/type.proto",
     "ctxloom/approvals/v1/approvals.proto",
     "ctxloom/sessions/v1/sessions.proto",
-    "ctxloom/sessions/v1/names.proto",
+    "ctxloom/sessions/names/v1/names.proto",
     "ctxloom/sessions/v1/removal.proto",
     "ctxloom/sessions/v1/capture.proto",
     "ctxloom/sessions/v1/outbox.proto",
@@ -27,6 +27,7 @@ const PROTOS: &[&str] = &[
 ];
 const DOMAIN: &[(&str, &str)] = &[
     ("ctxloom.sessions.v1", "::sessions::domain"),
+    ("ctxloom.sessions.names.v1", "::sessions::name_claims"),
     ("ctxloom.runs.v1", "::runs::domain"),
     ("ctxloom.library.v1", "::library_tree::domain"),
     ("ctxloom.tree_viewers.v1", "::tree_viewers::domain"),

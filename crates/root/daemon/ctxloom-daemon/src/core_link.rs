@@ -136,16 +136,16 @@ fn sessions_title_retry(registry: &mut Registry) {
 pub type Told = Arc<dyn Fn(&str, &str, &str) + Send + Sync>;
 
 /// The application's report callback over `told`: each receiver's failure on an event is told,
-/// as the stream it failed on, its sequence, and the failure's code.
+/// as the stream it failed on, its sequence, and the failure's code; so is a subscription that
+/// has not started (its start, and why), and a serve that ended on a failure (the subscriptions
+/// it served, and why), so no failure of the bus's own is silent.
 fn reported_to(
     told: Told,
 ) -> impl Fn(&angzarr_embedded_host::bus::Report<'_>) + Send + Sync + 'static {
     use angzarr_embedded::coded_diagnostic::Diagnostic as _;
-    move |report| {
-        if let angzarr_embedded_host::bus::Report::Served(
-            angzarr_embedded::angzarr_bus::Report::Failed(failed),
-        ) = report
-        {
+    use angzarr_embedded_host::bus::Report;
+    move |report| match report {
+        Report::Served(angzarr_embedded::angzarr_bus::Report::Failed(failed)) => {
             let at = failed
                 .sequence
                 .map_or(failed.stream.aggregate.clone(), |sequence| {
@@ -153,6 +153,20 @@ fn reported_to(
                 });
             told(&failed.subscription, &at, failed.cause.code());
         }
+        Report::Served(angzarr_embedded::angzarr_bus::Report::Unstarted(unstarted)) => {
+            let subscription = match unstarted {
+                angzarr_embedded::angzarr_bus::Unstarted::MarksUnread { subscription, .. }
+                | angzarr_embedded::angzarr_bus::Unstarted::CursorOverflowed { subscription } => {
+                    subscription
+                }
+            };
+            told(subscription, "its start", unstarted.code());
+        }
+        Report::ServeFailed {
+            subscriptions,
+            failure,
+        } => told(&subscriptions.join(", "), "its serve", failure.code()),
+        Report::Served(_) => {}
     }
 }
 

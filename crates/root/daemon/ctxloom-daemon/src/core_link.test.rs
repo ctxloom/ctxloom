@@ -836,7 +836,7 @@ async fn an_observation_through_the_edge_is_answered_by_the_library_checkout() {
         )
         .await
         .unwrap();
-    let state = library_domain_proto::v1::LibraryState::decode(
+    let state = library_domain_proto::state::v1::LibraryState::decode(
         synced.projections[0]
             .projection
             .as_ref()

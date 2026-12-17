@@ -11,6 +11,14 @@ mod domain {
         "/ctxloom.runs.distill.v1.domain.rs"
     ));
 }
+/// The aggregate's state, in the package of its own (`ctxloom.runs.distill.state.v1`): its layer.
+#[allow(dead_code, clippy::too_many_lines, clippy::large_enum_variant)]
+pub mod state_layer {
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/ctxloom.runs.distill.state.v1.domain.rs"
+    ));
+}
 include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
 /// The generated registration reads each component's first implementation at
 /// `crate::default_<component>::Default<Component>`.

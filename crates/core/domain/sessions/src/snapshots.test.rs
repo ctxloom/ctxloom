@@ -97,7 +97,7 @@ fn a_command_on_a_long_stream_loads_from_its_snapshot_not_from_its_first_event()
     );
 }
 
-fn restored(anchor: crate::domain::SessionState) -> crate::SessionState {
+fn restored(anchor: crate::state_layer::SessionState) -> crate::SessionState {
     let mut aggregate = SessionAggregate::default();
     aggregate.restore(anchor).unwrap();
     aggregate.state().clone()

@@ -165,7 +165,7 @@ fn test_the_open_removal_round_trips_through_the_wire() {
         }),
         ..SessionState::default()
     };
-    let wire = sessions_proto::v1::SessionState::from(session.clone());
+    let wire = sessions_proto::state::v1::SessionState::from(session.clone());
     assert_eq!(wire.removal.as_ref().map(|open| open.done), Some(1));
     assert_eq!(SessionState::try_from(wire).unwrap(), session);
 }

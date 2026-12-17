@@ -35,13 +35,13 @@ impl crate::domain::DistillRun for DistillRunAggregate {
     }
 
     /// Snapshots the folded flag as its anchor, which holds all of it.
-    fn snapshot(&self) -> Option<crate::domain::DistillRunState> {
-        Some(crate::domain::DistillRunState {
+    fn snapshot(&self) -> Option<crate::state_layer::DistillRunState> {
+        Some(crate::state_layer::DistillRunState {
             handed: self.handed,
         })
     }
 
-    fn restore(&mut self, anchor: crate::domain::DistillRunState) -> Result<(), Report> {
+    fn restore(&mut self, anchor: crate::state_layer::DistillRunState) -> Result<(), Report> {
         self.handed = anchor.handed;
         Ok(())
     }

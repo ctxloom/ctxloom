@@ -14,6 +14,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &[
             "ctxloom/approvals/v1/approvals.proto",
             "ctxloom/approvals/names/v1/names.proto",
+            "ctxloom/approvals/names/state/v1/state.proto",
         ],
         &angzarr_build::Includes::vendored(&["../../../../proto"], "../../../../proto/third_party"),
     )?;

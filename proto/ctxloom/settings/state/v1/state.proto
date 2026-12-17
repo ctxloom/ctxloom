@@ -1,0 +1,20 @@
+syntax = "proto3";
+
+// The state of the user-settings aggregate, folded from its events and snapshotted as this message;
+// its package is versioned apart from the inputs (ctxloom.settings.v1) so a change of the fold
+// cycles this package alone.
+package ctxloom.settings.state.v1;
+
+import "ctxloom/settings/v1/settings.proto";
+
+message UserSettingsState {
+  // The file kind to its latest recorded content id. No snapshot ever held
+  // it, and the state offered as one is `files`, so it is left empty.
+  map<string, string> content_ids = 1;
+  // Each settings file as the stream last observed it, one per kind, in kind
+  // order.
+  repeated ctxloom.settings.v1.ObservedFileState files = 2;
+  // The predefined home write entries the user disabled, by name, sorted.
+  // Additive.
+  repeated string home_writes_disabled = 3;
+}

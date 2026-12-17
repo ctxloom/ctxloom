@@ -1,14 +1,13 @@
 //! The wire messages carry the names the kernel routes by: a stored event's
 //! type URL must never change.
 
-use super::v1;
+use super::{state, v1};
 use prost::Name;
 
 /// Every library domain message's type URL is in the `ctxloom.library.v1` package, since a stored event's type URL must never change.
 #[test]
 fn every_message_is_in_the_library_package() {
     for url in [
-        v1::LibraryState::type_url(),
         v1::RecordTreeObserved::type_url(),
         v1::RecordStepDone::type_url(),
         v1::RecordStepFailed::type_url(),
@@ -50,4 +49,11 @@ fn a_steps_arms_are_the_field_numbers_a_oneof_would_give_them() {
         ..v1::TreeObserved::default()
     };
     assert_eq!(observed.encode_to_vec()[0], (3 << 3) | 2);
+}
+
+/// The library's snapshot state is in a package of its own, versioned apart from its inputs.
+#[test]
+fn the_state_is_in_a_package_of_its_own() {
+    let url = state::v1::LibraryState::type_url();
+    assert!(url.starts_with("/ctxloom.library.state.v1."), "{url}");
 }

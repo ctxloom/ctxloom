@@ -13,180 +13,19 @@ package ctxloom.sessions.v1;
 
 import "google/protobuf/timestamp.proto";
 import "ctxloom/sessions/v1/daemon.proto";
-import "ctxloom/sessions/v1/outbox.proto";
-import "ctxloom/sessions/v1/removal.proto";
 import "ctxloom/type/v1/type.proto";
 import "ctxloom/options/v1/options.proto";
 import "io/angzarr/v1/options.proto";
 
-// The session, folded from its events. Derived values (its summary, its
-// state now) are computed when read, never stored: the summary is the first
-// prompt of its transcript, and the state is `Liveness`'s. Its title is the
-// one `session title` set (S55).
-message SessionState {
+// The anchor of the sessions aggregate: the message every command, fact and
+// event option of this package names. Its state, `ctxloom.sessions.state.v1.SessionState`,
+// is versioned in a package of its own, so a change of the fold cycles that
+// package alone.
+message Session {
   option (io.angzarr.v1.component) = {
     component_name: "session"
-    aggregate: {aggregate: "sessions" state: "ctxloom.sessions.v1.SessionState"}
+    aggregate: {aggregate: "sessions" state: "ctxloom.sessions.state.v1.SessionState"}
   };
-
-  // The harp: the session's own name, minted once and never changed.
-  string harp = 1;
-  string project_id = 2;
-  // The project directory that launched it (Go's project_dir).
-  string project_dir = 3;
-  // Where its readable outputs go, recorded absolute at the mint.
-  string output_dir = 4;
-  string engine = 5;
-  Origin origin = 6;
-  // The engine's own session key and transcript for the current binding;
-  // empty until bound.
-  string native_id = 7;
-  string transcript_path = 8;
-  string engine_version = 9;
-  // Every binding this session has displaced, oldest first.
-  repeated Rotation rotations = 10;
-  bool kept = 11;
-  google.protobuf.Timestamp started_at = 12;
-  // When its last run ended (Go's ended_at); absent until recorded.
-  optional google.protobuf.Timestamp ended_at = 13;
-  // 14 was `purged_at` (owner ruling 102: a session is destroyed whole, and
-  // Go's purge mark is not imported).
-  reserved 14;
-  reserved "purged_at";
-  // 15 was `forgotten`: `session remove` destroys a session now (owner
-  // ruling 98), nothing forgets one.
-  reserved 15;
-  reserved "forgotten";
-  // The lineage the mint records (owner ruling 2026-11-04, S5 review Q2 (b)).
-  uint32 depth = 16;
-  // The run lifeline (plan 3.1), as the fold holds it.
-  uint32 incarnation = 17;
-  optional uint32 open_incarnation = 18;
-  // 19 was `relaunches` and 21 the `inbox` (owner ruling 101: the session has
-  // no inbox, and nothing owes a relaunch without mail).
-  // 20 was `stopped`, the stop latch (owner 2026-11-15: removed; a close is
-  // the one "no more work").
-  reserved 19, 20, 21;
-  reserved "relaunches", "stopped", "inbox";
-  // The daemon's model (D28): the owner a child was minted for (absent: no
-  // owner, a top-level session), whether it is closed and why, and the
-  // children this session holds as an owner (launched, not yet ended,
-  // failed or forgotten).
-  optional ctxloom.type.v1.SessionRef owner = 22;
-  bool closed = 23;
-  string closed_cause = 24;
-  // Who asked for the close (`SessionClosed.requester`); absent: the user, or
-  // not closed.
-  optional ctxloom.type.v1.SessionRef closed_by = 44;
-  repeated Child children = 25;
-  // The free-text title `session title` sets (S55); empty when none is.
-  string title = 26;
-  // The workspace axis it was minted on (`SessionMinted.workspace`): `none`
-  // or `worktree`.
-  string workspace = 27;
-  // The terminal wake's outstanding nonce; empty when none is.
-  string wake_outstanding = 28;
-  // The nonce of the last wake, when it was disarmed unanswered and no
-  // wake was issued or redeemed after it; empty otherwise.
-  string wake_unanswered = 29;
-  // Written by an older build only: the ids of the messages sent and not yet
-  // delivered, in the order sent. This build never writes it and its state
-  // holds no such list; `sessions::upcast::snapshot` reads it from a stored
-  // snapshot and seeds `unhanded` and `sent_messages` from it. Snapshots are
-  // decoded before any upcaster sees their bytes, so the field cannot be
-  // `reserved` while such a snapshot may still be restored.
-  repeated string pending_messages = 30;
-  // Step 10e Stage 2a: the restart the session owes (`RestartOwed`), until
-  // the next incarnation is owed (which closes it); absent when none is.
-  // Additive.
-  optional RestartOwed restart_owed = 31;
-  // What the session's context holds is the run's loadout, given to the
-  // session as evidence on `RecordContentChanged`; the session folds none.
-  reserved 32;
-  reserved "context";
-  // P5: the watchers with a watch of the session open (`WatchOpened` adds,
-  // `WatchClosed` removes), in the order opened. The session is wakeable
-  // while one is. Additive.
-  repeated string watchers = 33;
-  // A title was ever recorded or given (a mint's, a rename's, a suggestion's),
-  // a clear included: a suggestion never overwrites it, so an earlier rename
-  // wins and a user's clear is final.
-  bool titled = 34;
-  // The held title was suggested (`SuggestTitle`), not set by a person: a
-  // rename after it overwrites it.
-  bool title_generated = 35;
-  // The id of a retitle requested and not yet answered or overtaken by a
-  // title being set; empty when none is. While one is, a suggestion replaces
-  // even a title already held.
-  string retitle = 36;
-  // The retitle id (empty: the automatic title) whose titler could not be
-  // hosted or answered, with why; absent when none failed. The session is not
-  // owed a title for that id again. A title set clears it.
-  optional string title_failed_for = 37;
-  string title_failure = 38;
-  // The titler failures recorded for `title_failed_for`: the next attempt is
-  // this plus one. A failure for another retitle id starts the count again.
-  uint32 title_failures = 39;
-  // When the last of them was recorded (the failure event's own time);
-  // absent until one was. Optional so the state offered as a snapshot can
-  // hold a session no titler has failed for.
-  optional google.protobuf.Timestamp title_failed_at = 40;
-  // What the last of them said a retry needs, and the names it depended on;
-  // absent until one was, for the reason `title_failed_at` is.
-  optional TitleFailureKind title_failure_kind = 41;
-  string title_failure_inputs = 42;
-  // The runtime axis it was minted on (`SessionMinted.runtime`); empty: none
-  // was recorded. Every incarnation owed records it.
-  string runtime = 43;
-  // When each re-host of the session was recorded (`IncarnationOwed` with
-  // reason `rehost` or `fresh`), oldest first: what the re-host budget counts.
-  repeated google.protobuf.Timestamp rehosted_at = 45;
-  // When the last incarnation ended (the loss a re-host answers); absent
-  // until one has. The budget's hour ends here.
-  optional google.protobuf.Timestamp incarnation_lost_at = 46;
-  // Where its outbox stands, folded from `OutboxDraining` and `OutboxFlushed`;
-  // absent until either is recorded. Additive.
-  optional OutboxState outbox = 47;
-  // The ids of its still-pending messages a wake was issued for, in the order
-  // woken, folded from `WakeIssued.woken` and dropped when delivered: what a
-  // restarted poster starts from. Additive.
-  repeated string woken = 48;
-  // The session has its own `AgentLaunched`: the daemon hosts it from that
-  // record, owned or not. Folded from `AgentLaunched`. Additive.
-  bool driven = 49;
-  // What its launch granted it (`AgentLaunch.grant`); absent: the defaults of
-  // its kind. Additive.
-  optional Grant grant = 50;
-  // Was `uint32 context_epoch = 51`: the context epoch counts the run's
-  // clears and compactions, so it is the read side's now.
-  reserved 51;
-  reserved "context_epoch";
-  // The ids of every message the session has recorded, in the order sent,
-  // kept after delivery: a `SendMessage` naming one records nothing, so a
-  // message id sent twice is one message. Additive.
-  repeated string sent_messages = 52;
-  // The launch recorded on its own stream before its mint (`AgentLaunched`),
-  // which `MintChild` mints from; absent: none was recorded.
-  optional AgentLaunch launch = 53;
-  // The owner's admission of this child, recorded on its own stream
-  // (`ChildAdmissionRecorded`), which `MintChild` mints with; absent: none.
-  optional ChildAdmissionRecorded admission = 54;
-  // The removal intended and not yet done (`removal.proto`); none when none
-  // is. Additive.
-  optional OpenRemoval removal = 55;
-  // The messages not yet handed to a run, in the order they became so: sent
-  // with no run to take them (none open, or a restart owed), given back by an
-  // ended run (`MessagesRequeued`), or refused by the run they were queued on
-  // (`TurnRefused`). Handed with `PendingHanded` once a run can take them.
-  repeated UnhandedMessage unhanded = 56;
-  // The clears asked of the session's engine and not yet handed
-  // (`ClearRequested` without its `ClearHanded`), in the order asked: a
-  // message sent while one is owed waits behind it, in `unhanded`.
-  repeated string clears_owed = 57;
-  // The turns of other sessions that sent this one a message, as the sender's
-  // stamp named them (`MessageSent.sender_turn`): what a notice of such a turn
-  // is checked against. A message with no stamp adds none. Additive.
-  repeated ChildTurn heard_in = 58;
 }
 
 
@@ -233,7 +72,7 @@ message Rotation {
 // name's claim is taken first, by the application (plan 3.1).
 message MintSession {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.sessions.v1.SessionState"
+    component: "ctxloom.sessions.v1.Session"
     // Owner ruling 2026-11-04 (S5 review Q1 (b)): a mint also records the
     // session's first owed incarnation.
     emits: ["ctxloom.sessions.v1.SessionMinted", "ctxloom.sessions.v1.IncarnationOwed"]
@@ -279,7 +118,7 @@ message MintSession {
 // no transcript never displaces the binding; nothing at all records nothing.
 message BindEngineSession {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.sessions.v1.SessionState"
+    component: "ctxloom.sessions.v1.Session"
     emits: ["ctxloom.sessions.v1.EngineSessionBound"]
   };
 
@@ -292,7 +131,7 @@ message BindEngineSession {
 // Records nothing when it changes nothing.
 message SetKept {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.sessions.v1.SessionState"
+    component: "ctxloom.sessions.v1.Session"
     emits: ["ctxloom.sessions.v1.KeptChanged"]
     refuses: "ctxloom.sessions.v1.NoSession"
   };
@@ -305,7 +144,7 @@ message SetKept {
 // change (S42), so nothing moves.
 message SetSessionTitle {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.sessions.v1.SessionState"
+    component: "ctxloom.sessions.v1.Session"
     emits: ["ctxloom.sessions.v1.TitleSet"]
     refuses: "ctxloom.sessions.v1.NoSession"
     refuses: "ctxloom.sessions.v1.NotOwner"
@@ -324,7 +163,7 @@ message SetSessionTitle {
 // overwrites it. Keyed `generated-title:<run>`, so a resend is a DUPLICATE.
 message SuggestTitle {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.sessions.v1.SessionState"
+    component: "ctxloom.sessions.v1.Session"
     emits: ["ctxloom.sessions.v1.TitleSet"]
     refuses: "ctxloom.sessions.v1.NoSession"
   };
@@ -342,7 +181,7 @@ message SuggestTitle {
 // so a later rename wins. Keyed `retitle:<session>:<id>`.
 message RequestRetitle {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.sessions.v1.SessionState"
+    component: "ctxloom.sessions.v1.Session"
     emits: ["ctxloom.sessions.v1.RetitleRequested"]
     refuses: "ctxloom.sessions.v1.NoSession"
     refuses: "ctxloom.sessions.v1.NotOwner"
@@ -362,7 +201,7 @@ message RequestRetitle {
 // session refuses an `attempt` other than its failures so far plus one.
 message RecordTitleFailed {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.sessions.v1.SessionState"
+    component: "ctxloom.sessions.v1.Session"
     emits: ["ctxloom.sessions.v1.TitleFailed"]
   };
 
@@ -381,7 +220,7 @@ message RecordTitleFailed {
 // skipped; the lineage stays ordered by rotation instant.
 message AdoptRotations {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.sessions.v1.SessionState"
+    component: "ctxloom.sessions.v1.Session"
     emits: ["ctxloom.sessions.v1.SessionAdopted"]
     refuses: "ctxloom.sessions.v1.NoSession"
   };
@@ -395,7 +234,7 @@ message AdoptRotations {
 // remains for the importer only.
 message RecordEnd {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.sessions.v1.SessionState"
+    component: "ctxloom.sessions.v1.Session"
     emits: ["ctxloom.sessions.v1.EndRecorded"]
     refuses: "ctxloom.sessions.v1.NoSession"
   };
@@ -412,7 +251,7 @@ message RecordEnd {
 // instant is its page's `EventMeta.recorded_at`, which apply is handed.
 
 message SessionMinted {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -448,7 +287,7 @@ message SessionMinted {
 // a command's handler records one event type (the markup has no either-or
 // shape).
 message EngineSessionBound {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -463,7 +302,7 @@ message EngineSessionBound {
 }
 
 message KeptChanged {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -474,7 +313,7 @@ message KeptChanged {
 }
 
 message TitleSet {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -488,7 +327,7 @@ message TitleSet {
 }
 
 message RetitleRequested {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -499,7 +338,7 @@ message RetitleRequested {
 }
 
 message TitleFailed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.ArmsTitleRetryPolicy"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
@@ -518,7 +357,7 @@ message TitleFailed {
 // re-checking it against its own failures, is owed its next attempt: a record
 // that wakes the daemon's round, folding nothing.
 message TitleRetryDue {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -536,7 +375,7 @@ message TitleRetryDue {
 // was armed, so a stale or foreign alarm records nothing.
 message RecordTitleAlarmReached {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.sessions.v1.SessionState"
+    component: "ctxloom.sessions.v1.Session"
     emits: ["ctxloom.sessions.v1.TitleRetryDue"]
   };
 
@@ -545,7 +384,7 @@ message RecordTitleAlarmReached {
 }
 
 message SessionAdopted {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -557,7 +396,7 @@ message SessionAdopted {
 }
 
 message EndRecorded {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -584,7 +423,7 @@ message EndRecorded {
 // one, owner ruling 101).
 message RecordIncarnationEnded {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.sessions.v1.SessionState"
+    component: "ctxloom.sessions.v1.Session"
     emits: ["ctxloom.sessions.v1.IncarnationEnded", "ctxloom.sessions.v1.IncarnationOwed", "ctxloom.sessions.v1.MessagesRequeued", "ctxloom.sessions.v1.PendingHanded"]
   };
 
@@ -610,7 +449,7 @@ message RecordIncarnationEnded {
 // incarnation owed), never refused for its close.
 message ResumeSession {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.sessions.v1.SessionState"
+    component: "ctxloom.sessions.v1.Session"
     emits: ["ctxloom.sessions.v1.SessionReopened", "ctxloom.sessions.v1.IncarnationOwed", "ctxloom.sessions.v1.PendingHanded"]
     refuses: "ctxloom.sessions.v1.SessionUnknown"
     refuses: "ctxloom.sessions.v1.SessionIsDestroyed"
@@ -648,7 +487,7 @@ message ResumeSession {
 // never bound a native session (there is no conversation to resume).
 message RehostSession {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.sessions.v1.SessionState"
+    component: "ctxloom.sessions.v1.Session"
     emits: ["ctxloom.sessions.v1.IncarnationOwed", "ctxloom.sessions.v1.PendingHanded"]
     refuses: "ctxloom.sessions.v1.NoSession"
     refuses: "ctxloom.sessions.v1.SessionIsClosed"
@@ -696,7 +535,7 @@ enum RestartReason {
 // resume). Additive.
 message RequestRestart {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.sessions.v1.SessionState"
+    component: "ctxloom.sessions.v1.Session"
     emits: ["ctxloom.sessions.v1.RestartOwed"]
     refuses: "ctxloom.sessions.v1.NoSession"
     refuses: "ctxloom.sessions.v1.SessionIsClosed"
@@ -712,7 +551,7 @@ message RequestRestart {
 // A restart is owed for the session's open incarnation `incarnation`, until
 // the next incarnation is owed. Additive.
 message RestartOwed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -725,7 +564,7 @@ message RestartOwed {
 }
 
 message IncarnationOwed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -743,7 +582,7 @@ message IncarnationOwed {
 // the fresh incarnation that follows it: they stay among the messages the
 // session has taken, so a resend of one is still ignored.
 message MessagesRequeued {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -758,7 +597,7 @@ message MessagesRequeued {
 }
 
 message IncarnationEnded {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.OwnerNoticePolicy"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
@@ -796,7 +635,7 @@ message IncarnationEnded {
 // that run, so its incarnation, and nothing more), and a close says "no
 // more work".
 message StopOrdered {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};

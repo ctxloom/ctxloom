@@ -378,7 +378,7 @@ fn the_project_states_round_trip_through_the_wire() {
         root_commit: COMMIT.to_string(),
         ..ProjectState::default()
     };
-    let wire = projects_proto::v1::ProjectState::from(project.clone());
+    let wire = projects_proto::state::v1::ProjectState::from(project.clone());
     assert_eq!(wire.project_id, PROJECT);
     assert_eq!(wire.harp, HARP);
     assert_eq!(
@@ -394,7 +394,7 @@ fn the_project_states_round_trip_through_the_wire() {
         harp: HARP.to_string(),
         project_id: PROJECT.to_string(),
     };
-    let wire = projects_proto::names::v1::ProjectNameState::from(claim.clone());
+    let wire = projects_proto::names::state::v1::ProjectNameState::from(claim.clone());
     assert_eq!(
         (wire.harp.as_str(), wire.project_id.as_str()),
         (HARP, PROJECT)
@@ -490,7 +490,7 @@ fn a_project_state_written_before_the_move_existed_reads_as_not_moved() {
     old.extend_from_slice(PROJECT.as_bytes());
     old.extend_from_slice(&[0x12, HARP.len() as u8]);
     old.extend_from_slice(HARP.as_bytes());
-    let wire = projects_proto::v1::ProjectState::decode(old.as_slice()).unwrap();
+    let wire = projects_proto::state::v1::ProjectState::decode(old.as_slice()).unwrap();
     let state = crate::ProjectState::try_from(wire).unwrap();
     assert_eq!(
         (state.project_id.as_str(), state.harp.as_str()),

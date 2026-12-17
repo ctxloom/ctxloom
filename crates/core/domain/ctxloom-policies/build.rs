@@ -24,6 +24,11 @@ const PROTOS: &[&str] = &[
     "ctxloom/tree_viewers/v1/tree_viewers.proto",
     "io/angzarr/scheduler/v1/scheduler.proto",
     "ctxloom/policies/v1/policies.proto",
+    "ctxloom/sessions/state/v1/state.proto",
+    "ctxloom/sessions/names/state/v1/state.proto",
+    "ctxloom/runs/state/v1/state.proto",
+    "ctxloom/library/state/v1/state.proto",
+    "ctxloom/tree_viewers/state/v1/state.proto",
 ];
 const DOMAIN: &[(&str, &str)] = &[
     ("ctxloom.sessions.v1", "::sessions::domain"),
@@ -31,6 +36,17 @@ const DOMAIN: &[(&str, &str)] = &[
     ("ctxloom.runs.v1", "::runs::domain"),
     ("ctxloom.library.v1", "::library_tree::domain"),
     ("ctxloom.tree_viewers.v1", "::tree_viewers::domain"),
+    ("ctxloom.sessions.state.v1", "::sessions::state_layer"),
+    (
+        "ctxloom.sessions.names.state.v1",
+        "::sessions::name_claims_state_layer",
+    ),
+    ("ctxloom.runs.state.v1", "::runs::state_layer"),
+    ("ctxloom.library.state.v1", "::library_tree::state_layer"),
+    (
+        "ctxloom.tree_viewers.state.v1",
+        "::tree_viewers::state_layer",
+    ),
     ("io.angzarr.scheduler.v1", "::scheduler::domain"),
 ];
 

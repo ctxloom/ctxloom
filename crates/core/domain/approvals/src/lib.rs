@@ -17,6 +17,14 @@ mod domain {
         "/ctxloom.approvals.names.v1.domain.rs"
     ));
 }
+/// The aggregate's state, in the package of its own (`ctxloom.approvals.names.state.v1`): its layer.
+#[allow(dead_code, clippy::too_many_lines, clippy::large_enum_variant)]
+pub mod state_layer {
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/ctxloom.approvals.names.state.v1.domain.rs"
+    ));
+}
 include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
 /// The status a refusal message of a type URL declares: the wire crate's table, the one source.
 pub use approvals_proto::refusal_status_of;

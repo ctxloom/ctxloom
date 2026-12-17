@@ -5,6 +5,11 @@
 /// The generated package, nested as its proto package is.
 pub mod ctxloom {
     pub mod station {
+        pub mod state {
+            pub mod v1 {
+                include!(concat!(env!("OUT_DIR"), "/ctxloom.station.state.v1.rs"));
+            }
+        }
         pub mod v1 {
             include!(concat!(env!("OUT_DIR"), "/ctxloom.station.v1.rs"));
         }
@@ -12,6 +17,7 @@ pub mod ctxloom {
 }
 
 /// `ctxloom.station.v1`.
+pub use ctxloom::station::state;
 pub use ctxloom::station::v1;
 
 #[cfg(test)]

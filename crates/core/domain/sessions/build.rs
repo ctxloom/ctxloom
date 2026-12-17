@@ -20,17 +20,30 @@ const PROTOS: &[&str] = &[
     "ctxloom/sessions/v1/capture.proto",
     "ctxloom/sessions/v1/outbox.proto",
     "ctxloom/sessions/v1/daemon.proto",
+    "ctxloom/sessions/state/v1/state.proto",
+    "ctxloom/sessions/names/state/v1/state.proto",
 ];
 const WIRE: &[(&str, &str)] = &[
     ("ctxloom.sessions.v1", "::sessions_proto::v1"),
     ("ctxloom.sessions.names.v1", "::sessions_proto::names::v1"),
     ("ctxloom.type.v1", "::sessions_proto::ctxloom::r#type::v1"),
+    ("ctxloom.sessions.state.v1", "::sessions_proto::state::v1"),
+    (
+        "ctxloom.sessions.names.state.v1",
+        "::sessions_proto::names::state::v1",
+    ),
 ];
 /// The shared value types' domain layer is this crate's own copy (`shared`), which the
 /// package's messages name.
 const DOMAIN: &[(&str, &str)] = &[
+    ("ctxloom.sessions.v1", "crate::domain"),
     ("ctxloom.type.v1", "crate::shared"),
     ("ctxloom.sessions.names.v1", "crate::name_claims"),
+    ("ctxloom.sessions.state.v1", "crate::state_layer"),
+    (
+        "ctxloom.sessions.names.state.v1",
+        "crate::name_claims_state_layer",
+    ),
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

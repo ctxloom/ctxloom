@@ -518,7 +518,7 @@ fn the_projection_of_a_session_stream_is_its_state() {
         .unwrap()
         .projection
         .expect("a view");
-    let state = sessions_proto::v1::SessionState::decode(view.value.as_ref()).unwrap();
+    let state = sessions_proto::state::v1::SessionState::decode(view.value.as_ref()).unwrap();
     assert_eq!(state.harp, boards.board().session(ID).unwrap().harp);
 }
 

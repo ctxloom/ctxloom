@@ -213,11 +213,12 @@ impl crate::domain::Project for ProjectAggregate {
     /// Snapshots the folded state as its anchor, through the state's wire form:
     /// a state its anchor cannot hold (a required field not yet recorded) offers
     /// none, and the stream is replayed whole.
-    fn snapshot(&self) -> Option<crate::domain::ProjectState> {
-        <crate::domain::ProjectState as DomainMessage>::from_wire(self.project.clone().into()).ok()
+    fn snapshot(&self) -> Option<crate::state_layer::ProjectState> {
+        <crate::state_layer::ProjectState as DomainMessage>::from_wire(self.project.clone().into())
+            .ok()
     }
 
-    fn restore(&mut self, anchor: crate::domain::ProjectState) -> Result<(), Report> {
+    fn restore(&mut self, anchor: crate::state_layer::ProjectState) -> Result<(), Report> {
         self.project =
             ProjectState::try_from(anchor.to_wire()).map_err(|error| Report::of(&error))?;
         Ok(())
@@ -311,14 +312,17 @@ impl crate::project_names::ProjectName for ProjectNameAggregate {
     /// Snapshots the folded state as its anchor, through the state's wire form:
     /// a state its anchor cannot hold (a required field not yet recorded) offers
     /// none, and the stream is replayed whole.
-    fn snapshot(&self) -> Option<crate::project_names::ProjectNameState> {
-        <crate::project_names::ProjectNameState as DomainMessage>::from_wire(
+    fn snapshot(&self) -> Option<crate::project_names_state_layer::ProjectNameState> {
+        <crate::project_names_state_layer::ProjectNameState as DomainMessage>::from_wire(
             self.claim.clone().into(),
         )
         .ok()
     }
 
-    fn restore(&mut self, anchor: crate::project_names::ProjectNameState) -> Result<(), Report> {
+    fn restore(
+        &mut self,
+        anchor: crate::project_names_state_layer::ProjectNameState,
+    ) -> Result<(), Report> {
         self.claim =
             ProjectNameState::try_from(anchor.to_wire()).map_err(|error| Report::of(&error))?;
         Ok(())

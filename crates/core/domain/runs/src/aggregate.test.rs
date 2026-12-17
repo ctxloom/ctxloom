@@ -1106,7 +1106,7 @@ fn a_run_stream_from_before_credentials_folds_unchanged() {
     let state = run.state();
     assert!(state.runner_attached);
     assert_eq!((state.bootstrap_digest, state.attach_digest), (None, None));
-    let old_anchor = crate::domain::RunState {
+    let old_anchor = crate::state_layer::RunState {
         session: SESSION.to_string(),
         incarnation: 1,
         runner_attached: true,

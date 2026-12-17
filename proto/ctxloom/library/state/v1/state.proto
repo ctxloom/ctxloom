@@ -1,0 +1,46 @@
+syntax = "proto3";
+
+// The state of the library aggregate, folded from its events and snapshotted as this message;
+// its package is versioned apart from the inputs (ctxloom.library.v1) so a change of the fold
+// cycles this package alone.
+package ctxloom.library.state.v1;
+
+import "ctxloom/library/v1/library.proto";
+
+message LibraryState {
+  // `projects/{p}/checkouts/{c}/library` or `users/me/library`.
+  string name = 1;
+  // Absent until the first observation.
+  optional ctxloom.library.v1.TreeKind kind = 2;
+  // The commit last seen; empty for a repository with none yet.
+  string head = 3;
+  // The library's tree id at `head`; empty when none.
+  string tree = 4;
+  // What git saw differing from `head`, by path.
+  map<string, string> dirty = 5;
+  // The cause last recorded: a fact's external id, or (10b) a command's id.
+  // The next observation's key chains on it (L4).
+  string last_cause = 6;
+  // 10b (U3): the intents not yet completed, by request id.
+  map<string, ctxloom.library.v1.Intent> pending = 7;
+  // 10b (U8): trash slots, by request id.
+  map<string, ctxloom.library.v1.Trashed> trashed = 8;
+  // G4 superseded: per path, the last event that named it. Folded by
+  // `apply` from each event's page sequence; never sent in a fact.
+  map<string, ctxloom.library.v1.Resource> resources = 9;
+  // The sequence of the tree's last baseline: the sequence of every path no
+  // event has named since.
+  uint64 baseline_sequence = 10;
+  // Was `bool home_repository_made = 11` (G3, gone with the git-free
+  // ruling).
+  reserved 11;
+  reserved "home_repository_made";
+  // 10c (U10, L15; G4 superseded): each foreign file a foreign writer's
+  // `StepApplied` left, project-relative, at that event's sequence. A
+  // record only: never observed, so no client is given its sequence as an
+  // etag. Additive (protos.md §1.1 drafted it as 11, which 10b's
+  // `home_repository_made` took first).
+  map<string, ctxloom.library.v1.Resource> foreign = 12;
+  // Whether a baseline was ever recorded. Additive.
+  bool baselined = 13;
+}

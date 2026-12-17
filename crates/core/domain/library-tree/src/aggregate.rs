@@ -1080,11 +1080,11 @@ impl crate::domain::Library for LibraryAggregate {
 
     /// Snapshots the folded tree as its anchor, which holds every field of it
     /// ([`Library::anchor`] and [`Library::from_anchor`] are each other's inverse).
-    fn snapshot(&self) -> Option<crate::domain::LibraryState> {
+    fn snapshot(&self) -> Option<crate::state_layer::LibraryState> {
         Some(self.library.anchor())
     }
 
-    fn restore(&mut self, anchor: crate::domain::LibraryState) -> Result<(), Report> {
+    fn restore(&mut self, anchor: crate::state_layer::LibraryState) -> Result<(), Report> {
         self.library = Library::from_anchor(anchor);
         Ok(())
     }

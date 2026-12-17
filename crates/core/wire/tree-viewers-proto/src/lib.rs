@@ -4,6 +4,14 @@
 /// The generated package, nested as its proto package is.
 pub mod ctxloom {
     pub mod tree_viewers {
+        pub mod state {
+            pub mod v1 {
+                include!(concat!(
+                    env!("OUT_DIR"),
+                    "/ctxloom.tree_viewers.state.v1.rs"
+                ));
+            }
+        }
         pub mod v1 {
             include!(concat!(env!("OUT_DIR"), "/ctxloom.tree_viewers.v1.rs"));
         }
@@ -11,6 +19,7 @@ pub mod ctxloom {
 }
 
 /// `ctxloom.tree_viewers.v1`.
+pub use ctxloom::tree_viewers::state;
 pub use ctxloom::tree_viewers::v1;
 
 #[cfg(test)]

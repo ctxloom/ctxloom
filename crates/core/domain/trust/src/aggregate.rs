@@ -98,8 +98,8 @@ impl crate::domain::Trust for TrustAggregate {
 
     /// Snapshots the folded trust as its anchor, which holds every field of it
     /// (the actor is the user who acted last).
-    fn snapshot(&self) -> Option<crate::domain::TrustState> {
-        Some(crate::domain::TrustState {
+    fn snapshot(&self) -> Option<crate::state_layer::TrustState> {
+        Some(crate::state_layer::TrustState {
             name: self.trust.name.clone(),
             project_id: self.trust.project_id.clone(),
             trusted: self.trust.trusted,
@@ -109,7 +109,7 @@ impl crate::domain::Trust for TrustAggregate {
         })
     }
 
-    fn restore(&mut self, anchor: crate::domain::TrustState) -> Result<(), Report> {
+    fn restore(&mut self, anchor: crate::state_layer::TrustState) -> Result<(), Report> {
         self.trust = Trusted {
             name: anchor.name,
             project_id: anchor.project_id,

@@ -200,9 +200,9 @@ fn the_projection_is_the_trees_state_message() {
     .expect("a view");
     assert_eq!(
         view.type_url,
-        <library_domain_proto::v1::LibraryState as prost::Name>::type_url()
+        <library_domain_proto::state::v1::LibraryState as prost::Name>::type_url()
     );
-    let state = library_domain_proto::v1::LibraryState::decode(view.value.as_ref()).unwrap();
+    let state = library_domain_proto::state::v1::LibraryState::decode(view.value.as_ref()).unwrap();
     assert_eq!(state.name, TREE);
     assert_eq!(state.baseline_sequence, 0);
     assert_eq!(

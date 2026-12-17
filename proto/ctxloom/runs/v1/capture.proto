@@ -27,7 +27,7 @@ import "io/angzarr/v1/options.proto";
 // `hook:prompt:<session>:<prompt_id>`.
 message RecordPromptSubmitted {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.RunState"
+    component: "ctxloom.runs.v1.Run"
     emits: ["ctxloom.runs.v1.PromptSubmitted"]
   };
 
@@ -47,7 +47,7 @@ message RecordPromptSubmitted {
 // `hook:text:<session>:<message_id>:<index>`.
 message RecordAssistantText {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.RunState"
+    component: "ctxloom.runs.v1.Run"
     emits: ["ctxloom.runs.v1.AssistantTextShown"]
   };
 
@@ -82,7 +82,7 @@ enum ToolCallStatus {
 // external_id `hook:tool:<session>:<tool_use_id>`.
 message RecordToolCall {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.RunState"
+    component: "ctxloom.runs.v1.Run"
     emits: ["ctxloom.runs.v1.ToolCalled"]
   };
 
@@ -117,7 +117,7 @@ message RecordToolCall {
 // `hook:tool-start:<session>:<tool_use_id>`.
 message RecordToolStarted {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.RunState"
+    component: "ctxloom.runs.v1.Run"
     emits: ["ctxloom.runs.v1.ToolStarted"]
   };
 
@@ -136,7 +136,7 @@ message RecordToolStarted {
 // words are RecordAssistantText's.
 message RecordTurnEnded {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.RunState"
+    component: "ctxloom.runs.v1.Run"
     emits: ["ctxloom.runs.v1.TurnEnded"]
   };
 
@@ -163,7 +163,7 @@ enum CompactionPhase {
 // compactions of one turn apart.
 message RecordCompaction {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.RunState"
+    component: "ctxloom.runs.v1.Run"
     emits: ["ctxloom.runs.v1.Compacted"]
   };
 
@@ -189,7 +189,7 @@ message RecordCompaction {
 // `hook:gap:<the dropped fact's external_id>`.
 message RecordCaptureGap {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.RunState"
+    component: "ctxloom.runs.v1.Run"
     emits: ["ctxloom.runs.v1.CaptureGapped"]
   };
 
@@ -205,7 +205,7 @@ message RecordCaptureGap {
 }
 
 message PromptSubmitted {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -225,7 +225,7 @@ message PromptSubmitted {
 }
 
 message AssistantTextShown {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -249,7 +249,7 @@ message AssistantTextShown {
 }
 
 message ToolCalled {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -282,7 +282,7 @@ message ToolCalled {
 }
 
 message ToolStarted {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -298,7 +298,7 @@ message ToolStarted {
 }
 
 message TurnEnded {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -317,7 +317,7 @@ message TurnEnded {
 }
 
 message Compacted {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -348,7 +348,7 @@ message Compacted {
 // hook and the driver reporting one clear are one fact.
 message RecordConversationCleared {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.RunState"
+    component: "ctxloom.runs.v1.Run"
     emits: ["ctxloom.runs.v1.ConversationCleared"]
   };
 
@@ -365,7 +365,7 @@ message RecordConversationCleared {
 }
 
 message ConversationCleared {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -385,7 +385,7 @@ message ConversationCleared {
 }
 
 message CaptureGapped {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -403,7 +403,7 @@ message CaptureGapped {
 // A tool call failed (claude's PostToolUseFailure): the call's id and tool, the failure's size and SHA-256 (its text is never recorded; the first lines, masked, ride `extra` as `<engine>.result`), whether the user interrupted it and how long it ran. It closes the call's start like the call's own record does. external_id `hook:tool-failed:<session>:<tool_use_id>`.
 message RecordToolFailed {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.RunState"
+    component: "ctxloom.runs.v1.Run"
     emits: ["ctxloom.runs.v1.ToolFailed"]
   };
 
@@ -418,7 +418,7 @@ message RecordToolFailed {
 }
 
 message ToolFailed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -440,7 +440,7 @@ message ToolFailed {
 // A turn ended in failure (claude's StopFailure: an API error, a rate limit, a billing refusal): the turn and the error's class word. The raw message is recorded as size and SHA-256 only (its first lines, masked, ride `extra` as `<engine>.result`). The turn is over: the fold ends it as a TurnEnded does. external_id `hook:turn-failed:<session>:<prompt_id>`.
 message RecordEngineTurnFailed {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.RunState"
+    component: "ctxloom.runs.v1.Run"
     emits: ["ctxloom.runs.v1.TurnFailed"]
   };
 
@@ -452,7 +452,7 @@ message RecordEngineTurnFailed {
 }
 
 message TurnFailed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -471,7 +471,7 @@ message TurnFailed {
 // One of the engine's own sub-agents started (claude's SubagentStart). external_id `hook:subagent-start:<session>:<agent_id>`.
 message RecordSubagentStarted {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.RunState"
+    component: "ctxloom.runs.v1.Run"
     emits: ["ctxloom.runs.v1.SubagentStarted"]
   };
 
@@ -482,7 +482,7 @@ message RecordSubagentStarted {
 }
 
 message SubagentStarted {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -500,7 +500,7 @@ message SubagentStarted {
 // One of the engine's own sub-agents stopped (claude's SubagentStop, not the session's Stop): its last message as size and SHA-256 only. external_id `hook:subagent-stop:<session>:<agent_id>`.
 message RecordSubagentStopped {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.RunState"
+    component: "ctxloom.runs.v1.Run"
     emits: ["ctxloom.runs.v1.SubagentStopped"]
   };
 
@@ -513,7 +513,7 @@ message RecordSubagentStopped {
 }
 
 message SubagentStopped {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -533,7 +533,7 @@ message SubagentStopped {
 // The engine notified the user (claude's Notification: it waits on a permission, on input, an authentication finished): the notification's type word, its title (masked, one line) and its message as size and SHA-256 only (its first line, masked, rides `extra` as `<engine>.summary`). Two identical notifications of one turn are one fact. external_id `hook:notify:<session>:<prompt_id>:<message digest>`.
 message RecordNotified {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.RunState"
+    component: "ctxloom.runs.v1.Run"
     emits: ["ctxloom.runs.v1.Notified"]
   };
 
@@ -546,7 +546,7 @@ message RecordNotified {
 }
 
 message Notified {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -566,7 +566,7 @@ message Notified {
 // A tool call was refused by the engine's permissions (claude's PermissionDenied): the call's id and tool and the reason (masked, one line). What the call was asked to do rides `extra` as `<engine>.summary`, masked. external_id `hook:tool-denied:<session>:<tool_use_id>`.
 message RecordToolDenied {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.RunState"
+    component: "ctxloom.runs.v1.Run"
     emits: ["ctxloom.runs.v1.ToolDenied"]
   };
 
@@ -578,7 +578,7 @@ message RecordToolDenied {
 }
 
 message ToolDenied {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -597,7 +597,7 @@ message ToolDenied {
 // The engine's own session ended (claude's SessionEnd) and why (`clear`, `logout`, `prompt_input_exit`, ...). A PLAIN RECORD: it never ends or changes the ctxloom session, whose end is its run's (the retired SessionEnded is not revived). external_id `hook:engine-end:<session>:<native session>:<reason>`.
 message RecordEngineSessionEnded {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.RunState"
+    component: "ctxloom.runs.v1.Run"
     emits: ["ctxloom.runs.v1.EngineSessionEnded"]
   };
 
@@ -607,7 +607,7 @@ message RecordEngineSessionEnded {
 }
 
 message EngineSessionEnded {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -624,7 +624,7 @@ message EngineSessionEnded {
 // An MCP server asked the user for input (claude's Elicitation): the server, the mode (`form` or `url`), the elicitation's id and the message as size and SHA-256 only. The requested schema and any URL are not recorded. external_id `hook:elicit:<session>:<elicitation id, else the message digest>`.
 message RecordElicitationAsked {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.RunState"
+    component: "ctxloom.runs.v1.Run"
     emits: ["ctxloom.runs.v1.ElicitationAsked"]
   };
 
@@ -638,7 +638,7 @@ message RecordElicitationAsked {
 }
 
 message ElicitationAsked {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -659,7 +659,7 @@ message ElicitationAsked {
 // The user answered an MCP server's elicitation (claude's ElicitationResult): the server, the mode, the id and the action (`accept`, `decline`, `cancel`); the answered content as size and SHA-256 only. external_id `hook:elicit-result:<session>:<elicitation id, else the content digest>`.
 message RecordElicitationAnswered {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.RunState"
+    component: "ctxloom.runs.v1.Run"
     emits: ["ctxloom.runs.v1.ElicitationAnswered"]
   };
 
@@ -674,7 +674,7 @@ message RecordElicitationAnswered {
 }
 
 message ElicitationAnswered {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -696,7 +696,7 @@ message ElicitationAnswered {
 // A slash command or MCP prompt expanded the user's prompt (claude's UserPromptExpansion): what was expanded, by name and type, and the arguments and the expansion as size and SHA-256 only, never their text. external_id `hook:expand:<session>:<prompt_id>:<command name>`.
 message RecordPromptExpanded {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.RunState"
+    component: "ctxloom.runs.v1.Run"
     emits: ["ctxloom.runs.v1.PromptExpanded"]
   };
 
@@ -712,7 +712,7 @@ message RecordPromptExpanded {
 }
 
 message PromptExpanded {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -735,7 +735,7 @@ message PromptExpanded {
 // The engine loaded an instruction file or memory into its context (claude's InstructionsLoaded): its path, its kind (`User`, `Project`, `Local`, `Managed`), why it was loaded and what triggered it. Never its content (the payload carries none; its size and digest are not read from the file). external_id `hook:instructions:<session>:<prompt_id>:<reason>:<path>`.
 message RecordInstructionsLoaded {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.RunState"
+    component: "ctxloom.runs.v1.Run"
     emits: ["ctxloom.runs.v1.InstructionsLoaded"]
   };
 
@@ -750,7 +750,7 @@ message RecordInstructionsLoaded {
 }
 
 message InstructionsLoaded {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -772,7 +772,7 @@ message InstructionsLoaded {
 // One of the engine's own tasks was created (claude's TaskCreated): its id, its subject (masked, one line) and the teammate that owns it; the description is not recorded. external_id `hook:task-created:<session>:<task id>`.
 message RecordTaskCreated {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.RunState"
+    component: "ctxloom.runs.v1.Run"
     emits: ["ctxloom.runs.v1.TaskCreated"]
   };
 
@@ -784,7 +784,7 @@ message RecordTaskCreated {
 }
 
 message TaskCreated {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -803,7 +803,7 @@ message TaskCreated {
 // One of the engine's own tasks was completed (claude's TaskCompleted): its id, its subject (masked, one line) and the teammate that owns it; the description is not recorded. external_id `hook:task-completed:<session>:<task id>`.
 message RecordTaskCompleted {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.RunState"
+    component: "ctxloom.runs.v1.Run"
     emits: ["ctxloom.runs.v1.TaskCompleted"]
   };
 
@@ -815,7 +815,7 @@ message RecordTaskCompleted {
 }
 
 message TaskCompleted {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};

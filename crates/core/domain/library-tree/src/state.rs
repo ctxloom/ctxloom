@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use angzarr_embedded::v1::event_meta::Causation;
 use angzarr_embedded::v1::EventMeta;
+use library_domain_proto::state::v1 as state_wire;
 use library_domain_proto::v1 as wire;
 
 use crate::{
@@ -352,15 +353,15 @@ impl Library {
         self.pending.remove(&superseded.request_id);
     }
 
-    /// The state as its anchor (`ctxloom.library.v1.LibraryState`, the
+    /// The state as its anchor (`ctxloom.library.state.v1.LibraryState`, the
     /// domain's own type): every field of it, so [`Library::from_anchor`]
     /// is its inverse.
-    pub fn anchor(&self) -> crate::domain::LibraryState {
+    pub fn anchor(&self) -> crate::state_layer::LibraryState {
         let resource = |resource: &Resource| crate::domain::Resource {
             sequence: resource.sequence,
             oid: resource.oid.clone(),
         };
-        crate::domain::LibraryState {
+        crate::state_layer::LibraryState {
             name: self.name.clone(),
             kind: self.kind,
             head: self.head.clone(),
@@ -402,7 +403,7 @@ impl Library {
     }
 
     /// The state an anchor holds.
-    pub fn from_anchor(anchor: crate::domain::LibraryState) -> Library {
+    pub fn from_anchor(anchor: crate::state_layer::LibraryState) -> Library {
         let resource = |resource: crate::domain::Resource| Resource {
             sequence: resource.sequence,
             oid: resource.oid,
@@ -444,10 +445,10 @@ impl Library {
         }
     }
 
-    /// The state as its wire message (`ctxloom.library.v1.LibraryState`):
+    /// The state as its wire message (`ctxloom.library.state.v1.LibraryState`):
     /// what `library-checkout` answers a `HandleSync` with.
-    pub fn wire(&self) -> wire::LibraryState {
-        wire::LibraryState {
+    pub fn wire(&self) -> state_wire::LibraryState {
+        state_wire::LibraryState {
             name: self.name.clone(),
             kind: self.kind.map(i32::from),
             head: self.head.clone(),

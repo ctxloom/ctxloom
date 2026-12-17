@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+// The state of the session-names aggregate, folded from its events and snapshotted as this message;
+// its package is versioned apart from the inputs (ctxloom.sessions.names.v1) so a change of the fold
+// cycles this package alone.
+package ctxloom.sessions.names.state.v1;
+
+
+message NameClaimState {
+  string project_id = 1;
+  string harp = 2;
+  // The stable id of the session that holds the name; empty while free.
+  string session = 3;
+  // Whether the stream has history: a name once claimed is a stream with
+  // a past, free or held.
+  bool claimed = 4;
+}

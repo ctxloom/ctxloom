@@ -17,21 +17,15 @@ package ctxloom.settings.v1;
 
 import "io/angzarr/v1/options.proto";
 
-message UserSettingsState {
+// The anchor of the user-settings aggregate: the message every command, fact and
+// event option of this package names. Its state, `ctxloom.settings.state.v1.UserSettingsState`,
+// is versioned in a package of its own, so a change of the fold cycles that
+// package alone.
+message UserSettings {
   option (io.angzarr.v1.component) = {
     component_name: "user-settings"
-    aggregate: {aggregate: "user-settings" state: "ctxloom.settings.v1.UserSettingsState"}
+    aggregate: {aggregate: "user-settings" state: "ctxloom.settings.state.v1.UserSettingsState"}
   };
-
-  // The file kind to its latest recorded content id. No snapshot ever held
-  // it, and the state offered as one is `files`, so it is left empty.
-  map<string, string> content_ids = 1;
-  // Each settings file as the stream last observed it, one per kind, in kind
-  // order.
-  repeated ObservedFileState files = 2;
-  // The predefined home write entries the user disabled, by name, sorted.
-  // Additive.
-  repeated string home_writes_disabled = 3;
 }
 
 // One settings file as `UserSettingsState` holds it.
@@ -60,7 +54,7 @@ enum SettingsKind {
 // `settings:{kind}:{content id}`, so the same sight twice is a DUPLICATE.
 message RecordSettingsObserved {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.settings.v1.UserSettingsState"
+    component: "ctxloom.settings.v1.UserSettings"
     emits: ["ctxloom.settings.v1.SettingsObserved"]
   };
 
@@ -83,7 +77,7 @@ message SealedSetting {
 }
 
 message SettingsObserved {
-  option (io.angzarr.v1.event) = {component: "ctxloom.settings.v1.UserSettingsState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.settings.v1.UserSettings"};
 
   SettingsKind kind = 1;
   string path = 2;
@@ -100,7 +94,7 @@ message SettingsObserved {
 // changes what the stream holds.
 message RecordHomeWriteNarrowed {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.settings.v1.UserSettingsState"
+    component: "ctxloom.settings.v1.UserSettings"
     emits: ["ctxloom.settings.v1.HomeWriteNarrowed"]
   };
 
@@ -109,7 +103,7 @@ message RecordHomeWriteNarrowed {
 }
 
 message HomeWriteNarrowed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.settings.v1.UserSettingsState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.settings.v1.UserSettings"};
 
   string entry = 1;
   bool disabled = 2;

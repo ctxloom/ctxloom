@@ -128,9 +128,9 @@ pub struct SessionState {
     pub removal: Option<crate::OpenRemoval>,
 }
 
-impl From<SessionState> for sessions_proto::v1::SessionState {
+impl From<SessionState> for sessions_proto::state::v1::SessionState {
     fn from(value: SessionState) -> Self {
-        sessions_proto::v1::SessionState {
+        sessions_proto::state::v1::SessionState {
             harp: value.harp,
             project_id: value.project_id,
             project_dir: value.project_dir,
@@ -199,15 +199,15 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
     }
 }
 
-impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
+impl TryFrom<sessions_proto::state::v1::SessionState> for SessionState {
     type Error = WireError;
 
-    fn try_from(value: sessions_proto::v1::SessionState) -> Result<Self, WireError> {
+    fn try_from(value: sessions_proto::state::v1::SessionState) -> Result<Self, WireError> {
         let origin = match value.origin {
             0 => None,
             other => Some(
                 Origin::try_from(other).map_err(|value| WireError::UnknownEnum {
-                    message: "ctxloom.sessions.v1.SessionState",
+                    message: "ctxloom.sessions.state.v1.SessionState",
                     field: "origin",
                     value,
                 })?,
@@ -230,7 +230,7 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
                 .collect::<Result<Vec<_>, _>>()?,
             kept: value.kept,
             started_at: value.started_at.ok_or(WireError::Missing {
-                message: "ctxloom.sessions.v1.SessionState",
+                message: "ctxloom.sessions.state.v1.SessionState",
                 field: "started_at",
             })?,
             ended_at: value.ended_at,
@@ -340,9 +340,9 @@ pub struct NameClaimState {
     pub claimed: bool,
 }
 
-impl From<NameClaimState> for sessions_proto::names::v1::NameClaimState {
+impl From<NameClaimState> for sessions_proto::names::state::v1::NameClaimState {
     fn from(value: NameClaimState) -> Self {
-        sessions_proto::names::v1::NameClaimState {
+        sessions_proto::names::state::v1::NameClaimState {
             project_id: value.project_id,
             harp: value.harp,
             session: value.session,
@@ -351,10 +351,12 @@ impl From<NameClaimState> for sessions_proto::names::v1::NameClaimState {
     }
 }
 
-impl TryFrom<sessions_proto::names::v1::NameClaimState> for NameClaimState {
+impl TryFrom<sessions_proto::names::state::v1::NameClaimState> for NameClaimState {
     type Error = WireError;
 
-    fn try_from(value: sessions_proto::names::v1::NameClaimState) -> Result<Self, WireError> {
+    fn try_from(
+        value: sessions_proto::names::state::v1::NameClaimState,
+    ) -> Result<Self, WireError> {
         Ok(NameClaimState {
             project_id: value.project_id,
             harp: value.harp,

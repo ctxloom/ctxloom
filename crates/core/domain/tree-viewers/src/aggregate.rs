@@ -4,7 +4,8 @@ use std::collections::BTreeSet;
 
 use angzarr_embedded::markup::{Context, Failed, PageContext, Report, Unrefusable};
 
-use crate::domain::{TreeViewersState, Viewer, ViewerKey};
+use crate::domain::{Viewer, ViewerKey};
+use crate::state_layer::TreeViewersState;
 use crate::{
     Announce, AnnounceEmits, Announced, CloseView, CloseViewEmits, OpenView, OpenViewEmits,
     TreeViewers, ViewClosed, ViewOpened,

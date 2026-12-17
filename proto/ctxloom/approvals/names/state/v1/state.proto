@@ -1,0 +1,19 @@
+syntax = "proto3";
+
+// The state of the approval-names aggregate, folded from its events and snapshotted as this message;
+// its package is versioned apart from the inputs (ctxloom.approvals.names.v1) so a change of the fold
+// cycles this package alone.
+package ctxloom.approvals.names.state.v1;
+
+// An ask's NAME, claimed per project (Q7): one stream per name in the
+// `approval-names` domain, rooted on UUIDv5(the project's namespace, the
+// name), so a name is unique among asks because a stream is (as a session's
+// harp is in `session-names`). No look at session harps: an ask's name
+// begins `ask-`, which no session's may.
+message ApprovalNameState {
+  string project_id = 1;
+  string ask_id = 2;
+  // The root of the ask's stream that holds the name (its UUID's text);
+  // empty while free.
+  string approval = 3;
+}

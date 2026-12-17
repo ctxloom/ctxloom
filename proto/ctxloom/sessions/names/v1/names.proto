@@ -10,26 +10,22 @@ package ctxloom.sessions.names.v1;
 import "ctxloom/options/v1/options.proto";
 import "io/angzarr/v1/options.proto";
 
-message NameClaimState {
+// The anchor of the session-names aggregate: the message every command, fact and
+// event option of this package names. Its state, `ctxloom.sessions.names.state.v1.NameClaimState`,
+// is versioned in a package of its own, so a change of the fold cycles that
+// package alone.
+message NameClaim {
   option (io.angzarr.v1.component) = {
     component_name: "name-claim"
-    aggregate: {aggregate: "session-names" state: "ctxloom.sessions.names.v1.NameClaimState"}
+    aggregate: {aggregate: "session-names" state: "ctxloom.sessions.names.state.v1.NameClaimState"}
   };
-
-  string project_id = 1;
-  string harp = 2;
-  // The stable id of the session that holds the name; empty while free.
-  string session = 3;
-  // Whether the stream has history: a name once claimed is a stream with
-  // a past, free or held.
-  bool claimed = 4;
 }
 
 // Take the name for `session`. Refused `session-names-taken` while another
 // session holds it; the holder asking again records nothing.
 message ClaimName {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.sessions.names.v1.NameClaimState"
+    component: "ctxloom.sessions.names.v1.NameClaim"
     emits: ["ctxloom.sessions.names.v1.Claimed"]
     refuses: "ctxloom.sessions.names.v1.NamesTaken"
   };
@@ -42,7 +38,7 @@ message ClaimName {
 // Give the name back. Refused unless `session` holds it.
 message ReleaseName {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.sessions.names.v1.NameClaimState"
+    component: "ctxloom.sessions.names.v1.NameClaim"
     emits: ["ctxloom.sessions.names.v1.Released"]
     refuses: "ctxloom.sessions.names.v1.NoClaim"
     refuses: "ctxloom.sessions.names.v1.NotHolder"
@@ -52,7 +48,7 @@ message ReleaseName {
 }
 
 message Claimed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.names.v1.NameClaimState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.names.v1.NameClaim"};
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.MintOnClaimPolicy"};
 
   string project_id = 1;
@@ -61,7 +57,7 @@ message Claimed {
 }
 
 message Released {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.names.v1.NameClaimState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.names.v1.NameClaim"};
 }
 
 // region refusals

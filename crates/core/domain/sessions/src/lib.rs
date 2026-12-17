@@ -26,6 +26,22 @@
 pub mod domain {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.sessions.v1.domain.rs"));
 }
+/// The aggregate's state, in the package of its own (`ctxloom.sessions.state.v1`): its layer.
+#[allow(dead_code, clippy::too_many_lines, clippy::large_enum_variant)]
+pub mod state_layer {
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/ctxloom.sessions.state.v1.domain.rs"
+    ));
+}
+/// The aggregate's state, in the package of its own (`ctxloom.sessions.names.state.v1`): its layer.
+#[allow(dead_code, clippy::too_many_lines, clippy::large_enum_variant)]
+pub mod name_claims_state_layer {
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/ctxloom.sessions.names.state.v1.domain.rs"
+    ));
+}
 /// The name-claim aggregate's own package (`ctxloom.sessions.names.v1`): its layer, apart from
 /// the session's.
 #[allow(dead_code)]

@@ -1,0 +1,19 @@
+syntax = "proto3";
+
+// The state of the trust aggregate, folded from its events and snapshotted as this message;
+// its package is versioned apart from the inputs (ctxloom.trust.v1) so a change of the fold
+// cycles this package alone.
+package ctxloom.trust.state.v1;
+
+import "ctxloom/trust/v1/trust.proto";
+
+message TrustState {
+  // `projects/{harp}/trust`; the stream root is the UUIDv5 of the name in
+  // ctxloom's one namespace, as every ctxloom root is (`trust::trust_root`).
+  string name = 1;
+  // The project's id (a worktree shares its primary's), what a launch's
+  // check looks the trust up by.
+  string project_id = 2;
+  bool trusted = 3;
+  ctxloom.trust.v1.Actor actor = 4;
+}

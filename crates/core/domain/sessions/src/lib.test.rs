@@ -120,7 +120,7 @@ fn the_owed_restart_crosses_the_wire_with_the_state() {
         }),
         ..crate::SessionState::default()
     };
-    let wire = sessions_proto::v1::SessionState::from(state.clone());
+    let wire = sessions_proto::state::v1::SessionState::from(state.clone());
     assert_eq!(wire.restart_owed.as_ref().map(|o| o.incarnation), Some(3));
     assert_eq!(crate::SessionState::try_from(wire).unwrap(), state);
 }

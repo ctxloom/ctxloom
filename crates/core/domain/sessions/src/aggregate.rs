@@ -1300,11 +1300,12 @@ impl crate::domain::Session for SessionAggregate {
     /// Snapshots the folded state as its anchor, through the state's wire form:
     /// a state its anchor cannot hold (a required field not yet recorded) offers
     /// none, and the stream is replayed whole.
-    fn snapshot(&self) -> Option<crate::domain::SessionState> {
-        <crate::domain::SessionState as DomainMessage>::from_wire(self.session.clone().into()).ok()
+    fn snapshot(&self) -> Option<crate::state_layer::SessionState> {
+        <crate::state_layer::SessionState as DomainMessage>::from_wire(self.session.clone().into())
+            .ok()
     }
 
-    fn restore(&mut self, anchor: crate::domain::SessionState) -> Result<(), Report> {
+    fn restore(&mut self, anchor: crate::state_layer::SessionState) -> Result<(), Report> {
         self.session =
             SessionState::try_from(anchor.to_wire()).map_err(|error| Report::of(&error))?;
         Ok(())

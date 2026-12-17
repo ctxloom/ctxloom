@@ -13,14 +13,15 @@ package ctxloom.runs.distill.v1;
 
 import "io/angzarr/v1/options.proto";
 
-message DistillRunState {
+// The anchor of the distill-run aggregate: the message every command, fact and
+// event option of this package names. Its state, `ctxloom.runs.distill.state.v1.DistillRunState`,
+// is versioned in a package of its own, so a change of the fold cycles that
+// package alone.
+message DistillRun {
   option (io.angzarr.v1.component) = {
     component_name: "distill-run"
-    aggregate: {aggregate: "distill-run" state: "ctxloom.runs.distill.v1.DistillRunState"}
+    aggregate: {aggregate: "distill-run" state: "ctxloom.runs.distill.state.v1.DistillRunState"}
   };
-
-  // Whether the launch was handed.
-  bool handed = 1;
 }
 
 // The daemon is about to launch the distiller one-shot of this request.
@@ -28,11 +29,11 @@ message DistillRunState {
 // handed, and nothing is launched.
 message RecordDistillHanded {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.distill.v1.DistillRunState"
+    component: "ctxloom.runs.distill.v1.DistillRun"
     emits: ["ctxloom.runs.distill.v1.DistillHanded"]
   };
 }
 
 message DistillHanded {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.distill.v1.DistillRunState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.distill.v1.DistillRun"};
 }

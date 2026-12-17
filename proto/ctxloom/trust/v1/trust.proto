@@ -44,20 +44,15 @@ message Actor {
   string user = 1;
 }
 
-message TrustState {
+// The anchor of the trust aggregate: the message every command, fact and
+// event option of this package names. Its state, `ctxloom.trust.state.v1.TrustState`,
+// is versioned in a package of its own, so a change of the fold cycles that
+// package alone.
+message Trust {
   option (io.angzarr.v1.component) = {
     component_name: "trust"
-    aggregate: {aggregate: "trust" state: "ctxloom.trust.v1.TrustState"}
+    aggregate: {aggregate: "trust" state: "ctxloom.trust.state.v1.TrustState"}
   };
-
-  // `projects/{harp}/trust`; the stream root is the UUIDv5 of the name in
-  // ctxloom's one namespace, as every ctxloom root is (`trust::trust_root`).
-  string name = 1;
-  // The project's id (a worktree shares its primary's), what a launch's
-  // check looks the trust up by.
-  string project_id = 2;
-  bool trusted = 3;
-  Actor actor = 4;
 }
 
 // region commands
@@ -66,7 +61,7 @@ message TrustState {
 // showed has changed. Trusting what is already trusted records nothing.
 message GrantTrust {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.trust.v1.TrustState"
+    component: "ctxloom.trust.v1.Trust"
     emits: ["ctxloom.trust.v1.TrustGranted"]
     refuses: "ctxloom.trust.v1.PlanStale"
   };
@@ -86,7 +81,7 @@ message GrantTrust {
 // records nothing.
 message RevokeTrust {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.trust.v1.TrustState"
+    component: "ctxloom.trust.v1.Trust"
     emits: ["ctxloom.trust.v1.TrustRevoked"]
   };
 
@@ -100,7 +95,7 @@ message RevokeTrust {
 // region events
 
 message TrustGranted {
-  option (io.angzarr.v1.event) = {component: "ctxloom.trust.v1.TrustState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.trust.v1.Trust"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.TrustIndex"};
 
   string name = 1;
@@ -109,7 +104,7 @@ message TrustGranted {
 }
 
 message TrustRevoked {
-  option (io.angzarr.v1.event) = {component: "ctxloom.trust.v1.TrustState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.trust.v1.Trust"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.TrustIndex"};
 
   string name = 1;

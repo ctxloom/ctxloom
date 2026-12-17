@@ -18,6 +18,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "ctxloom/sessions/v1/capture.proto",
             "ctxloom/sessions/v1/outbox.proto",
             "ctxloom/sessions/v1/daemon.proto",
+            "ctxloom/sessions/state/v1/state.proto",
+            "ctxloom/sessions/names/state/v1/state.proto",
         ],
         &angzarr_build::Includes::vendored(&["../../../../proto"], "../../../../proto/third_party"),
     )?;

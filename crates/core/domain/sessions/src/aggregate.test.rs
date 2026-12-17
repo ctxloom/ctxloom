@@ -1011,7 +1011,7 @@ fn the_state_round_trips_through_its_wire_form() {
     session.bound(bind("id-2", "/t2")).unwrap();
     session.run(SetKept { kept: true }).unwrap();
     let state = session.state();
-    let wire = sessions_proto::v1::SessionState::from(state.clone());
+    let wire = sessions_proto::state::v1::SessionState::from(state.clone());
     assert_eq!(SessionState::try_from(wire).unwrap(), state);
 }
 

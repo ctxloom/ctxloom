@@ -54,7 +54,7 @@ message RemovalEvidence {
 // the request id, which this stream keeps when the session's own is purged.
 message RemoveSession {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.sessions.v1.SessionState"
+    component: "ctxloom.sessions.v1.Session"
     emits: ["ctxloom.sessions.v1.SessionRemovalIntended"]
     refuses: "ctxloom.sessions.v1.SessionLive"
     refuses: "ctxloom.sessions.v1.SessionKept"
@@ -72,7 +72,7 @@ message RemoveSession {
 }
 
 message SessionRemovalIntended {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -87,7 +87,7 @@ message SessionRemovalIntended {
 // The daemon's word that a step is done (keyed `{request_id}:{step}`).
 message RecordRemovalStepDone {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.sessions.v1.SessionState"
+    component: "ctxloom.sessions.v1.Session"
     emits: ["ctxloom.sessions.v1.RemovalStepDone"]
   };
   string request_id = 1;
@@ -95,7 +95,7 @@ message RecordRemovalStepDone {
 }
 
 message RemovalStepDone {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};

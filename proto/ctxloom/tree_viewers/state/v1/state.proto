@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+// The state of the tree-viewers aggregate, folded from its events and snapshotted as this message;
+// its package is versioned apart from the inputs (ctxloom.tree_viewers.v1) so a change of the fold
+// cycles this package alone.
+package ctxloom.tree_viewers.state.v1;
+
+import "ctxloom/tree_viewers/v1/tree_viewers.proto";
+
+message TreeViewersState {
+  // The tree's name.
+  string tree = 1;
+  // The views present, in key order.
+  repeated ctxloom.tree_viewers.v1.Viewer viewers = 2;
+  // The views closed, in key order: a late open of one is ignored.
+  repeated ctxloom.tree_viewers.v1.ViewerKey closed = 3;
+}

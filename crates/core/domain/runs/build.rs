@@ -17,6 +17,7 @@ const PROTOS: &[&str] = &[
     "ctxloom/approvals/v1/approvals.proto",
     "ctxloom/runs/v1/runs.proto",
     "ctxloom/runs/v1/capture.proto",
+    "ctxloom/runs/state/v1/state.proto",
 ];
 const WIRE: &[(&str, &str)] = &[
     ("ctxloom.runs.v1", "::runs_proto::v1"),
@@ -25,12 +26,15 @@ const WIRE: &[(&str, &str)] = &[
         "ctxloom.approvals.v1",
         "::runs_proto::ctxloom::approvals::v1",
     ),
+    ("ctxloom.runs.state.v1", "::runs_proto::state::v1"),
 ];
 /// The shared value types' domain layer is this crate's own copy (`shared`), and so is the
 /// approvals' option types' (`approval_types`), which the package's messages name.
 const DOMAIN: &[(&str, &str)] = &[
+    ("ctxloom.runs.v1", "crate::domain"),
     ("ctxloom.type.v1", "crate::shared"),
     ("ctxloom.approvals.v1", "crate::approval_types"),
+    ("ctxloom.runs.state.v1", "crate::state_layer"),
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

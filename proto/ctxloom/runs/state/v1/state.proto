@@ -1,0 +1,72 @@
+syntax = "proto3";
+
+// The state of the runs aggregate, folded from its events and snapshotted as this message;
+// its package is versioned apart from the inputs (ctxloom.runs.v1) so a change of the fold
+// cycles this package alone.
+package ctxloom.runs.state.v1;
+
+import "ctxloom/runs/v1/runs.proto";
+import "ctxloom/type/v1/type.proto";
+
+// The run, folded from its events. The Rust state is the domain crate's; this
+// message anchors the component.
+message RunState {
+  string session = 1;
+  uint32 incarnation = 2;
+  // The rest of the folded run, field for field, so the state offered as a
+  // snapshot is the whole of it. Additive.
+  optional ctxloom.runs.v1.RunMode mode = 3;
+  bool runner_attached = 4;
+  optional ctxloom.runs.v1.RunnerStartedRecorded runner_started = 5;
+  bool launch_prepared = 6;
+  // The sequence of the `TurnQueued` event of the turn in flight: the first
+  // of `turns`.
+  optional uint64 turn_in_flight = 7;
+  // Every turn queued and not yet ended, oldest first.
+  repeated ctxloom.runs.v1.OpenTurnState turns = 8;
+  bool stop_requested = 9;
+  string stop_cause = 10;
+  optional ctxloom.type.v1.SessionRef stop_requester = 11;
+  uint32 summaries = 12;
+  optional uint64 final_reported = 13;
+  optional ctxloom.runs.v1.EndCause ended = 14;
+  optional ctxloom.runs.v1.Grant grant = 15;
+  optional ctxloom.runs.v1.LeaseState lease = 16;
+  optional string told = 17;
+  optional ctxloom.runs.v1.DistillPurpose distill = 18;
+  optional string answer = 19;
+  bool distill_written = 20;
+  optional ctxloom.runs.v1.TitlePurpose title = 21;
+  bool title_written = 22;
+  bool noticed = 23;
+  // The digests of the run's two credentials, once issued: never a token.
+  optional bytes bootstrap_digest = 24;
+  optional bytes attach_digest = 25;
+  // How the run is faced, as its `RunEnqueued` recorded it.
+  optional ctxloom.runs.v1.Face face = 26;
+  // A completed turn named a native session: the run's engine session was
+  // bound.
+  bool native_bound = 27;
+  // The permission asks the run holds, oldest first, settled ones included
+  // (a settled ask keeps its key, so a late answer is refused as settled).
+  repeated ctxloom.runs.v1.RunAskState asks = 28;
+  // The session's owner and harp, as its `RunEnqueued` recorded them.
+  optional ctxloom.type.v1.SessionRef owner = 30;
+  string harp = 31;
+  // The loadout the run's context was last assembled from, and the epoch it
+  // was recorded at.
+  optional ctxloom.type.v1.Loadout loadout = 32;
+  uint32 loadout_epoch = 33;
+  // Every tree any recorded loadout drew on, sorted (`RunEnded.viewed_trees`).
+  repeated string viewed_trees = 34;
+  // The engine the run is for, as its `RunEnqueued` recorded it.
+  string engine = 35;
+  // The shape of the anchor: a snapshot of an earlier shape (fewer fields of
+  // the open turns than the fold needs) is not restored, and the run refolds
+  // from its events. See `ANCHOR_SCHEMA`.
+  uint32 schema = 36;
+  // The ids of the clears queued on the run (`ClearQueued`), so one is queued once.
+  repeated string clears = 37;
+  // How many times in a row the engine refused each message, by id.
+  map<string, uint32> refusals = 38;
+}

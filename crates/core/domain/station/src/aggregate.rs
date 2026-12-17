@@ -202,9 +202,9 @@ impl crate::domain::Station for StationAggregate {
 
     /// Snapshots the folded attachment as its anchor, which holds every field of
     /// it.
-    fn snapshot(&self) -> Option<crate::domain::StationState> {
+    fn snapshot(&self) -> Option<crate::state_layer::StationState> {
         let station = &self.station;
-        Some(crate::domain::StationState {
+        Some(crate::state_layer::StationState {
             site: station.site.clone(),
             attached: station.attached,
             bootstrap_digest: station.bootstrap_digest.clone(),
@@ -214,7 +214,7 @@ impl crate::domain::Station for StationAggregate {
         })
     }
 
-    fn restore(&mut self, anchor: crate::domain::StationState) -> Result<(), Report> {
+    fn restore(&mut self, anchor: crate::state_layer::StationState) -> Result<(), Report> {
         self.station = Station {
             site: anchor.site,
             attached: anchor.attached,

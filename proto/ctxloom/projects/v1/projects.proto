@@ -21,45 +21,22 @@ package ctxloom.projects.v1;
 import "ctxloom/options/v1/options.proto";
 import "io/angzarr/v1/options.proto";
 
-message ProjectState {
+// The anchor of the projects aggregate: the message every command, fact and
+// event option of this package names. Its state, `ctxloom.projects.state.v1.ProjectState`,
+// is versioned in a package of its own, so a change of the fold cycles that
+// package alone.
+message Project {
   option (io.angzarr.v1.component) = {
     component_name: "project"
-    aggregate: {aggregate: "projects" state: "ctxloom.projects.v1.ProjectState"}
+    aggregate: {aggregate: "projects" state: "ctxloom.projects.state.v1.ProjectState"}
   };
-
-  string project_id = 1;
-  // The project's harp; empty until it is named.
-  string harp = 2;
-  // Its registration (owner, 2026-11-12, project registration), empty until
-  // a daemon client first registers it: the root path the client resolved,
-  // its git common directory (a worktree's is its primary checkout's, so
-  // a worktree is its primary's project) and the repository's root commit.
-  // Outside git the two are empty (an empty VCS identity).
-  string root = 3;
-  string git_common_dir = 4;
-  string root_commit = 5;
-  // The session removals this field held now live on the session's own
-  // stream (`removal.proto`).
-  reserved 6;
-  reserved "removals";
-  // The seal keys the project's launches have been sealed with (owner
-  // 2026-11-27): each key's id to its fingerprint, and the id of the current
-  // one. Never key material: a lost key is told by its id.
-  map<string, string> seal_keys = 7;
-  string current_seal_key = 8;
-  // The project's directories (its entry in ctxloom's home, its session
-  // homes, locks and checkouts, its task log) are keyed by its harp: the
-  // daemon moved them there from its id (owner rulings 2026-12-08 and
-  // 2026-12-09: one id per project). False for a project whose id is its
-  // harp, which needs no move, and for one not moved yet.
-  bool id_moved = 9;
 }
 
 // Name the project `harp`, once. A project already named records nothing
 // (its harp is permanent); its stream says the harp it has.
 message NameProject {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.projects.v1.ProjectState"
+    component: "ctxloom.projects.v1.Project"
     emits: ["ctxloom.projects.v1.ProjectNamed"]
     refuses: "ctxloom.projects.v1.ProjectHarpInvalid"
   };
@@ -76,7 +53,7 @@ message NameProject {
 // current one. Never refused.
 message RecordSealKeySeen {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.projects.v1.ProjectState"
+    component: "ctxloom.projects.v1.Project"
     emits: ["ctxloom.projects.v1.SealKeySeen"]
   };
 
@@ -86,7 +63,7 @@ message RecordSealKeySeen {
 }
 
 message SealKeySeen {
-  option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.Project"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
   string key_id = 1;
@@ -102,7 +79,7 @@ message SealKeySeen {
 // refused.
 message RecordProjectIdMoved {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.projects.v1.ProjectState"
+    component: "ctxloom.projects.v1.Project"
     emits: ["ctxloom.projects.v1.ProjectIdMoved"]
   };
 
@@ -110,14 +87,14 @@ message RecordProjectIdMoved {
 }
 
 message ProjectIdMoved {
-  option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.Project"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
   string harp = 1;
 }
 
 message ProjectNamed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.Project"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
   string project_id = 1;
@@ -137,7 +114,7 @@ message ProjectNamed {
 // that the comparison is strict, as for a project registered inside git.
 message RegisterProject {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.projects.v1.ProjectState"
+    component: "ctxloom.projects.v1.Project"
     emits: ["ctxloom.projects.v1.ProjectRegistered", "ctxloom.projects.v1.ProjectIdentityAdopted"]
     refuses: "ctxloom.projects.v1.UnnamedProject"
     refuses: "ctxloom.projects.v1.ProjectIdentityMismatch"
@@ -154,7 +131,7 @@ message RegisterProject {
 }
 
 message ProjectRegistered {
-  option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.Project"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
   string project_id = 1;
@@ -167,7 +144,7 @@ message ProjectRegistered {
 // seen with (owner, 2026-11-12, after step 5). Its root stays the one
 // registered.
 message ProjectIdentityAdopted {
-  option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.ProjectState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.projects.v1.Project"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
   string project_id = 1;

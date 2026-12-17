@@ -99,12 +99,17 @@ impl crate::name_claims::NameClaim for NameClaimAggregate {
     /// Snapshots the folded state as its anchor, through the state's wire form:
     /// a state its anchor cannot hold (a required field not yet recorded) offers
     /// none, and the stream is replayed whole.
-    fn snapshot(&self) -> Option<crate::name_claims::NameClaimState> {
-        <crate::name_claims::NameClaimState as DomainMessage>::from_wire(self.claim.clone().into())
-            .ok()
+    fn snapshot(&self) -> Option<crate::name_claims_state_layer::NameClaimState> {
+        <crate::name_claims_state_layer::NameClaimState as DomainMessage>::from_wire(
+            self.claim.clone().into(),
+        )
+        .ok()
     }
 
-    fn restore(&mut self, anchor: crate::name_claims::NameClaimState) -> Result<(), Report> {
+    fn restore(
+        &mut self,
+        anchor: crate::name_claims_state_layer::NameClaimState,
+    ) -> Result<(), Report> {
         self.claim =
             NameClaimState::try_from(anchor.to_wire()).map_err(|error| Report::of(&error))?;
         Ok(())

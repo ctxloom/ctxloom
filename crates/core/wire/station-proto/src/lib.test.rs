@@ -1,7 +1,7 @@
 //! The wire messages carry the names the kernel routes by: a stored event's
 //! type URL must never change.
 
-use super::v1;
+use super::{state, v1};
 use prost::Name;
 
 /// Every station message's type URL is in the `ctxloom.station.v1` package, since a stored event's type URL must never change.
@@ -19,8 +19,14 @@ fn every_message_is_in_the_station_package() {
         v1::StationRetired::type_url(),
         v1::BootstrapInvalid::type_url(),
         v1::SiteRetired::type_url(),
-        v1::StationState::type_url(),
     ] {
         assert!(url.starts_with("/ctxloom.station.v1."), "{url}");
     }
+}
+
+/// The station snapshot state is in a package of its own, versioned apart from its inputs.
+#[test]
+fn the_state_is_in_a_package_of_its_own() {
+    let url = state::v1::StationState::type_url();
+    assert!(url.starts_with("/ctxloom.station.state.v1."), "{url}");
 }

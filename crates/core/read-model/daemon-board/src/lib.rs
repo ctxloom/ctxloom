@@ -13,7 +13,7 @@
 //! It is HELD in memory ([`catch_up`] is a `CatchUp::new`), rebuilt from each
 //! stream's start by a daemon's first step. On the projector port it is a
 //! [`Held`] (S32): the same instance is registered in the daemon's kernel,
-//! answering a session stream's state (`ctxloom.sessions.v1.SessionState`)
+//! answering a session stream's state (`ctxloom.sessions.state.v1.SessionState`)
 //! as its view.
 
 mod hosting;
@@ -798,7 +798,7 @@ impl Model for Board {
             .ok()?
             .hyphenated()
             .to_string();
-        let state = sessions_proto::v1::SessionState::from(self.session(&id)?.clone());
+        let state = sessions_proto::state::v1::SessionState::from(self.session(&id)?.clone());
         Any::from_msg(&state).ok()
     }
 }

@@ -25,6 +25,18 @@ const PROTOS: &[&str] = &[
     "ctxloom/tree_viewers/v1/tree_viewers.proto",
     "ctxloom/trust/v1/trust.proto",
     "io/angzarr/scheduler/v1/scheduler.proto",
+    "ctxloom/approvals/names/state/v1/state.proto",
+    "ctxloom/library/state/v1/state.proto",
+    "ctxloom/projects/state/v1/state.proto",
+    "ctxloom/projects/names/state/v1/state.proto",
+    "ctxloom/runs/state/v1/state.proto",
+    "ctxloom/runs/distill/state/v1/state.proto",
+    "ctxloom/sessions/state/v1/state.proto",
+    "ctxloom/sessions/names/state/v1/state.proto",
+    "ctxloom/settings/state/v1/state.proto",
+    "ctxloom/station/state/v1/state.proto",
+    "ctxloom/tree_viewers/state/v1/state.proto",
+    "ctxloom/trust/state/v1/state.proto",
 ];
 
 fn main() -> Result<(), angzarr_build::BuildError> {

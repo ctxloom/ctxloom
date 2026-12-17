@@ -439,8 +439,8 @@ fn launch_refused(
 const ANCHOR_SCHEMA: u32 = 5;
 
 /// The run as its anchor.
-pub(crate) fn anchor_of(run: &RunState) -> crate::domain::RunState {
-    crate::domain::RunState {
+pub(crate) fn anchor_of(run: &RunState) -> crate::state_layer::RunState {
+    crate::state_layer::RunState {
         session: run.session.clone(),
         incarnation: run.incarnation,
         mode: run.mode,
@@ -500,7 +500,7 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::domain::RunState {
 }
 
 /// The run an anchor holds.
-pub(crate) fn state_of(anchor: crate::domain::RunState) -> RunState {
+pub(crate) fn state_of(anchor: crate::state_layer::RunState) -> RunState {
     RunState {
         session: anchor.session,
         incarnation: anchor.incarnation,
@@ -2615,18 +2615,18 @@ impl crate::domain::Run for RunAggregate {
     }
 
     /// Snapshots the folded run as its anchor, which holds every field of it.
-    fn snapshot(&self) -> Option<crate::domain::RunState> {
+    fn snapshot(&self) -> Option<crate::state_layer::RunState> {
         Some(anchor_of(&self.run))
     }
 
-    fn restore(&mut self, anchor: crate::domain::RunState) -> Result<(), Report> {
+    fn restore(&mut self, anchor: crate::state_layer::RunState) -> Result<(), Report> {
         if anchor.schema < ANCHOR_SCHEMA {
             // A snapshot of an earlier shape lacks what the fold of the open
             // turns now holds (`started`, `fed`): the run refolds from its
             // events instead. A snapshot is derived data, so nothing is
             // migrated.
             return Err(Report::of(&angzarr_embedded::NotSnapshotted::of::<
-                <crate::domain::RunState as angzarr_embedded::markup::DomainMessage>::Wire,
+                <crate::state_layer::RunState as angzarr_embedded::markup::DomainMessage>::Wire,
             >()));
         }
         self.run = state_of(anchor);

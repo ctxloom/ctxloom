@@ -21,8 +21,8 @@ impl SettingsAggregate {
 }
 
 /// The settings as their anchor.
-pub(crate) fn anchor_of(settings: &UserSettings) -> crate::domain::UserSettingsState {
-    crate::domain::UserSettingsState {
+pub(crate) fn anchor_of(settings: &UserSettings) -> crate::state_layer::UserSettingsState {
+    crate::state_layer::UserSettingsState {
         content_ids: Default::default(),
         files: settings
             .files
@@ -41,7 +41,7 @@ pub(crate) fn anchor_of(settings: &UserSettings) -> crate::domain::UserSettingsS
 }
 
 /// The settings an anchor holds.
-pub(crate) fn settings_of(anchor: crate::domain::UserSettingsState) -> UserSettings {
+pub(crate) fn settings_of(anchor: crate::state_layer::UserSettingsState) -> UserSettings {
     UserSettings {
         files: anchor
             .files
@@ -122,11 +122,11 @@ impl crate::domain::UserSettings for SettingsAggregate {
     /// Snapshots the folded settings as their anchor, which holds every file as
     /// the stream last observed it (its sequence, path, presence, content id and
     /// bytes).
-    fn snapshot(&self) -> Option<crate::domain::UserSettingsState> {
+    fn snapshot(&self) -> Option<crate::state_layer::UserSettingsState> {
         Some(anchor_of(&self.settings))
     }
 
-    fn restore(&mut self, anchor: crate::domain::UserSettingsState) -> Result<(), Report> {
+    fn restore(&mut self, anchor: crate::state_layer::UserSettingsState) -> Result<(), Report> {
         self.settings = settings_of(anchor);
         Ok(())
     }

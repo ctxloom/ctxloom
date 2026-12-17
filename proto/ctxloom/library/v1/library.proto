@@ -111,47 +111,15 @@ message DirtyPath {
 
 // region state
 
-message LibraryState {
+// The anchor of the library aggregate: the message every command, fact and
+// event option of this package names. Its state, `ctxloom.library.state.v1.LibraryState`,
+// is versioned in a package of its own, so a change of the fold cycles that
+// package alone.
+message Library {
   option (io.angzarr.v1.component) = {
     component_name: "library"
-    aggregate: {aggregate: "library" state: "ctxloom.library.v1.LibraryState"}
+    aggregate: {aggregate: "library" state: "ctxloom.library.state.v1.LibraryState"}
   };
-
-  // `projects/{p}/checkouts/{c}/library` or `users/me/library`.
-  string name = 1;
-  // Absent until the first observation.
-  optional TreeKind kind = 2;
-  // The commit last seen; empty for a repository with none yet.
-  string head = 3;
-  // The library's tree id at `head`; empty when none.
-  string tree = 4;
-  // What git saw differing from `head`, by path.
-  map<string, string> dirty = 5;
-  // The cause last recorded: a fact's external id, or (10b) a command's id.
-  // The next observation's key chains on it (L4).
-  string last_cause = 6;
-  // 10b (U3): the intents not yet completed, by request id.
-  map<string, Intent> pending = 7;
-  // 10b (U8): trash slots, by request id.
-  map<string, Trashed> trashed = 8;
-  // G4 superseded: per path, the last event that named it. Folded by
-  // `apply` from each event's page sequence; never sent in a fact.
-  map<string, Resource> resources = 9;
-  // The sequence of the tree's last baseline: the sequence of every path no
-  // event has named since.
-  uint64 baseline_sequence = 10;
-  // Was `bool home_repository_made = 11` (G3, gone with the git-free
-  // ruling).
-  reserved 11;
-  reserved "home_repository_made";
-  // 10c (U10, L15; G4 superseded): each foreign file a foreign writer's
-  // `StepApplied` left, project-relative, at that event's sequence. A
-  // record only: never observed, so no client is given its sequence as an
-  // etag. Additive (protos.md §1.1 drafted it as 11, which 10b's
-  // `home_repository_made` took first).
-  map<string, Resource> foreign = 12;
-  // Whether a baseline was ever recorded. Additive.
-  bool baselined = 13;
 }
 
 // A resource's place in the record (G4 superseded): the sequence of the
@@ -174,7 +142,7 @@ message Resource {
 // aggregate records it, and that is what each change's oid is tied to.
 message RecordTreeObserved {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.library.v1.LibraryState"
+    component: "ctxloom.library.v1.Library"
     emits: ["ctxloom.library.v1.TreeObserved", "ctxloom.library.v1.StepApplied", "ctxloom.library.v1.IntentSuperseded"]
   };
 
@@ -212,7 +180,7 @@ message RecordTreeObserved {
 // asked: a library observes in any directory. Additive.
 message RecordTreeListed {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.library.v1.LibraryState"
+    component: "ctxloom.library.v1.Library"
     emits: ["ctxloom.library.v1.TreeObserved", "ctxloom.library.v1.StepApplied", "ctxloom.library.v1.IntentSuperseded"]
   };
 
@@ -243,7 +211,7 @@ message RecordTreeListed {
 // `export:{request_id}` (a second is a DUPLICATE). Additive.
 message RecordBundleExported {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.library.v1.LibraryState"
+    component: "ctxloom.library.v1.Library"
     emits: ["ctxloom.library.v1.BundleExported"]
   };
 
@@ -260,7 +228,7 @@ message RecordBundleExported {
 // sequence: its `StepApplied` is given one when recorded.
 message RecordStepDone {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.library.v1.LibraryState"
+    component: "ctxloom.library.v1.Library"
     emits: ["ctxloom.library.v1.StepApplied"]
   };
 
@@ -282,7 +250,7 @@ message RecordStepDone {
 // 10b (U3): a step failed; final.
 message RecordStepFailed {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.library.v1.LibraryState"
+    component: "ctxloom.library.v1.Library"
     emits: ["ctxloom.library.v1.ChangeFailed"]
   };
 
@@ -300,7 +268,7 @@ message RecordStepFailed {
 // superseded). Additive.
 message RecordTreeInstalled {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.library.v1.LibraryState"
+    component: "ctxloom.library.v1.Library"
     emits: ["ctxloom.library.v1.TreeInstalled"]
   };
 
@@ -358,7 +326,7 @@ message PurgeSlot {
 // file's own at the rename.
 message ReplaceFile {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.library.v1.LibraryState"
+    component: "ctxloom.library.v1.Library"
     emits: ["ctxloom.library.v1.ChangeIntended"]
     refuses: "ctxloom.library.v1.PlanStale"
     refuses: "ctxloom.library.v1.BuiltinReadOnly"
@@ -388,7 +356,7 @@ message ReplaceFile {
 // another (D3(a), D4).
 message CreateDirectory {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.library.v1.LibraryState"
+    component: "ctxloom.library.v1.Library"
     emits: ["ctxloom.library.v1.ChangeIntended"]
     refuses: "ctxloom.library.v1.ResourceExists"
     refuses: "ctxloom.library.v1.BuiltinReadOnly"
@@ -405,7 +373,7 @@ message CreateDirectory {
 // A path renamed into `state/trash/<request-id>/` (L12).
 message TrashPath {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.library.v1.LibraryState"
+    component: "ctxloom.library.v1.Library"
     emits: ["ctxloom.library.v1.ChangeIntended"]
     refuses: "ctxloom.library.v1.NoSuchResource"
     refuses: "ctxloom.library.v1.PlanStale"
@@ -435,7 +403,7 @@ message TrashPath {
 // `purge:{tree}:{request_id}`, so two purges of one slot are one.
 message PurgeTrash {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.library.v1.LibraryState"
+    component: "ctxloom.library.v1.Library"
     emits: ["ctxloom.library.v1.ChangeIntended"]
     refuses: "ctxloom.library.v1.NoSuchSlot"
     refuses: "ctxloom.library.v1.SlotNotDue"
@@ -453,7 +421,7 @@ message PurgeTrash {
 // ctxloom's own move: one rename, recorded as such (L7).
 message MovePath {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.library.v1.LibraryState"
+    component: "ctxloom.library.v1.Library"
     emits: ["ctxloom.library.v1.ChangeIntended"]
     refuses: "ctxloom.library.v1.NoSuchResource"
     refuses: "ctxloom.library.v1.ResourceExists"
@@ -484,7 +452,7 @@ message MovePath {
 // retry resumes at the first step not done.
 message RunSequence {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.library.v1.LibraryState"
+    component: "ctxloom.library.v1.Library"
     emits: ["ctxloom.library.v1.ChangeIntended"]
     refuses: "ctxloom.library.v1.PlanStale"
     refuses: "ctxloom.library.v1.PlanRejected"
@@ -513,7 +481,7 @@ message External {
 // rename's `from_path` to `{that sequence, ""}`); a baseline resets
 // `resources` and sets `baseline_sequence` to it.
 message TreeObserved {
-  option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.LibraryState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.Library"};
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.AnnounceTreeChangePolicy"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.LibraryCheckout"};
 
@@ -582,7 +550,7 @@ message Trashed {
 }
 
 message ChangeIntended {
-  option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.LibraryState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.Library"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.LibraryCheckout"};
   Intent intent = 1;
 }
@@ -590,7 +558,7 @@ message ChangeIntended {
 // `apply` sets each `observed` path to `{this event's sequence, oid}`
 // (G4 superseded): a write of ctxloom's own moves its paths' tokens here.
 message StepApplied {
-  option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.LibraryState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.Library"};
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.AnnounceTreeChangePolicy"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.LibraryCheckout"};
   string request_id = 1;
@@ -610,7 +578,7 @@ message StepApplied {
 }
 
 message ChangeFailed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.LibraryState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.Library"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.LibraryCheckout"};
   string request_id = 1;
   uint32 step = 2;
@@ -621,7 +589,7 @@ message ChangeFailed {
 // `library-checkout` keeps it by its request id; the tree's state does not
 // change. Additive.
 message BundleExported {
-  option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.LibraryState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.Library"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.LibraryCheckout"};
   string request_id = 1;
   string bundle = 2;
@@ -633,14 +601,14 @@ message BundleExported {
 // library was a repository ctxloom made. RESERVED: never emitted again,
 // and applied as nothing; kept so a stream a 10b daemon wrote replays.
 message HomeRepositoryMade {
-  option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.LibraryState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.Library"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.LibraryCheckout"};
   string name = 1;
 }
 
 // A pending intent whose base an observation changed (Q6, U13).
 message IntentSuperseded {
-  option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.LibraryState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.Library"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.LibraryCheckout"};
   string request_id = 1;
   string by_cause = 2;
@@ -651,7 +619,7 @@ message IntentSuperseded {
 // tree}`. The cache is immutable by sha, so no client compares a token
 // against it. Additive.
 message TreeInstalled {
-  option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.LibraryState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.Library"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.LibraryCheckout"};
   string request_id = 1;
   uint32 step = 2;

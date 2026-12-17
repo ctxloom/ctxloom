@@ -17,6 +17,22 @@
 mod domain {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.projects.v1.domain.rs"));
 }
+/// The aggregate's state, in the package of its own (`ctxloom.projects.state.v1`): its layer.
+#[allow(dead_code, clippy::too_many_lines, clippy::large_enum_variant)]
+pub mod state_layer {
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/ctxloom.projects.state.v1.domain.rs"
+    ));
+}
+/// The aggregate's state, in the package of its own (`ctxloom.projects.names.state.v1`): its layer.
+#[allow(dead_code, clippy::too_many_lines, clippy::large_enum_variant)]
+pub mod project_names_state_layer {
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/ctxloom.projects.names.state.v1.domain.rs"
+    ));
+}
 /// The project-name claim's own package (`ctxloom.projects.names.v1`): its layer, apart from the
 /// project's. Generated: the layer's handler context is imported whole and this claim's handlers
 /// use some of it.

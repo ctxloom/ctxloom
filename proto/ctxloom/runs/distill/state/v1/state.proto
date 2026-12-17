@@ -1,0 +1,12 @@
+syntax = "proto3";
+
+// The state of the distill-run aggregate, folded from its events and snapshotted as this message;
+// its package is versioned apart from the inputs (ctxloom.runs.distill.v1) so a change of the fold
+// cycles this package alone.
+package ctxloom.runs.distill.state.v1;
+
+
+message DistillRunState {
+  // Whether the launch was handed.
+  bool handed = 1;
+}

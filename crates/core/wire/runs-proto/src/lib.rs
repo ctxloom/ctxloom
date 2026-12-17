@@ -5,9 +5,26 @@
 /// The generated package, nested as its proto package is.
 pub mod ctxloom {
     pub mod runs {
+        // The distill run's state is generated one module up from its package's path
+        // (`distill::state`, re-exported there): the generated code nests no deeper than the lint
+        // allows, and it names no other package's type.
+        pub mod distill_state {
+            pub mod v1 {
+                include!(concat!(
+                    env!("OUT_DIR"),
+                    "/ctxloom.runs.distill.state.v1.rs"
+                ));
+            }
+        }
         pub mod distill {
+            pub use super::distill_state as state;
             pub mod v1 {
                 include!(concat!(env!("OUT_DIR"), "/ctxloom.runs.distill.v1.rs"));
+            }
+        }
+        pub mod state {
+            pub mod v1 {
+                include!(concat!(env!("OUT_DIR"), "/ctxloom.runs.state.v1.rs"));
             }
         }
         pub mod v1 {
@@ -38,6 +55,7 @@ pub mod ctxloom {
 
 /// `ctxloom.runs.v1`.
 pub use ctxloom::runs::distill;
+pub use ctxloom::runs::state;
 pub use ctxloom::runs::v1;
 
 // The refusals' declared statuses, generated from the protos.

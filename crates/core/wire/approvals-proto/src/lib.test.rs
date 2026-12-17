@@ -11,7 +11,6 @@ fn every_message_is_in_the_approval_names_package() {
         names::v1::ClaimApprovalName::type_url(),
         names::v1::ApprovalNameClaimed::type_url(),
         names::v1::ApprovalNameTaken::type_url(),
-        names::v1::ApprovalNameState::type_url(),
     ] {
         assert!(url.starts_with("/ctxloom.approvals.names.v1."), "{url}");
     }
@@ -22,4 +21,14 @@ fn every_message_is_in_the_approval_names_package() {
 fn the_option_types_are_in_the_approvals_package() {
     let url = v1::ApprovalOption::type_url();
     assert!(url.starts_with("/ctxloom.approvals.v1."), "{url}");
+}
+
+/// The approval names' snapshot state is in a package of its own, versioned apart from its inputs.
+#[test]
+fn the_name_state_is_in_a_package_of_its_own() {
+    let url = names::state::v1::ApprovalNameState::type_url();
+    assert!(
+        url.starts_with("/ctxloom.approvals.names.state.v1."),
+        "{url}"
+    );
 }

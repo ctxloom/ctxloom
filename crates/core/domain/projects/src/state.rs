@@ -29,9 +29,9 @@ pub struct ProjectState {
     pub id_moved: bool,
 }
 
-impl From<ProjectState> for projects_proto::v1::ProjectState {
+impl From<ProjectState> for projects_proto::state::v1::ProjectState {
     fn from(value: ProjectState) -> Self {
-        projects_proto::v1::ProjectState {
+        projects_proto::state::v1::ProjectState {
             project_id: value.project_id,
             harp: value.harp,
             root: value.root,
@@ -44,10 +44,10 @@ impl From<ProjectState> for projects_proto::v1::ProjectState {
     }
 }
 
-impl TryFrom<projects_proto::v1::ProjectState> for ProjectState {
+impl TryFrom<projects_proto::state::v1::ProjectState> for ProjectState {
     type Error = WireError;
 
-    fn try_from(value: projects_proto::v1::ProjectState) -> Result<Self, WireError> {
+    fn try_from(value: projects_proto::state::v1::ProjectState) -> Result<Self, WireError> {
         Ok(ProjectState {
             project_id: value.project_id,
             harp: value.harp,
@@ -70,19 +70,21 @@ pub struct ProjectNameState {
     pub project_id: String,
 }
 
-impl From<ProjectNameState> for projects_proto::names::v1::ProjectNameState {
+impl From<ProjectNameState> for projects_proto::names::state::v1::ProjectNameState {
     fn from(value: ProjectNameState) -> Self {
-        projects_proto::names::v1::ProjectNameState {
+        projects_proto::names::state::v1::ProjectNameState {
             harp: value.harp,
             project_id: value.project_id,
         }
     }
 }
 
-impl TryFrom<projects_proto::names::v1::ProjectNameState> for ProjectNameState {
+impl TryFrom<projects_proto::names::state::v1::ProjectNameState> for ProjectNameState {
     type Error = WireError;
 
-    fn try_from(value: projects_proto::names::v1::ProjectNameState) -> Result<Self, WireError> {
+    fn try_from(
+        value: projects_proto::names::state::v1::ProjectNameState,
+    ) -> Result<Self, WireError> {
         Ok(ProjectNameState {
             harp: value.harp,
             project_id: value.project_id,

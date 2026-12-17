@@ -211,7 +211,7 @@ fn the_claim_state_round_trips_through_its_wire_form() {
     let mut names = Claim::new();
     names.run(claim(FIRST)).unwrap();
     let state = names.state();
-    let wire = sessions_proto::names::v1::NameClaimState::from(state.clone());
+    let wire = sessions_proto::names::state::v1::NameClaimState::from(state.clone());
     assert_eq!(NameClaimState::try_from(wire).unwrap(), state);
 }
 

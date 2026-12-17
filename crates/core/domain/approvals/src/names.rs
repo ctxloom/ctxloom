@@ -68,15 +68,15 @@ impl crate::domain::ApprovalName for ApprovalNameAggregate {
     }
 
     /// Snapshots the folded claim as its anchor, which holds every field of it.
-    fn snapshot(&self) -> Option<crate::domain::ApprovalNameState> {
-        Some(crate::domain::ApprovalNameState {
+    fn snapshot(&self) -> Option<crate::state_layer::ApprovalNameState> {
+        Some(crate::state_layer::ApprovalNameState {
             project_id: self.claim.project_id.clone(),
             ask_id: self.claim.ask_id.clone(),
             approval: self.claim.approval.clone(),
         })
     }
 
-    fn restore(&mut self, anchor: crate::domain::ApprovalNameState) -> Result<(), Report> {
+    fn restore(&mut self, anchor: crate::state_layer::ApprovalNameState) -> Result<(), Report> {
         self.claim = NameClaim {
             project_id: anchor.project_id,
             ask_id: anchor.ask_id,

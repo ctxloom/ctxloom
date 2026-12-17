@@ -6,6 +6,11 @@
 /// The generated package, nested as its proto package is.
 pub mod ctxloom {
     pub mod library {
+        pub mod state {
+            pub mod v1 {
+                include!(concat!(env!("OUT_DIR"), "/ctxloom.library.state.v1.rs"));
+            }
+        }
         pub mod v1 {
             include!(concat!(env!("OUT_DIR"), "/ctxloom.library.v1.rs"));
         }
@@ -13,6 +18,7 @@ pub mod ctxloom {
 }
 
 /// `ctxloom.library.v1`.
+pub use ctxloom::library::state;
 pub use ctxloom::library::v1;
 
 // The refusals' declared statuses, generated from the protos.

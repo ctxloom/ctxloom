@@ -54,18 +54,15 @@ message Change {
   string content_id = 2;
 }
 
-message TreeViewersState {
+// The anchor of the tree-viewers aggregate: the message every command, fact and
+// event option of this package names. Its state, `ctxloom.tree_viewers.state.v1.TreeViewersState`,
+// is versioned in a package of its own, so a change of the fold cycles that
+// package alone.
+message TreeViewers {
   option (io.angzarr.v1.component) = {
     component_name: "tree-viewers"
-    aggregate: {aggregate: "tree-viewers" state: "ctxloom.tree_viewers.v1.TreeViewersState"}
+    aggregate: {aggregate: "tree-viewers" state: "ctxloom.tree_viewers.state.v1.TreeViewersState"}
   };
-
-  // The tree's name.
-  string tree = 1;
-  // The views present, in key order.
-  repeated Viewer viewers = 2;
-  // The views closed, in key order: a late open of one is ignored.
-  repeated ViewerKey closed = 3;
 }
 
 // region commands
@@ -75,7 +72,7 @@ message TreeViewersState {
 // already: ignored.
 message OpenView {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.tree_viewers.v1.TreeViewersState"
+    component: "ctxloom.tree_viewers.v1.TreeViewers"
     emits: ["ctxloom.tree_viewers.v1.ViewOpened"]
   };
 
@@ -86,7 +83,7 @@ message OpenView {
 // The run no longer views the tree. Never refused, present or not.
 message CloseView {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.tree_viewers.v1.TreeViewersState"
+    component: "ctxloom.tree_viewers.v1.TreeViewers"
     emits: ["ctxloom.tree_viewers.v1.ViewClosed"]
   };
 
@@ -98,7 +95,7 @@ message CloseView {
 // nothing when no viewer loaded a touched path.
 message Announce {
   option (io.angzarr.v1.command) = {
-    component: "ctxloom.tree_viewers.v1.TreeViewersState"
+    component: "ctxloom.tree_viewers.v1.TreeViewers"
     emits: ["ctxloom.tree_viewers.v1.Announced"]
   };
 
@@ -113,14 +110,14 @@ message Announce {
 // region events
 
 message ViewOpened {
-  option (io.angzarr.v1.event) = {component: "ctxloom.tree_viewers.v1.TreeViewersState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.tree_viewers.v1.TreeViewers"};
 
   string tree = 1;
   Viewer viewer = 2;
 }
 
 message ViewClosed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.tree_viewers.v1.TreeViewersState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.tree_viewers.v1.TreeViewers"};
 
   string tree = 1;
   ViewerKey viewer = 2;
@@ -129,7 +126,7 @@ message ViewClosed {
 // The change at `seq` and exactly the viewers it touches, each with the
 // paths it loaded.
 message Announced {
-  option (io.angzarr.v1.event) = {component: "ctxloom.tree_viewers.v1.TreeViewersState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.tree_viewers.v1.TreeViewers"};
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.FanOutToViewersPolicy"};
 
   string tree = 1;

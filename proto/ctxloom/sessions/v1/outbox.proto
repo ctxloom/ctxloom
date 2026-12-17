@@ -53,7 +53,7 @@ message OutboxState {
 // held. external_id `outbox-draining:<session root>:<first key taken>`.
 message RecordOutboxDraining {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.sessions.v1.SessionState"
+    component: "ctxloom.sessions.v1.Session"
     emits: ["ctxloom.sessions.v1.OutboxDraining"]
   };
 
@@ -68,7 +68,7 @@ message RecordOutboxDraining {
 }
 
 message OutboxDraining {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -84,7 +84,7 @@ message OutboxDraining {
 // `outbox-flushed:<session root>:<last key delivered>`.
 message RecordOutboxFlushed {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.sessions.v1.SessionState"
+    component: "ctxloom.sessions.v1.Session"
     emits: ["ctxloom.sessions.v1.OutboxFlushed"]
   };
 
@@ -100,7 +100,7 @@ message RecordOutboxFlushed {
 }
 
 message OutboxFlushed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -122,7 +122,7 @@ message OutboxFlushed {
 // `outbox-said:<session>:<flushed key>`.
 message RecordOutboxNoticeSaid {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.sessions.v1.SessionState"
+    component: "ctxloom.sessions.v1.Session"
     emits: ["ctxloom.sessions.v1.OutboxNoticeSaid"]
   };
 
@@ -131,7 +131,7 @@ message RecordOutboxNoticeSaid {
 }
 
 message OutboxNoticeSaid {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};

@@ -35,7 +35,7 @@ message FactSessionUnknown {
 // an unknown stored type). Its fact, RecordSessionEnded, is gone: a session's
 // end is its run's end (`IncarnationEnded`) and its lock's verdict.
 message SessionEnded {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -54,7 +54,7 @@ message SessionEnded {
 // superseded). Additive.
 message RecordContextRedelivered {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.sessions.v1.SessionState"
+    component: "ctxloom.sessions.v1.Session"
     emits: ["ctxloom.sessions.v1.ContextRedelivered"]
   };
 
@@ -75,7 +75,7 @@ message RecordContextRedelivered {
 }
 
 message ContextRedelivered {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -105,7 +105,7 @@ message ContextRedelivered {
 // refused. Additive.
 message RecordContentChanged {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.sessions.v1.SessionState"
+    component: "ctxloom.sessions.v1.Session"
     emits: ["ctxloom.sessions.v1.ContentOwed"]
   };
 
@@ -115,7 +115,7 @@ message RecordContentChanged {
 }
 
 message ContentOwed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};

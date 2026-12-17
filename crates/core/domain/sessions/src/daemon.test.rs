@@ -1278,7 +1278,7 @@ fn the_owner_link_and_the_close_round_trip_through_the_wire_form() {
     owner.run(launch(CHILD, None)).unwrap();
     owner.run(close(None)).unwrap();
     let state = owner.state();
-    let wire = sessions_proto::v1::SessionState::from(state.clone());
+    let wire = sessions_proto::state::v1::SessionState::from(state.clone());
     assert_eq!(crate::SessionState::try_from(wire).unwrap(), state);
 }
 

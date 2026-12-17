@@ -14,6 +14,14 @@ pub mod domain {
         "/ctxloom.tree_viewers.v1.domain.rs"
     ));
 }
+/// The aggregate's state, in the package of its own (`ctxloom.tree_viewers.state.v1`): its layer.
+#[allow(dead_code, clippy::too_many_lines, clippy::large_enum_variant)]
+pub mod state_layer {
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/ctxloom.tree_viewers.state.v1.domain.rs"
+    ));
+}
 include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
 include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
 /// The generated registration reads each component's first implementation at

@@ -320,6 +320,11 @@ fn version_dir(name: &str) -> Option<u32> {
     name.strip_prefix('v')?.parse().ok()
 }
 
+/// The directory under an aggregate's own that holds its snapshot state package
+/// (`ctxloom.sessions.state.v1`): the state is stored, never sent, so no peer
+/// negotiates it and it is no family, wherever in the tree it sits.
+const STATE_DIR: &str = "state";
+
 /// The families under `dir` (the package `prefix`'s directory) and the newest `vN` each holds:
 /// a directory holding `vN` directories is a family named by its path (`ctxloom.sessions.names`),
 /// and one that holds more directories besides is the family of its `vN`s and the parent of
@@ -334,6 +339,7 @@ fn families_under(dir: &Path, prefix: &str, found: &mut Vec<(String, u32)>) {
         }
         match version_dir(&name) {
             Some(version) => newest = newest.max(Some(version)),
+            None if name == STATE_DIR => {}
             None => families_under(&child, &format!("{prefix}.{name}"), found),
         }
     }
@@ -357,7 +363,8 @@ fn families_under(dir: &Path, prefix: &str, found: &mut Vec<(String, u32)>) {
 /// proto options), `ctxloom.policies` (the policy wiring's messages), `ctxloom.readmodels`
 /// (the read models' projector markers, compiled for their descriptors) and `ctxloom.daemon.*`
 /// (the daemon's on-disk file formats, read and written by processes of one account, never
-/// sent over the API).
+/// sent over the API). Every `state` directory, at any depth, is an aggregate's snapshot state
+/// (`ctxloom.sessions.state.v1`): stored, never sent, so it is skipped by that rule, not listed.
 #[test]
 fn test_the_accepted_families_are_the_proto_directories_with_their_newest_version() {
     const NOT_FAMILIES: [&str; 5] = ["type", "options", "policies", "readmodels", "daemon"];

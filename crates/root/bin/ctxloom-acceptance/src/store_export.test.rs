@@ -5,8 +5,7 @@
 //! --transcript` under a temporary home, then `ctxloom daemon stop`) to the checked-in
 //! `ctxloom-current.export.jsonl`, which the verb made. A store of the previous generation
 //! (`ctxloom-migration-7.db`) this build cannot open, so it refuses it, naming the previous
-//! build; that store's own export (`ctxloom-migration-7.export.jsonl`, made by the previous
-//! build's verb) is the seed the carry's tests put beside it.
+//! build.
 
 use std::path::{Path, PathBuf};
 

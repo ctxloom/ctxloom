@@ -57,10 +57,3 @@ lint:
     IMPORT_USED:
       - ctxloom/v1/daemon.proto
       - ctxloom/readmodels/v1/readmodels.proto
-    # `v0` is no version suffix buf accepts. These two packages are deliberate: the frozen
-    # pre-v1 shapes the upcasters lift (and the store carry retypes to
-    # `ctxloom.sessions.v0.*` and `ctxloom.library.v0.*`), so their names stay. Exactly these
-    # two directories; the rule holds everywhere else.
-    PACKAGE_VERSION_SUFFIX:
-      - ctxloom/library/v0
-      - ctxloom/sessions/v0

@@ -329,7 +329,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         },
         CarryError::Rewrite {
             line: 3,
-            code: "store-carry-unknown-enum".to_string(),
+            code: "unknown-enum".to_string(),
             detail: "an enum no build knew".to_string(),
         },
         CarryError::Unverified {

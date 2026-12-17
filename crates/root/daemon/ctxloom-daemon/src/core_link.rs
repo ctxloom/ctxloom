@@ -25,11 +25,11 @@ use angzarr_embedded_host::config::Expose;
 use angzarr_embedded_host::stores::Stores;
 use angzarr_embedded_host::App;
 use embedded_edge::EmbeddedEdge;
-use library_tree::{library_upcaster, LibraryAggregate};
+use library_tree::LibraryAggregate;
 use projects::{ProjectAggregate, ProjectNameAggregate};
 use runs::RunAggregate;
 use scheduler::SchedulerAggregate;
-use sessions::{session_upcaster, NameClaimAggregate, SessionAggregate};
+use sessions::{NameClaimAggregate, SessionAggregate};
 use station::StationAggregate;
 use std::num::NonZeroU32;
 use trust::TrustAggregate;
@@ -364,6 +364,18 @@ fn register_projector(
         .unwrap_or_else(|failure| panic!("{what}: {failure:?}"));
 }
 
+/// Each domain's upcaster: the rules that read an event a past build recorded in an old shape as
+/// the current one, for every reader of the stream at once (the aggregate's load, each
+/// projector, each policy: angzarr applies a domain's upcaster on all of them). Stored events are
+/// permanent, nothing rewrites a stream, so a shape change of a stored event lands here as a rule
+/// of its domain's upcaster, never as a decode tolerance in a reader. None today: the first
+/// change to a stored shape after the current protos adds the first. The one list both the
+/// core's registry ([`InProcessCore::begin`]) and the gap fill ([`StoreFill`]) read, so a rule
+/// is in both.
+fn domain_upcasters() -> Vec<angzarr_embedded::Upcaster> {
+    Vec::new()
+}
+
 /// The code of the cause a gap's upcast failure is reported under.
 const FILL_UPCAST_FAILED: &str = "fill-upcast-failed";
 
@@ -372,19 +384,20 @@ const FILL_UPCAST_FAILED: &str = "fill-upcast-failed";
 /// an old-shape payload must reach the fold in its current shape.
 struct StoreFill<S> {
     store: Arc<S>,
-    /// Each upcasting domain's rules, the same constructors the core registers in
-    /// [`InProcessCore::begin`]: the fill runs while the kernel resumes, before the
-    /// registry's catalog can be reached, so it holds the rules rather than the
-    /// catalog. A new upcaster belongs in both.
+    /// Each upcasting domain's rules, [`domain_upcasters`], the same the core registers in
+    /// [`InProcessCore::begin`]: the fill runs while the kernel resumes, before the registry's
+    /// catalog can be reached, so it holds the rules rather than the catalog.
     upcasters: Vec<angzarr_embedded::Upcaster>,
 }
 
 impl<S> StoreFill<S> {
     fn new(store: Arc<S>) -> Self {
-        StoreFill {
-            store,
-            upcasters: vec![session_upcaster(), library_upcaster()],
-        }
+        Self::with(store, domain_upcasters())
+    }
+
+    /// A fill that reads through `upcasters`.
+    fn with(store: Arc<S>, upcasters: Vec<angzarr_embedded::Upcaster>) -> Self {
+        StoreFill { store, upcasters }
     }
 }
 
@@ -547,18 +560,8 @@ where
         projectors(&store).register(&mut registry);
         // The registrations are fixed here, so a failure is a bug of this
         // function, found by the first start.
-        // Stored events are permanent: nothing rewrites a stream a past build
-        // recorded, so each shape the domain has left is read through an
-        // upcaster, by every reader of the stream at once (the aggregate's
-        // load, each projector, each policy: angzarr applies a domain's
-        // upcaster on all of them). The rules are `sessions::session_upcaster`'s;
-        // this registration is where the next one belongs, never a decode
-        // tolerance in a reader.
         sessions::register_session(&mut registry, SessionAggregate::default)
             .expect("the sessions aggregate registers");
-        registry
-            .upcast_with(sessions::SESSION_DOMAIN, session_upcaster())
-            .expect("the sessions upcaster registers");
         sessions::register_name_claim(&mut registry, NameClaimAggregate::default)
             .expect("the session names aggregate registers");
         runs::register_run(&mut registry, RunAggregate::default)
@@ -581,9 +584,6 @@ where
         // loopback alone.
         library_tree::register_library(&mut registry, LibraryAggregate::default)
             .expect("the library aggregate registers");
-        registry
-            .upcast_with(library_tree::LIBRARY_DOMAIN, library_upcaster())
-            .expect("the library upcaster registers");
         // The user's own engine settings (P3): one stream, written by the
         // daemon's own edge alone, so it is exposed to nobody.
         user_settings::register_user_settings(
@@ -614,6 +614,17 @@ where
         // and the daemon's clock loop alone, so it is exposed to nobody.
         scheduler::register_scheduler(&mut registry, SchedulerAggregate::default)
             .expect("the scheduler aggregate registers");
+        // Stored events are permanent: each domain's upcaster ([`domain_upcasters`]) reads a shape
+        // a past build recorded as the current one, for every reader of the stream at once. After
+        // the aggregates, which it is refused for one not registered.
+        // Stored events are permanent: each domain's upcaster ([`domain_upcasters`]) reads a shape
+        // a past build recorded as the current one, for every reader of the stream at once.
+        for upcaster in domain_upcasters() {
+            let domain = upcaster.aggregate().to_string();
+            registry
+                .upcast_with(&domain, upcaster)
+                .expect("a domain's upcaster registers");
+        }
         // The cross-domain policies, registered in one place.
         ctxloom_policies::register(&mut registry);
         for consumer in consumers {

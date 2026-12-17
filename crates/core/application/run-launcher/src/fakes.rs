@@ -60,9 +60,6 @@ impl TestEdge {
         let mut registry = Registry::new();
         let once = "each aggregate registers once";
         sessions::register_session(&mut registry, sessions::SessionAggregate::default).expect(once);
-        registry
-            .upcast_with(sessions::SESSION_DOMAIN, sessions::session_upcaster())
-            .expect(once);
         sessions::register_name_claim(&mut registry, sessions::NameClaimAggregate::default)
             .expect(once);
         runs::register_run(&mut registry, runs::RunAggregate::default).expect(once);
@@ -74,12 +71,6 @@ impl TestEdge {
         station::register_station(&mut registry, station::StationAggregate::default).expect(once);
         // A library tree (step 10a U0), which the daemon's checkouts fold.
         library_tree::register_library(&mut registry, library_tree::LibraryAggregate::default)
-            .expect(once);
-        registry
-            .upcast_with(
-                library_tree::LIBRARY_DOMAIN,
-                library_tree::library_upcaster(),
-            )
             .expect(once);
         // Who views a library tree: opened and closed by policies on the
         // runs' events, announced to by policies on the library's.

@@ -419,94 +419,6 @@ async fn the_pending_launches_catch_up_over_the_cores_store_and_catalog() {
     assert!(pending.projector().pending().launches().is_empty());
 }
 
-/// The core's registry holds the one registration of the sessions upcaster, so a projector reading
-/// a stream a past build recorded with an inform sees a wake whose text says what it was (stored-
-/// data rule: old shape read).
-#[tokio::test]
-async fn the_core_reads_an_old_inform_as_a_marked_wake() {
-    use angzarr_embedded::{EventStore, Write};
-    let world = World::new().await;
-    let cover = Cover {
-        aggregate: sessions::SESSION_DOMAIN.to_string(),
-        root: Some(Uuid::from_bytes(
-            *uuid::Uuid::parse_str(SESSION).unwrap().as_bytes(),
-        )),
-        edition: None,
-    };
-    let stream = StreamRef::try_from(&cover).unwrap();
-    let head = world
-        .store
-        .read(stream, 0, None)
-        .await
-        .unwrap()
-        .next_sequence;
-    world
-        .store
-        .write(Write::append(
-            stream.aggregate,
-            stream,
-            head,
-            &[sessions::recorded_inform(head, "old", "the tests pass")],
-        ))
-        .await
-        .unwrap();
-    let mut pending = pending_messages::caught_up(pending_messages::PendingMessages::default());
-    let caught = pending
-        .step(world.core.store(), world.core.catalog())
-        .await
-        .unwrap();
-    assert!(caught.failures().is_empty(), "{:?}", caught.failures());
-    let owed = pending.projector().pending().pending(SESSION);
-    assert_eq!(owed.len(), 1, "{owed:?}");
-    assert_eq!(owed[0].delivery, sessions::Delivery::Wake);
-    assert_eq!(
-        owed[0].text,
-        format!("{}\nthe tests pass", sessions::INFORM_RECAST_NOTE)
-    );
-}
-
-/// The core's edge reads a stream through the same upcaster, so the daemon's own reads of a session
-/// stream decode an old inform as a wake instead of refusing it (stored-data rule: old shape read).
-#[tokio::test]
-async fn the_cores_edge_reads_an_old_inform_as_a_wake() {
-    use angzarr_embedded::{EventStore, Payload, Write};
-    let world = World::new().await;
-    let cover = Cover {
-        aggregate: sessions::SESSION_DOMAIN.to_string(),
-        root: Some(Uuid::from_bytes(
-            *uuid::Uuid::parse_str(SESSION).unwrap().as_bytes(),
-        )),
-        edition: None,
-    };
-    let stream = StreamRef::try_from(&cover).unwrap();
-    let head = world
-        .store
-        .read(stream, 0, None)
-        .await
-        .unwrap()
-        .next_sequence;
-    world
-        .store
-        .write(Write::append(
-            stream.aggregate,
-            stream,
-            head,
-            &[sessions::recorded_inform(head, "old", "the tests pass")],
-        ))
-        .await
-        .unwrap();
-    let read = world.edge().events(&cover, head).await.unwrap();
-    let Some(angzarr_embedded::v1::event_page::Body::Event(event)) = &read[0].body else {
-        panic!("{read:?}");
-    };
-    let sessions::SessionEvent::MessageSent(sent) =
-        sessions::SessionEvent::from_any(event).unwrap()
-    else {
-        panic!("{event:?}");
-    };
-    assert_eq!(sent.delivery, sessions::Delivery::Wake);
-}
-
 /// The pending launches are a held projection the kernel folds inline: a run enqueued is owed a
 /// runner in the handle at once with no catch-up walk, and is not once its runner started (S32).
 #[tokio::test]
@@ -1243,13 +1155,15 @@ mod resume_at_start {
     }
 }
 
-/// A held read model's gap fill reads a stream through the sessions upcaster like every other
-/// reader, so a stream a past build recorded with an inform yields a wake and not the retired
-/// inform (stored-data rule: old shape read).
+/// A held read model's gap fill reads a stream through the upcasters it holds, like every other
+/// reader: an event of the old shape reaches the fold in the current one (stored-data rule: old
+/// shape read, never refused or dropped), and an event no rule takes is handed on as it is.
 #[tokio::test]
-async fn a_gap_fill_reads_an_old_inform_as_a_wake() {
-    use angzarr_embedded::{EventStore, Payload, Write};
+async fn a_gap_fill_reads_a_stored_event_through_its_domains_upcaster() {
+    use angzarr_embedded::{Any, EventStore, Upcaster, Write};
     use held_projection::Fill;
+    const OLD: &str = "test.Old";
+    const NEW: &str = "test.New";
     let store = Arc::new(MemoryStore::default());
     let cover = Cover {
         aggregate: sessions::SESSION_DOMAIN.to_string(),
@@ -1259,54 +1173,85 @@ async fn a_gap_fill_reads_an_old_inform_as_a_wake() {
         edition: None,
     };
     let stream = StreamRef::try_from(&cover).unwrap();
+    let page = |at: u64, type_url: &str| angzarr_embedded::v1::EventPage {
+        sequence: Some(angzarr_embedded::v1::Sequence::at(at)),
+        body: Some(angzarr_embedded::v1::event_page::Body::Event(Any {
+            type_url: type_url.to_string(),
+            value: vec![1, 2, 3].into(),
+        })),
+        ..Default::default()
+    };
     store
         .write(Write::append(
             stream.aggregate,
             stream,
             0,
-            &[sessions::recorded_inform(0, "old", "the tests pass")],
+            &[
+                page(0, &format!("type.googleapis.com/{OLD}")),
+                page(1, "type.googleapis.com/test.Other"),
+            ],
         ))
         .await
         .unwrap();
-    let read = super::StoreFill::new(Arc::clone(&store))
-        .pages(&cover, 0, 1)
+    let upcaster =
+        Upcaster::new("test-upcaster", sessions::SESSION_DOMAIN).on_event(OLD, &[NEW], |stored| {
+            Ok(Any {
+                type_url: format!("type.googleapis.com/{NEW}"),
+                value: stored.value.clone(),
+            })
+        });
+    let read = super::StoreFill::with(Arc::clone(&store), vec![upcaster])
+        .pages(&cover, 0, 2)
         .await
         .unwrap();
-    let Some(angzarr_embedded::v1::event_page::Body::Event(event)) = &read[0].body else {
-        panic!("{read:?}");
-    };
-    let sessions::SessionEvent::MessageSent(sent) =
-        sessions::SessionEvent::from_any(event).unwrap()
-    else {
-        panic!("{event:?}");
-    };
-    assert_eq!(sent.delivery, sessions::Delivery::Wake);
+    let urls: Vec<&str> = read
+        .iter()
+        .map(|page| match &page.body {
+            Some(angzarr_embedded::v1::event_page::Body::Event(event)) => event.type_url.as_str(),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        urls,
+        [
+            "type.googleapis.com/test.New",
+            "type.googleapis.com/test.Other"
+        ]
+    );
 }
 
-/// A held read model's gap fill reads a LIBRARY stream through the library upcaster too: a tree
-/// observation recorded in an old shape reaches the library checkout in its current type (stored-data
-/// rule: old shape read, never refused or dropped).
+/// With no upcaster held, which is what the daemon's list is until a stored shape changes, a gap
+/// fill hands a stream's pages on exactly as stored.
 #[tokio::test]
-async fn a_gap_fill_reads_an_old_tree_observation_as_the_current_one() {
+async fn a_gap_fill_with_no_upcaster_hands_the_pages_on_as_stored() {
     use angzarr_embedded::{EventStore, Write};
     use held_projection::Fill;
+    assert!(super::domain_upcasters().is_empty());
     let store = Arc::new(MemoryStore::default());
     let cover = Cover {
-        aggregate: library_tree::LIBRARY_DOMAIN.to_string(),
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(Uuid::from_bytes(
             *uuid::Uuid::parse_str(SESSION).unwrap().as_bytes(),
         )),
         edition: None,
     };
     let stream = StreamRef::try_from(&cover).unwrap();
+    let page = angzarr_embedded::v1::EventPage {
+        sequence: Some(angzarr_embedded::v1::Sequence::at(0)),
+        body: Some(angzarr_embedded::v1::event_page::Body::Event(
+            angzarr_embedded::Any {
+                type_url: "type.googleapis.com/test.Old".to_string(),
+                value: vec![1].into(),
+            },
+        )),
+        ..Default::default()
+    };
     store
         .write(Write::append(
             stream.aggregate,
             stream,
             0,
-            &[library_tree::recorded_with_bytes(
-                0, "home", "a.md", "id-1", b"bytes",
-            )],
+            std::slice::from_ref(&page),
         ))
         .await
         .unwrap();
@@ -1314,14 +1259,7 @@ async fn a_gap_fill_reads_an_old_tree_observation_as_the_current_one() {
         .pages(&cover, 0, 1)
         .await
         .unwrap();
-    let Some(angzarr_embedded::v1::event_page::Body::Event(event)) = &read[0].body else {
-        panic!("{read:?}");
-    };
-    assert_eq!(
-        event.type_url,
-        <library_domain_proto::v1::TreeObserved as prost::Name>::type_url(),
-        "read in the current shape, not the frozen one"
-    );
+    assert_eq!(read, vec![page]);
 }
 
 /// An application-wide failure setting of SKIP: a ctxloom projector that fails on an event has

@@ -1473,7 +1473,6 @@ dependencies = [
  "setup-application",
  "station",
  "station-index",
- "store-carry",
  "surface-api",
  "surface-files",
  "surface-ports",
@@ -3930,8 +3929,6 @@ dependencies = [
  "prost",
  "sessions",
  "sha2 0.10.9",
- "tidemark",
- "tidemark-prost",
  "uuid",
 ]
 
@@ -6094,8 +6091,6 @@ dependencies = [
  "prost",
  "scheduler",
  "sessions-proto",
- "tidemark",
- "tidemark-prost",
  "uuid",
 ]
 
@@ -6617,15 +6612,6 @@ dependencies = [
  "angzarr-build",
  "prost",
  "prost-types",
-]
-
-[[package]]
-name = "store-carry"
-version = "0.1.0"
-dependencies = [
- "coded-diagnostic",
- "serde_json",
- "sessions-proto",
 ]
 
 [[package]]

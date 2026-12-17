@@ -10,7 +10,6 @@ publish.workspace = true
 [dependencies]
 angzarr-embedded.workspace = true
 coded-diagnostic.workspace = true
-prost.workspace = true
 library-domain-proto.workspace = true
 # A checkout's tree is named under its project's (`projects/{p}/checkouts/
 # {c}/library`), its stream root the UUIDv5 of a name, as every ctxloom
@@ -18,9 +17,6 @@ library-domain-proto.workspace = true
 sessions.workspace = true
 # An observation's fact key (L4): ids hashed, never content.
 sha2.workspace = true
-# The stored library events' versions, carried up in memory (upcast.rs).
-tidemark.workspace = true
-tidemark-prost.workspace = true
 hex.workspace = true
 uuid.workspace = true
 
@@ -28,6 +24,7 @@ uuid.workspace = true
 angzarr-build.workspace = true
 
 [dev-dependencies]
+prost.workspace = true
 angzarr-embedded = { workspace = true, features = ["test-support"] }
 mutants.workspace = true
 

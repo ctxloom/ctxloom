@@ -175,7 +175,7 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
             wake_outstanding: value.wake_outstanding,
             wake_unanswered: value.wake_unanswered,
             woken: value.woken,
-            // Retired: only an older build wrote it (see `upcast::snapshot`).
+            // Retired: no build writes it.
             pending_messages: Vec::new(),
             unhanded: value.unhanded.into_iter().map(Into::into).collect(),
             clears_owed: value.clears_owed,

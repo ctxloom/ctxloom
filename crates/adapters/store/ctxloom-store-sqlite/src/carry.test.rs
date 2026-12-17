@@ -1,6 +1,6 @@
 //! The carry of the previous generation's store: rewritten, imported into a fresh store, and the
-//! old store kept beside it. The stand-in rewrite names only the events that changed package: the
-//! real one (`store-carry`'s) is composed, and tested, by the daemon.
+//! old store kept beside it. The rewrite is a stand-in that names only the events that changed
+//! package: the caller of a carry hands in its own.
 
 use std::path::PathBuf;
 use std::sync::Arc;

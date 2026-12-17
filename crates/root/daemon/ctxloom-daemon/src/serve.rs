@@ -308,11 +308,16 @@ async fn opened_core(
     // served.
     set_aside_unknown_holds(fs, home, say);
     let mut kept = Projectors::default();
+    let mut unkept = Vec::new();
+    let projections = home.join("projections");
     let core = InProcessCore::start_with(store, |store| {
-        kept = Projectors::filled(store);
+        (kept, unkept) = Projectors::stored(store, fs.as_ref(), &projections);
         kept.clone()
     })
     .await;
+    for line in &unkept {
+        said(say, line);
+    }
     said(
         say,
         &phases.lap("the core's start (read models registered)"),

@@ -837,3 +837,311 @@ fn a_fed_record_folded_before_its_message_still_settles_it() {
     pending.project(&on_session(1, 0, vec![sent(&m1)])).unwrap();
     assert!(pending_ids(&pending).is_empty());
 }
+
+// ------------------------------------------------- the messages kept in their projection
+
+use std::sync::Arc;
+
+use projection_ports::MemoryProjection;
+
+fn projection() -> Arc<MemoryProjection> {
+    Arc::new(MemoryProjection::new(
+        <Pending as held_projection::Model>::SHAPE.expect("the pending messages keep a projection"),
+    ))
+}
+
+/// The messages started over `store`: what a daemon start does.
+fn started(store: &Arc<MemoryProjection>) -> PendingMessages {
+    PendingMessages::stored(None, store.clone()).unwrap()
+}
+
+/// `book` handed to the projector, as the kernel or a catch-up hands it.
+fn hand(model: &PendingMessages, book: EventBook) {
+    ready(model.dispatch(&ProjectRequest { events: Some(book) })).unwrap();
+}
+
+fn undelivered_ids(model: &PendingMessages, n: u8) -> Vec<String> {
+    model
+        .undelivered(&session(n).1)
+        .unwrap()
+        .into_iter()
+        .map(|message| message.message_id)
+        .collect()
+}
+
+fn in_memory_ids(model: &PendingMessages, n: u8) -> Vec<String> {
+    model
+        .pending()
+        .pending(&session(n).1)
+        .into_iter()
+        .map(|message| message.message_id)
+        .collect()
+}
+
+/// A restart restores the messages from the projection and refolds nothing: the session stream
+/// handed again from 0 (the catch-up's first book after a restart) adds no message twice, which
+/// a refold of a fresh model would.
+#[test]
+fn test_a_restart_does_not_refold_the_messages_from_0() {
+    let store = projection();
+    let (m1, m2) = (
+        message("m1", Delivery::Wake),
+        message("m2", Delivery::Steer),
+    );
+    let book = on_session(1, 0, vec![sent(&m1), sent(&m2)]);
+    hand(&started(&store), book.clone());
+
+    let model = started(&store);
+    assert_eq!(
+        model.pending().pending(&session(1).1),
+        vec![m1.clone(), m2.clone()]
+    );
+    hand(&model, book);
+    assert_eq!(
+        model.pending().pending(&session(1).1),
+        vec![m1, m2],
+        "handed again, each message once"
+    );
+}
+
+/// Turn prep asks the projection which messages a session was sent and no run has fed (startup
+/// is also a turn prep): the answer is the in-memory model's, before and after a restart, in the
+/// order sent, with each message's text, delivery and sender.
+#[test]
+fn test_the_undelivered_messages_are_queried_at_turn_prep_and_at_startup() {
+    let store = projection();
+    let (m1, m2, m3) = (
+        message("m1", Delivery::Wake),
+        message("m2", Delivery::Steer),
+        message("m3", Delivery::Urgent),
+    );
+    let live = started(&store);
+    hand(
+        &live,
+        on_session(1, 0, vec![sent(&m1), sent(&m2), sent(&m3)]),
+    );
+    hand(&live, on_run(1, 1, 0, &[&["m2"]]));
+    assert_eq!(undelivered_ids(&live, 1), ["m1", "m3"]);
+    assert_eq!(undelivered_ids(&live, 1), in_memory_ids(&live, 1));
+    assert_eq!(
+        live.undelivered(&session(1).1).unwrap(),
+        vec![m1.clone(), m3.clone()]
+    );
+    drop(live);
+
+    let restarted = started(&store);
+    assert_eq!(restarted.undelivered(&session(1).1).unwrap(), vec![m1, m3]);
+    assert_eq!(in_memory_ids(&restarted, 1), ["m1", "m3"]);
+    assert!(restarted.undelivered(&session(2).1).unwrap().is_empty());
+}
+
+/// A message delivered (by a hook's `MessagesDelivered`, or fed by a run's turn) is never
+/// undelivered again: not by the projection, not after a restart, and not when the restart is
+/// handed the delivering book a second time (a DUPLICATE answer delivers nothing).
+#[test]
+fn test_a_delivered_message_is_never_undelivered_again() {
+    let store = projection();
+    let (m1, m2) = (message("m1", Delivery::Wake), message("m2", Delivery::Wake));
+    let live = started(&store);
+    hand(&live, on_session(1, 0, vec![sent(&m1), sent(&m2)]));
+    let delivery = on_session(
+        1,
+        2,
+        vec![SessionEvent::MessagesDelivered(MessagesDelivered {
+            message_ids: vec!["m1".to_string()],
+        })],
+    );
+    hand(&live, delivery.clone());
+    assert_eq!(undelivered_ids(&live, 1), ["m2"]);
+    drop(live);
+
+    let restarted = started(&store);
+    assert_eq!(undelivered_ids(&restarted, 1), ["m2"]);
+    hand(&restarted, delivery);
+    assert_eq!(undelivered_ids(&restarted, 1), ["m2"]);
+
+    let fed_book = on_run(1, 1, 0, &[&["m2"]]);
+    hand(&restarted, fed_book.clone());
+    assert!(undelivered_ids(&restarted, 1).is_empty());
+    drop(restarted);
+    let again = started(&store);
+    hand(&again, fed_book);
+    assert!(undelivered_ids(&again, 1).is_empty());
+    assert!(in_memory_ids(&again, 1).is_empty());
+}
+
+/// A run's fed record folded before the message it names (streams are caught up in no order)
+/// still settles it when the message arrives, across a restart between the two.
+#[test]
+fn test_a_fed_record_kept_across_a_restart_settles_a_message_that_arrives_later() {
+    let store = projection();
+    let m1 = message("m1", Delivery::Wake);
+    hand(
+        &started(&store),
+        on_run_events(
+            1,
+            1,
+            0,
+            vec![enqueued(1, 1), queued(&["m1"]), fed(1, &["m1"])],
+        ),
+    );
+    let restarted = started(&store);
+    hand(&restarted, on_session(1, 0, vec![sent(&m1)]));
+    assert!(undelivered_ids(&restarted, 1).is_empty());
+    assert!(restarted.pending().sent(&session(1).1, "m1").is_some());
+}
+
+/// A closed session has nothing undelivered, and a run that ended owing messages makes them
+/// undelivered again, each as a restarted model has it.
+#[test]
+fn test_a_closed_session_owes_nothing_and_a_run_end_owes_its_unfinished_again() {
+    let store = projection();
+    let (m1, m2) = (message("m1", Delivery::Wake), message("m2", Delivery::Wake));
+    let live = started(&store);
+    hand(&live, on_session(1, 0, vec![sent(&m1)]));
+    hand(&live, on_session(2, 0, vec![sent(&m2)]));
+    hand(
+        &live,
+        on_run_events(
+            2,
+            1,
+            0,
+            vec![enqueued(2, 1), queued(&["m2"]), fed(1, &["m2"])],
+        ),
+    );
+    assert!(undelivered_ids(&live, 2).is_empty());
+    hand(&live, on_run_events(2, 1, 3, vec![ended_owing(&["m2"])]));
+    assert_eq!(undelivered_ids(&live, 2), ["m2"]);
+    hand(
+        &live,
+        on_session(
+            1,
+            1,
+            vec![SessionEvent::SessionClosed(SessionClosed::default())],
+        ),
+    );
+    drop(live);
+
+    let restarted = started(&store);
+    assert!(undelivered_ids(&restarted, 1).is_empty(), "closed");
+    assert_eq!(
+        undelivered_ids(&restarted, 2),
+        ["m2"],
+        "owed again by the run's end"
+    );
+    assert_eq!(
+        restarted
+            .pending()
+            .owed()
+            .into_iter()
+            .map(|(s, _)| s)
+            .collect::<Vec<_>>(),
+        vec![session(2).1]
+    );
+}
+
+/// What a restarted model answers is what a fold from 0 answers: pending, owed and sent, over a
+/// mix of sends, deliveries, feeds, a reopen and a refusal.
+#[test]
+fn test_a_restored_model_answers_as_a_refold_from_0_does() {
+    let store = projection();
+    let ms: Vec<PendingMessage> = (1..=5)
+        .map(|n| message(&format!("m{n}"), Delivery::Wake))
+        .collect();
+    let session_events = vec![
+        sent(&ms[0]),
+        sent(&ms[1]),
+        sent(&ms[2]),
+        SessionEvent::MessagesDelivered(MessagesDelivered {
+            message_ids: vec!["m1".to_string()],
+        }),
+        sent(&ms[3]),
+        SessionEvent::SessionClosed(SessionClosed::default()),
+        SessionEvent::SessionReopened(SessionReopened::default()),
+        sent(&ms[4]),
+    ];
+    let run_events = vec![
+        enqueued(1, 1),
+        queued(&["m2"]),
+        fed(1, &["m2"]),
+        queued(&["m3"]),
+        fed(3, &["m3"]),
+        RunEvent::FeedRefused(runs::FeedRefused {
+            turn: 3,
+            message_ids: ids(&["m3"]),
+            held_lost: false,
+        }),
+    ];
+    let live = started(&store);
+    for (at, event) in session_events.iter().cloned().enumerate() {
+        hand(&live, on_session(1, at as u64, vec![event]));
+    }
+    for (at, event) in run_events.iter().cloned().enumerate() {
+        hand(&live, on_run_events(1, 1, at as u64, vec![event]));
+    }
+    drop(live);
+
+    let mut refolded = Pending::new();
+    refolded.project(&on_session(1, 0, session_events)).unwrap();
+    refolded
+        .project(&on_run_events(1, 1, 0, run_events))
+        .unwrap();
+    let restored = started(&store);
+    let name = session(1).1;
+    assert_eq!(restored.pending().pending(&name), refolded.pending(&name));
+    assert_eq!(restored.pending().owed(), refolded.owed());
+    for id in ["m1", "m2", "m3", "m4", "m5"] {
+        assert_eq!(
+            restored.pending().sent(&name, id),
+            refolded.sent(&name, id),
+            "{id}"
+        );
+    }
+    assert_eq!(
+        restored.undelivered(&name).unwrap(),
+        refolded.pending(&name)
+    );
+}
+
+/// A purged session's tombstone deletes its messages from the projection; nothing is restored.
+#[test]
+fn test_a_purged_session_is_forgotten_by_the_projection() {
+    let store = projection();
+    let m1 = message("m1", Delivery::Wake);
+    let live = started(&store);
+    hand(&live, on_session(1, 0, vec![sent(&m1)]));
+    let mut closed = on_session(1, 1, vec![]);
+    closed.pages.push(page(1, Any::default()));
+    closed.pages[0] = angzarr_embedded::angzarr_ports::tombstone::page(1);
+    closed.next_sequence = Some(angzarr_embedded::v1::Sequence::at(2));
+    hand(&live, closed);
+    assert!(live.undelivered(&session(1).1).unwrap().is_empty());
+    let restarted = started(&store);
+    assert!(restarted.pending().sent(&session(1).1, "m1").is_none());
+    assert!(restarted.pending().owed().is_empty());
+}
+
+/// The catch-up of stored messages resumes from the stored marks of both streams it folds.
+#[test]
+fn test_the_catch_up_resumes_from_the_stored_marks_of_both_streams() {
+    let store = projection();
+    let live = started(&store);
+    hand(
+        &live,
+        on_session(1, 0, vec![sent(&message("m1", Delivery::Wake))]),
+    );
+    hand(&live, on_run(1, 1, 0, &[&["m1"]]));
+    let positions = started(&store)
+        .positions()
+        .expect("stored messages have positions");
+    let mut next: Vec<(String, u64)> = ready(positions.marks("pending-messages"))
+        .unwrap()
+        .into_iter()
+        .map(|(cover, next)| (cover.aggregate, next))
+        .collect();
+    next.sort();
+    assert_eq!(
+        next,
+        vec![(RUN_DOMAIN.to_string(), 3), (SESSION_DOMAIN.to_string(), 1)]
+    );
+}

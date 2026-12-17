@@ -13,6 +13,11 @@ runs.workspace = true
 # Every entry is a `ctxloom.v1.LogEntry`.
 daemon-proto.workspace = true
 held-projection.workspace = true
+hex.workspace = true
+prost.workspace = true
+projection-ports.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 # The transcript's entries are the index's fold of the capture events.
 session-index.workspace = true
 sessions.workspace = true
@@ -21,7 +26,7 @@ uuid.workspace = true
 [dev-dependencies]
 angzarr-embedded = { workspace = true, features = ["test-support"] }
 mutants.workspace = true
-serde_json.workspace = true
+projection-ports = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

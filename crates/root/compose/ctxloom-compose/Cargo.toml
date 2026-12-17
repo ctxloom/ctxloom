@@ -12,6 +12,7 @@ agent-feed-port.workspace = true
 cache-files.workspace = true
 ctxloom-policies.workspace = true
 held-projection.workspace = true
+projection-ports.workspace = true
 client-args.workspace = true
 coded-diagnostic.workspace = true
 angzarr-embedded = { workspace = true, features = ["sqlite"] }

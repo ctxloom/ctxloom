@@ -192,6 +192,68 @@ impl Projectors {
         }
     }
 
+    /// [`Projectors::filled`], with the read models that keep a projection of their own started
+    /// over one under `dir` (`<dir>/<name>.db`, one SQLite file per projector, reached through
+    /// `fs`): the pending messages, the run feed, the pending launches and the session timelines. A start restores each from its rows and its
+    /// catch-up resumes from the marks stored with them, so neither refolds from sequence 0.
+    ///
+    /// A projection that cannot be opened is DERIVED data, so its model is held in memory as
+    /// `filled` holds it, and the reason is returned for the daemon to say: the start goes on and
+    /// the model refolds, as it always did.
+    pub fn stored<S>(
+        store: &Arc<S>,
+        fs: &dyn file_system::Fs,
+        dir: &std::path::Path,
+    ) -> (Projectors, Vec<String>)
+    where
+        S: Store + Send + Sync + 'static,
+    {
+        let mut kept = Projectors::filled(store);
+        let mut unopened = Vec::new();
+        let fill =
+            || -> Arc<dyn held_projection::Fill> { Arc::new(StoreFill::new(Arc::clone(store))) };
+        if let Some(model) = keep::<pending_messages::Pending, _>(fs, dir, &mut unopened, |p| {
+            pending_messages::PendingMessages::stored(Some(fill()), p)
+        }) {
+            kept.pending = Some(model);
+        }
+        if let Some(model) = keep::<run_feed::Feed, _>(fs, dir, &mut unopened, |p| {
+            run_feed::RunFeed::stored(Some(fill()), p)
+        }) {
+            kept.run_feed = Some(model);
+        }
+        if let Some(model) = keep::<trust_index::TrustIndex, _>(fs, dir, &mut unopened, |p| {
+            trust_index::TrustIndexes::stored(Some(fill()), p)
+        }) {
+            kept.trusts = Some(model);
+        }
+        if let Some(model) = keep::<station_index::StationIndex, _>(fs, dir, &mut unopened, |p| {
+            station_index::StationIndexes::stored(Some(fill()), p)
+        }) {
+            kept.stations = Some(model);
+        }
+        if let Some(model) =
+            keep::<pending_approvals::ApprovalIndex, _>(fs, dir, &mut unopened, |p| {
+                pending_approvals::PendingApprovals::stored(Some(fill()), p)
+            })
+        {
+            kept.approvals = Some(model);
+        }
+        if let Some(model) = keep::<pending_launches::Pending, _>(fs, dir, &mut unopened, |p| {
+            pending_launches::PendingLaunches::stored(Some(fill()), p)
+        }) {
+            kept.launches = Some(model);
+        }
+        if let Some(model) =
+            keep::<session_timeline::TimelineIndex, _>(fs, dir, &mut unopened, |p| {
+                session_timeline::SessionTimelines::stored(Some(fill()), p)
+            })
+        {
+            kept.timelines = Some(model);
+        }
+        (kept, unopened)
+    }
+
     /// Every read model held, asked where it is behind.
     pub fn behindness(&self) -> Vec<Arc<dyn held_projection::Behindness>> {
         fn each<T: held_projection::Behindness + Clone + 'static>(
@@ -317,6 +379,44 @@ impl Projectors {
             );
         }
     }
+}
+
+/// The read model `M` started over its own projection by `start`; none, the reason pushed on
+/// `unopened`, where the projection cannot be opened or restored.
+fn keep<M: held_projection::Model, T>(
+    fs: &dyn file_system::Fs,
+    dir: &std::path::Path,
+    unopened: &mut Vec<String>,
+    start: impl FnOnce(
+        Arc<dyn projection_ports::Projection>,
+    ) -> Result<T, projection_ports::ProjectionError>,
+) -> Option<T> {
+    match open_projection::<M>(fs, dir).and_then(start) {
+        Ok(model) => Some(model),
+        Err(failed) => {
+            unopened.push(unopened_line(M::NAME, &failed));
+            None
+        }
+    }
+}
+
+/// The projection of the read model `M`, a SQLite file of its own under `dir`.
+fn open_projection<M: held_projection::Model>(
+    fs: &dyn file_system::Fs,
+    dir: &std::path::Path,
+) -> Result<Arc<dyn projection_ports::Projection>, projection_ports::ProjectionError> {
+    let shape = M::SHAPE.ok_or_else(|| projection_ports::ProjectionError::Malformed {
+        projection: M::NAME.to_string(),
+        collection: String::new(),
+        ext_err_txt: "the model declares no shape".to_string(),
+    })?;
+    let opened = projection_sqlite::SqliteProjection::open(fs, dir, M::NAME, shape)?;
+    Ok(Arc::new(opened))
+}
+
+/// What the daemon says of a projection it could not keep.
+fn unopened_line(name: &str, failed: &projection_ports::ProjectionError) -> String {
+    format!("the projection of {name} is not kept, so it refolds from the store as it always did: {failed}")
 }
 
 /// `handler` registered on `registry` against its generated `descriptor`

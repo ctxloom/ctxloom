@@ -23,8 +23,12 @@
 //! (`send:<message_id>`, `fed:<run>:<turn>:<first id>:<count>`) decide.
 //! `session show` lists what is pending (D30).
 //!
-//! It is HELD in memory ([`catch_up`] is a `CatchUp::new`), rebuilt from each
-//! stream's start by a process's first step, like `pending-launches`. On the
+//! It is HELD in memory, and kept in a projection of its own where it is started over one
+//! ([`PendingMessages::stored`]): each fold commits the rows it changed with the stream's mark,
+//! a start restores the model from them and resumes its catch-up from the marks (nothing
+//! refolds from sequence 0), and a turn prep asks the rows which messages are undelivered
+//! ([`PendingMessages::undelivered`]). Held in memory only ([`catch_up`] is a `CatchUp::new`)
+//! it is rebuilt from each stream's start by a process's first step, like `pending-launches`. On the
 //! projector port it is a [`Held`] (S32): the same instance may also be
 //! registered in the kernel, where a `HandleSync` naming `pending-messages`
 //! is answered the stream's session as a `ctxloom.v1.Session` holding
@@ -39,8 +43,11 @@ use angzarr_embedded::angzarr_router::error::CodedError;
 use angzarr_embedded::v1::{event_page, Cover, EventBook};
 use angzarr_embedded::{Any, CatchUp, Payload, PayloadError, ProjectorHandler};
 use held_projection::{Fill, Held, Lock, Model};
+use projection_ports::{Cell, Doc, Op, Projection, ProjectionError, Query, Shape};
 use runs::{RunEvent, RUN_DOMAIN};
 use sessions::{Delivery, SessionEvent, SessionRef, SESSION_DOMAIN};
+
+mod stored;
 
 /// A message sent a session that no run has recorded fed yet.
 #[derive(Clone, Debug, PartialEq)]
@@ -73,6 +80,31 @@ struct Inbound {
     /// pending while the session is open. Kept by the fold, so what is owed
     /// is read, not searched for.
     unsettled: BTreeSet<String>,
+    /// The positions in `sent` of each message id.
+    ords: BTreeMap<String, Vec<usize>>,
+}
+
+/// What changed since the projection was last written.
+#[derive(Default)]
+struct Dirty {
+    /// Messages, by session and position sent.
+    messages: BTreeSet<(String, usize)>,
+    /// Sessions whose document (closed, ids delivered early) changed.
+    sessions: BTreeSet<String>,
+    /// Sessions a tombstone forgot.
+    dropped: BTreeSet<String>,
+    /// Run streams recorded (or forgotten), by root.
+    runs: BTreeSet<Vec<u8>>,
+}
+
+impl Dirty {
+    /// Every row of the message `id` of `session`: its state changed.
+    fn touch(&mut self, inbound: &Inbound, session: &str, id: &str) {
+        for at in inbound.ords.get(id).into_iter().flatten() {
+            self.messages.insert((session.to_string(), *at));
+        }
+        self.sessions.insert(session.to_string());
+    }
 }
 
 /// What one run stream says: its session, and the message ids it recorded
@@ -137,6 +169,8 @@ pub struct Pending {
     fed_by: BTreeMap<String, BTreeMap<String, usize>>,
     /// The sessions with something pending: open, and a message unsettled.
     owing: BTreeSet<String>,
+    /// What changed since the last commit to the projection.
+    dirty: Dirty,
     /// Units of read work done (sessions visited, runs examined): the seam
     /// the cost tests count.
     #[cfg(test)]
@@ -181,6 +215,9 @@ impl Pending {
                 (SESSION_DOMAIN, Step::Closed) => {
                     self.sessions.remove(&session);
                     self.owing.remove(&session);
+                    self.dirty.messages.retain(|(of, _)| *of != session);
+                    self.dirty.sessions.remove(&session);
+                    self.dirty.dropped.insert(session.clone());
                 }
                 (SESSION_DOMAIN, Step::Event(event)) => {
                     self.fold_session(&session, SessionEvent::from_any(event)?);
@@ -206,6 +243,7 @@ impl Pending {
         if !relevant {
             return;
         }
+        self.dirty.runs.insert(root.to_vec());
         let run = self.runs.entry(root.to_vec()).or_default();
         let session_before = run.session.clone();
         match event {
@@ -248,6 +286,7 @@ impl Pending {
 
     /// A tombstoned run stream: what it fed is fed no more.
     fn drop_run(&mut self, root: &[u8]) {
+        self.dirty.runs.insert(root.to_vec());
         if let Some(run) = self.runs.remove(root) {
             for id in &run.ids {
                 self.unfeed(&run.session, id);
@@ -267,6 +306,7 @@ impl Pending {
         if *count == 1 {
             if let Some(inbound) = self.sessions.get_mut(session) {
                 inbound.unsettled.remove(id);
+                self.dirty.touch(inbound, session, id);
                 self.refresh(session);
             }
         }
@@ -292,6 +332,7 @@ impl Pending {
         if let Some(inbound) = self.sessions.get_mut(session) {
             if inbound.sent_ids.contains(id) && !inbound.delivered.contains(id) {
                 inbound.unsettled.insert(id.to_string());
+                self.dirty.touch(inbound, session, id);
             }
             self.refresh(session);
         }
@@ -319,6 +360,12 @@ impl Pending {
                 if !fed && !inbound.delivered.contains(&sent.message_id) {
                     inbound.unsettled.insert(sent.message_id.clone());
                 }
+                let at = inbound.sent.len();
+                inbound
+                    .ords
+                    .entry(sent.message_id.clone())
+                    .or_default()
+                    .push(at);
                 inbound.sent.push(PendingMessage {
                     message_id: sent.message_id,
                     delivery: sent.delivery,
@@ -327,20 +374,26 @@ impl Pending {
                     in_reply_to: sent.in_reply_to,
                     sender_turn: sent.sender_turn,
                 });
+                self.dirty.messages.insert((session.to_string(), at));
+                self.dirty.sessions.insert(session.to_string());
             }
             SessionEvent::SessionClosed(_) => {
                 self.sessions.entry(session.to_string()).or_default().closed = true;
+                self.dirty.sessions.insert(session.to_string());
             }
             // An explicit resume reopened it: it takes work again, as the
             // aggregate folds it.
             SessionEvent::SessionReopened(_) => {
                 self.sessions.entry(session.to_string()).or_default().closed = false;
+                self.dirty.sessions.insert(session.to_string());
             }
             SessionEvent::MessagesDelivered(delivered) => {
                 let inbound = self.sessions.entry(session.to_string()).or_default();
                 for id in &delivered.message_ids {
                     inbound.unsettled.remove(id);
+                    self.dirty.touch(inbound, session, id);
                 }
+                self.dirty.sessions.insert(session.to_string());
                 inbound.delivered.extend(delivered.message_ids);
             }
             _ => return,
@@ -455,6 +508,56 @@ fn view_of(pending: &Pending, cover: &Cover) -> Option<Any> {
 
 impl Model for Pending {
     const NAME: &'static str = "pending-messages";
+    const SHAPE: Option<Shape> = Some(stored::SHAPE);
+
+    fn row_changes(&self) -> Vec<Op> {
+        let mut ops = Vec::new();
+        for session in &self.dirty.dropped {
+            ops.extend(stored::drop_session(session));
+        }
+        for session in &self.dirty.sessions {
+            if let Some(inbound) = self.sessions.get(session) {
+                ops.push(stored::session_ops(session, inbound));
+            }
+        }
+        for (session, at) in &self.dirty.messages {
+            let row = self
+                .sessions
+                .get(session)
+                .and_then(|inbound| stored::message_op(session, *at, inbound));
+            ops.extend(row);
+        }
+        for root in &self.dirty.runs {
+            ops.push(stored::run_op(root, self.runs.get(root)));
+        }
+        ops
+    }
+
+    fn rows_saved(&mut self) {
+        self.dirty = Dirty::default();
+    }
+
+    fn rows_restore(&mut self, docs: Vec<Doc>) -> Result<(), ProjectionError> {
+        let (sessions, runs) = stored::restore(docs)?;
+        self.sessions = sessions;
+        self.runs = runs;
+        for (root, run) in &self.runs {
+            let _ = root;
+            for id in &run.ids {
+                *self
+                    .fed_by
+                    .entry(run.session.clone())
+                    .or_default()
+                    .entry(id.clone())
+                    .or_insert(0) += 1;
+            }
+        }
+        let names: Vec<String> = self.sessions.keys().cloned().collect();
+        for session in names {
+            self.refresh(&session);
+        }
+        Ok(())
+    }
 
     fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
         Pending::project(self, book)
@@ -472,6 +575,46 @@ impl Model for Pending {
 pub struct PendingMessages(Held<Pending>);
 
 impl PendingMessages {
+    /// The model kept in `store`: restored from its rows, its catch-up resuming from the marks
+    /// committed with them. `fill` reads what a gap is owed.
+    pub fn stored(
+        fill: Option<Arc<dyn Fill>>,
+        store: Arc<dyn Projection>,
+    ) -> Result<PendingMessages, ProjectionError> {
+        Held::stored(fill, store).map(PendingMessages)
+    }
+
+    /// The messages `session` (its id text) was sent that no run has fed and no delivery has
+    /// settled, in the order sent, read from the model's projection: a turn prep's question, and
+    /// the start's. It is [`Pending::pending`], as the rows hold it; a model kept in memory
+    /// only, which has no rows, answers none.
+    pub fn undelivered(&self, session: &str) -> Result<Vec<PendingMessage>, ProjectionError> {
+        let Some(store) = self.0.projection() else {
+            return Ok(Vec::new());
+        };
+        let name = Cell::Text(session.to_string());
+        for doc in store.query(&Query::all("sessions").whose("session", name.clone()))? {
+            if stored::closed(&doc)? {
+                return Ok(Vec::new());
+            }
+        }
+        let rows = Query::all("messages")
+            .whose("session", name)
+            .whose("unsettled", Cell::Integer(1))
+            .ordered_by("ord");
+        stored::messages_of(store.query(&rows)?)
+    }
+
+    /// Where a catch-up of the model resumes: its stored marks; none when held in memory only.
+    pub fn positions(&self) -> Option<Arc<dyn angzarr_embedded::angzarr_bus::Positions>> {
+        self.0.positions()
+    }
+
+    /// Why the model's last commit to its projection failed, if it did.
+    pub fn unpersisted(&self) -> Option<String> {
+        self.0.unpersisted()
+    }
+
     /// An empty model whose gaps are read through `fill`.
     pub fn filled(fill: Arc<dyn Fill>) -> PendingMessages {
         PendingMessages(Held::new(Some(fill)))
@@ -533,7 +676,11 @@ pub fn catch_up() -> CatchUp<PendingMessages> {
 
 /// `model` caught up from a store: its catch-up, sharing its fold (S32).
 pub fn caught_up(model: PendingMessages) -> CatchUp<PendingMessages> {
-    CatchUp::new(&SOURCES, model).expect("the pending messages read the session and run domains")
+    match model.positions() {
+        Some(positions) => CatchUp::tracked(&SOURCES, model, positions),
+        None => CatchUp::new(&SOURCES, model),
+    }
+    .expect("the pending messages read the session and run domains")
 }
 
 /// The read model's descriptor, generated from `proto/ctxloom/readmodels`: its name and the

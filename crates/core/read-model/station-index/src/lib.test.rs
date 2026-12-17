@@ -215,3 +215,117 @@ fn the_projector_folds_under_its_name_and_gives_no_view() {
     assert!(StationIndex::new().view(&cover).is_none());
     let _ = caught_up(model);
 }
+
+// ------------------------------------------------------ the index kept in its projection
+
+mod kept {
+    use std::sync::Arc;
+
+    use projection_ports::MemoryProjection;
+
+    use super::*;
+    use crate::StationRow;
+
+    fn projection() -> Arc<MemoryProjection> {
+        Arc::new(MemoryProjection::new(
+            <StationIndex as held_projection::Model>::SHAPE
+                .expect("the stations keep a projection"),
+        ))
+    }
+
+    fn opened(store: &Arc<MemoryProjection>) -> StationIndexes {
+        StationIndexes::stored(None, store.clone()).unwrap()
+    }
+
+    fn hand(index: &StationIndexes, books: &[EventBook]) {
+        for one in books {
+            ready(index.dispatch(&ProjectRequest {
+                events: Some(one.clone()),
+            }))
+            .unwrap();
+        }
+    }
+
+    fn story() -> Vec<EventBook> {
+        vec![
+            on("amber", STATION_DOMAIN, 0, vec![host("amber")]),
+            on(
+                "jade",
+                STATION_DOMAIN,
+                0,
+                vec![
+                    attached("jade", StationKind::Host, "amber"),
+                    released("jade"),
+                ],
+            ),
+        ]
+    }
+
+    fn answers(index: &StationIndexes) -> (Option<StationRow>, Option<StationRow>) {
+        let index = index.index();
+        (index.site("amber"), index.site("jade"))
+    }
+
+    /// A restart restores the stations from the rows, and its catch-up resumes from the marks.
+    #[test]
+    fn test_a_restart_restores_the_stations_without_a_refold_from_0() {
+        let store = projection();
+        hand(&opened(&store), &story());
+        let restarted = opened(&store);
+        assert!(live(&restarted.index(), "amber"));
+        let marks = ready(
+            restarted
+                .positions()
+                .expect("a stored index has positions")
+                .marks("station-index"),
+        )
+        .unwrap();
+        assert_eq!(marks.len(), 2);
+    }
+
+    /// A restored index answers as a refold from 0 does, and folds on as one does.
+    #[test]
+    fn test_a_restored_index_equals_a_refold_from_0_and_folds_on_as_it_does() {
+        let store = projection();
+        hand(&opened(&store), &story());
+        let restored = opened(&store);
+        let refolded = StationIndexes::default();
+        hand(&refolded, &story());
+        assert_eq!(answers(&restored), answers(&refolded));
+        let more = [on("amber", STATION_DOMAIN, 1, vec![revoked("amber")])];
+        hand(&restored, &more);
+        hand(&refolded, &more);
+        assert_eq!(answers(&restored), answers(&refolded));
+        assert!(!live(&restored.index(), "amber"));
+        assert_eq!(answers(&opened(&store)), answers(&refolded));
+    }
+
+    /// The same books handed again fold nothing twice: a released station is not attached again
+    /// by its attach being handed a second time.
+    #[test]
+    fn test_books_handed_again_fold_nothing_twice() {
+        let store = projection();
+        hand(&opened(&store), &story());
+        let restarted = opened(&store);
+        let once = answers(&restarted);
+        hand(&restarted, &story());
+        assert_eq!(answers(&restarted), once);
+        assert!(!live(&restarted.index(), "jade"));
+    }
+
+    /// A purged stream's row is deleted, and its site leaves the lookup.
+    #[test]
+    fn test_a_purged_station_is_forgotten_by_the_rows() {
+        let store = projection();
+        let live_index = opened(&store);
+        hand(&live_index, &story());
+        let mut closed = on("amber", STATION_DOMAIN, 0, vec![]);
+        closed
+            .pages
+            .push(angzarr_embedded::angzarr_ports::tombstone::page(1));
+        closed.next_sequence = Some(angzarr_embedded::v1::Sequence::at(2));
+        hand(&live_index, &[closed]);
+        assert!(live_index.index().site("amber").is_none());
+        assert!(opened(&store).index().site("amber").is_none());
+    }
+}

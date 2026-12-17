@@ -13,12 +13,15 @@
 //! and the engine-neutral transcript's alike, naming no session, harp or
 //! engine; `seq` is the order the timeline received it, from 0.
 //!
-//! Held in memory on the projector port like the other read models
-//! ([`SessionTimelines`]), woken watchers see each change pushed.
+//! Held on the projector port like the other read models
+//! ([`SessionTimelines`]), woken watchers see each change pushed. Started over a projection of
+//! its own ([`SessionTimelines::stored`]) it keeps each entry as a row written with the fold that
+//! made it, restores them at a start and resumes its catch-up from the stored marks, so nothing
+//! refolds from sequence 0.
 
 use std::sync::Arc;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use angzarr_embedded::angzarr_ports::tombstone;
 use angzarr_embedded::angzarr_router::cpb::{ProjectRequest, ProjectResponse};
@@ -27,9 +30,12 @@ use angzarr_embedded::v1::{event_page, Cover, EventBook};
 use angzarr_embedded::{Any, CatchUp, Payload, PayloadError, ProjectorHandler, Timestamp};
 use daemon_proto::v1::{self, log_ask, log_entry::Entry as Arm, log_lifecycle};
 use held_projection::{Fill, Held, Lock, Model};
+use projection_ports::{Doc, Op, Projection as Store, ProjectionError, Shape};
 use runs::{RunEvent, RUN_DOMAIN};
 use session_index::Projection;
 use sessions::{SessionEvent, DRAINED, REHOSTED, RESTARTED, SESSION_DOMAIN};
+
+mod stored;
 
 /// The projector's name.
 pub const SESSION_TIMELINE: &str = "session-timeline";
@@ -83,7 +89,8 @@ struct Timeline {
 }
 
 impl Timeline {
-    fn push(&mut self, time: Timestamp, mut log: v1::LogEntry) {
+    /// The entry's `n`, and the `n` of the entry that left to keep the bound.
+    fn push(&mut self, time: Timestamp, mut log: v1::LogEntry) -> (u64, Option<u64>) {
         self.received += 1;
         log.time = Some(time.into());
         log.seq = self.received - 1;
@@ -98,9 +105,8 @@ impl Timeline {
             .entries
             .partition_point(|held| key(&held.time) <= key(&time));
         self.entries.insert(at, entry);
-        if self.entries.len() > KEPT {
-            self.entries.remove(0);
-        }
+        let evicted = (self.entries.len() > KEPT).then(|| self.entries.remove(0).n);
+        (self.received, evicted)
     }
 }
 
@@ -116,6 +122,23 @@ pub struct TimelineIndex {
     run_sessions: BTreeMap<Vec<u8>, String>,
     /// Each ask's session and name, by its run's root and its request id.
     asks: BTreeMap<(Vec<u8>, String), (String, String)>,
+    /// What changed since the last commit to the projection.
+    dirty: Dirty,
+}
+
+/// What the projection has not yet been told.
+#[derive(Default)]
+struct Dirty {
+    /// Entries put, by session and `n`.
+    entries: BTreeSet<(String, u64)>,
+    /// Entries that left a full timeline.
+    evicted: BTreeSet<(String, u64)>,
+    /// Sessions whose count of entries received moved.
+    sessions: BTreeSet<String>,
+    /// Sessions a tombstone forgot.
+    dropped: BTreeSet<String>,
+    /// Run streams folded (or forgotten), by root.
+    runs: BTreeSet<Vec<u8>>,
 }
 
 fn root_of(book: &EventBook) -> Vec<u8> {
@@ -211,13 +234,40 @@ impl TimelineIndex {
         }
     }
 
+    /// `entry` at `time` onto the timeline of `session`, the change noted for the projection.
+    fn push(&mut self, session: &str, time: Timestamp, entry: v1::LogEntry) {
+        let (n, evicted) = self
+            .sessions
+            .entry(session.to_string())
+            .or_default()
+            .push(time, entry);
+        let key = |n: u64| (session.to_string(), n);
+        if let Some(gone) = evicted {
+            self.dirty.entries.remove(&key(gone));
+            self.dirty.evicted.insert(key(gone));
+        }
+        self.dirty.entries.insert(key(n));
+        self.dirty.sessions.insert(session.to_string());
+    }
+
     fn project_session(&mut self, book: &EventBook) -> Result<(), PayloadError> {
         let root = root_of(book);
         let id = uid_of(&root);
         for page in &book.pages {
             if tombstone::is(page) {
                 self.sessions.remove(&id);
-                self.run_sessions.retain(|_, session| *session != id);
+                self.dirty.entries.retain(|(of, _)| *of != id);
+                self.dirty.evicted.retain(|(of, _)| *of != id);
+                self.dirty.sessions.remove(&id);
+                self.dirty.dropped.insert(id.clone());
+                let runs = &mut self.dirty.runs;
+                self.run_sessions.retain(|run, session| {
+                    let keep = *session != id;
+                    if !keep {
+                        runs.insert(run.clone());
+                    }
+                    keep
+                });
                 continue;
             }
             let Some(event_page::Body::Event(event)) = &page.body else {
@@ -225,9 +275,8 @@ impl TimelineIndex {
             };
             let recorded = recorded_of(page);
             let event = SessionEvent::from_any(event)?;
-            let timeline = self.sessions.entry(id.clone()).or_default();
             if let Some(entry) = lifecycle(&event) {
-                timeline.push(recorded, entry);
+                self.push(&id, recorded, entry);
             }
         }
         Ok(())
@@ -243,6 +292,7 @@ impl TimelineIndex {
                 self.asks.retain(|(run, _), _| *run != root);
                 self.run_sessions.remove(&root);
                 self.transcripts.remove(&root);
+                self.dirty.runs.insert(root.clone());
                 continue;
             }
             let Some(event_page::Body::Event(event)) = &page.body else {
@@ -250,6 +300,7 @@ impl TimelineIndex {
             };
             let recorded = recorded_of(page);
             let event = RunEvent::from_any(event)?;
+            self.dirty.runs.insert(root.clone());
             if let RunEvent::RunEnqueued(enqueued) = &event {
                 if let Ok(session) = uuid::Uuid::parse_str(&enqueued.session) {
                     self.run_sessions
@@ -257,7 +308,7 @@ impl TimelineIndex {
                 }
                 continue;
             }
-            if let Some(session) = self.run_sessions.get(&root) {
+            if let Some(session) = self.run_sessions.get(&root).cloned() {
                 let transcript = self.transcripts.entry(root.clone()).or_default();
                 if let Some(entry) = transcript.fold(
                     &root,
@@ -265,10 +316,7 @@ impl TimelineIndex {
                     recorded,
                     &event,
                 ) {
-                    self.sessions
-                        .entry(session.clone())
-                        .or_default()
-                        .push(recorded, entry);
+                    self.push(&session, recorded, entry);
                 }
             }
             let (request_id, entry) = match event {
@@ -310,11 +358,8 @@ impl TimelineIndex {
                 }
                 _ => continue,
             };
-            if let Some((session, _)) = self.asks.get(&(root.clone(), request_id)) {
-                self.sessions
-                    .entry(session.clone())
-                    .or_default()
-                    .push(recorded, entry);
+            if let Some((session, _)) = self.asks.get(&(root.clone(), request_id)).cloned() {
+                self.push(&session, recorded, entry);
             }
         }
         Ok(())
@@ -439,6 +484,19 @@ impl TimelineIndex {
 
 impl Model for TimelineIndex {
     const NAME: &'static str = SESSION_TIMELINE;
+    const SHAPE: Option<Shape> = Some(stored::SHAPE);
+
+    fn row_changes(&self) -> Vec<Op> {
+        stored::changes(self)
+    }
+
+    fn rows_saved(&mut self) {
+        self.dirty = Dirty::default();
+    }
+
+    fn rows_restore(&mut self, docs: Vec<Doc>) -> Result<(), ProjectionError> {
+        stored::restore(self, docs)
+    }
 
     fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
         TimelineIndex::project(self, book)
@@ -454,6 +512,25 @@ impl Model for TimelineIndex {
 pub struct SessionTimelines(Held<TimelineIndex>);
 
 impl SessionTimelines {
+    /// The timelines kept in `store`: restored from its rows, the catch-up resuming from the
+    /// marks committed with them. `fill` reads what a gap is owed.
+    pub fn stored(
+        fill: Option<Arc<dyn Fill>>,
+        store: Arc<dyn Store>,
+    ) -> Result<SessionTimelines, ProjectionError> {
+        Held::stored(fill, store).map(SessionTimelines)
+    }
+
+    /// Where a catch-up of the timelines resumes: its stored marks; none when held in memory.
+    pub fn positions(&self) -> Option<Arc<dyn angzarr_embedded::angzarr_bus::Positions>> {
+        self.0.positions()
+    }
+
+    /// Why the last commit to the projection failed, if it did.
+    pub fn unpersisted(&self) -> Option<String> {
+        self.0.unpersisted()
+    }
+
     /// An empty index whose gaps are read through `fill`.
     pub fn filled(fill: Arc<dyn Fill>) -> SessionTimelines {
         SessionTimelines(Held::new(Some(fill)))
@@ -500,7 +577,11 @@ impl ProjectorHandler for SessionTimelines {
 
 /// `model` caught up from a store, sharing its fold.
 pub fn caught_up(model: SessionTimelines) -> CatchUp<SessionTimelines> {
-    CatchUp::new(&SOURCES, model).expect("the timelines read the sessions and approvals domains")
+    match model.positions() {
+        Some(positions) => CatchUp::tracked(&SOURCES, model, positions),
+        None => CatchUp::new(&SOURCES, model),
+    }
+    .expect("the timelines read the sessions and approvals domains")
 }
 
 #[cfg(test)]

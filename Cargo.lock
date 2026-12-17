@@ -1194,6 +1194,7 @@ dependencies = [
  "presentation",
  "process-env",
  "project-dir",
+ "projection-ports",
  "projects",
  "reclaim-application",
  "remote-git",
@@ -1342,6 +1343,7 @@ dependencies = [
  "process-env",
  "project-dir",
  "project-registry",
+ "projection-ports",
  "prost",
  "reclaim-application",
  "remote-git",
@@ -1448,6 +1450,8 @@ dependencies = [
  "presentation",
  "process-env",
  "project-registry",
+ "projection-ports",
+ "projection-sqlite",
  "projects",
  "prost",
  "reclaim-application",
@@ -2993,6 +2997,7 @@ dependencies = [
  "coded-diagnostic",
  "hex",
  "mutants",
+ "projection-ports",
  "tokio",
 ]
 
@@ -4488,9 +4493,13 @@ dependencies = [
  "angzarr-embedded",
  "daemon-proto",
  "held-projection",
+ "hex",
  "mutants",
+ "projection-ports",
  "prost",
  "runs",
+ "serde",
+ "serde_json",
  "uuid",
 ]
 
@@ -4500,8 +4509,13 @@ version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
  "held-projection",
+ "hex",
  "mutants",
+ "projection-ports",
+ "prost",
  "runs",
+ "serde",
+ "serde_json",
  "sessions",
  "test-dir",
  "tokio",
@@ -4515,9 +4529,13 @@ dependencies = [
  "angzarr-embedded",
  "daemon-proto",
  "held-projection",
+ "hex",
  "mutants",
+ "projection-ports",
  "prost",
  "runs",
+ "serde",
+ "serde_json",
  "sessions",
  "uuid",
 ]
@@ -4783,6 +4801,28 @@ dependencies = [
  "tidemark-files",
  "tidemark-yaml",
  "time",
+]
+
+[[package]]
+name = "projection-ports"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic",
+ "mutants",
+]
+
+[[package]]
+name = "projection-sqlite"
+version = "0.1.0"
+dependencies = [
+ "file-system",
+ "mutants",
+ "os",
+ "projection-ports",
+ "sea-query",
+ "sea-query-binder",
+ "sqlx",
+ "tokio",
 ]
 
 [[package]]
@@ -5357,7 +5397,11 @@ version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
  "held-projection",
+ "hex",
+ "projection-ports",
  "runs",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -6076,8 +6120,12 @@ dependencies = [
  "angzarr-embedded",
  "daemon-proto",
  "held-projection",
+ "hex",
  "mutants",
+ "projection-ports",
+ "prost",
  "runs",
+ "serde",
  "serde_json",
  "session-index",
  "sessions",
@@ -6606,7 +6654,11 @@ version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
  "held-projection",
+ "hex",
  "mutants",
+ "projection-ports",
+ "serde",
+ "serde_json",
  "station",
 ]
 
@@ -7346,8 +7398,12 @@ dependencies = [
  "angzarr-embedded",
  "daemon-proto",
  "held-projection",
+ "hex",
  "mutants",
+ "projection-ports",
  "prost",
+ "serde",
+ "serde_json",
  "trust",
 ]
 

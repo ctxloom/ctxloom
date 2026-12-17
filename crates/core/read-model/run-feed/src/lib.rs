@@ -16,9 +16,13 @@
 //! alone, and nothing past it.
 //!
 //! It is a held projection ([`RunFeed`]), driven by the kernel's inline fold
-//! and the daemon's catch-up as one instance.
+//! and the daemon's catch-up as one instance. Started over a projection of its own
+//! ([`RunFeed::stored`]) it keeps what each run owes in rows written with each fold,
+//! restores them at a start (nothing refolds from sequence 0) and answers a turn
+//! prep's question, what is owed after a sequence, from them ([`RunFeed::owed_stored`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use angzarr_embedded::angzarr_ports::tombstone;
 use angzarr_embedded::angzarr_router::cpb::{ProjectRequest, ProjectResponse};
@@ -26,7 +30,10 @@ use angzarr_embedded::angzarr_router::error::CodedError;
 use angzarr_embedded::v1::{event_page, Cover, EventBook, Uuid};
 use angzarr_embedded::{Any, CatchUp, Payload, PayloadError, ProjectorHandler};
 use held_projection::{Held, Lock, Model};
+use projection_ports::{Cell, Doc, Op, Projection, ProjectionError, Query, Shape};
 use runs::{EndCause, Face, Requester, RunEvent, TurnDelivery, RUN_DOMAIN};
+
+mod stored;
 
 /// One thing a run's client is owed, and the sequence of the event that owes
 /// it.
@@ -138,6 +145,8 @@ struct Run {
 #[derive(Default)]
 pub struct Feed {
     runs: BTreeMap<Vec<u8>, Run>,
+    /// The runs folded since their rows were last committed.
+    dirty: BTreeSet<Vec<u8>>,
 }
 
 impl Feed {
@@ -161,6 +170,7 @@ impl Feed {
         for page in &book.pages {
             if tombstone::is(page) {
                 self.runs.remove(&root);
+                self.dirty.insert(root.clone());
                 continue;
             }
             if let Some(event_page::Body::Event(any)) = &page.body {
@@ -169,6 +179,7 @@ impl Feed {
                     .entry(root.clone())
                     .or_default()
                     .fold(page.sequence.map_or(0, |at| at.sequence), event);
+                self.dirty.insert(root.clone());
             }
         }
         Ok(())
@@ -365,6 +376,23 @@ impl Run {
 
 impl Model for Feed {
     const NAME: &'static str = "run-feed";
+    const SHAPE: Option<Shape> = Some(stored::SHAPE);
+
+    fn row_changes(&self) -> Vec<Op> {
+        self.dirty
+            .iter()
+            .flat_map(|root| stored::ops_for(root, self.runs.get(root)))
+            .collect()
+    }
+
+    fn rows_saved(&mut self) {
+        self.dirty.clear();
+    }
+
+    fn rows_restore(&mut self, docs: Vec<Doc>) -> Result<(), ProjectionError> {
+        self.runs = stored::restore(docs)?;
+        Ok(())
+    }
 
     fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
         Feed::project(self, book)
@@ -386,6 +414,48 @@ impl RunFeed {
     /// An empty feed whose gaps are read through `fill`.
     pub fn filled(fill: std::sync::Arc<dyn held_projection::Fill>) -> RunFeed {
         RunFeed(Held::new(Some(fill)))
+    }
+
+    /// An empty feed kept in `store`: restored from its rows, its catch-up resuming from the
+    /// marks committed with them. `fill` reads what a gap is owed.
+    pub fn stored(
+        fill: Option<Arc<dyn held_projection::Fill>>,
+        store: Arc<dyn Projection>,
+    ) -> Result<RunFeed, ProjectionError> {
+        Held::stored(fill, store).map(RunFeed)
+    }
+
+    /// What `run` owes its client after `after` (0: none handled), read from the feed's
+    /// projection: a turn prep's question, and the start's. The answer is the in-memory
+    /// feed's ([`Feed::owed`]); an in-memory feed, which keeps no rows, answers none.
+    pub fn owed_stored(&self, run: &Uuid, after: u64) -> Result<Vec<Owed>, ProjectionError> {
+        let Some(store) = self.0.projection() else {
+            return Ok(Vec::new());
+        };
+        let name = Cell::Text(hex::encode(&run.value));
+        let rows = Query::all("owed")
+            .whose("run", name.clone())
+            .whose("ended", Cell::Integer(0))
+            .ordered_by("sequence");
+        let rows = if after == 0 {
+            rows
+        } else {
+            rows.past("sequence", i64::try_from(after).unwrap_or(i64::MAX))
+        };
+        let ended = Query::all("owed")
+            .whose("run", name)
+            .whose("ended", Cell::Integer(1));
+        stored::queried(store.query(&rows)?, store.query(&ended)?, after)
+    }
+
+    /// Where a catch-up of the feed resumes: its stored marks; none for an in-memory feed.
+    pub fn positions(&self) -> Option<Arc<dyn angzarr_embedded::angzarr_bus::Positions>> {
+        self.0.positions()
+    }
+
+    /// Why the feed's last commit to its projection failed, if it did.
+    pub fn unpersisted(&self) -> Option<String> {
+        self.0.unpersisted()
     }
 
     /// The feed, locked.
@@ -454,7 +524,11 @@ pub fn catch_up() -> CatchUp<RunFeed> {
 /// `model` caught up from a store: its catch-up, sharing its fold with the kernel's inline one
 /// (a page already folded is not folded again).
 pub fn caught_up(model: RunFeed) -> CatchUp<RunFeed> {
-    CatchUp::new(&SOURCES, model).expect("the run feed reads the run domain")
+    match model.positions() {
+        Some(positions) => CatchUp::tracked(&SOURCES, model, positions),
+        None => CatchUp::new(&SOURCES, model),
+    }
+    .expect("the run feed reads the run domain")
 }
 
 #[cfg(test)]

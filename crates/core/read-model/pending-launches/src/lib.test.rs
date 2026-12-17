@@ -685,3 +685,208 @@ fn a_launchable_run_carries_what_the_sessions_events_say_of_the_launch() {
     ]);
     assert_eq!(later.launchable()[0].resume.as_deref(), Some("native-1"));
 }
+
+// ------------------------------------------------ the pending launches kept in their projection
+
+mod kept {
+    use std::sync::Arc;
+
+    use projection_ports::MemoryProjection;
+
+    use super::*;
+    use crate::OpenLease;
+
+    fn projection() -> Arc<MemoryProjection> {
+        Arc::new(MemoryProjection::new(
+            <Pending as held_projection::Model>::SHAPE.expect("the launches keep a projection"),
+        ))
+    }
+
+    /// The launches started over `store`: what a daemon start does.
+    fn opened(store: &Arc<MemoryProjection>) -> PendingLaunches {
+        PendingLaunches::stored(None, store.clone()).unwrap()
+    }
+
+    fn hand(launches: &PendingLaunches, books: &[EventBook]) {
+        for one in books {
+            ready(launches.dispatch(&ProjectRequest {
+                events: Some(one.clone()),
+            }))
+            .unwrap();
+        }
+    }
+
+    fn taken() -> RunEvent {
+        RunEvent::LeaseTaken(runs::LeaseTaken {
+            holder: "frontend:4242".to_string(),
+            ttl_seconds: 30,
+        })
+    }
+
+    /// Session 2 owes an incarnation no run took yet; session 1 is minted, has its loadout, an
+    /// enqueued run and a lease on it; session 4's run was started.
+    fn story() -> Vec<EventBook> {
+        vec![
+            owed(2, 1),
+            minted(1, "brisk"),
+            enqueued(1, 1, RunMode::OneShot),
+            loadout(1, 1, 1),
+            later(1, 1, 2, taken()),
+            enqueued(4, 1, RunMode::Interactive),
+            later(4, 1, 1, started()),
+        ]
+    }
+
+    /// What came after: needs the run's key, its lease, its stage and the owed incarnation
+    /// restored.
+    fn afterwards() -> Vec<EventBook> {
+        vec![
+            later(1, 1, 3, started()),
+            enqueued(2, 1, RunMode::OneShot),
+            later(4, 1, 2, ended_by(EndCause::RunnerExit)),
+        ]
+    }
+
+    type Answers = (
+        Vec<PendingLaunch>,
+        Vec<PendingLaunch>,
+        Vec<StartedRun>,
+        Vec<Owed>,
+        Vec<OpenLease>,
+    );
+
+    fn answers(launches: &PendingLaunches) -> Answers {
+        let model = launches.pending();
+        (
+            model.launches(),
+            model.launchable(),
+            model.started(),
+            model.owed(),
+            model.leases(),
+        )
+    }
+
+    /// A restart restores the model from its rows, and its catch-up resumes from the marks.
+    #[test]
+    fn test_a_restart_restores_the_launches_without_a_refold_from_0() {
+        let store = projection();
+        hand(&opened(&store), &story());
+        let restarted = opened(&store);
+        let (launches, launchable, started, owed, leases) = answers(&restarted);
+        assert_eq!(launches.len(), 1, "session 1's run is owed a runner");
+        assert_eq!(launchable.len(), 1, "its mint and loadout were restored");
+        assert_eq!(launches[0].agent, "reviewer");
+        assert_eq!(started.len(), 1);
+        assert_eq!(owed.len(), 1);
+        assert_eq!(leases.len(), 1);
+        let marks = ready(
+            restarted
+                .positions()
+                .expect("a stored model has positions")
+                .marks("pending-launches"),
+        )
+        .unwrap();
+        assert_eq!(marks.len(), 4, "one mark per stream folded");
+    }
+
+    /// A restored model answers as a fold from 0 does, and folds on as one does.
+    #[test]
+    fn test_a_restored_model_equals_a_refold_from_0_and_folds_on_as_it_does() {
+        let store = projection();
+        hand(&opened(&store), &story());
+        let restored = opened(&store);
+        let refolded = PendingLaunches::default();
+        hand(&refolded, &story());
+        assert_eq!(answers(&restored), answers(&refolded));
+
+        hand(&restored, &afterwards());
+        hand(&refolded, &afterwards());
+        assert_eq!(answers(&restored), answers(&refolded));
+        let (launches, _, started, owed, _) = answers(&restored);
+        assert!(launches.iter().all(|l| l.session != session_root(1).1));
+        assert_eq!(
+            started.len(),
+            1,
+            "session 1's run started; session 4's ended"
+        );
+        assert!(owed.is_empty(), "session 2's run was enqueued");
+        // And the rows say the same after that.
+        assert_eq!(answers(&opened(&store)), answers(&refolded));
+    }
+
+    /// The spec and the grant an enqueue recorded come back from the rows as they went in.
+    #[test]
+    fn test_the_spec_and_the_grant_of_a_waiting_run_survive_a_restart() {
+        let (_, session) = session_root(1);
+        let spec = runs::LaunchSpec {
+            model: "claude-sonnet-5".to_string(),
+            session_home: "session".to_string(),
+            context: "FRAGMENT-BODY-testing".to_string(),
+            ..Default::default()
+        };
+        let event = RunEvent::RunEnqueued(RunEnqueued {
+            face: None,
+            session: session.clone(),
+            incarnation: 1,
+            mode: RunMode::Structured,
+            grant: None,
+            spec: Some(spec.clone()),
+            harp: String::new(),
+            owner: None,
+            engine: String::new(),
+            location: None,
+        });
+        let enqueue = book(
+            RUN_DOMAIN,
+            run_root(&session, 1),
+            vec![page(0, event.to_any())],
+        );
+        let store = projection();
+        hand(
+            &opened(&store),
+            &[minted(1, "kid"), enqueue, loadout(1, 1, 1)],
+        );
+        let restored = opened(&store);
+        let launches = restored.pending().launchable();
+        assert_eq!(launches.len(), 1);
+        assert_eq!(launches[0].spec, Some(spec));
+        assert_eq!(launches[0].mode, RunMode::Structured);
+    }
+
+    /// The same books handed again fold nothing twice, live and after a restart.
+    #[test]
+    fn test_books_handed_again_fold_nothing_twice() {
+        let store = projection();
+        let live = opened(&store);
+        hand(&live, &story());
+        let once = answers(&live);
+        hand(&live, &story());
+        assert_eq!(answers(&live), once, "handed again live");
+        drop(live);
+        let restarted = opened(&store);
+        hand(&restarted, &story());
+        assert_eq!(answers(&restarted), once, "handed again after a restart");
+    }
+
+    /// A purge's tombstone takes the run and the session's place out of the rows.
+    #[test]
+    fn test_a_purge_is_forgotten_by_the_rows() {
+        let store = projection();
+        let live = opened(&store);
+        hand(&live, &story());
+        let (root1, _) = session_root(1);
+        let (_, session) = session_root(1);
+        hand(
+            &live,
+            &[
+                closed(RUN_DOMAIN, run_root(&session, 1), 3, vec![]),
+                closed(SESSION_DOMAIN, root1, 1, vec![]),
+                closed(SESSION_DOMAIN, session_root(2).0, 1, vec![]),
+            ],
+        );
+        let (launches, launchable, _, owed, leases) = answers(&live);
+        assert!(launches.is_empty() && launchable.is_empty());
+        assert!(owed.is_empty() && leases.is_empty());
+        assert_eq!(answers(&opened(&store)), answers(&live));
+    }
+}

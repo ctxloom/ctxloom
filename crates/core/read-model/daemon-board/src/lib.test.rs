@@ -1909,22 +1909,12 @@ fn a_session_with_no_run_and_no_end_on_record_is_unproven() {
 fn a_session_that_ended_once_and_is_owed_its_next_run_is_unproven() {
     let mut events = minted(None);
     events.push(
-        SessionEvent::EndRecorded(sessions::EndRecorded {
-            at: Timestamp {
-                seconds: 1_700_000_000,
-                nanos: 0,
-            },
+        SessionEvent::IncarnationEnded(sessions::IncarnationEnded {
+            incarnation: 1,
+            cause: "runner-exit".to_string(),
+            ..Default::default()
         })
         .to_any(),
-    );
-    let mut board = Board::new();
-    board
-        .project(&book(SESSION_DOMAIN, root(), 0, events.clone()))
-        .unwrap();
-    assert_eq!(
-        board.run_open("calm-otter", "kid-harp"),
-        None,
-        "the first incarnation is owed and has no run: unproven even with an end on record"
     );
     events.push(
         SessionEvent::IncarnationOwed(IncarnationOwed {
@@ -1946,17 +1936,16 @@ fn a_session_that_ended_once_and_is_owed_its_next_run_is_unproven() {
     assert_eq!(board.unsettled("calm-otter"), ["kid-harp"]);
 }
 
-/// A session older than the runs aggregate has no incarnation, only an end its own stream
-/// records: that reads as ended.
+/// A session whose own stream records the end of its incarnation, with no run to show for it,
+/// reads as ended.
 #[test]
 fn a_session_whose_own_stream_records_an_end_is_ended_with_no_run() {
     let mut events = minted(None)[..1].to_vec();
     events.push(
-        SessionEvent::EndRecorded(sessions::EndRecorded {
-            at: Timestamp {
-                seconds: 1_700_000_000,
-                nanos: 0,
-            },
+        SessionEvent::IncarnationEnded(sessions::IncarnationEnded {
+            incarnation: 1,
+            cause: "runner-exit".to_string(),
+            ..Default::default()
         })
         .to_any(),
     );

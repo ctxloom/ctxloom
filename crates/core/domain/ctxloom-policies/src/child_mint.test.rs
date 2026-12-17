@@ -10,9 +10,9 @@ use angzarr_embedded::{
     CommandBookExt as _, Handled, Kernel, OnRetryable, Payload, Registry, Sampled, StreamRef,
 };
 use sessions::{
-    AdmitInternalChild, AgentLaunch, ClaimName, LaunchChild, MintSession, NameClaimAggregate,
-    NameClaimCommand, NameClaimEvent, Origin, SessionAggregate, SessionCommand, SessionEvent,
-    SessionName, SessionRef, TargetTrust, SESSION_DOMAIN,
+    AgentLaunch, ClaimName, LaunchChild, MintSession, NameClaimAggregate, NameClaimCommand,
+    NameClaimEvent, Origin, SessionAggregate, SessionCommand, SessionEvent, SessionName,
+    SessionRef, TargetTrust, SESSION_DOMAIN,
 };
 
 const PROJECT: &str = "calm-otter";
@@ -185,20 +185,6 @@ impl World {
         ))
     }
 
-    fn admit_internal(&mut self) -> Handled {
-        self.session(
-            owner_root(),
-            AdmitInternalChild {
-                child_project_id: PROJECT.to_string(),
-                child_session: child_name().uid(),
-                child_root: "/work/proj".to_string(),
-                harp: CHILD_HARP.to_string(),
-                output_dir: format!("/out/{CHILD_HARP}"),
-                requester: None,
-            },
-        )
-    }
-
     fn session_events(&self, root: Uuid) -> Vec<SessionEvent> {
         let cover = session_cover(root);
         let stream = StreamRef::try_from(&cover).unwrap();
@@ -333,25 +319,6 @@ fn test_taken_name_fails_the_launch_on_the_owner() {
         .unwrap();
         assert!(lettered.is_empty(), "{domain}: {lettered:?}");
     }
-}
-
-/// An internal child takes no name claim: it is minted straight off its
-/// recorded admission.
-#[test]
-fn test_internal_child_is_minted_without_a_name_claim() {
-    let mut world = World::new();
-    world.record_launch();
-    world.admit_internal();
-    assert_eq!(
-        names(&world.child_events()),
-        [
-            "AgentLaunched",
-            "ChildAdmissionRecorded",
-            "SessionMinted",
-            "IncarnationOwed"
-        ]
-    );
-    assert!(world.claims().is_empty());
 }
 
 /// A name's claim answered by a session that is no child's (a primary's own

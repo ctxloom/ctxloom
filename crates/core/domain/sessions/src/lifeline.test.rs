@@ -4,7 +4,7 @@
 
 use crate::aggregate::tests::{mint, Session};
 use crate::MintSession;
-use crate::{IncarnationEnded, IncarnationOwed, RecordIncarnationEnded, SessionEvent, StopOrdered};
+use crate::{IncarnationEnded, IncarnationOwed, RecordIncarnationEnded, SessionEvent};
 
 fn ended(incarnation: u32, cause: &str) -> RecordIncarnationEnded {
     RecordIncarnationEnded {
@@ -80,10 +80,8 @@ fn an_end_closes_the_incarnation_and_notices_the_parent() {
     assert_eq!(session.state().open_incarnation, None);
 }
 
-/// NEW-DESIGN (hand-test 2026-11-10; the proto's RecordEnd: "the run slice's
-/// IncarnationEnded supersedes it"): the end of a run is when the session's
-/// last run ended, its page's instant, so a session that ran says when it
-/// ended without the importer's RecordEnd.
+/// The end of a run is when the session's last run ended, its page's
+/// instant.
 #[test]
 fn an_end_records_when_the_sessions_last_run_ended() {
     let mut session = Session::minted();
@@ -601,18 +599,6 @@ fn a_resume_of_an_open_session_records_no_reopen() {
 
 // Only an explicit resume reopens: a re-host of a closed child stays refused
 // (`a_rehost_of_a_closed_child_is_refused`, above).
-
-/// Owner 2026-11-15: the stop latch is removed. `StopOrdered`, in streams
-/// recorded before, is retired in place: it still reads, and folds to nothing.
-#[test]
-fn a_stream_holding_a_retired_stop_order_folds_as_before() {
-    let mut session = first_run_ended("runner-exit");
-    let before = session.state();
-    session.given([SessionEvent::StopOrdered(StopOrdered {
-        reason: "user".to_string(),
-    })]);
-    assert_eq!(session.state(), before);
-}
 
 // -------------------------------------------- a restart (step 10e Stage 2a)
 //

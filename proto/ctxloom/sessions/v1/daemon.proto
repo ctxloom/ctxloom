@@ -25,9 +25,6 @@ import "io/angzarr/v1/options.proto";
 message Child {
   optional ctxloom.type.v1.SessionRef session = 1;
   string root = 2;
-  // An internal child (a titler, a distiller): held by its parent but never
-  // counted toward the delegation limit.
-  bool internal = 3;
 }
 
 // What the launching application found of the target repository (D26, S8):
@@ -254,34 +251,10 @@ message ForgetChild {
   optional ctxloom.type.v1.SessionRef child = 1;
 }
 
-// Admit an INTERNAL child of this session (a titler, a distiller): the
-// owner's own decision, with no open-run requirement and no delegation
-// count, and no project-wide name claim (its name is derived under its
-// parent), so its mint follows at once. Keyed
-// `launch:<owner uid>:<child uid>`, as `LaunchChild` is.
-message AdmitInternalChild {
-  option (io.angzarr.v1.command) = {
-    component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.ChildAdmitted"]
-    refuses: "ctxloom.sessions.v1.NoSession"
-    refuses: "ctxloom.sessions.v1.OwnerIsClosed"
-    refuses: "ctxloom.sessions.v1.NotOwner"
-    refuses: "ctxloom.sessions.v1.ChildTargetMissing"
-  };
-
-  string child_project_id = 1;
-  string child_session = 2;
-  string child_root = 3;
-  // The child's derived name, under this session.
-  string harp = 4;
-  string output_dir = 5;
-  optional ctxloom.type.v1.SessionRef requester = 6;
-}
-
 // Mint the child this stream holds the pre-mint launch of (`AgentLaunched`,
 // recorded at its hand-off): the session's harp, engine, owner, title and
 // axes are the launch's, the rest is the owner's admission's. Sent once the
-// child's name is claimed (or at once, for an internal child). Keyed
+// child's name is claimed. Keyed
 // `mint:<child uid>`.
 message MintChild {
   option (io.angzarr.v1.command) = {
@@ -305,7 +278,7 @@ message MintChild {
 message RecordChildAdmission {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.ChildAdmissionRecorded", "ctxloom.sessions.v1.SessionMinted", "ctxloom.sessions.v1.IncarnationOwed"]
+    emits: ["ctxloom.sessions.v1.ChildAdmissionRecorded"]
   };
 
   string project_id = 1;
@@ -313,8 +286,6 @@ message RecordChildAdmission {
   string output_dir = 3;
   // The owner's depth plus one.
   uint32 depth = 4;
-  // An internal child takes no project-wide name claim.
-  bool internal = 5;
 }
 
 // The terminal wake (owner ruling 2026-11-18): a primary terminal
@@ -696,9 +667,6 @@ message ChildAdmitted {
   string harp = 4;
   string output_dir = 5;
   optional ctxloom.type.v1.SessionRef owner = 6;
-  // An internal child (`AdmitInternalChild`): no project-wide name claim,
-  // its mint follows at once.
-  bool internal = 7;
 }
 
 message ChildAdmissionRecorded {
@@ -713,7 +681,6 @@ message ChildAdmissionRecorded {
   string project_dir = 2;
   string output_dir = 3;
   uint32 depth = 4;
-  bool internal = 5;
 }
 
 message ChildLaunchFailed {

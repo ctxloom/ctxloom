@@ -8,14 +8,11 @@
 //! a resend of the event repeats nothing.
 //!
 //! - `ChildAdmitted` → `RecordChildAdmission` on the child (every child).
-//! - `ChildAdmitted` → `ClaimName` (an ordinary child). A taken name is
+//! - `ChildAdmitted` → `ClaimName`. A taken name is
 //!   answered as `RecordChildLaunchFailed` on the owner, so the launch fails
 //!   there and nothing is dead-lettered.
 //! - `Claimed` → `MintChild` on its holder. A claim of a stream that is no
 //!   child's mints nothing (`MintChild` records nothing without an admission).
-//! - an internal child takes no project-wide name claim: the recorded
-//!   admission mints it in the same decision (a policy may not answer its own
-//!   stream's event, so no policy can send that mint).
 
 use angzarr_embedded::markup::{Outputs, Refused};
 use angzarr_embedded::v1::Uuid;
@@ -65,7 +62,6 @@ fn admission_of(admitted: &ChildAdmitted) -> Option<(Uuid, RecordChildAdmission)
             project_dir: admitted.child_root.clone(),
             output_dir: admitted.output_dir.clone(),
             depth: admitted.depth,
-            internal: admitted.internal,
         },
     ))
 }
@@ -110,13 +106,9 @@ impl ClaimOnAdmissionPolicy for ClaimOnAdmission {
     }
 }
 
-/// The claim stream's root and the claim an ordinary child's admission owes;
-/// none for an internal child (its name is derived under its parent) or a
-/// name that is no session name.
+/// The claim stream's root and the claim a child's admission owes; none for
+/// a name that is no session name.
 fn claim_of(admitted: &ChildAdmitted) -> Option<(Uuid, ClaimName)> {
-    if admitted.internal {
-        return None;
-    }
     let child = admitted.child.as_ref()?;
     let name = SessionName::new(&child.project_id, &admitted.harp).ok()?;
     Some((

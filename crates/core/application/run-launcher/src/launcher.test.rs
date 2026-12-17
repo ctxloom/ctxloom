@@ -1138,9 +1138,8 @@ async fn the_orders_engine_settings_reach_the_engines_request() {
     }
 }
 
-/// Owner 2026-11-15 (SessionEnded is lost): a terminal session's exit
-/// records only its run's facts, for every engine: no session end (opencode's
-/// once was the launcher's) and no bind (claude's once came from its hooks'
+/// A terminal session's exit records only its run's facts, for every engine:
+/// no bind (claude's once came from its hooks'
 /// end; its conversation is the one its SessionStart bound, delivered like
 /// any capture fact).
 #[tokio::test]
@@ -1159,10 +1158,7 @@ async fn a_terminal_sessions_exit_records_its_runs_end_and_nothing_of_the_sessio
         !session_events(&rig.edge, SESSION)
             .await
             .iter()
-            .any(|e| matches!(
-                e,
-                SessionEvent::EngineSessionBound(_) | SessionEvent::SessionEnded(_)
-            )),
+            .any(|e| matches!(e, SessionEvent::EngineSessionBound(_))),
         "the exit recorded something of the session"
     );
     assert_eq!(

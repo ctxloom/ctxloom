@@ -153,30 +153,10 @@ fn minted_applied(state: &mut SessionState, minted: &SessionMinted, recorded_at:
     launch_titled(state, minted.title.as_deref());
 }
 
-/// An adoption's rotations, each once, oldest first by when each rotated: an
-/// adopted orphan older than everything on record lands before it (Go:
-/// AppendRotations).
-fn adopted_applied(state: &mut SessionState, adopted: &SessionAdopted, recorded_at: Timestamp) {
-    for rotation in &adopted.rotations {
-        if !state
-            .rotations
-            .iter()
-            .any(|r| r.native_id == rotation.native_id)
-        {
-            state.rotations.push(stamped(rotation, recorded_at));
-        }
-    }
-    state.rotations.sort_by_key(|r| {
-        let at = r.rotated_at.unwrap_or_default();
-        (at.seconds, at.nanos)
-    });
-}
-
 /// Fold `event`, recorded at `recorded_at` (its page's
 /// `EventMeta.recorded_at`), into `state`: what the aggregate's appliers do,
 /// one place (public, so a reader of the stream folds as the aggregate does). A mint's start and a rotation's are
-/// `recorded_at`, or the instant the event carries (an imported or adopted
-/// one), read in preference. Pure: the same state, event and instant always
+/// `recorded_at`, or the instant the event carries, read in preference. Pure: the same state, event and instant always
 /// give the same result.
 pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timestamp) {
     match event {
@@ -188,20 +168,14 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         }
         SessionEvent::TitleRetryDue(_) => {}
         SessionEvent::RetitleRequested(requested) => state.retitle = requested.id.clone(),
-        SessionEvent::SessionAdopted(adopted) => adopted_applied(state, adopted, recorded_at),
-        SessionEvent::EndRecorded(ended) => state.ended_at = Some(ended.at),
-        // A retired observation (the transcript is the run's now) and the owed
-        // context's records: no state of the session of their own.
-        SessionEvent::SessionEnded(_)
-        | SessionEvent::ContentOwed(_)
-        | SessionEvent::ContextRedelivered(_) => {}
+        // The owed context's records: no state of the session of their own.
+        SessionEvent::ContentOwed(_) | SessionEvent::ContextRedelivered(_) => {}
         // The watches of the session, and so whether a wake is offered it.
         SessionEvent::WatchOpened(_) | SessionEvent::WatchClosed(_) => wake::apply(state, event),
         SessionEvent::SessionRemovalIntended(_) | SessionEvent::RemovalStepDone(_) => {
             removal::apply(state, event)
         }
-        // A run's end is when the session's last run ended (the proto's
-        // RecordEnd: IncarnationEnded supersedes it), at its page's instant.
+        // A run's end is when the session's last run ended, at its page's instant.
         SessionEvent::IncarnationEnded(_) => {
             state.ended_at = Some(recorded_at);
             lifeline::apply(state, event, recorded_at);
@@ -211,8 +185,6 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         | SessionEvent::MessagesRequeued(_) => {
             lifeline::apply(state, event, recorded_at);
         }
-        // Retired (owner 2026-11-15: no stop latch): it folds to nothing.
-        SessionEvent::StopOrdered(_) => {}
         // A clear owed holds the messages sent behind it, until it is handed.
         SessionEvent::ClearRequested(_) | SessionEvent::ClearHanded(_) => {
             wake::apply(state, event);
@@ -534,38 +506,6 @@ fn title_suggested(
         title,
         generated: true,
     }))
-}
-
-/// What an adopt records: the rotations new to the lineage (not the current
-/// binding, not already in it, once each); `None` when none is.
-fn adopted(
-    held: &SessionState,
-    adopt: &AdoptRotations,
-) -> Result<Option<SessionAdopted>, SessionRejection> {
-    let held = live(held)?;
-    let mut known: Vec<&str> = held
-        .rotations
-        .iter()
-        .map(|r| r.native_id.as_str())
-        .collect();
-    if !held.native_id.is_empty() {
-        known.push(&held.native_id);
-    }
-    let mut new: Vec<Rotation> = Vec::new();
-    for rotation in &adopt.rotations {
-        let id = rotation.native_id.as_str();
-        if known.contains(&id) || new.iter().any(|r| r.native_id == id) {
-            continue;
-        }
-        new.push(rotation.clone());
-    }
-    Ok((!new.is_empty()).then_some(SessionAdopted { rotations: new }))
-}
-
-/// What an end fact records.
-fn end_recorded(held: &SessionState, end: &RecordEnd) -> Result<EndRecorded, SessionRejection> {
-    live(held)?;
-    Ok(EndRecorded { at: end.at })
 }
 
 /// The session, if the stream holds one.

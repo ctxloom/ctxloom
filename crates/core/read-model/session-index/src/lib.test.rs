@@ -10,8 +10,8 @@ use angzarr_embedded::{
     ReferenceBookExt, Registry, Sampled, StreamRef, Timestamp,
 };
 use sessions::{
-    AdoptRotations, BindEngineSession, MintSession, Origin, RecordEnd, Rotation, SessionAggregate,
-    SessionCommand, SetKept, SESSION_DOMAIN,
+    BindEngineSession, MintSession, Origin, Rotation, SessionAggregate, SessionCommand, SetKept,
+    SESSION_DOMAIN,
 };
 
 use super::{OwedChange, SessionIndex, SessionIndexes, SessionRecord};
@@ -348,16 +348,7 @@ fn a_record_is_the_session_its_events_fold() {
     project.bound(&mut index, FIRST, bind("id-1", "/t1"));
     project.bound(&mut index, FIRST, bind("id-2", "/t2"));
     project.run(&mut index, FIRST, SetKept { kept: true });
-    project.run(
-        &mut index,
-        FIRST,
-        RecordEnd {
-            at: Timestamp {
-                seconds: 900,
-                nanos: 0,
-            },
-        },
-    );
+    project.run_book(&mut index, incarnation_ended(FIRST));
     let [record] = records(&index).try_into().unwrap();
     assert_eq!(record.id, id_text(FIRST));
     assert_eq!(record.harp, "amber-swift-owl");
@@ -377,13 +368,7 @@ fn a_record_is_the_session_its_events_fold() {
             nanos: 0
         }
     );
-    assert_eq!(
-        record.ended_at,
-        Some(Timestamp {
-            seconds: 900,
-            nanos: 0
-        })
-    );
+    assert_eq!(record.ended_at.map(|at| at.seconds), Some(project.seconds));
 }
 
 /// Setting a title is the record's own: the harp and the places keyed by it stay as they were.
@@ -466,33 +451,6 @@ fn a_native_id_resolves_through_the_current_binding_and_the_lineage() {
     assert!(
         index.find_by_native_id("").is_none(),
         "no id names no session"
-    );
-}
-
-/// A rotation adopted onto a session joins its lineage, so the adopted native id resolves to that session.
-#[test]
-fn an_adopted_rotation_is_in_the_lineage() {
-    let mut project = Project::new();
-    let mut index = SessionIndex::catch_up();
-    project.run(&mut index, FIRST, mint("amber-swift-owl"));
-    project.run(
-        &mut index,
-        FIRST,
-        AdoptRotations {
-            rotations: vec![Rotation {
-                native_id: "orphan-one".to_string(),
-                transcript_path: "/o".to_string(),
-                rotated_at: Some(Timestamp {
-                    seconds: 5,
-                    nanos: 0,
-                }),
-            }],
-        },
-    );
-    let index = index.projector().index();
-    assert_eq!(
-        index.find_by_native_id("orphan-one").unwrap().harp,
-        "amber-swift-owl"
     );
 }
 
@@ -602,6 +560,20 @@ fn fact_on(cover: Cover, payload: Any, external_id: &str) -> ReferenceBook {
             external_id: external_id.to_string(),
             description: String::new(),
         },
+    )
+}
+
+/// The end of session `id`'s first incarnation, as the daemon tells it.
+fn incarnation_ended(id: u8) -> ReferenceBook {
+    fact(
+        id,
+        wire(&sessions::RecordIncarnationEnded {
+            incarnation: 1,
+            cause: "runner-exit".to_string(),
+            unfinished: Vec::new(),
+            unfinished_messages: Vec::new(),
+        }),
+        "end:1",
     )
 }
 
@@ -1062,7 +1034,6 @@ fn a_record_carries_its_owner_its_close_and_the_children_it_holds() {
         vec![sessions::Child {
             session: Some(child(SECOND)),
             root: "/w/2".to_string(),
-            internal: false,
         }]
     );
     let kid = found("kid-2");
@@ -1223,16 +1194,7 @@ fn a_session_is_its_resource_with_its_owner_and_children_named() {
     );
     project.run_book(&mut index, prompt(SECOND, "p1", "Fix the build"));
     project.run(&mut index, SECOND, SetKept { kept: true });
-    project.run(
-        &mut index,
-        SECOND,
-        RecordEnd {
-            at: Timestamp {
-                seconds: 900,
-                nanos: 0,
-            },
-        },
-    );
+    project.run_book(&mut index, incarnation_ended(SECOND));
     project.run(
         &mut index,
         SECOND,
@@ -1248,7 +1210,7 @@ fn a_session_is_its_resource_with_its_owner_and_children_named() {
     assert_eq!(child.name, "projects/calm-quiet-heron/sessions/kid");
     assert_eq!(child.summary, "Fix the build");
     assert!(child.start_time.is_some());
-    assert_eq!(child.end_time.map(|t| t.seconds), Some(900));
+    assert!(child.end_time.is_some());
     assert!(child.kept);
     assert!(child.closed);
     assert_eq!(child.incarnation, 1);

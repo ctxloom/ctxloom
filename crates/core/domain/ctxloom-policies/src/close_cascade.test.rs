@@ -10,8 +10,8 @@ use angzarr_embedded::{
     CommandBookExt as _, Handled, Kernel, OnRetryable, Payload as _, Registry, Sampled, StreamRef,
 };
 use sessions::{
-    AdmitInternalChild, CloseSession, MintSession, Origin, SessionAggregate, SessionClosed,
-    SessionCommand, SessionEvent, SessionRef, SESSION_DOMAIN,
+    CloseSession, LaunchChild, MintSession, Origin, SessionAggregate, SessionClosed,
+    SessionCommand, SessionEvent, SessionRef, TargetTrust, SESSION_DOMAIN,
 };
 
 const PROJECT: &str = "calm-otter";
@@ -108,18 +108,25 @@ impl World {
         );
     }
 
-    /// `child` minted under `owner`, and held by it.
+    /// `child` minted under `owner`, and held by it (the owner admitted it).
     fn adopt(&mut self, owner: u8, child: u8) {
         self.mint(child, Some(owner));
         self.handle(
             owner,
-            AdmitInternalChild {
+            LaunchChild {
                 child_project_id: PROJECT.to_string(),
                 child_session: root(child).to_string(),
                 child_root: root(child).to_string(),
+                trust: TargetTrust {
+                    same_project: true,
+                    trusted: false,
+                },
+                delegation_limit: 8,
+                requester: None,
+                runtime: "host".to_string(),
+                workspace: "none".to_string(),
                 harp: format!("session-{child}"),
                 output_dir: format!("/out/session-{child}"),
-                requester: None,
             },
         );
     }

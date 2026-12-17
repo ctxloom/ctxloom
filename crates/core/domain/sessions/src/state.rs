@@ -356,8 +356,6 @@ impl TryFrom<sessions_proto::state::v1::SessionState> for SessionState {
 pub struct Child {
     pub session: Option<SessionRef>,
     pub root: String,
-    /// Held but never counted toward the delegation limit.
-    pub internal: bool,
 }
 
 impl From<Child> for sessions_proto::v1::Child {
@@ -365,7 +363,6 @@ impl From<Child> for sessions_proto::v1::Child {
         sessions_proto::v1::Child {
             session: value.session.map(sessions_proto::v1::SessionRef::from),
             root: value.root,
-            internal: value.internal,
         }
     }
 }
@@ -377,7 +374,6 @@ impl TryFrom<sessions_proto::v1::Child> for Child {
         Ok(Child {
             session: value.session.map(SessionRef::try_from).transpose()?,
             root: value.root,
-            internal: value.internal,
         })
     }
 }

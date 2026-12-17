@@ -856,25 +856,6 @@ impl Fixture {
         };
         self.world.record(book).await.unwrap();
     }
-
-    /// The session `harp`'s last run ended: its record's end stamp.
-    pub(crate) async fn end(&self, harp: &str) {
-        let name = format!("projects/calm-quiet-heron/sessions/{harp}");
-        let root = sessions::SessionName::parse(&name).unwrap().root();
-        let cover = Cover {
-            aggregate: sessions::SESSION_DOMAIN.to_string(),
-            root: Some(root),
-            edition: None,
-        };
-        let ended = sessions::RecordEnd {
-            at: angzarr_embedded::Timestamp {
-                seconds: 1_000,
-                nanos: 0,
-            },
-        };
-        let book = sessions::keyed_book(cover, &ended, &format!("ended:{harp}"));
-        self.world.handle(book).await.unwrap();
-    }
 }
 
 pub(crate) fn resolve(commit: &str, name: &str) -> v1::ResolveProjectRequest {
@@ -2109,8 +2090,8 @@ async fn a_live_sessions_end_is_blank() {
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-swift-owl").await;
     f.mint("ended-copper-moth").await;
-    f.end("amber-swift-owl").await;
-    f.end("ended-copper-moth").await;
+    f.end_incarnation("amber-swift-owl").await;
+    f.end_incarnation("ended-copper-moth").await;
     f.catch_up().await;
     let listed = f
         .api

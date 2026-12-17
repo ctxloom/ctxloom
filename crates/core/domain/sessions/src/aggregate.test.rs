@@ -19,9 +19,9 @@ use angzarr_embedded::{Answer, Handled, Kernel, OnRetryable, Payload, Registry, 
 use coded_diagnostic::{Arg, Diagnostic};
 
 use crate::{
-    AdoptRotations, BindEngineSession, EndRecorded, EngineSessionBound, KeptChanged, MintSession,
-    Origin, RecordEnd, Rotation, SessionAggregate, SessionCommand, SessionEvent, SessionRejection,
-    SessionState, SetKept, SESSION_DOMAIN,
+    BindEngineSession, EngineSessionBound, KeptChanged, MintSession, Origin, Rotation,
+    SessionAggregate, SessionCommand, SessionEvent, SessionRejection, SessionState, SetKept,
+    SESSION_DOMAIN,
 };
 
 pub(crate) const HARP: &str = "amber-swift-owl";
@@ -598,107 +598,6 @@ fn a_repeat_of_a_transcript_only_bind_records_nothing() {
     );
 }
 
-// ------------------------------------------------------------------ adopt
-
-/// One adopt naming a session twice records it once.
-#[test]
-fn an_adopt_naming_a_session_twice_records_it_once() {
-    let mut session = Session::minted();
-    let events = adopted(
-        &mut session,
-        vec![rotation("id-1", "/a", at(5)), rotation("id-1", "/b", at(6))],
-    );
-    let [SessionEvent::SessionAdopted(event)] = events.as_slice() else {
-        panic!("one SessionAdopted, not {events:?}");
-    };
-    assert_eq!(event.rotations.len(), 1);
-    assert_eq!(session.state().rotations.len(), 1);
-}
-
-fn adopted(session: &mut Session, rotations: Vec<Rotation>) -> Vec<SessionEvent> {
-    session.run(AdoptRotations { rotations }).unwrap()
-}
-
-/// Go: TestAppendRotations_InsertsBeforeExistingByRotatedAt. The adopted
-/// rotation is chronologically earliest, so it sorts first; the live binding
-/// is untouched.
-#[test]
-fn an_adopted_rotation_is_ordered_by_when_it_rotated() {
-    let mut session = Session::minted();
-    session.bound(bind("id-2", "/t2")).unwrap();
-    session.bound(bind("id-3", "/t3")).unwrap();
-    adopted(&mut session, vec![rotation("id-1", "/t1", at(5))]);
-    let state = session.state();
-    let ids: Vec<&str> = state
-        .rotations
-        .iter()
-        .map(|r| r.native_id.as_str())
-        .collect();
-    assert_eq!(ids, ["id-1", "id-2"]);
-    assert_eq!(state.native_id, "id-3", "the live binding is untouched");
-}
-
-/// Go: TestAppendRotations_SkipsSessionIDAlreadyInLineage.
-#[test]
-fn an_adopt_skips_what_the_lineage_already_holds() {
-    let mut session = Session::minted();
-    session.bound(bind("id-1", "/t1")).unwrap();
-    session.bound(bind("id-2", "/t2")).unwrap();
-    let events = adopted(
-        &mut session,
-        vec![
-            rotation("id-1", "/t1", at(500)),
-            rotation("id-2", "/t2", at(500)),
-            rotation("id-3", "/t3", at(500)),
-        ],
-    );
-    let [SessionEvent::SessionAdopted(event)] = events.as_slice() else {
-        panic!("one SessionAdopted, not {events:?}");
-    };
-    let recorded: Vec<&str> = event
-        .rotations
-        .iter()
-        .map(|r| r.native_id.as_str())
-        .collect();
-    assert_eq!(recorded, ["id-3"], "only the genuinely new rotation");
-    let state = session.state();
-    let mut ids: Vec<&str> = state
-        .rotations
-        .iter()
-        .map(|r| r.native_id.as_str())
-        .collect();
-    ids.sort_unstable();
-    assert_eq!(ids, ["id-1", "id-3"]);
-}
-
-/// Go: TestAppendRotations_EmptyIsANoOp, and the repeat adopt "a safe no-op
-/// rather than a duplicate-lineage hazard".
-#[test]
-fn an_adopt_of_nothing_new_records_nothing() {
-    let mut session = Session::minted();
-    let before = session.pages().len();
-    assert!(adopted(&mut session, Vec::new()).is_empty());
-    adopted(&mut session, vec![rotation("id-1", "/t1", at(5))]);
-    let after_first = session.pages().len();
-    assert!(adopted(&mut session, vec![rotation("id-1", "/t1", at(5))]).is_empty());
-    assert_eq!(session.pages().len(), after_first);
-    assert_eq!(after_first, before + 1);
-}
-
-/// Go: TestAppendRotations_UnknownHarpErrors.
-#[test]
-fn an_adopt_on_a_stream_holding_no_session_is_refused() {
-    let mut session = Session::new();
-    assert_eq!(
-        session
-            .run(AdoptRotations {
-                rotations: vec![rotation("x", "", at(1))]
-            })
-            .unwrap_err(),
-        said(&SessionRejection::NoSession)
-    );
-}
-
 // ------------------------------------------------------------------- keep
 
 /// Go: SetKeep: "Idempotent: an unchanged mark is not rewritten."
@@ -983,21 +882,6 @@ fn a_legacy_title_set_reads_as_explicit() {
     assert!(state.titled && !state.title_generated);
 }
 
-// ------------------------------------------------------------------- end
-
-/// Go: MarkEnded sets EndedAt. PROVISIONAL: the importer's record of Go's
-/// ended_at (plan 9, open).
-#[test]
-fn an_end_fact_records_when_the_last_run_ended() {
-    let mut session = Session::minted();
-    let events = session.run(RecordEnd { at: at(900) }).unwrap();
-    assert_eq!(
-        events,
-        [SessionEvent::EndRecorded(EndRecorded { at: at(900) })]
-    );
-    assert_eq!(session.state().ended_at, Some(at(900)));
-}
-
 // ------------------------------------------------------------------ wire
 
 /// The session state, with its lineage, kept mark and lifeline, survives its
@@ -1091,24 +975,8 @@ fn event_any(page: &angzarr_embedded::v1::EventPage) -> &angzarr_embedded::Any {
 use crate::{
     ClearHanded, OneShotHanded, OutboxDraining, OutboxFlushed, OutboxNoticeSaid, OutboxPhase,
     RecordClearHanded, RecordOneShotHanded, RecordOutboxDraining, RecordOutboxFlushed,
-    RecordOutboxNoticeSaid, SessionEnded,
+    RecordOutboxNoticeSaid,
 };
-
-/// Owner 2026-11-15 (SessionEnded retired in place): a stream
-/// that holds a SessionEnded (every interactive session recorded before)
-/// still folds, and the session reads as it would without it.
-#[test]
-fn a_stream_holding_a_retired_session_end_folds_as_before() {
-    let mut session = Session::minted();
-    let before = session.state();
-    session
-        .harness
-        .given([SessionEvent::SessionEnded(SessionEnded {
-            native_session: "n1".to_string(),
-            reason: "prompt_input_exit".to_string(),
-        })]);
-    assert_eq!(session.state(), before);
-}
 
 fn oldest() -> angzarr_embedded::Timestamp {
     angzarr_embedded::Timestamp {

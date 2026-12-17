@@ -5,12 +5,11 @@
 
 use crate::aggregate::tests::{mint, Session, HARP};
 use crate::{
-    AdmitInternalChild, AgentLaunch, AgentLaunched, Child, ChildAdmitted, ChildEnded,
-    ChildForgotten, ChildLaunchFailed, ClearChild, ClearRequested, CloseSession, Delivery,
-    EndChild, ForgetChild, IncarnationOwed, LaunchChild, MessageSent, MintChild, MintSession,
-    RecordAgentLaunch, RecordChildAdmission, RecordChildLaunchFailed, RecordIncarnationEnded,
-    RecordTurnRefused, SendMessage, SessionClosed, SessionEvent, SessionRef, SetKept, TargetTrust,
-    TurnRefused,
+    AgentLaunch, AgentLaunched, Child, ChildAdmitted, ChildEnded, ChildForgotten,
+    ChildLaunchFailed, ClearChild, ClearRequested, CloseSession, Delivery, EndChild, ForgetChild,
+    IncarnationOwed, LaunchChild, MessageSent, MintChild, MintSession, RecordAgentLaunch,
+    RecordChildAdmission, RecordChildLaunchFailed, RecordIncarnationEnded, RecordTurnRefused,
+    SendMessage, SessionClosed, SessionEvent, SessionRef, SetKept, TargetTrust, TurnRefused,
 };
 use crate::{Face, SenderTurn};
 use crate::{IdleEvidence, CAUSE_IDLE};
@@ -864,19 +863,6 @@ fn every_delivery_to_an_idle_session_owes_an_incarnation() {
             "{delivery:?} owes its next incarnation"
         );
     }
-
-    // Owner 2026-11-15: no stop latch. A stream holding a stop order (a
-    // retired event, recorded before) is woken like any idle session.
-    let mut stopped = child();
-    stopped.given([SessionEvent::StopOrdered(crate::StopOrdered {
-        reason: "u".to_string(),
-    })]);
-    stopped.fact(ended(1), "end:s:1");
-    assert_eq!(
-        stopped.run(send("m1", Delivery::Wake, None)).unwrap().len(),
-        3,
-        "the wake owes its next incarnation"
-    );
 }
 
 /// D28: the command id is derived from the message id, so a redelivery of the
@@ -1065,7 +1051,6 @@ fn a_launch_records_the_child_on_the_owner() {
             harp: "brisk-wren".to_string(),
             output_dir: "/out".to_string(),
             owner: Some(at(ME)),
-            internal: false,
         })]
     );
     assert_eq!(
@@ -1073,7 +1058,6 @@ fn a_launch_records_the_child_on_the_owner() {
         vec![Child {
             session: Some(at(CHILD)),
             root: format!("/work/proj/wt-{CHILD}"),
-            internal: false,
         }]
     );
 }
@@ -1393,17 +1377,6 @@ fn the_agent_launch_book_is_the_session_streams_keyed_fact() {
 
 // ------------------------------------------------- the children's contract
 
-fn admit_internal(child: &str, requester: Option<&str>) -> AdmitInternalChild {
-    AdmitInternalChild {
-        child_project_id: "calm-otter".to_string(),
-        child_session: child.to_string(),
-        child_root: "/work/proj".to_string(),
-        harp: "titler-of-amber".to_string(),
-        output_dir: "/out".to_string(),
-        requester: requester.map(at),
-    }
-}
-
 /// A child's stream before its mint: its launch recorded, nothing else.
 fn launched_child() -> Session {
     let mut session = Session::new();
@@ -1434,7 +1407,6 @@ fn admission() -> RecordChildAdmission {
         project_dir: "/work/proj".to_string(),
         output_dir: "/out".to_string(),
         depth: 1,
-        internal: false,
     }
 }
 
@@ -1483,7 +1455,6 @@ fn an_admitted_child_carries_its_name_outputs_and_owner() {
     assert_eq!(admitted.harp, "brisk-wren");
     assert_eq!(admitted.output_dir, "/out");
     assert_eq!(admitted.owner, Some(at(ME)));
-    assert!(!admitted.internal);
 }
 
 /// MintChild mints the child from its own pre-mint launch, owing its first
@@ -1521,71 +1492,6 @@ fn minting_a_child_twice_is_refused() {
     child.run(mint_child()).unwrap();
     let said = child.run(mint_child()).unwrap_err();
     assert_eq!(said.0, "sessions-session-exists");
-}
-
-/// An internal child is admitted with no open run and no count: it holds on
-/// an owner whose run ended, and a full delegation limit does not turn it away.
-#[test]
-fn an_internal_child_is_admitted_without_an_open_run() {
-    let mut owner = Session::minted();
-    owner.fact(ended(1), "end-1");
-    let events = owner.run(admit_internal(CHILD, Some(ME))).unwrap();
-    let [SessionEvent::ChildAdmitted(admitted)] = events.as_slice() else {
-        panic!("expected one admission, got {events:?}");
-    };
-    assert!(admitted.internal);
-    assert_eq!(admitted.harp, "titler-of-amber");
-    assert_eq!(admitted.owner, Some(at(ME)));
-}
-
-/// An internal child is held by its parent but counts toward no delegation
-/// limit: with a limit of one filled by an ordinary child, an internal one is
-/// still admitted, and a limit of one still has room after an internal one.
-#[test]
-fn an_internal_child_counts_toward_no_delegation_limit() {
-    let mut owner = Session::minted();
-    owner.run(admit_internal(STRANGER, Some(ME))).unwrap();
-    let mut one = launch(CHILD, Some(ME));
-    one.delegation_limit = 1;
-    owner.run(one).unwrap();
-    let mut another = launch(OWNER, Some(ME));
-    another.delegation_limit = 1;
-    assert_eq!(
-        owner.run(another).unwrap_err().0,
-        "sessions-delegation-limit"
-    );
-    owner.run(admit_internal(OWNER, Some(ME))).unwrap();
-}
-
-/// An internal child is refused on a closed owner, and from another session.
-#[test]
-fn an_internal_child_is_refused_on_a_closed_owner_and_from_a_stranger() {
-    let mut owner = Session::minted();
-    assert_eq!(
-        owner
-            .run(admit_internal(CHILD, Some(STRANGER)))
-            .unwrap_err()
-            .0,
-        "sessions-not-owner"
-    );
-    owner.run(close(None)).unwrap();
-    assert_eq!(
-        owner.run(admit_internal(CHILD, Some(ME))).unwrap_err().0,
-        "sessions-owner-closed"
-    );
-}
-
-/// An internal child's admission must name its derived name: an empty one
-/// names no target.
-#[test]
-fn an_internal_child_with_no_name_is_refused() {
-    let mut owner = Session::minted();
-    let mut admit = admit_internal(CHILD, Some(ME));
-    admit.harp.clear();
-    assert_eq!(
-        owner.run(admit).unwrap_err().0,
-        "sessions-child-target-missing"
-    );
 }
 
 /// A launch that ended before it was refused or failed is told to its
@@ -1636,33 +1542,6 @@ fn minting_a_child_with_no_recorded_admission_records_nothing() {
     assert!(child.run(mint_child()).unwrap().is_empty());
 }
 
-/// An INTERNAL child's admission mints it in the same decision, from the
-/// launch recorded before: no claim, no `MintChild` needed.
-#[test]
-fn an_internal_childs_admission_mints_it_at_once() {
-    let mut child = launched_child();
-    let events = child.fact(
-        RecordChildAdmission {
-            internal: true,
-            ..admission()
-        },
-        "admission:child",
-    );
-    let names: Vec<&str> = events
-        .iter()
-        .map(|event| match event {
-            SessionEvent::ChildAdmissionRecorded(_) => "ChildAdmissionRecorded",
-            SessionEvent::SessionMinted(_) => "SessionMinted",
-            SessionEvent::IncarnationOwed(_) => "IncarnationOwed",
-            _ => "other",
-        })
-        .collect();
-    assert_eq!(
-        names,
-        ["ChildAdmissionRecorded", "SessionMinted", "IncarnationOwed"]
-    );
-}
-
 /// An admission already recorded is not recorded again, whatever key it
 /// comes under: the owner's first stands.
 #[test]
@@ -1670,36 +1549,6 @@ fn a_second_admission_under_another_key_records_nothing() {
     let mut child = Session::new();
     child.fact(admission(), "admission:one");
     assert!(child.fact(admission(), "admission:two").is_empty());
-}
-
-/// An opencode child is minted by the policies, as a claude-code child is: its admission, with its
-/// launch recorded before, mints it in the same decision.
-#[test]
-fn an_opencode_child_is_minted_by_its_admission() {
-    let mut session = Session::new();
-    session.fact(
-        RecordAgentLaunch {
-            launch: Some(AgentLaunch {
-                harp: "brisk-wren".to_string(),
-                engine: "opencode".to_string(),
-                ..AgentLaunch::default()
-            }),
-        },
-        &crate::agent_launched_key(ME),
-    );
-    let events = session.fact(
-        RecordChildAdmission {
-            internal: true,
-            ..admission()
-        },
-        "admission:child",
-    );
-    assert!(
-        events
-            .iter()
-            .any(|event| matches!(event, SessionEvent::SessionMinted(m) if m.engine == "opencode")),
-        "{events:?}"
-    );
 }
 
 /// A message sent to an open run is the run's own (its turn is queued by the

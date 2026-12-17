@@ -27,8 +27,8 @@ use ports::{Clock, CommandIds, Project, ProjectIdentity};
 use run_ports::Book;
 use session_ports::ProjectStores;
 use sessions::{
-    BindEngineSession, ClaimName, MintSession, NameClaimCommand, Origin, RecordEnd,
-    SessionAggregate, SessionCommand, SetKept, NAMES_DOMAIN, SESSION_DOMAIN,
+    BindEngineSession, ClaimName, MintSession, NameClaimCommand, Origin, SessionAggregate,
+    SessionCommand, SetKept, NAMES_DOMAIN, SESSION_DOMAIN,
 };
 use system::System;
 
@@ -507,9 +507,6 @@ impl Harness<'_> {
         }
         if seed.keep {
             run(now, SetKept { kept: true }.into()).await?;
-        }
-        if let Some(ago) = seed.ended_ago {
-            run(now, RecordEnd { at: before(ago) }.into()).await?;
         }
         if seed.resumable {
             run_book(now, Book::Fact(incarnation_ended(&session_cover))).await?;

@@ -36,7 +36,7 @@ pub const EXPORT_FILE_NAME: &str = "ctxloom.db.export.jsonl";
 pub(crate) const DESCRIPTORS: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/angzarr.descriptors"));
 
-/// Whether a message of `full_name` (`ctxloom.sessions.v1.RecordEnd`) is one a store of this build
+/// Whether a message of `full_name` (`ctxloom.sessions.v1.SetKept`) is one a store of this build
 /// can hold: a command, fact, event, snapshot or refusal of a domain it runs. A name an earlier
 /// build wrote under a package the message has since left is none.
 pub fn holds_type(full_name: &str) -> bool {

@@ -3152,8 +3152,9 @@ message GetSiteStatusResponse {
   string site = 1;
   // The record says a station holds the attachment now.
   bool attached = 2;
-  // The site ended: nothing attaches again.
-  bool retired = 4;
+  // Dropped: no command retires a site.
+  reserved 4;
+  reserved "retired";
   // When the last attach was recorded.
   google.protobuf.Timestamp attached_at = 6;
   // Were `epoch` (3), `ttl_seconds` (5), `renewed_seconds_ago` (7) and `silent` (8):

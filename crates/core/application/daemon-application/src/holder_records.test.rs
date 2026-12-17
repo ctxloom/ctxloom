@@ -58,7 +58,7 @@ fn world() -> (Arc<TestEdge>, Arc<StoreHolderRecords<TestEdge>>) {
 
 /// A station launched with `bootstrap` (minted from byte 1) and attached; its attach key is byte 0xee.
 async fn attached(edge: &Arc<TestEdge>) {
-    let launcher = LaunchStation::new(Arc::clone(edge), edge.stations(), Arc::new(Fixed(1)), Hosts);
+    let launcher = LaunchStation::new(Arc::clone(edge), Arc::new(Fixed(1)), Hosts);
     launcher.launch(SITE).await.unwrap();
     StationAttach::new(Arc::clone(edge), Arc::new(Fixed(0xee)))
         .exchange(Presented {
@@ -69,19 +69,6 @@ async fn attached(edge: &Arc<TestEdge>) {
         })
         .await
         .unwrap();
-}
-
-/// The station's departure recorded, as its clean exit or the daemon's dropped connection does.
-async fn released(edge: &Arc<TestEdge>) {
-    edge.record(crate::station_attach::fact_book(
-        SITE,
-        station::ReportRelease {
-            site: SITE.to_string(),
-        },
-        "station:host-1:released:1".to_string(),
-    ))
-    .await
-    .unwrap();
 }
 
 fn gate(records: &Arc<StoreHolderRecords<TestEdge>>) -> HolderGate {
@@ -111,15 +98,10 @@ async fn an_unknown_site_and_an_unknown_run_have_no_record() {
 #[tokio::test]
 async fn a_launched_site_holds_only_its_bootstrap() {
     let (edge, records) = world();
-    LaunchStation::new(
-        Arc::clone(&edge),
-        edge.stations(),
-        Arc::new(Fixed(1)),
-        Hosts,
-    )
-    .launch(SITE)
-    .await
-    .unwrap();
+    LaunchStation::new(Arc::clone(&edge), Arc::new(Fixed(1)), Hosts)
+        .launch(SITE)
+        .await
+        .unwrap();
     let record = records.record(&site()).await.expect("a record");
     assert_eq!(record.bootstrap, Token::from_bytes([1; 32]).digest());
     assert_eq!(record.attach, None);
@@ -173,30 +155,6 @@ async fn a_site_key_is_not_issued_through_the_records() {
             .issue(&site(), Token::from_bytes([9; 32]).digest())
             .await,
         Issued::Already
-    );
-}
-
-/// A released attachment fences its station: the key it held admits nothing and the station admitted before is no longer valid, and the bootstrap it spent does not come back.
-#[tokio::test]
-async fn a_released_station_is_fenced_and_its_spent_bootstrap_stays_spent() {
-    let (edge, records) = world();
-    attached(&edge).await;
-    let gate = gate(&records);
-    let key = presented(&Token::from_bytes([0xee; 32]));
-    let admitted = gate
-        .identify(Arrival::Loopback, Some(&key))
-        .await
-        .expect("admitted");
-    released(&edge).await;
-    let record = records.record(&site()).await.expect("a record");
-    assert_eq!(record.attach, None, "the release revoked the key");
-    assert!(gate.identify(Arrival::Loopback, Some(&key)).await.is_err());
-    assert!(!gate.still_valid(admitted.identity()).await);
-    assert!(
-        gate.bootstrap(&presented(&Token::from_bytes([1; 32])))
-            .await
-            .is_err(),
-        "a spent bootstrap is not unspent by a release"
     );
 }
 
@@ -261,7 +219,13 @@ impl run_ports::Edge for Counting {
     }
 }
 
-use run_ports::Edge as _;
+/// The site's station launched again, with a bootstrap minted from byte 2.
+async fn relaunched(edge: &Arc<TestEdge>) {
+    LaunchStation::new(Arc::clone(edge), Arc::new(Fixed(2)), Hosts)
+        .launch(SITE)
+        .await
+        .unwrap();
+}
 
 /// A site's record is folded once and kept current: the next read asks the store only for what the stream gained since, and still sees it.
 #[tokio::test]
@@ -275,9 +239,9 @@ async fn a_second_read_of_a_site_reads_only_what_the_stream_gained() {
     let records = StoreHolderRecords::new(Arc::clone(&counting));
     let first = records.record(&site()).await.expect("a record");
     assert!(first.attach.is_some());
-    released(&edge).await;
+    relaunched(&edge).await;
     let second = records.record(&site()).await.expect("a record");
-    assert_eq!(second.attach, None, "the release is seen");
+    assert_ne!(second.bootstrap, first.bootstrap, "the relaunch is seen");
     let reads = counting.from.lock().unwrap().clone();
     assert_eq!(reads[0], 0, "the first read is the whole stream");
     assert!(

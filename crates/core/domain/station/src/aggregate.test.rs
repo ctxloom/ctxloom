@@ -17,10 +17,9 @@ use angzarr_embedded::{
 use coded_diagnostic::{Arg, Diagnostic};
 
 use crate::{
-    station_root, AttachStation, RecordStationCredential, ReportRelease, RetireStation, Station,
-    StationAggregate, StationAttached, StationCommand, StationCredentialIssued,
-    StationCredentialKind, StationCredentialRevoked, StationEvent, StationKind, StationRejection,
-    StationReleased, StationRetired, DIGEST_LEN, STATION_DOMAIN,
+    station_root, AttachStation, RecordStationCredential, Station, StationAggregate,
+    StationAttached, StationCommand, StationCredentialIssued, StationCredentialKind, StationEvent,
+    StationKind, StationRejection, DIGEST_LEN, STATION_DOMAIN,
 };
 
 const SITE: &str = "host-1";
@@ -213,18 +212,6 @@ fn attached() -> StationEvent {
     })
 }
 
-fn revoked() -> StationEvent {
-    StationEvent::StationCredentialRevoked(StationCredentialRevoked {
-        site: SITE.to_string(),
-    })
-}
-
-fn release() -> ReportRelease {
-    ReportRelease {
-        site: SITE.to_string(),
-    }
-}
-
 /// A site with a station attached.
 fn held() -> Site {
     let mut site = Site::launched();
@@ -308,8 +295,7 @@ fn a_credential_that_is_no_digest_records_nothing() {
     assert!(!site.state().bootstrap_unspent());
 }
 
-/// An attach key is recorded once per attach, while the attachment is held, and a release
-/// revokes it.
+/// An attach key is recorded once per attach, while the attachment is held.
 #[test]
 fn an_attach_key_is_recorded_once_per_attach_while_the_attachment_is_held() {
     let mut site = Site::launched();
@@ -318,13 +304,6 @@ fn an_attach_key_is_recorded_once_per_attach_while_the_attachment_is_held() {
     assert_eq!(site.attach_key(KEY1).len(), 1);
     assert_eq!(site.state().attach_digest, KEY1);
     assert!(site.attach_key(D2).is_empty(), "once per attach");
-
-    site.fact(release(), "station:host-1:released:1");
-    assert_eq!(site.state().attach_digest, Vec::<u8>::new(), "revoked");
-    assert!(
-        site.attach_key(&[7; DIGEST_LEN]).is_empty(),
-        "not after the release"
-    );
 }
 
 // -------------------------------------------------------------------- attach
@@ -376,25 +355,8 @@ fn a_proof_that_is_not_an_unspent_bootstraps_digest_is_refused() {
     assert_eq!(code(spent.command(attach(D1))), "station-bootstrap-invalid");
 }
 
-/// A retired site is refused every attach.
-#[test]
-fn a_retired_site_is_refused() {
-    let mut site = Site::launched();
-    site.command(RetireStation {
-        site: SITE.to_string(),
-    })
-    .unwrap();
-    assert_eq!(
-        site.command(attach(D1)),
-        Err((
-            "station-site-retired".to_string(),
-            BTreeMap::from([("site".to_string(), SITE.to_string())])
-        ))
-    );
-}
-
 /// The station that attaches holds the site's lock, so an attachment still recorded is its dead
-/// predecessor's: a station killed without a release leaves `attached` behind, and the next
+/// predecessor's: a station killed leaves `attached` behind, and the next
 /// station's attach (on its own fresh bootstrap) replaces it and its attach key.
 #[test]
 fn an_attach_over_a_dead_holders_record_replaces_it_and_its_key() {
@@ -413,73 +375,6 @@ fn an_attach_over_a_dead_holders_record_replaces_it_and_its_key() {
         site.attach_key(D2).len(),
         1,
         "the new station's key is recorded"
-    );
-}
-
-// ------------------------------------------------------------------- release
-
-/// A station's departure records its release and revokes its credential; one recorded while none
-/// is held, or twice under one key, records nothing more.
-#[test]
-fn a_release_ends_the_attachment_once() {
-    let mut idle = Site::launched();
-    assert!(idle.fact(release(), "station:host-1:released:0").is_empty());
-    let mut site = held();
-    assert_eq!(
-        site.fact(release(), "station:host-1:released:1"),
-        [
-            StationEvent::StationReleased(StationReleased {
-                site: SITE.to_string(),
-            }),
-            revoked()
-        ]
-    );
-    assert!(!site.state().attached);
-    assert!(site.is_duplicate(release(), "station:host-1:released:1"));
-    assert!(
-        site.fact(release(), "station:host-1:released:2").is_empty(),
-        "nothing is held to release again"
-    );
-}
-
-// -------------------------------------------------------------------- retire
-
-/// Retiring a site revokes a live attachment and closes the site; retiring again records
-/// nothing, and no credential is recorded for a retired site.
-#[test]
-fn a_retired_site_is_closed_and_retiring_it_again_records_nothing() {
-    let mut site = held();
-    let retire = || RetireStation {
-        site: SITE.to_string(),
-    };
-    assert_eq!(
-        site.command(retire()).unwrap(),
-        [
-            revoked(),
-            StationEvent::StationRetired(StationRetired {
-                site: SITE.to_string()
-            })
-        ]
-    );
-    let state = site.state();
-    assert!(state.retired && !state.attached);
-    assert!(site.command(retire()).unwrap().is_empty());
-    assert!(site.bootstrap(D2).is_empty());
-    assert!(site.attach_key(KEY1).is_empty());
-}
-
-/// A site retired before any station attached records only its retirement.
-#[test]
-fn retiring_a_site_nothing_attached_to_records_only_the_retirement() {
-    let mut site = Site::new();
-    assert_eq!(
-        site.command(RetireStation {
-            site: SITE.to_string()
-        })
-        .unwrap(),
-        [StationEvent::StationRetired(StationRetired {
-            site: SITE.to_string()
-        })]
     );
 }
 

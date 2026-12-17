@@ -18,11 +18,8 @@ pub struct Station {
     /// The bootstrap digest recorded, and whether an attach spent it.
     pub bootstrap_digest: Vec<u8>,
     pub bootstrap_spent: bool,
-    /// The attach key's digest; empty before it is recorded and after it is
-    /// revoked.
+    /// The attach key's digest; empty before it is recorded.
     pub attach_digest: Vec<u8>,
-    /// The site ended: nothing attaches again.
-    pub retired: bool,
 }
 
 impl Station {
@@ -43,15 +40,6 @@ pub fn apply(state: &mut Station, event: &StationEvent) {
             state.bootstrap_spent = true;
             state.attach_digest.clear();
         }
-        StationEvent::StationReleased(released) => {
-            named(state, &released.site);
-            state.attached = false;
-        }
-        StationEvent::StationCredentialRevoked(revoked) => {
-            named(state, &revoked.site);
-            state.attached = false;
-            state.attach_digest.clear();
-        }
         StationEvent::StationCredentialIssued(issued) => {
             named(state, &issued.site);
             match issued.kind {
@@ -61,11 +49,6 @@ pub fn apply(state: &mut Station, event: &StationEvent) {
                 }
                 StationCredentialKind::Attach => state.attach_digest = issued.digest.clone(),
             }
-        }
-        StationEvent::StationRetired(retired) => {
-            named(state, &retired.site);
-            state.retired = true;
-            state.attached = false;
         }
     }
 }

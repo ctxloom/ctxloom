@@ -10,7 +10,7 @@ use station::{Station, StationKind};
 use crate::{Folded, StationIndex};
 
 /// The station index's schema generation.
-pub(crate) const SCHEMA: u32 = 1;
+pub(crate) const SCHEMA: u32 = 2;
 
 const STATIONS: Collection = Collection {
     name: "stations",
@@ -30,7 +30,6 @@ struct Stored {
     bootstrap_digest: String,
     bootstrap_spent: bool,
     attach_digest: String,
-    retired: bool,
     kind: Option<i32>,
     parent: String,
     attached_at: Option<(i64, i32)>,
@@ -65,7 +64,6 @@ pub(crate) fn changes(index: &StationIndex) -> Vec<Op> {
                         bootstrap_digest: hex::encode(&folded.state.bootstrap_digest),
                         bootstrap_spent: folded.state.bootstrap_spent,
                         attach_digest: hex::encode(&folded.state.attach_digest),
-                        retired: folded.state.retired,
                         kind: folded.kind.map(i32::from),
                         parent: folded.parent.clone(),
                         attached_at: folded.attached_at.map(|at| (at.seconds, at.nanos)),
@@ -94,7 +92,6 @@ pub(crate) fn restore(index: &mut StationIndex, docs: Vec<Doc>) -> Result<(), Pr
                     bootstrap_digest: hex::decode(&stored.bootstrap_digest).map_err(corrupt)?,
                     bootstrap_spent: stored.bootstrap_spent,
                     attach_digest: hex::decode(&stored.attach_digest).map_err(corrupt)?,
-                    retired: stored.retired,
                 },
                 kind: stored
                     .kind

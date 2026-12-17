@@ -6,10 +6,7 @@ use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
 use angzarr_embedded::testing::block_on_ready as ready;
 use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage};
 use angzarr_embedded::{Payload, ProjectorHandler, Timestamp};
-use station::{
-    station_root, StationAttached, StationCredentialRevoked, StationEvent, StationKind,
-    StationReleased, StationRetired, STATION_DOMAIN,
-};
+use station::{station_root, StationAttached, StationEvent, StationKind, STATION_DOMAIN};
 
 use crate::{caught_up, StationIndex, StationIndexes};
 
@@ -23,18 +20,6 @@ fn attached(site: &str, kind: StationKind, parent: &str) -> StationEvent {
 
 fn host(site: &str) -> StationEvent {
     attached(site, StationKind::Host, "")
-}
-
-fn revoked(site: &str) -> StationEvent {
-    StationEvent::StationCredentialRevoked(StationCredentialRevoked {
-        site: site.to_string(),
-    })
-}
-
-fn released(site: &str) -> StationEvent {
-    StationEvent::StationReleased(StationReleased {
-        site: site.to_string(),
-    })
 }
 
 /// The station stream of `site`: `events` from `first` on, each recorded at
@@ -100,19 +85,7 @@ fn an_attach_makes_the_site_live_with_its_kind_and_parent() {
     );
 }
 
-/// A release and a revoked credential each end the attachment.
-#[test]
-fn a_release_or_a_revocation_ends_the_attachment() {
-    for ending in [vec![released("h"), revoked("h")], vec![revoked("h")]] {
-        let mut index = StationIndex::new();
-        let mut events = vec![host("h")];
-        events.extend(ending);
-        index.project(&on("h", STATION_DOMAIN, 0, events)).unwrap();
-        assert!(!live(&index, "h"));
-    }
-}
-
-/// A new attach over a recorded one (its holder died without a release) leaves the site live.
+/// A new attach over a recorded one (its holder died) leaves the site live.
 #[test]
 fn an_attach_over_a_recorded_one_leaves_the_site_live() {
     let mut index = StationIndex::new();
@@ -120,28 +93,6 @@ fn an_attach_over_a_recorded_one_leaves_the_site_live() {
         .project(&on("h", STATION_DOMAIN, 0, vec![host("h"), host("h")]))
         .unwrap();
     assert!(live(&index, "h"));
-}
-
-/// A retired site is not live and says it is retired.
-#[test]
-fn a_retired_site_is_not_live() {
-    let mut index = StationIndex::new();
-    index
-        .project(&on(
-            "c-1",
-            STATION_DOMAIN,
-            0,
-            vec![
-                host("c-1"),
-                revoked("c-1"),
-                StationEvent::StationRetired(StationRetired {
-                    site: "c-1".to_string(),
-                }),
-            ],
-        ))
-        .unwrap();
-    let row = index.site("c-1").unwrap();
-    assert!(row.retired && !row.live);
 }
 
 /// A site nothing attached to is no row.
@@ -162,10 +113,13 @@ fn a_streams_later_book_continues_its_earlier_one() {
             "h",
             STATION_DOMAIN,
             1,
-            vec![released("h"), revoked("h")],
+            vec![attached("h", StationKind::Container, "p")],
         ))
         .unwrap();
-    assert!(!live(&index, "h"));
+    let row = index.site("h").unwrap();
+    assert!(row.live);
+    assert_eq!(row.kind, Some(StationKind::Container));
+    assert_eq!(row.parent, "p");
 }
 
 /// A tombstone closes the stream, so the site holds no attachment afterwards.
@@ -255,10 +209,7 @@ mod kept {
                 "jade",
                 STATION_DOMAIN,
                 0,
-                vec![
-                    attached("jade", StationKind::Host, "amber"),
-                    released("jade"),
-                ],
+                vec![attached("jade", StationKind::Host, "amber")],
             ),
         ]
     }
@@ -294,16 +245,23 @@ mod kept {
         let refolded = StationIndexes::default();
         hand(&refolded, &story());
         assert_eq!(answers(&restored), answers(&refolded));
-        let more = [on("amber", STATION_DOMAIN, 1, vec![revoked("amber")])];
+        let more = [on(
+            "amber",
+            STATION_DOMAIN,
+            1,
+            vec![attached("amber", StationKind::Container, "jade")],
+        )];
         hand(&restored, &more);
         hand(&refolded, &more);
         assert_eq!(answers(&restored), answers(&refolded));
-        assert!(!live(&restored.index(), "amber"));
+        assert_eq!(
+            restored.index().site("amber").unwrap().kind,
+            Some(StationKind::Container)
+        );
         assert_eq!(answers(&opened(&store)), answers(&refolded));
     }
 
-    /// The same books handed again fold nothing twice: a released station is not attached again
-    /// by its attach being handed a second time.
+    /// The same books handed again fold nothing twice.
     #[test]
     fn test_books_handed_again_fold_nothing_twice() {
         let store = projection();
@@ -312,7 +270,6 @@ mod kept {
         let once = answers(&restarted);
         hand(&restarted, &story());
         assert_eq!(answers(&restarted), once);
-        assert!(!live(&restarted.index(), "jade"));
     }
 
     /// A purged stream's row is deleted, and its site leaves the lookup.

@@ -16,12 +16,12 @@ syntax = "proto3";
 // dead. This stream therefore keeps no epoch, no ttl and no lapse: an attach
 // replaces whatever attachment was recorded, and the attach key it records
 // replaces the previous holder's (a key is the only thing the gate admits a
-// station by). The station's departure is recorded by `ReportRelease`, from the
-// station's clean exit or from the daemon's dropped connection to it.
+// station by). A station's departure is not recorded: it is the site's lock
+// freed.
 //
 // It carries its CREDENTIAL, in the shape of a run's (`RecordRunCredential`): a
 // bootstrap digest the launcher records, spent once by the attach, and the attach
-// key's digest recorded once per attach; both revoked on release and retirement.
+// key's digest recorded once per attach.
 //
 // Rule 5: this aggregate reads no projection. The CLI never takes the attachment,
 // and a runner's attach is its run's own.
@@ -72,7 +72,6 @@ message AttachStation {
     component: "ctxloom.station.v1.Station"
     emits: ["ctxloom.station.v1.StationAttached"]
     refuses: "ctxloom.station.v1.BootstrapInvalid"
-    refuses: "ctxloom.station.v1.SiteRetired"
   };
 
   string site = 1;
@@ -85,21 +84,6 @@ message AttachStation {
   // takeover.
   reserved 3, 6, 7, 8, 9, 10;
   reserved "ttl_seconds", "seen_epoch", "holder_silent", "take_over", "daemon_started", "request";
-}
-
-// The site is gone (its container ended): its attachment, if any, is
-// revoked, and nothing attaches again. Retiring a retired site records
-// nothing. The launcher's evidence is the command itself.
-message RetireStation {
-  option (io.angzarr.v1.command) = {
-    component: "ctxloom.station.v1.Station"
-    emits: [
-      "ctxloom.station.v1.StationCredentialRevoked",
-      "ctxloom.station.v1.StationRetired"
-    ]
-  };
-
-  string site = 1;
 }
 
 // endregion
@@ -125,24 +109,6 @@ message RecordStationCredential {
   bytes digest = 3;
 }
 
-// The station is gone: it exited cleanly, or the daemon's connection to it
-// dropped. Keyed `station:<site>:released:<attach digest hex>`, so each
-// attachment is released once. Records nothing while no attachment is held.
-message ReportRelease {
-  option (io.angzarr.v1.fact) = {
-    component: "ctxloom.station.v1.Station"
-    emits: [
-      "ctxloom.station.v1.StationReleased",
-      "ctxloom.station.v1.StationCredentialRevoked"
-    ]
-  };
-
-  string site = 1;
-  // Was `uint32 epoch = 2`.
-  reserved 2;
-  reserved "epoch";
-}
-
 // endregion
 
 // region events
@@ -159,27 +125,6 @@ message StationAttached {
   reserved "epoch", "ttl_seconds", "request";
 }
 
-message StationReleased {
-  option (io.angzarr.v1.event) = {component: "ctxloom.station.v1.Station"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.StationIndex"};
-
-  string site = 1;
-  // Was `uint32 epoch = 2`.
-  reserved 2;
-  reserved "epoch";
-}
-
-// The attach key no longer admits its station.
-message StationCredentialRevoked {
-  option (io.angzarr.v1.event) = {component: "ctxloom.station.v1.Station"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.StationIndex"};
-
-  string site = 1;
-  // Was `uint32 epoch = 2`.
-  reserved 2;
-  reserved "epoch";
-}
-
 message StationCredentialIssued {
   option (io.angzarr.v1.event) = {component: "ctxloom.station.v1.Station"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.StationIndex"};
@@ -192,13 +137,6 @@ message StationCredentialIssued {
   bytes digest = 4;
 }
 
-message StationRetired {
-  option (io.angzarr.v1.event) = {component: "ctxloom.station.v1.Station"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.StationIndex"};
-
-  string site = 1;
-}
-
 // endregion
 
 // region refusals
@@ -206,13 +144,6 @@ message StationRetired {
 // The proof is not the digest of an unspent bootstrap.
 message BootstrapInvalid {
   option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
-}
-
-// The site is retired: nothing attaches to it again.
-message SiteRetired {
-  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
-
-  string site = 1;
 }
 
 // endregion

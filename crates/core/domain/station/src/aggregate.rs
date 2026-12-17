@@ -1,15 +1,13 @@
 //! The station aggregate on angzarr-embedded's markup.
 
-use angzarr_embedded::markup::{Context, Failed, PageContext, Report, Unrefusable};
+use angzarr_embedded::markup::{Context, Failed, PageContext, Report};
 
 use crate::refusal::refuse;
 use crate::state::apply;
 use crate::{
-    AttachStation, AttachStationEmits, AttachStationRefuses, Bug, RecordStationCredential,
-    RecordStationCredentialEmits, ReportRelease, ReportReleaseEmits, RetireStation,
-    RetireStationEmits, Station, StationAttached, StationCredentialIssued, StationCredentialKind,
-    StationCredentialRevoked, StationEvent, StationRejection, StationReleased, StationRetired,
-    DIGEST_LEN,
+    AttachStation, AttachStationEmits, BootstrapInvalid, Bug, RecordStationCredential,
+    RecordStationCredentialEmits, Station, StationAttached, StationCredentialIssued,
+    StationCredentialKind, StationEvent, StationRejection, DIGEST_LEN,
 };
 
 #[derive(Clone, Debug, Default)]
@@ -29,17 +27,9 @@ impl StationAggregate {
     }
 }
 
-/// The revocation of the site's attach key.
-fn revoked(site: &str) -> StationCredentialRevoked {
-    StationCredentialRevoked {
-        site: site.to_string(),
-    }
-}
-
 impl StationAggregate {
     /// A station asks to hold the site's attachment. Decided on the stream's
-    /// own state and the evidence in the command, in this order: a retired
-    /// site refuses; the proof must be the unspent bootstrap's digest. An
+    /// own state and the evidence in the command: the proof must be the unspent bootstrap's digest. An
     /// attachment still recorded is the dead predecessor's (the attaching
     /// station holds the site's lock, which the kernel frees at a holder's
     /// death), so it is replaced, its attach key with it. Two attaches racing
@@ -49,21 +39,15 @@ impl StationAggregate {
         &self,
         cmd: AttachStation,
         _ctx: &Context,
-    ) -> Result<StationAttached, Failed<AttachStationRefuses>> {
+    ) -> Result<StationAttached, Failed<BootstrapInvalid>> {
         let held = &self.station;
         let refused = |rejection| {
             refuse!(
                 StationRejection,
                 rejection,
-                [
-                    BootstrapInvalid => BootstrapInvalid,
-                    SiteRetired{site} => SiteRetired,
-                ]
+                [BootstrapInvalid => BootstrapInvalid]
             )
         };
-        if held.retired {
-            return Err(refused(StationRejection::SiteRetired { site: cmd.site }));
-        }
         if !held.bootstrap_unspent() || cmd.proof != held.bootstrap_digest {
             return Err(refused(StationRejection::BootstrapInvalid));
         }
@@ -71,24 +55,6 @@ impl StationAggregate {
             site: cmd.site,
             kind: cmd.kind,
             parent: cmd.parent,
-        })
-    }
-
-    /// The site is gone: a live attachment is revoked, and nothing attaches
-    /// again. Retiring a retired site records nothing.
-    fn decide_retire_station(
-        &self,
-        cmd: RetireStation,
-        _ctx: &Context,
-    ) -> Result<RetireStationEmits<Self>, Failed<Unrefusable>> {
-        let held = &self.station;
-        let retired = StationRetired {
-            site: cmd.site.clone(),
-        };
-        Ok(match (held.retired, held.attached) {
-            (true, _) => RetireStationEmits::none(),
-            (false, false) => retired.into(),
-            (false, true) => RetireStationEmits::from(revoked(&cmd.site)).and(retired),
         })
     }
 
@@ -110,28 +76,12 @@ impl StationAggregate {
             }
             StationCredentialKind::Attach => held.attached && held.attach_digest.is_empty(),
         };
-        let due = due && !held.retired && fact.digest.len() == DIGEST_LEN;
+        let due = due && fact.digest.len() == DIGEST_LEN;
         Ok(due.then_some(StationCredentialIssued {
             site: fact.site,
             kind: fact.kind,
             digest: fact.digest,
         }))
-    }
-
-    /// The station is gone (a clean exit, or the daemon's dropped connection
-    /// to it): records nothing while none is held.
-    fn decide_report_release(
-        &self,
-        fact: ReportRelease,
-        _ctx: &Context,
-    ) -> Result<ReportReleaseEmits, Bug> {
-        if !self.station.attached {
-            return Ok(ReportReleaseEmits::none());
-        }
-        Ok(ReportReleaseEmits::from(StationReleased {
-            site: fact.site.clone(),
-        })
-        .and(revoked(&fact.site)))
     }
 }
 
@@ -143,16 +93,8 @@ impl crate::domain::Station for StationAggregate {
         &self,
         cmd: &AttachStation,
         ctx: &Context,
-    ) -> Result<AttachStationEmits<Self>, Failed<AttachStationRefuses>> {
+    ) -> Result<AttachStationEmits<Self>, Failed<BootstrapInvalid>> {
         self.decide_attach_station(cmd.clone(), ctx).map(Into::into)
-    }
-
-    fn retire_station(
-        &self,
-        cmd: &RetireStation,
-        ctx: &Context,
-    ) -> Result<RetireStationEmits<Self>, Failed<Unrefusable>> {
-        self.decide_retire_station(cmd.clone(), ctx)
     }
 
     fn record_station_credential(
@@ -164,27 +106,7 @@ impl crate::domain::Station for StationAggregate {
             .map(|event| event.map_or_else(RecordStationCredentialEmits::none, Into::into))
     }
 
-    fn report_release(
-        &self,
-        fact: &ReportRelease,
-        ctx: &Context,
-    ) -> Result<ReportReleaseEmits, Bug> {
-        self.decide_report_release(fact.clone(), ctx)
-    }
-
     fn apply_station_attached(state: &mut Self, event: &StationAttached, page: &PageContext<'_>) {
-        state.fold(event.clone().into(), page);
-    }
-
-    fn apply_station_released(state: &mut Self, event: &StationReleased, page: &PageContext<'_>) {
-        state.fold(event.clone().into(), page);
-    }
-
-    fn apply_station_credential_revoked(
-        state: &mut Self,
-        event: &StationCredentialRevoked,
-        page: &PageContext<'_>,
-    ) {
         state.fold(event.clone().into(), page);
     }
 
@@ -193,10 +115,6 @@ impl crate::domain::Station for StationAggregate {
         event: &StationCredentialIssued,
         page: &PageContext<'_>,
     ) {
-        state.fold(event.clone().into(), page);
-    }
-
-    fn apply_station_retired(state: &mut Self, event: &StationRetired, page: &PageContext<'_>) {
         state.fold(event.clone().into(), page);
     }
 
@@ -210,7 +128,6 @@ impl crate::domain::Station for StationAggregate {
             bootstrap_digest: station.bootstrap_digest.clone(),
             bootstrap_spent: station.bootstrap_spent,
             attach_digest: station.attach_digest.clone(),
-            retired: station.retired,
         })
     }
 
@@ -221,7 +138,6 @@ impl crate::domain::Station for StationAggregate {
             bootstrap_digest: anchor.bootstrap_digest,
             bootstrap_spent: anchor.bootstrap_spent,
             attach_digest: anchor.attach_digest,
-            retired: anchor.retired,
         };
         Ok(())
     }

@@ -9,16 +9,10 @@ use prost::Name;
 fn every_message_is_in_the_station_package() {
     for url in [
         v1::AttachStation::type_url(),
-        v1::RetireStation::type_url(),
         v1::RecordStationCredential::type_url(),
-        v1::ReportRelease::type_url(),
         v1::StationAttached::type_url(),
-        v1::StationReleased::type_url(),
-        v1::StationCredentialRevoked::type_url(),
         v1::StationCredentialIssued::type_url(),
-        v1::StationRetired::type_url(),
         v1::BootstrapInvalid::type_url(),
-        v1::SiteRetired::type_url(),
     ] {
         assert!(url.starts_with("/ctxloom.station.v1."), "{url}");
     }

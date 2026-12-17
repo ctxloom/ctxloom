@@ -8,8 +8,6 @@ use coded_diagnostic::{code, Arg, Diagnostic};
 pub enum StationRejection {
     /// The proof is not the digest of an unspent bootstrap.
     BootstrapInvalid,
-    /// The site is retired: nothing attaches to it again.
-    SiteRetired { site: String },
 }
 
 impl fmt::Display for StationRejection {
@@ -22,13 +20,11 @@ impl Diagnostic for StationRejection {
     fn code(&self) -> &str {
         match self {
             StationRejection::BootstrapInvalid => code!("bootstrap-invalid"),
-            StationRejection::SiteRetired { .. } => code!("site-retired"),
         }
     }
 
     fn args(&self) -> Vec<(&str, Arg)> {
         match self {
-            StationRejection::SiteRetired { site } => vec![("site", site.as_str().into())],
             StationRejection::BootstrapInvalid => Vec::new(),
         }
     }
@@ -43,10 +39,5 @@ pub const EN_US: (&str, &str) = (
 /// One value of every rejection, for the catalog test.
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
-    vec![
-        Box::new(StationRejection::BootstrapInvalid),
-        Box::new(StationRejection::SiteRetired {
-            site: "container-7".to_string(),
-        }),
-    ]
+    vec![Box::new(StationRejection::BootstrapInvalid)]
 }

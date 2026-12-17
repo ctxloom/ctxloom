@@ -55,8 +55,7 @@ async fn judged_with(path: &Path, settings: Settings) -> Result<Generation, Stor
         return Ok(Generation::Absent);
     };
     // A ledger of the first migration only is an earlier event store's, which the opener refuses
-    // by its own account (naming a backup); it is no store of either generation, and no carry
-    // takes it.
+    // by its own account (naming a backup); it is no store of either generation.
     if ledger.iter().map(|applied| applied.version).eq([1]) {
         return Ok(Generation::Current);
     }

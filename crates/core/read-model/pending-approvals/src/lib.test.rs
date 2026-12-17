@@ -477,3 +477,135 @@ fn test_a_session_is_waited_for_while_an_ask_on_it_is_unanswered() {
         .unwrap();
     assert!(!index.waiting_for("c-1"));
 }
+
+// ------------------------------------------------------ the index kept in its projection
+
+mod kept {
+    use std::sync::Arc;
+
+    use projection_ports::MemoryProjection;
+
+    use super::*;
+    use crate::ApprovalRow;
+
+    fn projection() -> Arc<MemoryProjection> {
+        Arc::new(MemoryProjection::new(
+            <ApprovalIndex as held_projection::Model>::SHAPE
+                .expect("the approvals keep a projection"),
+        ))
+    }
+
+    fn opened(store: &Arc<MemoryProjection>) -> PendingApprovals {
+        PendingApprovals::stored(None, store.clone()).unwrap()
+    }
+
+    fn hand(index: &PendingApprovals, books: &[EventBook]) {
+        for one in books {
+            ready(index.dispatch(&ProjectRequest {
+                events: Some(one.clone()),
+            }))
+            .unwrap();
+        }
+    }
+
+    fn story() -> Vec<EventBook> {
+        vec![
+            on(
+                1,
+                APPROVALS_DOMAIN,
+                0,
+                vec![asked("a", "r1", 300), asked("b", "r1", 60)],
+            ),
+            on(
+                1,
+                APPROVALS_DOMAIN,
+                2,
+                vec![answered("a", "allow-once", OptionKind::AllowOnce, "ok")],
+            ),
+            on(2, APPROVALS_DOMAIN, 0, vec![asked("c", "r2", 30)]),
+        ]
+    }
+
+    fn answers(index: &PendingApprovals) -> (Vec<ApprovalRow>, bool) {
+        let index = index.index();
+        let mut rows: Vec<ApprovalRow> = ["a", "b", "c"]
+            .iter()
+            .flat_map(|ask| {
+                index
+                    .by_uid(&uid(1, ask))
+                    .into_iter()
+                    .chain(index.by_uid(&uid(2, ask)))
+            })
+            .collect();
+        rows.sort_by(|x, y| x.name.cmp(&y.name));
+        (rows, index.waiting_for("c-1"))
+    }
+
+    /// A restart restores the asks from the rows, and its catch-up resumes from the marks.
+    #[test]
+    fn test_a_restart_restores_the_asks_without_a_refold_from_0() {
+        let store = projection();
+        hand(&opened(&store), &story());
+        let restarted = opened(&store);
+        let (rows, waiting) = answers(&restarted);
+        assert_eq!(rows.len(), 3);
+        assert!(waiting);
+        let marks = ready(
+            restarted
+                .positions()
+                .expect("a stored index has positions")
+                .marks("pending-approvals"),
+        )
+        .unwrap();
+        assert_eq!(marks.len(), 2);
+        assert!(marks.iter().any(|(_, next)| *next == 3), "{marks:?}");
+    }
+
+    /// A restored index answers as a refold from 0 does, and folds on as one does: the options,
+    /// the asking time and the settled state come back as folded.
+    #[test]
+    fn test_a_restored_index_equals_a_refold_from_0_and_folds_on_as_it_does() {
+        let store = projection();
+        hand(&opened(&store), &story());
+        let restored = opened(&store);
+        let refolded = PendingApprovals::default();
+        hand(&refolded, &story());
+        assert_eq!(answers(&restored), answers(&refolded));
+        let more = [on(1, APPROVALS_DOMAIN, 3, vec![expired("b")])];
+        hand(&restored, &more);
+        hand(&refolded, &more);
+        assert_eq!(answers(&restored), answers(&refolded));
+        assert_eq!(
+            restored.index().by_uid(&uid(1, "b")).unwrap().state,
+            State::Expired
+        );
+        assert_eq!(answers(&opened(&store)), answers(&refolded));
+    }
+
+    /// The same books handed again fold nothing twice: an answered ask is not asked again.
+    #[test]
+    fn test_books_handed_again_fold_nothing_twice() {
+        let store = projection();
+        hand(&opened(&store), &story());
+        let restarted = opened(&store);
+        let once = answers(&restarted);
+        hand(&restarted, &story());
+        assert_eq!(answers(&restarted), once);
+        assert_eq!(
+            restarted.index().by_uid(&uid(1, "a")).unwrap().state,
+            State::Answered
+        );
+    }
+
+    /// A purged run's asks are deleted from the rows.
+    #[test]
+    fn test_a_purged_run_is_forgotten_by_the_rows() {
+        let store = projection();
+        let live = opened(&store);
+        hand(&live, &story());
+        hand(&live, &[after_tombstone(2, APPROVALS_DOMAIN, 1, vec![])]);
+        assert!(live.index().by_uid(&uid(2, "c")).is_none());
+        assert!(opened(&store).index().by_uid(&uid(2, "c")).is_none());
+        assert!(opened(&store).index().by_uid(&uid(1, "a")).is_some());
+    }
+}

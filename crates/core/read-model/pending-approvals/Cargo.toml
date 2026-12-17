@@ -14,12 +14,17 @@ runs.workspace = true
 # the projector port.
 daemon-proto.workspace = true
 held-projection.workspace = true
+hex.workspace = true
+projection-ports.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 # An ask stream's root, said as its `uid`.
 uuid.workspace = true
 
 [dev-dependencies]
 angzarr-embedded = { workspace = true, features = ["test-support"] }
 mutants.workspace = true
+projection-ports = { workspace = true, features = ["test-support"] }
 prost.workspace = true
 
 [lints]

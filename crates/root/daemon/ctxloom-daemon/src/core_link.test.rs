@@ -1406,6 +1406,7 @@ async fn test_a_restart_restores_the_run_feed_from_its_projection_not_from_the_s
     let marks = angzarr_embedded::testing::block_on_ready(positions.marks("run-feed")).unwrap();
     assert!(!marks.is_empty(), "its catch-up resumes from stored marks");
     for name in [
+        "pending-approvals",
         "station-index",
         "trust-index",
         "run-feed",
@@ -1436,7 +1437,7 @@ async fn test_a_projection_that_cannot_open_is_said_and_the_model_is_held_in_mem
     )
     .unwrap();
     let (kept, notes) = Projectors::stored(&Arc::new(MemoryStore::default()), &fs, dir);
-    assert_eq!(notes.len(), 6, "{notes:?}");
+    assert_eq!(notes.len(), 7, "{notes:?}");
     assert!(notes[0].contains("pending-messages"));
     assert!(
         kept.pending.unwrap().positions().is_none(),

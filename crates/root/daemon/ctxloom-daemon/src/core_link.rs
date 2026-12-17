@@ -232,6 +232,13 @@ impl Projectors {
         }) {
             kept.stations = Some(model);
         }
+        if let Some(model) =
+            keep::<pending_approvals::ApprovalIndex, _>(fs, dir, &mut unopened, |p| {
+                pending_approvals::PendingApprovals::stored(Some(fill()), p)
+            })
+        {
+            kept.approvals = Some(model);
+        }
         if let Some(model) = keep::<pending_launches::Pending, _>(fs, dir, &mut unopened, |p| {
             pending_launches::PendingLaunches::stored(Some(fill()), p)
         }) {

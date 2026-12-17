@@ -8,8 +8,7 @@ use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
 use angzarr_embedded::{Any, Payload, ProjectorHandler};
 use runs::{run_root, RunEnqueued, RunEvent, RunMode, TurnDelivery, TurnQueued, RUN_DOMAIN};
 use sessions::{
-    Delivery, MessageSent, MessagesDelivered, SessionClosed, SessionEvent, SessionRef,
-    SessionReopened, SESSION_DOMAIN,
+    Delivery, MessageSent, SessionClosed, SessionEvent, SessionRef, SessionReopened, SESSION_DOMAIN,
 };
 
 use crate::{catch_up, Pending, PendingMessage, PendingMessages};
@@ -140,7 +139,7 @@ fn a_message_sent_is_pending_in_the_order_sent() {
     assert!(pending.pending(&session(2).1).is_empty());
 }
 
-/// A message counts as sent whether it is still owed, delivered, carried by a turn or the session closed; only a message the session was never sent is not.
+/// A message counts as sent whether it is still owed, carried by a turn or the session closed; only a message the session was never sent is not.
 #[test]
 fn a_message_once_sent_is_sent_however_it_ended() {
     let (carried, delivered, owed) = (
@@ -153,17 +152,12 @@ fn a_message_once_sent_is_sent_however_it_ended() {
         .project(&on_session(
             1,
             0,
-            vec![
-                sent(&carried),
-                sent(&delivered),
-                sent(&owed),
-                SessionEvent::MessagesDelivered(MessagesDelivered {
-                    message_ids: vec!["m2".to_string()],
-                }),
-            ],
+            vec![sent(&carried), sent(&delivered), sent(&owed)],
         ))
         .unwrap();
-    pending.project(&on_run(1, 1, 0, &[&["m1"]])).unwrap();
+    pending
+        .project(&on_run(1, 1, 0, &[&["m1"], &["m2"]]))
+        .unwrap();
     pending
         .project(&on_session(
             1,
@@ -209,23 +203,6 @@ fn a_turn_fed_with_a_message_consumes_it() {
         .unwrap();
     pending.project(&on_run(1, 1, 0, &[&["m2"]])).unwrap();
     assert_eq!(pending.pending(&session(1).1), vec![m1]);
-}
-
-/// When a primary's hook delivers messages on its own stream (no run's turn carried them), those messages and only those stop being pending.
-#[test]
-fn a_delivery_on_the_session_consumes_the_messages_it_names() {
-    let (m1, m2) = (
-        message("m1", Delivery::Steer),
-        message("m2", Delivery::Wake),
-    );
-    let mut pending = Pending::new();
-    let delivered = SessionEvent::MessagesDelivered(MessagesDelivered {
-        message_ids: vec!["m1".to_string()],
-    });
-    pending
-        .project(&on_session(1, 0, vec![sent(&m1), sent(&m2), delivered]))
-        .unwrap();
-    assert_eq!(pending.pending(&session(1).1), vec![m2]);
 }
 
 /// Streams are caught up in no common order, so a turn folded before the message it carries still consumes that message when it arrives.
@@ -944,41 +921,6 @@ fn test_the_undelivered_messages_are_queried_at_turn_prep_and_at_startup() {
     assert!(restarted.undelivered(&session(2).1).unwrap().is_empty());
 }
 
-/// A message delivered (by a hook's `MessagesDelivered`, or fed by a run's turn) is never
-/// undelivered again: not by the projection, not after a restart, and not when the restart is
-/// handed the delivering book a second time (a DUPLICATE answer delivers nothing).
-#[test]
-fn test_a_delivered_message_is_never_undelivered_again() {
-    let store = projection();
-    let (m1, m2) = (message("m1", Delivery::Wake), message("m2", Delivery::Wake));
-    let live = started(&store);
-    hand(&live, on_session(1, 0, vec![sent(&m1), sent(&m2)]));
-    let delivery = on_session(
-        1,
-        2,
-        vec![SessionEvent::MessagesDelivered(MessagesDelivered {
-            message_ids: vec!["m1".to_string()],
-        })],
-    );
-    hand(&live, delivery.clone());
-    assert_eq!(undelivered_ids(&live, 1), ["m2"]);
-    drop(live);
-
-    let restarted = started(&store);
-    assert_eq!(undelivered_ids(&restarted, 1), ["m2"]);
-    hand(&restarted, delivery);
-    assert_eq!(undelivered_ids(&restarted, 1), ["m2"]);
-
-    let fed_book = on_run(1, 1, 0, &[&["m2"]]);
-    hand(&restarted, fed_book.clone());
-    assert!(undelivered_ids(&restarted, 1).is_empty());
-    drop(restarted);
-    let again = started(&store);
-    hand(&again, fed_book);
-    assert!(undelivered_ids(&again, 1).is_empty());
-    assert!(in_memory_ids(&again, 1).is_empty());
-}
-
 /// A run's fed record folded before the message it names (streams are caught up in no order)
 /// still settles it when the message arrives, across a restart between the two.
 #[test]
@@ -1061,9 +1003,6 @@ fn test_a_restored_model_answers_as_a_refold_from_0_does() {
         sent(&ms[0]),
         sent(&ms[1]),
         sent(&ms[2]),
-        SessionEvent::MessagesDelivered(MessagesDelivered {
-            message_ids: vec!["m1".to_string()],
-        }),
         sent(&ms[3]),
         SessionEvent::SessionClosed(SessionClosed::default()),
         SessionEvent::SessionReopened(SessionReopened::default()),

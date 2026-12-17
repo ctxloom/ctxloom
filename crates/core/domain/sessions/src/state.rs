@@ -78,14 +78,6 @@ pub struct SessionState {
     pub workspace: String,
     /// The runtime axis it was minted on; empty when none was recorded.
     pub runtime: String,
-    /// The terminal wake outstanding, by its nonce; empty when none is.
-    pub wake_outstanding: String,
-    /// The last wake, disarmed unanswered with nothing issued or redeemed
-    /// after it, by its nonce: `session show`'s "wake sent, not answered".
-    pub wake_unanswered: String,
-    /// The ids of the pending messages a wake was issued for, in the order
-    /// woken, dropped once delivered: what a restarted poster starts from.
-    pub woken: Vec<String>,
     /// The messages not yet handed to a run, in the order they became so
     /// (sent with no run to take them, given back by an ended run, refused by
     /// the run they were queued on): `PendingHanded` hands and clears them.
@@ -101,9 +93,6 @@ pub struct SessionState {
     /// sender's stamp named them: what a notice of such a turn is checked
     /// against.
     pub heard_in: Vec<crate::ChildTurn>,
-    /// The watchers with a watch of the session open, in the order opened
-    /// (P5): the session is wakeable while one is.
-    pub watchers: Vec<String>,
     /// The restart owed for its open incarnation (step 10e Stage 2a), until
     /// the next incarnation is owed; none when none is.
     pub restart_owed: Option<crate::RestartOwed>,
@@ -225,16 +214,12 @@ impl From<SessionState> for sessions_proto::state::v1::SessionState {
             title_failure_inputs: value.title_failure_inputs,
             workspace: value.workspace,
             runtime: value.runtime,
-            wake_outstanding: value.wake_outstanding,
-            wake_unanswered: value.wake_unanswered,
-            woken: value.woken,
             // Retired: no build writes it.
             pending_messages: Vec::new(),
             unhanded: value.unhanded.into_iter().map(Into::into).collect(),
             clears_owed: value.clears_owed,
             sent_messages: value.sent_messages,
             heard_in: value.heard_in.into_iter().map(Into::into).collect(),
-            watchers: value.watchers,
             restart_owed: value
                 .restart_owed
                 .map(sessions_proto::v1::RestartOwed::from),
@@ -311,9 +296,6 @@ impl TryFrom<sessions_proto::state::v1::SessionState> for SessionState {
             title_failure_inputs: value.title_failure_inputs,
             workspace: value.workspace,
             runtime: value.runtime,
-            wake_outstanding: value.wake_outstanding,
-            wake_unanswered: value.wake_unanswered,
-            woken: value.woken,
             unhanded: value
                 .unhanded
                 .into_iter()
@@ -326,7 +308,6 @@ impl TryFrom<sessions_proto::state::v1::SessionState> for SessionState {
                 .into_iter()
                 .map(crate::ChildTurn::try_from)
                 .collect::<Result<_, _>>()?,
-            watchers: value.watchers,
             restart_owed: value
                 .restart_owed
                 .map(crate::RestartOwed::try_from)
@@ -356,8 +337,6 @@ impl TryFrom<sessions_proto::state::v1::SessionState> for SessionState {
 pub struct Child {
     pub session: Option<SessionRef>,
     pub root: String,
-    /// Held but never counted toward the delegation limit.
-    pub internal: bool,
 }
 
 impl From<Child> for sessions_proto::v1::Child {
@@ -365,7 +344,6 @@ impl From<Child> for sessions_proto::v1::Child {
         sessions_proto::v1::Child {
             session: value.session.map(sessions_proto::v1::SessionRef::from),
             root: value.root,
-            internal: value.internal,
         }
     }
 }
@@ -377,7 +355,6 @@ impl TryFrom<sessions_proto::v1::Child> for Child {
         Ok(Child {
             session: value.session.map(SessionRef::try_from).transpose()?,
             root: value.root,
-            internal: value.internal,
         })
     }
 }

@@ -72,11 +72,6 @@ message SessionState {
   // The workspace axis it was minted on (`SessionMinted.workspace`): `none`
   // or `worktree`.
   string workspace = 27;
-  // The terminal wake's outstanding nonce; empty when none is.
-  string wake_outstanding = 28;
-  // The nonce of the last wake, when it was disarmed unanswered and no
-  // wake was issued or redeemed after it; empty otherwise.
-  string wake_unanswered = 29;
   // Written by an older build only: the ids of the messages sent and not yet
   // delivered, in the order sent. This build never writes it and its state
   // holds no such list; `sessions::upcast::snapshot` reads it from a stored
@@ -92,10 +87,6 @@ message SessionState {
   // session as evidence on `RecordContentChanged`; the session folds none.
   reserved 32;
   reserved "context";
-  // P5: the watchers with a watch of the session open (`WatchOpened` adds,
-  // `WatchClosed` removes), in the order opened. The session is wakeable
-  // while one is. Additive.
-  repeated string watchers = 33;
   // A title was ever recorded or given (a mint's, a rename's, a suggestion's),
   // a clear included: a suggestion never overwrites it, so an earlier rename
   // wins and a user's clear is final.
@@ -135,10 +126,6 @@ message SessionState {
   // Where its outbox stands, folded from `OutboxDraining` and `OutboxFlushed`;
   // absent until either is recorded. Additive.
   optional ctxloom.sessions.v1.OutboxState outbox = 47;
-  // The ids of its still-pending messages a wake was issued for, in the order
-  // woken, folded from `WakeIssued.woken` and dropped when delivered: what a
-  // restarted poster starts from. Additive.
-  repeated string woken = 48;
   // The session has its own `AgentLaunched`: the daemon hosts it from that
   // record, owned or not. Folded from `AgentLaunched`. Additive.
   bool driven = 49;

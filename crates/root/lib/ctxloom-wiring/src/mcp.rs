@@ -7,7 +7,6 @@
 //! sessions it hosts).
 
 use std::future::Future;
-use std::io::Write as _;
 use std::sync::Arc;
 
 use cli_support::Exit;
@@ -32,7 +31,7 @@ pub fn is_serve(noun: &str, verb: &str) -> bool {
 pub fn serve(
     env: &Arc<EnvSnapshot>,
     stamp: &str,
-    wakes: bool,
+    terminal: bool,
     out: &mut dyn std::io::Write,
 ) -> Result<Exit, Failure> {
     let Some(session) = env.non_empty(run_ports::SESSION_VARIABLE) else {
@@ -45,8 +44,6 @@ pub fn serve(
     };
     let session = session.to_string_lossy().into_owned();
     let wiring = Wiring::new(Arc::clone(env)).map_err(|e| Failure::new(e, Exit::FAILED))?;
-    let fs = wiring.fs();
-    let backoff = crate::daemon::Reach::new(&wiring, stamp).backoff();
     // `child_launch`'s `project`: relative to the session's own project
     // root, `CTXLOOM_ROOT` (step 8 Q-C), never the engine's working
     // directory, which may be a scratch checkout; none set, the server's.
@@ -95,65 +92,13 @@ pub fn serve(
         .saying(Box::new(move |d| said.message(d)))
         .granted(delegation_limit_of(told.as_deref()));
     // A hosted child is fed its messages as turns, never as elements.
-    let server = if wakes {
+    let server = if terminal {
         server
     } else {
         server.without_message_notes()
     };
-    // The terminal wake: where its engine exported a way to wake it to this
-    // server (its engine started it), the server keeps its session awake.
-    let exported = |name: &str| {
-        env.non_empty(name)
-            .map(|value| value.to_string_lossy().into_owned())
-    };
-    let run_client = env.non_empty(run_ports::RUN_CLIENT_VARIABLE).is_some();
-    let server = match terminal_poster(wakes, &exported, run_client, fs) {
-        Some(post) => server.waking(mcp_server::wake::Wakes {
-            post,
-            mint: Box::new(nonce),
-            backoff,
-            // Stdout is the protocol's: a wake not issued is said on stderr.
-            log: Box::new(move |wake, why| {
-                let _ = writeln!(
-                    std::io::stderr(),
-                    "ctxloom: {wake} not issued: {}: {}",
-                    why.code(),
-                    catalog.message(why)
-                );
-            }),
-        }),
-        None => server,
-    };
     mcp_server::serve(server, out).map_err(|e| Failure::new(e, Exit::FAILED))?;
     Ok(Exit::OK)
-}
-
-/// The terminal wake's poster of this server, if it has one: only a server
-/// constructed with it (a terminal session's, `wakes`) has one, a hosted
-/// child's deliveries being the daemon's, and only where its engine exported
-/// a way to wake it.
-///
-/// A run whose client is fed by the daemon (`run_client`: every terminal with
-/// an engine feed sets the variable) posts its own turns:
-/// this server posts none beside it, or each message would start two. A
-/// claude terminal with no run client, which claude exports its socket to all
-/// the same, is woken here: nothing else would.
-fn terminal_poster(
-    wakes: bool,
-    exported: &dyn Fn(&str) -> Option<String>,
-    run_client: bool,
-    fs: Arc<dyn file_system::Fs>,
-) -> Option<Arc<dyn daemon_api_client::AgentFeed>> {
-    if !wakes || run_client {
-        return None;
-    }
-    run_ports::wake_of(
-        &[
-            &engine_claude::TerminalWake,
-            &engine_opencode::TerminalWake::new(fs),
-        ],
-        exported,
-    )
 }
 
 /// The delegation limit the session's grant names, as the daemon told it in
@@ -174,12 +119,6 @@ fn outbox(wiring: &Wiring, stamp: &str) -> daemon_api_client::Outbox {
         ctxloom_compose::daemon::own_offer(wiring.env()),
         ctxloom_compose::capture::held_at,
     )
-}
-
-/// A wake's nonce: the random tail of a fresh v7 id, 16 hex digits.
-fn nonce() -> String {
-    let id = uuid::Uuid::now_v7().simple().to_string();
-    id[id.len() - run_ports::NONCE_DIGITS..].to_string()
 }
 
 /// The messages a tool's error is said in: the wiring's sources, which hold

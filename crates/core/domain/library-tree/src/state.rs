@@ -144,7 +144,6 @@ impl Library {
             LibraryEvent::IntentSuperseded(superseded) => self.superseded(superseded),
             // Never emitted since the git-free ruling: a 10b stream's is
             // nothing to fold (its cause still chains).
-            LibraryEvent::HomeRepositoryMade(_) => {}
             // The read model keeps it; the tree is as it was.
             LibraryEvent::BundleExported(_) => {}
             LibraryEvent::TreeInstalled(installed) => self.installed(installed, sequence),

@@ -100,7 +100,6 @@ mod titles;
 mod top;
 mod tree_state;
 mod trust;
-mod watch;
 mod watch_gap;
 mod worktrees;
 
@@ -130,7 +129,6 @@ pub use program::program_of;
 pub use projection_behind::ProjectionBehind;
 pub use reactions::{Deliveries, LibraryTail};
 pub use run_log::{RunStream, StreamRunLog};
-pub use run_ports::{wake_line, wake_nonce};
 /// The infrastructure tree's one root (owner, 2026-11-14), for the daemon's
 /// service, which answers an error that is no refusal through it.
 pub use run_ports::{Infrastructure, DIAGNOSED};
@@ -151,16 +149,12 @@ pub use start_up::StartUpIncomplete;
 pub use stations::Stations;
 pub use top::{Timer, TopStream};
 pub use trust::{etag_of, Trusting, Trusts};
-pub use watch::SessionTail;
 pub use watch_gap::LibraryWatchGap;
 pub use worktrees::Scratches;
 
 /// What a call can come to, and why no daemon could be called: the port's,
 /// as a driving adapter names them (it sees the application alone).
-pub use daemon_ports::{
-    Called, CommandBook, DaemonApi, Daemons, NextSignal, Read, SessionSignals, Synced, Unreached,
-    Until,
-};
+pub use daemon_ports::{Called, CommandBook, DaemonApi, Daemons, Read, Synced, Unreached, Until};
 
 /// This crate's en-US messages, its name first.
 pub const EN_US: (&str, &str) = (

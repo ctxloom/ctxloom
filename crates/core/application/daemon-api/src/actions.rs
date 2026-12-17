@@ -267,12 +267,6 @@ impl<E: Edge + 'static> Api<E> {
         }
     }
 
-    /// The API, the tasks it detaches registered with `holders`, which the
-    /// daemon's exit ends and waits for before it closes the store.
-    pub fn holding(self, holders: crate::Holders) -> Api<E> {
-        Api { holders, ..self }
-    }
-
     /// `AnswerApproval`: the runs domain's `AnswerRunAsk` to the run that
     /// holds the ask, keyed by the answer's id (the client's, else minted), so
     /// the same id sent again is one answer. A settled ask or an option it

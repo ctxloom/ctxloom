@@ -6,8 +6,14 @@ use angzarr_embedded::Timestamp;
 use runs::{TitleAnswered, RUN_DOMAIN};
 use sessions::SessionCommand;
 
+use angzarr_embedded::v1::CommandBook;
+use angzarr_embedded::CommandBookExt as _;
+use runs::{EnqueueRun, LaunchSpec, RecordTurnCompleted, RunCommand, RunMode, TitlePurpose};
+use sessions::SessionEvent;
+
 use super::{suggestion, TitleAnswer};
 use crate::domain::TitleAnswerPolicy as _;
+use crate::message_turn::tests::{enqueue, fact_book, run_cover, session_text, World};
 use crate::testing::sent_as;
 
 const TARGET: [u8; 16] = [7; 16];
@@ -72,4 +78,49 @@ fn the_policy_answers_title_answered() {
         SessionCommand::SuggestTitle(suggest) => assert_eq!(suggest.title, "A title"),
         other => panic!("not a suggestion: {other:?}"),
     }
+}
+
+/// A titler's answer reaches its session as ONE suggested title, through this policy alone: the
+/// run records the answer, the policy offers it, the session sets the title, and a resend of the
+/// answer's fact, or of the whole answer, sets nothing more.
+#[test]
+fn a_titlers_answer_is_one_title_on_its_session_through_the_policy_path_alone() {
+    let mut world = World::new();
+    world.mint(None);
+    world.handle_run(CommandBook::command_of(
+        run_cover(1),
+        &RunCommand::from(EnqueueRun {
+            mode: RunMode::OneShot,
+            face: None,
+            spec: Some(LaunchSpec {
+                title: Some(TitlePurpose {
+                    session: session_text(),
+                    project_id: "calm-otter".to_string(),
+                    retitle: String::new(),
+                    attempt: 1,
+                    inputs: String::new(),
+                }),
+                ..LaunchSpec::default()
+            }),
+            ..enqueue()
+        }),
+    ));
+    let completed = || RecordTurnCompleted {
+        turn: 1,
+        answer: "Fixing the build".to_string(),
+        ..RecordTurnCompleted::default()
+    };
+    world.record_run(fact_book(run_cover(1), completed(), "answer:1"));
+    world.record_run(fact_book(run_cover(1), completed(), "answer:1"));
+    let titles: Vec<_> = world
+        .session_events()
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::TitleSet(set) => Some(set),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(titles.len(), 1, "one title: {titles:?}");
+    assert_eq!(titles[0].title, "Fixing the build");
+    assert!(titles[0].generated);
 }

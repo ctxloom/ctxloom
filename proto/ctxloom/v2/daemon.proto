@@ -262,12 +262,10 @@ service CtxloomService {
   rpc GetTranscript(GetTranscriptRequest) returns (GetTranscriptResponse) {
     option (google.api.method_signature) = "name";
   }
-  // The terminal wake (owner ruling 2026-11-18): a session's ctxloom MCP
-  // server watches its own session for messages that would wake it, and
-  // posts the wake on its engine's messaging socket. While a watch is open
-  // the session can be woken (`Session.wakeable`). A signal is sent when
-  // the watch opens, on each change, and again unchanged every few seconds
-  // (so a watcher gone is noticed).
+  // REMOVED (the terminal wake): the daemon no longer serves this call: it
+  // answers UNIMPLEMENTED. The RPC stays declared, because the gRPC level of
+  // the protos never deletes one (proto/buf.yaml: RPC_NO_DELETE) and proto3
+  // has no `reserved` for an RPC; it is never given another meaning.
   rpc WatchSession(WatchSessionRequest) returns (stream WatchSessionResponse);
   // DRAFT (`ctxloom top`): what the daemon hosts, live, scoped to a project's
   // sessions, one session or a subtree. The first message is a snapshot; each
@@ -1414,13 +1412,12 @@ message Session {
   // `GetSession` only: how its latest run's last turn was cut on purpose,
   // when that is how it ended: one line, who and why. Unset otherwise.
   SessionInterruption last_interruption = 34;
-  // `GetSession` only: its ctxloom MCP server watches it (`WatchSession`),
-  // so a wake reaches it (the terminal wake); a primary session takes a
-  // wake only while it does.
+  // `GetSession` only: a wake reaches it: it names an engine. A primary
+  // session takes a wake only while it does.
   bool wakeable = 22 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // `GetSession` only: its terminal wake, `outstanding` (posted, its turn
-  // not yet started), `not answered` (disarmed unanswered), or empty.
-  string wake = 23 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Dropped: the session's terminal wake state.
+  reserved 23;
+  reserved "wake";
   // DRAFT (`ctxloom top`): the agent the session was planned on, from its
   // recorded loadout; empty for a session with none (the default agent, or
   // one whose loadout is not recorded).
@@ -2036,11 +2033,13 @@ message DeliverHookContextRequest {
   // The engine's native hook the context rides (`UserPromptSubmit`,
   // `PostToolUse`), as `RedeliverContextRequest.carried_by`.
   string carried_by = 2 [(google.api.field_behavior) = REQUIRED];
-  // The deliveries of the pending messages this hook delivers (`wake`);
-  // none, it delivers no message (a tool call's).
-  repeated string deliveries = 3 [(google.api.field_behavior) = OPTIONAL];
-  // The wake the hook's prompt is (`run_ports::wake_nonce`); empty: none.
-  string wake_nonce = 4 [(google.api.field_behavior) = OPTIONAL];
+  // Whether this hook is a prompt's: only a prompt's hook says the session's
+  // outbox is clear (a tool call's does not).
+  bool prompt = 6 [(google.api.field_behavior) = OPTIONAL];
+  // Dropped: the deliveries the hook delivers and the wake its prompt is (a
+  // message reaches its session through its run's feed, never a hook).
+  reserved 3, 4;
+  reserved "deliveries", "wake_nonce";
   // The characters of the hook's one answer this context may take, what
   // the hook's own parts before it (the skill mates line) left of claude's
   // 10,000; 0 is the whole 10,000.
@@ -2062,13 +2061,12 @@ message DeliverHookContextResponse {
 message HookContext {
   // The outbox-clear line, then the owed context, joined; empty: none.
   string context = 1;
-  // Always empty: the hook delivers no message.
-  repeated string delivered = 2;
+  // Dropped: the messages a hook delivered and offered (it carries none).
+  reserved 2, 4;
+  reserved "delivered", "offered";
   // The bundles (and `config`) whose change the owed context answers,
   // sorted.
   repeated string changed = 3;
-  // Always empty: the hook offers no message.
-  repeated string offered = 4;
 }
 
 // 10c (U13): what the hook carries to its engine: the re-assembled context,
@@ -3242,8 +3240,9 @@ message GetSiteStatusResponse {
   string site = 1;
   // The record says a station holds the attachment now.
   bool attached = 2;
-  // The site ended: nothing attaches again.
-  bool retired = 4;
+  // Dropped: no command retires a site.
+  reserved 4;
+  reserved "retired";
   // When the last attach was recorded.
   google.protobuf.Timestamp attached_at = 6;
   // Were `epoch` (3), `ttl_seconds` (5), `renewed_seconds_ago` (7) and `silent` (8):

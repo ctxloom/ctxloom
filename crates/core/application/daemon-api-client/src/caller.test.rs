@@ -410,16 +410,15 @@ impl DaemonApi for Fake {
     ) -> Result<v1::HookContext, Called> {
         let caller = r.caller.unwrap_or_default();
         self.ask(&format!(
-            "hook-context {} {} {} {} [{}] {}",
+            "hook-context {} {} {} {} {}",
             r.name,
             caller.cwd,
             caller.client.map(|c| c.program).unwrap_or_default(),
             r.budget,
-            r.deliveries.join(","),
-            r.wake_nonce
+            r.prompt
         ));
         Ok(v1::HookContext {
-            offered: vec!["m1".to_string()],
+            context: "owed".to_string(),
             ..v1::HookContext::default()
         })
     }
@@ -546,18 +545,6 @@ impl DaemonApi for Fake {
         self.ask("handle");
         self.seen.lock().unwrap().books.push(book);
         Ok(true)
-    }
-
-    async fn watch_session(
-        &self,
-        r: v1::WatchSessionRequest,
-    ) -> Result<Box<dyn daemon_ports::SessionSignals>, Called> {
-        self.ask(&format!("watch {}", r.name));
-        Ok(Box::new(OneSignal(Some(v1::SessionSignal {
-            wakes: vec!["m1".to_string()],
-            outstanding_wake: String::new(),
-            woken: Vec::new(),
-        }))))
     }
 
     async fn handle_sync(
@@ -1684,106 +1671,10 @@ fn an_assemblys_missing_fragments_and_tags_are_its_notices() {
     );
 }
 
-/// A watch that gives one signal, then ends.
-struct OneSignal(Option<v1::SessionSignal>);
-
-impl daemon_ports::SessionSignals for OneSignal {
-    fn next(&mut self) -> daemon_ports::NextSignal<'_> {
-        let signal = self.0.take().map(Ok);
-        Box::pin(async move { signal })
-    }
-}
-
-/// The one command `world` sent: its type's name and its body.
-fn the_command(world: &World) -> prost_types::Any {
-    let commands = world.commands();
-    let [packed] = commands.as_slice() else {
-        panic!("one command: {commands:?}");
-    };
-    packed.clone()
-}
-
-/// The terminal wake: a session's MCP server watches its OWN session.
+/// A wake to a primary that names no engine is refused by the daemon, the
+/// sender told it cannot be woken; a wake to an awake primary goes as ever.
 #[tokio::test]
-async fn a_session_watches_its_own_session() {
-    let world = World::new();
-    let mut signals = world
-        .caller(false)
-        .watch_own()
-        .await
-        .unwrap()
-        .expect("a daemon serves");
-    assert_eq!(signals.next().await.unwrap().unwrap().wakes, ["m1"]);
-    assert!(world
-        .seen
-        .lock()
-        .unwrap()
-        .asked
-        .iter()
-        .any(|asked| asked.ends_with(&format!("watch {ME}"))));
-}
-
-/// Its wake's issue and disarm are its own stream's commands, keyed by its
-/// session and the nonce, so a redelivery is one wake.
-#[tokio::test]
-async fn a_wake_is_issued_and_disarmed_on_the_sessions_own_stream() {
-    let me = sessions::SessionName::parse(ME).unwrap();
-    let issued = World::new();
-    issued
-        .caller(false)
-        .issue_wake("0123456789abcdef", &["m1".to_string(), "m2".to_string()])
-        .await
-        .unwrap();
-    let packed = the_command(&issued);
-    assert!(
-        packed.type_url.ends_with("/ctxloom.sessions.v1.IssueWake"),
-        "{packed:?}"
-    );
-    assert_eq!(
-        wire::IssueWake::decode(packed.value.as_slice())
-            .unwrap()
-            .nonce,
-        "0123456789abcdef"
-    );
-    // Rule 6, R3: the ids the wake is for ride with it.
-    assert_eq!(
-        wire::IssueWake::decode(packed.value.as_slice())
-            .unwrap()
-            .woken,
-        ["m1", "m2"]
-    );
-    assert_eq!(
-        issued.command_ids(),
-        [sessions::command_id(&format!(
-            "wake:{}:0123456789abcdef",
-            me.uid()
-        ))]
-    );
-    let disarmed = World::new();
-    disarmed
-        .caller(false)
-        .disarm_wake("0123456789abcdef")
-        .await
-        .unwrap();
-    let packed = the_command(&disarmed);
-    assert!(
-        packed.type_url.ends_with("/ctxloom.sessions.v1.DisarmWake"),
-        "{packed:?}"
-    );
-    assert_eq!(
-        disarmed.command_ids(),
-        [sessions::command_id(&format!(
-            "disarm:{}:0123456789abcdef",
-            me.uid()
-        ))]
-    );
-}
-
-/// The terminal wake: a wake to a primary nobody watches (no ctxloom MCP
-/// server connected, as with `--no-context`) is refused by the daemon, the
-/// sender told it takes an inform; an inform goes as ever.
-#[tokio::test]
-async fn a_wake_to_a_primary_nobody_watches_is_refused_in_the_senders_words() {
+async fn a_wake_to_a_primary_with_no_engine_is_refused_in_the_senders_words() {
     let world = World::new();
     let refused = world
         .caller(true)
@@ -1972,15 +1863,13 @@ async fn a_hooks_context_carries_the_callers_client_and_the_hooks_cwd() {
     let world = World::new();
     let caller = world.caller(false);
     let context = caller
-        .hook_context("hook", (&["inform", "wake"], "nonce1"), 500, "/work/dir")
+        .hook_context("hook", true, 500, "/work/dir")
         .await
         .unwrap();
-    assert_eq!(context.offered, ["m1"]);
+    assert_eq!(context.context, "owed");
     assert_eq!(
         world.asked(),
-        [format!(
-            "1:hook-context {ME} /work/dir ctxloom 500 [inform,wake] nonce1"
-        )]
+        [format!("1:hook-context {ME} /work/dir ctxloom 500 true")]
     );
 }
 

@@ -6,13 +6,9 @@ use crate::domain::Session as _;
 use angzarr_embedded::{SnapshotStore, StreamRef};
 
 use crate::aggregate::tests::{mint, Session, HARP};
-use crate::{AdoptRotations, BindEngineSession, RecordEnd, Rotation, SessionAggregate, SetKept};
+use crate::{BindEngineSession, SessionAggregate, SetKept};
 
-fn at(seconds: i64) -> angzarr_embedded::Timestamp {
-    angzarr_embedded::Timestamp { seconds, nanos: 0 }
-}
-
-/// A session with a history: minted, bound, rotated, kept and ended.
+/// A session with a history: minted, bound, rotated and kept.
 fn lived() -> Session {
     let mut session = Session::new();
     session.run(mint(HARP)).unwrap();
@@ -24,16 +20,13 @@ fn lived() -> Session {
         })
         .unwrap();
     session
-        .run(AdoptRotations {
-            rotations: vec![Rotation {
-                native_id: "older".to_string(),
-                transcript_path: "/tmp/older.jsonl".to_string(),
-                rotated_at: Some(at(50)),
-            }],
+        .bound(BindEngineSession {
+            native_id: "native-2".to_string(),
+            transcript_path: "/tmp/t2.jsonl".to_string(),
+            engine_version: Some("2.1.0".to_string()),
         })
         .unwrap();
     session.run(SetKept { kept: true }).unwrap();
-    session.run(RecordEnd { at: at(900) }).unwrap();
     session
 }
 

@@ -16,7 +16,7 @@ fn count(text: &str, word: &str) -> usize {
 }
 
 /// Row removed: the pump per watch. A `spawn_blocking` thread parked on a
-/// watch's iterator is what multiplied the WatchSession hang: every watch
+/// watch's iterator is what multiplied the watch hang: every watch
 /// held one of the blocking pool's threads for its life.
 #[test]
 fn test_no_watch_parks_a_blocking_thread() {
@@ -30,7 +30,7 @@ fn test_no_watch_parks_a_blocking_thread() {
     assert_eq!(
         count(watches, &word),
         0,
-        "WatchRun, WatchLibrary, WatchSession and WatchTop pump through the blocking pool"
+        "WatchRun, WatchLibrary and WatchTop pump through the blocking pool"
     );
 }
 

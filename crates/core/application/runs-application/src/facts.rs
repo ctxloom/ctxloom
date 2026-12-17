@@ -18,9 +18,7 @@ use crate::error::AppError;
 use crate::identity::Identity;
 
 /// A fact of a run: what [`Facts::record`] takes. Implemented by
-/// [`RunnerFact`] (what the runner observed) and [`ModelFact`] (what the
-/// model claimed): a provenance, not a permission (one principal, the user,
-/// since slice 2).
+/// [`RunnerFact`] (what the runner observed).
 pub trait Fact: Clone + std::fmt::Debug + Send + Sync {
     /// The fact as the `ReferenceBook` the edge takes.
     fn book(&self, who: &Identity) -> ReferenceBook;
@@ -31,7 +29,6 @@ pub trait Fact: Clone + std::fmt::Debug + Send + Sync {
 /// never rejects.
 #[derive(Clone, Debug, PartialEq)]
 pub enum RunnerFact {
-    RunnerAttached(runs::RecordRunnerAttached),
     /// The launcher made the runner's process: `started:<run>`.
     RunnerStarted(runs::RecordRunnerStarted),
     TurnStarted(runs::RecordTurnStarted),
@@ -49,19 +46,6 @@ pub enum RunnerFact {
     /// holds the RUNNER's credential (it is launched by the runner; owner
     /// ruling 2026-11-04), so it can emit this and no model claim.
     EngineSessionBound(sessions::BindEngineSession),
-}
-
-/// What the MODEL claims and may record: advisory evidence, nothing the
-/// runner observed. The turn and ordinal are the listener's references (the
-/// runner side derives them; the model supplies none, owner ruling
-/// 2026-11-04), so the id is never a counter the model chooses.
-#[derive(Clone, Debug, PartialEq)]
-pub enum ModelFact {
-    /// A model's summary or progress report: `report:<run>:<turn>:<ordinal>`.
-    SummaryReported(runs::RecordSummaryReported),
-    /// A model's "my work is done": a CLAIM that notifies the parent and
-    /// transitions nothing. `final:<run>:<turn>`.
-    FinalReported(runs::RecordFinalReported),
 }
 
 /// The stream a fact addresses.
@@ -372,7 +356,6 @@ fn cover_of(stream: Stream, who: &Identity) -> Cover {
 impl RunnerFact {
     fn payload(&self) -> Any {
         match self {
-            RunnerFact::RunnerAttached(m) => any_of(m),
             RunnerFact::RunnerStarted(m) => any_of(m),
             RunnerFact::TurnStarted(m) => any_of(m),
             RunnerFact::TurnCompleted(m) => any_of(m),
@@ -394,7 +377,6 @@ impl RunnerFact {
     pub fn external_id(&self, who: &Identity) -> String {
         let (run, session) = (text(&who.run), text(&who.session));
         match self {
-            RunnerFact::RunnerAttached(m) => format!("attach:{run}:{}", m.runner_id),
             RunnerFact::RunnerStarted(_) => format!("started:{run}"),
             RunnerFact::TurnStarted(m) => {
                 format!("turn:{run}:{}:started", turn_key(m.turn, &m.message_ids))
@@ -418,8 +400,7 @@ impl RunnerFact {
     pub fn cover(&self, who: &Identity) -> Cover {
         cover_of(
             match self {
-                RunnerFact::RunnerAttached(_)
-                | RunnerFact::RunnerStarted(_)
+                RunnerFact::RunnerStarted(_)
                 | RunnerFact::TurnStarted(_)
                 | RunnerFact::TurnCompleted(_)
                 | RunnerFact::TurnFailed(_)
@@ -442,10 +423,6 @@ impl RunnerFact {
     #[cfg(any(test, feature = "test-support"))]
     pub fn samples() -> Vec<RunnerFact> {
         vec![
-            RunnerFact::RunnerAttached(runs::RecordRunnerAttached {
-                runner_id: "runner-1".to_string(),
-                protocol: "v1".to_string(),
-            }),
             RunnerFact::RunnerStarted(runs::RecordRunnerStarted {
                 runtime: "claude-code".to_string(),
                 workspace: "/w".to_string(),
@@ -493,55 +470,6 @@ impl RunnerFact {
     }
 }
 
-impl ModelFact {
-    fn payload(&self) -> Any {
-        match self {
-            ModelFact::SummaryReported(m) => any_of(m),
-            ModelFact::FinalReported(m) => any_of(m),
-        }
-    }
-
-    /// The type URL of the fact's wire message.
-    pub fn type_url(&self) -> String {
-        self.payload().type_url
-    }
-
-    /// The `external_id`: the run and the runner-side references (plan 4.3).
-    pub fn external_id(&self, who: &Identity) -> String {
-        let run = text(&who.run);
-        match self {
-            ModelFact::SummaryReported(m) => format!("report:{run}:{}:{}", m.turn, m.ordinal),
-            ModelFact::FinalReported(m) => format!("final:{run}:{}", m.turn),
-        }
-    }
-
-    /// A claim addresses the caller's own run.
-    pub fn cover(&self, who: &Identity) -> Cover {
-        who.run_cover()
-    }
-
-    pub fn book(&self, who: &Identity) -> ReferenceBook {
-        book_of(self.cover(who), self.payload(), self.external_id(who))
-    }
-
-    /// One claim of every variant.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn samples() -> Vec<ModelFact> {
-        vec![
-            ModelFact::SummaryReported(runs::RecordSummaryReported {
-                turn: 1,
-                ordinal: 0,
-                scope: "progress".to_string(),
-                text_ref: "t:1".to_string(),
-            }),
-            ModelFact::FinalReported(runs::RecordFinalReported {
-                turn: 1,
-                text_ref: "t:final".to_string(),
-            }),
-        ]
-    }
-}
-
 /// The type URLs of the facts a granted runner may write: every
 /// [`RunnerFact`], its record of what it fed ([`turn_fed_book`]) and of a
 /// clear its engine made (design 4.2 A). One list, held to the runner facts
@@ -549,7 +477,6 @@ impl ModelFact {
 pub fn runner_fact_urls() -> Vec<String> {
     use crate::gate::url;
     vec![
-        url::<runs::RecordRunnerAttached>(),
         url::<runs::RecordRunnerStarted>(),
         url::<runs::RecordTurnStarted>(),
         url::<runs::RecordTurnCompleted>(),
@@ -571,12 +498,6 @@ pub fn runner_fact_urls() -> Vec<String> {
 impl Fact for RunnerFact {
     fn book(&self, who: &Identity) -> ReferenceBook {
         RunnerFact::book(self, who)
-    }
-}
-
-impl Fact for ModelFact {
-    fn book(&self, who: &Identity) -> ReferenceBook {
-        ModelFact::book(self, who)
     }
 }
 

@@ -351,14 +351,14 @@ changed anything, and is served while the daemon drains.
   so repeating either applies nothing (`applied: false`); no id is needed.
 - **What the daemon owns.** Which deliveries the target takes, decided by
   the target's own record and not by a read back (a hosted child takes what its
-  engine does; a primary takes a wake alone, and only while a watch of it is
-  open; a steer, urgent or interrupt is its owner's or the user's alone), and
+  engine does; a primary takes a wake alone, and only while it names an
+  engine; a steer, urgent or interrupt is its owner's or the user's alone), and
   the refusals of a closed session and of a session it hosts no run of.
 - **Refusals** are typed (section 3): `ctxloom.v1.NameInvalid` (a name of no
   shape; a delivery that is no word is `reason: "delivery"`),
   `SessionNotFound`, `ctxloom.sessions.v1.SessionIsClosed` and `NotOwner`,
-  `ctxloom.sessions.v1.SessionNotWakeable` (a delivery to a terminal session no
-  ctxloom MCP server watches), `DeliveryUnsupported` (the target's engine takes no wake, so a delivery
+  `ctxloom.sessions.v1.SessionNotWakeable` (a delivery to a terminal session that
+  names no engine), `DeliveryUnsupported` (the target's engine takes no wake, so a delivery
   has nothing to be lowered to: any other is delivered as the nearest less urgent kind it takes), `PrimaryIsNotHosted` (a stop of a terminal session: its
   own `ctxloom run` holds its engine) and `SessionRunIsEnded` (a stop of a
   session whose run has ended), and for an answer
@@ -449,7 +449,7 @@ engine is told to keep it (claude stores it in the repo's
 
 `SendMessage{name: "projects/<p>/sessions/<s>", text, delivery: "wake", caller,
 request_id: <a fresh id>}`. The daemon refuses a closed target, a delivery to a
-terminal session nobody watches (`SessionNotWakeable`), a delivery the target's
+terminal session that names no engine (`SessionNotWakeable`), a delivery the target's
 engine cannot take (`DeliveryUnsupported`) and a steer, urgent or interrupt
 from a session that does not own the target (`NotOwner`; the user, with no
 `requester`, may send them to any session). The answer carries `message_id`

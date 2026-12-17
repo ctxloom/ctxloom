@@ -52,7 +52,6 @@ mod tail;
 mod terminal;
 mod unlaunched;
 mod unvisited;
-mod watches;
 
 pub use daemon::STUCK_SURVEY_INTERVAL;
 pub use daemon::{record_bootstrap, Daemon, Folds, Place, Ports, Taken};
@@ -83,7 +82,6 @@ pub use terminal::{
     PreparedLaunches, RunCredentials, Seen, TerminalHost, TerminalRequest, Terminals,
     Told as TerminalTold, Waits, RECHECK, START_WITHIN,
 };
-pub use watches::{signal_of, WatchPace, KEEPALIVE};
 
 #[cfg(test)]
 #[path = "daemon.test.rs"]

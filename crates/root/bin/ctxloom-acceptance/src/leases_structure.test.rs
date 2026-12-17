@@ -147,17 +147,6 @@ fn test_the_one_daemon_lock_is_still_a_file_lock() {
     );
 }
 
-/// The runs' lease delivery is one of the daemon's alarm consumers: without
-/// it an alarm an earlier store armed for a lease is never settled.
-#[test]
-fn test_the_runs_lease_is_an_alarm_consumer_of_the_daemons_core() {
-    let core = source("crates/root/daemon/ctxloom-daemon/src/core_link.rs");
-    assert!(
-        count(&core, "register_runs_lease") > 0,
-        "core_link.rs does not register the runs lease delivery (register_runs_lease)"
-    );
-}
-
 /// Row removed: watches.rs's `changed` (row 5): the daemon's in-memory count
 /// of open `WatchSession` calls, from which "wakeable" was read.
 #[test]
@@ -165,9 +154,7 @@ fn test_no_watch_is_counted_in_memory() {
     let name = ["Session", "Watches"].concat();
     let mut held = Vec::new();
     for rel in [
-        "crates/core/application/daemon-application/src/watches.rs",
         "crates/core/application/daemon-application/src/lib.rs",
-        "crates/core/application/daemon-api/src/watch.rs",
         "crates/root/daemon/ctxloom-daemon/src/serve.rs",
     ] {
         if count(&source(rel), &name) > 0 {

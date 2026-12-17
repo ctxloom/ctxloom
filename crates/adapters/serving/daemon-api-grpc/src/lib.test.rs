@@ -222,14 +222,6 @@ impl Calls for Scripted {
         Box::pin(async { Ok(daemon_api::RunStream::told(run_events())) })
     }
 
-    fn watch_session(&self, _: v1::WatchSessionRequest) -> Answer<'_, daemon_api::SessionTail> {
-        Box::pin(async {
-            Ok(daemon_api::SessionTail::idle(
-                std::time::Duration::from_millis(50),
-            ))
-        })
-    }
-
     fn watch_approvals(
         &self,
         _: v1::WatchApprovalsRequest,
@@ -1331,10 +1323,12 @@ async fn serve_limited(calls: Arc<Scripted>, watches: usize) -> Channel {
         .unwrap()
 }
 
-fn session_watch() -> Request<v1::WatchSessionRequest> {
+fn approvals_watch() -> Request<v1::WatchApprovalsRequest> {
     with_bearer(
-        v1::WatchSessionRequest {
-            name: "projects/calm-otter/sessions/amber-swift-owl".to_string(),
+        v1::WatchApprovalsRequest {
+            parent: "projects/calm-otter".to_string(),
+            waiting: true,
+            ..v1::WatchApprovalsRequest::default()
         },
         BEARER,
     )
@@ -1345,9 +1339,9 @@ fn session_watch() -> Request<v1::WatchSessionRequest> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn watches_past_the_cap_are_refused_and_an_ended_one_gives_its_place_back() {
     let mut client = CtxloomClient::new(serve_limited(Arc::default(), 2).await);
-    let first = client.watch_session(session_watch()).await.unwrap();
-    let _second = client.watch_session(session_watch()).await.unwrap();
-    let refused = client.watch_session(session_watch()).await.unwrap_err();
+    let first = client.watch_approvals(approvals_watch()).await.unwrap();
+    let _second = client.watch_approvals(approvals_watch()).await.unwrap();
+    let refused = client.watch_approvals(approvals_watch()).await.unwrap_err();
     assert_eq!(refused.code(), Code::ResourceExhausted);
     let other_watch = client
         .watch_run(with_bearer(v1::WatchRunRequest::default(), BEARER))
@@ -1357,7 +1351,7 @@ async fn watches_past_the_cap_are_refused_and_an_ended_one_gives_its_place_back(
     drop(first);
     let mut admitted = None;
     for _ in 0..100 {
-        match client.watch_session(session_watch()).await {
+        match client.watch_approvals(approvals_watch()).await {
             Ok(stream) => {
                 admitted = Some(stream);
                 break;
@@ -1369,44 +1363,6 @@ async fn watches_past_the_cap_are_refused_and_an_ended_one_gives_its_place_back(
         }
     }
     assert!(admitted.is_some(), "the ended watch's place is given back");
-}
-
-/// A session watch still open at the daemon's exit is a holder of the store its read models sit on:
-/// ending the holders cuts its pump and returns once it has let go of its tail, so the store closes
-/// with nothing of the watch's left.
-#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn a_watch_open_at_shutdown_is_ended_and_let_go_of_by_the_holders_ending() {
-    let token = run_token();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let holders = daemon_api::Holders::default();
-    let (service, _) = crate::services_accepting(
-        Arc::<Scripted>::default(),
-        UserGate::new(&token),
-        daemon_api::accepts(),
-        holders.clone(),
-    );
-    tokio::spawn(
-        Server::builder()
-            .add_service(service)
-            .serve_with_incoming(tokio_stream::wrappers::TcpListenerStream::new(listener)),
-    );
-    let channel = Channel::from_shared(format!("http://{addr}"))
-        .unwrap()
-        .connect()
-        .await
-        .unwrap();
-    let mut client = CtxloomClient::new(channel);
-    let mut stream = client
-        .watch_session(session_watch())
-        .await
-        .unwrap()
-        .into_inner();
-    assert_eq!(holders.open(), 1, "the open watch's pump is registered");
-    holders.end().await;
-    assert_eq!(holders.open(), 0, "its pump has let go");
-    // Its stream ends once its opening signal is read.
-    while stream.message().await.unwrap().is_some() {}
 }
 
 /// The approvals watch is a store holder like every other watch: open at the daemon's exit it is
@@ -1458,35 +1414,28 @@ async fn an_approvals_watch_open_at_shutdown_is_ended_and_let_go_of_by_the_holde
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_call_that_is_no_watch_is_answered_while_the_watches_are_full() {
     let mut client = CtxloomClient::new(serve_limited(Arc::default(), 1).await);
-    let _held = client.watch_session(session_watch()).await.unwrap();
+    let _held = client.watch_approvals(approvals_watch()).await.unwrap();
     client
         .get_session(with_bearer(v1::GetSessionRequest::default(), BEARER))
         .await
         .unwrap();
 }
 
-/// WatchSession streams its tail's signals (the opening one, then each keepalive) behind the user
-/// bearer as every call is: the stream stays open and its end is the client's.
+/// `WatchSession` stays declared (the protos never delete an RPC) but is no longer served: the
+/// daemon answers it UNIMPLEMENTED, whoever asks.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn a_session_watch_streams_its_signals_behind_the_bearer() {
+async fn a_removed_session_watch_answers_unimplemented() {
     let mut client = CtxloomClient::new(serve(Arc::default()).await);
-    let request = || v1::WatchSessionRequest {
-        name: "projects/calm-otter/sessions/amber-swift-owl".to_string(),
-    };
-    let mut stream = client
-        .watch_session(with_bearer(request(), BEARER))
-        .await
-        .unwrap()
-        .into_inner();
-    for _ in 0..3 {
-        let signal = stream.message().await.unwrap().expect("a signal");
-        assert_eq!(signal, v1::SessionSignal::default());
-    }
     let status = client
-        .watch_session(Request::new(request()))
+        .watch_session(with_bearer(
+            v1::WatchSessionRequest {
+                name: "projects/calm-otter/sessions/amber-swift-owl".to_string(),
+            },
+            BEARER,
+        ))
         .await
         .unwrap_err();
-    assert_eq!(status.code(), Code::Unauthenticated);
+    assert_eq!(status.code(), Code::Unimplemented);
 }
 
 /// CreateHandOff is served, answering its use case's answer for the project the request named

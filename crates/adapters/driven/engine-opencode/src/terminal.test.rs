@@ -23,7 +23,7 @@ fn terminal_launch(engine: &str) -> run_ports::Launch {
 }
 
 fn recorded() -> Recorded {
-    Recorded::applied(Gate::WakeIssued, true).expect("a recorded wake")
+    Recorded::applied(Gate::TurnQueued, true).expect("a recorded wake")
 }
 
 /// One request the stub saw.

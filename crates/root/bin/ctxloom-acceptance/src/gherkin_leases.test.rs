@@ -47,16 +47,6 @@ fn events_of(stream: &Value) -> Vec<Value> {
     stream["events"].as_array().cloned().unwrap_or_default()
 }
 
-/// The events of the session `harp`'s own stream.
-fn session_events(record: &[Value], harp: &str) -> Vec<Value> {
-    let root = session_root(record, harp);
-    record
-        .iter()
-        .filter(|s| s["domain"] == "sessions" && s["root"].as_str() == root.as_deref())
-        .flat_map(events_of)
-        .collect()
-}
-
 /// The events of the session `harp`'s latest run.
 fn run_events(record: &[Value], harp: &str) -> Vec<Value> {
     let Some(root) = session_root(record, harp) else {
@@ -241,45 +231,10 @@ fn ended_by_lapse(w: &mut World, seconds: u64) {
     assert_eq!(ended["detail"], "lease expired", "{ended}");
 }
 
-#[then("the run's stream records no lease released")]
-fn no_release(w: &mut World) {
-    let record = record(w);
-    let events = run_events(&record, &harp_of(&record));
-    assert_eq!(
-        position(&events, "LeaseReleased"),
-        None,
-        "{:?}",
-        types(&events)
-    );
-}
-
-#[then("the run's stream records the lease released, then the run's end for its runner's exit")]
-fn released_then_ended(w: &mut World) {
-    let record = eventually("the run's end", WAIT, || {
-        let record = record(w);
-        let events = run_events(&record, &harp_of(&record));
-        position(&events, "RunEnded").map(|_| record)
-    });
-    let events = run_events(&record, &harp_of(&record));
-    let released = position(&events, "LeaseReleased");
-    let ended = position(&events, "RunEnded").expect("ended");
-    assert!(released.is_some_and(|r| r < ended), "{:?}", types(&events));
-    assert_eq!(events[ended]["cause"], "RunnerExit", "{:?}", events[ended]);
-}
-
 #[then(expr = "the session's run is still not ended after {int} seconds")]
 fn not_ended_after(w: &mut World, seconds: u64) {
     std::thread::sleep(Duration::from_secs(seconds));
     not_ended(w);
-}
-
-#[then("the session's run records no renewal and no grace")]
-fn no_renewal_or_grace(w: &mut World) {
-    let record = record(w);
-    let events = run_events(&record, &harp_of(&record));
-    for liveness in ["LeaseRenewed", "LeaseGraced"] {
-        assert_eq!(position(&events, liveness), None, "{:?}", types(&events));
-    }
 }
 
 #[then("the session's run has not ended")]
@@ -299,46 +254,6 @@ fn told_then_stopped(w: &mut World) {
     let told = position(&events, "HolderNotified");
     let stop = position(&events, "StopRequested").expect("a stop");
     assert!(told.is_some_and(|t| t < stop), "{:?}", types(&events));
-}
-
-#[then("the session's stream records a watch opened")]
-fn watch_opened(w: &mut World) {
-    eventually("a watch opened", WAIT, || {
-        let record = record(w);
-        position(&session_events(&record, &harp_of(&record)), "WatchOpened")
-    });
-}
-
-/// A session no server watches has no watch recorded: its wakeability, where an engine's run is
-/// hosted by a runner, does not ride on one.
-#[then("the session's stream records no watch opened")]
-fn no_watch_opened(w: &mut World) {
-    let record = record(w);
-    let events = session_events(&record, &harp_of(&record));
-    assert_eq!(
-        position(&events, "WatchOpened"),
-        None,
-        "{:?}",
-        types(&events)
-    );
-}
-
-#[then("the session's stream records that watch closed")]
-fn watch_closed(w: &mut World) {
-    eventually("the watch closed", WAIT, || {
-        let record = record(w);
-        position(&session_events(&record, &harp_of(&record)), "WatchClosed")
-    });
-}
-
-#[then("the session's stream records that watch closed by the daemon's start")]
-fn watch_closed_by_start(w: &mut World) {
-    eventually("the watch closed by the daemon's start", WAIT, || {
-        let record = record(w);
-        session_events(&record, &harp_of(&record))
-            .into_iter()
-            .find(|e| e["type"] == "WatchClosed" && e["cause"] == "daemon-start")
-    });
 }
 
 fn wakeable(w: &World, harp: &str) -> bool {

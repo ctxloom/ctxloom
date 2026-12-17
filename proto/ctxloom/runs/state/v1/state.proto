@@ -16,7 +16,6 @@ message RunState {
   // The rest of the folded run, field for field, so the state offered as a
   // snapshot is the whole of it. Additive.
   optional ctxloom.runs.v1.RunMode mode = 3;
-  bool runner_attached = 4;
   optional ctxloom.runs.v1.RunnerStartedRecorded runner_started = 5;
   bool launch_prepared = 6;
   // The sequence of the `TurnQueued` event of the turn in flight: the first
@@ -27,8 +26,6 @@ message RunState {
   bool stop_requested = 9;
   string stop_cause = 10;
   optional ctxloom.type.v1.SessionRef stop_requester = 11;
-  uint32 summaries = 12;
-  optional uint64 final_reported = 13;
   optional ctxloom.runs.v1.EndCause ended = 14;
   optional ctxloom.runs.v1.Grant grant = 15;
   optional ctxloom.runs.v1.LeaseState lease = 16;
@@ -37,7 +34,6 @@ message RunState {
   optional string answer = 19;
   bool distill_written = 20;
   optional ctxloom.runs.v1.TitlePurpose title = 21;
-  bool title_written = 22;
   bool noticed = 23;
   // The digests of the run's two credentials, once issued: never a token.
   optional bytes bootstrap_digest = 24;

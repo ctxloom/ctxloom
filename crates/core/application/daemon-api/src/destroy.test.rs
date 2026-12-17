@@ -1091,7 +1091,6 @@ async fn a_destroy_closes_the_children_of_the_session_first() {
         &[sessions::Child {
             session: Some(at_session(KID)),
             root: String::new(),
-            internal: false,
         }],
     );
     let kid = uuid::Uuid::parse_str(&uid_of(KID)).unwrap();

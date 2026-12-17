@@ -2,11 +2,9 @@
 //! streams, one row per site (`stations/{site}`): whether a station holds the
 //! attachment now, and the kind and parent the attach carried.
 //!
-//! `live` is what the RECORD says: attached, and not released, revoked or
-//! retired since. A station killed outright leaves its attachment recorded
-//! until its release is (the daemon's dropped connection records it) or the
-//! next station attaches; which process IS the site's station is the site's
-//! lock, not this row.
+//! `live` is what the RECORD says: an attach was recorded. A station killed
+//! outright leaves its attachment recorded until the next station attaches;
+//! which process IS the site's station is the site's lock, not this row.
 //!
 //! It is HELD in memory, like `trust-index`: registered in the daemon's
 //! kernel on the projector port and caught up from the store ([`caught_up`]). Started over a
@@ -34,8 +32,6 @@ pub struct StationRow {
     pub site: String,
     /// A station holds the attachment now, as recorded.
     pub live: bool,
-    /// The site ended: nothing attaches again.
-    pub retired: bool,
     /// What the last attach said the site is (none before any), and its parent site.
     pub kind: Option<StationKind>,
     pub parent: String,
@@ -58,7 +54,6 @@ impl Folded {
         StationRow {
             site: self.state.site.clone(),
             live: self.state.attached,
-            retired: self.state.retired,
             kind: self.kind,
             parent: self.parent.clone(),
             attached_at: self.attached_at,
@@ -128,8 +123,7 @@ impl StationIndex {
         Ok(())
     }
 
-    /// The site `site`'s attachment, if any station ever attached to it or
-    /// it was retired.
+    /// The site `site`'s attachment, if any station ever attached to it.
     pub fn site(&self, site: &str) -> Option<StationRow> {
         self.rows.get(self.roots.get(site)?).map(Folded::row)
     }

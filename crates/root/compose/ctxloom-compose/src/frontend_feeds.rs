@@ -48,8 +48,7 @@ pub(crate) struct Feeding {
 impl Feeding {
     /// The client of the run `answer` names, when the daemon gave it a
     /// credential and whose engine has a feed: its `launch` told where the
-    /// engine takes a fed message, and that a run client feeds it (so its MCP
-    /// server posts no wake of its own). None for an engine with no feed.
+    /// engine takes a fed message. None for an engine with no feed.
     pub(crate) fn of(wiring: &Wiring, answer: &v1::Run, launch: &mut Launch) -> Option<Feeding> {
         let held = engines(wiring);
         let held: Vec<&dyn TerminalWake> = held.iter().map(AsRef::as_ref).collect();

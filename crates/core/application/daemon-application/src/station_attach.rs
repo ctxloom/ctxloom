@@ -16,7 +16,6 @@ use angzarr_embedded::v1::{CommandBook, Cover, FactOrigin, ReferenceBook};
 use angzarr_embedded::{Any, CommandBookExt, Failure, ReferenceBookExt, Rejected};
 use run_ports::{Edge, Token, TokenSource};
 use station::{StationCredentialKind, StationKind, StationRejection};
-use station_index::StationIndexes;
 
 fn cover_of(site: &str) -> Cover {
     Cover {
@@ -135,8 +134,6 @@ pub trait StationHosts: Send + Sync {
 pub enum Launched {
     /// Its process was started, with a bootstrap recorded.
     Started { pid: u32 },
-    /// The site is retired: nothing attaches to it again.
-    Retired,
 }
 
 /// The `LaunchStation` effect: a bootstrap recorded (replacing an unspent one
@@ -147,35 +144,16 @@ pub enum Launched {
 /// attach itself is the station's, by [`StationAttach::exchange`].
 pub struct LaunchStation<E: Edge, H: StationHosts> {
     edge: Arc<E>,
-    stations: StationIndexes,
     keys: Arc<dyn TokenSource>,
     hosts: H,
 }
 
 impl<E: Edge, H: StationHosts> LaunchStation<E, H> {
-    pub fn new(
-        edge: Arc<E>,
-        stations: StationIndexes,
-        keys: Arc<dyn TokenSource>,
-        hosts: H,
-    ) -> LaunchStation<E, H> {
-        LaunchStation {
-            edge,
-            stations,
-            keys,
-            hosts,
-        }
+    pub fn new(edge: Arc<E>, keys: Arc<dyn TokenSource>, hosts: H) -> LaunchStation<E, H> {
+        LaunchStation { edge, keys, hosts }
     }
 
     pub async fn launch(&self, site: &str) -> Result<Launched, String> {
-        if self
-            .stations
-            .index()
-            .site(site)
-            .is_some_and(|row| row.retired)
-        {
-            return Ok(Launched::Retired);
-        }
         let bootstrap = self.keys.mint();
         let digest = bootstrap.digest().as_bytes().to_vec();
         self.edge

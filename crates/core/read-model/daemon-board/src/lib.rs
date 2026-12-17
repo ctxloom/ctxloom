@@ -163,17 +163,6 @@ pub struct TitleLost {
     pub attempt: u32,
 }
 
-/// A titler run whose answer waits to be offered to its session as a title.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TitleDue {
-    /// The run's stream root, as text.
-    pub run: String,
-    /// The session to title (its id), not the titler's own.
-    pub session: String,
-    pub project_id: String,
-    pub answer: String,
-}
-
 /// A child an owner admitted: who it is, where it works and how deep.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Admission {
@@ -722,27 +711,6 @@ impl Board {
                     && sessions::failures_for(state, &state.retitle) == 0
             })
             .map(|(id, _)| id.clone())
-            .collect()
-    }
-
-    /// The titler runs whose answer is recorded and whose outcome is not: a
-    /// policy offers each to its session, and a daemon that restarts
-    /// mid-way finds it here again.
-    pub fn titles_due(&self) -> Vec<TitleDue> {
-        self.runs
-            .iter()
-            .filter_map(|(run, fold)| {
-                let state = &fold.state;
-                match (&state.title, &state.answer, state.title_written) {
-                    (Some(purpose), Some(answer), false) => Some(TitleDue {
-                        run: run.clone(),
-                        session: purpose.session.clone(),
-                        project_id: purpose.project_id.clone(),
-                        answer: answer.clone(),
-                    }),
-                    _ => None,
-                }
-            })
             .collect()
     }
 

@@ -1,16 +1,12 @@
 //! A titler's backoff through the scheduler: what the policy sends it for a
-//! failure, and what the session records for the alarm reached.
+//! failure.
 
 use angzarr_embedded::v1::{Cover, Uuid};
 use angzarr_embedded::Timestamp;
 use scheduler::{stream_for, ArmAlarm, SchedulerCommand, Stream};
 
-use super::{title_backoff_seconds, title_retry_alarm, title_retry_at, ArmsTitleRetry};
-use crate::aggregate::tests::Session;
-use crate::{
-    RecordTitleAlarmReached, RecordTitleFailed, SessionEvent, TitleFailed, TitleFailureKind,
-    SESSION_DOMAIN,
-};
+use super::{title_backoff_seconds, title_retry_alarm, ArmsTitleRetry};
+use crate::{TitleFailed, TitleFailureKind, SESSION_DOMAIN};
 
 const ROOT: [u8; 16] = [7; 16];
 
@@ -91,59 +87,4 @@ fn a_retryable_failure_arms_the_next_attempt_at_its_recording_plus_its_backoff()
 fn a_spent_or_needs_change_failure_arms_nothing() {
     assert!(sent(failed(3, TitleFailureKind::Retryable)).is_empty());
     assert!(sent(failed(1, TitleFailureKind::NeedsChange)).is_empty());
-}
-
-fn session_failed_once(kind: TitleFailureKind) -> (Session, Timestamp) {
-    let mut session = Session::minted();
-    session.fact(
-        RecordTitleFailed {
-            retitle: String::new(),
-            reason: "x".to_string(),
-            attempt: 1,
-            kind,
-            inputs: String::new(),
-        },
-        "title-failed:s::1",
-    );
-    let at = title_retry_at(session.state().title_failed_at.unwrap(), 1).unwrap_or_default();
-    (session, at)
-}
-
-/// When the retry alarm is reached the session records the next title attempt
-/// as due.
-#[test]
-fn the_alarm_reached_makes_the_next_attempt_owed_and_records_it() {
-    let (mut session, at) = session_failed_once(TitleFailureKind::Retryable);
-    let reached = RecordTitleAlarmReached {
-        alarm_id: title_retry_alarm(&ROOT, 1),
-        at,
-    };
-    let recorded = session.fact(reached, "alarm:s:1");
-    assert_eq!(
-        recorded,
-        vec![SessionEvent::TitleRetryDue(crate::TitleRetryDue {
-            attempt: 2
-        })]
-    );
-}
-
-/// An alarm for a different instant, or for a failure that schedules no retry,
-/// records nothing, so a stale alarm cannot start a titler.
-#[test]
-fn an_alarm_for_another_instant_or_a_failure_no_retry_follows_records_nothing() {
-    let (mut session, at) = session_failed_once(TitleFailureKind::Retryable);
-    let stale = RecordTitleAlarmReached {
-        alarm_id: title_retry_alarm(&ROOT, 1),
-        at: Timestamp {
-            seconds: at.seconds + 1,
-            nanos: at.nanos,
-        },
-    };
-    assert!(session.fact(stale, "alarm:s:stale").is_empty());
-    let (mut session, at) = session_failed_once(TitleFailureKind::NeedsChange);
-    let reached = RecordTitleAlarmReached {
-        alarm_id: title_retry_alarm(&ROOT, 1),
-        at,
-    };
-    assert!(session.fact(reached, "alarm:s:nc").is_empty());
 }

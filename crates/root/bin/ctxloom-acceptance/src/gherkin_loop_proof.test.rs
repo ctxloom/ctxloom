@@ -166,9 +166,7 @@ fn ended_and_sent(w: &mut World, harp: String, text: String) {
     assert_eq!(sent.code, 0, "{}", sent.said());
 }
 
-#[when(
-    expr = "Alice resumes {string} on her terminal, the ctxloom MCP server its engine started watching it"
-)]
+#[when(expr = "Alice resumes {string} on her terminal, the ctxloom MCP server its engine started")]
 fn resumes_on_her_terminal(w: &mut World, harp: String) {
     resume_on_a_terminal(w, harp, &terminal_stub(&child_stub()));
 }

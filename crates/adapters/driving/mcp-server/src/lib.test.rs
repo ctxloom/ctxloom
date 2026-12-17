@@ -709,14 +709,11 @@ async fn an_ask_missing_an_argument_is_the_tools_error() {
     engine.end().await;
 }
 
-/// `serve` posts wakes by default, and `--no-wake` (a hosted child) turns the wake poster off.
+/// `serve` is a terminal session's by default, and `--no-wake` (a hosted child) says it is a hosted session's.
 #[test]
-fn test_serve_takes_no_wake_to_start_without_the_wake_poster() {
+fn test_serve_takes_no_wake_to_start_as_a_hosted_sessions_server() {
     let plain = super::verb().try_get_matches_from(["serve"]).unwrap();
-    assert!(
-        super::posts_wakes(&plain),
-        "a terminal session's server posts wakes"
-    );
+    assert!(super::posts_wakes(&plain), "a terminal session's server");
     let hosted = super::verb()
         .try_get_matches_from(["serve", "--no-wake"])
         .unwrap();

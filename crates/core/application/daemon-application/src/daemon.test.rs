@@ -885,23 +885,6 @@ impl crate::Monotonic for Passing {
     }
 }
 
-/// How many lease events (taken, renewed, graced, released) `CHILD`'s first
-/// run holds beyond its take.
-async fn lease_events(edge: &TestEdge) -> usize {
-    events(edge, &run_cover())
-        .await
-        .iter()
-        .filter(|any| {
-            matches!(
-                RunEvent::from_any(any),
-                Ok(RunEvent::LeaseRenewed(_)
-                    | RunEvent::LeaseGraced(_)
-                    | RunEvent::LeaseReleased(_))
-            )
-        })
-        .count()
-}
-
 /// How many events `CHILD`'s first run holds.
 async fn run_event_count(edge: &TestEdge) -> usize {
     events(edge, &run_cover()).await.len()
@@ -999,7 +982,6 @@ async fn the_daemon_renews_no_lease_it_holds() {
         daemon.tick(&edge.store, edge.catalog(), false).await;
     }
     assert_eq!(run_event_count(&edge).await, before);
-    assert_eq!(lease_events(&edge).await, 0);
 }
 
 /// A dead holder is still declared dead on time: a frontend that stops
@@ -1374,17 +1356,20 @@ async fn a_refused_step_is_not_retried_while_the_store_is_unchanged() {
 }
 
 /// A step refused is sent again once the store changed: a new event on a
-/// session the board folds (a watch of the child opened) clears the refusals.
+/// session the board folds (the child kept) clears the refusals.
 #[tokio::test]
 async fn a_refused_step_is_retried_once_the_store_changed() {
     let edge = Arc::new(TestEdge::new());
     let (mut daemon, said) = a_refused_first_task(&edge).await;
     daemon.tick(&edge.store, edge.catalog(), false).await;
     assert_eq!(refusals(&said), 1);
-    // A new event on a session the board folds: a watch of it opened.
-    edge.record(sessions::watch_opened_book(CHILD, "mcp:1").unwrap())
-        .await
-        .unwrap();
+    // A new event on a session the board folds: the child kept.
+    command(
+        &edge,
+        CHILD,
+        sessions::SessionCommand::from(sessions::SetKept { kept: true }),
+    )
+    .await;
     assert!(daemon.tick(&edge.store, edge.catalog(), false).await);
     assert_eq!(refusals(&said), 2, "retried");
 }
@@ -1668,9 +1653,6 @@ async fn a_fresh_daemon_catches_every_read_model_up_before_its_first_round() {
         }),
     };
     edge.record(prompt).await.unwrap();
-    edge.record(sessions::watch_opened_book(CHILD, "mcp:1").unwrap())
-        .await
-        .unwrap();
     command(
         &edge,
         CHILD,

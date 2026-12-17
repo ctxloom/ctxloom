@@ -13,8 +13,8 @@ use runs::{
     RunCommand, RunEvent, RunMode, RUN_DOMAIN,
 };
 use sessions::{
-    Delivery, MintSession, Origin, RecordIncarnationEnded, RecordWatchOpened, SendMessage,
-    SessionAggregate, SessionCommand, SessionEvent, SessionRef, SESSION_DOMAIN,
+    Delivery, MintSession, Origin, RecordIncarnationEnded, SendMessage, SessionAggregate,
+    SessionCommand, SessionEvent, SessionRef, SESSION_DOMAIN,
 };
 
 pub(crate) use crate::testing::fact_book;
@@ -151,16 +151,6 @@ impl World {
             CommandBook::command_of(session_cover(), &SessionCommand::from(command)),
             &sampled,
         );
-        if owner.is_none() {
-            let watch = RecordWatchOpened {
-                watcher: "mcp:1".to_string(),
-            };
-            let sampled = self.samples.next_sample();
-            self.record_session(
-                fact_book(session_cover(), watch, "watch:s:mcp:1:open"),
-                &sampled,
-            );
-        }
     }
 
     /// Send message `id` under a fresh command id.
@@ -209,7 +199,7 @@ impl World {
     }
 
     /// The events on the session stream, in order.
-    fn session_events(&self) -> Vec<SessionEvent> {
+    pub(crate) fn session_events(&self) -> Vec<SessionEvent> {
         let cover = session_cover();
         let stream = StreamRef::try_from(&cover).unwrap();
         ready(angzarr_embedded::EventStore::read(
@@ -312,7 +302,7 @@ fn session_ref(session: &str) -> SessionRef {
 }
 
 /// A terminal run's enqueue, its checks passing.
-fn enqueue() -> EnqueueRun {
+pub(crate) fn enqueue() -> EnqueueRun {
     EnqueueRun {
         session: session_text(),
         incarnation: 1,
@@ -443,12 +433,6 @@ fn test_message_to_ended_run_is_recorded_refused_and_stays_pending() {
     assert_eq!(refused[0].message_id, "m1");
     assert_eq!(refused[0].run, run_root(&session_text(), 1).to_string());
     assert_eq!(refused[0].reason, "RunIsEnded");
-    assert!(
-        !events
-            .iter()
-            .any(|event| matches!(event, SessionEvent::MessagesDelivered(_))),
-        "the message stays pending: {events:?}"
-    );
 }
 
 /// The same message id sent twice, under two command ids, is one message: one

@@ -144,10 +144,9 @@ steer < urgent < interrupt; never a more urgent one), and the send's answer
 names what it became (`opencode`: `urgent` is delivered as `steer`). An engine
 that takes no wake at all refuses it, `sessions-delivery-unsupported`. A
 primary session (the one running in your terminal) takes `wake` alone, and only
-while its ctxloom MCP server is connected (a session started with
-`--no-context` has none): otherwise it is refused, `sessions-not-wakeable`. A
-wake is a nudge: the messages are delivered when the session's next prompt
-starts, as added context. Any other session takes none.
+while it names an engine: otherwise it is refused, `sessions-not-wakeable`. A
+wake queues a turn on the session's run, which the run's client feeds to the
+terminal. Any other session takes none.
 
 A child's `wake` to its owner is held until the child's turn ends and arrives
 in one message with how the turn ended; `urgent`, `steer` and `interrupt` are

@@ -17,7 +17,6 @@
 //! - [`Caller`]: a SESSION as the daemon's client (slice 3, ctxloom's MCP
 //!   server's), or the USER's child verbs (slice 4 U3), the user's trust
 //!   ([`TrustWrites`]) and approvals ([`ApprovalAnswers`]);
-//! - [`Waker`]: a primary terminal session's wake (step 9);
 //! - [`CallError`]: what a call came to.
 //!
 //! Its diagnostics are `daemon-api-client-*`; the refusals it reads back are
@@ -26,17 +25,15 @@
 mod approvals;
 pub mod backoff;
 mod caller;
-mod caller_wake;
+mod caller_hook;
 mod client;
 mod home_writes;
 mod keys;
 mod session_client;
 mod stations;
 mod trust;
-mod waker;
 
 pub use ::runs::{LaunchFinding, RunDiagnostic, RunRejection};
-pub use agent_feed_port::{AgentFeed, Gate, Recorded};
 pub use approvals::{ask_of, settled_of, AnswerTarget, Answered, ApprovalAnswers};
 pub use backoff::{Backoff, CHILD_DEFAULT_WAIT};
 pub use caller::{
@@ -51,7 +48,6 @@ pub use daemon_api_contract::{
 pub use home_writes::HomeWrites;
 pub use keys::KeyWrites;
 pub use library_api::premise::{render_premise_index, Shown};
-pub use run_ports::{wake_line, wake_nonce};
 pub use session_client::{
     Client, ContainerCalls, LibraryReads, LibraryWrites, Removed, RequestIds, SessionReads,
     SessionRemovals,
@@ -61,14 +57,10 @@ pub use session_client::{
 pub use session_index::conversation;
 pub use stations::StationCalls;
 pub use trust::{TrustWrites, Trusted};
-pub use waker::{WakeAct, Waker, DISARM_AFTER};
 
 /// What a call can come to, and why no daemon could be called: the port's,
 /// as a driving adapter names them (it sees the application alone).
-pub use daemon_ports::{
-    Called, CommandBook, DaemonApi, Daemons, NextSignal, Read, SessionSignals, Synced, Unreached,
-    Until,
-};
+pub use daemon_ports::{Called, CommandBook, DaemonApi, Daemons, Read, Synced, Unreached, Until};
 
 /// This crate's en-US messages, its name first.
 pub const EN_US: (&str, &str) = (

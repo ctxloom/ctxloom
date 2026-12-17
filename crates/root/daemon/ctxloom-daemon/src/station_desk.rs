@@ -28,7 +28,6 @@ impl Stations for StationDesk {
             Ok(v1::GetSiteStatusResponse {
                 site,
                 attached: row.as_ref().is_some_and(|row| row.live),
-                retired: row.as_ref().is_some_and(|row| row.retired),
                 attached_at: row.as_ref().and_then(|row| row.attached_at).map(Into::into),
             })
         })

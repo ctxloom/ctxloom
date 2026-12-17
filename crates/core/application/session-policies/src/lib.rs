@@ -22,9 +22,7 @@
 mod plan;
 mod title;
 
-pub use title::{
-    launch_title, title_failed, title_prompt, title_run_key, title_written, TitleFailure,
-};
+pub use title::{launch_title, title_failed, title_prompt, title_run_key, TitleFailure};
 
 pub use plan::{
     plan, RunAt, Scene, Sent, Step, StuckLetter, CHILD_ENGINE, CHILD_ENGINES, ENDED_CLOSED,

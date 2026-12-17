@@ -9,8 +9,8 @@ use crate::{Cause, Gate, Recorded};
 /// right to feed an LLM.
 #[test]
 fn an_applied_answer_is_the_right_to_feed_once() {
-    let token = Recorded::answered(Gate::WakeIssued, DeliveryOutcome::Applied).unwrap();
-    assert_eq!(token.gate(), Gate::WakeIssued);
+    let token = Recorded::answered(Gate::OneShotHanded, DeliveryOutcome::Applied).unwrap();
+    assert_eq!(token.gate(), Gate::OneShotHanded);
 }
 
 /// A DUPLICATE means the feed already happened (or is owed to nobody): do
@@ -18,10 +18,10 @@ fn an_applied_answer_is_the_right_to_feed_once() {
 #[test]
 fn a_duplicate_or_unrecorded_answer_is_no_token() {
     for outcome in [DeliveryOutcome::Duplicate, DeliveryOutcome::Unspecified] {
-        assert_eq!(Recorded::answered(Gate::WakeIssued, outcome), None);
+        assert_eq!(Recorded::answered(Gate::OneShotHanded, outcome), None);
     }
-    assert!(Recorded::applied(Gate::WakeIssued, true).is_some());
-    assert_eq!(Recorded::applied(Gate::WakeIssued, false), None);
+    assert!(Recorded::applied(Gate::OneShotHanded, true).is_some());
+    assert_eq!(Recorded::applied(Gate::OneShotHanded, false), None);
 }
 
 /// A runner told to feed or clear, citing the page that recorded it, holds the right for that page's gate.
@@ -58,11 +58,7 @@ fn no_other_gate_is_cited() {
         "7f3e9d2c-1a4b-4c5d-8e6f-0a1b2c3d4e5f",
         2,
     );
-    for gate in [
-        Gate::ContextRedelivered,
-        Gate::WakeIssued,
-        Gate::OneShotHanded,
-    ] {
+    for gate in [Gate::ContextRedelivered, Gate::OneShotHanded] {
         assert_eq!(Recorded::cited(gate, &page), None, "{gate:?}");
     }
 }

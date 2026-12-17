@@ -31,5 +31,5 @@ fn rejections_display_their_code_and_the_samples_hold_each() {
         StationRejection::BootstrapInvalid.code(),
         "station-bootstrap-invalid"
     );
-    assert_eq!(diagnostic_samples().len(), 2);
+    assert_eq!(diagnostic_samples().len(), 1);
 }

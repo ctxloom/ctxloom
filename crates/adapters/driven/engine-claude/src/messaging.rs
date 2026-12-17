@@ -1,7 +1,7 @@
-//! claude's cross-session messaging socket, as the terminal wake posts to it
-//! (owner ruling 2026-11-18). claude listens on a socket and exports where
+//! claude's cross-session messaging socket, as the run's terminal client posts
+//! a fed message to it. claude listens on a socket and exports where
 //! (`CLAUDE_CODE_MESSAGING_SOCKET`), and a token (`..._TOKEN`), to every
-//! process it starts, ctxloom's own MCP server among them. A post there is
+//! process it starts. A post there is
 //! NDJSON: an auth line when there is a token, then a user line, which
 //! starts a turn in an idle TUI (queued as the next prompt in a busy one).
 //! The wire is undocumented: `just validate-wake-claude` measures it on each
@@ -45,8 +45,8 @@ impl fmt::Debug for MessagingWake {
     }
 }
 
-/// The wake claude exported to this process (`exported` reads a variable);
-/// none where it exported no socket.
+/// The socket claude's launch names (`exported` reads a variable); none where
+/// it names none.
 fn messaging_wake(exported: &dyn Fn(&str) -> Option<String>) -> Option<MessagingWake> {
     let socket = exported(SOCKET_VARIABLE).filter(|socket| !socket.is_empty())?;
     Some(MessagingWake {
@@ -59,14 +59,10 @@ fn messaging_wake(exported: &dyn Fn(&str) -> Option<String>) -> Option<Messaging
 /// The flag that names the socket claude listens for messages on.
 const SOCKET_FLAG: &str = "--messaging-socket-path";
 
-/// claude's terminal wake: its messaging socket, where it exported one.
+/// claude's terminal feed: its messaging socket, named by the launch.
 pub struct TerminalWake;
 
 impl run_ports::TerminalWake for TerminalWake {
-    fn bind(&self, exported: &dyn Fn(&str) -> Option<String>) -> Option<Arc<dyn AgentFeed>> {
-        messaging_wake(exported).map(|wake| Arc::new(wake) as Arc<dyn AgentFeed>)
-    }
-
     /// claude's TUI listens on the socket its `--messaging-socket-path` names;
     /// a fed message is a user line posted there.
     fn prepare(

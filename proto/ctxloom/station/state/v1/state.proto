@@ -13,16 +13,12 @@ message StationState {
   // decides which station is the one.
   reserved 2, 4, 5;
   reserved "epoch", "ttl_seconds", "expires";
-  // A station holds the attachment: attached, and not released, revoked or
-  // retired since.
+  // An attach was recorded: a station holds the attachment.
   bool attached = 3;
   // The bootstrap digest the launcher recorded, and whether an attach spent
   // it.
   bytes bootstrap_digest = 6;
   bool bootstrap_spent = 7;
-  // The attach key's digest; empty before it is recorded and after it is
-  // revoked.
+  // The attach key's digest; empty before it is recorded.
   bytes attach_digest = 8;
-  // The site ended (a container that is gone): nothing attaches again.
-  bool retired = 9;
 }

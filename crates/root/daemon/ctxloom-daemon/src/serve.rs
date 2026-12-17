@@ -1059,9 +1059,6 @@ async fn start(
     // discovery file alone.
     let bearer = OsTokenSource.mint();
     let identity = said_identity(fs.as_ref(), home, say)?;
-    // The sessions their ctxloom MCP server watches (the terminal wake):
-    // the API's `WatchSession` watches, the loop publishes each round.
-    let watches = daemon_application::WatchPace::new(daemon_application::KEEPALIVE);
     // Which holders are alive: the streams they hold open (a frontend's
     // `WatchRun`, a runner's `Attach`) keep it, and the loop ends the run of
     // one whose stream has been gone for its lease's time. It is the loop's
@@ -1085,8 +1082,6 @@ async fn start(
     // A live session's re-assembled context is handed through its
     // engine (step 10c U13).
     .delivering(Arc::new(EngineDeliveries::of(&engines)))
-    .watching(watches)
-    .holding(holders.clone())
     .tracking(Arc::clone(&liveness))
     // Each older session's MCP server it admits, said in its log.
     .logging(Arc::new(DaemonSays(Arc::clone(say))))

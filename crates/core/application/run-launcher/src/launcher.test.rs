@@ -78,7 +78,6 @@ async fn an_owed_run_is_launched_once_and_its_turn_recorded_in_order() {
         names(&run_events(&rig.edge, SESSION).await),
         [
             "RunEnqueued",
-            "RunnerAttached",
             "RunnerStarted",
             "TurnStarted",
             "TurnCompleted",
@@ -535,7 +534,6 @@ async fn a_failed_turn_is_recorded_with_its_class_and_says_nothing_in_the_transc
         names(&events),
         [
             "RunEnqueued",
-            "RunnerAttached",
             "RunnerStarted",
             "TurnStarted",
             "TurnFailed",
@@ -626,10 +624,7 @@ async fn a_command_that_could_not_start_ends_the_run_as_a_failed_launch() {
     assert_eq!(ended.cause, EndCause::LaunchFailed);
     assert_eq!(ended.detail, "claude: not found");
     // Nothing was spawned, so nothing says a runner started.
-    assert_eq!(
-        names(&events),
-        ["RunEnqueued", "RunnerAttached", "RunEnded"]
-    );
+    assert_eq!(names(&events), ["RunEnqueued", "RunEnded"]);
 }
 
 /// The ordering the truthful RecordRunnerStarted rests on, forced and not waited
@@ -686,7 +681,7 @@ async fn an_interactive_command_that_could_not_start_records_no_runner_start() {
     rig.step().await;
     assert_eq!(
         names(&run_events(&rig.edge, SESSION).await),
-        ["RunEnqueued", "RunnerAttached", "RunEnded"]
+        ["RunEnqueued", "RunEnded"]
     );
 }
 
@@ -882,7 +877,7 @@ async fn an_interactive_launch_gives_the_terminal_to_the_engines_command_and_end
     }
     assert_eq!(
         names(&run_events(&rig.edge, SESSION).await),
-        ["RunEnqueued", "RunnerAttached", "RunnerStarted", "RunEnded"]
+        ["RunEnqueued", "RunnerStarted", "RunEnded"]
     );
     // She has said nothing yet: the transcript holds no line.
     assert_eq!(rig.records.text(HARP, "transcripts/transcript.jsonl"), None);
@@ -1138,9 +1133,8 @@ async fn the_orders_engine_settings_reach_the_engines_request() {
     }
 }
 
-/// Owner 2026-11-15 (SessionEnded is lost): a terminal session's exit
-/// records only its run's facts, for every engine: no session end (opencode's
-/// once was the launcher's) and no bind (claude's once came from its hooks'
+/// A terminal session's exit records only its run's facts, for every engine:
+/// no bind (claude's once came from its hooks'
 /// end; its conversation is the one its SessionStart bound, delivered like
 /// any capture fact).
 #[tokio::test]
@@ -1159,15 +1153,12 @@ async fn a_terminal_sessions_exit_records_its_runs_end_and_nothing_of_the_sessio
         !session_events(&rig.edge, SESSION)
             .await
             .iter()
-            .any(|e| matches!(
-                e,
-                SessionEvent::EngineSessionBound(_) | SessionEvent::SessionEnded(_)
-            )),
+            .any(|e| matches!(e, SessionEvent::EngineSessionBound(_))),
         "the exit recorded something of the session"
     );
     assert_eq!(
         names(&run_events(&rig.edge, SESSION).await),
-        ["RunEnqueued", "RunnerAttached", "RunnerStarted", "RunEnded"]
+        ["RunEnqueued", "RunnerStarted", "RunEnded"]
     );
 }
 

@@ -18,8 +18,8 @@ mod diff;
 mod error;
 #[cfg(test)]
 mod fakes;
+mod hook_context;
 mod hooks;
-mod hooks_wake;
 mod manage;
 mod materialize;
 mod materialize_diff;
@@ -38,8 +38,8 @@ pub use delivery::{
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{SetupError, EN_US};
+pub use hook_context::{HookCarried, HookContexts, Unanswered};
 pub use hooks::{harp_marker, hook_skills, HookLibrary, HookSkill};
-pub use hooks_wake::{HookCarried, HookContexts, Unanswered};
 // The notice type `Done` carries, so a client crate can collapse its stale
 // notices without depending on library-application.
 pub use library_application::Notice;
@@ -81,9 +81,9 @@ pub struct Setup {
     /// The library as the hooks read it, through the daemon (O3); none,
     /// the hooks say nothing of the library.
     hook_library: Option<Box<dyn hooks::HookLibrary>>,
-    /// A primary's pending messages, as its hooks deliver them (the
-    /// terminal wake); none, they deliver none.
-    hook_contexts: Option<Box<dyn hooks_wake::HookContexts>>,
+    /// What a primary's hooks carry, as the daemon answers them; none, they
+    /// carry nothing.
+    hook_contexts: Option<Box<dyn hook_context::HookContexts>>,
 }
 
 impl Setup {

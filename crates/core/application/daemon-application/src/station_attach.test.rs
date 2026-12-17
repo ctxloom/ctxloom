@@ -60,7 +60,6 @@ impl World {
     fn launcher(&self) -> LaunchStation<TestEdge, Spawns> {
         LaunchStation::new(
             Arc::clone(&self.edge),
-            self.edge.stations(),
             Arc::new(Counting::default()),
             self.spawns.clone(),
         )
@@ -263,7 +262,6 @@ async fn a_launch_whose_bootstrap_was_not_recorded_starts_no_process() {
     let w = world();
     let launcher = LaunchStation::new(
         Arc::new(Refusing(Arc::clone(&w.edge))),
-        w.edge.stations(),
         Arc::new(Counting::default()),
         w.spawns.clone(),
     );

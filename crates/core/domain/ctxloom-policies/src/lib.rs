@@ -6,8 +6,8 @@
 //!
 //! [`register`] registers every policy that runs in any core. The policies that arm and
 //! deliver alarms run in the daemon's core alone (owner ruling 2026-11-16: the daemon commits
-//! every alarm's trigger), so each family has its own entry: [`register_ask_expiry`],
-//! [`register_runs_lease`] and [`register_title_retry`]. The test-only dummy's alarm policies
+//! every alarm's trigger), so each family has its own entry: [`register_ask_expiry`] and
+//! [`register_title_retry`]. The test-only dummy's alarm policies
 //! are not here: `scheduler-fixture-wiring` holds them, so production depends on no fixture.
 
 /// The wiring layer: every policy's interface, its sends and its refusal choices.
@@ -77,12 +77,6 @@ mod default_arms_expiry_policy {
 }
 mod default_arms_title_retry_policy {
     pub(crate) use crate::title_retry::ArmsTitleRetryOnFailure as DefaultArmsTitleRetryPolicy;
-}
-mod default_scheduler_sessions_title_delivery_policy {
-    pub(crate) use crate::delivery::SessionsTitleDelivery as DefaultSchedulerSessionsTitleDeliveryPolicy;
-}
-mod default_scheduler_runs_lease_delivery_policy {
-    pub(crate) use crate::delivery::RunsLeaseDelivery as DefaultSchedulerRunsLeaseDeliveryPolicy;
 }
 mod default_scheduler_runs_ask_delivery_policy {
     pub(crate) use crate::delivery::RunsAskDelivery as DefaultSchedulerRunsAskDeliveryPolicy;
@@ -164,23 +158,12 @@ pub fn register_ask_expiry(registry: &mut Registry) {
     );
 }
 
-/// Registers the delivery of the lease alarms an earlier store armed to their run, which
-/// settles them as nothing: no alarm is armed for a lease now.
-pub fn register_runs_lease(registry: &mut Registry) {
-    register_each!(
-        registry,
-        register_scheduler_runs_lease_delivery_policy::<crate::default_scheduler_runs_lease_delivery_policy::DefaultSchedulerRunsLeaseDeliveryPolicy> => "lease-alarm delivery policy",
-    );
-}
-
-/// Registers a titler's backoff: a retryable failure arms its retry alarm, and the alarm
-/// reached is delivered to the session, which records the retry due if the failure is still
-/// the one held.
+/// Registers a titler's backoff: a retryable failure arms its retry alarm, whose firing wakes
+/// the daemon's round.
 pub fn register_title_retry(registry: &mut Registry) {
     register_each!(
         registry,
         register_arms_title_retry_policy::<crate::default_arms_title_retry_policy::DefaultArmsTitleRetryPolicy> => "title-retry arming policy",
-        register_scheduler_sessions_title_delivery_policy::<crate::default_scheduler_sessions_title_delivery_policy::DefaultSchedulerSessionsTitleDeliveryPolicy> => "title-alarm delivery policy",
     );
 }
 

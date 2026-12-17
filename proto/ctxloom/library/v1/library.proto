@@ -57,9 +57,8 @@ syntax = "proto3";
 // RecordTreeListed 5, Evidence 4), `Evidence.in_git` (5), `.ignored` (6)
 // and `.root` (7), `LibraryState.home_repository_made` (11); the messages
 // `Motion`, `RecordHomeRepositoryMade`, `TreeInMotion`, `NotInGit` and
-// `LibraryIgnored` are gone, and their names are not to be taken again.
-// `HomeRepositoryMade` (an event) stays, never emitted, so a stream that
-// holds one still replays.
+// `LibraryIgnored` are gone, and their names are not to be taken again, nor
+// is `HomeRepositoryMade` (an event, never emitted).
 package ctxloom.library.v1;
 
 import "google/protobuf/timestamp.proto";
@@ -595,15 +594,6 @@ message BundleExported {
   string bundle = 2;
   string source = 3;
   string destination = 4;
-}
-
-// 10b (G3, gone with the git-free ruling, owner 2026-11-18): the home's
-// library was a repository ctxloom made. RESERVED: never emitted again,
-// and applied as nothing; kept so a stream a 10b daemon wrote replays.
-message HomeRepositoryMade {
-  option (io.angzarr.v1.event) = {component: "ctxloom.library.v1.Library"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.LibraryCheckout"};
-  string name = 1;
 }
 
 // A pending intent whose base an observation changed (Q6, U13).

@@ -105,7 +105,7 @@ impl<E: Edge + 'static> StoreHolderRecords<E> {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(site.to_string(), held);
-        if state.site.is_empty() || state.retired {
+        if state.site.is_empty() {
             return None;
         }
         // A spent bootstrap admits nothing: its digest is replaced by the

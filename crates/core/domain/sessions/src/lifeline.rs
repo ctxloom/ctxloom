@@ -1,6 +1,5 @@
 //! The session's run lifeline (plan 3.1): the incarnation it owes, whether one
-//! is open. There is no stop flag (owner 2026-11-15): `StopOrdered`, retired,
-//! folds to nothing.
+//! is open. There is no stop flag.
 //!
 //! What drives it (owner ruling 85): a mint owes the first incarnation, and
 //! the run application tells the session when that run ends, however it ends

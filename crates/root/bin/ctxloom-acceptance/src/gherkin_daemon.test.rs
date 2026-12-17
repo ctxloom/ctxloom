@@ -9523,7 +9523,7 @@ pub(super) fn end_seeded_run(w: &mut World, harp: &str) {
 }
 
 /// `ctxloom run --session harp` on the claude stand-in `stub` (its terminal socket recorded in
-/// `posted.jsonl`), and the MCP server her engine started watching it.
+/// `posted.jsonl`), and the MCP server her engine started.
 fn resume_on_a_terminal(w: &mut World, harp: String, stub: &str) {
     let dir = stub_claude(w, stub);
     files::put_program(dir.join("recorder"), &socket_recorder());
@@ -9545,7 +9545,6 @@ fn resume_on_a_terminal(w: &mut World, harp: String, stub: &str) {
     let me = session_name(w, &harp);
     let mut env = env_of(w);
     env.push(("CLAUDE_CODE_MESSAGING_SOCKET".to_string(), socket));
-    env.push((run_ports::RUN_CLIENT_VARIABLE.to_string(), "1".to_string()));
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     w.daemon_spec.engine = Some(crate::tests::mcp_serve::Mcp::for_session(
         &w.common.project,
@@ -9558,7 +9557,7 @@ fn resume_on_a_terminal(w: &mut World, harp: String, stub: &str) {
 }
 
 #[given(
-    regex = r#"^Alice's session "([^"]+)" is idle in her terminal, the ctxloom MCP server its engine started watching it$"#
+    regex = r#"^Alice's session "([^"]+)" is idle in her terminal, the ctxloom MCP server its engine started$"#
 )]
 fn idle_in_her_terminal(w: &mut World, harp: String) {
     if os::host().flavor() != os::Flavor::Unix {

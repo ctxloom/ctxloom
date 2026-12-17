@@ -49,7 +49,7 @@ async fn test_a_status_with_no_site_named_is_the_hosts_and_unattached() {
         .await
         .unwrap();
     assert_eq!(said.site, station::host_site());
-    assert!(!said.attached && !said.retired && said.attached_at.is_none());
+    assert!(!said.attached && said.attached_at.is_none());
 }
 
 /// Once a station is attached to the host's site, the status says it is held and when.
@@ -57,7 +57,7 @@ async fn test_a_status_with_no_site_named_is_the_hosts_and_unattached() {
 async fn test_a_status_says_a_site_a_station_attached_to_is_held() {
     let (desk, edge) = desk();
     let site = station::host_site();
-    LaunchStation::new(Arc::clone(&edge), edge.stations(), Arc::new(Fresh), Spawns)
+    LaunchStation::new(Arc::clone(&edge), Arc::new(Fresh), Spawns)
         .launch(&site)
         .await
         .map(|launched| assert_eq!(launched, Launched::Started { pid: 9 }))

@@ -2797,26 +2797,6 @@ fn only_the_four_child_verbs_are_child_verbs() {
     assert!(crate::is_child(&parsed(&["close", "x"])));
 }
 
-/// `show` says a wake that was sent and not answered, and one still outstanding, and says nothing when there is neither.
-#[test]
-fn show_in_text_says_a_wake_sent_and_not_answered() {
-    let shown = |wake: &str| {
-        let mut s = session("amber-quiet-heron", v1::session::State::Live);
-        s.wake = wake.to_string();
-        let reads = Reads {
-            sessions: vec![s],
-            ..Reads::default()
-        };
-        read_go(&reads, Format::Text, &["show", "amber-quiet-heron"]).out
-    };
-    let out = shown("not answered");
-    assert!(out.contains("wake:     sent, not answered"), "{out}");
-    let out = shown("outstanding");
-    assert!(out.contains("wake:     sent, awaiting its turn"), "{out}");
-    let out = shown("");
-    assert!(!out.contains("wake:"), "{out}");
-}
-
 /// A launch refused for the plan's fatal findings lists each of them, with its remedy as the fix, beside the summary.
 #[test]
 fn a_launch_refused_for_fatal_findings_lists_them() {

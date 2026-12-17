@@ -4,7 +4,7 @@ syntax = "proto3";
 // stable id minted at creation (plan 3.1, D5 Q1/Q4), in its project's
 // store. The harp is only its name. Go's session sidecar
 // (`~/.ctxloom/sessions/<harp>/session.yaml`) is folded here event by
-// event: the mint, the engine binding and its rotations, keep and adopt.
+// event: the mint, the engine binding and its rotations and keep.
 // A harp never changes (S42); `session title` sets the title (S55), and
 // the harp-changing RenameSession, RenamedTo, SessionLive, HarpTooLong and
 // LockEvidence are gone (hard migrate, owner 2026-11-12 slice 2). Lineage, the lifeline and grants
@@ -59,8 +59,8 @@ enum Origin {
 message Rotation {
   string native_id = 1;
   string transcript_path = 2;
-  // Absent: the page's `recorded_at` is the instant. Present (an adopted or
-  // imported rotation): the instant the binding really rotated.
+  // Absent: the page's `recorded_at` is the instant. Present: the instant
+  // the binding really rotated.
   optional google.protobuf.Timestamp rotated_at = 3;
 }
 
@@ -215,33 +215,6 @@ message RecordTitleFailed {
   string inputs = 5;
 }
 
-// Seed rotations the store never recorded (`session adopt --yes`). Each
-// whose native id is the current binding or already in the lineage is
-// skipped; the lineage stays ordered by rotation instant.
-message AdoptRotations {
-  option (io.angzarr.v1.command) = {
-    component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.SessionAdopted"]
-    refuses: "ctxloom.sessions.v1.NoSession"
-  };
-
-  repeated Rotation rotations = 1;
-}
-
-// Record when the session's last run ended: the Go importer's record of
-// Go's ended_at, and nothing else's. A run's own end is IncarnationEnded
-// (ruling 85), which sets the session's end at its page's instant; RecordEnd
-// remains for the importer only.
-message RecordEnd {
-  option (io.angzarr.v1.command) = {
-    component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.EndRecorded"]
-    refuses: "ctxloom.sessions.v1.NoSession"
-  };
-
-  google.protobuf.Timestamp at = 1;
-}
-
 // endregion commands
 
 // region events
@@ -351,59 +324,6 @@ message TitleFailed {
   uint32 attempt = 3;
   TitleFailureKind kind = 4;
   string inputs = 5;
-}
-
-// The scheduler's alarm for a titler's backoff was reached and the session,
-// re-checking it against its own failures, is owed its next attempt: a record
-// that wakes the daemon's round, folding nothing.
-message TitleRetryDue {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-
-  // The attempt it makes owed: the failures held plus one.
-  uint32 attempt = 1;
-}
-
-// The scheduler's alarm for a titler's backoff is reached, delivered to the
-// session it was armed for by the wiring crate's title-delivery policy. The
-// session re-checks it against its own failures: it records `TitleRetryDue`
-// only for the retry alarm armed for the failure it holds, at the instant it
-// was armed, so a stale or foreign alarm records nothing.
-message RecordTitleAlarmReached {
-  option (io.angzarr.v1.fact) = {
-    component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.TitleRetryDue"]
-  };
-
-  string alarm_id = 1; // As armed
-  google.protobuf.Timestamp at = 2; // The instant armed, not the clock's reading when it fired
-}
-
-message SessionAdopted {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-
-  // The rotations adopted, those new to the lineage only.
-  repeated Rotation rotations = 1;
-}
-
-message EndRecorded {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-
-  google.protobuf.Timestamp at = 1;
 }
 
 // endregion events
@@ -626,23 +546,6 @@ message IncarnationEnded {
   // for one the daemon made for a quiet session), so the owner's notice can
   // name it. Absent for an open session and in an event written without it.
   optional string close_cause = 8;
-}
-
-// RETIRED (owner 2026-11-15: the stop latch is removed): never emitted;
-// folded to nothing, kept only so the streams that hold one still read
-// (angzarr refuses an unknown stored type). Its command, StopSession, is
-// gone: stopping a running session is its run's `runs.RequestStop` (it ends
-// that run, so its incarnation, and nothing more), and a close says "no
-// more work".
-message StopOrdered {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-
-  string reason = 1;
 }
 
 // endregion lifeline

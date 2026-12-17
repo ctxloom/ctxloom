@@ -556,13 +556,3 @@ fn test_an_interactive_session_does_not_resume() {
         "ctxloom"
     )));
 }
-
-/// A terminal session binds no wake afterwards from what its MCP server exports: the terminal's
-/// feed is the launch's own (`prepare`), which its run client posts through.
-#[test]
-fn test_a_terminal_session_has_no_wake() {
-    use run_ports::TerminalWake as _;
-    let exported = |_: &str| Some("/tmp/anything.sock".to_string());
-    let wake = crate::TerminalWake::new(std::sync::Arc::new(file_system::Rooted::temp().unwrap()));
-    assert!(wake.bind(&exported).is_none());
-}

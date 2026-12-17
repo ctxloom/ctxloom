@@ -6,7 +6,7 @@
 //! - one `#[handles_cmd]` per command, the folded state saying
 //!   whether the stream has history and `ctx.recorded_at()` the instant its
 //!   events are recorded at: no clock;
-//! - a bind, a keep, a rename, an adopt return `Option`: a change that
+//! - a bind, a keep, a rename return `Option`: a change that
 //!   changes nothing records nothing;
 //! - every refusal is message-only, a [`SessionRejection`] as a
 //!   `Failed::Rejected`;
@@ -164,36 +164,6 @@ impl SessionAggregate {
         let _ = ctx;
         record(title_failed(&self.session, &fact))
     }
-    /// Adopt rotations the lineage lacks; `None` when it lacks none.
-    fn decide_adopt_rotations(
-        &self,
-        cmd: AdoptRotations,
-        ctx: &Context,
-    ) -> Result<Option<SessionAdopted>, Failed<NoSession>> {
-        let _ = ctx;
-        adopted(&self.session, &cmd).map_err(|rejection| {
-            refuse!(
-                SessionRejection,
-                rejection,
-                [NoSession => NoSession]
-            )
-        })
-    }
-    /// Record when the last run ended.
-    fn decide_record_end(
-        &self,
-        cmd: RecordEnd,
-        ctx: &Context,
-    ) -> Result<EndRecorded, Failed<NoSession>> {
-        let _ = ctx;
-        end_recorded(&self.session, &cmd).map_err(|rejection| {
-            refuse!(
-                SessionRejection,
-                rejection,
-                [NoSession => NoSession]
-            )
-        })
-    }
     /// Close the session: terminal (K1); nothing on one already closed.
     fn decide_close_session(
         &self,
@@ -239,36 +209,6 @@ impl SessionAggregate {
                     )
                 }),
             None => emit,
-        })
-    }
-    /// Issue the terminal wake (one outstanding at a time).
-    fn decide_issue_wake(
-        &self,
-        cmd: IssueWake,
-        ctx: &Context,
-    ) -> Result<WakeIssued, Failed<IssueWakeRefuses>> {
-        let _ = ctx;
-        wake::wake_issued(&self.session, &cmd).map_err(|rejection| {
-            refuse!(
-                SessionRejection,
-                rejection,
-                [NoSession => NoSession, SessionClosed{harp} => SessionIsClosed, WakeOutstanding{nonce} => WakeOutstanding]
-            )
-        })
-    }
-    /// Disarm the outstanding wake; nothing for any other.
-    fn decide_disarm_wake(
-        &self,
-        cmd: DisarmWake,
-        ctx: &Context,
-    ) -> Result<Option<WakeDisarmed>, Failed<NoSession>> {
-        let _ = ctx;
-        wake::wake_disarmed(&self.session, &cmd).map_err(|rejection| {
-            refuse!(
-                SessionRejection,
-                rejection,
-                [NoSession => NoSession]
-            )
         })
     }
     /// Remove the session (O2): judged on its evidence, then intended under
@@ -344,25 +284,6 @@ impl SessionAggregate {
                 SessionRejection,
                 rejection,
                 [NoSession => NoSession, OwnerClosed{harp} => OwnerIsClosed, NoOpenIncarnation{harp} => NoOpenIncarnation, DelegationLimit{limit, open} => DelegationLimit, UntrustedTarget{root} => UntrustedTarget, NotOwner{requester} => NotOwner, ChildTargetMissing{field} => ChildTargetMissing, IsolationAxisInvalid{axis, value} => IsolationAxisInvalid, LessContainedChild{owner, child} => LessContainedChild, ChildOutputUnplaced{harp} => ChildOutputUnplaced]
-            )
-        })
-    }
-    /// Admit an internal child of this session: no open run, no count.
-    fn decide_admit_internal_child(
-        &self,
-        cmd: AdmitInternalChild,
-        ctx: &Context,
-    ) -> Result<ChildAdmitted, Failed<AdmitInternalChildRefuses>> {
-        let me = ctx
-            .root()
-            .and_then(|root| uuid::Uuid::from_slice(&root.value).ok())
-            .map(|id| id.hyphenated().to_string())
-            .unwrap_or_default();
-        daemon::internal_admitted(&self.session, &me, &cmd).map_err(|rejection| {
-            refuse!(
-                SessionRejection,
-                rejection,
-                [NoSession => NoSession, OwnerClosed{harp} => OwnerIsClosed, NotOwner{requester} => NotOwner, ChildTargetMissing{field} => ChildTargetMissing]
             )
         })
     }
@@ -554,24 +475,6 @@ impl SessionAggregate {
             files: fact.files,
         }))
     }
-    /// A watch of the session was opened.
-    fn decide_record_watch_opened(
-        &self,
-        fact: RecordWatchOpened,
-        ctx: &Context,
-    ) -> Result<Option<WatchOpened>, Bug> {
-        let _ = ctx;
-        record(wake::watch_opened(&self.session, &fact))
-    }
-    /// A watch of the session ended.
-    fn decide_record_watch_closed(
-        &self,
-        fact: RecordWatchClosed,
-        ctx: &Context,
-    ) -> Result<Option<WatchClosed>, Bug> {
-        let _ = ctx;
-        record(wake::watch_closed(&self.session, &fact))
-    }
     /// A run refused the turn a pending message was queued as.
     fn decide_record_turn_refused(
         &self,
@@ -688,9 +591,7 @@ impl SessionAggregate {
     }
     /// RecordChildAdmission: a FACT (the owner's decision already happened),
     /// recorded on the child's own stream before its mint, once (the first
-    /// is the owner's); never refused. An INTERNAL child takes no name claim,
-    /// so its mint, from the launch recorded before, follows in the same
-    /// decision.
+    /// is the owner's); never refused.
     fn decide_record_child_admission(
         &self,
         fact: RecordChildAdmission,
@@ -700,29 +601,12 @@ impl SessionAggregate {
         if self.session.admission.is_some() {
             return Ok(RecordChildAdmissionEmits::none());
         }
-        let recorded = ChildAdmissionRecorded {
+        Ok(RecordChildAdmissionEmits::from(ChildAdmissionRecorded {
             project_id: fact.project_id,
             project_dir: fact.project_dir,
             output_dir: fact.output_dir,
             depth: fact.depth,
-            internal: fact.internal,
-        };
-        let mint = self
-            .session
-            .launch
-            .as_ref()
-            .filter(|_| recorded.internal && self.session.harp.is_empty())
-            .map(|launch| daemon::mint_of(launch, &recorded))
-            .and_then(|mint| {
-                session_minted(&self.session, false, &mint)
-                    .ok()
-                    .map(|m| (m, mint))
-            });
-        let mut events = RecordChildAdmissionEmits::from(recorded);
-        if let Some((minted, mint)) = mint {
-            events = events.and(minted).and(lifeline::first_owed(&mint.runtime));
-        }
-        Ok(events)
+        }))
     }
 }
 
@@ -798,27 +682,6 @@ impl crate::domain::Session for SessionAggregate {
         fold(&mut state.session, event.clone().into(), page);
     }
 
-    fn apply_title_retry_due(state: &mut Self, event: &TitleRetryDue, page: &PageContext<'_>) {
-        fold(&mut state.session, event.clone().into(), page);
-    }
-
-    fn adopt_rotations(
-        &self,
-        cmd: &AdoptRotations,
-        ctx: &Context,
-    ) -> Result<AdoptRotationsEmits<Self>, Failed<NoSession>> {
-        self.decide_adopt_rotations(cmd.clone(), ctx)
-            .map(|event| event.map_or_else(AdoptRotationsEmits::none, Into::into))
-    }
-
-    fn record_end(
-        &self,
-        cmd: &RecordEnd,
-        ctx: &Context,
-    ) -> Result<RecordEndEmits<Self>, Failed<NoSession>> {
-        self.decide_record_end(cmd.clone(), ctx).map(Into::into)
-    }
-
     fn close_session(
         &self,
         cmd: &CloseSession,
@@ -834,23 +697,6 @@ impl crate::domain::Session for SessionAggregate {
         ctx: &Context,
     ) -> Result<SendMessageEmits<Self>, Failed<SendMessageRefuses>> {
         self.decide_send_message(cmd.clone(), ctx)
-    }
-
-    fn issue_wake(
-        &self,
-        cmd: &IssueWake,
-        ctx: &Context,
-    ) -> Result<IssueWakeEmits<Self>, Failed<IssueWakeRefuses>> {
-        self.decide_issue_wake(cmd.clone(), ctx).map(Into::into)
-    }
-
-    fn disarm_wake(
-        &self,
-        cmd: &DisarmWake,
-        ctx: &Context,
-    ) -> Result<DisarmWakeEmits<Self>, Failed<NoSession>> {
-        self.decide_disarm_wake(cmd.clone(), ctx)
-            .map(|event| event.map_or_else(DisarmWakeEmits::none, Into::into))
     }
 
     fn remove_session(
@@ -896,15 +742,6 @@ impl crate::domain::Session for SessionAggregate {
         ctx: &Context,
     ) -> Result<LaunchChildEmits<Self>, Failed<LaunchChildRefuses>> {
         self.decide_launch_child(cmd.clone(), ctx).map(Into::into)
-    }
-
-    fn admit_internal_child(
-        &self,
-        cmd: &AdmitInternalChild,
-        ctx: &Context,
-    ) -> Result<AdmitInternalChildEmits<Self>, Failed<AdmitInternalChildRefuses>> {
-        self.decide_admit_internal_child(cmd.clone(), ctx)
-            .map(Into::into)
     }
 
     fn mint_child(
@@ -1027,24 +864,6 @@ impl crate::domain::Session for SessionAggregate {
             .map(|event| event.map_or_else(RecordContextRedeliveredEmits::none, Into::into))
     }
 
-    fn record_watch_opened(
-        &self,
-        fact: &RecordWatchOpened,
-        ctx: &Context,
-    ) -> Result<RecordWatchOpenedEmits, Bug> {
-        self.decide_record_watch_opened(fact.clone(), ctx)
-            .map(|event| event.map_or_else(RecordWatchOpenedEmits::none, Into::into))
-    }
-
-    fn record_watch_closed(
-        &self,
-        fact: &RecordWatchClosed,
-        ctx: &Context,
-    ) -> Result<RecordWatchClosedEmits, Bug> {
-        self.decide_record_watch_closed(fact.clone(), ctx)
-            .map(|event| event.map_or_else(RecordWatchClosedEmits::none, Into::into))
-    }
-
     fn record_turn_refused(
         &self,
         fact: &RecordTurnRefused,
@@ -1066,23 +885,6 @@ impl crate::domain::Session for SessionAggregate {
         self.decide_record_run_turn_ended(fact.clone(), ctx)
     }
 
-    /// The scheduler's alarm of this session is reached: re-checked against the
-    /// session's own failures, it records [`TitleRetryDue`] only for the titler-retry
-    /// alarm of the attempt now owed, at the instant it was armed, while that failure
-    /// is retryable and the session is live. Anything else records nothing.
-    fn record_title_alarm_reached(
-        &self,
-        fact: &RecordTitleAlarmReached,
-        ctx: &Context,
-    ) -> Result<RecordTitleAlarmReachedEmits, Bug> {
-        let root = ctx
-            .root()
-            .map(|root| root.value.to_vec())
-            .unwrap_or_default();
-        Ok(crate::title_retry_due(&self.session, &root, fact)
-            .map_or_else(RecordTitleAlarmReachedEmits::none, Into::into))
-    }
-
     fn record_clear_refused(
         &self,
         fact: &RecordClearRefused,
@@ -1101,14 +903,6 @@ impl crate::domain::Session for SessionAggregate {
     }
 
     fn apply_pending_handed(state: &mut Self, event: &PendingHanded, page: &PageContext<'_>) {
-        fold(&mut state.session, event.clone().into(), page);
-    }
-
-    fn apply_watch_opened(state: &mut Self, event: &WatchOpened, page: &PageContext<'_>) {
-        fold(&mut state.session, event.clone().into(), page);
-    }
-
-    fn apply_watch_closed(state: &mut Self, event: &WatchClosed, page: &PageContext<'_>) {
         fold(&mut state.session, event.clone().into(), page);
     }
 
@@ -1137,13 +931,6 @@ impl crate::domain::Session for SessionAggregate {
         fold(&mut state.session, event.clone().into(), page);
     }
 
-    // Equivalent: the capture events carry no aggregate state; projectors fold them
-    // (`crate::apply` has no arm that changes the state for them).
-    #[cfg_attr(test, mutants::skip)]
-    fn apply_session_ended(state: &mut Self, event: &SessionEnded, page: &PageContext<'_>) {
-        fold(&mut state.session, event.clone().into(), page);
-    }
-
     fn apply_session_minted(state: &mut Self, event: &SessionMinted, page: &PageContext<'_>) {
         fold(&mut state.session, event.clone().into(), page);
     }
@@ -1164,14 +951,6 @@ impl crate::domain::Session for SessionAggregate {
         fold(&mut state.session, event.clone().into(), page);
     }
 
-    fn apply_session_adopted(state: &mut Self, event: &SessionAdopted, page: &PageContext<'_>) {
-        fold(&mut state.session, event.clone().into(), page);
-    }
-
-    fn apply_end_recorded(state: &mut Self, event: &EndRecorded, page: &PageContext<'_>) {
-        fold(&mut state.session, event.clone().into(), page);
-    }
-
     fn apply_incarnation_owed(state: &mut Self, event: &IncarnationOwed, page: &PageContext<'_>) {
         fold(&mut state.session, event.clone().into(), page);
     }
@@ -1185,13 +964,6 @@ impl crate::domain::Session for SessionAggregate {
     }
 
     fn apply_incarnation_ended(state: &mut Self, event: &IncarnationEnded, page: &PageContext<'_>) {
-        fold(&mut state.session, event.clone().into(), page);
-    }
-
-    // Equivalent: retired (owner 2026-11-15), it folds to nothing
-    // (`crate::apply`'s arm for it changes nothing).
-    #[cfg_attr(test, mutants::skip)]
-    fn apply_stop_ordered(state: &mut Self, event: &StopOrdered, page: &PageContext<'_>) {
         fold(&mut state.session, event.clone().into(), page);
     }
 
@@ -1232,26 +1004,6 @@ impl crate::domain::Session for SessionAggregate {
     }
 
     fn apply_clear_handed(state: &mut Self, event: &ClearHanded, page: &PageContext<'_>) {
-        fold(&mut state.session, event.clone().into(), page);
-    }
-
-    fn apply_wake_issued(state: &mut Self, event: &WakeIssued, page: &PageContext<'_>) {
-        fold(&mut state.session, event.clone().into(), page);
-    }
-
-    fn apply_wake_disarmed(state: &mut Self, event: &WakeDisarmed, page: &PageContext<'_>) {
-        fold(&mut state.session, event.clone().into(), page);
-    }
-
-    fn apply_wake_redeemed(state: &mut Self, event: &WakeRedeemed, page: &PageContext<'_>) {
-        fold(&mut state.session, event.clone().into(), page);
-    }
-
-    fn apply_messages_delivered(
-        state: &mut Self,
-        event: &MessagesDelivered,
-        page: &PageContext<'_>,
-    ) {
         fold(&mut state.session, event.clone().into(), page);
     }
 

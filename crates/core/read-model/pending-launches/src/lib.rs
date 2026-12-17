@@ -4,8 +4,8 @@
 //!
 //! A run is owed a runner from its `RunEnqueued` until the launcher says it
 //! made the runner (`RunnerStartedRecorded`) or its end (`RunEnded`, whatever
-//! the cause). The runner's own signs of life (`RunnerAttachedRecorded`,
-//! `TurnStartedRecorded`) are not the launch: a runner spawned and silent has
+//! the cause). The runner's own sign of life (`TurnStartedRecorded`) is not
+//! the launch: a runner spawned and silent has
 //! been started, and one never started has not, whatever else is recorded.
 //!
 //! A run is STARTED from its `RunnerStartedRecorded` until its `RunEnded`

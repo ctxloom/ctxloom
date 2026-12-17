@@ -7,11 +7,9 @@ use angzarr_embedded::Timestamp;
 
 use super::{lease_expires, LEASE_EXPIRED};
 use crate::aggregate::tests::Run;
-use crate::state::apply;
 use crate::{
-    EndCause, LeaseGraced, LeaseReleased, LeaseRenewed, LeaseTaken, RecordLeaseLapsed,
-    RecordLeaseReleased, RecordLeaseTaken, RecordRunExited, RecordRunnerStarted, RunEnded,
-    RunEvent, RunState,
+    EndCause, LeaseTaken, RecordLeaseLapsed, RecordLeaseTaken, RecordRunExited,
+    RecordRunnerStarted, RunEnded, RunEvent,
 };
 
 const HOLDER: &str = "frontend:4242";
@@ -153,24 +151,6 @@ fn a_take_by_another_holder_replaces_the_lease_and_the_old_holders_lapse_records
     assert_eq!((lease.holder.as_str(), lease.ttl_seconds), (HOLDER, 60));
 }
 
-/// A release by the holder ends the lease, and a lapse recorded afterwards ends
-/// nothing.
-#[test]
-fn a_release_by_the_holder_ends_the_lease_and_a_later_lapse_ends_nothing() {
-    let mut run = held(1);
-    let released = run.fact(
-        RecordLeaseReleased {
-            holder: HOLDER.to_string(),
-        },
-        "lease:r:frontend:4242:release",
-    );
-    assert_eq!(released, [RunEvent::LeaseReleased(LeaseReleased {})]);
-    assert_eq!(run.state().lease, None);
-    assert!(run
-        .fact(lapsed(), "lease:r:frontend:4242:lapsed")
-        .is_empty());
-}
-
 /// A lapsed lease on a started run ends it for runner loss exactly once.
 #[test]
 fn a_lapsed_lease_ends_a_started_run_for_runner_loss_once() {
@@ -237,10 +217,9 @@ fn a_lapse_of_a_lease_the_daemon_holds_ends_nothing() {
     assert_eq!(run.fact(lapse, "lapse:r:1"), Vec::<RunEvent>::new());
 }
 
-/// A lapse naming a holder other than the current one, a released lease or no lease
-/// ends nothing.
+/// A lapse naming a holder other than the current one, or no lease, ends nothing.
 #[test]
-fn a_lapse_of_another_holder_or_a_released_lease_ends_nothing() {
+fn a_lapse_of_another_holder_or_no_lease_ends_nothing() {
     let mut run = held(1);
     run.fact(started(), "started:r");
     let foreign = RecordLeaseLapsed {
@@ -248,13 +227,6 @@ fn a_lapse_of_another_holder_or_a_released_lease_ends_nothing() {
         daemon_started: None,
     };
     assert!(run.fact(foreign, "lapse:r:other").is_empty());
-    run.fact(
-        RecordLeaseReleased {
-            holder: HOLDER.to_string(),
-        },
-        "lease:r:frontend:4242:release",
-    );
-    assert!(run.fact(lapsed(), "lapse:r:released").is_empty());
     assert!(Run::enqueued().fact(lapsed(), "lapse:r:bare").is_empty());
 }
 
@@ -331,70 +303,6 @@ fn a_holder_is_told_once_per_text_and_not_after_the_runs_end() {
 }
 
 // ------------------------------------------------------------ old stores
-
-fn leased_state() -> RunState {
-    let mut state = RunState::default();
-    let at = Some(Timestamp {
-        seconds: 100,
-        nanos: 0,
-    });
-    apply(
-        &mut state,
-        &RunEvent::LeaseTaken(LeaseTaken {
-            holder: HOLDER.to_string(),
-            ttl_seconds: 30,
-        }),
-        1,
-        at,
-    );
-    state
-}
-
-/// Renewal and grace events written by older stores still fold and leave the lease
-/// untouched.
-#[test]
-fn an_old_stores_renewals_and_graces_fold_as_no_ops() {
-    let before = leased_state();
-    let mut after = before.clone();
-    let later = Some(Timestamp {
-        seconds: 5000,
-        nanos: 0,
-    });
-    apply(
-        &mut after,
-        &RunEvent::LeaseRenewed(LeaseRenewed { ttl_seconds: 30 }),
-        2,
-        later,
-    );
-    apply(
-        &mut after,
-        &RunEvent::LeaseGraced(LeaseGraced { ttl_seconds: 30 }),
-        3,
-        later,
-    );
-    assert_eq!(after.lease, before.lease);
-    assert!(after.lease.is_some(), "the lease is still held");
-}
-
-/// An old store's lease alarm, reaching the run, records nothing and does not end it.
-#[test]
-fn an_alarm_an_old_store_armed_reaches_a_run_and_ends_nothing() {
-    let mut run = held(1);
-    run.fact(started(), "started:r");
-    let due = crate::RecordLeaseAlarmReached {
-        alarm_id: format!(
-            "{}{}",
-            crate::LEASE_ALARM_PREFIX,
-            uuid::Uuid::from_slice(&crate::run_root(&run.state().session, 1).value).unwrap()
-        ),
-        at: Timestamp {
-            seconds: 1,
-            nanos: 0,
-        },
-    };
-    assert!(run.fact(due, "alarm:r:old").is_empty());
-    assert_eq!(run.state().ended, None);
-}
 
 // ----------------------------------------------------------- lease fencing
 //

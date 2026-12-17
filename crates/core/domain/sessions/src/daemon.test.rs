@@ -5,12 +5,11 @@
 
 use crate::aggregate::tests::{mint, Session, HARP};
 use crate::{
-    AdmitInternalChild, AgentLaunch, AgentLaunched, Child, ChildAdmitted, ChildEnded,
-    ChildForgotten, ChildLaunchFailed, ClearChild, ClearRequested, CloseSession, Delivery,
-    EndChild, ForgetChild, IncarnationOwed, LaunchChild, MessageSent, MintChild, MintSession,
-    RecordAgentLaunch, RecordChildAdmission, RecordChildLaunchFailed, RecordIncarnationEnded,
-    RecordTurnRefused, SendMessage, SessionClosed, SessionEvent, SessionRef, SetKept, TargetTrust,
-    TurnRefused,
+    AgentLaunch, AgentLaunched, Child, ChildAdmitted, ChildEnded, ChildForgotten,
+    ChildLaunchFailed, ClearChild, ClearRequested, CloseSession, Delivery, EndChild, ForgetChild,
+    IncarnationOwed, LaunchChild, MessageSent, MintChild, MintSession, RecordAgentLaunch,
+    RecordChildAdmission, RecordChildLaunchFailed, RecordIncarnationEnded, RecordTurnRefused,
+    SendMessage, SessionClosed, SessionEvent, SessionRef, SetKept, TargetTrust, TurnRefused,
 };
 use crate::{Face, SenderTurn};
 use crate::{IdleEvidence, CAUSE_IDLE};
@@ -475,7 +474,7 @@ fn a_message_records_the_incarnation_open_when_it_was_decided() {
 /// A primary records `TERMINAL`; a session with an owner records `DRIVEN`.
 #[test]
 fn a_message_records_the_face_of_its_addressee() {
-    let mut primary = watched();
+    let mut primary = Session::minted_on("claude-code");
     let events = primary.run(send("m1", Delivery::Wake, None)).unwrap();
     assert!(
         matches!(&events[0], SessionEvent::MessageSent(m) if m.face == Face::Terminal),
@@ -538,22 +537,6 @@ fn a_message_to_a_stream_holding_no_session_is_refused() {
     let mut session = Session::new();
     let (code, _) = session.run(send("m1", Delivery::Wake, None)).unwrap_err();
     assert_eq!(code, "sessions-no-session");
-}
-
-/// A primary with a watch of it open: it takes a wake.
-fn watched() -> Session {
-    watched_on("claude-code")
-}
-
-fn watched_on(engine: &str) -> Session {
-    let mut session = Session::minted_on(engine);
-    session.fact(
-        crate::RecordWatchOpened {
-            watcher: "mcp:1".to_string(),
-        },
-        "watch:s:mcp:1:open",
-    );
-    session
 }
 
 /// A delivery the session's engine cannot honour exactly is recorded as the nearest less urgent
@@ -703,24 +686,19 @@ fn the_deliveries_a_session_takes() {
         "opencode, like claude-code"
     );
     primary.engine = String::new();
-    assert!(takes(&primary).is_empty(), "no engine, unwatched");
-    primary.watchers.push("mcp:1".to_string());
-    assert_eq!(takes(&primary), [Delivery::Wake], "watched");
+    assert!(takes(&primary).is_empty(), "no engine");
 }
 
-/// The daemon's own notice (`SendMessage.record_unwakeable`) reaches a primary
-/// whether or not a watch of it is open (recorded, read at its next prompt),
-/// and a child only as its engine takes a wake.
+/// The daemon's own notice (`SendMessage.record_unwakeable`) reaches every
+/// primary, and a child only as its engine takes a wake.
 #[test]
 fn a_daemons_notice_is_told_to_every_primary_and_to_a_child_that_takes_a_wake() {
     use crate::{told_by_the_daemon, SessionState};
-    let mut primary = SessionState {
+    let primary = SessionState {
         engine: "claude-code".to_string(),
         ..SessionState::default()
     };
-    assert_eq!(told_by_the_daemon(&primary), [Delivery::Wake], "unwatched");
-    primary.watchers.push("mcp:1".to_string());
-    assert_eq!(told_by_the_daemon(&primary), [Delivery::Wake], "watched");
+    assert_eq!(told_by_the_daemon(&primary), [Delivery::Wake]);
     let mut child = SessionState {
         engine: "claude-code".to_string(),
         owner: Some(at(OWNER)),
@@ -731,27 +709,19 @@ fn a_daemons_notice_is_told_to_every_primary_and_to_a_child_that_takes_a_wake() 
     assert!(told_by_the_daemon(&child).is_empty(), "no child adapter");
 }
 
-/// A primary the mint named no engine takes a wake only while a watch of it
-/// is open, and then nothing but a wake.
+/// A primary the mint named no engine takes nothing: every delivery is
+/// refused as not wakeable.
 #[test]
-fn a_primary_takes_a_wake_only_while_a_watch_of_it_is_open() {
-    let mut unwatched = Session::minted_on("");
+fn a_primary_with_no_engine_takes_no_delivery() {
+    let mut unwakeable = Session::minted_on("");
     for delivery in every_delivery() {
-        let (code, args) = unwatched.run(send("m1", delivery, None)).unwrap_err();
+        let (code, args) = unwakeable.run(send("m1", delivery, None)).unwrap_err();
         assert_eq!(code, "sessions-not-wakeable", "{delivery:?}");
         assert_eq!(args["harp"], HARP);
     }
-    let mut watched = watched_on("");
-    watched.run(send("m1", Delivery::Wake, None)).unwrap();
-    let events = watched.run(send("m2", Delivery::Steer, None)).unwrap();
-    assert!(
-        matches!(&events[0], SessionEvent::MessageSent(m)
-            if m.delivery == Delivery::Wake && m.requested == Some(Delivery::Steer)),
-        "a steer to a primary is a wake: {events:?}"
-    );
 }
 
-/// A primary takes a wake with no watch open, whatever its engine (claude-code
+/// A primary takes a wake whatever its engine (claude-code
 /// or opencode): its run's feed holds the turn until a client attaches, so
 /// acceptance does not wait on one. It takes nothing but a wake: the rest are lowered to it.
 #[test]
@@ -774,20 +744,10 @@ fn a_primary_takes_a_wake_with_no_watch_open() {
     }
 }
 
-/// A primary the mint named no engine, with no watch open, is not wakeable.
+/// A daemon's notice (`record_unwakeable`) to a primary that names no engine
+/// is recorded as pending with no run owed.
 #[test]
-fn a_primary_with_no_engine_and_no_watch_is_not_wakeable() {
-    let mut unwatched = Session::minted_on("");
-    let (code, args) = unwatched.run(send("m1", Delivery::Wake, None)).unwrap_err();
-    assert_eq!(code, "sessions-not-wakeable");
-    assert_eq!(args["harp"], HARP);
-}
-
-/// A daemon's notice (`record_unwakeable`) to a primary no watch of which is
-/// open is recorded as pending with no wake and no run owed: the primary's
-/// prompt hook delivers it at its next turn.
-#[test]
-fn a_daemon_notice_to_an_unwatched_primary_is_recorded_without_a_wake() {
+fn a_daemon_notice_to_an_engineless_primary_is_recorded_without_a_run() {
     let mut unwatched = Session::minted_on("");
     let notice = SendMessage {
         record_unwakeable: true,
@@ -864,19 +824,6 @@ fn every_delivery_to_an_idle_session_owes_an_incarnation() {
             "{delivery:?} owes its next incarnation"
         );
     }
-
-    // Owner 2026-11-15: no stop latch. A stream holding a stop order (a
-    // retired event, recorded before) is woken like any idle session.
-    let mut stopped = child();
-    stopped.given([SessionEvent::StopOrdered(crate::StopOrdered {
-        reason: "u".to_string(),
-    })]);
-    stopped.fact(ended(1), "end:s:1");
-    assert_eq!(
-        stopped.run(send("m1", Delivery::Wake, None)).unwrap().len(),
-        3,
-        "the wake owes its next incarnation"
-    );
 }
 
 /// D28: the command id is derived from the message id, so a redelivery of the
@@ -914,19 +861,14 @@ fn test_message_id_sent_twice_under_new_command_ids_is_one_message() {
             .is_empty(),
         "a repeat while pending"
     );
-    session.given([SessionEvent::MessagesDelivered(crate::MessagesDelivered {
-        message_ids: vec!["m1".to_string()],
-    })]);
-    assert!(session.state().unhanded.is_empty());
     assert!(
         session
             .run(send("m1", Delivery::Steer, Some(OWNER)))
             .unwrap()
             .is_empty(),
-        "a repeat after delivery, even by another delivery"
+        "a repeat, even by another delivery"
     );
     assert_eq!(session.state().sent_messages, ["m1"]);
-    assert!(session.state().unhanded.is_empty());
 }
 
 /// A repeated message id owes no second incarnation either: the first send to
@@ -1065,7 +1007,6 @@ fn a_launch_records_the_child_on_the_owner() {
             harp: "brisk-wren".to_string(),
             output_dir: "/out".to_string(),
             owner: Some(at(ME)),
-            internal: false,
         })]
     );
     assert_eq!(
@@ -1073,7 +1014,6 @@ fn a_launch_records_the_child_on_the_owner() {
         vec![Child {
             session: Some(at(CHILD)),
             root: format!("/work/proj/wt-{CHILD}"),
-            internal: false,
         }]
     );
 }
@@ -1330,7 +1270,7 @@ fn an_agent_launch_records_the_requested_agent_the_program_the_places_and_the_se
 // ------------------------------------------------- the launch on its own stream
 
 /// R9: a session no owner launched but whose own launch is recorded is driven:
-/// it is given what its engine takes, not the nothing of an unwatched primary.
+/// it is given what its engine takes, not the nothing of an engine-less primary.
 #[test]
 fn an_ownerless_driven_session_takes_its_engines_deliveries() {
     let mut session = Session::minted_on("opencode");
@@ -1393,17 +1333,6 @@ fn the_agent_launch_book_is_the_session_streams_keyed_fact() {
 
 // ------------------------------------------------- the children's contract
 
-fn admit_internal(child: &str, requester: Option<&str>) -> AdmitInternalChild {
-    AdmitInternalChild {
-        child_project_id: "calm-otter".to_string(),
-        child_session: child.to_string(),
-        child_root: "/work/proj".to_string(),
-        harp: "titler-of-amber".to_string(),
-        output_dir: "/out".to_string(),
-        requester: requester.map(at),
-    }
-}
-
 /// A child's stream before its mint: its launch recorded, nothing else.
 fn launched_child() -> Session {
     let mut session = Session::new();
@@ -1434,7 +1363,6 @@ fn admission() -> RecordChildAdmission {
         project_dir: "/work/proj".to_string(),
         output_dir: "/out".to_string(),
         depth: 1,
-        internal: false,
     }
 }
 
@@ -1483,7 +1411,6 @@ fn an_admitted_child_carries_its_name_outputs_and_owner() {
     assert_eq!(admitted.harp, "brisk-wren");
     assert_eq!(admitted.output_dir, "/out");
     assert_eq!(admitted.owner, Some(at(ME)));
-    assert!(!admitted.internal);
 }
 
 /// MintChild mints the child from its own pre-mint launch, owing its first
@@ -1521,71 +1448,6 @@ fn minting_a_child_twice_is_refused() {
     child.run(mint_child()).unwrap();
     let said = child.run(mint_child()).unwrap_err();
     assert_eq!(said.0, "sessions-session-exists");
-}
-
-/// An internal child is admitted with no open run and no count: it holds on
-/// an owner whose run ended, and a full delegation limit does not turn it away.
-#[test]
-fn an_internal_child_is_admitted_without_an_open_run() {
-    let mut owner = Session::minted();
-    owner.fact(ended(1), "end-1");
-    let events = owner.run(admit_internal(CHILD, Some(ME))).unwrap();
-    let [SessionEvent::ChildAdmitted(admitted)] = events.as_slice() else {
-        panic!("expected one admission, got {events:?}");
-    };
-    assert!(admitted.internal);
-    assert_eq!(admitted.harp, "titler-of-amber");
-    assert_eq!(admitted.owner, Some(at(ME)));
-}
-
-/// An internal child is held by its parent but counts toward no delegation
-/// limit: with a limit of one filled by an ordinary child, an internal one is
-/// still admitted, and a limit of one still has room after an internal one.
-#[test]
-fn an_internal_child_counts_toward_no_delegation_limit() {
-    let mut owner = Session::minted();
-    owner.run(admit_internal(STRANGER, Some(ME))).unwrap();
-    let mut one = launch(CHILD, Some(ME));
-    one.delegation_limit = 1;
-    owner.run(one).unwrap();
-    let mut another = launch(OWNER, Some(ME));
-    another.delegation_limit = 1;
-    assert_eq!(
-        owner.run(another).unwrap_err().0,
-        "sessions-delegation-limit"
-    );
-    owner.run(admit_internal(OWNER, Some(ME))).unwrap();
-}
-
-/// An internal child is refused on a closed owner, and from another session.
-#[test]
-fn an_internal_child_is_refused_on_a_closed_owner_and_from_a_stranger() {
-    let mut owner = Session::minted();
-    assert_eq!(
-        owner
-            .run(admit_internal(CHILD, Some(STRANGER)))
-            .unwrap_err()
-            .0,
-        "sessions-not-owner"
-    );
-    owner.run(close(None)).unwrap();
-    assert_eq!(
-        owner.run(admit_internal(CHILD, Some(ME))).unwrap_err().0,
-        "sessions-owner-closed"
-    );
-}
-
-/// An internal child's admission must name its derived name: an empty one
-/// names no target.
-#[test]
-fn an_internal_child_with_no_name_is_refused() {
-    let mut owner = Session::minted();
-    let mut admit = admit_internal(CHILD, Some(ME));
-    admit.harp.clear();
-    assert_eq!(
-        owner.run(admit).unwrap_err().0,
-        "sessions-child-target-missing"
-    );
 }
 
 /// A launch that ended before it was refused or failed is told to its
@@ -1636,33 +1498,6 @@ fn minting_a_child_with_no_recorded_admission_records_nothing() {
     assert!(child.run(mint_child()).unwrap().is_empty());
 }
 
-/// An INTERNAL child's admission mints it in the same decision, from the
-/// launch recorded before: no claim, no `MintChild` needed.
-#[test]
-fn an_internal_childs_admission_mints_it_at_once() {
-    let mut child = launched_child();
-    let events = child.fact(
-        RecordChildAdmission {
-            internal: true,
-            ..admission()
-        },
-        "admission:child",
-    );
-    let names: Vec<&str> = events
-        .iter()
-        .map(|event| match event {
-            SessionEvent::ChildAdmissionRecorded(_) => "ChildAdmissionRecorded",
-            SessionEvent::SessionMinted(_) => "SessionMinted",
-            SessionEvent::IncarnationOwed(_) => "IncarnationOwed",
-            _ => "other",
-        })
-        .collect();
-    assert_eq!(
-        names,
-        ["ChildAdmissionRecorded", "SessionMinted", "IncarnationOwed"]
-    );
-}
-
 /// An admission already recorded is not recorded again, whatever key it
 /// comes under: the owner's first stands.
 #[test]
@@ -1670,36 +1505,6 @@ fn a_second_admission_under_another_key_records_nothing() {
     let mut child = Session::new();
     child.fact(admission(), "admission:one");
     assert!(child.fact(admission(), "admission:two").is_empty());
-}
-
-/// An opencode child is minted by the policies, as a claude-code child is: its admission, with its
-/// launch recorded before, mints it in the same decision.
-#[test]
-fn an_opencode_child_is_minted_by_its_admission() {
-    let mut session = Session::new();
-    session.fact(
-        RecordAgentLaunch {
-            launch: Some(AgentLaunch {
-                harp: "brisk-wren".to_string(),
-                engine: "opencode".to_string(),
-                ..AgentLaunch::default()
-            }),
-        },
-        &crate::agent_launched_key(ME),
-    );
-    let events = session.fact(
-        RecordChildAdmission {
-            internal: true,
-            ..admission()
-        },
-        "admission:child",
-    );
-    assert!(
-        events
-            .iter()
-            .any(|event| matches!(event, SessionEvent::SessionMinted(m) if m.engine == "opencode")),
-        "{events:?}"
-    );
 }
 
 /// A message sent to an open run is the run's own (its turn is queued by the

@@ -5,10 +5,8 @@
 //! shutdown` reads to find the live frontends, and a hook's liveness question
 //! reads in place of probing a lock file.
 //!
-//! A lease is open from its `LeaseTaken` until its `LeaseReleased` or its
-//! run's `RunEnded`; a renewal and a grace change nothing listed (the
-//! scheduler holds the instant it runs out). A purge's tombstone forgets the
-//! run. A run enqueued and never leased is not listed: it holds nothing.
+//! A lease is open from its `LeaseTaken` until its run's `RunEnded`. A purge's
+//! tombstone forgets the run. A run enqueued and never leased is not listed: it holds nothing.
 
 use std::collections::BTreeMap;
 
@@ -26,7 +24,7 @@ pub struct OpenLease {
     /// Who holds it, as the holder named itself (`frontend:4242`,
     /// `daemon:17`).
     pub holder: String,
-    /// How long it lasts from each take, renewal or grace.
+    /// How long it lasts from its take.
     pub ttl_seconds: u32,
     /// Whether the run's runner was started: what its lapse ends the run as
     /// (runner loss), as against a run still owed a runner (orphaned).
@@ -104,16 +102,6 @@ impl Leases {
             RunEvent::LeaseTaken(taken) => {
                 if let Some(held) = self.runs.get_mut(root) {
                     held.lease = Some((taken.holder, taken.ttl_seconds));
-                }
-            }
-            RunEvent::LeaseRenewed(renewed) => {
-                if let Some((_, ttl)) = self.runs.get_mut(root).and_then(|h| h.lease.as_mut()) {
-                    *ttl = renewed.ttl_seconds;
-                }
-            }
-            RunEvent::LeaseReleased(_) => {
-                if let Some(held) = self.runs.get_mut(root) {
-                    held.lease = None;
                 }
             }
             RunEvent::RunnerStartedRecorded(_) => {

@@ -191,7 +191,6 @@ pub(crate) fn event_row(page: &EventPage, show: Option<&dyn Showing>) -> Option<
         Ok(LibraryEvent::IntentSuperseded(superseded)) => {
             row["request_id"] = superseded.request_id.into();
         }
-        Ok(LibraryEvent::HomeRepositoryMade(_)) => {}
         Ok(LibraryEvent::TreeInstalled(installed)) => {
             row["request_id"] = installed.request_id.into();
             row["step"] = installed.step.into();

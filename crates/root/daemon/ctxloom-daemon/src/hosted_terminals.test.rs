@@ -168,8 +168,8 @@ impl Edge for Counting {
     }
 }
 
-fn renewed() -> Any {
-    any_of(&runs::LeaseRenewed::default())
+fn an_event() -> Any {
+    any_of(&runs::LeaseTaken::default())
 }
 
 fn started() -> Any {
@@ -220,17 +220,17 @@ fn a_pass_reads_only_what_the_streams_gained_since_the_last() {
     let w = Followed::new();
     let reports = w.reports();
     for _ in 0..500 {
-        w.edge.push(&w.run, renewed());
+        w.edge.push(&w.run, an_event());
     }
     w.edge.push(&w.run, started());
     for _ in 0..500 {
-        w.edge.push(&w.session, renewed());
+        w.edge.push(&w.session, an_event());
     }
     assert_eq!(reports.seen(&w.at).started, Some(7));
 
     w.edge.reset();
     for _ in 0..3 {
-        w.edge.push(&w.run, renewed());
+        w.edge.push(&w.run, an_event());
     }
     let seen = reports.seen(&w.at);
     assert_eq!(w.edge.handed.load(Ordering::SeqCst), 3);
@@ -257,7 +257,7 @@ fn an_idle_pass_reads_no_stream() {
     let w = Followed::new();
     let reports = w.reports();
     w.edge.push(&w.run, started());
-    w.edge.push(&w.session, renewed());
+    w.edge.push(&w.session, an_event());
     reports.seen(&w.at);
 
     w.edge.reset();
@@ -283,7 +283,7 @@ fn commits_to_another_stream_cause_no_read_of_this_terminals_streams() {
     let other = super::cover(sessions::SESSION_DOMAIN, &uuid::Uuid::new_v4().to_string()).unwrap();
     w.edge.reset();
     for _ in 0..50 {
-        w.edge.push(&other, renewed());
+        w.edge.push(&other, an_event());
         reports.seen(&w.at);
     }
     assert_eq!(w.edge.reads.load(Ordering::SeqCst), 0);
@@ -294,7 +294,7 @@ fn commits_to_another_stream_cause_no_read_of_this_terminals_streams() {
 fn a_moved_head_is_read_from_where_the_last_pass_stopped() {
     let w = Followed::new();
     let reports = w.reports();
-    w.edge.push(&w.run, renewed());
+    w.edge.push(&w.run, an_event());
     reports.seen(&w.at);
     w.edge.reset();
     w.edge.push(&w.run, started());

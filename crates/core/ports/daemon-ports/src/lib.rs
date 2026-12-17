@@ -306,18 +306,6 @@ pub trait DaemonApi: Send + Sync {
         async { Err(unserved("WatchLibrary")) }
     }
 
-    /// `WatchSession` (the terminal wake): the session's signals, the one
-    /// it opened with, then each change and a keepalive, until the caller
-    /// drops it or the daemon goes; the session is watched while it is
-    /// open. The default is a daemon that does not serve it.
-    fn watch_session(
-        &self,
-        request: v1::WatchSessionRequest,
-    ) -> impl Future<Output = Result<Box<dyn SessionSignals>, Called>> + Send {
-        let _ = request;
-        async { Err(unserved("WatchSession")) }
-    }
-
     /// `WatchApprovals` (`ctxloom run`'s bell): the asks the request lists,
     /// the whole list when the watch opens and again each time the asks
     /// change, until the caller drops it or the daemon goes. The default is
@@ -564,17 +552,6 @@ pub trait LibraryChanges: Send {
 /// A library's next change, as [`LibraryChanges::next`] answers it.
 pub type NextChange<'a> =
     std::pin::Pin<Box<dyn Future<Output = Option<Result<v1::LibraryChange, Called>>> + Send + 'a>>;
-
-/// A watched session's signals as `WatchSession` streams them (the
-/// terminal wake): each as it comes, none once the stream ended, or what
-/// broke it (the daemon gone).
-pub trait SessionSignals: Send {
-    fn next(&mut self) -> NextSignal<'_>;
-}
-
-/// A watched session's next signal, as [`SessionSignals::next`] answers it.
-pub type NextSignal<'a> =
-    std::pin::Pin<Box<dyn Future<Output = Option<Result<v1::SessionSignal, Called>>> + Send + 'a>>;
 
 /// A watched project's asks as `WatchApprovals` streams them: the whole list
 /// each time it changes, none once the stream ended, or what broke it (the

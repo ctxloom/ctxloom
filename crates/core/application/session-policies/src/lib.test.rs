@@ -25,7 +25,6 @@ fn children(of: &[&str]) -> Vec<Child> {
         .map(|session| Child {
             session: Some(at(session)),
             root: format!("/w/{session}"),
-            internal: false,
         })
         .collect()
 }

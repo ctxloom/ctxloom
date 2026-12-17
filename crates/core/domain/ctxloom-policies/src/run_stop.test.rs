@@ -14,8 +14,8 @@ use runs::{
     RunCommand, RunEvent, RunMode, RUN_DOMAIN,
 };
 use sessions::{
-    CloseSession, MintSession, Origin, RecordIncarnationEnded, RecordWatchOpened, SessionAggregate,
-    SessionCommand, SessionRef, SESSION_DOMAIN,
+    CloseSession, MintSession, Origin, RecordIncarnationEnded, SessionAggregate, SessionCommand,
+    SessionRef, SESSION_DOMAIN,
 };
 
 const SESSION_BYTES: [u8; 16] = [7; 16];
@@ -128,16 +128,6 @@ impl World {
             CommandBook::command_of(session_cover(), &SessionCommand::from(command)),
             &sampled,
         );
-        if owner.is_none() {
-            let watch = RecordWatchOpened {
-                watcher: "mcp:1".to_string(),
-            };
-            let sampled = self.samples.next_sample();
-            self.record_session(
-                fact_book(session_cover(), watch, "watch:s:mcp:1:open"),
-                &sampled,
-            );
-        }
     }
 
     /// The user's (or `by`'s) close of the session.

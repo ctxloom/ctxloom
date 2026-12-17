@@ -30,22 +30,6 @@ message FactSessionUnknown {
   string session = 1;
 }
 
-// RETIRED (owner 2026-11-15): never emitted; folded to nothing and rendered
-// nothing, kept only so the streams that hold one still read (angzarr refuses
-// an unknown stored type). Its fact, RecordSessionEnded, is gone: a session's
-// end is its run's end (`IncarnationEnded`) and its lock's verdict.
-message SessionEnded {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-
-  string native_session = 1;
-  string reason = 2;
-}
-
 // 10c (U13, G6/G7): the re-assembled context a live session's engine was
 // handed, at the hook that carried it. Size and SHA-256 only (ruling B),
 // never the text. external_id `reinject:<session>:<H(the observation's

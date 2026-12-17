@@ -85,14 +85,6 @@ fn table() -> Vec<(TypedRefusal, SessionRejection)> {
                 takes: "wake, steer".to_string(),
             },
         ),
-        (
-            TypedRefusal::of(&WakeOutstanding {
-                nonce: "0123456789abcdef".to_string(),
-            }),
-            SessionRejection::WakeOutstanding {
-                nonce: "0123456789abcdef".to_string(),
-            },
-        ),
     ]
 }
 

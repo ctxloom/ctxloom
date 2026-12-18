@@ -102,7 +102,6 @@ fn story() -> Vec<EventBook> {
             harp: String::new(),
             owner: None,
             session: String::new(),
-            engine: String::new(),
             incarnation: 0,
         })
         .to_any(),

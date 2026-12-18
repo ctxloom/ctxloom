@@ -323,7 +323,6 @@ fn interrupted(cause: &str, requester: Option<runs::Requester>) -> RunEvent {
         session: child(),
         owner: Some(run_owner()),
         harp: HARP.to_string(),
-        engine: "claude-code".to_string(),
         incarnation: 0,
     })
 }
@@ -385,7 +384,6 @@ fn test_failed_turn_tells_the_owner_it_failed() {
         session: child(),
         owner: Some(run_owner()),
         harp: HARP.to_string(),
-        engine: "claude-code".to_string(),
         incarnation: 0,
     });
     let (_, message) = super::turn_notice("run-1", &failed).unwrap();
@@ -550,27 +548,10 @@ fn test_end_of_an_opencode_child_tells_its_owner() {
     assert!(super::notice("child-1", &other).is_some());
 }
 
-/// A turn end on a run is told to the owner by the policy, whatever the engine: completed, failed
-/// or cut, for opencode as for claude-code.
+/// A turn end on a run is told to the owner by the policy, whatever the engine (the events carry
+/// none): completed, failed or cut.
 #[test]
-fn an_opencode_childs_turn_end_gets_a_policy_notice() {
-    let on = |engine: &str, event: RunEvent| match event {
-        RunEvent::TurnCompletedRecorded(done) => {
-            RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
-                engine: engine.to_string(),
-                ..done
-            })
-        }
-        RunEvent::TurnFailedRecorded(failed) => RunEvent::TurnFailedRecorded(TurnFailedRecorded {
-            engine: engine.to_string(),
-            ..failed
-        }),
-        RunEvent::TurnInterrupted(cut) => RunEvent::TurnInterrupted(TurnInterrupted {
-            engine: engine.to_string(),
-            ..cut
-        }),
-        other => other,
-    };
+fn a_turn_end_of_any_outcome_gets_a_policy_notice() {
     let other = runs::Requester {
         project_id: "calm-otter".to_string(),
         session: "0e0e0e0e-0e0e-0e0e-0e0e-0e0e0e0e0e0e".to_string(),
@@ -585,20 +566,12 @@ fn an_opencode_childs_turn_end_gets_a_policy_notice() {
             session: child(),
             owner: Some(run_owner()),
             harp: HARP.to_string(),
-            engine: "claude-code".to_string(),
             incarnation: 0,
         }),
         interrupted("interrupted", Some(other)),
     ];
     for event in events {
-        assert!(
-            super::turn_notice("r", &on("opencode", event.clone())).is_some(),
-            "opencode: {event:?}"
-        );
-        assert!(
-            super::turn_notice("r", &on("claude-code", event.clone())).is_some(),
-            "claude-code: {event:?}"
-        );
+        assert!(super::turn_notice("r", &event).is_some(), "{event:?}");
     }
 }
 

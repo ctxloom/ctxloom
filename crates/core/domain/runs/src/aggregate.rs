@@ -121,7 +121,6 @@ impl RunAggregate {
                 session: self.run.session.clone(),
                 owner: self.run.owner.clone(),
                 harp: self.run.harp.clone(),
-                engine: self.run.engine.clone(),
                 incarnation: self.run.incarnation,
             })
             .collect()
@@ -1012,7 +1011,6 @@ impl RunAggregate {
             session: self.run.session.clone(),
             owner: self.run.owner.clone(),
             harp: self.run.harp.clone(),
-            engine: self.run.engine.clone(),
             incarnation: self.run.incarnation,
             ..Default::default()
         };
@@ -1038,7 +1036,6 @@ impl RunAggregate {
             session: self.run.session.clone(),
             owner: self.run.owner.clone(),
             harp: self.run.harp.clone(),
-            engine: self.run.engine.clone(),
             incarnation: self.run.incarnation,
         }))
     }
@@ -1072,7 +1069,6 @@ impl RunAggregate {
                 session: self.run.session.clone(),
                 owner: self.run.owner.clone(),
                 harp: self.run.harp.clone(),
-                engine: self.run.engine.clone(),
                 incarnation: self.run.incarnation,
             }
             .into()),
@@ -1088,7 +1084,6 @@ impl RunAggregate {
                 session: self.run.session.clone(),
                 owner: self.run.owner.clone(),
                 harp: self.run.harp.clone(),
-                engine: self.run.engine.clone(),
                 incarnation: self.run.incarnation,
             }
             .into()),

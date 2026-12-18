@@ -13,8 +13,6 @@ mod purge;
 mod registry;
 mod types;
 
-use coded_diagnostic::Report;
-
 /// A dead letter, as the kernel answers it and the store keeps it. A use case
 /// returns every one its kernel calls answered, beside its result or on its
 /// error, for its driving adapter to say loudly: each almost certainly marks a
@@ -39,9 +37,12 @@ pub use sessions::{delivery_word, Delivery};
 pub use sessions::{Child, SessionRef};
 pub use types::{Class, FilePlan, PlanItem, Removal, RemoveRequest, REMOVE_VERB};
 
-/// A store's failure, as the use cases fail with it.
+/// A store's failure, as the purge use case fails with it.
+#[cfg(feature = "purge")]
 pub(crate) fn failed(error: angzarr_embedded::StoreError) -> AppError {
-    AppError::Failed(Report::of(&angzarr_embedded::KernelError::Store(error)))
+    AppError::Failed(coded_diagnostic::Report::of(
+        &angzarr_embedded::KernelError::Store(error),
+    ))
 }
 
 /// A dead letter as the kernel answers one, from `component`: for a test that

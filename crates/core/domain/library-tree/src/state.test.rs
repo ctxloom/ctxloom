@@ -112,19 +112,17 @@ fn a_later_observation_moves_only_the_paths_it_names() {
     assert!(!library.resources.contains_key(YAML));
 }
 
-/// A new baseline forgets every path the fold knew, in the resources and in the listing.
+/// A baseline, the first listing, keeps what a step done before it left, and marks the tree as
+/// listed: its changes are the whole diff from what the record held.
 #[test]
-fn a_rebaseline_forgets_every_path() {
+fn a_baseline_keeps_what_a_step_left_before_it() {
     let mut library = Library::default();
-    library.apply(&observed(true, vec![]), 0, "b".to_string());
-    library.apply(
-        &observed(false, vec![change(FILE, ChangeStatus::Modified, "f2")]),
-        1,
-        "o".to_string(),
-    );
-    library.apply(&observed(true, vec![]), 7, "b2".to_string());
-    assert!(library.resources.is_empty());
-    assert!(library.dirty.is_empty());
+    library.apply(&intent("r-1", 1), 0, "r-1".to_string());
+    library.apply(&applied("r-1", 0, &[(FILE, "f1")]), 1, "s".to_string());
+    library.apply(&observed(true, vec![]), 2, "b".to_string());
+    assert!(library.baselined);
+    assert_eq!(library.resources.get(FILE), Some(&resource(1, "f1")));
+    assert_eq!(library.dirty.get(FILE).map(String::as_str), Some("f1"));
 }
 
 /// A deleted path is an entry with an empty id, known absent, and left out of the listing.

@@ -177,15 +177,15 @@ impl Library {
     }
 
     /// The outside's changes: each path's content id (empty when it is gone) tied to this
-    /// sequence, in the listing and in `resources`. A baseline, the first listing, starts both over.
+    /// sequence, in the listing and in `resources`. The changes are the whole diff from the listing
+    /// the record held to the one found, so a baseline (the first listing) keeps what a step done
+    /// before it already left, and marks the tree as listed.
     fn observed(&mut self, observed: &TreeObserved, sequence: u64) {
         if self.name.is_empty() {
             self.name = observed.name.clone();
             self.kind = Some(crate::kind_of(&observed.name));
         }
         if observed.baseline {
-            self.resources.clear();
-            self.dirty.clear();
             self.baselined = true;
         }
         for change in &observed.changes {

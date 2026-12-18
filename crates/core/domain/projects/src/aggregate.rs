@@ -36,7 +36,8 @@ impl crate::domain::Project for ProjectAggregate {
     /// it strictly after (owner, 2026-11-12, after step 5). Refused for an
     /// id that is no harp (ruling K4: the id IS the harp) and for a root
     /// commit that is not the one registered (another repository at its
-    /// place), naming the registered project. Only the root commit is
+    /// place), naming the registered project. A registration that names no
+    /// root, of a project registered, records nothing. Only the root commit is
     /// rechecked: a worktree's root is another directory of the same
     /// repository, and its common directory is its primary checkout's.
     fn register_project(
@@ -69,6 +70,11 @@ impl crate::domain::Project for ProjectAggregate {
             }
             .into());
         }
+        // A registration that names no root is no sight of the project at a place (a daemon-side
+        // session's, a one-shot's): there is nothing to recheck or to move.
+        if cmd.root.is_empty() {
+            return Ok(RegisterProjectEmits::none());
+        }
         if state.root_commit.is_empty()
             && !cmd.root_commit.is_empty()
             && !cmd.git_common_dir.is_empty()
@@ -89,7 +95,7 @@ impl crate::domain::Project for ProjectAggregate {
                 found_commit: cmd.root_commit,
             }));
         }
-        if !cmd.root.is_empty() && cmd.root != state.root {
+        if cmd.root != state.root {
             return Ok(ProjectRootChanged { root: cmd.root }.into());
         }
         Ok(RegisterProjectEmits::none())

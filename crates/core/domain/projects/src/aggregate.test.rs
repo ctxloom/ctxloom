@@ -129,6 +129,30 @@ fn a_recheck_that_matches_records_nothing() {
     assert_eq!(project.pages().len(), before);
 }
 
+/// A registration that names no root (a daemon-side session with no place to register, a one-shot
+/// outside any project) says nothing of a registered project: it is no sight of the project at
+/// some place, so it is neither rechecked nor recorded; it registers an unregistered project
+/// rootless.
+#[test]
+fn a_registration_with_no_root_records_nothing_of_a_registered_project() {
+    let mut project = project();
+    let rootless = RegisterProject {
+        project_id: PROJECT.to_string(),
+        ..RegisterProject::default()
+    };
+    assert_eq!(
+        project.when(rootless.clone()).result().unwrap().len(),
+        1,
+        "an unregistered project is registered, rootless"
+    );
+    project.when(register(COMMIT)).result().unwrap();
+    let before = project.pages().len();
+    assert!(project.when(rootless).result().unwrap().is_empty());
+    assert_eq!(project.pages().len(), before);
+    assert_eq!(project.state().state().root, ROOT, "its root is kept");
+    assert_eq!(project.state().state().root_commit, COMMIT);
+}
+
 /// Unit 3: the project's root is the LAST root seen. A recheck from another root of the same
 /// repository (a second clone, a worktree) records the move, and moving back records it again.
 #[test]

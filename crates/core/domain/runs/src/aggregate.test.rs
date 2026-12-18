@@ -1832,6 +1832,7 @@ fn full_run() -> RunState {
         stop_requester: Some(requester()),
         clears: vec!["c-1".to_string()],
         refusals: std::collections::BTreeMap::from([("m-2".to_string(), 2)]),
+        given_up: vec!["m-3".to_string()],
         ended: Some(crate::EndCause::Drained),
         grant: Some(Grant {
             mcp_servers: vec!["ctxloom".to_string()],
@@ -2011,15 +2012,16 @@ fn test_a_lost_runs_end_owes_the_sweepers_unfinished_with_its_own() {
         },
         "runner-lost:r",
     );
-    let [RunEvent::RunEnded(ended)] = events.as_slice() else {
-        panic!("one RunEnded, got {events:?}");
+    let [RunEvent::TurnFailedRecorded(lost), RunEvent::RunEnded(ended)] = events.as_slice() else {
+        panic!("the open turn lost, then RunEnded, got {events:?}");
     };
+    assert_eq!(lost.message_ids, ["held"]);
     assert_eq!(ended.unfinished, ["held", "swept"]);
 }
 
-/// A steer joined to a turn and recorded fed (the runner handed it to the engine) is consumed:
-/// the run's end, whether the runner is lost or not, does not owe it again, so a re-host that
-/// resumes the same conversation is never handed it a second time.
+/// A steer joined to a turn and recorded fed (the runner handed it to the engine) is consumed when
+/// the run ends by its runner's exit: it is not owed again, so a re-host that resumes the same
+/// conversation is never handed it a second time.
 #[test]
 fn test_a_fed_steer_is_not_owed_again_when_the_run_ends() {
     let mut run = Run::enqueued();
@@ -2041,16 +2043,75 @@ fn test_a_fed_steer_is_not_owed_again_when_the_run_ends() {
         },
         "fed:steer",
     );
+    let events = run.fact(exited(0), "exit:r");
+    let [RunEvent::RunEnded(ended)] = events.as_slice() else {
+        panic!("one RunEnded, got {events:?}");
+    };
+    assert_eq!(ended.unfinished, ["head", "unfed-steer"]);
+}
+
+/// A run LOST fails every turn still open as lost, and owes again every message of a turn the
+/// engine never started, fed or not: a fed one may never have reached the engine (the kill came
+/// between the record and the tell) or be held in its memory, and an unanswered message is sent
+/// again as a new delivery. A turn the engine started took its messages: they are not owed again.
+#[test]
+fn test_a_lost_run_fails_its_open_turns_and_owes_the_unstarted_messages_again() {
+    let mut run = Run::enqueued();
+    let turn = |id: &str, delivery| QueueTurn {
+        message_ids: vec![id.to_string()],
+        delivery,
+        ..queue_turn()
+    };
+    run.command(turn("started", crate::TurnDelivery::Wake))
+        .unwrap();
+    run.command(turn("steer", crate::TurnDelivery::Steer))
+        .unwrap();
+    run.command(turn("unfed-steer", crate::TurnDelivery::Steer))
+        .unwrap();
+    run.fact(
+        RecordTurnStarted {
+            turn: 1,
+            message_ids: vec!["started".to_string()],
+        },
+        "started:1",
+    );
+    run.fact(
+        RecordTurnFed {
+            turn: 0,
+            message_ids: vec!["steer".to_string()],
+        },
+        "fed:steer",
+    );
     let events = run.fact(
         RecordRunnerLost {
             unfinished: Vec::new(),
         },
         "runner-lost:r",
     );
-    let [RunEvent::RunEnded(ended)] = events.as_slice() else {
-        panic!("one RunEnded, got {events:?}");
+    let lost: Vec<(u64, TurnFailureClass, &[String])> = events
+        .iter()
+        .filter_map(|event| match event {
+            RunEvent::TurnFailedRecorded(failed) => {
+                Some((failed.turn, failed.class, failed.message_ids.as_slice()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        lost.iter()
+            .map(|(turn, class, _)| (*turn, *class))
+            .collect::<Vec<_>>(),
+        [
+            (1, TurnFailureClass::RunnerLost),
+            (2, TurnFailureClass::RunnerLost),
+            (3, TurnFailureClass::RunnerLost)
+        ],
+        "every open turn fails lost: {events:?}"
+    );
+    let Some(RunEvent::RunEnded(ended)) = events.last() else {
+        panic!("the run ends last: {events:?}");
     };
-    assert_eq!(ended.unfinished, ["head", "unfed-steer"]);
+    assert_eq!(ended.unfinished, ["steer", "unfed-steer"]);
 }
 
 /// A turn recorded fed whose engine start never landed is "recorded fed but never taken": lost,
@@ -2244,8 +2305,8 @@ fn test_a_run_end_owes_each_message_with_its_delivery_and_requester() {
         },
         "runner-lost:r",
     );
-    let [RunEvent::RunEnded(ended)] = events.as_slice() else {
-        panic!("one RunEnded, got {events:?}");
+    let Some(RunEvent::RunEnded(ended)) = events.last() else {
+        panic!("the run ends last: {events:?}");
     };
     let kept: Vec<_> = ended
         .unfinished_messages

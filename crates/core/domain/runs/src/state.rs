@@ -52,6 +52,8 @@ pub struct RunState {
     pub clears: Vec<String>,
     /// How many times in a row the engine refused each message, by id.
     pub refusals: std::collections::BTreeMap<String, u32>,
+    /// The ids of the messages the feed gave up on: undeliverable, owed to no run again.
+    pub given_up: Vec<String>,
     pub ended: Option<EndCause>,
     /// What the run was given, as its `RunEnqueued` journaled it (step 9):
     /// none on a run enqueued before the record existed.
@@ -104,11 +106,26 @@ impl RunState {
         ids
     }
 
-    /// [`RunState::unfinished`] with the delivery and requester each message
-    /// came with, so what the run's end owes is handed back as it was sent.
-    pub fn unfinished_messages(&self) -> Vec<crate::OwedMessage> {
-        self.unfinished()
-            .into_iter()
+    /// The ids of the messages of the turns queued, not ended and not started, oldest first, once
+    /// each, fed or not: what a LOST run's turns never answered, and no engine is known to hold.
+    /// (A turn the engine started took its own messages: they are in its conversation, which a
+    /// resume continues, and sending them again would replay them into it.) A message the feed
+    /// gave up on is owed to no run.
+    pub fn unanswered(&self) -> Vec<String> {
+        let mut ids: Vec<String> = Vec::new();
+        for open in self.turns.iter().filter(|open| !open.started) {
+            for id in &open.message_ids {
+                if !ids.contains(id) && !self.given_up.contains(id) {
+                    ids.push(id.clone());
+                }
+            }
+        }
+        ids
+    }
+
+    /// The messages `ids` with the delivery and requester each came with.
+    pub fn owed_messages(&self, ids: Vec<String>) -> Vec<crate::OwedMessage> {
+        ids.into_iter()
             .map(|id| {
                 self.turns
                     .iter()
@@ -122,6 +139,12 @@ impl RunState {
                     })
             })
             .collect()
+    }
+
+    /// [`RunState::unfinished`] with the delivery and requester each message
+    /// came with, so what the run's end owes is handed back as it was sent.
+    pub fn unfinished_messages(&self) -> Vec<crate::OwedMessage> {
+        self.owed_messages(self.unfinished())
     }
 }
 
@@ -275,7 +298,10 @@ fn fold(
         // Given up: the run owes them no more, and the count starts again.
         // The message is consumed as undeliverable, so the run's end never owes it to another
         // run: given up is terminal.
-        RunEvent::FeedGaveUp(gave) => consume(state, &gave.message_ids),
+        RunEvent::FeedGaveUp(gave) => {
+            consume(state, &gave.message_ids);
+            state.given_up.extend(gave.message_ids.iter().cloned());
+        }
         RunEvent::FeedRefused(refused) => mark_refused(state, refused),
         // A later epoch replaces the loadout; an earlier one (a recording
         // that arrived late) leaves it.

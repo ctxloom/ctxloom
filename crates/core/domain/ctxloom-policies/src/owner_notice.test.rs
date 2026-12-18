@@ -212,7 +212,11 @@ impl World {
     }
 
     fn owner_events(&self) -> Vec<SessionEvent> {
-        let cover = cover(OWNER_BYTES);
+        self.events_of(OWNER_BYTES)
+    }
+
+    fn events_of(&self, bytes: [u8; 16]) -> Vec<SessionEvent> {
+        let cover = cover(bytes);
         let stream = StreamRef::try_from(&cover).unwrap();
         ready(angzarr_embedded::EventStore::read(
             &self.store,
@@ -799,5 +803,70 @@ fn test_an_undeliverable_message_tells_its_sender_once_even_when_resent() {
     assert_eq!(
         told[0].message_id,
         format!("notice:undeliverable:{}:m3", runs::run_text(&child(), 1))
+    );
+}
+
+/// A kill between the feed's fed record and the engine being told: the run is lost with its turn
+/// recorded fed and never answered. The turn fails (lost), its message is owed again to the
+/// child's next run, once and however often the loss is reported, and the owner is told.
+#[test]
+fn test_a_kill_between_the_fed_record_and_the_tell_refeeds_once_and_tells_the_owner() {
+    let mut world = World::new();
+    world.mint(OWNER_BYTES, None);
+    world.mint(CHILD_BYTES, Some(owner_ref()));
+    world.run_cmd(enqueue());
+    world.run_cmd(QueueTurn {
+        prompt_ref: String::new(),
+        resume: false,
+        message_ids: vec!["m1".to_string()],
+        delivery: TurnDelivery::Wake,
+        requester: None,
+        session: child(),
+    });
+    world.run_fact(
+        runs::RecordTurnFed {
+            turn: 1,
+            message_ids: vec!["m1".to_string()],
+        },
+        "fed:1",
+    );
+    // The runner is killed here: the engine was never told.
+    for external in ["runner-lost:1", "runner-lost:again"] {
+        world.run_fact(
+            runs::RecordRunnerLost {
+                unfinished: Vec::new(),
+            },
+            external,
+        );
+    }
+
+    let told: Vec<String> = world.notices().into_iter().map(|n| n.text).collect();
+    assert_eq!(
+        told,
+        ["child amber-swift-owl failed its turn for m1"],
+        "the owner hears of the lost turn, once"
+    );
+    let owed: Vec<String> = world
+        .events_of(CHILD_BYTES)
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::IncarnationEnded(_) => Some("ended".to_string()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(owed, ["ended"], "the incarnation ends once");
+    let mut state = sessions::SessionState::default();
+    for event in world.events_of(CHILD_BYTES) {
+        sessions::apply(&mut state, &event, Default::default());
+    }
+    let held: Vec<&str> = state
+        .unhanded
+        .iter()
+        .map(|m| m.message_id.as_str())
+        .collect();
+    assert_eq!(
+        held,
+        ["m1"],
+        "re-fed once, as a new delivery to the next run"
     );
 }

@@ -903,9 +903,13 @@ message RunDiagnosis {
 message RecordRunnerLost {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskWithdrawn"]
+    emits: ["ctxloom.runs.v1.TurnFailedRecorded", "ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskWithdrawn"]
   };
 
+  // The turns still open fail for runner loss ("lost") before the run ends, and
+  // every message of them is owed again as a new delivery to the next run, fed
+  // or not: a turn that never answered has no answer to its messages.
+  //
   // The ids of the messages in the turns the sweeper ended failed for runner
   // loss first, which the run's own state no longer holds open: the end
   // owes them again with the ones it holds.

@@ -18,7 +18,7 @@
 //!    after the spawn is a `RecordLaunchFailed` too); one that ran is read by the engine
 //!    ([`Engine::finish_turn`]): the reply is the launch's answer, the
 //!    engine's own session id is bound to the session, and the turn is
-//!    `RecordTurnCompleted` or `RecordTurnFailed`;
+//!    `RecordTurnConcluded`;
 //! 4. `RecordRunExited` ends the run.
 //!
 //! The transcript is read from the capture facts on the session's stream (no
@@ -519,14 +519,14 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
                 }
                 self.record(
                     who,
-                    RunnerFact::TurnCompleted(runs::RecordTurnCompleted {
-                        turn: TURN,
-                        native_key: native_id.clone().unwrap_or_default(),
-                        // No file holds the answer (ruling 87a).
-                        exit_code: code,
-                        message_ids: Vec::new(),
-                        answer: answer.clone(),
-                    }),
+                    concluded(runs::RecordTurnConcludedOutcome::Completed(
+                        runs::RecordTurnConcludedCompleted {
+                            native_key: native_id.clone().unwrap_or_default(),
+                            // No file holds the answer (ruling 87a).
+                            exit_code: code,
+                            answer: answer.clone(),
+                        },
+                    )),
                 )
                 .await?;
                 Outcome::Answered { answer, native_id }
@@ -538,12 +538,12 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
             } => {
                 self.record(
                     who,
-                    RunnerFact::TurnFailed(runs::RecordTurnFailed {
-                        turn: TURN,
-                        class: failure_class(class),
-                        detail: detail.clone(),
-                        message_ids: Vec::new(),
-                    }),
+                    concluded(runs::RecordTurnConcludedOutcome::Failed(
+                        runs::RecordTurnConcludedFailed {
+                            class: failure_class(class),
+                            detail: detail.clone(),
+                        },
+                    )),
                 )
                 .await?;
                 Outcome::Failed { class, detail }
@@ -553,12 +553,12 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
                 let detail = "the turn was cut".to_string();
                 self.record(
                     who,
-                    RunnerFact::TurnFailed(runs::RecordTurnFailed {
-                        turn: TURN,
-                        class: failure_class(FailureClass::Interrupted),
-                        detail: detail.clone(),
-                        message_ids: Vec::new(),
-                    }),
+                    concluded(runs::RecordTurnConcludedOutcome::Failed(
+                        runs::RecordTurnConcludedFailed {
+                            class: failure_class(FailureClass::Interrupted),
+                            detail: detail.clone(),
+                        },
+                    )),
                 )
                 .await?;
                 Outcome::Failed {
@@ -842,6 +842,15 @@ fn turn_started() -> RunnerFact {
     RunnerFact::TurnStarted(runs::RecordTurnStarted {
         turn: TURN,
         message_ids: Vec::new(),
+    })
+}
+
+/// The one-shot's turn 1 concluded, queued by no message, with `outcome`.
+fn concluded(outcome: runs::RecordTurnConcludedOutcome) -> RunnerFact {
+    RunnerFact::TurnConcluded(runs::RecordTurnConcluded {
+        turn: TURN,
+        message_ids: Vec::new(),
+        outcome,
     })
 }
 
@@ -1180,11 +1189,12 @@ impl<E: Edge> Reaper<E> {
             self.facts
                 .record(
                     &who,
-                    RunnerFact::TurnFailed(runs::RecordTurnFailed {
+                    RunnerFact::TurnConcluded(runs::RecordTurnConcluded {
                         turn: open.turn,
-                        class: runs::TurnFailureClass::RunnerLost,
-                        detail: LOST_TURN.to_string(),
                         message_ids: open.message_ids.clone(),
+                        outcome: runs::RecordTurnConcludedOutcome::Lost(
+                            runs::RecordTurnConcludedLost {},
+                        ),
                     }),
                 )
                 .await?;
@@ -1201,9 +1211,6 @@ enum Followed {
     /// runner started in (released all the same).
     Skipped { why: String, workspace: String },
 }
-
-/// What a turn its run's host lost is failed with.
-const LOST_TURN: &str = "its host was lost while the turn was in flight";
 
 /// A run found its owner gone of.
 struct Lost<'a> {

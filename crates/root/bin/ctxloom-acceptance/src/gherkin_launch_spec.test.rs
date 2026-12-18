@@ -3,7 +3,7 @@
 //! the library's files and the user's settings. The record is read as
 //! `ctxloom test record` and `ctxloom test library-events` print it; the rows
 //! carry each event's fields as JSON (the test build's, additive: a run's
-//! `RunEnqueued` row has its `spec` and `grant`, a `TurnCompletedRecorded` row
+//! `RunEnqueued` row has its `spec` and `grant`, a `TurnConcluded` row
 //! its `answer`, a library `TreeObserved` row its changes by content id: the
 //! stream holds ids, never bytes). Written first, RED: no row says any of it yet.
 

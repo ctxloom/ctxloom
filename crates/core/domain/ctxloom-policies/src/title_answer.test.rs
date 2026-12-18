@@ -8,7 +8,7 @@ use sessions::SessionCommand;
 
 use angzarr_embedded::v1::CommandBook;
 use angzarr_embedded::CommandBookExt as _;
-use runs::{EnqueueRun, LaunchSpec, RecordTurnCompleted, RunCommand, RunMode, TitlePurpose};
+use runs::{EnqueueRun, LaunchSpec, RecordTurnConcluded, RunCommand, RunMode, TitlePurpose};
 use sessions::SessionEvent;
 
 use super::{suggestion, TitleAnswer};
@@ -105,10 +105,13 @@ fn a_titlers_answer_is_one_title_on_its_session_through_the_policy_path_alone() 
             ..enqueue()
         }),
     ));
-    let completed = || RecordTurnCompleted {
+    let completed = || RecordTurnConcluded {
         turn: 1,
-        answer: "Fixing the build".to_string(),
-        ..RecordTurnCompleted::default()
+        message_ids: Vec::new(),
+        outcome: runs::RecordTurnConcludedOutcome::Completed(runs::RecordTurnConcludedCompleted {
+            answer: "Fixing the build".to_string(),
+            ..Default::default()
+        }),
     };
     world.record_run(fact_book(run_cover(1), completed(), "answer:1"));
     world.record_run(fact_book(run_cover(1), completed(), "answer:1"));

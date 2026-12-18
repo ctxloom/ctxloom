@@ -192,9 +192,7 @@ impl Pending {
                 | RunEvent::TurnFed(_)
                 | RunEvent::FeedRefused(_)
                 | RunEvent::TurnStartedRecorded(_)
-                | RunEvent::TurnCompletedRecorded(_)
-                | RunEvent::TurnFailedRecorded(_)
-                | RunEvent::TurnInterrupted(_)
+                | RunEvent::TurnConcluded(_)
                 | RunEvent::RunEnded(_)
         );
         if !relevant {
@@ -210,14 +208,12 @@ impl Pending {
             // The engine started or ended the turn: it was fed, whether or
             // not the fed record followed.
             RunEvent::TurnStartedRecorded(started) => run.fed(&started.message_ids),
-            RunEvent::TurnCompletedRecorded(completed) => run.fed(&completed.message_ids),
-            // A turn failed by the loss of its host says nothing of a feed.
-            RunEvent::TurnFailedRecorded(failed)
-                if failed.class != runs::TurnFailureClass::RunnerLost =>
+            // A turn concluded by the loss of its host says nothing of a feed.
+            RunEvent::TurnConcluded(concluded)
+                if !matches!(concluded.outcome, runs::TurnConcludedOutcome::Lost(_)) =>
             {
-                run.fed(&failed.message_ids);
+                run.fed(&concluded.message_ids);
             }
-            RunEvent::TurnInterrupted(cut) => run.fed(&cut.message_ids),
             RunEvent::RunEnded(ended) => run.end(&ended.unfinished),
             _ => {}
         }

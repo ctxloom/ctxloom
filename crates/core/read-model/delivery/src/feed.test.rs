@@ -5,7 +5,7 @@ use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
 use angzarr_embedded::{Any, Payload, ProjectorHandler};
 use runs::{
     run_root, EndCause, Face, RunEnded, RunEnqueued, RunEvent, RunMode, StopRequested,
-    TurnCompletedRecorded, TurnDelivery, TurnFed, TurnQueued, RUN_DOMAIN,
+    TurnConcluded, TurnConcludedOutcome, TurnDelivery, TurnFed, TurnQueued, RUN_DOMAIN,
 };
 
 use crate::{Deliveries, DeliveryModel, Owed, OwedEnd, OwedStop, OwedTurn, Owing};
@@ -344,17 +344,18 @@ fn a_fold_moves_the_position_and_is_read_off_the_worker() {
 }
 
 fn turn_completed(turn: u64) -> RunEvent {
-    RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
-        turn,
-        ..Default::default()
-    })
+    turn_completed_naming(turn, &[])
 }
 
 fn turn_completed_naming(turn: u64, ids: &[&str]) -> RunEvent {
-    RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
+    RunEvent::TurnConcluded(TurnConcluded {
         turn,
         message_ids: ids.iter().map(ToString::to_string).collect(),
-        ..Default::default()
+        session: String::new(),
+        owner: None,
+        harp: String::new(),
+        incarnation: 0,
+        outcome: TurnConcludedOutcome::Completed(Default::default()),
     })
 }
 

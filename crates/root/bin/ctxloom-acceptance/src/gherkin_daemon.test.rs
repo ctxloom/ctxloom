@@ -2707,7 +2707,7 @@ fn grandchild_of(w: &mut World, owner: &str, child: &str, agent: Option<&str>) {
     until(w, "the grandchild's first turn to end", DAEMON_WAIT, |w| {
         run_events(w, child)
             .iter()
-            .any(|kind| kind == "TurnCompletedRecorded")
+            .any(|kind| kind == "TurnConcluded")
             .then_some(())
     });
 }
@@ -4845,7 +4845,7 @@ fn lost_and_told(w: &mut World) {
             .collect()
     };
     assert_eq!(of("RunEnded", "cause"), ["RunnerLoss"], "{run:?}");
-    assert_eq!(of("TurnFailedRecorded", "class"), ["RunnerLost"], "{run:?}");
+    assert_eq!(of("TurnConcluded", "class"), ["RunnerLost"], "{run:?}");
     until(
         w,
         "the owner told its child's turn failed",

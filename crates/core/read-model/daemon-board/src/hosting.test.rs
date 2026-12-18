@@ -4,7 +4,7 @@
 use angzarr_embedded::{Any, Payload};
 use runs::{
     run_root, EndCause, RunEnded, RunEnqueued, RunEvent, RunMode, RunnerStartedRecorded,
-    TurnCompletedRecorded, TurnDelivery, TurnQueued, RUN_DOMAIN,
+    TurnConcluded, TurnConcludedOutcome, TurnDelivery, TurnQueued, RUN_DOMAIN,
 };
 use sessions::{
     IncarnationEnded, IncarnationOwed, RestartOwed, RestartReason, SessionClosed, SessionEvent,
@@ -58,12 +58,14 @@ pub(super) fn turn_queued() -> Any {
 }
 
 pub(super) fn turn_completed(turn: u64) -> Any {
-    run_event(RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
+    run_event(RunEvent::TurnConcluded(TurnConcluded {
         turn,
-        native_key: String::new(),
-        exit_code: 0,
         message_ids: vec!["m1".to_string()],
-        ..Default::default()
+        session: String::new(),
+        owner: None,
+        harp: String::new(),
+        incarnation: 0,
+        outcome: TurnConcludedOutcome::Completed(Default::default()),
     }))
 }
 

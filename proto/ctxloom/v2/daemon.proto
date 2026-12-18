@@ -1504,7 +1504,7 @@ message SessionFailure {
   Notice notice = 3;
 }
 
-// A turn cut on purpose (a recorded `TurnInterrupted`), as the one line an
+// A turn cut on purpose (a recorded `TurnConcluded` that was interrupted), as the one line an
 // agent reads: who cut it and why. `output`, the engine's words while it was
 // cut, is filled only when the request asked for detail, which an agent
 // surface never does.

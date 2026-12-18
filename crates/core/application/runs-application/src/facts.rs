@@ -32,10 +32,9 @@ pub enum RunnerFact {
     /// The launcher made the runner's process: `started:<run>`.
     RunnerStarted(runs::RecordRunnerStarted),
     TurnStarted(runs::RecordTurnStarted),
-    TurnCompleted(runs::RecordTurnCompleted),
-    TurnFailed(runs::RecordTurnFailed),
-    /// The engine cut the turn: the run decides whether anyone asked.
-    TurnCut(runs::RecordTurnCut),
+    /// A turn ended: completed, failed, or cut by the engine (the run decides whether anyone
+    /// asked it).
+    TurnConcluded(runs::RecordTurnConcluded),
     RunExited(runs::RecordRunExited),
     /// The engine could not be started at all: the run's end as a failed
     /// launch, `launch-failed:<run>` (the key the daemon's own record of one
@@ -356,9 +355,7 @@ impl RunnerFact {
         match self {
             RunnerFact::RunnerStarted(m) => any_of(m),
             RunnerFact::TurnStarted(m) => any_of(m),
-            RunnerFact::TurnCompleted(m) => any_of(m),
-            RunnerFact::TurnFailed(m) => any_of(m),
-            RunnerFact::TurnCut(m) => any_of(m),
+            RunnerFact::TurnConcluded(m) => any_of(m),
             RunnerFact::RunExited(m) => any_of(m),
             RunnerFact::LaunchFailed(m) => any_of(m),
             RunnerFact::EngineSessionBound(m) => any_of(m),
@@ -379,14 +376,8 @@ impl RunnerFact {
             RunnerFact::TurnStarted(m) => {
                 format!("turn:{run}:{}:started", turn_key(m.turn, &m.message_ids))
             }
-            RunnerFact::TurnCompleted(m) => {
-                format!("turn:{run}:{}:completed", turn_key(m.turn, &m.message_ids))
-            }
-            RunnerFact::TurnFailed(m) => {
-                format!("turn:{run}:{}:failed", turn_key(m.turn, &m.message_ids))
-            }
-            RunnerFact::TurnCut(m) => {
-                format!("turn:{run}:{}:cut", turn_key(m.turn, &m.message_ids))
+            RunnerFact::TurnConcluded(m) => {
+                format!("turn:{run}:{}:concluded", turn_key(m.turn, &m.message_ids))
             }
             RunnerFact::RunExited(_) => format!("exit:{run}"),
             RunnerFact::LaunchFailed(_) => format!("launch-failed:{run}"),
@@ -400,9 +391,7 @@ impl RunnerFact {
             match self {
                 RunnerFact::RunnerStarted(_)
                 | RunnerFact::TurnStarted(_)
-                | RunnerFact::TurnCompleted(_)
-                | RunnerFact::TurnFailed(_)
-                | RunnerFact::TurnCut(_)
+                | RunnerFact::TurnConcluded(_)
                 | RunnerFact::RunExited(_)
                 | RunnerFact::LaunchFailed(_) => Stream::Run,
                 RunnerFact::EngineSessionBound(_) => Stream::Session,
@@ -430,24 +419,10 @@ impl RunnerFact {
                 turn: 1,
                 message_ids: Vec::new(),
             }),
-            RunnerFact::TurnCompleted(runs::RecordTurnCompleted {
-                turn: 1,
-                native_key: String::new(),
-                exit_code: 0,
-                message_ids: Vec::new(),
-                answer: String::new(),
-            }),
-            RunnerFact::TurnFailed(runs::RecordTurnFailed {
-                turn: 1,
-                class: runs::TurnFailureClass::EngineError,
-                detail: String::new(),
-                message_ids: Vec::new(),
-            }),
-            RunnerFact::TurnCut(runs::RecordTurnCut {
+            RunnerFact::TurnConcluded(runs::RecordTurnConcluded {
                 turn: 1,
                 message_ids: Vec::new(),
-                output: String::new(),
-                engine_exited: false,
+                outcome: runs::RecordTurnConcludedOutcome::Completed(Default::default()),
             }),
             RunnerFact::RunExited(runs::RecordRunExited {
                 code: 0,
@@ -477,9 +452,7 @@ pub fn runner_fact_urls() -> Vec<String> {
     vec![
         url::<runs::RecordRunnerStarted>(),
         url::<runs::RecordTurnStarted>(),
-        url::<runs::RecordTurnCompleted>(),
-        url::<runs::RecordTurnFailed>(),
-        url::<runs::RecordTurnCut>(),
+        url::<runs::RecordTurnConcluded>(),
         url::<runs::RecordRunExited>(),
         url::<runs::RecordLaunchFailed>(),
         url::<sessions::BindEngineSession>(),

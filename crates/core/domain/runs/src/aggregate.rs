@@ -17,6 +17,7 @@ use crate::asks;
 use crate::grants;
 use crate::refusal::refuse;
 use crate::DistillAnswered;
+use crate::LEASE_EXPIRED;
 use crate::*;
 use crate::{
     apply, run_root, ClearFed, ClearQueued, CredentialKind, DistillWritten, EndCause, EnqueueRun,
@@ -24,13 +25,11 @@ use crate::{
     QueueClear, QueueTurn, RecordClearFed, RecordDistillWritten, RecordFeedRefused,
     RecordInterruptObserved, RecordLaunchFailed, RecordLaunchOrphaned, RecordLaunchPrepared,
     RecordLoadout, RecordOutageWarnGranted, RecordRunCredential, RecordRunExited, RecordRunNoticed,
-    RecordRunnerLost, RecordRunnerStarted, RecordTurnCompleted, RecordTurnCut, RecordTurnFailed,
-    RecordTurnFed, RecordTurnStarted, RequestStop, RunCredentialIssued, RunDiagnosis, RunEnded,
-    RunEnqueued, RunNoticed, RunRejection, RunState, RunnerStartedRecorded, StopRequested,
-    TitleAnswered, TurnCompletedRecorded, TurnFailedRecorded, TurnFed, TurnInterrupted, TurnQueued,
-    TurnStartedRecorded,
+    RecordRunnerLost, RecordRunnerStarted, RecordTurnConcluded, RecordTurnFed, RecordTurnStarted,
+    RequestStop, RunCredentialIssued, RunDiagnosis, RunEnded, RunEnqueued, RunNoticed,
+    RunRejection, RunState, RunnerStartedRecorded, StopRequested, TitleAnswered, TurnConcluded,
+    TurnFed, TurnQueued, TurnStartedRecorded,
 };
-use crate::{LEASE_EXPIRED, LOST_TURN};
 // What the engine's hooks observed (`capture.proto`).
 use crate::{
     AssistantTextShown, CaptureGapped, Compacted, ConversationCleared, ElicitationAnswered,
@@ -107,23 +106,39 @@ impl RunAggregate {
             .filter(|lease| self.live() && lease.holder == holder)
     }
 
-    /// The turns still open failed as lost, each as the run's own record of it: the run's host is
-    /// gone, so no turn of it will answer (S18: after the run's end it records no turn's end).
-    fn lost_turns(&self) -> Vec<TurnFailedRecorded> {
+    /// The turns still open concluded as lost, each as the run's own record of it: the run's host
+    /// is gone, so no turn of it will answer (after the run's end it records no turn's end).
+    fn lost_turns(&self) -> Vec<TurnConcluded> {
         self.run
             .turns
             .iter()
-            .map(|open| TurnFailedRecorded {
-                turn: open.turn,
-                class: crate::TurnFailureClass::RunnerLost,
-                detail: LOST_TURN.to_string(),
-                message_ids: open.message_ids.clone(),
-                session: self.run.session.clone(),
-                owner: self.run.owner.clone(),
-                harp: self.run.harp.clone(),
-                incarnation: self.run.incarnation,
+            .map(|open| {
+                self.conclusion(
+                    open.turn,
+                    open.message_ids.clone(),
+                    TurnConcludedOutcome::Lost(TurnConcludedLost {}),
+                )
             })
             .collect()
+    }
+
+    /// A turn's conclusion as the run records it: the run's own routing fields (its session, owner,
+    /// harp and incarnation, which the owner's notice is addressed and worded by) and `outcome`.
+    fn conclusion(
+        &self,
+        turn: u64,
+        message_ids: Vec<String>,
+        outcome: TurnConcludedOutcome,
+    ) -> TurnConcluded {
+        TurnConcluded {
+            turn,
+            message_ids,
+            session: self.run.session.clone(),
+            owner: self.run.owner.clone(),
+            harp: self.run.harp.clone(),
+            incarnation: self.run.incarnation,
+            outcome,
+        }
     }
 
     /// Whom the cut of the open turn `turn` is for, when the queue says it is
@@ -992,102 +1007,74 @@ impl RunAggregate {
             session: self.run.session.clone(),
         }))
     }
-    fn decide_record_turn_completed(
+    /// A turn ended, as the runner (or the launcher) observed it: recorded as its one conclusion,
+    /// the turn's number resolved from the turn its messages queued. A cut is `interrupted` only
+    /// when the run's own record says someone asked (an interrupt or urgent queued behind the
+    /// turn, or the run's stop), else it is a failure of the engine. A completed turn's answer is
+    /// addressed to what it is for (a title, a distill).
+    fn decide_record_turn_concluded(
         &self,
-        fact: RecordTurnCompleted,
+        fact: RecordTurnConcluded,
         ctx: &Context,
-    ) -> Result<RecordTurnCompletedEmits, Bug> {
+    ) -> Result<RecordTurnConcludedEmits, Bug> {
         let _ = ctx;
         if !self.enqueued() {
-            return Ok(RecordTurnCompletedEmits::none());
+            return Err(fact_on_no_run("RecordTurnConcluded"));
         }
         let turn = self.resolved_turn(fact.turn, &fact.message_ids);
-        let completed = TurnCompletedRecorded {
-            turn,
-            native_key: fact.native_key,
-            exit_code: fact.exit_code,
-            message_ids: fact.message_ids,
-            answer: fact.answer,
-            session: self.run.session.clone(),
-            owner: self.run.owner.clone(),
-            harp: self.run.harp.clone(),
-            incarnation: self.run.incarnation,
-            ..Default::default()
+        let outcome = match fact.outcome {
+            RecordTurnConcludedOutcome::Completed(done) => {
+                TurnConcludedOutcome::Completed(TurnConcludedCompleted {
+                    native_key: done.native_key,
+                    exit_code: done.exit_code,
+                    answer: done.answer,
+                    notices: Vec::new(),
+                })
+            }
+            RecordTurnConcludedOutcome::Failed(failed) => {
+                TurnConcludedOutcome::Failed(TurnConcludedFailed {
+                    class: failed.class,
+                    detail: failed.detail,
+                })
+            }
+            RecordTurnConcludedOutcome::Lost(_) => TurnConcludedOutcome::Lost(TurnConcludedLost {}),
+            RecordTurnConcludedOutcome::Cut(cut) => {
+                let asked = match self.cut_for(turn) {
+                    Some(requester) => Some(("interrupted".to_string(), requester)),
+                    None if self.run.stop_requested => {
+                        Some((self.run.stop_cause.clone(), self.run.stop_requester.clone()))
+                    }
+                    None => None,
+                };
+                match asked {
+                    Some((cause, requester)) => {
+                        TurnConcludedOutcome::Interrupted(TurnConcludedInterrupted {
+                            requester,
+                            cause,
+                            output: cut.output,
+                        })
+                    }
+                    None => TurnConcludedOutcome::Failed(TurnConcludedFailed {
+                        class: crate::TurnFailureClass::EngineError,
+                        detail: if cut.engine_exited {
+                            cut.output
+                        } else {
+                            UNASKED_CUT.to_string()
+                        },
+                    }),
+                }
+            }
         };
-        let answer = completed.answer.clone();
-        Ok(crate::answers::addressed(
-            RecordTurnCompletedEmits::from(completed),
-            &self.run,
-            &answer,
-        ))
-    }
-    fn decide_record_turn_failed(
-        &self,
-        fact: RecordTurnFailed,
-        ctx: &Context,
-    ) -> Result<Option<TurnFailedRecorded>, Bug> {
-        let _ = ctx;
-        let turn = self.resolved_turn(fact.turn, &fact.message_ids);
-        recorded(self.enqueued().then_some(TurnFailedRecorded {
-            turn,
-            class: fact.class,
-            detail: fact.detail,
-            message_ids: fact.message_ids,
-            session: self.run.session.clone(),
-            owner: self.run.owner.clone(),
-            harp: self.run.harp.clone(),
-            incarnation: self.run.incarnation,
-        }))
-    }
-    /// The engine cut a turn: interrupted when the run's own record says
-    /// someone asked (an interrupt naming the turn, else the run's stop), a
-    /// real failure when nobody did.
-    fn decide_record_turn_cut(
-        &self,
-        fact: RecordTurnCut,
-        ctx: &Context,
-    ) -> Result<RecordTurnCutEmits, Bug> {
-        let _ = ctx;
-        if !self.enqueued() {
-            return Ok(RecordTurnCutEmits::none());
-        }
-        let turn = self.resolved_turn(fact.turn, &fact.message_ids);
-        let asked = match self.cut_for(turn) {
-            Some(requester) => Some(("interrupted".to_string(), requester)),
-            None if self.run.stop_requested => {
-                Some((self.run.stop_cause.clone(), self.run.stop_requester.clone()))
-            }
-            None => None,
+        let concluded = self.conclusion(turn, fact.message_ids, outcome);
+        let answer = match &concluded.outcome {
+            TurnConcludedOutcome::Completed(done) => Some(done.answer.clone()),
+            _ => None,
         };
-        match asked {
-            Some((cause, requester)) => Ok(TurnInterrupted {
-                turn,
-                message_ids: fact.message_ids,
-                requester,
-                cause,
-                output: fact.output,
-                session: self.run.session.clone(),
-                owner: self.run.owner.clone(),
-                harp: self.run.harp.clone(),
-                incarnation: self.run.incarnation,
-            }
-            .into()),
-            None => Ok(TurnFailedRecorded {
-                turn,
-                class: crate::TurnFailureClass::EngineError,
-                detail: if fact.engine_exited {
-                    fact.output
-                } else {
-                    UNASKED_CUT.to_string()
-                },
-                message_ids: fact.message_ids,
-                session: self.run.session.clone(),
-                owner: self.run.owner.clone(),
-                harp: self.run.harp.clone(),
-                incarnation: self.run.incarnation,
-            }
-            .into()),
-        }
+        let out = RecordTurnConcludedEmits::from(concluded);
+        Ok(match answer {
+            Some(answer) => crate::answers::addressed(out, &self.run, &answer),
+            None => out,
+        })
     }
     fn decide_record_run_exited(
         &self,
@@ -1862,29 +1849,12 @@ impl crate::domain::Run for RunAggregate {
             .map(|event| event.map_or_else(RecordLoadoutEmits::none, Into::into))
     }
 
-    fn record_turn_completed(
+    fn record_turn_concluded(
         &self,
-        fact: &RecordTurnCompleted,
+        fact: &RecordTurnConcluded,
         ctx: &Context,
-    ) -> Result<RecordTurnCompletedEmits, Bug> {
-        self.decide_record_turn_completed(fact.clone(), ctx)
-    }
-
-    fn record_turn_failed(
-        &self,
-        fact: &RecordTurnFailed,
-        ctx: &Context,
-    ) -> Result<RecordTurnFailedEmits, Bug> {
-        self.decide_record_turn_failed(fact.clone(), ctx)
-            .map(|event| event.map_or_else(RecordTurnFailedEmits::none, Into::into))
-    }
-
-    fn record_turn_cut(
-        &self,
-        fact: &RecordTurnCut,
-        ctx: &Context,
-    ) -> Result<RecordTurnCutEmits, Bug> {
-        self.decide_record_turn_cut(fact.clone(), ctx)
+    ) -> Result<RecordTurnConcludedEmits, Bug> {
+        self.decide_record_turn_concluded(fact.clone(), ctx)
     }
 
     fn record_run_exited(
@@ -2132,33 +2102,7 @@ impl crate::domain::Run for RunAggregate {
         );
     }
 
-    fn apply_turn_completed_recorded(
-        state: &mut Self,
-        event: &TurnCompletedRecorded,
-        page: &PageContext<'_>,
-    ) {
-        apply(
-            &mut state.run,
-            &event.clone().into(),
-            page.sequence.sequence,
-            recorded_of(page),
-        );
-    }
-
-    fn apply_turn_failed_recorded(
-        state: &mut Self,
-        event: &TurnFailedRecorded,
-        page: &PageContext<'_>,
-    ) {
-        apply(
-            &mut state.run,
-            &event.clone().into(),
-            page.sequence.sequence,
-            recorded_of(page),
-        );
-    }
-
-    fn apply_turn_interrupted(state: &mut Self, event: &TurnInterrupted, page: &PageContext<'_>) {
+    fn apply_turn_concluded(state: &mut Self, event: &TurnConcluded, page: &PageContext<'_>) {
         apply(
             &mut state.run,
             &event.clone().into(),

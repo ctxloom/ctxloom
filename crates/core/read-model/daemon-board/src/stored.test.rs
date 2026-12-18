@@ -94,15 +94,17 @@ fn story() -> Vec<EventBook> {
         .to_any(),
     );
     run.push(
-        RunEvent::TurnFailedRecorded(TurnFailedRecorded {
+        RunEvent::TurnConcluded(runs::TurnConcluded {
             turn: 6,
-            class: TurnFailureClass::EngineError,
-            detail: "boom".to_string(),
             message_ids: vec!["m9".to_string()],
             harp: String::new(),
             owner: None,
             session: String::new(),
             incarnation: 0,
+            outcome: runs::TurnConcludedOutcome::Failed(runs::TurnConcludedFailed {
+                class: TurnFailureClass::EngineError,
+                detail: "boom".to_string(),
+            }),
         })
         .to_any(),
     );

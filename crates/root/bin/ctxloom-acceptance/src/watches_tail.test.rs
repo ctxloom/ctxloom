@@ -198,7 +198,7 @@ fn test_the_wire_carries_the_end_the_notices_and_the_positions_a_tail_needs() {
     for field in ["code", "args", "refusals", "notices"] {
         need(&runs, "RunEnded", field);
     }
-    need(&runs, "TurnCompletedRecorded", "notices");
+    need(&runs, "TurnConcluded", "notices");
     need(&daemon, "WatchRunRequest", "from_position");
     need(&daemon, "RunEvent", "position");
     // Q5: WatchTop resumes a session's log from the timeline's `seq`.

@@ -3492,7 +3492,10 @@ async fn a_one_shots_turn_records_its_answer_on_the_run_stream() {
     let answers: Vec<&str> = events
         .iter()
         .filter_map(|e| match e {
-            runs::RunEvent::TurnCompletedRecorded(done) => Some(done.answer.as_str()),
+            runs::RunEvent::TurnConcluded(concluded) => match &concluded.outcome {
+                runs::TurnConcludedOutcome::Completed(done) => Some(done.answer.as_str()),
+                _ => None,
+            },
             _ => None,
         })
         .collect();
@@ -3675,7 +3678,7 @@ async fn the_end_a_host_records_carries_how_the_run_ended_and_what_it_said() {
 async fn a_stop_recorded_on_the_run_is_how_its_end_says_it_ended() {
     let mut rig = rig(Script::answering());
     let hold = Arc::new(HoldEnd {
-        at: vec!["RecordTurnCompleted"],
+        at: vec!["RecordTurnConcluded"],
         ..HoldEnd::default()
     });
     *rig.runs.core.edge().hold_end.lock().unwrap() = Some(Arc::clone(&hold));

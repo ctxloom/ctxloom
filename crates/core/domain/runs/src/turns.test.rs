@@ -4,8 +4,10 @@
 use crate::aggregate::tests::Run;
 use crate::{
     EnqueueRun, Face, InterruptObserved, QueueTurn, RecordInterruptObserved, RecordRunExited,
-    RecordTurnCompleted, RecordTurnCut, RecordTurnFailed, RecordTurnFed, RecordTurnStarted,
-    RequestStop, Requester, RunEvent, TurnDelivery, TurnFailureClass, TurnInterrupted, TurnQueued,
+    RecordTurnConcluded, RecordTurnConcludedCompleted, RecordTurnConcludedCut,
+    RecordTurnConcludedFailed, RecordTurnConcludedOutcome, RecordTurnFed, RecordTurnStarted,
+    RequestStop, Requester, RunEvent, TurnConcludedOutcome, TurnDelivery, TurnFailureClass,
+    TurnQueued,
 };
 
 fn queue(ids: &[&str], delivery: TurnDelivery) -> QueueTurn {
@@ -23,13 +25,63 @@ fn ids(of: &[&str]) -> Vec<String> {
     of.iter().map(|id| id.to_string()).collect()
 }
 
-fn completed(turn: u64, of: &[&str]) -> RecordTurnCompleted {
-    RecordTurnCompleted {
+/// The fact that the turn `turn` of messages `of` concluded with `outcome`.
+fn concluding(turn: u64, of: &[&str], outcome: RecordTurnConcludedOutcome) -> RecordTurnConcluded {
+    RecordTurnConcluded {
         turn,
-        native_key: String::new(),
-        exit_code: 0,
         message_ids: ids(of),
-        answer: String::new(),
+        outcome,
+    }
+}
+
+fn completed_with(turn: u64, of: &[&str], native_key: &str, answer: &str) -> RecordTurnConcluded {
+    concluding(
+        turn,
+        of,
+        RecordTurnConcludedOutcome::Completed(RecordTurnConcludedCompleted {
+            native_key: native_key.to_string(),
+            exit_code: 0,
+            answer: answer.to_string(),
+        }),
+    )
+}
+
+fn completed(turn: u64, of: &[&str]) -> RecordTurnConcluded {
+    completed_with(turn, of, "", "")
+}
+
+fn failed(turn: u64, of: &[&str], class: TurnFailureClass, detail: &str) -> RecordTurnConcluded {
+    concluding(
+        turn,
+        of,
+        RecordTurnConcludedOutcome::Failed(RecordTurnConcludedFailed {
+            class,
+            detail: detail.to_string(),
+        }),
+    )
+}
+
+/// The events' one `TurnConcluded`, panicking when they are not exactly that.
+fn the_conclusion(events: &[RunEvent]) -> &crate::TurnConcluded {
+    let [RunEvent::TurnConcluded(concluded)] = events else {
+        panic!("one TurnConcluded: {events:?}");
+    };
+    concluded
+}
+
+/// The interruption a conclusion records, panicking when it is another outcome.
+fn the_interruption(events: &[RunEvent]) -> &crate::TurnConcludedInterrupted {
+    match &the_conclusion(events).outcome {
+        TurnConcludedOutcome::Interrupted(cut) => cut,
+        other => panic!("interrupted: {other:?}"),
+    }
+}
+
+/// The failure a conclusion records, panicking when it is another outcome.
+fn the_failure(events: &[RunEvent]) -> &crate::TurnConcludedFailed {
+    match &the_conclusion(events).outcome {
+        TurnConcludedOutcome::Failed(failed) => failed,
+        other => panic!("failed: {other:?}"),
     }
 }
 
@@ -113,11 +165,13 @@ fn an_urgent_that_ends_the_turn_in_flight_is_recorded_interrupted_by_its_sender(
     })
     .unwrap();
     let events = run.fact(cut(1, &["m1"], ""), "cut:urgent");
-    let [RunEvent::TurnInterrupted(cut)] = events.as_slice() else {
-        panic!("one TurnInterrupted: {events:?}");
-    };
+    let cut = the_interruption(&events);
     assert_eq!(
-        (cut.turn, cut.cause.as_str(), &cut.requester),
+        (
+            the_conclusion(&events).turn,
+            cut.cause.as_str(),
+            &cut.requester
+        ),
         (1, "interrupted", &owner())
     );
 }
@@ -137,7 +191,7 @@ fn a_steer_while_a_turn_is_in_flight_is_queued_and_an_end_naming_it_ends_its_tur
     );
     assert_eq!(run.state().turns.len(), 2);
     // The engine read the steer inside the turn: its end names both messages.
-    run.fact(completed(0, &["m1", "m2"]), "turn:r:m1:completed");
+    run.fact(completed(0, &["m1", "m2"]), "turn:r:m1:concluded");
     assert_eq!(run.state().turn_in_flight, None);
     assert!(run.state().turns.is_empty());
 }
@@ -151,7 +205,7 @@ fn a_steer_whose_turn_ended_before_the_feed_is_fed_once_into_the_next_turn() {
     run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap(); // seq 1
     run.command(queue(&["m2"], TurnDelivery::Steer)).unwrap(); // seq 2
                                                                // The turn ends, naming its own message alone, before the steer was fed.
-    run.fact(completed(0, &["m1"]), "turn:r:m1:completed");
+    run.fact(completed(0, &["m1"]), "turn:r:m1:concluded");
     assert_eq!(run.state().turn_in_flight, Some(2), "the steer is next");
     assert_eq!(
         run.state().unfinished(),
@@ -180,7 +234,7 @@ fn a_steer_whose_turn_ended_before_the_feed_is_fed_once_into_the_next_turn() {
         "turn:r:m2:started",
     );
     assert!(run.state().turns[0].started);
-    run.fact(completed(0, &["m2"]), "turn:r:m2:completed");
+    run.fact(completed(0, &["m2"]), "turn:r:m2:concluded");
     assert_eq!(run.state().turn_in_flight, None);
 }
 
@@ -401,13 +455,8 @@ fn the_cut_turns_end_hands_the_gate_to_the_interrupt() {
     run.command(queue(&["m2"], TurnDelivery::Interrupt))
         .unwrap(); // seq 2
     run.fact(
-        RecordTurnFailed {
-            turn: 1,
-            class: TurnFailureClass::Interrupted,
-            detail: String::new(),
-            message_ids: ids(&["m1"]),
-        },
-        "turn:r:m1:failed",
+        failed(1, &["m1"], TurnFailureClass::Interrupted, ""),
+        "turn:r:m1:concluded",
     );
     assert_eq!(run.state().turn_in_flight, Some(2));
     let events = run.command(queue(&["m4"], TurnDelivery::Wake)).unwrap(); // seq 4
@@ -415,7 +464,7 @@ fn the_cut_turns_end_hands_the_gate_to_the_interrupt() {
         matches!(events.as_slice(), [RunEvent::TurnQueued(_)]),
         "{events:?}"
     );
-    run.fact(completed(2, &["m2"]), "turn:r:m2:completed");
+    run.fact(completed(2, &["m2"]), "turn:r:m2:concluded");
     assert_eq!(
         run.state().turn_in_flight,
         Some(4),
@@ -430,7 +479,7 @@ fn a_turn_ends_by_its_message_ids() {
     let mut run = Run::enqueued();
     run.command(queue(&["m1", "m2"], TurnDelivery::Wake))
         .unwrap();
-    run.fact(completed(0, &["m1", "m2"]), "turn:r:m1:completed");
+    run.fact(completed(0, &["m1", "m2"]), "turn:r:m1:concluded");
     assert_eq!(run.state().turn_in_flight, None);
 }
 
@@ -439,7 +488,7 @@ fn a_turn_ends_by_its_message_ids() {
 fn an_end_naming_no_open_turn_frees_nothing() {
     let mut run = Run::enqueued();
     run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
-    run.fact(completed(1, &["other"]), "turn:r:other:completed");
+    run.fact(completed(1, &["other"]), "turn:r:other:concluded");
     assert_eq!(run.state().turn_in_flight, Some(1));
 }
 
@@ -456,7 +505,7 @@ fn a_turn_the_run_never_queued_records_its_facts_and_frees_nothing() {
         "turn:r:1:started",
     );
     assert_eq!(started.len(), 1);
-    let ended = run.fact(completed(1, &[]), "turn:r:1:completed");
+    let ended = run.fact(completed(1, &[]), "turn:r:1:concluded");
     assert_eq!(ended.len(), 1);
     assert_eq!(run.state().turn_in_flight, None);
     assert!(run.command(queue(&["m1"], TurnDelivery::Wake)).is_ok());
@@ -500,14 +549,11 @@ fn a_turn_completed_records_its_answer() {
     let mut run = Run::enqueued();
     run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
     let events = run.fact(
-        RecordTurnCompleted {
-            answer: "the reply".to_string(),
-            ..completed(1, &["m1"])
-        },
-        "turn:r:m1:completed",
+        completed_with(1, &["m1"], "", "the reply"),
+        "turn:r:m1:concluded",
     );
-    let [RunEvent::TurnCompletedRecorded(done)] = events.as_slice() else {
-        panic!("one TurnCompletedRecorded: {events:?}");
+    let TurnConcludedOutcome::Completed(done) = &the_conclusion(&events).outcome else {
+        panic!("completed: {events:?}");
     };
     assert_eq!(done.answer, "the reply");
 }
@@ -521,11 +567,9 @@ fn the_turn_number_is_resolved_from_the_turns_messages() {
         run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
         let events = run.fact(
             completed(named, &["m1"]),
-            &format!("turn:r:m1:completed:{named}"),
+            &format!("turn:r:m1:concluded:{named}"),
         );
-        let [RunEvent::TurnCompletedRecorded(done)] = events.as_slice() else {
-            panic!("one TurnCompletedRecorded: {events:?}");
-        };
+        let done = the_conclusion(&events);
         assert_eq!(done.turn, 1, "the fact named turn {named}");
         assert_eq!(run.state().turn_in_flight, None);
     }
@@ -538,27 +582,25 @@ fn a_turn_failed_resolves_its_number_the_same_way() {
     let mut run = Run::enqueued();
     run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
     let events = run.fact(
-        RecordTurnFailed {
-            turn: 0,
-            class: TurnFailureClass::RunnerLost,
-            detail: String::new(),
-            message_ids: ids(&["m1"]),
-        },
-        "turn:r:m1:failed",
+        failed(0, &["m1"], TurnFailureClass::RunnerLost, ""),
+        "turn:r:m1:concluded",
     );
-    let [RunEvent::TurnFailedRecorded(failed)] = events.as_slice() else {
-        panic!("one TurnFailedRecorded: {events:?}");
-    };
-    assert_eq!(failed.turn, 1);
+    assert_eq!(the_conclusion(&events).turn, 1);
 }
 
-fn cut(turn: u64, of: &[&str], output: &str) -> RecordTurnCut {
-    RecordTurnCut {
+fn cut(turn: u64, of: &[&str], output: &str) -> RecordTurnConcluded {
+    cut_exited(turn, of, output, false)
+}
+
+fn cut_exited(turn: u64, of: &[&str], output: &str, exited: bool) -> RecordTurnConcluded {
+    concluding(
         turn,
-        message_ids: ids(of),
-        output: output.to_string(),
-        engine_exited: false,
-    }
+        of,
+        RecordTurnConcludedOutcome::Cut(RecordTurnConcludedCut {
+            output: output.to_string(),
+            engine_exited: exited,
+        }),
+    )
 }
 
 fn owner() -> Option<Requester> {
@@ -582,16 +624,18 @@ fn a_cut_after_an_interrupt_is_recorded_interrupted_by_its_sender_with_the_outpu
     let events = run.fact(cut(1, &["m1"], "[Request interrupted by user]"), "cut:m1");
     assert_eq!(
         events,
-        vec![RunEvent::TurnInterrupted(TurnInterrupted {
+        vec![RunEvent::TurnConcluded(crate::TurnConcluded {
             turn: 1,
             message_ids: ids(&["m1"]),
-            requester: owner(),
-            cause: "interrupted".to_string(),
-            output: "[Request interrupted by user]".to_string(),
             session: crate::aggregate::tests::SESSION.to_string(),
             owner: None,
             harp: String::new(),
             incarnation: 1,
+            outcome: TurnConcludedOutcome::Interrupted(crate::TurnConcludedInterrupted {
+                requester: owner(),
+                cause: "interrupted".to_string(),
+                output: "[Request interrupted by user]".to_string(),
+            }),
         })]
     );
     assert_eq!(run.state().turn_in_flight, Some(2));
@@ -611,16 +655,18 @@ fn a_cut_after_a_stop_is_recorded_with_the_stops_cause_and_requester() {
     let events = run.fact(cut(1, &["m1"], ""), "cut:m1");
     assert_eq!(
         events,
-        vec![RunEvent::TurnInterrupted(TurnInterrupted {
+        vec![RunEvent::TurnConcluded(crate::TurnConcluded {
             turn: 1,
             message_ids: ids(&["m1"]),
-            requester: owner(),
-            cause: "closed".to_string(),
-            output: String::new(),
             session: crate::aggregate::tests::SESSION.to_string(),
             owner: None,
             harp: String::new(),
             incarnation: 1,
+            outcome: TurnConcludedOutcome::Interrupted(crate::TurnConcludedInterrupted {
+                requester: owner(),
+                cause: "closed".to_string(),
+                output: String::new(),
+            }),
         })]
     );
     assert_eq!(run.state().turn_in_flight, None);
@@ -639,7 +685,10 @@ fn a_stop_without_a_cause_cuts_as_stopped() {
     .unwrap();
     let events = run.fact(cut(1, &["m1"], ""), "cut:m1");
     assert!(
-        matches!(&events[..], [RunEvent::TurnInterrupted(t)] if t.cause == "stopped" && t.requester.is_none()),
+        {
+            let cut = the_interruption(&events);
+            cut.cause == "stopped" && cut.requester.is_none()
+        },
         "{events:?}"
     );
 }
@@ -652,8 +701,8 @@ fn a_cut_nobody_asked_for_is_an_engine_failure() {
     run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
     let events = run.fact(cut(1, &["m1"], "partial"), "cut:m1");
     assert!(
-        matches!(&events[..], [RunEvent::TurnFailedRecorded(f)]
-            if f.class == TurnFailureClass::EngineError && f.turn == 1),
+        the_failure(&events).class == TurnFailureClass::EngineError
+            && the_conclusion(&events).turn == 1,
         "{events:?}"
     );
     assert_eq!(run.state().turn_in_flight, None);
@@ -671,7 +720,10 @@ fn a_cut_names_its_turn_by_its_messages() {
     .unwrap();
     let events = run.fact(cut(0, &["m1"], ""), "cut:m1");
     assert!(
-        matches!(&events[..], [RunEvent::TurnInterrupted(t)] if t.turn == 1),
+        {
+            the_interruption(&events);
+            the_conclusion(&events).turn == 1
+        },
         "{events:?}"
     );
 }
@@ -689,16 +741,10 @@ fn an_engine_that_exits_before_answering_a_stop_is_interrupted_not_failed() {
     })
     .unwrap();
     let events = run.fact(
-        RecordTurnCut {
-            engine_exited: true,
-            ..cut(1, &["m1"], "the engine exited mid-turn: ")
-        },
+        cut_exited(1, &["m1"], "the engine exited mid-turn: ", true),
         "cut:m1",
     );
-    assert!(
-        matches!(&events[..], [RunEvent::TurnInterrupted(t)] if t.cause == "closed"),
-        "{events:?}"
-    );
+    assert!(the_interruption(&events).cause == "closed", "{events:?}");
 }
 
 /// An engine that exits when nobody asked it to stop fails the turn, with the engine's
@@ -708,33 +754,16 @@ fn an_engine_that_exits_unasked_fails_the_turn_with_its_exit_words() {
     let mut run = Run::enqueued();
     run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
     let events = run.fact(
-        RecordTurnCut {
-            engine_exited: true,
-            ..cut(1, &["m1"], "the engine exited mid-turn: killed")
-        },
+        cut_exited(1, &["m1"], "the engine exited mid-turn: killed", true),
         "cut:m1",
     );
     assert!(
-        matches!(&events[..], [RunEvent::TurnFailedRecorded(f)]
-            if f.class == TurnFailureClass::EngineError
-                && f.detail == "the engine exited mid-turn: killed"),
+        {
+            let failure = the_failure(&events);
+            failure.class == TurnFailureClass::EngineError
+                && failure.detail == "the engine exited mid-turn: killed"
+        },
         "{events:?}"
-    );
-}
-
-/// A stored completed-turn event written while the retired answer reference existed
-/// still decodes to its answer and drops the old field on re-encoding.
-#[test]
-fn a_stored_turn_completed_with_the_retired_answer_ref_still_decodes_to_its_answer() {
-    use prost::Message as _;
-    // Field 3 (`answer_ref`, retired) = "ref"; field 6 (`answer`) = "hi".
-    let stored: &[u8] = &[0x1a, 3, b'r', b'e', b'f', 0x32, 2, b'h', b'i'];
-    let event = runs_proto::v1::TurnCompletedRecorded::decode(stored).unwrap();
-    assert_eq!(event.answer, "hi");
-    assert_eq!(
-        event.encode_to_vec(),
-        vec![0x32, 2, b'h', b'i'],
-        "the retired field 3 must not be re-encoded"
     );
 }
 
@@ -902,17 +931,14 @@ fn the_end_says_whether_a_native_session_was_bound() {
     let mut bound = Run::enqueued();
     bound.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
     bound.fact(
-        RecordTurnCompleted {
-            native_key: "native-1".to_string(),
-            ..completed(1, &["m1"])
-        },
-        "turn:r:1:completed",
+        completed_with(1, &["m1"], "native-1", ""),
+        "turn:r:1:concluded",
     );
     assert!(the_end(bound.fact(exit(), "exit:r")).native_bound);
 
     let mut unbound = Run::enqueued();
     unbound.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
-    unbound.fact(completed(1, &["m1"]), "turn:r:1:completed");
+    unbound.fact(completed(1, &["m1"]), "turn:r:1:concluded");
     assert!(!the_end(unbound.fact(exit(), "exit:r")).native_bound);
 }
 
@@ -933,7 +959,7 @@ fn the_end_names_its_incarnation() {
 fn the_end_lists_the_messages_of_turns_never_completed() {
     let mut run = Run::enqueued();
     run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
-    run.fact(completed(1, &["m1"]), "turn:r:1:completed");
+    run.fact(completed(1, &["m1"]), "turn:r:1:concluded");
     run.command(queue(&["m2", "m3"], TurnDelivery::Wake))
         .unwrap();
     assert_eq!(
@@ -962,42 +988,23 @@ fn a_turn_fact_after_the_end_is_recorded() {
         started.as_slice(),
         [RunEvent::TurnStartedRecorded(_)]
     ));
-    let done = run.fact(completed(2, &["m2"]), "turn:r:2:completed");
-    assert!(matches!(
-        done.as_slice(),
-        [RunEvent::TurnCompletedRecorded(_)]
-    ));
+    let done = run.fact(completed(2, &["m2"]), "turn:r:2:concluded");
+    assert!(matches!(done.as_slice(), [RunEvent::TurnConcluded(_)]));
     let failed = run.fact(
-        RecordTurnFailed {
-            turn: 3,
-            class: TurnFailureClass::EngineError,
-            detail: String::new(),
-            message_ids: ids(&["m3"]),
-        },
-        "turn:r:3:failed",
+        failed(3, &["m3"], TurnFailureClass::EngineError, ""),
+        "turn:r:3:concluded",
     );
-    assert!(matches!(
-        failed.as_slice(),
-        [RunEvent::TurnFailedRecorded(_)]
-    ));
-    let cut = run.fact(
-        RecordTurnCut {
-            turn: 4,
-            message_ids: ids(&["m4"]),
-            output: String::new(),
-            engine_exited: false,
-        },
-        "turn:r:4:cut",
-    );
+    assert!(matches!(failed.as_slice(), [RunEvent::TurnConcluded(_)]));
+    let cut = run.fact(cut(4, &["m4"], ""), "turn:r:4:concluded");
     assert_eq!(cut.len(), 1);
     assert_eq!(run.state().ended, Some(crate::EndCause::RunnerExit));
 }
 
 /// An owned child's run records its owner and harp from the enqueue, and each
-/// turn-end event (completed, failed, cut) copies them with the session, so a
+/// turn's conclusion (completed, failed, cut) copies them with the session, so a
 /// policy can tell the owner without reading the session.
 #[test]
-fn test_turn_end_events_carry_the_session_owner_and_harp_of_the_enqueue() {
+fn test_turn_conclusions_carry_the_session_owner_and_harp_of_the_enqueue() {
     let mut run = Run::new();
     run.command(EnqueueRun {
         owner: owner(),
@@ -1006,65 +1013,37 @@ fn test_turn_end_events_carry_the_session_owner_and_harp_of_the_enqueue() {
     })
     .unwrap();
     run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
-    let completed = run.fact(
-        RecordTurnCompleted {
-            turn: 1,
-            message_ids: ids(&["m1"]),
-            ..Default::default()
-        },
-        "done:m1",
-    );
-    let [RunEvent::TurnCompletedRecorded(done)] = completed.as_slice() else {
-        panic!("one TurnCompletedRecorded: {completed:?}");
-    };
+    let concluded = run.fact(completed(1, &["m1"]), "done:m1");
+    let done = the_conclusion(&concluded);
     assert_eq!(done.session, crate::aggregate::tests::SESSION);
     assert_eq!(done.owner, owner());
     assert_eq!(done.harp, "amber-swift-owl");
 
     run.command(queue(&["m2"], TurnDelivery::Wake)).unwrap();
-    let failed = run.fact(
-        RecordTurnFailed {
-            turn: 0,
-            class: TurnFailureClass::EngineError,
-            detail: String::new(),
-            message_ids: ids(&["m2"]),
-        },
+    let ended = run.fact(
+        failed(0, &["m2"], TurnFailureClass::EngineError, ""),
         "fail:m2",
     );
-    let [RunEvent::TurnFailedRecorded(failed)] = failed.as_slice() else {
-        panic!("one TurnFailedRecorded: {failed:?}");
-    };
+    let failure = the_conclusion(&ended);
     assert_eq!(
-        (&failed.session[..], &failed.owner, &failed.harp[..]),
+        (&failure.session[..], &failure.owner, &failure.harp[..]),
         (
             crate::aggregate::tests::SESSION,
             &owner(),
             "amber-swift-owl"
         )
     );
-}
 
-/// An interrupted turn copies the session, owner and harp too.
-#[test]
-fn test_interrupted_turn_carries_the_session_owner_and_harp_of_the_enqueue() {
-    let mut run = Run::new();
-    run.command(EnqueueRun {
-        owner: owner(),
-        harp: "amber-swift-owl".to_string(),
-        ..crate::aggregate::tests::enqueue()
-    })
-    .unwrap();
-    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
+    run.command(queue(&["m3"], TurnDelivery::Wake)).unwrap();
     run.command(RequestStop {
         reason: "close".to_string(),
         requester: None,
         cause: "closed".to_string(),
     })
     .unwrap();
-    let events = run.fact(cut(1, &["m1"], ""), "cut:m1");
-    let [RunEvent::TurnInterrupted(cut)] = events.as_slice() else {
-        panic!("one TurnInterrupted: {events:?}");
-    };
+    let events = run.fact(cut(3, &["m3"], ""), "cut:m3");
+    the_interruption(&events);
+    let cut = the_conclusion(&events);
     assert_eq!(
         (&cut.session[..], &cut.owner, &cut.harp[..]),
         (

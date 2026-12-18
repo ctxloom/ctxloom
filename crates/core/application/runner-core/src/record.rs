@@ -115,32 +115,29 @@ pub fn written(fact: &Fact, transcripts: Option<&str>) -> Vec<Written> {
 }
 
 fn turn_ended(message_ids: &[String], outcome: &TurnOutcome) -> RunnerFact {
-    let message_ids = message_ids.to_vec();
-    match outcome {
-        TurnOutcome::Answered { native_id, .. } => {
-            RunnerFact::TurnCompleted(runs::RecordTurnCompleted {
-                turn: 0,
+    use runs::{
+        RecordTurnConcludedCompleted as Completed, RecordTurnConcludedCut as Cut,
+        RecordTurnConcludedFailed as Failed, RecordTurnConcludedOutcome as Outcome,
+    };
+    RunnerFact::TurnConcluded(runs::RecordTurnConcluded {
+        turn: 0,
+        message_ids: message_ids.to_vec(),
+        outcome: match outcome {
+            TurnOutcome::Answered { native_id, .. } => Outcome::Completed(Completed {
                 native_key: native_id.clone().unwrap_or_default(),
                 exit_code: 0,
-                message_ids,
                 answer: String::new(),
-            })
-        }
-        TurnOutcome::Failed { class, detail, .. } => {
-            RunnerFact::TurnFailed(runs::RecordTurnFailed {
-                turn: 0,
+            }),
+            TurnOutcome::Failed { class, detail, .. } => Outcome::Failed(Failed {
                 class: failure_class(*class),
                 detail: detail.clone(),
-                message_ids,
-            })
-        }
-        TurnOutcome::Cut { output, exited, .. } => RunnerFact::TurnCut(runs::RecordTurnCut {
-            turn: 0,
-            message_ids,
-            output: output.clone(),
-            engine_exited: *exited,
-        }),
-    }
+            }),
+            TurnOutcome::Cut { output, exited, .. } => Outcome::Cut(Cut {
+                output: output.clone(),
+                engine_exited: *exited,
+            }),
+        },
+    })
 }
 
 fn failure_class(class: FailureClass) -> runs::TurnFailureClass {

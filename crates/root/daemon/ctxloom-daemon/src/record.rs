@@ -91,9 +91,18 @@ fn row(any: &angzarr_embedded::Any) -> Value {
                     row["spec"] = spec_row(&spec);
                 }
             }
-            runs::RunEvent::TurnCompletedRecorded(completed) => {
-                row["answer"] = completed.answer.into();
-            }
+            runs::RunEvent::TurnConcluded(concluded) => match concluded.outcome {
+                runs::TurnConcludedOutcome::Completed(completed) => {
+                    row["answer"] = completed.answer.into();
+                }
+                runs::TurnConcludedOutcome::Failed(failed) => {
+                    row["class"] = format!("{:?}", failed.class).into();
+                }
+                runs::TurnConcludedOutcome::Lost(_) => {
+                    row["class"] = format!("{:?}", runs::TurnFailureClass::RunnerLost).into();
+                }
+                _ => {}
+            },
             runs::RunEvent::RunEnded(ended) => {
                 row["cause"] = format!("{:?}", ended.cause).into();
                 row["detail"] = ended.detail.into();
@@ -101,9 +110,6 @@ fn row(any: &angzarr_embedded::Any) -> Value {
             runs::RunEvent::LeaseTaken(taken) => {
                 row["holder"] = taken.holder.into();
                 row["ttl_seconds"] = taken.ttl_seconds.into();
-            }
-            runs::RunEvent::TurnFailedRecorded(failed) => {
-                row["class"] = format!("{:?}", failed.class).into();
             }
             runs::RunEvent::RunnerStartedRecorded(started) => {
                 row["workspace"] = started.workspace.into();

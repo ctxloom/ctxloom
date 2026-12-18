@@ -147,7 +147,7 @@ fn the_user_may_report_a_terminal_s_start_and_exit_and_no_other_runner_fact() {
         );
     }
     for type_url in [
-        url::<runs::RecordTurnCompleted>(),
+        url::<runs::RecordTurnConcluded>(),
         url::<runs::RecordRunnerLost>(),
         url::<runs::RecordLaunchOrphaned>(),
     ] {

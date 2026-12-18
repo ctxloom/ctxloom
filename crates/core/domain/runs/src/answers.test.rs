@@ -2,7 +2,7 @@
 //! file to replace, decided with the turn's recorded answer.
 
 use crate::aggregate::tests::{enqueue, Run};
-use crate::{DistillPurpose, LaunchSpec, RecordTurnCompleted, RunEvent, RunMode, TitlePurpose};
+use crate::{DistillPurpose, LaunchSpec, RecordTurnConcluded, RunEvent, RunMode, TitlePurpose};
 
 fn run_with(spec: LaunchSpec) -> Run {
     let mut run = Run::new();
@@ -15,12 +15,8 @@ fn run_with(spec: LaunchSpec) -> Run {
     run
 }
 
-fn completed(answer: &str) -> RecordTurnCompleted {
-    RecordTurnCompleted {
-        turn: 1,
-        answer: answer.to_string(),
-        ..Default::default()
-    }
+fn completed(answer: &str) -> RecordTurnConcluded {
+    crate::aggregate::tests::answered(1, "", answer)
 }
 
 fn titler() -> Run {
@@ -59,7 +55,7 @@ fn a_titlers_answer_is_addressed_to_the_session_it_titles() {
     let mut run = titler();
     let events = run.fact(completed("Fixing the build"), "c1");
     match events.as_slice() {
-        [RunEvent::TurnCompletedRecorded(_), RunEvent::TitleAnswered(answered)] => {
+        [RunEvent::TurnConcluded(_), RunEvent::TitleAnswered(answered)] => {
             assert_eq!(answered.target, "s-target");
             assert_eq!(answered.project_id, "p-1");
             assert_eq!(answered.retitle, "rt-1");
@@ -77,7 +73,7 @@ fn a_distills_answer_is_addressed_to_the_file_it_replaces() {
     let mut run = distiller(100);
     let events = run.fact(completed("  a short form of it, long enough  \n"), "c1");
     match events.as_slice() {
-        [RunEvent::TurnCompletedRecorded(_), RunEvent::DistillAnswered(answered)] => {
+        [RunEvent::TurnConcluded(_), RunEvent::DistillAnswered(answered)] => {
             assert_eq!(answered.tree, "tree-a");
             assert_eq!(answered.path, "content/fragments/testing.distilled.md");
             assert_eq!(answered.base_oid, "base-oid");
@@ -100,7 +96,7 @@ fn an_implausibly_short_distillation_is_addressed_to_no_file() {
     let mut run = distiller(10_000);
     let events = run.fact(completed("tiny"), "c1");
     assert!(
-        matches!(events.as_slice(), [RunEvent::TurnCompletedRecorded(_)]),
+        matches!(events.as_slice(), [RunEvent::TurnConcluded(_)]),
         "{events:?}"
     );
 }
@@ -110,10 +106,7 @@ fn an_implausibly_short_distillation_is_addressed_to_no_file() {
 fn an_ordinary_runs_answer_is_addressed_to_nobody() {
     let mut run = run_with(LaunchSpec::default());
     let events = run.fact(completed("hello"), "c1");
-    assert!(matches!(
-        events.as_slice(),
-        [RunEvent::TurnCompletedRecorded(_)]
-    ));
+    assert!(matches!(events.as_slice(), [RunEvent::TurnConcluded(_)]));
 }
 
 /// Only a run's first answer is addressed: a second recorded answer addresses nothing.
@@ -123,7 +116,7 @@ fn only_the_first_answer_is_addressed() {
     run.fact(completed("First"), "c1");
     let again = run.fact(completed("Second"), "c2");
     assert!(
-        matches!(again.as_slice(), [RunEvent::TurnCompletedRecorded(_)]),
+        matches!(again.as_slice(), [RunEvent::TurnConcluded(_)]),
         "{again:?}"
     );
 }

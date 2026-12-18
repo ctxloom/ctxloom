@@ -75,7 +75,7 @@ fn run_has_nothing_owed(w: &World) -> bool {
         newest = next;
     }
     let count = |kind: &str| newest.iter().filter(|t| *t == kind).count();
-    let ended = count("TurnCompletedRecorded") + count("TurnFailedRecorded");
+    let ended = count("TurnConcluded");
     let held = run == 1 && turn_held(w);
     count("RunnerStartedRecorded") >= 1
         && count("RunEnded") == 0

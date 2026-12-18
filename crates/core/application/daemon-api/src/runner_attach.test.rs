@@ -299,9 +299,14 @@ fn test_the_feed_hands_queued_wakes_oldest_first() {
 }
 
 fn completed_turn(turn: u64) -> RunEvent {
-    RunEvent::TurnCompletedRecorded(::runs::TurnCompletedRecorded {
+    RunEvent::TurnConcluded(::runs::TurnConcluded {
         turn,
-        ..Default::default()
+        message_ids: Vec::new(),
+        session: String::new(),
+        owner: None,
+        harp: String::new(),
+        incarnation: 0,
+        outcome: ::runs::TurnConcludedOutcome::Completed(Default::default()),
     })
 }
 
@@ -415,12 +420,7 @@ fn test_a_refused_turn_holds_its_place_and_is_told_again_after_a_turn_ends() {
         "held, and b behind it"
     );
     let mut released = events;
-    released.push(RunEvent::TurnCompletedRecorded(
-        ::runs::TurnCompletedRecorded {
-            turn: 9,
-            ..Default::default()
-        },
-    ));
+    released.push(completed_turn(9));
     let owed = dues(&folded(released), &run_text(), 0).unwrap();
     assert_eq!(owed.len(), 1, "{owed:?}");
     assert!(

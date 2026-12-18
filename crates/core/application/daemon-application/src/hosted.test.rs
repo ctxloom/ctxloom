@@ -4234,17 +4234,20 @@ async fn titler_run(world: &World, answer: &str) -> Cover {
             .await
             .unwrap();
     }
-    let completed = runs::RecordTurnCompleted {
+    let completed = runs::RecordTurnConcluded {
         turn: 1,
-        answer: answer.to_string(),
-        ..Default::default()
+        message_ids: Vec::new(),
+        outcome: runs::RecordTurnConcludedOutcome::Completed(runs::RecordTurnConcludedCompleted {
+            answer: answer.to_string(),
+            ..Default::default()
+        }),
     };
     world
         .edge
         .record(sessions::fact_book(
             cover.clone(),
             &completed,
-            "turn:t:1:completed",
+            "turn:t:1:concluded",
         ))
         .await
         .unwrap();

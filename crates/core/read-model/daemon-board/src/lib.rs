@@ -57,7 +57,7 @@ pub struct EndedTurn {
     pub interruption: Option<Interruption>,
 }
 
-/// A turn deliberately cut (`TurnInterrupted`): by whom (a project id and a
+/// A turn deliberately cut (an interrupted `TurnConcluded`): by whom (a project id and a
 /// session id; absent, the user), for what `cause` (`interrupted`, `closed`,
 /// `stopped`, `drained`), and the engine's output while it was cut, in full.
 /// The output is for people on request; no agent-facing surface shows it.
@@ -325,41 +325,44 @@ impl Board {
                     closed = false;
                     let event = RunEvent::from_any(event)?;
                     match &event {
-                        RunEvent::TurnCompletedRecorded(done) => {
-                            run.last_failure = None;
-                            run.ended_turns.push(EndedTurn {
-                                turn: done.turn,
-                                message_ids: done.message_ids.clone(),
+                        RunEvent::TurnConcluded(concluded) => {
+                            use runs::TurnConcludedOutcome as Outcome;
+                            let mut ended = EndedTurn {
+                                turn: concluded.turn,
+                                message_ids: concluded.message_ids.clone(),
                                 failed: false,
                                 interruption: None,
-                            });
-                        }
-                        RunEvent::TurnFailedRecorded(failed) => {
-                            run.last_failure = Some(TurnFailure {
-                                class: failed.class,
-                                detail: failed.detail.clone(),
-                            });
-                            run.ended_turns.push(EndedTurn {
-                                turn: failed.turn,
-                                message_ids: failed.message_ids.clone(),
-                                failed: true,
-                                interruption: None,
-                            });
-                        }
-                        RunEvent::TurnInterrupted(cut) => {
-                            run.ended_turns.push(EndedTurn {
-                                turn: cut.turn,
-                                message_ids: cut.message_ids.clone(),
-                                failed: false,
-                                interruption: Some(Interruption {
-                                    by: cut
-                                        .requester
-                                        .as_ref()
-                                        .map(|by| (by.project_id.clone(), by.session.clone())),
-                                    cause: cut.cause.clone(),
-                                    output: cut.output.clone(),
-                                }),
-                            });
+                            };
+                            match &concluded.outcome {
+                                Outcome::Completed(_) => run.last_failure = None,
+                                Outcome::Failed(failed) => {
+                                    run.last_failure = Some(TurnFailure {
+                                        class: failed.class,
+                                        detail: failed.detail.clone(),
+                                    });
+                                    ended.failed = true;
+                                }
+                                // A turn lost with its host fails as the host's loss, with no words
+                                // of the engine's.
+                                Outcome::Lost(_) => {
+                                    run.last_failure = Some(TurnFailure {
+                                        class: TurnFailureClass::RunnerLost,
+                                        detail: runs::LOST_TURN.to_string(),
+                                    });
+                                    ended.failed = true;
+                                }
+                                Outcome::Interrupted(cut) => {
+                                    ended.interruption = Some(Interruption {
+                                        by: cut
+                                            .requester
+                                            .as_ref()
+                                            .map(|by| (by.project_id.clone(), by.session.clone())),
+                                        cause: cut.cause.clone(),
+                                        output: cut.output.clone(),
+                                    });
+                                }
+                            }
+                            run.ended_turns.push(ended);
                         }
                         RunEvent::PromptSubmitted(submitted) => {
                             if run.first_prompt.is_none() && !submitted.prompt.trim().is_empty() {

@@ -802,58 +802,56 @@ message RecordLoadout {
   ctxloom.type.v1.Loadout loadout = 2;
 }
 
-message RecordTurnCompleted {
+// A turn ended, however it did: the one fact a runner (or a launcher) records of
+// a turn's end. `turn` is the turn's number; 0 with `message_ids` names it by
+// them: the run aggregate resolves the number from the turn its messages
+// queued (a runner keeps no message-to-turn map). Keyed by the turn alone, so a
+// turn concluded twice is one conclusion.
+message RecordTurnConcluded {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.TurnCompletedRecorded", "ctxloom.runs.v1.TitleAnswered", "ctxloom.runs.v1.DistillAnswered"]
-  };
-
-  // The turn's number; 0 with `message_ids` names it by them: the run
-  // aggregate resolves the number from the turn its messages queued (a
-  // runner keeps no message-to-turn map).
-  uint64 turn = 1;
-  string native_key = 2;
-  reserved 3;
-  reserved "answer_ref";
-  int32 exit_code = 4;
-  repeated string message_ids = 5;
-  // The turn's ANSWER, the reply text (P3, additive): the run's stream is
-  // where a caller reads it (`WatchRun`, `GetRun`) and where the distill
-  // reaction, now a policy on this fact, finds it. It stays on the stream:
-  // there is no by-reference form (owner ruling D21-D, 2026-12-03).
-  string answer = 6;
-}
-
-message RecordTurnFailed {
-  option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.TurnFailedRecorded"]
-  };
-
-  uint64 turn = 1;
-  ctxloom.type.v1.TurnFailureClass class = 2;
-  string detail = 3;
-  repeated string message_ids = 4;
-}
-
-// The engine ended the turn because it was asked to stop, and says what it
-// output while it was cut (`output`, in full). The run decides from its own
-// record whether anyone asked: an interrupt or urgent naming the turn, or a
-// stop request on the run, records `TurnInterrupted`; a cut nobody asked for
-// is `TurnFailedRecorded`, an engine error.
-message RecordTurnCut {
-  option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.TurnInterrupted", "ctxloom.runs.v1.TurnFailedRecorded"]
+    emits: ["ctxloom.runs.v1.TurnConcluded", "ctxloom.runs.v1.TitleAnswered", "ctxloom.runs.v1.DistillAnswered"]
   };
 
   uint64 turn = 1;
   repeated string message_ids = 2;
-  string output = 3;
-  // The engine's process ended before it answered the stop it was asked for
-  // (or with nobody having asked): `output` then holds its exit's words, which
-  // an unasked exit is failed with.
-  bool engine_exited = 4;
+  oneof outcome {
+    Completed completed = 3;
+    Failed failed = 4;
+    Cut cut = 5;
+    Lost lost = 6;
+  }
+
+  // The turn's host was lost under it, as a sweep that found the run's host gone records it.
+  message Lost {}
+
+  // The turn answered. `answer` is the reply text: the run's stream is where a
+  // caller reads it (`WatchRun`, `GetRun`) and where the distill reaction, a
+  // policy on the conclusion, finds it. It stays on the stream: there is no
+  // by-reference form (owner ruling D21-D, 2026-12-03).
+  message Completed {
+    string native_key = 1;
+    int32 exit_code = 2;
+    string answer = 3;
+  }
+
+  // The turn failed with the engine's class and words.
+  message Failed {
+    ctxloom.type.v1.TurnFailureClass class = 1;
+    string detail = 2;
+  }
+
+  // The engine ended the turn because it was asked to stop, and says what it
+  // output while it was cut (`output`, in full). The run decides from its own
+  // record whether anyone asked: an interrupt or urgent naming the turn, or a
+  // stop request on the run, concludes it `interrupted`; a cut nobody asked
+  // for is `failed`, an engine error. `engine_exited`: the engine's process
+  // ended before it answered the stop (or with nobody having asked): `output`
+  // then holds its exit's words, which an unasked exit is failed with.
+  message Cut {
+    string output = 1;
+    bool engine_exited = 2;
+  }
 }
 
 // The runner (or the launcher, on process exit) ended. The FIRST terminal
@@ -903,7 +901,7 @@ message RunDiagnosis {
 message RecordRunnerLost {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.TurnFailedRecorded", "ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskWithdrawn"]
+    emits: ["ctxloom.runs.v1.TurnConcluded", "ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskWithdrawn"]
   };
 
   // The turns still open fail for runner loss ("lost") before the run ends, and
@@ -961,7 +959,7 @@ message RecordLeaseTaken {
 message RecordLeaseLapsed {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.TurnFailedRecorded", "ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskWithdrawn"]
+    emits: ["ctxloom.runs.v1.TurnConcluded", "ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskWithdrawn"]
   };
 
   string holder = 1;
@@ -1425,8 +1423,12 @@ message FeedRefused {
   bool held_lost = 3;
 }
 
-// A turn completed; the run is idle again.
-message TurnCompletedRecorded {
+// A turn ended, whatever the outcome: the one event of a turn's end, whose
+// owner is told by one policy and whose conclusion frees the turn's place in the
+// queue. `turn` is the turn's number; `session`, `owner`, `harp` and
+// `incarnation` are the run's, as the enqueue recorded them: what the owner's
+// notice is addressed and worded by (no other reader reads them).
+message TurnConcluded {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.OwnerTurnNoticePolicy"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
@@ -1435,35 +1437,48 @@ message TurnCompletedRecorded {
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
-  // The turn's number; 0 with `message_ids` names it by them: the run
-  // aggregate resolves the number from the turn its messages queued (a
-  // runner keeps no message-to-turn map).
   uint64 turn = 1;
-  string native_key = 2;
-  reserved 3;
-  reserved "answer_ref";
-  int32 exit_code = 4;
-  repeated string message_ids = 5;
-  // The turn's ANSWER, the reply text (P3, additive): the run's stream is
-  // where a caller reads it (`WatchRun`, `GetRun`) and where the distill
-  // reaction, now a policy on this fact, finds it. It stays on the stream:
-  // there is no by-reference form (owner ruling D21-D, 2026-12-03).
-  string answer = 6;
-  // What the turn said besides its answer (additive), each a notice as the
+  repeated string message_ids = 2;
+  string session = 3;
+  optional ctxloom.type.v1.SessionRef owner = 4;
+  string harp = 5;
+  uint32 incarnation = 6;
+  oneof outcome {
+    Completed completed = 7;
+    Failed failed = 8;
+    Interrupted interrupted = 9;
+    Lost lost = 10;
+  }
+
+  // The turn answered: the engine's session key it named (bound once), the
+  // exit code, its ANSWER, and what it said besides it, each a notice as the
   // run's watchers are told it, so a watch tails them from the stream.
-  repeated RunDiagnostic notices = 7;
-  // The run's session, and that session's owner and harp as the enqueue
-  // recorded them: what a policy tells the owner of the turn's end by.
-  string session = 8;
-  optional ctxloom.type.v1.SessionRef owner = 9;
-  string harp = 10;
-  // The engine the run is for is not copied: no reader of a turn's end reads it.
-  reserved 11;
-  reserved "engine";
-  // The run's incarnation, as the enqueue recorded it: with `session` and
-  // `turn`, the turn a stamped message of the session names (additive; 0 on
-  // a turn recorded before it).
-  uint32 incarnation = 12;
+  message Completed {
+    string native_key = 1;
+    int32 exit_code = 2;
+    string answer = 3;
+    repeated RunDiagnostic notices = 4;
+  }
+
+  // The turn failed: the class and the engine's own words.
+  message Failed {
+    ctxloom.type.v1.TurnFailureClass class = 1;
+    string detail = 2;
+  }
+
+  // The turn was deliberately cut: by an interrupt or urgent message
+  // (`interrupted`, `requester` its sender; absent, the user), or by the run's
+  // stop (`stopped`, `closed`, `drained`). `output` is what the engine said
+  // while the turn was cut, in full; agent-facing surfaces show one line.
+  message Interrupted {
+    optional ctxloom.type.v1.SessionRef requester = 1;
+    string cause = 2;
+    string output = 3;
+  }
+
+  // The turn's host was lost (the runner, or the lease it held): no turn of it
+  // will answer, and its messages are owed again as a new delivery.
+  message Lost {}
 }
 
 message LoadoutRecorded {
@@ -1482,29 +1497,6 @@ message LoadoutRecorded {
   string session = 3;
 }
 
-message TurnFailedRecorded {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.OwnerTurnNoticePolicy"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionLog"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-
-  uint64 turn = 1;
-  ctxloom.type.v1.TurnFailureClass class = 2;
-  string detail = 3;
-  repeated string message_ids = 4;
-  // The run's session, owner and harp, as on `TurnCompletedRecorded`.
-  string session = 5;
-  optional ctxloom.type.v1.SessionRef owner = 6;
-  string harp = 7;
-  reserved 8;
-  reserved "engine";
-  // The run's incarnation, as on `TurnCompletedRecorded`.
-  uint32 incarnation = 9;
-}
-
 message StopRequested {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
@@ -1516,34 +1508,6 @@ message StopRequested {
   string reason = 1;
   optional ctxloom.type.v1.SessionRef requester = 2;
   string cause = 3;
-}
-
-// A turn ended because it was deliberately cut: an interrupt or urgent
-// message (`interrupted`, `requester` its sender), or the run's stop
-// (`stopped`, `closed`, `drained`). `output` is what the engine said while
-// the turn was cut, in full; agent-facing surfaces show one line.
-message TurnInterrupted {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.OwnerTurnNoticePolicy"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionLog"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-
-  uint64 turn = 1;
-  repeated string message_ids = 2;
-  optional ctxloom.type.v1.SessionRef requester = 3;
-  string cause = 4;
-  string output = 5;
-  // The run's session, owner and harp, as on `TurnCompletedRecorded`.
-  string session = 6;
-  optional ctxloom.type.v1.SessionRef owner = 7;
-  string harp = 8;
-  reserved 9;
-  reserved "engine";
-  // The run's incarnation, as on `TurnCompletedRecorded`.
-  uint32 incarnation = 10;
 }
 
 // The exactly-once end, whatever the cause.

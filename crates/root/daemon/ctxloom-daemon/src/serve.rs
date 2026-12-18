@@ -2118,7 +2118,6 @@ fn step_of(input: run_ports::Input<'_>) -> Option<&'static str> {
         | "RecordNotified"
         | "RecordSubagentStopped"
         | "RecordSubagentStarted"
-        | "RecordTurnFailed"
         | "RecordToolFailed"
         | "RecordTurnEnded"
         | "RecordCompaction"

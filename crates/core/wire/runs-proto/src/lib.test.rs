@@ -70,29 +70,3 @@ fn a_turn_queued_written_with_the_old_turn_delivery_decodes_to_the_shared_delive
 
     assert_eq!(event.delivery(), v1::TurnDelivery::Interrupt);
 }
-
-/// A turn-failed event written with the runs package's own failure class still decodes to the shared class.
-#[test]
-fn a_turn_failed_written_with_the_old_failure_class_decodes_to_the_shared_class() {
-    // turn = 1, class = 5 (the host was lost).
-    let old = [0x08, 0x01, 0x10, 0x05];
-
-    let event = v1::TurnFailedRecorded::decode(old.as_slice()).expect("decodes");
-
-    assert_eq!(event.class(), v1::TurnFailureClass::RunnerLost);
-}
-
-/// A turn-interrupted event written with the runs package's own requester still decodes to the shared session reference.
-#[test]
-fn a_turn_interrupted_written_with_the_old_requester_decodes_to_the_shared_session_ref() {
-    // turn = 1, requester (field 3) = { "p", "s" }.
-    let old = [0x08, 0x01, 0x1a, 0x06, 0x0a, 0x01, b'p', 0x12, 0x01, b's'];
-
-    let event = v1::TurnInterrupted::decode(old.as_slice()).expect("decodes");
-
-    let requester = event.requester.expect("a requester");
-    assert_eq!(
-        (requester.project_id.as_str(), requester.session.as_str()),
-        ("p", "s")
-    );
-}

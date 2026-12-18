@@ -8,9 +8,10 @@ use angzarr_embedded::testing::{block_on_ready as ready, Driven, Samples};
 use angzarr_embedded::v1::{event_page, CommandBook, Cover, Uuid};
 use angzarr_embedded::{CommandBookExt as _, Kernel, OnRetryable, Payload, Registry, StreamRef};
 use runs::{
-    run_root, CredentialEvidence, EnqueueRun, QueueTurn, RecordTurnCompleted, RunAggregate,
-    RunCommand, RunEvent, RunMode, TurnCompletedRecorded, TurnDelivery, TurnFailedRecorded,
-    TurnFailureClass, TurnInterrupted, RUN_DOMAIN,
+    run_root, CredentialEvidence, EnqueueRun, QueueTurn, RecordTurnConcluded, RunAggregate,
+    RunCommand, RunEvent, RunMode, TurnConcluded, TurnConcludedCompleted, TurnConcludedFailed,
+    TurnConcludedInterrupted, TurnConcludedLost, TurnConcludedOutcome, TurnDelivery,
+    TurnFailureClass, RUN_DOMAIN,
 };
 use sessions::{
     Delivery, IncarnationEnded, MintSession, Origin, RecordIncarnationEnded, SendMessage,
@@ -301,30 +302,43 @@ fn run_cover() -> Cover {
     }
 }
 
-fn completed(owner: Option<runs::Requester>, ids: &[&str]) -> RunEvent {
-    RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
+fn concluded(
+    owner: Option<runs::Requester>,
+    ids: &[&str],
+    incarnation: u32,
+    outcome: TurnConcludedOutcome,
+) -> RunEvent {
+    RunEvent::TurnConcluded(TurnConcluded {
         turn: 4,
         message_ids: ids.iter().map(|id| id.to_string()).collect(),
         session: child(),
         owner,
         harp: HARP.to_string(),
-        incarnation: 2,
-        ..Default::default()
+        incarnation,
+        outcome,
     })
 }
 
+fn completed(owner: Option<runs::Requester>, ids: &[&str]) -> RunEvent {
+    concluded(
+        owner,
+        ids,
+        2,
+        TurnConcludedOutcome::Completed(TurnConcludedCompleted::default()),
+    )
+}
+
 fn interrupted(cause: &str, requester: Option<runs::Requester>) -> RunEvent {
-    RunEvent::TurnInterrupted(TurnInterrupted {
-        turn: 4,
-        message_ids: vec!["m1".to_string()],
-        requester,
-        cause: cause.to_string(),
-        output: String::new(),
-        session: child(),
-        owner: Some(run_owner()),
-        harp: HARP.to_string(),
-        incarnation: 0,
-    })
+    concluded(
+        Some(run_owner()),
+        &["m1"],
+        0,
+        TurnConcludedOutcome::Interrupted(TurnConcludedInterrupted {
+            requester,
+            cause: cause.to_string(),
+            output: String::new(),
+        }),
+    )
 }
 
 /// A completed turn tells the owner the messages it finished, keyed by the
@@ -357,11 +371,11 @@ fn test_a_turns_notice_names_the_turn_it_tells_of() {
     let (_, done) = super::turn_notice("run-1", &completed(Some(run_owner()), &["m1"])).unwrap();
     assert_eq!(done.notice_of, Some(named.clone()));
     let cut = interrupted("interrupted", None);
-    let RunEvent::TurnInterrupted(mut cut) = cut else {
+    let RunEvent::TurnConcluded(mut cut) = cut else {
         unreachable!()
     };
     cut.incarnation = 2;
-    let (_, told) = super::turn_notice("run-1", &RunEvent::TurnInterrupted(cut)).unwrap();
+    let (_, told) = super::turn_notice("run-1", &RunEvent::TurnConcluded(cut)).unwrap();
     assert_eq!(told.notice_of, Some(named));
 }
 
@@ -376,19 +390,38 @@ fn test_a_runs_end_names_no_turn() {
 /// A failed turn is told as failed.
 #[test]
 fn test_failed_turn_tells_the_owner_it_failed() {
-    let failed = RunEvent::TurnFailedRecorded(TurnFailedRecorded {
-        turn: 2,
-        class: TurnFailureClass::EngineError,
-        detail: String::new(),
+    let failed = failed_turn(2, TurnFailureClass::EngineError);
+    let (_, message) = super::turn_notice("run-1", &failed).unwrap();
+    assert_eq!(message.text, "child amber-swift-owl failed its turn for m1");
+    assert_eq!(message.message_id, format!("notice:{}:run-1:2", child()));
+}
+
+/// A turn lost with its run's host is told as failed, the same way.
+#[test]
+fn test_a_lost_turn_tells_the_owner_it_failed() {
+    let lost = concluded(
+        Some(run_owner()),
+        &["m1"],
+        0,
+        TurnConcludedOutcome::Lost(TurnConcludedLost {}),
+    );
+    let (_, message) = super::turn_notice("run-1", &lost).unwrap();
+    assert_eq!(message.text, "child amber-swift-owl failed its turn for m1");
+}
+
+fn failed_turn(turn: u64, class: TurnFailureClass) -> RunEvent {
+    RunEvent::TurnConcluded(TurnConcluded {
+        turn,
         message_ids: vec!["m1".to_string()],
         session: child(),
         owner: Some(run_owner()),
         harp: HARP.to_string(),
         incarnation: 0,
-    });
-    let (_, message) = super::turn_notice("run-1", &failed).unwrap();
-    assert_eq!(message.text, "child amber-swift-owl failed its turn for m1");
-    assert_eq!(message.message_id, format!("notice:{}:run-1:2", child()));
+        outcome: TurnConcludedOutcome::Failed(TurnConcludedFailed {
+            class,
+            detail: String::new(),
+        }),
+    })
 }
 
 /// A turn with no owner (a top-level session) or no message it was given tells
@@ -492,6 +525,39 @@ fn enqueue() -> EnqueueRun {
     }
 }
 
+/// A child's turn that FAILS on its run is told to its owner through the whole chain (the run's
+/// fact, the one conclusion event, the policy, the owner's session): the owner hears of every
+/// outcome, not only of an answer.
+#[test]
+fn test_a_child_turn_that_fails_is_heard_by_its_owner() {
+    let mut world = World::new();
+    world.mint(OWNER_BYTES, None);
+    world.mint(CHILD_BYTES, Some(owner_ref()));
+    world.run_cmd(enqueue());
+    world.run_cmd(QueueTurn {
+        prompt_ref: String::new(),
+        resume: false,
+        message_ids: vec!["m1".to_string()],
+        delivery: TurnDelivery::Wake,
+        requester: None,
+        session: child(),
+    });
+    world.run_fact(
+        RecordTurnConcluded {
+            turn: 0,
+            message_ids: vec!["m1".to_string()],
+            outcome: runs::RecordTurnConcludedOutcome::Failed(runs::RecordTurnConcludedFailed {
+                class: TurnFailureClass::RateLimited,
+                detail: "429".to_string(),
+            }),
+        },
+        "failed:m1",
+    );
+    let sent = world.notices();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0].text, "child amber-swift-owl failed its turn for m1");
+}
+
 /// A child's turn ending on its run records one `MessageSent` on the owner's
 /// stream, and the same notice sent again records no second: a replay never
 /// tells the owner's LLM twice.
@@ -510,10 +576,10 @@ fn test_child_turn_end_tells_the_owner_once_even_when_resent() {
         session: child(),
     });
     world.run_fact(
-        RecordTurnCompleted {
+        RecordTurnConcluded {
             turn: 0,
             message_ids: vec!["m1".to_string()],
-            ..Default::default()
+            outcome: runs::RecordTurnConcludedOutcome::Completed(Default::default()),
         },
         "done:m1",
     );
@@ -558,16 +624,7 @@ fn a_turn_end_of_any_outcome_gets_a_policy_notice() {
     };
     let events = [
         completed(Some(run_owner()), &["m1"]),
-        RunEvent::TurnFailedRecorded(TurnFailedRecorded {
-            turn: 4,
-            class: TurnFailureClass::EngineError,
-            detail: String::new(),
-            message_ids: vec!["m1".to_string()],
-            session: child(),
-            owner: Some(run_owner()),
-            harp: HARP.to_string(),
-            incarnation: 0,
-        }),
+        failed_turn(4, TurnFailureClass::EngineError),
         interrupted("interrupted", Some(other)),
     ];
     for event in events {

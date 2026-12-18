@@ -316,7 +316,7 @@ fn fold(
                 state.loadout_epoch = recorded.epoch;
             }
         }
-        RunEvent::TurnCompletedRecorded(completed) => turn_completed(state, completed),
+        RunEvent::TurnConcluded(concluded) => turn_concluded(state, concluded),
         RunEvent::DistillWritten(_) => state.distill_written = true,
         // Addressed to the answer's target: no state of the run's own.
         RunEvent::TitleAnswered(_) | RunEvent::DistillAnswered(_) => {}
@@ -342,11 +342,7 @@ fn fold(
         | RunEvent::InstructionsLoaded(_)
         | RunEvent::TaskCreated(_)
         | RunEvent::TaskCompleted(_) => {}
-        RunEvent::TurnFailedRecorded(failed) => {
-            free_the_gate(state, failed.turn, &failed.message_ids);
-        }
         RunEvent::StopRequested(stop) => stop_requested(state, stop),
-        RunEvent::TurnInterrupted(cut) => free_the_gate(state, cut.turn, &cut.message_ids),
         RunEvent::RunEnded(ended) => state.ended = Some(ended.cause),
         RunEvent::LeaseTaken(taken) => state.lease = Some(lease_taken(taken, recorded)),
         RunEvent::HolderNotified(told) => state.told = Some(told.text.clone()),
@@ -359,12 +355,14 @@ fn fold(
     }
 }
 
-/// A turn completed: its answer, whether a native session was bound, and the
-/// gate it held freed.
-fn turn_completed(state: &mut RunState, completed: &crate::TurnCompletedRecorded) {
-    state.answer = Some(completed.answer.clone());
-    state.native_bound |= !completed.native_key.is_empty();
-    free_the_gate(state, completed.turn, &completed.message_ids);
+/// A turn concluded: it is no longer open, whatever its outcome; a completed one also says its
+/// answer and whether a native session was bound.
+fn turn_concluded(state: &mut RunState, concluded: &crate::TurnConcluded) {
+    if let crate::TurnConcludedOutcome::Completed(completed) = &concluded.outcome {
+        state.answer = Some(completed.answer.clone());
+        state.native_bound |= !completed.native_key.is_empty();
+    }
+    free_the_gate(state, concluded.turn, &concluded.message_ids);
 }
 
 /// A stop asked: why, and by whom (a stop with no cause is a plain one).

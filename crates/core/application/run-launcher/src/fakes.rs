@@ -453,8 +453,12 @@ pub fn names(events: &[RunEvent]) -> Vec<&'static str> {
             RunEvent::RunEnqueued(_) => "RunEnqueued",
             RunEvent::RunnerStartedRecorded(_) => "RunnerStarted",
             RunEvent::TurnStartedRecorded(_) => "TurnStarted",
-            RunEvent::TurnCompletedRecorded(_) => "TurnCompleted",
-            RunEvent::TurnFailedRecorded(_) => "TurnFailed",
+            RunEvent::TurnConcluded(concluded) => match concluded.outcome {
+                runs::TurnConcludedOutcome::Completed(_) => "TurnCompleted",
+                runs::TurnConcludedOutcome::Failed(_) => "TurnFailed",
+                runs::TurnConcludedOutcome::Interrupted(_) => "TurnInterrupted",
+                runs::TurnConcludedOutcome::Lost(_) => "TurnLost",
+            },
             RunEvent::RunEnded(_) => "RunEnded",
             _ => "other",
         })

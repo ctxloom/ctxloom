@@ -61,25 +61,26 @@ fn a_turn_of_messages_is_identified_by_its_first_message() {
         turn: 4,
         message_ids: ids.clone(),
     });
-    let completed = RunnerFact::TurnCompleted(runs::RecordTurnCompleted {
+    let completed = RunnerFact::TurnConcluded(runs::RecordTurnConcluded {
         turn: 4,
-        native_key: String::new(),
-        exit_code: 0,
         message_ids: ids.clone(),
-        answer: String::new(),
+        outcome: runs::RecordTurnConcludedOutcome::Completed(Default::default()),
     });
-    let failed = RunnerFact::TurnFailed(runs::RecordTurnFailed {
+    let failed = RunnerFact::TurnConcluded(runs::RecordTurnConcluded {
         turn: 9,
-        class: runs::TurnFailureClass::Interrupted,
-        detail: String::new(),
         message_ids: ids,
+        outcome: runs::RecordTurnConcludedOutcome::Failed(runs::RecordTurnConcludedFailed {
+            class: runs::TurnFailureClass::Interrupted,
+            detail: String::new(),
+        }),
     });
     assert_eq!(started.external_id(&who), format!("turn:{RUN}:m1:started"));
+    // A turn's end is one fact whatever its outcome: a turn concluded twice is one conclusion.
     assert_eq!(
         completed.external_id(&who),
-        format!("turn:{RUN}:m1:completed")
+        format!("turn:{RUN}:m1:concluded")
     );
-    assert_eq!(failed.external_id(&who), format!("turn:{RUN}:m1:failed"));
+    assert_eq!(failed.external_id(&who), format!("turn:{RUN}:m1:concluded"));
 }
 
 /// A turn fact's external id is derived from the run, turn and phase, never a counter, so a retry
@@ -87,18 +88,18 @@ fn a_turn_of_messages_is_identified_by_its_first_message() {
 #[test]
 fn turn_facts_are_identified_by_run_and_turn() {
     let who = identity();
-    let completed = RunnerFact::TurnCompleted(runs::RecordTurnCompleted {
+    let completed = RunnerFact::TurnConcluded(runs::RecordTurnConcluded {
         turn: 4,
-        native_key: String::new(),
-        exit_code: 0,
         message_ids: Vec::new(),
-        answer: String::new(),
+        outcome: runs::RecordTurnConcludedOutcome::Completed(Default::default()),
     });
-    let failed = RunnerFact::TurnFailed(runs::RecordTurnFailed {
+    let failed = RunnerFact::TurnConcluded(runs::RecordTurnConcluded {
         turn: 4,
-        class: runs::TurnFailureClass::EngineError,
-        detail: String::new(),
         message_ids: Vec::new(),
+        outcome: runs::RecordTurnConcludedOutcome::Failed(runs::RecordTurnConcludedFailed {
+            class: runs::TurnFailureClass::EngineError,
+            detail: String::new(),
+        }),
     });
     assert_eq!(
         turn_started(4).external_id(&who),
@@ -106,9 +107,9 @@ fn turn_facts_are_identified_by_run_and_turn() {
     );
     assert_eq!(
         completed.external_id(&who),
-        format!("turn:{RUN}:4:completed")
+        format!("turn:{RUN}:4:concluded")
     );
-    assert_eq!(failed.external_id(&who), format!("turn:{RUN}:4:failed"));
+    assert_eq!(failed.external_id(&who), format!("turn:{RUN}:4:concluded"));
 }
 
 /// A run's exit is keyed by the run alone (one terminal).

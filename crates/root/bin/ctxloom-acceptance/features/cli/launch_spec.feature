@@ -101,7 +101,7 @@ Feature: launch spec — what a plan decided is on the event that records it, so
       And the mock LLM responds "MOCK-REPLY"
       When I run "ctxloom run --one-shot unicorn-prompt"
       Then the command succeeds
-      And the record's TurnCompletedRecorded event says "answer" is "MOCK-REPLY"
+      And the record's TurnConcluded event says "answer" is "MOCK-REPLY"
 
   Rule: The library's files are in its stream by content id, once, and never by their bytes
 

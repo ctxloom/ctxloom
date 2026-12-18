@@ -33,12 +33,14 @@ fn who() -> Identity {
 }
 
 fn completed() -> Written {
-    Written::Runner(RunnerFact::TurnCompleted(runs::RecordTurnCompleted {
+    Written::Runner(RunnerFact::TurnConcluded(runs::RecordTurnConcluded {
         turn: 0,
-        native_key: "S1".to_string(),
-        exit_code: 0,
         message_ids: vec!["m-1".to_string(), "m-2".to_string()],
-        answer: String::new(),
+        outcome: runs::RecordTurnConcludedOutcome::Completed(runs::RecordTurnConcludedCompleted {
+            native_key: "S1".to_string(),
+            exit_code: 0,
+            answer: String::new(),
+        }),
     }))
 }
 
@@ -117,10 +119,10 @@ fn sent(request: &RecordRequest) -> Option<(String, Vec<u8>, String)> {
 fn a_turns_completion_is_recorded_on_the_run_keyed_by_its_first_message() {
     let request = record_of(&completed(), &who());
     assert_eq!(request.stream(), OwnStream::Run);
-    assert_eq!(request.fact_id, format!("turn:{RUN}:m-1:completed"));
+    assert_eq!(request.fact_id, format!("turn:{RUN}:m-1:concluded"));
     assert_eq!(
         request.fact.map(|f| f.type_url),
-        Some(runs_application::message_url::<runs::RecordTurnCompleted>())
+        Some(runs_application::message_url::<runs::RecordTurnConcluded>())
     );
 }
 

@@ -618,15 +618,14 @@ fn an_ended_run_gives_back_what_was_recorded_fed_and_never_taken() {
 fn a_turn_failed_by_the_loss_of_its_host_does_not_count_as_taken() {
     let (m1, m2) = (message("m1", Delivery::Wake), message("m2", Delivery::Wake));
     let lost = |of: &[&str]| {
-        RunEvent::TurnFailedRecorded(runs::TurnFailedRecorded {
+        RunEvent::TurnConcluded(runs::TurnConcluded {
             turn: 1,
-            class: runs::TurnFailureClass::RunnerLost,
-            detail: String::new(),
             message_ids: ids(of),
             harp: String::new(),
             owner: None,
             session: String::new(),
             incarnation: 0,
+            outcome: runs::TurnConcludedOutcome::Lost(runs::TurnConcludedLost {}),
         })
     };
     let mut pending = buffered(

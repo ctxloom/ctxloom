@@ -11,8 +11,8 @@
 use angzarr_embedded::markup::{Outputs, Refused};
 use angzarr_embedded::v1::Uuid;
 use runs::{
-    FeedGaveUp, InterruptObserved, RunEvent, TurnCompletedRecorded, TurnFailedRecorded,
-    TurnInterrupted,
+    FeedGaveUp, InterruptObserved, RunEvent, TurnConcluded,
+    TurnConcludedInterrupted as Interrupted, TurnConcludedOutcome as Outcome,
 };
 use sessions::{
     parse_id, ChildTurn, Delivery, IncarnationEnded, SendMessage, SessionRef, SessionRoot,
@@ -33,7 +33,7 @@ use crate::domain::{
 /// The start of the id of a notice the policy sends.
 const NOTICE_PREFIX: &str = "notice:";
 
-/// The cause a `TurnInterrupted` records for an interrupt message (the others
+/// The cause an interrupted `TurnConcluded` records for an interrupt message (the others
 /// are the run's stop: `closed`, `stopped`, `drained`).
 const INTERRUPTED: &str = "interrupted";
 
@@ -154,28 +154,12 @@ impl OwnerTurnNotice {
 }
 
 impl OwnerTurnNoticePolicy for OwnerTurnNotice {
-    fn turn_completed_recorded(
+    fn turn_concluded(
         &self,
-        event: &TurnCompletedRecorded,
+        event: &TurnConcluded,
         ctx: &PolicyContext,
     ) -> Result<Outputs<OwnerTurnNoticePolicySends>, Bug> {
-        Self::told(ctx, RunEvent::TurnCompletedRecorded(event.clone()))
-    }
-
-    fn turn_failed_recorded(
-        &self,
-        event: &TurnFailedRecorded,
-        ctx: &PolicyContext,
-    ) -> Result<Outputs<OwnerTurnNoticePolicySends>, Bug> {
-        Self::told(ctx, RunEvent::TurnFailedRecorded(event.clone()))
-    }
-
-    fn turn_interrupted(
-        &self,
-        event: &TurnInterrupted,
-        ctx: &PolicyContext,
-    ) -> Result<Outputs<OwnerTurnNoticePolicySends>, Bug> {
-        Self::told(ctx, RunEvent::TurnInterrupted(event.clone()))
+        Self::told(ctx, RunEvent::TurnConcluded(event.clone()))
     }
 
     fn refused(
@@ -329,48 +313,37 @@ fn merged_notice(run: &str, event: &RunEvent) -> Option<(Uuid, SendMessage)> {
     )
 }
 
-/// The owner's stream and the notice it is owed for the turn `event` ended on
+/// The owner's stream and the notice it is owed for the turn `event` concluded on
 /// run `run`; none when the turn tells the owner nothing: no owner, no message
 /// it was given, a turn cut by the run's stop (told as the run's end), the
 /// owner's own interrupt, or an event that is no turn's end.
 fn turn_notice(run: &str, event: &RunEvent) -> Option<(Uuid, SendMessage)> {
-    let (session, turn, incarnation, ids, owner, harp, how) = match event {
-        RunEvent::TurnCompletedRecorded(done) => (
-            &done.session,
-            done.turn,
-            done.incarnation,
-            &done.message_ids,
-            &done.owner,
-            &done.harp,
-            "finished",
-        ),
-        RunEvent::TurnFailedRecorded(failed) => (
-            &failed.session,
-            failed.turn,
-            failed.incarnation,
-            &failed.message_ids,
-            &failed.owner,
-            &failed.harp,
-            "failed",
-        ),
-        RunEvent::TurnInterrupted(cut) if !cut.message_ids.is_empty() => {
-            return addressed(
-                &cut.owner.as_ref()?.session,
-                turn_key(&cut.session, run, cut.turn),
-                interrupted_line(cut)?,
-                Some(of_turn(&cut.session, cut.incarnation, cut.turn)),
-            );
-        }
-        _ => return None,
+    let RunEvent::TurnConcluded(done) = event else {
+        return None;
     };
-    if ids.is_empty() {
+    if done.message_ids.is_empty() {
         return None;
     }
+    let owner = done.owner.as_ref()?;
+    let text = match &done.outcome {
+        Outcome::Completed(_) => format!(
+            "child {} finished its turn for {}",
+            done.harp,
+            done.message_ids.join(", ")
+        ),
+        // A turn the run's host was lost under failed as far as its owner is concerned.
+        Outcome::Failed(_) | Outcome::Lost(_) => format!(
+            "child {} failed its turn for {}",
+            done.harp,
+            done.message_ids.join(", ")
+        ),
+        Outcome::Interrupted(cut) => interrupted_line(owner, &done.harp, cut)?,
+    };
     addressed(
-        &owner.as_ref()?.session,
-        turn_key(session, run, turn),
-        format!("child {harp} {how} its turn for {}", ids.join(", ")),
-        Some(of_turn(session, incarnation, turn)),
+        &owner.session,
+        turn_key(&done.session, run, done.turn),
+        text,
+        Some(of_turn(&done.session, done.incarnation, done.turn)),
     )
 }
 
@@ -392,8 +365,7 @@ fn turn_key(child: &str, run: &str, turn: u64) -> String {
 /// interrupt is no news, and a close, stop or drain is told as the run's end.
 /// The engine's output is never in it. The interrupter is named by its
 /// session id, the run holding no harp for it; the user, when none asked.
-fn interrupted_line(cut: &runs::TurnInterrupted) -> Option<String> {
-    let owner = cut.owner.as_ref()?;
+fn interrupted_line(owner: &runs::Requester, harp: &str, cut: &Interrupted) -> Option<String> {
     if cut.cause != INTERRUPTED || cut.requester.as_ref() == Some(owner) {
         return None;
     }
@@ -401,10 +373,7 @@ fn interrupted_line(cut: &runs::TurnInterrupted) -> Option<String> {
         .requester
         .as_ref()
         .map_or("the user", |by| by.session.as_str());
-    Some(format!(
-        "child {}'s turn was interrupted by {who}",
-        cut.harp
-    ))
+    Some(format!("child {harp}'s turn was interrupted by {who}"))
 }
 
 #[cfg(test)]

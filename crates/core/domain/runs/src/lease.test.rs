@@ -269,12 +269,11 @@ fn a_lapsed_lease_fails_each_open_turn_before_it_ends_the_run() {
     .unwrap();
     let lapse = lapsed();
     let events = run.fact(lapse, "lapse:r:1");
-    let [RunEvent::TurnFailedRecorded(failed), RunEvent::RunEnded(ended)] = events.as_slice()
-    else {
-        panic!("a failed turn then the end, got {events:?}");
+    let [RunEvent::TurnConcluded(lost), RunEvent::RunEnded(ended)] = events.as_slice() else {
+        panic!("a lost turn then the end, got {events:?}");
     };
-    assert_eq!(failed.class, crate::TurnFailureClass::RunnerLost);
-    assert_eq!(failed.message_ids, vec!["m-1".to_string()]);
+    assert!(matches!(lost.outcome, crate::TurnConcludedOutcome::Lost(_)));
+    assert_eq!(lost.message_ids, vec!["m-1".to_string()]);
     assert_eq!(ended.cause, EndCause::RunnerLoss);
 }
 

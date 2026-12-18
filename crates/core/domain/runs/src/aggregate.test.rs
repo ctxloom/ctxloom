@@ -19,8 +19,9 @@ use coded_diagnostic::{Arg, Diagnostic};
 use crate::{
     run_root, CredentialEvidence, EndCause, EnqueueRun, Grant, QueueTurn, RecordLaunchFailed,
     RecordLaunchOrphaned, RecordRunExited, RecordRunnerLost, RecordRunnerStarted,
-    RecordTurnCompleted, RecordTurnFailed, RecordTurnFed, RecordTurnStarted, RequestStop,
-    RunAggregate, RunCommand, RunEnded, RunEvent, RunMode, RunRejection, RunState,
+    RecordTurnConcluded, RecordTurnConcludedCompleted, RecordTurnConcludedFailed,
+    RecordTurnConcludedOutcome, RecordTurnFed, RecordTurnStarted, RequestStop, RunAggregate,
+    RunCommand, RunEnded, RunEvent, RunMode, RunRejection, RunState, TurnConcludedOutcome,
     TurnFailureClass, RUN_DOMAIN,
 };
 
@@ -29,6 +30,31 @@ pub(crate) const SESSION: &str = "5f0c7a52-1111-5111-8111-000000000001";
 pub(crate) type Said = (String, BTreeMap<String, String>);
 
 /// The domain's rejection a typed refusal is, by its type.
+/// The fact that turn `turn` (of no message) answered: its native key and its answer.
+pub(crate) fn answered(turn: u64, native_key: &str, answer: &str) -> RecordTurnConcluded {
+    RecordTurnConcluded {
+        turn,
+        message_ids: Vec::new(),
+        outcome: RecordTurnConcludedOutcome::Completed(RecordTurnConcludedCompleted {
+            native_key: native_key.to_string(),
+            exit_code: 0,
+            answer: answer.to_string(),
+        }),
+    }
+}
+
+/// The fact that turn `turn` (of no message) failed with `class` and `detail`.
+pub(crate) fn failed_turn(turn: u64, class: TurnFailureClass, detail: &str) -> RecordTurnConcluded {
+    RecordTurnConcluded {
+        turn,
+        message_ids: Vec::new(),
+        outcome: RecordTurnConcludedOutcome::Failed(RecordTurnConcludedFailed {
+            class,
+            detail: detail.to_string(),
+        }),
+    }
+}
+
 fn refused(rejected: &angzarr_embedded::Rejected) -> RunRejection {
     let typed = rejected
         .rejection::<angzarr_embedded::markup::TypedRefusal>()
@@ -523,6 +549,10 @@ fn a_feed_fact_on_a_run_never_enqueued_is_a_bug() {
             ),
             "interrupt-observed",
         ),
+        (
+            fact_book(answered(1, "", "reply"), "turn:r:1:concluded"),
+            "concluded",
+        ),
     ];
     for (book, name) in books {
         let mut run = Run::new();
@@ -559,16 +589,7 @@ fn two_turns_of_one_runner_are_one_run_enqueued_and_one_run_ended() {
         },
         "turn:r:1:started",
     );
-    run.fact(
-        RecordTurnCompleted {
-            turn: 1,
-            native_key: "k".to_string(),
-            exit_code: 0,
-            message_ids: Vec::new(),
-            ..Default::default()
-        },
-        "turn:r:1:completed",
-    );
+    run.fact(answered(1, "k", ""), "turn:r:1:concluded");
     run.command(queue_turn()).unwrap();
     run.fact(
         RecordTurnStarted {
@@ -577,16 +598,7 @@ fn two_turns_of_one_runner_are_one_run_enqueued_and_one_run_ended() {
         },
         "turn:r:3:started",
     );
-    run.fact(
-        RecordTurnCompleted {
-            turn: 3,
-            native_key: "k".to_string(),
-            exit_code: 0,
-            message_ids: Vec::new(),
-            ..Default::default()
-        },
-        "turn:r:3:completed",
-    );
+    run.fact(answered(3, "k", ""), "turn:r:3:concluded");
     run.fact(exited(0), "exit:r");
     let all: Vec<RunEvent> = run
         .harness
@@ -610,16 +622,7 @@ fn two_turns_of_one_runner_are_one_run_enqueued_and_one_run_ended() {
 fn a_completed_turn_frees_the_gate() {
     let mut run = Run::enqueued();
     run.command(queue_turn()).unwrap();
-    run.fact(
-        RecordTurnCompleted {
-            turn: 1,
-            native_key: String::new(),
-            exit_code: 0,
-            message_ids: Vec::new(),
-            ..Default::default()
-        },
-        "turn:r:1:completed",
-    );
+    run.fact(answered(1, "", ""), "turn:r:1:concluded");
     assert_eq!(run.state().turn_in_flight, None);
     run.command(queue_turn()).unwrap();
 }
@@ -630,13 +633,8 @@ fn a_failed_turn_records_its_class_and_frees_the_gate() {
     let mut run = Run::enqueued();
     run.command(queue_turn()).unwrap();
     let events = run.fact(
-        RecordTurnFailed {
-            turn: 1,
-            class: TurnFailureClass::RateLimited,
-            detail: "429".to_string(),
-            message_ids: Vec::new(),
-        },
-        "turn:r:1:failed",
+        failed_turn(1, TurnFailureClass::RateLimited, "429"),
+        "turn:r:1:concluded",
     );
     assert_eq!(events.len(), 1);
     assert_eq!(run.state().turn_in_flight, None);
@@ -868,29 +866,9 @@ fn facts() -> Vec<(ReferenceBook, &'static str)> {
             ),
             "started",
         ),
+        (fact_book(answered(1, "", ""), "completed"), "completed"),
         (
-            fact_book(
-                RecordTurnCompleted {
-                    turn: 1,
-                    native_key: String::new(),
-                    exit_code: 0,
-                    message_ids: Vec::new(),
-                    ..Default::default()
-                },
-                "completed",
-            ),
-            "completed",
-        ),
-        (
-            fact_book(
-                RecordTurnFailed {
-                    turn: 1,
-                    class: TurnFailureClass::EngineError,
-                    detail: String::new(),
-                    message_ids: Vec::new(),
-                },
-                "failed",
-            ),
+            fact_book(failed_turn(1, TurnFailureClass::EngineError, ""), "failed"),
             "failed",
         ),
         (fact_book(exited(0), "exit"), "exit"),
@@ -963,7 +941,7 @@ fn every_fact_applies_in_every_state() {
     for (state, make) in states {
         for (book, name) in facts() {
             // A feed fact for a run never enqueued is a Bug, tested apart.
-            if state == "never enqueued" && name == "fed" {
+            if state == "never enqueued" && ["fed", "completed", "failed"].contains(&name) {
                 continue;
             }
             let mut run = make();
@@ -1583,14 +1561,7 @@ fn a_distills_outcome_is_recorded_once_for_an_answered_distill_run_alone() {
         "no answer yet: nothing to write"
     );
     run.command(queue_turn()).unwrap();
-    run.fact(
-        RecordTurnCompleted {
-            turn: 1,
-            answer: "COMPRESSED".to_string(),
-            ..Default::default()
-        },
-        "turn:r:1:completed",
-    );
+    run.fact(answered(1, "", "COMPRESSED"), "turn:r:1:concluded");
     assert_eq!(run.state().answer.as_deref(), Some("COMPRESSED"));
     assert_eq!(run.fact(outcome(), "distill:r").len(), 1);
     assert!(run.state().distill_written);
@@ -1598,14 +1569,7 @@ fn a_distills_outcome_is_recorded_once_for_an_answered_distill_run_alone() {
     // An ordinary run's answer is no distill's.
     let mut plain = Run::enqueued();
     plain.command(queue_turn()).unwrap();
-    plain.fact(
-        RecordTurnCompleted {
-            turn: 1,
-            answer: "x".to_string(),
-            ..Default::default()
-        },
-        "turn:r:1:completed",
-    );
+    plain.fact(answered(1, "", "x"), "turn:r:1:concluded");
     assert!(plain.fact(outcome(), "distill:r").is_empty());
 }
 
@@ -2012,9 +1976,10 @@ fn test_a_lost_runs_end_owes_the_sweepers_unfinished_with_its_own() {
         },
         "runner-lost:r",
     );
-    let [RunEvent::TurnFailedRecorded(lost), RunEvent::RunEnded(ended)] = events.as_slice() else {
+    let [RunEvent::TurnConcluded(lost), RunEvent::RunEnded(ended)] = events.as_slice() else {
         panic!("the open turn lost, then RunEnded, got {events:?}");
     };
+    assert!(matches!(lost.outcome, TurnConcludedOutcome::Lost(_)));
     assert_eq!(lost.message_ids, ["held"]);
     assert_eq!(ended.unfinished, ["held", "swept"]);
 }
@@ -2091,8 +2056,14 @@ fn test_a_lost_run_fails_its_open_turns_and_owes_the_unstarted_messages_again() 
     let lost: Vec<(u64, TurnFailureClass, &[String])> = events
         .iter()
         .filter_map(|event| match event {
-            RunEvent::TurnFailedRecorded(failed) => {
-                Some((failed.turn, failed.class, failed.message_ids.as_slice()))
+            RunEvent::TurnConcluded(concluded)
+                if matches!(concluded.outcome, TurnConcludedOutcome::Lost(_)) =>
+            {
+                Some((
+                    concluded.turn,
+                    TurnFailureClass::RunnerLost,
+                    concluded.message_ids.as_slice(),
+                ))
             }
             _ => None,
         })

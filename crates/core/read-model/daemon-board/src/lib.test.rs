@@ -7,8 +7,8 @@ use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
 use angzarr_embedded::Timestamp;
 use angzarr_embedded::{Any, Payload, ProjectorHandler};
 use runs::{
-    run_root, RunEnqueued, RunEvent, RunMode, TurnCompletedRecorded, TurnDelivery,
-    TurnFailedRecorded, TurnFailureClass, TurnQueued, RUN_DOMAIN,
+    run_root, RunEnqueued, RunEvent, RunMode, TurnDelivery, TurnFailureClass, TurnQueued,
+    RUN_DOMAIN,
 };
 use sessions::{
     AgentLaunch, AgentLaunched, ChildAdmitted, ClearHanded, ClearRequested, Delivery,
@@ -122,14 +122,7 @@ fn run_events() -> Vec<Any> {
             requester: None,
         })
         .to_any(),
-        RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
-            turn: 1,
-            native_key: String::new(),
-            exit_code: 0,
-            message_ids: vec!["m1".to_string()],
-            ..Default::default()
-        })
-        .to_any(),
+        answered_turn(1, &["m1"], "").to_any(),
         RunEvent::TurnQueued(TurnQueued {
             session: String::new(),
             prompt_ref: String::new(),
@@ -140,17 +133,15 @@ fn run_events() -> Vec<Any> {
             requester: None,
         })
         .to_any(),
-        RunEvent::TurnInterrupted(runs::TurnInterrupted {
-            turn: 3,
-            message_ids: vec!["m2".to_string()],
-            requester: None,
-            cause: "stopped".to_string(),
-            output: "cut".to_string(),
-            harp: String::new(),
-            owner: None,
-            session: String::new(),
-            incarnation: 0,
-        })
+        concluded(
+            3,
+            &["m2"],
+            runs::TurnConcludedOutcome::Interrupted(runs::TurnConcludedInterrupted {
+                requester: None,
+                cause: "stopped".to_string(),
+                output: "cut".to_string(),
+            }),
+        )
         .to_any(),
     ]
 }
@@ -252,20 +243,18 @@ fn a_run_keeps_its_state_and_the_turns_it_ended() {
 /// output in full; it is no failure and sets no last failure.
 #[test]
 fn a_turn_interrupted_is_folded_with_who_why_and_the_engines_output() {
-    let cut = RunEvent::TurnInterrupted(runs::TurnInterrupted {
-        turn: 1,
-        message_ids: vec!["m1".to_string()],
-        requester: Some(runs::Requester {
-            project_id: "p".to_string(),
-            session: "owner".to_string(),
+    let cut = concluded(
+        1,
+        &["m1"],
+        runs::TurnConcludedOutcome::Interrupted(runs::TurnConcludedInterrupted {
+            requester: Some(runs::Requester {
+                project_id: "p".to_string(),
+                session: "owner".to_string(),
+            }),
+            cause: "interrupted".to_string(),
+            output: "STOP what you are doing".to_string(),
         }),
-        cause: "interrupted".to_string(),
-        output: "STOP what you are doing".to_string(),
-        harp: String::new(),
-        owner: None,
-        session: String::new(),
-        incarnation: 0,
-    })
+    )
     .to_any();
     let mut board = Board::new();
     let mut all = run_events()[..2].to_vec();
@@ -291,21 +280,11 @@ fn a_turn_interrupted_is_folded_with_who_why_and_the_engines_output() {
 }
 
 /// A failed turn is never an interruption, whatever its failure class; only a
-/// recorded TurnInterrupted is one.
+/// recorded interrupted conclusion is one.
 #[test]
 fn a_failed_turn_is_no_interruption_whatever_its_class() {
     let interruption_of = |class| {
-        let failed = RunEvent::TurnFailedRecorded(TurnFailedRecorded {
-            turn: 1,
-            class,
-            detail: String::new(),
-            message_ids: vec!["m1".to_string()],
-            harp: String::new(),
-            owner: None,
-            session: String::new(),
-            incarnation: 0,
-        })
-        .to_any();
+        let failed = failed_turn(1, &["m1"], class, "").to_any();
         let mut board = Board::new();
         let mut all = run_events()[..2].to_vec();
         all.push(failed);
@@ -621,19 +600,7 @@ fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words()
     let mut board = Board::new();
     let run = run_root(ID, 1);
     let mut events = run_events()[..4].to_vec();
-    events.push(
-        RunEvent::TurnFailedRecorded(TurnFailedRecorded {
-            turn: 3,
-            class: TurnFailureClass::EngineError,
-            detail: "boom".to_string(),
-            message_ids: vec!["m2".to_string()],
-            harp: String::new(),
-            owner: None,
-            session: String::new(),
-            incarnation: 0,
-        })
-        .to_any(),
-    );
+    events.push(failed_turn(3, &["m2"], TurnFailureClass::EngineError, "boom").to_any());
     board
         .project(&book(RUN_DOMAIN, run.clone(), 0, events))
         .unwrap();
@@ -655,14 +622,7 @@ fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words()
             requester: None,
         })
         .to_any(),
-        RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
-            turn: 5,
-            native_key: String::new(),
-            exit_code: 0,
-            message_ids: vec!["m3".to_string()],
-            ..Default::default()
-        })
-        .to_any(),
+        answered_turn(5, &["m3"], "").to_any(),
         RunEvent::RunEnded(runs::RunEnded {
             cause: runs::EndCause::LaunchFailed,
             exit_code: None,
@@ -687,6 +647,52 @@ fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words()
     let fold = board.run(ID, 1).unwrap();
     assert_eq!(fold.last_failure, None, "a later turn completed");
     assert_eq!(fold.end_detail, "program not found: claude");
+}
+
+/// A turn's conclusion of `message_ids` with `outcome`, as the run records it, naming no session.
+fn concluded(
+    turn: u64,
+    message_ids: &[&str],
+    outcome: runs::TurnConcludedOutcome,
+) -> runs::RunEvent {
+    runs::RunEvent::TurnConcluded(runs::TurnConcluded {
+        turn,
+        message_ids: message_ids.iter().map(ToString::to_string).collect(),
+        session: String::new(),
+        owner: None,
+        harp: String::new(),
+        incarnation: 0,
+        outcome,
+    })
+}
+
+/// A turn that answered `answer`.
+fn answered_turn(turn: u64, message_ids: &[&str], answer: &str) -> runs::RunEvent {
+    concluded(
+        turn,
+        message_ids,
+        runs::TurnConcludedOutcome::Completed(runs::TurnConcludedCompleted {
+            answer: answer.to_string(),
+            ..Default::default()
+        }),
+    )
+}
+
+/// A turn that failed with `class` and `detail`.
+fn failed_turn(
+    turn: u64,
+    message_ids: &[&str],
+    class: runs::TurnFailureClass,
+    detail: &str,
+) -> runs::RunEvent {
+    concluded(
+        turn,
+        message_ids,
+        runs::TurnConcludedOutcome::Failed(runs::TurnConcludedFailed {
+            class,
+            detail: detail.to_string(),
+        }),
+    )
 }
 
 const KID: &str = "0c0c0c0c-0c0c-0c0c-0c0c-0c0c0c0c0c0c";
@@ -1351,14 +1357,7 @@ fn titling(answer: Option<&str>) -> Vec<Any> {
             })
             .to_any(),
         );
-        events.push(
-            RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
-                turn: 1,
-                answer: answer.to_string(),
-                ..Default::default()
-            })
-            .to_any(),
-        );
+        events.push(answered_turn(1, &[], answer).to_any());
     }
     events
 }

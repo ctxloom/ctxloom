@@ -308,11 +308,7 @@ impl Run {
             // hook): a turn ending or failing there frees the gate as a
             // recorded turn end does.
             RunEvent::TurnEnded(_) | RunEvent::TurnFailed(_) => self.held.clear(),
-            RunEvent::TurnCompletedRecorded(done) => self.turn_ended(done.turn, &done.message_ids),
-            RunEvent::TurnFailedRecorded(failed) => {
-                self.turn_ended(failed.turn, &failed.message_ids)
-            }
-            RunEvent::TurnInterrupted(cut) => self.turn_ended(cut.turn, &cut.message_ids),
+            RunEvent::TurnConcluded(done) => self.turn_ended(done.turn, &done.message_ids),
             RunEvent::StopRequested(stop) => {
                 self.owed.insert(
                     sequence,

@@ -78,13 +78,17 @@ fn a_turns_start_and_end_are_the_runs() {
     };
     assert_eq!(
         written(&answered, None),
-        [Written::Runner(RunnerFact::TurnCompleted(
-            runs::RecordTurnCompleted {
+        [Written::Runner(RunnerFact::TurnConcluded(
+            runs::RecordTurnConcluded {
                 turn: 0,
-                native_key: "n1".to_string(),
-                exit_code: 0,
                 message_ids: ids(&["m1"]),
-                answer: String::new(),
+                outcome: runs::RecordTurnConcludedOutcome::Completed(
+                    runs::RecordTurnConcludedCompleted {
+                        native_key: "n1".to_string(),
+                        exit_code: 0,
+                        answer: String::new(),
+                    }
+                ),
             }
         ))]
     );
@@ -98,12 +102,16 @@ fn a_turns_start_and_end_are_the_runs() {
     };
     assert_eq!(
         written(&failed, None),
-        [Written::Runner(RunnerFact::TurnFailed(
-            runs::RecordTurnFailed {
+        [Written::Runner(RunnerFact::TurnConcluded(
+            runs::RecordTurnConcluded {
                 turn: 0,
-                class: runs::TurnFailureClass::RateLimited,
-                detail: "slow down".to_string(),
                 message_ids: ids(&["m1"]),
+                outcome: runs::RecordTurnConcludedOutcome::Failed(
+                    runs::RecordTurnConcludedFailed {
+                        class: runs::TurnFailureClass::RateLimited,
+                        detail: "slow down".to_string(),
+                    }
+                ),
             }
         ))]
     );
@@ -117,12 +125,16 @@ fn a_turns_start_and_end_are_the_runs() {
     };
     assert_eq!(
         written(&cut, None),
-        [Written::Runner(RunnerFact::TurnCut(runs::RecordTurnCut {
-            turn: 0,
-            message_ids: ids(&["m1"]),
-            output: "half".to_string(),
-            engine_exited: true,
-        }))]
+        [Written::Runner(RunnerFact::TurnConcluded(
+            runs::RecordTurnConcluded {
+                turn: 0,
+                message_ids: ids(&["m1"]),
+                outcome: runs::RecordTurnConcludedOutcome::Cut(runs::RecordTurnConcludedCut {
+                    output: "half".to_string(),
+                    engine_exited: true,
+                }),
+            }
+        ))]
     );
 }
 
@@ -178,7 +190,10 @@ fn each_failure_class_is_the_runs_of_its_name() {
             },
         };
         let records = written(&fact, None);
-        let [Written::Runner(RunnerFact::TurnFailed(failed))] = records.as_slice() else {
+        let [Written::Runner(RunnerFact::TurnConcluded(concluded))] = records.as_slice() else {
+            panic!("{class:?} is no concluded turn");
+        };
+        let runs::RecordTurnConcludedOutcome::Failed(failed) = &concluded.outcome else {
             panic!("{class:?} is no failed turn");
         };
         assert_eq!(failed.class, recorded, "{class:?}");

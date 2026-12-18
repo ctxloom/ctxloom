@@ -134,13 +134,16 @@ async fn answered_run(f: &crate::server::tests::Fixture, session: &str) {
             .await
             .unwrap();
     }
-    let completed = runs::RecordTurnCompleted {
+    let completed = runs::RecordTurnConcluded {
         turn: 1,
-        answer: "SHORT".to_string(),
-        ..Default::default()
+        message_ids: Vec::new(),
+        outcome: runs::RecordTurnConcludedOutcome::Completed(runs::RecordTurnConcludedCompleted {
+            answer: "SHORT".to_string(),
+            ..Default::default()
+        }),
     };
     f.world
-        .record(sessions::fact_book(cover, &completed, "turn:d:1:completed"))
+        .record(sessions::fact_book(cover, &completed, "turn:d:1:concluded"))
         .await
         .unwrap();
 }

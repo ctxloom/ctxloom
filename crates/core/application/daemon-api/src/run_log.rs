@@ -317,7 +317,11 @@ impl Fold {
                     .and_then(|spec| spec.distill)
                     .map(|purpose| purpose.reference);
             }
-            runs::RunEvent::TurnCompletedRecorded(completed) => self.answer = completed.answer,
+            runs::RunEvent::TurnConcluded(concluded) => {
+                if let runs::TurnConcludedOutcome::Completed(completed) = concluded.outcome {
+                    self.answer = completed.answer;
+                }
+            }
             runs::RunEvent::StopRequested(stop) => told.push(event_of(
                 Event::Stop(v1::RunStop {
                     reason: stop.reason,

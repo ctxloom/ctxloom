@@ -1584,15 +1584,17 @@ async fn get_session_says_what_its_latest_run_was_given_and_how_its_last_turn_fa
 
                 requester: None,
             }),
-            runs::RunEvent::TurnFailedRecorded(runs::TurnFailedRecorded {
+            runs::RunEvent::TurnConcluded(runs::TurnConcluded {
                 turn: 1,
-                class: runs::TurnFailureClass::RateLimited,
-                detail: "429".to_string(),
                 message_ids: vec!["m1".to_string()],
                 harp: String::new(),
                 owner: None,
                 session: String::new(),
                 incarnation: 0,
+                outcome: runs::TurnConcludedOutcome::Failed(runs::TurnConcludedFailed {
+                    class: runs::TurnFailureClass::RateLimited,
+                    detail: "429".to_string(),
+                }),
             }),
         ],
     )

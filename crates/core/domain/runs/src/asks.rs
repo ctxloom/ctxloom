@@ -266,7 +266,7 @@ macro_rules! emitted {
     )*};
 }
 emitted!(
-    RecordTurnCompletedEmits,
+    RecordTurnConcludedEmits,
     RecordRunExitedEmits,
     RecordLaunchFailedEmits,
     RecordRunnerLostEmits,

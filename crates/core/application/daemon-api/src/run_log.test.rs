@@ -51,12 +51,25 @@ fn reported(notices: &[&str], end: Option<v1::RunEnd>) -> runs::RunEnded {
     }
 }
 
-fn completed(answer: &str) -> runs::TurnCompletedRecorded {
-    runs::TurnCompletedRecorded {
+fn concluded(outcome: runs::TurnConcludedOutcome) -> runs::TurnConcluded {
+    runs::TurnConcluded {
         turn: 1,
-        answer: answer.to_string(),
-        ..Default::default()
+        message_ids: Vec::new(),
+        session: String::new(),
+        owner: None,
+        harp: String::new(),
+        incarnation: 0,
+        outcome,
     }
+}
+
+fn completed(answer: &str) -> runs::TurnConcluded {
+    concluded(runs::TurnConcludedOutcome::Completed(
+        runs::TurnConcludedCompleted {
+            answer: answer.to_string(),
+            ..Default::default()
+        },
+    ))
 }
 
 fn kinds(told: &[daemon_application::Logged]) -> Vec<&'static str> {
@@ -98,17 +111,13 @@ fn test_an_answered_run_is_told_its_notices_its_reply_and_its_end() {
 /// recorded interruption is no reply.
 #[test]
 fn test_a_cut_turns_output_is_never_a_reply_a_watcher_or_the_distiller_is_told() {
-    let cut = runs::TurnInterrupted {
-        turn: 1,
-        message_ids: Vec::new(),
-        requester: None,
-        cause: "interrupted".to_string(),
-        output: "STOP what you are doing".to_string(),
-        harp: String::new(),
-        owner: None,
-        session: String::new(),
-        incarnation: 0,
-    };
+    let cut = concluded(runs::TurnConcludedOutcome::Interrupted(
+        runs::TurnConcludedInterrupted {
+            requester: None,
+            cause: "interrupted".to_string(),
+            output: "STOP what you are doing".to_string(),
+        },
+    ));
     let pages = [page(0, cut), page(1, reported(&[], None))];
     let told = derive(&pages);
     assert_eq!(kinds(&told), ["end"]);

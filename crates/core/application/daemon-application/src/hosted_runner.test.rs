@@ -509,11 +509,13 @@ async fn a_claude_code_childs_turn_end_tells_its_owner_once() {
         ))
         .await
         .unwrap();
-    let completed = runs::RecordTurnCompleted {
+    let completed = runs::RecordTurnConcluded {
         turn,
         message_ids: vec!["m1".to_string()],
-        answer: "done".to_string(),
-        ..Default::default()
+        outcome: runs::RecordTurnConcludedOutcome::Completed(runs::RecordTurnConcludedCompleted {
+            answer: "done".to_string(),
+            ..Default::default()
+        }),
     };
     for _ in 0..2 {
         world
@@ -521,7 +523,7 @@ async fn a_claude_code_childs_turn_end_tells_its_owner_once() {
             .record(sessions::fact_book(
                 run_cover(),
                 &completed,
-                "turn:t:1:completed",
+                "turn:t:1:concluded",
             ))
             .await
             .unwrap();

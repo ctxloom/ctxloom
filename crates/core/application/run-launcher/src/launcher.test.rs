@@ -420,11 +420,15 @@ async fn a_childs_turn_records_neither_its_prompt_nor_its_answer_and_still_answe
         .await
         .into_iter()
         .find_map(|e| match e {
-            RunEvent::TurnCompletedRecorded(c) => Some(c),
+            RunEvent::TurnConcluded(c) => Some(c),
             _ => None,
         });
     let completed = completed.unwrap();
     assert_eq!(completed.turn, 1);
+    assert!(matches!(
+        completed.outcome,
+        runs::TurnConcludedOutcome::Completed(_)
+    ));
 }
 
 /// The engine's own session id is bound to the ctxloom session and named in the turn's
@@ -459,7 +463,10 @@ async fn the_engines_own_session_is_bound_to_the_session() {
         .await
         .into_iter()
         .find_map(|e| match e {
-            RunEvent::TurnCompletedRecorded(c) => Some(c),
+            RunEvent::TurnConcluded(c) => match c.outcome {
+                runs::TurnConcludedOutcome::Completed(done) => Some(done),
+                _ => None,
+            },
             _ => None,
         });
     assert_eq!(completed.unwrap().native_key, "native-7");
@@ -541,7 +548,10 @@ async fn a_failed_turn_is_recorded_with_its_class_and_says_nothing_in_the_transc
         ]
     );
     let failed = events.iter().find_map(|e| match e {
-        RunEvent::TurnFailedRecorded(f) => Some(f),
+        RunEvent::TurnConcluded(c) => match &c.outcome {
+            runs::TurnConcludedOutcome::Failed(f) => Some(f),
+            _ => None,
+        },
         _ => None,
     });
     let failed = failed.unwrap();
@@ -587,7 +597,10 @@ async fn each_failure_class_is_the_runs_own() {
             .await
             .into_iter()
             .find_map(|e| match e {
-                RunEvent::TurnFailedRecorded(f) => Some(f),
+                RunEvent::TurnConcluded(c) => match c.outcome {
+                    runs::TurnConcludedOutcome::Failed(f) => Some(f),
+                    _ => None,
+                },
                 _ => None,
             });
         assert_eq!(failed.unwrap().class, expected, "{class:?}");
@@ -1534,22 +1547,21 @@ async fn a_lost_runs_turn_in_flight_ends_failed_before_the_run_ends() {
     let lost = lost_runs(&edge).await;
     reaper(&edge).reap(&lost).await.unwrap();
     let events = run_events(&edge, SESSION).await;
-    let failed: Vec<(runs::TurnFailureClass, Vec<String>)> = events
+    let lost_turns: Vec<Vec<String>> = events
         .iter()
         .filter_map(|event| match event {
-            RunEvent::TurnFailedRecorded(failed) => {
-                Some((failed.class, failed.message_ids.clone()))
+            RunEvent::TurnConcluded(concluded)
+                if matches!(concluded.outcome, runs::TurnConcludedOutcome::Lost(_)) =>
+            {
+                Some(concluded.message_ids.clone())
             }
             _ => None,
         })
         .collect();
-    assert_eq!(
-        failed,
-        [(runs::TurnFailureClass::RunnerLost, vec!["m-1".to_string()])]
-    );
+    assert_eq!(lost_turns, [vec!["m-1".to_string()]]);
     let at = |want: fn(&RunEvent) -> bool| events.iter().position(want).unwrap();
     assert!(
-        at(|e| matches!(e, RunEvent::TurnFailedRecorded(_)))
+        at(|e| matches!(e, RunEvent::TurnConcluded(_)))
             < at(|e| matches!(e, RunEvent::RunEnded(_))),
         "the turn fails before the run ends"
     );
@@ -1558,7 +1570,7 @@ async fn a_lost_runs_turn_in_flight_ends_failed_before_the_run_ends() {
     assert_eq!(
         again
             .iter()
-            .filter(|e| matches!(e, RunEvent::TurnFailedRecorded(_)))
+            .filter(|e| matches!(e, RunEvent::TurnConcluded(_)))
             .count(),
         1
     );

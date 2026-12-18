@@ -4350,7 +4350,13 @@ fn record_whole(w: &mut World) {
     // An owed incarnation no runner claimed is ended by its lease's alarm, which the next
     // daemon's scheduler fires once it has started: waited for, bounded, as any effect of a
     // daemon that is not the command's answer.
+    // A run whose holder never calls back (a frontend gone, a daemon dead) is ended by its lease
+    // once its time has passed: the daemon's clock is moved on at each look, the test standing for
+    // that time, so the end comes when the scenario says (the race rule). A run whose runner
+    // re-attached is kept by it, and ends as it says.
+    let mut moved = 0;
     let record = until(w, "every owed incarnation ended", DAEMON_WAIT, |w| {
+        clock_moves_on(w, &mut moved);
         let record = record(w);
         no_incarnation_left_open(&record).then_some(record)
     });
@@ -4384,6 +4390,80 @@ fn record_whole(w: &mut World) {
             assert!(open.is_empty(), "incarnations {open:?} left open: {stream}");
         }
     }
+}
+
+/// How far each move of the daemon's clock goes: past any lease the scenarios take.
+const SKEW_STEP: u64 = 7200;
+
+/// The daemon's clock moved one more step on (`test-clock-skew`, read at each reading of the
+/// clock): the time a lease lasts passes without waiting for it. The liveness stamps a lease at
+/// the clock's reading when it first sees it, so each move is another whole step on, and the first
+/// after the sight lapses it.
+fn clock_moves_on(w: &World, moved: &mut u64) {
+    *moved += SKEW_STEP;
+    files::put(daemon_dir(w).join("test-clock-skew"), moved.to_string());
+}
+
+#[given("the child's runner is gone with the daemon")]
+fn runner_gone_with_the_daemon(w: &mut World) {
+    // The process the stub engine was started by, which it recorded: a runner under a daemon
+    // that hosts under runners. Killed only while it is that runner's process, never a pid since
+    // reused.
+    let Some(pid) = pid_in(&stub_dir(w), "runner-pid") else {
+        return;
+    };
+    let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+    if String::from_utf8_lossy(&cmdline).contains("runner") {
+        assert!(kill_outright(pid), "the runner {pid} was killed");
+        wait_for(w, "the runner's end", || !alive(pid));
+    }
+}
+
+#[when("the daemon's clock passes the lease's time of the child's run")]
+fn clock_passes_the_childs_lease(w: &mut World) {
+    let mut moved = 0;
+    until(w, "the child's run ended by its lease", DAEMON_WAIT, |w| {
+        clock_moves_on(w, &mut moved);
+        let record = record(w);
+        session_root(&record, CHILD).and_then(|root| {
+            run_events_of(&record, &root, 1)
+                .iter()
+                .any(|e| e["type"] == "RunEnded")
+                .then_some(())
+        })
+    });
+}
+
+#[then("the next daemon hosts the run the killed daemon hosted, and it has not ended")]
+fn next_daemon_hosts_the_run(w: &mut World) {
+    until(
+        w,
+        "the next daemon hosting the child's run",
+        DAEMON_WAIT,
+        |w| {
+            let status = run_now(w, &["daemon", "status", "--format", "json"]);
+            (status.code == 0).then_some(())?;
+            status.json()["daemons"][0]["runs"]
+                .as_array()?
+                .iter()
+                .any(|run| run["harp"] == CHILD && run["kind"] == "CHILD")
+                .then_some(())
+        },
+    );
+    let record = record(w);
+    let run = run_events_of(&record, &child_root(&record), 1);
+    assert!(
+        !run.iter().any(|e| e["type"] == "RunEnded"),
+        "its run was not ended by the restart: {run:?}"
+    );
+}
+
+#[then(regex = r#"^"([^"]+)" was not started again, and was owed no next incarnation$"#)]
+fn not_started_again(w: &mut World, child: String) {
+    assert_eq!(child, CHILD, "the child the harness hosts");
+    assert_eq!(child_starts(w).len(), 1, "its engine was started once");
+    let owed = child_owed(&record(w));
+    assert!(owed.iter().all(|(n, _)| *n == 1), "{owed:?}");
 }
 
 // ------------------------------------------- then: cli/session_children

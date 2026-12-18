@@ -3,8 +3,7 @@
 //! and what is handed over once an incarnation's run is enqueued.
 
 use crate::{
-    live, HandRefused, HandRefusedRefused, RecordTurnRefused, RefusedTurn, SessionEvent,
-    SessionState,
+    HandRefused, HandRefusedRefused, RecordTurnRefused, RefusedTurn, SessionEvent, SessionState,
 };
 
 /// What a run's refusal of a message's turn records: the refusal, for a

@@ -1,6 +1,8 @@
 //! The rules that need no stream: the run's root and the catalog.
 
-use crate::{diagnostic_samples, run_root, turn_fed_key, EN_US, RUN_DOMAIN};
+use crate::{
+    diagnostic_samples, run_root, turn_fed, turn_fed_key, RecordTurnFed, EN_US, RUN_DOMAIN,
+};
 
 const SESSION: &str = "5f0c7a52-1111-5111-8111-000000000001";
 const OTHER: &str = "5f0c7a52-2222-5222-8222-000000000002";
@@ -31,6 +33,20 @@ fn a_fed_record_is_keyed_by_its_run_page_first_message_and_count() {
     assert_eq!(turn_fed_key("r", 4, &ids(&["a", "b", "c"])), "fed:r:4:a:3");
     assert_eq!(turn_fed_key("r", 4, &ids(&["a"])), "fed:r:4:a:1");
     assert_eq!(turn_fed_key("r", 4, &ids(&["b", "c"])), "fed:r:4:b:2");
+}
+
+/// The fed fact has one constructor: the runner's record of what its engine took and the daemon's
+/// own feed both build it by `turn_fed`, so the two cannot differ in what they name.
+#[test]
+fn the_fed_fact_is_built_by_one_constructor_naming_its_page_and_messages() {
+    let ids = vec!["a".to_string(), "b".to_string()];
+    assert_eq!(
+        turn_fed(4, &ids),
+        RecordTurnFed {
+            turn: 4,
+            message_ids: ids.clone(),
+        }
+    );
 }
 
 /// The run domain name is the stable string `runs`, which stored streams are keyed

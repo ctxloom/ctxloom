@@ -98,10 +98,9 @@ pub fn written(fact: &Fact, transcripts: Option<&str>) -> Vec<Written> {
             },
             *ordinal,
         )],
-        Fact::TurnFed { cause, message_ids } => vec![Written::Fed(runs::RecordTurnFed {
-            turn: cause.sequence,
-            message_ids: message_ids.clone(),
-        })],
+        Fact::TurnFed { cause, message_ids } => {
+            vec![Written::Fed(runs::turn_fed(cause.sequence, message_ids))]
+        }
         // The daemon records a clear handed before it tells the runner, for
         // as long as it hosts the clear's gate (design 4.2 moves it here).
         Fact::ConversationCleared { native_id: None }

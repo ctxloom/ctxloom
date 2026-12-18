@@ -129,6 +129,16 @@ pub fn turn_fed_key(run: &str, turn: u64, message_ids: &[String]) -> String {
     format!("fed:{run}:{turn}:{first}:{}", message_ids.len())
 }
 
+/// The fact that `message_ids` queued by the page `turn` were fed to the child's LLM. Every sender
+/// of it builds it here, and keys it by [`turn_fed_key_attempt`], so a feed the daemon records and
+/// the same feed a runner reports are one record.
+pub fn turn_fed(turn: u64, message_ids: &[String]) -> RecordTurnFed {
+    RecordTurnFed {
+        turn,
+        message_ids: message_ids.to_vec(),
+    }
+}
+
 /// [`turn_fed_key`] for the `attempt`th hand-over of the same messages (0 for
 /// the first, whose key it is): after the engine refused or held them, the
 /// re-send is recorded fed under its own key, or a DUPLICATE answer would leave

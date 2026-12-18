@@ -173,10 +173,7 @@ pub fn turn_fed_book_attempt(
         root: Some(run.clone()),
         edition: None,
     };
-    let fact = runs::RecordTurnFed {
-        turn,
-        message_ids: message_ids.to_vec(),
-    };
+    let fact = runs::turn_fed(turn, message_ids);
     book_of(
         cover,
         any_of(&fact),

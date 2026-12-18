@@ -1021,3 +1021,94 @@ fn a_closed_owner_is_not_told_of_a_dead_letter() {
     world.letters = vec![letter_on(SESSION_DOMAIN, CHILD)];
     assert!(!keys(&world.plan()).iter().any(|k| k.contains("stuck")));
 }
+
+// The engine's session identity: set at a context's first start, resumed after.
+
+/// The `session_id` of the one start `steps` hold.
+fn chosen_in(steps: &[Step]) -> Option<String> {
+    match steps.iter().find(|s| matches!(s, Step::Start { .. })) {
+        Some(Step::Start { session_id, .. }) => session_id.clone(),
+        _ => panic!("no start: {steps:?}"),
+    }
+}
+
+/// A child's first start chooses the engine's session id, derived from its session and its
+/// context epoch: planned again (a resend) it chooses the same one, and it is a valid UUID, which
+/// claude's `--session-id` requires.
+#[test]
+fn a_first_start_chooses_a_stable_valid_session_id() {
+    let first = chosen_in(&World::with_child().plan());
+    let again = chosen_in(&World::with_child().plan());
+    assert_eq!(first, again, "a resend chooses the same id");
+    let id = first.expect("a first start sets the id");
+    assert_eq!(id, crate::engine_session_id(CHILD, 0));
+    let parsed = uuid::Uuid::parse_str(&id).expect("a UUID");
+    assert_eq!(parsed.get_version_num(), 5, "derived, never random");
+}
+
+/// The id is the session's and the epoch's own: another session or another epoch is another id.
+#[test]
+fn the_derived_session_id_differs_by_session_and_by_epoch() {
+    let other = "1d1d1d1d-1d1d-1d1d-1d1d-1d1d1d1d1d1d";
+    let ids = [
+        crate::engine_session_id(CHILD, 0),
+        crate::engine_session_id(CHILD, 1),
+        crate::engine_session_id(other, 0),
+    ];
+    assert_eq!(ids.iter().collect::<BTreeSet<_>>().len(), 3, "{ids:?}");
+}
+
+/// A later incarnation of a child whose engine bound its session resumes the bound id and chooses
+/// none: a start never sets and resumes at once.
+#[test]
+fn a_later_incarnation_resumes_the_bound_id_and_chooses_none() {
+    let mut owed = ended_child("orphaned");
+    owed.child
+        .push(SessionEvent::IncarnationOwed(IncarnationOwed {
+            incarnation: 2,
+            reason: "rehost".to_string(),
+            runtime: String::new(),
+        }));
+    owed.run.clear();
+    let steps = owed.plan();
+    let Some(Step::Start {
+        resume, session_id, ..
+    }) = steps.iter().find(|s| matches!(s, Step::Start { .. }))
+    else {
+        panic!("{steps:?}");
+    };
+    assert_eq!(resume.as_deref(), Some("native-1"));
+    assert_eq!(session_id, &None);
+}
+
+/// A later incarnation of a child that died before its engine's report was verified (nothing
+/// bound) starts under the same id the first chose, so the adapter can tell whether the engine
+/// holds it already.
+#[test]
+fn an_unbound_later_incarnation_chooses_the_first_incarnations_id() {
+    let mut owed = World::with_child();
+    owed.child.push(incarnation_ended(1, "orphaned"));
+    owed.child
+        .push(SessionEvent::IncarnationOwed(IncarnationOwed {
+            incarnation: 2,
+            reason: "fresh".to_string(),
+            runtime: String::new(),
+        }));
+    owed.run.clear();
+    let steps = owed.plan();
+    let Some(Step::Start {
+        at,
+        resume,
+        session_id,
+        ..
+    }) = steps.iter().find(|s| matches!(s, Step::Start { .. }))
+    else {
+        panic!("{steps:?}");
+    };
+    assert_eq!(at.incarnation, 2);
+    assert_eq!(resume, &None);
+    assert_eq!(
+        session_id.as_deref(),
+        Some(crate::engine_session_id(CHILD, 0).as_str())
+    );
+}

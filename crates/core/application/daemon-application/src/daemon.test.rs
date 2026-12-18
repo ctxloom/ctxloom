@@ -87,6 +87,7 @@ fn hosted(name: &'static str) -> HostedEngine {
         engine: named.clone(),
         child: named,
         transcripts: Arc::new(|_| None),
+        holds: Arc::new(|_, _| false),
         for_launch: None,
     }
 }

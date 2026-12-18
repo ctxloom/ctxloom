@@ -148,6 +148,7 @@ pub fn hosted_engines(wiring: &Wiring, program: &str) -> Vec<daemon_application:
         ctxloom_compose::oneshot::launch_engines(wiring, program);
     // Each launch composed anew (T21): her settings read at that launch,
     // where her launcher finds them, never once at the daemon's start.
+    let fs = wiring.fs();
     let home = wiring.home().to_path_buf();
     let user_home = wiring.user_home();
     let temp = wiring.env().temp_dir().to_path_buf();
@@ -185,12 +186,20 @@ pub fn hosted_engines(wiring: &Wiring, program: &str) -> Vec<daemon_application:
             engine: claude.clone(),
             child: claude,
             transcripts: Arc::new(engine_claude::transcripts_of),
+            holds: Arc::new(move |spec, id| {
+                engine_claude::transcripts_of(spec).is_some_and(|dir| {
+                    fs.exists(std::path::Path::new(&format!("{dir}/{id}.jsonl")))
+                        .unwrap_or(false)
+                })
+            }),
             for_launch: Some(for_launch(true)),
         },
         daemon_application::HostedEngine {
             engine: opencode.clone(),
             child: opencode,
             transcripts: Arc::new(|_| None),
+            // opencode names its own sessions: it is never told one to hold.
+            holds: Arc::new(|_, _| false),
             for_launch: Some(for_launch(false)),
         },
     ]

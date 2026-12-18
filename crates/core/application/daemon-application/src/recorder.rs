@@ -20,12 +20,16 @@ pub(crate) struct Recorder<E: Edge> {
     /// Where its engine writes its transcripts: a bind names the transcript
     /// of its native id, as the engine's hook would (D-N51).
     pub transcripts: Option<String>,
+    /// The session its engine's report must name (the id set at its start or
+    /// resumed); none for an engine that names its own.
+    pub expected: Option<String>,
 }
 
 impl<E: Edge> Recorder<E> {
     /// Record `observation`; what is worth saying in the log, if anything.
     async fn say(&self, observation: ChildObservation) -> Option<String> {
-        let fact = runner_core::fact_of(observation)?;
+        let fact =
+            runner_core::verified(self.expected.as_deref(), runner_core::fact_of(observation)?);
         let facts = Facts::new(Arc::clone(&self.edge));
         let who = &self.who;
         let mut said = Vec::new();

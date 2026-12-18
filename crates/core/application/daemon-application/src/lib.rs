@@ -65,8 +65,8 @@ pub use one_shot::{
 };
 pub use ports::{
     child_env_field, ChildHomes, ChildInputs, ChildPlans, ChildWorkspaces, Distilling, Ears,
-    ForLaunch, HoldFlushed, HostedEngine, Monotonic, Program, Recording, StartHolds, StuckLetters,
-    TitleHost, TitleHosting, Transcripts, WallClock,
+    ForLaunch, HoldFlushed, Holds, HostedEngine, Monotonic, Program, Recording, StartHolds,
+    StuckLetters, TitleHost, TitleHosting, Transcripts, WallClock,
 };
 pub use reports::RunRecord;
 pub use run_launcher::{LostRun, Reaper, Swept};

@@ -139,6 +139,8 @@ pub(crate) struct Child<'a> {
     pub(crate) engine: &'a str,
     pub(crate) project_dir: &'a str,
     pub(crate) resume: Option<String>,
+    /// The engine session id its start sets, when it resumes none.
+    pub(crate) session_id: Option<String>,
 }
 
 /// What a child's spawn is told beside its plan.
@@ -149,6 +151,7 @@ struct Spawn<'a> {
     name: &'a str,
     project_dir: &'a str,
     resume: Option<String>,
+    session_id: Option<String>,
     workspace: run_launcher::Workspace,
     workspaces: Option<&'a dyn isolation_ports::Workspaces>,
 }
@@ -1600,6 +1603,7 @@ impl<E: Edge + 'static> Daemon<E> {
                 engine,
                 project_dir,
                 resume,
+                session_id,
                 ..
             } => {
                 let child = Child {
@@ -1607,6 +1611,7 @@ impl<E: Edge + 'static> Daemon<E> {
                     engine: &engine,
                     project_dir: &project_dir,
                     resume,
+                    session_id,
                 };
                 self.start(project_id, at, &child).await
             }
@@ -1902,6 +1907,7 @@ impl<E: Edge + 'static> Daemon<E> {
                 name: &name,
                 project_dir,
                 resume: start.resume.clone(),
+                session_id: start.session_id.clone(),
                 workspace,
                 workspaces: workspaces
                     .as_deref()
@@ -1911,7 +1917,7 @@ impl<E: Edge + 'static> Daemon<E> {
             &handed,
             bootstrap.map(|bootstrap| bootstrap.map(|token| (token, &who))),
         );
-        let (child, transcripts, placed) = match started {
+        let (child, transcripts, expected, placed) = match started {
             Ok(started) => started,
             Err(not_spawned) => {
                 let NotSpawned { detail, diagnosis } = *not_spawned;
@@ -1952,7 +1958,7 @@ impl<E: Edge + 'static> Daemon<E> {
             (self.say)(&format!("{harp}: its start not recorded: {error:?}"));
         }
         (self.say)(&format!("{harp}: started, pid {pid}"));
-        self.host(child, transcripts, at, who, Locks { checkout });
+        self.host(child, (transcripts, expected), at, who, Locks { checkout });
         Taken::Done
     }
 
@@ -1998,7 +2004,7 @@ impl<E: Edge + 'static> Daemon<E> {
     fn host(
         &mut self,
         child: Spawned,
-        transcripts: Option<String>,
+        (transcripts, expected): (Option<String>, Option<String>),
         at: RunAt,
         who: Identity,
         locks: Locks,
@@ -2010,6 +2016,7 @@ impl<E: Edge + 'static> Daemon<E> {
                     edge: Arc::clone(&self.edge),
                     who: who.clone(),
                     transcripts,
+                    expected,
                 };
                 self.ears
                     .listen(run.clone(), started.observations, Box::new(recording));
@@ -2219,7 +2226,15 @@ impl<E: Edge + 'static> Daemon<E> {
         child: &Planned,
         handed: &ChildInputs,
         bootstrap: Option<Result<(run_ports::Token, &Identity), String>>,
-    ) -> Result<(Spawned, Option<String>, Option<run_launcher::Placement>), Box<NotSpawned>> {
+    ) -> Result<
+        (
+            Spawned,
+            Option<String>,
+            Option<String>,
+            Option<run_launcher::Placement>,
+        ),
+        Box<NotSpawned>,
+    > {
         let Spawn {
             project_id,
             at,
@@ -2235,33 +2250,57 @@ impl<E: Edge + 'static> Daemon<E> {
         // its seeds, her git identity, and what the engine was composed
         // with: her own settings, the program its callbacks run).
         let mut records = self.homes.records(project_id);
-        let request = self.child_launch_request(&spawn, child, handed);
+        let mut request = self.child_launch_request(&spawn, child, handed);
+        // An engine that names its own sessions is told none to set.
+        if starts.names_own_session() {
+            request.session_id = None;
+        }
         let as_named = |command: &run_ports::TurnCommand| Ok(command.program.clone());
         let finder = self.finder.as_deref();
         let find = |command: &run_ports::TurnCommand| match finder {
             Some(finder) => finder.find_program(command),
             None => as_named(command),
         };
-        let made = run_launcher::launch_of(
-            run_launcher::LaunchEngines {
-                engine: &*prepares,
-                child: Some(&*starts),
-            },
-            &find,
-            &mut *records,
-            spawn.workspaces,
-            &request,
-            &self.place.os,
-        )
-        .map_err(|unprepared| {
-            Box::new(NotSpawned {
-                detail: unprepared.why.to_string(),
-                diagnosis: runs_application::diagnosis_of_cause(unprepared.why.cause()),
+        let mut launch = |request: &run_launcher::LaunchRequest| {
+            run_launcher::launch_of(
+                run_launcher::LaunchEngines {
+                    engine: &*prepares,
+                    child: Some(&*starts),
+                },
+                &find,
+                &mut *records,
+                spawn.workspaces,
+                request,
+                &self.place.os,
+            )
+            .map_err(|unprepared| {
+                Box::new(NotSpawned {
+                    detail: unprepared.why.to_string(),
+                    diagnosis: runs_application::diagnosis_of_cause(unprepared.why.cause()),
+                })
             })
-        })?;
-        let spec = made
+        };
+        let mut made = launch(&request)?;
+        let mut spec = made
             .child
+            .clone()
             .ok_or_else(|| format!("{harp}: no child was planned"))?;
+        // A start that sets an id its engine holds already (it was begun
+        // before: a resend, or a run that died before its id was verified)
+        // resumes that id instead, as the engine refuses to set one it holds.
+        let held = spec
+            .session_id
+            .clone()
+            .filter(|id| (engine.holds)(&spec, id));
+        if let Some(id) = held {
+            request.resume = Some(id);
+            request.session_id = None;
+            made = launch(&request)?;
+            spec = made
+                .child
+                .clone()
+                .ok_or_else(|| format!("{harp}: no child was planned"))?;
+        }
         let launcher = self.launcher_of(&at.session)?;
         let transcripts = (engine.transcripts)(&spec);
         let started = match (&self.runners, bootstrap.transpose()?) {
@@ -2291,7 +2330,13 @@ impl<E: Edge + 'static> Daemon<E> {
                 diagnosis: runs_application::diagnosis_of_cause(&e),
             })
         })?;
-        Ok((started, transcripts, made.placed))
+        // The session its engine's report must name: what it was told to
+        // resume, else the id set at its start; an engine that names its own
+        // sessions is held to none.
+        let expected = (!starts.names_own_session())
+            .then(|| spec.resume.clone().or_else(|| spec.session_id.clone()))
+            .flatten();
+        Ok((started, transcripts, expected, made.placed))
     }
 
     /// The one launch's request for a hosted child (T10): set up, the
@@ -2353,7 +2398,9 @@ impl<E: Edge + 'static> Daemon<E> {
             prompt: String::new(),
             // Its own conversation, from its second incarnation on (T19).
             resume: spawn.resume.clone(),
-            session_id: None,
+            // Its first conversation's id is set by its start, which the
+            // engine's report must then name; a resume sets none.
+            session_id: spawn.session_id.clone(),
             user_home: self.place.user_home.clone(),
             model: child.model.clone(),
             effort: child.effort.clone(),

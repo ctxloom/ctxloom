@@ -19,6 +19,7 @@ pub(crate) fn round_futures<E: Edge + 'static, S: ReadStore + Store + Processed 
         engine: "",
         project_dir: "",
         resume: None,
+        session_id: None,
     };
     // One at a time: each future borrows the daemon mutably.
     let tick = std::mem::size_of_val(&daemon.tick(store, catalog, false));

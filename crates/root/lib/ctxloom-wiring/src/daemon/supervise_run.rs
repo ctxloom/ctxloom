@@ -167,6 +167,7 @@ pub(crate) fn supervise(
     let record = |server: Option<u32>| {
         let _ = files.record_server(server);
     };
+    let served = |server: u32| files.served_by() == Some(server);
     let guard = time.broker.map(Guard::begin);
     let wait = |span: Duration| match &guard {
         Some(guard) => guard.wait(span),
@@ -184,6 +185,7 @@ pub(crate) fn supervise(
         capture: time.capture,
         replaced: &replaced,
         record: &record,
+        served: &served,
         say: &said,
     });
     if let Some(guard) = &guard {

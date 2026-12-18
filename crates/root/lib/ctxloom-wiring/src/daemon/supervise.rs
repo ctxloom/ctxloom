@@ -140,6 +140,9 @@ pub(crate) struct Means<'a> {
     pub replaced: &'a dyn Fn() -> bool,
     /// The server's pid, recorded while it runs and cleared when it is gone.
     pub record: &'a dyn Fn(Option<u32>),
+    /// Whether the server with this pid recorded, itself, that it served: a
+    /// server killed before any look found it serving still says so.
+    pub served: &'a dyn Fn(u32) -> bool,
     /// Say a line in the log.
     pub say: &'a dyn Fn(&str),
 }
@@ -160,7 +163,8 @@ pub(crate) enum Ended {
     /// The home config does not read: no server was started.
     Misconfigured(Misread),
     /// The first server ended (or was killed as wedged) before it was ever
-    /// seen serving: a start that does not come up is not retried. Why.
+    /// seen serving or recording that it served: a start that does not come
+    /// up is not retried. Why.
     NeverServed(String),
 }
 
@@ -385,7 +389,7 @@ fn watch(means: &Means<'_>, server: &mut dyn Server) -> Watched {
                 true => Watched::Stopped,
                 false => Watched::Exited {
                     how: exited,
-                    served: seen.served,
+                    served: seen.served || (means.served)(server.id()),
                     ready_for: seen.ready_for((means.now)()),
                 },
             };
@@ -400,9 +404,9 @@ fn watch(means: &Means<'_>, server: &mut dyn Server) -> Watched {
             let was_suspect = seen.suspect_since.is_some();
             let was_served = seen.served;
             let wedged = seen.judged((means.look)(server.id()), now);
-            // A server that dies before a look finds it serving is one that
-            // never served, whatever it served meanwhile: this line is what a
-            // kill of the server is made to wait for.
+            // A look that finds it serving says so: this line is what a kill
+            // of the server is made to wait for. A server killed before any
+            // look still served if it recorded so itself (`Means::served`).
             if seen.served && !was_served {
                 (means.say)(&format!("the server (pid {}) is serving", server.id()));
             }
@@ -432,7 +436,7 @@ fn watch(means: &Means<'_>, server: &mut dyn Server) -> Watched {
                 if killed.is_ok() && gone(means, server) {
                     return Watched::Wedged {
                         why: "the server did not serve and was killed".to_string(),
-                        served: seen.served,
+                        served: seen.served || (means.served)(server.id()),
                         ready_for: seen.ready_for(now),
                     };
                 }

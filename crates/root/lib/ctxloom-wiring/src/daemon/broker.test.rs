@@ -579,6 +579,7 @@ impl ServerWorld<'_> {
             capture: &capture,
             replaced: &replaced,
             record: &record,
+            served: &|_| false,
             say: &say,
         });
         guard.end();

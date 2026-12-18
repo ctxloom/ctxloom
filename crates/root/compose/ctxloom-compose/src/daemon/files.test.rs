@@ -484,6 +484,20 @@ fn the_servers_pid_is_recorded_and_cleared() {
     files.record_server(None).unwrap();
 }
 
+/// A server's record that it served is its pid, kept for the supervisor to read, and cleared with the
+/// pids the supervisor recorded.
+#[test]
+fn a_server_records_that_it_served_and_the_supervisor_clears_it() {
+    let (root, home) = home();
+    let files = files(&root, &home);
+    assert_eq!(files.served_by(), None);
+    files.record_served(77).unwrap();
+    assert_eq!(files.served_by(), Some(77));
+    files.record_supervisor(4242).unwrap();
+    files.clear_supervisor(4242);
+    assert_eq!(files.served_by(), None);
+}
+
 /// A supervisor ending clears only the pids it recorded, so a later supervisor's pid is left and the one that ends last cannot erase the one that serves.
 #[test]
 fn a_supervisor_clears_only_the_pids_it_recorded() {

@@ -1381,7 +1381,7 @@ async fn advertised_and_swept(
         say,
         &phases.lap("the launcher's start-up (catch-ups and sweep)"),
     );
-    become_ready(&probes, core.store(), shared, readiness, say).await;
+    become_ready(&probes, core.store(), shared, (readiness, files), say).await;
     said(say, &phases.lap("the readiness probes"));
     Ok(launcher)
 }
@@ -1394,7 +1394,7 @@ async fn become_ready<S: angzarr_embedded::EventStore>(
     probes: &probes::Probes,
     store: &S,
     shared: &Shared,
-    readiness: &Readiness,
+    (readiness, files): (&Readiness, &DaemonFiles),
     say: &Say,
 ) {
     let report = probes.run(store).await;
@@ -1416,6 +1416,11 @@ async fn become_ready<S: angzarr_embedded::EventStore>(
         return;
     }
     shared.started_up();
+    // The daemon's own proof that it served, for a supervisor that finds it
+    // gone before it could look: recorded before it says it is ready.
+    if let Err(e) = files.record_served(std::process::id()) {
+        said(say, &format!("it could not record that it served: {e}"));
+    }
     readiness.ready().await;
 }
 

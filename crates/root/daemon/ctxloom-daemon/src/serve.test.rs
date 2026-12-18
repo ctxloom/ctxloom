@@ -1426,6 +1426,17 @@ async fn became_ready_over<S: angzarr_embedded::EventStore>(
     store: &S,
     shared: &super::Shared,
 ) -> (Vec<ServingStatus>, Vec<String>) {
+    let root = fixtures::root();
+    let files = DaemonFiles::new(fixtures::fs(), &root.root().join("home").join(".ctxloom"));
+    became_ready_recording(store, shared, &files).await
+}
+
+/// [`became_ready_over`], the daemon's own record of having served kept in `files`.
+async fn became_ready_recording<S: angzarr_embedded::EventStore>(
+    store: &S,
+    shared: &super::Shared,
+    files: &DaemonFiles,
+) -> (Vec<ServingStatus>, Vec<String>) {
     let told: Arc<Mutex<Vec<ServingStatus>>> = Arc::default();
     let sink = Arc::clone(&told);
     let readiness = super::Readiness::reporting(move |status| {
@@ -1441,7 +1452,7 @@ async fn became_ready_over<S: angzarr_embedded::EventStore>(
         &crate::probes::Probes::computed(),
         store,
         shared,
-        &readiness,
+        (&readiness, files),
         &say,
     )
     .await;
@@ -1465,6 +1476,22 @@ async fn a_daemon_whose_store_answers_its_health_becomes_ready() {
     let report = shared.readiness();
     assert_eq!(report.len(), 1, "{report:?}");
     assert_eq!(report[0].outcome, Outcome::Passed as i32);
+}
+
+/// A daemon that becomes ready records, in its own files, that it served, under its pid: what a
+/// supervisor reads of a server that is gone before it could look; one that does not become ready
+/// records nothing.
+#[tokio::test]
+async fn a_daemon_that_becomes_ready_records_that_it_served() {
+    let root = fixtures::root();
+    let files = DaemonFiles::new(fixtures::fs(), &root.root().join("home").join(".ctxloom"));
+    let store =
+        angzarr_embedded::testing::FaultyStore::new(angzarr_embedded::testing::MemoryStore::new());
+    store.fail_read(1);
+    became_ready_recording(&store, &unsaid_shared(), &files).await;
+    assert_eq!(files.served_by(), None, "not ready, not served");
+    became_ready_recording(&store, &unsaid_shared(), &files).await;
+    assert_eq!(files.served_by(), Some(std::process::id()));
 }
 
 /// A daemon whose store's health fails never reports SERVING: it stays NOT_SERVING in the phase

@@ -92,6 +92,8 @@ struct World {
     deaf: Cell<bool>,
     /// The home config's misreading, while it does not read.
     misread: RefCell<Option<Misread>>,
+    /// The pids of the servers that recorded, themselves, that they served.
+    proved: RefCell<Vec<u32>>,
 }
 
 struct Fake<'a> {
@@ -137,6 +139,7 @@ impl World {
             kill_fails: Cell::new(false),
             deaf: Cell::new(false),
             misread: RefCell::new(None),
+            proved: RefCell::new(Vec::new()),
         }
     }
 
@@ -208,6 +211,7 @@ impl World {
         let replaced = || self.replaced.get();
         let record = |pid: Option<u32>| self.recorded.borrow_mut().push(pid);
         let say = |line: &str| self.said.borrow_mut().push(line.to_string());
+        let served = |pid: u32| self.proved.borrow().contains(&pid);
         let configured = || match self.misread.borrow().clone() {
             Some(misread) => Err(misread),
             None => Ok(()),
@@ -224,6 +228,7 @@ impl World {
             capture: &capture,
             replaced: &replaced,
             record: &record,
+            served: &served,
             say: &say,
         })
     }
@@ -732,6 +737,31 @@ fn a_first_server_that_never_served_is_not_restarted() {
     assert!(why.contains("exit 32"), "the cause is said: {why}");
     assert_eq!(world.spawns(), 1);
     assert_eq!(world.clock.get(), Duration::ZERO, "no backoff was waited");
+}
+
+/// A first server that recorded, itself, that it served is a server that served, whether or not a
+/// look found it so before it was killed: it is restarted, not abandoned.
+#[test]
+fn a_first_server_that_proved_it_served_and_is_killed_before_a_look_is_restarted() {
+    let world = World::new(vec![
+        Life {
+            how: Exited::Crashed("killed".into()),
+            ..crashing_unseen()
+        },
+        serving(secs(1), Exited::Clean),
+    ]);
+    world.proved.borrow_mut().push(100);
+    assert_eq!(world.run(), Ended::Clean);
+    assert_eq!(world.spawns(), 2, "restarted once");
+}
+
+/// A server's proof is its own: another's record does not make the first one a server that served.
+#[test]
+fn a_first_server_is_not_judged_served_by_another_servers_proof() {
+    let world = World::new(vec![crashing_unseen(), serving(secs(1), Exited::Clean)]);
+    world.proved.borrow_mut().push(101);
+    assert!(matches!(world.run(), Ended::NeverServed(_)));
+    assert_eq!(world.spawns(), 1);
 }
 
 /// The same holds for a first server that never came up and was killed as wedged.

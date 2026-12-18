@@ -71,7 +71,7 @@ pub struct Folds {
     /// The permission asks (step 8 U4): what the approvals calls read.
     pub approvals: pending_approvals::PendingApprovals,
     /// Each session's timeline: what `ctxloom top`'s log reads.
-    pub timelines: session_timeline::SessionTimelines,
+    pub timelines: session_log::SessionLogs,
     /// The library trees as last observed (step 10a U0): what a read
     /// reconciles against and answers each resource's etag from (U2).
     pub checkouts: library_checkout::LibraryCheckouts,
@@ -338,7 +338,7 @@ pub struct Daemon<E: Edge> {
     trusts: CatchUp<trust_index::TrustIndexes>,
     pub(crate) stations: CatchUp<station_index::StationIndexes>,
     pub(crate) approvals: CatchUp<pending_approvals::PendingApprovals>,
-    pub(crate) timelines: CatchUp<session_timeline::SessionTimelines>,
+    pub(crate) timelines: CatchUp<session_log::SessionLogs>,
     checkouts: CatchUp<library_checkout::LibraryCheckouts>,
     pub(crate) hosted: BTreeMap<String, Hosted>,
     pub(crate) done: BTreeSet<String>,
@@ -516,7 +516,7 @@ impl<E: Edge + 'static> Daemon<E> {
             trusts: trust_index::caught_up(folds.trusts),
             stations: station_index::caught_up(folds.stations),
             approvals: pending_approvals::caught_up(folds.approvals),
-            timelines: session_timeline::caught_up(folds.timelines),
+            timelines: session_log::caught_up(folds.timelines),
             checkouts: library_checkout::caught_up(folds.checkouts),
             hosted: BTreeMap::new(),
             done: BTreeSet::new(),

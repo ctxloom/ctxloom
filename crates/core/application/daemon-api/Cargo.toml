@@ -71,7 +71,7 @@ approvals.workspace = true
 pending-approvals.workspace = true
 # What a terminal run's client is owed: the run feed's items, as the runner
 # service serves them.
-session-timeline.workspace = true
+session-log.workspace = true
 projects.workspace = true
 sessions.workspace = true
 sessions-application.workspace = true

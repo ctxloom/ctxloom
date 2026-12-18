@@ -160,7 +160,7 @@ pub struct Projectors {
     /// The permission asks (step 8 U4).
     pub approvals: Option<pending_approvals::PendingApprovals>,
     /// Each session's timeline, `ctxloom deck`'s log.
-    pub timelines: Option<session_timeline::SessionTimelines>,
+    pub timelines: Option<session_log::SessionLogs>,
     /// The alarms armed, which the daemon's scheduler reads (step 8 U5a).
     pub due: Option<crate::scheduling::SchedulerDues>,
     /// The library trees as last observed (step 10a U0).
@@ -183,7 +183,7 @@ impl Projectors {
             trusts: Some(trust_index::TrustIndexes::filled(fill())),
             stations: Some(station_index::StationIndexes::filled(fill())),
             approvals: Some(pending_approvals::PendingApprovals::filled(fill())),
-            timelines: Some(session_timeline::SessionTimelines::filled(fill())),
+            timelines: Some(session_log::SessionLogs::filled(fill())),
             due: Some(crate::scheduling::SchedulerDues::filled(fill())),
             checkouts: Some(library_checkout::LibraryCheckouts::filled(fill())),
         }
@@ -231,11 +231,9 @@ impl Projectors {
         {
             kept.approvals = Some(model);
         }
-        if let Some(model) =
-            keep::<session_timeline::TimelineIndex, _>(fs, dir, &mut unopened, |p| {
-                session_timeline::SessionTimelines::stored(Some(fill()), p)
-            })
-        {
+        if let Some(model) = keep::<session_log::LogIndex, _>(fs, dir, &mut unopened, |p| {
+            session_log::SessionLogs::stored(Some(fill()), p)
+        }) {
             kept.timelines = Some(model);
         }
         if let Some(model) = keep::<session_index::SessionIndex, _>(fs, dir, &mut unopened, |p| {
@@ -370,7 +368,7 @@ impl Projectors {
         if let Some(timelines) = self.timelines {
             register_projector(
                 registry,
-                session_timeline::descriptor(),
+                session_log::descriptor(),
                 timelines,
                 "the session timelines register",
             );

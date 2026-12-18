@@ -63,10 +63,10 @@ message DaemonBoard {
   };
 }
 
-// session-timeline: a session's events in order, for its timeline.
-message SessionTimeline {
+// session-log: a session's events in order, for its timeline.
+message SessionLog {
   option (io.angzarr.v1.component) = {
-    component_name: "session-timeline"
+    component_name: "session-log"
     projector: {}
   };
 }

@@ -17,7 +17,7 @@ use daemon_proto::v1;
 use pending_approvals::{PendingApprovals, State as AskState};
 use run_ports::Edge;
 use session_index::{SessionIndexes, SessionRecord, SessionRow};
-use session_timeline::{Entry, SessionTimelines};
+use session_log::{Entry, SessionLogs};
 use sessions::{ProjectName, SessionName};
 
 use crate::server::{invalid, probe_state, Api, SessionStates, EVERY_PROJECT};
@@ -128,7 +128,7 @@ struct Scene {
     states: Arc<dyn SessionStates>,
     index: SessionIndexes,
     approvals: Option<PendingApprovals>,
-    timelines: Option<SessionTimelines>,
+    timelines: Option<SessionLogs>,
     /// The stable id of the session whose log the watch carries.
     log: Option<String>,
     /// Every session in view carries its log.

@@ -218,8 +218,8 @@ fn each_read_models_declared_sources_are_those_its_catch_up_reads() {
         read(&pending_approvals::SOURCES)
     );
     assert_eq!(
-        sources_of(session_timeline::descriptor()),
-        read(&session_timeline::SOURCES)
+        sources_of(session_log::descriptor()),
+        read(&session_log::SOURCES)
     );
     assert_eq!(
         sources_of(library_checkout::descriptor()),
@@ -1481,7 +1481,7 @@ async fn test_a_restart_restores_the_delivery_model_from_its_projection_not_from
         "station-index",
         "trust-index",
         "delivery",
-        "session-timeline",
+        "session-log",
         "session-index",
         "daemon-board",
     ] {
@@ -1532,7 +1532,7 @@ fn test_the_seven_stored_projections_keep_their_own_position() {
             kept.delivery.as_ref().map(|m| m.keeper().is_some()),
         ),
         (
-            "session-timeline",
+            "session-log",
             kept.timelines.as_ref().map(|m| m.keeper().is_some()),
         ),
         (

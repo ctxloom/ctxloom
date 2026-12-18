@@ -148,7 +148,7 @@ library-station = { path = "crates/core/station/library-station" }
 approvals-proto = { path = "crates/core/wire/approvals-proto" }
 approvals = { path = "crates/core/domain/approvals" }
 pending-approvals = { path = "crates/core/read-model/pending-approvals" }
-session-timeline = { path = "crates/core/read-model/session-timeline" }
+session-log = { path = "crates/core/read-model/session-log" }
 agent-feed-port = { path = "crates/core/feed/agent-feed-port" }
 run-ports = { path = "crates/core/ports/run-ports" }
 # The pseudo-terminal port and its Unix adapter (the binary's `pty-unix` feature).

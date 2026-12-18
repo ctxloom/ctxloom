@@ -1478,9 +1478,9 @@ dependencies = [
  "serde_json",
  "session-files",
  "session-index",
+ "session-log",
  "session-policies",
  "session-ports",
- "session-timeline",
  "sessions",
  "sessions-application",
  "sessions-proto",
@@ -1773,9 +1773,9 @@ dependencies = [
  "runs-application",
  "runs-proto",
  "session-index",
+ "session-log",
  "session-policies",
  "session-ports",
- "session-timeline",
  "sessions",
  "sessions-application",
  "sessions-proto",
@@ -1911,8 +1911,8 @@ dependencies = [
  "runs-application",
  "scheduler",
  "session-index",
+ "session-log",
  "session-policies",
- "session-timeline",
  "sessions",
  "station",
  "station-index",
@@ -5934,6 +5934,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "session-log"
+version = "0.1.0"
+dependencies = [
+ "angzarr-embedded",
+ "daemon-proto",
+ "held-projection",
+ "hex",
+ "mutants",
+ "projection-ports",
+ "prost",
+ "runs",
+ "serde",
+ "serde_json",
+ "session-index",
+ "sessions",
+ "uuid",
+]
+
+[[package]]
 name = "session-policies"
 version = "0.1.0"
 dependencies = [
@@ -5954,25 +5973,6 @@ dependencies = [
  "angzarr-embedded",
  "coded-diagnostic",
  "ports",
-]
-
-[[package]]
-name = "session-timeline"
-version = "0.1.0"
-dependencies = [
- "angzarr-embedded",
- "daemon-proto",
- "held-projection",
- "hex",
- "mutants",
- "projection-ports",
- "prost",
- "runs",
- "serde",
- "serde_json",
- "session-index",
- "sessions",
- "uuid",
 ]
 
 [[package]]

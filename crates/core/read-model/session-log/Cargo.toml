@@ -1,5 +1,5 @@
 [package]
-name = "session-timeline"
+name = "session-log"
 version = "0.1.0"
 description = "A session's timeline: its lifecycle events, its asks and its transcript entries in the order they happened, folded from the session and run streams"
 edition.workspace = true

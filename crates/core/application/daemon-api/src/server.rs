@@ -1400,7 +1400,7 @@ pub struct Api<E> {
     pub(crate) approving: Option<crate::Approving>,
     /// Each session's timeline (`ctxloom top`'s log); none, a watch carries
     /// no log.
-    pub(crate) timelines: Option<session_timeline::SessionTimelines>,
+    pub(crate) timelines: Option<session_log::SessionLogs>,
     /// Where a library read is answered from (step 10a U2); none, every
     /// library read fails.
     pub(crate) libraries: Option<Arc<dyn crate::Libraries>>,
@@ -1610,7 +1610,7 @@ impl<E: Edge + 'static> Api<E> {
 
     /// The API, its watches' logs read from `timelines`.
     #[must_use]
-    pub fn timelining(self, timelines: session_timeline::SessionTimelines) -> Api<E> {
+    pub fn timelining(self, timelines: session_log::SessionLogs) -> Api<E> {
         Api {
             timelines: Some(timelines),
             ..self

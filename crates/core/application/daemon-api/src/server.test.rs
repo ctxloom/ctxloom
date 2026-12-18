@@ -339,7 +339,7 @@ pub(crate) struct Fixture {
     pub(crate) pending: delivery::DeliveryModel,
     /// The sessions' timelines the watches' logs read, caught up with the
     /// index.
-    pub(crate) timelines: session_timeline::SessionTimelines,
+    pub(crate) timelines: session_log::SessionLogs,
     pub(crate) api: Api<World>,
 }
 
@@ -368,7 +368,7 @@ fn fixture_over(inline: bool) -> Fixture {
     let hosting = Arc::new(Loop::default());
     let places = Arc::new(FakePlaces::default());
     let locks = Arc::new(Locks::default());
-    let timelines = session_timeline::SessionTimelines::default();
+    let timelines = session_log::SessionLogs::default();
     let api = Api::new(Parts {
         edge: Arc::clone(&world),
         index: index.clone(),
@@ -425,7 +425,7 @@ impl Fixture {
 
     /// The timelines alone caught up with what the store holds.
     pub(crate) async fn catch_up_timelines(&self) {
-        let mut timelines = session_timeline::caught_up(self.timelines.clone());
+        let mut timelines = session_log::caught_up(self.timelines.clone());
         timelines
             .step(&self.world.store, self.world.registry.catalog())
             .await

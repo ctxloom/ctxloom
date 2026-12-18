@@ -61,7 +61,7 @@ pub use delivery::PendingMessage;
 pub use log::Projection;
 pub use retention::{ended, Retained, Retention};
 pub use title::{first_line_summary, title_of, TITLE_BYTES};
-pub use view::{only_state, printed_bytes, Captured, State, View, NO_SUMMARY, STATES};
+pub use view::{only_state, printed_bytes, printed_len, Captured, State, View, NO_SUMMARY, STATES};
 
 /// What the store records of one session, as its events fold.
 #[derive(Clone, Debug, Default, PartialEq)]

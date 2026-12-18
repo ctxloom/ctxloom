@@ -1217,7 +1217,7 @@ impl<D: Daemons> Caller<D> {
             .launched(api, &into, &launch.engine, launch)
             .await)?;
         let (session, applied) = match launched {
-            Launched::Started(session, applied) => (session, applied),
+            Launched::Started(session, applied) => (*session, applied),
             Launched::Refused(refusal) => {
                 return Err(CallError::Refused(Rejection::Launch(refusal)));
             }
@@ -1339,7 +1339,7 @@ impl<D: Daemons> Caller<D> {
             },
             Err(other) => return Err(other),
         };
-        Ok(Launched::Started(session, applied))
+        Ok(Launched::Started(Box::new(session), applied))
     }
 
     /// A watch of `owner`'s subtree, with the owner's log: where a child's
@@ -1525,7 +1525,7 @@ impl<D: Daemons> Caller<D> {
 /// What a launch came to.
 enum Launched {
     /// The child, as the daemon has it, and whether this write applied.
-    Started(v1::Session, bool),
+    Started(Box<v1::Session>, bool),
     /// The daemon refused it, at the child's mint or its start.
     Refused(coded_diagnostic::Report),
 }

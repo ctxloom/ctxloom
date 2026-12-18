@@ -903,9 +903,13 @@ message RunDiagnosis {
 message RecordRunnerLost {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskWithdrawn"]
+    emits: ["ctxloom.runs.v1.TurnFailedRecorded", "ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskWithdrawn"]
   };
 
+  // The turns still open fail for runner loss ("lost") before the run ends, and
+  // every message of them is owed again as a new delivery to the next run, fed
+  // or not: a turn that never answered has no answer to its messages.
+  //
   // The ids of the messages in the turns the sweeper ended failed for runner
   // loss first, which the run's own state no longer holds open: the end
   // owes them again with the ones it holds.
@@ -1412,12 +1416,13 @@ message TurnFed {
 }
 
 // The engine refused the same messages too many times (`FEED_GIVE_UP_AFTER`
-// in a row): the run owes them no more, and the session holds them as a new
-// delivery (the policy on this event). Folded by no aggregate state beyond the
-// refusal counts: the run feed stops owing them.
+// in a row): the run owes them no more and consumes them as undeliverable (its
+// end owes them to no run), the session records each undeliverable and never hands
+// it again, and each sender is told (the policies on this event).
 message FeedGaveUp {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.GaveUpToSessionPolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.UndeliverableNoticePolicy"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -1485,8 +1490,9 @@ message TurnCompletedRecorded {
   string session = 8;
   optional ctxloom.type.v1.SessionRef owner = 9;
   string harp = 10;
-  // And the engine the run is for, as the enqueue recorded it.
-  string engine = 11;
+  // The engine the run is for is not copied: no reader of a turn's end reads it.
+  reserved 11;
+  reserved "engine";
   // The run's incarnation, as the enqueue recorded it: with `session` and
   // `turn`, the turn a stamped message of the session names (additive; 0 on
   // a turn recorded before it).
@@ -1530,7 +1536,8 @@ message TurnFailedRecorded {
   string session = 5;
   optional ctxloom.type.v1.SessionRef owner = 6;
   string harp = 7;
-  string engine = 8;
+  reserved 8;
+  reserved "engine";
   // The run's incarnation, as on `TurnCompletedRecorded`.
   uint32 incarnation = 9;
 }
@@ -1574,7 +1581,8 @@ message TurnInterrupted {
   string session = 6;
   optional ctxloom.type.v1.SessionRef owner = 7;
   string harp = 8;
-  string engine = 9;
+  reserved 9;
+  reserved "engine";
   // The run's incarnation, as on `TurnCompletedRecorded`.
   uint32 incarnation = 10;
 }

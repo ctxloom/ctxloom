@@ -7,7 +7,8 @@ use crate::{live, RecordTurnRefused, SessionEvent, SessionState, TurnRefused};
 /// What a run's refusal of a message's turn records: the refusal, for a
 /// message the live session was sent and does not already hold unhanded;
 /// nothing for any other (never sent, or held for a run already), because the
-/// refusal then means nothing. A refusal puts the message back in `unhanded`.
+/// refusal then means nothing. A refusal puts the message back in `unhanded`, unless the run's
+/// feed gave it up: that message is undeliverable and is held for no run.
 pub(crate) fn turn_refused(held: &SessionState, fact: &RecordTurnRefused) -> Option<TurnRefused> {
     (live(held).is_ok()
         && held.sent_messages.contains(&fact.message_id)
@@ -21,6 +22,7 @@ pub(crate) fn turn_refused(held: &SessionState, fact: &RecordTurnRefused) -> Opt
         reason: fact.reason.clone(),
         delivery: fact.delivery,
         sender: fact.sender.clone(),
+        undeliverable: fact.undeliverable,
     })
 }
 
@@ -123,7 +125,7 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
                 state.sent_messages.push(launched.first_task.clone());
             }
         }
-        SessionEvent::TurnRefused(refused) => {
+        SessionEvent::TurnRefused(refused) if !refused.undeliverable => {
             unhand(
                 state,
                 &refused.message_id,

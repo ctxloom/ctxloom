@@ -79,6 +79,7 @@ where
                 project_id: requester.project_id.clone(),
                 session: requester.session.clone(),
             }),
+            undeliverable: false,
         },
     )
 }

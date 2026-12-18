@@ -44,7 +44,7 @@ message ClearsToQueuePolicy {
   };
 }
 
-// A run's FeedGaveUp returns each message to the session as a refused turn.
+// A run's FeedGaveUp tells each message to the session as an undeliverable refused turn.
 message GaveUpToSessionPolicy {
   option (io.angzarr.v1.component) = {
     component_name: "policy-gave-up-to-session"
@@ -126,6 +126,17 @@ message OwnerTurnNoticePolicy {
 message MergedInterruptNoticePolicy {
   option (io.angzarr.v1.component) = {
     component_name: "policy-merged-interrupt-notice"
+    policy: {
+      output_aggregate: "sessions"
+      sends: ["ctxloom.sessions.v1.SendMessage"]
+    }
+  };
+}
+
+// A message the run's feed gave up on is told to its sender.
+message UndeliverableNoticePolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-undeliverable-notice"
     policy: {
       output_aggregate: "sessions"
       sends: ["ctxloom.sessions.v1.SendMessage"]

@@ -212,7 +212,11 @@ impl World {
     }
 
     fn owner_events(&self) -> Vec<SessionEvent> {
-        let cover = cover(OWNER_BYTES);
+        self.events_of(OWNER_BYTES)
+    }
+
+    fn events_of(&self, bytes: [u8; 16]) -> Vec<SessionEvent> {
+        let cover = cover(bytes);
         let stream = StreamRef::try_from(&cover).unwrap();
         ready(angzarr_embedded::EventStore::read(
             &self.store,
@@ -319,7 +323,6 @@ fn interrupted(cause: &str, requester: Option<runs::Requester>) -> RunEvent {
         session: child(),
         owner: Some(run_owner()),
         harp: HARP.to_string(),
-        engine: "claude-code".to_string(),
         incarnation: 0,
     })
 }
@@ -381,7 +384,6 @@ fn test_failed_turn_tells_the_owner_it_failed() {
         session: child(),
         owner: Some(run_owner()),
         harp: HARP.to_string(),
-        engine: "claude-code".to_string(),
         incarnation: 0,
     });
     let (_, message) = super::turn_notice("run-1", &failed).unwrap();
@@ -546,27 +548,10 @@ fn test_end_of_an_opencode_child_tells_its_owner() {
     assert!(super::notice("child-1", &other).is_some());
 }
 
-/// A turn end on a run is told to the owner by the policy, whatever the engine: completed, failed
-/// or cut, for opencode as for claude-code.
+/// A turn end on a run is told to the owner by the policy, whatever the engine (the events carry
+/// none): completed, failed or cut.
 #[test]
-fn an_opencode_childs_turn_end_gets_a_policy_notice() {
-    let on = |engine: &str, event: RunEvent| match event {
-        RunEvent::TurnCompletedRecorded(done) => {
-            RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
-                engine: engine.to_string(),
-                ..done
-            })
-        }
-        RunEvent::TurnFailedRecorded(failed) => RunEvent::TurnFailedRecorded(TurnFailedRecorded {
-            engine: engine.to_string(),
-            ..failed
-        }),
-        RunEvent::TurnInterrupted(cut) => RunEvent::TurnInterrupted(TurnInterrupted {
-            engine: engine.to_string(),
-            ..cut
-        }),
-        other => other,
-    };
+fn a_turn_end_of_any_outcome_gets_a_policy_notice() {
     let other = runs::Requester {
         project_id: "calm-otter".to_string(),
         session: "0e0e0e0e-0e0e-0e0e-0e0e-0e0e0e0e0e0e".to_string(),
@@ -581,20 +566,12 @@ fn an_opencode_childs_turn_end_gets_a_policy_notice() {
             session: child(),
             owner: Some(run_owner()),
             harp: HARP.to_string(),
-            engine: "claude-code".to_string(),
             incarnation: 0,
         }),
         interrupted("interrupted", Some(other)),
     ];
     for event in events {
-        assert!(
-            super::turn_notice("r", &on("opencode", event.clone())).is_some(),
-            "opencode: {event:?}"
-        );
-        assert!(
-            super::turn_notice("r", &on("claude-code", event.clone())).is_some(),
-            "claude-code: {event:?}"
-        );
+        assert!(super::turn_notice("r", &event).is_some(), "{event:?}");
     }
 }
 
@@ -729,4 +706,140 @@ fn test_a_merged_interrupt_tells_its_sender_once_even_when_resent() {
     let told = world.notices();
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].message_id.ends_with(":m3"), "{told:?}");
+}
+
+fn gave_up(requester: Option<runs::Requester>) -> runs::FeedGaveUp {
+    runs::FeedGaveUp {
+        turn: 3,
+        message_ids: vec!["m3".to_string(), "m4".to_string()],
+        session: child(),
+        messages: vec![
+            runs::OwedMessage {
+                message_id: "m3".to_string(),
+                delivery: TurnDelivery::Wake,
+                requester,
+            },
+            runs::OwedMessage {
+                message_id: "m4".to_string(),
+                delivery: TurnDelivery::Wake,
+                requester: None,
+            },
+        ],
+    }
+}
+
+/// A message the feed gave up on is told to the session that sent it, as a wake keyed by the run
+/// and the message; one the user sent has no session to tell.
+#[test]
+fn test_an_undeliverable_message_is_told_to_its_sender() {
+    let told = super::undeliverable_notices("run-1", &gave_up(Some(run_owner())));
+    assert_eq!(told.len(), 1, "the user's message tells nobody: {told:?}");
+    let (to, message) = &told[0];
+    assert_eq!(*to, root(OWNER_BYTES));
+    assert_eq!(message.message_id, "notice:undeliverable:run-1:m3");
+    assert!(message.text.contains("m3"), "{}", message.text);
+    assert!(message.text.contains("undeliverable"), "{}", message.text);
+    assert_eq!(message.delivery, Delivery::Wake);
+    assert!(message.record_unwakeable);
+}
+
+/// Through the kernel: a give-up tells the sender once, and the event redelivered tells nobody
+/// twice.
+#[test]
+fn test_an_undeliverable_message_tells_its_sender_once_even_when_resent() {
+    let mut world = World::new();
+    world.mint(OWNER_BYTES, None);
+    world.mint(CHILD_BYTES, Some(owner_ref()));
+    world.run_cmd(enqueue());
+    world.run_cmd(QueueTurn {
+        prompt_ref: String::new(),
+        resume: false,
+        message_ids: vec!["m3".to_string()],
+        delivery: TurnDelivery::Wake,
+        requester: Some(run_owner()),
+        session: child(),
+    });
+    for attempt in 0..runs::FEED_GIVE_UP_AFTER {
+        for _ in 0..2 {
+            world.run_fact(
+                runs::RecordFeedRefused {
+                    turn: 1,
+                    message_ids: vec!["m3".to_string()],
+                    held_lost: false,
+                },
+                &format!("refused:{attempt}"),
+            );
+        }
+    }
+    let told = world.notices();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(
+        told[0].message_id,
+        format!("notice:undeliverable:{}:m3", runs::run_text(&child(), 1))
+    );
+}
+
+/// A kill between the feed's fed record and the engine being told: the run is lost with its turn
+/// recorded fed and never answered. The turn fails (lost), its message is owed again to the
+/// child's next run, once and however often the loss is reported, and the owner is told.
+#[test]
+fn test_a_kill_between_the_fed_record_and_the_tell_refeeds_once_and_tells_the_owner() {
+    let mut world = World::new();
+    world.mint(OWNER_BYTES, None);
+    world.mint(CHILD_BYTES, Some(owner_ref()));
+    world.run_cmd(enqueue());
+    world.run_cmd(QueueTurn {
+        prompt_ref: String::new(),
+        resume: false,
+        message_ids: vec!["m1".to_string()],
+        delivery: TurnDelivery::Wake,
+        requester: None,
+        session: child(),
+    });
+    world.run_fact(
+        runs::RecordTurnFed {
+            turn: 1,
+            message_ids: vec!["m1".to_string()],
+        },
+        "fed:1",
+    );
+    // The runner is killed here: the engine was never told.
+    for external in ["runner-lost:1", "runner-lost:again"] {
+        world.run_fact(
+            runs::RecordRunnerLost {
+                unfinished: Vec::new(),
+            },
+            external,
+        );
+    }
+
+    let told: Vec<String> = world.notices().into_iter().map(|n| n.text).collect();
+    assert_eq!(
+        told,
+        ["child amber-swift-owl failed its turn for m1"],
+        "the owner hears of the lost turn, once"
+    );
+    let owed: Vec<String> = world
+        .events_of(CHILD_BYTES)
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::IncarnationEnded(_) => Some("ended".to_string()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(owed, ["ended"], "the incarnation ends once");
+    let mut state = sessions::SessionState::default();
+    for event in world.events_of(CHILD_BYTES) {
+        sessions::apply(&mut state, &event, Default::default());
+    }
+    let held: Vec<&str> = state
+        .unhanded
+        .iter()
+        .map(|m| m.message_id.as_str())
+        .collect();
+    assert_eq!(
+        held,
+        ["m1"],
+        "re-fed once, as a new delivery to the next run"
+    );
 }

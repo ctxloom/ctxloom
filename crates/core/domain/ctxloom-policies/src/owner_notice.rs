@@ -11,7 +11,8 @@
 use angzarr_embedded::markup::{Outputs, Refused};
 use angzarr_embedded::v1::Uuid;
 use runs::{
-    InterruptObserved, RunEvent, TurnCompletedRecorded, TurnFailedRecorded, TurnInterrupted,
+    FeedGaveUp, InterruptObserved, RunEvent, TurnCompletedRecorded, TurnFailedRecorded,
+    TurnInterrupted,
 };
 use sessions::{
     parse_id, ChildTurn, Delivery, IncarnationEnded, SendMessage, SessionRef, SessionRoot,
@@ -25,6 +26,8 @@ use crate::domain::{
     OwnerNoticePolicyRefusal, OwnerNoticePolicyRefusalSends, OwnerNoticePolicySends,
     OwnerTurnNoticePolicy, OwnerTurnNoticePolicyCommand, OwnerTurnNoticePolicyRefusal,
     OwnerTurnNoticePolicyRefusalSends, OwnerTurnNoticePolicySends, PolicyContext,
+    UndeliverableNoticePolicy, UndeliverableNoticePolicyCommand, UndeliverableNoticePolicyRefusal,
+    UndeliverableNoticePolicyRefusalSends, UndeliverableNoticePolicySends,
 };
 
 /// The start of the id of a notice the policy sends.
@@ -240,6 +243,68 @@ impl MergedInterruptNoticePolicy for MergedInterruptNotice {
             .arg("command", "SendMessage")
             .arg("refusal", refusal))
     }
+}
+
+/// A `FeedGaveUp` on a run → `SendMessage` to each session that sent a message the feed gave up
+/// on: the message is undeliverable, and its sender is told so, once.
+#[derive(Clone, Debug, Default)]
+pub struct UndeliverableNotice;
+
+impl UndeliverableNoticePolicy for UndeliverableNotice {
+    fn feed_gave_up(
+        &self,
+        gave: &FeedGaveUp,
+        ctx: &PolicyContext,
+    ) -> Result<Outputs<UndeliverableNoticePolicySends>, Bug> {
+        let run = ctx.source_root().to_string();
+        Ok(undeliverable_notices(&run, gave)
+            .into_iter()
+            .fold(Outputs::new(), |outputs, (sender, message)| {
+                outputs.send_to(SessionRoot::of(sender), message)
+            }))
+    }
+
+    fn refused(
+        &self,
+        _command: UndeliverableNoticePolicyCommand,
+        refusal: UndeliverableNoticePolicyRefusal,
+        _ctx: &Refused,
+    ) -> Result<Outputs<UndeliverableNoticePolicyRefusalSends>, Bug> {
+        // A sender closed before the news is told nothing: a closed session takes no message.
+        if let UndeliverableNoticePolicyRefusal::SessionIsClosed(_) = refusal {
+            return Ok(Outputs::new());
+        }
+        let refusal = match refusal {
+            UndeliverableNoticePolicyRefusal::NoSession(_) => "NoSession",
+            UndeliverableNoticePolicyRefusal::SessionIsClosed(_) => "SessionIsClosed",
+            UndeliverableNoticePolicyRefusal::NotOwner(_) => "NotOwner",
+            UndeliverableNoticePolicyRefusal::DeliveryUnsupported(_) => "DeliveryUnsupported",
+            UndeliverableNoticePolicyRefusal::SessionNotWakeable(_) => "SessionNotWakeable",
+        };
+        Err(Bug::new(REFUSAL_UNANSWERED)
+            .arg("command", "SendMessage")
+            .arg("refusal", refusal))
+    }
+}
+
+/// The notice each sender is owed for the messages `gave` of run `run` gave up on, one per message
+/// whose sender is a session (the user has none to tell). Keyed by the run and the message, so a
+/// replay tells the sender once.
+fn undeliverable_notices(run: &str, gave: &FeedGaveUp) -> Vec<(Uuid, SendMessage)> {
+    gave.messages
+        .iter()
+        .filter_map(|owed| {
+            let id = &owed.message_id;
+            addressed(
+                &owed.requester.as_ref()?.session,
+                format!("{NOTICE_PREFIX}undeliverable:{run}:{id}"),
+                format!(
+                    "your message {id} is undeliverable: the engine refused it repeatedly, so it was given up and will not be delivered"
+                ),
+                None,
+            )
+        })
+        .collect()
 }
 
 /// The sender's stream and the notice it is owed for an interrupt `event` observed on run `run`;

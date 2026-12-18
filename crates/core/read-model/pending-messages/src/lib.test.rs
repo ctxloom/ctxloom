@@ -625,7 +625,6 @@ fn a_turn_failed_by_the_loss_of_its_host_does_not_count_as_taken() {
             harp: String::new(),
             owner: None,
             session: String::new(),
-            engine: String::new(),
             incarnation: 0,
         })
     };

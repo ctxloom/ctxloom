@@ -134,10 +134,9 @@ fn clears_for(due: &ClearsDue, session: &str) -> Outputs<ClearsToQueuePolicySend
     })
 }
 
-/// `FeedGaveUp` on a run → one `RecordTurnRefused` per message on its session:
-/// the engine refused them too often, so the session holds them as a new
-/// delivery, with the delivery and sender they came with, handed to the run at
-/// its next hand-over under a new key.
+/// `FeedGaveUp` on a run → one `RecordTurnRefused` per message on its session, marked
+/// undeliverable: the engine refused them too often, so the session records each as a terminal
+/// outcome, with the delivery and sender it came with, and never hands it to a run again.
 #[derive(Clone, Debug, Default)]
 pub struct GaveUpToSession;
 
@@ -170,12 +169,13 @@ fn handed_back(gave: &FeedGaveUp, run: &str) -> Outputs<GaveUpToSessionPolicySen
                     project_id: requester.project_id.clone(),
                     session: requester.session.clone(),
                 }),
+                undeliverable: true,
             },
         )
     })
 }
 
-/// Why the session holds a message again: the engine refused it too often.
+/// Why the session records a message undeliverable: the engine refused it too often.
 const GAVE_UP: &str = "FeedGaveUp";
 
 /// The enqueue of a run → `RecordRunEnqueued` on its session: the first moment the run can

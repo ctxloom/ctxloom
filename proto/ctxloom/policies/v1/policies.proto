@@ -234,6 +234,29 @@ message ArmsTitleRetryPolicy {
   };
 }
 
+// An incarnation owed arms its lease's alarm with the scheduler; the run's lease taken for it
+// cancels the alarm.
+message OwedLeasePolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-owed-lease"
+    policy: {
+      output_aggregate: "scheduler"
+      sends: ["io.angzarr.scheduler.v1.ArmAlarm", "io.angzarr.scheduler.v1.CancelAlarm"]
+    }
+  };
+}
+
+// A fired owed-lease alarm ends the incarnation it was armed for, orphaned.
+message SchedulerSessionsOwedDeliveryPolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-scheduler-sessions-owed-delivery"
+    policy: {
+      output_aggregate: "sessions"
+      sends: ["ctxloom.sessions.v1.RecordIncarnationEnded"]
+    }
+  };
+}
+
 // A fired ask-expiry alarm is delivered to its run.
 message SchedulerRunsAskDeliveryPolicy {
   option (io.angzarr.v1.component) = {

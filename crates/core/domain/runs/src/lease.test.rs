@@ -100,6 +100,8 @@ fn a_take_on_a_live_run_records_the_lease_and_folds_it() {
         [RunEvent::LeaseTaken(LeaseTaken {
             holder: HOLDER.to_string(),
             ttl_seconds: 30,
+            session: crate::aggregate::tests::SESSION.to_string(),
+            incarnation: 1,
         })]
     );
     let lease = run.state().lease.expect("folded");
@@ -140,6 +142,8 @@ fn a_take_by_another_holder_replaces_the_lease_and_the_old_holders_lapse_records
         [RunEvent::LeaseTaken(LeaseTaken {
             holder: HOLDER.to_string(),
             ttl_seconds: 60,
+            session: crate::aggregate::tests::SESSION.to_string(),
+            incarnation: 1,
         })]
     );
     let old = RecordLeaseLapsed {

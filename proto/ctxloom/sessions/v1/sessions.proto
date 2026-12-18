@@ -485,6 +485,7 @@ message RestartOwed {
 
 message IncarnationOwed {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.OwedLeasePolicy"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};

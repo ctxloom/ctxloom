@@ -1656,6 +1656,7 @@ message RunDiagnostic {
 // this is recorded.
 message LeaseTaken {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.OwedLeasePolicy"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
@@ -1666,6 +1667,11 @@ message LeaseTaken {
 
   string holder = 1;
   uint32 ttl_seconds = 2;
+  // The session and incarnation the run is for (as its enqueue recorded
+  // them): the taking claims that incarnation's owed lease, so a policy
+  // cancels the lease's alarm without reading the run.
+  string session = 3;
+  uint32 incarnation = 4;
 }
 
 // The holder was told `text`; its frontend shows it on its terminal.

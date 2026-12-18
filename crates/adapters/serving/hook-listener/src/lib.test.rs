@@ -484,9 +484,7 @@ async fn what_the_gate_forbids_is_answered_permission_denied_and_writes_nothing(
             "a runner-lifecycle fact the user's processes never report",
             run_ports::Book::Fact(fact(
                 cover(runs::RUN_DOMAIN, &world.run),
-                &runs::RecordRunnerLost {
-                    unfinished: Vec::new(),
-                },
+                &runs::RecordRunLost::runner_lost(Vec::new()),
                 "runner-lost:forged",
             )),
         ),

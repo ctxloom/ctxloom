@@ -865,12 +865,7 @@ fn test_a_kill_between_the_fed_record_and_the_tell_refeeds_once_and_tells_the_ow
     );
     // The runner is killed here: the engine was never told.
     for external in ["runner-lost:1", "runner-lost:again"] {
-        world.run_fact(
-            runs::RecordRunnerLost {
-                unfinished: Vec::new(),
-            },
-            external,
-        );
+        world.run_fact(runs::RecordRunLost::runner_lost(Vec::new()), external);
     }
 
     let told: Vec<String> = world.notices().into_iter().map(|n| n.text).collect();

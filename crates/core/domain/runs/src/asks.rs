@@ -288,9 +288,7 @@ emitted!(
     RecordTurnConcludedEmits,
     RecordRunExitedEmits,
     RecordLaunchFailedEmits,
-    RecordRunnerLostEmits,
-    RecordLaunchOrphanedEmits,
-    RecordLeaseLapsedEmits,
+    RecordRunLostEmits,
 );
 
 /// The run's end withdraws the asks still waiting, in the same decision
@@ -318,7 +316,16 @@ pub(crate) fn recorded_end<E: Emitted + From<RunAskSettled> + From<RunEnded>>(
     state: &RunState,
     ended: Option<RunEnded>,
 ) -> Result<E, Bug> {
-    let out = withdrawn_with(E::nothing(), state, &ended);
+    recorded_end_after(E::nothing(), state, ended)
+}
+
+/// [`recorded_end`] after `out`: the events `out` holds, the withdrawals, then the end.
+pub(crate) fn recorded_end_after<E: Emitted + From<RunAskSettled> + From<RunEnded>>(
+    out: E,
+    state: &RunState,
+    ended: Option<RunEnded>,
+) -> Result<E, Bug> {
+    let out = withdrawn_with(out, state, &ended);
     Ok(match ended {
         Some(ended) => out.then_record(ended),
         None => out,

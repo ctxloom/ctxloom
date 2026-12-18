@@ -307,9 +307,7 @@ async fn a_fact_off_the_records_list_is_answered_permission_denied_and_nothing_i
             record(
                 OwnStream::Run,
                 "lost:1",
-                any_of(&runs::RecordRunnerLost {
-                    unfinished: Vec::new(),
-                }),
+                any_of(&runs::RecordRunLost::runner_lost(Vec::new())),
             ),
             &key(),
         ))

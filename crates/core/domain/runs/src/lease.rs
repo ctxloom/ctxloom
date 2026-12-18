@@ -1,6 +1,6 @@
 //! A run's lease: the claim of the holder of a run (its launcher, then its
 //! runner) that it is alive. The facts that change its state are recorded: a
-//! take and a lapse (`RecordLeaseLapsed`, which the daemon's
+//! take and a lapse (`RecordRunLost`'s `LeaseLapsed` cause, which the daemon's
 //! liveness watch records for a holder it has not heard from within the
 //! lease's time, and which ends the run for runner loss, or orphaned when no
 //! runner was started; [`LEASE_EXPIRED`] is the end's detail). That a holder
@@ -53,6 +53,34 @@ impl Lease {
             .into_iter()
             .flatten()
             .max_by_key(|at| (at.seconds, at.nanos))
+    }
+}
+
+impl crate::RecordRunLost {
+    /// A started run whose owner is gone, owing again the messages `unfinished`.
+    pub fn runner_lost(unfinished: Vec<crate::OwedMessage>) -> Self {
+        Self {
+            cause: crate::RecordRunLostCause::RunnerLost(crate::RunnerLost { unfinished }),
+        }
+    }
+
+    /// A run owed a runner whose launcher died before starting one: it ends
+    /// orphaned and concludes no turn.
+    pub fn launch_orphaned() -> Self {
+        Self {
+            cause: crate::RecordRunLostCause::LaunchOrphaned(crate::LaunchOrphaned {}),
+        }
+    }
+
+    /// The lapse of `holder`'s lease, as the daemon that started at
+    /// `daemon_started` found it.
+    pub fn lease_lapsed(holder: impl Into<String>, daemon_started: Option<Timestamp>) -> Self {
+        Self {
+            cause: crate::RecordRunLostCause::LeaseLapsed(crate::LeaseLapsed {
+                holder: holder.into(),
+                daemon_started,
+            }),
+        }
     }
 }
 

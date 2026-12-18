@@ -18,11 +18,10 @@ use coded_diagnostic::{Arg, Diagnostic};
 
 use crate::{
     run_root, CredentialEvidence, EndCause, EnqueueRun, Grant, QueueTurn, RecordLaunchFailed,
-    RecordLaunchOrphaned, RecordRunExited, RecordRunnerLost, RecordRunnerStarted,
-    RecordTurnConcluded, RecordTurnConcludedCompleted, RecordTurnConcludedFailed,
-    RecordTurnConcludedOutcome, RecordTurnFed, RecordTurnStarted, RequestStop, RunAggregate,
-    RunCommand, RunEnded, RunEvent, RunMode, RunRejection, RunState, TurnConcludedOutcome,
-    TurnFailureClass, RUN_DOMAIN,
+    RecordRunExited, RecordRunLost, RecordRunnerStarted, RecordTurnConcluded,
+    RecordTurnConcludedCompleted, RecordTurnConcludedFailed, RecordTurnConcludedOutcome,
+    RecordTurnFed, RecordTurnStarted, RequestStop, RunAggregate, RunCommand, RunEnded, RunEvent,
+    RunMode, RunRejection, RunState, TurnConcludedOutcome, TurnFailureClass, RUN_DOMAIN,
 };
 
 pub(crate) const SESSION: &str = "5f0c7a52-1111-5111-8111-000000000001";
@@ -578,12 +577,7 @@ fn a_late_report_on_an_ended_run_keeps_the_turn_the_fact_names() {
         },
         "started:r",
     );
-    run.fact(
-        RecordRunnerLost {
-            unfinished: Vec::new(),
-        },
-        "runner-lost:r",
-    );
+    run.fact(RecordRunLost::runner_lost(Vec::new()), "runner-lost:r");
     assert!(run.state().ended.is_some());
     assert!(
         run.state().turns.is_empty(),
@@ -811,12 +805,7 @@ fn runner_lost_ends_a_started_run_for_runner_loss_once() {
         },
         "started:r",
     );
-    let ended = run.fact(
-        RecordRunnerLost {
-            unfinished: Vec::new(),
-        },
-        "runner-lost:r",
-    );
+    let ended = run.fact(RecordRunLost::runner_lost(Vec::new()), "runner-lost:r");
     assert_eq!(
         ended,
         [RunEvent::RunEnded(RunEnded {
@@ -840,9 +829,7 @@ fn runner_lost_ends_a_started_run_for_runner_loss_once() {
     );
     assert_eq!(run.state().ended, Some(EndCause::RunnerLoss));
     let handled = run.record(fact_book(
-        RecordRunnerLost {
-            unfinished: Vec::new(),
-        },
+        RecordRunLost::runner_lost(Vec::new()),
         "runner-lost:r",
     ));
     assert!(matches!(handled, Handled::Duplicate(..)));
@@ -854,7 +841,7 @@ fn runner_lost_ends_a_started_run_for_runner_loss_once() {
 #[test]
 fn launch_orphaned_ends_a_waiting_run_orphaned_and_claims_no_launch_failure() {
     let mut run = Run::enqueued();
-    let ended = run.fact(RecordLaunchOrphaned {}, "launch-orphaned:r");
+    let ended = run.fact(RecordRunLost::launch_orphaned(), "launch-orphaned:r");
     assert_eq!(
         ended,
         [RunEvent::RunEnded(RunEnded {
@@ -877,8 +864,36 @@ fn launch_orphaned_ends_a_waiting_run_orphaned_and_claims_no_launch_failure() {
         })]
     );
     assert_eq!(run.state().ended, Some(EndCause::LaunchOrphaned));
-    let handled = run.record(fact_book(RecordLaunchOrphaned {}, "launch-orphaned:r"));
+    let handled = run.record(fact_book(
+        RecordRunLost::launch_orphaned(),
+        "launch-orphaned:r",
+    ));
     assert!(matches!(handled, Handled::Duplicate(..)));
+}
+
+/// A run that never started was fed nothing: its loss as orphaned concludes no open turn (so its
+/// owner is told of no failure), while the loss of a started run concludes the same turn lost.
+#[test]
+fn launch_orphaned_concludes_no_turn_but_a_runner_loss_concludes_it_lost() {
+    let open_turn = || {
+        let mut run = Run::enqueued();
+        run.command(queue_turn()).unwrap();
+        run
+    };
+    let orphaned = open_turn().fact(RecordRunLost::launch_orphaned(), "launch-orphaned:r");
+    assert!(
+        matches!(orphaned.as_slice(), [RunEvent::RunEnded(_)]),
+        "no TurnConcluded for a run that never started: {orphaned:?}"
+    );
+    let lost = open_turn().fact(RecordRunLost::runner_lost(Vec::new()), "runner-lost:r");
+    assert!(
+        matches!(
+            lost.as_slice(),
+            [RunEvent::TurnConcluded(c), RunEvent::RunEnded(_)]
+                if matches!(c.outcome, crate::TurnConcludedOutcome::Lost(_))
+        ),
+        "{lost:?}"
+    );
 }
 
 /// Runner-lost and launch-orphaned facts record nothing on a run that has ended or was
@@ -888,24 +903,14 @@ fn an_orphan_fact_on_an_ended_or_unenqueued_run_records_nothing() {
     let mut ended = Run::enqueued();
     ended.fact(exited(0), "exit:r");
     assert!(ended
-        .fact(
-            RecordRunnerLost {
-                unfinished: Vec::new()
-            },
-            "runner-lost:r"
-        )
+        .fact(RecordRunLost::runner_lost(Vec::new()), "runner-lost:r")
         .is_empty());
     assert!(ended
-        .fact(RecordLaunchOrphaned {}, "launch-orphaned:r")
+        .fact(RecordRunLost::launch_orphaned(), "launch-orphaned:r")
         .is_empty());
     let mut none = Run::new();
-    none.bug(
-        RecordRunnerLost {
-            unfinished: Vec::new(),
-        },
-        "runner-lost:r",
-    );
-    none.bug(RecordLaunchOrphaned {}, "launch-orphaned:r");
+    none.bug(RecordRunLost::runner_lost(Vec::new()), "runner-lost:r");
+    none.bug(RecordRunLost::launch_orphaned(), "launch-orphaned:r");
 }
 
 /// A fact resent under the same external id is a DUPLICATE and records nothing.
@@ -2093,9 +2098,7 @@ fn test_a_lost_runs_end_owes_the_sweepers_unfinished_with_its_own() {
     })
     .unwrap();
     let events = run.fact(
-        RecordRunnerLost {
-            unfinished: vec![owed("swept"), owed("held")],
-        },
+        RecordRunLost::runner_lost(vec![owed("swept"), owed("held")]),
         "runner-lost:r",
     );
     let [RunEvent::TurnConcluded(lost), RunEvent::RunEnded(ended)] = events.as_slice() else {
@@ -2169,12 +2172,7 @@ fn test_a_lost_run_fails_its_open_turns_and_owes_the_unstarted_messages_again() 
         },
         "fed:steer",
     );
-    let events = run.fact(
-        RecordRunnerLost {
-            unfinished: Vec::new(),
-        },
-        "runner-lost:r",
-    );
+    let events = run.fact(RecordRunLost::runner_lost(Vec::new()), "runner-lost:r");
     let lost: Vec<(u64, TurnFailureClass, &[String])> = events
         .iter()
         .filter_map(|event| match event {
@@ -2386,12 +2384,7 @@ fn test_a_run_end_owes_each_message_with_its_delivery_and_requester() {
         Some(parent.clone()),
     ))
     .unwrap();
-    let events = run.fact(
-        RecordRunnerLost {
-            unfinished: Vec::new(),
-        },
-        "runner-lost:r",
-    );
+    let events = run.fact(RecordRunLost::runner_lost(Vec::new()), "runner-lost:r");
     let Some(RunEvent::RunEnded(ended)) = events.last() else {
         panic!("the run ends last: {events:?}");
     };

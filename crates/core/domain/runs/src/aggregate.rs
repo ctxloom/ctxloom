@@ -23,13 +23,14 @@ use crate::{
     apply, run_root, ClearFed, ClearQueued, CredentialKind, DistillWritten, EndCause, EnqueueRun,
     FeedGaveUp, FeedRefused, InterruptObserved, LaunchPrepared, LoadoutRecorded, OutageWarnGranted,
     QueueClear, QueueTurn, RecordClearFed, RecordDistillWritten, RecordFeedRefused,
-    RecordInterruptObserved, RecordLaunchFailed, RecordLaunchOrphaned, RecordLaunchPrepared,
-    RecordLoadout, RecordOutageWarnGranted, RecordRunCredential, RecordRunExited, RecordRunNoticed,
-    RecordRunnerLost, RecordRunnerStarted, RecordTurnConcluded, RecordTurnFed, RecordTurnStarted,
-    RequestStop, RunCredentialIssued, RunDiagnosis, RunEnded, RunEnqueued, RunNoticed,
-    RunRejection, RunState, RunnerStartedRecorded, StopRequested, TitleAnswered, TurnConcluded,
-    TurnFed, TurnQueued, TurnStartedRecorded,
+    RecordInterruptObserved, RecordLaunchFailed, RecordLaunchPrepared, RecordLoadout,
+    RecordOutageWarnGranted, RecordRunCredential, RecordRunExited, RecordRunLost,
+    RecordRunLostCause, RecordRunNoticed, RecordRunnerStarted, RecordTurnConcluded, RecordTurnFed,
+    RecordTurnStarted, RequestStop, RunCredentialIssued, RunDiagnosis, RunEnded, RunEnqueued,
+    RunNoticed, RunRejection, RunState, RunnerStartedRecorded, StopRequested, TitleAnswered,
+    TurnConcluded, TurnFed, TurnQueued, TurnStartedRecorded,
 };
+use crate::{LeaseLapsed, RunnerLost};
 // What the engine's hooks observed (`capture.proto`).
 use crate::{
     AssistantTextShown, CaptureGapped, Compacted, ConversationCleared, ElicitationAnswered,
@@ -55,8 +56,7 @@ use crate::{
     RunMode, UnknownEngine, UntrustedProjectSettings,
 };
 use crate::{
-    HolderNotified, LaunchFinding, LeaseTaken, NotifyHolder, RecordLeaseLapsed, RecordLeaseTaken,
-    TurnDelivery,
+    HolderNotified, LaunchFinding, LeaseTaken, NotifyHolder, RecordLeaseTaken, TurnDelivery,
 };
 
 /// The instant the page was recorded.
@@ -1139,64 +1139,43 @@ impl RunAggregate {
             self.end(EndCause::LaunchFailed, None, fact.detail, fact.diagnosis),
         )
     }
-    /// A started run whose owner is gone (rulings 93, 95): it ends for
-    /// runner loss, once.
-    fn decide_record_runner_lost(
+    /// The run's host is gone (a started run whose owner is gone, a run owed a
+    /// runner whose launcher died, a lease that lapsed): the run ends, once.
+    /// Every arm but `LaunchOrphaned` concludes the turns still open lost
+    /// first, so their owner is told of each; a run orphaned before it started
+    /// was fed nothing, and a turn "failed" notice for it would be spurious.
+    fn decide_record_run_lost(
         &self,
-        fact: RecordRunnerLost,
+        fact: RecordRunLost,
         ctx: &Context,
-    ) -> Result<RecordRunnerLostEmits, Bug> {
-        self.known("RecordRunnerLost")?;
-        let _ = ctx;
-        let lost = if self.live() {
+    ) -> Result<RecordRunLostEmits, Bug> {
+        self.known("RecordRunLost")?;
+        let (ended, fails_turns) = match fact.cause {
+            RecordRunLostCause::RunnerLost(lost) => (self.runner_lost_end(lost), true),
+            RecordRunLostCause::LeaseLapsed(lapsed) => match self.lease_lapse_end(&lapsed, ctx) {
+                Some(ended) => (Some(ended), true),
+                None => return Ok(RecordRunLostEmits::none()),
+            },
+            RecordRunLostCause::LaunchOrphaned(_) => (
+                self.end(
+                    EndCause::LaunchOrphaned,
+                    None,
+                    String::new(),
+                    RunDiagnosis::default(),
+                ),
+                false,
+            ),
+        };
+        let lost = if fails_turns && self.live() {
             self.lost_turns()
         } else {
             Vec::new()
         };
-        let ended = self
-            .end(
-                EndCause::RunnerLoss,
-                None,
-                String::new(),
-                RunDiagnosis::default(),
-            )
-            .map(|mut ended| {
-                for owed in fact.unfinished {
-                    if !ended.unfinished.contains(&owed.message_id) {
-                        ended.unfinished.push(owed.message_id.clone());
-                        ended.unfinished_messages.push(owed);
-                    }
-                }
-                ended
-            });
-        let mut out = RecordRunnerLostEmits::none();
+        let mut out = RecordRunLostEmits::none();
         for turn in lost {
             out = out.and(turn);
         }
-        let out = asks::withdrawn_with(out, &self.run, &ended);
-        Ok(match ended {
-            Some(ended) => out.and(ended),
-            None => out,
-        })
-    }
-    /// A run owed a runner whose launcher died before starting one (ruling
-    /// 100): it ends orphaned, once, and claims no launch failure.
-    fn decide_record_launch_orphaned(
-        &self,
-        fact: RecordLaunchOrphaned,
-        ctx: &Context,
-    ) -> Result<RecordLaunchOrphanedEmits, Bug> {
-        self.known("RecordLaunchOrphaned")?;
-        let _ = (fact, ctx);
-        asks::recorded_end(
-            &self.run,
-            self.end(
-                EndCause::LaunchOrphaned,
-                None,
-                String::new(),
-                RunDiagnosis::default(),
-            ),
-        )
+        asks::recorded_end_after(out, &self.run, ended)
     }
     /// A holder took the run's lease, replacing any (the last take holds).
     fn decide_record_lease_taken(
@@ -1217,51 +1196,51 @@ impl RunAggregate {
             ),
         )
     }
-    /// The daemon's liveness watch found the holder of the lease silent for
-    /// longer than its time: ends a run whose holder stopped renewing
-    /// (runner loss when its runner was started, orphaned when it never was),
-    /// the turns still open failed first (S18: after the run's end it records
-    /// no turn's end), so their owner is told of each. Every holder's lease
-    /// lapses alike, fenced by the recording daemon's start plus the lease's
-    /// time: a restarted daemon gives each holder a full time to renew.
-    fn decide_record_lease_lapsed(
-        &self,
-        fact: RecordLeaseLapsed,
-        ctx: &Context,
-    ) -> Result<RecordLeaseLapsedEmits, Bug> {
-        self.known("RecordLeaseLapsed")?;
-        let Some(lease) = self.held_by(&fact.holder) else {
-            return Ok(RecordLeaseLapsedEmits::none());
-        };
+    /// How a started run whose owner is gone ends: runner loss, owing again the
+    /// messages the sweeper reports unfinished beside those the run holds.
+    fn runner_lost_end(&self, fact: RunnerLost) -> Option<RunEnded> {
+        self.end(
+            EndCause::RunnerLoss,
+            None,
+            String::new(),
+            RunDiagnosis::default(),
+        )
+        .map(|mut ended| {
+            for owed in fact.unfinished {
+                if !ended.unfinished.contains(&owed.message_id) {
+                    ended.unfinished.push(owed.message_id.clone());
+                    ended.unfinished_messages.push(owed);
+                }
+            }
+            ended
+        })
+    }
+    /// How a run whose lease's holder went silent ends, when the lapse counts:
+    /// the daemon's liveness watch found the holder silent for longer than the
+    /// lease's time, fenced by the recording daemon's start plus the lease's
+    /// time (a restarted daemon gives each holder a full time to renew). Runner
+    /// loss when its runner was started, orphaned when it never was. None for a
+    /// holder that is not the lease's, a lapse too early, or a run that
+    /// cannot end.
+    fn lease_lapse_end(&self, fact: &LeaseLapsed, ctx: &Context) -> Option<RunEnded> {
+        let lease = self.held_by(&fact.holder)?;
         let at = ctx.recorded_at();
         let early = lease
             .lapse_due(fact.daemon_started)
             .is_some_and(|due| (at.seconds, at.nanos) < (due.seconds, due.nanos));
         if early {
-            return Ok(RecordLeaseLapsedEmits::none());
+            return None;
         }
         let cause = match self.run.runner_started {
             Some(_) => EndCause::RunnerLoss,
             None => EndCause::LaunchOrphaned,
         };
-        let Some(ended) = self.end(
+        self.end(
             cause,
             None,
             LEASE_EXPIRED.to_string(),
             RunDiagnosis::default(),
-        ) else {
-            return Ok(RecordLeaseLapsedEmits::none());
-        };
-        let mut out = RecordLeaseLapsedEmits::none();
-        for lost in self.lost_turns() {
-            out = out.and(lost);
-        }
-        let ended = Some(ended);
-        out = asks::withdrawn_with(out, &self.run, &ended);
-        Ok(match ended {
-            Some(ended) => out.and(ended),
-            None => out,
-        })
+        )
     }
     /// Answer one of the run's asks with one of its options.
     fn decide_answer_run_ask(
@@ -1913,20 +1892,12 @@ impl crate::domain::Run for RunAggregate {
         self.decide_record_launch_failed(fact.clone(), ctx)
     }
 
-    fn record_runner_lost(
+    fn record_run_lost(
         &self,
-        fact: &RecordRunnerLost,
+        fact: &RecordRunLost,
         ctx: &Context,
-    ) -> Result<RecordRunnerLostEmits, Bug> {
-        self.decide_record_runner_lost(fact.clone(), ctx)
-    }
-
-    fn record_launch_orphaned(
-        &self,
-        fact: &RecordLaunchOrphaned,
-        ctx: &Context,
-    ) -> Result<RecordLaunchOrphanedEmits, Bug> {
-        self.decide_record_launch_orphaned(fact.clone(), ctx)
+    ) -> Result<RecordRunLostEmits, Bug> {
+        self.decide_record_run_lost(fact.clone(), ctx)
     }
 
     fn record_lease_taken(
@@ -1936,14 +1907,6 @@ impl crate::domain::Run for RunAggregate {
     ) -> Result<RecordLeaseTakenEmits, Bug> {
         self.decide_record_lease_taken(fact.clone(), ctx)
             .map(|event| event.map_or_else(RecordLeaseTakenEmits::none, Into::into))
-    }
-
-    fn record_lease_lapsed(
-        &self,
-        fact: &RecordLeaseLapsed,
-        ctx: &Context,
-    ) -> Result<RecordLeaseLapsedEmits, Bug> {
-        self.decide_record_lease_lapsed(fact.clone(), ctx)
     }
 
     fn answer_run_ask(

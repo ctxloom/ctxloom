@@ -146,10 +146,7 @@ pub fn lease_lapsed_book(
     holder: &str,
     daemon_started: Option<angzarr_embedded::Timestamp>,
 ) -> ReferenceBook {
-    let fact = runs::RecordLeaseLapsed {
-        holder: holder.to_string(),
-        daemon_started,
-    };
+    let fact = runs::RecordRunLost::lease_lapsed(holder, daemon_started);
     lease_book(run, &fact, &format!("{holder}:lapsed"))
 }
 
@@ -553,16 +550,24 @@ impl<E: Edge> Facts<E> {
         run: &Uuid,
         unfinished: Vec<runs::OwedMessage>,
     ) -> Result<Recorded, AppError> {
-        self.of_the_core(run, &runs::RecordRunnerLost { unfinished }, "runner-lost")
-            .await
+        self.of_the_core(
+            run,
+            &runs::RecordRunLost::runner_lost(unfinished),
+            "runner-lost",
+        )
+        .await
     }
 
     /// The end of `run`, still owed a runner, whose launcher died before
     /// starting one (its run lock free, rulings 92, 100): orphaned, no launch
     /// failure. Keyed `launch-orphaned:<run>`.
     pub async fn launch_orphaned(&self, run: &Uuid) -> Result<Recorded, AppError> {
-        self.of_the_core(run, &runs::RecordLaunchOrphaned {}, "launch-orphaned")
-            .await
+        self.of_the_core(
+            run,
+            &runs::RecordRunLost::launch_orphaned(),
+            "launch-orphaned",
+        )
+        .await
     }
 
     /// Record `fact`, the core's own (no principal's), on `run`'s stream,

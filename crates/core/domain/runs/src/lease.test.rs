@@ -8,8 +8,8 @@ use angzarr_embedded::Timestamp;
 use super::{lease_expires, LEASE_EXPIRED};
 use crate::aggregate::tests::Run;
 use crate::{
-    EndCause, LeaseTaken, RecordLeaseLapsed, RecordLeaseTaken, RecordRunExited,
-    RecordRunnerStarted, RunEnded, RunEvent,
+    EndCause, LeaseTaken, RecordLeaseTaken, RecordRunExited, RecordRunLost, RecordRunnerStarted,
+    RunEnded, RunEvent,
 };
 
 const HOLDER: &str = "frontend:4242";
@@ -55,18 +55,12 @@ fn held(ttl: u32) -> Run {
     run
 }
 
-fn lapsed() -> RecordLeaseLapsed {
-    RecordLeaseLapsed {
-        holder: HOLDER.to_string(),
-        daemon_started: None,
-    }
+fn lapsed() -> RecordRunLost {
+    RecordRunLost::lease_lapsed(HOLDER, None)
 }
 
-fn lapsed_by_daemon_started(seconds: i64) -> RecordLeaseLapsed {
-    RecordLeaseLapsed {
-        daemon_started: Some(Timestamp { seconds, nanos: 0 }),
-        ..lapsed()
-    }
+fn lapsed_by_daemon_started(seconds: i64) -> RecordRunLost {
+    RecordRunLost::lease_lapsed(HOLDER, Some(Timestamp { seconds, nanos: 0 }))
 }
 
 fn ended(cause: EndCause) -> Vec<RunEvent> {
@@ -146,10 +140,7 @@ fn a_take_by_another_holder_replaces_the_lease_and_the_old_holders_lapse_records
             incarnation: 1,
         })]
     );
-    let old = RecordLeaseLapsed {
-        holder: "daemon:17".to_string(),
-        daemon_started: None,
-    };
+    let old = RecordRunLost::lease_lapsed("daemon:17", None);
     assert!(run.fact(old, "lease:r:daemon:17:lapsed").is_empty());
     let lease = run.state().lease.expect("held");
     assert_eq!((lease.holder.as_str(), lease.ttl_seconds), (HOLDER, 60));
@@ -215,10 +206,7 @@ fn a_lapse_of_a_lease_a_daemon_holds_ends_the_run_like_any_holders() {
         "lease:r:daemon:17:take",
     );
     run.fact(started(), "started:r");
-    let lapse = RecordLeaseLapsed {
-        holder: "daemon:17".to_string(),
-        daemon_started: None,
-    };
+    let lapse = RecordRunLost::lease_lapsed("daemon:17", None);
     assert_eq!(run.fact(lapse, "lapse:r:1"), ended(EndCause::RunnerLoss));
 }
 
@@ -227,10 +215,7 @@ fn a_lapse_of_a_lease_a_daemon_holds_ends_the_run_like_any_holders() {
 fn a_lapse_of_another_holder_or_no_lease_ends_nothing() {
     let mut run = held(1);
     run.fact(started(), "started:r");
-    let foreign = RecordLeaseLapsed {
-        holder: "frontend:1".to_string(),
-        daemon_started: None,
-    };
+    let foreign = RecordRunLost::lease_lapsed("frontend:1", None);
     assert!(run.fact(foreign, "lapse:r:other").is_empty());
     assert!(Run::enqueued().fact(lapsed(), "lapse:r:bare").is_empty());
 }

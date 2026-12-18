@@ -148,8 +148,7 @@ fn the_user_may_report_a_terminal_s_start_and_exit_and_no_other_runner_fact() {
     }
     for type_url in [
         url::<runs::RecordTurnConcluded>(),
-        url::<runs::RecordRunnerLost>(),
-        url::<runs::RecordLaunchOrphaned>(),
+        url::<runs::RecordRunLost>(),
     ] {
         assert!(
             list.permits_body(BodyKind::Fact, &type_url).is_err(),
@@ -173,7 +172,7 @@ fn the_user_may_take_a_runs_lease_as_a_fact_and_never_record_its_lapse() {
         "{type_url}"
     );
     assert!(list
-        .permits_body(BodyKind::Fact, &url::<runs::RecordLeaseLapsed>())
+        .permits_body(BodyKind::Fact, &url::<runs::RecordRunLost>())
         .is_err());
 }
 

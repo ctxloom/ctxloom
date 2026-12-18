@@ -4143,7 +4143,7 @@ async fn lost_titler_run(world: &World, attempt: u32) {
         .edge
         .record(sessions::fact_book(
             cover,
-            &runs::RecordRunnerLost::default(),
+            &runs::RecordRunLost::runner_lost(Vec::new()),
             "runner-lost:t",
         ))
         .await

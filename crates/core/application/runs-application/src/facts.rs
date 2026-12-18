@@ -204,25 +204,6 @@ pub fn interrupt_observed_book(run: &Uuid, turn: u64, message_ids: &[String]) ->
     )
 }
 
-/// The book of the daemon's fact that `message_ids` of `run`, recorded fed and
-/// then refused, were handed to the child after all (`runs::turn_refed_key`).
-pub fn turn_refed_book(run: &Uuid, turn: u64, message_ids: &[String]) -> ReferenceBook {
-    let cover = Cover {
-        aggregate: runs::RUN_DOMAIN.to_string(),
-        root: Some(run.clone()),
-        edition: None,
-    };
-    let fact = runs::RecordTurnFed {
-        turn,
-        message_ids: message_ids.to_vec(),
-    };
-    book_of(
-        cover,
-        any_of(&fact),
-        runs::turn_refed_key(&text(run), turn, message_ids),
-    )
-}
-
 /// The book of the daemon's fact that the clear `clear_id` was handed to the
 /// runner of `run` and its feed owes it no more (`runs::clear_fed_key`).
 pub fn clear_fed_book(run: &Uuid, clear_id: &str) -> ReferenceBook {

@@ -8,7 +8,9 @@ use angzarr_embedded::v1::{DeliveryOutcome, Uuid};
 use angzarr_embedded::Answered;
 
 use crate::fakes::{uuid, World, SESSION_ME};
-use crate::{turn_fed_book, AppError, Facts, Identity, Recorded, RunnerFact};
+use crate::{
+    turn_fed_book, turn_fed_book_attempt, AppError, Facts, Identity, Recorded, RunnerFact,
+};
 
 fn identity() -> Identity {
     Identity {
@@ -416,6 +418,24 @@ fn a_turn_fed_is_a_fact_on_the_runs_stream_keyed_by_its_range() {
         format!("fed:{RUN}:3:m-1:2")
     );
     assert!(fact.payload.unwrap().type_url.ends_with("RecordTurnFed"));
+}
+
+/// Two senders record a feed: the daemon, before it sends a message down a Turn stream (its
+/// `attempt`th hand-over), and the runner, when its engine is told (always as the first). Both are
+/// built by `turn_fed_book_attempt`, so the runner's record is the daemon's first hand-over: one
+/// fact, a DUPLICATE, while a later hand-over of the same message has a key of its own.
+#[test]
+fn the_runners_fed_record_and_the_daemons_first_hand_over_are_one_fact() {
+    let run = identity().run;
+    let ids = ["m-1".to_string()];
+    let key = |book: angzarr_embedded::v1::ReferenceBook| {
+        crate::fakes::origin_of(&book.page.unwrap())
+            .external_id
+            .clone()
+    };
+    let runner = key(turn_fed_book(&run, 4, &ids));
+    assert_eq!(runner, key(turn_fed_book_attempt(&run, 4, &ids, 0)));
+    assert_ne!(runner, key(turn_fed_book_attempt(&run, 4, &ids, 1)));
 }
 
 /// The daemon's own turn-fed record is applied once and a resend is the same fact, appending

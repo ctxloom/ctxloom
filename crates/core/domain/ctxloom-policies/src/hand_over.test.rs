@@ -179,10 +179,10 @@ fn test_a_clear_is_queued_on_the_run_before_the_message_behind_it() {
     );
 }
 
-/// What a run gives up is told to its session as a refused turn, one per message, keeping the
-/// delivery and the sender it came with, so it is held as a new delivery.
+/// What a run gives up is told to its session as an undeliverable refused turn, one per
+/// message, keeping the delivery and the sender it came with: the session holds it for no run.
 #[test]
-fn test_what_a_run_gives_up_is_held_by_its_session_with_its_delivery_and_sender() {
+fn test_what_a_run_gives_up_is_told_to_its_session_as_undeliverable() {
     let gave = runs::FeedGaveUp {
         turn: 3,
         message_ids: vec!["m1".to_string()],
@@ -197,7 +197,17 @@ fn test_what_a_run_gives_up_is_held_by_its_session_with_its_delivery_and_sender(
         }],
     };
     let commands = super::handed_back(&gave, "run-1");
-    assert_eq!(sent(commands).len(), 1);
+    let told = sent(commands);
+    let [(_, any)] = told.as_slice() else {
+        panic!("one refused turn: {told:?}");
+    };
+    let refused = angzarr_embedded::markup::decode_message::<sessions::RecordTurnRefused>(any)
+        .expect("a payload")
+        .expect("a refused turn");
+    assert!(refused.undeliverable, "never handed to a run again");
+    assert_eq!(refused.message_id, "m1");
+    assert_eq!(refused.delivery, Delivery::Urgent);
+    assert_eq!(refused.sender.as_ref().unwrap().session, "parent");
     assert!(sent(super::handed_back(
         &runs::FeedGaveUp {
             session: "no".to_string(),

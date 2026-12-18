@@ -934,6 +934,7 @@ fn refused(id: &str, run: &str) -> RecordTurnRefused {
         reason: "RunIsEnded".to_string(),
         delivery: Delivery::Wake,
         sender: None,
+        undeliverable: false,
     }
 }
 
@@ -952,6 +953,7 @@ fn test_turn_refused_is_recorded_and_the_message_stays_pending() {
             reason: "RunIsEnded".to_string(),
             delivery: Delivery::Wake,
             sender: None,
+            undeliverable: false,
         })]
     );
     let state = session.state();
@@ -961,6 +963,29 @@ fn test_turn_refused_is_recorded_and_the_message_stays_pending() {
         .map(|m| m.message_id.as_str())
         .collect();
     assert_eq!(held, ["m1"], "the refused message is held for the next run");
+}
+
+/// A message the run's feed gave up on is recorded undeliverable, and the session does not hold
+/// it again: it is never handed to another run.
+#[test]
+fn test_an_undeliverable_message_is_recorded_and_never_held_again() {
+    let mut session = running_child();
+    session.run(send("m1", Delivery::Wake, None)).unwrap();
+    let events = session.fact(
+        RecordTurnRefused {
+            undeliverable: true,
+            ..refused("m1", RUN)
+        },
+        "turn-refused:s:m1:1",
+    );
+    assert!(
+        matches!(&events[..], [SessionEvent::TurnRefused(r)] if r.message_id == "m1" && r.undeliverable),
+        "{events:?}"
+    );
+    assert!(
+        session.state().unhanded.is_empty(),
+        "an undeliverable message is held for no run"
+    );
 }
 
 /// A refusal of a message that was never sent, or that the session already
@@ -1713,6 +1738,7 @@ fn test_a_refused_turn_returns_its_message_to_unhanded() {
             reason: "RunIsEnded".to_string(),
             delivery: Delivery::Steer,
             sender: None,
+            undeliverable: false,
         },
         "turn-refused:s:m1:1",
     );

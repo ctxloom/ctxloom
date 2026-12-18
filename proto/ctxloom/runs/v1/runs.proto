@@ -1412,12 +1412,13 @@ message TurnFed {
 }
 
 // The engine refused the same messages too many times (`FEED_GIVE_UP_AFTER`
-// in a row): the run owes them no more, and the session holds them as a new
-// delivery (the policy on this event). Folded by no aggregate state beyond the
-// refusal counts: the run feed stops owing them.
+// in a row): the run owes them no more and consumes them as undeliverable (its
+// end owes them to no run), the session records each undeliverable and never hands
+// it again, and each sender is told (the policies on this event).
 message FeedGaveUp {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.GaveUpToSessionPolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.UndeliverableNoticePolicy"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};

@@ -176,12 +176,17 @@ fn mark_refused(state: &mut RunState, refused: &crate::FeedRefused) {
 /// The messages `fed` names were handed to the engine: each is consumed by
 /// the open turn that holds it.
 fn mark_fed(state: &mut RunState, fed: &crate::TurnFed) {
-    for id in &fed.message_ids {
+    consume(state, &fed.message_ids);
+}
+
+/// `message_ids` are consumed (handed to the engine, or given up on) by the open turn that holds
+/// each, and the refusals counted against them start again.
+fn consume(state: &mut RunState, message_ids: &[String]) {
+    for id in message_ids {
         state.refusals.remove(id);
     }
     for open in &mut state.turns {
-        let held: Vec<String> = fed
-            .message_ids
+        let held: Vec<String> = message_ids
             .iter()
             .filter(|id| open.message_ids.contains(id))
             .filter(|id| !open.fed.contains(id))
@@ -268,11 +273,9 @@ fn fold(
         // The runner holds the right; the run's state keeps nothing of it.
         RunEvent::OutageWarnGranted(_) | RunEvent::OutageWarnWithdrawn(_) => {}
         // Given up: the run owes them no more, and the count starts again.
-        RunEvent::FeedGaveUp(gave) => {
-            for id in &gave.message_ids {
-                state.refusals.remove(id);
-            }
-        }
+        // The message is consumed as undeliverable, so the run's end never owes it to another
+        // run: given up is terminal.
+        RunEvent::FeedGaveUp(gave) => consume(state, &gave.message_ids),
         RunEvent::FeedRefused(refused) => mark_refused(state, refused),
         // A later epoch replaces the loadout; an earlier one (a recording
         // that arrived late) leaves it.

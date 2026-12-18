@@ -730,3 +730,74 @@ fn test_a_merged_interrupt_tells_its_sender_once_even_when_resent() {
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].message_id.ends_with(":m3"), "{told:?}");
 }
+
+fn gave_up(requester: Option<runs::Requester>) -> runs::FeedGaveUp {
+    runs::FeedGaveUp {
+        turn: 3,
+        message_ids: vec!["m3".to_string(), "m4".to_string()],
+        session: child(),
+        messages: vec![
+            runs::OwedMessage {
+                message_id: "m3".to_string(),
+                delivery: TurnDelivery::Wake,
+                requester,
+            },
+            runs::OwedMessage {
+                message_id: "m4".to_string(),
+                delivery: TurnDelivery::Wake,
+                requester: None,
+            },
+        ],
+    }
+}
+
+/// A message the feed gave up on is told to the session that sent it, as a wake keyed by the run
+/// and the message; one the user sent has no session to tell.
+#[test]
+fn test_an_undeliverable_message_is_told_to_its_sender() {
+    let told = super::undeliverable_notices("run-1", &gave_up(Some(run_owner())));
+    assert_eq!(told.len(), 1, "the user's message tells nobody: {told:?}");
+    let (to, message) = &told[0];
+    assert_eq!(*to, root(OWNER_BYTES));
+    assert_eq!(message.message_id, "notice:undeliverable:run-1:m3");
+    assert!(message.text.contains("m3"), "{}", message.text);
+    assert!(message.text.contains("undeliverable"), "{}", message.text);
+    assert_eq!(message.delivery, Delivery::Wake);
+    assert!(message.record_unwakeable);
+}
+
+/// Through the kernel: a give-up tells the sender once, and the event redelivered tells nobody
+/// twice.
+#[test]
+fn test_an_undeliverable_message_tells_its_sender_once_even_when_resent() {
+    let mut world = World::new();
+    world.mint(OWNER_BYTES, None);
+    world.mint(CHILD_BYTES, Some(owner_ref()));
+    world.run_cmd(enqueue());
+    world.run_cmd(QueueTurn {
+        prompt_ref: String::new(),
+        resume: false,
+        message_ids: vec!["m3".to_string()],
+        delivery: TurnDelivery::Wake,
+        requester: Some(run_owner()),
+        session: child(),
+    });
+    for attempt in 0..runs::FEED_GIVE_UP_AFTER {
+        for _ in 0..2 {
+            world.run_fact(
+                runs::RecordFeedRefused {
+                    turn: 1,
+                    message_ids: vec!["m3".to_string()],
+                    held_lost: false,
+                },
+                &format!("refused:{attempt}"),
+            );
+        }
+    }
+    let told = world.notices();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(
+        told[0].message_id,
+        format!("notice:undeliverable:{}:m3", runs::run_text(&child(), 1))
+    );
+}

@@ -48,6 +48,9 @@ mod default_owner_turn_notice_policy {
 mod default_merged_interrupt_notice_policy {
     pub(crate) use crate::owner_notice::MergedInterruptNotice as DefaultMergedInterruptNoticePolicy;
 }
+mod default_undeliverable_notice_policy {
+    pub(crate) use crate::owner_notice::UndeliverableNotice as DefaultUndeliverableNoticePolicy;
+}
 mod default_close_stops_run_policy {
     pub(crate) use crate::run_stop::CloseStopsRun as DefaultCloseStopsRunPolicy;
 }
@@ -144,6 +147,7 @@ pub fn register(registry: &mut Registry) {
         register_owner_notice_policy::<crate::default_owner_notice_policy::DefaultOwnerNoticePolicy> => "owner-notice policy",
         register_owner_turn_notice_policy::<crate::default_owner_turn_notice_policy::DefaultOwnerTurnNoticePolicy> => "owner turn-notice policy",
         register_merged_interrupt_notice_policy::<crate::default_merged_interrupt_notice_policy::DefaultMergedInterruptNoticePolicy> => "merged-interrupt notice policy",
+        register_undeliverable_notice_policy::<crate::default_undeliverable_notice_policy::DefaultUndeliverableNoticePolicy> => "undeliverable notice policy",
         register_close_stops_run_policy::<crate::default_close_stops_run_policy::DefaultCloseStopsRunPolicy> => "close-stops-run policy",
         register_open_views_policy::<crate::default_open_views_policy::DefaultOpenViewsPolicy> => "open-views policy",
         register_close_views_policy::<crate::default_close_views_policy::DefaultCloseViewsPolicy> => "close-views policy",

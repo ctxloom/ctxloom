@@ -2308,6 +2308,13 @@ fn test_a_message_refused_too_many_times_in_a_row_is_given_up() {
     assert_eq!(gave.message_ids, ["m1"]);
     assert_eq!(gave.session, SESSION);
     assert_eq!(gave.messages[0].delivery, crate::TurnDelivery::Steer);
+    // Terminal: the run's end owes it to no new run, so it is never delivered a second time.
+    assert!(run.state().unfinished().is_empty(), "{:?}", run.state());
+    let events = run.fact(exited(0), "exit:given-up");
+    let [RunEvent::RunEnded(ended)] = events.as_slice() else {
+        panic!("the run ends: {events:?}");
+    };
+    assert!(ended.unfinished.is_empty(), "{ended:?}");
 }
 
 /// A steer joined to a turn, handed over and then held by the engine (recorded unhanded), is consumed

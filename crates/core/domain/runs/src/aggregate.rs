@@ -1126,7 +1126,11 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<RecordRunnerLostEmits, Bug> {
         let _ = ctx;
-        let lost = self.live().then(|| self.lost_turns()).unwrap_or_default();
+        let lost = if self.live() {
+            self.lost_turns()
+        } else {
+            Vec::new()
+        };
         let ended = self
             .end(
                 EndCause::RunnerLoss,

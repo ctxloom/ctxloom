@@ -148,6 +148,9 @@ pub enum AppError {
     /// 10b: its digest moved while the model was asked): its answer is
     /// stale, and nothing was written.
     DistillSourceMoved { reference: String },
+    /// A write of a distill's answer was asked for a run that recorded none: nothing
+    /// was written.
+    DistillUnanswered { run: String },
 }
 
 impl AppError {
@@ -275,6 +278,7 @@ impl Diagnostic for AppError {
             AppError::NoContextExclusive { .. } => code!("no-context-exclusive"),
             AppError::DistillFailed { .. } => code!("distill-failed"),
             AppError::DistillSourceMoved { .. } => code!("distill-source-moved"),
+            AppError::DistillUnanswered { .. } => code!("distill-unanswered"),
             AppError::SavedCommand { .. } => code!("saved-command"),
             AppError::Workspace { .. } => code!("workspace"),
             AppError::RunNeedsDryRun => code!("run-needs-dry-run"),
@@ -399,6 +403,7 @@ impl Diagnostic for AppError {
             AppError::DistillSourceMoved { reference } => {
                 vec![("reference", reference.as_str().into())]
             }
+            AppError::DistillUnanswered { run } => vec![("run", run.as_str().into())],
             AppError::SavedCommand { name } => vec![("name", name.as_str().into())],
             AppError::Workspace { value } => vec![("value", value.as_str().into())],
             AppError::StartupAborted { count, findings } => vec![
@@ -1139,6 +1144,9 @@ fn error_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(AppError::DistillSourceMoved {
             reference: s("demo#fragments/rules"),
+        }),
+        Box::new(AppError::DistillUnanswered {
+            run: s("0195f0a4-7b1e-7000-8000-000000000001"),
         }),
         Box::new(AppError::NoContextExclusive {
             other: s("--profile"),

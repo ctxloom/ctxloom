@@ -736,8 +736,9 @@ fn distilled_item(kind: &str, name: &str, path: &str, detail: &[String]) -> Item
 }
 
 /// The distill of the item `under` asked of the daemon, and the run it was
-/// answered with followed to its end: its answer, its form written; else
-/// why not, with what was said before it.
+/// answered with followed to its end; then this client's own write of the
+/// answer the run recorded (`DistillFragmentRequest.run`), its form written;
+/// else why not, with what was said before it.
 pub(crate) fn distill_followed(
     cx: &Context<'_>,
     kind: ItemKind,
@@ -769,12 +770,40 @@ pub(crate) fn distill_followed(
     if answer.run().is_empty() {
         return Ok(answer);
     }
-    let followed = cx.served.follow_run(answer.run());
+    let run = answer.run().to_string();
+    let followed = cx.served.follow_run(&run);
     answer.notices_mut().extend(followed.notices);
-    match followed.ended {
-        Ok(()) => {
-            answer.applied();
-            Ok(answer)
+    if let Err(failure) = followed.ended {
+        return Err((failure, std::mem::take(answer.notices_mut())));
+    }
+    // The run ended answered: this client writes what it recorded, in its own
+    // environment, and what the write said joins what was said before it.
+    let wrote = if kind == ItemKind::Command {
+        let request = v1::DistillCommandRequest {
+            run: run.clone(),
+            caller: v1::Caller::of(cx.globals(), None),
+            ..v1::DistillCommandRequest::default()
+        };
+        cx.served
+            .distill_command(under, request)
+            .map(Either::Command)
+    } else {
+        let request = v1::DistillFragmentRequest {
+            run: run.clone(),
+            caller: v1::Caller::of(cx.globals(), None),
+            ..v1::DistillFragmentRequest::default()
+        };
+        cx.served
+            .distill_fragment(under, request)
+            .map(Either::Fragment)
+    };
+    match wrote {
+        Ok(mut written) => {
+            let mut notices = std::mem::take(answer.notices_mut());
+            notices.append(written.notices_mut());
+            *written.notices_mut() = notices;
+            written.applied();
+            Ok(written)
         }
         Err(failure) => Err((failure, std::mem::take(answer.notices_mut()))),
     }

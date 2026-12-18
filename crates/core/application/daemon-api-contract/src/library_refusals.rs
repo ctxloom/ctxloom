@@ -222,9 +222,10 @@ pub(crate) fn typed(error: &AppError) -> Option<ApiRefusal> {
                 })
             })
         }
-        AppError::Cause(_) | AppError::DistillFailed { .. } | AppError::StartupAborted { .. } => {
-            return None
-        }
+        AppError::Cause(_)
+        | AppError::DistillFailed { .. }
+        | AppError::DistillUnanswered { .. }
+        | AppError::StartupAborted { .. } => return None,
     })
 }
 

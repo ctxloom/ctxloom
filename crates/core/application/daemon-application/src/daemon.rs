@@ -354,11 +354,6 @@ pub struct Daemon<E: Edge> {
     pub(crate) approvals: CatchUp<pending_approvals::PendingApprovals>,
     pub(crate) timelines: CatchUp<session_log::SessionLogs>,
     checkouts: CatchUp<library_checkout::LibraryCheckouts>,
-    /// The distill write the daemon's hosted one-shots make, which the daemon OWNS: the hosts
-    /// hold it weakly (a strong hold is a cycle through the API that keeps the store open
-    /// past the daemon's exit), so it lives as long as the daemon does. Never read here.
-    #[allow(dead_code)]
-    distilling: Option<Arc<dyn crate::Distilling>>,
     pub(crate) hosted: BTreeMap<String, Hosted>,
     pub(crate) done: BTreeSet<String>,
     /// Steps refused this time round: tried again once the store changes.
@@ -535,7 +530,6 @@ impl<E: Edge + 'static> Daemon<E> {
             stations: station_index::caught_up(folds.stations),
             approvals: pending_approvals::caught_up(folds.approvals),
             timelines: session_log::caught_up(folds.timelines),
-            distilling: None,
             checkouts: library_checkout::caught_up(folds.checkouts),
             hosted: BTreeMap::new(),
             done: BTreeSet::new(),
@@ -582,13 +576,6 @@ impl<E: Edge + 'static> Daemon<E> {
         tokens: Arc<dyn run_ports::TokenSource>,
     ) -> Daemon<E> {
         self.runners = Some(RunnerHosting { hosts, tokens });
-        self
-    }
-
-    /// The daemon, owning `distilling`, the write the distill one-shots it hosts make: they hold
-    /// it weakly, so it is bound for as long as the daemon is.
-    pub fn distilling(mut self, distilling: Arc<dyn crate::Distilling>) -> Daemon<E> {
-        self.distilling = Some(distilling);
         self
     }
 

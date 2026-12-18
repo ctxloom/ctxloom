@@ -2,7 +2,7 @@
 //! messages-only design). `WatchRun` and `GetRun` read the run's stream and
 //! nothing else: the hosting thread recorded what the run noticed and how it
 //! ended (`RunReported`), the run's turn recorded its answer, a stop is
-//! `StopRequested`, and a distill's outcome `DistillWritten`. A watch is a
+//! `StopRequested`. A watch is a
 //! [`RunTail`] over this log from a sequence, so a daemon that did not host
 //! the run, or one restarted, serves it as well, and no thread is parked.
 //!
@@ -249,16 +249,13 @@ pub(crate) fn derive(pages: &[EventPage]) -> Vec<Logged> {
 /// What a watch carries between reads so each read takes only the pages
 /// after the last it folded: what `derive` knows of the pages before. The
 /// notices and end the hosting thread reported, the reply the run's turn
-/// answered, a stop asked, and for a distill's run the end held until what
-/// its answer came to is recorded.
+/// answered and a stop asked.
 #[derive(Default)]
 pub(crate) struct Fold {
     /// The sequence of the next page to read: where the fold has been.
     next: u64,
     answer: String,
     reference: Option<String>,
-    held: Option<v1::RunEnd>,
-    written: Option<runs::DistillWritten>,
     /// A terminal session's end waits for what its daemon says after the exit.
     terminal: bool,
     awaiting: Option<v1::RunEnd>,
@@ -345,18 +342,14 @@ impl Fold {
                 if answered && !self.answer.is_empty() {
                     told.push(event_of(Event::Reply(self.answer.clone()), at));
                 }
+                // A distill that failed is told as a failed distill; one that answered
+                // ends as its run did: its client writes the answer after it.
                 match (&self.reference, end.exit) {
-                    (Some(_), 0) => match self.written.take() {
-                        // The policy recorded what the answer came to before
-                        // the run ended: the two are told now.
-                        Some(written) => told.extend(outcome(written, end, at)),
-                        None => self.held = Some(end),
-                    },
-                    (Some(reference), _) => told.push(event_of(
+                    (Some(reference), exit) if exit != 0 => told.push(event_of(
                         Event::End(crate::distill::failed_end(reference, end)),
                         at,
                     )),
-                    (None, _) => told.push(event_of(Event::End(end), at)),
+                    _ => told.push(event_of(Event::End(end), at)),
                 }
             }
             runs::RunEvent::RunNoticed(noticed) => {
@@ -367,10 +360,6 @@ impl Fold {
                     told.push(event_of(Event::End(end), at));
                 }
             }
-            runs::RunEvent::DistillWritten(done) => match self.held.take() {
-                Some(run_end) => told.extend(outcome(done, run_end, at)),
-                None => self.written = Some(done),
-            },
             _ => {}
         }
     }
@@ -429,24 +418,6 @@ fn end_of(ended: &runs::RunEnded) -> v1::RunEnd {
 /// The exit a run no host diagnosed ends with when it did not exit of its
 /// own: ctxloom tried and something broke (32).
 const FAILED_EXIT: i32 = 32;
-
-/// The notices a distill's write said, then the end it came to (the run's own
-/// when it was written), at sequence `at`.
-fn outcome(written: runs::DistillWritten, run_end: v1::RunEnd, at: u64) -> Vec<Logged> {
-    use v1::run_event::Event;
-    let mut told: Vec<Logged> = written
-        .notices
-        .iter()
-        .filter_map(|notice| v1::Notice::decode(notice.as_slice()).ok())
-        .map(|notice| event_of(Event::Notice(notice), at))
-        .collect();
-    let end = match written.end.is_empty() {
-        true => run_end,
-        false => v1::RunEnd::decode(written.end.as_slice()).unwrap_or(run_end),
-    };
-    told.push(event_of(Event::End(end), at));
-    told
-}
 
 #[cfg(test)]
 #[path = "run_log.test.rs"]

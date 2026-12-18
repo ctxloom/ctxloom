@@ -424,12 +424,6 @@ pub trait Calls: Send + Sync {
         let _ = request;
         Box::pin(async { Err(not_served("WatchRun")) })
     }
-    /// The write a distill run's recorded answer is due (the policy, owner
-    /// 2026-11-28): the daemon's loop sends each run the board lists.
-    fn write_distilled(&self, due: run_control::DistillDue) -> Answer<'_, ()> {
-        let _ = due;
-        Box::pin(async { Err(not_served("write_distilled")) })
-    }
     /// What titles a session owed a generated title, as `handed` (its
     /// session's recorded launch) has the agent run.
     fn title_request(
@@ -863,10 +857,6 @@ impl<E: Edge + 'static> Calls for Api<E> {
         request: v1::PruneContainerImagesRequest,
     ) -> Answer<'_, crate::ContainerStream<v1::ImagePruneEvent>> {
         Box::pin(Api::prune_container_images(self, request))
-    }
-
-    fn write_distilled(&self, due: run_control::DistillDue) -> Answer<'_, ()> {
-        Box::pin(async move { Api::write_distilled(self, &due).await })
     }
 
     fn title_request(

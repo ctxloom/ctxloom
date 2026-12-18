@@ -27,7 +27,7 @@ fn run_name(session: &str, run: &str) -> String {
 }
 
 /// The run's root a run's resource name ends with.
-fn run_of(name: &str) -> &str {
+pub(crate) fn run_of(name: &str) -> &str {
     name.rsplit('/').next().unwrap_or_default()
 }
 
@@ -80,7 +80,7 @@ fn unimplemented(method: &str) -> ApiError {
     }
 }
 
-fn not_found(name: &str) -> ApiError {
+pub(crate) fn not_found(name: &str) -> ApiError {
     ApiRefusal::of(&v1::RunNotFound {
         name: name.to_string(),
     })

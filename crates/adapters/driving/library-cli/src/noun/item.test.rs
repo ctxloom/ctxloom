@@ -144,11 +144,29 @@ mod distill {
         }
     }
 
+    /// What the daemon says of the write the client asks once the run ended answered: the form
+    /// written, and what the write said.
+    fn written(run: &str) -> v1::DistillFragmentResponse {
+        v1::DistillFragmentResponse {
+            applied: Some(true),
+            notices: vec![v1::Notice {
+                code: "library-application-written".to_string(),
+                text: "said by the write".to_string(),
+                ..v1::Notice::default()
+            }],
+            run: run.to_string(),
+            ..asking(run)
+        }
+    }
+
     /// A distill that asks the model follows the daemon's run to its end, writes the form once it ends answered, and `--again` forces the ask.
     #[test]
     fn test_a_distill_that_asks_follows_its_run_and_is_applied_once_it_ends() {
         let run = "projects/calm-otter/runs/r1";
-        let asks = Asks::answering(vec![Box::new(asking(run)), Box::new(())], None);
+        let asks = Asks::answering(
+            vec![Box::new(asking(run)), Box::new(()), Box::new(written(run))],
+            None,
+        );
         let ran = go_served(
             &[
                 "bundle",
@@ -164,8 +182,10 @@ mod distill {
         );
         assert_eq!(ran.code(), 16, "{}", ran.err);
         let asked = asks.requests::<v1::DistillFragmentRequest>();
-        assert_eq!(asked.len(), 1);
+        assert_eq!(asked.len(), 2, "the ask, then the client's own write");
         assert!(asked[0].force, "-f asks again");
+        assert!(asked[0].run.is_empty(), "the ask names no run");
+        assert_eq!(asked[1].run, run, "the write names the run it writes");
         assert_eq!(
             asks.requests::<v1::WatchRunRequest>(),
             [v1::WatchRunRequest {
@@ -177,8 +197,19 @@ mod distill {
         let json = ran.json();
         assert_eq!(json["applied"], true, "{json}");
         assert_eq!(json["run"], run);
-        assert!(ran.document().to_string().contains("stale-distilled"));
-        let asks = Asks::answering(vec![Box::new(asking(run)), Box::new(())], None);
+        let said = ran.document().to_string();
+        assert!(
+            said.contains("stale-distilled"),
+            "said before the run: {said}"
+        );
+        assert!(
+            said.contains("library-application-written"),
+            "said by the write: {said}"
+        );
+        let asks = Asks::answering(
+            vec![Box::new(asking(run)), Box::new(()), Box::new(written(run))],
+            None,
+        );
         let ran = go_served(
             &["bundle", "fragment", "distill", "demo#fragments/golang"],
             TEXT,
@@ -193,11 +224,35 @@ mod distill {
         assert!(!asks.requests::<v1::DistillFragmentRequest>()[0].force);
     }
 
+    /// A write the daemon refuses once the run answered (the form changed meanwhile) fails the
+    /// command with that refusal, keeping what was said before it as notes.
+    #[test]
+    fn test_a_distill_whose_write_is_refused_fails_with_that_refusal() {
+        let run = "projects/calm-otter/runs/r1";
+        let asks = Asks::answering(
+            vec![Box::new(asking(run)), Box::new(()), Box::new(Stale)],
+            None,
+        );
+        let ran = go_served(
+            &["bundle", "fragment", "distill", "demo#fragments/golang"],
+            JSON,
+            BARE,
+            &Project,
+            Some(&asks),
+        );
+        assert_eq!(ran.exit, Err("library-tree-plan-stale:48".to_string()));
+        assert_eq!(asks.requests::<v1::DistillFragmentRequest>().len(), 2);
+        assert!(ran.document().to_string().contains("stale-distilled"));
+    }
+
     /// The command listens for stops before it asks the daemon to distill, so a stop arriving before the follow begins is heard rather than taken by its default.
     #[test]
     fn test_a_distill_hears_its_stops_before_it_asks_the_daemon() {
         let run = "projects/calm-otter/runs/r1";
-        let asks = Asks::answering(vec![Box::new(asking(run)), Box::new(())], None);
+        let asks = Asks::answering(
+            vec![Box::new(asking(run)), Box::new(()), Box::new(written(run))],
+            None,
+        );
         let ran = go_served(
             &["bundle", "fragment", "distill", "demo#fragments/golang"],
             JSON,
@@ -222,7 +277,7 @@ mod distill {
                 }
             })
             .collect();
-        assert_eq!(order, ["hear", "distill", "follow"]);
+        assert_eq!(order, ["hear", "distill", "follow", "distill"]);
     }
 
     /// A distill whose run fails fails the command with that failure as the document's error, keeping what was said before it as notes, and applies nothing.

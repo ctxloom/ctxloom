@@ -702,6 +702,33 @@ impl Board {
         self.runs.get(root)
     }
 
+    /// The distill runs of the item `reference` of `kind`, asked when its source's digest was
+    /// `digest` and its form's etag `etag`, that were answered and never written (the roots'
+    /// text, in order): what a repeat of the distill writes instead of asking its model again.
+    pub fn distills_unwritten(
+        &self,
+        reference: &str,
+        kind: &str,
+        digest: &str,
+        etag: &str,
+    ) -> Vec<String> {
+        self.runs
+            .iter()
+            .filter(|(_, fold)| {
+                let state = &fold.state;
+                state.answer.is_some()
+                    && !state.distill_written
+                    && state.distill.as_ref().is_some_and(|purpose| {
+                        purpose.reference == reference
+                            && purpose.kind == kind
+                            && purpose.digest == digest
+                            && purpose.etag == etag
+                    })
+            })
+            .map(|(root, _)| root.clone())
+            .collect()
+    }
+
     /// The run of `session`'s `incarnation`, if its stream holds one.
     pub fn run(&self, session: &str, incarnation: u32) -> Option<&RunFold> {
         self.runs.get(&run_text(session, incarnation))

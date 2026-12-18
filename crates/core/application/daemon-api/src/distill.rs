@@ -1,6 +1,6 @@
 //! `fragment|command distill` served (step 10b; owner ruling 2026-11-18,
-//! evening): the DAEMON owns the model call, as a run, and the distilled
-//! form's write FOLLOWS from the run's outcome.
+//! evening, and 2026-12-17: the CLIENT writes): the DAEMON owns the model
+//! call, as a run, and the client writes its answer.
 //!
 //! 1. The ask, served as a write's preview is (its trees observed, the use
 //!    case planned over the recording library, nothing written): what the
@@ -11,25 +11,26 @@
 //! 2. The run: a ONE_SHOT on no context (`run --no-context`, OD-38), hosted
 //!    as `CreateRun` hosts one, in the caller's directory and environment,
 //!    carrying the distill's purpose. The call answers with the run's name,
-//!    which the client follows with `WatchRun`.
-//! 3. The write, once the run has ended with its answer: made by the effect
-//!    that hosts the run (`hosted_oneshots`), through [`Api::write_distilled`].
-//!    INTERIM (owner ruling Q2: the runner client writes the file): the file is
-//!    still written host-side. The write is served as every library write is
-//!    (observed, planned, intended, one atomic Replace, recorded), under a
-//!    request id KEYED by the run (`distill:<run>`), so a redelivery is the same
-//!    write, a DUPLICATE; against the etag of step 1, so a form changed by hand
-//!    meanwhile is refused stale (`PlanStale`). Its plan reads the item again:
-//!    a source whose digest moved since the ask is refused
-//!    (`library-application-distill-source-moved`), as is an implausibly short
-//!    answer. What it came to is recorded on the run's stream
-//!    (`RecordDistillWritten`: the end its watchers are told and the notices
-//!    the write said), and `WatchRun` of the run waits past the run's own end
-//!    for it.
+//!    which the client follows with `WatchRun` to its end. A distill that
+//!    was answered and never written (its client gone before it wrote)
+//!    is picked up instead: the call answers with THAT run, and no model is
+//!    asked again.
+//! 3. The write, asked by the client once the run has ended answered: the
+//!    same call with the run named (`DistillFragmentRequest.run`), made in
+//!    the client's own environment as every library write is (observed,
+//!    planned, intended, one atomic Replace, recorded), under a request id
+//!    KEYED by the run (`distill:<run>`), so a redelivery is the same write,
+//!    a DUPLICATE; against the etag of step 1, so a form changed by hand
+//!    meanwhile is refused stale (`PlanStale`). Its plan reads the item
+//!    again: a source whose digest moved since the ask is refused
+//!    (`library-application-distill-source-moved`). What it came to is
+//!    recorded on the run's stream (`RecordDistillWritten`), after which the
+//!    run is no longer owed a write.
 //!
-//! Nothing is held in memory but the host's own thread: a daemon that dies
-//! between a run's end and its write leaves the run unwritten (the board no
-//! longer lists it), and a repeat of the same distill is a new run.
+//! Nothing is held in memory but the host's own thread, and the daemon
+//! writes nothing of its own accord: a distill whose client dies between the
+//! run's end and its write leaves the run answered and unwritten, which a
+//! repeat of the same distill writes.
 
 use crate::answered::Accepted as _;
 use std::sync::Arc;
@@ -161,6 +162,9 @@ pub(crate) struct Asked {
     pub(crate) kind: ItemKind,
     pub(crate) write: ItemWrite,
     pub(crate) force: bool,
+    /// The run whose recorded answer is to be written (its resource name);
+    /// empty for the ask.
+    pub(crate) run: String,
 }
 
 impl Asked {
@@ -174,6 +178,7 @@ impl Asked {
                 ..ItemWrite::default()
             },
             force: request.force,
+            run: request.run.clone(),
         }
     }
 
@@ -187,6 +192,7 @@ impl Asked {
                 ..ItemWrite::default()
             },
             force: request.force,
+            run: request.run.clone(),
         }
     }
 }
@@ -307,6 +313,10 @@ impl<E: Edge + 'static> Api<E> {
     /// The distill `asked`: answered at once when nothing is to be asked,
     /// else its model asked as a hosted run that reacts with the write.
     async fn distill(&self, asked: Asked) -> Result<Distilling, ApiError> {
+        // The write of an answer the daemon already took is made while it drains too.
+        if !asked.run.is_empty() {
+            return self.write_answer(asked).await;
+        }
         self.open()?;
         let one_shots = Arc::clone(self.one_shots()?);
         let (kind, force) = (asked.kind, asked.force);
@@ -353,6 +363,20 @@ impl<E: Edge + 'static> Api<E> {
                 })
             }
         };
+        // Answered and never written (its client gone before it wrote): that run's answer is
+        // what the repeat writes, and no model is asked again.
+        if let Some(root) = self.unwritten_distill(
+            &asked.write.name,
+            kind_word(kind),
+            &model.digest,
+            &previewed.etag,
+        ) {
+            return Ok(Distilling {
+                done: model.done,
+                run: format!("{}/runs/{root}", previewed.parent),
+                notices,
+            });
+        }
         let run_request = v1::CreateRunRequest {
             parent: previewed.parent.clone(),
             mode: v1::run::Mode::OneShot as i32,
@@ -422,49 +446,117 @@ impl<E: Edge + 'static> Api<E> {
 }
 
 impl<E: Edge + 'static> Api<E> {
-    /// The write a distill run's recorded answer is due (INTERIM, owner ruling
-    /// Q2: made host-side by the effect that hosts the run): the answer written as the item's distilled form,
-    /// under the request id keyed by the run, and what it came to recorded
-    /// on the run's stream (`RecordDistillWritten`: the end its watchers are
-    /// told, empty when it was written, and the notices the write said).
-    pub async fn write_distilled(&self, due: &run_control::DistillDue) -> Result<(), ApiError> {
-        let purpose = &due.purpose;
-        let kind = kind_of(&purpose.kind).ok_or_else(|| ApiError::Failed {
-            detail: format!("a distill of the kind {}", purpose.kind),
+    /// The run, as its root's text, of a distill of the item `reference` of `kind` asked when
+    /// its source's digest was `digest` and its form's etag `etag`, that was answered and never
+    /// written: none when there is not one.
+    pub(crate) fn unwritten_distill(
+        &self,
+        reference: &str,
+        kind: &str,
+        digest: &str,
+        etag: &str,
+    ) -> Option<String> {
+        self.parts
+            .board
+            .board()
+            .distills_unwritten(reference, kind, digest, etag)
+            .into_iter()
+            .next()
+    }
+
+    /// The answer the distill run `run` (its root's text) recorded, as its own stream says it:
+    /// what is written, to which item, against which etag. Refused when the run is not found,
+    /// and, coded, when it recorded none.
+    pub(crate) async fn answered_distill(
+        &self,
+        run: &str,
+    ) -> Result<runs::DistillAnswered, ApiError> {
+        let root = uuid::Uuid::parse_str(run).map_err(|_| crate::runs::not_found(run))?;
+        let cover = angzarr_embedded::v1::Cover {
+            aggregate: runs::RUN_DOMAIN.to_string(),
+            root: Some(angzarr_embedded::v1::Uuid::from_bytes(*root.as_bytes())),
+            edition: None,
+        };
+        let pages = self
+            .parts
+            .edge
+            .events(&cover, 0)
+            .await
+            .map_err(ApiError::failed)?;
+        if pages.is_empty() {
+            return Err(crate::runs::not_found(run));
+        }
+        for page in pages {
+            let Some(angzarr_embedded::v1::event_page::Body::Event(any)) = page.body else {
+                continue;
+            };
+            if let runs::RunEvent::DistillAnswered(answered) =
+                <runs::RunEvent as angzarr_embedded::Payload>::from_any(&any)
+                    .map_err(ApiError::failed)?
+            {
+                return Ok(answered);
+            }
+        }
+        Err(ApiError::diagnosed(
+            &library_application::AppError::DistillUnanswered {
+                run: run.to_string(),
+            },
+        ))
+    }
+
+    /// The write of the answer the run `asked.run` recorded, asked by the client that
+    /// followed it (owner 2026-12-17: the client writes): the answer written as the item's
+    /// distilled form, in the client's environment, under the request id keyed by the run and
+    /// against the etag of the ask, and what it came to recorded on the run's stream
+    /// (`RecordDistillWritten`). A write refused is recorded as refused, then told.
+    async fn write_answer(&self, asked: Asked) -> Result<Distilling, ApiError> {
+        let root = crate::runs::run_of(&asked.run).to_string();
+        let answered = self.answered_distill(&root).await?;
+        let kind = kind_of(&answered.kind).ok_or_else(|| ApiError::Failed {
+            detail: format!("a distill of the kind {}", answered.kind),
         })?;
         let write = ItemWrite {
-            name: purpose.reference.clone(),
-            caller: Some(v1::Caller {
-                cwd: purpose.cwd.clone(),
-                ..v1::Caller::default()
-            }),
-            request_id: keyed_request_id(&write_key(&due.run)),
+            name: answered.reference.clone(),
+            caller: asked.write.caller.clone(),
+            request_id: keyed_request_id(&write_key(&root)),
             validate_only: false,
-            etag: purpose.etag.clone(),
+            etag: answered.etag.clone(),
         };
         let reference = reference_of(&write.name);
-        let (digest, answer) = (purpose.digest.as_str(), due.answer.as_str());
+        let (digest, answer) = (answered.digest.as_str(), answered.answer.as_str());
         let wrote = self
             .write_planned(&write, verb(kind), |library, flags, _| {
                 library.item_distilled(flags, kind, &reference, (digest, answer))
             })
             .await;
-        self.record_outcome(&due.run, wrote.map(|wrote| wrote.notices))
-            .await
+        let outcome = wrote
+            .as_ref()
+            .map(|wrote| wrote.notices.clone())
+            .map_err(Clone::clone);
+        self.record_outcome(&root, &outcome).await?;
+        let wrote = wrote?;
+        let done = wrote.answer.ok_or_else(|| ApiError::Failed {
+            detail: "the distill's write was answered with nothing".to_string(),
+        })?;
+        Ok(Distilling {
+            done,
+            run: asked.run,
+            notices: wrote.notices,
+        })
     }
 
     /// What a distill's write came to, recorded on its run's stream
     /// (`RecordDistillWritten`): the notices it said, or the end its refusal
-    /// makes of the run, which the run's watchers are told.
+    /// made of it; once, keyed by the run.
     pub(crate) async fn record_outcome(
         &self,
         run: &str,
-        wrote: Result<Vec<v1::Notice>, ApiError>,
+        wrote: &Result<Vec<v1::Notice>, ApiError>,
     ) -> Result<(), ApiError> {
         let (end, notices) = match wrote {
-            Ok(notices) => (Vec::new(), notices),
+            Ok(notices) => (Vec::new(), notices.clone()),
             Err(error) => {
-                let end = run_control::client::end_of(&unwritten(&error));
+                let end = run_control::client::end_of(&unwritten(error));
                 (prost::Message::encode_to_vec(&end), Vec::new())
             }
         };

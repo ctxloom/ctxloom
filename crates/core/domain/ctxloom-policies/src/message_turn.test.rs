@@ -406,7 +406,7 @@ fn test_message_to_session_with_no_open_run_queues_nothing() {
 }
 
 /// A run that has ended refuses the turn; the refusal is answered as a
-/// `TurnRefused` on the session, naming the message, the run and the typed
+/// `HandRefused` on the session, naming the message, the run and the typed
 /// refusal. The message stays pending: nothing delivers it, and no turn lands
 /// on the ended run.
 #[test]
@@ -426,7 +426,9 @@ fn test_message_to_ended_run_is_recorded_refused_and_stays_pending() {
     let refused: Vec<_> = events
         .iter()
         .filter_map(|event| match event {
-            SessionEvent::TurnRefused(refused) => Some(refused),
+            SessionEvent::HandRefused(sessions::HandRefused {
+                refused: sessions::HandRefusedRefused::Turn(refused),
+            }) => Some(refused),
             _ => None,
         })
         .collect();

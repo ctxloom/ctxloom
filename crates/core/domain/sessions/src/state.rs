@@ -79,7 +79,7 @@ pub struct SessionState {
     pub runtime: String,
     /// The messages not yet handed to a run, in the order they became so
     /// (sent with no run to take them, given back by an ended run, refused by
-    /// the run they were queued on): `PendingHanded` hands and clears them.
+    /// the run they were queued on): `HandedOver` hands and clears them.
     pub unhanded: Vec<crate::UnhandedMessage>,
     /// The clears asked of the engine and not yet handed, in the order asked:
     /// a message sent while one is owed waits behind it, so it is in the new

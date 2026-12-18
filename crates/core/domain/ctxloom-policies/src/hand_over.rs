@@ -1,13 +1,14 @@
 //! The hand-over policies: what a session holds unhanded reaches its run as
 //! turns.
 //!
-//! `PendingHanded` names the run and the messages the session hands it, each
-//! with its delivery and sender, so this policy reads nothing: it queues one
-//! turn per message, in the order the session held them. Each command is keyed
-//! by the kernel from this policy, the `PendingHanded` it answers and the
-//! message's index, so a redelivery queues nothing more. A refusal (the run
-//! ended) is the session's `RecordTurnRefused`, which
-//! returns the message to the session's unhanded list for the next hand-over.
+//! `HandedOver` names the run, the clears the session hands it and the messages
+//! with their delivery and sender, so this policy reads nothing: it queues each
+//! clear, then one turn per message, in the order the session held them. Each
+//! command is keyed by the kernel from this policy, the `HandedOver` it answers
+//! and its index, so a redelivery queues nothing more. A refused turn (the run
+//! ended) is the session's `RecordTurnRefused`, which returns the message to the
+//! session's unhanded list for the next hand-over; a refused clear is its
+//! `RecordClearRefused`.
 //!
 //! The enqueue of the run is the other trigger: it tells the session, as a fact, to hand over
 //! what it holds. The session hands a run only after it has seen that run enqueued, and each
@@ -17,54 +18,76 @@ use angzarr_embedded::markup::{Outputs, Refused};
 use angzarr_embedded::v1::Uuid;
 use runs::{run_root, FeedGaveUp, QueueClear, QueueTurn, Requester, RunEnqueued, RunRoot};
 use sessions::{
-    parse_id, ClearsDue, PendingHanded, RecordClearRefused, RecordRunEnqueued, RecordTurnRefused,
-    SessionRef, SessionRoot, UnhandedMessage,
+    parse_id, HandedOver, RecordClearRefused, RecordRunEnqueued, RecordTurnRefused, SessionRef,
+    SessionRoot, UnhandedMessage,
 };
 
 use crate::domain::{
-    AggregateRoot, Bug, ClearsToQueuePolicy, ClearsToQueuePolicyCommand,
-    ClearsToQueuePolicyRefusal, ClearsToQueuePolicyRefusalSends, ClearsToQueuePolicySends,
-    GaveUpToSessionPolicy, GaveUpToSessionPolicySends, HandedToTurnsPolicy,
-    HandedToTurnsPolicyCommand, HandedToTurnsPolicyRefusal, HandedToTurnsPolicyRefusalSends,
-    HandedToTurnsPolicySends, PolicyContext, TurnEndToHandOverPolicy, TurnEndToHandOverPolicySends,
+    AggregateRoot, Bug, GaveUpToSessionPolicy, GaveUpToSessionPolicySends, HandedOverPolicy,
+    HandedOverPolicyCommand, HandedOverPolicyRefusal, HandedOverPolicyRefusalSends,
+    HandedOverPolicySends, PolicyContext, TurnEndToHandOverPolicy, TurnEndToHandOverPolicySends,
 };
 use crate::message_turn::{session_delivery, turn_delivery, turn_refused};
 
-/// `PendingHanded` on a session → one `QueueTurn` per message on its run.
+/// `HandedOver` on a session → one `QueueClear` per clear, then one `QueueTurn`
+/// per message, on its run, where the run feed orders each with the turns. Each
+/// is keyed by the kernel from this policy, the event and its index, and the
+/// run queues one clear id once, so a hand-over repeated at the next trigger
+/// queues nothing more. A run that cannot take a turn or a clear (not enqueued,
+/// ended) refuses it, and the session records the refusal: a turn's message
+/// and a clear stay owed for the next hand-over.
 #[derive(Clone, Debug, Default)]
-pub struct HandedToTurns;
+pub struct HandedOverToRun;
 
-impl HandedToTurnsPolicy for HandedToTurns {
-    fn pending_handed(
+impl HandedOverPolicy for HandedOverToRun {
+    fn handed_over(
         &self,
-        handed: &PendingHanded,
+        handed: &HandedOver,
         ctx: &PolicyContext,
-    ) -> Result<Outputs<HandedToTurnsPolicySends>, Bug> {
-        Ok(turns_for(handed, &ctx.source_root().to_string()))
+    ) -> Result<Outputs<HandedOverPolicySends>, Bug> {
+        Ok(queued_for(handed, &ctx.source_root().to_string()))
     }
 
     fn refused(
         &self,
-        command: HandedToTurnsPolicyCommand,
-        refusal: HandedToTurnsPolicyRefusal,
+        command: HandedOverPolicyCommand,
+        refusal: HandedOverPolicyRefusal,
         ctx: &Refused,
-    ) -> Result<Outputs<HandedToTurnsPolicyRefusalSends>, Bug> {
-        let HandedToTurnsPolicyCommand::QueueTurn(turn) = command;
-        let reason = match refusal {
-            HandedToTurnsPolicyRefusal::RunIsEnded(_) => "RunIsEnded",
-            HandedToTurnsPolicyRefusal::NoRun(_) => "NoRun",
-        };
-        Ok(turn_refused(&turn, reason, ctx))
+    ) -> Result<Outputs<HandedOverPolicyRefusalSends>, Bug> {
+        Ok(match command {
+            HandedOverPolicyCommand::QueueTurn(turn) => {
+                let reason = match refusal {
+                    HandedOverPolicyRefusal::RunIsEnded(_) => "RunIsEnded",
+                    HandedOverPolicyRefusal::NoRun(_) => "NoRun",
+                };
+                turn_refused(&turn, reason, ctx)
+            }
+            HandedOverPolicyCommand::QueueClear(clear) => Outputs::new().send_to(
+                SessionRoot::of(ctx.source_root()),
+                RecordClearRefused {
+                    clear_id: clear.clear_id,
+                },
+            ),
+        })
     }
 }
 
-/// The turns `handed` owes its run: none for a run that names none.
-fn turns_for(handed: &PendingHanded, session: &str) -> Outputs<HandedToTurnsPolicySends> {
-    if handed.run == 0 || handed.messages.is_empty() {
+/// What `handed` owes its run: nothing for a run it names none.
+fn queued_for(handed: &HandedOver, session: &str) -> Outputs<HandedOverPolicySends> {
+    if handed.run == 0 {
         return Outputs::new();
     }
     let root = run_root(session, handed.run);
-    (handed.messages.iter()).fold(Outputs::new(), |outputs, held| {
+    let outputs = (handed.clear_ids.iter()).fold(Outputs::new(), |outputs, id| {
+        outputs.send_to(
+            RunRoot::of(root.clone()),
+            QueueClear {
+                clear_id: id.clone(),
+                session: session.to_string(),
+            },
+        )
+    });
+    (handed.messages.iter()).fold(outputs, |outputs, held| {
         outputs.send_to(RunRoot::of(root.clone()), turn_of(held, session))
     })
 }
@@ -81,57 +104,6 @@ fn turn_of(held: &UnhandedMessage, session: &str) -> QueueTurn {
         }),
         session: session.to_string(),
     }
-}
-
-/// `ClearsDue` on a session → one `QueueClear` per clear on its run, where the
-/// run feed orders it with the turns. Each is keyed by the kernel from this
-/// policy, the event and the clear's index, and the run queues one clear id
-/// once, so a clear handed again at the next trigger queues nothing more. A run
-/// that cannot take it yet (not enqueued, ended) refuses, and the session
-/// records the clear refused; its next hand-over hands it again.
-#[derive(Clone, Debug, Default)]
-pub struct ClearsToQueue;
-
-impl ClearsToQueuePolicy for ClearsToQueue {
-    fn clears_due(
-        &self,
-        due: &ClearsDue,
-        ctx: &PolicyContext,
-    ) -> Result<Outputs<ClearsToQueuePolicySends>, Bug> {
-        Ok(clears_for(due, &ctx.source_root().to_string()))
-    }
-
-    fn refused(
-        &self,
-        command: ClearsToQueuePolicyCommand,
-        _refusal: ClearsToQueuePolicyRefusal,
-        ctx: &Refused,
-    ) -> Result<Outputs<ClearsToQueuePolicyRefusalSends>, Bug> {
-        let ClearsToQueuePolicyCommand::QueueClear(clear) = command;
-        Ok(Outputs::new().send_to(
-            SessionRoot::of(ctx.source_root()),
-            RecordClearRefused {
-                clear_id: clear.clear_id,
-            },
-        ))
-    }
-}
-
-/// The clears `due` owes its run: none for a run it names none.
-fn clears_for(due: &ClearsDue, session: &str) -> Outputs<ClearsToQueuePolicySends> {
-    if due.run == 0 || due.clear_ids.is_empty() {
-        return Outputs::new();
-    }
-    let root = run_root(session, due.run);
-    (due.clear_ids.iter()).fold(Outputs::new(), |outputs, id| {
-        outputs.send_to(
-            RunRoot::of(root.clone()),
-            QueueClear {
-                clear_id: id.clone(),
-                session: session.to_string(),
-            },
-        )
-    })
 }
 
 /// `FeedGaveUp` on a run → one `RecordTurnRefused` per message on its session, marked

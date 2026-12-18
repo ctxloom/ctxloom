@@ -26,21 +26,13 @@ pub struct SessionAggregate {
 }
 
 impl SessionAggregate {
-    /// The clears the open incarnation's run is handed now: what the session
-    /// owes, once it has seen that run enqueued ([`wake::clears_due`]).
-    fn clears_due_now(&self) -> Option<crate::ClearsDue> {
+    /// What the open incarnation's run is handed now: the clears owed and what
+    /// the session holds unhanded, once it has seen that run enqueued
+    /// ([`wake::handed_over`]); never to a run that does not exist yet.
+    fn handed_now(&self) -> Option<crate::HandedOver> {
         self.session
             .open_incarnation
-            .and_then(|run| wake::clears_due(&self.session, run))
-    }
-
-    /// What the open incarnation's run is handed now: what the session holds
-    /// unhanded, once it has seen that run enqueued ([`wake::handed`]); never to
-    /// a run that does not exist yet.
-    fn handed_now(&self) -> Option<crate::PendingHanded> {
-        self.session
-            .open_incarnation
-            .and_then(|run| wake::handed(&self.session, run))
+            .and_then(|run| wake::handed_over(&self.session, run))
     }
 
     /// The aggregate holding `session`, as its fold left it: what a read model that kept the
@@ -278,7 +270,7 @@ impl SessionAggregate {
         Ok(
             ClearChildEmits::from(requested).then(|me: &Self, _: &Context| {
                 Ok::<_, Failed<ClearChildRefuses>>(
-                    me.clears_due_now()
+                    me.handed_now()
                         .map_or_else(ClearChildEmits::none, Into::into),
                 )
             }),
@@ -529,7 +521,7 @@ impl SessionAggregate {
         &self,
         fact: RecordTurnRefused,
         ctx: &Context,
-    ) -> Result<Option<TurnRefused>, Bug> {
+    ) -> Result<Option<HandRefused>, Bug> {
         let _ = ctx;
         record(wake::turn_refused(&self.session, &fact))
     }
@@ -548,13 +540,9 @@ impl SessionAggregate {
         };
         let mut after = self.clone();
         crate::apply(&mut after.session, &seen.clone().into(), ctx.recorded_at());
-        let owed = match after.clears_due_now() {
-            // A clear owed goes first: nothing is handed past it (`wake::handed`).
-            Some(due) => RecordRunEnqueuedEmits::from(due),
-            None => after
-                .handed_now()
-                .map_or_else(RecordRunEnqueuedEmits::none, Into::into),
-        };
+        let owed = after
+            .handed_now()
+            .map_or_else(RecordRunEnqueuedEmits::none, Into::into);
         Ok(RecordRunEnqueuedEmits::from(seen).and(owed))
     }
     /// The run refused to queue a clear: recorded, the next hand-over hands it
@@ -563,11 +551,11 @@ impl SessionAggregate {
         &self,
         fact: RecordClearRefused,
         ctx: &Context,
-    ) -> Result<Option<ClearRefused>, Bug> {
+    ) -> Result<Option<HandRefused>, Bug> {
         self.minted("RecordClearRefused")?;
         let _ = ctx;
-        record(live(&self.session).ok().map(|_| ClearRefused {
-            clear_id: fact.clear_id,
+        record(live(&self.session).ok().map(|_| HandRefused {
+            refused: crate::HandRefusedRefused::ClearId(fact.clear_id),
         }))
     }
     /// RecordContentChanged: a library change told by content id, with the
@@ -905,7 +893,7 @@ impl crate::domain::Session for SessionAggregate {
             .map(|event| event.map_or_else(RecordTurnRefusedEmits::none, Into::into))
     }
 
-    fn apply_turn_refused(state: &mut Self, event: &TurnRefused, page: &PageContext<'_>) {
+    fn apply_hand_refused(state: &mut Self, event: &HandRefused, page: &PageContext<'_>) {
         fold(&mut state.session, event.clone().into(), page);
     }
 
@@ -930,15 +918,7 @@ impl crate::domain::Session for SessionAggregate {
             .map(|event| event.map_or_else(RecordClearRefusedEmits::none, Into::into))
     }
 
-    fn apply_clears_due(state: &mut Self, event: &ClearsDue, page: &PageContext<'_>) {
-        fold(&mut state.session, event.clone().into(), page);
-    }
-
-    fn apply_clear_refused(state: &mut Self, event: &ClearRefused, page: &PageContext<'_>) {
-        fold(&mut state.session, event.clone().into(), page);
-    }
-
-    fn apply_pending_handed(state: &mut Self, event: &PendingHanded, page: &PageContext<'_>) {
+    fn apply_handed_over(state: &mut Self, event: &HandedOver, page: &PageContext<'_>) {
         fold(&mut state.session, event.clone().into(), page);
     }
 

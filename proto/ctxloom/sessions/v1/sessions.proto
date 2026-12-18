@@ -338,7 +338,7 @@ message TitleFailed {
 message RecordIncarnationEnded {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.IncarnationEnded", "ctxloom.sessions.v1.IncarnationOwed", "ctxloom.sessions.v1.PendingHanded"]
+    emits: ["ctxloom.sessions.v1.IncarnationEnded", "ctxloom.sessions.v1.IncarnationOwed", "ctxloom.sessions.v1.HandedOver"]
   };
 
   uint32 incarnation = 1;
@@ -366,7 +366,7 @@ message RecordIncarnationEnded {
 message LapseOwedLease {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.IncarnationEnded", "ctxloom.sessions.v1.IncarnationOwed", "ctxloom.sessions.v1.PendingHanded"]
+    emits: ["ctxloom.sessions.v1.IncarnationEnded", "ctxloom.sessions.v1.IncarnationOwed", "ctxloom.sessions.v1.HandedOver"]
     refuses: "ctxloom.sessions.v1.OwedLeaseRunEnqueued"
   };
 
@@ -386,7 +386,7 @@ message LapseOwedLease {
 message ResumeSession {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.SessionReopened", "ctxloom.sessions.v1.IncarnationOwed", "ctxloom.sessions.v1.PendingHanded"]
+    emits: ["ctxloom.sessions.v1.SessionReopened", "ctxloom.sessions.v1.IncarnationOwed", "ctxloom.sessions.v1.HandedOver"]
     refuses: "ctxloom.sessions.v1.SessionUnknown"
     refuses: "ctxloom.sessions.v1.SessionIsDestroyed"
     refuses: "ctxloom.sessions.v1.SessionRunning"
@@ -424,7 +424,7 @@ message ResumeSession {
 message RehostSession {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.IncarnationOwed", "ctxloom.sessions.v1.PendingHanded"]
+    emits: ["ctxloom.sessions.v1.IncarnationOwed", "ctxloom.sessions.v1.HandedOver"]
     refuses: "ctxloom.sessions.v1.NoSession"
     refuses: "ctxloom.sessions.v1.SessionIsClosed"
     refuses: "ctxloom.sessions.v1.SessionRunning"

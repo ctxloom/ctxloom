@@ -8,8 +8,8 @@ use crate::{
     AgentLaunch, Child, ChildAdmitted, ChildReleased, ClearChild, ClearRequested, CloseIntended,
     CloseSession, CodedNotice, CodedNoticeArg, Delivery, EndChild, ForgetChild, IncarnationOwed,
     LaunchChild, MessageSent, MintChild, MintSession, RecordChildLaunchFailed,
-    RecordIncarnationEnded, RecordTurnRefused, ReleaseCause, SendMessage, SessionClosed,
-    SessionEvent, SessionRef, SetKept, TargetTrust, TurnRefused,
+    RecordIncarnationEnded, RecordTurnRefused, RefusedTurn, ReleaseCause, SendMessage,
+    SessionClosed, SessionEvent, SessionRef, SetKept, TargetTrust,
 };
 use crate::{Face, SenderTurn};
 use crate::{IdleEvidence, CAUSE_IDLE};
@@ -948,13 +948,15 @@ fn test_turn_refused_is_recorded_and_the_message_stays_pending() {
     let events = session.fact(refused("m1", RUN), "turn-refused:s:m1:1");
     assert_eq!(
         events,
-        vec![SessionEvent::TurnRefused(TurnRefused {
-            message_id: "m1".to_string(),
-            run: RUN.to_string(),
-            reason: "RunIsEnded".to_string(),
-            delivery: Delivery::Wake,
-            sender: None,
-            undeliverable: false,
+        vec![SessionEvent::HandRefused(crate::HandRefused {
+            refused: crate::HandRefusedRefused::Turn(RefusedTurn {
+                message_id: "m1".to_string(),
+                run: RUN.to_string(),
+                reason: "RunIsEnded".to_string(),
+                delivery: Delivery::Wake,
+                sender: None,
+                undeliverable: false,
+            }),
         })]
     );
     let state = session.state();
@@ -980,7 +982,9 @@ fn test_an_undeliverable_message_is_recorded_and_never_held_again() {
         "turn-refused:s:m1:1",
     );
     assert!(
-        matches!(&events[..], [SessionEvent::TurnRefused(r)] if r.message_id == "m1" && r.undeliverable),
+        matches!(&events[..], [SessionEvent::HandRefused(crate::HandRefused {
+            refused: crate::HandRefusedRefused::Turn(r),
+        })] if r.message_id == "m1" && r.undeliverable),
         "{events:?}"
     );
     assert!(
@@ -1033,9 +1037,10 @@ fn a_clear_is_requested_by_the_owner_and_refused_from_another_session() {
             SessionEvent::ClearRequested(ClearRequested {
                 clear_id: "c1".to_string()
             }),
-            SessionEvent::ClearsDue(crate::ClearsDue {
+            SessionEvent::HandedOver(crate::HandedOver {
                 run: 1,
                 engine: "claude-code".to_string(),
+                messages: Vec::new(),
                 clear_ids: vec!["c1".to_string()],
             }),
         ],
@@ -1522,7 +1527,7 @@ fn a_childs_task_is_held_from_its_launch_and_handed_once() {
 
     let handed = child.fact(enqueued(1), "run-enqueued:s:1");
     assert!(
-        matches!(&handed[..], [SessionEvent::RunEnqueuedSeen(_), SessionEvent::PendingHanded(h)]
+        matches!(&handed[..], [SessionEvent::RunEnqueuedSeen(_), SessionEvent::HandedOver(h)]
             if h.run == 1 && h.messages == vec![held.clone()]),
         "{handed:?}"
     );
@@ -1789,7 +1794,7 @@ fn test_a_message_sent_behind_an_owed_clear_is_handed_when_the_clear_is() {
         "clear-handed:s:1",
     );
     assert!(
-        matches!(&events[..], [SessionEvent::ClearHanded(_), SessionEvent::PendingHanded(h)]
+        matches!(&events[..], [SessionEvent::ClearHanded(_), SessionEvent::HandedOver(h)]
             if h.run == 1 && h.messages.len() == 1),
         "{events:?}"
     );
@@ -1809,7 +1814,7 @@ fn test_a_clear_owed_is_handed_on_the_runs_enqueue_until_it_is_handed() {
     );
     let seen = session.fact(enqueued(1), "run-enqueued:s:1");
     assert!(
-        matches!(&seen[..], [SessionEvent::RunEnqueuedSeen(_), SessionEvent::ClearsDue(due)]
+        matches!(&seen[..], [SessionEvent::RunEnqueuedSeen(_), SessionEvent::HandedOver(due)]
             if due.clear_ids == ["c1"]),
         "{seen:?}"
     );
@@ -1820,7 +1825,9 @@ fn test_a_clear_owed_is_handed_on_the_runs_enqueue_until_it_is_handed() {
         "clear-refused:s:c1:1",
     );
     assert!(
-        matches!(&refused[..], [SessionEvent::ClearRefused(_)]),
+        matches!(&refused[..], [SessionEvent::HandRefused(crate::HandRefused {
+            refused: crate::HandRefusedRefused::ClearId(id),
+        })] if id == "c1"),
         "{refused:?}"
     );
     assert_eq!(session.state().clears_owed, ["c1"], "still owed");
@@ -1850,7 +1857,7 @@ fn test_a_clear_owed_an_opencode_child_is_handed_to_its_run() {
     assert!(
         matches!(
             &events[..],
-            [SessionEvent::ClearRequested(_), SessionEvent::ClearsDue(_)]
+            [SessionEvent::ClearRequested(_), SessionEvent::HandedOver(_)]
         ),
         "{events:?}"
     );
@@ -1898,7 +1905,7 @@ fn a_message_sent_before_the_enqueue_is_handed_exactly_once_when_it_is_seen() {
 
     let seen = session.fact(enqueued(1), "run-enqueued:s:1");
     assert!(
-        matches!(&seen[..], [SessionEvent::RunEnqueuedSeen(_), SessionEvent::PendingHanded(h)]
+        matches!(&seen[..], [SessionEvent::RunEnqueuedSeen(_), SessionEvent::HandedOver(h)]
             if h.run == 1 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
         "{seen:?}"
     );
@@ -1947,7 +1954,7 @@ fn a_wake_that_owes_an_incarnation_hands_nothing_until_its_enqueue() {
     assert_eq!(session.state().unhanded.len(), 1);
     let seen = session.fact(enqueued(2), "run-enqueued:s:2");
     assert!(
-        matches!(&seen[..], [SessionEvent::RunEnqueuedSeen(_), SessionEvent::PendingHanded(h)]
+        matches!(&seen[..], [SessionEvent::RunEnqueuedSeen(_), SessionEvent::HandedOver(h)]
             if h.run == 2 && h.messages.len() == 1),
         "{seen:?}"
     );

@@ -164,9 +164,6 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         | SessionEvent::RunEnqueuedSeen(_) => {
             wake::apply(state, event);
         }
-        // Handed to the run, and refused by it: no state of the session; the
-        // clear stays owed until it is handed.
-        SessionEvent::ClearsDue(_) | SessionEvent::ClearRefused(_) => {}
         // A session's own launch: it is driven, with what its launch granted.
         SessionEvent::AgentLaunched(launched) => {
             wake::apply(state, event);
@@ -189,8 +186,8 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         SessionEvent::MessageSent(_)
         // A refused turn leaves its message pending, and owed a run again; a
         // hand-over to a run clears what it hands.
-        | SessionEvent::TurnRefused(_)
-        | SessionEvent::PendingHanded(_) => wake::apply(state, event),
+        | SessionEvent::HandRefused(_)
+        | SessionEvent::HandedOver(_) => wake::apply(state, event),
         SessionEvent::SessionClosed(_)
         | SessionEvent::CloseIntended(_)
         | SessionEvent::SessionReopened(_)

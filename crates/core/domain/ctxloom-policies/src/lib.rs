@@ -18,11 +18,8 @@ include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
 mod default_message_to_turn_policy {
     pub(crate) use crate::message_turn::MessageToTurn as DefaultMessageToTurnPolicy;
 }
-mod default_handed_to_turns_policy {
-    pub(crate) use crate::hand_over::HandedToTurns as DefaultHandedToTurnsPolicy;
-}
-mod default_clears_to_queue_policy {
-    pub(crate) use crate::hand_over::ClearsToQueue as DefaultClearsToQueuePolicy;
+mod default_handed_over_policy {
+    pub(crate) use crate::hand_over::HandedOverToRun as DefaultHandedOverPolicy;
 }
 mod default_gave_up_to_session_policy {
     pub(crate) use crate::hand_over::GaveUpToSession as DefaultGaveUpToSessionPolicy;
@@ -144,8 +141,7 @@ pub fn register(registry: &mut Registry) {
     register_each!(
         registry,
         register_message_to_turn_policy::<crate::default_message_to_turn_policy::DefaultMessageToTurnPolicy> => "message-to-turn policy",
-        register_handed_to_turns_policy::<crate::default_handed_to_turns_policy::DefaultHandedToTurnsPolicy> => "handed-to-turns policy",
-        register_clears_to_queue_policy::<crate::default_clears_to_queue_policy::DefaultClearsToQueuePolicy> => "clears-to-queue policy",
+        register_handed_over_policy::<crate::default_handed_over_policy::DefaultHandedOverPolicy> => "handed-over policy",
         register_gave_up_to_session_policy::<crate::default_gave_up_to_session_policy::DefaultGaveUpToSessionPolicy> => "gave-up policy",
         register_turn_end_to_hand_over_policy::<crate::default_turn_end_to_hand_over_policy::DefaultTurnEndToHandOverPolicy> => "turn-end hand-over policy",
         register_run_end_to_incarnation_end_policy::<crate::default_run_end_to_incarnation_end_policy::DefaultRunEndToIncarnationEndPolicy> => "run-end policy",

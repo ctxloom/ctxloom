@@ -22,24 +22,13 @@ message MessageToTurnPolicy {
   };
 }
 
-// What a session hands its run (PendingHanded) becomes one turn per message; a refused turn is the session's RecordTurnRefused.
-message HandedToTurnsPolicy {
+// What a session hands its run (HandedOver) is queued on it: each clear owed, then one turn per message; a refused turn is the session's RecordTurnRefused, a refused clear its RecordClearRefused.
+message HandedOverPolicy {
   option (io.angzarr.v1.component) = {
-    component_name: "policy-handed-to-turns"
+    component_name: "policy-handed-over"
     policy: {
       output_aggregate: "runs"
-      sends: ["ctxloom.runs.v1.QueueTurn", "ctxloom.sessions.v1.RecordTurnRefused"]
-    }
-  };
-}
-
-// The clears a session hands its run (ClearsDue) are queued on it; a refused clear is the session's RecordClearRefused.
-message ClearsToQueuePolicy {
-  option (io.angzarr.v1.component) = {
-    component_name: "policy-clears-to-queue"
-    policy: {
-      output_aggregate: "runs"
-      sends: ["ctxloom.runs.v1.QueueClear", "ctxloom.sessions.v1.RecordClearRefused"]
+      sends: ["ctxloom.runs.v1.QueueClear", "ctxloom.runs.v1.QueueTurn", "ctxloom.sessions.v1.RecordClearRefused", "ctxloom.sessions.v1.RecordTurnRefused"]
     }
   };
 }

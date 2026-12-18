@@ -237,7 +237,7 @@ fn a_wake_to_a_primary_with_no_run_open_waits_and_the_resume_hands_it() {
         "run-enqueued:s:2",
     );
     assert!(
-        matches!(&handed[..], [SessionEvent::RunEnqueuedSeen(_), SessionEvent::PendingHanded(h)]
+        matches!(&handed[..], [SessionEvent::RunEnqueuedSeen(_), SessionEvent::HandedOver(h)]
             if h.run == 2 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
         "{handed:?}"
     );
@@ -1011,7 +1011,7 @@ fn an_unbound_loss_mid_first_task_requeues_the_task_once() {
         "run-enqueued:s:2",
     );
     assert!(
-        matches!(&handed[..], [SessionEvent::RunEnqueuedSeen(_), SessionEvent::PendingHanded(h)]
+        matches!(&handed[..], [SessionEvent::RunEnqueuedSeen(_), SessionEvent::HandedOver(h)]
             if h.run == 2 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
         "the fresh run is handed the task on its enqueue: {handed:?}"
     );
@@ -1146,7 +1146,7 @@ fn test_a_message_sent_while_a_restart_is_owed_is_handed_to_the_restarts_run() {
         "run-enqueued:s:2",
     );
     assert!(
-        matches!(&handed[..], [SessionEvent::RunEnqueuedSeen(_), SessionEvent::PendingHanded(h)]
+        matches!(&handed[..], [SessionEvent::RunEnqueuedSeen(_), SessionEvent::HandedOver(h)]
             if h.run == 2 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
         "{handed:?}"
     );
@@ -1180,7 +1180,7 @@ fn test_a_lost_runs_unfinished_message_is_handed_to_the_rehosted_run() {
         "run-enqueued:s:2",
     );
     assert!(
-        matches!(&handed[..], [SessionEvent::RunEnqueuedSeen(_), SessionEvent::PendingHanded(h)]
+        matches!(&handed[..], [SessionEvent::RunEnqueuedSeen(_), SessionEvent::HandedOver(h)]
             if h.run == 2 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
         "{handed:?}"
     );

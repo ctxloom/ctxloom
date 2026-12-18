@@ -2,27 +2,32 @@
 //! messages sent and not yet handed to a run (`unhanded`), the clears owed,
 //! and what is handed over once an incarnation's run is enqueued.
 
-use crate::{live, RecordTurnRefused, SessionEvent, SessionState, TurnRefused};
+use crate::{
+    live, HandRefused, HandRefusedRefused, RecordTurnRefused, RefusedTurn, SessionEvent,
+    SessionState,
+};
 
 /// What a run's refusal of a message's turn records: the refusal, for a
 /// message the live session was sent and does not already hold unhanded;
 /// nothing for any other (never sent, or held for a run already), because the
 /// refusal then means nothing. A refusal puts the message back in `unhanded`, unless the run's
 /// feed gave it up: that message is undeliverable and is held for no run.
-pub(crate) fn turn_refused(held: &SessionState, fact: &RecordTurnRefused) -> Option<TurnRefused> {
+pub(crate) fn turn_refused(held: &SessionState, fact: &RecordTurnRefused) -> Option<HandRefused> {
     (live(held).is_ok()
         && held.sent_messages.contains(&fact.message_id)
         && held
             .unhanded
             .iter()
             .all(|m| m.message_id != fact.message_id))
-    .then(|| TurnRefused {
-        message_id: fact.message_id.clone(),
-        run: fact.run.clone(),
-        reason: fact.reason.clone(),
-        delivery: fact.delivery,
-        sender: fact.sender.clone(),
-        undeliverable: fact.undeliverable,
+    .then(|| HandRefused {
+        refused: HandRefusedRefused::Turn(RefusedTurn {
+            message_id: fact.message_id.clone(),
+            run: fact.run.clone(),
+            reason: fact.reason.clone(),
+            delivery: fact.delivery,
+            sender: fact.sender.clone(),
+            undeliverable: fact.undeliverable,
+        }),
     })
 }
 
@@ -40,16 +45,6 @@ pub(crate) fn unhand(
             sender: sender.cloned(),
         });
     }
-}
-
-/// The clears the session owes, handed to the run of incarnation `run` to
-/// queue; none when it owes none.
-pub(crate) fn clears_due(held: &SessionState, run: u32) -> Option<crate::ClearsDue> {
-    (enqueued(held, run) && !held.clears_owed.is_empty()).then(|| crate::ClearsDue {
-        run,
-        engine: held.engine.clone(),
-        clear_ids: held.clears_owed.clone(),
-    })
 }
 
 /// Whether the session has seen the run of incarnation `run` enqueued: the
@@ -72,20 +67,26 @@ pub(crate) fn run_enqueued_seen(
     })
 }
 
-/// What the session hands the run of incarnation `run` now: everything it
-/// holds unhanded, as `PendingHanded`; none when it holds nothing, when it has
-/// not seen that run enqueued (a run that does not exist takes nothing), or
-/// when a restart or a clear is owed (the run that will take the messages is
-/// the restart's, and a clear goes before anything handed).
-pub(crate) fn handed(held: &SessionState, run: u32) -> Option<crate::PendingHanded> {
-    (enqueued(held, run)
-        && !held.unhanded.is_empty()
-        && held.restart_owed.is_none()
-        && held.clears_owed.is_empty())
-    .then(|| crate::PendingHanded {
+/// What the session hands the run of incarnation `run` now, as `HandedOver`:
+/// the clears it owes and, unless a clear or a restart is owed, everything it
+/// holds unhanded. None when it owes nothing, or when it has not seen that run
+/// enqueued (a run that does not exist takes nothing). Messages are held back
+/// by a restart (the run that will take them is the restart's) and by a clear
+/// (it goes before anything handed).
+pub(crate) fn handed_over(held: &SessionState, run: u32) -> Option<crate::HandedOver> {
+    if !enqueued(held, run) {
+        return None;
+    }
+    let messages = if held.restart_owed.is_none() && held.clears_owed.is_empty() {
+        held.unhanded.clone()
+    } else {
+        Vec::new()
+    };
+    (!messages.is_empty() || !held.clears_owed.is_empty()).then(|| crate::HandedOver {
         run,
         engine: held.engine.clone(),
-        messages: held.unhanded.clone(),
+        messages,
+        clear_ids: held.clears_owed.clone(),
     })
 }
 
@@ -125,7 +126,9 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
                 state.sent_messages.push(launched.first_task.clone());
             }
         }
-        SessionEvent::TurnRefused(refused) if !refused.undeliverable => {
+        SessionEvent::HandRefused(HandRefused {
+            refused: HandRefusedRefused::Turn(refused),
+        }) if !refused.undeliverable => {
             unhand(
                 state,
                 &refused.message_id,
@@ -133,7 +136,7 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
                 refused.sender.as_ref(),
             );
         }
-        SessionEvent::PendingHanded(handed) => {
+        SessionEvent::HandedOver(handed) => {
             let ids: Vec<&str> = handed
                 .messages
                 .iter()

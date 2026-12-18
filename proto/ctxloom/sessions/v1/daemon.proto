@@ -87,7 +87,7 @@ message IdleEvidence {
 message SendMessage {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.MessageSent", "ctxloom.sessions.v1.IncarnationOwed", "ctxloom.sessions.v1.PendingHanded"]
+    emits: ["ctxloom.sessions.v1.MessageSent", "ctxloom.sessions.v1.IncarnationOwed", "ctxloom.sessions.v1.HandedOver"]
     refuses: "ctxloom.sessions.v1.NoSession"
     refuses: "ctxloom.sessions.v1.SessionIsClosed"
     refuses: "ctxloom.sessions.v1.NotOwner"
@@ -145,7 +145,7 @@ message SenderTurn {
 message ClearChild {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.ClearRequested", "ctxloom.sessions.v1.ClearsDue"]
+    emits: ["ctxloom.sessions.v1.ClearRequested", "ctxloom.sessions.v1.HandedOver"]
     refuses: "ctxloom.sessions.v1.NoSession"
     refuses: "ctxloom.sessions.v1.SessionIsClosed"
     refuses: "ctxloom.sessions.v1.NotOwner"
@@ -340,7 +340,7 @@ message CodedNoticeArg {
 message RecordTurnRefused {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.TurnRefused"]
+    emits: ["ctxloom.sessions.v1.HandRefused"]
   };
 
   string message_id = 1;
@@ -489,7 +489,7 @@ message ClearRequested {
 message RecordClearHanded {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.ClearHanded", "ctxloom.sessions.v1.PendingHanded"]
+    emits: ["ctxloom.sessions.v1.ClearHanded", "ctxloom.sessions.v1.HandedOver"]
   };
 
   // The `ClearRequested.clear_id` it hands.
@@ -664,16 +664,26 @@ message ChildReleased {
   string child_harp = 5;
 }
 
-// A run refused the turn a pending message was queued as. The message
-// stays pending; the fold records the refusal against it. When the run's feed gave
-// it up (`undeliverable`) it is the message's terminal outcome instead: held for no run.
-message TurnRefused {
+// A run refused what the session handed it: a turn made of a pending message,
+// or a clear. A refused turn's message stays pending and the fold records the
+// refusal against it; when the run's feed gave it up (`undeliverable`) it is
+// the message's terminal outcome instead: held for no run. A refused clear
+// stays owed, and the next hand-over hands it again.
+message HandRefused {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionLog"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
+  oneof refused {
+    RefusedTurn turn = 1;
+    // The clear the run refused to queue (not enqueued yet, or ended).
+    string clear_id = 2;
+  }
+}
+
+message RefusedTurn {
   string message_id = 1;
   string run = 2;
   string reason = 3;
@@ -694,43 +704,31 @@ message UnhandedMessage {
   optional ctxloom.type.v1.SessionRef sender = 3;
 }
 
-// The session hands the messages it holds unhanded to its run: decided where
-// a run becomes able to take them (the next incarnation owed, a turn's end),
-// so no reader needs to read the session. A policy turns each into a turn on
-// the run, as it does a message sent while the run was open. Clears what it
-// hands.
-message PendingHanded {
+// The session hands its run what it owes it: the clears owed (queued first, so
+// the run feed orders each with the turns) and the messages it holds unhanded.
+// Decided where a run becomes able to take them (the run's enqueue, a clear
+// asked or handed), so no reader needs to read the session. A policy queues
+// each clear once per clear id and turns each message into a turn on the run,
+// as it does a message sent while the run was open. Hands over the messages it
+// names: they are no longer held. A clear stays owed until it is handed to the
+// engine, so a clear a run cannot take yet is refused (`HandRefused`) and the
+// next trigger hands it again. Only a session whose engine a runner hosts is
+// handed clears this way. No message is handed while a clear is owed or a
+// restart is.
+message HandedOver {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.HandedToTurnsPolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.HandedOverPolicy"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionLog"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
-  // The incarnation (the run) the messages are handed to.
+  // The incarnation (the run) it is handed to.
   uint32 run = 1;
   // The session's engine, so the policy knows who hosts the run.
   string engine = 2;
   repeated UnhandedMessage messages = 3;
-}
-
-// The clears the session still owes its engine, handed to the run of
-// incarnation `run` to queue: a policy queues each on the run, once per clear
-// id, so the run feed orders it with the turns. Emitted with the request and
-// at every hand-over trigger while a clear is owed; a run that cannot take it
-// yet refuses (`ClearRefused`) and the next trigger hands it again. Only a
-// session whose engine a runner hosts is handed clears this way.
-message ClearsDue {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.ClearsToQueuePolicy"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionLog"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-
-  uint32 run = 1;
-  string engine = 2;
-  repeated string clear_ids = 3;
+  repeated string clear_ids = 4;
 }
 
 // The run refused to queue clear `clear_id` (not enqueued yet, or ended): the
@@ -738,18 +736,8 @@ message ClearsDue {
 message RecordClearRefused {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.ClearRefused"]
+    emits: ["ctxloom.sessions.v1.HandRefused"]
   };
-
-  string clear_id = 1;
-}
-
-message ClearRefused {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionLog"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
   string clear_id = 1;
 }
@@ -763,7 +751,7 @@ message ClearRefused {
 message RecordRunEnqueued {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.RunEnqueuedSeen", "ctxloom.sessions.v1.PendingHanded", "ctxloom.sessions.v1.ClearsDue"]
+    emits: ["ctxloom.sessions.v1.RunEnqueuedSeen", "ctxloom.sessions.v1.HandedOver"]
   };
 
   // The incarnation whose run was enqueued.

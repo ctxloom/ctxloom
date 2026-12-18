@@ -1404,3 +1404,74 @@ fn a_launch_failed_end_keeps_the_refusal_it_was_refused_with() {
     assert_eq!(end.cause, "launch-failed");
     assert_eq!(end.failure, Some(refusal));
 }
+
+/// The owed lease's alarm fired for `incarnation`: what the policy sends the session.
+fn lapse(incarnation: u32) -> crate::LapseOwedLease {
+    crate::LapseOwedLease { incarnation }
+}
+
+/// The owed lease lapses only if no runner claims it in time: a session that has
+/// seen its open incarnation's run enqueued refuses the alarm's lapse with a coded
+/// refusal, keeps the incarnation open, and the run's own end later ends it once.
+/// The alarm and the lease's cancel are on different streams and nothing orders
+/// them, so the session decides on its own state.
+#[test]
+fn a_lapse_after_the_run_was_enqueued_is_refused_and_the_runs_own_end_ends_it_once() {
+    let mut session = Session::minted();
+    session.fact(
+        crate::RecordRunEnqueued { incarnation: 1 },
+        "run-enqueued:s:1",
+    );
+    let (code, args) = session
+        .run(lapse(1))
+        .expect_err("a run that is enqueued is not lapsed by the owed lease");
+    assert_eq!(code, "sessions-owed-lease-run-enqueued");
+    assert_eq!(args["incarnation"], "1");
+    assert_eq!(session.state().open_incarnation, Some(1), "still open");
+
+    let ended_by_run = session.fact(ended(1, "runner-exit"), "end:s:1");
+    assert!(
+        matches!(&ended_by_run[..], [SessionEvent::IncarnationEnded(e)] if e.cause == "runner-exit"),
+        "{ended_by_run:?}"
+    );
+    assert_eq!(session.state().open_incarnation, None);
+    assert!(
+        session
+            .fact(ended(1, "runner-exit"), "end:s:1:again")
+            .is_empty(),
+        "ended once"
+    );
+}
+
+/// A lapse with no run enqueued ends the incarnation `orphaned`, as the
+/// run's `orphaned` end does: once.
+#[test]
+fn a_lapse_with_no_run_enqueued_orphans_the_incarnation_once() {
+    let mut session = Session::minted();
+    let lapsed = session.run(lapse(1)).expect("no run enqueued: it lapses");
+    let mut witness = Session::minted();
+    let witnessed = witness.fact(ended(1, "orphaned"), "end:s:1");
+    assert_eq!(lapsed, witnessed);
+    assert!(
+        matches!(&lapsed[0], SessionEvent::IncarnationEnded(e) if e.cause == "orphaned"),
+        "{lapsed:?}"
+    );
+    assert_eq!(session.state().open_incarnation, None);
+    assert_eq!(
+        session.run(lapse(1)).expect("an end already recorded"),
+        Vec::new(),
+        "orphaned once"
+    );
+}
+
+/// An enqueue of another incarnation does not stop the lapse of this one.
+#[test]
+fn a_lapse_is_not_refused_for_another_incarnations_enqueue() {
+    let mut session = Session::minted();
+    session.fact(
+        crate::RecordRunEnqueued { incarnation: 2 },
+        "run-enqueued:s:2",
+    );
+    let lapsed = session.run(lapse(1)).expect("incarnation 1 has no run");
+    assert!(matches!(&lapsed[0], SessionEvent::IncarnationEnded(_)));
+}

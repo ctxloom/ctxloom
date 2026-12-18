@@ -361,6 +361,25 @@ message RecordIncarnationEnded {
   optional CodedNotice failure = 5;
 }
 
+// The owed lease of an incarnation lapsed: its alarm fired
+// (`owed-lease:<session>:<incarnation>`) before any runner took the run's
+// lease. The alarm is armed on the session's stream and cancelled from the
+// run's, and nothing orders the two, so the session decides on its own state:
+// an incarnation whose run it has seen enqueued is the run's to end (its end
+// and its lease lapse), never the alarm's, and is refused `OwedLeaseRunEnqueued`.
+// Otherwise it ends the incarnation `orphaned`, as `RecordIncarnationEnded`
+// does; nothing for an incarnation that is not the open one.
+message LapseOwedLease {
+  option (io.angzarr.v1.command) = {
+    component: "ctxloom.sessions.v1.Session"
+    emits: ["ctxloom.sessions.v1.IncarnationEnded", "ctxloom.sessions.v1.IncarnationOwed", "ctxloom.sessions.v1.MessagesRequeued", "ctxloom.sessions.v1.PendingHanded"]
+    refuses: "ctxloom.sessions.v1.OwedLeaseRunEnqueued"
+  };
+
+  // The incarnation whose owed lease lapsed.
+  uint32 incarnation = 1;
+}
+
 // Resume the session (owner ruling 115, `run --session <harp>`): owe it its
 // next incarnation, a new run on the same session stream that resumes the
 // engine's own session (its bound native id) in the same session home. Sent
@@ -653,6 +672,15 @@ message RehostBudgetSpent {
   string harp = 1;
   uint32 limit = 2;
   uint32 recent = 3;
+}
+
+// A lapse of an owed lease for an incarnation whose run the session has seen
+// enqueued: the run ends it, never the alarm.
+message OwedLeaseRunEnqueued {
+  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  string harp = 1;
+  uint32 incarnation = 2;
 }
 
 // endregion refusals

@@ -77,6 +77,9 @@ pub enum SessionRejection {
         limit: u32,
         recent: u32,
     },
+    /// A lapse of an owed lease for an incarnation whose run the session has
+    /// seen enqueued: the run ends it, never the lease's alarm.
+    OwedLeaseRunEnqueued { harp: String, incarnation: u32 },
     /// A removal of a session whose lock does not prove its owner ended,
     /// without `--even-if-live` (O2); `reason` says why.
     SessionLive { harp: String, reason: String },
@@ -162,6 +165,7 @@ impl Diagnostic for SessionRejection {
             SessionRejection::EngineMismatch { .. } => code!("engine-mismatch"),
             SessionRejection::WorkspaceMismatch { .. } => code!("workspace-mismatch"),
             SessionRejection::RehostBudgetSpent { .. } => code!("rehost-budget-spent"),
+            SessionRejection::OwedLeaseRunEnqueued { .. } => code!("owed-lease-run-enqueued"),
             SessionRejection::SessionLive { .. } => code!("session-live"),
             SessionRejection::SessionKept { .. } => code!("session-kept"),
             SessionRejection::WithinRetention { .. } => code!("within-retention"),
@@ -183,6 +187,10 @@ impl Diagnostic for SessionRejection {
             | SessionRejection::NoRunToRestart { harp }
             | SessionRejection::NotWakeable { harp }
             | SessionRejection::NoNativeSession { harp } => vec![("harp", harp.as_str().into())],
+            SessionRejection::OwedLeaseRunEnqueued { harp, incarnation } => vec![
+                ("harp", harp.as_str().into()),
+                ("incarnation", u64::from(*incarnation).into()),
+            ],
             SessionRejection::SessionLive { harp, reason }
             | SessionRejection::HarpInvalid { harp, reason } => vec![
                 ("harp", harp.as_str().into()),
@@ -343,6 +351,10 @@ fn rejection_samples() -> Vec<Box<dyn Diagnostic>> {
             harp: harp(),
             limit: 60,
             recent: 60,
+        }),
+        Box::new(SessionRejection::OwedLeaseRunEnqueued {
+            harp: harp(),
+            incarnation: 1,
         }),
         Box::new(SessionRejection::SessionLive {
             harp: harp(),

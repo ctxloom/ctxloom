@@ -1,8 +1,10 @@
 //! The owed incarnation's lease: an incarnation owed arms
 //! `owed-lease:<session>:<incarnation>` at its recording plus
 //! [`OWED_LEASE_SECONDS`]; the run's lease taken for that incarnation
-//! cancels it, and an alarm that fires first ends the incarnation `orphaned`
-//! (no runner claimed it). The alarm is a commit on the scheduler's stream,
+//! cancels it, and an alarm that fires first asks the session to lapse the
+//! incarnation (`LapseOwedLease`): it ends `orphaned` (no runner claimed it)
+//! unless the session has seen its run enqueued, which only the run's own end
+//! ends. The alarm is a commit on the scheduler's stream,
 //! so a lapse survives the daemon that armed it. These are the ids and the
 //! instants; the policies that arm, cancel and deliver are the wiring
 //! crate's.

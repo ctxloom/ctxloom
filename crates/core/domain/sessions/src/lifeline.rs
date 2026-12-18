@@ -14,9 +14,9 @@ use crate::{Bug, RecordIncarnationEndedEmits};
 use angzarr_embedded::Timestamp;
 
 use crate::{
-    live, IncarnationEnded, IncarnationOwed, MessagesRequeued, RecordIncarnationEnded,
-    RehostSession, RequestRestart, RestartOwed, ResumeSession, SessionEvent, SessionRejection,
-    SessionReopened, SessionState,
+    live, IncarnationEnded, IncarnationOwed, LapseOwedLease, MessagesRequeued,
+    RecordIncarnationEnded, RehostSession, RequestRestart, RestartOwed, ResumeSession,
+    SessionEvent, SessionRejection, SessionReopened, SessionState,
 };
 
 /// The incarnation a mint owes: the first (owner ruling 2026-11-04, S5
@@ -220,8 +220,62 @@ pub(crate) fn ended(
     held: &SessionState,
     end: &RecordIncarnationEnded,
 ) -> Result<RecordIncarnationEndedEmits, Bug> {
-    if live(held).is_err() || held.open_incarnation != Some(end.incarnation) {
+    let Some(end) = ending(held, end) else {
         return Ok(RecordIncarnationEndedEmits::none());
+    };
+    let mut events = RecordIncarnationEndedEmits::from(end.ended);
+    if let Some(owed) = end.owed {
+        events = events.and(owed);
+    }
+    if let Some(requeued) = end.requeued {
+        events = events.and(requeued);
+    }
+    Ok(events)
+}
+
+/// What an owed lease's lapse records: the end of the incarnation, `orphaned`,
+/// as [`ended`] records it, unless the session has seen that incarnation's run
+/// enqueued. Such a run is the run's to end (its end and its lease lapse), and
+/// the lease's alarm, which the run's lease taken may not yet have cancelled
+/// (they are on different streams, and nothing orders them), is refused.
+/// Nothing for an incarnation that is not the open one, as an end of it.
+pub(crate) fn lapsed(
+    held: &SessionState,
+    lapse: &LapseOwedLease,
+) -> Result<Option<Ending>, SessionRejection> {
+    if live(held).is_ok()
+        && held.open_incarnation == Some(lapse.incarnation)
+        && crate::wake::enqueued(held, lapse.incarnation)
+    {
+        return Err(SessionRejection::OwedLeaseRunEnqueued {
+            harp: held.harp.clone(),
+            incarnation: lapse.incarnation,
+        });
+    }
+    Ok(ending(
+        held,
+        &RecordIncarnationEnded {
+            incarnation: lapse.incarnation,
+            cause: CAUSE_ORPHANED.to_string(),
+            unfinished: Vec::new(),
+            unfinished_messages: Vec::new(),
+            failure: None,
+        },
+    ))
+}
+
+/// The events an incarnation's end records, in order.
+pub(crate) struct Ending {
+    pub(crate) ended: IncarnationEnded,
+    pub(crate) owed: Option<IncarnationOwed>,
+    pub(crate) requeued: Option<MessagesRequeued>,
+}
+
+/// The end of the open incarnation as `end` tells it; none for an incarnation
+/// that is not the open one, or on a stream holding no session.
+fn ending(held: &SessionState, end: &RecordIncarnationEnded) -> Option<Ending> {
+    if live(held).is_err() || held.open_incarnation != Some(end.incarnation) {
+        return None;
     }
     let fresh = end.cause == CAUSE_ORPHANED
         && held.native_id.is_empty()
@@ -247,27 +301,26 @@ pub(crate) fn ended(
             .filter(|cause| !cause.is_empty()),
         failure: end.failure.clone(),
     };
-    let mut events = RecordIncarnationEndedEmits::from(ended);
     // What the ended run never handed its engine is owed a run again: the run
     // reports only messages never recorded fed, so the next incarnation (fresh,
     // or a re-host later) is handed each, on its run's enqueue, as a new
     // delivery, never a replay.
     let unfinished = pending_again(held, &end.unfinished_messages, &end.unfinished);
-    if starts_fresh {
-        events = events.and(IncarnationOwed {
-            incarnation: end.incarnation + 1,
-            reason: FRESH.to_string(),
-            runtime: held.runtime.clone(),
-        });
-    }
-    if !unfinished.is_empty() {
-        events = events.and(MessagesRequeued {
-            incarnation: end.incarnation,
-            message_ids: unfinished.iter().map(|m| m.message_id.clone()).collect(),
-            messages: unfinished.clone(),
-        });
-    }
-    Ok(events)
+    let owed = starts_fresh.then(|| IncarnationOwed {
+        incarnation: end.incarnation + 1,
+        reason: FRESH.to_string(),
+        runtime: held.runtime.clone(),
+    });
+    let requeued = (!unfinished.is_empty()).then(|| MessagesRequeued {
+        incarnation: end.incarnation,
+        message_ids: unfinished.iter().map(|m| m.message_id.clone()).collect(),
+        messages: unfinished.clone(),
+    });
+    Some(Ending {
+        ended,
+        owed,
+        requeued,
+    })
 }
 
 /// The messages of `unfinished` not already owed a run, in order and without

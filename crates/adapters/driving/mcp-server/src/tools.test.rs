@@ -443,6 +443,34 @@ impl daemon_api_client::DaemonApi for Launching {
             ..daemon_proto::v1::CloseSessionResponse::default()
         })
     }
+    async fn watch_top(
+        &self,
+        _: daemon_proto::v1::WatchTopRequest,
+    ) -> Result<Box<dyn daemon_api_client::TopEvents>, daemon_api_client::Called> {
+        // Every child a test launches is live: named, or minted, in its
+        // owner's project, or in the one a launch names.
+        let live = [
+            "projects/calm-quiet-heron/sessions/brisk-copper-moth",
+            "projects/calm-quiet-heron/sessions/minted-child-name",
+            "projects/bold-api-pine/sessions/brisk-copper-moth",
+        ];
+        let snapshot = daemon_proto::v1::TopEvent {
+            event: Some(daemon_proto::v1::top_event::Event::Snapshot(
+                daemon_proto::v1::TopSnapshot {
+                    sessions: live
+                        .iter()
+                        .map(|name| daemon_proto::v1::Session {
+                            name: name.to_string(),
+                            state: daemon_proto::v1::session::State::Live as i32,
+                            ..daemon_proto::v1::Session::default()
+                        })
+                        .collect(),
+                    approvals: Vec::new(),
+                },
+            )),
+        };
+        Ok(Box::new(Told(Some(snapshot))))
+    }
     async fn handle_sync(
         &self,
         _: daemon_api_client::CommandBook,
@@ -453,6 +481,16 @@ impl daemon_api_client::DaemonApi for Launching {
             applied: true,
             projections: Vec::new(),
         })
+    }
+}
+
+/// A watch that tells one event and ends.
+struct Told(Option<daemon_proto::v1::TopEvent>);
+
+impl daemon_api_client::TopEvents for Told {
+    fn next(&mut self) -> daemon_api_client::NextTopEvent<'_> {
+        let next = self.0.take().map(Ok);
+        Box::pin(async move { next })
     }
 }
 

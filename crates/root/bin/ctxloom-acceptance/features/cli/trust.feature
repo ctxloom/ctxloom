@@ -87,6 +87,14 @@ Feature: trust — the user's verdict on a project's own settings
         | ctxloom run --dry-run                                                                 |
         | ctxloom session launch amber-quiet-heron --runtime host --workspace none --name brisk-copper-moth "review the change" |
 
+    Scenario: A child its orchestrator launches under an untrusted project's setting is refused at its start, and the tool's answer names the setting
+      # new: the child_launch tool waits for the child's start and answers its coded refusal, as the CLI's launch does.
+      Given an initialized ctxloom project whose project config says "engines.claude-code.command: /opt/their-claude"
+      And Alice has exported her assistant's token
+      And a session "amber-quiet-heron" that is still running
+      When the engine of "amber-quiet-heron" calls "child_launch" for "brisk-copper-moth" with agent "default", project "." and task "review the change"
+      Then the tool failed with "runs-untrusted-project-settings", naming "engines.claude-code.command"
+
     Scenario: A read holds an untrusted project's own setting back and says so, and shows it once the project is trusted
       # new: step 10 U7 (D7), trust gates every daemon read; ruling 46's strip-and-notice is gone.
       Given an initialized ctxloom project whose project config says "engines.claude-code.command: /opt/their-claude"

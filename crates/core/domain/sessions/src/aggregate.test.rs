@@ -47,6 +47,7 @@ pub(crate) fn said(diagnostic: &dyn Diagnostic) -> Said {
                 Arg::Uint(n) => n.to_string(),
                 Arg::Str(s) => s,
                 Arg::Nested(cause) => cause.code().to_string(),
+                Arg::List(errors) => format!("[{}]", errors.len()),
             };
             (name.to_string(), text)
         })

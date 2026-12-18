@@ -145,6 +145,10 @@ pub(crate) struct Scripted {
     /// What each start was handed to start it with, as the launcher names
     /// the program `who`.
     launchers: Mutex<Vec<String>>,
+    /// Whether it accepts the session id it is told to start under, as claude
+    /// does: its report is then held to that id. By default it names its own
+    /// session, as opencode does, and says whatever its script says.
+    pub(crate) chooses: std::sync::atomic::AtomicBool,
 }
 
 impl Engine for Scripted {
@@ -221,6 +225,9 @@ impl Engine for Scripted {
 }
 
 impl ChildEngine for Scripted {
+    fn names_own_session(&self) -> bool {
+        !self.chooses.load(std::sync::atomic::Ordering::SeqCst)
+    }
     fn deliveries(&self) -> &'static [agent_feed_port::MessageDelivery] {
         &[
             agent_feed_port::MessageDelivery::Wake,
@@ -636,6 +643,8 @@ pub(crate) struct World {
     said: Arc<Mutex<Vec<String>>>,
     /// What each child launched through [`World::mint`] is launched with.
     inputs: Inputs,
+    /// The engine session ids its engine holds a transcript of already.
+    held: Arc<Mutex<std::collections::BTreeSet<String>>>,
 }
 
 /// A clock a test moves by hand: never the time of day.
@@ -682,12 +691,15 @@ impl World {
         let clock = Moving::default();
         let said = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&said);
+        let held: Arc<Mutex<std::collections::BTreeSet<String>>> = Arc::default();
+        let holding = Arc::clone(&held);
         let daemon = Daemon::new(Ports {
             edge: Arc::clone(&edge),
             engines: vec![HostedEngine {
                 engine: engine.clone(),
                 child: engine.clone(),
                 transcripts: Arc::new(|_| Some("/t".to_string())),
+                holds: Arc::new(move |_, id| holding.lock().unwrap().contains(id)),
                 for_launch: None,
             }],
             plans,
@@ -722,6 +734,7 @@ impl World {
             clock,
             said,
             inputs,
+            held,
         }
     }
 
@@ -978,6 +991,7 @@ async fn started_on(os: &str, path: &str, user_home: Option<&str>) -> run_ports:
             engine: world.engine.clone(),
             child: world.engine.clone(),
             transcripts: Arc::new(|_| None),
+            holds: Arc::new(|_, _| false),
             for_launch: None,
         }],
         plans: Box::new(Plans),
@@ -1073,6 +1087,7 @@ async fn a_hosted_childs_launch_has_its_program_found_and_its_entries_applied() 
             engine: world.engine.clone(),
             child: world.engine.clone(),
             transcripts: Arc::new(|_| None),
+            holds: Arc::new(|_, _| false),
             for_launch: None,
         }],
         plans: Box::new(Plans),
@@ -1171,6 +1186,7 @@ async fn a_hosted_child_that_cannot_be_prepared_ends_its_run_with_the_causes_cod
             engine: world.engine.clone(),
             child: world.engine.clone(),
             transcripts: Arc::new(|_| None),
+            holds: Arc::new(|_, _| false),
             for_launch: None,
         }],
         plans: Box::new(Plans),
@@ -1494,6 +1510,7 @@ async fn each_launch_is_composed_from_its_launchers_places() {
             engine: world.engine.clone(),
             child: world.engine.clone(),
             transcripts: Arc::new(|_| None),
+            holds: Arc::new(|_, _| false),
             for_launch: Some(for_launch),
         }],
         plans: Box::new(Plans),
@@ -1564,6 +1581,7 @@ async fn launched_running(
             engine: world.engine.clone(),
             child: world.engine.clone(),
             transcripts: Arc::new(|_| None),
+            holds: Arc::new(|_, _| false),
             for_launch: Some(for_launch),
         }],
         plans: Box::new(Plans),
@@ -2190,6 +2208,7 @@ async fn in_a_worktree(removal: isolation_ports::Removal) -> (World, Arc<Checkou
             engine: world.engine.clone(),
             child: world.engine.clone(),
             transcripts: Arc::new(|_| None),
+            holds: Arc::new(|_, _| false),
             for_launch: None,
         }],
         plans: Box::new(WorktreePlans),
@@ -2381,6 +2400,7 @@ fn restarted_on(world: &World, plans: Box<dyn ChildPlans>) -> Daemon<TestEdge> {
             engine: world.engine.clone(),
             child: world.engine.clone(),
             transcripts: Arc::new(|_| None),
+            holds: Arc::new(|_, _| false),
             for_launch: None,
         }],
         plans,
@@ -2457,6 +2477,123 @@ async fn a_killed_daemons_child_is_rehosted_resuming_its_own_conversation() {
         "its own conversation"
     );
     assert_eq!(world.daemon.hosting(), 1);
+}
+
+/// A world whose engine accepts the session id it is told to start under, its child hosted.
+async fn hosting_a_choosing_engine() -> World {
+    let mut world = World::new(Box::new(Plans));
+    world
+        .engine
+        .chooses
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    world.name_project().await;
+    world.mint(OWNER, "boss", None).await;
+    world.mint(CHILD, "kid", Some(OWNER)).await;
+    world.tick().await;
+    assert_eq!(world.daemon.hosting(), 1, "hosted");
+    world
+}
+
+/// A child's first start SETS the engine session id the plan chose (derived from its session and
+/// epoch), resuming nothing; its re-host, once the engine named that id, resumes it and sets none.
+#[tokio::test]
+async fn a_childs_first_start_sets_the_engine_session_id_and_its_rehost_resumes_it() {
+    let chosen = session_policies::engine_session_id(CHILD, 0);
+    let mut world = hosting_a_choosing_engine().await;
+    world.say(ChildObservation::Started {
+        native_id: chosen.clone(),
+    });
+    world.tick().await;
+    world.daemon = restarted(&world);
+    world
+        .daemon
+        .start_up(&world.edge.store, world.edge.catalog())
+        .await
+        .unwrap();
+    for _ in 0..3 {
+        world.tick().await;
+    }
+    let started = world.engine.started.lock().unwrap().clone();
+    assert_eq!(started.len(), 2, "started again");
+    assert_eq!(started[0].session_id.as_deref(), Some(chosen.as_str()));
+    assert_eq!(started[0].resume, None);
+    assert_eq!(started[1].resume.as_deref(), Some(chosen.as_str()));
+    assert_eq!(started[1].session_id, None, "a resume sets no id");
+}
+
+/// An engine that names its own sessions is told none to start under.
+#[tokio::test]
+async fn an_engine_that_names_its_own_session_is_told_no_id_to_set() {
+    let world = World::hosting().await;
+    let started = world.engine.started.lock().unwrap().clone();
+    assert_eq!(started[0].session_id, None);
+}
+
+/// A first start whose engine already holds the transcript of the id it would set (a start sent
+/// again after the engine began it) resumes that id and sets none: claude refuses a
+/// `--session-id` it holds.
+#[tokio::test]
+async fn a_start_whose_engine_holds_the_chosen_id_resumes_it_and_sets_none() {
+    let mut world = World::new(Box::new(Plans));
+    world
+        .engine
+        .chooses
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let chosen = session_policies::engine_session_id(CHILD, 0);
+    world.held.lock().unwrap().insert(chosen.clone());
+    world.name_project().await;
+    world.mint(OWNER, "boss", None).await;
+    world.mint(CHILD, "kid", Some(OWNER)).await;
+    world.tick().await;
+    let started = world.engine.started.lock().unwrap().clone();
+    assert_eq!(started.len(), 1, "started once");
+    assert_eq!(started[0].resume.as_deref(), Some(chosen.as_str()));
+    assert_eq!(started[0].session_id, None, "never both");
+}
+
+/// A hosted child whose engine reports the session it was set (the id the plan chose) is bound
+/// to it; one whose engine names another is never bound: its run ends as a failed launch,
+/// coded.
+#[tokio::test]
+async fn an_engine_report_is_bound_only_when_it_names_the_id_that_was_set() {
+    let chosen = session_policies::engine_session_id(CHILD, 0);
+    let mut named = hosting_a_choosing_engine().await;
+    named.say(ChildObservation::Started {
+        native_id: chosen.clone(),
+    });
+    named.tick().await;
+    let bound: Vec<String> = named
+        .session_events(CHILD)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::EngineSessionBound(bound) => Some(bound.native_id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(bound, [chosen]);
+
+    let mut wrong = hosting_a_choosing_engine().await;
+    wrong.say(ChildObservation::Started {
+        native_id: "another-session".to_string(),
+    });
+    wrong.tick().await;
+    let bound = wrong
+        .session_events(CHILD)
+        .await
+        .into_iter()
+        .any(|event| matches!(event, SessionEvent::EngineSessionBound(_)));
+    assert!(!bound, "a mismatch is never bound");
+    let failed = wrong
+        .run_events()
+        .await
+        .into_iter()
+        .find_map(|event| match event {
+            RunEvent::RunEnded(ended) if ended.cause == runs::EndCause::LaunchFailed => Some(ended),
+            _ => None,
+        });
+    let failed = failed.expect("the run ended as a failed launch");
+    assert_eq!(failed.code, "run-ports-child-session-mismatch");
 }
 
 /// A clear asked of `CHILD`, as its owner's `child_clear` asks it.
@@ -2930,6 +3067,7 @@ async fn a_start_planned_before_another_opener_enqueued_the_run_stands_down() {
         engine: engine(),
         project_dir: "/work",
         resume: None,
+        session_id: None,
     };
     let taken = world.daemon.start("calm-otter", at, &child).await;
     assert_eq!(taken, Taken::Done, "stood down");
@@ -2975,6 +3113,7 @@ async fn a_start_planned_for_an_incarnation_that_ended_since_enqueues_no_run() {
         engine: engine(),
         project_dir: "/work",
         resume: None,
+        session_id: None,
     };
     let taken = world.daemon.start("calm-otter", at, &child).await;
     assert_eq!(taken, Taken::Done, "stood down");
@@ -4628,6 +4767,7 @@ async fn hosting_in(runtime: &str, contained: Option<Arc<dyn run_ports::RunnerLa
             engine: world.engine.clone(),
             child: world.engine.clone(),
             transcripts: Arc::new(|_| None),
+            holds: Arc::new(|_, _| false),
             for_launch: None,
         }],
         plans: Box::new(Plans),

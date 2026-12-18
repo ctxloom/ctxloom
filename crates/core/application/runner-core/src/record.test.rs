@@ -362,3 +362,49 @@ fn an_engine_that_could_not_start_is_the_runs_failed_launch() {
     assert!(failed.detail.contains("claude"), "{}", failed.detail);
     assert_eq!(failed.diagnosis.code, "run-ports-child-not-started");
 }
+
+/// An engine's report that names the id that was set is the bind, and the engine's own naming
+/// (none was set) is the bind too.
+#[test]
+fn a_report_naming_the_id_that_was_set_is_bound() {
+    let bound = Fact::EngineSessionBound {
+        native_id: "X".to_string(),
+    };
+    assert_eq!(crate::verified(Some("X"), bound.clone()), bound);
+    assert_eq!(crate::verified(None, bound.clone()), bound);
+}
+
+/// A report naming another id than the one set is never bound: it is the run's failed launch,
+/// coded, and the fact written is that failure alone.
+#[test]
+fn a_report_naming_another_id_is_a_failed_launch_and_never_a_bind() {
+    let named = Fact::EngineSessionBound {
+        native_id: "Y".to_string(),
+    };
+    let fact = crate::verified(Some("X"), named);
+    assert_eq!(
+        fact,
+        Fact::LaunchFailed {
+            error: run_ports::ChildError::SessionMismatch {
+                expected: "X".to_string(),
+                named: "Y".to_string(),
+            }
+        }
+    );
+    let writes = written(&fact, None);
+    let [Written::Runner(RunnerFact::LaunchFailed(failed))] = writes.as_slice() else {
+        panic!("one launch failure, no bind: {writes:?}");
+    };
+    assert!(failed.deterministic, "the same start names the same id");
+    assert_eq!(failed.diagnosis.code, "run-ports-child-session-mismatch");
+}
+
+/// A clear's rotation is the engine's own new conversation, not a start: it is not held to the
+/// id set at the start.
+#[test]
+fn a_clears_new_conversation_is_not_held_to_the_start_id() {
+    let cleared = Fact::ConversationCleared {
+        native_id: Some("Z".to_string()),
+    };
+    assert_eq!(crate::verified(Some("X"), cleared.clone()), cleared);
+}

@@ -132,6 +132,7 @@ impl RunnerHosts for Hosts {
             edge: Arc::clone(&self.0.edge),
             who: launch.who.clone(),
             transcripts: launch.transcripts,
+            expected: None,
         };
         Listening.listen(
             launch.run.to_string(),

@@ -1308,3 +1308,57 @@ fn a_clear_before_the_engine_runs_is_not_applicable() {
     assert!(rig.link.facts().is_empty());
     assert!(rig.engine.did().is_empty());
 }
+
+// 9. the engine's session identity is verified
+
+/// A context whose engine was told to start session `X`.
+fn expecting(id: &str) -> crate::LaunchContext {
+    crate::LaunchContext {
+        expected_session: Some(id.to_string()),
+        ..driven()
+    }
+}
+
+/// The engine's report naming the id that was set is bound, and the engine goes on.
+#[test]
+fn an_engine_naming_the_id_that_was_set_is_bound() {
+    let mut rig = Rig::new(expecting("X"));
+    rig.runner.start();
+    rig.link.forget();
+
+    rig.runner.observe(started("X"));
+
+    assert_eq!(
+        rig.link.facts(),
+        vec![Fact::EngineSessionBound {
+            native_id: "X".to_string()
+        }]
+    );
+    assert!(!rig.runner.ended());
+}
+
+/// The engine's report naming another id fails the run loudly: the engine is killed, the fact is
+/// the coded failed launch, no bind is sent, and a restart would not resume the wrong id.
+#[test]
+fn an_engine_naming_another_id_fails_the_run_and_is_never_bound() {
+    let mut rig = Rig::new(expecting("X"));
+    rig.runner.start();
+    rig.link.forget();
+
+    rig.runner.observe(started("Y"));
+
+    assert_eq!(
+        rig.link.facts(),
+        vec![Fact::LaunchFailed {
+            error: ChildError::SessionMismatch {
+                expected: "X".to_string(),
+                named: "Y".to_string()
+            }
+        }]
+    );
+    assert!(rig.engine.did().contains(&Did::Kill));
+    assert!(rig.runner.ended());
+    // The killed engine's exit is the end already recorded: it says nothing more.
+    rig.runner.observe(exited(quit()));
+    assert_eq!(rig.link.facts().len(), 1, "{:?}", rig.link.facts());
+}

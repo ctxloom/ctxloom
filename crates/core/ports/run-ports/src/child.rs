@@ -182,6 +182,15 @@ pub trait ChildEngine: Send + Sync {
     /// The protocol the child speaks on its stdin and stdout.
     fn stdio(&self) -> Stdio;
 
+    /// Whether the engine names its own sessions: a child it starts is
+    /// bound to the id the engine answers first (`session/new`), and a
+    /// `session_id` set in its spec is ignored. An engine that accepts a
+    /// chosen id (claude's `--session-id`) says false, and the id its report
+    /// names must be the one set or resumed.
+    fn names_own_session(&self) -> bool {
+        false
+    }
+
     /// The deliveries the engine honours EXACTLY: each kind listed is mapped
     /// to the engine's native action that keeps its neutral meaning, and one
     /// left out is delivered as the nearest less urgent kind listed
@@ -248,6 +257,9 @@ pub enum ChildError {
     /// The child could not be fed or ended: closed, unwritable, or asked for
     /// a delivery it cannot honour (its codes are `agent-feed-port`'s).
     Feed(FeedError),
+    /// The engine's own report named another session than the one ctxloom
+    /// set (`--session-id`) or resumed (`--resume`): it is never rebound.
+    SessionMismatch { expected: String, named: String },
 }
 
 impl ChildError {
@@ -287,6 +299,7 @@ impl Diagnostic for ChildError {
             ChildError::Engine(error) => error.code(),
             ChildError::NotStarted { .. } => code!("child-not-started"),
             ChildError::Feed(error) => error.code(),
+            ChildError::SessionMismatch { .. } => code!("child-session-mismatch"),
         }
     }
 
@@ -302,6 +315,10 @@ impl Diagnostic for ChildError {
                 ("ext_err_txt", ext_err_txt.as_str().into()),
             ],
             ChildError::Feed(error) => error.args(),
+            ChildError::SessionMismatch { expected, named } => vec![
+                ("expected", expected.as_str().into()),
+                ("named", named.as_str().into()),
+            ],
         }
     }
 }
@@ -309,11 +326,17 @@ impl Diagnostic for ChildError {
 /// One value of every error of this module, for the catalog test.
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
-    vec![Box::new(ChildError::NotStarted {
-        program: "claude".to_string(),
-        deterministic: true,
-        ext_err_txt: "No such file or directory (os error 2)".to_string(),
-    })]
+    vec![
+        Box::new(ChildError::NotStarted {
+            program: "claude".to_string(),
+            deterministic: true,
+            ext_err_txt: "No such file or directory (os error 2)".to_string(),
+        }),
+        Box::new(ChildError::SessionMismatch {
+            expected: "0b1c5a52-6a39-5a0e-8d52-0e5f6f3a2d11".to_string(),
+            named: "7d0e2b6c-1f3a-4c55-9a47-5b2d8c0e9f10".to_string(),
+        }),
+    ]
 }
 
 #[cfg(test)]

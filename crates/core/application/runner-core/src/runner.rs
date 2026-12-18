@@ -266,8 +266,25 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
     pub fn observe(&mut self, observation: ChildObservation) {
         match observation {
             ChildObservation::Started { native_id } => {
-                self.native_id = Some(native_id.clone());
-                self.emit(Fact::EngineSessionBound { native_id });
+                let fact = crate::verified(
+                    self.context.expected_session.as_deref(),
+                    Fact::EngineSessionBound { native_id },
+                );
+                match fact {
+                    Fact::EngineSessionBound { native_id } => {
+                        self.native_id = Some(native_id.clone());
+                        self.emit(Fact::EngineSessionBound { native_id });
+                    }
+                    // The engine named another session than the one set: the
+                    // run fails loudly and the engine is killed; its exit is
+                    // the end already told.
+                    failed => {
+                        self.intended = true;
+                        self.engine.kill();
+                        self.emit(failed);
+                        self.phase = Phase::Ended;
+                    }
+                }
             }
             ChildObservation::Cleared { native_id } => {
                 if let Some(id) = &native_id {
@@ -290,6 +307,7 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
                 self.turn_ended(message_ids, outcome);
             }
             ChildObservation::InterruptAnswered { .. } => {}
+            ChildObservation::Exited { .. } if self.phase == Phase::Ended => {}
             ChildObservation::Exited { exit, .. } => self.exited(exit),
         }
     }

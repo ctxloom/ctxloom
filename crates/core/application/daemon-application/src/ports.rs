@@ -10,6 +10,11 @@ use run_ports::{ChildEngine, ChildObservation, ChildSpec, Engine, GitUser, Sessi
 /// Where an engine keeps a child's transcripts, from the child's spec.
 pub type Transcripts = Arc<dyn Fn(&ChildSpec) -> Option<String> + Send + Sync>;
 
+/// Whether the engine holds the transcript of the session `id` for the child
+/// `spec` already: a start that would set that id resumes it instead (claude
+/// refuses a `--session-id` it holds).
+pub type Holds = Arc<dyn Fn(&ChildSpec, &str) -> bool + Send + Sync>;
+
 /// The engine a launch sets its session home up and starts its child with,
 /// composed for that launch from what the launcher said of its user's
 /// settings (T21: her settings are read at every launch, where HER launcher
@@ -31,6 +36,8 @@ pub struct HostedEngine {
     /// Where the engine keeps a child's transcripts, if it says (a bind
     /// names the transcript of the native id there).
     pub transcripts: Transcripts,
+    /// Whether the engine holds a session's transcript already.
+    pub holds: Holds,
     /// The engine each launch is composed with, from its launcher's places
     /// ([`ChildInputs::launcher`]); none: `engine` and `child` as they are.
     pub for_launch: Option<ForLaunch>,

@@ -83,6 +83,7 @@ fn child_engine(name: &str, program: &str) -> Result<Arc<dyn ChildEngine>, Unhos
 /// older daemon that sent none.
 fn context_of(
     wire: &daemon_proto::runner::LaunchContext,
+    engine: &dyn ChildEngine,
 ) -> Result<runner_core::LaunchContext, Unhosted> {
     let unlaunchable = |why: String| Unhosted::Unlaunchable(why);
     let lifted: daemon_proto::v1::Launch = wire
@@ -108,7 +109,27 @@ fn context_of(
         },
         outage: outage_of(wire.outage.as_ref()),
         resume_note: wire.resume_note_path.clone(),
+        // The id the engine was told to start or resume: its report must
+        // name it, or the run fails (an engine that names its own is held to
+        // none).
+        expected_session: wire
+            .child
+            .as_ref()
+            .and_then(|child| expected_session(engine, child)),
     })
+}
+
+/// The session `engine`'s report must name for the child `spec` (wire): the
+/// id it resumes, else the id set at its start; none for an engine that
+/// names its own sessions.
+fn expected_session(
+    engine: &dyn ChildEngine,
+    spec: &daemon_proto::runner::ChildSpec,
+) -> Option<String> {
+    if engine.names_own_session() {
+        return None;
+    }
+    spec.resume.clone().or_else(|| spec.session_id.clone())
 }
 
 /// The outage settings the daemon sent; the defaults for none, or for a
@@ -199,7 +220,7 @@ pub fn run(
                 Unlinked::NoWelcome => Unhosted::Unattached("no welcome".to_string()),
                 Unlinked::Dismissed(why) => Unhosted::Unattached(format!("dismissed: {why}")),
             })?;
-        let context = context_of(&attached.context)?;
+        let context = context_of(&attached.context, &*child)?;
         let spec = attached
             .context
             .child

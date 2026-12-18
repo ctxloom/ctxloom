@@ -119,6 +119,24 @@ impl RunAt {
     }
 }
 
+/// The namespace the engine session ids of a session are derived under.
+const ENGINE_SESSION_NAMESPACE: uuid::Uuid =
+    uuid::Uuid::from_u128(0x6e37_2b0c_5d4a_4b1e_9c3f_7a18_d2e4_0f56);
+
+/// The engine session id a context's first start SETS: a UUID (claude's
+/// `--session-id` takes no other form) derived, never random, from the
+/// ctxloom `session` and its context `epoch` (how many conversations it has
+/// rotated through), so a start sent again sets the same id and another
+/// epoch sets another.
+pub fn engine_session_id(session: &str, epoch: u32) -> String {
+    uuid::Uuid::new_v5(
+        &ENGINE_SESSION_NAMESPACE,
+        format!("{session}:{epoch}").as_bytes(),
+    )
+    .hyphenated()
+    .to_string()
+}
+
 /// One step of the daemon's plan, each under its key.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Step {
@@ -134,6 +152,11 @@ pub enum Step {
         engine: String,
         project_dir: String,
         resume: Option<String>,
+        /// The engine session id the start SETS (claude's `--session-id`),
+        /// when it resumes none: derived from the session and its context
+        /// epoch ([`engine_session_id`]), so a resend sets the same one. An
+        /// engine that names its own sessions takes none.
+        session_id: Option<String>,
     },
     /// Owe a lost child its next incarnation, `at` (T19): the daemon sends
     /// `RehostSession`; the session refuses it for the budget on its own
@@ -475,6 +498,9 @@ fn runs(scene: &Scene<'_>, steps: &mut Vec<Step>) {
         if !hosted {
             let startable = run.is_none() && !session.closed;
             if startable {
+                // Its own conversation, from its second incarnation on.
+                let resume = (incarnation > 1 && !session.native_id.is_empty())
+                    .then(|| session.native_id.clone());
                 steps.push(Step::Start {
                     key: format!("start:{}", at.run()),
                     at: at.clone(),
@@ -482,8 +508,13 @@ fn runs(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                     engine: session.engine.clone(),
                     project_dir: session.project_dir.clone(),
                     // Its own conversation, from its second incarnation on.
-                    resume: (incarnation > 1 && !session.native_id.is_empty())
-                        .then(|| session.native_id.clone()),
+                    resume: resume.clone(),
+                    session_id: resume.is_none().then(|| {
+                        engine_session_id(
+                            id,
+                            u32::try_from(session.rotations.len()).unwrap_or(u32::MAX),
+                        )
+                    }),
                 });
             }
             continue;

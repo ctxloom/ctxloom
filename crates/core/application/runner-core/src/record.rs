@@ -73,7 +73,7 @@ pub fn written(fact: &Fact, transcripts: Option<&str>) -> Vec<Written> {
                     run_ports::ChildError::NotStarted {
                         deterministic: true,
                         ..
-                    }
+                    } | run_ports::ChildError::SessionMismatch { .. }
                 ),
                 detail: error.to_string(),
                 diagnosis: runs_application::diagnosis_of_cause(error),
@@ -150,6 +150,26 @@ fn failure_class(class: FailureClass) -> runs::TurnFailureClass {
         FailureClass::CredentialRefused => runs::TurnFailureClass::CredentialRefused,
         FailureClass::EngineError => runs::TurnFailureClass::EngineError,
         FailureClass::Interrupted => runs::TurnFailureClass::Interrupted,
+    }
+}
+
+/// `fact` as it is recorded once the engine's session is verified: the
+/// engine's report of its session ([`Fact::EngineSessionBound`]) names the id
+/// that was set or resumed (`expected`), or it is the run's failed launch,
+/// coded, and nothing is bound. A session `expected` names none (an engine
+/// that names its own) is bound as it reports. Any other fact is as it is: a
+/// clear's new conversation is the engine's own rotation, not a start.
+pub fn verified(expected: Option<&str>, fact: Fact) -> Fact {
+    match (expected, fact) {
+        (Some(expected), Fact::EngineSessionBound { native_id }) if native_id != expected => {
+            Fact::LaunchFailed {
+                error: run_ports::ChildError::SessionMismatch {
+                    expected: expected.to_string(),
+                    named: native_id,
+                },
+            }
+        }
+        (_, fact) => fact,
     }
 }
 

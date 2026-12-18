@@ -23,6 +23,11 @@ pub struct LaunchContext {
     /// Where the engine is told to write what a successor needs when the
     /// grace begins.
     pub resume_note: String,
+    /// The engine session its report must name: the id set at the start
+    /// (`--session-id`) or the one resumed (`--resume`). None for an engine
+    /// that names its own sessions. A report naming another is a failed
+    /// launch, never a rebind ([`crate::verified`]).
+    pub expected_session: Option<String>,
 }
 
 /// How the engine is reached.

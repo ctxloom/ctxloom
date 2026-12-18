@@ -52,15 +52,39 @@ fn an_engine_error_keeps_its_own_code_and_words() {
     );
 }
 
-/// The child errors have codes of their own, not-started being the only one the
-/// crate samples.
+/// The child errors have codes of their own, which the crate samples.
 #[test]
 fn the_child_errors_have_codes_of_their_own() {
     let codes: Vec<String> = super::diagnostic_samples()
         .iter()
         .map(|d| d.code().to_string())
         .collect();
-    assert_eq!(codes, vec!["run-ports-child-not-started",]);
+    assert_eq!(
+        codes,
+        vec![
+            "run-ports-child-not-started",
+            "run-ports-child-session-mismatch"
+        ]
+    );
+}
+
+/// An engine that named another session than the one ctxloom set or resumed
+/// is a coded error naming both ids, and it is deterministic: the same start
+/// would name the same session.
+#[test]
+fn a_session_mismatch_names_the_id_set_and_the_id_the_engine_named() {
+    let error = ChildError::SessionMismatch {
+        expected: "X".to_string(),
+        named: "Y".to_string(),
+    };
+    assert_eq!(error.code(), "run-ports-child-session-mismatch");
+    let args: Vec<(&str, String)> = error
+        .args()
+        .into_iter()
+        .map(|(name, value)| (name, format!("{value:?}")))
+        .collect();
+    assert_eq!(args.len(), 2, "{args:?}");
+    assert!(error.to_string().contains('X') && error.to_string().contains('Y'));
 }
 
 /// A spawn failure names the program and the system's error text, and a feed

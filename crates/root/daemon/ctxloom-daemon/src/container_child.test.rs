@@ -282,6 +282,7 @@ async fn started_through_the_daemon() {
                 engine: engine.clone(),
                 child: engine.clone(),
                 transcripts: Arc::new(|_| None),
+                holds: Arc::new(|_, _| false),
                 for_launch: None,
             }],
             None,

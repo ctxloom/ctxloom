@@ -42,6 +42,19 @@ fn flatten(d: &dyn Diagnostic, prefix: &str, flat: &mut Vec<CodedNoticeArg>) {
                 flatten(cause.as_ref(), &format!("{name}."), flat);
                 continue;
             }
+            Arg::List(errors) => {
+                flat.push(CodedNoticeArg {
+                    name: name.clone(),
+                    text: format!("[{}]", errors.len()),
+                });
+                for (i, error) in errors.iter().enumerate() {
+                    flat.push(CodedNoticeArg {
+                        name: format!("{name}.{i}"),
+                        text: error.code().to_string(),
+                    });
+                }
+                continue;
+            }
         };
         flat.push(CodedNoticeArg { name, text });
     }

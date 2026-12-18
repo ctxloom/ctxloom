@@ -9156,15 +9156,6 @@ const LAUNCHES_AT_ONCE: usize = 4;
 #[given(expr = "{string} holds {int} open children")]
 fn holds_open_children(w: &mut World, owner: String, count: u32) {
     hosting_daemon(w);
-    // The race rule: the planted owner's alarms are held, standing at an
-    // instant before anything seeded was armed, while 16 launches each wait
-    // for their child's runner to start, one after another; none fires on the
-    // wall clock while a loaded machine is slow.
-    let before = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
-        .saturating_sub(2 * 86_400);
-    files::put(alarms_hold(w), before.to_string());
     // The planted owner is seeded first, so the daemon knows it.
     w.before_run();
     let children: Vec<String> = (1..=count).map(|n| format!("held-child-{n:02}")).collect();

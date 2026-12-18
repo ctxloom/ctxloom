@@ -690,7 +690,7 @@ async fn a_live_run(f: &Fixture) {
 
 /// The destroy of a LIVE session (`--even-if-live`) ends its run and its
 /// incarnation through the kernel BEFORE it purges the history, so the models
-/// the kernel folds inline (the pending launches, the board) have the end as
+/// the kernel folds inline (the board) have the end as
 /// they have any other, and no purge is left to hand-deliver it: the run is
 /// not counted started and its lease is not open, with no catch-up.
 #[tokio::test]
@@ -702,8 +702,8 @@ async fn destroying_a_live_session_ends_its_run_through_the_kernel_before_the_pu
         .lock()
         .unwrap()
         .insert(HARP.to_string(), State::Live);
-    assert_eq!(f.world.launches.pending().started().len(), 1, "started");
-    assert_eq!(f.world.launches.pending().leases().len(), 1, "leased");
+    assert_eq!(f.board.board().started().len(), 1, "started");
+    assert_eq!(f.board.board().leases().len(), 1, "leased");
     let done = f
         .api
         .delete_session(v1::DeleteSessionRequest {
@@ -713,12 +713,9 @@ async fn destroying_a_live_session_ends_its_run_through_the_kernel_before_the_pu
         .await
         .unwrap();
     assert_eq!(done.applied, Some(true));
-    assert!(
-        f.world.launches.pending().started().is_empty(),
-        "no run live"
-    );
-    assert!(f.world.launches.pending().launches().is_empty());
-    assert!(f.world.launches.pending().leases().is_empty(), "no lease");
+    assert!(f.board.board().started().is_empty(), "no run live");
+    assert!(f.board.board().launches().is_empty());
+    assert!(f.board.board().leases().is_empty(), "no lease");
 }
 
 /// Unix is unchanged: `--even-if-live` removes a session whose lock is held.

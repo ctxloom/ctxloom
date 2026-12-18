@@ -15,7 +15,7 @@ use sessions::{
 
 use daemon_proto::v1::{log_ask, log_entry::Entry as Arm, log_lifecycle, LogEntry};
 
-use crate::{Entry, TimelineIndex, CLONES};
+use crate::{Entry, LogIndex, CLONES};
 
 fn session_id(n: u8) -> String {
     uuid::Uuid::from_bytes([n; 16]).hyphenated().to_string()
@@ -84,7 +84,7 @@ impl From<RunEvent> for Ev {
 /// Fold `events` of session 1, those of its stream and those of its first
 /// run's stream, each beginning at page `first` of its stream (the run's
 /// stream begins with its enqueue when `first` is 0).
-fn feed(timeline: &mut TimelineIndex, first: u64, events: Vec<(i64, Ev)>) {
+fn feed(timeline: &mut LogIndex, first: u64, events: Vec<(i64, Ev)>) {
     let mut own = Vec::new();
     let mut runs_events: Vec<(i64, RunEvent)> = Vec::new();
     for (seconds, event) in events {
@@ -231,7 +231,7 @@ fn ask(child: u8) -> RunEvent {
 /// A minted session logs a `started` lifecycle entry carrying its engine, dated as its event, whose log sequence follows the timeline's order.
 #[test]
 fn a_session_that_started_says_started() {
-    let mut timeline = TimelineIndex::default();
+    let mut timeline = LogIndex::default();
     feed(&mut timeline, 0, vec![(100, minted())]);
     let entries = timeline.entries(&session_id(1));
     assert_eq!(words(&entries), ["started"]);
@@ -245,7 +245,7 @@ fn a_session_that_started_says_started() {
 /// A run's end is logged as `exited` with its cause and run number, and an owed incarnation is logged as rehosted, restarted or rehosted by its reason.
 #[test]
 fn the_end_of_a_run_is_exited_with_its_cause_and_a_rehost_is_rehosted() {
-    let mut timeline = TimelineIndex::default();
+    let mut timeline = LogIndex::default();
     feed(
         &mut timeline,
         0,
@@ -270,7 +270,7 @@ fn the_end_of_a_run_is_exited_with_its_cause_and_a_rehost_is_rehosted() {
 /// A submitted prompt is a transcript entry placed between the lifecycle entries around it, carrying its text.
 #[test]
 fn a_prompt_is_a_transcript_line_between_the_events_around_it() {
-    let mut timeline = TimelineIndex::default();
+    let mut timeline = LogIndex::default();
     feed(
         &mut timeline,
         0,
@@ -291,7 +291,7 @@ fn a_prompt_is_a_transcript_line_between_the_events_around_it() {
 /// An approval ask and its answer become entries of the asking session's timeline, carrying the ask, tool and option, and no other session gets them.
 #[test]
 fn an_ask_and_its_settling_are_entries_of_the_asking_session() {
-    let mut timeline = TimelineIndex::default();
+    let mut timeline = LogIndex::default();
     feed(&mut timeline, 0, vec![(100, minted())]);
     timeline
         .project(&book(RUN_DOMAIN, 9, 0, vec![(120, ask(1))]))
@@ -342,7 +342,7 @@ fn an_ask_that_expires_or_is_withdrawn_says_how() {
             "withdrawn",
         ),
     ] {
-        let mut timeline = TimelineIndex::default();
+        let mut timeline = LogIndex::default();
         timeline
             .project(&book(RUN_DOMAIN, 9, 0, vec![(120, ask(1))]))
             .unwrap();
@@ -358,7 +358,7 @@ fn an_ask_that_expires_or_is_withdrawn_says_how() {
 /// Entries are ordered by their recorded time whichever stream's book arrives first.
 #[test]
 fn entries_are_in_time_order_whichever_stream_they_arrive_from() {
-    let mut timeline = TimelineIndex::default();
+    let mut timeline = LogIndex::default();
     feed(&mut timeline, 0, vec![(100, minted()), (140, ended("x"))]);
     timeline
         .project(&book(RUN_DOMAIN, 9, 0, vec![(120, ask(1))]))
@@ -372,7 +372,7 @@ fn entries_are_in_time_order_whichever_stream_they_arrive_from() {
 /// Asking for entries after a told entry returns only what arrived since, and nothing once caught up.
 #[test]
 fn after_gives_what_arrived_since_the_last_told_entry() {
-    let mut timeline = TimelineIndex::default();
+    let mut timeline = LogIndex::default();
     feed(&mut timeline, 0, vec![(100, minted())]);
     let told = timeline.entries(&session_id(1)).last().unwrap().n;
     feed(
@@ -397,7 +397,7 @@ fn after_gives_what_arrived_since_the_last_told_entry() {
 /// every hook's projector update also needs.
 #[test]
 fn after_clones_only_the_entries_newer_than_the_told_one() {
-    let mut timeline = TimelineIndex::default();
+    let mut timeline = LogIndex::default();
     let many: Vec<(i64, Ev)> = (0..50).map(|i| (100 + i, ended("x"))).collect();
     feed(&mut timeline, 0, many);
     let all = timeline.entries(&session_id(1));
@@ -412,7 +412,7 @@ fn after_clones_only_the_entries_newer_than_the_told_one() {
 /// A tombstone on a session's stream removes the session's timeline.
 #[test]
 fn a_stream_purged_takes_its_session_out() {
-    let mut timeline = TimelineIndex::default();
+    let mut timeline = LogIndex::default();
     feed(&mut timeline, 0, vec![(100, minted())]);
     let gone = EventBook {
         cover: Some(Cover {
@@ -428,26 +428,39 @@ fn a_stream_purged_takes_its_session_out() {
     assert!(timeline.entries(&session_id(1)).is_empty());
 }
 
-/// A session keeps only its newest entries up to the bound, dropping the oldest, so the timeline's memory is bounded.
+/// The log keeps everything past the view: a session with more entries than the top view shows
+/// still holds every one of them (nothing is evicted), and the view shows its newest.
 #[test]
-fn only_the_newest_entries_of_a_session_are_kept() {
-    let mut timeline = TimelineIndex::default();
+fn the_log_keeps_everything_past_the_view_and_the_view_shows_the_newest() {
+    let mut timeline = LogIndex::default();
     let many: Vec<(i64, Ev)> = std::iter::once((1, minted()))
-        .chain((0..crate::KEPT as i64 + 10).map(|i| (10 + i, prompt("x"))))
+        .chain((0..crate::VIEW as i64 + 10).map(|i| (10 + i, prompt("x"))))
         .collect();
     feed(&mut timeline, 0, many);
+    assert_eq!(
+        timeline.len(&session_id(1)),
+        crate::VIEW + 11,
+        "the log keeps all"
+    );
     let entries = timeline.entries(&session_id(1));
-    assert_eq!(entries.len(), crate::KEPT);
+    assert_eq!(entries.len(), crate::VIEW, "the view shows 2000");
     assert_eq!(
         entries.last().unwrap().time.seconds,
-        10 + crate::KEPT as i64 + 9
+        10 + crate::VIEW as i64 + 9
+    );
+    // The view limit applies to the entries a watch is told after a point, too.
+    assert_eq!(timeline.after(&session_id(1), 0).len(), crate::VIEW);
+    // And the transcript is whole: every prompt line, none of the lifecycle.
+    assert_eq!(
+        timeline.transcript(&session_id(1)).unwrap().len(),
+        crate::VIEW + 10
     );
 }
 
 /// Resume, restart-owed, close, reopen and launch-failure events are each logged as their own lifecycle kind with the run and cause they carry.
 #[test]
 fn the_other_lifecycle_events_are_typed_with_their_run_and_cause() {
-    let mut timeline = TimelineIndex::default();
+    let mut timeline = LogIndex::default();
     feed(
         &mut timeline,
         0,
@@ -508,7 +521,7 @@ fn the_other_lifecycle_events_are_typed_with_their_run_and_cause() {
 /// A log entry names no session, harp or engine of its own, because the log is one session's; the started entry's engine is the fact it records, not a stamp.
 #[test]
 fn an_entry_carries_the_log_and_nothing_that_names_the_session() {
-    let mut timeline = TimelineIndex::default();
+    let mut timeline = LogIndex::default();
     feed(&mut timeline, 0, vec![(100, minted()), (105, prompt("hi"))]);
     let entries = timeline.entries(&session_id(1));
     let json: Vec<LogEntry> = entries.iter().map(|e| e.log.clone()).collect();
@@ -524,7 +537,7 @@ fn turn_end() -> Ev {
 /// A session's last activity is the time of its newest entry of any kind.
 #[test]
 fn test_last_activity_at_is_the_newest_entry_of_any_kind() {
-    let mut timeline = TimelineIndex::default();
+    let mut timeline = LogIndex::default();
     feed(
         &mut timeline,
         0,
@@ -536,7 +549,7 @@ fn test_last_activity_at_is_the_newest_entry_of_any_kind() {
 /// Last activity moves when an ask is raised and again when it is settled.
 #[test]
 fn test_last_activity_at_follows_an_ask_asked_and_settled() {
-    let mut timeline = TimelineIndex::default();
+    let mut timeline = LogIndex::default();
     feed(&mut timeline, 0, vec![(100, minted())]);
     timeline
         .project(&book(RUN_DOMAIN, 9, 0, vec![(120, ask(1))]))
@@ -561,14 +574,14 @@ fn test_last_activity_at_follows_an_ask_asked_and_settled() {
 /// A session with no entries has no last activity.
 #[test]
 fn test_last_activity_at_is_none_for_a_session_with_no_entry() {
-    let timeline = TimelineIndex::default();
+    let timeline = LogIndex::default();
     assert_eq!(timeline.last_activity_at(&session_id(7)), None);
 }
 
 /// A session is working from a submitted prompt until its turn ends, and again from the next prompt.
 #[test]
 fn test_a_session_is_working_from_its_prompt_until_its_turn_ends() {
-    let mut timeline = TimelineIndex::default();
+    let mut timeline = LogIndex::default();
     let id = session_id(1);
     assert!(!timeline.is_working(&id));
     feed(&mut timeline, 0, vec![(100, minted())]);
@@ -584,7 +597,7 @@ fn test_a_session_is_working_from_its_prompt_until_its_turn_ends() {
 /// A run's exit ends the turn in flight, so the session is no longer working.
 #[test]
 fn test_the_exit_of_a_run_ends_the_turn_in_flight() {
-    let mut timeline = TimelineIndex::default();
+    let mut timeline = LogIndex::default();
     feed(
         &mut timeline,
         0,
@@ -615,13 +628,13 @@ fn called(id: &str, tool: &str) -> Ev {
     }))
 }
 
-fn timeline_of(events: Vec<(i64, Ev)>) -> TimelineIndex {
-    let mut timeline = TimelineIndex::default();
+fn timeline_of(events: Vec<(i64, Ev)>) -> LogIndex {
+    let mut timeline = LogIndex::default();
     feed(&mut timeline, 0, events);
     timeline
 }
 
-fn waiting(timeline: &TimelineIndex) -> Option<(String, i64)> {
+fn waiting(timeline: &LogIndex) -> Option<(String, i64)> {
     timeline
         .waiting_on(&session_id(1))
         .map(|(tool, since)| (tool, since.seconds))
@@ -701,7 +714,7 @@ fn test_a_start_that_arrives_after_its_call_waits_on_nothing() {
 fn test_a_session_that_is_not_working_waits_on_nothing() {
     let timeline = timeline_of(vec![(100, minted()), (120, started("t1", "Bash"))]);
     assert_eq!(waiting(&timeline), None);
-    assert_eq!(waiting(&TimelineIndex::default()), None);
+    assert_eq!(waiting(&LogIndex::default()), None);
 }
 
 /// A tool start is a timeline entry naming the tool and counts as the session's latest activity.
@@ -762,7 +775,7 @@ fn test_a_failed_turn_ends_the_turn_in_flight_and_its_wait() {
 /// A lifecycle event that is not an exit, such as a rehost, leaves the turn in flight.
 #[test]
 fn test_a_lifecycle_that_is_not_an_exit_leaves_the_turn_in_flight() {
-    let mut timeline = TimelineIndex::default();
+    let mut timeline = LogIndex::default();
     feed(
         &mut timeline,
         0,
@@ -774,12 +787,12 @@ fn test_a_lifecycle_that_is_not_an_exit_leaves_the_turn_in_flight() {
 /// The projector port folds the book it is handed, moves its position, reports nothing behind, and answers no view since a timeline has none.
 #[test]
 fn test_the_port_folds_what_it_is_handed_and_reports_its_position() {
-    use crate::SessionTimelines;
+    use crate::SessionLogs;
     use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
     use angzarr_embedded::testing::block_on_ready;
     use angzarr_embedded::ProjectorHandler;
     use held_projection::Behindness;
-    let timelines = SessionTimelines::default();
+    let timelines = SessionLogs::default();
     assert_eq!(timelines.position(), 0);
     assert!(timelines.behind().is_empty());
     let response = block_on_ready(timelines.dispatch(&ProjectRequest {
@@ -815,12 +828,12 @@ impl held_projection::Fill for Down {
 /// A timeline whose gap cannot be filled from the store fails the dispatch and reports itself behind.
 #[test]
 fn test_a_timeline_whose_gap_cannot_be_filled_says_it_is_behind() {
-    use crate::SessionTimelines;
+    use crate::SessionLogs;
     use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
     use angzarr_embedded::testing::block_on_ready;
     use angzarr_embedded::ProjectorHandler;
     use held_projection::Behindness;
-    let timelines = SessionTimelines::filled(std::sync::Arc::new(Down));
+    let timelines = SessionLogs::filled(std::sync::Arc::new(Down));
     block_on_ready(timelines.dispatch(&ProjectRequest {
         resequenced: false,
         events: Some(book(SESSION_DOMAIN, 1, 5, vec![(100, minted())])),
@@ -840,21 +853,20 @@ mod kept {
     use projection_ports::MemoryProjection;
 
     use super::*;
-    use crate::SessionTimelines;
+    use crate::SessionLogs;
 
-    fn projection() -> Arc<MemoryProjection> {
+    pub(super) fn projection() -> Arc<MemoryProjection> {
         Arc::new(MemoryProjection::new(
-            <TimelineIndex as held_projection::Model>::SHAPE
-                .expect("the timelines keep a projection"),
+            <LogIndex as held_projection::Model>::SHAPE.expect("the timelines keep a projection"),
         ))
     }
 
     /// The timelines started over `store`: what a daemon start does.
-    fn opened(store: &Arc<MemoryProjection>) -> SessionTimelines {
-        SessionTimelines::stored(None, store.clone()).unwrap()
+    pub(super) fn opened(store: &Arc<MemoryProjection>) -> SessionLogs {
+        SessionLogs::stored(None, store.clone()).unwrap()
     }
 
-    fn hand(timelines: &SessionTimelines, books: &[EventBook]) {
+    pub(super) fn hand(timelines: &SessionLogs, books: &[EventBook]) {
         for one in books {
             block_on_ready(timelines.dispatch(&ProjectRequest {
                 resequenced: false,
@@ -898,7 +910,7 @@ mod kept {
         ]
     }
 
-    fn answers(timelines: &SessionTimelines) -> (Vec<Entry>, Option<i64>, bool, Option<String>) {
+    fn answers(timelines: &SessionLogs) -> (Vec<Entry>, Option<i64>, bool, Option<String>) {
         let index = timelines.index();
         let session = session_id(1);
         (
@@ -922,7 +934,7 @@ mod kept {
             restarted
                 .positions()
                 .expect("a stored timeline has positions")
-                .marks("session-timeline"),
+                .marks("session-log"),
         )
         .unwrap();
         let next = |domain: &str, root: u8| {
@@ -946,7 +958,7 @@ mod kept {
         let store = projection();
         hand(&opened(&store), &story());
         let restored = opened(&store);
-        let refolded = SessionTimelines::default();
+        let refolded = SessionLogs::default();
         hand(&refolded, &story());
         assert_eq!(answers(&restored), answers(&refolded));
         let after = restored.index().after(&session_id(1), 2);
@@ -982,29 +994,185 @@ mod kept {
         assert_eq!(answers(&again), once, "and the rows say the same");
     }
 
-    /// A purged session's rows go, and the entries beyond the bound are not restored.
+    /// Every entry is a row: a restart restores the whole log, and the view of it is the same
+    /// newest 2000 live and restored; a purged session's rows go.
     #[test]
-    fn test_a_purge_and_the_bound_are_kept_by_the_rows() {
+    fn test_a_restart_restores_the_whole_log_and_a_purge_forgets_it() {
         let store = projection();
         let live = opened(&store);
         let many: Vec<(i64, Ev)> = std::iter::once((1, minted()))
-            .chain((0..crate::KEPT as i64 + 10).map(|i| (10 + i, owed("rehost"))))
+            .chain((0..crate::VIEW as i64 + 10).map(|i| (10 + i, owed("rehost"))))
             .collect();
         hand(&live, &[book(SESSION_DOMAIN, 1, 0, many)]);
         let restored = opened(&store);
-        assert_eq!(restored.index().entries(&session_id(1)).len(), crate::KEPT);
+        assert_eq!(restored.index().entries(&session_id(1)).len(), crate::VIEW);
+        let live_len = live.index().len(&session_id(1));
+        assert_eq!(restored.index().len(&session_id(1)), live_len);
+        assert_eq!(live_len, crate::VIEW + 10 + 1, "the rows keep all");
         let live_entries = live.index().entries(&session_id(1));
-        assert_eq!(restored.index().entries(&session_id(1)), live_entries);
+        let restored_entries = restored.index().entries(&session_id(1));
+        assert_eq!(restored_entries, live_entries);
 
         let mut closed = book(SESSION_DOMAIN, 1, 0, Vec::<(i64, Ev)>::new());
         closed
             .pages
             .push(angzarr_embedded::angzarr_ports::tombstone::page(
-                crate::KEPT as u64 + 11,
+                crate::VIEW as u64 + 11,
             ));
-        closed.next_sequence = Some(angzarr_embedded::v1::Sequence::at(crate::KEPT as u64 + 12));
+        closed.next_sequence = Some(angzarr_embedded::v1::Sequence::at(crate::VIEW as u64 + 12));
         hand(&live, &[closed]);
         assert!(live.index().entries(&session_id(1)).is_empty());
         assert!(opened(&store).index().entries(&session_id(1)).is_empty());
     }
+}
+
+// ---------------------------------------------- the transcript the log holds once (U4b)
+
+/// The log answers what the session index used to answer of the transcript: the lines alone, in
+/// the order they happened and counted by `seq`; the printed size, the first prompt, the newest
+/// line's instant; and no transcript for a session that has only lifecycle entries.
+#[test]
+fn the_log_answers_the_transcript_its_size_title_and_last_line() {
+    let mut log = LogIndex::default();
+    feed(&mut log, 0, vec![(1, minted())]);
+    assert_eq!(
+        log.transcript(&session_id(1)),
+        None,
+        "a lifecycle entry is no transcript line"
+    );
+    assert_eq!(log.captured(&session_id(1)), None);
+    assert_eq!(log.first_prompt(&session_id(1)), None);
+    feed(
+        &mut log,
+        1,
+        vec![
+            (5, prompt("  first thing\nsecond line")),
+            (9, turn_end()),
+            (7, prompt("later")),
+        ],
+    );
+    let lines = log.transcript(&session_id(1)).expect("a transcript");
+    assert_eq!(lines.len(), 3, "the lifecycle start is not a line");
+    assert_eq!(
+        lines.iter().map(|l| l.seq).collect::<Vec<_>>(),
+        [0, 1, 2],
+        "seq counts the lines, in time order"
+    );
+    assert_eq!(
+        log.first_prompt(&session_id(1)).as_deref(),
+        Some("first thing")
+    );
+    assert_eq!(
+        log.last_captured(&session_id(1)).map(|t| t.seconds),
+        Some(9)
+    );
+    let printed = log.captured(&session_id(1)).expect("captured").bytes;
+    assert!(printed > 0);
+}
+
+/// A clear and a finished compaction each start a new context: the epoch counts them, and the
+/// sums survive a restart from the rows.
+#[test]
+fn the_context_epoch_and_the_sums_survive_a_restart() {
+    let store = kept::projection();
+    let live = kept::opened(&store);
+    kept::hand(&live, &[book(SESSION_DOMAIN, 1, 0, vec![(1, minted())])]);
+    let cleared = Ev::from(RunEvent::ConversationCleared(
+        runs::ConversationCleared::default(),
+    ));
+    kept::hand(
+        &live,
+        &[
+            book(RUN_DOMAIN, 7, 0, vec![(99, enqueued())]),
+            book(RUN_DOMAIN, 7, 1, vec![(5, prompt("hello")), (6, cleared)]),
+        ],
+    );
+    let (epoch, printed, last) = {
+        let index = live.index();
+        (
+            index.context_epoch(&session_id(1)),
+            index.captured(&session_id(1)).map(|c| c.bytes),
+            index.last_captured(&session_id(1)),
+        )
+    };
+    assert_eq!(epoch, 1);
+    let restored = kept::opened(&store);
+    let index = restored.index();
+    assert_eq!(index.context_epoch(&session_id(1)), epoch);
+    assert_eq!(index.captured(&session_id(1)).map(|c| c.bytes), printed);
+    assert_eq!(index.last_captured(&session_id(1)), last);
+}
+
+/// The log holds the transcript exactly once in its rows: a prompt's text is in one `entries` row
+/// (the index holds none).
+#[test]
+fn the_transcript_is_stored_once() {
+    use projection_ports::{Projection as _, Query};
+    let store = kept::projection();
+    let live = kept::opened(&store);
+    kept::hand(&live, &[book(SESSION_DOMAIN, 1, 0, vec![(1, minted())])]);
+    kept::hand(
+        &live,
+        &[
+            book(RUN_DOMAIN, 7, 0, vec![(99, enqueued())]),
+            book(
+                RUN_DOMAIN,
+                7,
+                1,
+                vec![(5, prompt("a prompt only the transcript holds"))],
+            ),
+        ],
+    );
+    let holding = store
+        .query(&Query::all("entries"))
+        .unwrap()
+        .into_iter()
+        .filter(|doc| {
+            String::from_utf8_lossy(&doc.body).contains("a prompt only the transcript holds")
+        })
+        .count();
+    assert_eq!(holding, 1, "one row holds the prompt");
+    let others: usize = ["sessions", "runs"]
+        .iter()
+        .map(|collection| {
+            store
+                .query(&Query::all(collection))
+                .unwrap()
+                .into_iter()
+                .filter(|doc| {
+                    String::from_utf8_lossy(&doc.body)
+                        .contains("a prompt only the transcript holds")
+                })
+                .count()
+        })
+        .sum();
+    assert_eq!(others, 0, "no other row of the log holds it");
+}
+
+/// A late line placed before others moves their `seq` in the transcript the log answers, and the
+/// log's receipt numbers do not move.
+#[test]
+fn a_late_line_renumbers_the_transcript_and_not_the_receipts() {
+    let mut log = LogIndex::default();
+    feed(&mut log, 0, vec![(1, minted())]);
+    feed(
+        &mut log,
+        1,
+        vec![(10, prompt("second")), (3, prompt("first"))],
+    );
+    let lines = log.transcript(&session_id(1)).unwrap();
+    let texts: Vec<String> = lines
+        .iter()
+        .map(|l| match &l.entry {
+            Some(daemon_proto::v1::log_entry::Entry::Prompt(p)) => p.text.clone(),
+            other => format!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(texts, ["first", "second"]);
+    assert_eq!(lines.iter().map(|l| l.seq).collect::<Vec<_>>(), [0, 1]);
+    let receipts: Vec<u64> = log.entries(&session_id(1)).iter().map(|e| e.n).collect();
+    assert!(
+        receipts.contains(&2) && receipts.contains(&3),
+        "{receipts:?}"
+    );
 }

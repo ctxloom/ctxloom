@@ -32,7 +32,6 @@ user-settings.workspace = true
 library-tree.workspace = true
 
 [dev-dependencies]
-pending-launches.workspace = true
 angzarr-embedded = { workspace = true, features = ["test-support"] }
 run-launcher = { workspace = true, features = ["test-support"] }
 mutants.workspace = true

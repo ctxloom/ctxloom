@@ -17,7 +17,7 @@ use angzarr_embedded::v1::{event_page, Cover};
 use angzarr_embedded::{Failure, Payload, Timestamp};
 use daemon_proto::v1;
 use daemon_proto::Carries as _;
-use pending_messages::PendingMessages;
+use delivery::DeliveryModel;
 use projects::{ProjectEvent, RegisterProject, PROJECTS_DOMAIN};
 use run_ports::Edge;
 use session_index::{Captured, SessionIndex, SessionIndexes, SessionRecord, State, View};
@@ -204,8 +204,8 @@ pub struct Parts<E> {
     pub edge: Arc<E>,
     /// The session index the daemon's kernel keeps warm.
     pub index: SessionIndexes,
-    /// The pending messages the daemon's kernel keeps warm (`show`'s, D30).
-    pub pending: PendingMessages,
+    /// The pending messages the daemon's kernel keeps warm (`show`s, D30).
+    pub delivery: DeliveryModel,
     /// The board the daemon's kernel keeps warm (its policies plan from
     /// it), told of a destroy as the index is.
     pub board: daemon_board::Boards,
@@ -1400,7 +1400,7 @@ pub struct Api<E> {
     pub(crate) approving: Option<crate::Approving>,
     /// Each session's timeline (`ctxloom top`'s log); none, a watch carries
     /// no log.
-    pub(crate) timelines: Option<session_timeline::SessionTimelines>,
+    pub(crate) timelines: Option<session_log::SessionLogs>,
     /// Where a library read is answered from (step 10a U2); none, every
     /// library read fails.
     pub(crate) libraries: Option<Arc<dyn crate::Libraries>>,
@@ -1610,7 +1610,7 @@ impl<E: Edge + 'static> Api<E> {
 
     /// The API, its watches' logs read from `timelines`.
     #[must_use]
-    pub fn timelining(self, timelines: session_timeline::SessionTimelines) -> Api<E> {
+    pub fn timelining(self, timelines: session_log::SessionLogs) -> Api<E> {
         Api {
             timelines: Some(timelines),
             ..self
@@ -1685,13 +1685,19 @@ impl<E: Edge + 'static> Api<E> {
             .unwrap_or(request.name.as_str());
         let name =
             SessionName::parse(session).map_err(|rejection| invalid(&request.name, &rejection))?;
-        let index = self.parts.index.index();
-        let record = index.find_by_id(&name.uid()).ok_or_else(|| {
-            ApiError::from(ApiRefusal::of(&v1::SessionNotFound {
-                name: session.to_string(),
-            }))
-        })?;
-        let text = index.transcript(&record.id).ok_or_else(|| {
+        let record = self
+            .parts
+            .index
+            .index()
+            .find_by_id(&name.uid())
+            .ok_or_else(|| {
+                ApiError::from(ApiRefusal::of(&v1::SessionNotFound {
+                    name: session.to_string(),
+                }))
+            })?;
+        // The transcript is the session log's; the index's lock is let go first (one model's
+        // lock at a time).
+        let text = self.transcript_of(&record.id).ok_or_else(|| {
             ApiError::from(ApiRefusal::of(&v1::TranscriptEmpty {
                 name: session.to_string(),
             }))
@@ -2033,7 +2039,7 @@ impl<E: Edge + 'static> Api<E> {
         if let Some(titling) = self.titling_off() {
             titling.mark([&mut session]);
         }
-        let owed = self.parts.pending.pending().pending(&record.id);
+        let owed = self.parts.delivery.delivery().pending(&record.id);
         {
             let index = self.parts.index.index();
             session.pending = owed
@@ -2079,13 +2085,14 @@ impl<E: Edge + 'static> Api<E> {
         let session = index.resource(record);
         let title = match record.title.is_empty() {
             false => Some(record.title.clone()),
-            true => index.first_prompt(&record.id),
+            true => None,
         };
+        // The title from the first prompt, and the transcript's size, are the session log's:
+        // [`Self::settle`] reads them once the index's lock is let go.
         Shaped {
             session,
             record: record.clone(),
             title,
-            captured: index.captured(&record.id),
         }
     }
 
@@ -2096,8 +2103,10 @@ impl<E: Edge + 'static> Api<E> {
             mut session,
             record,
             title,
-            captured,
         } = shaped;
+        let (first_prompt, captured) = self.log_of(&record.id);
+        session.summary = first_prompt.clone().unwrap_or_default();
+        let title = title.or(first_prompt);
         let state = probe_state(self.parts.states.as_ref(), &record, &mut session);
         let view = View {
             record,
@@ -2197,12 +2206,43 @@ impl<E: Edge + 'static> Api<E> {
     }
 }
 
+impl<E> Api<E> {
+    /// What the session log says of the session `id`: its title (its first prompt) and its
+    /// transcript's size, if it holds one. None when no log is installed. Takes the log's lock and
+    /// no other: never call it with the index's held.
+    fn log_of(&self, id: &str) -> (Option<String>, Option<Captured>) {
+        match &self.timelines {
+            Some(log) => {
+                let log = log.index();
+                (log.first_prompt(id), log.captured(id))
+            }
+            None => (None, None),
+        }
+    }
+
+    /// The instant of the session `id`'s newest transcript line, from the session log.
+    pub(crate) fn last_captured(&self, id: &str) -> Option<Timestamp> {
+        self.timelines.as_ref()?.index().last_captured(id)
+    }
+
+    /// How many times the session `id`'s conversation was reset, from the session log.
+    pub(crate) fn context_epoch(&self, id: &str) -> u32 {
+        self.timelines
+            .as_ref()
+            .map_or(0, |log| log.index().context_epoch(id))
+    }
+
+    /// The transcript of the session `id`, from the session log.
+    fn transcript_of(&self, id: &str) -> Option<Vec<v1::LogEntry>> {
+        self.timelines.as_ref()?.index().transcript(id)
+    }
+}
+
 /// What the index says of a session, before its state is read ([`Api::shape`]).
 struct Shaped {
     session: v1::Session,
     record: SessionRecord,
     title: Option<String>,
-    captured: Option<Captured>,
 }
 
 /// `session`'s state, which is its lock's (the index knows none), set on it,

@@ -1,17 +1,12 @@
 //! The index's rows: what a fold changed is a document, written with the fold that made it, so a
 //! start restores the index instead of refolding every session, run and project stream.
 //!
-//! Seven collections, each keyed by the root of the stream it concerns (hex):
+//! Five collections, each keyed by the root of the stream it concerns (hex). No transcript is
+//! among them: the session log holds the one copy of it.
 //!
 //! - `streams`: a session's folded state, as its state message's bytes;
 //! - `context`: the loadout its run last recorded, that recording's run and epoch, and what the
 //!   session was told is owed and has been delivered;
-//! - `transcripts`: how far its transcript was folded (the lines made, the page each run stream
-//!   was folded to, its newest instant and its context epoch);
-//! - `entries`: one document per transcript line (the `LogEntry` as protobuf), keyed by its
-//!   session and arrival number. A line never changes once made, but its `seq` moves when a late
-//!   line is placed before it, so `seq` is not stored: a restore orders the lines by their
-//!   instants, ties by arrival, as the fold places them, and counts them;
 //! - `places`: where each incarnation's run was, by session;
 //! - `runs`: the session and incarnation of a run stream;
 //! - `projects`: a project stream's registration.
@@ -23,19 +18,14 @@
 
 use std::collections::BTreeMap;
 
-use angzarr_embedded::Timestamp;
-use daemon_proto::v1::LogEntry;
-use projection_ports::{
-    Cell, Collection, ColumnKind, Doc, IndexColumn, Op, ProjectionError, Shape, StateType,
-};
-use prost::Message;
+use projection_ports::{Collection, Doc, Op, ProjectionError, Shape, StateType};
 use serde::{Deserialize, Serialize};
 use sessions::{SessionAggregate, SessionState};
 
-use crate::{uuid_text, Folded, Location, OwedChange, Owing, ProjectRow, Projection, SessionIndex};
+use crate::{uuid_text, Location, OwedChange, Owing, ProjectRow, SessionIndex};
 
 /// The index's schema generation.
-pub(crate) const SCHEMA: u32 = 1;
+pub(crate) const SCHEMA: u32 = 2;
 
 const STREAMS: Collection = Collection {
     name: "streams",
@@ -44,23 +34,6 @@ const STREAMS: Collection = Collection {
 const CONTEXT: Collection = Collection {
     name: "context",
     index: &[],
-};
-const TRANSCRIPTS: Collection = Collection {
-    name: "transcripts",
-    index: &[],
-};
-const ENTRIES: Collection = Collection {
-    name: "entries",
-    index: &[
-        IndexColumn {
-            name: "session",
-            kind: ColumnKind::Text,
-        },
-        IndexColumn {
-            name: "n",
-            kind: ColumnKind::Integer,
-        },
-    ],
 };
 const PLACES: Collection = Collection {
     name: "places",
@@ -78,15 +51,7 @@ const PROJECTS: Collection = Collection {
 pub(crate) const SHAPE: Shape = Shape {
     schema: SCHEMA,
     state_types: &[StateType(SessionState::wire_type_name)],
-    collections: &[
-        STREAMS,
-        CONTEXT,
-        TRANSCRIPTS,
-        ENTRIES,
-        PLACES,
-        RUNS,
-        PROJECTS,
-    ],
+    collections: &[STREAMS, CONTEXT, PLACES, RUNS, PROJECTS],
 };
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -217,17 +182,6 @@ struct StoredContext {
 }
 
 #[derive(Serialize, Deserialize)]
-struct StoredTranscript {
-    arrived: u64,
-    /// Lines made, as the fold of the transcript counts them.
-    entries: u64,
-    /// The page each run stream was folded to, by the run's root (hex).
-    high_water: Vec<(String, u64)>,
-    last: Option<(i64, i32)>,
-    epoch: u32,
-}
-
-#[derive(Serialize, Deserialize)]
 struct StoredLocation {
     project_dir: String,
     workspace_dir: String,
@@ -257,14 +211,6 @@ fn corrupt(why: impl std::fmt::Display) -> ProjectionError {
     }
 }
 
-fn integer(value: u64) -> Cell {
-    Cell::Integer(i64::try_from(value).unwrap_or(i64::MAX))
-}
-
-fn entry_key(session: &str, n: u64) -> String {
-    format!("{session}/{n:020}")
-}
-
 fn body<T: Serialize>(value: &T) -> Vec<u8> {
     serde_json::to_vec(value).unwrap_or_default()
 }
@@ -290,15 +236,6 @@ fn delete(collection: &'static str, root: &[u8]) -> Op {
 pub(crate) fn changes(index: &SessionIndex) -> Vec<Op> {
     let dirty = &index.dirty;
     let mut ops = Vec::new();
-    // Forgotten transcripts first: one made again since has its rows put after.
-    for root in &dirty.dropped {
-        ops.push(Op::DeleteWhere {
-            collection: "entries",
-            column: "session",
-            equals: Cell::Text(hex::encode(root)),
-        });
-        ops.push(delete("transcripts", root));
-    }
     for root in &dirty.streams {
         ops.push(match index.streams.get(root) {
             Some(session) => put("streams", root, session.state().to_wire_bytes()),
@@ -307,27 +244,6 @@ pub(crate) fn changes(index: &SessionIndex) -> Vec<Op> {
     }
     for root in &dirty.context {
         ops.push(context_op(index, root));
-    }
-    for root in &dirty.transcripts {
-        ops.push(match index.transcripts.get(root) {
-            Some(folded) => put("transcripts", root, body(&transcript_of(folded))),
-            None => delete("transcripts", root),
-        });
-    }
-    for (root, n) in &dirty.entries {
-        let line = index.transcripts.get(root).and_then(|folded| {
-            let at = folded.arrivals.iter().position(|arrival| arrival == n)?;
-            folded.entries.get(at)
-        });
-        if let Some(line) = line {
-            let session = hex::encode(root);
-            ops.push(Op::Put(Doc {
-                collection: "entries",
-                key: entry_key(&session, *n),
-                index: vec![Cell::Text(session), integer(*n)],
-                body: line.encode_to_vec(),
-            }));
-        }
     }
     for root in &dirty.places {
         ops.push(match index.places.get(root) {
@@ -366,20 +282,6 @@ fn context_op(index: &SessionIndex, root: &[u8]) -> Op {
             owing,
         }),
     )
-}
-
-fn transcript_of(folded: &Folded) -> StoredTranscript {
-    StoredTranscript {
-        arrived: folded.arrived,
-        entries: folded.projection.entries(),
-        high_water: folded
-            .projection
-            .high_water()
-            .map(|(run, at)| (hex::encode(run), at))
-            .collect(),
-        last: folded.last.map(|last| (last.seconds, last.nanos)),
-        epoch: folded.epoch,
-    }
 }
 
 fn places_of(places: &BTreeMap<u32, Location>) -> Vec<(u32, StoredLocation)> {
@@ -473,7 +375,6 @@ pub(crate) fn restore(index: &mut SessionIndex, docs: Vec<Doc>) -> Result<(), Pr
             index.owing.insert(root, owing.into());
         }
     }
-    restore_transcripts(index, &docs)?;
     for doc in of("places") {
         let places: Vec<(u32, StoredLocation)> = json(doc)?;
         index.places.insert(
@@ -505,62 +406,5 @@ pub(crate) fn restore(index: &mut SessionIndex, docs: Vec<Doc>) -> Result<(), Pr
         }
     }
     index.refresh_all();
-    Ok(())
-}
-
-/// The transcripts: each one's fold, then its lines in the order the fold places them.
-fn restore_transcripts(index: &mut SessionIndex, docs: &[Doc]) -> Result<(), ProjectionError> {
-    for doc in docs.iter().filter(|doc| doc.collection == "transcripts") {
-        let stored: StoredTranscript = json(doc)?;
-        let high_water = stored
-            .high_water
-            .into_iter()
-            .map(|(run, at)| hex::decode(run).map(|run| (run, at)))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(corrupt)?;
-        index.transcripts.insert(
-            root_of(doc)?,
-            Folded {
-                projection: Projection::restored(stored.entries, high_water),
-                entries: Vec::new(),
-                arrivals: Vec::new(),
-                arrived: stored.arrived,
-                printed: 0,
-                last: stored
-                    .last
-                    .map(|(seconds, nanos)| Timestamp { seconds, nanos }),
-                epoch: stored.epoch,
-            },
-        );
-    }
-    let mut lines: BTreeMap<Vec<u8>, Vec<(u64, LogEntry)>> = BTreeMap::new();
-    for doc in docs.iter().filter(|doc| doc.collection == "entries") {
-        let (Some(Cell::Text(session)), Some(Cell::Integer(n))) =
-            (doc.index.first(), doc.index.get(1))
-        else {
-            return Err(corrupt("a transcript line without its columns"));
-        };
-        let root = hex::decode(session).map_err(corrupt)?;
-        let line = LogEntry::decode(doc.body.as_slice()).map_err(corrupt)?;
-        lines
-            .entry(root)
-            .or_default()
-            .push((u64::try_from(*n).map_err(corrupt)?, line));
-    }
-    for (root, mut held) in lines {
-        let folded = index
-            .transcripts
-            .get_mut(&root)
-            .ok_or_else(|| corrupt("a line of a transcript the rows do not hold"))?;
-        let at = |line: &LogEntry| line.time.as_ref().map(|time| (time.seconds, time.nanos));
-        // The fold places a line after every one no later than it: by instant, ties by arrival.
-        held.sort_by_key(|(n, line)| (at(line), *n));
-        for (seq, (n, mut line)) in held.into_iter().enumerate() {
-            line.seq = seq as u64;
-            folded.printed += crate::view::printed_len(&line);
-            folded.arrivals.push(n);
-            folded.entries.push(line);
-        }
-    }
     Ok(())
 }

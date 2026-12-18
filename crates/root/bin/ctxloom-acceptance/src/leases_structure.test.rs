@@ -1,7 +1,7 @@
 //! A run is held by a lease, and its control and wake are facts (P5, pattern
 //! 3 of the messages-only design): the structural half of the spec (what is
 //! gone). The behaviour is `runs`' and `sessions`' lease and watch tests,
-//! `pending-launches`' `leases.test.rs`, `run-ports`' `lease.test.rs`,
+//! the board's `launches.test.rs`, `run-ports`' `lease.test.rs`,
 //! `ctxloom-daemon`'s `scheduling.test.rs` and `features/cli/leases.feature`.
 //! Each test below fails today. Words are spelled in pieces so this file does
 //! not hold them.
@@ -50,7 +50,7 @@ fn test_no_frontend_is_stopped_or_told_through_a_file() {
 
 /// Row removed: the scan of `<home>/.ctxloom/frontends/<pid>.lock` that
 /// `ctxloom daemon stop` and the drain read live frontends from. The live
-/// frontends are the open leases of terminal runs (`pending-launches`'
+/// frontends are the open leases of terminal runs (the board'
 /// `Leases::open`).
 #[test]
 fn test_no_frontend_is_found_by_a_lock_file() {

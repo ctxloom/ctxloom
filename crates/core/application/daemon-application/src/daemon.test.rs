@@ -155,7 +155,7 @@ pub(crate) fn ports(
             user_home: None,
         },
         folds: Folds {
-            launches: edge.launches(),
+            board: edge.board(),
             ..Folds::default()
         },
         say,
@@ -699,11 +699,7 @@ async fn a_run_another_process_started_and_has_not_ended_is_live() {
 /// Hand `launches` the stream at `cover` as the kernel's inline fold does
 /// after a commit: its book as the store now holds it (this test kernel
 /// registers no projector, so the test plays the kernel's part).
-async fn folded_by_the_kernel(
-    launches: &pending_launches::PendingLaunches,
-    edge: &TestEdge,
-    cover: Cover,
-) {
+async fn folded_by_the_kernel(launches: &daemon_board::Boards, edge: &TestEdge, cover: Cover) {
     use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
     use angzarr_embedded::v1::EventBook;
     use angzarr_embedded::ProjectorHandler as _;
@@ -743,8 +739,8 @@ async fn the_runner_reads_the_launches_the_kernel_folded_and_walks_no_store() {
         0,
         "the store holds a run; the fold has none"
     );
-    folded_by_the_kernel(&folds.launches, &edge, session_cover(CHILD)).await;
-    folded_by_the_kernel(&folds.launches, &edge, run_cover()).await;
+    folded_by_the_kernel(&folds.board, &edge, session_cover(CHILD)).await;
+    folded_by_the_kernel(&folds.board, &edge, run_cover()).await;
     assert_eq!(daemon.live_run_count(), 1, "seen once the kernel folded it");
     lapse(&edge, CHILD).await;
     assert_eq!(
@@ -752,7 +748,7 @@ async fn the_runner_reads_the_launches_the_kernel_folded_and_walks_no_store() {
         1,
         "the end is not folded yet: no walk finds it"
     );
-    folded_by_the_kernel(&folds.launches, &edge, run_cover()).await;
+    folded_by_the_kernel(&folds.board, &edge, run_cover()).await;
     assert_eq!(daemon.live_run_count(), 0);
 }
 
@@ -911,8 +907,8 @@ async fn watching_a_frontend_started_after(
     .clocked(Arc::new(clock.clone()))
     .dated(Arc::new(StoreClock(Arc::clone(edge))))
     .keeping_liveness(Arc::clone(&liveness));
-    folded_by_the_kernel(&folds.launches, edge, session_cover(CHILD)).await;
-    folded_by_the_kernel(&folds.launches, edge, run_cover()).await;
+    folded_by_the_kernel(&folds.board, edge, session_cover(CHILD)).await;
+    folded_by_the_kernel(&folds.board, edge, run_cover()).await;
     daemon.tick(&edge.store, edge.catalog(), false).await;
     (daemon, clock, liveness)
 }
@@ -948,8 +944,8 @@ async fn the_daemon_renews_no_lease_it_holds() {
     })
     .clocked(Arc::new(clock.clone()))
     .keeping_liveness(Arc::new(crate::Liveness::new(Arc::new(clock.clone()))));
-    folded_by_the_kernel(&folds.launches, &edge, session_cover(CHILD)).await;
-    folded_by_the_kernel(&folds.launches, &edge, run_cover()).await;
+    folded_by_the_kernel(&folds.board, &edge, session_cover(CHILD)).await;
+    folded_by_the_kernel(&folds.board, &edge, run_cover()).await;
     let before = run_event_count(&edge).await;
     for _ in 0..4 {
         *clock.0.lock().unwrap() += run_ports::renew_every(LEASE_SECONDS) * 3;
@@ -1070,8 +1066,8 @@ async fn watching_a_runner_told_by(
             .await
             .unwrap();
     }
-    folded_by_the_kernel(&folds.launches, edge, session_cover(CHILD)).await;
-    folded_by_the_kernel(&folds.launches, edge, run_cover()).await;
+    folded_by_the_kernel(&folds.board, edge, session_cover(CHILD)).await;
+    folded_by_the_kernel(&folds.board, edge, run_cover()).await;
     daemon.start_up().await.unwrap();
     daemon.tick(&edge.store, edge.catalog(), false).await;
     (daemon, clock, liveness, holder)
@@ -1408,7 +1404,7 @@ async fn caught_up(daemon: &mut Daemon<TestEdge>, edge: &Arc<TestEdge>) {
         .await
         .unwrap();
     daemon
-        .pending
+        .delivery
         .step(&edge.store, edge.catalog())
         .await
         .unwrap();
@@ -1711,18 +1707,12 @@ async fn a_fresh_daemon_catches_no_read_model_up_at_its_start() {
         "the board read nothing"
     );
     assert!(
-        folds.pending.pending().sent(CHILD, "m1").is_none(),
-        "the pending messages read nothing"
+        folds.delivery.delivery().sent(CHILD, "m1").is_none(),
+        "the delivery model read nothing"
     );
     assert!(
         folds.trusts.index().trusted_now().is_empty(),
         "the trust index read nothing"
-    );
-    let owed = folds.launches.pending().launches();
-    let started = folds.launches.pending().started();
-    assert!(
-        owed.is_empty() && started.is_empty(),
-        "the pending launches read nothing"
     );
 }
 

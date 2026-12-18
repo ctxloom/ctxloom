@@ -8,8 +8,8 @@ use angzarr_embedded::angzarr_ports::Changes;
 use angzarr_embedded::v1::{Cover, Uuid};
 use angzarr_embedded::{Catalog, CatchUp, Failure, Payload, Processed, ReadStore, Store};
 use daemon_board::{run_text, Boards};
-use pending_launches::{PendingLaunch, PendingLaunches, StartedRun};
-use pending_messages::PendingMessages;
+use daemon_board::{PendingLaunch, StartedRun};
+use delivery::DeliveryModel;
 use run_ports::{ChildControl, Edge, RunnerLauncher};
 
 use crate::lease::root_of;
@@ -60,7 +60,10 @@ pub struct Place {
 #[derive(Clone, Default)]
 pub struct Folds {
     pub board: Boards,
-    pub pending: PendingMessages,
+    /// The messages each session was sent and what each run owes its client: what a client
+    /// attaching to a run is told (so a run no new event reaches after a restart is still
+    /// listed), and what `session show` lists as pending.
+    pub delivery: DeliveryModel,
     pub index: SessionIndexes,
     /// The trusts given (step 8 U1): what `GetTrust` and `ListTrusts`
     /// read.
@@ -68,13 +71,10 @@ pub struct Folds {
     /// The permission asks (step 8 U4): what the approvals calls read.
     pub approvals: pending_approvals::PendingApprovals,
     /// Each session's timeline: what `ctxloom top`'s log reads.
-    pub timelines: session_timeline::SessionTimelines,
+    pub timelines: session_log::SessionLogs,
     /// The library trees as last observed (step 10a U0): what a read
     /// reconciles against and answers each resource's etag from (U2).
     pub checkouts: library_checkout::LibraryCheckouts,
-    /// The runs owed a runner and the runs started and not ended: what the
-    /// runner reads for the leases, the adoption and its idle count.
-    pub launches: pending_launches::PendingLaunches,
     /// The sites' station attachments: what the station lapse watch reads.
     pub stations: station_index::StationIndexes,
 }
@@ -331,16 +331,13 @@ pub struct Daemon<E: Edge> {
     place: Place,
     pub(crate) say: Box<dyn FnMut(&str) + Send>,
     pub(crate) board: CatchUp<Boards>,
-    pub(crate) pending: CatchUp<PendingMessages>,
+    pub(crate) delivery: CatchUp<DeliveryModel>,
     index: CatchUp<SessionIndexes>,
     trusts: CatchUp<trust_index::TrustIndexes>,
     pub(crate) stations: CatchUp<station_index::StationIndexes>,
     pub(crate) approvals: CatchUp<pending_approvals::PendingApprovals>,
-    pub(crate) timelines: CatchUp<session_timeline::SessionTimelines>,
+    pub(crate) timelines: CatchUp<session_log::SessionLogs>,
     checkouts: CatchUp<library_checkout::LibraryCheckouts>,
-    /// What each live session is owed (step 10c U13 rework), its
-    /// positions in the store; none until [`Daemon::owing`].
-    pub(crate) launches: CatchUp<PendingLaunches>,
     /// The distill write the daemon's hosted one-shots make, which the daemon OWNS: the hosts
     /// hold it weakly (a strong hold is a cycle through the API that keeps the store open
     /// past the daemon's exit), so it lives as long as the daemon does. Never read here.
@@ -516,15 +513,14 @@ impl<E: Edge + 'static> Daemon<E> {
             place,
             say,
             board: daemon_board::caught_up(folds.board),
-            pending: pending_messages::caught_up(folds.pending),
+            delivery: delivery::caught_up(folds.delivery),
             index: session_index::SessionIndex::caught_up(folds.index),
             trusts: trust_index::caught_up(folds.trusts),
             stations: station_index::caught_up(folds.stations),
             approvals: pending_approvals::caught_up(folds.approvals),
-            timelines: session_timeline::caught_up(folds.timelines),
+            timelines: session_log::caught_up(folds.timelines),
             distilling: None,
             checkouts: library_checkout::caught_up(folds.checkouts),
-            launches: pending_launches::caught_up(folds.launches),
             hosted: BTreeMap::new(),
             done: BTreeSet::new(),
             refused: BTreeSet::new(),
@@ -885,10 +881,10 @@ impl<E: Edge + 'static> Daemon<E> {
     /// holds whose runner started, the CLI's interactive sessions and
     /// one-shots as well as the children it hosts; one whose holder is gone
     /// is ended by its lease's alarm, and leaves the count then. What is left
-    /// keeps the daemon from idling. Read from the pending launches' held
+    /// keeps the daemon from idling. Read from the board's held
     /// fold, which the kernel folds inline: no store is walked.
     pub fn live_run_count(&self) -> usize {
-        self.launches.projector().pending().started().len()
+        self.board.projector().board().started().len()
     }
 
     /// The engines it can host a child on, by name.
@@ -932,7 +928,7 @@ impl<E: Edge + 'static> Daemon<E> {
         // before it (the re-read of each run stream, in `reaped`, sees the
         // flush's effect).
         let (owed, started) = self.launches_now();
-        let leases = self.launches.projector().pending().leases();
+        let leases = self.board.projector().board().leases();
         let holds = self.flush_the_judged_holds(&owed, &started).await;
         let spawn_intended = |session: &str, incarnation: u32| {
             leases.iter().any(|lease| {
@@ -1040,10 +1036,10 @@ impl<E: Edge + 'static> Daemon<E> {
     }
 
     /// The runs owed a runner, and the runs started and not ended, as the
-    /// pending launches' held fold has them (the kernel folds it inline).
+    /// board's held fold has them (the kernel folds it inline).
     pub(crate) fn launches_now(&self) -> (Vec<PendingLaunch>, Vec<StartedRun>) {
-        let pending = self.launches.projector().pending();
-        (pending.launches(), pending.started())
+        let board = self.board.projector().board();
+        (board.launches(), board.started())
     }
 
     /// The hand-over's step (s4-Q4): each child it hosts that is bound to
@@ -1100,9 +1096,9 @@ impl<E: Edge + 'static> Daemon<E> {
         let (Some(id), Some(hosted)) = (self.guided.get(run), self.hosted.get(run)) else {
             return false;
         };
-        self.pending
+        self.delivery
             .projector()
-            .pending()
+            .delivery()
             .pending(&hosted.at.session)
             .iter()
             .any(|message| &message.message_id == id)
@@ -1331,14 +1327,14 @@ impl<E: Edge + 'static> Daemon<E> {
         busy |= self.watch_leases().await;
         busy |= self.end_the_adopted().await;
         let board = self.board.step_if_changed(store, catalog).await;
-        let pending = self.pending.step_if_changed(store, catalog).await;
+        let delivery = self.delivery.step_if_changed(store, catalog).await;
         busy |= self.follow_up_lapsed().await;
         // What no one visits is bounded by the same liveness, on the board just stepped.
         busy |= self.watch_unvisited().await;
         self.step_the_other_models(store, catalog).await;
         // On the timelines and asks just stepped.
         busy |= self.watch_idle().await;
-        if any_handed(handed(&board), handed(&pending)) {
+        if any_handed(handed(&board), handed(&delivery)) {
             self.refused.clear();
         }
         // The Active to Idle edge of an agent owed a restart (step 10e Stage
@@ -1464,7 +1460,7 @@ impl<E: Edge + 'static> Daemon<E> {
     /// hundreds of times before anything is hosted). One the pending
     /// messages have not folded yet is kept, and answered DUPLICATE if it was.
     fn without_what_is_sent(&self, steps: Vec<(String, Step)>) -> Vec<(String, Step)> {
-        let held = self.pending.projector().pending();
+        let held = self.delivery.projector().delivery();
         steps
             .into_iter()
             .filter(|(_, step)| match step {

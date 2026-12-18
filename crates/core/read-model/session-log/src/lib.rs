@@ -1,6 +1,7 @@
-//! A session's timeline (`ctxloom top`'s log): one time-ordered list per
-//! session of what happened to it, folded from the streams that already
-//! record it, with nothing of its own persisted:
+//! A session's log: one time-ordered list per session of what happened to it, folded from the
+//! streams that already record it, and the ONE copy of its transcript (U4b; the session index
+//! holds none). Nothing is evicted: the log keeps every entry, and the top view of it
+//! ([`VIEW`]) is a limit on what a read shows, never on what is kept.
 //!
 //! - its lifecycle, from the session stream (started, exited with its
 //!   cause, re-hosted, restarted, closed, reopened, a launch that failed);
@@ -14,8 +15,8 @@
 //! engine; `seq` is the order the timeline received it, from 0.
 //!
 //! Held on the projector port like the other read models
-//! ([`SessionTimelines`]), woken watchers see each change pushed. Started over a projection of
-//! its own ([`SessionTimelines::stored`]) it keeps each entry as a row written with the fold that
+//! ([`SessionLogs`]), woken watchers see each change pushed. Started over a projection of
+//! its own ([`SessionLogs::stored`]) it keeps each entry as a row written with the fold that
 //! made it, restores them at a start and resumes its catch-up from the stored marks, so nothing
 //! refolds from sequence 0.
 
@@ -38,19 +39,20 @@ use sessions::{SessionEvent, DRAINED, REHOSTED, RESTARTED, SESSION_DOMAIN};
 mod stored;
 
 /// The projector's name.
-pub const SESSION_TIMELINE: &str = "session-timeline";
+pub const SESSION_LOG: &str = "session-log";
 
 /// The read model's descriptor, generated from `proto/ctxloom/readmodels`: its name and the
 /// aggregates of the events that name it.
 pub fn descriptor() -> angzarr_embedded::v1::ComponentDescriptor {
-    held_projection::declared(<TimelineIndex as Model>::NAME)
+    held_projection::declared(<LogIndex as Model>::NAME)
 }
 
 /// The domains the timeline folds.
 pub const SOURCES: [&str; 2] = [SESSION_DOMAIN, RUN_DOMAIN];
 
-/// The most entries kept for one session; the oldest go first.
-pub const KEPT: usize = 2000;
+/// The most entries `ctxloom top` is shown of one session, the newest of them: a limit on a read
+/// ([`LogIndex::entries`], [`LogIndex::after`]), never on what the log keeps.
+pub const VIEW: usize = 2000;
 
 /// One entry of a session's timeline.
 #[derive(Debug, PartialEq)]
@@ -81,16 +83,26 @@ thread_local! {
     static CLONES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// One session's entries, oldest first.
+/// One session's entries, oldest first, and what its transcript's lines add up to.
 #[derive(Default)]
-struct Timeline {
-    entries: Vec<Entry>,
-    received: u64,
+pub(crate) struct Timeline {
+    pub(crate) entries: Vec<Entry>,
+    pub(crate) received: u64,
+    /// How many of the entries are transcript lines (neither lifecycle nor ask).
+    pub(crate) lines: u64,
+    /// What the transcript's lines print as ([`session_index::printed_len`]), kept as each
+    /// arrives so a listing reads one number and no entry.
+    pub(crate) printed: u64,
+    /// The instant of the newest transcript line.
+    pub(crate) last: Option<Timestamp>,
+    /// How many times the engine's conversation was reset (a clear, a compaction once
+    /// finished): the context epoch a hook's delivery of messages is keyed by.
+    pub(crate) epoch: u32,
 }
 
 impl Timeline {
-    /// The entry's `n`, and the `n` of the entry that left to keep the bound.
-    fn push(&mut self, time: Timestamp, mut log: v1::LogEntry) -> (u64, Option<u64>) {
+    /// The entry's `n`.
+    fn push(&mut self, time: Timestamp, mut log: v1::LogEntry) -> u64 {
         self.received += 1;
         log.time = Some(time.into());
         log.seq = self.received - 1;
@@ -105,16 +117,21 @@ impl Timeline {
             .entries
             .partition_point(|held| key(&held.time) <= key(&time));
         self.entries.insert(at, entry);
-        let evicted = (self.entries.len() > KEPT).then(|| self.entries.remove(0).n);
-        (self.received, evicted)
+        self.received
     }
+}
+
+/// Whether `log` is a line of the transcript: the engine-neutral lines the capture events make,
+/// as against the daemon's own lifecycle and ask entries.
+fn is_transcript(log: &v1::LogEntry) -> bool {
+    !matches!(log.entry, Some(Arm::Lifecycle(_) | Arm::Ask(_)) | None)
 }
 
 /// Every session's timeline.
 #[derive(Default)]
-pub struct TimelineIndex {
+pub struct LogIndex {
     /// By the session's stable id (its stream root as UUID text).
-    sessions: BTreeMap<String, Timeline>,
+    pub(crate) sessions: BTreeMap<String, Timeline>,
     /// Each run stream's transcript fold, by its root.
     transcripts: BTreeMap<Vec<u8>, Projection>,
     /// The session each run belongs to (its `RunEnqueued` names it, as the
@@ -124,21 +141,22 @@ pub struct TimelineIndex {
     asks: BTreeMap<(Vec<u8>, String), (String, String)>,
     /// What changed since the last commit to the projection.
     dirty: Dirty,
+    /// Moved each time a session's title (its first prompt) changes: what a listing of the
+    /// sessions shows of the log ([`Model::revision`]).
+    revision: u64,
 }
 
 /// What the projection has not yet been told.
 #[derive(Default)]
 struct Dirty {
     /// Entries put, by session and `n`.
-    entries: BTreeSet<(String, u64)>,
-    /// Entries that left a full timeline.
-    evicted: BTreeSet<(String, u64)>,
-    /// Sessions whose count of entries received moved.
-    sessions: BTreeSet<String>,
+    pub(crate) entries: BTreeSet<(String, u64)>,
+    /// Sessions whose count of entries received, or whose transcript's sums, moved.
+    pub(crate) sessions: BTreeSet<String>,
     /// Sessions a tombstone forgot.
-    dropped: BTreeSet<String>,
+    pub(crate) dropped: BTreeSet<String>,
     /// Run streams folded (or forgotten), by root.
-    runs: BTreeSet<Vec<u8>>,
+    pub(crate) runs: BTreeSet<Vec<u8>>,
 }
 
 fn root_of(book: &EventBook) -> Vec<u8> {
@@ -226,7 +244,7 @@ fn recorded_of(page: &angzarr_embedded::v1::EventPage) -> Timestamp {
         .unwrap_or_default()
 }
 
-impl TimelineIndex {
+impl LogIndex {
     /// Fold `book`, one stream's events after the last projected of it. A
     /// tombstone (a purge's `StreamClosed`) closes the stream: what the
     /// index held of it leaves. Another domain's book is none of its.
@@ -240,18 +258,51 @@ impl TimelineIndex {
 
     /// `entry` at `time` onto the timeline of `session`, the change noted for the projection.
     fn push(&mut self, session: &str, time: Timestamp, entry: v1::LogEntry) {
-        let (n, evicted) = self
+        let n = self
             .sessions
             .entry(session.to_string())
             .or_default()
             .push(time, entry);
-        let key = |n: u64| (session.to_string(), n);
-        if let Some(gone) = evicted {
-            self.dirty.entries.remove(&key(gone));
-            self.dirty.evicted.insert(key(gone));
-        }
-        self.dirty.entries.insert(key(n));
+        self.dirty.entries.insert((session.to_string(), n));
         self.dirty.sessions.insert(session.to_string());
+    }
+
+    /// A transcript line `entry`, made by `event` recorded at `recorded`, onto the log of
+    /// `session`, and into what the transcript's lines add up to.
+    fn take_line(
+        &mut self,
+        session: &str,
+        recorded: Timestamp,
+        event: &RunEvent,
+        entry: v1::LogEntry,
+    ) {
+        let sums = self.sessions.entry(session.to_string()).or_default();
+        sums.lines += 1;
+        sums.printed += session_index::printed_len(&entry);
+        if sums
+            .last
+            .is_none_or(|last| (last.seconds, last.nanos) <= (recorded.seconds, recorded.nanos))
+        {
+            sums.last = Some(recorded);
+        }
+        // A new context: a clear, and a compaction once finished (its BEFORE leaves the context
+        // as it was).
+        match event {
+            RunEvent::ConversationCleared(_) => sums.epoch += 1,
+            RunEvent::Compacted(compacted) if compacted.phase == runs::CompactionPhase::After => {
+                sums.epoch += 1;
+            }
+            _ => {}
+        }
+        // Only a prompt can change a session's title (its first prompt that says anything).
+        let titled =
+            matches!(entry.entry, Some(Arm::Prompt(_))).then(|| self.first_prompt(session));
+        self.push(session, recorded, entry);
+        if let Some(before) = titled {
+            if self.first_prompt(session) != before {
+                self.revision += 1;
+            }
+        }
     }
 
     fn project_session(&mut self, book: &EventBook) -> Result<(), PayloadError> {
@@ -261,7 +312,6 @@ impl TimelineIndex {
             if tombstone::is(page) {
                 self.sessions.remove(&id);
                 self.dirty.entries.retain(|(of, _)| *of != id);
-                self.dirty.evicted.retain(|(of, _)| *of != id);
                 self.dirty.sessions.remove(&id);
                 self.dirty.dropped.insert(id.clone());
                 let runs = &mut self.dirty.runs;
@@ -320,7 +370,7 @@ impl TimelineIndex {
                     recorded,
                     &event,
                 ) {
-                    self.push(&session, recorded, entry);
+                    self.take_line(&session, recorded, &event, entry);
                 }
             }
             let (request_id, entry) = match event {
@@ -383,12 +433,81 @@ impl TimelineIndex {
         ask_entry(state, ask, fill)
     }
 
-    /// The entries of the session with the stable id `session`, oldest first.
+    /// The entries of the session with the stable id `session`, oldest first: the newest
+    /// [`VIEW`] of them (the log keeps every one).
     pub fn entries(&self, session: &str) -> Vec<Entry> {
         self.sessions
             .get(session)
-            .map(|timeline| timeline.entries.clone())
+            .map(|timeline| {
+                let from = timeline.entries.len().saturating_sub(VIEW);
+                timeline.entries[from..].to_vec()
+            })
             .unwrap_or_default()
+    }
+
+    /// How many entries the log of `session` holds, whatever the view shows of them.
+    pub fn len(&self, session: &str) -> usize {
+        self.sessions.get(session).map_or(0, |t| t.entries.len())
+    }
+
+    /// Whether the log of `session` holds no entry.
+    pub fn is_empty(&self, session: &str) -> bool {
+        self.len(session) == 0
+    }
+
+    /// The transcript of the session with the stable id `session`: D27's lines, one per capture
+    /// event, in the order they happened, `seq` counting them. `None` when the session has no
+    /// capture event.
+    pub fn transcript(&self, session: &str) -> Option<Vec<v1::LogEntry>> {
+        let timeline = self.sessions.get(session)?;
+        let lines: Vec<v1::LogEntry> = timeline
+            .entries
+            .iter()
+            .filter(|entry| is_transcript(&entry.log))
+            .enumerate()
+            .map(|(seq, entry)| v1::LogEntry {
+                seq: seq as u64,
+                ..entry.log.clone()
+            })
+            .collect();
+        (!lines.is_empty()).then_some(lines)
+    }
+
+    /// Whether the session holds a transcript, and its printed size: the running values the
+    /// fold keeps, so no entry is read or cloned.
+    pub fn captured(&self, session: &str) -> Option<session_index::Captured> {
+        self.sessions
+            .get(session)
+            .filter(|timeline| timeline.lines > 0)
+            .map(|timeline| session_index::Captured {
+                bytes: timeline.printed,
+            })
+    }
+
+    /// What the session is titled by: its first prompt that says anything ([`session_index::title_of`]).
+    pub fn first_prompt(&self, session: &str) -> Option<String> {
+        self.sessions
+            .get(session)?
+            .entries
+            .iter()
+            .find_map(|entry| match &entry.log.entry {
+                Some(Arm::Prompt(prompt)) if !prompt.text.trim().is_empty() => {
+                    Some(session_index::first_line_summary(&prompt.text))
+                }
+                _ => None,
+            })
+    }
+
+    /// The instant of the session's newest transcript line.
+    pub fn last_captured(&self, session: &str) -> Option<Timestamp> {
+        self.sessions.get(session)?.last
+    }
+
+    /// How many times the session's conversation was reset: the context epoch.
+    pub fn context_epoch(&self, session: &str) -> u32 {
+        self.sessions
+            .get(session)
+            .map_or(0, |timeline| timeline.epoch)
     }
 
     /// When the session with the stable id `session` was last active: the
@@ -466,7 +585,8 @@ impl TimelineIndex {
             .map(|(_, name, since)| (name.to_string(), since))
     }
 
-    /// The entries of `session` received after `n`, oldest first.
+    /// The entries of `session` received after `n`, oldest first: at most the newest [`VIEW`] of
+    /// the session's entries (the log keeps every one).
     pub fn after(&self, session: &str, n: u64) -> Vec<Entry> {
         // Entries sit in time order, not `n` order (a late fact with an older
         // time slots in earlier), so no binary search on `n`: scan by
@@ -474,8 +594,8 @@ impl TimelineIndex {
         self.sessions
             .get(session)
             .map(|timeline| {
-                let newer: Vec<Entry> = timeline
-                    .entries
+                let from = timeline.entries.len().saturating_sub(VIEW);
+                let newer: Vec<Entry> = timeline.entries[from..]
                     .iter()
                     .filter(|entry| entry.n > n)
                     .cloned()
@@ -486,9 +606,13 @@ impl TimelineIndex {
     }
 }
 
-impl Model for TimelineIndex {
-    const NAME: &'static str = SESSION_TIMELINE;
+impl Model for LogIndex {
+    const NAME: &'static str = SESSION_LOG;
     const SHAPE: Option<Shape> = Some(stored::SHAPE);
+
+    fn revision(&self) -> u64 {
+        self.revision
+    }
 
     fn row_changes(&self) -> Vec<Op> {
         stored::changes(self)
@@ -503,7 +627,7 @@ impl Model for TimelineIndex {
     }
 
     fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
-        TimelineIndex::project(self, book)
+        LogIndex::project(self, book)
     }
 
     fn view(&self, _cover: &Cover) -> Option<Any> {
@@ -513,16 +637,16 @@ impl Model for TimelineIndex {
 
 /// The timelines on the projector port: every clone is the same fold.
 #[derive(Clone, Default)]
-pub struct SessionTimelines(Held<TimelineIndex>);
+pub struct SessionLogs(Held<LogIndex>);
 
-impl SessionTimelines {
+impl SessionLogs {
     /// The timelines kept in `store`: restored from its rows, the catch-up resuming from the
     /// marks committed with them. `fill` reads what a gap is owed.
     pub fn stored(
         fill: Option<Arc<dyn Fill>>,
         store: Arc<dyn Store>,
-    ) -> Result<SessionTimelines, ProjectionError> {
-        Held::stored(fill, store).map(SessionTimelines)
+    ) -> Result<SessionLogs, ProjectionError> {
+        Held::stored(fill, store).map(SessionLogs)
     }
 
     /// Where a catch-up of the timelines resumes: its stored marks; none when held in memory.
@@ -536,12 +660,12 @@ impl SessionTimelines {
     }
 
     /// An empty index whose gaps are read through `fill`.
-    pub fn filled(fill: Arc<dyn Fill>) -> SessionTimelines {
-        SessionTimelines(Held::new(Some(fill)))
+    pub fn filled(fill: Arc<dyn Fill>) -> SessionLogs {
+        SessionLogs(Held::new(Some(fill)))
     }
 
     /// The index, locked.
-    pub fn index(&self) -> Lock<'_, TimelineIndex> {
+    pub fn index(&self) -> Lock<'_, LogIndex> {
         self.0.lock()
     }
 
@@ -554,12 +678,23 @@ impl SessionTimelines {
 
     /// Resolves, with the new position, once the model's position is past
     /// `since`: a future, so a watch is a task and parks no thread.
-    pub fn changed(&self, since: u64) -> held_projection::Changed<'_, TimelineIndex> {
+    pub fn changed(&self, since: u64) -> held_projection::Changed<'_, LogIndex> {
         self.0.changed(since)
+    }
+
+    /// The titles' position: it moves only when a session's title (its first prompt) changed,
+    /// never back. What a listing of the sessions awaits of the log.
+    pub fn titles_position(&self) -> u64 {
+        self.0.revision_position()
+    }
+
+    /// Resolves, with the new titles' position, once it is past `since`.
+    pub fn titles_changed(&self, since: u64) -> held_projection::Changed<'_, LogIndex> {
+        self.0.revised(since)
     }
 }
 
-impl held_projection::Behindness for SessionTimelines {
+impl held_projection::Behindness for SessionLogs {
     fn behind(&self) -> Vec<held_projection::Behind> {
         self.0.behind()
     }
@@ -569,7 +704,7 @@ impl held_projection::Behindness for SessionTimelines {
     }
 }
 
-impl ProjectorHandler for SessionTimelines {
+impl ProjectorHandler for SessionLogs {
     fn name(&self) -> &str {
         self.0.name()
     }
@@ -585,7 +720,7 @@ impl ProjectorHandler for SessionTimelines {
 }
 
 /// `model` caught up from a store, sharing its fold.
-pub fn caught_up(model: SessionTimelines) -> CatchUp<SessionTimelines> {
+pub fn caught_up(model: SessionLogs) -> CatchUp<SessionLogs> {
     match model.positions() {
         Some(positions) => CatchUp::tracked(&SOURCES, model, positions),
         None => CatchUp::new(&SOURCES, model),

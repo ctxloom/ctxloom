@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use pending_launches::PendingLaunch;
+use daemon_board::PendingLaunch;
 use run_ports::{
     AuthSetting, EngineSettings, GitUser, LaunchSurfaces, Sealing, SessionHome, TestSealing,
 };

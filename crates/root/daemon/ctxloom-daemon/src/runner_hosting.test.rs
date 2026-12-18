@@ -1,7 +1,7 @@
 //! What a run's client is fed for a message: a driven child's own text, a
 //! terminal's framed as a hook frames it.
 
-use pending_messages::PendingMessage;
+use delivery::PendingMessage;
 use sessions::Delivery;
 
 use std::sync::atomic::{AtomicU64, Ordering};

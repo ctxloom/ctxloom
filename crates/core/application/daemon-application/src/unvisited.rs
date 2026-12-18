@@ -46,9 +46,9 @@ impl<E: Edge + 'static> Daemon<E> {
     fn unvisited_due(&self) -> Option<Due> {
         let liveness = self.liveness.as_ref()?;
         let leased: std::collections::BTreeSet<(String, u32)> = self
-            .launches
+            .board
             .projector()
-            .pending()
+            .board()
             .leases()
             .into_iter()
             .map(|lease| (lease.session, lease.incarnation))

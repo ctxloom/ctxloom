@@ -89,9 +89,9 @@ impl<E: Edge + 'static> Daemon<E> {
             return false;
         };
         let open: Vec<crate::Open> = self
-            .launches
+            .board
             .projector()
-            .pending()
+            .board()
             .leases()
             .into_iter()
             .filter(|lease| judged(&lease.holder, &self.holder))
@@ -268,9 +268,9 @@ impl<E: Edge + 'static> Daemon<E> {
     /// holder holds, as its process id and its run's root text. This is the
     /// whole of "who is live": nothing scans a file or probes a lock.
     pub fn live_frontends(&self) -> Vec<(u32, String)> {
-        self.launches
+        self.board
             .projector()
-            .pending()
+            .board()
             .leases()
             .into_iter()
             .filter_map(|lease| {

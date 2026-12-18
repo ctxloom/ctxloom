@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage};
 use angzarr_embedded::{Any, Payload, Timestamp};
 use daemon_board::{run_text, Board};
-use pending_messages::Pending;
+use delivery::Deliveries as Pending;
 use runs::{run_root, RunEnqueued, RunEvent, RunMode, RUN_DOMAIN};
 use sessions::{
     AgentLaunch, AgentLaunched, ChildAdmitted, Delivery, EndChild, IncarnationOwed, MessageSent,

@@ -16,7 +16,7 @@
 use angzarr_embedded::{Any, Payload};
 use projection_ports::{Collection, Doc, Op, ProjectionError, Shape, StateType};
 use prost::Message;
-use runs::{RunState, TurnFailureClass};
+use runs::{RunEvent, RunState, TurnFailureClass};
 use serde::{Deserialize, Serialize};
 use sessions::{
     AgentLaunched, IncarnationEnded, SessionAggregate, SessionEvent, SessionRef, SessionState,
@@ -26,7 +26,7 @@ use crate::{Admission, Board, EndedTurn, Interruption, RunFold, SessionFold, Tur
 
 /// The generation of what the board stores itself; the stored shape's number is this and the run
 /// state's.
-const LAYOUT: u32 = 1;
+const LAYOUT: u32 = 2;
 
 /// The board's schema generation.
 pub(crate) const SCHEMA: u32 = LAYOUT * 100 + runs::ANCHOR_SCHEMA;
@@ -98,6 +98,8 @@ struct StoredRun {
     end_code: String,
     end_args: Vec<(String, String)>,
     first_prompt: Option<String>,
+    /// The enqueue's launch spec as its wire bytes, hex.
+    spec: Option<String>,
 }
 
 fn corrupt(why: impl std::fmt::Display) -> ProjectionError {
@@ -119,6 +121,36 @@ fn event_of(text: &str) -> Result<SessionEvent, ProjectionError> {
     let bytes = hex::decode(text).map_err(corrupt)?;
     let any = Any::decode(bytes.as_slice()).map_err(corrupt)?;
     SessionEvent::from_any(&any).map_err(corrupt)
+}
+
+/// A launch spec as the domain's own wire form for it: a `RunEnqueued` carrying it, packed and
+/// encoded (hex).
+fn spec_hex(spec: runs::LaunchSpec) -> String {
+    hex::encode(
+        RunEvent::RunEnqueued(runs::RunEnqueued {
+            spec: Some(spec),
+            mode: runs::RunMode::OneShot,
+            grant: None,
+            face: None,
+            session: String::new(),
+            incarnation: 0,
+            harp: String::new(),
+            owner: None,
+            engine: String::new(),
+            location: None,
+        })
+        .to_any()
+        .encode_to_vec(),
+    )
+}
+
+/// The launch spec a row's text holds.
+fn spec_of(text: &str) -> Result<Option<runs::LaunchSpec>, ProjectionError> {
+    let any = Any::decode(hex::decode(text).map_err(corrupt)?.as_slice()).map_err(corrupt)?;
+    match RunEvent::from_any(&any).map_err(corrupt)? {
+        RunEvent::RunEnqueued(enqueued) => Ok(enqueued.spec),
+        other => Err(corrupt(format!("a spec row holds {other:?}"))),
+    }
 }
 
 fn session_doc(root: &str, session: &SessionFold) -> Op {
@@ -182,6 +214,7 @@ fn run_doc(root: &str, run: &RunFold) -> Op {
         end_code: run.end_code.clone(),
         end_args: run.end_args.clone(),
         first_prompt: run.first_prompt.clone(),
+        spec: run.spec.clone().map(spec_hex),
     };
     Op::Put(Doc {
         collection: "runs",
@@ -291,6 +324,11 @@ fn run_of(doc: &Doc) -> Result<RunFold, ProjectionError> {
         end_code: stored.end_code,
         end_args: stored.end_args,
         first_prompt: stored.first_prompt,
+        spec: stored
+            .spec
+            .map(|text| spec_of(&text))
+            .transpose()?
+            .flatten(),
     })
 }
 

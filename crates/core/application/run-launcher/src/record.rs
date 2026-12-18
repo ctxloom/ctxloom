@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use pending_launches::PendingLaunch;
+use daemon_board::PendingLaunch;
 use run_ports::{
     AuthSetting, EngineSettings, GitUser, LaunchSurfaces, Sealing, SealingError, SessionHome,
     APPROVAL_TIMEOUT_DEFAULT,

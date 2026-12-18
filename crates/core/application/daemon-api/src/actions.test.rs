@@ -346,7 +346,7 @@ async fn a_send_from_a_session_is_stamped_with_the_turn_it_was_in() {
         .unwrap();
     f.catch_up().await;
     f.catch_up_pending().await;
-    let owed = f.api.parts.pending.pending().pending(&uid(ROOT_NAME));
+    let owed = f.api.parts.delivery.delivery().pending(&uid(ROOT_NAME));
     let turn_of = |id: &str| {
         owed.iter()
             .find(|message| message.message_id == id)

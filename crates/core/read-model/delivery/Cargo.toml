@@ -1,7 +1,7 @@
 [package]
-name = "session-timeline"
+name = "delivery"
 version = "0.1.0"
-description = "A session's timeline: its lifecycle events, its asks and its transcript entries in the order they happened, folded from the session and run streams"
+description = "The delivery read model: the messages sent each session and what each run's client is owed"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -10,23 +10,22 @@ publish.workspace = true
 [dependencies]
 angzarr-embedded.workspace = true
 runs.workspace = true
-# Every entry is a `ctxloom.v1.LogEntry`.
+sessions.workspace = true
+uuid.workspace = true
+# The resource message the model answers as its view (S32), and its fold on
+# the projector port.
 daemon-proto.workspace = true
 held-projection.workspace = true
 hex.workspace = true
-prost.workspace = true
 projection-ports.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-# The transcript's entries are the index's fold of the capture events.
-session-index.workspace = true
-sessions.workspace = true
-uuid.workspace = true
 
 [dev-dependencies]
 angzarr-embedded = { workspace = true, features = ["test-support"] }
 mutants.workspace = true
 projection-ports = { workspace = true, features = ["test-support"] }
+prost.workspace = true
 
 [lints]
 workspace = true

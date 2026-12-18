@@ -19,6 +19,7 @@
 //! as its view.
 
 mod hosting;
+mod launches;
 mod stored;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,6 +42,7 @@ use sessions::{
 };
 
 pub use hosting::{Agent, RestartDue};
+pub use launches::{OpenLease, PendingLaunch, StartedRun};
 
 /// A turn a run ended: its number, the messages it carried, and how it
 /// ended.
@@ -90,6 +92,9 @@ pub struct RunFold {
     pub end_args: Vec<(String, String)>,
     /// The first prompt submitted in it that says anything, whole.
     pub first_prompt: Option<String>,
+    /// What the run's plan decided, as its `RunEnqueued` recorded it: what the launcher acts on
+    /// (none for a run enqueued before the record existed).
+    pub spec: Option<runs::LaunchSpec>,
 }
 
 impl RunFold {
@@ -175,7 +180,7 @@ impl Admission {
 /// One session stream: its aggregate, and what of its events the aggregate's
 /// state does not keep (the launches it made, the clears it was asked).
 #[derive(Default)]
-struct SessionFold {
+pub(crate) struct SessionFold {
     aggregate: sessions::adapters::Session<SessionAggregate>,
     /// The children it admitted, in the order admitted (its `ChildAdmitted`).
     admitted: Vec<Admission>,
@@ -218,9 +223,9 @@ impl SessionFold {
 #[derive(Default)]
 pub struct Board {
     /// Each session stream, by its root's text.
-    sessions: BTreeMap<String, SessionFold>,
+    pub(crate) sessions: BTreeMap<String, SessionFold>,
     /// Each run stream, by its root's text.
-    runs: BTreeMap<String, RunFold>,
+    pub(crate) runs: BTreeMap<String, RunFold>,
     /// What changed since the last commit to the projection.
     dirty: Dirty,
 }
@@ -361,6 +366,7 @@ impl Board {
                                 run.first_prompt = Some(submitted.prompt.clone());
                             }
                         }
+                        RunEvent::RunEnqueued(enqueued) => run.spec.clone_from(&enqueued.spec),
                         RunEvent::RunEnded(ended) => {
                             run.end_detail = ended.detail.clone();
                             run.end_code = ended.code.clone();
@@ -770,6 +776,15 @@ impl Boards {
         Boards(Held::new(Some(fill)))
     }
 
+    /// `read` given the board, locked on the blocking side: for a caller that is a task, which
+    /// must not wait on the lock from an async worker.
+    pub async fn read_off_worker<R: Send + 'static>(
+        &self,
+        read: impl FnOnce(&Board) -> R + Send + 'static,
+    ) -> R {
+        self.0.read_off_worker(read).await
+    }
+
     /// The board, locked.
     pub fn board(&self) -> Lock<'_, Board> {
         self.0.lock()
@@ -914,3 +929,7 @@ fn retry_gate(
 #[cfg(test)]
 #[path = "lib.test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "launches.test.rs"]
+mod launches_tests;

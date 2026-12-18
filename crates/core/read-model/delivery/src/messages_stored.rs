@@ -1,23 +1,19 @@
-//! The pending messages' rows: what each session was sent and what has settled it, kept in the
+//! The delivery model's message rows: what each session was sent and what has settled it, kept in the
 //! model's own projection so a start restores it instead of refolding every session and run.
 //!
 //! Three collections. `sessions` holds a document per session (closed or open). `messages` holds
 //! a row per message sent, in the order sent, with whether it is still unsettled: the rows a turn
 //! prep reads. `runs` holds what each run stream recorded fed. The bodies are JSON of the types
-//! below, derived data under a schema number: a change of them bumps [`SCHEMA`] and the
+//! below, derived data under a schema number: a change of them bumps [`crate::SCHEMA`] and the
 //! projection is cleared and refolded, never upcast.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use projection_ports::{
-    Cell, Collection, ColumnKind, Doc, IndexColumn, Op, ProjectionError, Shape,
-};
+use projection_ports::{Cell, Collection, ColumnKind, Doc, IndexColumn, Op, ProjectionError};
 use serde::{Deserialize, Serialize};
 use sessions::{Delivery, SenderTurn, SessionRef};
 
-use crate::{Carried, Inbound, PendingMessage};
-
-pub(crate) const SCHEMA: u32 = 2;
+use crate::messages::{Carried, Inbound, PendingMessage};
 
 pub(crate) const SESSIONS: Collection = Collection {
     name: "sessions",
@@ -45,15 +41,9 @@ pub(crate) const MESSAGES: Collection = Collection {
     ],
 };
 
-pub(crate) const RUNS: Collection = Collection {
-    name: "runs",
+pub(crate) const CARRIED: Collection = Collection {
+    name: "carried",
     index: &[],
-};
-
-pub(crate) const SHAPE: Shape = Shape {
-    schema: SCHEMA,
-    state_types: &[],
-    collections: &[SESSIONS, MESSAGES, RUNS],
 };
 
 #[derive(Serialize, Deserialize)]
@@ -80,7 +70,7 @@ struct StoredRun {
 
 fn corrupt(why: impl std::fmt::Display) -> ProjectionError {
     ProjectionError::Corrupt {
-        projection: "pending-messages".to_string(),
+        projection: "delivery".to_string(),
         ext_err_txt: why.to_string(),
     }
 }
@@ -155,7 +145,7 @@ pub(crate) fn run_op(root: &[u8], run: Option<&Carried>) -> Op {
     let key = hex::encode(root);
     match run {
         Some(run) => Op::Put(Doc {
-            collection: "runs",
+            collection: "carried",
             key,
             index: Vec::new(),
             body: body(&StoredRun {
@@ -165,7 +155,7 @@ pub(crate) fn run_op(root: &[u8], run: Option<&Carried>) -> Op {
             }),
         }),
         None => Op::Delete {
-            collection: "runs",
+            collection: "carried",
             key,
         },
     }
@@ -190,6 +180,7 @@ fn message_of(stored: StoredMessage) -> Result<PendingMessage, ProjectionError> 
 }
 
 /// A session's message rows as the messages they hold, in the order sent.
+#[cfg(test)]
 pub(crate) fn messages_of(rows: Vec<Doc>) -> Result<Vec<PendingMessage>, ProjectionError> {
     rows.into_iter()
         .map(|row| {
@@ -200,6 +191,7 @@ pub(crate) fn messages_of(rows: Vec<Doc>) -> Result<Vec<PendingMessage>, Project
 }
 
 /// Whether the session's document says it is closed.
+#[cfg(test)]
 pub(crate) fn closed(doc: &Doc) -> Result<bool, ProjectionError> {
     let stored: StoredSession = serde_json::from_slice(&doc.body).map_err(corrupt)?;
     Ok(stored.closed)
@@ -241,7 +233,7 @@ pub(crate) fn restore(docs: Vec<Doc>) -> Result<Restored, ProjectionError> {
         }
         inbound.sent.push(message);
     }
-    for doc in docs.iter().filter(|doc| doc.collection == "runs") {
+    for doc in docs.iter().filter(|doc| doc.collection == "carried") {
         let root = hex::decode(&doc.key).map_err(corrupt)?;
         let stored: StoredRun = serde_json::from_slice(&doc.body).map_err(corrupt)?;
         runs.insert(

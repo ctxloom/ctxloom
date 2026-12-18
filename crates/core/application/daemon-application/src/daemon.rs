@@ -1,4 +1,4 @@
-//! The launcher itself: the sweep at its start, then one round at a time.
+//! The launcher itself: the judgement of the runs at its start, then one round at a time.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -427,7 +427,7 @@ pub struct Daemon<E: Edge> {
     /// path is this daemon's ([`crate::adopt`]).
     pub(crate) adopted: BTreeMap<String, crate::adopt::Adopted>,
     /// What delivers a judged run's session's hold at the start, before
-    /// the sweep judges it (OD-59 (2), the named exception,
+    /// the start judges it (OD-59 (2), the named exception,
     /// [`crate::StartHolds`]); none, nothing is delivered.
     start_holds: Option<Arc<dyn crate::StartHolds>>,
     /// What hosts its driven children under runners (`hosting: runner`);
@@ -727,7 +727,7 @@ impl<E: Edge + 'static> Daemon<E> {
         busy
     }
 
-    /// The daemon, its start-up sweep delivering, through `holds`, the hold
+    /// The daemon, its start-up judgement delivering, through `holds`, the hold
     /// of each session whose run it judges, before it judges it (OD-59 (2):
     /// the ONE named exception to "the daemon never reads a hold").
     pub fn flushing_at_start(mut self, holds: Arc<dyn crate::StartHolds>) -> Daemon<E> {

@@ -1,10 +1,11 @@
-//! A daemon dying under a live TUI (owner, 2026-11-14; U5 found that U6's
-//! sweep does not cover it): the daemon that prepared an interactive session
+//! A daemon dying under a live run (owner, 2026-11-14; 2026-12-17: "runs should be able to
+//! outlive their daemon and be readopted, transparently"): the daemon that prepared an interactive session
 //! ([`crate::Terminals`]) would have ended its incarnation and let its
 //! checkout go once its frontend reported the TUI's exit; killed, nobody
 //! would. So a new daemon ADOPTS, at its start ([`Daemon::start_up`]), every
-//! run its sweep leaves (a run owed a runner or started, whose owner its
-//! lease says is alive: a live frontend's, given a grace at the start), and
+//! run the store holds (a run owed a runner or started: a restart ends none, and each holder, a
+//! live frontend's or runner's or a dead daemon's, is judged by its lease from this daemon's
+//! first sight of it, with a grace), and
 //! takes over its END PATH, as the original daemon's would have run it:
 //!
 //! - the frontend's exit report (its `RecordRunExited`, or its `RecordLaunchFailed`)
@@ -82,7 +83,7 @@ fn read(pages: &[EventPage]) -> Read {
 }
 
 impl<E: Edge + 'static> Daemon<E> {
-    /// Adopt every run the start's sweep left (`owed`, `started`): their
+    /// Adopt every run the start left (`owed`, `started`): their
     /// owner is alive, or not proven gone, and none is this daemon's.
     pub(crate) fn adopt(&mut self, owed: &[PendingLaunch], started: &[StartedRun]) {
         for launch in owed {
@@ -225,7 +226,7 @@ impl<E: Edge + 'static> Daemon<E> {
         self.adopted.remove(run);
     }
 
-    /// An adopted run's checkout let go, WIP-safe, as the sweep lets a lost
+    /// An adopted run's checkout let go, WIP-safe, as a lapsed run's follow-up lets a lost
     /// run's go (only one under ctxloom's own `worktrees`).
     fn let_go_of_checkout(&mut self, adopted: &Adopted, workspace: String) {
         let Some(releases) = self.releases() else {

@@ -388,6 +388,8 @@ pub(crate) enum Minted {
         mint: Box<MintSession>,
         /// The launch the child's stream records with its mint.
         launch: Box<AgentLaunch>,
+        /// The id its first task is fed under; empty: the launch has none.
+        first_task: String,
         closed: Option<Box<SessionClosed>>,
     },
 }
@@ -415,6 +417,17 @@ pub(crate) fn child_minted(
         return Err(SessionRejection::ChildTargetMissing {
             field: "launch".to_string(),
         });
+    };
+    // The task is keyed by the child's own id: with none to key it by, it
+    // would be dropped, so the mint is refused instead.
+    let first_task = match (launch.prompt.trim().is_empty(), cmd.session.is_empty()) {
+        (true, _) => String::new(),
+        (false, true) => {
+            return Err(SessionRejection::ChildTargetMissing {
+                field: "session".to_string(),
+            })
+        }
+        (false, false) => first_task_id(&cmd.session),
     };
     let mint = Box::new(MintSession {
         harp: cmd.harp.clone(),
@@ -451,8 +464,14 @@ pub(crate) fn child_minted(
     Ok(Minted::New {
         mint,
         launch: Box::new(launch.clone()),
+        first_task,
         closed,
     })
+}
+
+/// The id the first task of child `session` is fed under.
+pub fn first_task_id(session: &str) -> String {
+    format!("launch:{session}")
 }
 
 /// `parsed`, an axis word read, or the refusal naming the axis and the word.

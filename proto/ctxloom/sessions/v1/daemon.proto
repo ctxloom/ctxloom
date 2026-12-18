@@ -531,8 +531,9 @@ message AgentLaunch {
   string engine = 3;
   // The agent the launch REQUESTED (empty: the project's default).
   string agent = 4;
-  // The first task: sent to the minted session as a wake (message id
-  // `launch:<session>`); empty sends nothing.
+  // The first task: the session's first turn, fed under the id
+  // `AgentLaunched.first_task` (`launch:<session>`) once its first run is
+  // enqueued, with no message of its own; empty feeds nothing.
   string prompt = 5;
   // The launcher's environment as the session may be given it (values
   // sealed), its settings places (plain), and its program.
@@ -572,7 +573,9 @@ enum NativeTool {
 
 // The launch of a session, recorded by its mint on ITS OWN stream: once per
 // session, with the sealed environment, the grant and the first task. A
-// session no mint made has none.
+// session no mint made has none. The first task is no message: the record
+// holds its text (`AgentLaunch.prompt`) and this id, under which the session
+// holds it unhanded, hands it, and the run's feed records it fed once.
 message AgentLaunched {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
@@ -582,6 +585,9 @@ message AgentLaunched {
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
   optional AgentLaunch launch = 1;
+  // The id the first task is fed under (`launch:<session>`); empty: the launch
+  // has no task.
+  string first_task = 2;
 }
 
 // The owner ADMITTED a child (its decision: the delegation limit, the trust,

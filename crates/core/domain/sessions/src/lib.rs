@@ -79,7 +79,8 @@ use angzarr_embedded::Timestamp;
 pub use aggregate::SessionAggregate;
 pub use context::{drawn_on, touched, CONFIG_CHANGED};
 pub use daemon::{
-    clear_handed_key, command_id, delivery_word, keyed_book, title_run_key, CAUSE_IDLE,
+    clear_handed_key, command_id, delivery_word, first_task_id, keyed_book, title_run_key,
+    CAUSE_IDLE,
 };
 pub use deliveries::{degraded, engine_deliveries, takes, told_by_the_daemon};
 pub use domain::*;
@@ -156,6 +157,7 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         SessionEvent::ClearsDue(_) | SessionEvent::ClearRefused(_) => {}
         // A session's own launch: it is driven, with what its launch granted.
         SessionEvent::AgentLaunched(launched) => {
+            wake::apply(state, event);
             state.driven = true;
             state.grant = launched
                 .launch

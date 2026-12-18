@@ -1829,6 +1829,7 @@ fn the_board_limits_are_the_grants_the_launches_recorded() {
                 grant,
                 ..AgentLaunch::default()
             }),
+            first_task: String::new(),
         })
     };
     let boards = daemon_board::Boards::default();
@@ -1897,6 +1898,7 @@ async fn the_board_limits_are_read_from_inside_a_task_on_the_blocking_side() {
             }),
             ..sessions::AgentLaunch::default()
         }),
+        first_task: String::new(),
     });
     let minted = sessions::SessionEvent::SessionMinted(sessions::SessionMinted {
         harp: "granted".to_string(),

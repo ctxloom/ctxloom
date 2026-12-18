@@ -205,6 +205,44 @@ fn a_turn_fed_with_a_message_consumes_it() {
     assert_eq!(pending.pending(&session(1).1), vec![m1]);
 }
 
+/// A child's launch holds its first task: the text is the launch's prompt, a
+/// wake from the user, under the id the launch names, pending until a turn
+/// feeds it; a launch with no task holds none.
+#[test]
+fn a_launchs_first_task_is_a_pending_wake_until_a_turn_feeds_it() {
+    let launch = |prompt: &str, first_task: &str| {
+        SessionEvent::AgentLaunched(sessions::AgentLaunched {
+            launch: Some(sessions::AgentLaunch {
+                prompt: prompt.to_string(),
+                ..sessions::AgentLaunch::default()
+            }),
+            first_task: first_task.to_string(),
+        })
+    };
+    let task = PendingMessage {
+        message_id: "launch:c".to_string(),
+        delivery: Delivery::Wake,
+        text: "port it".to_string(),
+        sender: None,
+        in_reply_to: None,
+        sender_turn: None,
+    };
+    let mut pending = Pending::new();
+    pending
+        .project(&on_session(1, 0, vec![launch("port it", "launch:c")]))
+        .unwrap();
+    assert_eq!(pending.pending(&session(1).1), vec![task.clone()]);
+    assert_eq!(pending.sent(&session(1).1, "launch:c"), Some(&task));
+    pending.project(&on_run(1, 1, 0, &[&["launch:c"]])).unwrap();
+    assert!(pending.pending(&session(1).1).is_empty());
+    assert_eq!(pending.sent(&session(1).1, "launch:c"), Some(&task));
+
+    let mut none = Pending::new();
+    none.project(&on_session(2, 0, vec![launch("", "")]))
+        .unwrap();
+    assert!(none.pending(&session(2).1).is_empty());
+}
+
 /// Streams are caught up in no common order, so a turn folded before the message it carries still consumes that message when it arrives.
 #[test]
 fn a_turn_folded_before_the_message_it_carries_still_consumes_it() {

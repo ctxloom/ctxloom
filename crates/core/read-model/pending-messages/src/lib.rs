@@ -348,31 +348,53 @@ impl Pending {
         }
     }
 
+    /// `message` sent `session`: pending unless a run of it fed it already.
+    fn take_message(&mut self, session: &str, message: PendingMessage) {
+        let fed = self.fed_in(session, &message.message_id);
+        let inbound = self.sessions.entry(session.to_string()).or_default();
+        inbound.sent_ids.insert(message.message_id.clone());
+        if !fed {
+            inbound.unsettled.insert(message.message_id.clone());
+        }
+        let at = inbound.sent.len();
+        inbound
+            .ords
+            .entry(message.message_id.clone())
+            .or_default()
+            .push(at);
+        inbound.sent.push(message);
+        self.dirty.messages.insert((session.to_string(), at));
+        self.dirty.sessions.insert(session.to_string());
+    }
+
     fn fold_session(&mut self, session: &str, event: SessionEvent) {
         match event {
-            SessionEvent::MessageSent(sent) => {
-                let fed = self.fed_in(session, &sent.message_id);
-                let inbound = self.sessions.entry(session.to_string()).or_default();
-                inbound.sent_ids.insert(sent.message_id.clone());
-                if !fed {
-                    inbound.unsettled.insert(sent.message_id.clone());
-                }
-                let at = inbound.sent.len();
-                inbound
-                    .ords
-                    .entry(sent.message_id.clone())
-                    .or_default()
-                    .push(at);
-                inbound.sent.push(PendingMessage {
+            SessionEvent::MessageSent(sent) => self.take_message(
+                session,
+                PendingMessage {
                     message_id: sent.message_id,
                     delivery: sent.delivery,
                     text: sent.text,
                     sender: sent.sender,
                     in_reply_to: sent.in_reply_to,
                     sender_turn: sent.sender_turn,
-                });
-                self.dirty.messages.insert((session.to_string(), at));
-                self.dirty.sessions.insert(session.to_string());
+                },
+            ),
+            // The launch's first task is no `MessageSent`: the launch holds
+            // its text, a wake from the user, under the id it names.
+            SessionEvent::AgentLaunched(launched) if !launched.first_task.is_empty() => {
+                let text = launched.launch.map(|l| l.prompt).unwrap_or_default();
+                self.take_message(
+                    session,
+                    PendingMessage {
+                        message_id: launched.first_task,
+                        delivery: Delivery::Wake,
+                        text,
+                        sender: None,
+                        in_reply_to: None,
+                        sender_turn: None,
+                    },
+                );
             }
             SessionEvent::SessionClosed(_) => {
                 self.sessions.entry(session.to_string()).or_default().closed = true;

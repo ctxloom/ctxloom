@@ -138,6 +138,7 @@ fn session_doc(root: &str, session: &SessionFold) -> Op {
         own_launch: session.own_launch.as_ref().map(|launch| {
             event_hex(&SessionEvent::AgentLaunched(AgentLaunched {
                 launch: Some(launch.clone()),
+                ..AgentLaunched::default()
             }))
         }),
         clears: session.clears.clone(),

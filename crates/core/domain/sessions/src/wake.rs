@@ -90,6 +90,15 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
                 }
             }
         }
+        // The launch's first task: held for the first run as a wake from the
+        // user, and among the messages the session has taken, as a sent one
+        // is. It is no message of the stream, so no `MessageSent` follows.
+        SessionEvent::AgentLaunched(launched) if !launched.first_task.is_empty() => {
+            unhand(state, &launched.first_task, crate::Delivery::Wake, None);
+            if !state.sent_messages.contains(&launched.first_task) {
+                state.sent_messages.push(launched.first_task.clone());
+            }
+        }
         SessionEvent::TurnRefused(refused) => {
             unhand(
                 state,

@@ -706,6 +706,7 @@ fn agent_launched(agent: &str) -> Any {
             agent: agent.to_string(),
             ..AgentLaunch::default()
         }),
+        first_task: String::new(),
     })
     .to_any()
 }

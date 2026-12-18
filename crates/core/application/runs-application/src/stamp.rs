@@ -6,8 +6,8 @@
 //! placed: the daemon's gate admits the user and stamps nothing).
 
 use sessions::{
-    ClearChild, CloseSession, LaunchChild, RequestRetitle, SendMessage, SessionCommand, SessionRef,
-    SetSessionTitle,
+    ClearChild, CloseSession, LaunchChild, RepurposeChild, RequestRetitle, SendMessage,
+    SessionCommand, SessionRef, SetSessionTitle,
 };
 
 use crate::identity::Identity;
@@ -27,7 +27,7 @@ impl Identity {
 }
 
 /// `command` with its `requester` replaced by `requester` when it is one the
-/// owner rule guards (close, send, clear, launch, title, retitle); any other command as
+/// owner rule guards (close, send, clear, repurpose, launch, title, retitle); any other command as
 /// it was.
 pub fn stamped(command: SessionCommand, requester: &SessionRef) -> SessionCommand {
     let requester = Some(requester.clone());
@@ -35,6 +35,11 @@ pub fn stamped(command: SessionCommand, requester: &SessionRef) -> SessionComman
         SessionCommand::CloseSession(close) => CloseSession { requester, ..close }.into(),
         SessionCommand::SendMessage(send) => SendMessage { requester, ..send }.into(),
         SessionCommand::ClearChild(clear) => ClearChild { requester, ..clear }.into(),
+        SessionCommand::RepurposeChild(repurpose) => RepurposeChild {
+            requester,
+            ..repurpose
+        }
+        .into(),
         SessionCommand::LaunchChild(launch) => LaunchChild {
             requester,
             ..launch

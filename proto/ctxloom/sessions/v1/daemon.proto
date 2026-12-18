@@ -155,6 +155,35 @@ message ClearChild {
   optional ctxloom.type.v1.SessionRef requester = 2;
 }
 
+// Turn a child to a new task in ONE decision (G6): clear its conversation,
+// set its title, and wake it with the task, as `ClearChild`, `SetSessionTitle`
+// and `SendMessage` would each alone, so a refusal of any part writes nothing
+// and a retry under the same key is one repurpose. The clear goes first and
+// is handed to the run ahead of the task. Keyed `repurpose:<call id>`.
+message RepurposeChild {
+  option (io.angzarr.v1.command) = {
+    component: "ctxloom.sessions.v1.Session"
+    emits: ["ctxloom.sessions.v1.ClearRequested", "ctxloom.sessions.v1.HandedOver", "ctxloom.sessions.v1.TitleSet", "ctxloom.sessions.v1.MessageSent", "ctxloom.sessions.v1.IncarnationOwed"]
+    refuses: "ctxloom.sessions.v1.NoSession"
+    refuses: "ctxloom.sessions.v1.SessionIsClosed"
+    refuses: "ctxloom.sessions.v1.NotOwner"
+    refuses: "ctxloom.sessions.v1.DeliveryUnsupported"
+    refuses: "ctxloom.sessions.v1.SessionNotWakeable"
+  };
+
+  // The clear's id, as `ClearChild.clear_id`.
+  string clear_id = 1;
+  // The new title, as `SetSessionTitle.title`.
+  string title = 2;
+  // The task's message id, as `SendMessage.message_id`; sent as a wake.
+  string message_id = 3;
+  // The task's text.
+  string text = 4;
+  // The requester, a plain address: absent passes, as for every guarded
+  // command; present, it must be the session's owner.
+  optional ctxloom.type.v1.SessionRef requester = 5;
+}
+
 // Admit a child of this session, the OWNER (K2): the owner's decision is
 // recorded on its stream (`ChildAdmitted`), then a launch policy mints the
 // child from that admission alone. The ONE call of a launch: the caller builds

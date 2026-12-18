@@ -53,6 +53,16 @@ fn fold(session: &mut SessionState, event: SessionEvent, page: &PageContext) {
     let recorded_at = page.meta.and_then(|meta| meta.recorded_at);
     crate::apply(session, &event, recorded_at.unwrap_or_default());
 }
+
+/// A part of a repurpose refused: the refusal the part has alone.
+fn repurpose_refused(rejection: SessionRejection) -> Failed<RepurposeChildRefuses> {
+    refuse!(
+        SessionRejection,
+        rejection,
+        [NoSession => NoSession, SessionClosed{harp} => SessionIsClosed, NotOwner{requester} => NotOwner, DeliveryUnsupported{delivery, engine, takes} => DeliveryUnsupported, NotWakeable{harp} => SessionNotWakeable]
+    )
+}
+
 impl SessionAggregate {
     /// Create the session in the stream the caller addressed: refused on a
     /// stream with history, recorded at `ctx.recorded_at()`.
@@ -292,6 +302,63 @@ impl SessionAggregate {
                 )
             }),
         )
+    }
+    /// Turn the session to a new task in one decision (G6): its clear, its
+    /// title and its task, each judged as it would be alone, the whole refused
+    /// if any part is (nothing is written), and each part decided on the state
+    /// the part before it left: the task goes behind the clear.
+    fn decide_repurpose_child(
+        &self,
+        cmd: RepurposeChild,
+        ctx: &Context,
+    ) -> Result<RepurposeChildEmits<Self>, Failed<RepurposeChildRefuses>> {
+        let _ = ctx;
+        let clear = ClearChild {
+            clear_id: cmd.clear_id,
+            requester: cmd.requester.clone(),
+        };
+        let title = SetSessionTitle {
+            title: cmd.title,
+            requester: cmd.requester.clone(),
+        };
+        let send = SendMessage {
+            message_id: cmd.message_id,
+            delivery: Delivery::Wake,
+            text: cmd.text,
+            requester: cmd.requester,
+            in_reply_to: None,
+            record_unwakeable: false,
+            sender_turn: None,
+            notice_of: None,
+        };
+        // Every part is judged now, on the state as it is, so a refusal of the
+        // later ones comes before anything is recorded; the parts are decided
+        // again on the state each leaves.
+        let requested =
+            daemon::clear_requested(&self.session, &clear).map_err(repurpose_refused)?;
+        title_set(&self.session, &title).map_err(repurpose_refused)?;
+        daemon::message_sent(&self.session, &send).map_err(repurpose_refused)?;
+        Ok(RepurposeChildEmits::from(requested)
+            .then(|me: &Self, _: &Context| {
+                Ok::<_, Failed<RepurposeChildRefuses>>(
+                    me.handed_now()
+                        .map_or_else(RepurposeChildEmits::none, Into::into),
+                )
+            })
+            .then(move |me: &Self, _: &Context| {
+                let titled = title_set(&me.session, &title).map_err(repurpose_refused)?;
+                Ok::<_, Failed<RepurposeChildRefuses>>(
+                    titled.map_or_else(RepurposeChildEmits::none, Into::into),
+                )
+            })
+            .then(move |me: &Self, _: &Context| {
+                let sent = daemon::message_sent(&me.session, &send).map_err(repurpose_refused)?;
+                Ok::<_, Failed<RepurposeChildRefuses>>(match sent {
+                    None => RepurposeChildEmits::none(),
+                    Some((sent, None)) => RepurposeChildEmits::from(sent),
+                    Some((sent, Some(owed))) => RepurposeChildEmits::from(sent).and(owed),
+                })
+            }))
     }
     /// Launch a child of this session, its owner (K2).
     fn decide_launch_child(
@@ -775,6 +842,14 @@ impl crate::domain::Session for SessionAggregate {
         ctx: &Context,
     ) -> Result<ClearChildEmits<Self>, Failed<ClearChildRefuses>> {
         self.decide_clear_child(cmd.clone(), ctx)
+    }
+
+    fn repurpose_child(
+        &self,
+        cmd: &RepurposeChild,
+        ctx: &Context,
+    ) -> Result<RepurposeChildEmits<Self>, Failed<RepurposeChildRefuses>> {
+        self.decide_repurpose_child(cmd.clone(), ctx)
     }
 
     fn launch_child(

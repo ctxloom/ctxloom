@@ -2,8 +2,8 @@
 
 use angzarr_embedded::v1::Uuid;
 use sessions::{
-    ClearChild, CloseSession, Delivery, LaunchChild, RequestRetitle, SendMessage, SessionCommand,
-    SessionRef, SetKept, SetSessionTitle, TargetTrust,
+    ClearChild, CloseSession, Delivery, LaunchChild, RepurposeChild, RequestRetitle, SendMessage,
+    SessionCommand, SessionRef, SetKept, SetSessionTitle, TargetTrust,
 };
 
 use crate::identity::Identity;
@@ -31,6 +31,7 @@ fn requester_of(command: &SessionCommand) -> Option<SessionRef> {
         SessionCommand::CloseSession(c) => c.requester.clone(),
         SessionCommand::SendMessage(c) => c.requester.clone(),
         SessionCommand::ClearChild(c) => c.requester.clone(),
+        SessionCommand::RepurposeChild(c) => c.requester.clone(),
         SessionCommand::LaunchChild(c) => c.requester.clone(),
         SessionCommand::SetSessionTitle(c) => c.requester.clone(),
         SessionCommand::RequestRetitle(c) => c.requester.clone(),
@@ -76,6 +77,14 @@ fn every_guarded_command_is_stamped_with_the_credentials_requester() {
         .into(),
         ClearChild {
             clear_id: "c".to_string(),
+            requester: None,
+        }
+        .into(),
+        RepurposeChild {
+            clear_id: "c".to_string(),
+            title: "t".to_string(),
+            message_id: "m".to_string(),
+            text: "x".to_string(),
             requester: None,
         }
         .into(),

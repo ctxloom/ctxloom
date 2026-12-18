@@ -9,8 +9,8 @@ use angzarr_embedded::v1::{CommandBook, CommandPage, Cover, Uuid};
 use angzarr_embedded::Payload;
 use run_ports::{Bearer, Token, TokenSource};
 use sessions::{
-    ClearChild, CloseSession, Delivery, LaunchChild, RequestRetitle, SendMessage, SessionCommand,
-    SessionRef, SetKept, SetSessionTitle, TargetTrust,
+    ClearChild, CloseSession, Delivery, LaunchChild, RepurposeChild, RequestRetitle, SendMessage,
+    SessionCommand, SessionRef, SetKept, SetSessionTitle, TargetTrust,
 };
 
 use crate::gate::url;
@@ -528,6 +528,7 @@ fn a_run_may_send_the_coordinator_commands_of_the_table_and_no_other() {
     let admitted = [
         url::<LaunchChild>(),
         url::<ClearChild>(),
+        url::<RepurposeChild>(),
         url::<SendMessage>(),
         url::<SetSessionTitle>(),
         url::<RequestRetitle>(),
@@ -601,6 +602,7 @@ fn requester_of(command: &SessionCommand) -> Option<SessionRef> {
         SessionCommand::CloseSession(c) => c.requester.clone(),
         SessionCommand::SendMessage(c) => c.requester.clone(),
         SessionCommand::ClearChild(c) => c.requester.clone(),
+        SessionCommand::RepurposeChild(c) => c.requester.clone(),
         SessionCommand::LaunchChild(c) => c.requester.clone(),
         SessionCommand::SetSessionTitle(c) => c.requester.clone(),
         SessionCommand::RequestRetitle(c) => c.requester.clone(),
@@ -615,6 +617,14 @@ fn stamp_forces_the_requester() {
     let commands: Vec<SessionCommand> = vec![
         ClearChild {
             clear_id: "c".to_string(),
+            requester: forged(),
+        }
+        .into(),
+        RepurposeChild {
+            clear_id: "c".to_string(),
+            title: "t".to_string(),
+            message_id: "m".to_string(),
+            text: "x".to_string(),
             requester: forged(),
         }
         .into(),

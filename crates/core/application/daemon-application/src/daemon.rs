@@ -975,7 +975,14 @@ impl<E: Edge + 'static> Daemon<E> {
             .into_iter()
             .filter(|l| !gone.contains(&l.run))
             .collect();
-        self.adopt(&owed, &started);
+        let by_a_runner = |session: &str, incarnation: u32| {
+            leases.iter().any(|lease| {
+                lease.session == session
+                    && lease.incarnation == incarnation
+                    && lease.holder.starts_with(crate::lease::RUNNER_HOLDERS)
+            })
+        };
+        self.adopt(&owed, &started, &by_a_runner);
         Ok(swept)
     }
 
@@ -1935,6 +1942,49 @@ impl<E: Edge + 'static> Daemon<E> {
                 who,
                 control,
                 checkout: locks.checkout,
+            },
+        );
+    }
+
+    /// Host the run `adopted`, whose runner outlived the daemon that spawned
+    /// it: its control is a [`crate::RunnerChild`] over the streams of the
+    /// runners attached to this daemon, so a stop, a close, a hand-over and the
+    /// count of what it hosts act on it as on a child it spawned. Its runner's
+    /// pid is not known to this daemon (it spawned none), and the control's
+    /// answers it as none. Nothing is hosted when no runner hosting is wired
+    /// (a daemon that starts engines itself has no runner to outlive it), and
+    /// no checkout is kept: the adopted run's end path lets that go.
+    pub(crate) fn host_adopted(&mut self, adopted: &crate::adopt::Adopted) {
+        let Some(runners) = &self.runners else {
+            return;
+        };
+        let at = RunAt {
+            session: adopted.session.clone(),
+            incarnation: adopted.incarnation,
+        };
+        let Ok(session) = root_of(&adopted.session) else {
+            (self.say)(&format!(
+                "{}: its adopted run is not hosted: its session id is no UUID",
+                adopted.session
+            ));
+            return;
+        };
+        let who = Identity {
+            run: adopted.run.clone(),
+            session,
+            incarnation: adopted.incarnation,
+            harp: adopted.harp.clone(),
+            depth: 1,
+        };
+        let run = at.run();
+        let control = Box::new(crate::RunnerChild::new(&run, 0, runners.hosts.streams()));
+        self.hosted.insert(
+            run,
+            Hosted {
+                at,
+                who,
+                control,
+                checkout: None,
             },
         );
     }

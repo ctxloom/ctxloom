@@ -84,29 +84,38 @@ fn read(pages: &[EventPage]) -> Read {
 
 impl<E: Edge + 'static> Daemon<E> {
     /// Adopt every run the start left (`owed`, `started`): their
-    /// owner is alive, or not proven gone, and none is this daemon's.
-    pub(crate) fn adopt(&mut self, owed: &[PendingLaunch], started: &[StartedRun]) {
-        for launch in owed {
-            self.adopt_one(Adopted {
-                run: launch.run.clone(),
-                session: launch.session.clone(),
-                incarnation: launch.incarnation,
-                project_dir: launch.project_dir.clone(),
-                harp: launch.harp.clone(),
-            });
-        }
-        for run in started {
-            self.adopt_one(Adopted {
-                run: run.run.clone(),
-                session: run.session.clone(),
-                incarnation: run.incarnation,
-                project_dir: run.project_dir.clone(),
-                harp: run.harp.clone(),
-            });
+    /// owner is alive, or not proven gone, and none is this daemon's. One a
+    /// runner holds (`by_a_runner`, by its session and incarnation) is HOSTED
+    /// as well: its runner outlived the daemon that spawned it, and what this
+    /// daemon says to a child it hosts (a stop, a close, a hand-over) goes
+    /// down that runner's streams once it redials.
+    pub(crate) fn adopt(
+        &mut self,
+        owed: &[PendingLaunch],
+        started: &[StartedRun],
+        by_a_runner: &dyn Fn(&str, u32) -> bool,
+    ) {
+        let owed = owed.iter().map(|launch| Adopted {
+            run: launch.run.clone(),
+            session: launch.session.clone(),
+            incarnation: launch.incarnation,
+            project_dir: launch.project_dir.clone(),
+            harp: launch.harp.clone(),
+        });
+        let started = started.iter().map(|run| Adopted {
+            run: run.run.clone(),
+            session: run.session.clone(),
+            incarnation: run.incarnation,
+            project_dir: run.project_dir.clone(),
+            harp: run.harp.clone(),
+        });
+        for adopted in owed.chain(started) {
+            let hosted = by_a_runner(&adopted.session, adopted.incarnation);
+            self.adopt_one(adopted, hosted);
         }
     }
 
-    fn adopt_one(&mut self, adopted: Adopted) {
+    fn adopt_one(&mut self, adopted: Adopted, by_a_runner: bool) {
         let run = text(&adopted.run);
         if self.adopted.contains_key(&run) {
             return;
@@ -115,6 +124,9 @@ impl<E: Edge + 'static> Daemon<E> {
             "{}: adopted its run {run}: its owner is alive; its end is this daemon's",
             adopted.session
         ));
+        if by_a_runner {
+            self.host_adopted(&adopted);
+        }
         self.adopted.insert(run, adopted);
     }
 

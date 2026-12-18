@@ -618,7 +618,12 @@ async fn a_run(edge: &Arc<TestEdge>, started: bool) {
 
 /// `a_run` of the given mode.
 async fn a_run_in(edge: &Arc<TestEdge>, started: bool, mode: runs::RunMode) {
-    mint(edge, CHILD, "kid", "opencode", None).await;
+    a_run_of(edge, started, mode, None).await;
+}
+
+/// `a_run_in`, of a session `owner` (when given) owns: a child.
+async fn a_run_of(edge: &Arc<TestEdge>, started: bool, mode: runs::RunMode, owner: Option<&str>) {
+    mint(edge, CHILD, "kid", "opencode", owner).await;
     runs_application::Enqueuer::new(Arc::clone(edge))
         .enqueue(runs_application::EnqueueRequest {
             session: CHILD.to_string(),
@@ -995,7 +1000,51 @@ async fn watching_a_runner_after_a_restart(
     edge: &Arc<TestEdge>,
     idle: u32,
 ) -> (Daemon<TestEdge>, Passing, Arc<crate::Liveness>, String) {
-    a_run(edge, true).await;
+    watching_a_runner_told_by(edge, idle, None).await
+}
+
+/// What the runners attached to a daemon were told, in order, by run.
+#[derive(Default)]
+struct Told(Mutex<Vec<(String, crate::Down)>>);
+
+impl crate::RunnerStreams for Told {
+    fn tell(&self, run: &str, down: crate::Down) -> Result<(), agent_feed_port::FeedError> {
+        self.0.lock().unwrap().push((run.to_string(), down));
+        Ok(())
+    }
+}
+
+/// The runners of a restarted daemon: they spawn none (every runner it has is one that outlived
+/// the daemon before it), and their streams are `Told`.
+struct Outlived(Arc<Told>);
+
+impl crate::RunnerHosts for Outlived {
+    fn spawn(&self, _: crate::RunnerLaunch<'_>) -> Result<u32, ChildError> {
+        unreachable!("a restarted daemon spawns no runner for a run that outlived it")
+    }
+
+    fn streams(&self) -> Arc<dyn crate::RunnerStreams> {
+        Arc::clone(&self.0) as Arc<dyn crate::RunnerStreams>
+    }
+}
+
+struct NoTokens;
+
+impl run_ports::TokenSource for NoTokens {
+    fn mint(&self) -> run_ports::Token {
+        unreachable!("a restarted daemon mints no bootstrap token")
+    }
+}
+
+/// [`watching_a_runner_after_a_restart`], its daemon hosting under runners whose streams are
+/// `told` when given.
+async fn watching_a_runner_told_by(
+    edge: &Arc<TestEdge>,
+    idle: u32,
+    told: Option<Arc<Told>>,
+) -> (Daemon<TestEdge>, Passing, Arc<crate::Liveness>, String) {
+    let owner = told.as_ref().map(|_| OWNER);
+    a_run_of(edge, true, runs::RunMode::Interactive, owner).await;
     let holder = crate::runner_holder(&run_text());
     take_lease(edge, CHILD, &holder).await;
     edge.advance(idle);
@@ -1009,6 +1058,18 @@ async fn watching_a_runner_after_a_restart(
     .clocked(Arc::new(clock.clone()))
     .dated(Arc::new(StoreClock(Arc::clone(edge))))
     .keeping_liveness(Arc::clone(&liveness));
+    if let Some(told) = told {
+        daemon = daemon.hosting_runners(Arc::new(Outlived(told)), Arc::new(NoTokens));
+        // The board a daemon restarts over is persistent: it holds the session the run belongs
+        // to, as the store's log gave it before the restart. A board that knew nothing of it
+        // would say the run's session was destroyed, and a hosted run of a destroyed session is
+        // ended.
+        daemon
+            .board
+            .step(&edge.store, edge.catalog())
+            .await
+            .unwrap();
+    }
     folded_by_the_kernel(&folds.launches, edge, session_cover(CHILD)).await;
     folded_by_the_kernel(&folds.launches, edge, run_cover()).await;
     daemon.start_up().await.unwrap();
@@ -1036,6 +1097,45 @@ async fn a_runner_that_redials_the_next_daemon_keeps_its_run_across_many_lease_t
         run_event_count(&edge).await,
         before,
         "and nothing is recorded"
+    );
+}
+
+/// A run adopted over a runner that outlived its daemon is HOSTED by the new daemon: it counts in
+/// `hosting()` and is named by `hosted_runs()`, so a stop, a close and a drain act on it.
+#[tokio::test]
+async fn a_run_adopted_over_a_surviving_runner_is_hosted() {
+    let edge = Arc::new(TestEdge::new());
+    let told = Arc::new(Told::default());
+    let (daemon, _, _, _) = watching_a_runner_told_by(&edge, 100, Some(told)).await;
+    assert_eq!(daemon.hosting(), 1);
+    assert_eq!(daemon.hosted_runs(), [(CHILD.to_string(), run_text())]);
+}
+
+/// A run asked to stop, adopted after a restart, has its runner told to close: the stop reaches
+/// the runner that outlived the daemon that was asked.
+#[tokio::test]
+async fn a_run_adopted_after_a_restart_is_stopped_through_its_runner() {
+    let edge = Arc::new(TestEdge::new());
+    let told = Arc::new(Told::default());
+    let (mut daemon, _, _, _) =
+        watching_a_runner_told_by(&edge, 100, Some(Arc::clone(&told))).await;
+    edge.handle(CommandBook::command_of(
+        run_cover(),
+        &runs::RunCommand::from(runs::RequestStop {
+            reason: "stop".to_string(),
+            requester: None,
+            cause: String::new(),
+        }),
+    ))
+    .await
+    .unwrap();
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    let told = told.0.lock().unwrap();
+    assert!(
+        matches!(told.as_slice(), [(run, crate::Down::Close { .. })] if *run == run_text()),
+        "its runner was told to close, once: {:?}",
+        told.iter().map(|(run, _)| run).collect::<Vec<_>>()
     );
 }
 

@@ -264,7 +264,7 @@ fn test_dues_carry_every_kind_as_a_turn_with_its_delivery() {
 }
 
 /// The feed hands the wakes queued behind an open turn oldest first and one at a time: the next
-/// is announced only once the one before it is recorded fed, and none overtakes another.
+/// is announced only once the turn before it has ended, and none overtakes another.
 #[test]
 fn test_the_feed_hands_queued_wakes_oldest_first() {
     let mut events = vec![
@@ -288,6 +288,7 @@ fn test_the_feed_hands_queued_wakes_oldest_first() {
         assert_eq!(owed.len(), 1, "one at a time: {owed:?}");
         handed.push(message_ids.clone());
         events.push(fed_turn(sequence, &[message_ids[0].as_str()]));
+        events.push(completed_turn(sequence));
         fed_so_far += 1;
         assert!(fed_so_far <= 3);
     }
@@ -295,6 +296,52 @@ fn test_the_feed_hands_queued_wakes_oldest_first() {
         handed,
         [["a".to_string()], ["b".to_string()], ["c".to_string()]]
     );
+}
+
+fn completed_turn(turn: u64) -> RunEvent {
+    RunEvent::TurnCompletedRecorded(::runs::TurnCompletedRecorded {
+        turn,
+        ..Default::default()
+    })
+}
+
+/// A wake queued behind a turn the engine took and has not ended is not announced: the engine
+/// would only hold it in its own queue, where a lost runner takes it with it and the run's end
+/// finds it recorded fed. It stays owed, unfed and so pending, until the turn before it ends.
+#[test]
+fn test_a_wake_behind_a_fed_open_turn_is_withheld_until_that_turn_ends() {
+    let mut events = vec![
+        enqueued(Face::Driven),
+        queued(&["a"]),
+        fed_turn(1, &["a"]),
+        queued(&["b"]),
+    ];
+    assert_eq!(
+        dues(&folded(events.clone()), &run_text(), 0),
+        Some(Vec::new())
+    );
+    events.push(completed_turn(1));
+    assert_eq!(
+        dues(&folded(events), &run_text(), 0),
+        Some(vec![turn(3, &["b"])])
+    );
+}
+
+/// A turn the run gave up is never fed: it does not hold back the wakes queued after it (the
+/// session hands its messages again as a new delivery behind it).
+#[test]
+fn test_a_wake_behind_a_turn_the_run_gave_up_is_announced() {
+    let feed = folded(vec![
+        enqueued(Face::Driven),
+        queued(&["a"]),
+        RunEvent::FeedGaveUp(::runs::FeedGaveUp {
+            turn: 1,
+            message_ids: vec!["a".to_string()],
+            ..Default::default()
+        }),
+        queued(&["a2"]),
+    ]);
+    assert_eq!(dues(&feed, &run_text(), 0), Some(vec![turn(3, &["a2"])]));
 }
 
 /// A steer queued behind a turn the engine already took is the oldest turn still owed: it is

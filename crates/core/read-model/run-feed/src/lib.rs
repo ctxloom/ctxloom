@@ -305,7 +305,14 @@ impl Run {
             // at the turn's own position, held until a turn ends or the engine
             // starts one, so nothing queued after them overtakes them.
             RunEvent::FeedRefused(refused) => self.refuse(refused),
-            RunEvent::FeedGaveUp(gave) => self.give_up(gave.turn, &gave.message_ids),
+            // A turn given up is never fed and never ends: it is open no longer, or it would
+            // hold back every wake queued after it.
+            RunEvent::FeedGaveUp(gave) => {
+                self.give_up(gave.turn, &gave.message_ids);
+                if !self.owed.contains_key(&gave.turn) {
+                    self.open.retain(|open| *open != gave.turn);
+                }
+            }
             RunEvent::TurnFed(fed) => self.give_up(fed.turn, &fed.message_ids),
             // A turn's end frees the gate.
             // The engine started a turn: what it refused is told again.

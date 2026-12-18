@@ -238,6 +238,10 @@ fn wire_delivery(delivery: ::runs::TurnDelivery) -> i32 {
 /// come. A driven run's turns are gated one at a time and in order: nothing
 /// past the oldest turn or steer still owed is announced until that one is fed
 /// (an interrupt cut rides the turn that asked it, so it is never before it).
+/// A wake is announced only as the turn in flight (the oldest turn still open): behind
+/// one the engine took it would only be held in the engine's own queue, recorded fed
+/// though the engine never read it, and lost with the runner. A steer, an urgent and an
+/// interrupt act on the turn in flight, so they are announced behind it.
 /// A driven run's stop and end are not announced here: the daemon's own
 /// closing paths carry them.
 pub fn dues(feed: &run_feed::Feed, run: &str, after: u64) -> Option<Vec<Due>> {
@@ -245,6 +249,7 @@ pub fn dues(feed: &run_feed::Feed, run: &str, after: u64) -> Option<Vec<Due>> {
     let root = angzarr_embedded::v1::Uuid::from_bytes(*root.as_bytes());
     let terminal = feed.face(&root)? == ::runs::Face::Terminal;
     let all = feed.owed(&root, 0);
+    let in_flight = feed.in_flight(&root);
     let head = (!terminal)
         .then(|| {
             all.iter()
@@ -270,7 +275,8 @@ pub fn dues(feed: &run_feed::Feed, run: &str, after: u64) -> Option<Vec<Due>> {
                             && !matches!(
                                 owed.item,
                                 run_feed::Owing::Stop(_) | run_feed::Owing::End(_)
-                            )))
+                            )
+                            && !is_wake_behind(&owed.item, owed.sequence, in_flight)))
             })
             .map(|owed| match owed.item {
                 run_feed::Owing::Turn(turn) => Due::Turn {
@@ -294,6 +300,12 @@ pub fn dues(feed: &run_feed::Feed, run: &str, after: u64) -> Option<Vec<Due>> {
             })
             .collect(),
     )
+}
+
+/// Whether `item` is a wake queued behind the turn in flight `in_flight`.
+fn is_wake_behind(item: &run_feed::Owing, sequence: u64, in_flight: Option<u64>) -> bool {
+    matches!(item, run_feed::Owing::Turn(turn) if turn.delivery == ::runs::TurnDelivery::Wake)
+        && in_flight.is_some_and(|open| open != sequence)
 }
 
 #[cfg(test)]

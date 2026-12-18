@@ -233,3 +233,41 @@ fn a_new_project_is_named_by_its_own_id() {
         .unwrap();
     assert_eq!(harp, project.id);
 }
+
+/// A seeded running session's run holds a lease already, so the owed lease its mint armed is
+/// cancelled in the store the seed leaves: the daemon that starts on it reads no alarm armed,
+/// where one armed (at the mint's day-old instant) would fire at its first tick and end the
+/// incarnation `orphaned` under a run that is live.
+#[test]
+fn a_running_seed_leaves_no_owed_lease_armed() {
+    let world = World::new("seed-owed-lease");
+    let wiring = world.wiring();
+    let running = Seed {
+        harp: HARP.to_string(),
+        ended_ago: None,
+        idle_ago: None,
+        transcript: true,
+        started_ago: 86_400,
+        ..Seed::default()
+    };
+    Harness(&wiring).seed_session(&running).unwrap();
+    let events = Harness(&wiring).scheduler_events(HARP).unwrap();
+    assert_eq!(events, ["AlarmArmed", "AlarmCancelled"], "{events:?}");
+}
+
+/// A seeded live session with no run enqueued is open as its fixture says and no runner is owed
+/// it, so its owed lease is withdrawn too: left armed, it would end the incarnation `orphaned`
+/// at the daemon's first tick.
+#[test]
+fn a_live_seed_with_no_run_leaves_no_owed_lease_armed() {
+    let world = World::new("seed-no-run-lease");
+    let wiring = world.wiring();
+    let bare = Seed {
+        harp: HARP.to_string(),
+        started_ago: 86_400,
+        ..Seed::default()
+    };
+    Harness(&wiring).seed_session(&bare).unwrap();
+    let events = Harness(&wiring).scheduler_events(HARP).unwrap();
+    assert_eq!(events, ["AlarmArmed", "AlarmCancelled"], "{events:?}");
+}

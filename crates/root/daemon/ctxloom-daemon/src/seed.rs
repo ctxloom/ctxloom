@@ -238,7 +238,21 @@ fn run_registry() -> Result<angzarr_embedded::Registry, TestError> {
     tree_viewers::register_tree_viewers(&mut registry, tree_viewers::TreeViewersAggregate::default)
         .map_err(seed_error)?;
     ctxloom_policies::register(&mut registry);
+    owed_lease(&mut registry)?;
     Ok(registry)
+}
+
+/// `registry` given what the daemon's core gives its own ([`crate::core_link::ALARM_CONSUMERS`]):
+/// the owed incarnation's lease, with the scheduler its alarms are armed on. The seed commits what
+/// the daemon would have, so the lease is armed when an incarnation is owed and cancelled when
+/// the run's lease is taken, as it is in a store the daemon wrote. Left out, the seed's
+/// incarnation is owed to a policy that reads it only when the daemon first touches its stream,
+/// which arms an alarm on the mint's instant, with the cancel on the run's stream not read yet.
+fn owed_lease(registry: &mut angzarr_embedded::Registry) -> Result<(), TestError> {
+    scheduler::register_scheduler(registry, scheduler::SchedulerAggregate::default)
+        .map_err(seed_error)?;
+    ctxloom_policies::register_owed_lease(registry);
+    Ok(())
 }
 
 impl Harness<'_> {
@@ -255,6 +269,56 @@ impl Harness<'_> {
             .build()
             .map_err(seed_error)?;
         runtime.block_on(self.events_of(harp, run))
+    }
+
+    /// The type names of the events on the scheduler stream of `harp`'s session (the alarms armed
+    /// for it, cancelled and fired), in order: what a seeded session leaves for the daemon's
+    /// scheduler to read when it starts.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the daemon crate's test-support seed reads the store it planted, as the daemon's composition does"
+    )]
+    #[cfg(test)]
+    pub fn scheduler_events(&self, harp: &str) -> Result<Vec<String>, TestError> {
+        use angzarr_embedded::v1::event_page;
+        use angzarr_embedded::{EventStore, StreamRef};
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(seed_error)?;
+        runtime.block_on(async {
+            let (project, project_harp) = self.named(None).await?;
+            let mut stores = self.stores();
+            let store = stores.open(&project).await.map_err(seed_error)?;
+            let name = sessions::SessionName::new(&project_harp, harp).map_err(seed_error)?;
+            let target = scheduler::Stream {
+                domain: SESSION_DOMAIN.to_string(),
+                root: name.root().value.to_vec(),
+                edition: None,
+            };
+            let cover = Cover {
+                aggregate: scheduler::SCHEDULER_DOMAIN.to_string(),
+                root: Some(scheduler::stream_for(&target)),
+                edition: None,
+            };
+            let stream = StreamRef::try_from(&cover).map_err(seed_error)?;
+            let slice = store.read(stream, 0, None).await.map_err(seed_error)?;
+            Ok(slice
+                .pages
+                .into_iter()
+                .filter_map(|page| match page.body {
+                    Some(event_page::Body::Event(event)) => Some(
+                        event
+                            .type_url
+                            .rsplit('.')
+                            .next()
+                            .unwrap_or_default()
+                            .to_string(),
+                    ),
+                    _ => None,
+                })
+                .collect())
+        })
     }
 
     /// The events of `harp`'s session stream, or of its run of incarnation
@@ -417,7 +481,10 @@ impl Harness<'_> {
         };
         // Its stable id is the UUIDv5 of its name (slice 2 B3).
         let id = *name.id().as_bytes();
-        let registry = &sessions_application::registry();
+        let mut registry = sessions_application::registry();
+        runs::register_run(&mut registry, runs::RunAggregate::default).map_err(seed_error)?;
+        owed_lease(&mut registry)?;
+        let registry = &registry;
         let session_cover = Cover {
             aggregate: SESSION_DOMAIN.to_string(),
             root: Some(Uuid::from_bytes(id)),
@@ -441,7 +508,13 @@ impl Harness<'_> {
         };
         let started = before(seed.started_ago);
         let mint = seed_mint(seed, &project.id, (&cwd, &output_dir), started);
-        run(started, mint.into()).await?;
+        // A session still open is minted as of now, and says in its mint when it started: the
+        // owed lease its mint arms is due a minute after the mint is recorded, so a mint recorded
+        // a day ago would arm an alarm already due, which a daemon already serving fires before
+        // the seed's next write cancels it (the run's lease taken, or the seed's own claim). One
+        // that ended has no incarnation left to end.
+        let open = seed.ended_ago.is_none() && !seed.resumable;
+        run(if open { now } else { started }, mint.into()).await?;
         if let Some((native_id, transcript_path)) = &seed.native {
             // A bind is a fact (owner ruling 2026-11-04, S5 review item 8).
             run_book(
@@ -473,6 +546,28 @@ impl Harness<'_> {
             if let Some(ago) = seed.ended_ago {
                 run_book(before(ago), Book::Fact(incarnation_ended(&session_cover))).await?;
             }
+        } else {
+            // No run was enqueued to take the incarnation's lease, and none will be: a fixture's
+            // incarnation is open as its fixture says, and no runner is owed it. The alarm the
+            // mint armed (the daemon's own mint arms it) is withdrawn as a runner's lease would.
+            let cancel = scheduler::SchedulerCommand::CancelAlarm(scheduler::CancelAlarm {
+                alarm_id: sessions::owed_lease_alarm(&id, 1),
+            });
+            let target = scheduler::Stream {
+                domain: SESSION_DOMAIN.to_string(),
+                root: id.to_vec(),
+                edition: None,
+            };
+            let cover = Cover {
+                aggregate: scheduler::SCHEDULER_DOMAIN.to_string(),
+                root: Some(scheduler::stream_for(&target)),
+                edition: None,
+            };
+            run_book(
+                started,
+                Book::Command(CommandBook::command(cover, cancel.to_any())),
+            )
+            .await?;
         }
         if seed.keep {
             run(now, SetKept { kept: true }.into()).await?;

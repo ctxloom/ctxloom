@@ -492,6 +492,116 @@ fn a_turn_started_naming_only_its_messages_resolves_the_turn_from_the_stream() {
     assert_eq!(started.turn, 1, "the TurnQueued page's sequence");
 }
 
+/// A turn concluded naming messages is recorded under the open turn holding the first of them,
+/// whatever number the runner named.
+#[test]
+fn a_turn_concluded_resolves_its_turn_by_the_first_message() {
+    let mut run = Run::enqueued();
+    for id in ["m-1", "m-2"] {
+        run.command(QueueTurn {
+            message_ids: vec![id.to_string()],
+            ..queue_turn()
+        })
+        .unwrap();
+    }
+    let events = run.fact(
+        RecordTurnConcluded {
+            message_ids: vec!["m-2".to_string()],
+            ..answered(99, "", "")
+        },
+        "turn:r:m-2:concluded",
+    );
+    let [RunEvent::TurnConcluded(done)] = events.as_slice() else {
+        panic!("one TurnConcluded, got {events:?}");
+    };
+    assert_eq!(
+        done.turn, 2,
+        "the second TurnQueued's turn, not the runner's 99"
+    );
+}
+
+/// A one-shot's turn names no messages: it is recorded under the number the fact names, the
+/// runner's current turn.
+#[test]
+fn a_turn_with_no_messages_is_recorded_under_the_turn_the_fact_names() {
+    let mut run = Run::enqueued();
+    let events = run.fact(
+        RecordTurnStarted {
+            turn: 7,
+            message_ids: Vec::new(),
+        },
+        "turn:r:7:started",
+    );
+    let [RunEvent::TurnStartedRecorded(started)] = events.as_slice() else {
+        panic!("one TurnStartedRecorded, got {events:?}");
+    };
+    assert_eq!(started.turn, 7);
+}
+
+/// An engine-own turn names messages no queued turn holds: it keeps the number the fact names.
+#[test]
+fn an_engine_own_turn_keeps_the_turn_the_fact_names() {
+    let mut run = Run::enqueued();
+    run.command(QueueTurn {
+        message_ids: vec!["m-1".to_string()],
+        ..queue_turn()
+    })
+    .unwrap();
+    let events = run.fact(
+        RecordTurnStarted {
+            turn: 5,
+            message_ids: vec!["engine-own".to_string()],
+        },
+        "turn:r:engine-own:started",
+    );
+    let [RunEvent::TurnStartedRecorded(started)] = events.as_slice() else {
+        panic!("one TurnStartedRecorded, got {events:?}");
+    };
+    assert_eq!(started.turn, 5);
+}
+
+/// A late report on an ended run finds no open turn for its messages (the loss concluded them
+/// lost), so it is recorded under the number it names, never under a turn of the ended run.
+#[test]
+fn a_late_report_on_an_ended_run_keeps_the_turn_the_fact_names() {
+    let mut run = Run::enqueued();
+    run.command(QueueTurn {
+        message_ids: vec!["m-1".to_string()],
+        ..queue_turn()
+    })
+    .unwrap();
+    run.fact(
+        RecordRunnerStarted {
+            runtime: "fake".to_string(),
+            workspace: "/w".to_string(),
+            pid: 7,
+        },
+        "started:r",
+    );
+    run.fact(
+        RecordRunnerLost {
+            unfinished: Vec::new(),
+        },
+        "runner-lost:r",
+    );
+    assert!(run.state().ended.is_some());
+    assert!(
+        run.state().turns.is_empty(),
+        "the loss concluded the open turn lost"
+    );
+    let events = run.fact(
+        RecordTurnStarted {
+            turn: 9,
+            message_ids: vec!["m-1".to_string()],
+        },
+        "turn:r:m-1:late",
+    );
+    let [RunEvent::TurnStartedRecorded(started)] = events.as_slice() else {
+        panic!("one TurnStartedRecorded, got {events:?}");
+    };
+    assert_eq!(started.turn, 9);
+}
+
 fn fed(turn: u64, ids: &[&str]) -> RecordTurnFed {
     RecordTurnFed {
         turn,

@@ -83,9 +83,16 @@ impl RunAggregate {
         self.run.mode.is_some()
     }
 
-    /// The turn a completed or failed fact ends: the open turn holding the
-    /// first of its messages (the stream's own number, never the runner's),
-    /// else the number the fact names (a turn of no message).
+    /// The turn a turn fact (started, concluded) is recorded under. The runner
+    /// reports message ids, not the stream's turn numbers, so:
+    /// - with messages, the open turn holding the first of them: the stream's
+    ///   own number, never the runner's;
+    /// - with no messages (a one-shot's turn, an engine-own turn), or messages
+    ///   no open turn holds (an engine-own turn, or a late report on an ended
+    ///   run, whose turns are no longer open), the number the fact names: the
+    ///   runner's current turn.
+    ///
+    /// It never refuses; whether the fact is recorded is the decision's.
     fn resolved_turn(&self, named: u64, message_ids: &[String]) -> u64 {
         message_ids
             .first()

@@ -481,7 +481,15 @@ fn the_other_lifecycle_events_are_typed_with_their_run_and_cause() {
                 Ev::from(SessionEvent::ChildReleased(sessions::ChildReleased {
                     child: None,
                     cause: sessions::ReleaseCause::LaunchFailed,
-                    detail: "no credential".to_string(),
+                    detail: String::new(),
+                    notice: Some(sessions::CodedNotice {
+                        code: "runs-no-credential".to_string(),
+                        args: vec![sessions::CodedNoticeArg {
+                            name: "engine".to_string(),
+                            text: "claude-code".to_string(),
+                        }],
+                    }),
+                    child_harp: "brisk-copper-moth".to_string(),
                 })),
             ),
         ],
@@ -502,7 +510,20 @@ fn the_other_lifecycle_events_are_typed_with_their_run_and_cause() {
     assert_eq!(lifecycle(&said[2]).run, 2);
     assert_eq!(lifecycle(&said[3]).cause, "user");
     assert_eq!(lifecycle(&said[4]).cause, "resume");
-    assert_eq!(lifecycle(&said[5]).cause, "no credential");
+    // The owner's entry names the child and carries the refusal whole.
+    let failed = lifecycle(&said[5]);
+    assert_eq!(failed.cause, "runs-no-credential");
+    assert_eq!(failed.child, "brisk-copper-moth");
+    let notice = failed.notice.as_ref().expect("the refusal is carried");
+    assert_eq!(notice.code, "runs-no-credential");
+    assert_eq!(
+        notice
+            .args
+            .iter()
+            .map(|arg| (arg.name.as_str(), arg.value.as_str()))
+            .collect::<Vec<_>>(),
+        [("engine", "claude-code")]
+    );
 }
 
 /// A log entry names no session, harp or engine of its own, because the log is one session's; the started entry's engine is the fact it records, not a stamp.

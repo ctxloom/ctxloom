@@ -2472,6 +2472,11 @@ message LogLifecycle {
   string cause = 3;
   // The engine a session started on (STARTED alone).
   string engine = 4;
+  // The child a LAUNCH_FAILED entry (its owner's) is of, by its name.
+  string child = 5;
+  // The refusal a LAUNCH_FAILED entry records, as the code and args its
+  // catalog tells it by (`text` is left to the reader's catalog).
+  Notice notice = 6;
 }
 
 // A permission ask of the session: asked, then settled.

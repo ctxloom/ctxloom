@@ -785,6 +785,17 @@ impl Fixture {
 
     /// The session `harp`'s first incarnation ended, so none is open.
     pub(crate) async fn end_incarnation(&self, harp: &str) {
+        self.end_incarnation_with(harp, "runner-exit", None).await;
+    }
+
+    /// The same, ended for `cause` and, for a start that was refused, the
+    /// refusal it was refused with.
+    pub(crate) async fn end_incarnation_with(
+        &self,
+        harp: &str,
+        cause: &str,
+        failure: Option<sessions::CodedNotice>,
+    ) {
         let name = format!("projects/calm-quiet-heron/sessions/{harp}");
         let root = sessions::SessionName::parse(&name).unwrap().root();
         let cover = Cover {
@@ -796,9 +807,10 @@ impl Fixture {
         use angzarr_embedded::v1::FactOrigin;
         let ended = sessions::RecordIncarnationEnded {
             incarnation: 1,
-            cause: "runner-exit".to_string(),
+            cause: cause.to_string(),
             unfinished: Vec::new(),
             unfinished_messages: Vec::new(),
+            failure,
         };
         let book = angzarr_embedded::v1::ReferenceBook {
             cover: Some(cover),
@@ -1617,6 +1629,47 @@ async fn get_session_says_what_its_latest_run_was_given_and_how_its_last_turn_fa
     let failure = shown.last_failure.expect("its last turn failed");
     assert_eq!(failure.kind, "rate-limited");
     assert_eq!(failure.detail, "429");
+}
+
+/// A child whose start was refused ran nothing, so no run says why it
+/// failed: GetSession reads the refusal off the end of its incarnation, its
+/// code and args.
+#[tokio::test]
+async fn get_session_says_why_a_start_that_was_refused_failed() {
+    let f = fixture();
+    f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    f.mint("amber-swift-owl").await;
+    f.end_incarnation_with(
+        "amber-swift-owl",
+        "launch-failed",
+        Some(sessions::CodedNotice {
+            code: "runs-untrusted-project-settings".to_string(),
+            args: vec![sessions::CodedNoticeArg {
+                name: "paths".to_string(),
+                text: "engines.claude-code.command".to_string(),
+            }],
+        }),
+    )
+    .await;
+    f.catch_up().await;
+    let shown = f
+        .api
+        .get_session(v1::GetSessionRequest {
+            name: "projects/calm-quiet-heron/sessions/amber-swift-owl".to_string(),
+            detail: false,
+        })
+        .await
+        .unwrap();
+    let failure = shown.last_failure.expect("the refusal is its failure");
+    assert_eq!(failure.kind, "launch-failed");
+    let notice = failure.notice.expect("its notice");
+    assert!(
+        notice
+            .args
+            .iter()
+            .any(|arg| arg.name == "cause.paths" && arg.value == "engines.claude-code.command"),
+        "{notice:?}"
+    );
 }
 
 /// ListSessions: a project's sessions (or every project's), by state.

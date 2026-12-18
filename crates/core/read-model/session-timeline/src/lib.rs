@@ -168,6 +168,8 @@ fn lifecycle_entry(kind: log_lifecycle::Kind, run: u32, cause: &str) -> v1::LogE
         run,
         cause: cause.to_string(),
         engine: String::new(),
+        child: String::new(),
+        notice: None,
     }))
 }
 
@@ -180,6 +182,8 @@ fn lifecycle(event: &SessionEvent) -> Option<v1::LogEntry> {
             run: 0,
             cause: String::new(),
             engine: minted.engine.clone(),
+            child: String::new(),
+            notice: None,
         })),
         SessionEvent::IncarnationOwed(owed) => {
             let kind = match owed.reason.as_str() {
@@ -203,7 +207,26 @@ fn lifecycle(event: &SessionEvent) -> Option<v1::LogEntry> {
         SessionEvent::ChildReleased(released)
             if released.cause == sessions::ReleaseCause::LaunchFailed =>
         {
-            lifecycle_entry(Kind::LaunchFailed, 0, &released.detail)
+            let notice = released.notice.as_ref();
+            log(Arm::Lifecycle(v1::LogLifecycle {
+                kind: Kind::LaunchFailed as i32,
+                run: 0,
+                cause: notice.map(|notice| notice.code.clone()).unwrap_or_default(),
+                engine: String::new(),
+                child: released.child_harp.clone(),
+                notice: notice.map(|notice| v1::Notice {
+                    code: notice.code.clone(),
+                    args: notice
+                        .args
+                        .iter()
+                        .map(|arg| v1::NeedArg {
+                            name: arg.name.clone(),
+                            value: arg.text.clone(),
+                        })
+                        .collect(),
+                    text: String::new(),
+                }),
+            }))
         }
         _ => return None,
     })

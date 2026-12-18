@@ -223,6 +223,35 @@ async fn a_runner_is_spawned_with_a_bootstrap_token_whose_digest_is_recorded() {
     );
 }
 
+/// The run's lease is the RUNNER's (`runner:<run>`), taken before the runner is spawned and
+/// before its start is recorded: it is the launcher's record of its intent to spawn. A daemon
+/// killed after it gives a child that may be running the grace to call in (a restart ends no
+/// run), and one killed before it spawned nothing. No lease of the daemon's own is taken.
+#[tokio::test]
+async fn a_runner_hosted_childs_lease_is_its_runners_taken_before_the_spawn() {
+    UNDER_RUNNER.with(|under| under.set(true));
+    let world = World::hosting().await;
+    let held: Vec<String> = world
+        .run_events()
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            RunEvent::RunEnqueued(_) => Some("enqueued".to_string()),
+            RunEvent::LeaseTaken(taken) => Some(format!("taken {}", taken.holder)),
+            RunEvent::RunnerStartedRecorded(_) => Some("started".to_string()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        held,
+        [
+            "enqueued".to_string(),
+            format!("taken runner:{}", child_run()),
+            "started".to_string()
+        ]
+    );
+}
+
 /// What the child's runner was told, in order.
 fn told(runners: &Runners) -> Vec<Down> {
     let run = child_run();
@@ -339,6 +368,101 @@ async fn a_restart_closes_the_engine_citing_the_page_that_owed_it() {
         })
         .collect();
     assert_eq!(closes, [Some(owed)]);
+}
+
+/// The child's runner is not attached (`attached`: it is, again): a tell to it is refused,
+/// `runner-detached`, until it redials.
+fn attach(attached: bool) {
+    let runners = Runners::of_this_test();
+    let mut detached = runners.detached.lock().unwrap();
+    match attached {
+        true => detached.remove(&child_run()),
+        false => detached.insert(child_run()),
+    };
+}
+
+/// How many times the child's runner was told to close.
+fn closes() -> usize {
+    told(&Runners::of_this_test())
+        .iter()
+        .filter(|down| matches!(down, Down::Close { .. }))
+        .count()
+}
+
+/// A restart owed of an idle child whose runner is not attached is not lost: the tell is refused,
+/// the restart stays owed, and the runner is told to close once, when it redials.
+#[tokio::test]
+async fn a_restart_owed_before_the_runner_redials_is_applied_when_it_attaches() {
+    UNDER_RUNNER.with(|under| under.set(true));
+    let mut world = World::hosting().await;
+    world.say(run_ports::ChildObservation::Started {
+        native_id: "n1".to_string(),
+    });
+    world.tick().await;
+    attach(false);
+    world
+        .handle(
+            CHILD,
+            sessions::RequestRestart {
+                reason: sessions::RestartReason::Operator,
+                note: String::new(),
+            },
+        )
+        .await;
+    for _ in 0..3 {
+        world.tick().await;
+    }
+    assert_eq!(closes(), 0, "no runner to tell yet");
+    attach(true);
+    for _ in 0..3 {
+        world.tick().await;
+    }
+    assert_eq!(closes(), 1, "told to close, once, when it attached");
+}
+
+/// The hand-over of an idle child whose runner is not attached is not lost either: it is told to
+/// close, once, when it redials.
+#[tokio::test]
+async fn a_drain_of_an_idle_child_before_the_runner_redials_is_applied_when_it_attaches() {
+    UNDER_RUNNER.with(|under| under.set(true));
+    let mut world = World::hosting().await;
+    world.say(run_ports::ChildObservation::Started {
+        native_id: "n1".to_string(),
+    });
+    world.tick().await;
+    attach(false);
+    world.hand_over();
+    for _ in 0..3 {
+        world.tick().await;
+    }
+    assert_eq!(closes(), 0, "no runner to tell yet");
+    attach(true);
+    for _ in 0..3 {
+        world.tick().await;
+    }
+    assert_eq!(closes(), 1, "told to close, once, when it attached");
+}
+
+/// The hand-over of a busy child past its period, whose runner is not attached, is told when it
+/// redials, once.
+#[tokio::test]
+async fn a_drain_of_an_overdue_child_before_the_runner_redials_is_applied_when_it_attaches() {
+    UNDER_RUNNER.with(|under| under.set(true));
+    let mut world = World::hosting().await;
+    crate::hosted::busy_child(&mut world).await;
+    attach(false);
+    world.hand_over();
+    world.tick().await;
+    world.pass(daemon_api_contract::HAND_OVER_PERIOD);
+    for _ in 0..3 {
+        world.tick().await;
+    }
+    assert_eq!(closes(), 0, "no runner to tell yet");
+    attach(true);
+    for _ in 0..3 {
+        world.tick().await;
+    }
+    assert_eq!(closes(), 1, "told to close, once, when it attached");
 }
 
 /// A claude-code child's turn ending on its run tells its owner once: the enqueue the daemon made

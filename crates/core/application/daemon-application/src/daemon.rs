@@ -1,4 +1,4 @@
-//! The launcher itself: the sweep at its start, then one round at a time.
+//! The launcher itself: the judgement of the runs at its start, then one round at a time.
 
 use coded_diagnostic::{Diagnostic, Report};
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,8 +9,8 @@ use angzarr_embedded::angzarr_ports::Changes;
 use angzarr_embedded::v1::{Cover, Uuid};
 use angzarr_embedded::{Catalog, CatchUp, Failure, Payload, Processed, ReadStore, Store};
 use daemon_board::{run_text, Boards};
-use pending_launches::{PendingLaunch, PendingLaunches, StartedRun};
-use pending_messages::PendingMessages;
+use daemon_board::{PendingLaunch, StartedRun};
+use delivery::DeliveryModel;
 use run_ports::{ChildControl, Edge, RunnerLauncher};
 
 use crate::lease::root_of;
@@ -61,7 +61,10 @@ pub struct Place {
 #[derive(Clone, Default)]
 pub struct Folds {
     pub board: Boards,
-    pub pending: PendingMessages,
+    /// The messages each session was sent and what each run owes its client: what a client
+    /// attaching to a run is told (so a run no new event reaches after a restart is still
+    /// listed), and what `session show` lists as pending.
+    pub delivery: DeliveryModel,
     pub index: SessionIndexes,
     /// The trusts given (step 8 U1): what `GetTrust` and `ListTrusts`
     /// read.
@@ -69,19 +72,12 @@ pub struct Folds {
     /// The permission asks (step 8 U4): what the approvals calls read.
     pub approvals: pending_approvals::PendingApprovals,
     /// Each session's timeline: what `ctxloom top`'s log reads.
-    pub timelines: session_timeline::SessionTimelines,
+    pub timelines: session_log::SessionLogs,
     /// The library trees as last observed (step 10a U0): what a read
     /// reconciles against and answers each resource's etag from (U2).
     pub checkouts: library_checkout::LibraryCheckouts,
-    /// The runs owed a runner and the runs started and not ended: what the
-    /// runner reads for the leases, the sweep, the adoption and its idle
-    /// count.
-    pub launches: pending_launches::PendingLaunches,
     /// The sites' station attachments: what the station lapse watch reads.
     pub stations: station_index::StationIndexes,
-    /// What each run owes its client: what a client attaching to a run is
-    /// told, so a run no new event reaches after a restart is still listed.
-    pub run_feed: run_feed::RunFeed,
 }
 
 /// A child the daemon hosts: its run, the runner's identity and its control.
@@ -119,8 +115,21 @@ impl Placed {
 const HAND_OFF_UNREADABLE: &str = "title-hand-off-unreadable";
 /// The reason of a failed titler attempt whose run was lost with no answer.
 const TITLE_RUN_LOST: &str = "title-run-lost";
-/// The reason of a failed titler attempt handed and never launched.
-const TITLE_LAUNCH_LOST: &str = "title-launch-lost";
+
+/// Whether a run's end was refused only because its runner is not there to
+/// be told (not attached, or not reading yet): the runner of a run that
+/// outlived its daemon redials, and what was refused is owed again then. The
+/// run's lease is the bound: a runner that never calls back lapses, and its
+/// run ends by that.
+fn awaiting_the_runner(told: Option<&Result<run_ports::Ended, run_ports::ChildError>>) -> bool {
+    matches!(
+        told,
+        Some(Err(run_ports::ChildError::Feed(
+            agent_feed_port::FeedError::RunnerDetached { .. }
+                | agent_feed_port::FeedError::RunnerBacklogged { .. }
+        )))
+    )
+}
 
 /// What a step came to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -338,19 +347,18 @@ pub struct Daemon<E: Edge> {
     place: Place,
     pub(crate) say: Box<dyn FnMut(&str) + Send>,
     pub(crate) board: CatchUp<Boards>,
-    pub(crate) pending: CatchUp<PendingMessages>,
+    pub(crate) delivery: CatchUp<DeliveryModel>,
     index: CatchUp<SessionIndexes>,
     trusts: CatchUp<trust_index::TrustIndexes>,
     pub(crate) stations: CatchUp<station_index::StationIndexes>,
     pub(crate) approvals: CatchUp<pending_approvals::PendingApprovals>,
-    pub(crate) timelines: CatchUp<session_timeline::SessionTimelines>,
+    pub(crate) timelines: CatchUp<session_log::SessionLogs>,
     checkouts: CatchUp<library_checkout::LibraryCheckouts>,
-    /// What each live session is owed (step 10c U13 rework), its
-    /// positions in the store; none until [`Daemon::owing`].
-    pub(crate) launches: CatchUp<PendingLaunches>,
-    /// What each run owes its client, caught up at the start: the kernel folds it inline from
-    /// there, and a run no new event reaches would otherwise be unknown to it.
-    pub(crate) run_feed: CatchUp<run_feed::RunFeed>,
+    /// The distill write the daemon's hosted one-shots make, which the daemon OWNS: the hosts
+    /// hold it weakly (a strong hold is a cycle through the API that keeps the store open
+    /// past the daemon's exit), so it lives as long as the daemon does. Never read here.
+    #[allow(dead_code)]
+    distilling: Option<Arc<dyn crate::Distilling>>,
     pub(crate) hosted: BTreeMap<String, Hosted>,
     pub(crate) done: BTreeSet<String>,
     /// Steps refused this time round: tried again once the store changes.
@@ -377,7 +385,6 @@ pub struct Daemon<E: Edge> {
     pub(crate) unflushed: BTreeMap<String, String>,
     /// Where a distill whose write was owed at a start is written; none,
     /// none is. The write of a run being hosted is its host's.
-    distilling: Option<Arc<dyn crate::Distilling>>,
     /// What hosts a session's titler; none, none is titled.
     titling: Option<Arc<dyn crate::TitleHosting>>,
     /// Where a child works (s4-Q11); none, every child in its project.
@@ -433,7 +440,7 @@ pub struct Daemon<E: Edge> {
     /// path is this daemon's ([`crate::adopt`]).
     pub(crate) adopted: BTreeMap<String, crate::adopt::Adopted>,
     /// What delivers a judged run's session's hold at the start, before
-    /// the sweep judges it (OD-59 (2), the named exception,
+    /// the start judges it (OD-59 (2), the named exception,
     /// [`crate::StartHolds`]); none, nothing is delivered.
     start_holds: Option<Arc<dyn crate::StartHolds>>,
     /// What hosts its driven children under runners (`hosting: runner`);
@@ -522,15 +529,14 @@ impl<E: Edge + 'static> Daemon<E> {
             place,
             say,
             board: daemon_board::caught_up(folds.board),
-            pending: pending_messages::caught_up(folds.pending),
+            delivery: delivery::caught_up(folds.delivery),
             index: session_index::SessionIndex::caught_up(folds.index),
             trusts: trust_index::caught_up(folds.trusts),
             stations: station_index::caught_up(folds.stations),
             approvals: pending_approvals::caught_up(folds.approvals),
-            timelines: session_timeline::caught_up(folds.timelines),
+            timelines: session_log::caught_up(folds.timelines),
+            distilling: None,
             checkouts: library_checkout::caught_up(folds.checkouts),
-            launches: pending_launches::caught_up(folds.launches),
-            run_feed: run_feed::caught_up(folds.run_feed),
             hosted: BTreeMap::new(),
             done: BTreeSet::new(),
             refused: BTreeSet::new(),
@@ -562,7 +568,6 @@ impl<E: Edge + 'static> Daemon<E> {
             adopted: BTreeMap::new(),
             start_holds: None,
             runners: None,
-            distilling: None,
             titling: None,
         }
     }
@@ -580,10 +585,8 @@ impl<E: Edge + 'static> Daemon<E> {
         self
     }
 
-    /// The daemon, writing at its start each distill run whose answer is
-    /// recorded and whose write was never made (its host died between the two)
-    /// through `distilling`: under the key the host writes it by, so a write
-    /// made once is not made twice.
+    /// The daemon, owning `distilling`, the write the distill one-shots it hosts make: they hold
+    /// it weakly, so it is bound for as long as the daemon is.
     pub fn distilling(mut self, distilling: Arc<dyn crate::Distilling>) -> Daemon<E> {
         self.distilling = Some(distilling);
         self
@@ -709,38 +712,6 @@ impl<E: Edge + 'static> Daemon<E> {
         self.record_title_losses(lost, TITLE_RUN_LOST).await
     }
 
-    /// At the start, before this daemon hosts anything: each distill run the
-    /// board lists as answered and not written (its host died after the answer
-    /// and before the write) is written now, as its host would have, under the
-    /// run's own key, so the write is made once whoever makes it.
-    async fn write_owed_distills(&mut self) {
-        let Some(distilling) = self.distilling.clone() else {
-            return;
-        };
-        for owed in self.board.projector().board().distills_owed() {
-            let name = owed.run.clone();
-            let due = run_control::DistillDue {
-                run: owed.run,
-                session: owed.session,
-                purpose: owed.purpose,
-                answer: owed.answer,
-            };
-            if let Err(why) = distilling.write(due).await {
-                if self.complained.insert(format!("distill:{name}")) {
-                    (self.say)(&format!("a distill's write not made: {why}"));
-                }
-            }
-        }
-    }
-
-    /// At the start, before this daemon has launched anything: a titler
-    /// attempt handed that no run was ever enqueued for (the daemon died
-    /// between the record and the launch) is a failed attempt.
-    async fn record_unrun_titles(&mut self) {
-        let unrun = self.board.projector().board().titles_handed_unrun();
-        self.record_title_losses(unrun, TITLE_LAUNCH_LOST).await;
-    }
-
     async fn record_title_losses(
         &mut self,
         lost: Vec<daemon_board::TitleLost>,
@@ -768,7 +739,7 @@ impl<E: Edge + 'static> Daemon<E> {
         busy
     }
 
-    /// The daemon, its start-up sweep delivering, through `holds`, the hold
+    /// The daemon, its start-up judgement delivering, through `holds`, the hold
     /// of each session whose run it judges, before it judges it (OD-59 (2):
     /// the ONE named exception to "the daemon never reads a hold").
     pub fn flushing_at_start(mut self, holds: Arc<dyn crate::StartHolds>) -> Daemon<E> {
@@ -926,10 +897,10 @@ impl<E: Edge + 'static> Daemon<E> {
     /// holds whose runner started, the CLI's interactive sessions and
     /// one-shots as well as the children it hosts; one whose holder is gone
     /// is ended by its lease's alarm, and leaves the count then. What is left
-    /// keeps the daemon from idling. Read from the pending launches' held
+    /// keeps the daemon from idling. Read from the board's held
     /// fold, which the kernel folds inline: no store is walked.
     pub fn live_run_count(&self) -> usize {
-        self.launches.projector().pending().started().len()
+        self.board.projector().board().started().len()
     }
 
     /// The engines it can host a child on, by name.
@@ -941,160 +912,89 @@ impl<E: Edge + 'static> Daemon<E> {
         self.engines.iter().find(|e| e.name() == name).cloned()
     }
 
-    /// The daemon's FIRST step (T18), before the root publishes it: every
-    /// read model it plans and answers from caught up with the store's log
-    /// (the board, the pending messages, the session index, the trust index), then every run
-    /// the store holds caught up,
-    /// and the ones whose owner is gone ended (the sweep every launcher
-    /// runs: `RecordLaunchOrphaned` for one owed a runner, `RecordRunnerLost` for one
-    /// started, its incarnation ended `orphaned`), before anything is
-    /// hosted; every run the sweep leaves (its owner alive: a live TUI's
-    /// frontend) is ADOPTED, its end path this daemon's (owner
-    /// 2026-11-14, [`crate::adopt`]). Before the sweep judges a run, its
-    /// session's hold is delivered (OD-59 (2), the ONE named exception to
-    /// "the daemon never reads a hold", [`crate::StartHolds`]), so a TUI
-    /// exit report held while no daemon served ends its run as it says.
-    /// What it ended.
-    pub async fn start_up<S: ReadStore + Store + Processed>(
-        &mut self,
-        store: &S,
-        catalog: &Catalog,
-    ) -> Result<Vec<Swept>, String> {
-        // A fresh daemon serves nothing before its read models hold the
-        // store's log (owner, s4-Q14 H3's condition): the board, the
-        // pending messages and the session index the API reads are caught
-        // up here, before the root publishes it; the first round's step
-        // then finds them current. Each step is said with how long it took
-        // on the daemon's clock, the start's phases a slow start is read
-        // from.
+    /// The daemon's FIRST step (T18), before the root publishes it: it
+    /// catches up NO read model (Captain ruling 2026-12-17: every read model
+    /// is persistent, its position committed with its rows, and a stream is
+    /// caught up lazily, by the next message that reaches it). What it does
+    /// is judge, on their leases, the runs the store holds, and adopt them:
+    /// a restart ends no run. Before it judges a run, its session's hold is
+    /// delivered (OD-59 (2), the ONE named exception to "the daemon never
+    /// reads a hold", [`crate::StartHolds`]), so a TUI exit report held while
+    /// no daemon served ends its run as it says. What it ended.
+    pub async fn start_up(&mut self) -> Result<Vec<Swept>, String> {
         let mut lap = Lap::begin(self.clock.clone());
-        self.board
-            .step(store, catalog)
-            .await
-            .map_err(|e| format!("the board's catch-up: {e:?}"))?;
-        lap.said(&mut self.say, "the board's catch-up");
-        self.pending
-            .step(store, catalog)
-            .await
-            .map_err(|e| format!("the pending messages' catch-up: {e:?}"))?;
-        lap.said(&mut self.say, "the pending messages' catch-up");
-        self.index
-            .step(store, catalog)
-            .await
-            .map_err(|e| format!("the session index's catch-up: {e:?}"))?;
-        lap.said(&mut self.say, "the session index's catch-up");
-        self.trusts
-            .step(store, catalog)
-            .await
-            .map_err(|e| format!("the trust index's catch-up: {e:?}"))?;
-        lap.said(&mut self.say, "the trust index's catch-up");
-        self.stations
-            .step(store, catalog)
-            .await
-            .map_err(|e| format!("the station index's catch-up: {e:?}"))?;
-        lap.said(&mut self.say, "the station index's catch-up");
-        self.approvals
-            .step(store, catalog)
-            .await
-            .map_err(|e| format!("the pending approvals' catch-up: {e:?}"))?;
-        lap.said(&mut self.say, "the pending approvals' catch-up");
-        self.timelines
-            .step(store, catalog)
-            .await
-            .map_err(|e| format!("the session timelines' catch-up: {e:?}"))?;
-        lap.said(&mut self.say, "the session timelines' catch-up");
-        self.checkouts
-            .step(store, catalog)
-            .await
-            .map_err(|e| format!("the library checkouts' catch-up: {e:?}"))?;
-        lap.said(&mut self.say, "the library checkouts' catch-up");
-        // The kernel folds the launches inline from here on; this walk is
-        // the one that rebuilds what the store held before it started.
-        self.launches
-            .step(store, catalog)
-            .await
-            .map_err(|e| format!("the pending launches' catch-up: {e:?}"))?;
-        lap.said(&mut self.say, "the pending launches' catch-up");
-        self.run_feed
-            .step(store, catalog)
-            .await
-            .map_err(|e| format!("the run feed's catch-up: {e:?}"))?;
-        lap.said(&mut self.say, "the run feed's catch-up");
-        let swept = self.sweep().await?;
-        lap.said(&mut self.say, "the sweep");
-        self.record_unrun_titles().await;
-        lap.said(&mut self.say, "the unrun titles' record");
-        self.write_owed_distills().await;
-        lap.said(&mut self.say, "the owed distills' write");
+        let swept = self.judge_at_start().await?;
+        lap.said(&mut self.say, "the judgement of the runs");
         Ok(swept)
     }
 
     /// The start's judgement of the runs the store holds, on their leases
-    /// (P5): it holds `daemon.lock`, which proves every earlier daemon dead,
-    /// so a run whose lease a daemon held, or that holds none, is lost and
-    /// ended at once; a run a frontend holds is adopted: its lease
-    /// is judged from this daemon's first sight of it, and its live frontend's
-    /// next renewal keeps it, its end path this daemon's. Nothing probes a
-    /// lock file.
-    async fn sweep(&mut self) -> Result<Vec<Swept>, String> {
+    /// (P5). A restart ends no run, so every run is adopted (its end path
+    /// this daemon's, [`crate::adopt`]) and its holder judged by its lease,
+    /// from this daemon's first sight of it, with a grace
+    /// ([`crate::Liveness`]): a runner or a frontend that redials renews, one
+    /// that does not is lapsed when its time runs out. The one run ended at
+    /// the start is a run owed a runner whose lease no spawn was intended
+    /// under: its launcher (a daemon, now dead) took the lease for itself and
+    /// had not yet claimed it for a runner, so no process was ever spawned
+    /// for it, and nothing could ever call in. Nothing probes a lock file.
+    async fn judge_at_start(&mut self) -> Result<Vec<Swept>, String> {
         // One look at the fold: the flush below delivers held reports the
         // kernel folds inline, and the judgement is of the runs as they were
         // before it (the re-read of each run stream, in `reaped`, sees the
         // flush's effect).
         let (owed, started) = self.launches_now();
-        let leases = self.launches.projector().pending().leases();
+        let leases = self.board.projector().board().leases();
         let holds = self.flush_the_judged_holds(&owed, &started).await;
-        let held_by_a_frontend = |session: &str, incarnation: u32| {
+        let spawn_intended = |session: &str, incarnation: u32| {
             leases.iter().any(|lease| {
                 lease.session == session
                     && lease.incarnation == incarnation
-                    && lease.holder.starts_with(crate::FRONTEND_HOLDERS)
+                    && (lease.holder.starts_with(crate::FRONTEND_HOLDERS)
+                        || lease.holder.starts_with(crate::lease::RUNNER_HOLDERS))
             })
         };
-        let (mut lost, mut adopted) = (Vec::new(), Vec::new());
-        for launch in &owed {
-            match held_by_a_frontend(&launch.session, launch.incarnation) {
-                true => adopted.push(launch.run.clone()),
-                false => lost.push(LostRun::owed(launch)),
-            }
-        }
-        for run in &started {
-            match held_by_a_frontend(&run.session, run.incarnation) {
-                true => adopted.push(run.run.clone()),
-                false => lost.push(LostRun::started(run)),
-            }
-        }
-        let swept = self.reaped(&lost).await?.swept;
+        let never_spawned: Vec<LostRun> = owed
+            .iter()
+            .filter(|launch| !spawn_intended(&launch.session, launch.incarnation))
+            .map(LostRun::owed)
+            .collect();
+        let swept = self.reaped(&never_spawned).await?.swept;
         for run in &swept {
             if let Some(flushed) = holds.get(&run.session).filter(|f| !f.whole()) {
                 (self.say)(&format!(
-                    "{}: ended {} without what its hold held: {}",
+                    "{}: ended launch-orphaned without what its hold held: {}",
                     run.session,
-                    match run.started {
-                        true => "runner-lost",
-                        false => "launch-orphaned",
-                    },
                     not_whole(flushed)
                 ));
             }
         }
+        let gone: Vec<Uuid> = never_spawned.iter().map(|lost| lost.run.clone()).collect();
         for session in owed
             .iter()
             .map(|l| (&l.session, &l.run))
             .chain(started.iter().map(|r| (&r.session, &r.run)))
-            .filter(|(_, run)| adopted.contains(run))
+            .filter(|(_, run)| !gone.contains(run))
             .map(|(session, _)| session)
         {
             if let Some(flushed) = holds.get(session).filter(|f| !f.whole()) {
                 self.unflushed.insert(session.clone(), not_whole(flushed));
             }
         }
-        // What is left is another process's, its holder alive: at the start
-        // nothing is this daemon's own.
-        let left = |run: &Uuid| adopted.contains(run);
-        let owed: Vec<PendingLaunch> = owed.into_iter().filter(|l| left(&l.run)).collect();
-        let started: Vec<StartedRun> = started.into_iter().filter(|r| left(&r.run)).collect();
-        self.adopt(&owed, &started);
+        // What is left is another process's, its holder judged by its lease:
+        // at the start nothing is this daemon's own.
+        let owed: Vec<PendingLaunch> = owed
+            .into_iter()
+            .filter(|l| !gone.contains(&l.run))
+            .collect();
+        let by_a_runner = |session: &str, incarnation: u32| {
+            leases.iter().any(|lease| {
+                lease.session == session
+                    && lease.incarnation == incarnation
+                    && lease.holder.starts_with(crate::lease::RUNNER_HOLDERS)
+            })
+        };
+        self.adopt(&owed, &started, &by_a_runner);
         Ok(swept)
     }
 
@@ -1152,10 +1052,10 @@ impl<E: Edge + 'static> Daemon<E> {
     }
 
     /// The runs owed a runner, and the runs started and not ended, as the
-    /// pending launches' held fold has them (the kernel folds it inline).
+    /// board's held fold has them (the kernel folds it inline).
     pub(crate) fn launches_now(&self) -> (Vec<PendingLaunch>, Vec<StartedRun>) {
-        let pending = self.launches.projector().pending();
-        (pending.launches(), pending.started())
+        let board = self.board.projector().board();
+        (board.launches(), board.started())
     }
 
     /// The hand-over's step (s4-Q4): each child it hosts that is bound to
@@ -1191,19 +1091,27 @@ impl<E: Edge + 'static> Daemon<E> {
             .map(|(run, _)| run.clone())
             .collect();
         drop(board);
+        let mut ended = false;
         for run in &idle {
-            self.drained.insert(run.clone());
             self.request_stop(run, "handed over", None, "drained").await;
+            // The daemon's own drain: nothing recorded asks it. It is marked
+            // drained once its runner has taken the tell; a runner not there
+            // is told again next round (the round recomputes who is idle),
+            // and one that never calls back lapses with its lease.
+            let told = self.end_hosted(run, None);
+            if told.is_none() || awaiting_the_runner(told.as_ref()) {
+                continue;
+            }
+            self.drained.insert(run.clone());
             if let Some(hosted) = self.hosted.get(run) {
                 (self.say)(&format!(
                     "{}: no turn in flight: ended, to be handed over",
                     hosted.who.harp
                 ));
-                // The daemon's own drain: nothing recorded asks it.
-                let _ = hosted.control.end(END_GRACE, None);
             }
+            ended = true;
         }
-        !idle.is_empty()
+        ended
     }
 
     /// Whether the guidance given the child of `run` is still pending (not
@@ -1212,9 +1120,9 @@ impl<E: Edge + 'static> Daemon<E> {
         let (Some(id), Some(hosted)) = (self.guided.get(run), self.hosted.get(run)) else {
             return false;
         };
-        self.pending
+        self.delivery
             .projector()
-            .pending()
+            .delivery()
             .pending(&hosted.at.session)
             .iter()
             .any(|message| &message.message_id == id)
@@ -1292,21 +1200,26 @@ impl<E: Edge + 'static> Daemon<E> {
             .filter(|run| !self.drained.contains(*run))
             .cloned()
             .collect();
+        let mut ended = false;
         for run in &overdue {
-            self.drained.insert(run.clone());
             self.request_stop(run, "handed over", None, "drained").await;
+            // As the idle drain: marked drained once the runner took the tell.
+            let told = self.end_hosted(run, None);
+            if told.is_none() || awaiting_the_runner(told.as_ref()) {
+                continue;
+            }
+            self.drained.insert(run.clone());
             if let Some(hosted) = self.hosted.get(run) {
                 (self.say)(&format!(
                     "{}: still busy after {}: its turn in flight cut, handed over",
                     hosted.who.harp,
                     duration_text::format_exact(self.hand_over_period)
                 ));
-                // The daemon's own drain: nothing recorded asks it.
-                let _ = hosted.control.end(END_GRACE, None);
             }
+            ended = true;
         }
         let stopped = self.stop_the_overdue_one_shots().await;
-        !overdue.is_empty() || stopped
+        ended || stopped
     }
 
     /// The restarts owed whose agent is Idle (step 10e Stage 2a): the
@@ -1330,22 +1243,28 @@ impl<E: Edge + 'static> Daemon<E> {
                 continue;
             };
             let harp = hosted.who.harp.clone();
-            if !self.restarting.insert(run.clone()) {
+            if self.restarting.contains(&run) {
                 continue;
             }
             self.request_stop(&run, "restart owed", None, "restarted")
                 .await;
+            let owed = self.restart_owed(&restart.session).await;
+            // Marked restarting once its runner has taken the tell: the
+            // restart stays due on the board, so one whose runner is not
+            // there is told again next round, and one that never calls back
+            // lapses with its lease.
+            let told = self
+                .hosted
+                .get(&run)
+                .map(|hosted| hosted.control.end(END_GRACE, owed.as_ref()));
+            if awaiting_the_runner(told.as_ref()) {
+                continue;
+            }
+            self.restarting.insert(run.clone());
             (self.say)(&format!(
                 "{harp}: a restart owed ({:?}): ended, to be resumed",
                 restart.reason
             ));
-            let owed = self.restart_owed(&restart.session).await;
-            if let Some(hosted) = self
-                .hosted
-                .get(&run_text(&restart.session, restart.incarnation))
-            {
-                let _ = hosted.control.end(END_GRACE, owed.as_ref());
-            }
             ended = true;
         }
         ended
@@ -1443,14 +1362,14 @@ impl<E: Edge + 'static> Daemon<E> {
         busy |= self.watch_leases().await;
         busy |= self.end_the_adopted().await;
         let board = self.board.step_if_changed(store, catalog).await;
-        let pending = self.pending.step_if_changed(store, catalog).await;
+        let delivery = self.delivery.step_if_changed(store, catalog).await;
         busy |= self.follow_up_lapsed().await;
         // What no one visits is bounded by the same liveness, on the board just stepped.
         busy |= self.watch_unvisited().await;
         self.step_the_other_models(store, catalog).await;
         // On the timelines and asks just stepped.
         busy |= self.watch_idle().await;
-        if any_handed(handed(&board), handed(&pending)) {
+        if any_handed(handed(&board), handed(&delivery)) {
             self.refused.clear();
         }
         // The Active to Idle edge of an agent owed a restart (step 10e Stage
@@ -1576,7 +1495,7 @@ impl<E: Edge + 'static> Daemon<E> {
     /// hundreds of times before anything is hosted). One the pending
     /// messages have not folded yet is kept, and answered DUPLICATE if it was.
     fn without_what_is_sent(&self, steps: Vec<(String, Step)>) -> Vec<(String, Step)> {
-        let held = self.pending.projector().pending();
+        let held = self.delivery.projector().delivery();
         steps
             .into_iter()
             .filter(|(_, step)| match step {
@@ -1638,11 +1557,12 @@ impl<E: Edge + 'static> Daemon<E> {
             Step::Title { owed, .. } => self.host_title(&owed).await,
             Step::Stop { at, .. } => match self.hosted.contains_key(&at.run()) {
                 true => {
-                    self.stopping.insert(at.run());
                     let cause = self.stop_requested(&at.run()).await;
-                    if let Some(hosted) = self.hosted.get(&at.run()) {
-                        let _ = hosted.control.end(END_GRACE, cause.as_ref());
+                    let told = self.end_hosted(&at.run(), cause.as_ref());
+                    if awaiting_the_runner(told.as_ref()) {
+                        return Taken::Again;
                     }
+                    self.stopping.insert(at.run());
                     Taken::Done
                 }
                 false => Taken::Again,
@@ -1662,13 +1582,25 @@ impl<E: Edge + 'static> Daemon<E> {
             });
             self.request_stop(&at.run(), "closed", requester, "closed")
                 .await;
-            self.closing.insert(at.run());
             let cause = self.stop_requested(&at.run()).await;
-            if let Some(hosted) = self.hosted.get(&at.run()) {
-                let _ = hosted.control.end(END_GRACE, cause.as_ref());
+            let told = self.end_hosted(&at.run(), cause.as_ref());
+            if awaiting_the_runner(told.as_ref()) {
+                return Taken::Again;
             }
+            self.closing.insert(at.run());
         }
         Taken::Done
+    }
+
+    /// End the engine of the hosted run `run`, citing `cause`. `None` when
+    /// nothing is hosted under it.
+    fn end_hosted(
+        &self,
+        run: &str,
+        cause: Option<&agent_feed_port::Cause>,
+    ) -> Option<Result<run_ports::Ended, run_ports::ChildError>> {
+        let hosted = self.hosted.get(run)?;
+        Some(hosted.control.end(END_GRACE, cause))
     }
 
     /// The enqueue of the run of the child `at` names, judged on the child's
@@ -1790,9 +1722,18 @@ impl<E: Edge + 'static> Daemon<E> {
             .await;
         match enqueued {
             Ok(_) => {
-                // The daemon holds the run: its lease, renewed each round
-                // (P5), says so to every other process and to the scheduler.
-                self.take_lease(&run).await;
+                // The lease is recorded BEFORE the spawn: it is the launcher's
+                // record of its intent to spawn. Under a runner it is the
+                // runner's (`runner:<run>`, the holder the runner keeps by the
+                // stream it attaches with, and keeps after a restart of this
+                // daemon), so a daemon that dies after this and before the
+                // child calls in gives the child its grace to call in, and a
+                // daemon that dies before it spawned nothing.
+                let holder = match self.runners {
+                    Some(_) => crate::runner_holder(&run),
+                    None => self.holder.clone(),
+                };
+                self.take_lease(&run, &holder).await;
                 self.record_loadout(&at, seen.loaded(child.loadout.clone()))
                     .await
             }
@@ -2053,6 +1994,49 @@ impl<E: Edge + 'static> Daemon<E> {
                 who,
                 control,
                 checkout: locks.checkout,
+            },
+        );
+    }
+
+    /// Host the run `adopted`, whose runner outlived the daemon that spawned
+    /// it: its control is a [`crate::RunnerChild`] over the streams of the
+    /// runners attached to this daemon, so a stop, a close, a hand-over and the
+    /// count of what it hosts act on it as on a child it spawned. Its runner's
+    /// pid is not known to this daemon (it spawned none), and the control's
+    /// answers it as none. Nothing is hosted when no runner hosting is wired
+    /// (a daemon that starts engines itself has no runner to outlive it), and
+    /// no checkout is kept: the adopted run's end path lets that go.
+    pub(crate) fn host_adopted(&mut self, adopted: &crate::adopt::Adopted) {
+        let Some(runners) = &self.runners else {
+            return;
+        };
+        let at = RunAt {
+            session: adopted.session.clone(),
+            incarnation: adopted.incarnation,
+        };
+        let Ok(session) = root_of(&adopted.session) else {
+            (self.say)(&format!(
+                "{}: its adopted run is not hosted: its session id is no UUID",
+                adopted.session
+            ));
+            return;
+        };
+        let who = Identity {
+            run: adopted.run.clone(),
+            session,
+            incarnation: adopted.incarnation,
+            harp: adopted.harp.clone(),
+            depth: 1,
+        };
+        let run = at.run();
+        let control = Box::new(crate::RunnerChild::new(&run, 0, runners.hosts.streams()));
+        self.hosted.insert(
+            run,
+            Hosted {
+                at,
+                who,
+                control,
+                checkout: None,
             },
         );
     }
@@ -2625,9 +2609,11 @@ impl<E: Edge + 'static> Daemon<E> {
             let ended = self
                 .run_page(run, |event| matches!(event, RunEvent::RunEnded(_)))
                 .await;
-            if let Some(hosted) = self.hosted.get(run) {
-                let _ = hosted.control.end(END_GRACE, ended.as_ref());
-            }
+            // Not owed again when refused: the run is already ended and its
+            // hosting is dropped below (held, it would hold the daemon's
+            // hand-over open for a run that has nothing left to record), so a
+            // runner that is not there is let go by its lease's lapse.
+            let _ = self.end_hosted(run, ended.as_ref());
         }
         // The run's end is the session's: the run-end policy records it, with
         // the stop cause the run holds for the reason this daemon ended it.

@@ -35,10 +35,7 @@ impl Rig {
         let clock = Passing::default();
         let liveness = Arc::new(Liveness::new(Arc::new(clock.clone())));
         let daemon = Daemon::new(crate::Ports {
-            folds: Folds {
-                launches: edge.launches(),
-                ..Folds::default()
-            },
+            folds: Folds::default(),
             ..ports(&edge, Vec::new(), Plans::default(), Box::new(|_| {}))
         })
         .clocked(Arc::new(clock.clone()))

@@ -12,7 +12,7 @@ mod process;
 mod up;
 mod upward;
 
-pub use process::{run, RunnerArgs, Unhosted};
+pub use process::{run, Locate, RunnerArgs, Unhosted};
 pub use up::record_of;
 
 pub(crate) use engine::post_cited;
@@ -51,7 +51,7 @@ struct RunnerCli {
 /// from the verb on. Its exit code: 0 once its engine has ended for good,
 /// 1 when it could not host it, 2 when its arguments do not read. What it
 /// says goes to its stderr, the runner's log.
-pub fn main(args: Vec<OsString>, env: &EnvSnapshot) -> u8 {
+pub fn main(args: Vec<OsString>, env: &Arc<EnvSnapshot>) -> u8 {
     use clap::Parser as _;
     let say = |line: String| {
         let _ = writeln!(std::io::stderr(), "ctxloom runner: {line}");
@@ -86,7 +86,15 @@ pub fn main(args: Vec<OsString>, env: &EnvSnapshot) -> u8 {
     };
     let program = &crate::program::running().name;
     let offer = crate::daemon::runner_offer_of(env);
-    match run(&*fs, &args, &offer, program, launcher, say) {
+    // The daemon that serves, found as a hook finds it: its discovery file, for as long as the
+    // runner lives and whichever daemon is the one now.
+    let locate: Locate = {
+        let env = Arc::clone(env);
+        Arc::new(move || {
+            crate::daemon::hook_daemon_serving(&env).map(|found| (found.endpoint, found.cert))
+        })
+    };
+    match run(&*fs, &args, &offer, program, launcher, locate, say) {
         Ok(()) => 0,
         Err(Unhosted::Unaccepted { read, said }) => {
             say(format!(

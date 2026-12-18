@@ -6,17 +6,18 @@
 # the line that says it exists only in `ctxloom-purge`, and REFUSES: exit 48,
 # that line as its typed diagnostic, nothing sent to a daemon and nothing made
 # in the home; `project key import --replace` is held to the same. `session purge`, `session sweep` and `session worktrees purge`
-# exist in no build. This runs the binary a plain `cargo build` made, in a
+# exist in no build; neither does `session prune` in a plain one (it exists only in
+# `ctxloom-purge`: the unknown verb, not named in `session --help`). This runs the binary a plain `cargo build` made, in a
 # temporary home, and refuses one where `session remove` (either form) does
 # anything but refuse so, or where `session --help` does not say so, or where
-# `session purge` or `session sweep` is anything but clap's unknown subcommand.
+# `session purge`, `session sweep` or `session prune` is anything but clap's unknown subcommand.
 #
 # The unit tests cannot see this: a workspace test build unifies features.
 # Only a build without the dev-dependencies (`just build`) makes the binary
 # that ships.
 #
 # The API too (owner M5): the plain binary's daemon answers the `Ctxloom`
-# service's DeleteSession and SweepSessions UNIMPLEMENTED (grpc-status 12)
+# service's DeleteSession, SweepSessions and PruneSessions UNIMPLEMENTED (grpc-status 12)
 # to the user bearer, while the service itself is mounted and gated first
 # (owner, after step 5: GetDaemon and DeleteSession without the bearer are
 # both UNAUTHENTICATED, 16). ReplaceSealKey, which replaces a project's key,
@@ -93,7 +94,7 @@ for form in "--session amber-swift-owl --yes" "--older-than 90d --yes" "--all" "
         exit 1
     fi
 done
-for verb in purge sweep; do
+for verb in purge sweep prune; do
     rc=0
     said=$(ctxloom session "$verb" amber-swift-owl --yes --format text 2>&1) || rc=$?
     if [ "$rc" -ne 48 ] || ! grep -qi "unrecognized subcommand\|unknown verb\|did you mean\|unexpected argument" <<< "$said"; then
@@ -196,14 +197,14 @@ status() {
         --data-binary "@$frame" "$endpoint/ctxloom.v1.Ctxloom/$1" 2>&1 |
         tr -d '\r' | sed -n 's/^grpc-status: *//Ip' | head -1 || true
 }
-for method in GetDaemon DeleteSession ReplaceSealKey; do
+for method in GetDaemon DeleteSession PruneSessions ReplaceSealKey; do
     got=$(status "$method")
     if [ "$got" != 16 ]; then
         echo "plain build: its daemon's $method without a bearer is grpc-status '$got', not 16 (UNAUTHENTICATED)"
         exit 1
     fi
 done
-for method in DeleteSession SweepSessions ReplaceSealKey; do
+for method in DeleteSession SweepSessions PruneSessions ReplaceSealKey; do
     got=$(status "$method" "$headers")
     if [ "$got" != 12 ]; then
         echo "plain build: its daemon answers $method to the user bearer with grpc-status '$got', not 12 (UNIMPLEMENTED)"

@@ -17,7 +17,7 @@ use daemon_proto::v1;
 use pending_approvals::{PendingApprovals, State as AskState};
 use run_ports::Edge;
 use session_index::{SessionIndexes, SessionRecord, SessionRow};
-use session_timeline::{Entry, SessionTimelines};
+use session_log::{Entry, SessionLogs};
 use sessions::{ProjectName, SessionName};
 
 use crate::server::{invalid, probe_state, Api, SessionStates, EVERY_PROJECT};
@@ -128,7 +128,7 @@ struct Scene {
     states: Arc<dyn SessionStates>,
     index: SessionIndexes,
     approvals: Option<PendingApprovals>,
-    timelines: Option<SessionTimelines>,
+    timelines: Option<SessionLogs>,
     /// The stable id of the session whose log the watch carries.
     log: Option<String>,
     /// Every session in view carries its log.
@@ -211,6 +211,10 @@ impl Scene {
         let sessions = resources
             .into_iter()
             .map(|(id, mut session)| {
+                // The title is the first prompt, which only the log holds.
+                if let Some(timelines) = &timelines {
+                    session.summary = timelines.first_prompt(&id).unwrap_or_default();
+                }
                 let latest = timelines
                     .as_ref()
                     .and_then(|timelines| timelines.last_activity_at(&id));
@@ -372,6 +376,8 @@ struct Positions {
     rows: u64,
     approvals: u64,
     timelines: u64,
+    /// The session log's titles' position: a first prompt arriving changes the row a view shows.
+    titles: u64,
 }
 
 /// A watch's events, as `WatchTop` streams them: the snapshot, then each
@@ -708,6 +714,10 @@ impl Scene {
                 (Some(timelines), true) => timelines.position(),
                 _ => 0,
             },
+            titles: self
+                .timelines
+                .as_ref()
+                .map_or(0, SessionLogs::titles_position),
         }
     }
 
@@ -722,8 +732,15 @@ impl Scene {
             (Some(timelines), true) => Some(Box::pin(timelines.changed(seen.timelines))),
             _ => None,
         };
+        let mut titles = self
+            .timelines
+            .as_ref()
+            .map(|log| Box::pin(log.titles_changed(seen.titles)));
         std::future::poll_fn(|cx| {
             let mut ready = index.as_mut().poll(cx).is_ready();
+            if let Some(titles) = titles.as_mut() {
+                ready |= titles.as_mut().poll(cx).is_ready();
+            }
             if let Some(approvals) = approvals.as_mut() {
                 ready |= approvals.as_mut().poll(cx).is_ready();
             }

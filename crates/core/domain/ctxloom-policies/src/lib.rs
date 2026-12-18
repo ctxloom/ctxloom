@@ -6,8 +6,8 @@
 //!
 //! [`register`] registers every policy that runs in any core. The policies that arm and
 //! deliver alarms run in the daemon's core alone (owner ruling 2026-11-16: the daemon commits
-//! every alarm's trigger), so each family has its own entry: [`register_ask_expiry`], [`register_title_retry`] and
-//! [`register_owed_lease`]. The test-only dummy's alarm policies
+//! every alarm's trigger), so each family has its own entry: [`register_ask_expiry`], [`register_title_retry`], [`register_owed_lease`] and
+//! [`register_title_handed`]. The test-only dummy's alarm policies
 //! are not here: `scheduler-fixture-wiring` holds them, so production depends on no fixture.
 
 /// The wiring layer: every policy's interface, its sends and its refusal choices.
@@ -87,6 +87,12 @@ mod default_owed_lease_policy {
 mod default_scheduler_sessions_owed_delivery_policy {
     pub(crate) use crate::owed_lease::SessionsOwedDelivery as DefaultSchedulerSessionsOwedDeliveryPolicy;
 }
+mod default_title_handed_policy {
+    pub(crate) use crate::title_handed::TitleHanded as DefaultTitleHandedPolicy;
+}
+mod default_scheduler_sessions_title_handed_delivery_policy {
+    pub(crate) use crate::title_handed::SessionsTitleHandedDelivery as DefaultSchedulerSessionsTitleHandedDeliveryPolicy;
+}
 mod default_scheduler_runs_ask_delivery_policy {
     pub(crate) use crate::delivery::RunsAskDelivery as DefaultSchedulerRunsAskDeliveryPolicy;
 }
@@ -109,6 +115,7 @@ mod owner_notice;
 mod run_end;
 mod run_stop;
 mod title_answer;
+mod title_handed;
 mod title_retry;
 mod tree_announce;
 mod trust_announce;
@@ -186,6 +193,17 @@ pub fn register_owed_lease(registry: &mut Registry) {
         registry,
         register_owed_lease_policy::<crate::default_owed_lease_policy::DefaultOwedLeasePolicy> => "owed-lease policy",
         register_scheduler_sessions_owed_delivery_policy::<crate::default_scheduler_sessions_owed_delivery_policy::DefaultSchedulerSessionsOwedDeliveryPolicy> => "owed-lease delivery policy",
+    );
+}
+
+/// Registers a handed titler launch's alarm: a launch handed arms it, the run enqueued for the
+/// attempt cancels it, and the alarm fired records the attempt as a lost launch, a failed
+/// attempt the title's retry follows.
+pub fn register_title_handed(registry: &mut Registry) {
+    register_each!(
+        registry,
+        register_title_handed_policy::<crate::default_title_handed_policy::DefaultTitleHandedPolicy> => "title-handed policy",
+        register_scheduler_sessions_title_handed_delivery_policy::<crate::default_scheduler_sessions_title_handed_delivery_policy::DefaultSchedulerSessionsTitleHandedDeliveryPolicy> => "title-handed delivery policy",
     );
 }
 

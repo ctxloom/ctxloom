@@ -8,24 +8,19 @@
 //! written in one commit per fold and rebuilt into a [`Run`] by a start.
 //!
 //! The bodies are JSON of the types below: derived data under a schema number, so
-//! a change of them bumps [`SCHEMA`] and the projection is cleared and refolded,
+//! a change of them bumps [`crate::SCHEMA`] and the projection is cleared and refolded,
 //! never upcast.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use projection_ports::{
-    Cell, Collection, ColumnKind, Doc, IndexColumn, Op, ProjectionError, Shape,
-};
+use projection_ports::{Cell, Collection, ColumnKind, Doc, IndexColumn, Op, ProjectionError};
 use runs::{EndCause, Face, Requester, TurnDelivery};
 use serde::{Deserialize, Serialize};
 
-use crate::{Owed, OwedClear, OwedEnd, OwedStop, OwedTurn, Owing, Run};
+use crate::feed::{Owed, OwedClear, OwedEnd, OwedStop, OwedTurn, Owing, Run};
 
-/// The run feed's schema generation.
-pub(crate) const SCHEMA: u32 = 2;
-
-pub(crate) const RUNS: Collection = Collection {
-    name: "runs",
+pub(crate) const FEEDS: Collection = Collection {
+    name: "feeds",
     index: &[],
 };
 
@@ -45,12 +40,6 @@ pub(crate) const OWED: Collection = Collection {
             kind: ColumnKind::Integer,
         },
     ],
-};
-
-pub(crate) const SHAPE: Shape = Shape {
-    schema: SCHEMA,
-    state_types: &[],
-    collections: &[RUNS, OWED],
 };
 
 #[derive(Serialize, Deserialize)]
@@ -122,7 +111,7 @@ fn stored(item: &Owing) -> StoredOwing {
 
 fn corrupt(why: impl std::fmt::Display) -> ProjectionError {
     ProjectionError::Corrupt {
-        projection: "run-feed".to_string(),
+        projection: "delivery".to_string(),
         ext_err_txt: why.to_string(),
     }
 }
@@ -209,7 +198,7 @@ pub(crate) fn ops_for(root: &[u8], run: Option<&Run>) -> Vec<Op> {
     }];
     let Some(run) = run else {
         ops.push(Op::Delete {
-            collection: "runs",
+            collection: "feeds",
             key: name,
         });
         return ops;
@@ -227,7 +216,7 @@ pub(crate) fn ops_for(root: &[u8], run: Option<&Run>) -> Vec<Op> {
         ops.push(owed_doc(&name, end, true));
     }
     ops.push(Op::Put(Doc {
-        collection: "runs",
+        collection: "feeds",
         key: name,
         index: Vec::new(),
         body: body(&StoredRun {
@@ -244,7 +233,7 @@ pub(crate) fn ops_for(root: &[u8], run: Option<&Run>) -> Vec<Op> {
 /// The runs the documents hold, by run stream root.
 pub(crate) fn restore(docs: Vec<Doc>) -> Result<BTreeMap<Vec<u8>, Run>, ProjectionError> {
     let mut runs: BTreeMap<Vec<u8>, Run> = BTreeMap::new();
-    for doc in docs.iter().filter(|doc| doc.collection == "runs") {
+    for doc in docs.iter().filter(|doc| doc.collection == "feeds") {
         let root = hex::decode(&doc.key).map_err(|e| corrupt(format!("run key: {e}")))?;
         let stored: StoredRun =
             serde_json::from_slice(&doc.body).map_err(|e| corrupt(format!("run body: {e}")))?;
@@ -282,6 +271,7 @@ pub(crate) fn restore(docs: Vec<Doc>) -> Result<BTreeMap<Vec<u8>, Run>, Projecti
 
 /// What a run owes after `after`, from its rows (a turn prep's query): the run's end alone
 /// when it ended, else the items past `after` oldest first, each with its held mark and count.
+#[cfg(test)]
 pub(crate) fn queried(
     rows: Vec<Doc>,
     ended: Vec<Doc>,

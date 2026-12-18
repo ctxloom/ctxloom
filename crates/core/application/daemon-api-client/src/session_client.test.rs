@@ -230,6 +230,20 @@ impl DaemonApi for Fake {
         Ok(v1::SweepSessionsResponse::default())
     }
 
+    async fn prune_sessions(
+        &self,
+        r: v1::PruneSessionsRequest,
+    ) -> Result<v1::PruneSessionsResponse, Called> {
+        let rpc = format!("prune {}", r.validate_only);
+        self.request_ids
+            .lock()
+            .unwrap()
+            .push(format!("{}:{}", self.n, r.request_id));
+        self.ask(&rpc, r.caller.clone())?;
+        self.names.lock().unwrap().push(r.parent);
+        Ok(v1::PruneSessionsResponse::default())
+    }
+
     async fn assemble_context(
         &self,
         r: v1::AssembleContextRequest,
@@ -769,6 +783,28 @@ async fn a_sweep_names_its_parent_and_its_project() {
         .unwrap();
     assert_eq!(outside_daemons.names(), ["projects/-", ""]);
     assert_eq!(outside_daemons.asked(), ["1:sweep false "]);
+}
+
+/// `session prune`: this project's (or every project's) sessions, the preview
+/// sent unless `yes`, its request id the client's.
+#[tokio::test]
+async fn a_prune_names_its_parent_and_carries_its_preview_and_request_id() {
+    let daemons = Fakes::new();
+    let client = numbering(&daemons);
+    client.prune_sessions(true, false).await.unwrap();
+    client.prune_sessions(false, true).await.unwrap();
+    assert_eq!(
+        daemons.names(),
+        ["p-1", "projects/-", "p-1", "projects/calm-otter"]
+    );
+    assert_eq!(
+        daemons.asked(),
+        ["1:resolve", "1:prune true", "2:resolve", "2:prune false"]
+    );
+    assert_eq!(
+        daemons.template.request_ids.lock().unwrap().clone(),
+        ["1:req-1", "2:req-2"]
+    );
 }
 
 /// A client in the project whose request ids are `req-1`, `req-2`, ...

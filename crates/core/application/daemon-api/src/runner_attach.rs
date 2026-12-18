@@ -168,7 +168,7 @@ impl Due {
     }
 }
 
-/// What a run owes its client, read from the run feed projection. The
+/// What a run owes its client, read from the delivery projection. The
 /// runner service reads it and acts on nothing it did not read: a refold
 /// that lists what the client answered is answered with a duplicate, not
 /// a second act.
@@ -195,24 +195,25 @@ pub trait MessageTexts: Send + Sync {
     fn text<'a>(&'a self, session: &'a str, message_id: &'a str) -> Pending<'a, Option<String>>;
 }
 
-/// The run feed projection as the runner service reads it: each read takes
+/// The delivery model as the runner service reads it: each read takes
 /// the model's lock on the blocking side, as every held read model is read
-/// from a task.
-impl RunOwed for run_feed::RunFeed {
+/// from a task. Its wake is the delivery rows': the position moves when a run's queue changed
+/// or a message became readable, not for every event of every stream.
+impl RunOwed for delivery::DeliveryModel {
     fn owed<'a>(&'a self, run: &'a str, after: u64) -> Pending<'a, Option<Vec<Due>>> {
         let run = run.to_string();
         Box::pin(async move {
-            self.read_off_worker(move |feed| dues(feed, &run, after))
+            self.read_off_worker(move |delivery| dues(delivery, &run, after))
                 .await
         })
     }
 
     fn position(&self) -> u64 {
-        run_feed::RunFeed::position(self)
+        delivery::DeliveryModel::revision_position(self)
     }
 
     fn changed(&self, since: u64) -> Pending<'_, u64> {
-        Box::pin(run_feed::RunFeed::changed(self, since))
+        Box::pin(delivery::DeliveryModel::revised(self, since))
     }
 }
 
@@ -244,7 +245,7 @@ fn wire_delivery(delivery: ::runs::TurnDelivery) -> i32 {
 /// interrupt act on the turn in flight, so they are announced behind it.
 /// A driven run's stop and end are not announced here: the daemon's own
 /// closing paths carry them.
-pub fn dues(feed: &run_feed::Feed, run: &str, after: u64) -> Option<Vec<Due>> {
+pub fn dues(feed: &delivery::Deliveries, run: &str, after: u64) -> Option<Vec<Due>> {
     let root = uuid::Uuid::parse_str(run).ok()?;
     let root = angzarr_embedded::v1::Uuid::from_bytes(*root.as_bytes());
     let terminal = feed.face(&root)? == ::runs::Face::Terminal;
@@ -256,7 +257,7 @@ pub fn dues(feed: &run_feed::Feed, run: &str, after: u64) -> Option<Vec<Due>> {
                 .find(|owed| {
                     matches!(
                         owed.item,
-                        run_feed::Owing::Turn(_) | run_feed::Owing::Clear(_)
+                        delivery::Owing::Turn(_) | delivery::Owing::Clear(_)
                     )
                 })
                 .map(|owed| owed.sequence)
@@ -274,27 +275,27 @@ pub fn dues(feed: &run_feed::Feed, run: &str, after: u64) -> Option<Vec<Due>> {
                         || (head.is_none_or(|head| owed.sequence <= head)
                             && !matches!(
                                 owed.item,
-                                run_feed::Owing::Stop(_) | run_feed::Owing::End(_)
+                                delivery::Owing::Stop(_) | delivery::Owing::End(_)
                             )
                             && !is_wake_behind(&owed.item, owed.sequence, in_flight)))
             })
             .map(|owed| match owed.item {
-                run_feed::Owing::Turn(turn) => Due::Turn {
+                delivery::Owing::Turn(turn) => Due::Turn {
                     sequence: owed.sequence,
                     session: turn.session,
                     message_ids: turn.message_ids,
                     delivery: wire_delivery(turn.delivery),
                     attempts: owed.attempts,
                 },
-                run_feed::Owing::Clear(clear) => Due::Clear {
+                delivery::Owing::Clear(clear) => Due::Clear {
                     sequence: owed.sequence,
                     clear_id: clear.clear_id,
                     session: clear.session,
                 },
-                run_feed::Owing::Stop(_) => Due::Stop {
+                delivery::Owing::Stop(_) => Due::Stop {
                     sequence: owed.sequence,
                 },
-                run_feed::Owing::End(_) => Due::End {
+                delivery::Owing::End(_) => Due::End {
                     sequence: owed.sequence,
                 },
             })
@@ -303,8 +304,8 @@ pub fn dues(feed: &run_feed::Feed, run: &str, after: u64) -> Option<Vec<Due>> {
 }
 
 /// Whether `item` is a wake queued behind the turn in flight `in_flight`.
-fn is_wake_behind(item: &run_feed::Owing, sequence: u64, in_flight: Option<u64>) -> bool {
-    matches!(item, run_feed::Owing::Turn(turn) if turn.delivery == ::runs::TurnDelivery::Wake)
+fn is_wake_behind(item: &delivery::Owing, sequence: u64, in_flight: Option<u64>) -> bool {
+    matches!(item, delivery::Owing::Turn(turn) if turn.delivery == ::runs::TurnDelivery::Wake)
         && in_flight.is_some_and(|open| open != sequence)
 }
 

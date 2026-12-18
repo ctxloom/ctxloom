@@ -471,6 +471,20 @@ impl Ctxloom for Fake {
         }))
     }
 
+    async fn prune_sessions(
+        &self,
+        request: Request<v1::PruneSessionsRequest>,
+    ) -> Result<Response<v1::PruneSessionsResponse>, Status> {
+        self.admit(&request)?;
+        tokio::time::sleep(SLOW).await;
+        Ok(Response::new(v1::PruneSessionsResponse {
+            sessions: vec![v1::PrunedSession {
+                verdict: "pruned".to_string(),
+                ..v1::PrunedSession::default()
+            }],
+        }))
+    }
+
     /// The transcript of the session asked: one line naming it.
     async fn get_transcript(
         &self,
@@ -974,6 +988,25 @@ async fn a_destroy_is_bounded_by_its_own_deadline_not_a_reads() {
     assert!(matches!(late, Called::Unanswered { .. }), "{late:?}");
     let late = short
         .sweep_sessions(v1::SweepSessionsRequest::default())
+        .await
+        .unwrap_err();
+    assert!(matches!(late, Called::Unanswered { .. }), "{late:?}");
+}
+
+/// A prune is a destroy: bounded by the destroy deadline, not a read's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_prune_is_bounded_by_the_destroy_deadline() {
+    let found = serve(&certificate(), &token(0xab)).await;
+    let quick = Duration::from_millis(200);
+    let pruned = DaemonClient::new(&found, quick, offer())
+        .destroying(Duration::from_secs(10))
+        .prune_sessions(v1::PruneSessionsRequest::default())
+        .await
+        .unwrap();
+    assert_eq!(pruned.sessions[0].verdict, "pruned");
+    let late = DaemonClient::new(&found, Duration::from_secs(10), offer())
+        .destroying(quick)
+        .prune_sessions(v1::PruneSessionsRequest::default())
         .await
         .unwrap_err();
     assert!(matches!(late, Called::Unanswered { .. }), "{late:?}");

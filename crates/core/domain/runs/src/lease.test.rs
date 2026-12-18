@@ -201,15 +201,16 @@ fn a_lapses_cause_is_the_start_recorded_before_the_lapse_not_after() {
     assert_eq!(unreported.state().ended, Some(EndCause::LaunchOrphaned));
 }
 
-/// A lapse of a lease the daemon holds ends nothing, since the next daemon's start
-/// judges daemon leases.
+/// A restart ends no run, so a daemon's lease is judged like any holder's: the next daemon
+/// gives the holder (a daemon that is gone, with no one to renew its lease) its time from its
+/// own start, and a lapse recorded after it ends the run, runner loss once started.
 #[test]
-fn a_lapse_of_a_lease_the_daemon_holds_ends_nothing() {
+fn a_lapse_of_a_lease_a_daemon_holds_ends_the_run_like_any_holders() {
     let mut run = Run::enqueued();
     run.fact(
         RecordLeaseTaken {
             holder: "daemon:17".to_string(),
-            ttl_seconds: 30,
+            ttl_seconds: 1,
         },
         "lease:r:daemon:17:take",
     );
@@ -218,7 +219,7 @@ fn a_lapse_of_a_lease_the_daemon_holds_ends_nothing() {
         holder: "daemon:17".to_string(),
         daemon_started: None,
     };
-    assert_eq!(run.fact(lapse, "lapse:r:1"), Vec::<RunEvent>::new());
+    assert_eq!(run.fact(lapse, "lapse:r:1"), ended(EndCause::RunnerLoss));
 }
 
 /// A lapse naming a holder other than the current one, or no lease, ends nothing.

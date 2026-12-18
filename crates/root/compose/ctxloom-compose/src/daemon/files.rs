@@ -32,6 +32,11 @@ pub const SUPERVISOR_PID_FILE: &str = "supervisor.pid";
 /// The pid of the server the supervisor runs, recorded while it does.
 pub const SERVER_PID_FILE: &str = "server.pid";
 
+/// The pid of the server that recorded, itself, that it served: written once
+/// its readiness probes passed, the proof a supervisor reads when the server
+/// is gone before it could look.
+pub const SERVED_FILE: &str = "server.served";
+
 /// The supervisor's give-up record, beside the pids it records: why it
 /// stopped trying, for which build ([`GiveUp`]).
 pub const GIVE_UP_FILE: &str = "daemon.gaveup";
@@ -219,6 +224,17 @@ impl DaemonFiles {
         }
     }
 
+    /// Record, as the server `pid`, that it served: its start-up is done and
+    /// its readiness probes passed.
+    pub fn record_served(&self, pid: u32) -> std::io::Result<()> {
+        self.write_pid(SERVED_FILE, pid)
+    }
+
+    /// The pid of the server that recorded it served, as it left it.
+    pub fn served_by(&self) -> Option<u32> {
+        self.read_pid(SERVED_FILE)
+    }
+
     /// The pid of the server a supervisor recorded, as it left it.
     pub fn server_pid(&self) -> Option<u32> {
         self.read_pid(SERVER_PID_FILE)
@@ -245,7 +261,7 @@ impl DaemonFiles {
         if self.read_pid(SUPERVISOR_PID_FILE) != Some(own) {
             return;
         }
-        for name in [SUPERVISOR_PID_FILE, SERVER_PID_FILE] {
+        for name in [SUPERVISOR_PID_FILE, SERVER_PID_FILE, SERVED_FILE] {
             let _ = self.fs.remove_file(&self.instance_dir().join(name));
         }
     }

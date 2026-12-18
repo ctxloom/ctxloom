@@ -106,7 +106,8 @@ pub type AlarmConsumer = fn(&mut Registry);
 /// (owner ruling 2026-11-16: the daemon commits every trigger, an ask and
 /// its answer or withdrawal alike) and resumed at its start: a run's ask
 /// expiry (step 8 U5, D12). A CLI command's core registers none.
-pub const ALARM_CONSUMERS: &[AlarmConsumer] = &[ask_expiry, sessions_title_retry, owed_lease];
+pub const ALARM_CONSUMERS: &[AlarmConsumer] =
+    &[ask_expiry, sessions_title_retry, owed_lease, title_handed];
 
 /// A run's ask expiry: an ask arms `run-ask-expiry:<run>:<request id>` for its
 /// time, its answer or withdrawal cancels it, and the alarm reached is
@@ -130,6 +131,15 @@ fn owed_lease(registry: &mut Registry) {
     ctxloom_policies::register_owed_lease(registry);
 }
 
+/// A handed titler launch's alarm: the hand-off arms `title-handed:<session>:<attempt>:<retitle>`
+/// for the time a daemon is given to launch it, the run enqueued for the attempt cancels it, and
+/// the alarm fired records the attempt as a failed one (`title-launch-lost`, retryable), so a
+/// launch handed by a daemon that died before it enqueued a run is attempted again as a new
+/// delivery under the title's retry, never stranded.
+fn title_handed(registry: &mut Registry) {
+    ctxloom_policies::register_title_handed(registry);
+}
+
 /// Whether a core resumes, at its start, the policy work its store owes
 /// ([`angzarr_embedded_host::AppBuilder::resume_at_start`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -149,7 +159,8 @@ enum Resume {
 #[derive(Clone, Default)]
 pub struct Projectors {
     pub board: Option<daemon_board::Boards>,
-    pub pending: Option<pending_messages::PendingMessages>,
+    /// The messages each session was sent and what each run owes its client.
+    pub delivery: Option<delivery::DeliveryModel>,
     pub index: Option<session_index::SessionIndexes>,
     /// The projects' trusts (step 8 U1).
     pub trusts: Option<trust_index::TrustIndexes>,
@@ -159,15 +170,11 @@ pub struct Projectors {
     /// The permission asks (step 8 U4).
     pub approvals: Option<pending_approvals::PendingApprovals>,
     /// Each session's timeline, `ctxloom deck`'s log.
-    pub timelines: Option<session_timeline::SessionTimelines>,
+    pub timelines: Option<session_log::SessionLogs>,
     /// The alarms armed, which the daemon's scheduler reads (step 8 U5a).
     pub due: Option<crate::scheduling::SchedulerDues>,
     /// The library trees as last observed (step 10a U0).
     pub checkouts: Option<library_checkout::LibraryCheckouts>,
-    /// The runs owed a runner and the runs started.
-    pub launches: Option<pending_launches::PendingLaunches>,
-    /// What each terminal run owes its client.
-    pub run_feed: Option<run_feed::RunFeed>,
 }
 
 impl Projectors {
@@ -181,22 +188,20 @@ impl Projectors {
             || -> Arc<dyn held_projection::Fill> { Arc::new(StoreFill::new(Arc::clone(store))) };
         Projectors {
             board: Some(daemon_board::Boards::filled(fill())),
-            pending: Some(pending_messages::PendingMessages::filled(fill())),
+            delivery: Some(delivery::DeliveryModel::filled(fill())),
             index: Some(session_index::SessionIndexes::filled(fill())),
             trusts: Some(trust_index::TrustIndexes::filled(fill())),
             stations: Some(station_index::StationIndexes::filled(fill())),
             approvals: Some(pending_approvals::PendingApprovals::filled(fill())),
-            timelines: Some(session_timeline::SessionTimelines::filled(fill())),
+            timelines: Some(session_log::SessionLogs::filled(fill())),
             due: Some(crate::scheduling::SchedulerDues::filled(fill())),
             checkouts: Some(library_checkout::LibraryCheckouts::filled(fill())),
-            launches: Some(pending_launches::PendingLaunches::filled(fill())),
-            run_feed: Some(run_feed::RunFeed::filled(fill())),
         }
     }
 
     /// [`Projectors::filled`], with the read models that keep a projection of their own started
     /// over one under `dir` (`<dir>/<name>.db`, one SQLite file per projector, reached through
-    /// `fs`): the pending messages, the run feed, the pending launches, the session timelines, the session index and the daemon board. A start restores each from its rows and its
+    /// `fs`): the delivery model, the session timelines, the session index and the daemon board. A start restores each from its rows and its
     /// catch-up resumes from the marks stored with them, so neither refolds from sequence 0.
     ///
     /// A projection that cannot be opened is DERIVED data, so its model is held in memory as
@@ -214,15 +219,10 @@ impl Projectors {
         let mut unopened = Vec::new();
         let fill =
             || -> Arc<dyn held_projection::Fill> { Arc::new(StoreFill::new(Arc::clone(store))) };
-        if let Some(model) = keep::<pending_messages::Pending, _>(fs, dir, &mut unopened, |p| {
-            pending_messages::PendingMessages::stored(Some(fill()), p)
+        if let Some(model) = keep::<delivery::Deliveries, _>(fs, dir, &mut unopened, |p| {
+            delivery::DeliveryModel::stored(Some(fill()), p)
         }) {
-            kept.pending = Some(model);
-        }
-        if let Some(model) = keep::<run_feed::Feed, _>(fs, dir, &mut unopened, |p| {
-            run_feed::RunFeed::stored(Some(fill()), p)
-        }) {
-            kept.run_feed = Some(model);
+            kept.delivery = Some(model);
         }
         if let Some(model) = keep::<trust_index::TrustIndex, _>(fs, dir, &mut unopened, |p| {
             trust_index::TrustIndexes::stored(Some(fill()), p)
@@ -241,16 +241,9 @@ impl Projectors {
         {
             kept.approvals = Some(model);
         }
-        if let Some(model) = keep::<pending_launches::Pending, _>(fs, dir, &mut unopened, |p| {
-            pending_launches::PendingLaunches::stored(Some(fill()), p)
+        if let Some(model) = keep::<session_log::LogIndex, _>(fs, dir, &mut unopened, |p| {
+            session_log::SessionLogs::stored(Some(fill()), p)
         }) {
-            kept.launches = Some(model);
-        }
-        if let Some(model) =
-            keep::<session_timeline::TimelineIndex, _>(fs, dir, &mut unopened, |p| {
-                session_timeline::SessionTimelines::stored(Some(fill()), p)
-            })
-        {
             kept.timelines = Some(model);
         }
         if let Some(model) = keep::<session_index::SessionIndex, _>(fs, dir, &mut unopened, |p| {
@@ -291,14 +284,12 @@ impl Projectors {
         }
         stamp!(
             self.board,
-            self.pending,
+            self.delivery,
             self.index,
             self.trusts,
             self.stations,
             self.approvals,
-            self.timelines,
-            self.launches,
-            self.run_feed
+            self.timelines
         );
     }
 
@@ -313,7 +304,7 @@ impl Projectors {
         }
         [
             each(&self.board),
-            each(&self.pending),
+            each(&self.delivery),
             each(&self.index),
             each(&self.trusts),
             each(&self.stations),
@@ -321,8 +312,6 @@ impl Projectors {
             each(&self.timelines),
             each(&self.due),
             each(&self.checkouts),
-            each(&self.launches),
-            each(&self.run_feed),
         ]
         .into_iter()
         .flatten()
@@ -346,12 +335,12 @@ impl Projectors {
                 "the board registers",
             );
         }
-        if let Some(pending) = self.pending {
+        if let Some(delivery) = self.delivery {
             register_projector(
                 registry,
-                pending_messages::descriptor(),
-                pending,
-                "the pending messages register",
+                delivery::descriptor(),
+                delivery,
+                "the delivery model registers",
             );
         }
         if let Some(index) = self.index {
@@ -389,7 +378,7 @@ impl Projectors {
         if let Some(timelines) = self.timelines {
             register_projector(
                 registry,
-                session_timeline::descriptor(),
+                session_log::descriptor(),
                 timelines,
                 "the session timelines register",
             );
@@ -400,22 +389,6 @@ impl Projectors {
                 held_projection::declared(scheduler_due::NAME),
                 due,
                 "the due alarms register",
-            );
-        }
-        if let Some(launches) = self.launches {
-            register_projector(
-                registry,
-                pending_launches::descriptor(),
-                launches,
-                "the pending launches register",
-            );
-        }
-        if let Some(run_feed) = self.run_feed {
-            register_projector(
-                registry,
-                run_feed::descriptor(),
-                run_feed,
-                "the run feed registers",
             );
         }
         if let Some(checkouts) = self.checkouts {

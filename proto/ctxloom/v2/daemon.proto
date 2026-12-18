@@ -213,6 +213,11 @@ service CtxloomService {
   // `session remove --older-than`: each session by the fixed table, its purges through
   // the same removal as `DeleteSession`. A `purge` build's (M5).
   rpc SweepSessions(SweepSessionsRequest) returns (SweepSessionsResponse);
+  // `session prune`: each session whose data directory is gone from the
+  // filesystem has its streams destroyed as `DeleteSession` destroys them (its
+  // own and its runs'), so its name is free again; one with a live run is
+  // refused, per row. A `purge` build's, as `DeleteSession`.
+  rpc PruneSessions(PruneSessionsRequest) returns (PruneSessionsResponse);
   // `key export`: a project's seal key written by the DAEMON to a NEW file
   // (created 0600, never overwriting) at an absolute path the client names.
   // The key is in no message: the answer holds its public id alone.
@@ -1977,6 +1982,41 @@ message SweepSessionsResponse {
   string etag = 91;
   // What is said beside the result, each notice its code, args and text.
   repeated Notice notices = 92;
+}
+
+// `session prune [--yes]`.
+message PruneSessionsRequest {
+  // `projects/{project}`, or `projects/-` for every project's sessions.
+  string parent = 1 [(google.api.field_behavior) = REQUIRED];
+  // The client's id for this prune (AIP-155), sent again unchanged on the one
+  // retry: each removal it makes is keyed by it and its session.
+  string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
+  // The report alone (`session prune` without `--yes`).
+  bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
+  // The client's working context (needs.proto).
+  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+// One session a prune judged: its data directory was gone.
+message PrunedSession {
+  // `projects/{project}/sessions/{session}`.
+  string name = 1;
+  // The session's harp.
+  string harp = 2;
+  // `pruned`, `planned` (the report alone) or `refused`.
+  string verdict = 3;
+  // The code of the refusal (`prune-live-run`); empty unless refused.
+  string code = 4;
+  // Why it was refused, in words; empty unless refused.
+  string reason = 5;
+  // The events destroyed; zero unless pruned.
+  uint64 events_destroyed = 6;
+}
+
+// What `session prune` did, or would do: a row for each session whose data
+// directory is gone, and none for one whose directory is there.
+message PruneSessionsResponse {
+  repeated PrunedSession sessions = 1;
 }
 
 // `session transcript show <harp>`.

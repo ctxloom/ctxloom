@@ -3,7 +3,6 @@
 
 use std::sync::Arc;
 
-use daemon_proto::v1::LogEntry;
 use projection_ports::{MemoryProjection, Projection as _, Query};
 
 use super::*;
@@ -30,14 +29,11 @@ fn opened(store: &Arc<MemoryProjection>) -> Index {
 struct Answers {
     records: Vec<SessionRecord>,
     rows: Vec<(String, SessionRow)>,
-    transcripts: Vec<(Option<Vec<LogEntry>>, Option<u64>)>,
     projects: Vec<ProjectRow>,
-    named: Vec<Option<String>>,
 }
 
 fn answers(index: &Index) -> Answers {
     let held = index.projector().index();
-    let ids = [id_text(FIRST), id_text(SECOND), id_text(3)];
     Answers {
         records: held.records(),
         rows: held
@@ -45,12 +41,7 @@ fn answers(index: &Index) -> Answers {
             .iter()
             .map(|(id, row)| (id.clone(), (**row).clone()))
             .collect(),
-        transcripts: ids
-            .iter()
-            .map(|id| (held.transcript(id), held.captured(id).map(|c| c.bytes)))
-            .collect(),
         projects: held.projects(),
-        named: ids.iter().map(|id| held.first_prompt(id)).collect(),
     }
 }
 
@@ -163,25 +154,6 @@ fn test_a_restored_index_equals_a_refold_from_0_and_folds_on_as_it_does() {
     afterwards(&mut project, &mut restored);
     project.catch_up(&mut refolded);
     assert_eq!(answers(&restored), answers(&refolded));
-    let got = restored
-        .projector()
-        .index()
-        .transcript(&id_text(FIRST))
-        .expect("a transcript");
-    assert_eq!(got.len(), 6, "{got:?}");
-    assert_eq!(
-        got.iter().map(|entry| entry.seq).collect::<Vec<_>>(),
-        [0, 1, 2, 3, 4, 5]
-    );
-    let record = restored
-        .projector()
-        .index()
-        .find_by_id(&id_text(FIRST))
-        .unwrap();
-    assert_eq!(
-        record.context_epoch, 1,
-        "the clear counted after the restart"
-    );
 
     // And what that left is what a second restart restores.
     drop(restored);
@@ -246,7 +218,7 @@ fn test_a_purged_session_leaves_no_rows_and_is_not_restored() {
     let mut live = opened(&store);
     story(&mut project, &mut live);
     let rows_of = |root: &str| -> usize {
-        ["streams", "context", "transcripts", "entries"]
+        ["streams", "context"]
             .iter()
             .map(|collection| {
                 store
@@ -259,7 +231,7 @@ fn test_a_purged_session_leaves_no_rows_and_is_not_restored() {
             .sum()
     };
     let first = hex::encode([FIRST; 16]);
-    assert!(rows_of(&first) >= 4, "the first session has its rows");
+    assert!(rows_of(&first) >= 2, "the first session has its rows");
 
     project.purge(FIRST);
     project.catch_up(&mut live);
@@ -269,10 +241,6 @@ fn test_a_purged_session_leaves_no_rows_and_is_not_restored() {
     drop(live);
     let restarted = opened(&store);
     assert_eq!(answers(&restarted), after);
-    assert_eq!(
-        restarted.projector().index().transcript(&id_text(FIRST)),
-        None
-    );
     assert_eq!(harps(&restarted), ["calm-fox"]);
 
     // Minted again over the purged root: afresh, owed nothing, no loadout.
@@ -286,10 +254,6 @@ fn test_a_purged_session_leaves_no_rows_and_is_not_restored() {
     assert_eq!(
         (record.loadout, record.context, record.kept),
         (None, None, false)
-    );
-    assert_eq!(
-        restarted.projector().index().transcript(&id_text(FIRST)),
-        None
     );
 }
 
@@ -356,5 +320,36 @@ fn test_the_shape_names_the_state_types_the_rows_hold() {
     assert!(
         fingerprint.contains("ctxloom.sessions.state.v1.SessionState"),
         "{fingerprint}"
+    );
+}
+
+/// The index stores no transcript (U4b): a run's capture events fold nothing into a row, and the
+/// text of a prompt appears in none of the index's rows (the session log holds the one copy).
+#[test]
+fn test_the_index_stores_no_transcript() {
+    let store = projection();
+    let mut project = Project::new();
+    let mut live = opened(&store);
+    story(&mut project, &mut live);
+    let text = "a prompt only the transcript holds";
+    project.run_book(&mut live, prompt(FIRST, "px", text));
+    for collection in ["streams", "context", "places", "runs", "projects"] {
+        for doc in store.query(&Query::all(collection)).unwrap() {
+            assert!(
+                !String::from_utf8_lossy(&doc.body).contains(text),
+                "the {collection} row {} holds the transcript",
+                doc.key
+            );
+        }
+    }
+    let names: Vec<&str> = <crate::SessionIndex as held_projection::Model>::SHAPE
+        .expect("the index keeps a projection")
+        .collections
+        .iter()
+        .map(|collection| collection.name)
+        .collect();
+    assert!(
+        !names.contains(&"entries") && !names.contains(&"transcripts"),
+        "{names:?}"
     );
 }

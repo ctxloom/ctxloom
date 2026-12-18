@@ -436,12 +436,12 @@ fn a_start_up_the_switch_fails_answers_its_why_and_succeeds_without_it() {
                 file_system::Perms::Exact(os::Mode::from_bits(0o600)),
             )
             .unwrap();
-        let failed = super::started_up(&mut world.launcher, &world.core, &world.files)
+        let failed = super::started_up(&mut world.launcher, &world.files)
             .await
             .expect_err("a start-up the switch fails");
         assert_eq!(failed, "the switch says no");
         fixtures::fs().remove_file(&switch).unwrap();
-        super::started_up(&mut world.launcher, &world.core, &world.files)
+        super::started_up(&mut world.launcher, &world.files)
             .await
             .expect("without the switch it starts up");
         drop(world.launcher);

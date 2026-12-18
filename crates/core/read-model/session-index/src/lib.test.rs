@@ -612,32 +612,6 @@ fn turn_end(id: u8, prompt_id: &str) -> ReferenceBook {
     capture(id, payload, &format!("hook:turn-end:{id}:{prompt_id}"))
 }
 
-/// A session's transcript is read from its capture events as typed log entries in order, numbered by `seq` and dated at the page's instant.
-#[test]
-fn a_sessions_transcript_is_folded_from_its_capture_events() {
-    use daemon_proto::v1::log_entry::Entry as Arm;
-    let mut project = Project::new();
-    let mut index = SessionIndex::catch_up();
-    project.run(&mut index, FIRST, mint("amber-swift-owl"));
-    project.run_book(&mut index, prompt(FIRST, "p1", "Fix the build"));
-    project.run_book(&mut index, words(FIRST, "p1", 0, "Done."));
-    project.run_book(&mut index, turn_end(FIRST, "p1"));
-    let got = index
-        .projector()
-        .index()
-        .transcript(&id_text(FIRST))
-        .expect("a transcript");
-    assert!(matches!(&got[0].entry, Some(Arm::Prompt(p)) if p.text == "Fix the build"));
-    assert!(matches!(&got[1].entry, Some(Arm::Words(w)) if w.text == "Done."));
-    assert!(matches!(&got[2].entry, Some(Arm::TurnEnd(_))));
-    for (n, entry) in got.iter().enumerate() {
-        assert_eq!(entry.seq, n as u64);
-    }
-    // The mint was sampled at 101, the run's enqueue at 102, the prompt at 103
-    // (the Project's clock).
-    assert_eq!(got[0].time.as_ref().map(|t| t.seconds), Some(103));
-}
-
 /// The capture facts of session `id`'s run of `incarnation`: a prompt, then a clear.
 fn second_runs_lines(id: u8, incarnation: u32) -> [ReferenceBook; 2] {
     let cover = Cover {
@@ -665,95 +639,6 @@ fn second_runs_lines(id: u8, incarnation: u32) -> [ReferenceBook; 2] {
             "hook:clear:second:n2",
         ),
     ]
-}
-
-/// A session's transcript is its runs': a second run's lines follow the first's in the one
-/// transcript, each run's own pages counted once, and the context epoch counts the clears across
-/// them.
-#[test]
-fn a_sessions_transcript_follows_its_runs_and_the_epoch_counts_their_clears() {
-    use daemon_proto::v1::log_entry::Entry as Arm;
-    let mut project = Project::new();
-    let mut index = SessionIndex::catch_up();
-    project.run(&mut index, FIRST, mint("amber-swift-owl"));
-    project.run_book(&mut index, prompt(FIRST, "p1", "Fix the build"));
-    assert_eq!(records(&index)[0].context_epoch, 0);
-    project.run_on_run(&mut index, enqueue_run(FIRST, 2));
-    for line in second_runs_lines(FIRST, 2) {
-        project.run_on_run(&mut index, line);
-    }
-    let got = index
-        .projector()
-        .index()
-        .transcript(&id_text(FIRST))
-        .expect("a transcript");
-    assert!(matches!(&got[0].entry, Some(Arm::Prompt(p)) if p.text == "Fix the build"));
-    assert!(matches!(&got[1].entry, Some(Arm::Prompt(p)) if p.text == "After the restart"));
-    assert!(matches!(&got[2].entry, Some(Arm::Clear(_))));
-    assert_eq!(got.iter().map(|e| e.seq).collect::<Vec<_>>(), [0, 1, 2]);
-    assert_eq!(records(&index)[0].context_epoch, 1, "one clear");
-    // Another process's index, built from the store, folds the same.
-    let rebuilt = project.rebuilt();
-    assert_eq!(
-        rebuilt
-            .projector()
-            .index()
-            .transcript(&id_text(FIRST))
-            .map(|lines| lines.len()),
-        Some(3)
-    );
-}
-
-/// A session's transcript is in the order its lines happened, whichever run's stream a catch-up
-/// folds first: a line of the first run recorded after the second run began sits after the second
-/// run's, in a live index and in one rebuilt from the store, `seq` counting them in that order.
-#[test]
-fn a_transcript_is_ordered_by_time_across_runs_whatever_order_they_are_folded_in() {
-    use daemon_proto::v1::log_entry::Entry as Arm;
-    let texts = |index: &Index| -> Vec<(u64, String)> {
-        index
-            .projector()
-            .index()
-            .transcript(&id_text(FIRST))
-            .expect("a transcript")
-            .iter()
-            .map(|entry| {
-                let text = match &entry.entry {
-                    Some(Arm::Prompt(p)) => p.text.clone(),
-                    Some(Arm::Words(w)) => w.text.clone(),
-                    other => format!("{other:?}"),
-                };
-                (entry.seq, text)
-            })
-            .collect()
-    };
-    let mut project = Project::new();
-    let mut index = SessionIndex::catch_up();
-    project.run(&mut index, FIRST, mint("amber-swift-owl"));
-    project.run_book(&mut index, prompt(FIRST, "p1", "first run"));
-    project.run_on_run(&mut index, enqueue_run(FIRST, 2));
-    let [second, _] = second_runs_lines(FIRST, 2);
-    project.run_on_run(&mut index, second);
-    project.run_book(
-        &mut index,
-        words(FIRST, "p1", 0, "late line of the first run"),
-    );
-    let live = texts(&index);
-    assert_eq!(
-        live.iter()
-            .map(|(_, text)| text.as_str())
-            .collect::<Vec<_>>(),
-        [
-            "first run",
-            "After the restart",
-            "late line of the first run"
-        ]
-    );
-    assert_eq!(
-        live.iter().map(|(seq, _)| *seq).collect::<Vec<_>>(),
-        [0, 1, 2]
-    );
-    assert_eq!(texts(&project.rebuilt()), live);
 }
 
 /// Where a run is (ruling D-locations-session).
@@ -839,83 +724,6 @@ fn a_sessions_last_location_is_its_latest_runs_whatever_order_they_are_folded_in
 fn a_location_with_no_workspace_works_in_its_project() {
     let place = placed("/p", "");
     assert_eq!(place.works_in(), "/p");
-}
-
-/// A session no hook has delivered for holds no transcript (it was never captured), and another session's lines are not its.
-#[test]
-fn a_session_with_no_capture_holds_no_transcript_and_none_of_anothers() {
-    let mut project = Project::new();
-    let mut index = SessionIndex::catch_up();
-    project.run(&mut index, FIRST, mint("amber-swift-owl"));
-    project.run(&mut index, SECOND, mint("brisk-copper-moth"));
-    project.run_book(&mut index, prompt(SECOND, "p1", "only the second's"));
-    let held = index.projector().index();
-    assert_eq!(held.transcript(&id_text(FIRST)), None);
-    let second = held.transcript(&id_text(SECOND)).expect("the second's");
-    assert_eq!(second.len(), 1);
-}
-
-/// The transcript is live: it holds what hooks delivered so far, an index kept across deliveries and one caught up afresh read the same, and a redelivered fact adds no line.
-#[test]
-fn the_transcript_holds_what_was_delivered_so_far_and_a_redelivery_adds_nothing() {
-    let mut project = Project::new();
-    let mut kept = SessionIndex::catch_up();
-    project.run(&mut kept, FIRST, mint("amber-swift-owl"));
-    project.run_book(&mut kept, prompt(FIRST, "p1", "first"));
-    let before = kept.projector().index().transcript(&id_text(FIRST));
-    assert_eq!(before.as_deref().map(<[_]>::len), Some(1));
-    project.run_book(&mut kept, words(FIRST, "p1", 0, "partial"));
-    project.run_book(&mut kept, words(FIRST, "p1", 0, "partial"));
-    let after = kept
-        .projector()
-        .index()
-        .transcript(&id_text(FIRST))
-        .unwrap();
-    assert_eq!(after.len(), 2, "the redelivery is a DUPLICATE: {after:#?}");
-    assert_eq!(after[1].seq, 1);
-    let fresh = project.rebuilt();
-    assert_eq!(
-        fresh.projector().index().transcript(&id_text(FIRST)),
-        Some(after)
-    );
-}
-
-/// A destroyed session's stream is purged whole and its transcript with it, so nothing of it is read again, even by an index rebuilt from the store.
-#[test]
-fn a_destroyed_sessions_transcript_is_gone_with_its_stream() {
-    let mut project = Project::new();
-    let mut index = SessionIndex::catch_up();
-    project.run(&mut index, FIRST, mint("amber-swift-owl"));
-    project.run_book(&mut index, prompt(FIRST, "p1", "to be destroyed"));
-    assert!(index
-        .projector()
-        .index()
-        .transcript(&id_text(FIRST))
-        .is_some());
-    project.purge(FIRST);
-    project.catch_up(&mut index);
-    assert_eq!(index.projector().index().transcript(&id_text(FIRST)), None);
-    assert_eq!(
-        project
-            .rebuilt()
-            .projector()
-            .index()
-            .transcript(&id_text(FIRST)),
-        None
-    );
-}
-
-/// A session's last capture is the instant of its newest capture event, and none before any capture.
-#[test]
-fn a_records_last_capture_is_its_newest_capture_events_instant() {
-    let mut project = Project::new();
-    let mut index = SessionIndex::catch_up();
-    project.run(&mut index, FIRST, mint("amber-swift-owl"));
-    assert_eq!(records(&index)[0].last_captured, None);
-    project.run_book(&mut index, prompt(FIRST, "p1", "first"));
-    project.run_book(&mut index, words(FIRST, "p1", 0, "then"));
-    let last = records(&index)[0].last_captured.expect("captured");
-    assert_eq!(last.seconds, project.seconds);
 }
 
 /// A record's outbox state follows the flusher's facts (draining once a batch was taken, clear once the flush settled), is absent for a session no outbox fact touched, and reads the same in a rebuilt index.
@@ -1210,7 +1018,10 @@ fn a_session_is_its_resource_with_its_owner_and_children_named() {
     let held = index.projector().index();
     let child = held.resource(&held.find_by_id(&id_text(SECOND)).unwrap());
     assert_eq!(child.name, "projects/calm-otter/sessions/kid");
-    assert_eq!(child.summary, "Fix the build");
+    assert_eq!(
+        child.summary, "",
+        "the first-prompt summary is the session log's"
+    );
     assert!(child.start_time.is_some());
     assert!(child.end_time.is_some());
     assert!(child.kept);
@@ -1919,18 +1730,6 @@ fn resourcing_every_session_does_work_in_proportion_to_the_sessions() {
     );
 }
 
-/// A session's resource reads its transcript for the title but copies none of it.
-#[test]
-fn resourcing_a_session_copies_no_transcript() {
-    let index = owned_sessions(4);
-    let held = index.projector().index();
-    let record = held.find_by_id(&id_text(FIRST)).unwrap();
-    super::tally::take();
-    let resource = held.resource(&record);
-    assert_eq!(resource.summary, "Lead");
-    assert_eq!(super::tally::take().cloned, 0);
-}
-
 /// Every row of `index` is what its session derives to fresh: its record
 /// (bar the last capture, which no row carries), its resource and its
 /// project's harp; and there is a row for each session, none other.
@@ -1946,13 +1745,7 @@ fn assert_rows_fresh(index: &Index) {
             row.project_harp.as_deref(),
             held.project_harp(&record.project_id)
         );
-        assert_eq!(
-            row.record,
-            SessionRecord {
-                last_captured: None,
-                ..record
-            }
-        );
+        assert_eq!(row.record, SessionRecord { ..record });
     }
 }
 
@@ -1967,11 +1760,18 @@ fn reading_the_rows_builds_nothing_however_many_sessions() {
     assert_eq!(rows.len(), 32);
 }
 
-/// The work a fold of one prompt on one session does in an index of `n`.
+/// The work a fold of one closed session does in an index of `n`: a fold that changes a row.
 fn work_of_one_fold(n: u8) -> super::tally::Work {
     let (mut project, mut index) = owned_sessions_in(n);
     super::tally::take();
-    project.run_book(&mut index, prompt(n, "p2", "Again"));
+    project.run(
+        &mut index,
+        n,
+        sessions::CloseSession {
+            cause: "done".to_string(),
+            ..Default::default()
+        },
+    );
     super::tally::take()
 }
 
@@ -2072,7 +1872,7 @@ fn a_transcript_only_fold_leaves_the_rows_revision() {
     assert_eq!(revision(&index), at);
 }
 
-/// A fold that changes a row (a mint, the first prompt that sets the summary, a close) moves the rows' revision.
+/// A fold that changes a row (a mint, a close) moves the rows' revision; a prompt, which the index no longer folds, moves none.
 #[test]
 fn a_fold_that_changes_a_row_moves_the_rows_revision() {
     let mut project = Project::new();
@@ -2085,8 +1885,14 @@ fn a_fold_that_changes_a_row_moves_the_rows_revision() {
     };
     project.run(&mut index, FIRST, mint("amber-swift-owl"));
     moved(&index, "a mint");
+    // The first prompt is the session log's: it moves no row of the directory (U4b).
+    let before = revision(&index);
     project.run_book(&mut index, prompt(FIRST, "p1", "Lead"));
-    moved(&index, "the first prompt");
+    assert_eq!(
+        revision(&index),
+        before,
+        "the first prompt moved a revision"
+    );
     project.run(
         &mut index,
         FIRST,
@@ -2097,54 +1903,6 @@ fn a_fold_that_changes_a_row_moves_the_rows_revision() {
         },
     );
     moved(&index, "a close");
-}
-
-/// A listing reads how big a session's transcript prints and whether it holds one from running values, cloning no entry.
-#[test]
-fn a_sessions_capture_is_read_without_cloning_its_transcript() {
-    let index = owned_sessions(4);
-    let held = index.projector().index();
-    super::tally::take();
-    let captured = held.captured(&id_text(FIRST)).expect("a capture");
-    assert_eq!(super::tally::take().cloned, 0);
-    let entries = held.transcript(&id_text(FIRST)).unwrap();
-    assert_eq!(captured.bytes, super::printed_bytes(&entries));
-}
-
-/// A session with no capture event has no capture size, however it is asked.
-#[test]
-fn a_session_with_no_capture_has_no_captured_size() {
-    let mut project = Project::new();
-    let mut index = SessionIndex::catch_up();
-    project.run(&mut index, FIRST, mint("amber-swift-owl"));
-    assert_eq!(index.projector().index().captured(&id_text(FIRST)), None);
-}
-
-/// The running printed size equals the printed size of the entries however many arrive, and each session's size is its own.
-#[test]
-fn the_running_printed_size_equals_printed_bytes_after_several_appends() {
-    let mut project = Project::new();
-    let mut index = SessionIndex::catch_up();
-    project.run(&mut index, FIRST, mint("amber-swift-owl"));
-    project.run(&mut index, SECOND, mint("brisk-copper-moth"));
-    project.run_book(&mut index, prompt(SECOND, "p1", "another"));
-    for (n, text) in ["Fix the build", "then \"quote\" it", "na\u{ef}ve \u{2713}"]
-        .iter()
-        .enumerate()
-    {
-        let prompt_id = format!("p{n}");
-        project.run_book(&mut index, prompt(FIRST, &prompt_id, text));
-        project.run_book(&mut index, words(FIRST, &prompt_id, 0, "Done."));
-        project.run_book(&mut index, turn_end(FIRST, &prompt_id));
-        let held = index.projector().index();
-        for id in [FIRST, SECOND] {
-            let entries = held.transcript(&id_text(id)).unwrap();
-            assert_eq!(
-                held.captured(&id_text(id)).unwrap().bytes,
-                super::printed_bytes(&entries)
-            );
-        }
-    }
 }
 
 #[path = "stored.test.rs"]

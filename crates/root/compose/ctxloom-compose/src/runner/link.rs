@@ -73,6 +73,9 @@ pub(crate) enum Unlinked {
     NoWelcome,
     /// The daemon sent the runner away.
     Dismissed(i32),
+    /// No daemon answered the dial (none serves yet, or the one that does
+    /// cannot be reached): a runner that was attached tries again.
+    Unreached(String),
 }
 
 /// `message` as a request presenting `bearer`.
@@ -103,6 +106,8 @@ fn delivery_of(delivery: i32) -> Delivery {
 
 /// The attached link: what the daemon said first, and its control stream.
 pub(crate) struct Attached {
+    /// The channel to the daemon it is attached to.
+    pub channel: Channel,
     pub attach_key: String,
     pub context: v1::LaunchContext,
     pub down: tonic::Streaming<AttachResponse>,
@@ -123,6 +128,30 @@ pub(crate) async fn attach(
         Awaiting::LaunchContext,
     )
     .await
+}
+
+/// Attach again the runner of `session` that holds `attach_key` (the key its first attach was
+/// answered, which the daemon that is serving admits by the digest on the run's record, so a
+/// daemon built after a restart admits it): attach number `attach`, saying what the runner
+/// holds of the daemon's absence (`outage`). The daemon's welcome alone makes the link.
+pub(crate) async fn reattach(
+    channel: Channel,
+    attach_key: &str,
+    session: &str,
+    (attach, outage): (u64, runner_core::OutageState),
+) -> Result<Attached, Unlinked> {
+    let mut attached = attach_as(
+        channel,
+        attach_key,
+        hello_with_outage(session, attach, outage),
+        Awaiting::Welcome,
+    )
+    .await?;
+    // A later attach is answered no key: the one in hand is the one to keep presenting.
+    if attached.attach_key.is_empty() {
+        attached.attach_key = attach_key.to_string();
+    }
+    Ok(attached)
 }
 
 /// The hello of a runner's first attach: attach number one, which the daemon
@@ -234,7 +263,7 @@ async fn attach_as(
     };
     let _ = up.send(hello).await;
     let stream = tonic::codegen::tokio_stream::wrappers::ReceiverStream::new(receiver);
-    let mut down = RunnerServiceClient::new(channel)
+    let mut down = RunnerServiceClient::new(channel.clone())
         .attach(presenting(stream, bootstrap))
         .await
         .map_err(Unlinked::Attach)?
@@ -251,6 +280,7 @@ async fn attach_as(
             Settled::Away(why) => return Err(Unlinked::Dismissed(why)),
             Settled::Made(context) => {
                 return Ok(Attached {
+                    channel,
                     attach_key: attach_key.ok_or(Unlinked::NoWelcome)?,
                     context: context.map(|boxed| *boxed).unwrap_or_default(),
                     down,
@@ -311,6 +341,103 @@ pub(crate) async fn orders(
         }
     }
     let _ = machine.send(Input::Severed);
+}
+
+/// What the runner is attached with now: the channel to the daemon serving, the key it presents
+/// and the way up its control stream. Replaced at each attach, so what the machine says up goes
+/// to the daemon that is there when it is said.
+pub(crate) struct Current(Mutex<(Channel, String, mpsc::Sender<AttachRequest>)>);
+
+impl Current {
+    pub(crate) fn new(
+        channel: Channel,
+        attach_key: String,
+        up: mpsc::Sender<AttachRequest>,
+    ) -> Current {
+        Current(Mutex::new((channel, attach_key, up)))
+    }
+
+    pub(crate) fn set(
+        &self,
+        channel: Channel,
+        attach_key: String,
+        up: mpsc::Sender<AttachRequest>,
+    ) {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = (channel, attach_key, up);
+    }
+
+    fn channel_and_key(&self) -> (Channel, String) {
+        let held = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (held.0.clone(), held.1.clone())
+    }
+
+    fn up(&self) -> mpsc::Sender<AttachRequest> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .2
+            .clone()
+    }
+}
+
+/// Carry what the runner answers up its control stream to whichever daemon it is attached to
+/// now. An answer made while no daemon is attached is for a stream that is gone: it is dropped,
+/// the daemon that comes back asks again of what it still owes.
+pub(crate) async fn forward(mut answers: mpsc::Receiver<AttachRequest>, current: Arc<Current>) {
+    while let Some(answer) = answers.recv().await {
+        let _ = current.up().send(answer).await;
+    }
+}
+
+/// Keep the runner attached to the daemon that serves, for as long as its machine takes input
+/// (the daemon's death is the runner's outage, never its end). `first` is served ([`orders`],
+/// which tells the machine when the stream breaks); then the runner redials on `backoff`, `dial`
+/// being one try at it (attach number as given), and each time it is attached again it tells
+/// the machine (`Input::Restored`), so what it held is sent, and serves that attach in turn. A
+/// daemon that sends it away (its run ended while no daemon served) ends the runner: its engine
+/// is stopped. Nothing here sleeps but the backoff's wait, and nothing probes the daemon.
+pub(crate) async fn keep_attached<A, Dial, DialFut, Serve, ServeFut>(
+    first: A,
+    mut dial: Dial,
+    mut serve: Serve,
+    mut backoff: daemon_api_client::Backoff,
+    machine: Sender<Input>,
+) where
+    Dial: FnMut(u64) -> DialFut,
+    DialFut: std::future::Future<Output = Result<A, Unlinked>>,
+    Serve: FnMut(A) -> ServeFut,
+    ServeFut: std::future::Future<Output = ()>,
+{
+    let mut attach = 1;
+    serve(first).await;
+    loop {
+        let attached = loop {
+            tokio::time::sleep(backoff.next_delay()).await;
+            attach += 1;
+            match dial(attach).await {
+                Ok(attached) => break attached,
+                Err(Unlinked::Dismissed(_)) => {
+                    // Its run ended while no daemon served: the engine is stopped, and the
+                    // runner ends with it.
+                    let order = Order::Stop(cause_of(None));
+                    let _ = machine.send(Input::Control { number: 0, order });
+                    return;
+                }
+                Err(_) => {}
+            }
+        };
+        backoff.restart();
+        if machine.send(Input::Restored).is_err() {
+            return;
+        }
+        serve(attached).await;
+    }
 }
 
 /// One turn's Turn stream: each message fed to the machine, answered up the
@@ -384,18 +511,20 @@ fn answer_of(id: String, took: Took) -> TurnRequest {
 /// Send what the machine says up, in order, until it says the engine has
 /// ended ([`super::upward::carry`]): each fact recorded by `Record`, each
 /// answer to an order up the control stream. What is said in the runner's log.
+/// Each fact is recorded to the daemon `current` names when it is sent, so one held
+/// while no daemon served is recorded to the next that does, under the key it was
+/// recorded by.
 pub(crate) async fn upward(
-    channel: Channel,
-    attach_key: String,
+    current: Arc<Current>,
     who: Identity,
     transcripts: Option<String>,
     control: mpsc::Sender<AttachRequest>,
     from_machine: mpsc::UnboundedReceiver<Upward>,
     say: impl Fn(String),
 ) {
-    let client = RunnerServiceClient::new(channel);
     let record = |request: v1::RecordRequest| {
-        let mut client = client.clone();
+        let (channel, attach_key) = current.channel_and_key();
+        let mut client = RunnerServiceClient::new(channel);
         let request = presenting(request, &attach_key);
         async move {
             client

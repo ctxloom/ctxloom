@@ -34,7 +34,7 @@ disclaimer='Not available in the default \\x60ctxloom\\x60 build; this verb exis
 plain_ok='"session --help") printf "Commands:\n  list    List\n  remove  Destroy a session. '"$disclaimer"'\n"; exit 0 ;;
 "session remove --help") exit 0 ;;
 "session remove "*) '"$refused"' ;;
-"session purge "*|"session sweep "*|"session worktrees purge "*) '"$unknown"' ;;
+"session purge "*|"session sweep "*|"session prune "*|"session worktrees purge "*) '"$unknown"' ;;
 "project key import --replace "*) '"$key_refused"' ;;
 "project key import --help") printf "Usage: ctxloom project key import\n      --replace  Install over the key. '"$disclaimer"'\n"; exit 0 ;;
 "daemon stop") exit 0 ;;
@@ -59,6 +59,9 @@ leaky_key=$(fake leaky-key '"project key import --replace "*) exit 0 ;;
 '"$plain_ok")
 # A plain build that hides `--replace` from the import help.
 hidden_key=$(fake hidden-key '"project key import --help") echo "Usage: ctxloom project key import"; exit 0 ;;
+'"$plain_ok")
+# A plain build that has `session prune`, a purge build's verb.
+leaky_prune=$(fake leaky-prune '"session prune "*) echo pruned; exit 0 ;;
 '"$plain_ok")
 # A plain build that still has `session worktrees purge`.
 leaky_wt=$(fake leaky-wt '"session worktrees purge "*) echo purged; exit 0 ;;
@@ -112,6 +115,8 @@ expect 1 "does not show remove with its disclaimer" "plain: a build that hides s
     clean PATH="$bins/h2:$PATH" "$plain" "$hidden"
 expect 1 "session worktrees purge is not an unknown verb" "plain: a build with session worktrees purge" \
     clean PATH="$bins/h2:$PATH" "$plain" "$leaky_wt"
+expect 1 "session prune is not an unknown verb" "plain: a build with session prune" \
+    clean PATH="$bins/h2:$PATH" "$plain" "$leaky_prune"
 expect 1 "project key import --replace does not refuse as the default build" "plain: a build whose key import --replace runs" \
     clean PATH="$bins/h2:$PATH" "$plain" "$leaky_key"
 
@@ -119,13 +124,19 @@ expect 1 "does not show --replace with its disclaimer" "plain: a build that hide
     clean PATH="$bins/h2:$PATH" "$plain" "$hidden_key"
 
 # purge-present-check
-purge_ok='"session --help") printf "Commands:\n  list  L\n  remove  R\n"; exit 0 ;;
-"session remove --help") exit 0 ;;
-"session remove "*|"project key import --replace "*) echo "ctxloom: error: no home" >&2; exit 32 ;;
+purge_ok='"session --help") printf "Commands:\n  list  L\n  remove  R\n  prune  P\n"; exit 0 ;;
+"session remove --help"|"session prune --help") exit 0 ;;
+"session remove "*|"session prune "*|"project key import --replace "*) echo "ctxloom: error: no home" >&2; exit 32 ;;
 "project key import --help") printf "  --replace  Replace\n"; exit 0 ;;
 "session purge "*|"session sweep "*|"session worktrees purge "*) '"$unknown"' ;;'
 good_purge=$(fake good-purge "$purge_ok")
-no_remove=$(fake no-remove '"session --help") printf "Commands:\n  list  L\n"; exit 0 ;;
+no_remove=$(fake no-remove '"session --help") printf "Commands:\n  list  L\n  prune  P\n"; exit 0 ;;
+'"$purge_ok")
+# A purge build without `session prune`.
+no_prune=$(fake no-prune '"session --help") printf "Commands:\n  list  L\n  remove  R\n"; exit 0 ;;
+'"$purge_ok")
+# A purge build whose `session prune` refuses as the default build does.
+refusing_prune=$(fake refusing-prune '"session prune --yes"*) '"$refused"' ;;
 '"$purge_ok")
 # A purge build that is really the default one: its remove and its --replace refuse.
 refusing_purge=$(fake refusing-purge '"session remove --session "*|"project key import --replace "*) '"$refused"' ;;
@@ -146,10 +157,12 @@ expect 0 "" "purge: a binary with the destroy verbs" "$purge" "$good_purge"
 expect 1 "cannot run" "purge: no binary" "$purge" "$work/absent"
 expect 1 "cannot probe" "purge: a binary that knows nothing" "$purge" "$blind"
 expect 1 "does not name remove" "purge: a binary without session remove" "$purge" "$no_remove"
+expect 1 "does not name prune" "purge: a binary without session prune" "$purge" "$no_prune"
+expect 1 "refuses as the default build does" "purge: a purge build whose session prune refuses" "$purge" "$refusing_prune"
 expect 1 "session sweep is not an unknown verb" "purge: a binary that still has session sweep" "$purge" "$leaky_sweep"
 expect 1 "session worktrees purge is not an unknown verb" "purge: a binary that still has session worktrees purge" "$purge" "$leaky_wt_purge"
 expect 1 "refuses as the default build does" "purge: a purge build that refuses session remove" "$purge" "$refusing_purge"
 expect 1 "refuses as the default build does" "purge: a purge build whose sweep form refuses" "$purge" "$refusing_sweep"
 expect 1 "refuses as the default build does" "purge: a purge build whose key import --replace refuses" "$purge" "$refusing_key"
-expect 1 "refuses as the default build does" "purge: the plain build" "$purge" "$good_plain"
+expect 1 "does not name prune" "purge: the plain build" "$purge" "$good_plain"
 echo "ok   destroy-checks selftest"

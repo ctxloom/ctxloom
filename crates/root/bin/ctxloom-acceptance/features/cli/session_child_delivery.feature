@@ -57,9 +57,10 @@ Feature: a message sent to a child reaches its engine once, on every engine
       When I run 'ctxloom session send --session brisk-copper-moth wake "check the tests" --id m1'
       Then the command succeeds
       And the child received "check the tests" exactly once
-      When the daemon is killed outright
+      When the number of times the child's engine was started is noted
+      And the daemon is killed outright
       And a ctxloom daemon starts serving for this home
-      Then the child's engine is started again, and it received "check the tests" exactly once
+      Then the child's run is hosted by the next daemon, its engine was not started again, and it received "check the tests" exactly once
 
     Scenario: An opencode child is not told a received message again after its daemon is restarted
       # new: the restart of the daemon that hosts the child.
@@ -68,9 +69,10 @@ Feature: a message sent to a child reaches its engine once, on every engine
       When I run 'ctxloom session send --session quiet-silver-fern wake "check the tests" --id m1'
       Then the command succeeds
       And the child received "check the tests" exactly once
-      When the daemon is killed outright
+      When the number of times the child's engine was started is noted
+      And the daemon is killed outright
       And a ctxloom daemon starts serving for this home
-      Then the child's engine is started again, and it received "check the tests" exactly once
+      Then the child's run is hosted by the next daemon, its engine was not started again, and it received "check the tests" exactly once
 
   Rule: A message whose turn was in flight when the daemon was killed is not told again by the daemon that comes after
 
@@ -82,9 +84,10 @@ Feature: a message sent to a child reaches its engine once, on every engine
       When I run 'ctxloom session send --session brisk-copper-moth wake "check the tests" --id m1'
       Then the command succeeds
       And the child received "check the tests" exactly once
-      When the daemon is killed outright
+      When the number of times the child's engine was started is noted
+      And the daemon is killed outright
       And a ctxloom daemon starts serving for this home
-      Then the child's engine is started again, and it received "check the tests" exactly once
+      Then the child's run is hosted by the next daemon, its engine was not started again, and it received "check the tests" exactly once
 
     Scenario: An opencode child is not told a message again whose turn was in flight when its daemon was killed
       # new: the restart of the daemon that hosts the child, mid-turn.
@@ -94,14 +97,18 @@ Feature: a message sent to a child reaches its engine once, on every engine
       When I run 'ctxloom session send --session quiet-silver-fern wake "check the tests" --id m1'
       Then the command succeeds
       And the child received "check the tests" exactly once
-      When the daemon is killed outright
+      When the number of times the child's engine was started is noted
+      And the daemon is killed outright
       And a ctxloom daemon starts serving for this home
-      Then the child's engine is started again, and it received "check the tests" exactly once
+      Then the child's run is hosted by the next daemon, its engine was not started again, and it received "check the tests" exactly once
 
   Rule: A message waiting for a turn when the daemon was killed is told once by the daemon that comes after
 
     Scenario Outline: A message waiting behind a turn in flight is told once after the daemon is killed and another comes
-      # new: the restart of the daemon that hosts the child, with a message queued.
+      # rewritten: the child's runner outlives the daemon, so its turn is still in flight under the next one, which holds the
+      # message as the first did. The turn is lost only with its runner: the run's lease lapses, its incarnation ends once, and
+      # the mail it owed is told once by the incarnation after it (a later interrupt cannot cut the turn: the feed tells a run's
+      # items in order, and the interrupt is behind the message waiting).
       Given an initialized ctxloom project
       And an open, idle child "<child>" on engine "<engine>"
       And the child's engine holds the turn of its next prompt open
@@ -111,8 +118,13 @@ Feature: a message sent to a child reaches its engine once, on every engine
       When I run 'ctxloom session send --session <child> wake "check the tests" --id m2'
       Then the command succeeds
       And the child has not received "check the tests"
-      When the daemon is killed outright
+      When the number of times the child's engine was started is noted
+      And the daemon is killed outright
       And a ctxloom daemon starts serving for this home
+      Then the child's run is hosted by the next daemon, and its engine was not started again
+      And the child has not received "check the tests"
+      When the child's runner is killed outright
+      And the daemon's clock passes the lease's time of the child's run
       Then the child's engine is started again, and it received "check the tests" exactly once
 
       Examples:
@@ -123,7 +135,7 @@ Feature: a message sent to a child reaches its engine once, on every engine
   Rule: A message sent to a child whose runner is gone is told once by the daemon that comes after
 
     Scenario Outline: A message sent to a child with no runner and no turn in flight is told once after the daemon is killed, and not again after another
-      # new: the restart of the daemon that hosts the child, with a message owed to a run no runner serves.
+      # rewritten: a run no runner serves is judged by its lease, which the daemon's clock passing ends; its next incarnation is told once.
       Given an initialized ctxloom project
       And an open, idle child "<child>" on engine "<engine>"
       And the daemon's rounds are held
@@ -134,10 +146,12 @@ Feature: a message sent to a child reaches its engine once, on every engine
       When the daemon is killed outright
       And the daemon's rounds are let go
       And a ctxloom daemon starts serving for this home
+      And the daemon's clock passes the lease's time of the child's run
       Then the child's engine is started again, and it received "check the tests" exactly once
+      # its second runner outlives the daemon killed next, so no third start is made.
       When the daemon is killed outright
       And a ctxloom daemon starts serving for this home
-      Then the child's engine has been started 3 times, and it received "check the tests" exactly once
+      Then the child's engine has been started 2 times, and it received "check the tests" exactly once
 
       Examples:
         | engine      | child             |
@@ -153,8 +167,10 @@ Feature: a message sent to a child reaches its engine once, on every engine
       When I run 'ctxloom session send --session quiet-silver-fern wake "check the tests" --id m1'
       Then the command succeeds
       And the child received "check the tests" exactly once
-      When the daemon is killed outright
+      When the child's runner is killed outright
+      And the daemon is killed outright
       And a ctxloom daemon starts serving for this home
+      And the daemon's clock passes the lease's time of the child's run
       Then the child's engine is started again, and it received "check the tests" exactly once
       And the child's engine loaded its session again, and replayed what it had received
 

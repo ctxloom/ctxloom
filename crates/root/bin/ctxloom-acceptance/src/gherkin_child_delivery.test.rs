@@ -181,6 +181,60 @@ fn child_received_once(w: &mut World, text: String) {
     received_exactly_once(w, &text);
 }
 
+/// The child's run is listed among what the serving daemon hosts: its runner outlived the daemon
+/// before it and the next adopted the run.
+fn hosted_by_the_next_daemon(w: &World) {
+    let child = child_harp(w);
+    until(
+        w,
+        "the next daemon hosting the child's run",
+        DAEMON_WAIT,
+        |w| {
+            let status = daemon_spec::run_now(w, &["daemon", "status", "--format", "json"]);
+            (status.code == 0).then_some(())?;
+            status.json()["daemons"][0]["runs"]
+                .as_array()?
+                .iter()
+                .any(|run| run["harp"] == child)
+                .then_some(())
+        },
+    );
+}
+
+/// Where the scenario notes how many times the child's engine was started.
+fn starts_noted(w: &World) -> std::path::PathBuf {
+    engine_dir(w).join("starts-noted")
+}
+
+#[when("the number of times the child's engine was started is noted")]
+fn starts_are_noted(w: &mut World) {
+    files::put(starts_noted(w), starts(w).to_string());
+}
+
+/// The child's engine was started no more often than the scenario noted.
+fn not_started_again(w: &World) {
+    let noted: usize = files::read(starts_noted(w))
+        .ok()
+        .and_then(|text| text.trim().parse().ok())
+        .expect("the scenario noted the starts before the kill");
+    assert_eq!(starts(w), noted, "the child's engine was started again");
+}
+
+#[then("the child's run is hosted by the next daemon, and its engine was not started again")]
+fn hosted_and_not_started_again(w: &mut World) {
+    hosted_by_the_next_daemon(w);
+    not_started_again(w);
+}
+
+#[then(
+    expr = "the child's run is hosted by the next daemon, its engine was not started again, and it received {string} exactly once"
+)]
+fn hosted_not_started_again_received_once(w: &mut World, text: String) {
+    hosted_by_the_next_daemon(w);
+    received_exactly_once(w, &text);
+    not_started_again(w);
+}
+
 #[then(expr = "the child's engine is started again, and it received {string} exactly once")]
 fn engine_restarted_received_once(w: &mut World, text: String) {
     until(w, "the child's engine started again", DAEMON_WAIT, |w| {
@@ -209,6 +263,7 @@ fn runner_pid(w: &World) -> u32 {
 }
 
 #[given("the child's runner is killed outright")]
+#[when("the child's runner is killed outright")]
 fn runner_killed(w: &mut World) {
     let pid = runner_pid(w);
     assert!(

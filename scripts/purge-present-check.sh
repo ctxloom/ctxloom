@@ -6,7 +6,7 @@
 # answers with the default build's refusal (R-purge-visible: the default build shows them too, so
 # naming them proves nothing), or where `session remove` is an unknown
 # subcommand, or whose `session --help` does not name it, or whose `project key
-# import --help` does not name `--replace`. `session purge` exists in no build
+# import --help` does not name `--replace`; `session prune` is held to the same as `session remove`. `session purge` exists in no build
 # (owner ruling 98) and `session sweep` was folded into `session remove`
 # (`--older-than`, `--all`), and `session worktrees purge` was deleted: all three are held unknown here too.
 #
@@ -33,7 +33,7 @@ ctxloom() { (cd "$home" && env -i PATH="$PATH" HOME="$home" TMPDIR="$home" ${win
 rc=0
 help=$(ctxloom session --help 2>&1) || rc=$?
 require_askable purge-present-check "$help" "$rc"
-for verb in remove; do
+for verb in remove prune; do
     if ! grep -qE "^\s+$verb\b" <<< "$help"; then
         echo "purge build: session --help does not name $verb"
         echo "$help"
@@ -55,7 +55,7 @@ done
 # so nothing needs a `daemon stop` after.
 nohome=()
 [ -n "$root" ] && nohome=(SYSTEMROOT="$root" WINDIR="$root")
-for line in "session remove --session amber-swift-owl --yes" "session remove --older-than 90d --yes" "project key import --replace /nonexistent/key"; do
+for line in "session remove --session amber-swift-owl --yes" "session remove --older-than 90d --yes" "session prune --yes" "project key import --replace /nonexistent/key"; do
     rc=0
     # shellcheck disable=SC2086
     said=$(cd "$home" && env -i PATH="$PATH" TMPDIR="$home" ${nohome[@]+"${nohome[@]}"} "$bin" $line --format text 2>&1) || rc=$?

@@ -30,7 +30,7 @@ use crate::{
     TitleAnswered, TurnCompletedRecorded, TurnFailedRecorded, TurnFed, TurnInterrupted, TurnQueued,
     TurnStartedRecorded,
 };
-use crate::{DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
+use crate::{LEASE_EXPIRED, LOST_TURN};
 // What the engine's hooks observed (`capture.proto`).
 use crate::{
     AssistantTextShown, CaptureGapped, Compacted, ConversationCleared, ElicitationAnswered,
@@ -1197,9 +1197,9 @@ impl RunAggregate {
     /// longer than its time: ends a run whose holder stopped renewing
     /// (runner loss when its runner was started, orphaned when it never was),
     /// the turns still open failed first (S18: after the run's end it records
-    /// no turn's end), so their owner is told of each. A lease the daemon
-    /// holds is no lapse's to end: a daemon that died leaves it to the next
-    /// one's start (which holds `daemon.lock`).
+    /// no turn's end), so their owner is told of each. Every holder's lease
+    /// lapses alike, fenced by the recording daemon's start plus the lease's
+    /// time: a restarted daemon gives each holder a full time to renew.
     fn decide_record_lease_lapsed(
         &self,
         fact: RecordLeaseLapsed,
@@ -1208,9 +1208,6 @@ impl RunAggregate {
         let Some(lease) = self.held_by(&fact.holder) else {
             return Ok(RecordLeaseLapsedEmits::none());
         };
-        if fact.holder.starts_with(DAEMON_HOLDERS) {
-            return Ok(RecordLeaseLapsedEmits::none());
-        }
         let at = ctx.recorded_at();
         let early = lease
             .lapse_due(fact.daemon_started)

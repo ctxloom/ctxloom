@@ -10,7 +10,7 @@ use hook_listener::ServingStatus;
 use run_ports::{ChildObservation, Exit};
 
 use super::{
-    advertised, drain_begins, keeps_running, place_of, said, stays_for, step_of,
+    advertised, drain_begins, keeps_running, place_of, runner_env, said, stays_for, step_of,
     sweeps_seal_key_temps, why_it_exits, Advertised, ChildOutputRoots, Homes, Lifeline,
     OwnerPlaces, Pumps, Say, Workspaces,
 };
@@ -1027,7 +1027,7 @@ fn every_registered_read_model_is_asked_where_it_is_behind() {
         crate::core_link::Projectors::filled(&store)
             .behindness()
             .len(),
-        11
+        9
     );
     assert!(crate::core_link::Projectors::default()
         .behindness()
@@ -1426,6 +1426,17 @@ async fn became_ready_over<S: angzarr_embedded::EventStore>(
     store: &S,
     shared: &super::Shared,
 ) -> (Vec<ServingStatus>, Vec<String>) {
+    let root = fixtures::root();
+    let files = DaemonFiles::new(fixtures::fs(), &root.root().join("home").join(".ctxloom"));
+    became_ready_recording(store, shared, &files).await
+}
+
+/// [`became_ready_over`], the daemon's own record of having served kept in `files`.
+async fn became_ready_recording<S: angzarr_embedded::EventStore>(
+    store: &S,
+    shared: &super::Shared,
+    files: &DaemonFiles,
+) -> (Vec<ServingStatus>, Vec<String>) {
     let told: Arc<Mutex<Vec<ServingStatus>>> = Arc::default();
     let sink = Arc::clone(&told);
     let readiness = super::Readiness::reporting(move |status| {
@@ -1441,7 +1452,7 @@ async fn became_ready_over<S: angzarr_embedded::EventStore>(
         &crate::probes::Probes::computed(),
         store,
         shared,
-        &readiness,
+        (&readiness, files),
         &say,
     )
     .await;
@@ -1465,6 +1476,22 @@ async fn a_daemon_whose_store_answers_its_health_becomes_ready() {
     let report = shared.readiness();
     assert_eq!(report.len(), 1, "{report:?}");
     assert_eq!(report[0].outcome, Outcome::Passed as i32);
+}
+
+/// A daemon that becomes ready records, in its own files, that it served, under its pid: what a
+/// supervisor reads of a server that is gone before it could look; one that does not become ready
+/// records nothing.
+#[tokio::test]
+async fn a_daemon_that_becomes_ready_records_that_it_served() {
+    let root = fixtures::root();
+    let files = DaemonFiles::new(fixtures::fs(), &root.root().join("home").join(".ctxloom"));
+    let store =
+        angzarr_embedded::testing::FaultyStore::new(angzarr_embedded::testing::MemoryStore::new());
+    store.fail_read(1);
+    became_ready_recording(&store, &unsaid_shared(), &files).await;
+    assert_eq!(files.served_by(), None, "not ready, not served");
+    became_ready_recording(&store, &unsaid_shared(), &files).await;
+    assert_eq!(files.served_by(), Some(std::process::id()));
 }
 
 /// A daemon whose store's health fails never reports SERVING: it stays NOT_SERVING in the phase
@@ -2153,4 +2180,19 @@ fn an_owner_with_no_outputs_folder_places_its_same_project_child_nowhere() {
         ),
         None
     );
+}
+
+/// A runner whose daemon dies finds the next by the daemon's home: its environment is given the
+/// home the daemon serves, beside the search path its program needs.
+#[test]
+fn a_runners_environment_names_the_daemons_home_so_it_finds_the_next_daemon() {
+    let env = process_env::EnvSnapshot::of([("PATH", "/bin")]);
+    let given = runner_env(&env, Some(std::path::Path::new("/the/home")));
+    let has = |name: &str, value: &str| {
+        given
+            .iter()
+            .any(|(n, v)| n == std::ffi::OsStr::new(name) && v == std::ffi::OsStr::new(value))
+    };
+    assert!(has("PATH", "/bin"), "{given:?}");
+    assert!(has(run_ports::DATA_DIR_VARIABLE, "/the/home"), "{given:?}");
 }

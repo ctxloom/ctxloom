@@ -120,7 +120,7 @@ async fn a_spawned_silent_turn_is_already_started_when_a_catch_up_reads_it() {
     let (edge, record) = (Arc::clone(&rig.edge), Arc::clone(&seen));
     *rig.runner.during.lock().unwrap() = Some(Arc::new(move || {
         let events = now(run_events(&edge, SESSION));
-        let mut model = pending_launches::Pending::new();
+        let mut model = daemon_board::Board::new();
         let book = now(crate::fakes::run_pages(&edge, SESSION));
         model
             .project(&angzarr_embedded::v1::EventBook {
@@ -1325,9 +1325,9 @@ async fn started_run(edge: &Arc<TestEdge>) {
 
 /// What the pending model holds of the run: owed and started.
 async fn lost_runs(edge: &Arc<TestEdge>) -> Vec<crate::LostRun> {
-    let mut pending = pending_launches::catch_up();
+    let mut pending = daemon_board::catch_up();
     pending.step(&edge.store, edge.catalog()).await.unwrap();
-    let model = pending.projector().pending();
+    let model = pending.projector().board();
     let owed = model.launches();
     let started = model.started();
     owed.iter()
@@ -1585,6 +1585,38 @@ async fn a_run_the_lease_ended_is_followed_up_without_ending_it_again() {
     assert_eq!(closed(&edge).await, [(1, "orphaned".to_string())]);
     reaper(&edge).reap(&lost).await.unwrap();
     assert_eq!(closed(&edge).await.len(), 1);
+}
+
+/// A message queued as a turn on a run the lease's lapse ends is lost with the run: the run's
+/// end names it, and the follow-up that ends the incarnation owes it a run again (a new
+/// delivery), as the run-end policy does for every other end.
+#[tokio::test]
+async fn a_message_queued_on_a_run_the_lease_ended_is_owed_a_run_again() {
+    let edge = Arc::new(TestEdge::new());
+    started_run(&edge).await;
+    queued(&edge, "m-1").await;
+    let mut lost = lost_runs(&edge).await;
+    edge.advance(run_ports::LEASE_SECONDS);
+    run_ports::Edge::record(
+        &*edge,
+        runs_application::lease_lapsed_book(&runs::run_root(SESSION, 1), OTHER, None),
+    )
+    .await
+    .unwrap();
+    assert_eq!(ends(&edge).await.len(), 1, "the lapse ended the run");
+    for run in &mut lost {
+        run.ended = true;
+    }
+    reaper(&edge).reap(&lost).await.unwrap();
+    let requeued: Vec<Vec<String>> = session_events(&edge, SESSION)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::MessagesRequeued(requeued) => Some(requeued.message_ids),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(requeued, [vec!["m-1".to_string()]]);
 }
 
 /// Ownership (P5): a run whose lease this process holds is its own, launched

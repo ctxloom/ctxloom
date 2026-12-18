@@ -73,7 +73,7 @@ pub use asks::{
 };
 pub use domain::*;
 pub use grants::{normalised, GRANT_ASK_SECONDS, GRANT_TOOL};
-pub use lease::{lease_expires, Lease, DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
+pub use lease::{lease_expires, Lease, LEASE_EXPIRED, LOST_TURN};
 pub use options::{
     bounded, claude_options, kind_word, Bounded, ALLOW_ALWAYS, ALLOW_ONCE, ALLOW_SESSION, DENY,
     DENY_ALWAYS, EXCERPT_BYTES,

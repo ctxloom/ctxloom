@@ -133,7 +133,7 @@ Feature: deck — the JSON stream: a snapshot first, then what changes, in one s
   2026-11-23): each watch registers a wake with them (`Held::watch_into`),
   is woken by the fold itself when either changes, reads them and says what
   differs from what it last said. The log is served from one more read
-  model, a per-session TIMELINE projector (`session-timeline`) that folds the
+  model, a per-session TIMELINE projector (`session-log`) that folds the
   session stream's lifecycle and capture events and the approvals' events
   into one time-ordered list per session, and wakes the same way; nothing
   new is persisted. A watch whose scope names no project yet (a directory
@@ -152,7 +152,7 @@ Feature: deck — the JSON stream: a snapshot first, then what changes, in one s
   WHAT THE LOG IS (owner ruling 2026-11-23): `WatchTop` carries it, as `log`
   events: the entries of the session a one-session scope names or `--log`
   names, or (`all_logs`, additive) of every session in view, from a
-  per-session timeline projector (`session-timeline`) that merges the
+  per-session timeline projector (`session-log`) that merges the
   session's lifecycle events, its asks and its transcript entries in the order
   they happened, all one `LogEntry` type. No separate `WatchSessionLog` RPC is served.
 

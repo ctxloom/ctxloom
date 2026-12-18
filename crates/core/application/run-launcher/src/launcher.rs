@@ -45,7 +45,7 @@ use std::sync::Arc;
 
 use angzarr_embedded::v1::Uuid;
 use angzarr_embedded::{Catalog, CatchUp, Processed, ReadStore, Store};
-use pending_launches::{catch_up, PendingLaunch, PendingLaunches, StartedRun};
+use daemon_board::{catch_up, Boards, PendingLaunch, StartedRun};
 use run_ports::{
     Edge, Engine, FailureClass, Launch, LaunchAt, LaunchKind, Limits, RunnerLauncher,
     SessionRecords, TurnOutcome,
@@ -154,7 +154,7 @@ pub struct Launcher<E: Edge, L: RunnerLauncher, R: SessionRecords> {
     /// The OS name the commands are measured for (`std::env::consts::OS`,
     /// as the composition root takes it); none, nothing is measured.
     os: String,
-    pending: CatchUp<PendingLaunches>,
+    pending: CatchUp<Boards>,
     /// Where a worktree is made; none: a run asking for one works in the
     /// project, and says so.
     workspaces: Option<Arc<dyn isolation_ports::Workspaces + Send + Sync>>,
@@ -337,14 +337,14 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         let (owed, launchable, mine) = self
             .pending
             .projector()
-            .read_off_worker(move |pending| {
-                let mine: Vec<(String, u32)> = pending
+            .read_off_worker(move |board| {
+                let mine: Vec<(String, u32)> = board
                     .leases()
                     .into_iter()
                     .filter(|lease| lease.holder == holder)
                     .map(|lease| (lease.session, lease.incarnation))
                     .collect();
-                (pending.launches(), pending.launchable(), mine)
+                (board.launches(), board.launchable(), mine)
             })
             .await;
         let mut launched = Vec::new();
@@ -1154,7 +1154,7 @@ impl<E: Edge> Reaper<E> {
                 lost.session,
                 lost.incarnation,
                 ORPHANED,
-                state.unfinished_messages(),
+                owed_again(&pages, &state),
             )
             .await
             .map_err(failed)?;
@@ -1213,6 +1213,28 @@ struct Lost<'a> {
     harp: &'a str,
     started: bool,
     ended: bool,
+}
+
+/// What the run owes a run again: what its end names when it ended already (a lease's lapse
+/// fails the open turns lost in the very decision that ends it, so what the turns then held is
+/// no longer in the folded state), else what its open turns hold.
+fn owed_again(
+    pages: &[angzarr_embedded::v1::EventPage],
+    state: &runs::RunState,
+) -> Vec<runs::OwedMessage> {
+    use angzarr_embedded::Payload;
+    pages
+        .iter()
+        .find_map(|page| match &page.body {
+            Some(angzarr_embedded::v1::event_page::Body::Event(any)) => {
+                match runs::RunEvent::from_any(any) {
+                    Ok(runs::RunEvent::RunEnded(ended)) => Some(ended.unfinished_messages),
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| state.unfinished_messages())
 }
 
 /// The run's state, folded from its `pages` as its aggregate folds them.

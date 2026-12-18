@@ -1253,3 +1253,282 @@ mod owed_leases {
         });
     }
 }
+
+// A handed titler launch's alarm (production's consumers, the scheduler on a fake clock): the
+// hand-off arms the alarm that records the attempt as a failed one when no run is enqueued for
+// it in time, however many daemons that takes. RED when the title-handed policy is not among
+// `ALARM_CONSUMERS`: no alarm is armed, and the attempt stays handed and unrun for good.
+mod handed_titles {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use angzarr_embedded::v1::{CommandBook, Cover, Uuid};
+    use angzarr_embedded::{CommandBookExt as _, Payload as _, StreamRef, Timestamp};
+    use run_ports::Edge as _;
+    use runs::{
+        run_root, CredentialEvidence, EnqueueRun, LaunchSpec, RunCommand, RunMode, TitlePurpose,
+        RUN_DOMAIN,
+    };
+    use scheduler_ports::FakeClock;
+    use sessions::{
+        title_handed_at, MintSession, Origin, RecordOneShotHanded, SessionCommand, SessionEvent,
+        TitleFailureKind, SESSION_DOMAIN, TITLE_LAUNCH_LOST,
+    };
+
+    use super::{core_over, home, log, scheduler, Core};
+    use crate::core_link::ALARM_CONSUMERS;
+
+    const SESSION: &str = "5f0c7a52-1111-5111-8111-000000000001";
+
+    fn session_cover() -> Cover {
+        Cover {
+            aggregate: SESSION_DOMAIN.to_string(),
+            root: Some(Uuid::from_bytes(
+                *uuid::Uuid::parse_str(SESSION).unwrap().as_bytes(),
+            )),
+            edition: None,
+        }
+    }
+
+    async fn send(core: &Core, book: impl Into<run_ports::Book>) {
+        core.edge()
+            .send(book.into())
+            .await
+            .unwrap_or_else(|failure| panic!("{failure:?}"));
+    }
+
+    /// A mint of the session, a person's, which the titler wants a title for.
+    async fn mint(core: &Core) {
+        send(
+            core,
+            CommandBook::command_of(
+                session_cover(),
+                &SessionCommand::from(MintSession {
+                    harp: "amber-swift-owl".to_string(),
+                    project_id: "calm-otter".to_string(),
+                    project_dir: "/w".to_string(),
+                    output_dir: "/o".to_string(),
+                    engine: "claude-code".to_string(),
+                    origin: Origin::Session,
+                    started_at: None,
+                    depth: 0,
+                    owner: None,
+                    workspace: String::new(),
+                    title: None,
+                    runtime: String::new(),
+                }),
+            ),
+        )
+        .await;
+    }
+
+    /// The attempt `attempt` of the automatic title handed, as its daemon records it before
+    /// the launch.
+    async fn hand(core: &Core, attempt: u32) {
+        let fact = RecordOneShotHanded {
+            retitle: String::new(),
+            attempt,
+        };
+        let key = sessions::title_run_key(SESSION, "", attempt);
+        send(core, sessions::fact_book(session_cover(), &fact, &key)).await;
+    }
+
+    /// The session's events, each with its recorded instant.
+    async fn events(core: &Core) -> Vec<(SessionEvent, Timestamp)> {
+        let cover = session_cover();
+        let stream = StreamRef::try_from(&cover).unwrap();
+        angzarr_embedded::EventStore::read(core.store(), stream, 0, None)
+            .await
+            .unwrap()
+            .pages
+            .into_iter()
+            .filter_map(|page| {
+                let at = page.meta.as_ref()?.recorded_at?;
+                match page.body {
+                    Some(angzarr_embedded::v1::event_page::Body::Event(event)) => {
+                        Some((SessionEvent::from_any(&event).ok()?, at))
+                    }
+                    _ => None,
+                }
+            })
+            .collect()
+    }
+
+    /// The titler failures the session holds: attempt, kind and reason.
+    async fn failures(core: &Core) -> Vec<(u32, TitleFailureKind, String)> {
+        events(core)
+            .await
+            .into_iter()
+            .filter_map(|(event, _)| match event {
+                SessionEvent::TitleFailed(failed) => {
+                    Some((failed.attempt, failed.kind, failed.reason))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The instant the hand-off was recorded, and the instant its launch is counted lost.
+    async fn handed_at(core: &Core) -> (Timestamp, Timestamp) {
+        let handed = events(core)
+            .await
+            .into_iter()
+            .find_map(|(e, at)| matches!(e, SessionEvent::OneShotHanded(_)).then_some(at))
+            .expect("the launch was handed");
+        (handed, title_handed_at(handed))
+    }
+
+    fn before(due: Timestamp) -> Timestamp {
+        Timestamp {
+            seconds: due.seconds - 1,
+            nanos: due.nanos,
+        }
+    }
+
+    fn lost(attempt: u32) -> (u32, TitleFailureKind, String) {
+        (
+            attempt,
+            TitleFailureKind::Retryable,
+            TITLE_LAUNCH_LOST.to_string(),
+        )
+    }
+
+    /// A launch handed and never enqueued is a failed attempt at its alarm's time and not
+    /// before: retryable, coded, once.
+    #[test]
+    fn a_titler_handed_and_never_enqueued_is_a_failed_attempt_at_its_alarm() {
+        let (fs, runtime) = home();
+        runtime.block_on(async {
+            let (core, dues) = core_over(&fs, ALARM_CONSUMERS).await;
+            mint(&core).await;
+            hand(&core, 1).await;
+            let (_, due) = handed_at(&core).await;
+            let clock = Arc::new(FakeClock::at(before(due).seconds));
+            clock.set(before(due));
+            let (_said, say) = log();
+            let mut scheduler = scheduler(&core, dues, &clock, say);
+            scheduler.ticked_at(before(due)).await;
+            assert_eq!(failures(&core).await, vec![], "not yet");
+            clock.set(due);
+            scheduler.wake();
+            scheduler.fired(1).await;
+            assert_eq!(failures(&core).await, vec![lost(1)]);
+            assert!(scheduler.stop(Duration::from_secs(10)).await);
+            core.close().await.unwrap();
+        });
+    }
+
+    /// The failure survives the daemon that armed the alarm: a daemon killed after it handed the
+    /// launch and before it enqueued a run leaves the alarm in the store, the next daemon's
+    /// scheduler fires it, once, and a further daemon records nothing more.
+    #[test]
+    fn a_launch_handed_before_a_kill_is_a_failed_attempt_in_the_next_daemon() {
+        let (fs, runtime) = home();
+        runtime.block_on(async {
+            let (core, dues) = core_over(&fs, ALARM_CONSUMERS).await;
+            mint(&core).await;
+            hand(&core, 1).await;
+            let (handed, due) = handed_at(&core).await;
+            let clock = Arc::new(FakeClock::at(handed.seconds));
+            clock.set(handed);
+            let (_said, say) = log();
+            let mut first = scheduler(&core, dues, &clock, say);
+            first.wake();
+            first.ticked_at(handed).await;
+            first.kill();
+            drop(core);
+            for now in [due.seconds + 5, due.seconds + 65] {
+                let (core, dues) = core_over(&fs, ALARM_CONSUMERS).await;
+                let now_at = Timestamp {
+                    seconds: now,
+                    nanos: 0,
+                };
+                let clock = Arc::new(FakeClock::at(now));
+                let (_said, say) = log();
+                let mut next = scheduler(&core, dues, &clock, say);
+                next.ticked_at(now_at).await;
+                assert_eq!(failures(&core).await, vec![lost(1)], "once, at {now}");
+                assert!(next.stop(Duration::from_secs(10)).await);
+                core.close().await.unwrap();
+            }
+        });
+    }
+
+    /// A run enqueued for the attempt claims it: its time passing records nothing.
+    #[test]
+    fn a_titler_run_enqueued_for_the_attempt_claims_it_so_its_alarm_never_fires() {
+        let (fs, runtime) = home();
+        runtime.block_on(async {
+            let (core, dues) = core_over(&fs, ALARM_CONSUMERS).await;
+            mint(&core).await;
+            hand(&core, 1).await;
+            let (_, due) = handed_at(&core).await;
+            let command: RunCommand = EnqueueRun {
+                face: None,
+                session: SESSION.to_string(),
+                incarnation: 1,
+                mode: RunMode::OneShot,
+                prompt_given: true,
+                engine: "claude-code".to_string(),
+                drivable_engines: vec!["claude-code".to_string()],
+                credential: CredentialEvidence {
+                    file_only: false,
+                    builtin_variables: Vec::new(),
+                    accepted_variables: Vec::new(),
+                    accepted_set: false,
+                },
+                fatal_findings: 0,
+                fatal: Vec::new(),
+                untrusted_settings: Vec::new(),
+                grant: None,
+                spec: Some(LaunchSpec {
+                    title: Some(TitlePurpose {
+                        session: SESSION.to_string(),
+                        project_id: "calm-otter".to_string(),
+                        retitle: String::new(),
+                        attempt: 1,
+                        inputs: String::new(),
+                    }),
+                    ..LaunchSpec::default()
+                }),
+                session_runtime: String::new(),
+                owner: None,
+                harp: String::new(),
+                open_incarnation: None,
+                location: None,
+            }
+            .into();
+            core.edge()
+                .handle(CommandBook::command_of(
+                    Cover {
+                        aggregate: RUN_DOMAIN.to_string(),
+                        root: Some(run_root(SESSION, 1)),
+                        edition: None,
+                    },
+                    &command,
+                ))
+                .await
+                .unwrap_or_else(|failure| panic!("{failure:?}"));
+            let later = Timestamp {
+                seconds: due.seconds + 600,
+                nanos: 0,
+            };
+            let clock = Arc::new(FakeClock::at(later.seconds));
+            let (said, say) = log();
+            let mut scheduler = scheduler(&core, dues, &clock, say);
+            scheduler.ticked_at(later).await;
+            assert_eq!(failures(&core).await, vec![]);
+            assert!(
+                !said
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|line| line.starts_with("alarm fired") && line.contains("title-handed:")),
+                "{:?}",
+                said.lock().unwrap()
+            );
+            assert!(scheduler.stop(Duration::from_secs(10)).await);
+            core.close().await.unwrap();
+        });
+    }
+}

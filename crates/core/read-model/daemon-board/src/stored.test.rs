@@ -210,12 +210,11 @@ fn answers(boards: &Boards) -> String {
         out += &format!("{:#?}\n", board.run(ID, incarnation));
     }
     out += &format!(
-        "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}",
+        "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}",
         board.unvisited(),
         board.unsettled("calm-otter"),
         board.titles_owed(now),
         board.titles_lost(),
-        board.titles_handed_unrun(),
         board.awaiting_titler(),
         board.live_runs(RunMode::Structured),
         board.lapsed(),

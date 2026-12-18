@@ -139,7 +139,7 @@ async fn test_a_prompts_hook_carries_no_message_and_leaves_it_pending() {
     let uid = sessions::SessionName::parse(&name()).unwrap().uid();
     let ids: Vec<String> = f
         .pending
-        .pending()
+        .delivery()
         .pending(&uid)
         .into_iter()
         .map(|message| message.message_id)

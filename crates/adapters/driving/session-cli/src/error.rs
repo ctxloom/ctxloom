@@ -16,6 +16,8 @@ pub enum CliFault {
     Output { ext_err_txt: String },
     /// A sweep that acted had actions that failed; its report says which.
     SweepFailed { count: u64 },
+    /// A prune the daemon refused for some session (a run still open): its report says which.
+    PruneRefused { count: u64 },
     /// `deck --sort` named a column it has none of (DRAFT).
     DeckSortColumn { value: String, columns: String },
     /// `deck --tree` with no session to root it (DRAFT).
@@ -41,6 +43,7 @@ impl ExitClass for CliFault {
             | CliFault::DeckAllWithSession
             | CliFault::DeckNeedsTerminal
             | CliFault::DeckSessionUnknown { .. }
+            | CliFault::PruneRefused { .. }
             | CliFault::NotInThisBuild { .. } => Exit::REFUSED,
             CliFault::Runtime { .. } | CliFault::Output { .. } | CliFault::SweepFailed { .. } => {
                 Exit::FAILED
@@ -62,6 +65,7 @@ impl Diagnostic for CliFault {
             CliFault::Runtime { .. } => code!("runtime"),
             CliFault::Output { .. } => code!("output"),
             CliFault::SweepFailed { .. } => code!("sweep-failed"),
+            CliFault::PruneRefused { .. } => code!("prune-refused"),
             CliFault::DeckSortColumn { .. } => code!("deck-unknown-sort-column"),
             CliFault::DeckTreeWithoutSession => code!("deck-tree-without-session"),
             CliFault::DeckAllWithSession => code!("deck-all-with-session"),
@@ -80,7 +84,9 @@ impl Diagnostic for CliFault {
             CliFault::Runtime { ext_err_txt } | CliFault::Output { ext_err_txt } => {
                 vec![("ext_err_txt", ext_err_txt.as_str().into())]
             }
-            CliFault::SweepFailed { count } => vec![("count", (*count).into())],
+            CliFault::SweepFailed { count } | CliFault::PruneRefused { count } => {
+                vec![("count", (*count).into())]
+            }
             CliFault::DeckSortColumn { value, columns } => vec![
                 ("value", value.as_str().into()),
                 ("columns", columns.as_str().into()),
@@ -138,6 +144,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             ext_err_txt: "broken pipe".to_string(),
         }),
         Box::new(CliFault::SweepFailed { count: 2 }),
+        Box::new(CliFault::PruneRefused { count: 1 }),
         Box::new(CliFault::DeckSortColumn {
             value: "mood".to_string(),
             columns: "name, state, agent, profile, engine, owner, started".to_string(),

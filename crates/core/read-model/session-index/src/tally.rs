@@ -10,12 +10,10 @@ pub struct Work {
     pub records: u64,
     /// Stream roots rendered as their id text.
     pub ids: u64,
-    /// Transcript entries cloned.
-    pub cloned: u64,
 }
 
 thread_local! {
-    static WORK: Cell<Work> = const { Cell::new(Work { records: 0, ids: 0, cloned: 0 }) };
+    static WORK: Cell<Work> = const { Cell::new(Work { records: 0, ids: 0 }) };
 }
 
 /// A record was built.
@@ -33,16 +31,6 @@ pub fn id() {
     WORK.with(|w| {
         w.set(Work {
             ids: w.get().ids + 1,
-            ..w.get()
-        })
-    });
-}
-
-/// `entries` transcript entries were cloned.
-pub fn cloned(entries: usize) {
-    WORK.with(|w| {
-        w.set(Work {
-            cloned: w.get().cloned + entries as u64,
             ..w.get()
         })
     });

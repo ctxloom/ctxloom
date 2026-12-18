@@ -607,7 +607,9 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
   Rule: A daemon killed at any instant comes back on the next call, and the record is whole
 
     Scenario Outline: A daemon killed outright at a step comes back, and the next command finds the record whole
-      # new: the crash tolerance, one step at a time.
+      # new: the crash tolerance, one step at a time. A restart ends no run (Captain ruling 2026-12-17): a run whose
+      # runner survives is kept by that runner re-attaching to the next daemon; one whose holder never calls back
+      # is ended once, by its lease, when the lease's time has passed (the daemon's clock is moved on to say it has).
       Given an initialized ctxloom project
       And the daemon will be killed outright <when>
       When Alice asks her assistant one thing, which the killed daemon leaves unfinished
@@ -624,14 +626,25 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
         | after a hook's fact is recorded, before it is answered |
         | while the discovery file is written           |
 
-    Scenario: A child its killed daemon hosted is started again as the next incarnation of its session
-      # new: a re-host after a kill.
+    Scenario: A child its killed daemon hosted keeps its run: its runner re-attaches to the next daemon, and nothing ends
+      # rewritten: a daemon restart ends no run, so the run is not ended, and the child is not started again.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" that is in the middle of a turn
       And the daemon will be killed outright while a turn is in flight
       When I run "ctxloom session list --ended"
       Then the command succeeds
-      And the run the killed daemon hosted ended lost, and its turn in flight ended failed, with its owner told
+      And the next daemon hosts the run the killed daemon hosted, and it has not ended
+      And "brisk-copper-moth" was not started again, and was owed no next incarnation
+
+    Scenario: A child whose runner is gone with its killed daemon is lost when its lease's time has passed, and started again as the next incarnation of its session
+      # rewritten: a re-host after a loss. The lost runner calls back to no daemon, so the run is judged by its lease, once.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" that is in the middle of a turn
+      And the daemon will be killed outright while a turn is in flight
+      And the child's runner is gone with the daemon
+      When I run "ctxloom session list --ended"
+      And the daemon's clock passes the lease's time of the child's run
+      Then the run the killed daemon hosted ended lost, and its turn in flight ended failed, with its owner told
       And "brisk-copper-moth" runs again as its session's next incarnation, in its own conversation
       And its incarnation was recorded with the cause "rehost"
 
@@ -646,12 +659,14 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       Then "amber-quiet-heron" was woken, and its next turn began with "adopted-token-7f3a"
       And the wake was posted on her engine's socket once, and the message is recorded once
 
-    Scenario: A child re-hosted past its budget ends lost, and its owner is told
+    Scenario: A child whose runner is gone with its killed daemon is not re-hosted past its budget, and ends lost, and its owner is told
       # new: re-hosting is budgeted, 60 per child per hour.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" that has been re-hosted 60 times in the last hour
       And the daemon will be killed outright while a turn is in flight
+      And the child's runner is gone with the daemon
       When I run "ctxloom session list --ended"
+      And the daemon's clock passes the lease's time of the child's run
       Then the command succeeds
       And "brisk-copper-moth" was not re-hosted again, and ended runner-lost
       And "amber-quiet-heron" was told that its child ended
@@ -661,7 +676,9 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" whose session settings its agent has edited
       And the daemon will be killed outright while a turn is in flight
+      And the child's runner is gone with the daemon
       When I run "ctxloom session list --ended"
+      And the daemon's clock passes the lease's time of the child's run
       Then the command succeeds
       And the re-hosted child's session settings are the ones the user's config makes, and its agent's edit is gone
 

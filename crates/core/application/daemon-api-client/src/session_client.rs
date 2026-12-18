@@ -145,6 +145,14 @@ pub trait SessionRemovals {
         older_than: Option<String>,
         yes: bool,
     ) -> Result<v1::SweepSessionsResponse, CallError>;
+
+    /// `session prune`: this project's sessions (`all`: every project's)
+    /// whose data directory is gone, destroyed; without `yes` the report.
+    async fn prune_sessions(
+        &self,
+        all: bool,
+        yes: bool,
+    ) -> Result<v1::PruneSessionsResponse, CallError>;
 }
 
 impl<D: Daemons> Client<D> {
@@ -599,6 +607,24 @@ impl<D: Daemons> SessionRemovals for Client<D> {
                 ..v1::SweepSessionsRequest::default()
             };
             api.sweep_sessions(request).await
+        })
+        .await
+    }
+
+    async fn prune_sessions(
+        &self,
+        all: bool,
+        yes: bool,
+    ) -> Result<v1::PruneSessionsResponse, CallError> {
+        let request_id = (self.ids)();
+        self.on_daemon(async |api: &D::Api| {
+            let request = v1::PruneSessionsRequest {
+                parent: self.parent(api, all).await?,
+                request_id: request_id.clone(),
+                validate_only: !yes,
+                caller: Some(self.caller.clone()),
+            };
+            api.prune_sessions(request).await
         })
         .await
     }

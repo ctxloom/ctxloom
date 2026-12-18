@@ -236,12 +236,12 @@ pub(crate) fn removal_text(
     match applied {
         true => writeln!(
             out,
-            "session {}: destroyed, {} event(s) of it and its runs; its name stays taken",
+            "session {}: destroyed, {} event(s) of it and its runs",
             removal.harp, removal.events_destroyed
         ),
         false => writeln!(
             out,
-            "session {}: would be destroyed, its events and its runs' with it; its name stays taken",
+            "session {}: would be destroyed, its events and its runs' with it",
             removal.harp
         ),
     }
@@ -427,6 +427,38 @@ pub(crate) fn sweep_text(
         out,
         "\n{} done, {} planned, {} held, {} left, {} skipped, {} failed.",
         count.done, count.planned, count.held, count.left, count.skipped, count.failed
+    )
+}
+
+/// A prune's report: a line per session whose directory is gone, its refusal's code and reason under it.
+#[cfg(feature = "purge")]
+pub(crate) fn prune_text(
+    report: &v1::PruneSessionsResponse,
+    out: &mut dyn Write,
+) -> io::Result<()> {
+    if report.sessions.is_empty() {
+        return writeln!(out, "Session prune: no session has lost its directory.");
+    }
+    writeln!(out, "Session prune:\n")?;
+    for s in &report.sessions {
+        writeln!(out, "  {:<28} {:<8}", s.harp, s.verdict)?;
+        if !s.code.is_empty() {
+            writeln!(out, "  {:<28} {}: {}", "", s.code, s.reason)?;
+        }
+    }
+    let count = |verdict: &str| {
+        report
+            .sessions
+            .iter()
+            .filter(|s| s.verdict == verdict)
+            .count()
+    };
+    writeln!(
+        out,
+        "\n{} pruned, {} planned, {} refused.",
+        count("pruned"),
+        count("planned"),
+        count("refused")
     )
 }
 

@@ -185,7 +185,7 @@ pub trait SessionFiles {
     /// When `harp`'s engine last wrote its native history: the newest mtime
     /// of a file under it (directories and symlinks are not the
     /// conversation). `None` when it holds nothing. The session's own
-    /// capture is in its events (`SessionRecord::last_captured`).
+    /// capture is in its events (the session log's `last_captured`).
     fn last_active(&mut self, harp: &str) -> Result<Option<Timestamp>, Report>;
 
     /// Every regular file under `harp`'s directory that a remove could name,
@@ -199,6 +199,11 @@ pub trait SessionFiles {
     /// directory is taken into the ctxloom home's trash,
     /// then purged, never removed here). None there is 0.
     fn size(&mut self, harp: &str) -> Result<u64, Report>;
+
+    /// Whether `harp`'s session directory is there. One that cannot be
+    /// looked at counts as there: only a directory the filesystem says is
+    /// gone is gone (a prune acts on that word alone).
+    fn present(&mut self, harp: &str) -> bool;
 }
 
 #[cfg(test)]

@@ -142,6 +142,7 @@ message AlarmFired {
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.SchedulerRunsLeaseDeliveryPolicy"};
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.SchedulerRunsAskDeliveryPolicy"};
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.SchedulerSessionsOwedDeliveryPolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.SchedulerSessionsTitleHandedDeliveryPolicy"};
   option (io.angzarr.v1.event) = {component: "io.angzarr.scheduler.fixture.policies.v1.SchedulerDummyDeliveryPolicy"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SchedulerDue"};
 

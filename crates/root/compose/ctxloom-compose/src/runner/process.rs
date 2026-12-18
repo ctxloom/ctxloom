@@ -173,14 +173,92 @@ fn unattached(status: &tonic::Status) -> Unhosted {
     }
 }
 
+/// What a runner needs to find its daemon again and attach to it: who it is attached as and what
+/// it offers, where to look for the daemon that serves, and what it holds of the daemon's
+/// absence.
+struct Redial {
+    session: String,
+    attach_key: String,
+    offer: daemon_proto::Packages,
+    locate: Locate,
+    outage: machine::Outage,
+}
+
+impl Redial {
+    /// One try at attaching again, as attach number `attach`: the daemon `locate` finds, dialed
+    /// and attached with the key the first attach was answered.
+    async fn once(&self, attach: u64) -> Result<link::Attached, Unlinked> {
+        let (endpoint, cert) =
+            (self.locate)().ok_or_else(|| Unlinked::Unreached("no daemon serves".to_string()))?;
+        let channel = local_dial::pinned_channel(
+            &endpoint,
+            &cert,
+            link::DIAL_TIMEOUT,
+            local_record::Keepalive::default(),
+        )
+        .await
+        .map_err(|e| Unlinked::Unreached(coded_diagnostic::Diagnostic::code(&e).to_string()))?;
+        let channel = link::offering(channel, &self.offer)
+            .ok_or_else(|| Unlinked::Unreached("the offer is not header text".to_string()))?;
+        let held = self.outage.state();
+        link::reattach(channel, &self.attach_key, &self.session, (attach, held)).await
+    }
+}
+
+/// Serve `attached`, then each attach `dialing` makes after it, for as long as the machine takes
+/// input: the daemon's death is the runner's outage, not its end.
+async fn stay_attached(
+    attached: link::Attached,
+    dialing: Redial,
+    (current, inputs): (Arc<link::Current>, std::sync::mpsc::Sender<machine::Input>),
+) {
+    let dialing = Arc::new(dialing);
+    let serving = {
+        let inputs = inputs.clone();
+        move |attached: link::Attached| {
+            current.set(
+                attached.channel.clone(),
+                attached.attach_key.clone(),
+                attached.up.clone(),
+            );
+            link::orders(
+                attached.channel,
+                attached.attach_key,
+                attached.down,
+                inputs.clone(),
+            )
+        }
+    };
+    let dial = move |attach: u64| {
+        let dialing = Arc::clone(&dialing);
+        async move { dialing.once(attach).await }
+    };
+    link::keep_attached(
+        attached,
+        dial,
+        serving,
+        daemon_api_client::Backoff::for_deadline(daemon_api_client::CHILD_DEFAULT_WAIT),
+        inputs,
+    )
+    .await;
+}
+
+/// Where the daemon that serves is now: its endpoint and the certificate it answers with, none
+/// while no daemon does. A runner whose daemon died asks it to find the next.
+pub type Locate = Arc<dyn Fn() -> Option<(String, PublicCert)> + Send + Sync>;
+
 /// Host the engine `args` name until it has ended for good. `program` is
 /// the ctxloom binary the engine's callbacks run; `say` is the runner's log.
+/// A daemon that dies is the runner's outage, not its end: the runner keeps its
+/// engine and attaches again to the daemon `locate` finds, under the key its first
+/// attach was answered.
 pub fn run(
     fs: &dyn Fs,
     args: &RunnerArgs,
     offer: &daemon_proto::Packages,
     program: &str,
     launcher: Arc<dyn RunnerLauncher>,
+    locate: Locate,
     say: impl Fn(String) + Send + 'static,
 ) -> Result<(), Unhosted> {
     let bootstrap = fs
@@ -219,6 +297,7 @@ pub fn run(
                 Unlinked::Attach(status) => unattached(&status),
                 Unlinked::NoWelcome => Unhosted::Unattached("no welcome".to_string()),
                 Unlinked::Dismissed(why) => Unhosted::Unattached(format!("dismissed: {why}")),
+                Unlinked::Unreached(why) => Unhosted::Undialed(why),
             })?;
         let context = context_of(&attached.context, &*child)?;
         let spec = attached
@@ -236,19 +315,35 @@ pub fn run(
             inputs: inputs.clone(),
             control: None,
         };
-        let machine = std::thread::spawn(move || machine::run(context, engine, machine_inputs, up));
-        let orders = tokio::spawn(link::orders(
+        let outage = machine::Outage::default();
+        let machine = std::thread::spawn({
+            let outage = outage.clone();
+            move || machine::run(context, engine, machine_inputs, up, outage)
+        });
+        let current = Arc::new(link::Current::new(
             channel.clone(),
             attached.attach_key.clone(),
-            attached.down,
-            inputs,
+            attached.up.clone(),
+        ));
+        let (control, answers) = tokio::sync::mpsc::channel(64);
+        tokio::spawn(link::forward(answers, Arc::clone(&current)));
+        let dialing = Redial {
+            session: args.session.clone(),
+            attach_key: attached.attach_key.clone(),
+            offer: offer.clone(),
+            locate,
+            outage,
+        };
+        let orders = tokio::spawn(stay_attached(
+            attached,
+            dialing,
+            (Arc::clone(&current), inputs),
         ));
         link::upward(
-            channel,
-            attached.attach_key,
+            current,
             who,
             args.transcripts.clone(),
-            attached.up,
+            control,
             from_machine,
             say,
         )

@@ -40,7 +40,7 @@ pub struct DaemonClient {
     cert: PublicCert,
     bearer: Token,
     within: Duration,
-    /// A destroy's deadline (`DeleteSession`, `SweepSessions`).
+    /// A destroy's deadline (`DeleteSession`, `SweepSessions`, `PruneSessions`).
     destroying: Duration,
     /// What is told the warnings each answer carries (OD-55), if anything.
     hears: Option<Hears>,
@@ -1024,6 +1024,19 @@ impl DaemonApi for DaemonClient {
             self,
             sweep_sessions,
             "SweepSessions",
+            request,
+            self.destroying
+        )
+    }
+
+    async fn prune_sessions(
+        &self,
+        request: v1::PruneSessionsRequest,
+    ) -> Result<v1::PruneSessionsResponse, Called> {
+        call!(
+            self,
+            prune_sessions,
+            "PruneSessions",
             request,
             self.destroying
         )

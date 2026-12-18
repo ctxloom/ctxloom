@@ -1417,6 +1417,7 @@ dependencies = [
  "daemon-application",
  "daemon-board",
  "daemon-proto",
+ "delivery",
  "deps",
  "deps-application",
  "deps-files",
@@ -1451,8 +1452,6 @@ dependencies = [
  "mutants",
  "os",
  "pending-approvals",
- "pending-launches",
- "pending-messages",
  "ports",
  "presentation",
  "process-env",
@@ -1464,7 +1463,6 @@ dependencies = [
  "reclaim-application",
  "run-application",
  "run-control",
- "run-feed",
  "run-launcher",
  "run-ports",
  "runs",
@@ -1480,9 +1478,9 @@ dependencies = [
  "serde_json",
  "session-files",
  "session-index",
+ "session-log",
  "session-policies",
  "session-ports",
- "session-timeline",
  "sessions",
  "sessions-application",
  "sessions-proto",
@@ -1746,6 +1744,7 @@ dependencies = [
  "daemon-board",
  "daemon-ports",
  "daemon-proto",
+ "delivery",
  "deps-application",
  "distill-runs",
  "exit-code",
@@ -1761,8 +1760,6 @@ dependencies = [
  "library-tree",
  "mutants",
  "pending-approvals",
- "pending-launches",
- "pending-messages",
  "projects",
  "projects-proto",
  "prost",
@@ -1770,16 +1767,15 @@ dependencies = [
  "reclaim-application",
  "run-application",
  "run-control",
- "run-feed",
  "run-launcher",
  "run-ports",
  "runs",
  "runs-application",
  "runs-proto",
  "session-index",
+ "session-log",
  "session-policies",
  "session-ports",
- "session-timeline",
  "sessions",
  "sessions-application",
  "sessions-proto",
@@ -1895,6 +1891,7 @@ dependencies = [
  "daemon-api-contract",
  "daemon-board",
  "daemon-proto",
+ "delivery",
  "duration-text",
  "isolation-axes",
  "isolation-ports",
@@ -1903,13 +1900,10 @@ dependencies = [
  "library-tree",
  "mutants",
  "pending-approvals",
- "pending-launches",
- "pending-messages",
  "process-env",
  "projects",
  "run-application",
  "run-control",
- "run-feed",
  "run-launcher",
  "run-ports",
  "runner-core",
@@ -1917,8 +1911,8 @@ dependencies = [
  "runs-application",
  "scheduler",
  "session-index",
+ "session-log",
  "session-policies",
- "session-timeline",
  "sessions",
  "station",
  "station-index",
@@ -2078,6 +2072,24 @@ name = "declared-engines"
 version = "0.1.0"
 dependencies = [
  "mutants",
+]
+
+[[package]]
+name = "delivery"
+version = "0.1.0"
+dependencies = [
+ "angzarr-embedded",
+ "daemon-proto",
+ "held-projection",
+ "hex",
+ "mutants",
+ "projection-ports",
+ "prost",
+ "runs",
+ "serde",
+ "serde_json",
+ "sessions",
+ "uuid",
 ]
 
 [[package]]
@@ -4464,43 +4476,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pending-launches"
-version = "0.1.0"
-dependencies = [
- "angzarr-embedded",
- "held-projection",
- "hex",
- "mutants",
- "projection-ports",
- "prost",
- "runs",
- "serde",
- "serde_json",
- "sessions",
- "test-dir",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "pending-messages"
-version = "0.1.0"
-dependencies = [
- "angzarr-embedded",
- "daemon-proto",
- "held-projection",
- "hex",
- "mutants",
- "projection-ports",
- "prost",
- "runs",
- "serde",
- "serde_json",
- "sessions",
- "uuid",
-]
-
-[[package]]
 name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5218,7 +5193,6 @@ dependencies = [
  "library-application",
  "library-tree",
  "mutants",
- "pending-launches",
  "ports",
  "run-control",
  "run-launcher",
@@ -5272,19 +5246,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "run-feed"
-version = "0.1.0"
-dependencies = [
- "angzarr-embedded",
- "held-projection",
- "hex",
- "projection-ports",
- "runs",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "run-launcher"
 version = "0.1.0"
 dependencies = [
@@ -5292,12 +5253,12 @@ dependencies = [
  "angzarr-embedded",
  "coded-diagnostic",
  "ctxloom-policies",
+ "daemon-board",
  "env-template",
  "isolation-axes",
  "isolation-ports",
  "library-tree",
  "mutants",
- "pending-launches",
  "projects",
  "run-ports",
  "runs",
@@ -5956,10 +5917,10 @@ version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
  "daemon-proto",
+ "delivery",
  "held-projection",
  "hex",
  "mutants",
- "pending-messages",
  "projection-ports",
  "projects",
  "prost",
@@ -5973,30 +5934,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "session-policies"
-version = "0.1.0"
-dependencies = [
- "angzarr-embedded",
- "daemon-board",
- "mutants",
- "pending-messages",
- "run-ports",
- "runs",
- "sessions",
- "uuid",
-]
-
-[[package]]
-name = "session-ports"
-version = "0.1.0"
-dependencies = [
- "angzarr-embedded",
- "coded-diagnostic",
- "ports",
-]
-
-[[package]]
-name = "session-timeline"
+name = "session-log"
 version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
@@ -6012,6 +5950,29 @@ dependencies = [
  "session-index",
  "sessions",
  "uuid",
+]
+
+[[package]]
+name = "session-policies"
+version = "0.1.0"
+dependencies = [
+ "angzarr-embedded",
+ "daemon-board",
+ "delivery",
+ "mutants",
+ "run-ports",
+ "runs",
+ "sessions",
+ "uuid",
+]
+
+[[package]]
+name = "session-ports"
+version = "0.1.0"
+dependencies = [
+ "angzarr-embedded",
+ "coded-diagnostic",
+ "ports",
 ]
 
 [[package]]
@@ -6776,11 +6737,6 @@ dependencies = [
  "rustix",
  "windows-sys 0.59.0",
 ]
-
-[[package]]
-name = "test-dir"
-version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=f8fcd68e8cd3c58ff7343fb31344df7d3cf2a27d#f8fcd68e8cd3c58ff7343fb31344df7d3cf2a27d"
 
 [[package]]
 name = "text-size"

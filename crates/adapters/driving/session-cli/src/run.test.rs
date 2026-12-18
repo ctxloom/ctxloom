@@ -901,6 +901,9 @@ struct Daemon {
     asked: std::cell::RefCell<Vec<String>>,
     /// Each apply of a preview sent: harp, even_if_live, etag, answers.
     applies: std::cell::RefCell<Vec<Applied>>,
+    /// What a prune is answered with, and each prune asked: all, yes.
+    pruned: Option<v1::PruneSessionsResponse>,
+    prunes: std::cell::RefCell<Vec<(bool, bool)>>,
 }
 
 /// An apply of a preview, as sent: harp, even_if_live, etag, answers.
@@ -985,6 +988,15 @@ impl daemon_api_client::SessionRemovals for Daemon {
     ) -> Result<v1::SweepSessionsResponse, daemon_api_client::CallError> {
         self.sweeps.borrow_mut().push((all, older_than, yes));
         Ok(self.swept.clone().unwrap_or_default())
+    }
+
+    async fn prune_sessions(
+        &self,
+        all: bool,
+        yes: bool,
+    ) -> Result<v1::PruneSessionsResponse, daemon_api_client::CallError> {
+        self.prunes.borrow_mut().push((all, yes));
+        Ok(self.pruned.clone().unwrap_or_default())
     }
 }
 
@@ -1187,7 +1199,7 @@ fn a_removal_report_in_text_names_each_file_and_the_session() {
     assert!(ran.out.contains("notes.md") && ran.out.contains("authored"));
     assert_eq!(
         *lines.last().unwrap(),
-        "session amber-swift-owl: would be destroyed, its events and its runs' with it; its name stays taken"
+        "session amber-swift-owl: would be destroyed, its events and its runs' with it"
     );
     assert!(ran.result.unwrap().would_change);
 }
@@ -1204,9 +1216,9 @@ fn an_applied_removal_says_destroyed_and_adds_no_notice() {
     assert!(ran
         .out
         .starts_with("session amber-swift-owl \u{2014} destroyed 2 file(s) (13 byte(s) freed)"));
-    assert!(ran.out.ends_with(
-        "session amber-swift-owl: destroyed, 7 event(s) of it and its runs; its name stays taken\n"
-    ));
+    assert!(ran
+        .out
+        .ends_with("session amber-swift-owl: destroyed, 7 event(s) of it and its runs\n"));
     let done = ran.result.unwrap();
     assert!(!done.would_change);
     assert!(without_authored(&ran.notes).is_empty());
@@ -3089,4 +3101,92 @@ fn test_session_remove_help_says_it_exists_only_in_the_purge_build() {
         .expect("it has examples")
         .to_string();
     assert!(after.contains(disclaimer), "{after}");
+}
+
+// ----------------------------------------------------------------------- prune
+
+fn pruned_row(harp: &str, verdict: &str, code: &str) -> v1::PrunedSession {
+    v1::PrunedSession {
+        name: format!("projects/calm-otter/sessions/{harp}"),
+        harp: harp.to_string(),
+        verdict: verdict.to_string(),
+        code: code.to_string(),
+        reason: if code.is_empty() {
+            String::new()
+        } else {
+            "it has a run that has not ended".to_string()
+        },
+        events_destroyed: if verdict == "pruned" { 5 } else { 0 },
+    }
+}
+
+fn pruning(rows: Vec<v1::PrunedSession>) -> Daemon {
+    Daemon {
+        pruned: Some(v1::PruneSessionsResponse { sessions: rows }),
+        ..Daemon::default()
+    }
+}
+
+/// `session prune` is a destroy, and the one verb of the `purge` build that has no default-build
+/// form to refuse: the default build does not know it.
+#[test]
+fn prune_is_a_destroy_verb() {
+    assert!(crate::is_destroy(&parsed(&["prune"])));
+    assert!(crate::is_destroy(&parsed(&["prune", "--all", "--yes"])));
+    assert!(crate::noun().find_subcommand("prune").is_some());
+}
+
+/// Without --yes a prune reports each session whose directory is gone and names the command that
+/// applies it; with sessions to prune, the preview would change something (exit 17).
+#[test]
+fn a_prune_without_yes_reports_and_names_the_apply() {
+    let daemon = pruning(vec![pruned_row("gone-one", "planned", "")]);
+    let ran = destroy_go(&daemon, Format::Text, &["prune"]);
+    assert!(ran.out.contains("gone-one"), "{}", ran.out);
+    assert!(ran.out.contains("planned"), "{}", ran.out);
+    assert!(
+        notice_command(&ran.notes).contains("ctxloom session prune --yes"),
+        "{}",
+        notice_command(&ran.notes)
+    );
+    assert!(ran.result.unwrap().would_change);
+    assert_eq!(*daemon.prunes.borrow(), [(false, false)]);
+}
+
+/// With --yes, and --all for every project's, the daemon is asked to apply, and the session it
+/// destroyed has its hold discarded.
+#[test]
+fn a_prune_with_yes_applies_and_discards_the_hold_of_each_session_it_destroyed() {
+    let daemon = pruning(vec![pruned_row("gone-one", "pruned", "")]);
+    let daemon = holding(daemon, "projects/calm-otter/sessions/gone-one", 2, 0);
+    let ran = destroy_go(&daemon, Format::Text, &["prune", "--all", "--yes"]);
+    assert!(ran.result.is_ok());
+    assert_eq!(*daemon.prunes.borrow(), [(true, true)]);
+    assert_eq!(
+        *daemon.discarded.borrow(),
+        ["projects/calm-otter/sessions/gone-one"]
+    );
+}
+
+/// A session the daemon refused to prune ends the command in a coded refusal (exit 48), its
+/// report printed first; a preview that only reports the refusal exits clean.
+#[test]
+fn a_prune_that_was_refused_a_session_ends_in_its_refusal() {
+    let daemon = pruning(vec![pruned_row("busy-one", "refused", "prune-live-run")]);
+    let ran = destroy_go(&daemon, Format::Text, &["prune", "--yes"]);
+    assert!(ran.out.contains("prune-live-run"), "{}", ran.out);
+    let failure = ran.result.unwrap_err();
+    assert_eq!(failure.failure.cause.code(), "session-cli-prune-refused");
+    assert_eq!(failure.failure.exit, Exit::REFUSED);
+    let preview = destroy_go(&daemon, Format::Text, &["prune"]);
+    assert!(preview.result.is_ok());
+}
+
+/// A prune in JSON is the daemon's answer as its proto3 JSON.
+#[test]
+fn a_prune_report_in_json_is_the_report() {
+    let daemon = pruning(vec![pruned_row("gone-one", "pruned", "")]);
+    let ran = destroy_go(&daemon, Format::Json, &["prune", "--yes"]);
+    let served = daemon.pruned.clone().unwrap();
+    prints_served::<v2::PruneSessionsResponse>(&ran, &served);
 }

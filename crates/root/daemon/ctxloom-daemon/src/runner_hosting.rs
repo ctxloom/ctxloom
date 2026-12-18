@@ -60,25 +60,25 @@ impl ControlEvents for Heard {
     fn flushed(&self, _: &str) {}
 }
 
-/// The text of the messages a run's turns name, read from the pending-messages
-/// model (which the run feed, carrying ids alone, does not hold). A terminal
+/// The text of the messages a run's turns name, read from the delivery model's
+/// message rows (the run-queue rows carry ids alone). A terminal
 /// run's client gets it framed as a hook frames a message, its sender named by
 /// the session index; a driven child gets the message's own text, as its
 /// engine is given any message.
 #[derive(Clone)]
 struct SentTexts {
-    pending: pending_messages::PendingMessages,
+    delivery: delivery::DeliveryModel,
     index: session_index::SessionIndexes,
 }
 
 impl MessageTexts for SentTexts {
     fn text<'a>(&'a self, session: &'a str, message_id: &'a str) -> Pinned<'a, Option<String>> {
-        let (pending, index) = (self.pending.clone(), self.index.clone());
+        let (delivery, index) = (self.delivery.clone(), self.index.clone());
         let (session, id) = (session.to_string(), message_id.to_string());
         Box::pin(async move {
             // One model's lock at a time, on the blocking side.
             held_projection::blocking_side::spawn_blocking(move || {
-                let message = pending.pending().sent(&session, &id).cloned()?;
+                let message = delivery.delivery().sent(&session, &id).cloned()?;
                 let driven = index
                     .index()
                     .find_by_id(&session)
@@ -100,11 +100,7 @@ impl MessageTexts for SentTexts {
 /// What a run's client is fed for `message`: its own text for a driven
 /// child, a terminal's framed as a hook frames it (`sender` named); none when
 /// there is nothing to feed.
-fn text_for(
-    driven: bool,
-    message: pending_messages::PendingMessage,
-    sender: String,
-) -> Option<String> {
+fn text_for(driven: bool, message: delivery::PendingMessage, sender: String) -> Option<String> {
     if driven {
         return Some(message.text).filter(|text| !text.is_empty());
     }
@@ -133,7 +129,7 @@ pub(crate) struct Runners {
     holders: HolderGate,
     pub registry: Arc<Registry>,
     edge: Arc<CoreEdge>,
-    feed: Option<(run_feed::RunFeed, SentTexts)>,
+    feed: Option<(delivery::DeliveryModel, SentTexts)>,
     /// Whether the daemon also hosts its driven children under runners.
     hosting: bool,
     /// The daemon's liveness, which a runner's open stream keeps.
@@ -142,7 +138,7 @@ pub(crate) struct Runners {
 
 impl Runners {
     /// The runners of the daemon whose core's edge is `edge`, serving the
-    /// terminal runs from `kept`'s run feed; they also host the driven
+    /// terminal runs from `kept`'s delivery model; they also host the driven
     /// children when the switch in `env` says so.
     pub(crate) fn switched(
         env: &process_env::EnvSnapshot,
@@ -153,11 +149,11 @@ impl Runners {
         let mut runners = Runners::over(edge);
         runners.liveness = Some(Arc::clone(liveness));
         runners.hosting = hosting_runners(env);
-        runners.feed = match (&kept.run_feed, &kept.pending, &kept.index) {
-            (Some(feed), Some(pending), Some(index)) => Some((
-                feed.clone(),
+        runners.feed = match (&kept.delivery, &kept.index) {
+            (Some(delivery), Some(index)) => Some((
+                delivery.clone(),
                 SentTexts {
-                    pending: pending.clone(),
+                    delivery: delivery.clone(),
                     index: index.clone(),
                 },
             )),

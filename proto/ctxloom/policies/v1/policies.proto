@@ -280,6 +280,30 @@ message SchedulerSessionsOwedDeliveryPolicy {
   };
 }
 
+// A titler launch handed arms its alarm with the scheduler; the run enqueued for the attempt
+// cancels the alarm.
+message TitleHandedPolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-title-handed"
+    policy: {
+      output_aggregate: "scheduler"
+      sends: ["io.angzarr.scheduler.v1.ArmAlarm", "io.angzarr.scheduler.v1.CancelAlarm"]
+    }
+  };
+}
+
+// A fired title-handed alarm records the attempt it was armed for as a failed one, retryable:
+// no run was ever enqueued for a launch handed, so the daemon that handed it is gone.
+message SchedulerSessionsTitleHandedDeliveryPolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-scheduler-sessions-title-handed-delivery"
+    policy: {
+      output_aggregate: "sessions"
+      sends: ["ctxloom.sessions.v1.RecordTitleFailed"]
+    }
+  };
+}
+
 // A fired ask-expiry alarm is delivered to its run.
 message SchedulerRunsAskDeliveryPolicy {
   option (io.angzarr.v1.component) = {

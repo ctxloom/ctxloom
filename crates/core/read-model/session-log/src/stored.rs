@@ -3,9 +3,10 @@
 //!
 //! Three collections. `entries` holds one document per entry (the `LogEntry` as protobuf, its
 //! session, arrival number `n` and instant in index columns): an entry never changes once made, so
-//! a fold writes only the entries it added and deletes only those that left a full timeline.
+//! a fold writes only the entries it added.
 //! `sessions` holds how many entries each session has received (what the next `n` and `seq`
-//! follow), which the entries alone cannot say once the newest has been evicted. `runs` holds one
+//! follow) and what its transcript's lines add up to. Nothing is evicted: every entry is a row
+//! until its session is forgotten. `runs` holds one
 //! document per run stream: the session it belongs to, its transcript's fold (how far each run
 //! stream was folded, so a page handed again makes no second entry) and the asks it opened.
 //!
@@ -21,10 +22,10 @@ use prost::Message;
 use serde::{Deserialize, Serialize};
 use session_index::Projection;
 
-use crate::{Entry, Timeline, TimelineIndex};
+use crate::{Entry, LogIndex, Timeline};
 
-/// The timelines' schema generation.
-pub(crate) const SCHEMA: u32 = 1;
+/// The log's schema generation.
+pub(crate) const SCHEMA: u32 = 2;
 
 const ENTRIES: Collection = Collection {
     name: "entries",
@@ -67,6 +68,12 @@ pub(crate) const SHAPE: Shape = Shape {
 #[derive(Serialize, Deserialize)]
 struct StoredSession {
     received: u64,
+    /// What the transcript's lines add up to: how many, what they print as, the newest one's
+    /// instant and the context epoch.
+    lines: u64,
+    printed: u64,
+    last: Option<(i64, i32)>,
+    epoch: u32,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -82,7 +89,7 @@ struct StoredRun {
 
 fn corrupt(why: impl std::fmt::Display) -> ProjectionError {
     ProjectionError::Corrupt {
-        projection: "session-timeline".to_string(),
+        projection: "session-log".to_string(),
         ext_err_txt: why.to_string(),
     }
 }
@@ -101,7 +108,7 @@ fn body<T: Serialize>(value: &T) -> Vec<u8> {
 
 /// The operations that make the projection say what `index` holds of what changed since the last
 /// commit.
-pub(crate) fn changes(index: &TimelineIndex) -> Vec<Op> {
+pub(crate) fn changes(index: &LogIndex) -> Vec<Op> {
     let dirty = &index.dirty;
     let mut ops = Vec::new();
     for session in &dirty.dropped {
@@ -113,12 +120,6 @@ pub(crate) fn changes(index: &TimelineIndex) -> Vec<Op> {
         ops.push(Op::Delete {
             collection: "sessions",
             key: session.clone(),
-        });
-    }
-    for (session, n) in &dirty.evicted {
-        ops.push(Op::Delete {
-            collection: "entries",
-            key: entry_key(session, *n),
         });
     }
     for (session, n) in &dirty.entries {
@@ -148,6 +149,10 @@ pub(crate) fn changes(index: &TimelineIndex) -> Vec<Op> {
                 index: Vec::new(),
                 body: body(&StoredSession {
                     received: timeline.received,
+                    lines: timeline.lines,
+                    printed: timeline.printed,
+                    last: timeline.last.map(|at| (at.seconds, at.nanos)),
+                    epoch: timeline.epoch,
                 }),
             }));
         }
@@ -159,7 +164,7 @@ pub(crate) fn changes(index: &TimelineIndex) -> Vec<Op> {
 }
 
 /// The run stream `root`'s document, or its deletion once nothing of it is held.
-fn run_op(index: &TimelineIndex, root: &[u8]) -> Op {
+fn run_op(index: &LogIndex, root: &[u8]) -> Op {
     let name = hex::encode(root);
     let session = index.run_sessions.get(root).cloned();
     let transcript = index.transcripts.get(root).map(|projection| {
@@ -196,7 +201,7 @@ fn run_op(index: &TimelineIndex, root: &[u8]) -> Op {
 }
 
 /// Rebuild `index` from the documents the projection holds.
-pub(crate) fn restore(index: &mut TimelineIndex, docs: Vec<Doc>) -> Result<(), ProjectionError> {
+pub(crate) fn restore(index: &mut LogIndex, docs: Vec<Doc>) -> Result<(), ProjectionError> {
     for doc in docs.iter().filter(|doc| doc.collection == "sessions") {
         let stored: StoredSession = serde_json::from_slice(&doc.body).map_err(corrupt)?;
         index.sessions.insert(
@@ -204,6 +209,12 @@ pub(crate) fn restore(index: &mut TimelineIndex, docs: Vec<Doc>) -> Result<(), P
             Timeline {
                 entries: Vec::new(),
                 received: stored.received,
+                lines: stored.lines,
+                printed: stored.printed,
+                last: stored
+                    .last
+                    .map(|(seconds, nanos)| Timestamp { seconds, nanos }),
+                epoch: stored.epoch,
             },
         );
     }

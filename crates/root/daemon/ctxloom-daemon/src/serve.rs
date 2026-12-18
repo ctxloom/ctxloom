@@ -1068,7 +1068,7 @@ async fn start(
     let api = daemon_api::Api::new(daemon_api::Parts {
         edge: Arc::clone(&edge),
         index: kept.index.clone().unwrap_or_default(),
-        pending: kept.pending.clone().unwrap_or_default(),
+        delivery: kept.delivery.clone().unwrap_or_default(),
         board: kept.board.clone().unwrap_or_default(),
         commits: core.store_handle(),
         hosting: Arc::clone(shared) as Arc<dyn daemon_api::Hosting>,
@@ -1373,7 +1373,7 @@ async fn advertised_and_swept(
     // Under test-support, held while `test-hold-at` names `warming`.
     #[cfg(feature = "test-support")]
     files.hold_at("warming");
-    if let Err(detail) = started_up(&mut launcher, core, files).await {
+    if let Err(detail) = started_up(&mut launcher, files).await {
         said(say, &incomplete_line(&detail));
         shared.start_up_failed_with(Some(detail));
     }
@@ -1381,7 +1381,7 @@ async fn advertised_and_swept(
         say,
         &phases.lap("the launcher's start-up (catch-ups and sweep)"),
     );
-    become_ready(&probes, core.store(), shared, readiness, say).await;
+    become_ready(&probes, core.store(), shared, (readiness, files), say).await;
     said(say, &phases.lap("the readiness probes"));
     Ok(launcher)
 }
@@ -1394,7 +1394,7 @@ async fn become_ready<S: angzarr_embedded::EventStore>(
     probes: &probes::Probes,
     store: &S,
     shared: &Shared,
-    readiness: &Readiness,
+    (readiness, files): (&Readiness, &DaemonFiles),
     say: &Say,
 ) {
     let report = probes.run(store).await;
@@ -1416,6 +1416,11 @@ async fn become_ready<S: angzarr_embedded::EventStore>(
         return;
     }
     shared.started_up();
+    // The daemon's own proof that it served, for a supervisor that finds it
+    // gone before it could look: recorded before it says it is ready.
+    if let Err(e) = files.record_served(std::process::id()) {
+        said(say, &format!("it could not record that it served: {e}"));
+    }
     readiness.ready().await;
 }
 
@@ -1428,12 +1433,11 @@ fn incomplete_line(detail: &str) -> String {
     )
 }
 
-/// While the start-up has failed (OD-52), it is tried again (its catch-up
-/// and its sweep, as at the start): once it succeeds the warning is
+/// While the start-up has failed (OD-52), it is tried again (its judgement
+/// of the runs, as at the start): once it succeeds the warning is
 /// cleared and the log says so; failing again, its why is the latest.
 async fn started_up_again<E: run_ports::Edge + 'static>(
     launcher: &mut Daemon<E>,
-    core: &InProcessCore<SqliteStore>,
     (files, shared): (&DaemonFiles, &Shared),
     say: &Say,
 ) {
@@ -1444,7 +1448,7 @@ async fn started_up_again<E: run_ports::Edge + 'static>(
     if daemon_api::Hosting::start_up_failed(shared).is_none() {
         return;
     }
-    match started_up(launcher, core, files).await {
+    match started_up(launcher, files).await {
         Ok(_) => {
             shared.start_up_failed_with(None);
             said(
@@ -1456,15 +1460,15 @@ async fn started_up_again<E: run_ports::Edge + 'static>(
     }
 }
 
-/// The launcher's start-up (T18): its read models caught up with the
-/// store's log, then its sweep.
+/// The launcher's start-up (T18): the judgement of the runs the store holds
+/// on their leases. No read model is caught up here: each is persistent, and
+/// a stream catches up when a message reaches it.
 #[cfg(not(feature = "test-support"))]
 async fn started_up<E: run_ports::Edge + 'static>(
     launcher: &mut Daemon<E>,
-    core: &InProcessCore<SqliteStore>,
     _: &DaemonFiles,
 ) -> Result<Vec<daemon_application::Swept>, String> {
-    launcher.start_up(core.store(), core.catalog()).await
+    launcher.start_up().await
 }
 
 /// Under test-support, failed while the switch
@@ -1473,12 +1477,11 @@ async fn started_up<E: run_ports::Edge + 'static>(
 #[cfg(feature = "test-support")]
 async fn started_up<E: run_ports::Edge + 'static>(
     launcher: &mut Daemon<E>,
-    core: &InProcessCore<SqliteStore>,
     files: &DaemonFiles,
 ) -> Result<Vec<daemon_application::Swept>, String> {
     match files.start_up_fails() {
         Some(why) => Err(why),
-        None => launcher.start_up(core.store(), core.catalog()).await,
+        None => launcher.start_up().await,
     }
 }
 
@@ -1786,7 +1789,17 @@ fn under_runners(
         cert: identity.public().clone(),
     };
     let dir = files.log_path().with_file_name(RUNNERS_DIR);
-    let hosts = runners.hosts(fs, (runner_program(), dir), reach, runner_env(env));
+    let home = files
+        .log_path()
+        .parent()
+        .and_then(Path::parent)
+        .map(Path::to_path_buf);
+    let hosts = runners.hosts(
+        fs,
+        (runner_program(), dir),
+        reach,
+        runner_env(env, home.as_deref()),
+    );
     launcher.hosting_runners(Arc::new(hosts), Arc::new(OsTokenSource))
 }
 
@@ -1804,10 +1817,17 @@ fn runner_program() -> PathBuf {
 }
 
 /// The environment a runner process is started with: its program's search
-/// path, and under test-support the test's lifeline. Everything its engine
+/// path, the daemon's home (by which it finds the next daemon when this one
+/// dies), and under test-support the test's lifeline. Everything its engine
 /// is started with travels in its launch.
-fn runner_env(env: &process_env::EnvSnapshot) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+fn runner_env(
+    env: &process_env::EnvSnapshot,
+    home: Option<&Path>,
+) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
     let mut kept = Vec::new();
+    if let Some(home) = home {
+        kept.extend(ctxloom_compose::daemon::runner_reach_env(env, home));
+    }
     if let Some(path) = env.var("PATH") {
         kept.push(("PATH".into(), path.to_os_string()));
     }
@@ -2170,15 +2190,13 @@ fn launcher(
         place: told,
         folds: Folds {
             board: kept.board.clone().unwrap_or_default(),
-            pending: kept.pending.clone().unwrap_or_default(),
+            delivery: kept.delivery.clone().unwrap_or_default(),
             index: kept.index.clone().unwrap_or_default(),
             trusts: kept.trusts.clone().unwrap_or_default(),
             approvals: kept.approvals.clone().unwrap_or_default(),
             timelines: kept.timelines.clone().unwrap_or_default(),
             checkouts: kept.checkouts.clone().unwrap_or_default(),
-            launches: kept.launches.clone().unwrap_or_default(),
             stations: kept.stations.clone().unwrap_or_default(),
-            run_feed: kept.run_feed.clone().unwrap_or_default(),
         },
         say: Box::new(move |line: &str| said(&say, line)),
     })
@@ -2389,7 +2407,7 @@ async fn run<E: run_ports::Edge + 'static>(
         let commit = core.store().next_commit();
         let round = shared.round_starts();
         // A start-up that failed is tried again first (OD-52).
-        started_up_again(launcher, core, (files, shared.as_ref()), say).await;
+        started_up_again(launcher, (files, shared.as_ref()), say).await;
         let busy = launcher.tick(core.store(), core.catalog(), draining).await;
         shared.round_done(round);
         // A session it prepares (asked for, or its frontend's TUI running)

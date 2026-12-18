@@ -220,6 +220,25 @@ pub fn daemon_env<N: AsRef<OsStr>, V: AsRef<OsStr>>(
     env
 }
 
+/// The environment a runner process is given to find the daemon that serves
+/// after the one that spawned it dies (it redials by the home's discovery
+/// file): the daemon's own `home` and, in a test, the places a test moved the
+/// discovery to. Nothing of its spawner's crosses.
+pub fn runner_reach_env(env: &EnvSnapshot, home: &Path) -> Vec<(OsString, OsString)> {
+    let mut reach = vec![(
+        OsString::from(run_ports::DATA_DIR_VARIABLE),
+        home.as_os_str().to_os_string(),
+    )];
+    if let Some(dir) = instance_override(env) {
+        reach.push((files::INSTANCE_DIR_VARIABLE.into(), dir.into_os_string()));
+    }
+    #[cfg(feature = "test-support")]
+    if let Some(account) = account_home(env) {
+        reach.push((ACCOUNT_HOME_VARIABLE.into(), account.into_os_string()));
+    }
+    reach
+}
+
 /// The test-support variable moving every ctxloom clock on by a span of the
 /// duration grammar (`3h`, `2d`, `90m`, `0s`): the daemon's (a kept trash
 /// slot's age, G12), and the screen of `top`. Passed on to a daemon a
@@ -350,7 +369,7 @@ const GIT_CALLS_PER_WORKTREE: u64 = 6;
 /// invocation of each taking its whole timeout.
 const WORKTREES_BOUNDED: u64 = 10;
 
-/// How long one destroy call (`DeleteSession`, `SweepSessions`) may take:
+/// How long one destroy call (`DeleteSession`, `SweepSessions`, `PruneSessions`) may take:
 /// its worktrees' git, each invocation bounded by worktree-git's own
 /// timeout, plus a read's wait as headroom (half an hour and five seconds).
 const DESTROY_WAIT: Duration = Duration::from_secs(

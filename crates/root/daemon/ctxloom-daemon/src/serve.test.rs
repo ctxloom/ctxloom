@@ -10,7 +10,7 @@ use hook_listener::ServingStatus;
 use run_ports::{ChildObservation, Exit};
 
 use super::{
-    advertised, drain_begins, keeps_running, place_of, said, stays_for, step_of,
+    advertised, drain_begins, keeps_running, place_of, runner_env, said, stays_for, step_of,
     sweeps_seal_key_temps, why_it_exits, Advertised, ChildOutputRoots, Homes, Lifeline,
     OwnerPlaces, Pumps, Say, Workspaces,
 };
@@ -2153,4 +2153,19 @@ fn an_owner_with_no_outputs_folder_places_its_same_project_child_nowhere() {
         ),
         None
     );
+}
+
+/// A runner whose daemon dies finds the next by the daemon's home: its environment is given the
+/// home the daemon serves, beside the search path its program needs.
+#[test]
+fn a_runners_environment_names_the_daemons_home_so_it_finds_the_next_daemon() {
+    let env = process_env::EnvSnapshot::of([("PATH", "/bin")]);
+    let given = runner_env(&env, Some(std::path::Path::new("/the/home")));
+    let has = |name: &str, value: &str| {
+        given
+            .iter()
+            .any(|(n, v)| n == std::ffi::OsStr::new(name) && v == std::ffi::OsStr::new(value))
+    };
+    assert!(has("PATH", "/bin"), "{given:?}");
+    assert!(has(run_ports::DATA_DIR_VARIABLE, "/the/home"), "{given:?}");
 }

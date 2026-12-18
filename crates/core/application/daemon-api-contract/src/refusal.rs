@@ -862,6 +862,8 @@ fn domain_rejection(refusal: &Any) -> Option<Rejection> {
             runs::AskIsSettled,
             runs::AskOptionNotOffered,
             runs::AskMessageNotRelayed,
+            // A command to a run that has ended, an ask among them.
+            runs::RunIsEnded,
         ]
     );
     if let Some(ran) = ran.and_then(|typed| runs::RunRejection::try_from(&typed).ok()) {

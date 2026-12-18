@@ -12,3 +12,4 @@ mcp-server-agent-required = child_launch needs its agent argument: choose the ag
 mcp-server-approval-expired = No one answered this permission request within { $timeout }, so it was denied. Do not retry it unasked; tell the user what you wanted to run and why, and go on without it.
 mcp-server-approval-denied-at-once = This session denies every permission request at once (engines.{ $engine }.approval_timeout is now). Do not retry it; tell the user what you wanted to run and why, and go on without it.
 mcp-server-approval-denied = The user denied this tool call. Do not retry it unasked; ask the user how to go on.
+mcp-server-approval-denied-run-ended = This session's run has ended, so this permission request was denied. Do not retry it; tell the user what you wanted to run and why, and go on without it.

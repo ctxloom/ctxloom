@@ -878,7 +878,7 @@ async fn an_ask_recorded_in_process_is_answered_over_loopback_and_projected() {
         .await
         .unwrap();
     core.edge()
-        .record(run_asks_support::ask_book(1, 300))
+        .handle(run_asks_support::ask_book(1, 300))
         .await
         .unwrap();
     let pending = kept.approvals.clone().unwrap();
@@ -1089,7 +1089,7 @@ mod resume_at_start {
             InProcessCore::start_consuming(store.clone(), |_| Projectors::default(), &[]).await;
         for book in [
             run_ports::Book::Command(run_asks_support::enqueue_book()),
-            run_ports::Book::Fact(run_asks_support::ask_book(1, 300)),
+            run_ports::Book::Command(run_asks_support::ask_book(1, 300)),
         ] {
             core.edge().send(book).await.unwrap();
         }
@@ -1170,7 +1170,7 @@ mod resume_at_start {
         let core = InProcessCore::start(store.clone()).await;
         for book in [
             run_ports::Book::Command(run_asks_support::enqueue_book()),
-            run_ports::Book::Fact(run_asks_support::ask_book(1, 300)),
+            run_ports::Book::Command(run_asks_support::ask_book(1, 300)),
         ] {
             core.edge().send(book).await.unwrap();
         }
@@ -1358,7 +1358,7 @@ mod a_failing_projector_stays_owed {
         .await;
         for book in [
             run_ports::Book::Command(run_asks_support::enqueue_book()),
-            run_ports::Book::Fact(run_asks_support::ask_book(1, 300)),
+            run_ports::Book::Command(run_asks_support::ask_book(1, 300)),
         ] {
             core.edge()
                 .send(book)

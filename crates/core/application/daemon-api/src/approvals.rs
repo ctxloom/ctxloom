@@ -28,8 +28,7 @@ use daemon_proto::v1;
 use pending_approvals::PendingApprovals;
 use run_ports::Edge;
 use runs::{
-    ask_key, ask_uid, bounded, claude_options, fact_book, RecordRunAsked, Requester as SessionRef,
-    RUN_DOMAIN,
+    ask_key, ask_uid, bounded, claude_options, AskRun, Requester as SessionRef, RUN_DOMAIN,
 };
 
 use crate::server::Api;
@@ -157,14 +156,14 @@ impl<E: Edge + 'static> Api<E> {
             detail: format!("the project {} has no harp", root.project_id),
         })?;
         let uid = ask_uid(&asker.run, &request.engine_request_id);
-        let ask = ApprovalName {
+        let named = ApprovalName {
             project: project.clone(),
             ask: ask_name(&approving.names.derive(&uid)),
         };
         let input = bounded(&request.tool_name, &request.input_json);
-        let fact = RecordRunAsked {
+        let ask = AskRun {
             request_id: request.engine_request_id.clone(),
-            ask_id: ask.ask.clone(),
+            ask_id: named.ask.clone(),
             child: SessionRef {
                 project_id: record.project_id.clone(),
                 session: record.id.clone(),
@@ -180,7 +179,7 @@ impl<E: Edge + 'static> Api<E> {
             input_sha256: input.sha256,
             timeout_seconds: u32::try_from(asker.approval_timeout.as_secs()).unwrap_or(u32::MAX),
             options: claude_options(&request.tool_name, &request.input_json),
-            name: ask.to_string(),
+            name: named.to_string(),
             child_name,
             root_name,
         };
@@ -193,7 +192,7 @@ impl<E: Edge + 'static> Api<E> {
         match self
             .parts
             .edge
-            .record(fact_book(cover.clone(), &fact, &key))
+            .handle(sessions::keyed_book(cover.clone(), &ask, &key))
             .await
         {
             Ok(_) => {}

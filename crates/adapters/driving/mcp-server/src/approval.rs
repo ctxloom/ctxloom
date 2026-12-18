@@ -129,6 +129,8 @@ pub enum Denied {
     AtOnce { engine: String },
     /// The user denied it and said nothing more.
     ByUser,
+    /// The run the ask was made on has ended: the run refused it.
+    RunEnded,
 }
 
 impl fmt::Display for Denied {
@@ -143,6 +145,7 @@ impl Diagnostic for Denied {
             Denied::Expired { .. } => code!("approval-expired"),
             Denied::AtOnce { .. } => code!("approval-denied-at-once"),
             Denied::ByUser => code!("approval-denied"),
+            Denied::RunEnded => code!("approval-denied-run-ended"),
         }
     }
 
@@ -150,7 +153,7 @@ impl Diagnostic for Denied {
         match self {
             Denied::Expired { timeout } => vec![("timeout", timeout.as_str().into())],
             Denied::AtOnce { engine } => vec![("engine", engine.as_str().into())],
-            Denied::ByUser => Vec::new(),
+            Denied::ByUser | Denied::RunEnded => Vec::new(),
         }
     }
 }
@@ -223,6 +226,7 @@ pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
             engine: "claude-code".to_string(),
         }),
         Box::new(Denied::ByUser),
+        Box::new(Denied::RunEnded),
     ]
 }
 

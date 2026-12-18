@@ -484,7 +484,7 @@ mod approvals {
     pub(super) async fn ask(core: &Core, n: u8, timeout_seconds: u32) -> Timestamp {
         for book in [
             run_ports::Book::Command(enqueue_book()),
-            run_ports::Book::Fact(ask_book(n, timeout_seconds)),
+            run_ports::Book::Command(ask_book(n, timeout_seconds)),
         ] {
             core.edge()
                 .send(book)

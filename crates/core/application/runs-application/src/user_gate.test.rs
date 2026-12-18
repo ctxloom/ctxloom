@@ -204,7 +204,7 @@ fn the_user_may_answer_an_ask_and_withdraw_one_and_never_ask() {
     assert!(list.permits_body(BodyKind::Fact, &withdrawn).is_ok());
     assert!(list.permits_body(BodyKind::Command, &withdrawn).is_err());
     for kind in [BodyKind::Command, BodyKind::Fact] {
-        let type_url = url::<runs::RecordRunAsked>();
+        let type_url = url::<runs::AskRun>();
         assert!(list.permits_body(kind, &type_url).is_err(), "{type_url}");
     }
 }

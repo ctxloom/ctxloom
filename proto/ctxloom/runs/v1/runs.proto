@@ -661,6 +661,44 @@ message AnswerRunAsk {
   string message = 3;
 }
 
+// The engine asked for permission in this run, as the daemon relays it. Keyed
+// `ask:<run>:<request id>`, so a redelivered ask is one ask. With a timeout of
+// 0 (`approval_timeout: now`) the ask is recorded and expired in the same
+// decide. Refused on an ended run (`RunIsEnded`): the asking tool is told at
+// once and denies the engine's call.
+message AskRun {
+  option (io.angzarr.v1.command) = {
+    component: "ctxloom.runs.v1.Run"
+    emits: ["ctxloom.runs.v1.RunAsked", "ctxloom.runs.v1.RunAskSettled"]
+    refuses: "ctxloom.runs.v1.RunIsEnded"
+  };
+
+  string request_id = 1;
+  // `ask-<adjective>-<noun>`, derived by the daemon from the request id.
+  string ask_id = 2;
+  string engine = 3;
+  // The asking session's root, where the ask is listed and answered from.
+  ctxloom.type.v1.SessionRef root = 4;
+  string tool_name = 5;
+  // An excerpt of the tool's input, masked and bounded, with the whole
+  // input's size and SHA-256: never a body or a token.
+  string input_excerpt = 6;
+  uint64 input_bytes = 7;
+  string input_sha256 = 8;
+  // The engine's `approval_timeout`, read at the session's launch; 0 is `now`.
+  uint32 timeout_seconds = 9;
+  repeated ctxloom.approvals.v1.ApprovalOption options = 10;
+  // The resource names, journaled once: the ask's
+  // `projects/{project}/approvals/{ask}` and the asking session's and its
+  // root's `projects/{project}/sessions/{session}`.
+  string name = 11;
+  string child_name = 12;
+  string root_name = 13;
+  // The asking session (the run's own), so a reader names the ask's child
+  // without reading the run.
+  ctxloom.type.v1.SessionRef child = 14;
+}
+
 // Ask for more than the run's footprint (D-scope, design 5): a tree, paths
 // and an access it was not granted, with the reason. Held as an ask the user
 // answers with `AnswerRunAsk`; answered allow, it extends the footprint
@@ -968,42 +1006,6 @@ message RecordLeaseTaken {
   string holder = 1;
   // How long it lasts from the instant this fact is recorded.
   uint32 ttl_seconds = 2;
-}
-
-// The engine asked for permission in this run. Keyed `ask:<run>:<request id>`,
-// so a redelivered ask is one ask. With a timeout of 0 (`approval_timeout:
-// now`) the ask is recorded and expired in the same decide. On an ended run it
-// records nothing.
-message RecordRunAsked {
-  option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.RunAsked", "ctxloom.runs.v1.RunAskSettled"]
-  };
-
-  string request_id = 1;
-  // `ask-<adjective>-<noun>`, derived by the daemon from the request id.
-  string ask_id = 2;
-  string engine = 3;
-  // The asking session's root, where the ask is listed and answered from.
-  ctxloom.type.v1.SessionRef root = 4;
-  string tool_name = 5;
-  // An excerpt of the tool's input, masked and bounded, with the whole
-  // input's size and SHA-256: never a body or a token.
-  string input_excerpt = 6;
-  uint64 input_bytes = 7;
-  string input_sha256 = 8;
-  // The engine's `approval_timeout`, read at the session's launch; 0 is `now`.
-  uint32 timeout_seconds = 9;
-  repeated ctxloom.approvals.v1.ApprovalOption options = 10;
-  // The resource names, journaled once: the ask's
-  // `projects/{project}/approvals/{ask}` and the asking session's and its
-  // root's `projects/{project}/sessions/{session}`.
-  string name = 11;
-  string child_name = 12;
-  string root_name = 13;
-  // The asking session (the run's own), so a reader names the ask's child
-  // without reading the run.
-  ctxloom.type.v1.SessionRef child = 14;
 }
 
 // The engine cancelled its call (a steer): withdraws the ask while it waits;

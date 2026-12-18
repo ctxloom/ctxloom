@@ -287,6 +287,42 @@ async fn an_ask_names_itself_from_its_request_id() {
     assert!(second.name.ends_with("/ask-pale-moth"), "{}", second.name);
 }
 
+/// An ask on a run that has ended is refused by the run, with its coded refusal, and records
+/// nothing: the asking tool is told at once.
+#[tokio::test]
+async fn an_ask_on_an_ended_run_is_refused_and_records_nothing() {
+    let f = fixture();
+    let (api, index) = asking(&f, 300, vec!["tidy-wren"]).await;
+    let run_cover = Cover {
+        aggregate: runs::RUN_DOMAIN.to_string(),
+        root: Some(runs::run_root(&uid(CHILD_NAME), 1)),
+        edition: None,
+    };
+    f.world
+        .record(runs::fact_book(
+            run_cover.clone(),
+            &runs::RecordRunExited {
+                code: 0,
+                signal: 0,
+                diagnosis: Default::default(),
+            },
+            "exit",
+        ))
+        .await
+        .unwrap();
+    let (_, _): (_, runs_proto::v1::RunIsEnded) =
+        refused(api.create_approval(create("toolu_1")).await);
+    caught(&f, &index).await;
+    let listed = api
+        .list_approvals(v1::ListApprovalsRequest {
+            parent: "projects/calm-quiet-heron".to_string(),
+            ..v1::ListApprovalsRequest::default()
+        })
+        .await
+        .unwrap();
+    assert!(listed.approvals.is_empty());
+}
+
 /// An ask whose approval timeout is zero is recorded already expired.
 #[tokio::test]
 async fn an_ask_with_no_time_is_expired_at_once() {

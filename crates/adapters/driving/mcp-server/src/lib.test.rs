@@ -19,6 +19,7 @@ fn the_samples_hold_every_diagnostic_of_the_crate() {
             "mcp-server-approval-expired",
             "mcp-server-approval-denied-at-once",
             "mcp-server-approval-denied",
+            "mcp-server-approval-denied-run-ended",
         ]
     );
 }
@@ -282,6 +283,8 @@ struct Asked {
     /// What the next waits fail with, first first, before one is answered: a daemon
     /// that goes away under the wait.
     wait_failures: std::collections::VecDeque<daemon_api_client::Called>,
+    /// What the ask is refused with, when the daemon refuses it.
+    create_refusal: Option<daemon_api_client::Called>,
 }
 
 /// A daemon that records the ask as `asked` and settles it as `settled`
@@ -352,11 +355,15 @@ impl daemon_api_client::DaemonApi for Asking {
         &self,
         r: daemon_proto::v1::CreateApprovalRequest,
     ) -> Result<daemon_proto::v1::Approval, daemon_api_client::Called> {
-        self.seen.lock().unwrap().calls.push(format!(
+        let mut seen = self.seen.lock().unwrap();
+        seen.calls.push(format!(
             "create {} {} {}",
             r.tool_name, r.engine_request_id, r.input_json
         ));
-        Ok(self.asked.clone())
+        match seen.create_refusal.clone() {
+            Some(refusal) => Err(refusal),
+            None => Ok(self.asked.clone()),
+        }
     }
     async fn wait_approval(
         &self,
@@ -675,6 +682,34 @@ async fn an_ask_waits_across_daemon_restarts_and_relays_its_answer_once() {
     // The first loss is redialed by the client itself (one retry on the next daemon); the
     // second, which that retry met, is read back here before the wait is made again.
     assert_eq!(count(&format!("get {by_id}")), 1, "{calls:?}");
+    engine.end().await;
+}
+
+/// An ask on a run that has ended is refused by the run, and the engine's call is denied at
+/// once, with ctxloom's words: no wait is made.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_ask_on_an_ended_run_is_denied_at_once_and_never_waited_on() {
+    use daemon_api_client::Called;
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Asked::default()));
+    seen.lock().unwrap().create_refusal = Some(Called::Refused {
+        code: 9,
+        refusal: prost_types::Any::from_msg(&runs_proto::v1::RunIsEnded {}).unwrap(),
+    });
+    let mut engine = Engine::of(Asking {
+        seen: std::sync::Arc::clone(&seen),
+        asked: approval("waiting", "", ""),
+        settled: None,
+    })
+    .await;
+    engine.initialized().await;
+    engine.ask(2).await;
+    let answered = answer_text(&engine.next().await);
+    assert_eq!(answered["behavior"], "deny");
+    assert_eq!(
+        answered["message"],
+        "said mcp-server-approval-denied-run-ended"
+    );
+    assert_eq!(seen.lock().unwrap().calls.len(), 1, "created, never waited");
     engine.end().await;
 }
 

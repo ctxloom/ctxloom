@@ -2,7 +2,7 @@ syntax = "proto3";
 
 // APPROVALS: the option and status types of a permission ask. (The ask's name
 // is derived from its request id; nothing claims it.) The ask itself is held by its
-// RUN (`runs.proto`: `RecordRunAsked`, `AnswerRunAsk`, `RunAsked`, ...), keyed
+// RUN (`runs.proto`: `AskRun`, `AnswerRunAsk`, `RunAsked`, ...), keyed
 // by the engine's request id; it is
 // routed to the HUMAN (S25: no agent answers), answered once, withdrawn when
 // its engine cancels it or its run ends, or denied when its time runs out

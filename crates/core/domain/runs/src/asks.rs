@@ -17,8 +17,8 @@ use angzarr_embedded::{Any, ReferenceBookExt, Timestamp};
 use crate::refusal::refuse;
 use crate::{
     run_root, AnswerRunAsk, AnswerRunAskRefuses, ApprovalOption, ApprovalStatus, AskAnswered,
-    AskExpired, AskWithdrawn, Bug, RecordAskAlarmReached, RecordRunAskWithdrawn, RecordRunAsked,
-    RecordRunAskedEmits, RunAskSettled, RunAskSettledOutcome, RunAsked, RunEnded, RunRejection,
+    AskExpired, AskRun, AskRunEmits, AskWithdrawn, Bug, RecordAskAlarmReached,
+    RecordRunAskWithdrawn, RunAskSettled, RunAskSettledOutcome, RunAsked, RunEnded, RunRejection,
     RunState,
 };
 
@@ -161,39 +161,42 @@ impl RunState {
 
 /// The events of an ask the engine made: recorded once (a redelivery is the
 /// same ask), and with a timeout of 0 (`approval_timeout: now`) expired in
-/// the same decide. Nothing on a run that cannot take it.
-pub(crate) fn decide_asked(
+/// the same decide. Refused on a run that has ended.
+pub(crate) fn decide_asked<S>(
     state: &RunState,
     live: bool,
-    fact: RecordRunAsked,
-) -> RecordRunAskedEmits {
-    if !live || state.ask(&fact.request_id).is_some() {
-        return RecordRunAskedEmits::none();
+    cmd: AskRun,
+) -> Result<AskRunEmits<S>, RunRejection> {
+    if !live {
+        return Err(RunRejection::Ended);
     }
-    let at_once = fact.timeout_seconds == 0;
-    let request_id = fact.request_id.clone();
+    if state.ask(&cmd.request_id).is_some() {
+        return Ok(AskRunEmits::none());
+    }
+    let at_once = cmd.timeout_seconds == 0;
+    let request_id = cmd.request_id.clone();
     let asked = RunAsked {
-        request_id: fact.request_id,
-        ask_id: fact.ask_id,
-        engine: fact.engine,
-        root: fact.root,
-        tool_name: fact.tool_name,
-        input_excerpt: fact.input_excerpt,
-        input_bytes: fact.input_bytes,
-        input_sha256: fact.input_sha256,
-        timeout_seconds: fact.timeout_seconds,
-        options: fact.options,
-        name: fact.name,
-        child_name: fact.child_name,
-        root_name: fact.root_name,
-        child: fact.child,
+        request_id: cmd.request_id,
+        ask_id: cmd.ask_id,
+        engine: cmd.engine,
+        root: cmd.root,
+        tool_name: cmd.tool_name,
+        input_excerpt: cmd.input_excerpt,
+        input_bytes: cmd.input_bytes,
+        input_sha256: cmd.input_sha256,
+        timeout_seconds: cmd.timeout_seconds,
+        options: cmd.options,
+        name: cmd.name,
+        child_name: cmd.child_name,
+        root_name: cmd.root_name,
+        child: cmd.child,
         grant: None,
     };
-    let events = RecordRunAskedEmits::from(asked);
-    match at_once {
+    let events = AskRunEmits::from(asked);
+    Ok(match at_once {
         true => events.and(expired(request_id)),
         false => events,
-    }
+    })
 }
 
 /// The engine cancelled its call: withdrawn while the ask waits; nothing on a

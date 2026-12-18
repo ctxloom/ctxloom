@@ -231,11 +231,24 @@ where
                 argument: "input".to_string(),
             })
         })?;
-        let asked = self
+        let asked = match self
             .caller
             .create_approval(tool_name, &input.to_string(), request_id)
             .await
-            .map_err(failed)?;
+        {
+            Ok(asked) => asked,
+            // The run ended: it refused the ask, and the engine's call is denied at once.
+            Err(daemon_api_client::CallError::Refused(daemon_api_client::Rejection::Runs(
+                daemon_api_client::RunRejection::Ended,
+            ))) => {
+                let denied = serde_json::json!({
+                    "behavior": "deny",
+                    "message": (self.say)(&approval::Denied::RunEnded),
+                });
+                return Ok(vec![denied.to_string()]);
+            }
+            Err(other) => return Err(failed(other)),
+        };
         let settled = match asked.state.as_str() {
             "waiting" => {
                 tokio::select! {

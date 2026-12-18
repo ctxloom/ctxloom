@@ -1,11 +1,11 @@
 //! Compiled only in tests, through `#[path]`-free `mod` in `lib.rs`: a run that holds asks, as
 //! the tests that drive an ask through the core (its alarm, its answer) build one.
 
-use angzarr_embedded::v1::{CommandBook, Cover, ReferenceBook};
+use angzarr_embedded::v1::{CommandBook, Cover};
 use angzarr_embedded::CommandBookExt as _;
 use runs::{
-    claude_options, fact_book, run_root, AnswerRunAsk, CredentialEvidence, EnqueueRun,
-    RecordRunAsked, Requester, RunCommand, RunMode, RUN_DOMAIN,
+    claude_options, run_root, AnswerRunAsk, AskRun, CredentialEvidence, EnqueueRun, Requester,
+    RunCommand, RunMode, RUN_DOMAIN,
 };
 
 /// The session whose run holds the asks.
@@ -58,12 +58,12 @@ pub(crate) fn enqueue_book() -> CommandBook {
 }
 
 /// Ask `n`, with `timeout_seconds`.
-pub(crate) fn asked(n: u8, timeout_seconds: u32) -> RecordRunAsked {
+pub(crate) fn asked(n: u8, timeout_seconds: u32) -> AskRun {
     let session = |id: &str| Requester {
         project_id: "p-1".to_string(),
         session: id.to_string(),
     };
-    RecordRunAsked {
+    AskRun {
         request_id: request_id(n),
         ask_id: format!("ask-tidy-wren{n}"),
         engine: "claude-code".to_string(),
@@ -81,13 +81,10 @@ pub(crate) fn asked(n: u8, timeout_seconds: u32) -> RecordRunAsked {
     }
 }
 
-/// The fact that records ask `n` on the run.
-pub(crate) fn ask_book(n: u8, timeout_seconds: u32) -> ReferenceBook {
-    fact_book(
-        run_cover(),
-        &asked(n, timeout_seconds),
-        &runs::ask_key("r", &request_id(n)),
-    )
+/// The command that records ask `n` on the run.
+pub(crate) fn ask_book(n: u8, timeout_seconds: u32) -> CommandBook {
+    let command: RunCommand = asked(n, timeout_seconds).into();
+    CommandBook::command_of(run_cover(), &command)
 }
 
 /// The command that answers ask `n` with `allow-once`.

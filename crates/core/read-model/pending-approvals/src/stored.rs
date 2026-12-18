@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::{ApprovalIndex, ApprovalRow, State};
 
 /// The pending approvals' schema generation.
-pub(crate) const SCHEMA: u32 = 1;
+pub(crate) const SCHEMA: u32 = 2;
 
 const RUNS: Collection = Collection {
     name: "runs",

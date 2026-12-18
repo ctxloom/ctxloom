@@ -25,7 +25,7 @@ use sessions::{SessionAggregate, SessionState};
 use crate::{uuid_text, Location, OwedChange, Owing, ProjectRow, SessionIndex};
 
 /// The index's schema generation.
-pub(crate) const SCHEMA: u32 = 2;
+pub(crate) const SCHEMA: u32 = 3;
 
 const STREAMS: Collection = Collection {
     name: "streams",

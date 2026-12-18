@@ -48,7 +48,7 @@ pub use feed::{Owed, OwedClear, OwedEnd, OwedStop, OwedTurn, Owing};
 pub use messages::PendingMessage;
 
 /// The delivery model's schema generation.
-pub(crate) const SCHEMA: u32 = 2;
+pub(crate) const SCHEMA: u32 = 3;
 
 /// The model's own database: the message rows (`sessions`, `messages`, `carried`) and the
 /// run-queue rows (`feeds`, `owed`).

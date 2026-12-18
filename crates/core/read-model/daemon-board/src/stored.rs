@@ -26,7 +26,7 @@ use crate::{Admission, Board, EndedTurn, Interruption, RunFold, SessionFold, Tur
 
 /// The generation of what the board stores itself; the stored shape's number is this and the run
 /// state's.
-const LAYOUT: u32 = 3;
+const LAYOUT: u32 = 4;
 
 /// The board's schema generation.
 pub(crate) const SCHEMA: u32 = LAYOUT * 100 + runs::ANCHOR_SCHEMA;

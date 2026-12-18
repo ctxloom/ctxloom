@@ -25,7 +25,7 @@ use session_index::Projection;
 use crate::{Entry, LogIndex, Timeline};
 
 /// The log's schema generation.
-pub(crate) const SCHEMA: u32 = 2;
+pub(crate) const SCHEMA: u32 = 3;
 
 const ENTRIES: Collection = Collection {
     name: "entries",

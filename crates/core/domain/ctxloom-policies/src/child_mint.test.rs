@@ -5,7 +5,7 @@
 use crate::testing::{accepted, SessionAdapter};
 use angzarr_embedded::angzarr_ports::memory::MemoryStore;
 use angzarr_embedded::testing::{block_on_ready as ready, Driven, Samples};
-use angzarr_embedded::v1::{event_page, CommandBook, Cover, ReferenceBook, Uuid};
+use angzarr_embedded::v1::{event_page, CommandBook, Cover, Uuid};
 use angzarr_embedded::{
     CommandBookExt as _, Handled, Kernel, OnRetryable, Payload, Registry, Sampled, StreamRef,
 };
@@ -100,13 +100,6 @@ impl World {
         ))
     }
 
-    /// `book`, a fact of a session, recorded at the next sample.
-    fn record_session(&mut self, book: ReferenceBook) -> Handled {
-        let sampled = self.samples.next_sample();
-        ready(Driven::new(self.kernel()).record::<SessionAdapter, _>(&self.store, book, &sampled))
-            .unwrap_or_else(|failure| panic!("{failure:?}"))
-    }
-
     fn session(&mut self, root: Uuid, command: impl Into<SessionCommand>) -> Handled {
         self.handle_session(CommandBook::command_of(
             session_cover(root),
@@ -114,18 +107,22 @@ impl World {
         ))
     }
 
-    /// The launch the daemon records on the child's own stream at hand-off.
-    fn record_launch(&mut self) {
-        let launch = AgentLaunch {
+    /// The sealed launch the owner's `LaunchChild` carries: the daemon's
+    /// handler sealed its environment before the command reached the owner.
+    fn sealed_launch() -> AgentLaunch {
+        AgentLaunch {
             owner: Some(owner_ref()),
             harp: CHILD_HARP.to_string(),
             engine: "claude-code".to_string(),
             runtime: "host".to_string(),
             workspace: "none".to_string(),
+            env: vec![sessions::ChildEnvEntry {
+                name: "ANTHROPIC_API_KEY".to_string(),
+                sealed: b"sealed-to-the-projects-key".to_vec(),
+                plain: String::new(),
+            }],
             ..AgentLaunch::default()
-        };
-        let book = sessions::agent_launch_book(&child_name().uid(), launch).unwrap();
-        self.record_session(book);
+        }
     }
 
     fn launch_child(&mut self) -> Handled {
@@ -136,6 +133,14 @@ impl World {
     /// The owner's launch under `sampled`'s command id: the same sampled
     /// again is a resend of the same command.
     fn launch_child_as(&mut self, sampled: &Sampled) -> Handled {
+        let book = Self::launch_book(Some(World::sealed_launch()));
+        accepted(ready(
+            Driven::new(self.kernel()).handle::<SessionAdapter, _>(&self.store, book, sampled),
+        ))
+    }
+
+    /// The owner's launch of the child, carrying `launch`.
+    fn launch_book(launch: Option<AgentLaunch>) -> CommandBook {
         let command = SessionCommand::from(LaunchChild {
             child_project_id: PROJECT.to_string(),
             child_session: child_name().uid(),
@@ -150,14 +155,9 @@ impl World {
             workspace: "none".to_string(),
             harp: CHILD_HARP.to_string(),
             output_dir: format!("/out/{CHILD_HARP}"),
+            launch,
         });
-        accepted(ready(
-            Driven::new(self.kernel()).handle::<SessionAdapter, _>(
-                &self.store,
-                CommandBook::command_of(session_cover(owner_root()), &command),
-                sampled,
-            ),
-        ))
+        CommandBook::command_of(session_cover(owner_root()), &command)
     }
 
     fn session_events(&self, root: Uuid) -> Vec<SessionEvent> {
@@ -205,13 +205,12 @@ fn names(events: &[SessionEvent]) -> Vec<&'static str> {
 #[test]
 fn test_admitted_child_is_minted_once() {
     let mut world = World::new();
-    world.record_launch();
     world.launch_child();
     assert_eq!(
         names(&world.child_events()),
-        ["AgentLaunched", "SessionMinted", "IncarnationOwed"]
+        ["SessionMinted", "AgentLaunched", "IncarnationOwed"]
     );
-    let SessionEvent::SessionMinted(minted) = &world.child_events()[1] else {
+    let SessionEvent::SessionMinted(minted) = &world.child_events()[0] else {
         panic!("not a mint");
     };
     assert_eq!(minted.harp, CHILD_HARP);
@@ -226,7 +225,6 @@ fn test_admitted_child_is_minted_once() {
 #[test]
 fn test_resent_launch_repeats_nothing() {
     let mut world = World::new();
-    world.record_launch();
     world.launch_child();
     let before = world.child_events().len();
     let again = world.launch_child();
@@ -245,7 +243,6 @@ fn test_resent_launch_repeats_nothing() {
 #[test]
 fn test_a_redelivered_admission_never_kills_a_minted_child() {
     let mut world = World::new();
-    world.record_launch();
     world.launch_child();
     let minted = world.child_events();
     // A second admission of the same child, under a new command id: the
@@ -267,7 +264,6 @@ fn test_a_redelivered_admission_never_kills_a_minted_child() {
 #[test]
 fn test_a_real_refusal_of_the_mint_fails_the_launch_on_the_owner() {
     let mut world = World::new();
-    world.record_launch();
     // Another owner's session holds the name's stream.
     world.session(
         child_name().root(),
@@ -305,20 +301,48 @@ fn test_a_real_refusal_of_the_mint_fails_the_launch_on_the_owner() {
     assert!(lettered.is_empty(), "{lettered:?}");
 }
 
-/// A child whose launch record was never written is refused by its mint,
-/// naming the field: the launch fails on the owner, never silently.
+/// A launch the owner refuses (here: it carries no launch) leaves NO stream
+/// for the child: nothing was written on it before the admission, so no
+/// orphan stream holds a secret.
 #[test]
-fn test_a_mint_with_no_launch_record_fails_the_launch_on_the_owner() {
+fn test_a_refused_launch_leaves_no_stream_for_the_child() {
     let mut world = World::new();
-    world.launch_child();
+    let sampled = world.samples.next_sample();
+    let answer = ready(Driven::new(world.kernel()).handle::<SessionAdapter, _>(
+        &world.store,
+        World::launch_book(None),
+        &sampled,
+    ));
+    assert!(
+        !matches!(answer, Ok(angzarr_embedded::Answer::Accepted(_))),
+        "the launch is refused: {answer:?}"
+    );
+    assert!(world.child_events().is_empty(), "no stream for the child");
     let owner = world.session_events(owner_root());
-    let released = owner
-        .iter()
-        .find_map(|event| match event {
-            SessionEvent::ChildReleased(released) => Some(released),
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("the owner released the child: {:?}", names(&owner)));
-    assert_eq!(released.detail, "sessions-child-target-missing");
-    assert!(world.child_events().is_empty());
+    assert!(
+        !names(&owner).contains(&"ChildAdmitted"),
+        "{:?}",
+        names(&owner)
+    );
+}
+
+/// The child's stream holds its sealed environment only after the mint: the
+/// admission on the owner carries it, the child's stream holds nothing until
+/// the mint records it as the child's own `AgentLaunched`.
+#[test]
+fn test_the_childs_stream_holds_the_sealed_env_only_after_the_mint() {
+    let mut world = World::new();
+    assert!(world.child_events().is_empty(), "before the launch");
+    world.launch_child();
+    let events = world.child_events();
+    assert_eq!(
+        names(&events),
+        ["SessionMinted", "AgentLaunched", "IncarnationOwed"]
+    );
+    let SessionEvent::AgentLaunched(launched) = &events[1] else {
+        panic!("not a launch");
+    };
+    let launch = launched.launch.as_ref().expect("the launch");
+    assert_eq!(launch.env, World::sealed_launch().env);
+    assert!(launch.env.iter().all(|entry| entry.plain.is_empty()));
 }

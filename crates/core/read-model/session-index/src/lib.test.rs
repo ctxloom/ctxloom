@@ -992,6 +992,7 @@ fn a_record_carries_its_owner_its_close_and_the_children_it_holds() {
         requester: None,
         runtime: "host".to_string(),
         workspace: "none".to_string(),
+        launch: Some(sessions::AgentLaunch::default()),
     };
     let mut project = Project::new();
     let mut index = SessionIndex::catch_up();
@@ -1177,6 +1178,7 @@ fn a_session_is_its_resource_with_its_owner_and_children_named() {
             requester: None,
             runtime: "host".to_string(),
             workspace: "none".to_string(),
+            launch: Some(sessions::AgentLaunch::default()),
         },
     );
     project.run(
@@ -1815,6 +1817,7 @@ fn owned_sessions_in(n: u8) -> (Project, Index) {
                 requester: None,
                 runtime: "host".to_string(),
                 workspace: "none".to_string(),
+                launch: Some(sessions::AgentLaunch::default()),
             },
         );
         project.run(
@@ -1946,6 +1949,7 @@ fn every_row_is_its_sessions_fresh_derivation_after_each_change() {
             requester: None,
             runtime: "host".to_string(),
             workspace: "none".to_string(),
+            launch: Some(sessions::AgentLaunch::default()),
         },
     );
     assert_rows_fresh(&index);
@@ -2034,25 +2038,6 @@ fn a_fold_that_changes_a_row_moves_the_rows_revision() {
         },
     );
     moved(&index, "a close");
-}
-
-/// A child's launch is recorded on its own stream before its mint, and a stream holding only that launch is not a session until it is minted.
-#[test]
-fn a_stream_holding_only_its_launch_is_no_session() {
-    let mut project = Project::new();
-    let mut index = SessionIndex::catch_up();
-    project.run_book(
-        &mut index,
-        sessions::agent_launch_book(&id_text(FIRST), sessions::AgentLaunch::default()).unwrap(),
-    );
-    assert!(records(&index).is_empty());
-    assert!(index
-        .projector()
-        .index()
-        .find_by_id(&id_text(FIRST))
-        .is_none());
-    project.run(&mut index, FIRST, mint("kid"));
-    assert_eq!(harps(&index), ["kid"]);
 }
 
 /// A listing reads how big a session's transcript prints and whether it holds one from running values, cloning no entry.

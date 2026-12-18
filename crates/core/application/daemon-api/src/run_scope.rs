@@ -31,7 +31,6 @@ pub const RUN_SCOPED: &[&str] = &[
     "DeliverHookContext",
     "RedeliverContext",
     "CloseSession",
-    "CreateHandOff",
     "GetProject",
     "ResolveProject",
     "GetTrust",

@@ -30,7 +30,6 @@ const ADMITTED: &[&str] = &[
     "DeliverHookContext",
     "RedeliverContext",
     "CloseSession",
-    "CreateHandOff",
     "GetProject",
     "ResolveProject",
     "GetTrust",
@@ -239,9 +238,6 @@ impl DaemonApi for Recorder {
         _: v1::DeleteSessionRequest,
     ) -> Result<v1::DeleteSessionResponse, Called> {
         Err(self.rpc("DeleteSession"))
-    }
-    async fn create_hand_off(&self, _: v1::CreateHandOffRequest) -> Result<v1::HandOff, Called> {
-        Err(self.rpc("CreateHandOff"))
     }
     async fn create_approval(&self, _: v1::CreateApprovalRequest) -> Result<v1::Approval, Called> {
         Err(self.rpc("CreateApproval"))

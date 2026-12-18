@@ -913,8 +913,8 @@ impl SessionIndex {
         let root = self.roots.get(id)?;
         let session = self.streams.get(root)?;
         let record = self.record_of(root, session);
-        // A stream holding only its launch (a hand-off's, before the mint) is
-        // no session: it has no name.
+        // A stream holding no mint is no session: it has no name (a close
+        // intent held for a child not yet minted).
         if record.harp.is_empty() {
             return None;
         }

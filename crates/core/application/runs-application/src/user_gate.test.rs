@@ -274,6 +274,14 @@ fn launch_book(limit: u32) -> angzarr_embedded::v1::CommandBook {
         requester: None,
         runtime: String::new(),
         workspace: String::new(),
+        launch: Some(sessions::AgentLaunch {
+            env: vec![sessions::ChildEnvEntry {
+                name: "ANTHROPIC_API_KEY".to_string(),
+                plain: "sk-secret".to_string(),
+                sealed: Vec::new(),
+            }],
+            ..sessions::AgentLaunch::default()
+        }),
     }
     .into();
     CommandBook {
@@ -311,6 +319,46 @@ fn the_user_gate_stamps_the_delegation_limit_of_a_launch() {
     assert_eq!(limit_of(&gate.stamp(&User, launch_book(0))), 16);
     let tight = UserGate::new(&bearer()).with_delegation_limit(2);
     assert_eq!(limit_of(&tight.stamp(&User, launch_book(1_000))), 2);
+}
+
+fn launch_of(book: &angzarr_embedded::v1::CommandBook) -> sessions::AgentLaunch {
+    let command = book.page.as_ref().expect("a command");
+    match sessions::SessionCommand::from_any(command.payload.as_ref().unwrap()).unwrap() {
+        sessions::SessionCommand::LaunchChild(launch) => launch.launch.expect("a launch"),
+        other => panic!("not a launch: {other:?}"),
+    }
+}
+
+/// What seals a launch: each value to `sealed:<value>`.
+struct Sealed;
+
+impl crate::LaunchSealing for Sealed {
+    fn sealed(&self, asked: &sessions::LaunchChild) -> Option<sessions::AgentLaunch> {
+        let mut launch = asked.launch.clone()?;
+        for entry in &mut launch.env {
+            entry.sealed = format!("sealed:{}", entry.plain).into_bytes();
+            entry.plain.clear();
+        }
+        Some(launch)
+    }
+}
+
+/// The daemon seals the one call: the launch the owner receives is the
+/// sealing's, with no value plain, whatever the client sent.
+#[test]
+fn the_user_gate_seals_the_launch_before_the_owner_sees_it() {
+    let gate = UserGate::new(&bearer()).with_sealing(std::sync::Arc::new(Sealed));
+    let launch = launch_of(&gate.stamp(&User, launch_book(1)));
+    assert_eq!(launch.env[0].sealed, b"sealed:sk-secret");
+    assert!(launch.env[0].plain.is_empty());
+}
+
+/// A gate with no sealing never lets a value sent in the clear reach the
+/// owner's stream.
+#[test]
+fn a_user_gate_with_no_sealing_drops_a_value_sent_in_the_clear() {
+    let gate = UserGate::new(&bearer());
+    assert!(launch_of(&gate.stamp(&User, launch_book(1))).env.is_empty());
 }
 
 /// A book that is not a launch passes the user's gate unchanged.

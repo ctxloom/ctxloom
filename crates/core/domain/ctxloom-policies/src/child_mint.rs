@@ -1,7 +1,7 @@
 //! The child-mint policy: an owner's `ChildAdmitted` becomes the child's mint.
 //!
 //! The admission is the whole evidence the mint needs (the child, its name,
-//! its place, its depth, its owner and its axes), so the policy sends
+//! its place, its depth, its owner, its axes and its sealed launch), so the policy sends
 //! `MintChild` carrying all of it and the child's aggregate decides on that
 //! and its own state. The command's id is derived by the kernel from the
 //! policy's `NAME` and the event it answers, so a resend of the event repeats
@@ -88,6 +88,7 @@ fn mint_of(admitted: &ChildAdmitted) -> Option<(Uuid, MintChild)> {
             runtime: admitted.runtime.clone(),
             workspace: admitted.workspace.clone(),
             session: child.session.clone(),
+            launch: admitted.launch.clone(),
         },
     ))
 }

@@ -1207,7 +1207,7 @@ const NO_CHILD_ADAPTER: &str = "mock";
 async fn a_refused_first_task(edge: &Arc<TestEdge>) -> (Daemon<TestEdge>, Arc<Mutex<Vec<String>>>) {
     assert!(!session_policies::CHILD_ENGINES.contains(&NO_CHILD_ADAPTER));
     mint(edge, OWNER, "boss", "opencode", None).await;
-    mint(edge, CHILD, "kid", NO_CHILD_ADAPTER, Some(OWNER)).await;
+    mint_launched(edge, CHILD, "kid", NO_CHILD_ADAPTER).await;
     // Its first incarnation over, so none is started; an idle reap, which
     // tells its owner nothing (step 9 tells an owner of every other end).
     runs_application::Facts::new(Arc::clone(edge))
@@ -1239,7 +1239,7 @@ fn refusals(said: &Mutex<Vec<String>>) -> usize {
 /// `OWNER` launches `child` (a child on a claude-code engine, its first
 /// incarnation over, so none is started) with a first task.
 async fn launched_with_a_task(edge: &Arc<TestEdge>, child: &str, harp: &str) {
-    mint(edge, child, harp, "opencode", Some(OWNER)).await;
+    mint_launched(edge, child, harp, "opencode").await;
     runs_application::Facts::new(Arc::clone(edge))
         .incarnation_ended(child, 1, "idle-reaped")
         .await
@@ -1247,29 +1247,50 @@ async fn launched_with_a_task(edge: &Arc<TestEdge>, child: &str, harp: &str) {
     admitted_with_a_task(edge, child, harp, "opencode").await;
 }
 
-/// `child` records its own launch (a first task, its engine), then `OWNER`
-/// admits it.
-async fn admitted_with_a_task(edge: &Arc<TestEdge>, child: &str, harp: &str, engine: &str) {
-    edge.record(
-        sessions::agent_launch_book(
-            child,
-            sessions::AgentLaunch {
-                owner: Some(sessions::SessionRef {
-                    project_id: "calm-otter".to_string(),
-                    session: OWNER.to_string(),
-                }),
-                harp: harp.to_string(),
-                engine: engine.to_string(),
-                prompt: "port the parser".to_string(),
-                runtime: "host".to_string(),
-                workspace: "none".to_string(),
-                ..sessions::AgentLaunch::default()
-            },
-        )
-        .unwrap(),
+/// The launch of `child` with a first task, as its owner's admission carries
+/// it and its mint records it.
+fn a_launch_with_a_task(harp: &str, engine: &str) -> sessions::AgentLaunch {
+    sessions::AgentLaunch {
+        owner: Some(sessions::SessionRef {
+            project_id: "calm-otter".to_string(),
+            session: OWNER.to_string(),
+        }),
+        harp: harp.to_string(),
+        engine: engine.to_string(),
+        prompt: "port the parser".to_string(),
+        runtime: "host".to_string(),
+        workspace: "none".to_string(),
+        ..sessions::AgentLaunch::default()
+    }
+}
+
+/// `child`, minted for `OWNER` with its launch (a first task) as its mint
+/// records it.
+async fn mint_launched(edge: &TestEdge, child: &str, harp: &str, engine: &str) {
+    command(
+        edge,
+        child,
+        sessions::SessionCommand::from(sessions::MintChild {
+            harp: harp.to_string(),
+            project_id: "calm-otter".to_string(),
+            project_dir: "/work".to_string(),
+            output_dir: "/work/out".to_string(),
+            depth: 1,
+            owner: Some(SessionRef {
+                project_id: "calm-otter".to_string(),
+                session: OWNER.to_string(),
+            }),
+            runtime: "host".to_string(),
+            workspace: "none".to_string(),
+            session: child.to_string(),
+            launch: Some(a_launch_with_a_task(harp, engine)),
+        }),
     )
-    .await
-    .unwrap();
+    .await;
+}
+
+/// `OWNER` admits `child`, its launch (a first task, its engine) carried.
+async fn admitted_with_a_task(edge: &Arc<TestEdge>, child: &str, harp: &str, engine: &str) {
     command(
         edge,
         OWNER,
@@ -1287,6 +1308,7 @@ async fn admitted_with_a_task(edge: &Arc<TestEdge>, child: &str, harp: &str, eng
             workspace: "none".to_string(),
             harp: String::new(),
             output_dir: "/work/out/kid".to_string(),
+            launch: Some(a_launch_with_a_task(harp, engine)),
         }),
     )
     .await;

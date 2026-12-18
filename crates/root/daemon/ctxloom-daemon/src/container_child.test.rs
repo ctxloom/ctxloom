@@ -403,31 +403,6 @@ async fn owner_launches_child(edge: &Arc<impl run_ports::Edge>, project: &Path, 
     ))
     .await
     .expect("the owner is minted");
-    edge.record(
-        sessions::agent_launch_book(
-            CHILD,
-            sessions::AgentLaunch {
-                owner: Some(sessions::SessionRef {
-                    project_id: PROJECT.to_string(),
-                    session: OWNER.to_string(),
-                }),
-                harp: "kid".to_string(),
-                engine: ENGINE.to_string(),
-                env: vec![sessions::ChildEnvEntry {
-                    name: "PATH".to_string(),
-                    sealed: Vec::new(),
-                    plain: path.to_string(),
-                }],
-                runtime: "container-rootless".to_string(),
-                workspace: "none".to_string(),
-                grant: Some(sessions::owned_child_grant()),
-                ..sessions::AgentLaunch::default()
-            },
-        )
-        .unwrap(),
-    )
-    .await
-    .expect("the child's launch is recorded");
     edge.handle(handle_book(
         OWNER,
         sessions::LaunchChild {
@@ -444,6 +419,23 @@ async fn owner_launches_child(edge: &Arc<impl run_ports::Edge>, project: &Path, 
             workspace: "none".to_string(),
             harp: String::new(),
             output_dir: "/work/out/kid".to_string(),
+            launch: Some(sessions::AgentLaunch {
+                owner: Some(sessions::SessionRef {
+                    project_id: PROJECT.to_string(),
+                    session: OWNER.to_string(),
+                }),
+                harp: "kid".to_string(),
+                engine: ENGINE.to_string(),
+                env: vec![sessions::ChildEnvEntry {
+                    name: "PATH".to_string(),
+                    sealed: Vec::new(),
+                    plain: path.to_string(),
+                }],
+                runtime: "container-rootless".to_string(),
+                workspace: "none".to_string(),
+                grant: Some(sessions::owned_child_grant()),
+                ..sessions::AgentLaunch::default()
+            }),
         },
     ))
     .await

@@ -449,8 +449,9 @@ impl Inputs {
         }
     }
 
-    /// The owner's `LaunchChild` admitting the child.
-    fn command(&self, child: &str) -> sessions::LaunchChild {
+    /// The owner's `LaunchChild` admitting the child named `harp`, carrying
+    /// its sealed launch.
+    fn command(&self, child: &str, harp: &str) -> sessions::LaunchChild {
         sessions::LaunchChild {
             child_project_id: "calm-otter".to_string(),
             child_session: child.to_string(),
@@ -463,8 +464,9 @@ impl Inputs {
             requester: None,
             runtime: self.axis_runtime(),
             workspace: self.axis_workspace(),
-            harp: String::new(),
+            harp: harp.to_string(),
             output_dir: "/work/the-outputs/kid".to_string(),
+            launch: Some(self.launch(child, harp)),
         }
     }
 }
@@ -772,49 +774,38 @@ impl World {
         self.edge.handle(book).await.unwrap();
     }
 
-    /// The daemon's hand-off: `child`'s own launch recorded on its own
-    /// stream, before its owner admits it.
-    async fn record_launch(&self, child: &str, launch: sessions::AgentLaunch) {
-        let book = sessions::agent_launch_book(child, launch).unwrap();
-        self.edge.record(book).await.unwrap();
-    }
-
-    /// What the daemon's launch does: the hand-off records the child's
-    /// launch, then `owner` admits the child, and the child is minted.
+    /// What the daemon's launch does: `owner` admits the child with its
+    /// sealed launch, and the child is minted from the admission.
     async fn launch(&self, owner: &str, child: &str, harp: &str) {
         let launched = self.inputs.launch(child, harp);
-        self.record_launch(child, launched.clone()).await;
-        self.handle(owner, self.inputs.command(child)).await;
+        self.handle(owner, self.inputs.command(child, harp)).await;
         self.mint_launched(owner, child, &launched).await;
     }
 
-    /// The child `launched` describes, minted as the child-mint policies
-    /// would: they claim only a harp that is a name (these tests' `kid` is
-    /// not one), so the owner's admission is held as the policies leave it.
+    /// The child `launched` describes, minted as the child-mint policy would
+    /// mint it, from the admission's evidence and its sealed launch.
     async fn mint_launched(&self, owner: &str, child: &str, launched: &sessions::AgentLaunch) {
         self.handle(
             child,
-            sessions::MintSession {
+            sessions::MintChild {
                 harp: launched.harp.clone(),
                 project_id: "calm-otter".to_string(),
                 project_dir: "/work".to_string(),
                 output_dir: "/work/out".to_string(),
-                engine: engine().to_string(),
-                origin: sessions::Origin::Agent,
-                started_at: None,
                 depth: 1,
                 owner: Some(here(owner)),
-                workspace: launched.workspace.clone(),
-                title: launched.title.clone(),
                 runtime: launched.runtime.clone(),
+                workspace: launched.workspace.clone(),
+                session: child.to_string(),
+                launch: Some(launched.clone()),
             },
         )
         .await;
     }
 
     /// `session` named `harp`: a child of `owner` is LAUNCHED by it, as the
-    /// daemon's launch makes it (its inputs on its own `AgentLaunched`, its
-    /// owner's admission, its mint); one with no owner is minted.
+    /// daemon's launch makes it (its owner's admission carrying the sealed
+    /// launch, its mint recording it); one with no owner is minted.
     async fn mint(&mut self, session: &str, harp: &str, owner: Option<&str>) {
         if let Some(owner) = owner {
             self.launch(owner, session, harp).await;
@@ -1682,14 +1673,6 @@ pub(crate) fn message_to_child(id: &str, delivery: Delivery) -> sessions::SendMe
 
 fn ids(of: &[&str]) -> Vec<String> {
     of.iter().map(|id| id.to_string()).collect()
-}
-
-async fn start_up(world: &mut World) {
-    world
-        .daemon
-        .start_up(&world.edge.store, world.edge.catalog())
-        .await
-        .unwrap();
 }
 
 /// One session-setup path (owner, 2026-11-12): a hosted child's home is set
@@ -4666,13 +4649,8 @@ async fn two_concurrent_launches_at_the_limit_admit_exactly_one() {
     let world = World::new(Box::new(Plans));
     let mut world = world;
     world.mint(OWNER, "boss", None).await;
-    // Each child's launch is recorded before its owner admits it, so the
-    // mint the admission sets off succeeds and releases no slot: the owner's
-    // own stream alone is the arbiter.
-    for (child, harp) in [(CHILD, "kid"), (CHILD_TWO, "kid-two")] {
-        let launched = world.inputs.launch(child, harp);
-        world.record_launch(child, launched).await;
-    }
+    // Each admission carries its sealed launch, so the owner's own stream
+    // alone is the arbiter.
     let launch = |child: &str, harp: &str| {
         let book = CommandBook::command_of(
             session_cover(OWNER),
@@ -4690,6 +4668,7 @@ async fn two_concurrent_launches_at_the_limit_admit_exactly_one() {
                 workspace: "none".to_string(),
                 harp: harp.to_string(),
                 output_dir: "/work/out/kid".to_string(),
+                launch: Some(world.inputs.launch(child, harp)),
             }),
         );
         world.edge.handle(book)
@@ -4743,8 +4722,15 @@ async fn a_hosted_child_whose_launch_names_no_grant_is_denied_as_an_owned_child_
     let mut launch = world.inputs.launch(CHILD, "kid");
     launch.grant = None;
     launch.owner = Some(here(OWNER));
-    world.record_launch(CHILD, launch.clone()).await;
-    world.handle(OWNER, world.inputs.command(CHILD)).await;
+    world
+        .handle(
+            OWNER,
+            sessions::LaunchChild {
+                launch: Some(launch.clone()),
+                ..world.inputs.command(CHILD, "kid")
+            },
+        )
+        .await;
     world.mint_launched(OWNER, CHILD, &launch).await;
     world.tick().await;
     world.tick().await;
@@ -4754,42 +4740,6 @@ async fn a_hosted_child_whose_launch_names_no_grant_is_denied_as_an_owned_child_
             .text("calm-otter", "kid", "home/permissions.json"),
         Some(child_document(Some(DOCUMENT)))
     );
-}
-
-/// R9: a child not yet minted has its environment opened with the key of the
-/// project ITS admission names, never another child's of the same owner.
-#[tokio::test]
-async fn an_unminted_childs_inputs_are_opened_for_the_project_its_own_admission_names() {
-    let mut world = World::new(Box::new(Plans));
-    world.mint(OWNER, "boss", None).await;
-    for (child, harp, project) in [
-        (CHILD, "kid", "far-heron"),
-        (CHILD_TWO, "kid-two", "near-owl"),
-    ] {
-        world
-            .record_launch(child, world.inputs.launch(child, harp))
-            .await;
-        world
-            .handle(
-                OWNER,
-                sessions::LaunchChild {
-                    child_project_id: project.to_string(),
-                    trust: sessions::TargetTrust {
-                        same_project: false,
-                        trusted: true,
-                    },
-                    ..world.inputs.command(child)
-                },
-            )
-            .await;
-    }
-    start_up(&mut world).await;
-    for (child, project) in [(CHILD, "far-heron"), (CHILD_TWO, "near-owl")] {
-        let read = world.daemon.child_inputs(child, Some(OWNER)).unwrap();
-        assert_eq!(read.project, project, "{child}");
-    }
-    let none = world.daemon.child_inputs(CHILD_TWO, None).unwrap();
-    assert_eq!(none.project, "", "no owner named, none minted: no project");
 }
 
 #[path = "hosted_stack.test.rs"]

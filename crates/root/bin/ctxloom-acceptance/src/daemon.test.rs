@@ -641,11 +641,13 @@ fn the_owners_close_ends_the_child_and_the_daemon_stops(world: &World) {
 }
 
 /// Rulings 53, 69, 88; S10: a child is judged on the credential its
-/// launcher sent, as its enqueue will judge it, when its hand-off is made:
-/// with none, the launch is refused (`runs-no-credential`, exit 48) before
-/// anything is written: no hand-off, no child, nothing started.
+/// launcher sent, as its enqueue will judge it, when the daemon starts it: a
+/// launch is ONE call the daemon seals, so with no credential the launch is
+/// ACCEPTED and the start refuses it (`runs-no-credential`), ending the
+/// incarnation `launch-failed` and releasing the child from its owner; no
+/// engine is ever started, and no hand-off file is kept.
 #[test]
-fn a_child_launched_with_no_credential_is_refused_and_leaves_nothing() {
+fn a_child_launched_with_no_credential_is_accepted_and_refused_at_its_start() {
     if !files::runs_scripts() {
         return;
     }
@@ -653,7 +655,7 @@ fn a_child_launched_with_no_credential_is_refused_and_leaves_nothing() {
     let seeded = world.run(&["test", "seed-session", OWNER]);
     assert_eq!(seeded.code, 0, "{}", seeded.said());
     crate::tests::await_known_by(|a| world.run(a), OWNER);
-    let refused = world.run(&[
+    let launched = world.run(&[
         "session",
         "launch",
         OWNER,
@@ -667,13 +669,15 @@ fn a_child_launched_with_no_credential_is_refused_and_leaves_nothing() {
         "--format",
         "json",
     ]);
-    assert_eq!(refused.code, 48, "{}\n{}", refused.said(), world.log());
-    assert!(
-        refused.output().contains("runs-no-credential"),
-        "{}",
-        refused.said()
-    );
-    assert!(world.show(OWNER).get("children").is_none(), "no child");
+    assert_eq!(launched.code, 0, "{}\n{}", launched.said(), world.log());
+    world.until("the start refused it", |w| {
+        w.log()
+            .contains(&format!("{CHILD}: refused: runs-no-credential"))
+            .then_some(())
+    });
+    world.until("the owner holds it no more", |w| {
+        w.show(OWNER).get("children").is_none().then_some(())
+    });
     let handed = world.project.home().join(".ctxloom/daemon/launch");
     assert!(files::children(&handed).is_empty(), "no hand-off");
     assert!(world.of("env", CHILD).is_none(), "nothing was started");

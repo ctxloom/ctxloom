@@ -595,7 +595,7 @@ impl<E: Edge + 'static> Daemon<E> {
         // What the titled session's own launch recorded; a session no launch
         // recorded hands it nothing, and the daemon's environment is never
         // its own.
-        let host = match self.child_inputs(&owed.session, None) {
+        let host = match self.child_inputs(&owed.session) {
             Ok(handed) => titling.host_request(owed, &handed),
             Err(_) => crate::TitleHost::Declined(session_policies::TitleFailure {
                 reason: HAND_OFF_UNREADABLE.to_string(),
@@ -1720,7 +1720,7 @@ impl<E: Edge + 'static> Daemon<E> {
                 .await;
             return Taken::Done;
         };
-        let handed = match self.child_inputs(&at.session, None) {
+        let handed = match self.child_inputs(&at.session) {
             Ok(handed) => handed,
             Err(error) => {
                 let code = coded_diagnostic::Diagnostic::code(&error).to_string();
@@ -2126,39 +2126,29 @@ impl<E: Edge + 'static> Daemon<E> {
     }
 
     /// What the child `session` was launched with, as its own
-    /// `AgentLaunched` recorded it (T6: it lives as long as the stream, so a
-    /// start after a daemon restart, a re-host included, reads it too), its
-    /// sealed environment opened here; none at all for a child no launch
-    /// recorded one for (judged with no credential).
+    /// `AgentLaunched` recorded it (the mint records it from the sealed launch
+    /// the admission carried; it lives as long as the stream, so a start after
+    /// a daemon restart, a re-host included, reads it too), its sealed
+    /// environment opened here; none at all for a session no launch recorded
+    /// one for (judged with no credential).
     pub(crate) fn child_inputs(
         &self,
         session: &str,
-        owner: Option<&str>,
     ) -> Result<ChildInputs, run_ports::SealingError> {
-        // A child not minted yet is known by the owner its mint names. What
-        // the board says is copied out and its lock let go BEFORE the seals
-        // are opened: opening one reads the session index, and a read of the
-        // index holds that lock while it reads the board, so holding the
-        // board's across it is a lock-order inversion between this loop and
-        // any call (no read waits for a round to keep them apart).
+        // What the board says is copied out and its lock let go BEFORE the
+        // seals are opened: opening one reads the session index, and a read
+        // of the index holds that lock while it reads the board, so holding
+        // the board's across it is a lock-order inversion between this loop
+        // and any call (no read waits for a round to keep them apart).
         let (launched, project) = {
             let board = self.board.projector().board();
-            let launched = board.launch_of(session);
             // Whose seal key opened the environment: the project the child
-            // is minted in, or, before its mint, the one its owner admitted
-            // it into.
+            // is minted in.
             let project = board
                 .session(session)
                 .map(|state| state.project_id.clone())
-                .or_else(|| {
-                    board
-                        .admitted(owner?)
-                        .iter()
-                        .find(|admission| admission.child.session == session)
-                        .map(|admission| admission.child.project_id.clone())
-                })
                 .unwrap_or_default();
-            (launched, project)
+            (board.launch_of(session), project)
         };
         match launched {
             Some(launched) => ChildInputs::of_launched(&launched, &project, self.sealing.as_ref()),

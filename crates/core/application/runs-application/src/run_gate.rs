@@ -15,9 +15,9 @@
 //! overwrites the requester of every guarded command with the run's own
 //! session, addresses a delivery at the run's own session, and, on a
 //! `LaunchChild`, replaces everything evidential: the child's project, root
-//! and session, its trust and the delegation limit. What the launch IS
-//! (harp, engine, agent, environment, program) rides the child's own
-//! `AgentLaunched`, which the daemon recorded at the hand-off. A launch the daemon can
+//! and session, its trust and the delegation limit, and seals the launch (the
+//! environment sent in the clear, the engine, the grant) with the project's
+//! key. A launch the daemon can
 //! derive nothing for carries the EMPTY target and is refused by the
 //! aggregate (`sessions-child-target-missing`).
 
@@ -386,7 +386,7 @@ impl RunGate {
             crate::OutputSource::Owner(_) => String::new(),
             crate::OutputSource::TargetConfig => output_dir,
         };
-        LaunchChild {
+        let evidenced = LaunchChild {
             child_project_id: project_id,
             child_root: root,
             child_session: session,
@@ -394,7 +394,11 @@ impl RunGate {
             delegation_limit: runner.delegation_limit,
             output_dir,
             ..asked
-        }
+        };
+        // The daemon seals the one call; a runner's own launches seal nothing
+        // (it sends none yet), so a value it sent in the clear is dropped,
+        // never recorded.
+        crate::launch_sealing::sealed_by(None, evidenced)
     }
 }
 

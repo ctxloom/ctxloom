@@ -1334,6 +1334,23 @@ pub fn user_caller<'a>(wiring: &'a Wiring, stamp: &str) -> daemon_api_client::Ca
     )
 }
 
+/// Whether a child's name is free: its session directory is not there. The
+/// FILESYSTEM decides, never the daemon's records.
+pub struct SessionDirsFree {
+    /// The file system the session directories are looked for in.
+    pub fs: Arc<dyn file_system::Fs>,
+    /// ctxloom's home, which holds the projects' session directories.
+    pub home: std::path::PathBuf,
+}
+
+impl daemon_api_client::NameFree for SessionDirsFree {
+    fn taken(&self, project_id: &str, harp: &str) -> bool {
+        use run_ports::SessionRecords as _;
+        session_files::SessionDirs::new(Arc::clone(&self.fs), self.home.clone(), project_id)
+            .exists(harp)
+    }
+}
+
 fn caller_in_project<'a>(
     wiring: &'a Wiring,
     stamp: &str,
@@ -1366,6 +1383,10 @@ fn caller_in_project<'a>(
         let base = wiring.env().cwd().unwrap_or_default();
         caller
             .naming(Box::new(crate::session_harp))
+            .placing(Arc::new(SessionDirsFree {
+                fs: wiring.fs(),
+                home: wiring.home().to_path_buf(),
+            }))
             .resolving(project_resolver(wiring, base))
     })
     .map_err(|e| {

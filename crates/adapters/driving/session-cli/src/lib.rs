@@ -27,8 +27,9 @@
 //!
 //! The child verbs (slice 4 U3, S2, S19) are the user's: each is the session
 //! domain's command sent through the daemon's coordinator under an id the
-//! command chose ([`daemon_api_client::ChildWrites`]); a launch hands the daemon
-//! its environment first (`CreateHandOff`, T6, S10). Each is parsed here
+//! command chose ([`daemon_api_client::ChildWrites`]); a launch is one
+//! `LaunchChild`, its environment sent in the clear for the daemon to seal (T6,
+//! S10). Each is parsed here
 //! before any daemon is reached (S14), so a usage error starts none; their
 //! `--format json` is the target's `Session` as the daemon projected it, in
 //! a `ctxloom.v2` `GetSessionResponse`.

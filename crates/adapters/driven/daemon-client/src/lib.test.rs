@@ -205,19 +205,6 @@ impl Ctxloom for Fake {
         }))
     }
 
-    async fn create_hand_off(
-        &self,
-        request: Request<v1::CreateHandOffRequest>,
-    ) -> Result<Response<v1::HandOff>, Status> {
-        self.admit(&request)?;
-        let asked = request.into_inner();
-        Ok(Response::new(v1::HandOff {
-            name: asked.hand_off_id,
-            engine: asked.owner,
-            ..v1::HandOff::default()
-        }))
-    }
-
     async fn list_trusts(
         &self,
         request: Request<v1::ListTrustsRequest>,
@@ -1622,18 +1609,6 @@ async fn trusts_approvals_hooks_and_hand_offs_are_answered_as_the_daemon_answers
         .await
         .unwrap();
     assert_eq!(hooked.context, "hook-2");
-    let handed = client
-        .create_hand_off(v1::CreateHandOffRequest {
-            hand_off_id: "h-1".to_string(),
-            owner: "amber-quiet-heron".to_string(),
-            ..v1::CreateHandOffRequest::default()
-        })
-        .await
-        .unwrap();
-    assert_eq!(
-        (handed.name.as_str(), handed.engine.as_str()),
-        ("h-1", "amber-quiet-heron")
-    );
 }
 
 // ------------------------------------------------- held commands, delivered

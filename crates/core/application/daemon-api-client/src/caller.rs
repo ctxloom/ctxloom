@@ -19,10 +19,12 @@
 //! session index projected it after the write, or, where the projection did
 //! not come back (a duplicate), as `GetSession` reads it.
 //!
-//! A launch (T6, S10) is `CreateHandOff` first, which the daemon refuses
-//! before it writes anything (an owner nobody recorded, a child with no
-//! credential), then the owner's `LaunchChild`; a refused `LaunchChild` is
-//! which keeps nothing, so a refused launch leaves nothing.
+//! A launch (T6, S10) is ONE call: the caller builds the owner's `LaunchChild`
+//! whole (the child's name, its id, the free check on the filesystem, its
+//! engine, its task, its environment in the clear) and sends it once; the
+//! daemon's handler seals the environment and stamps its evidence before the
+//! command reaches the owner. Nothing is written on the child's stream
+//! before its mint, so a refused launch leaves nothing.
 
 use std::sync::Arc;
 
@@ -88,6 +90,9 @@ pub struct Caller<D> {
     pub(crate) ids: RequestIds,
     /// Mints a child's harp where a launch names none.
     names: Option<RequestIds>,
+    /// Whether a name is free on the filesystem: the session directory is not
+    /// there. None: no check (a caller with no filesystem to look at).
+    free: Option<Arc<dyn NameFree>>,
     /// What a launch into another project (`--project <dir>`, the tool's
     /// `project`, step 8 Q1) registers that project with: the directory as
     /// given, resolved where the caller resolves it (the CLI's working
@@ -102,6 +107,18 @@ pub struct Caller<D> {
     /// while no daemon serves).
     parent: std::sync::Mutex<Option<String>>,
 }
+
+/// Where a session's name is looked for on the filesystem: the FILESYSTEM
+/// decides a name is free (its session directory is not there), never the
+/// daemon's records.
+pub trait NameFree: Send + Sync {
+    /// Whether `harp`'s session directory in the project `project_id` is
+    /// there (or cannot be looked at: that counts as there).
+    fn taken(&self, project_id: &str, harp: &str) -> bool;
+}
+
+/// How many names a launch that names none tries before it gives up.
+const NAME_TRIES: usize = 8;
 
 /// A directory's project as `ResolveProject` registers it: refused
 /// `daemon-api-contract-project-unknown` for a directory in no ctxloom project.
@@ -288,6 +305,7 @@ impl<D: Daemons> Caller<D> {
             context,
             ids,
             names: None,
+            free: None,
             projects: None,
             outbox: None,
             parent: std::sync::Mutex::default(),
@@ -311,6 +329,7 @@ impl<D: Daemons> Caller<D> {
             context,
             ids,
             names: None,
+            free: None,
             projects: None,
             outbox: None,
             parent: std::sync::Mutex::default(),
@@ -329,6 +348,7 @@ impl<D: Daemons> Caller<D> {
             context,
             ids,
             names: None,
+            free: None,
             projects: None,
             outbox: None,
             parent: std::sync::Mutex::default(),
@@ -366,6 +386,16 @@ impl<D: Daemons> Caller<D> {
     pub fn naming(self, names: RequestIds) -> Caller<D> {
         Caller {
             names: Some(names),
+            ..self
+        }
+    }
+
+    /// This caller, a launch's child name checked free on the filesystem
+    /// with `free` before anything is sent.
+    #[must_use]
+    pub fn placing(self, free: Arc<dyn NameFree>) -> Caller<D> {
+        Caller {
+            free: Some(free),
             ..self
         }
     }
@@ -1145,30 +1175,19 @@ impl<D: Daemons> Caller<D> {
     }
 
     /// `child_launch`, `session launch` (T6, S10): a child of `launch`'s
-    /// owner (none: this caller), its environment handed to the daemon first
-    /// (`CreateHandOff`, refused before anything is made), which answers
-    /// the launch's inputs, its secrets sealed; then the owner's
-    /// `LaunchChild` on the engine the daemon planned it on, recording them,
-    /// keyed by the owner and the child, so its retry on a new daemon, and a
-    /// second launch of the same child made meanwhile, is one launch (the
-    /// later write is a DUPLICATE, `applied: false`). Answered with the child as the
-    /// daemon has it (as launched, until its daemon has minted it).
+    /// owner (none: this caller), built whole here and sent as the owner's
+    /// `LaunchChild`, ONE call: the daemon seals its environment and stamps
+    /// its evidence before it reaches the owner. Its name is the one asked
+    /// or one minted, and must be free on the filesystem; keyed by the owner
+    /// and the child, so its retry on a new daemon, and a second launch of
+    /// the same child made meanwhile, is one launch (the later write is a
+    /// DUPLICATE, `applied: false`). Answered with the child as the daemon
+    /// has it (as launched, until its daemon has minted it).
     pub async fn launch(&self, launch: &Launch) -> Result<Written, CallError> {
         let owner = match (&launch.owner, &self.me) {
             (Some(owner), _) => self.target(owner)?,
             (None, Some(me)) => me.clone(),
             (None, None) => return Err(not_a_name("", "shape")),
-        };
-        let harp = match (&launch.harp, &self.names) {
-            // A name chosen may not take an ask's form (step 8, Q7), refused
-            // before anything is written.
-            (Some(harp), _) => {
-                sessions::validate_session_name(harp)
-                    .map_err(|rejection| CallError::Refused(Rejection::Sessions(rejection)))?;
-                harp.clone()
-            }
-            (None, Some(names)) => names(),
-            (None, None) => String::new(),
         };
         // The project the child works in: the one the launch names, as the
         // daemon registers it (step 8 Q1), else its owner's.
@@ -1181,10 +1200,10 @@ impl<D: Daemons> Caller<D> {
                 .map_err(|rejection| not_a_name(&target.name, &reason_of(&rejection)))?,
             None => owner.project(),
         };
+        let harp = self.chosen(launch, &project, target.as_ref()).await?;
         let child = project
             .session(&harp)
             .map_err(|rejection| not_a_name(&harp, &reason_of(&rejection)))?;
-        let request_id = (self.ids)();
         let into = LaunchInto {
             owner: &owner,
             child: &child,
@@ -1194,7 +1213,7 @@ impl<D: Daemons> Caller<D> {
             workspace: &launch.workspace,
         };
         let (session, applied) = on_daemon!(self, |api| self
-            .launched(api, &into, &launch.engine, launch, &request_id)
+            .launched(api, &into, &launch.engine, launch)
             .await)?;
         Ok(Written {
             session,
@@ -1203,6 +1222,66 @@ impl<D: Daemons> Caller<D> {
             delivered: None,
             queued: None,
         })
+    }
+
+    /// The harp the child is launched under: the one asked (a name that may
+    /// not take an ask's form is refused, step 8 Q7), else one minted, and in
+    /// either case free on the filesystem when a check is configured: a name
+    /// asked that is taken is refused `SessionExists`; a minted one is tried
+    /// again, up to [`NAME_TRIES`], then refused likewise. Nothing is written.
+    async fn chosen(
+        &self,
+        launch: &Launch,
+        project: &ProjectName,
+        target: Option<&v1::Project>,
+    ) -> Result<String, CallError> {
+        let taken = |harp: &str, project_id: &str| {
+            self.free
+                .as_ref()
+                .is_some_and(|free| free.taken(project_id, harp))
+        };
+        // The id of the project the child is placed in, which keys its
+        // session directory; only read when there is a check to make.
+        let project_id = match (&self.free, target) {
+            (None, _) => String::new(),
+            (Some(_), Some(target)) => target.uid.clone(),
+            (Some(_), None) => {
+                on_daemon!(self, |api| api
+                    .get_project(v1::GetProjectRequest {
+                        name: project.to_string()
+                    })
+                    .await)?
+                .uid
+            }
+        };
+        let exists = |harp: &str| {
+            CallError::Refused(Rejection::Sessions(
+                sessions::SessionRejection::SessionExists {
+                    harp: harp.to_string(),
+                },
+            ))
+        };
+        match (&launch.harp, &self.names) {
+            (Some(harp), _) => {
+                sessions::validate_session_name(harp)
+                    .map_err(|rejection| CallError::Refused(Rejection::Sessions(rejection)))?;
+                match taken(harp, &project_id) {
+                    true => Err(exists(harp)),
+                    false => Ok(harp.clone()),
+                }
+            }
+            (None, Some(names)) => {
+                let mut last = String::new();
+                for _ in 0..NAME_TRIES {
+                    last = names();
+                    if !taken(&last, &project_id) {
+                        return Ok(last);
+                    }
+                }
+                Err(exists(&last))
+            }
+            (None, None) => Ok(String::new()),
+        }
     }
 
     /// The project at the directory `dir` (a launch's `--project`), as the
@@ -1217,52 +1296,29 @@ impl<D: Daemons> Caller<D> {
         on_daemon!(self, |api| api.resolve_project(request.clone()).await)
     }
 
-    /// One launch of `into`'s child for its owner on `api`.
+    /// One launch of `into`'s child for its owner on `api`: the one write,
+    /// then the child as the daemon has it.
     async fn launched(
         &self,
         api: &D::Api,
         into: &LaunchInto<'_>,
         engine: &str,
         launch: &Launch,
-        request_id: &str,
     ) -> Result<(v1::Session, bool), Called> {
         let (owner, child) = (into.owner, into.child);
-        let parent = owner.project().to_string();
-        let hand_off = api
-            .create_hand_off(v1::CreateHandOffRequest {
-                parent: parent.clone(),
-                hand_off_id: child.uid(),
-                owner: owner.harp().to_string(),
-                engine: engine.to_string(),
-                agent: launch.agent.clone(),
-                project: into
-                    .target
-                    .map(|target| target.name.clone())
-                    .unwrap_or_default(),
-                harp: child.harp().to_string(),
-                prompt: launch.task.clone(),
-                title: into.title.map(str::to_string),
-                runtime: into.runtime.to_string(),
-                workspace: into.workspace.to_string(),
-                request_id: request_id.to_string(),
-                caller: Some(self.context.clone()),
-            })
-            .await?;
-        // The engine it is planned on: asked, else its agent's (the
-        // daemon's answer names it).
-        let engine = match (hand_off.engine.is_empty(), engine.is_empty()) {
-            (false, _) => hand_off.engine.clone(),
-            (true, false) => engine.to_string(),
-            (true, true) => session_policies::CHILD_ENGINE.to_string(),
-        };
-        let applied = self.launch_child(api, into).await?;
+        let applied = self.launch_child(api, into, launch).await?;
         let session = match self.read(api, child).await {
             Ok(session) => session,
-            // Not minted yet: the child as launched.
+            // Not minted yet: the child as launched. The engine is the one
+            // asked, else the one a child is hosted on; the daemon resolves
+            // the agent's own when it seals the launch.
             Err(Called::Refused { .. }) => v1::Session {
                 name: child.to_string(),
                 uid: child.uid(),
-                engine,
+                engine: match engine.is_empty() {
+                    true => session_policies::CHILD_ENGINE.to_string(),
+                    false => engine.to_string(),
+                },
                 owner: owner.to_string(),
                 ..v1::Session::default()
             },
@@ -1271,11 +1327,18 @@ impl<D: Daemons> Caller<D> {
         Ok((session, applied))
     }
 
-    /// The owner's `LaunchChild` of `into`'s child: whether it was applied
-    /// now. The child's project, its root and the target's trust are the
-    /// daemon's answers (D8): its owner's project and root, or the project
-    /// the launch named, registered, and whether the user trusts it.
-    async fn launch_child(&self, api: &D::Api, into: &LaunchInto<'_>) -> Result<bool, Called> {
+    /// The owner's `LaunchChild` of `into`'s child, whole: whether it was
+    /// applied now. The child's project, its root and the target's trust are
+    /// the daemon's answers (D8): its owner's project and root, or the project
+    /// the launch named, registered, and whether the user trusts it. What the
+    /// launch IS rides it (`AgentLaunch`), its environment in the clear: the
+    /// daemon seals it before the owner sees the command.
+    async fn launch_child(
+        &self,
+        api: &D::Api,
+        into: &LaunchInto<'_>,
+        launch: &Launch,
+    ) -> Result<bool, Called> {
         let (owner, child) = (into.owner, into.child);
         let own = api
             .get_project(v1::GetProjectRequest {
@@ -1302,7 +1365,7 @@ impl<D: Daemons> Caller<D> {
             }
             // Its owner's project: its trust is unread.
             _ => (
-                own.uid,
+                own.uid.clone(),
                 held.project_root,
                 TargetTrust {
                     same_project: true,
@@ -1322,11 +1385,61 @@ impl<D: Daemons> Caller<D> {
             workspace: into.workspace.to_string(),
             harp: child.harp().to_string(),
             // The project's outputs folder is its config's, which this client
-            // does not read.
+            // does not read: the daemon's gate stamps it.
             output_dir: String::new(),
+            launch: Some(self.agent_launch(owner, &own.uid, into, launch)),
         };
         let key = format!("launch:{}:{}", owner.uid(), child.uid());
         Ok(self.write(api, owner, &command, &key).await?.1)
+    }
+
+    /// What the launch IS, as the client asks it: its owner, name, engine
+    /// (empty: the daemon resolves its agent's), agent, task, title, axes and
+    /// the caller's whole environment in the clear (the daemon's handler
+    /// filters it to what the child may be given and seals it, and stamps
+    /// the grant) and the program the client runs.
+    fn agent_launch(
+        &self,
+        owner: &SessionName,
+        owner_project_id: &str,
+        into: &LaunchInto<'_>,
+        launch: &Launch,
+    ) -> sessions::AgentLaunch {
+        sessions::AgentLaunch {
+            owner: Some(SessionRef {
+                project_id: owner_project_id.to_string(),
+                session: owner.uid(),
+            }),
+            harp: into.child.harp().to_string(),
+            engine: launch.engine.clone(),
+            agent: launch.agent.clone(),
+            prompt: launch.task.clone(),
+            env: self
+                .context
+                .env
+                .iter()
+                .flat_map(|env| env.vars.iter())
+                .map(|var| sessions::ChildEnvEntry {
+                    name: var.name.clone(),
+                    sealed: Vec::new(),
+                    plain: var.value.clone(),
+                })
+                .collect(),
+            settings_places: Vec::new(),
+            client_program: self
+                .context
+                .client
+                .as_ref()
+                .filter(|client| !client.program.is_empty())
+                .map(|client| sessions::ChildProgram {
+                    name: client.program.clone(),
+                    directory: client.program_dir.clone(),
+                }),
+            title: into.title.map(str::to_string),
+            runtime: into.runtime.to_string(),
+            workspace: into.workspace.to_string(),
+            grant: None,
+        }
     }
 }
 

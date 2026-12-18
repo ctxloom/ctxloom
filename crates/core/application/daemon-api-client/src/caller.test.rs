@@ -60,13 +60,11 @@ struct Seen {
     dedupe_by_key: bool,
     /// The command ids recorded so far, for `dedupe_by_key`.
     recorded: std::collections::BTreeSet<Vec<u8>>,
-    /// While set, the first `CreateHandOff` waits on it: an interleaving
-    /// the test forces, never a race it waits for.
-    park_first_hand_off: Option<Arc<tokio::sync::Notify>>,
-    /// The `CreateHandOff`s answered or parked so far.
-    hand_offs: usize,
-    /// Each `CreateHandOff` request, as sent.
-    hand_off_requests: Vec<v1::CreateHandOffRequest>,
+    /// While set, the first write waits on it before it is applied: an
+    /// interleaving the test forces, never a race it waits for.
+    park_first_write: Option<Arc<tokio::sync::Notify>>,
+    /// The writes answered or parked so far.
+    writes: usize,
 }
 
 /// A daemon numbered `n`; `dying` ones cannot be reached for a write, after
@@ -288,57 +286,6 @@ impl DaemonApi for Fake {
         })
     }
 
-    async fn create_hand_off(&self, r: v1::CreateHandOffRequest) -> Result<v1::HandOff, Called> {
-        let parked = {
-            let mut seen = self.seen.lock().unwrap();
-            seen.hand_offs += 1;
-            seen.hand_off_requests.push(r.clone());
-            seen.park_first_hand_off
-                .clone()
-                .filter(|_| seen.hand_offs == 1)
-        };
-        if let Some(gate) = parked {
-            gate.notified().await;
-        }
-        self.ask(&format!(
-            "hand-off {} {} {} {} {}{}",
-            r.parent,
-            r.hand_off_id,
-            r.owner,
-            r.engine,
-            r.agent,
-            match r.project.is_empty() {
-                true => String::new(),
-                false => format!(" into {}", r.project),
-            }
-        ));
-        assert_eq!(
-            r.caller_client(),
-            context().client.as_ref(),
-            "the caller's working context is sent"
-        );
-        // The engine asked, else the agent's: here, opencode.
-        let engine = match r.engine.is_empty() {
-            true => "opencode".to_string(),
-            false => r.engine.clone(),
-        };
-        Ok(v1::HandOff {
-            name: format!("{}/handOffs/{}", r.parent, r.hand_off_id),
-            engine,
-            project: r.project,
-            env: vec![v1::HandOffValue {
-                name: "TOKEN".to_string(),
-                sealed: b"sealed-by-the-daemon".to_vec(),
-                plain: String::new(),
-            }],
-            launcher: vec![v1::HandOffValue {
-                name: "CLAUDE_CONFIG_DIR".to_string(),
-                sealed: Vec::new(),
-                plain: "/home/a/.claude".to_string(),
-            }],
-        })
-    }
-
     async fn wait_approval(
         &self,
         r: v1::WaitApprovalRequest,
@@ -552,6 +499,14 @@ impl DaemonApi for Fake {
         book: CommandBook,
         projectors: Vec<String>,
     ) -> Result<Synced, Called> {
+        let parked = {
+            let mut seen = self.seen.lock().unwrap();
+            seen.writes += 1;
+            seen.park_first_write.clone().filter(|_| seen.writes == 1)
+        };
+        if let Some(gate) = parked {
+            gate.notified().await;
+        }
         self.ask("write");
         if *self.refusing.lock().unwrap() {
             return Err(Called::Refused {
@@ -1271,11 +1226,12 @@ async fn the_users_writes_name_no_requester_and_keep_the_id_she_gave() {
     );
 }
 
-/// Slice 4 U3 (T6, S10): a launch hands the daemon its environment first,
-/// then sends the owner's LaunchChild, keyed by the owner and the child; the
-/// answer is the child as the daemon has it.
+/// A launch is ONE call (T6, S10): the caller builds the owner's `LaunchChild`
+/// whole, with what the launch IS and its environment in the clear, keyed by
+/// the owner and the child; no hand-off is asked first. The answer is the
+/// child as the daemon has it.
 #[tokio::test]
-async fn a_launch_is_the_hand_off_then_the_owners_launch_child() {
+async fn a_launch_is_the_one_launch_child_carrying_the_whole_launch() {
     let world = World::new();
     let caller = world.user(false);
     let written = caller
@@ -1292,12 +1248,9 @@ async fn a_launch_is_the_hand_off_then_the_owners_launch_child() {
     assert_eq!(written.id, child.uid());
     assert_eq!(written.session.name, CHILD);
     let asked = world.asked();
-    assert_eq!(
-        asked[0],
-        format!(
-            "1:hand-off projects/calm-quiet-heron {} amber-quiet-heron  dev",
-            child.uid()
-        )
+    assert!(
+        !asked.iter().any(|asked| asked.contains("hand-off")),
+        "no hand-off: {asked:?}"
     );
     assert!(asked.contains(&"1:write".to_string()), "{asked:?}");
     let commands = world.commands();
@@ -1318,18 +1271,27 @@ async fn a_launch_is_the_hand_off_then_the_owners_launch_child() {
     assert!(trust.same_project);
     assert!(!trust.trusted);
     assert_eq!(launched.child_project_id, "calm-otter");
-    // What the launch IS rides the hand-off the daemon records as the
-    // child's own `AgentLaunched` (owner answer D15), not this command.
-    let requests = world.seen.lock().unwrap().hand_off_requests.clone();
-    let [handed] = requests.as_slice() else {
-        panic!("one hand-off: {requests:?}");
-    };
-    assert_eq!(handed.harp, "brisk-copper-moth");
-    assert_eq!(handed.prompt, "review the change");
-    assert_eq!(handed.agent, "dev");
+    // What the launch IS rides this command (the daemon seals its
+    // environment before the owner sees it): its name, task and agent, its
+    // owner, and the caller's environment in the clear.
+    let launch = launched.launch.expect("the launch rides the command");
+    assert_eq!(launch.harp, "brisk-copper-moth");
+    assert_eq!(launch.prompt, "review the change");
+    assert_eq!(launch.agent, "dev");
     let owner =
         sessions::SessionName::parse("projects/calm-quiet-heron/sessions/amber-quiet-heron")
             .unwrap();
+    assert_eq!(
+        launch.owner,
+        Some(wire::SessionRef {
+            project_id: "calm-otter".to_string(),
+            session: owner.uid(),
+        })
+    );
+    assert!(
+        launch.env.iter().all(|entry| entry.sealed.is_empty()),
+        "the client seals nothing: the daemon does"
+    );
     assert_eq!(
         world.command_ids(),
         [sessions::command_id(&format!(
@@ -1341,8 +1303,7 @@ async fn a_launch_is_the_hand_off_then_the_owners_launch_child() {
 }
 
 /// Step 8 Q1, D8: a launch into another project registers it (the
-/// caller's resolution of the directory), hands off into it, and names the
-/// child there: its project's id and root, and the daemon's word on the
+/// caller's resolution of the directory), and names the child there: its project's id and root, and the daemon's word on the
 /// target's trust.
 #[tokio::test]
 async fn a_launch_into_another_project_names_the_child_there_with_its_trust() {
@@ -1376,13 +1337,6 @@ async fn a_launch_into_another_project_names_the_child_there_with_its_trust() {
     assert_eq!(written.id, child.uid());
     let asked = world.asked();
     assert_eq!(asked[0], "1:resolve /work/api");
-    assert!(
-        asked.contains(&format!(
-            "2:hand-off projects/calm-quiet-heron {} amber-quiet-heron   into projects/bold-api-pine",
-            child.uid()
-        )),
-        "{asked:?}"
-    );
     assert!(
         asked.contains(&"2:trust projects/bold-api-pine/trust".to_string()),
         "{asked:?}"
@@ -1447,8 +1401,8 @@ async fn a_launch_naming_its_child_as_an_ask_is_refused_and_asks_nothing() {
     assert!(world.asked().is_empty(), "{:?}", world.asked());
 }
 
-/// A refused LaunchChild leaves nothing to take back: the hand-off kept
-/// nothing (its inputs ride the `LaunchChild` that was refused), and the
+/// A refused LaunchChild leaves nothing to take back: nothing was written
+/// before it (its inputs ride the `LaunchChild` that was refused), and the
 /// refusal is the sessions domain's own.
 #[tokio::test]
 async fn a_refused_launch_is_refused_in_the_sessions_domains_words() {
@@ -1524,6 +1478,57 @@ async fn a_closed_session_takes_no_message_or_clear_and_its_close_says_so() {
     assert!(!closed.applied, "closed already");
 }
 
+/// The names a filesystem holds the session directories of.
+struct Dirs(Vec<&'static str>);
+
+impl crate::NameFree for Dirs {
+    fn taken(&self, _: &str, harp: &str) -> bool {
+        self.0.contains(&harp)
+    }
+}
+
+/// The FILESYSTEM decides a name is free: a child named for a session
+/// directory that is there is refused `SessionExists`, and nothing is written.
+#[tokio::test]
+async fn a_launch_naming_a_taken_name_is_refused_and_writes_nothing() {
+    let world = World::new();
+    let caller = world
+        .user(false)
+        .placing(Arc::new(Dirs(vec!["brisk-copper-moth"])));
+    let refused = caller.launch(&a_launch()).await;
+    assert_eq!(
+        refused.map(|_| ()),
+        Err(CallError::Refused(crate::Rejection::Sessions(
+            sessions::SessionRejection::SessionExists {
+                harp: "brisk-copper-moth".to_string()
+            }
+        )))
+    );
+    assert!(world.commands().is_empty(), "nothing written");
+}
+
+/// A name the launch mints is tried again while its directory is there, and
+/// the first free one is the child's.
+#[tokio::test]
+async fn a_minted_name_is_tried_again_until_its_directory_is_not_there() {
+    let world = World::new();
+    let tries = Mutex::new(vec!["brisk-copper-moth", "taken-one", "taken-two"]);
+    let caller = world
+        .user(false)
+        .naming(Box::new(move || {
+            tries.lock().unwrap().pop().unwrap().to_string()
+        }))
+        .placing(Arc::new(Dirs(vec!["taken-one", "taken-two"])));
+    let written = caller
+        .launch(&super::Launch {
+            owner: Some("amber-quiet-heron".to_string()),
+            ..super::Launch::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(written.session.name, CHILD);
+}
+
 fn a_launch() -> super::Launch {
     super::Launch {
         owner: Some("amber-quiet-heron".to_string()),
@@ -1533,7 +1538,7 @@ fn a_launch() -> super::Launch {
 }
 
 /// container-children U5: two launches of one child, forced to interleave (the
-/// first parked inside its `CreateHandOff` until the second has finished), make
+/// first parked before its write until the second has finished), make
 /// ONE child. The daemon keys `LaunchChild`, so the second to write is a
 /// duplicate: `applied: false`, never a refusal. No lock is taken.
 #[tokio::test]
@@ -1543,7 +1548,7 @@ async fn two_concurrent_launches_of_one_child_make_one_child_and_the_second_is_a
     {
         let mut seen = world.seen.lock().unwrap();
         seen.dedupe_by_key = true;
-        seen.park_first_hand_off = Some(Arc::clone(&gate));
+        seen.park_first_write = Some(Arc::clone(&gate));
     }
     let caller = world.user(false);
     let launch = a_launch();

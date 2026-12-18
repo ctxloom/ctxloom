@@ -5,11 +5,11 @@
 
 use crate::aggregate::tests::{mint, Session, HARP};
 use crate::{
-    AgentLaunch, AgentLaunched, Child, ChildAdmitted, ChildReleased, ClearChild, ClearRequested,
-    CloseIntended, CloseSession, Delivery, EndChild, ForgetChild, IncarnationOwed, LaunchChild,
-    MessageSent, MintChild, MintSession, RecordAgentLaunch, RecordChildLaunchFailed,
-    RecordIncarnationEnded, RecordTurnRefused, ReleaseCause, SendMessage, SessionClosed,
-    SessionEvent, SessionRef, SetKept, TargetTrust, TurnRefused,
+    AgentLaunch, Child, ChildAdmitted, ChildReleased, ClearChild, ClearRequested, CloseIntended,
+    CloseSession, Delivery, EndChild, ForgetChild, IncarnationOwed, LaunchChild, MessageSent,
+    MintChild, MintSession, RecordChildLaunchFailed, RecordIncarnationEnded, RecordTurnRefused,
+    ReleaseCause, SendMessage, SessionClosed, SessionEvent, SessionRef, SetKept, TargetTrust,
+    TurnRefused,
 };
 use crate::{Face, SenderTurn};
 use crate::{IdleEvidence, CAUSE_IDLE};
@@ -109,6 +109,34 @@ fn launch(child: &str, requester: Option<&str>) -> LaunchChild {
         workspace: "none".to_string(),
         harp: "brisk-wren".to_string(),
         output_dir: "/out".to_string(),
+        launch: Some(sealed_launch()),
+    }
+}
+
+/// The sealed launch a caller's `LaunchChild` carries once the daemon has
+/// sealed its environment: no value in it is plain.
+fn sealed_launch() -> AgentLaunch {
+    AgentLaunch {
+        owner: Some(at(OWNER)),
+        harp: "brisk-wren".to_string(),
+        engine: "claude-code".to_string(),
+        agent: "reviewer".to_string(),
+        prompt: "port it".to_string(),
+        env: vec![crate::ChildEnvEntry {
+            name: "ANTHROPIC_API_KEY".to_string(),
+            sealed: b"sealed-to-the-projects-key".to_vec(),
+            plain: String::new(),
+        }],
+        settings_places: vec![crate::ChildEnvEntry {
+            name: "CLAUDE_CONFIG_DIR".to_string(),
+            plain: "/home/alice/.claude".to_string(),
+            sealed: Vec::new(),
+        }],
+        title: Some("port it".to_string()),
+        runtime: "host".to_string(),
+        workspace: "none".to_string(),
+        grant: Some(crate::owned_child_grant()),
+        ..AgentLaunch::default()
     }
 }
 
@@ -1009,6 +1037,7 @@ fn a_launch_records_the_child_on_the_owner() {
             owner: Some(at(ME)),
             runtime: "host".to_string(),
             workspace: "none".to_string(),
+            launch: Some(sealed_launch()),
         })]
     );
     assert_eq!(
@@ -1228,70 +1257,63 @@ fn the_owner_link_and_the_close_round_trip_through_the_wire_form() {
     assert_eq!(crate::SessionState::try_from(wire).unwrap(), state);
 }
 
-/// What a launch IS rides the launched session's own `AgentLaunched`
-/// (owner answer D15): the agent, the program, the places and the sealed
-/// environment, recorded once, and the session is driven from then on.
+/// What a launch IS rides the launched session's own `AgentLaunched`, which its
+/// MINT records from the sealed launch the admission carried (owner answer
+/// D15): the agent, the program, the places and the sealed environment,
+/// recorded once, and the session is driven from then on.
 #[test]
-fn an_agent_launch_records_the_requested_agent_the_program_the_places_and_the_sealed_env() {
+fn a_mint_records_the_sealed_launch_as_the_childs_own_agent_launched() {
     let mut child = Session::new();
     let launch = AgentLaunch {
-        owner: Some(at(OWNER)),
-        agent: "reviewer".to_string(),
         client_program: Some(crate::ChildProgram {
             name: "ctxloom".to_string(),
             directory: "/opt/ctxloom".to_string(),
         }),
-        settings_places: vec![crate::ChildEnvEntry {
-            name: "CLAUDE_CONFIG_DIR".to_string(),
-            plain: "/home/alice/.claude".to_string(),
-            sealed: Vec::new(),
-        }],
-        env: vec![crate::ChildEnvEntry {
-            name: "ANTHROPIC_API_KEY".to_string(),
-            sealed: b"sealed-to-the-daemons-key".to_vec(),
-            plain: String::new(),
-        }],
-        grant: Some(crate::owned_child_grant()),
-        ..AgentLaunch::default()
+        ..sealed_launch()
     };
-    let events = child.fact(
-        RecordAgentLaunch {
+    let events = child
+        .run(MintChild {
             launch: Some(launch.clone()),
-        },
-        &crate::agent_launched_key(CHILD),
-    );
-    assert_eq!(
-        events,
-        vec![SessionEvent::AgentLaunched(AgentLaunched {
-            launch: Some(launch.clone())
-        })]
-    );
+            ..mint_child()
+        })
+        .unwrap();
+    let [SessionEvent::SessionMinted(_), SessionEvent::AgentLaunched(launched), SessionEvent::IncarnationOwed(_)] =
+        events.as_slice()
+    else {
+        panic!("expected a mint, its launch and its first incarnation, got {events:?}");
+    };
+    assert_eq!(launched.launch, Some(launch.clone()));
     let state = child.state();
     assert!(state.driven);
     assert_eq!(state.grant, launch.grant);
-    // A secret rides the message only sealed: no entry carries it plain.
+    // A secret rides the message only sealed: no env entry carries it plain.
     assert!(launch.env.iter().all(|e| e.plain.is_empty()));
 }
 
-// ------------------------------------------------- the launch on its own stream
-
-/// R9: a session no owner launched but whose own launch is recorded is driven:
-/// it is given what its engine takes, not the nothing of an engine-less primary.
+/// R9: a session no owner launched but whose own launch is recorded (a mint
+/// naming no owner) is driven: it is given what its engine takes, not the
+/// nothing of an engine-less primary.
 #[test]
 fn an_ownerless_driven_session_takes_its_engines_deliveries() {
-    let mut session = Session::minted_on("opencode");
+    let session = Session::minted_on("opencode");
     assert_eq!(
         crate::takes(&session.state()),
         [Delivery::Wake],
         "a primary takes a wake alone"
     );
-    session.fact(
-        RecordAgentLaunch {
-            launch: Some(AgentLaunch::default()),
-        },
-        &crate::agent_launched_key(ME),
-    );
-    let state = session.state();
+    let mut driven = Session::new();
+    driven
+        .run(MintChild {
+            owner: None,
+            launch: Some(AgentLaunch {
+                owner: None,
+                engine: "opencode".to_string(),
+                ..sealed_launch()
+            }),
+            ..mint_child()
+        })
+        .unwrap();
+    let state = driven.state();
     assert_eq!(state.owner, None);
     assert_eq!(
         crate::takes(&state),
@@ -1300,63 +1322,39 @@ fn an_ownerless_driven_session_takes_its_engines_deliveries() {
     assert!(!crate::takes(&state).is_empty());
 }
 
-/// R9: the launch is recorded once per session: a resend is a DUPLICATE.
+/// The admission carries the sealed launch whole, so the mint is made from it
+/// and reads nothing another writer put on the child's stream.
 #[test]
-fn an_agent_launch_resent_records_once() {
-    let mut session = Session::new();
-    let fact = || RecordAgentLaunch {
-        launch: Some(AgentLaunch {
-            harp: "child-harp".to_string(),
-            ..AgentLaunch::default()
-        }),
+fn an_admitted_child_carries_the_sealed_launch() {
+    let mut owner = Session::minted();
+    let events = owner.run(launch(CHILD, Some(ME))).unwrap();
+    let [SessionEvent::ChildAdmitted(admitted)] = events.as_slice() else {
+        panic!("expected one admission, got {events:?}");
     };
-    let key = crate::agent_launched_key(ME);
-    assert_eq!(session.fact(fact(), &key).len(), 1);
-    assert!(session.fact(fact(), &key).is_empty());
+    assert_eq!(admitted.launch, Some(sealed_launch()));
 }
 
-/// The launch's fact is addressed to the session's own stream and keyed by it.
+/// A launch carrying no launch is refused naming the field, and admits no
+/// child: the owner holds nothing for a mint that could only fail.
 #[test]
-fn the_agent_launch_book_is_the_session_streams_keyed_fact() {
-    use angzarr_embedded::v1::fact_page::Provenance;
-    let book = crate::agent_launch_book(CHILD, AgentLaunch::default()).unwrap();
-    let cover = book.cover.expect("a cover");
-    assert_eq!(cover.aggregate, crate::SESSION_DOMAIN);
-    assert_eq!(
-        cover.root.expect("a root").value,
-        uuid::Uuid::parse_str(CHILD).unwrap().as_bytes().to_vec()
-    );
-    let Some(Provenance::External(origin)) = book.page.and_then(|page| page.provenance) else {
-        panic!("a fact");
-    };
-    assert_eq!(origin.external_id, format!("agent-launched:{CHILD}"));
-    assert_eq!(
-        crate::agent_launched_key(CHILD),
-        format!("agent-launched:{CHILD}")
-    );
-    assert!(crate::agent_launch_book("not-an-id", AgentLaunch::default()).is_err());
+fn a_launch_with_no_launch_is_refused_naming_the_field_and_admits_no_child() {
+    let mut owner = Session::minted();
+    let (code, args) = owner
+        .run(LaunchChild {
+            launch: None,
+            ..launch(CHILD, Some(ME))
+        })
+        .unwrap_err();
+    assert_eq!(code, "sessions-child-target-missing");
+    assert_eq!(args["field"], "launch");
+    assert!(owner.state().children.is_empty());
 }
 
 // ------------------------------------------------- the children's contract
 
-/// A child's stream before its mint: its launch recorded, nothing else.
+/// A child's stream before its mint: nothing on it. The launch rides the mint.
 fn launched_child() -> Session {
-    let mut session = Session::new();
-    session.fact(
-        RecordAgentLaunch {
-            launch: Some(AgentLaunch {
-                owner: Some(at(OWNER)),
-                harp: "brisk-wren".to_string(),
-                engine: "claude-code".to_string(),
-                runtime: "host".to_string(),
-                workspace: "none".to_string(),
-                title: Some("port it".to_string()),
-                ..AgentLaunch::default()
-            }),
-        },
-        &crate::agent_launched_key(ME),
-    );
-    session
+    Session::new()
 }
 
 /// The mint the owner's admission of the child `launched_child` holds the
@@ -1372,6 +1370,7 @@ fn mint_child() -> MintChild {
         runtime: "host".to_string(),
         workspace: "none".to_string(),
         session: CHILD.to_string(),
+        launch: Some(sealed_launch()),
     }
 }
 
@@ -1419,16 +1418,16 @@ fn an_admitted_child_carries_its_name_outputs_axes_and_owner() {
     );
 }
 
-/// MintChild mints the child from the admission's evidence in the command and
-/// its own recorded launch, owing its first incarnation.
+/// MintChild mints the child from the admission's evidence and sealed launch,
+/// both in the command, owing its first incarnation.
 #[test]
 fn a_child_is_minted_from_the_admissions_evidence_and_its_own_launch() {
     let mut child = launched_child();
     let events = child.run(mint_child()).unwrap();
-    let [SessionEvent::SessionMinted(minted), SessionEvent::IncarnationOwed(owed)] =
+    let [SessionEvent::SessionMinted(minted), SessionEvent::AgentLaunched(_), SessionEvent::IncarnationOwed(owed)] =
         events.as_slice()
     else {
-        panic!("expected a mint and its first incarnation, got {events:?}");
+        panic!("expected a mint, its launch and its first incarnation, got {events:?}");
     };
     assert_eq!(minted.harp, "brisk-wren");
     assert_eq!(minted.engine, "claude-code");
@@ -1439,13 +1438,19 @@ fn a_child_is_minted_from_the_admissions_evidence_and_its_own_launch() {
     assert_eq!((owed.incarnation, owed.reason.as_str()), (1, "first"));
 }
 
-/// A stream with no recorded launch has nothing to take the engine from: the
-/// mint is REFUSED, naming the field, and records nothing (never a silent
-/// nothing: the owner learns the launch failed).
+/// A mint carrying no launch has nothing to take the engine from, and reads
+/// nothing another writer put on the stream: it is REFUSED, naming the field,
+/// and records nothing (never a silent nothing: the owner learns the launch
+/// failed).
 #[test]
-fn minting_a_child_with_no_recorded_launch_is_refused_naming_the_field() {
+fn minting_a_child_with_no_launch_in_the_command_is_refused_naming_the_field() {
     let mut empty = Session::new();
-    let (code, args) = empty.run(mint_child()).unwrap_err();
+    let (code, args) = empty
+        .run(MintChild {
+            launch: None,
+            ..mint_child()
+        })
+        .unwrap_err();
     assert_eq!(code, "sessions-child-target-missing");
     assert_eq!(args["field"], "launch");
 }
@@ -1519,9 +1524,10 @@ fn a_close_before_the_mint_is_an_intent_the_mint_records_as_the_close() {
     // A second close is the same intent: nothing more.
     assert!(child.run(close_by(OWNER)).unwrap().is_empty());
     let events = child.run(mint_child()).unwrap();
-    let [SessionEvent::SessionMinted(_), SessionEvent::SessionClosed(closed)] = events.as_slice()
+    let [SessionEvent::SessionMinted(_), SessionEvent::AgentLaunched(_), SessionEvent::SessionClosed(closed)] =
+        events.as_slice()
     else {
-        panic!("expected a mint and its close, got {events:?}");
+        panic!("expected a mint, its launch and its close, got {events:?}");
     };
     assert_eq!(closed.cause, "cascade");
     assert_eq!(closed.requester, Some(at(OWNER)));
@@ -1559,6 +1565,7 @@ fn a_close_intent_of_another_session_is_not_the_owners_close() {
             events.as_slice(),
             [
                 SessionEvent::SessionMinted(_),
+                SessionEvent::AgentLaunched(_),
                 SessionEvent::IncarnationOwed(_)
             ]
         ),

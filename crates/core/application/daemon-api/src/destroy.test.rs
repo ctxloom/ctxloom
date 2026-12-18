@@ -1028,6 +1028,7 @@ async fn launched_child(f: &Fixture, owner: &str, child: &str) {
         workspace: "none".to_string(),
         harp: String::new(),
         output_dir: "/work/out/kid".to_string(),
+        launch: Some(sessions::AgentLaunch::default()),
     };
     let book = sessions::keyed_book(cover_of(owner), &launch, &format!("launch:{child}"));
     f.world.handle(book).await.unwrap();

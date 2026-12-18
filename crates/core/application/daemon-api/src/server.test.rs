@@ -1260,10 +1260,6 @@ async fn a_draining_daemon_refuses_every_new_call_but_its_own_two_and_the_names(
     assert_eq!(draining, expected);
     let created = calls.create_run(v1::CreateRunRequest::default()).await;
     assert_eq!(refused::<v1::DaemonDraining>(created).1, expected);
-    let handed = calls
-        .create_hand_off(v1::CreateHandOffRequest::default())
-        .await;
-    assert_eq!(refused::<v1::DaemonDraining>(handed).1, expected);
     let about = calls.get_daemon().await.unwrap();
     assert_eq!(about.phase, v1::daemon::Phase::Draining as i32);
     let (_, hosting): (_, v1::DaemonHosting) =
@@ -1272,7 +1268,7 @@ async fn a_draining_daemon_refuses_every_new_call_but_its_own_two_and_the_names(
 }
 
 /// The owner's ruling of 2026-11-17: once the daemon's home is gone, a call
-/// that would create files there (`CreateRun`, `CreateHandOff`) is refused
+/// that would create files there (`CreateRun`) is refused
 /// `DaemonHomeGone` (a precondition), naming the home; a read is served.
 #[tokio::test]
 async fn a_daemon_whose_home_is_gone_refuses_every_call_that_would_create_there() {
@@ -1290,10 +1286,6 @@ async fn a_daemon_whose_home_is_gone_refuses_every_call_that_would_create_there(
         <v1::DaemonHomeGone as daemon_proto::Refusal>::REFUSAL_STATUS
     );
     assert_eq!(gone, expected);
-    let handed = calls
-        .create_hand_off(v1::CreateHandOffRequest::default())
-        .await;
-    assert_eq!(refused::<v1::DaemonHomeGone>(handed).1, expected);
     assert!(calls.get_daemon().await.is_ok(), "a read is served");
 }
 

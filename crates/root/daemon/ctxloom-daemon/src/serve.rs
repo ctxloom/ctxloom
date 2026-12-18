@@ -4,7 +4,7 @@
 //!
 //! This is composition alone (T18): the launcher is `daemon-application`'s
 //! [`Daemon`], given its ports here (the engine registry, the child's plan by
-//! its project's dry run, the hand-off files, the session directories, the
+//! its project's dry run, the launch sealing, the session directories, the
 //! pump that hears each child, the run locks and the tokens). What stays
 //! here is the root's: the single-instance lock, the runtime, the store and its core
 //! (the read models registered in its kernel, S32), the listener and its
@@ -1099,7 +1099,7 @@ async fn start(
         api,
         (fs, files, trash_clock(env)?, env),
         (home, temp, &stamp, core.store_handle()),
-        (&engines, terminals, kept, sealing),
+        (terminals, kept),
     );
     let distilling = hosted_distilling.write_through(&calls, say);
     let runners = crate::runner_hosting::Runners::switched(env, &edge, kept, &liveness);
@@ -1109,7 +1109,7 @@ async fn start(
         (&calls, holders, kept),
         (
             (&bearer, &identity, Some(&runners)),
-            child_outputs(home, temp, kept),
+            child_launch_gate((home, temp), kept, (&engines, sealing)),
         ),
         say,
     )
@@ -1235,6 +1235,35 @@ fn checkout_loadouts(kept: &Projectors) -> Arc<dyn run_application::LoadoutSourc
     Arc::new(crate::loadouts::CheckoutLoadouts {
         checkouts: kept.checkouts.clone().unwrap_or_default(),
     })
+}
+
+/// What the user's gate stamps a child's launch with: where its outputs are
+/// kept, and the sealing of its one call.
+type ChildLaunchGate = (
+    Arc<dyn runs_application::ChildOutputs>,
+    Arc<dyn runs_application::LaunchSealing>,
+);
+
+/// The gate's stamps of a child's launch: its outputs' places, and the daemon
+/// sealing the one call of the launch with the project key set `sealing`, over
+/// `home`, `temp` and the `engines` children are hosted on.
+fn child_launch_gate(
+    (home, temp): (&Path, &Path),
+    kept: &Projectors,
+    (engines, sealing): (
+        &[daemon_application::HostedEngine],
+        &Arc<dyn run_ports::Sealing>,
+    ),
+) -> ChildLaunchGate {
+    (
+        child_outputs(home, temp, kept),
+        crate::launch_plans::launch_sealing(
+            (home, temp),
+            engines,
+            Arc::clone(sealing),
+            kept.trusts.clone().unwrap_or_default(),
+        ),
+    )
 }
 
 /// Where each child's outputs are kept, from the daemon's home and temp.
@@ -1500,9 +1529,8 @@ fn sweeps_seal_key_temps(fs: &Arc<dyn Fs>, home: &Path, say: &Say) {
 }
 
 /// The API the daemon serves: `api`, a project's context assembled from its
-/// registered root (slice 3 step 6), and a child's hand-off planned, judged
-/// and kept here (slice 4 U3), over `home`, `temp` and the `engines` its
-/// children are hosted on, and the interactive sessions `terminals`
+/// registered root (slice 3 step 6), over `home` and `temp`, and the
+/// interactive sessions `terminals`
 /// prepares (U5), and the trusts it reads through `kept`'s trust index
 /// (step 8 U1).
 fn served(
@@ -1519,12 +1547,7 @@ fn served(
         &str,
         Arc<angzarr_embedded::angzarr_store_sqlite::SqliteStore>,
     ),
-    (engines, terminals, kept, sealing): (
-        &[daemon_application::HostedEngine],
-        &Arc<daemon_application::Terminals>,
-        &Projectors,
-        &Arc<dyn run_ports::Sealing>,
-    ),
+    (terminals, kept): (&Arc<daemon_application::Terminals>, &Projectors),
 ) -> Arc<dyn daemon_api::Calls> {
     let vcs = Arc::new(worktree_git::GitLibraryVcs::new(
         Arc::clone(fs),
@@ -1552,10 +1575,6 @@ fn served(
                     index: kept.index.clone().unwrap_or_default(),
                 }),
             }))
-            .handing_off(
-                crate::launch_plans::launch_plans((home, temp), engines),
-                Arc::clone(sealing),
-            )
             // Other tools' files, planned where the caller stands and
             // written as one sequence (step 10c U10).
             .writing_foreign(Arc::new(super::foreign::ForeignWriters {
@@ -1827,13 +1846,13 @@ async fn listening(
         &daemon_api::Holders,
         &Projectors,
     ),
-    ((bearer, identity, runners), outputs): (
+    ((bearer, identity, runners), (outputs, launch_sealing)): (
         (
             &run_ports::Token,
             &local_record::TlsIdentity,
             Option<&crate::runner_hosting::Runners>,
         ),
-        Arc<dyn runs_application::ChildOutputs>,
+        ChildLaunchGate,
     ),
     say: &Say,
 ) -> Result<HookListener, String> {
@@ -1850,7 +1869,8 @@ async fn listening(
         coordinated(edge, files),
         UserGate::new(bearer)
             .with_limits(Arc::clone(&limits))
-            .with_outputs(Arc::clone(&outputs)),
+            .with_outputs(Arc::clone(&outputs))
+            .with_sealing(Arc::clone(&launch_sealing)),
         SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
         (identity.clone(), bearers),
         |coordinator| {
@@ -1858,7 +1878,8 @@ async fn listening(
                 daemon_api_grpc::negotiated(coordinator, Arc::clone(calls)),
                 UserGate::new(bearer)
                     .with_limits(Arc::clone(&limits))
-                    .with_outputs(Arc::clone(&outputs)),
+                    .with_outputs(Arc::clone(&outputs))
+                    .with_sealing(Arc::clone(&launch_sealing)),
             )
         },
         [

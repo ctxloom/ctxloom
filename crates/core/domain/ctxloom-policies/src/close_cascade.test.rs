@@ -127,6 +127,7 @@ impl World {
                 workspace: "none".to_string(),
                 harp: format!("session-{child}"),
                 output_dir: format!("/out/session-{child}"),
+                launch: Some(sessions::AgentLaunch::default()),
             },
         );
     }

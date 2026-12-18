@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use angzarr_embedded::angzarr_ports::BoxFuture;
 
-use angzarr_embedded::angzarr_bus::drain_to_heads;
+use angzarr_embedded::angzarr_bus::contract::drain_to_heads;
 use angzarr_embedded::angzarr_bus::{Bus as _, Credit, Following, Scope, Subscription};
 use angzarr_embedded::angzarr_router::router::DynProjectorHandler;
 use angzarr_embedded::testing::MemoryStore;

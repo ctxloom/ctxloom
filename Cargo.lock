@@ -453,15 +453,6 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 [[package]]
 name = "approvals"
 version = "0.1.0"
-dependencies = [
- "angzarr-build",
- "angzarr-embedded",
- "approvals-proto",
- "coded-diagnostic",
- "mutants",
- "sessions",
- "uuid",
-]
 
 [[package]]
 name = "approvals-proto"
@@ -1394,7 +1385,6 @@ dependencies = [
  "angzarr-bus-nats",
  "angzarr-embedded",
  "angzarr-embedded-host",
- "approvals",
  "async-nats",
  "cache-files",
  "cli-support",
@@ -5344,7 +5334,6 @@ version = "0.1.0"
 dependencies = [
  "angzarr-coordinator",
  "angzarr-embedded",
- "approvals",
  "coded-diagnostic",
  "daemon-proto",
  "library-tree",

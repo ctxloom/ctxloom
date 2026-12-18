@@ -279,6 +279,9 @@ async fn a_server_saying_its_errors_says_them_so() {
 struct Asked {
     calls: Vec<String>,
     withdrawn: Vec<String>,
+    /// What the next waits fail with, first first, before one is answered: a daemon
+    /// that goes away under the wait.
+    wait_failures: std::collections::VecDeque<daemon_api_client::Called>,
 }
 
 /// A daemon that records the ask as `asked` and settles it as `settled`
@@ -360,15 +363,29 @@ impl daemon_api_client::DaemonApi for Asking {
         r: daemon_proto::v1::WaitApprovalRequest,
         until: daemon_api_client::Until,
     ) -> Result<daemon_proto::v1::Approval, daemon_api_client::Called> {
-        self.seen
-            .lock()
-            .unwrap()
-            .calls
-            .push(format!("wait {} until {}", r.name, until.seconds));
+        {
+            let mut seen = self.seen.lock().unwrap();
+            seen.calls
+                .push(format!("wait {} until {}", r.name, until.seconds));
+            if let Some(failure) = seen.wait_failures.pop_front() {
+                return Err(failure);
+            }
+        }
         match &self.settled {
             Some(settled) => Ok(settled.clone()),
             None => std::future::pending().await,
         }
+    }
+    async fn get_approval(
+        &self,
+        r: daemon_proto::v1::GetApprovalRequest,
+    ) -> Result<daemon_proto::v1::Approval, daemon_api_client::Called> {
+        self.seen
+            .lock()
+            .unwrap()
+            .calls
+            .push(format!("get {}", r.name));
+        Ok(self.asked.clone())
     }
     async fn record(
         &self,
@@ -607,10 +624,57 @@ async fn an_ask_is_recorded_waited_on_and_answered_as_claude_reads_it() {
         seen.lock().unwrap().calls,
         [
             r#"create Bash toolu_2 {"command":"rm -rf build/"}"#.to_string(),
-            // Its recorded expiry and the margin, by the wall clock (U5).
-            "wait projects/calm-quiet-heron/approvals/ask-tidy-wren until 1360".to_string(),
+            // By its request id, which names it however its listed name is widened;
+            // its recorded expiry and the margin, by the wall clock (U5).
+            "wait projects/calm-quiet-heron/approvals/0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b:toolu_2 until 1360".to_string(),
         ]
     );
+    engine.end().await;
+}
+
+/// The daemon going away under a wait (twice, as a supervisor may restart it twice) does not
+/// end the tool: it waits on, reading the ask back from each daemon that answers, and the answer
+/// is relayed once, when the ask is settled.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_ask_waits_across_daemon_restarts_and_relays_its_answer_once() {
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Asked::default()));
+    seen.lock().unwrap().wait_failures = [
+        daemon_api_client::Called::Unreachable {
+            detail: "the connection was reset".to_string(),
+        },
+        daemon_api_client::Called::Unanswered {
+            detail: "the daemon went away".to_string(),
+        },
+    ]
+    .into();
+    let soon = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+        + 300;
+    let mut waiting = approval("waiting", "", "");
+    waiting.expire_time = Some(daemon_api_client::Until {
+        seconds: soon,
+        nanos: 0,
+    });
+    let mut engine = Engine::of(Asking {
+        seen: std::sync::Arc::clone(&seen),
+        asked: waiting,
+        settled: Some(approval("answered", "allow_once", "allow-once")),
+    })
+    .await;
+    engine.initialized().await;
+    engine.ask(2).await;
+    let answered = answer_text(&engine.next().await);
+    assert_eq!(answered["behavior"], "allow");
+    let calls = seen.lock().unwrap().calls.clone();
+    let by_id = "projects/calm-quiet-heron/approvals/0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b:toolu_2";
+    let count = |prefix: &str| calls.iter().filter(|c| c.starts_with(prefix)).count();
+    assert_eq!(count("create"), 1, "{calls:?}");
+    assert_eq!(count(&format!("wait {by_id}")), 3, "{calls:?}");
+    // The first loss is redialed by the client itself (one retry on the next daemon); the
+    // second, which that retry met, is read back here before the wait is made again.
+    assert_eq!(count(&format!("get {by_id}")), 1, "{calls:?}");
     engine.end().await;
 }
 

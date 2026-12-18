@@ -95,8 +95,7 @@ user-settings.workspace = true
 distill-runs.workspace = true
 library-domain-proto.workspace = true
 library-checkout.workspace = true
-# The permission asks (step 8 U4): registered in the kernel, read by the API.
-approvals.workspace = true
+# The permission asks (step 8 U4): read by the API.
 pending-approvals.workspace = true
 session-log.workspace = true
 runs-application.workspace = true

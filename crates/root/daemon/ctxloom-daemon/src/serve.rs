@@ -1608,7 +1608,7 @@ fn served(
             // The asks it records and reads (step 8 U4).
             .approving(daemon_api::Approving {
                 index: kept.approvals.clone().unwrap_or_default(),
-                names: Arc::new(FreshAskNames),
+                names: Arc::new(DerivedAskNames),
             })
             // The log `top` follows, one timeline a session.
             .timelining(kept.timelines.clone().unwrap_or_default())
@@ -3200,19 +3200,14 @@ impl daemon_api::SessionStates for Locks {
     }
 }
 
-/// How many ask names one ask tries before it fails.
-const ASK_NAME_TRIES: usize = 8;
+/// An ask's name from its request id (step 8 U4, Q7): the two words harp-names
+/// derives from it (`tidy-wren`), the same words every time; the daemon prefixes `ask-`.
+struct DerivedAskNames;
 
-/// Fresh ask names (step 8 U4, Q7): harp-names' two-word mints, as a
-/// task's id (`tidy-wren`); the daemon prefixes `ask-`.
-struct FreshAskNames;
-
-impl daemon_api::AskNames for FreshAskNames {
-    fn fresh(&self) -> Vec<String> {
-        use ports::Mint as _;
-        (0..ASK_NAME_TRIES)
-            .map(|_| harp_names::HarpNames.mint())
-            .collect()
+impl daemon_api::AskNames for DerivedAskNames {
+    fn derive(&self, request_id: &str) -> String {
+        use ports::Names as _;
+        harp_names::HarpNames.task_id_for(request_id, 0)
     }
 }
 

@@ -21,9 +21,7 @@ use doctor_checks::DeadLetterFinding;
 use crate::setup_reads::DeadLetterSource;
 
 /// Every aggregate the daemon registers.
-const AGGREGATES: [&str; 12] = [
-    approvals::APPROVALS_DOMAIN,
-    approvals::APPROVAL_NAMES_DOMAIN,
+const AGGREGATES: [&str; 10] = [
     distill_runs::DISTILL_RUN_DOMAIN,
     library_tree::LIBRARY_DOMAIN,
     projects::PROJECTS_DOMAIN,

@@ -387,7 +387,7 @@ async fn every_registered_aggregate_names_its_state_and_so_is_snapshotted() {
     let catalog = core.catalog();
     let aggregates: Vec<&str> = catalog.aggregates().collect();
     assert!(
-        aggregates.len() >= 11,
+        aggregates.len() >= 10,
         "the daemon's aggregates are registered: {aggregates:?}"
     );
     let unsnapshotted: Vec<&str> = aggregates
@@ -915,28 +915,6 @@ async fn an_ask_recorded_in_process_is_answered_over_loopback_and_projected() {
     // The runs domain is exposed on the network (its runners report there), so an
     // answer is kept from a network caller by the run gate's allowlist, which names
     // no `AnswerRunAsk` (`run_gate.test.rs`), not by this core.
-    let claim = approvals::ClaimApprovalName {
-        project_id: "calm-otter".to_string(),
-        ask_id: "ask-pale-moth".to_string(),
-        approval: "a".to_string(),
-    };
-    let names = Cover {
-        aggregate: approvals::APPROVAL_NAMES_DOMAIN.to_string(),
-        root: Some(angzarr_embedded::v1::Uuid::from_bytes([6; 16])),
-        edition: None,
-    };
-    let unexposed = core
-        .edge()
-        .serve(
-            sessions::keyed_book(names, &claim, "claim"),
-            Arrival::Loopback,
-        )
-        .await
-        .unwrap_err();
-    assert!(
-        matches!(unexposed, Unserved::Hidden { .. }),
-        "{unexposed:?}"
-    );
 }
 
 // Owner ruling 2026-11-16: only the daemon's core resumes owed policy work

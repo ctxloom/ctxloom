@@ -338,6 +338,59 @@ fn asks_asked_at_once_are_listed_by_name() {
     );
 }
 
+/// A name that two pending asks share is widened for the later one when listed
+/// (`-2`); an ask is also named by its full uid, which never collides.
+#[test]
+fn two_pending_asks_of_one_name_are_widened_when_listed_and_either_is_named_in_full() {
+    let mut index = ApprovalIndex::new();
+    for (n, ask_request) in [(1u8, "a"), (2, "b")] {
+        let mut event = asked("ask-tidy-wren", "root", 300);
+        if let RunEvent::RunAsked(a) = &mut event {
+            a.request_id = format!("toolu-{ask_request}");
+        }
+        index
+            .project(&on(n, APPROVALS_DOMAIN, 0, vec![event]))
+            .unwrap();
+    }
+    let listed = index.listed("projects/amber", None, true);
+    let names: Vec<&str> = listed.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "projects/amber/approvals/ask-tidy-wren",
+            "projects/amber/approvals/ask-tidy-wren-2"
+        ]
+    );
+    // Either listed name finds its own ask.
+    let first = index
+        .named("projects/amber/approvals/ask-tidy-wren")
+        .unwrap();
+    let second = index
+        .named("projects/amber/approvals/ask-tidy-wren-2")
+        .unwrap();
+    assert_eq!(first.engine_request_id, "toolu-a");
+    assert_eq!(second.engine_request_id, "toolu-b");
+    assert_eq!(second.name, "projects/amber/approvals/ask-tidy-wren-2");
+    // The full uid always works, and keeps working once the ask is settled and unwidened.
+    let by_uid = format!("projects/amber/approvals/{}", second.uid);
+    assert_eq!(index.named(&by_uid).unwrap().engine_request_id, "toolu-b");
+    let mut settle = answered("tidy-wren", "deny", OptionKind::RejectOnce, "");
+    if let RunEvent::RunAskSettled(s) = &mut settle {
+        s.request_id = "toolu-b".to_string();
+    }
+    index
+        .project(&on(2, APPROVALS_DOMAIN, 1, vec![settle]))
+        .unwrap();
+    assert_eq!(index.named(&by_uid).unwrap().state, State::Answered);
+    // The settled ask no longer holds a widened name, and the survivor keeps the plain one.
+    let after: Vec<String> = index
+        .listed("projects/amber", None, true)
+        .into_iter()
+        .map(|r| r.name)
+        .collect();
+    assert_eq!(after, ["projects/amber/approvals/ask-tidy-wren"]);
+}
+
 /// A tombstone drops the stream's ask, a book from another domain is ignored, and a settling event on a stream holding no ask changes nothing.
 #[test]
 fn a_tombstone_closes_the_stream_and_another_domains_is_ignored() {

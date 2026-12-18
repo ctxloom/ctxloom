@@ -246,9 +246,52 @@ impl ApprovalIndex {
         self.rows.values().find(|row| row.uid == uid).cloned()
     }
 
-    /// The ask named `name` (`projects/{project}/approvals/{ask}`).
+    /// The ask named `name` (`projects/{project}/approvals/{ask}`): by the
+    /// name it is listed under, else by its full uid (which never collides),
+    /// else, once settled, by the name it was derived.
     pub fn named(&self, name: &str) -> Option<ApprovalRow> {
-        self.rows.values().find(|row| row.name == name).cloned()
+        let waiting = self
+            .rows
+            .values()
+            .filter(|row| row.state == State::Waiting)
+            .map(|row| self.shown(row))
+            .find(|row| row.name == name);
+        waiting
+            .or_else(|| {
+                let (project, ask) = name.split_once("/approvals/")?;
+                self.rows
+                    .values()
+                    .find(|row| row.uid == ask && row.name.starts_with(&format!("{project}/")))
+                    .map(|row| self.shown(row))
+            })
+            .or_else(|| {
+                self.rows
+                    .values()
+                    .find(|row| row.name == name)
+                    .map(|row| self.shown(row))
+            })
+    }
+
+    /// `row` as it is listed: a pending ask whose derived name another pending
+    /// ask of the project is older to hold takes the number of its place after
+    /// it (`-2`, `-3`), so no two listed asks share a name. A settled ask keeps
+    /// its derived name.
+    fn shown(&self, row: &ApprovalRow) -> ApprovalRow {
+        let mut shown = row.clone();
+        if row.state != State::Waiting {
+            return shown;
+        }
+        let key = |r: &ApprovalRow| (r.ask_time.map(|t| (t.seconds, t.nanos)), r.uid.clone());
+        let before = self
+            .rows
+            .values()
+            .filter(|other| other.state == State::Waiting && other.name == row.name)
+            .filter(|other| key(other) < key(row))
+            .count();
+        if before > 0 {
+            shown.name = format!("{}-{}", row.name, before + 1);
+        }
+        shown
     }
 
     /// The ask the session `session` (its stable id) made under the
@@ -286,7 +329,7 @@ impl ApprovalIndex {
                 .filter(|row| row.name.starts_with(&under))
                 .filter(|row| root.is_none_or(|root| row.root_name == root))
                 .filter(|row| !waiting || row.state == State::Waiting)
-                .cloned()
+                .map(|row| self.shown(row))
                 .collect(),
         )
     }
@@ -316,7 +359,7 @@ impl Model for ApprovalIndex {
     fn view(&self, cover: &Cover) -> Option<Any> {
         let root = root_of(Some(cover));
         let request_id = self.last.get(&root)?;
-        let row = self.rows.get(&(root, request_id.clone()))?;
+        let row = self.shown(self.rows.get(&(root, request_id.clone()))?);
         Any::from_msg(&row.resource()).ok()
     }
 }

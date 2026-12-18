@@ -53,14 +53,10 @@ fn what_a_build_offers_names_every_family_it_accepts_but_the_runners() {
 
 /// An aggregate with a package of its own is a family of its own, named by its whole path: the
 /// client offers each, the daemon accepts each, and a package of one is agreed as its family's,
-/// never as its parent's (`ctxloom.approvals.names.v1` is not `ctxloom.approvals`').
+/// never as its parent's (`ctxloom.projects.names.v1` is not `ctxloom.projects`').
 #[test]
 fn a_package_cut_out_of_a_domain_is_a_family_of_its_own() {
-    const CUT_OUT: [&str; 3] = [
-        "ctxloom.approvals.names.v1",
-        "ctxloom.projects.names.v1",
-        "ctxloom.runs.distill.v1",
-    ];
+    const CUT_OUT: [&str; 2] = ["ctxloom.projects.names.v1", "ctxloom.runs.distill.v1"];
     let offered = offer();
     let accepted = accepts();
     for package in CUT_OUT {
@@ -74,10 +70,10 @@ fn a_package_cut_out_of_a_domain_is_a_family_of_its_own() {
             "{family} is accepted"
         );
     }
-    let agreed = negotiate(&accepted, Some("ctxloom.v2,ctxloom.approvals.names.v1")).unwrap();
+    let agreed = negotiate(&accepted, Some("ctxloom.v2,ctxloom.projects.names.v1")).unwrap();
     assert_eq!(
         agreed.packages.text(),
-        "ctxloom.v2,ctxloom.approvals.names.v1"
+        "ctxloom.v2,ctxloom.projects.names.v1"
     );
     assert!(agreed.lifted.is_empty());
 }

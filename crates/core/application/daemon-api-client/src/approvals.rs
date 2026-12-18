@@ -26,6 +26,20 @@ pub fn settled_of(error: &CallError) -> Option<String> {
     }
 }
 
+/// The name that always names `approval`: its project and its full request id (its `uid`),
+/// which no other ask shares, where its listed name (`ask-tidy-wren`) may be widened or
+/// reused as asks come and go.
+pub fn full_name(approval: &v1::Approval) -> String {
+    match ApprovalName::parse(&approval.name) {
+        Some(name) if !approval.uid.is_empty() => ApprovalName {
+            project: name.project,
+            ask: approval.uid.clone(),
+        }
+        .to_string(),
+        _ => approval.name.clone(),
+    }
+}
+
 /// The ask an approval's name ends with.
 pub fn ask_of(approval: &v1::Approval) -> &str {
     approval.name.rsplit('/').next().unwrap_or_default()

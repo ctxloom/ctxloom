@@ -44,6 +44,16 @@ pub(crate) fn wait_until(asked: &v1::Approval) -> daemon_api_client::Until {
     until
 }
 
+/// Whether `until` has passed by the wall clock.
+pub(crate) fn past(until: daemon_api_client::Until) -> bool {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| {
+            i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
+        });
+    now >= until.seconds
+}
+
 /// The reasons claude gave for the calls it cancelled, by the call's
 /// JSON-RPC id (its text): heard on the transport, read by the call that
 /// was cancelled.

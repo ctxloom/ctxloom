@@ -17,12 +17,18 @@ use crate::{Api, ApiError};
 pub(crate) const ROOT_NAME: &str = "projects/calm-quiet-heron/sessions/amber-quiet-heron";
 pub(crate) const CHILD_NAME: &str = "projects/calm-quiet-heron/sessions/brisk-copper-moth";
 
-/// The ask names a test offers, in order.
+/// The words a test derives an ask's name from: the engine request id `toolu_N`
+/// (the last character of the id it is derived from) takes the Nth word, round and round.
 struct Words(Vec<&'static str>);
 
 impl AskNames for Words {
-    fn fresh(&self) -> Vec<String> {
-        self.0.iter().map(|w| w.to_string()).collect()
+    fn derive(&self, request_id: &str) -> String {
+        let n = request_id
+            .chars()
+            .last()
+            .and_then(|c| c.to_digit(10))
+            .unwrap_or(1) as usize;
+        self.0[(n - 1) % self.0.len()].to_string()
     }
 }
 
@@ -229,17 +235,56 @@ async fn an_ask_is_recorded_with_what_the_daemon_knows_and_named_under_its_root_
     assert!(elsewhere.approvals.is_empty());
 }
 
-/// An ask skips names other asks already hold and fails when no free name is left.
+/// The ask's name is derived from its request id, so two asks that derive one name are both
+/// made: the older keeps the name, the later is listed widened (`-2`), and either is named in
+/// full by its request id.
 #[tokio::test]
-async fn a_name_another_ask_holds_is_passed_over_and_none_free_fails() {
+async fn two_asks_deriving_one_name_are_widened_when_listed_and_each_named_by_its_request_id() {
+    let f = fixture();
+    let (api, index) = asking(&f, 300, vec!["tidy-wren"]).await;
+    let first = api.create_approval(create("toolu_1")).await.unwrap();
+    let second = api.create_approval(create("toolu_2")).await.unwrap();
+    caught(&f, &index).await;
+    assert!(first.name.ends_with("/ask-tidy-wren"), "{}", first.name);
+    assert!(second.name.ends_with("/ask-tidy-wren"), "{}", second.name);
+    let listed = api
+        .list_approvals(v1::ListApprovalsRequest {
+            parent: "projects/calm-quiet-heron".to_string(),
+            waiting: true,
+            ..v1::ListApprovalsRequest::default()
+        })
+        .await
+        .unwrap();
+    let names: Vec<&str> = listed.approvals.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "projects/calm-quiet-heron/approvals/ask-tidy-wren",
+            "projects/calm-quiet-heron/approvals/ask-tidy-wren-2"
+        ]
+    );
+    let by_request_id = api
+        .get_approval(v1::GetApprovalRequest {
+            name: format!("projects/calm-quiet-heron/approvals/{}", second.uid),
+        })
+        .await
+        .unwrap();
+    assert_eq!(by_request_id.uid, second.uid);
+    assert_eq!(
+        by_request_id.name,
+        "projects/calm-quiet-heron/approvals/ask-tidy-wren-2"
+    );
+}
+
+/// An ask's name is a function of its request id alone.
+#[tokio::test]
+async fn an_ask_names_itself_from_its_request_id() {
     let f = fixture();
     let (api, _) = asking(&f, 300, vec!["tidy-wren", "pale-moth"]).await;
     let first = api.create_approval(create("toolu_1")).await.unwrap();
     let second = api.create_approval(create("toolu_2")).await.unwrap();
     assert!(first.name.ends_with("/ask-tidy-wren"), "{}", first.name);
     assert!(second.name.ends_with("/ask-pale-moth"), "{}", second.name);
-    let none = api.create_approval(create("toolu_3")).await;
-    assert!(matches!(none, Err(ApiError::Failed { .. })), "{none:?}");
 }
 
 /// An ask whose approval timeout is zero is recorded already expired.

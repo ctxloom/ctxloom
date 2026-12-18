@@ -260,11 +260,7 @@ async fn only_the_session_run_trust_and_library_domains_are_reached_and_on_this_
     // Step 8 U1: the user's trust in a project.
     assert_eq!(commands.reach(trust::TRUST_DOMAIN), Reach::Loopback);
     // Step 8 U4: the user's answer to an ask and an engine's withdrawal go to
-    // the run's stream; the ask names' claims are the daemon's own.
-    assert_eq!(
-        commands.reach(approvals::APPROVAL_NAMES_DOMAIN),
-        Reach::None
-    );
+    // the run's stream.
     // Step 10a U0: the library domain's operations and facts, on the user
     // allowlist.
     assert_eq!(

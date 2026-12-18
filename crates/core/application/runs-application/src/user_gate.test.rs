@@ -193,9 +193,9 @@ fn the_user_may_grant_and_revoke_a_projects_trust_as_commands() {
 }
 
 /// The user may answer an approval (command) and an engine may withdraw one (fact); recording an
-/// ask or claiming its name is the daemon's own and refused either way.
+/// ask is the daemon's own and refused either way.
 #[test]
-fn the_user_may_answer_an_ask_and_withdraw_one_and_never_ask_or_claim() {
+fn the_user_may_answer_an_ask_and_withdraw_one_and_never_ask() {
     let list = user_allowlist();
     let answer = url::<runs::AnswerRunAsk>();
     assert!(list.permits_body(BodyKind::Command, &answer).is_ok());
@@ -204,12 +204,8 @@ fn the_user_may_answer_an_ask_and_withdraw_one_and_never_ask_or_claim() {
     assert!(list.permits_body(BodyKind::Fact, &withdrawn).is_ok());
     assert!(list.permits_body(BodyKind::Command, &withdrawn).is_err());
     for kind in [BodyKind::Command, BodyKind::Fact] {
-        for type_url in [
-            url::<runs::RecordRunAsked>(),
-            url::<approvals::ClaimApprovalName>(),
-        ] {
-            assert!(list.permits_body(kind, &type_url).is_err(), "{type_url}");
-        }
+        let type_url = url::<runs::RecordRunAsked>();
+        assert!(list.permits_body(kind, &type_url).is_err(), "{type_url}");
     }
 }
 

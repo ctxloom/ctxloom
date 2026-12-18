@@ -64,8 +64,6 @@ impl World {
             user_settings::SettingsAggregate::default,
         )
         .expect(once);
-        approvals::register_approval_name(&mut registry, approvals::ApprovalNameAggregate::default)
-            .expect(once);
         library_tree::register_library(&mut registry, library_tree::LibraryAggregate::default)
             .expect(once);
         let checkouts = library_checkout::LibraryCheckouts::default();

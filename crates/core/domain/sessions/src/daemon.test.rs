@@ -993,14 +993,11 @@ fn test_an_undeliverable_message_is_recorded_and_never_held_again() {
     );
 }
 
-/// A refusal of a message that was never sent, or that the session already
-/// holds for its next run, means nothing, and records nothing.
+/// A refusal of a message that the session already holds for its next run means nothing, and
+/// records nothing (one of a message never sent is a `Bug`: `fact_sweep.test.rs`).
 #[test]
 fn test_turn_refused_for_a_message_not_pending_records_nothing() {
     let mut session = running_child();
-    assert!(session
-        .fact(refused("ghost", RUN), "turn-refused:s:ghost:1")
-        .is_empty());
     session.run(send("m1", Delivery::Wake, None)).unwrap();
     assert_eq!(
         session
@@ -1934,7 +1931,9 @@ fn a_message_sent_after_the_enqueue_is_seen_names_the_run() {
 fn an_enqueue_of_a_stale_incarnation_hands_nothing() {
     let mut session = child();
     session.run(send("m1", Delivery::Wake, None)).unwrap();
-    assert!(session.fact(enqueued(7), "run-enqueued:s:7").is_empty());
+    session.fact(ended(1), "end:s:1");
+    assert_eq!(session.state().open_incarnation, None);
+    assert!(session.fact(enqueued(1), "run-enqueued:s:1").is_empty());
     assert_eq!(session.state().unhanded.len(), 1);
 }
 

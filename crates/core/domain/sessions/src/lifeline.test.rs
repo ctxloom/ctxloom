@@ -1481,13 +1481,15 @@ fn a_lapse_with_no_run_enqueued_orphans_the_incarnation_once() {
     );
 }
 
-/// An enqueue of another incarnation does not stop the lapse of this one.
+/// An enqueue of another incarnation, which the session never owed, is a bug that records
+/// nothing, so it does not stop the lapse of this one.
 #[test]
 fn a_lapse_is_not_refused_for_another_incarnations_enqueue() {
     let mut session = Session::minted();
-    session.fact(
+    session.bug_coded(
         crate::RecordRunEnqueued { incarnation: 2 },
         "run-enqueued:s:2",
+        "sessions-incarnation-never-owed",
     );
     let lapsed = session.run(lapse(1)).expect("incarnation 1 has no run");
     assert!(matches!(&lapsed[0], SessionEvent::IncarnationEnded(_)));

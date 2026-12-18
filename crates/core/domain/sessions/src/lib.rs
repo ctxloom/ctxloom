@@ -424,18 +424,16 @@ pub fn failures_for(held: &SessionState, retitle: &str) -> u32 {
     }
 }
 
-/// What a failed titler records: the failure, on a live session, for the
+/// What a failed titler records: the failure, for the
 /// attempt that follows the failures held; `None` for any other attempt (a
 /// resend, a failure that raced a later one, one out of order).
 fn title_failed(held: &SessionState, failed: &RecordTitleFailed) -> Option<TitleFailed> {
-    (live(held).is_ok() && failed.attempt == failures_for(held, &failed.retitle) + 1).then(|| {
-        TitleFailed {
-            retitle: failed.retitle.clone(),
-            reason: failed.reason.clone(),
-            attempt: failed.attempt,
-            kind: failed.kind,
-            inputs: failed.inputs.clone(),
-        }
+    (failed.attempt == failures_for(held, &failed.retitle) + 1).then(|| TitleFailed {
+        retitle: failed.retitle.clone(),
+        reason: failed.reason.clone(),
+        attempt: failed.attempt,
+        kind: failed.kind,
+        inputs: failed.inputs.clone(),
     })
 }
 
@@ -526,6 +524,10 @@ pub fn bind_book(
     };
     fact_book(cover, bind, &format!("bind:{session}:{key}"))
 }
+
+#[cfg(test)]
+#[path = "fact_sweep.test.rs"]
+mod fact_sweep_tests;
 
 #[cfg(test)]
 #[path = "isolation.test.rs"]

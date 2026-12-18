@@ -142,14 +142,17 @@ impl Session {
 
     /// `fact` recorded on a stream no mint created: the `Bug` it is, never a silent nothing.
     pub(crate) fn bug(&mut self, fact: impl DomainMessage, external_id: &str) {
+        self.bug_coded(fact, external_id, "sessions-fact-on-no-session");
+    }
+
+    /// `fact` recorded where it cannot have come from: the `Bug` of `code`, never a silent
+    /// nothing.
+    pub(crate) fn bug_coded(&mut self, fact: impl DomainMessage, external_id: &str, code: &str) {
         let failure = self
             .try_record(crate::fact_book(cover(), &fact, external_id))
             .err()
             .unwrap_or_else(|| panic!("a fact on no session is a bug"));
-        assert!(
-            format!("{failure:?}").contains("sessions-fact-on-no-session"),
-            "{failure:?}"
-        );
+        assert!(format!("{failure:?}").contains(code), "{failure:?}");
     }
 
     /// `book` recorded through the kernel at the next fact sample.
@@ -1369,8 +1372,6 @@ fn a_retitle_counts_its_own_failures_and_a_title_ends_them() {
     assert_eq!(state.title_failed_for, None);
     assert_eq!(state.title_failures, 0);
     assert!(state.title_failure.is_empty());
-    // A stream holding no session records nothing.
-    assert!(Session::new()
-        .fact(title_failed("", 1, RETRYABLE), "title-failed:s::1")
-        .is_empty());
+    // A stream holding no session is a bug.
+    Session::new().bug(title_failed("", 1, RETRYABLE), "title-failed:s::1");
 }

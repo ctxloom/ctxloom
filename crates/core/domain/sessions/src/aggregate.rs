@@ -157,13 +157,28 @@ impl SessionAggregate {
             .map(|_| ())
             .map_err(|_| Bug::new(coded_diagnostic::code!("fact-on-no-session")).arg("fact", fact))
     }
+    /// A fact of this session names an incarnation it owed: a run exists only for an
+    /// incarnation the session owed, so one it never owed is impossible, and is a `Bug`. An
+    /// incarnation already ended, or ended and followed by another, is a late fact the decision
+    /// records nothing of.
+    fn owed_incarnation(&self, fact: &'static str, incarnation: u32) -> Result<(), Bug> {
+        if incarnation > self.session.incarnation {
+            return Err(Bug::new(coded_diagnostic::code!("incarnation-never-owed"))
+                .arg("fact", fact)
+                .arg("incarnation", incarnation));
+        }
+        Ok(())
+    }
     /// A titler could not be hosted or answered (a fact): held once for the
-    /// attempt, so the session is not owed that title again.
+    /// attempt, so the session is not owed that title again. A failure of an
+    /// attempt that is not the next one (a resend, a raced earlier one) is a
+    /// duplicate and records nothing.
     fn decide_record_title_failed(
         &self,
         fact: RecordTitleFailed,
         ctx: &Context,
     ) -> Result<Option<TitleFailed>, Bug> {
+        self.minted("RecordTitleFailed")?;
         let _ = ctx;
         record(title_failed(&self.session, &fact))
     }
@@ -242,12 +257,14 @@ impl SessionAggregate {
         })
     }
     /// A removal's next step done: recorded for the open removal at that
-    /// step, nothing otherwise (a redelivery, a step out of order).
+    /// step, nothing otherwise: a redelivery (the removal already closed or
+    /// past that step) or a step out of order is a duplicate.
     fn decide_record_removal_step_done(
         &self,
         fact: RecordRemovalStepDone,
         ctx: &Context,
     ) -> Result<RecordRemovalStepDoneEmits, Bug> {
+        self.minted("RecordRemovalStepDone")?;
         let _ = ctx;
         Ok(crate::removal::step_done(&self.session, fact)
             .map_or_else(RecordRemovalStepDoneEmits::none, Into::into))
@@ -418,21 +435,27 @@ impl SessionAggregate {
         })
     }
     /// The launch policy could not mint the child (a fact, K2's
-    /// compensation).
+    /// compensation). A child the owner no longer holds (its compensation
+    /// already recorded) is a duplicate and records nothing.
     fn decide_record_child_launch_failed(
         &self,
         fact: RecordChildLaunchFailed,
         ctx: &Context,
     ) -> Result<Option<ChildReleased>, Bug> {
+        self.minted("RecordChildLaunchFailed")?;
         let _ = ctx;
         record(daemon::launch_failed(&self.session, &fact))
     }
-    /// A run's end, told by the run application (a fact).
+    /// A run's end, told by the run application (a fact). An incarnation that is
+    /// not the open one (it already ended, or a later one is open) is a
+    /// duplicate and records nothing.
     fn decide_record_incarnation_ended(
         &self,
         fact: RecordIncarnationEnded,
         ctx: &Context,
     ) -> Result<RecordIncarnationEndedEmits, Bug> {
+        self.minted("RecordIncarnationEnded")?;
+        self.owed_incarnation("RecordIncarnationEnded", fact.incarnation)?;
         let _ = ctx;
         lifeline::ended(&self.session, &fact)
     }
@@ -516,12 +539,21 @@ impl SessionAggregate {
             files: fact.files,
         }))
     }
-    /// A run refused the turn a pending message was queued as.
+    /// A run refused the turn a pending message was queued as. A turn is queued only for a
+    /// message the session was sent, so a refusal of any other is impossible, and is a `Bug`; one
+    /// of a message the session already holds for its next run is a duplicate and records
+    /// nothing.
     fn decide_record_turn_refused(
         &self,
         fact: RecordTurnRefused,
         ctx: &Context,
     ) -> Result<Option<HandRefused>, Bug> {
+        self.minted("RecordTurnRefused")?;
+        if !self.session.sent_messages.contains(&fact.message_id) {
+            return Err(Bug::new(coded_diagnostic::code!("message-never-sent"))
+                .arg("fact", "RecordTurnRefused")
+                .arg("message_id", fact.message_id));
+        }
         let _ = ctx;
         record(wake::turn_refused(&self.session, &fact))
     }
@@ -535,6 +567,8 @@ impl SessionAggregate {
         fact: RecordRunEnqueued,
         ctx: &Context,
     ) -> Result<RecordRunEnqueuedEmits, Bug> {
+        self.minted("RecordRunEnqueued")?;
+        self.owed_incarnation("RecordRunEnqueued", fact.incarnation)?;
         let Some(seen) = wake::run_enqueued_seen(&self.session, &fact) else {
             return Ok(RecordRunEnqueuedEmits::none());
         };

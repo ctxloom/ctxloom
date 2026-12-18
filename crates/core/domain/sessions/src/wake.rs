@@ -8,27 +8,23 @@ use crate::{
 };
 
 /// What a run's refusal of a message's turn records: the refusal, for a
-/// message the live session was sent and does not already hold unhanded;
-/// nothing for any other (never sent, or held for a run already), because the
-/// refusal then means nothing. A refusal puts the message back in `unhanded`, unless the run's
+/// message the session does not already hold unhanded; nothing for one held for a run
+/// already, because the refusal then means nothing. A refusal puts the message back in `unhanded`, unless the run's
 /// feed gave it up: that message is undeliverable and is held for no run.
 pub(crate) fn turn_refused(held: &SessionState, fact: &RecordTurnRefused) -> Option<HandRefused> {
-    (live(held).is_ok()
-        && held.sent_messages.contains(&fact.message_id)
-        && held
-            .unhanded
-            .iter()
-            .all(|m| m.message_id != fact.message_id))
-    .then(|| HandRefused {
-        refused: HandRefusedRefused::Turn(RefusedTurn {
-            message_id: fact.message_id.clone(),
-            run: fact.run.clone(),
-            reason: fact.reason.clone(),
-            delivery: fact.delivery,
-            sender: fact.sender.clone(),
-            undeliverable: fact.undeliverable,
-        }),
-    })
+    held.unhanded
+        .iter()
+        .all(|m| m.message_id != fact.message_id)
+        .then(|| HandRefused {
+            refused: HandRefusedRefused::Turn(RefusedTurn {
+                message_id: fact.message_id.clone(),
+                run: fact.run.clone(),
+                reason: fact.reason.clone(),
+                delivery: fact.delivery,
+                sender: fact.sender.clone(),
+                undeliverable: fact.undeliverable,
+            }),
+        })
 }
 
 /// The message `id` is owed a run: kept once, in the order it became so.
@@ -53,18 +49,16 @@ pub(crate) fn enqueued(held: &SessionState, run: u32) -> bool {
     held.run_enqueued == Some(run)
 }
 
-/// The enqueue of the open incarnation's run, seen: recorded once, on a live
-/// session; nothing for another incarnation or one already seen.
+/// The enqueue of the open incarnation's run, seen: recorded once; nothing for another
+/// incarnation or one already seen.
 pub(crate) fn run_enqueued_seen(
     held: &SessionState,
     fact: &crate::RecordRunEnqueued,
 ) -> Option<crate::RunEnqueuedSeen> {
-    (live(held).is_ok()
-        && held.open_incarnation == Some(fact.incarnation)
-        && !enqueued(held, fact.incarnation))
-    .then_some(crate::RunEnqueuedSeen {
-        incarnation: fact.incarnation,
-    })
+    (held.open_incarnation == Some(fact.incarnation) && !enqueued(held, fact.incarnation))
+        .then_some(crate::RunEnqueuedSeen {
+            incarnation: fact.incarnation,
+        })
 }
 
 /// What the session hands the run of incarnation `run` now, as `HandedOver`:

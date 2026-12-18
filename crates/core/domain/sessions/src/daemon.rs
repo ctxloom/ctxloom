@@ -536,13 +536,12 @@ pub(crate) fn child_forgotten(
     }))
 }
 
-/// What the launch's compensation records: nothing on a stream holding no
-/// session, or for a child the owner does not hold.
+/// What the launch's compensation records: nothing for a child the owner does not hold.
 pub(crate) fn launch_failed(
     held: &SessionState,
     failed: &RecordChildLaunchFailed,
 ) -> Option<ChildReleased> {
-    (live(held).is_ok() && holds(held, failed.child.as_ref())).then(|| ChildReleased {
+    holds(held, failed.child.as_ref()).then(|| ChildReleased {
         child: failed.child.clone(),
         cause: ReleaseCause::LaunchFailed,
         detail: String::new(),

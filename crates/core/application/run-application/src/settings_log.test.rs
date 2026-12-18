@@ -167,3 +167,50 @@ async fn an_unchanged_file_scanned_again_adds_no_event() {
     assert_eq!(recorded(&edge).await.len(), 1);
     assert_eq!(again, Some(0));
 }
+
+fn gone() -> SettingsFile {
+    SettingsFile {
+        bytes: None,
+        ..claude("")
+    }
+}
+
+/// A file deleted between two observations is recorded absent, once: the
+/// scan that finds it gone records its going, and a scan that finds it gone
+/// still adds nothing.
+#[tokio::test]
+async fn a_file_deleted_between_two_observations_is_recorded_absent() {
+    let edge = SettingsEdge::new();
+    let id = library_tree::content_id(br#"{"a":1}"#);
+    scan(&edge, r#"{"a":1}"#).await;
+    let last = observed(&edge, &[gone()], (&TestSealing, "p"))
+        .await
+        .unwrap();
+    assert_eq!(recorded(&edge).await, [id, String::new()]);
+    assert_eq!(last, Some(1), "the sequence read is the going");
+    observed(&edge, &[gone()], (&TestSealing, "p"))
+        .await
+        .unwrap();
+    assert_eq!(
+        recorded(&edge).await.len(),
+        2,
+        "absent again records nothing"
+    );
+}
+
+/// A file that was never there records nothing, and one that returns after
+/// it was deleted is recorded again.
+#[tokio::test]
+async fn a_file_never_there_records_nothing_and_one_that_returns_is_recorded() {
+    let edge = SettingsEdge::new();
+    let none = observed(&edge, &[gone()], (&TestSealing, "p"))
+        .await
+        .unwrap();
+    assert_eq!(none, None);
+    scan(&edge, r#"{"a":1}"#).await;
+    observed(&edge, &[gone()], (&TestSealing, "p"))
+        .await
+        .unwrap();
+    scan(&edge, r#"{"a":1}"#).await;
+    assert_eq!(recorded(&edge).await.len(), 3, "present, absent, present");
+}

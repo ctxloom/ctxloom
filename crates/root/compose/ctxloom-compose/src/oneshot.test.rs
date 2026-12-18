@@ -743,3 +743,83 @@ mod named_in {
         assert_eq!(code_of(&wrong), "library-api-name-wrong-kind");
     }
 }
+
+// What a launch's observation reports of the user's settings files: each of
+// the three where it is looked for, its bytes when it is there and none when
+// it is not, so a file deleted since the last launch is seen to be gone. A
+// file that is there but does not read is not reported: it is not gone.
+mod user_files {
+    use std::sync::Arc;
+
+    use process_env::EnvSnapshot;
+    use run_ports::SettingsFileKind;
+
+    use super::super::user_files;
+    use crate::fixtures::{mkdirs, put_mode, root};
+    use crate::Wiring;
+
+    fn wiring_under(home: &std::path::Path) -> Wiring {
+        let env = EnvSnapshot::of([(crate::fixtures::home_var(), home.to_str().unwrap())]);
+        Wiring::new(Arc::new(env)).unwrap()
+    }
+
+    fn bytes_of(files: &[run_ports::SettingsFile], kind: SettingsFileKind) -> Vec<Option<Vec<u8>>> {
+        files
+            .iter()
+            .filter(|file| file.kind == kind)
+            .map(|file| file.bytes.clone())
+            .collect()
+    }
+
+    /// Files that are there are reported with their bytes.
+    #[test]
+    fn test_files_that_are_there_are_reported_with_their_bytes() {
+        let dir = root();
+        let home = dir.root().join("home");
+        mkdirs(home.join(".claude"));
+        mkdirs(home.join(".config/opencode"));
+        mkdirs(home.join(".local/state/opencode"));
+        put_mode(home.join(".claude/settings.json"), "c", 0o644);
+        put_mode(home.join(".config/opencode/opencode.json"), "o", 0o644);
+        put_mode(home.join(".local/state/opencode/model.json"), "m", 0o644);
+        let files = user_files(&wiring_under(&home));
+        assert_eq!(
+            bytes_of(&files, SettingsFileKind::Claude),
+            [Some(b"c".to_vec())]
+        );
+        assert_eq!(
+            bytes_of(&files, SettingsFileKind::OpencodeConfig),
+            [Some(b"o".to_vec())]
+        );
+        assert_eq!(
+            bytes_of(&files, SettingsFileKind::OpencodeModel),
+            [Some(b"m".to_vec())]
+        );
+    }
+
+    /// A file that is not there is reported with no bytes, whichever of the three it is.
+    #[test]
+    fn test_a_file_that_is_not_there_is_reported_absent() {
+        let dir = root();
+        let home = dir.root().join("home");
+        mkdirs(&home);
+        let files = user_files(&wiring_under(&home));
+        for kind in [
+            SettingsFileKind::Claude,
+            SettingsFileKind::OpencodeConfig,
+            SettingsFileKind::OpencodeModel,
+        ] {
+            assert_eq!(bytes_of(&files, kind), [None], "{kind:?}");
+        }
+    }
+
+    /// A file that is there but does not read (a directory in its place) is not reported at all: it is not gone.
+    #[test]
+    fn test_a_file_that_does_not_read_is_not_reported() {
+        let dir = root();
+        let home = dir.root().join("home");
+        mkdirs(home.join(".claude/settings.json"));
+        let files = user_files(&wiring_under(&home));
+        assert!(bytes_of(&files, SettingsFileKind::Claude).is_empty());
+    }
+}

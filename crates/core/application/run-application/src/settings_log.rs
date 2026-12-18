@@ -99,8 +99,9 @@ fn fact_of(
     })
 }
 
-/// Record what `files` say on the user-settings stream through `edge`, and
-/// answer the sequence of its last event: none when there is no file and the
+/// Record what `files` say on the user-settings stream through `edge`, a file
+/// that is not there as absent (the aggregate records only a change, so one
+/// never seen records nothing), and answer the sequence of its last event: none when there is no file and the
 /// stream is empty.
 pub(crate) async fn observed<E: Edge>(
     edge: &E,
@@ -120,7 +121,7 @@ pub(crate) async fn observed<E: Edge>(
             reason: e.to_string(),
         })
     })?;
-    for file in files.iter().filter(|file| file.bytes.is_some()) {
+    for file in files {
         let fact = fact_of(file, keyed).map_err(|e| RunError::Sealing(Box::new(e)))?;
         let key = format!("settings:{}:{}:{head}", fact.kind as i32, fact.content_id);
         edge.record(sessions::fact_book(cover.clone(), &fact, &key))

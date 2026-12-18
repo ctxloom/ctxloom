@@ -13,8 +13,8 @@ pub enum SettingsFileKind {
     OpencodeModel,
 }
 
-/// One settings file as found: where, and its bytes (none: it is not there
-/// or does not read). Its `Debug` names the place alone: a file's `env` may
+/// One settings file as found: where, and its bytes (none: it is not there).
+/// A file that is there and does not read is not reported at all. Its `Debug` names the place alone: a file's `env` may
 /// hold a secret.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SettingsFile {

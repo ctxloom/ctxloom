@@ -299,11 +299,17 @@ pub fn git_user(wiring: &Wiring, project_dir: &Path) -> Option<run_ports::GitUse
 /// [`Wiring::user_home`] resolves it, `USERPROFILE` on Windows). No home, or
 /// no file, is none; a file there that does not read is told unread.
 pub fn claude_user_settings(wiring: &Wiring) -> Option<run_ports::UserSettings> {
+    user_settings(wiring, &claude_settings_path(wiring)?)
+}
+
+/// Where claude reads its settings: `$CLAUDE_CONFIG_DIR/settings.json`, else
+/// `~/.claude/settings.json`; none with no home.
+fn claude_settings_path(wiring: &Wiring) -> Option<std::path::PathBuf> {
     let dir = match wiring.env().non_empty("CLAUDE_CONFIG_DIR") {
         Some(dir) => std::path::PathBuf::from(dir),
         None => wiring.user_home()?.join(".claude"),
     };
-    user_settings(wiring, &dir.join("settings.json"))
+    Some(dir.join("settings.json"))
 }
 
 /// The user's own global opencode config (owner ruling 169, by analogy with
@@ -311,14 +317,18 @@ pub fn claude_user_settings(wiring: &Wiring) -> Option<run_ports::UserSettings> 
 /// in the caller's environment, under her home as [`Wiring::user_home`]
 /// resolves it. No home, or no file, is none.
 pub fn opencode_user_config(wiring: &Wiring) -> Option<run_ports::UserSettings> {
+    user_settings(wiring, Path::new(&opencode_config_path(wiring)?))
+}
+
+/// Where opencode reads its global config; none with no home.
+fn opencode_config_path(wiring: &Wiring) -> Option<String> {
     let config = wiring
         .env()
         .non_empty("XDG_CONFIG_HOME")
         .and_then(|v| v.to_str());
     let home = wiring.user_home();
     let home = home.as_deref().and_then(Path::to_str);
-    let file = engine_opencode::user_config_file(home, config, wiring.os_name())?;
-    user_settings(wiring, Path::new(&file))
+    engine_opencode::user_config_file(home, config, wiring.os_name())
 }
 
 /// The file at `path` as an engine is told it: none when nothing is there,
@@ -683,37 +693,38 @@ impl run_ports::SettingsFiles for UserFiles {
 }
 
 /// claude's settings, opencode's config and opencode's `model.json`, each
-/// where the caller's environment says, those that are there.
+/// where the caller's environment says: its bytes when it is there, none when
+/// it is not (so a file deleted since the last launch is seen to be gone). A
+/// file that is there and does not read is left out, for it is not gone.
 fn user_files(wiring: &Wiring) -> Vec<run_ports::SettingsFile> {
     use run_ports::SettingsFileKind;
-    let mut found = Vec::new();
-    for (kind, file) in [
-        (SettingsFileKind::Claude, claude_user_settings(wiring)),
-        (
-            SettingsFileKind::OpencodeConfig,
-            opencode_user_config(wiring),
-        ),
-    ] {
-        if let Some(file) = file {
-            found.push(run_ports::SettingsFile {
-                kind,
-                path: file.path,
-                bytes: file.bytes,
-            });
-        }
-    }
     let env = wiring.env();
     let state = env.non_empty("XDG_STATE_HOME").and_then(|v| v.to_str());
     let home = wiring.user_home();
     let home = home.as_deref().and_then(Path::to_str);
-    if let Some(path) = engine_opencode::user_model_file(home, state, wiring.os_name()) {
-        if let Ok(bytes) = wiring.fs().read(Path::new(&path)) {
-            found.push(run_ports::SettingsFile {
-                kind: SettingsFileKind::OpencodeModel,
-                path,
-                bytes: Some(bytes),
-            });
-        }
-    }
-    found
+    [
+        (
+            SettingsFileKind::Claude,
+            claude_settings_path(wiring).map(|path| path_text(&path)),
+        ),
+        (
+            SettingsFileKind::OpencodeConfig,
+            opencode_config_path(wiring),
+        ),
+        (
+            SettingsFileKind::OpencodeModel,
+            engine_opencode::user_model_file(home, state, wiring.os_name()),
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(kind, path)| {
+        let path = path?;
+        let bytes = match wiring.fs().read(Path::new(&path)) {
+            Ok(bytes) => Some(bytes),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(_) => return None,
+        };
+        Some(run_ports::SettingsFile { kind, path, bytes })
+    })
+    .collect()
 }

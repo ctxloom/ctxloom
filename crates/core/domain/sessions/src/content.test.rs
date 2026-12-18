@@ -147,5 +147,5 @@ fn test_session_records_what_the_content_ids_owe() {
     assert_eq!(&same, owed);
 
     let mut none = Session::new();
-    assert!(none.fact(fact, "owed-ids:s:1").is_empty());
+    none.bug(fact, "owed-ids:s:1");
 }

@@ -3,6 +3,7 @@
 
 sessions-session-exists = session { $harp } already exists
 sessions-no-session = there is no such session
+sessions-fact-on-no-session = { $fact } names a session that was never minted, which nothing can have recorded on: a bug
 sessions-id-invalid = { $id } is not an id: it is no UUID, or it is the nil UUID
 sessions-harp-invalid = { $harp } cannot be a session name: { $reason }
 sessions-name-malformed = { $name } is not a resource name: { $reason }

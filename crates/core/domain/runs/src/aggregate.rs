@@ -93,6 +93,21 @@ impl RunAggregate {
             .map_or(named, |open| open.turn)
     }
 
+    /// A fact of this run names a run that was enqueued: the engine's host is started only after
+    /// the enqueue, so a fact on a stream with none is impossible, and is a `Bug` (logged and
+    /// dead-lettered), never a silent nothing. A fact on an ENDED run is another matter: it is a
+    /// late or repeated word of a host that has gone, which the decision records nothing of.
+    /// The engine's own capture facts (hooks) are not decided through here: a hook can arrive from
+    /// a session no run was enqueued for, and the listener answers it, coded, as no such session
+    /// (`FactSessionUnknown`), which is the one answer that tells the sender.
+    fn known(&self, fact: &'static str) -> Result<(), Bug> {
+        if self.enqueued() {
+            Ok(())
+        } else {
+            Err(fact_on_no_run(fact))
+        }
+    }
+
     /// Whether the run can still take an observation: enqueued, not ended.
     fn live(&self) -> bool {
         self.enqueued() && self.run.ended.is_none()
@@ -765,8 +780,9 @@ impl RunAggregate {
         fact: RecordClearFed,
         ctx: &Context,
     ) -> Result<Option<ClearFed>, Bug> {
+        self.known("RecordClearFed")?;
         let _ = ctx;
-        recorded(self.enqueued().then_some(ClearFed {
+        recorded(Some(ClearFed {
             clear_id: fact.clear_id,
         }))
     }
@@ -777,6 +793,7 @@ impl RunAggregate {
         fact: RecordOutageWarnGranted,
         ctx: &Context,
     ) -> Result<Option<OutageWarnGranted>, Bug> {
+        self.known("RecordOutageWarnGranted")?;
         let _ = ctx;
         recorded(self.live().then_some(OutageWarnGranted {
             attach: fact.attach,
@@ -789,6 +806,7 @@ impl RunAggregate {
         fact: RecordOutageWarnWithdrawn,
         ctx: &Context,
     ) -> Result<Option<OutageWarnWithdrawn>, Bug> {
+        self.known("RecordOutageWarnWithdrawn")?;
         let _ = ctx;
         recorded(self.live().then_some(OutageWarnWithdrawn {
             attach: fact.attach,
@@ -802,6 +820,7 @@ impl RunAggregate {
         fact: RecordRunCredential,
         ctx: &Context,
     ) -> Result<Option<RunCredentialIssued>, Bug> {
+        self.known("RecordRunCredential")?;
         let _ = ctx;
         let held = match fact.kind {
             CredentialKind::Bootstrap => &self.run.bootstrap_digest,
@@ -820,6 +839,7 @@ impl RunAggregate {
         fact: RecordLaunchPrepared,
         ctx: &Context,
     ) -> Result<Option<LaunchPrepared>, Bug> {
+        self.known("RecordLaunchPrepared")?;
         let _ = ctx;
         recorded(
             (self.live() && !self.run.launch_prepared).then_some(LaunchPrepared {
@@ -834,6 +854,7 @@ impl RunAggregate {
         fact: RecordDistillWritten,
         ctx: &Context,
     ) -> Result<Option<DistillWritten>, Bug> {
+        self.known("RecordDistillWritten")?;
         let _ = ctx;
         let due =
             self.run.distill.is_some() && self.run.answer.is_some() && !self.run.distill_written;
@@ -850,6 +871,7 @@ impl RunAggregate {
         fact: RecordRunNoticed,
         ctx: &Context,
     ) -> Result<Option<RunNoticed>, Bug> {
+        self.known("RecordRunNoticed")?;
         let _ = ctx;
         let due = self.run.mode.is_some() && !self.run.noticed;
         recorded(due.then_some(RunNoticed {
@@ -862,6 +884,7 @@ impl RunAggregate {
         fact: RecordRunnerStarted,
         ctx: &Context,
     ) -> Result<Option<RunnerStartedRecorded>, Bug> {
+        self.known("RecordRunnerStarted")?;
         let _ = ctx;
         recorded(self.live().then_some(RunnerStartedRecorded {
             runtime: fact.runtime,
@@ -874,9 +897,10 @@ impl RunAggregate {
         fact: RecordTurnStarted,
         ctx: &Context,
     ) -> Result<Option<TurnStartedRecorded>, Bug> {
+        self.known("RecordTurnStarted")?;
         let _ = ctx;
         let turn = self.resolved_turn(fact.turn, &fact.message_ids);
-        recorded(self.enqueued().then_some(TurnStartedRecorded {
+        recorded(Some(TurnStartedRecorded {
             turn,
             message_ids: fact.message_ids,
         }))
@@ -1000,6 +1024,7 @@ impl RunAggregate {
         fact: RecordLoadout,
         ctx: &Context,
     ) -> Result<Option<LoadoutRecorded>, Bug> {
+        self.known("RecordLoadout")?;
         let _ = ctx;
         recorded(self.live().then_some(LoadoutRecorded {
             epoch: fact.epoch,
@@ -1081,6 +1106,7 @@ impl RunAggregate {
         fact: RecordRunExited,
         ctx: &Context,
     ) -> Result<RecordRunExitedEmits, Bug> {
+        self.known("RecordRunExited")?;
         let _ = ctx;
         let ended = self.end(
             EndCause::RunnerExit,
@@ -1099,6 +1125,7 @@ impl RunAggregate {
         fact: RecordLaunchFailed,
         ctx: &Context,
     ) -> Result<RecordLaunchFailedEmits, Bug> {
+        self.known("RecordLaunchFailed")?;
         let _ = ctx;
         asks::recorded_end(
             &self.run,
@@ -1112,6 +1139,7 @@ impl RunAggregate {
         fact: RecordRunnerLost,
         ctx: &Context,
     ) -> Result<RecordRunnerLostEmits, Bug> {
+        self.known("RecordRunnerLost")?;
         let _ = ctx;
         let lost = if self.live() {
             self.lost_turns()
@@ -1151,6 +1179,7 @@ impl RunAggregate {
         fact: RecordLaunchOrphaned,
         ctx: &Context,
     ) -> Result<RecordLaunchOrphanedEmits, Bug> {
+        self.known("RecordLaunchOrphaned")?;
         let _ = (fact, ctx);
         asks::recorded_end(
             &self.run,
@@ -1168,6 +1197,7 @@ impl RunAggregate {
         fact: RecordLeaseTaken,
         ctx: &Context,
     ) -> Result<Option<LeaseTaken>, Bug> {
+        self.known("RecordLeaseTaken")?;
         let _ = ctx;
         recorded(
             (self.live() && fact.ttl_seconds > 0 && !fact.holder.is_empty()).then_some(
@@ -1192,6 +1222,7 @@ impl RunAggregate {
         fact: RecordLeaseLapsed,
         ctx: &Context,
     ) -> Result<RecordLeaseLapsedEmits, Bug> {
+        self.known("RecordLeaseLapsed")?;
         let Some(lease) = self.held_by(&fact.holder) else {
             return Ok(RecordLeaseLapsedEmits::none());
         };
@@ -1263,6 +1294,7 @@ impl RunAggregate {
         fact: RecordRunAsked,
         ctx: &Context,
     ) -> Result<RecordRunAskedEmits, Bug> {
+        self.known("RecordRunAsked")?;
         let _ = ctx;
         Ok(asks::decide_asked(&self.run, self.live(), fact))
     }
@@ -1272,6 +1304,7 @@ impl RunAggregate {
         fact: RecordRunAskWithdrawn,
         ctx: &Context,
     ) -> Result<Option<RunAskWithdrawn>, Bug> {
+        self.known("RecordRunAskWithdrawn")?;
         let _ = ctx;
         Ok(asks::decide_withdrawn(&self.run, fact))
     }

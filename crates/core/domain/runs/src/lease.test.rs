@@ -111,7 +111,7 @@ fn a_take_on_a_live_run_records_the_lease_and_folds_it() {
 /// A lease cannot be taken on a run that does not exist or has ended.
 #[test]
 fn a_take_on_a_run_that_never_was_or_has_ended_records_nothing() {
-    assert!(Run::new().fact(taken(30), "lease:r:a:take").is_empty());
+    Run::new().bug(taken(30), "lease:r:a:take");
     let mut run = Run::enqueued();
     run.fact(
         RecordRunExited {

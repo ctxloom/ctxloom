@@ -155,6 +155,16 @@ impl SessionAggregate {
             )
         })
     }
+    /// A fact of this session names a session that was minted: nothing records on a stream before
+    /// its mint, so such a fact is impossible, and is a `Bug` (logged and dead-lettered), never a
+    /// silent nothing.
+    /// The outbox facts are not decided through here: a spool can hold a notice for a session the
+    /// daemon has no record of (never minted, or destroyed), and the flush says it set aside.
+    fn minted(&self, fact: &'static str) -> Result<(), Bug> {
+        live(&self.session)
+            .map(|_| ())
+            .map_err(|_| Bug::new(coded_diagnostic::code!("fact-on-no-session")).arg("fact", fact))
+    }
     /// A titler could not be hosted or answered (a fact): held once for the
     /// attempt, so the session is not owed that title again.
     fn decide_record_title_failed(
@@ -506,6 +516,7 @@ impl SessionAggregate {
         fact: RecordContextRedelivered,
         ctx: &Context,
     ) -> Result<Option<ContextRedelivered>, Bug> {
+        self.minted("RecordContextRedelivered")?;
         let _ = ctx;
         record(live(&self.session).ok().map(|_| ContextRedelivered {
             bundles: fact.bundles,
@@ -556,6 +567,7 @@ impl SessionAggregate {
         fact: RecordClearRefused,
         ctx: &Context,
     ) -> Result<Option<ClearRefused>, Bug> {
+        self.minted("RecordClearRefused")?;
         let _ = ctx;
         record(live(&self.session).ok().map(|_| ClearRefused {
             clear_id: fact.clear_id,
@@ -570,6 +582,7 @@ impl SessionAggregate {
         fact: RecordContentChanged,
         ctx: &Context,
     ) -> Result<Option<ContentOwed>, Bug> {
+        self.minted("RecordContentChanged")?;
         let _ = ctx;
         record(
             live(&self.session)
@@ -585,6 +598,7 @@ impl SessionAggregate {
         fact: RecordClearHanded,
         ctx: &Context,
     ) -> Result<RecordClearHandedEmits, Bug> {
+        self.minted("RecordClearHanded")?;
         let handed = live(&self.session).ok().map(|_| ClearHanded {
             clear_id: fact.clear_id,
         });
@@ -615,6 +629,7 @@ impl SessionAggregate {
         fact: RecordOneShotHanded,
         ctx: &Context,
     ) -> Result<Option<OneShotHanded>, Bug> {
+        self.minted("RecordOneShotHanded")?;
         let _ = ctx;
         record(live(&self.session).ok().map(|_| OneShotHanded {
             retitle: fact.retitle,

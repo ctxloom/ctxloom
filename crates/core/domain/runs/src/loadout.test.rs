@@ -88,7 +88,7 @@ fn test_stale_epoch_does_not_replace_a_newer_loadout() {
 #[test]
 fn test_no_loadout_is_recorded_before_the_enqueue_or_after_the_end() {
     let mut fresh = Run::new();
-    assert!(fresh.fact(record(0, Vec::new()), "loadout:r:0").is_empty());
+    fresh.bug(record(0, Vec::new()), "loadout:r:0");
     let mut run = Run::enqueued();
     run.fact(
         crate::RecordRunExited {

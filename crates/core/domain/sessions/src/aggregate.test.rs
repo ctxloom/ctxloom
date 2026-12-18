@@ -140,6 +140,18 @@ impl Session {
             .collect()
     }
 
+    /// `fact` recorded on a stream no mint created: the `Bug` it is, never a silent nothing.
+    pub(crate) fn bug(&mut self, fact: impl DomainMessage, external_id: &str) {
+        let failure = self
+            .try_record(crate::fact_book(cover(), &fact, external_id))
+            .err()
+            .unwrap_or_else(|| panic!("a fact on no session is a bug"));
+        assert!(
+            format!("{failure:?}").contains("sessions-fact-on-no-session"),
+            "{failure:?}"
+        );
+    }
+
     /// `book` recorded through the kernel at the next fact sample.
     fn record(&mut self, book: ReferenceBook) -> Handled {
         self.try_record(book).expect("a fact is never refused")
@@ -1153,7 +1165,7 @@ fn a_clear_handed_is_recorded_once_per_clear() {
         1,
         "a later clear is its own"
     );
-    assert!(Session::new().fact(handed("c1"), &key("c1")).is_empty());
+    Session::new().bug(handed("c1"), &key("c1"));
 }
 
 /// Rule 6, D28 (owner ruling 2026-12-05): the daemon's record that it is about
@@ -1183,7 +1195,7 @@ fn a_titler_launch_handed_is_recorded_once_per_attempt() {
         1,
         "a later attempt is its own"
     );
-    assert!(Session::new().fact(handed("", 1), &key("", 1)).is_empty());
+    Session::new().bug(handed("", 1), &key("", 1));
 }
 
 /// Step 10c U13 (protos.md §2): the re-assembled context a live session's
@@ -1220,7 +1232,7 @@ fn a_redelivered_context_is_recorded_on_a_live_session_once() {
     );
     assert!(session.fact(fact.clone(), "reinject:s:h1").is_empty());
     let mut none = Session::new();
-    assert!(none.fact(fact, "reinject:x:h1").is_empty());
+    none.bug(fact, "reinject:x:h1");
 }
 
 /// On a bound session a bind that names no id, or an id with no transcript,

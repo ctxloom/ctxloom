@@ -31,7 +31,7 @@ fn is_recorded_once<F: DomainMessage + Clone>(fact: F, key: &str, is: fn(&RunEve
     );
     assert!(
         Run::new().fact(fact, key).is_empty(),
-        "{key}: a stream with no run records nothing"
+        "{key}: a stream with no run records nothing (the listener answers it as no such session)"
     );
 }
 

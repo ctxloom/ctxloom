@@ -188,6 +188,19 @@ impl Run {
         }
     }
 
+    /// `fact` recorded on a stream no enqueue created: the `Bug` it is (no host of an engine can
+    /// have started there), never a silent nothing.
+    pub(crate) fn bug(&mut self, fact: impl DomainMessage, external_id: &str) {
+        let failure = self
+            .try_record(fact_book(fact, external_id))
+            .err()
+            .unwrap_or_else(|| panic!("a fact on no run is a bug"));
+        assert!(
+            format!("{failure:?}").contains("runs-fact-on-no-run"),
+            "{failure:?}"
+        );
+    }
+
     /// Whether the kernel answers `fact` delivered again DUPLICATE.
     pub(crate) fn is_duplicate(&mut self, fact: impl DomainMessage, external_id: &str) -> bool {
         matches!(
@@ -776,17 +789,13 @@ fn an_orphan_fact_on_an_ended_or_unenqueued_run_records_nothing() {
         .fact(RecordLaunchOrphaned {}, "launch-orphaned:r")
         .is_empty());
     let mut none = Run::new();
-    assert!(none
-        .fact(
-            RecordRunnerLost {
-                unfinished: Vec::new()
-            },
-            "runner-lost:r"
-        )
-        .is_empty());
-    assert!(none
-        .fact(RecordLaunchOrphaned {}, "launch-orphaned:r")
-        .is_empty());
+    none.bug(
+        RecordRunnerLost {
+            unfinished: Vec::new(),
+        },
+        "runner-lost:r",
+    );
+    none.bug(RecordLaunchOrphaned {}, "launch-orphaned:r");
 }
 
 /// A fact resent under the same external id is a DUPLICATE and records nothing.
@@ -940,12 +949,20 @@ fn every_fact_applies_in_every_state() {
     ];
     for (state, make) in states {
         for (book, name) in facts() {
-            // A feed fact for a run never enqueued is a Bug, tested apart.
-            if state == "never enqueued" && ["fed", "completed", "failed"].contains(&name) {
-                continue;
-            }
             let mut run = make();
             let handled = run.try_record(book);
+            if state == "never enqueued" {
+                // No host can have started on a run no enqueue created: each of its facts there is
+                // a `Bug` (logged, dead-lettered), never a silent nothing.
+                let failure = handled
+                    .err()
+                    .unwrap_or_else(|| panic!("{name} on no run is a bug"));
+                assert!(
+                    format!("{failure:?}").contains("runs-fact-on-no-run"),
+                    "{name}: {failure:?}"
+                );
+                continue;
+            }
             assert!(
                 handled.is_ok(),
                 "{name} in state {state}: {:?}",
@@ -997,12 +1014,10 @@ fn a_credential_digest_is_recorded_once_per_kind_and_only_while_the_run_is_live(
     assert!(fresh.fact(short, "credential:r:short").is_empty());
     // Never enqueued: nothing to record it on.
     let mut none = Run::new();
-    assert!(none
-        .fact(
-            issued(crate::CredentialKind::Bootstrap, 1),
-            "credential:r:bootstrap"
-        )
-        .is_empty());
+    none.bug(
+        issued(crate::CredentialKind::Bootstrap, 1),
+        "credential:r:bootstrap",
+    );
 }
 
 /// A run stream and a snapshot written before credential digests existed fold and
@@ -1045,7 +1060,7 @@ fn a_runner_starting_is_recorded_on_the_run_and_only_while_it_is_live() {
     );
     // Never enqueued: nothing to record it on.
     let mut none = Run::new();
-    assert!(none.fact(started(), "started:r").is_empty());
+    none.bug(started(), "started:r");
 }
 
 /// A terminal session's prepared launch is recorded once while the run is live, and a
@@ -1067,14 +1082,14 @@ fn a_prepared_launch_is_recorded_once_and_only_while_the_run_is_live() {
     assert!(run.state().launch_prepared);
     assert!(run.fact(prepared(), "prepared:r:again").is_empty(), "once");
     let mut none = Run::new();
-    assert!(none.fact(prepared(), "prepared:r").is_empty());
+    none.bug(prepared(), "prepared:r");
 }
 
-/// A fact for a stream holding no run records nothing: a run cannot use it.
+/// A fact for a stream holding no run is a `Bug`: a run cannot use it, and no host can have sent it.
 #[test]
-fn a_fact_to_a_stream_with_no_run_records_nothing() {
+fn a_fact_to_a_stream_with_no_run_is_a_bug() {
     let mut run = Run::new();
-    assert!(run.fact(exited(0), "exit").is_empty());
+    run.bug(exited(0), "exit");
 }
 
 /// The domain event a page carries.
@@ -1650,10 +1665,7 @@ fn what_is_said_after_the_end_is_recorded_once_and_apart_from_the_end() {
         }],
     };
     let mut none = Run::new();
-    assert!(
-        none.fact(said(), "noticed:r").is_empty(),
-        "a run never enqueued says nothing"
-    );
+    none.bug(said(), "noticed:r");
     let mut run = Run::enqueued();
     run.fact(exited(0), "exit:r");
     let events = run.fact(said(), "noticed:r");
@@ -2169,14 +2181,12 @@ fn test_a_clear_recorded_fed_is_a_fact_of_the_run() {
         "{events:?}"
     );
     let mut never = Run::new();
-    assert!(never
-        .fact(
-            crate::RecordClearFed {
-                clear_id: "c1".to_string()
-            },
-            "clear-fed:r:c1"
-        )
-        .is_empty());
+    never.bug(
+        crate::RecordClearFed {
+            clear_id: "c1".to_string(),
+        },
+        "clear-fed:r:c1",
+    );
 }
 
 /// The grant of one outage warning, recorded at an attach, is a fact of a live run: it says the
@@ -2193,12 +2203,10 @@ fn test_an_outage_warning_granted_at_an_attach_is_a_fact_of_the_live_run() {
         "{events:?}"
     );
     let mut never = Run::new();
-    assert!(never
-        .fact(
-            crate::RecordOutageWarnGranted { attach: 2 },
-            "outage-warn:r:2"
-        )
-        .is_empty());
+    never.bug(
+        crate::RecordOutageWarnGranted { attach: 2 },
+        "outage-warn:r:2",
+    );
 }
 
 /// The grant of one attach is keyed apart from the next attach's, and by the run it is of.
@@ -2224,12 +2232,10 @@ fn test_the_daemon_back_after_a_warned_outage_is_a_fact_of_the_live_run() {
         "{events:?}"
     );
     let mut never = Run::new();
-    assert!(never
-        .fact(
-            crate::RecordOutageWarnWithdrawn { attach: 2 },
-            "outage-back:r:2"
-        )
-        .is_empty());
+    never.bug(
+        crate::RecordOutageWarnWithdrawn { attach: 2 },
+        "outage-back:r:2",
+    );
     assert_eq!(crate::outage_back_key("r", 2), "outage-back:r:2");
 }
 

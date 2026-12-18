@@ -6,6 +6,7 @@ runs-no-run = there is no such run
 runs-stopped-before-enqueue = this run was stopped before it was enqueued
 runs-not-the-open-incarnation = incarnation { $incarnation } of this session is not the one it has open ({ $open }), so no run is enqueued for it
 runs-ended = this run has ended
+runs-fact-on-no-run = { $fact } names a run that was never enqueued, which no host of an engine can have started: a bug
 runs-not-its-stream = this stream is not the run's own
 runs-ask-unknown = this run holds no ask { $request_id }; nothing was answered.
 runs-ask-settled = ask { $request_id } is already { $how }; nothing was answered.

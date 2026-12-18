@@ -341,6 +341,13 @@ fn recorded<E>(event: Option<E>) -> Result<Option<E>, Bug> {
     Ok(event)
 }
 
+/// The bug of a `fact` that names a run no enqueue ever created: the engine's host
+/// is started only after the enqueue, so such a fact is impossible, and is logged
+/// and dead-lettered, never answered as a silent nothing.
+pub(crate) fn fact_on_no_run(fact: &'static str) -> Bug {
+    Bug::new(coded_diagnostic::code!("fact-on-no-run")).arg("fact", fact)
+}
+
 /// What the enqueue refuses with for `rejection`: its typed message (its status is the
 /// message type's declared one, [`Refusal::REFUSAL_STATUS`]).
 pub(crate) fn enqueue_refusal(rejection: RunRejection) -> Failed<EnqueueRunRefuses> {
@@ -829,7 +836,10 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<Option<TurnFed>, Bug> {
         let _ = ctx;
-        recorded(self.enqueued().then_some(TurnFed {
+        if !self.enqueued() {
+            return Err(fact_on_no_run("RecordTurnFed"));
+        }
+        recorded(Some(TurnFed {
             turn: fact.turn,
             message_ids: fact.message_ids,
         }))
@@ -846,6 +856,9 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<Option<InterruptObserved>, Bug> {
         let _ = ctx;
+        if !self.enqueued() {
+            return Err(fact_on_no_run("RecordInterruptObserved"));
+        }
         let at = self
             .run
             .turns
@@ -869,7 +882,7 @@ impl RunAggregate {
                 .first()
                 .and_then(|message| message.requester.clone())
         });
-        recorded(self.enqueued().then_some(InterruptObserved {
+        recorded(Some(InterruptObserved {
             turn: fact.turn,
             message_ids: fact.message_ids,
             requester,
@@ -886,7 +899,7 @@ impl RunAggregate {
     ) -> Result<RecordFeedRefusedEmits, Bug> {
         let _ = ctx;
         if !self.enqueued() {
-            return Ok(RecordFeedRefusedEmits::none());
+            return Err(fact_on_no_run("RecordFeedRefused"));
         }
         // A message refused `FEED_GIVE_UP_AFTER` times in a row is given up:
         // the session holds it as a new delivery.

@@ -494,9 +494,47 @@ fn a_turn_fed_is_recorded_on_an_ended_run_too_and_on_no_run_not() {
         matches!(events.as_slice(), [RunEvent::TurnFed(_)]),
         "{events:?}"
     );
-    assert!(Run::new()
-        .fact(fed(1, &["m-1"]), "fed:r:1:m-1:1")
-        .is_empty());
+}
+
+/// A feed fact for a run never enqueued names a run that cannot have fed anything: it is a
+/// `Bug` (logged, dead-lettered), never a silent nothing.
+#[test]
+fn a_feed_fact_on_a_run_never_enqueued_is_a_bug() {
+    let books = [
+        (fact_book(fed(1, &["m-1"]), "fed:r:1:m-1:1"), "fed"),
+        (
+            fact_book(
+                crate::RecordFeedRefused {
+                    turn: 1,
+                    message_ids: vec!["m-1".to_string()],
+                    held_lost: false,
+                },
+                "refused:r:1:m-1:1:0",
+            ),
+            "refused",
+        ),
+        (
+            fact_book(
+                crate::RecordInterruptObserved {
+                    turn: 1,
+                    message_ids: vec!["m-1".to_string()],
+                },
+                "interrupt-observed:r:1:m-1",
+            ),
+            "interrupt-observed",
+        ),
+    ];
+    for (book, name) in books {
+        let mut run = Run::new();
+        let failure = run
+            .try_record(book)
+            .err()
+            .unwrap_or_else(|| panic!("{name} on no run is a bug"));
+        assert!(
+            format!("{failure:?}").contains("runs-fact-on-no-run"),
+            "{name}: {failure:?}"
+        );
+    }
 }
 
 /// The same fed record sent again is a DUPLICATE.
@@ -924,6 +962,10 @@ fn every_fact_applies_in_every_state() {
     ];
     for (state, make) in states {
         for (book, name) in facts() {
+            // A feed fact for a run never enqueued is a Bug, tested apart.
+            if state == "never enqueued" && name == "fed" {
+                continue;
+            }
             let mut run = make();
             let handled = run.try_record(book);
             assert!(

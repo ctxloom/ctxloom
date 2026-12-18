@@ -325,9 +325,11 @@ async fn an_ask_takes_its_run_engine_and_timeout_from_the_record_not_the_loops_m
 /// The run's withdrawal of the ask `made`, as its event.
 fn withdrawn(made: &v1::Approval, reason: &str) -> runs::RunEvent {
     let (_, request_id) = runs::parse_ask_uid(&made.uid).unwrap();
-    runs::RunEvent::RunAskWithdrawn(runs::RunAskWithdrawn {
+    runs::RunEvent::RunAskSettled(runs::RunAskSettled {
         request_id: request_id.to_string(),
-        reason: reason.to_string(),
+        outcome: runs::RunAskSettledOutcome::Withdrawn(runs::AskWithdrawn {
+            reason: reason.to_string(),
+        }),
     })
 }
 

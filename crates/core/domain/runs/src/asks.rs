@@ -16,9 +16,10 @@ use angzarr_embedded::{Any, ReferenceBookExt, Timestamp};
 
 use crate::refusal::refuse;
 use crate::{
-    run_root, AnswerRunAsk, AnswerRunAskRefuses, ApprovalOption, ApprovalStatus, Bug,
-    RecordAskAlarmReached, RecordRunAskWithdrawn, RecordRunAsked, RecordRunAskedEmits,
-    RunAskAnswered, RunAskExpired, RunAskWithdrawn, RunAsked, RunEnded, RunRejection, RunState,
+    run_root, AnswerRunAsk, AnswerRunAskRefuses, ApprovalOption, ApprovalStatus, AskAnswered,
+    AskExpired, AskWithdrawn, Bug, RecordAskAlarmReached, RecordRunAskWithdrawn, RecordRunAsked,
+    RecordRunAskedEmits, RunAskSettled, RunAskSettledOutcome, RunAsked, RunEnded, RunRejection,
+    RunState,
 };
 
 /// What an ask's expiry alarm's id begins with.
@@ -26,6 +27,27 @@ pub const ASK_EXPIRY_ALARM_PREFIX: &str = "run-ask-expiry:";
 
 /// What a withdrawal for an ended run is told as.
 pub const RUN_ENDED_REASON: &str = "the run ended";
+
+/// `request_id`'s ask settled as `outcome`.
+fn settled_as(request_id: String, outcome: RunAskSettledOutcome) -> RunAskSettled {
+    RunAskSettled {
+        request_id,
+        outcome,
+    }
+}
+
+/// `request_id`'s ask withdrawn for `reason`.
+fn withdrawn(request_id: String, reason: String) -> RunAskSettled {
+    settled_as(
+        request_id,
+        RunAskSettledOutcome::Withdrawn(AskWithdrawn { reason }),
+    )
+}
+
+/// `request_id`'s ask denied for want of an answer.
+fn expired(request_id: String) -> RunAskSettled {
+    settled_as(request_id, RunAskSettledOutcome::Expired(AskExpired {}))
+}
 
 /// Where an ask stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -169,7 +191,7 @@ pub(crate) fn decide_asked(
     };
     let events = RecordRunAskedEmits::from(asked);
     match at_once {
-        true => events.and(RunAskExpired { request_id }),
+        true => events.and(expired(request_id)),
         false => events,
     }
 }
@@ -179,14 +201,11 @@ pub(crate) fn decide_asked(
 pub(crate) fn decide_withdrawn(
     state: &RunState,
     fact: RecordRunAskWithdrawn,
-) -> Option<RunAskWithdrawn> {
+) -> Option<RunAskSettled> {
     let waiting = state
         .ask(&fact.request_id)
         .is_some_and(|ask| ask.status == AskStatus::Waiting);
-    waiting.then_some(RunAskWithdrawn {
-        request_id: fact.request_id,
-        reason: fact.reason,
-    })
+    waiting.then(|| withdrawn(fact.request_id, fact.reason))
 }
 
 /// The scheduler says an alarm is reached: re-checked against the ask's own
@@ -195,15 +214,13 @@ pub(crate) fn decide_withdrawn(
 pub(crate) fn decide_expired(
     state: &RunState,
     fact: &RecordAskAlarmReached,
-) -> Option<RunAskExpired> {
+) -> Option<RunAskSettled> {
     let ask = state
         .asks
         .iter()
         .find(|ask| !ask.alarm_id.is_empty() && ask.alarm_id == fact.alarm_id)?;
     let due = ask.expires == Some(fact.at);
-    (ask.status == AskStatus::Waiting && due).then(|| RunAskExpired {
-        request_id: ask.request_id.clone(),
-    })
+    (ask.status == AskStatus::Waiting && due).then(|| expired(ask.request_id.clone()))
 }
 
 /// The answer, or why it cannot be given, in the order judged: no ask, a
@@ -212,7 +229,7 @@ pub(crate) fn decide_expired(
 pub(crate) fn decide_answer(
     state: &RunState,
     cmd: AnswerRunAsk,
-) -> Result<RunAskAnswered, RunRejection> {
+) -> Result<RunAskSettled, RunRejection> {
     let request_id = cmd.request_id.clone();
     let Some(ask) = state.ask(&request_id) else {
         return Err(RunRejection::AskUnknown { request_id });
@@ -236,12 +253,14 @@ pub(crate) fn decide_answer(
             engine: ask.engine.clone(),
         });
     }
-    Ok(RunAskAnswered {
+    Ok(settled_as(
         request_id,
-        option: cmd.option,
-        kind: option.kind,
-        message: cmd.message,
-    })
+        RunAskSettledOutcome::Answered(AskAnswered {
+            option: cmd.option,
+            kind: option.kind,
+            message: cmd.message,
+        }),
+    ))
 }
 
 /// An Emits value a handler's decision builds up one event at a time: what the helpers shared
@@ -277,7 +296,7 @@ emitted!(
 /// The run's end withdraws the asks still waiting, in the same decision
 /// that records the end: `out` with those withdrawals appended, before `RunEnded`; `out` itself
 /// when there is no end.
-pub(crate) fn withdrawn_with<E: Emitted + From<RunAskWithdrawn>>(
+pub(crate) fn withdrawn_with<E: Emitted + From<RunAskSettled>>(
     out: E,
     state: &RunState,
     ended: &Option<RunEnded>,
@@ -286,16 +305,16 @@ pub(crate) fn withdrawn_with<E: Emitted + From<RunAskWithdrawn>>(
         return out;
     }
     state.waiting_asks().fold(out, |out, ask| {
-        out.then_record(RunAskWithdrawn {
-            request_id: ask.request_id.clone(),
-            reason: RUN_ENDED_REASON.to_string(),
-        })
+        out.then_record(withdrawn(
+            ask.request_id.clone(),
+            RUN_ENDED_REASON.to_string(),
+        ))
     })
 }
 
 /// An end fact's events: the run's end (none when it is not live) with the
 /// withdrawal of the asks still waiting before it.
-pub(crate) fn recorded_end<E: Emitted + From<RunAskWithdrawn> + From<RunEnded>>(
+pub(crate) fn recorded_end<E: Emitted + From<RunAskSettled> + From<RunEnded>>(
     state: &RunState,
     ended: Option<RunEnded>,
 ) -> Result<E, Bug> {
@@ -391,16 +410,15 @@ pub(crate) fn fold(state: &mut RunState, event: &crate::RunEvent, recorded: Opti
                 grant: asked.grant.clone(),
             });
         }
-        RunEvent::RunAskAnswered(answered) => {
-            settle(
-                state,
-                &answered.request_id,
-                AskStatus::Answered(answered.option.clone()),
-            );
-        }
-        RunEvent::RunAskExpired(expired) => settle(state, &expired.request_id, AskStatus::Expired),
-        RunEvent::RunAskWithdrawn(withdrawn) => {
-            settle(state, &withdrawn.request_id, AskStatus::Withdrawn);
+        RunEvent::RunAskSettled(settled) => {
+            let status = match &settled.outcome {
+                RunAskSettledOutcome::Answered(answered) => {
+                    AskStatus::Answered(answered.option.clone())
+                }
+                RunAskSettledOutcome::Expired(_) => AskStatus::Expired,
+                RunAskSettledOutcome::Withdrawn(_) => AskStatus::Withdrawn,
+            };
+            settle(state, &settled.request_id, status);
         }
         _ => {}
     }

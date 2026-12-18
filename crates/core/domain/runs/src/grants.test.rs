@@ -5,7 +5,7 @@
 use crate::aggregate::tests::Run;
 use crate::{
     AnswerRunAsk, AskStatus, GrantAccess, GrantOp, GrantRequest, OptionKind, RecordRunExited,
-    RecordRunnerStarted, RequestGrant, RunEvent, TreeGrant,
+    RecordRunnerStarted, RequestGrant, RunAskSettled, RunAskSettledOutcome, RunEvent, TreeGrant,
 };
 
 const REQUEST: &str = "grant-1";
@@ -108,7 +108,13 @@ fn test_an_allowed_ask_extends_the_footprint() {
     let events = run.command(answer(REQUEST, "allow-once")).unwrap();
     assert!(matches!(
         events.as_slice(),
-        [RunEvent::RunAskAnswered(_), RunEvent::GrantExtended(_)]
+        [
+            RunEvent::RunAskSettled(RunAskSettled {
+                outcome: RunAskSettledOutcome::Answered(_),
+                ..
+            }),
+            RunEvent::GrantExtended(_)
+        ]
     ));
     let trees = footprint_trees(&run);
     assert_eq!(trees.len(), 1);
@@ -124,7 +130,7 @@ fn test_a_denied_ask_extends_nothing() {
     run.command(request(REQUEST, home_write())).unwrap();
     let events = run.command(answer(REQUEST, "deny")).unwrap();
     assert!(
-        matches!(events.as_slice(), [RunEvent::RunAskAnswered(a)] if a.kind == OptionKind::RejectOnce)
+        matches!(events.as_slice(), [RunEvent::RunAskSettled(RunAskSettled { outcome: RunAskSettledOutcome::Answered(a), .. })] if a.kind == OptionKind::RejectOnce)
     );
     assert!(footprint_trees(&run).is_empty());
 }

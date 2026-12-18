@@ -32,7 +32,7 @@ use angzarr_embedded::{Any, CatchUp, Payload, PayloadError, ProjectorHandler, Ti
 use daemon_proto::v1::{self, log_ask, log_entry::Entry as Arm, log_lifecycle};
 use held_projection::{Fill, Held, Lock, Model};
 use projection_ports::{Doc, Op, Projection as Store, ProjectionError, Shape};
-use runs::{RunEvent, RUN_DOMAIN};
+use runs::{RunAskSettledOutcome, RunEvent, RUN_DOMAIN};
 use session_index::Projection;
 use sessions::{SessionEvent, DRAINED, REHOSTED, RESTARTED, SESSION_DOMAIN};
 
@@ -408,30 +408,30 @@ impl LogIndex {
                     });
                     (asked.request_id, entry)
                 }
-                RunEvent::RunAskAnswered(answered) => {
-                    let entry = self.settled(
-                        &root,
-                        &answered.request_id,
-                        log_ask::State::Answered,
-                        |ask| {
-                            ask.option = answered.option.clone();
-                        },
-                    );
-                    (answered.request_id, entry)
-                }
-                RunEvent::RunAskExpired(expired) => {
-                    let entry =
-                        self.settled(&root, &expired.request_id, log_ask::State::Expired, |_| {});
-                    (expired.request_id, entry)
-                }
-                RunEvent::RunAskWithdrawn(withdrawn) => {
-                    let entry = self.settled(
-                        &root,
-                        &withdrawn.request_id,
-                        log_ask::State::Withdrawn,
-                        |_| {},
-                    );
-                    (withdrawn.request_id, entry)
+                RunEvent::RunAskSettled(settled) => {
+                    let entry = match &settled.outcome {
+                        RunAskSettledOutcome::Answered(answered) => self.settled(
+                            &root,
+                            &settled.request_id,
+                            log_ask::State::Answered,
+                            |ask| {
+                                ask.option = answered.option.clone();
+                            },
+                        ),
+                        RunAskSettledOutcome::Expired(_) => self.settled(
+                            &root,
+                            &settled.request_id,
+                            log_ask::State::Expired,
+                            |_| {},
+                        ),
+                        RunAskSettledOutcome::Withdrawn(_) => self.settled(
+                            &root,
+                            &settled.request_id,
+                            log_ask::State::Withdrawn,
+                            |_| {},
+                        ),
+                    };
+                    (settled.request_id, entry)
                 }
                 _ => continue,
             };

@@ -29,7 +29,10 @@ use angzarr_embedded::v1::{event_page, Cover, EventBook};
 use angzarr_embedded::{Any, CatchUp, Payload, PayloadError, ProjectorHandler, Timestamp};
 use held_projection::{Fill, Held, Lock, Model};
 use projection_ports::{Doc, Op, Projection, ProjectionError, Shape};
-use runs::{ask_uid, kind_word, ApprovalOption, Requester as SessionRef, RunEvent, RUN_DOMAIN};
+use runs::{
+    ask_uid, kind_word, ApprovalOption, Requester as SessionRef, RunAskSettledOutcome, RunEvent,
+    RUN_DOMAIN,
+};
 
 /// The projector's name, as a `HandleSync` names it.
 pub const PENDING_APPROVALS: &str = "pending-approvals";
@@ -220,20 +223,16 @@ impl ApprovalIndex {
                         },
                     );
                 }
-                RunEvent::RunAskAnswered(answered) => {
-                    settle(self, answered.request_id, &|row| {
-                        row.state = State::Answered;
-                        row.option = answered.option.clone();
-                        row.option_kind = kind_word(answered.kind).to_string();
-                        row.message = answered.message.clone();
-                    });
-                }
-                RunEvent::RunAskExpired(expired) => {
-                    settle(self, expired.request_id, &|row| row.state = State::Expired);
-                }
-                RunEvent::RunAskWithdrawn(withdrawn) => {
-                    settle(self, withdrawn.request_id, &|row| {
-                        row.state = State::Withdrawn;
+                RunEvent::RunAskSettled(settled) => {
+                    settle(self, settled.request_id, &|row| match &settled.outcome {
+                        RunAskSettledOutcome::Answered(answered) => {
+                            row.state = State::Answered;
+                            row.option = answered.option.clone();
+                            row.option_kind = kind_word(answered.kind).to_string();
+                            row.message = answered.message.clone();
+                        }
+                        RunAskSettledOutcome::Expired(_) => row.state = State::Expired,
+                        RunAskSettledOutcome::Withdrawn(_) => row.state = State::Withdrawn,
                     });
                 }
                 _ => {}

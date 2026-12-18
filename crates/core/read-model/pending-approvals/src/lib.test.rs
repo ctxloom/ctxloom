@@ -7,8 +7,8 @@ use angzarr_embedded::testing::block_on_ready as ready;
 use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
 use angzarr_embedded::{Payload, ProjectorHandler, Timestamp};
 use runs::{
-    claude_options, OptionKind, Requester as SessionRef, RunAskAnswered, RunAskExpired,
-    RunAskWithdrawn, RunAsked, RunEvent, RUN_DOMAIN as APPROVALS_DOMAIN,
+    claude_options, AskAnswered, AskExpired, AskWithdrawn, OptionKind, Requester as SessionRef,
+    RunAskSettled, RunAskSettledOutcome, RunAsked, RunEvent, RUN_DOMAIN as APPROVALS_DOMAIN,
 };
 
 use crate::{caught_up, ApprovalIndex, PendingApprovals, State};
@@ -101,24 +101,29 @@ fn uid(n: u8, ask: &str) -> String {
 
 /// What settles the ask `ask`.
 fn answered(ask: &str, option: &str, kind: OptionKind, message: &str) -> RunEvent {
-    RunEvent::RunAskAnswered(RunAskAnswered {
+    RunEvent::RunAskSettled(RunAskSettled {
         request_id: format!("toolu-{ask}"),
-        option: option.to_string(),
-        kind,
-        message: message.to_string(),
+        outcome: RunAskSettledOutcome::Answered(AskAnswered {
+            option: option.to_string(),
+            kind,
+            message: message.to_string(),
+        }),
     })
 }
 
 fn expired(ask: &str) -> RunEvent {
-    RunEvent::RunAskExpired(RunAskExpired {
+    RunEvent::RunAskSettled(RunAskSettled {
         request_id: format!("toolu-{ask}"),
+        outcome: RunAskSettledOutcome::Expired(AskExpired {}),
     })
 }
 
 fn withdrawn(ask: &str) -> RunEvent {
-    RunEvent::RunAskWithdrawn(RunAskWithdrawn {
+    RunEvent::RunAskSettled(RunAskSettled {
         request_id: format!("toolu-{ask}"),
-        reason: "r".to_string(),
+        outcome: RunAskSettledOutcome::Withdrawn(AskWithdrawn {
+            reason: "r".to_string(),
+        }),
     })
 }
 

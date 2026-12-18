@@ -533,7 +533,10 @@ mod approvals {
             .filter(|event| {
                 matches!(
                     RunEvent::from_any(event),
-                    Ok(RunEvent::RunAskExpired(expired)) if expired.request_id == request_id(n)
+                    Ok(RunEvent::RunAskSettled(runs::RunAskSettled {
+                        outcome: runs::RunAskSettledOutcome::Expired(_),
+                        request_id: id,
+                    })) if id == request_id(n)
                 )
             })
             .count()

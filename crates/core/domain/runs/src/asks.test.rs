@@ -9,7 +9,8 @@ use super::{ask_expiry_alarm, ask_expiry_at, ask_key};
 use crate::aggregate::tests::Run;
 use crate::{
     run_root, AnswerRunAsk, ApprovalOption, AskStatus, OptionKind, RecordAskAlarmReached,
-    RecordRunAskWithdrawn, RecordRunAsked, RecordRunExited, Requester, RunEvent, RunRejection,
+    RecordRunAskWithdrawn, RecordRunAsked, RecordRunExited, Requester, RunAskSettled,
+    RunAskSettledOutcome, RunEvent, RunRejection,
 };
 
 const REQUEST: &str = "toolu_01";
@@ -133,7 +134,13 @@ fn an_ask_with_no_time_is_expired_in_its_own_decide() {
     let events = run.fact(asked(REQUEST, 0), "ask:1");
     assert!(matches!(
         events.as_slice(),
-        [RunEvent::RunAsked(_), RunEvent::RunAskExpired(_)]
+        [
+            RunEvent::RunAsked(_),
+            RunEvent::RunAskSettled(RunAskSettled {
+                outcome: RunAskSettledOutcome::Expired(_),
+                ..
+            })
+        ]
     ));
     assert_eq!(status_of(&run, REQUEST), AskStatus::Expired);
     assert!(run.state().asks[0].alarm_id.is_empty());
@@ -154,7 +161,7 @@ fn an_answer_settles_the_ask_once() {
     run.fact(asked(REQUEST, 300), "ask:1");
     let events = run.command(answer(REQUEST, "allow-once")).unwrap();
     assert!(
-        matches!(events.as_slice(), [RunEvent::RunAskAnswered(a)] if a.kind == OptionKind::AllowOnce)
+        matches!(events.as_slice(), [RunEvent::RunAskSettled(RunAskSettled { outcome: RunAskSettledOutcome::Answered(a), .. })] if a.kind == OptionKind::AllowOnce)
     );
     assert_eq!(
         status_of(&run, REQUEST),
@@ -205,7 +212,13 @@ fn the_asks_alarm_expires_a_waiting_ask() {
     let mut run = Run::enqueued();
     run.fact(asked(REQUEST, 300), "ask:1");
     let events = run.fact(due(&run, REQUEST, 402), "alarm:1");
-    assert!(matches!(events.as_slice(), [RunEvent::RunAskExpired(_)]));
+    assert!(matches!(
+        events.as_slice(),
+        [RunEvent::RunAskSettled(RunAskSettled {
+            outcome: RunAskSettledOutcome::Expired(_),
+            ..
+        })]
+    ));
     assert_eq!(status_of(&run, REQUEST), AskStatus::Expired);
 }
 
@@ -247,7 +260,13 @@ fn a_withdrawn_ask_refuses_an_answer() {
         },
         "w:1",
     );
-    assert!(matches!(events.as_slice(), [RunEvent::RunAskWithdrawn(_)]));
+    assert!(matches!(
+        events.as_slice(),
+        [RunEvent::RunAskSettled(RunAskSettled {
+            outcome: RunAskSettledOutcome::Withdrawn(_),
+            ..
+        })]
+    ));
     let (code, args) = run.command(answer(REQUEST, "allow-once")).unwrap_err();
     assert_eq!(code, "runs-ask-settled");
     assert_eq!(args["how"], "withdrawn");
@@ -276,7 +295,14 @@ fn the_runs_end_withdraws_the_waiting_asks_with_it() {
     run.command(answer("a", "deny")).unwrap();
     let events = run.fact(exited(), "exit");
     match events.as_slice() {
-        [RunEvent::RunAskWithdrawn(w), RunEvent::RunEnded(_)] => assert_eq!(w.request_id, "b"),
+        [RunEvent::RunAskSettled(
+            w @ RunAskSettled {
+                outcome: RunAskSettledOutcome::Withdrawn(_),
+                ..
+            },
+        ), RunEvent::RunEnded(_)] => {
+            assert_eq!(w.request_id, "b");
+        }
         other => panic!("not the withdrawal then the end: {other:?}"),
     }
     assert_eq!(status_of(&run, "b"), AskStatus::Withdrawn);

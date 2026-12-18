@@ -642,7 +642,7 @@ message NotifyHolder {
 message AnswerRunAsk {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.RunAskAnswered", "ctxloom.runs.v1.GrantExtended"]
+    emits: ["ctxloom.runs.v1.RunAskSettled", "ctxloom.runs.v1.GrantExtended"]
     refuses: "ctxloom.runs.v1.AskUnknown"
     refuses: "ctxloom.runs.v1.AskIsSettled"
     refuses: "ctxloom.runs.v1.AskOptionNotOffered"
@@ -859,7 +859,7 @@ message RecordTurnConcluded {
 message RecordRunExited {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskWithdrawn"]
+    emits: ["ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskSettled"]
   };
 
   int32 code = 1;
@@ -873,7 +873,7 @@ message RecordRunExited {
 message RecordLaunchFailed {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskWithdrawn"]
+    emits: ["ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskSettled"]
   };
 
   bool deterministic = 1;
@@ -901,7 +901,7 @@ message RunDiagnosis {
 message RecordRunnerLost {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.TurnConcluded", "ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskWithdrawn"]
+    emits: ["ctxloom.runs.v1.TurnConcluded", "ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskSettled"]
   };
 
   // The turns still open fail for runner loss ("lost") before the run ends, and
@@ -922,7 +922,7 @@ message RecordRunnerLost {
 message RecordLaunchOrphaned {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskWithdrawn"]
+    emits: ["ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskSettled"]
   };
 }
 
@@ -959,7 +959,7 @@ message RecordLeaseTaken {
 message RecordLeaseLapsed {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.TurnConcluded", "ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskWithdrawn"]
+    emits: ["ctxloom.runs.v1.TurnConcluded", "ctxloom.runs.v1.RunEnded", "ctxloom.runs.v1.RunAskSettled"]
   };
 
   string holder = 1;
@@ -978,7 +978,7 @@ message RecordLeaseLapsed {
 message RecordRunAsked {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.RunAsked", "ctxloom.runs.v1.RunAskExpired"]
+    emits: ["ctxloom.runs.v1.RunAsked", "ctxloom.runs.v1.RunAskSettled"]
   };
 
   string request_id = 1;
@@ -1013,7 +1013,7 @@ message RecordRunAsked {
 message RecordRunAskWithdrawn {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.RunAskWithdrawn"]
+    emits: ["ctxloom.runs.v1.RunAskSettled"]
   };
 
   string request_id = 1;
@@ -1646,7 +1646,10 @@ message GrantExtended {
   TreeGrant grant = 2;
 }
 
-message RunAskAnswered {
+// An ask is settled, once: answered with one of its options, denied for want
+// of an answer (its alarm fired, or its timeout was 0), or withdrawn (its
+// engine cancelled the call, or the run ended while it waited).
+message RunAskSettled {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.ArmsExpiryPolicy"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
@@ -1656,21 +1659,23 @@ message RunAskAnswered {
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
   string request_id = 1;
-  string option = 2;
-  ctxloom.approvals.v1.OptionKind kind = 3;
-  string message = 4;
+  oneof outcome {
+    AskAnswered answered = 2;
+    AskExpired expired = 3;
+    AskWithdrawn withdrawn = 4;
+  }
 }
 
-// Denied for want of an answer: its alarm fired, or its timeout was 0.
-message RunAskExpired {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionLog"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+message AskAnswered {
+  string option = 1;
+  ctxloom.approvals.v1.OptionKind kind = 2;
+  string message = 3;
+}
 
-  string request_id = 1;
+message AskExpired {}
+
+message AskWithdrawn {
+  string reason = 1;
 }
 
 // The scheduler's alarm for an ask's expiry is reached, delivered to the run
@@ -1680,25 +1685,11 @@ message RunAskExpired {
 message RecordAskAlarmReached {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.RunAskExpired"]
+    emits: ["ctxloom.runs.v1.RunAskSettled"]
   };
 
   string alarm_id = 1; // As armed
   google.protobuf.Timestamp at = 2; // The instant armed, not the clock's reading when it fired
-}
-
-// Withdrawn: its engine cancelled the call, or the run ended while it waited.
-message RunAskWithdrawn {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.ArmsExpiryPolicy"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionLog"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-
-  string request_id = 1;
-  string reason = 2;
 }
 
 // endregion events

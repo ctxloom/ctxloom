@@ -7,7 +7,7 @@
 use crate::options::{ALLOW_ONCE, DENY};
 use crate::{
     ApprovalOption, Footprint, Grant, GrantAccess, GrantExtended, OptionKind, RequestGrant,
-    RunAskAnswered, RunAsked, RunRejection, RunState, TreeGrant,
+    RunAskSettled, RunAskSettledOutcome, RunAsked, RunRejection, RunState, TreeGrant,
 };
 
 /// How long a grant ask waits for its answer, in seconds, before its alarm
@@ -120,21 +120,19 @@ pub(crate) fn decide_request(
 
 /// The footprint's extension an answer makes: the ask's grant, when it was
 /// answered with an allow.
-pub(crate) fn extended_by(state: &RunState, answered: &RunAskAnswered) -> Option<GrantExtended> {
-    let grant = state
-        .ask(&answered.request_id)?
-        .grant
-        .as_ref()?
-        .want
-        .clone();
+pub(crate) fn extended_by(state: &RunState, settled: &RunAskSettled) -> Option<GrantExtended> {
+    let RunAskSettledOutcome::Answered(answered) = &settled.outcome else {
+        return None;
+    };
+    let grant = state.ask(&settled.request_id)?.grant.as_ref()?.want.clone();
     let allowed = matches!(
         answered.kind,
         OptionKind::AllowOnce | OptionKind::AllowSession | OptionKind::AllowAlways
     );
     allowed.then(|| GrantExtended {
-        request_id: answered.request_id.clone(),
+        request_id: settled.request_id.clone(),
         grant: TreeGrant {
-            origin: format!("ask:{}", answered.request_id),
+            origin: format!("ask:{}", settled.request_id),
             ..grant
         },
     })

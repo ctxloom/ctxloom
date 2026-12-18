@@ -5,8 +5,8 @@ use angzarr_embedded::angzarr_proto::v1::EventMeta;
 use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
 use angzarr_embedded::{Payload, Timestamp};
 use runs::{
-    claude_options, OptionKind, Requester as SessionRef, RunAskAnswered, RunAskExpired,
-    RunAskWithdrawn, RunAsked, RunEvent, RUN_DOMAIN,
+    claude_options, AskAnswered, AskExpired, AskWithdrawn, OptionKind, Requester as SessionRef,
+    RunAskSettled, RunAskSettledOutcome, RunAsked, RunEvent, RUN_DOMAIN,
 };
 use sessions::{
     IncarnationEnded, IncarnationOwed, Origin, SessionClosed, SessionEvent, SessionMinted,
@@ -303,11 +303,13 @@ fn an_ask_and_its_settling_are_entries_of_the_asking_session() {
             1,
             vec![(
                 130,
-                RunEvent::RunAskAnswered(RunAskAnswered {
+                RunEvent::RunAskSettled(RunAskSettled {
                     request_id: "toolu-a".to_string(),
-                    option: "allow-once".to_string(),
-                    kind: OptionKind::AllowOnce,
-                    message: String::new(),
+                    outcome: RunAskSettledOutcome::Answered(AskAnswered {
+                        option: "allow-once".to_string(),
+                        kind: OptionKind::AllowOnce,
+                        message: String::new(),
+                    }),
                 }),
             )],
         ))
@@ -329,15 +331,18 @@ fn an_ask_and_its_settling_are_entries_of_the_asking_session() {
 fn an_ask_that_expires_or_is_withdrawn_says_how() {
     for (settle, word) in [
         (
-            RunEvent::RunAskExpired(RunAskExpired {
+            RunEvent::RunAskSettled(RunAskSettled {
                 request_id: "toolu-a".to_string(),
+                outcome: RunAskSettledOutcome::Expired(AskExpired {}),
             }),
             "expired",
         ),
         (
-            RunEvent::RunAskWithdrawn(RunAskWithdrawn {
+            RunEvent::RunAskSettled(RunAskSettled {
                 request_id: "toolu-a".to_string(),
-                reason: "remote-cancel".to_string(),
+                outcome: RunAskSettledOutcome::Withdrawn(AskWithdrawn {
+                    reason: "remote-cancel".to_string(),
+                }),
             }),
             "withdrawn",
         ),
@@ -583,8 +588,9 @@ fn test_last_activity_at_follows_an_ask_asked_and_settled() {
             1,
             vec![(
                 130,
-                RunEvent::RunAskExpired(RunAskExpired {
+                RunEvent::RunAskSettled(RunAskSettled {
                     request_id: "toolu-a".to_string(),
+                    outcome: RunAskSettledOutcome::Expired(AskExpired {}),
                 }),
             )],
         ))
@@ -898,11 +904,13 @@ mod kept {
     }
 
     fn settled() -> RunEvent {
-        RunEvent::RunAskAnswered(RunAskAnswered {
+        RunEvent::RunAskSettled(RunAskSettled {
             request_id: "toolu-a".to_string(),
-            option: "allow-once".to_string(),
-            kind: OptionKind::AllowOnce,
-            message: String::new(),
+            outcome: RunAskSettledOutcome::Answered(AskAnswered {
+                option: "allow-once".to_string(),
+                kind: OptionKind::AllowOnce,
+                message: String::new(),
+            }),
         })
     }
 

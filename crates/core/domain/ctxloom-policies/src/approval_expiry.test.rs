@@ -5,8 +5,8 @@ use angzarr_embedded::markup::PolicyContext;
 use angzarr_embedded::v1::{Cover, EventRef, Sequence, Uuid};
 use angzarr_embedded::Timestamp;
 use runs::{
-    ask_expiry_alarm, ask_expiry_at, OptionKind, Requester, RunAskAnswered, RunAskExpired,
-    RunAskWithdrawn, RunAsked, RunEvent, RUN_DOMAIN,
+    ask_expiry_alarm, ask_expiry_at, AskAnswered, AskExpired, AskWithdrawn, OptionKind, Requester,
+    RunAskSettled, RunAskSettledOutcome, RunAsked, RunEvent, RUN_DOMAIN,
 };
 use scheduler::{stream_for, ArmAlarm, CancelAlarm, SchedulerCommand, Stream};
 
@@ -42,8 +42,7 @@ fn sent(event: impl Into<RunEvent>) -> Vec<(Uuid, SchedulerCommand)> {
     let ctx = ctx(1000);
     let outputs = match event.into() {
         RunEvent::RunAsked(asked) => ArmsExpiry.run_asked(&asked, &ctx),
-        RunEvent::RunAskAnswered(answered) => ArmsExpiry.run_ask_answered(&answered, &ctx),
-        RunEvent::RunAskWithdrawn(withdrawn) => ArmsExpiry.run_ask_withdrawn(&withdrawn, &ctx),
+        RunEvent::RunAskSettled(settled) => ArmsExpiry.run_ask_settled(&settled, &ctx),
         _ => return Vec::new(),
     }
     .expect("the policy never fails");
@@ -124,24 +123,29 @@ fn an_answer_or_a_withdrawal_cancels_the_expiry() {
         }),
     )];
     assert_eq!(
-        sent(RunAskAnswered {
+        sent(RunAskSettled {
             request_id: REQUEST.to_string(),
-            option: "allow-once".to_string(),
-            kind: OptionKind::AllowOnce,
-            message: String::new(),
+            outcome: RunAskSettledOutcome::Answered(AskAnswered {
+                option: "allow-once".to_string(),
+                kind: OptionKind::AllowOnce,
+                message: String::new(),
+            }),
         }),
         cancel
     );
     assert_eq!(
-        sent(RunAskWithdrawn {
+        sent(RunAskSettled {
             request_id: REQUEST.to_string(),
-            reason: "steered".to_string(),
+            outcome: RunAskSettledOutcome::Withdrawn(AskWithdrawn {
+                reason: "steered".to_string(),
+            }),
         }),
         cancel
     );
     assert_eq!(
-        sent(RunAskExpired {
-            request_id: REQUEST.to_string()
+        sent(RunAskSettled {
+            request_id: REQUEST.to_string(),
+            outcome: RunAskSettledOutcome::Expired(AskExpired {}),
         }),
         vec![]
     );

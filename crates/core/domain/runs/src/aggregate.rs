@@ -48,7 +48,7 @@ const UNASKED_CUT: &str = "the engine cut a turn nobody asked it to";
 use crate::{AlreadyEnqueued, NotItsStream, NotTheOpenIncarnation, StoppedBeforeEnqueue};
 use crate::{
     AnswerRunAsk, GrantExtended, RecordRunAskWithdrawn, RecordRunAsked, RequestGrant,
-    RunAskAnswered, RunAskExpired, RunAskWithdrawn, RunAsked,
+    RunAskSettled, RunAsked,
 };
 use crate::{
     CredentialEvidence, FileOnlyCredential, LaunchRefusals, NoCredential, NoPrompt, Refusal,
@@ -1270,13 +1270,13 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<AnswerRunAskEmits<Self>, Failed<AnswerRunAskRefuses>> {
         let _ = ctx;
-        let answered = asks::decide_answer(&self.run, cmd).map_err(asks::answer_refused)?;
+        let settled = asks::decide_answer(&self.run, cmd).map_err(asks::answer_refused)?;
         // An allow of a grant ask extends the run's footprint in the same
         // decision that settles it.
-        Ok(match grants::extended_by(&self.run, &answered) {
-            Some(extended) => AnswerRunAskEmits::from(answered)
+        Ok(match grants::extended_by(&self.run, &settled) {
+            Some(extended) => AnswerRunAskEmits::from(settled)
                 .then(move |_: &Self, _: &Context| Ok::<_, Failed<AnswerRunAskRefuses>>(extended)),
-            None => AnswerRunAskEmits::from(answered),
+            None => AnswerRunAskEmits::from(settled),
         })
     }
     /// The run asks for more than its footprint: held as an ask the user
@@ -1310,7 +1310,7 @@ impl RunAggregate {
         &self,
         fact: RecordRunAskWithdrawn,
         ctx: &Context,
-    ) -> Result<Option<RunAskWithdrawn>, Bug> {
+    ) -> Result<Option<RunAskSettled>, Bug> {
         self.known("RecordRunAskWithdrawn")?;
         let _ = ctx;
         Ok(asks::decide_withdrawn(&self.run, fact))
@@ -2196,25 +2196,7 @@ impl crate::domain::Run for RunAggregate {
         );
     }
 
-    fn apply_run_ask_answered(state: &mut Self, event: &RunAskAnswered, page: &PageContext<'_>) {
-        apply(
-            &mut state.run,
-            &event.clone().into(),
-            page.sequence.sequence,
-            recorded_of(page),
-        );
-    }
-
-    fn apply_run_ask_expired(state: &mut Self, event: &RunAskExpired, page: &PageContext<'_>) {
-        apply(
-            &mut state.run,
-            &event.clone().into(),
-            page.sequence.sequence,
-            recorded_of(page),
-        );
-    }
-
-    fn apply_run_ask_withdrawn(state: &mut Self, event: &RunAskWithdrawn, page: &PageContext<'_>) {
+    fn apply_run_ask_settled(state: &mut Self, event: &RunAskSettled, page: &PageContext<'_>) {
         apply(
             &mut state.run,
             &event.clone().into(),

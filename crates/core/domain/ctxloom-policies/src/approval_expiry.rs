@@ -11,7 +11,7 @@
 
 use angzarr_embedded::markup::{Outputs, Refused};
 use angzarr_embedded::v1::Uuid;
-use runs::{ask_expiry_alarm, ask_expiry_at, RunAskAnswered, RunAskWithdrawn, RunAsked};
+use runs::{ask_expiry_alarm, ask_expiry_at, RunAskSettled, RunAskSettledOutcome, RunAsked};
 use scheduler::{stream_for, ArmAlarm, CancelAlarm, SchedulerRoot, Stream};
 
 use crate::bugs::REFUSAL_UNANSWERED;
@@ -45,20 +45,19 @@ impl ArmsExpiryPolicy for ArmsExpiry {
         ))
     }
 
-    fn run_ask_answered(
+    /// An answer or a withdrawal cancels the alarm; an expiry is the alarm's own, so nothing is
+    /// left to cancel.
+    fn run_ask_settled(
         &self,
-        answered: &RunAskAnswered,
+        settled: &RunAskSettled,
         ctx: &PolicyContext,
     ) -> Result<Outputs<ArmsExpiryPolicySends>, Bug> {
-        Ok(cancelled(ctx, &answered.request_id))
-    }
-
-    fn run_ask_withdrawn(
-        &self,
-        withdrawn: &RunAskWithdrawn,
-        ctx: &PolicyContext,
-    ) -> Result<Outputs<ArmsExpiryPolicySends>, Bug> {
-        Ok(cancelled(ctx, &withdrawn.request_id))
+        Ok(match settled.outcome {
+            RunAskSettledOutcome::Answered(_) | RunAskSettledOutcome::Withdrawn(_) => {
+                cancelled(ctx, &settled.request_id)
+            }
+            RunAskSettledOutcome::Expired(_) => Outputs::new(),
+        })
     }
 
     /// An arming is refused only for an empty alarm id or a target another stream owns: neither

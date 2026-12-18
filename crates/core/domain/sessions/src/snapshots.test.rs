@@ -113,6 +113,7 @@ fn a_snapshot_this_build_wrote_is_restored_as_it_is() {
         message_id: "m2".to_string(),
         delivery: crate::shared::Delivery::Steer,
         sender: None,
+        retry: false,
     }];
     let state = restored(anchor);
     assert_eq!(ids(&state.unhanded), ["m2"]);

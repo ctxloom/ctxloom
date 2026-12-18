@@ -18,6 +18,7 @@ fn queue(ids: &[&str], delivery: TurnDelivery) -> QueueTurn {
         delivery,
         requester: None,
         session: String::new(),
+        retry: false,
     }
 }
 
@@ -100,6 +101,7 @@ fn a_turn_queued_carries_its_messages_and_their_delivery() {
             delivery: TurnDelivery::Wake,
             session: String::new(),
             requester: None,
+            retry: false,
         })]
     );
     assert_eq!(run.state().turn_in_flight, Some(1));
@@ -131,6 +133,7 @@ fn an_interrupt_while_a_turn_is_in_flight_is_queued_as_a_turn_and_nothing_else()
             delivery: TurnDelivery::Interrupt,
             session: String::new(),
             requester: asking,
+            retry: false,
         })]
     );
     // The cut turn is still the one in flight until it ends.

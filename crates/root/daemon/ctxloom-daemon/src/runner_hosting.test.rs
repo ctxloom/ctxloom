@@ -27,7 +27,7 @@ fn message(text: &str) -> PendingMessage {
 #[test]
 fn test_a_driven_child_is_fed_the_messages_own_text() {
     assert_eq!(
-        text_for(true, message("first task"), String::new()).as_deref(),
+        text_for(true, message("first task"), String::new(), false).as_deref(),
         Some("first task")
     );
 }
@@ -36,7 +36,7 @@ fn test_a_driven_child_is_fed_the_messages_own_text() {
 /// naming the message and its text.
 #[test]
 fn test_a_terminal_is_fed_the_message_framed_as_a_hook_frames_it() {
-    let framed = text_for(false, message("first task"), "the user".to_string()).unwrap();
+    let framed = text_for(false, message("first task"), "the user".to_string(), false).unwrap();
     assert!(framed.contains("first task"), "{framed}");
     assert!(framed.contains("m1"), "{framed}");
     assert_ne!(framed, "first task");
@@ -45,7 +45,24 @@ fn test_a_terminal_is_fed_the_message_framed_as_a_hook_frames_it() {
 /// An empty driven message has nothing to feed.
 #[test]
 fn test_an_empty_driven_message_feeds_nothing() {
-    assert_eq!(text_for(true, message(""), String::new()), None);
+    assert_eq!(text_for(true, message(""), String::new(), false), None);
+    assert_eq!(text_for(true, message(""), String::new(), true), None);
+}
+
+/// A retry of a turn lost partway tells the engine so, in one line before the message's own text:
+/// to a driven child as plain text, to a terminal inside the frame of the message.
+#[test]
+fn test_a_retry_is_fed_with_the_line_that_says_it_is_one() {
+    let driven = text_for(true, message("first task"), String::new(), true).unwrap();
+    assert_eq!(
+        driven,
+        "This message is a retry: the turn that carried it was lost partway, so some of its work may already be done. Check before redoing it.\n\nfirst task"
+    );
+    let framed = text_for(false, message("first task"), "the user".to_string(), true).unwrap();
+    assert!(framed.contains(super::RETRY_LINE), "{framed}");
+    assert!(framed.contains("first task"), "{framed}");
+    let plain = text_for(true, message("first task"), String::new(), false).unwrap();
+    assert!(!plain.contains("retry"), "{plain}");
 }
 
 /// A clock a test moves.

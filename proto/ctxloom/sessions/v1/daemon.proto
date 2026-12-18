@@ -357,6 +357,8 @@ message RecordTurnRefused {
   // The run's feed gave the message up (the engine refused it too often): it is
   // undeliverable, recorded, and held for no run, never handed again.
   bool undeliverable = 6;
+  // The refused turn was a retry of a lost one (`UnhandedMessage.retry`).
+  bool retry = 7;
 }
 
 // endregion facts
@@ -693,6 +695,7 @@ message RefusedTurn {
   optional ctxloom.type.v1.SessionRef sender = 5;
   // The feed gave the message up: it is not held again.
   bool undeliverable = 6;
+  bool retry = 7;
 }
 
 // A message owed a run, as the session keeps it: what the turn that takes it
@@ -702,6 +705,8 @@ message UnhandedMessage {
   ctxloom.type.v1.Delivery delivery = 2;
   // Who sent it; absent: the user.
   optional ctxloom.type.v1.SessionRef sender = 3;
+  // A turn of it started and its run was lost: its next turn is a retry.
+  bool retry = 4;
 }
 
 // The session hands its run what it owes it: the clears owed (queued first, so

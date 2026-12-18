@@ -44,6 +44,18 @@ fn queued(ids: &[&str]) -> RunEvent {
         session: SESSION.to_string(),
 
         requester: None,
+        retry: false,
+    })
+}
+
+/// A turn queued as a retry of a lost one.
+fn queued_retry(ids: &[&str]) -> RunEvent {
+    let RunEvent::TurnQueued(queued) = queued(ids) else {
+        unreachable!("queued is a turn");
+    };
+    RunEvent::TurnQueued(TurnQueued {
+        retry: true,
+        ..queued
     })
 }
 
@@ -79,7 +91,28 @@ fn turn(sequence: u64, ids: &[&str]) -> Due {
         message_ids: ids.iter().map(|id| id.to_string()).collect(),
         delivery: super::wire_delivery(TurnDelivery::Wake),
         attempts: 0,
+        retry: false,
     }
+}
+
+/// A turn queued as a retry of a lost one is owed as one, so the client's feed can tell the
+/// engine; a turn queued otherwise is not.
+#[test]
+fn test_a_retry_turn_is_owed_marked_as_one() {
+    let feed = folded(vec![
+        enqueued(Face::Terminal),
+        queued_retry(&["a"]),
+        queued(&["b"]),
+    ]);
+    let marks: Vec<bool> = dues(&feed, &run_text(), 0)
+        .unwrap()
+        .iter()
+        .map(|due| match due {
+            Due::Turn { retry, .. } => *retry,
+            other => panic!("not a turn: {other:?}"),
+        })
+        .collect();
+    assert_eq!(marks, [true, false]);
 }
 
 /// A client that handled none (after 0) is owed every queued turn of its terminal run, in order.
@@ -227,6 +260,7 @@ fn queued_as(ids: &[&str], delivery: TurnDelivery) -> RunEvent {
         delivery,
         session: SESSION.to_string(),
         requester: None,
+        retry: false,
     })
 }
 

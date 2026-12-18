@@ -544,6 +544,7 @@ fn test_a_child_turn_that_fails_is_heard_by_its_owner() {
         delivery: TurnDelivery::Wake,
         requester: None,
         session: child(),
+        retry: false,
     });
     world.run_fact(
         RecordTurnConcluded {
@@ -577,6 +578,7 @@ fn test_child_turn_end_tells_the_owner_once_even_when_resent() {
         delivery: TurnDelivery::Wake,
         requester: None,
         session: child(),
+        retry: false,
     });
     world.run_fact(
         RecordTurnConcluded {
@@ -737,6 +739,7 @@ fn test_a_merged_interrupt_tells_its_sender_once_even_when_resent() {
         delivery,
         requester,
         session: child(),
+        retry: false,
     };
     let third = runs::Requester {
         project_id: "calm-otter".to_string(),
@@ -778,11 +781,13 @@ fn gave_up(requester: Option<runs::Requester>) -> runs::FeedGaveUp {
                 message_id: "m3".to_string(),
                 delivery: TurnDelivery::Wake,
                 requester,
+                retry: false,
             },
             runs::OwedMessage {
                 message_id: "m4".to_string(),
                 delivery: TurnDelivery::Wake,
                 requester: None,
+                retry: false,
             },
         ],
     }
@@ -818,6 +823,7 @@ fn test_an_undeliverable_message_tells_its_sender_once_even_when_resent() {
         delivery: TurnDelivery::Wake,
         requester: Some(run_owner()),
         session: child(),
+        retry: false,
     });
     for attempt in 0..runs::FEED_GIVE_UP_AFTER {
         for _ in 0..2 {
@@ -855,6 +861,7 @@ fn test_a_kill_between_the_fed_record_and_the_tell_refeeds_once_and_tells_the_ow
         delivery: TurnDelivery::Wake,
         requester: None,
         session: child(),
+        retry: false,
     });
     world.run_fact(
         runs::RecordTurnFed {

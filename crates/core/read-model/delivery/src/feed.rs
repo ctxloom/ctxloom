@@ -60,6 +60,9 @@ pub struct OwedTurn {
     pub delivery: TurnDelivery,
     /// The session the turn is addressed to.
     pub session: String,
+    /// The turn re-sends messages whose earlier turn started and was lost: the engine is told
+    /// so.
+    pub retry: bool,
 }
 
 /// A clear as its `ClearQueued` recorded it.
@@ -275,6 +278,7 @@ impl Run {
                         message_ids: queued.message_ids,
                         delivery: queued.delivery,
                         session: queued.session,
+                        retry: queued.retry,
                     }),
                 );
             }

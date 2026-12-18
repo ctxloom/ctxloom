@@ -112,6 +112,7 @@ fn on_run(n: u8, incarnation: u32, first: u64, turns: &[&[&str]]) -> EventBook {
             delivery: TurnDelivery::Wake,
 
             requester: None,
+            retry: false,
         }));
         events.push(RunEvent::TurnFed(runs::TurnFed {
             turn: 0,
@@ -518,6 +519,7 @@ fn queued(of: &[&str]) -> RunEvent {
         delivery: TurnDelivery::Wake,
 
         requester: None,
+        retry: false,
     })
 }
 
@@ -529,6 +531,7 @@ fn queued_steer(of: &[&str]) -> RunEvent {
         message_ids: ids(of),
         delivery: TurnDelivery::Steer,
         requester: None,
+        retry: false,
     })
 }
 

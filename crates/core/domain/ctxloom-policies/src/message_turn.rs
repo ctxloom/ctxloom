@@ -80,6 +80,7 @@ where
                 session: requester.session.clone(),
             }),
             undeliverable: false,
+            retry: turn.retry,
         },
     )
 }
@@ -100,6 +101,7 @@ fn turn_for(sent: &MessageSent, session: &str) -> Option<(u32, QueueTurn)> {
                     session: sender.session.clone(),
                 }),
                 session: session.to_string(),
+                retry: false,
             },
         )
     })

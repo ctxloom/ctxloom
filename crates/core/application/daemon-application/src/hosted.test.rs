@@ -4128,6 +4128,7 @@ async fn lost_titler_run(world: &World, attempt: u32) {
         message_ids: Vec::new(),
         delivery: TurnDelivery::Wake,
         requester: None,
+        retry: false,
     };
     for command in [
         runs::RunCommand::from(enqueue),
@@ -4298,6 +4299,7 @@ async fn titler_run(world: &World, answer: &str) -> Cover {
         message_ids: Vec::new(),
         delivery: TurnDelivery::Wake,
         requester: None,
+        retry: false,
     };
     for command in [
         runs::RunCommand::from(enqueue),

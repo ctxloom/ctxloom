@@ -121,6 +121,7 @@ async fn answered_run(f: &crate::server::tests::Fixture, session: &str) {
         message_ids: Vec::new(),
         delivery: runs::TurnDelivery::Wake,
         requester: None,
+        retry: false,
     };
     for command in [
         runs::RunCommand::from(enqueue),

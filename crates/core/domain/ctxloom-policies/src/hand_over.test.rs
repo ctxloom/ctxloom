@@ -17,6 +17,7 @@ fn held(id: &str, delivery: Delivery, sender: Option<&str>) -> UnhandedMessage {
             project_id: "calm-otter".to_string(),
             session: session.to_string(),
         }),
+        retry: false,
     }
 }
 
@@ -125,6 +126,62 @@ fn test_a_message_sent_before_the_run_is_enqueued_is_queued_when_it_is() {
     );
 }
 
+/// End to end: what a lost run owed again, the messages of a turn its engine had started marked as
+/// a retry, is handed to the next run as turns marked the same, and a message never started is
+/// handed unmarked; each once.
+#[test]
+fn test_a_lost_runs_retry_is_queued_marked_on_the_next_run() {
+    let mut world = World::new();
+    world.mint(Some("owner-session"));
+    world.enqueue_run();
+    world.lose_incarnation_owing(vec![
+        UnhandedMessage {
+            retry: true,
+            ..held("started", Delivery::Wake, None)
+        },
+        held("waiting", Delivery::Wake, None),
+    ]);
+    world.enqueue_incarnation(2);
+    let turns: Vec<(Vec<String>, bool)> = world
+        .turns(2)
+        .into_iter()
+        .map(|turn| (turn.message_ids, turn.retry))
+        .collect();
+    assert_eq!(
+        turns,
+        [
+            (vec!["started".to_string()], true),
+            (vec!["waiting".to_string()], false)
+        ]
+    );
+}
+
+/// A message held as a retry is queued as a turn marked as one; any other, unmarked.
+#[test]
+fn test_a_hand_over_marks_the_turn_of_a_retry() {
+    let commands = super::queued_for(
+        &handed(
+            "claude-code",
+            vec![
+                UnhandedMessage {
+                    retry: true,
+                    ..held("m1", Delivery::Wake, None)
+                },
+                held("m2", Delivery::Wake, None),
+            ],
+        ),
+        SESSION,
+    );
+    let marks: Vec<bool> = sent_as::<RunCommand, _>(commands)
+        .into_iter()
+        .map(|(_, command)| match command {
+            RunCommand::QueueTurn(turn) => turn.retry,
+            other => panic!("not a turn: {other:?}"),
+        })
+        .collect();
+    assert_eq!(marks, [true, false]);
+}
+
 fn clear_due(engine: &str, ids: &[&str]) -> HandedOver {
     HandedOver {
         run: 1,
@@ -215,6 +272,7 @@ fn test_what_a_run_gives_up_is_told_to_its_session_as_undeliverable() {
                 project_id: "p".to_string(),
                 session: "parent".to_string(),
             }),
+            retry: false,
         }],
     };
     let commands = super::handed_back(&gave, "run-1");

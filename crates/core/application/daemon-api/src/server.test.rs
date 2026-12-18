@@ -775,6 +775,7 @@ impl Fixture {
             message_ids: Vec::new(),
             delivery: runs::TurnDelivery::Wake,
             requester: None,
+            retry: false,
         };
         for command in [
             runs::RunCommand::from(enqueue),
@@ -1624,6 +1625,7 @@ async fn get_session_says_what_its_latest_run_was_given_and_how_its_last_turn_fa
                 delivery: runs::TurnDelivery::Wake,
 
                 requester: None,
+                retry: false,
             }),
             runs::RunEvent::TurnConcluded(runs::TurnConcluded {
                 turn: 1,

@@ -54,6 +54,9 @@ message OwedMessage {
   string message_id = 1;
   ctxloom.type.v1.Delivery delivery = 2;
   optional ctxloom.type.v1.SessionRef requester = 3;
+  // A turn of it was started by an engine whose run was then lost: the next
+  // run is handed it as a retry of that lost turn.
+  bool retry = 4;
 }
 
 // A turn queued and not yet ended, as `RunState` holds it.
@@ -602,6 +605,9 @@ message QueueTurn {
   // The session the turn is for (its addressee): the turn event carries it so
   // a reader of the run stream alone knows whom it is addressed to.
   string session = 6;
+  // The turn re-sends a message whose earlier turn started and was lost
+  // (`OwedMessage.retry`): the engine is told so.
+  bool retry = 7;
 }
 
 // Ask the run to stop: a hosted one-shot's signal (U4), and the session's
@@ -1333,6 +1339,8 @@ message TurnQueued {
   string session = 5;
   // Whose messages the turn carries (`QueueTurn.requester`); absent, the user's.
   optional ctxloom.type.v1.SessionRef requester = 6;
+  // The turn is a retry of a lost one (`QueueTurn.retry`).
+  bool retry = 7;
 }
 
 message TurnStartedRecorded {

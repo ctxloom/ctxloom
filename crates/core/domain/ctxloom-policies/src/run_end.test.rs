@@ -134,6 +134,7 @@ fn test_an_unbound_childs_unfinished_task_is_pending_again_once() {
             delivery: runs::TurnDelivery::Wake,
             requester: None,
             session: session_text(),
+            retry: false,
         }),
     ));
     world.record_run(fact_book(
@@ -217,6 +218,42 @@ fn test_a_lapsed_runs_end_is_left_to_the_lapse_follow_up() {
     assert!(super::told(&ended("")).is_some());
 }
 
+/// A message of a started turn the run's end owes again keeps its retry mark in what it tells
+/// the session, so the next run is told it is a retry; one never started stays unmarked.
+#[test]
+fn test_a_run_end_hands_back_the_retry_mark() {
+    let owed = |id: &str, retry| runs::OwedMessage {
+        message_id: id.to_string(),
+        delivery: runs::TurnDelivery::Wake,
+        requester: None,
+        retry,
+    };
+    let ended = runs::RunEnded {
+        incarnation: 1,
+        session: "07070707-0707-0707-0707-070707070707".to_string(),
+        unfinished: vec!["a".to_string(), "b".to_string()],
+        cause: runs::EndCause::RunnerLoss,
+        exit_code: None,
+        detail: String::new(),
+        code: String::new(),
+        args: Vec::new(),
+        refusals: Vec::new(),
+        notices: Vec::new(),
+        exit_status: 0,
+        stop_cause: String::new(),
+        native_bound: false,
+        viewed_trees: Vec::new(),
+        unfinished_messages: vec![owed("a", true), owed("b", false)],
+    };
+    let (_, fact) = super::told(&ended).expect("an end is told");
+    let marks: Vec<(&str, bool)> = fact
+        .unfinished_messages
+        .iter()
+        .map(|m| (m.message_id.as_str(), m.retry))
+        .collect();
+    assert_eq!(marks, [("a", true), ("b", false)]);
+}
+
 /// What a run's end owes again reaches the session as it was sent: a steer from a parent keeps its
 /// delivery and sender, so it is handed back as that parent's steer, not as a wake from the user.
 #[test]
@@ -243,6 +280,7 @@ fn test_a_run_end_hands_back_each_message_with_its_delivery_and_sender() {
                 project_id: "p".to_string(),
                 session: "parent".to_string(),
             }),
+            retry: false,
         }],
     };
     let (_, fact) = super::told(&ended).expect("an end is told");
@@ -255,6 +293,7 @@ fn test_a_run_end_hands_back_each_message_with_its_delivery_and_sender() {
                 project_id: "p".to_string(),
                 session: "parent".to_string(),
             }),
+            retry: false,
         }]
     );
 }

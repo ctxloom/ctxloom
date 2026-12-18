@@ -50,6 +50,7 @@ enum StoredOwing {
         message_ids: Vec<String>,
         delivery: i32,
         session: String,
+        retry: bool,
     },
     Clear {
         clear_id: String,
@@ -90,6 +91,7 @@ fn stored(item: &Owing) -> StoredOwing {
             message_ids: turn.message_ids.clone(),
             delivery: i32::from(turn.delivery),
             session: turn.session.clone(),
+            retry: turn.retry,
         },
         Owing::Clear(clear) => StoredOwing::Clear {
             clear_id: clear.clear_id.clone(),
@@ -124,6 +126,7 @@ fn owing(stored: StoredOwing) -> Result<Owing, ProjectionError> {
             message_ids,
             delivery,
             session,
+            retry,
         } => Owing::Turn(OwedTurn {
             prompt_ref,
             resume,
@@ -131,6 +134,7 @@ fn owing(stored: StoredOwing) -> Result<Owing, ProjectionError> {
             delivery: TurnDelivery::try_from(delivery)
                 .map_err(|e| corrupt(format!("delivery: {e}")))?,
             session,
+            retry,
         }),
         StoredOwing::Clear { clear_id, session } => Owing::Clear(OwedClear { clear_id, session }),
         StoredOwing::Stop {

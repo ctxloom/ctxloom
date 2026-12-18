@@ -157,6 +157,7 @@ impl Rig {
             message_ids: vec!["m1".to_string()],
             delivery: runs::TurnDelivery::Wake,
             requester: None,
+            retry: false,
         };
         self.edge
             .handle(CommandBook::command_of(

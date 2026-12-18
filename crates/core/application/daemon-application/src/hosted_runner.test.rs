@@ -481,6 +481,7 @@ async fn a_claude_code_childs_turn_end_tells_its_owner_once() {
         message_ids: vec!["m1".to_string()],
         delivery: runs::TurnDelivery::Wake,
         requester: None,
+        retry: false,
     };
     world
         .edge

@@ -284,6 +284,20 @@ impl World {
         self.record_session(fact_book(session_cover(), ended, "inc:1:end"), &sampled);
     }
 
+    /// The session records that its open incarnation was lost (`orphaned`: a fresh incarnation
+    /// follows) owing `messages` again.
+    pub(crate) fn lose_incarnation_owing(&mut self, messages: Vec<sessions::UnhandedMessage>) {
+        let ended = RecordIncarnationEnded {
+            incarnation: 1,
+            cause: "orphaned".to_string(),
+            unfinished: messages.iter().map(|m| m.message_id.clone()).collect(),
+            unfinished_messages: messages,
+            failure: None,
+        };
+        let sampled = self.samples.next_sample();
+        self.record_session(fact_book(session_cover(), ended, "inc:1:lost"), &sampled);
+    }
+
     /// The first run exits.
     pub(crate) fn end_run(&mut self) {
         let exited = RecordRunExited {

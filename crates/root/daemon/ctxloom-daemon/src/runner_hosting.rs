@@ -72,7 +72,12 @@ struct SentTexts {
 }
 
 impl MessageTexts for SentTexts {
-    fn text<'a>(&'a self, session: &'a str, message_id: &'a str) -> Pinned<'a, Option<String>> {
+    fn text<'a>(
+        &'a self,
+        session: &'a str,
+        message_id: &'a str,
+        retry: bool,
+    ) -> Pinned<'a, Option<String>> {
         let (delivery, index) = (self.delivery.clone(), self.index.clone());
         let (session, id) = (session.to_string(), message_id.to_string());
         Box::pin(async move {
@@ -88,7 +93,7 @@ impl MessageTexts for SentTexts {
                     .as_ref()
                     .map(|sender| index.index().name_of_ref(sender))
                     .unwrap_or_default();
-                text_for(driven, message, sender)
+                text_for(driven, message, sender, retry)
             })
             .await
             .ok()
@@ -97,12 +102,29 @@ impl MessageTexts for SentTexts {
     }
 }
 
+/// What the engine is told, ahead of a message's own text, when the message is a retry of a turn
+/// that was lost partway.
+const RETRY_LINE: &str = "This message is a retry: the turn that carried it was lost partway, so some of its work may already be done. Check before redoing it.";
+
 /// What a run's client is fed for `message`: its own text for a driven
 /// child, a terminal's framed as a hook frames it (`sender` named); none when
-/// there is nothing to feed.
-fn text_for(driven: bool, message: delivery::PendingMessage, sender: String) -> Option<String> {
+/// there is nothing to feed. A `retry` of a lost turn says so ahead of the text.
+fn text_for(
+    driven: bool,
+    message: delivery::PendingMessage,
+    sender: String,
+    retry: bool,
+) -> Option<String> {
+    let empty = message.text.is_empty();
+    let message = match retry {
+        true => delivery::PendingMessage {
+            text: format!("{RETRY_LINE}\n\n{}", message.text),
+            ..message
+        },
+        false => message,
+    };
     if driven {
-        return Some(message.text).filter(|text| !text.is_empty());
+        return Some(message.text).filter(|_| !empty);
     }
     let hook = setup_application::HookMessage {
         id: message.message_id,

@@ -324,8 +324,18 @@ impl RunOwed for Owes {
 pub(crate) struct Texts;
 
 impl MessageTexts for Texts {
-    fn text<'a>(&'a self, _: &'a str, message_id: &'a str) -> Pending<'a, Option<String>> {
-        Box::pin(async move { (message_id != "unknown").then(|| format!("text of {message_id}")) })
+    fn text<'a>(
+        &'a self,
+        _: &'a str,
+        message_id: &'a str,
+        retry: bool,
+    ) -> Pending<'a, Option<String>> {
+        Box::pin(async move {
+            (message_id != "unknown").then(|| match retry {
+                true => format!("text of {message_id} (a retry)"),
+                false => format!("text of {message_id}"),
+            })
+        })
     }
 }
 
@@ -336,6 +346,7 @@ pub(crate) fn turn_due(sequence: u64, ids: &[&str]) -> Due {
         message_ids: ids.iter().map(|id| id.to_string()).collect(),
         delivery: Delivery::Wake.into(),
         attempts: 0,
+        retry: false,
     }
 }
 

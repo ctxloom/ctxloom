@@ -59,6 +59,26 @@ fn queued(ids: &[&str]) -> RunEvent {
     queued_as(ids, TurnDelivery::Wake)
 }
 
+/// A turn queued as a retry of a lost one.
+fn queued_retry(ids: &[&str]) -> RunEvent {
+    let RunEvent::TurnQueued(queued) = queued(ids) else {
+        unreachable!("queued is a turn");
+    };
+    RunEvent::TurnQueued(TurnQueued {
+        retry: true,
+        ..queued
+    })
+}
+
+fn retries(owed: &[Owed]) -> Vec<bool> {
+    owed.iter()
+        .map(|owed| match &owed.item {
+            Owing::Turn(turn) => turn.retry,
+            other => panic!("not a turn: {other:?}"),
+        })
+        .collect()
+}
+
 fn queued_as(ids: &[&str], delivery: TurnDelivery) -> RunEvent {
     RunEvent::TurnQueued(TurnQueued {
         prompt_ref: String::new(),
@@ -68,6 +88,7 @@ fn queued_as(ids: &[&str], delivery: TurnDelivery) -> RunEvent {
         session: SESSION.to_string(),
 
         requester: None,
+        retry: false,
     })
 }
 
@@ -148,6 +169,7 @@ fn a_queued_turn_is_owed_with_what_the_client_feeds_it_from() {
                 message_ids: vec!["m1".to_string(), "m2".to_string()],
                 delivery: TurnDelivery::Wake,
                 session: SESSION.to_string(),
+                retry: false,
             }),
 
             held: false,
@@ -746,6 +768,24 @@ fn hand(feed: &DeliveryModel, from: u64, events: Vec<RunEvent>) {
 /// What the feed owes the run, in memory.
 fn owed_in_memory(feed: &DeliveryModel) -> Vec<Owed> {
     feed.delivery().owed(&root(), 0)
+}
+
+/// A turn queued as a retry of a lost one is owed as one, and stays one when the engine refuses
+/// part of it and across a restart; a turn queued otherwise is not.
+#[test]
+fn test_a_retry_turn_is_owed_marked_through_a_refusal_and_a_restart() {
+    let events = vec![
+        enqueued(None),
+        queued_retry(&["a", "b"]),
+        queued(&["c"]),
+        refused(1, &["a"]),
+    ];
+    let feed = fold(events.clone());
+    assert_eq!(retries(&feed.owed(&root(), 0)), [true, false]);
+    let store = projection();
+    hand(&started(&store), 0, events);
+    let restored = started(&store);
+    assert_eq!(retries(&owed_in_memory(&restored)), [true, false]);
 }
 
 /// A restart restores the feed from its projection and hands nothing again: the run's events a

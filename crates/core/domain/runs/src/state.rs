@@ -106,14 +106,13 @@ impl RunState {
         ids
     }
 
-    /// The ids of the messages of the turns queued, not ended and not started, oldest first, once
-    /// each, fed or not: what a LOST run's turns never answered, and no engine is known to hold.
-    /// (A turn the engine started took its own messages: they are in its conversation, which a
-    /// resume continues, and sending them again would replay them into it.) A message the feed
-    /// gave up on is owed to no run.
+    /// The ids of the messages of the turns queued and not ended, oldest first, once each, fed or
+    /// started or not: what a LOST run's turns never answered. A turn the engine started may have
+    /// been partly done; its messages are owed too, as a retry ([`RunState::lost_messages`]). A
+    /// message the feed gave up on is owed to no run.
     pub fn unanswered(&self) -> Vec<String> {
         let mut ids: Vec<String> = Vec::new();
-        for open in self.turns.iter().filter(|open| !open.started) {
+        for open in &self.turns {
             for id in &open.message_ids {
                 if !ids.contains(id) && !self.given_up.contains(id) {
                     ids.push(id.clone());
@@ -123,28 +122,39 @@ impl RunState {
         ids
     }
 
-    /// The messages `ids` with the delivery and requester each came with.
-    pub fn owed_messages(&self, ids: Vec<String>) -> Vec<crate::OwedMessage> {
+    /// The messages `ids` with the delivery and requester each came with, and the retry mark of
+    /// the turn that carried it: set for `lost` ones whose turn the engine had started.
+    fn owed_with(&self, ids: Vec<String>, lost: bool) -> Vec<crate::OwedMessage> {
         ids.into_iter()
             .map(|id| {
                 self.turns
                     .iter()
-                    .flat_map(|open| open.messages.iter())
-                    .find(|message| message.message_id == id)
-                    .cloned()
+                    .flat_map(|open| open.messages.iter().map(move |message| (open, message)))
+                    .find(|(_, message)| message.message_id == id)
+                    .map(|(open, message)| crate::OwedMessage {
+                        retry: message.retry || (lost && open.started),
+                        ..message.clone()
+                    })
                     .unwrap_or(crate::OwedMessage {
                         message_id: id,
                         delivery: crate::TurnDelivery::Wake,
                         requester: None,
+                        retry: false,
                     })
             })
             .collect()
     }
 
+    /// [`RunState::unanswered`] with the delivery and requester each message came with, those of
+    /// a started turn marked as a retry of a lost turn: what a LOST run's end owes again.
+    pub fn lost_messages(&self) -> Vec<crate::OwedMessage> {
+        self.owed_with(self.unanswered(), true)
+    }
+
     /// [`RunState::unfinished`] with the delivery and requester each message
     /// came with, so what the run's end owes is handed back as it was sent.
     pub fn unfinished_messages(&self) -> Vec<crate::OwedMessage> {
-        self.owed_messages(self.unfinished())
+        self.owed_with(self.unfinished(), false)
     }
 }
 
@@ -180,6 +190,7 @@ fn opened(sequence: u64, queued: &crate::TurnQueued) -> OpenTurn {
                 message_id: id.clone(),
                 delivery: queued.delivery,
                 requester: queued.requester.clone(),
+                retry: queued.retry,
             })
             .collect(),
     }

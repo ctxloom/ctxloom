@@ -22,6 +22,7 @@ pub(crate) fn turn_refused(held: &SessionState, fact: &RecordTurnRefused) -> Opt
                 delivery: fact.delivery,
                 sender: fact.sender.clone(),
                 undeliverable: fact.undeliverable,
+                retry: fact.retry,
             }),
         })
 }
@@ -32,12 +33,14 @@ pub(crate) fn unhand(
     id: &str,
     delivery: crate::Delivery,
     sender: Option<&crate::SessionRef>,
+    retry: bool,
 ) {
     if state.unhanded.iter().all(|held| held.message_id != id) {
         state.unhanded.push(crate::UnhandedMessage {
             message_id: id.to_string(),
             delivery,
             sender: sender.cloned(),
+            retry,
         });
     }
 }
@@ -94,7 +97,13 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
             // consumed outside this stream, so only a primary holds it; a child
             // is never handed its history again.
             if sent.run == 0 && (!sent.settled || state.owner.is_none()) {
-                unhand(state, &sent.message_id, sent.delivery, sent.sender.as_ref());
+                unhand(
+                    state,
+                    &sent.message_id,
+                    sent.delivery,
+                    sent.sender.as_ref(),
+                    false,
+                );
             }
             if !state.sent_messages.contains(&sent.message_id) {
                 state.sent_messages.push(sent.message_id.clone());
@@ -114,7 +123,13 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
         // user, and among the messages the session has taken, as a sent one
         // is. It is no message of the stream, so no `MessageSent` follows.
         SessionEvent::AgentLaunched(launched) if !launched.first_task.is_empty() => {
-            unhand(state, &launched.first_task, crate::Delivery::Wake, None);
+            unhand(
+                state,
+                &launched.first_task,
+                crate::Delivery::Wake,
+                None,
+                false,
+            );
             if !state.sent_messages.contains(&launched.first_task) {
                 state.sent_messages.push(launched.first_task.clone());
             }
@@ -127,6 +142,7 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
                 &refused.message_id,
                 refused.delivery,
                 refused.sender.as_ref(),
+                refused.retry,
             );
         }
         SessionEvent::HandedOver(handed) => {

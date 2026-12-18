@@ -992,6 +992,7 @@ fn an_unbound_loss_mid_first_task_requeues_the_task_once() {
             message_id: "m1".to_string(),
             delivery: crate::Delivery::Wake,
             sender: None,
+            retry: false,
         }],
         "the end names what it owes a run again"
     );
@@ -1205,11 +1206,13 @@ fn test_a_requeued_message_keeps_its_delivery_and_sender() {
                     message_id: "s1".to_string(),
                     delivery: crate::Delivery::Steer,
                     sender: Some(parent.clone()),
+                    retry: false,
                 },
                 crate::UnhandedMessage {
                     message_id: "u1".to_string(),
                     delivery: crate::Delivery::Urgent,
                     sender: None,
+                    retry: false,
                 },
             ],
             failure: None,
@@ -1227,6 +1230,42 @@ fn test_a_requeued_message_keeps_its_delivery_and_sender() {
         [
             ("s1".to_string(), crate::Delivery::Steer, Some(parent)),
             ("u1".to_string(), crate::Delivery::Urgent, None),
+        ]
+    );
+}
+
+/// A message a lost run's started turn held comes back marked as a retry, in the session's unhanded
+/// list and in what is handed over; a message that was never started stays unmarked.
+#[test]
+fn test_a_requeued_retry_stays_a_retry_until_it_is_handed_over() {
+    let mut session = running_child();
+    let owed = |id: &str, retry| crate::UnhandedMessage {
+        message_id: id.to_string(),
+        delivery: crate::Delivery::Wake,
+        sender: None,
+        retry,
+    };
+    session.fact(
+        RecordIncarnationEnded {
+            incarnation: 1,
+            cause: "orphaned".to_string(),
+            unfinished: vec!["started".to_string(), "waiting".to_string()],
+            unfinished_messages: vec![owed("started", true), owed("waiting", false)],
+            failure: None,
+        },
+        "end:s:1",
+    );
+    let held: Vec<_> = session
+        .state()
+        .unhanded
+        .iter()
+        .map(|m| (m.message_id.clone(), m.retry))
+        .collect();
+    assert_eq!(
+        held,
+        [
+            ("started".to_string(), true),
+            ("waiting".to_string(), false)
         ]
     );
 }

@@ -70,6 +70,7 @@ fn handed_back(owed: &runs::OwedMessage) -> sessions::UnhandedMessage {
                 project_id: requester.project_id.clone(),
                 session: requester.session.clone(),
             }),
+        retry: owed.retry,
     }
 }
 

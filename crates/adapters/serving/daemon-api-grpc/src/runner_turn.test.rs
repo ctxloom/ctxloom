@@ -882,6 +882,26 @@ mod feeding {
         }
     }
 
+    /// A turn queued as a retry of a lost one is fed with the text its retry asks for, and one
+    /// that is not, without: the mark reaches the place the text is made.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_retry_turn_is_fed_text_made_for_a_retry() {
+        let mut due = turn_due(6, &["m1"]);
+        if let Due::Turn { retry, .. } = &mut due {
+            *retry = true;
+        }
+        let world = world(vec![due, turn_due(7, &["m2"])]).await;
+        for (sequence, wanted) in [("6", "text of m1 (a retry)"), ("7", "text of m2")] {
+            let mut turn = dial_turn(&world.daemon, &attach_key(), open_turn(sequence))
+                .await
+                .unwrap();
+            match turn.down.message().await.unwrap().unwrap().kind {
+                Some(turn_response::Kind::Feed(feed)) => assert_eq!(feed.text, wanted),
+                other => panic!("a feed, not {other:?}"),
+            }
+        }
+    }
+
     /// A steer is a turn of its own, as every hand is: it is fed down its own Turn stream as a
     /// steer, citing the `TurnQueued` page that queued it.
     #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -892,6 +912,7 @@ mod feeding {
             message_ids: vec!["m2".to_string()],
             delivery: daemon_proto::ctxloom::r#type::v1::Delivery::Steer as i32,
             attempts: 0,
+            retry: false,
         }])
         .await;
         let mut turn = dial_turn(&world.daemon, &attach_key(), open_turn("7"))
@@ -955,6 +976,7 @@ mod feeding {
             message_ids: vec!["m2".to_string()],
             delivery: daemon_proto::ctxloom::r#type::v1::Delivery::Interrupt as i32,
             attempts: 0,
+            retry: false,
         }])
         .await;
         let mut turn = dial_turn(&world.daemon, &attach_key(), open_turn("4"))

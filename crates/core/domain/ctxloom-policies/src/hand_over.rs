@@ -103,6 +103,7 @@ fn turn_of(held: &UnhandedMessage, session: &str) -> QueueTurn {
             session: sender.session.clone(),
         }),
         session: session.to_string(),
+        retry: held.retry,
     }
 }
 
@@ -142,6 +143,7 @@ fn handed_back(gave: &FeedGaveUp, run: &str) -> Outputs<GaveUpToSessionPolicySen
                     session: requester.session.clone(),
                 }),
                 undeliverable: true,
+                retry: owed.retry,
             },
         )
     })

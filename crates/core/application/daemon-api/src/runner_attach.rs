@@ -142,6 +142,8 @@ pub enum Due {
         delivery: i32,
         /// How many times the engine refused it: the key of its next refusal.
         attempts: u32,
+        /// It re-sends messages whose earlier turn started and was lost: the text fed says so.
+        retry: bool,
     },
     /// A clear of the engine's conversation, handed once, in order with the
     /// turns: the session whose conversation it clears.
@@ -190,9 +192,14 @@ pub trait RunOwed: Send + Sync {
 /// The text of a message a queued turn names, which the run feed does not
 /// carry: asked of the session's messages.
 pub trait MessageTexts: Send + Sync {
-    /// The text of `message_id` addressed to `session`; none when it is not
-    /// known (it is then not fed).
-    fn text<'a>(&'a self, session: &'a str, message_id: &'a str) -> Pending<'a, Option<String>>;
+    /// The text of `message_id` addressed to `session`, made for a `retry` of a turn lost partway
+    /// when it is one; none when it is not known (it is then not fed).
+    fn text<'a>(
+        &'a self,
+        session: &'a str,
+        message_id: &'a str,
+        retry: bool,
+    ) -> Pending<'a, Option<String>>;
 }
 
 /// The delivery model as the runner service reads it: each read takes
@@ -286,6 +293,7 @@ pub fn dues(feed: &delivery::Deliveries, run: &str, after: u64) -> Option<Vec<Du
                     message_ids: turn.message_ids,
                     delivery: wire_delivery(turn.delivery),
                     attempts: owed.attempts,
+                    retry: turn.retry,
                 },
                 delivery::Owing::Clear(clear) => Due::Clear {
                     sequence: owed.sequence,

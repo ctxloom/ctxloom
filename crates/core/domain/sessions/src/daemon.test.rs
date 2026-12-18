@@ -936,6 +936,7 @@ fn refused(id: &str, run: &str) -> RecordTurnRefused {
         delivery: Delivery::Wake,
         sender: None,
         undeliverable: false,
+        retry: false,
     }
 }
 
@@ -956,6 +957,7 @@ fn test_turn_refused_is_recorded_and_the_message_stays_pending() {
                 delivery: Delivery::Wake,
                 sender: None,
                 undeliverable: false,
+                retry: false,
             }),
         })]
     );
@@ -966,6 +968,34 @@ fn test_turn_refused_is_recorded_and_the_message_stays_pending() {
         .map(|m| m.message_id.as_str())
         .collect();
     assert_eq!(held, ["m1"], "the refused message is held for the next run");
+}
+
+/// A refused turn that was a retry of a lost one is held again as a retry, so the run that takes
+/// it is told it is one.
+#[test]
+fn test_a_refused_retry_is_held_again_as_a_retry() {
+    let mut session = running_child();
+    session.run(send("m1", Delivery::Wake, None)).unwrap();
+    let events = session.fact(
+        RecordTurnRefused {
+            retry: true,
+            ..refused("m1", RUN)
+        },
+        "turn-refused:s:m1:1",
+    );
+    assert!(
+        matches!(&events[..], [SessionEvent::HandRefused(crate::HandRefused {
+            refused: crate::HandRefusedRefused::Turn(r),
+        })] if r.retry),
+        "{events:?}"
+    );
+    let state = session.state();
+    let held: Vec<(&str, bool)> = state
+        .unhanded
+        .iter()
+        .map(|m| (m.message_id.as_str(), m.retry))
+        .collect();
+    assert_eq!(held, [("m1", true)]);
 }
 
 /// A message the run's feed gave up on is recorded undeliverable, and the session does not hold
@@ -1515,6 +1545,7 @@ fn a_childs_task_is_held_from_its_launch_and_handed_once() {
         message_id: task.clone(),
         delivery: Delivery::Wake,
         sender: None,
+        retry: false,
     };
     assert_eq!(child.state().unhanded, vec![held.clone()]);
     assert!(child.state().sent_messages.contains(&task));
@@ -1762,6 +1793,7 @@ fn test_a_refused_turn_returns_its_message_to_unhanded() {
             delivery: Delivery::Steer,
             sender: None,
             undeliverable: false,
+            retry: false,
         },
         "turn-refused:s:m1:1",
     );

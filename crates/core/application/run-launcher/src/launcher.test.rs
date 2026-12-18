@@ -1576,6 +1576,48 @@ async fn a_lost_runs_turn_in_flight_ends_failed_before_the_run_ends() {
     );
 }
 
+/// A started run found lost mid-turn owes the next run the messages of the turn its engine had
+/// started, marked as a retry, and those of a turn it never started unmarked, each once, though a
+/// second reap finds the run again.
+#[tokio::test]
+async fn a_run_found_lost_mid_turn_owes_the_started_turns_message_again_marked_as_a_retry() {
+    let edge = Arc::new(TestEdge::new());
+    started_run(&edge).await;
+    queued(&edge, "m-1").await;
+    queued(&edge, "m-2").await;
+    started_turn(&edge, "m-1").await;
+    let lost = lost_runs(&edge).await;
+    reaper(&edge).reap(&lost).await.unwrap();
+    reaper(&edge).reap(&lost).await.unwrap();
+    assert_eq!(
+        requeued_marks(&edge).await,
+        [("m-1".to_string(), true), ("m-2".to_string(), false)]
+    );
+}
+
+/// The same when the lease's lapse ended the run: the run's end names the started turn's message
+/// marked as a retry, and the follow-up that closes the incarnation hands it back so.
+#[tokio::test]
+async fn a_run_the_lease_ended_mid_turn_owes_the_started_turns_message_as_a_retry() {
+    let edge = Arc::new(TestEdge::new());
+    started_run(&edge).await;
+    queued(&edge, "m-1").await;
+    started_turn(&edge, "m-1").await;
+    let mut lost = lost_runs(&edge).await;
+    edge.advance(run_ports::LEASE_SECONDS);
+    run_ports::Edge::record(
+        &*edge,
+        runs_application::lease_lapsed_book(&runs::run_root(SESSION, 1), OTHER, None),
+    )
+    .await
+    .unwrap();
+    for run in &mut lost {
+        run.ended = true;
+    }
+    reaper(&edge).reap(&lost).await.unwrap();
+    assert_eq!(requeued_marks(&edge).await, [("m-1".to_string(), true)]);
+}
+
 /// What a lease's lapse leaves: the run is ended already (by the scheduler's
 /// alarm), and what follows it is owed: the session's incarnation closed
 /// `orphaned`, once.
@@ -1757,9 +1799,36 @@ async fn queued(edge: &Arc<TestEdge>, message: &str) {
             message_ids: vec![message.to_string()],
             delivery: runs::TurnDelivery::Wake,
             requester: None,
+            retry: false,
         }),
     );
     run_ports::Edge::handle(&**edge, book).await.unwrap();
+}
+
+/// The engine of the run of `SESSION` started the turn of `message`, as its runner records it.
+async fn started_turn(edge: &Arc<TestEdge>, message: &str) {
+    as_the_runner(
+        edge,
+        runs_application::RunnerFact::TurnStarted(runs::RecordTurnStarted {
+            turn: 0,
+            message_ids: vec![message.to_string()],
+        }),
+    )
+    .await;
+}
+
+/// What the session's incarnation ends owe a run again: (message, retry), in order.
+async fn requeued_marks(edge: &TestEdge) -> Vec<(String, bool)> {
+    session_events(edge, SESSION)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::IncarnationEnded(ended) => Some(ended.requeued),
+            _ => None,
+        })
+        .flatten()
+        .map(|message| (message.message_id, message.retry))
+        .collect()
 }
 
 /// Releases that say each run they were asked of, and answer `answer`.

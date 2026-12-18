@@ -328,6 +328,7 @@ fn queue_turn() -> QueueTurn {
         delivery: crate::TurnDelivery::Wake,
         requester: None,
         session: String::new(),
+        retry: false,
     }
 }
 
@@ -2139,12 +2140,13 @@ fn test_a_fed_steer_is_not_owed_again_when_the_run_ends() {
     assert_eq!(ended.unfinished, ["head", "unfed-steer"]);
 }
 
-/// A run LOST fails every turn still open as lost, and owes again every message of a turn the
-/// engine never started, fed or not: a fed one may never have reached the engine (the kill came
-/// between the record and the tell) or be held in its memory, and an unanswered message is sent
-/// again as a new delivery. A turn the engine started took its messages: they are not owed again.
+/// A run LOST fails every turn still open as lost, and owes again every message of every turn it
+/// had open, fed or not: a fed one may never have reached the engine (the kill came between the
+/// record and the tell) or be held in its memory, and an unanswered message is sent again as a
+/// new delivery. The messages of a turn the engine started are owed too, marked as a retry (see
+/// `test_a_lost_run_owes_a_started_turns_messages_again_marked_as_a_retry`).
 #[test]
-fn test_a_lost_run_fails_its_open_turns_and_owes_the_unstarted_messages_again() {
+fn test_a_lost_run_fails_its_open_turns_and_owes_every_message_again() {
     let mut run = Run::enqueued();
     let turn = |id: &str, delivery| QueueTurn {
         message_ids: vec![id.to_string()],
@@ -2201,7 +2203,107 @@ fn test_a_lost_run_fails_its_open_turns_and_owes_the_unstarted_messages_again() 
     let Some(RunEvent::RunEnded(ended)) = events.last() else {
         panic!("the run ends last: {events:?}");
     };
-    assert_eq!(ended.unfinished, ["steer", "unfed-steer"]);
+    assert_eq!(ended.unfinished, ["started", "steer", "unfed-steer"]);
+}
+
+/// The messages of a turn the engine STARTED are owed a run again when the run is lost, as a new
+/// delivery marked as a retry of the lost turn (the engine may have partly done the work); the
+/// messages of a turn it never started, fed or not, are owed unmarked; each once, though the
+/// sweeper reports the same ones beside what the run holds.
+#[test]
+fn test_a_lost_run_owes_a_started_turns_messages_again_marked_as_a_retry() {
+    let mut run = Run::enqueued();
+    let turn = |id: &str| QueueTurn {
+        message_ids: vec![id.to_string()],
+        ..queue_turn()
+    };
+    run.command(turn("started")).unwrap();
+    run.command(turn("fed")).unwrap();
+    run.command(turn("waiting")).unwrap();
+    run.fact(
+        RecordTurnStarted {
+            turn: 1,
+            message_ids: vec!["started".to_string()],
+        },
+        "started:1",
+    );
+    run.fact(
+        RecordTurnFed {
+            turn: 2,
+            message_ids: vec!["fed".to_string()],
+        },
+        "fed:fed",
+    );
+    let events = run.fact(
+        RecordRunLost::runner_lost(vec![owed("started"), owed("waiting")]),
+        "runner-lost:r",
+    );
+    let Some(RunEvent::RunEnded(ended)) = events.last() else {
+        panic!("the run ends last: {events:?}");
+    };
+    let owing: Vec<(&str, bool)> = ended
+        .unfinished_messages
+        .iter()
+        .map(|m| (m.message_id.as_str(), m.retry))
+        .collect();
+    assert_eq!(
+        owing,
+        [("started", true), ("fed", false), ("waiting", false)],
+        "each once; only the started turn's is a retry: {ended:?}"
+    );
+    assert_eq!(ended.unfinished, ["started", "fed", "waiting"]);
+}
+
+/// A run that ends otherwise than lost (its runner exited) still owes nothing of a turn the engine
+/// started: that turn ended with the engine.
+#[test]
+fn test_a_run_that_exits_owes_no_started_turns_message() {
+    let mut run = Run::enqueued();
+    run.command(QueueTurn {
+        message_ids: vec!["started".to_string()],
+        ..queue_turn()
+    })
+    .unwrap();
+    run.fact(
+        RecordTurnStarted {
+            turn: 1,
+            message_ids: vec!["started".to_string()],
+        },
+        "started:1",
+    );
+    let events = run.fact(exited(0), "exit:r");
+    let Some(RunEvent::RunEnded(ended)) = events.last() else {
+        panic!("the run ends last: {events:?}");
+    };
+    assert!(ended.unfinished.is_empty(), "{ended:?}");
+}
+
+/// A turn queued as a retry says so in its event, and what the run owes again of it keeps the mark
+/// at whatever end, so a retry lost before it started is still handed over as one.
+#[test]
+fn test_a_retry_turn_keeps_its_mark_when_the_run_ends() {
+    let mut run = Run::enqueued();
+    let events = run
+        .command(QueueTurn {
+            message_ids: vec!["again".to_string()],
+            retry: true,
+            ..queue_turn()
+        })
+        .unwrap();
+    assert!(
+        matches!(&events[..], [RunEvent::TurnQueued(queued)] if queued.retry),
+        "{events:?}"
+    );
+    let events = run.fact(exited(0), "exit:r");
+    let Some(RunEvent::RunEnded(ended)) = events.last() else {
+        panic!("the run ends last: {events:?}");
+    };
+    let owing: Vec<(&str, bool)> = ended
+        .unfinished_messages
+        .iter()
+        .map(|m| (m.message_id.as_str(), m.retry))
+        .collect();
+    assert_eq!(owing, [("again", true)]);
 }
 
 /// A turn recorded fed whose engine start never landed is "recorded fed but never taken": lost,
@@ -2351,6 +2453,7 @@ fn owed(id: &str) -> crate::OwedMessage {
         message_id: id.to_string(),
         delivery: crate::TurnDelivery::Wake,
         requester: None,
+        retry: false,
     }
 }
 

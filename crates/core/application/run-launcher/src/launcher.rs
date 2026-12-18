@@ -1134,7 +1134,7 @@ impl<E: Edge> Reaper<E> {
             let ended = match lost.started {
                 true => {
                     self.facts
-                        .runner_lost(lost.run, state.unfinished_messages())
+                        .runner_lost(lost.run, state.lost_messages())
                         .await
                 }
                 false => self.facts.launch_orphaned(lost.run).await,
@@ -1240,7 +1240,7 @@ fn owed_again(
             }
             _ => None,
         })
-        .unwrap_or_else(|| state.unfinished_messages())
+        .unwrap_or_else(|| state.lost_messages())
 }
 
 /// The run's state, folded from its `pages` as its aggregate folds them.

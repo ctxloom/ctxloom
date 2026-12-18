@@ -54,6 +54,7 @@ fn queued(id: &str) -> Any {
         message_ids: vec![id.to_string()],
         delivery: TurnDelivery::Wake,
         requester: None,
+        retry: false,
     })
     .to_any()
 }

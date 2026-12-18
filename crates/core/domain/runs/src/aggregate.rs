@@ -204,6 +204,7 @@ impl RunAggregate {
             delivery: cmd.delivery,
             session: cmd.session,
             requester: cmd.requester,
+            retry: cmd.retry,
         })
     }
 
@@ -222,7 +223,7 @@ impl RunAggregate {
     /// What the run's end owes a run again: the messages never fed, and, when the run is LOST,
     /// every message of a turn that never answered (fed or started), because its turn fails lost
     /// and an unanswered message is sent again as a new delivery (never replayed into the lost
-    /// run).
+    /// run); one of a started turn is marked as a retry of it.
     fn unfinished_at(&self, cause: &EndCause) -> Vec<String> {
         match cause {
             EndCause::RunnerLoss => self.run.unanswered(),
@@ -233,7 +234,7 @@ impl RunAggregate {
     /// [`Self::unfinished_at`] with the delivery and requester each message came with.
     fn unfinished_messages_at(&self, cause: &EndCause) -> Vec<crate::OwedMessage> {
         match cause {
-            EndCause::RunnerLoss => self.run.owed_messages(self.run.unanswered()),
+            EndCause::RunnerLoss => self.run.lost_messages(),
             _ => self.run.unfinished_messages(),
         }
     }

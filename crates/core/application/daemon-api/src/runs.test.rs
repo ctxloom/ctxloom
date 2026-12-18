@@ -299,6 +299,7 @@ async fn a_run_of_the_record(f: &crate::server::tests::Fixture) -> String {
         message_ids: Vec::new(),
         delivery: runs::TurnDelivery::Wake,
         requester: None,
+        retry: false,
     };
     for command in [
         runs::RunCommand::from(enqueue),

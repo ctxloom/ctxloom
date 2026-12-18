@@ -714,6 +714,7 @@ impl<E: Edge> Facts<E> {
                         project_id: r.project_id.clone(),
                         session: r.session.clone(),
                     }),
+                    retry: m.retry,
                 })
                 .collect(),
             failure,

@@ -120,6 +120,7 @@ fn run_events() -> Vec<Any> {
             delivery: TurnDelivery::Wake,
 
             requester: None,
+            retry: false,
         })
         .to_any(),
         answered_turn(1, &["m1"], "").to_any(),
@@ -131,6 +132,7 @@ fn run_events() -> Vec<Any> {
             delivery: TurnDelivery::Wake,
 
             requester: None,
+            retry: false,
         })
         .to_any(),
         concluded(
@@ -620,6 +622,7 @@ fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words()
             delivery: TurnDelivery::Wake,
 
             requester: None,
+            retry: false,
         })
         .to_any(),
         answered_turn(5, &["m3"], "").to_any(),
@@ -1354,6 +1357,7 @@ fn titling(answer: Option<&str>) -> Vec<Any> {
                 delivery: TurnDelivery::Wake,
 
                 requester: None,
+                retry: false,
             })
             .to_any(),
         );

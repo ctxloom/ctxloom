@@ -336,6 +336,7 @@ fn pending_again(
                     message_id: id,
                     delivery: crate::Delivery::Wake,
                     sender: None,
+                    retry: false,
                 }),
         );
     }
@@ -365,6 +366,7 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at:
                     &message.message_id,
                     message.delivery,
                     message.sender.as_ref(),
+                    message.retry,
                 );
             }
             state.open_incarnation = None;

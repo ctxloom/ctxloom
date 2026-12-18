@@ -117,13 +117,20 @@ pub(super) async fn fed_from_feed(
     turn: &str,
     mut incoming: Streaming<TurnRequest>,
 ) -> mpsc::Receiver<TurnResponse> {
-    let Some((session, ids, delivery, sequence, attempts)) = owed_turn(feeding, run, turn).await
+    let Some(OwedTurn {
+        session,
+        ids,
+        delivery,
+        sequence,
+        attempts,
+        retry,
+    }) = owed_turn(feeding, run, turn).await
     else {
         return mpsc::channel(1).1;
     };
     let mut feeds = Vec::new();
     for id in &ids {
-        if let Some(text) = feeding.texts.text(&session, id).await {
+        if let Some(text) = feeding.texts.text(&session, id, retry).await {
             feeds.push(Feed {
                 message_id: id.clone(),
                 text,
@@ -213,14 +220,20 @@ fn applied(answered: &daemon_proto::runner::RecordResponse) -> bool {
     })
 }
 
+/// A turn the feed owes a run, as the Turn stream serves it.
+struct OwedTurn {
+    session: String,
+    ids: Vec<String>,
+    delivery: i32,
+    sequence: u64,
+    attempts: u32,
+    retry: bool,
+}
+
 /// The turn `turn` of `run` as the feed owes it: its session, messages,
-/// delivery and sequence; none when it is not owed (fed, unknown, or not a
-/// sequence).
-async fn owed_turn(
-    feeding: &Feeding,
-    run: &str,
-    turn: &str,
-) -> Option<(String, Vec<String>, i32, u64, u32)> {
+/// delivery, sequence and whether it retries a lost turn; none when it is not
+/// owed (fed, unknown, or not a sequence).
+async fn owed_turn(feeding: &Feeding, run: &str, turn: &str) -> Option<OwedTurn> {
     let sequence: u64 = turn.parse().ok()?;
     let owed = feeding.owed.owed(run, sequence.saturating_sub(1)).await?;
     owed.into_iter().find_map(|due| match due {
@@ -230,7 +243,15 @@ async fn owed_turn(
             message_ids,
             delivery,
             attempts,
-        } if at == sequence => Some((session, message_ids, delivery, sequence, attempts)),
+            retry,
+        } if at == sequence => Some(OwedTurn {
+            session,
+            ids: message_ids,
+            delivery,
+            sequence,
+            attempts,
+            retry,
+        }),
         _ => None,
     })
 }

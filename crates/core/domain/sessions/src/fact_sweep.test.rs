@@ -66,6 +66,7 @@ fn turn_refused(message_id: &str) -> RecordTurnRefused {
         delivery: Delivery::Wake,
         sender: None,
         undeliverable: false,
+        retry: false,
     }
 }
 

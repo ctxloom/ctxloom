@@ -54,6 +54,7 @@ pub(super) fn turn_queued() -> Any {
         delivery: TurnDelivery::Wake,
 
         requester: None,
+        retry: false,
     }))
 }
 

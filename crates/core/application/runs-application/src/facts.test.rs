@@ -259,6 +259,7 @@ async fn every_agent_fact_applies_in_every_state() {
                     message_ids: Vec::new(),
                     delivery: runs::TurnDelivery::Wake,
                     requester: None,
+                    retry: false,
                 };
                 world
                     .edge

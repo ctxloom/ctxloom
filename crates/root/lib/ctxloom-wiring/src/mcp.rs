@@ -31,7 +31,7 @@ pub fn is_serve(noun: &str, verb: &str) -> bool {
 pub fn serve(
     env: &Arc<EnvSnapshot>,
     stamp: &str,
-    terminal: bool,
+    message_notes: bool,
     out: &mut dyn std::io::Write,
 ) -> Result<Exit, Failure> {
     let Some(session) = env.non_empty(run_ports::SESSION_VARIABLE) else {
@@ -98,7 +98,7 @@ pub fn serve(
         .saying(Box::new(move |d| said.message(d)))
         .granted(delegation_limit_of(told.as_deref()));
     // A hosted child is fed its messages as turns, never as elements.
-    let server = if terminal {
+    let server = if message_notes {
         server
     } else {
         server.without_message_notes()

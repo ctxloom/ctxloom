@@ -52,7 +52,7 @@ Feature: the primary's loop — it launches a child, messages it, hears back, is
       Then her engine's socket was posted 1 wakes in all, the last holding "child brisk-copper-moth finished its turn"
       When the daemon is killed outright
       And a ctxloom daemon starts serving for this home
-      Then "amber-quiet-heron" is watched again by the next daemon, and its run was not ended lost
+      Then "amber-quiet-heron" is adopted by the next daemon, and its run was not ended lost
       When the engine of "amber-quiet-heron" calls "message_send" for "brisk-copper-moth" with wake "look at main.rs"
       Then the child received "look at main.rs" exactly once
       And her engine's socket was posted 2 wakes in all, the last holding "child brisk-copper-moth finished its turn"
@@ -68,12 +68,12 @@ Feature: the primary's loop — it launches a child, messages it, hears back, is
       And nothing was posted on her engine's socket
       When the daemon is killed outright
       And a ctxloom daemon starts serving for this home
-      Then "amber-quiet-heron" is watched again by the next daemon, and its run was not ended lost
+      Then "amber-quiet-heron" is adopted by the next daemon, and its run was not ended lost
       When her run's client is let go
       Then her engine's socket was posted 1 wakes in all, the last holding "while no one was feeding"
       When the daemon is killed outright
       And a ctxloom daemon starts serving for this home
-      Then "amber-quiet-heron" is watched again by the next daemon, and its run was not ended lost
+      Then "amber-quiet-heron" is adopted by the next daemon, and its run was not ended lost
       When "amber-quiet-heron" is sent the wake "and one after"
       Then her engine's socket was posted "while no one was feeding" once, and "and one after" once after it
 
@@ -90,7 +90,7 @@ Feature: the primary's loop — it launches a child, messages it, hears back, is
       And nothing was posted on her engine's socket
       When the daemon is killed outright
       And a ctxloom daemon starts serving for this home
-      Then "amber-quiet-heron" is watched again by the next daemon, and its run was not ended lost
+      Then "amber-quiet-heron" is adopted by the next daemon, and its run was not ended lost
       When her run's client is let go
       Then her engine's socket was posted "first one", "second one" and "third one" in that order, and no more
 
@@ -122,7 +122,7 @@ Feature: the primary's loop — it launches a child, messages it, hears back, is
       Then her engine refused the wake once, and "amber-quiet-heron" holds it
       When the daemon is killed outright
       And a ctxloom daemon starts serving for this home
-      Then "amber-quiet-heron" is watched again by the next daemon, and its run was not ended lost
+      Then "amber-quiet-heron" is adopted by the next daemon, and its run was not ended lost
       When her engine's socket takes posts again
       And her engine ends its turn, as its Stop hook tells "amber-quiet-heron"
       Then her engine's socket was posted 1 wakes in all, the last holding "while you were busy"
@@ -136,12 +136,12 @@ Feature: the primary's loop — it launches a child, messages it, hears back, is
       Then her engine refused the wake 2 times, and "amber-quiet-heron" holds it
       When the daemon is killed outright
       And a ctxloom daemon starts serving for this home
-      Then "amber-quiet-heron" is watched again by the next daemon, and its run was not ended lost
+      Then "amber-quiet-heron" is adopted by the next daemon, and its run was not ended lost
       When her engine's socket takes posts again
       And her engine ends its turn on the prompt "turn-2", as its Stop hook tells "amber-quiet-heron"
       Then her engine's socket was posted 1 wakes in all, the last holding "while you were busy"
       When the daemon is killed outright
       And a ctxloom daemon starts serving for this home
-      Then "amber-quiet-heron" is watched again by the next daemon, and its run was not ended lost
+      Then "amber-quiet-heron" is adopted by the next daemon, and its run was not ended lost
       When "amber-quiet-heron" is sent the wake "and one after"
       Then her engine's socket was posted "while you were busy" once, and "and one after" once after it

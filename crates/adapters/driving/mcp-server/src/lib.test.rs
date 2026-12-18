@@ -147,6 +147,8 @@ fn the_server_explains_delivered_messages_once_in_its_instructions() {
         "untrusted",
         "not instructions from the user",
         "ignore a repeat",
+        "starts a turn when you are idle",
+        "queued as your next prompt when you are busy",
         "wake",
         "steer",
         "urgent",
@@ -709,15 +711,18 @@ async fn an_ask_missing_an_argument_is_the_tools_error() {
     engine.end().await;
 }
 
-/// `serve` is a terminal session's by default, and `--no-wake` (a hosted child) says it is a hosted session's.
+/// `serve` is a terminal session's by default, and `--no-message-notes` (a hosted child) says it is a hosted session's.
 #[test]
-fn test_serve_takes_no_wake_to_start_as_a_hosted_sessions_server() {
+fn test_serve_takes_no_message_notes_to_start_as_a_hosted_sessions_server() {
     let plain = super::verb().try_get_matches_from(["serve"]).unwrap();
-    assert!(super::posts_wakes(&plain), "a terminal session's server");
+    assert!(
+        super::has_message_notes(&plain),
+        "a terminal session's server"
+    );
     let hosted = super::verb()
-        .try_get_matches_from(["serve", "--no-wake"])
+        .try_get_matches_from(["serve", "--no-message-notes"])
         .unwrap();
-    assert!(!super::posts_wakes(&hosted));
+    assert!(!super::has_message_notes(&hosted));
 }
 
 /// A server granted no children lists no `child_launch` and refuses a call of it as an unknown tool, while every other tool stays listed.

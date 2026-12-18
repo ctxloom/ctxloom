@@ -1,15 +1,15 @@
 //! `mcp serve` composed.
 
-/// The argument the engine's hosted entry carries parses in the MCP server and means it posts no
-/// wakes.
+/// The argument the engine's hosted entry carries parses in the MCP server and means it has no
+/// message notes.
 #[test]
-fn test_the_hosted_entrys_flag_is_the_servers_no_wake() {
+fn test_the_hosted_entrys_flag_is_the_servers_no_message_notes() {
     let mut argv = surface_ports::hosted_server_args();
     argv.remove(0);
     let matches = mcp_server::verb()
         .try_get_matches_from(argv)
         .expect("the entry's arguments parse");
-    assert!(!mcp_server::posts_wakes(&matches));
+    assert!(!mcp_server::has_message_notes(&matches));
 }
 
 // A session's call reaches the daemon on a worker of the MCP server's

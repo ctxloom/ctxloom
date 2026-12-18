@@ -44,7 +44,7 @@ Feature: ctxloom's own MCP server — an engine's way to the daemon, through the
 
     Scenario Outline: A session home registers ctxloom's MCP server for its engine
       # new: the server in each engine's config. A claude session the daemon
-      # hosts starts it without the terminal wake's poster (`--no-wake`): the
+      # hosts starts it without the terminal wake's poster (`--no-message-notes`): the
       # daemon delivers to it, and one session has one delivery mechanism.
       Given an initialized ctxloom project
       And Alice has exported her assistant's token
@@ -53,7 +53,7 @@ Feature: ctxloom's own MCP server — an engine's way to the daemon, through the
 
       Examples:
         | kind        | engine      | command                     |
-        | child       | claude-code | ctxloom mcp serve --no-wake |
+        | child       | claude-code | ctxloom mcp serve --no-message-notes |
         | interactive | claude-code | ctxloom mcp serve           |
         | child       | opencode    | ctxloom mcp serve           |
         | interactive | opencode    | ctxloom mcp serve           |

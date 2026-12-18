@@ -67,6 +67,7 @@ mod launch;
 mod lifeline;
 mod name;
 mod outbox;
+mod owed;
 mod refusal;
 mod rejection;
 mod removal;
@@ -90,6 +91,10 @@ pub use launch::{owned_child_grant, DEFAULT_DELEGATION_LIMIT};
 pub use lifeline::{CAUSE_ORPHANED, DRAINED, REHOSTED, REHOST_BUDGET, RESTARTED};
 pub use name::{project_id_root, root_of, ProjectName, SessionName, NAMESPACE};
 pub use outbox::outbox_said_key;
+pub use owed::{
+    owed_lease_alarm, owed_lease_at, owed_lease_incarnation, OWED_LEASE_ALARM_PREFIX,
+    OWED_LEASE_SECONDS,
+};
 pub use refusal::NotOurs;
 #[cfg(any(test, feature = "test-support"))]
 pub use rejection::diagnostic_samples;

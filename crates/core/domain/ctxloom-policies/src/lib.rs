@@ -6,8 +6,8 @@
 //!
 //! [`register`] registers every policy that runs in any core. The policies that arm and
 //! deliver alarms run in the daemon's core alone (owner ruling 2026-11-16: the daemon commits
-//! every alarm's trigger), so each family has its own entry: [`register_ask_expiry`] and
-//! [`register_title_retry`]. The test-only dummy's alarm policies
+//! every alarm's trigger), so each family has its own entry: [`register_ask_expiry`], [`register_title_retry`] and
+//! [`register_owed_lease`]. The test-only dummy's alarm policies
 //! are not here: `scheduler-fixture-wiring` holds them, so production depends on no fixture.
 
 /// The wiring layer: every policy's interface, its sends and its refusal choices.
@@ -75,6 +75,12 @@ mod default_arms_expiry_policy {
 mod default_arms_title_retry_policy {
     pub(crate) use crate::title_retry::ArmsTitleRetryOnFailure as DefaultArmsTitleRetryPolicy;
 }
+mod default_owed_lease_policy {
+    pub(crate) use crate::owed_lease::OwedLease as DefaultOwedLeasePolicy;
+}
+mod default_scheduler_sessions_owed_delivery_policy {
+    pub(crate) use crate::owed_lease::SessionsOwedDelivery as DefaultSchedulerSessionsOwedDeliveryPolicy;
+}
 mod default_scheduler_runs_ask_delivery_policy {
     pub(crate) use crate::delivery::RunsAskDelivery as DefaultSchedulerRunsAskDeliveryPolicy;
 }
@@ -92,6 +98,7 @@ mod delivery;
 mod hand_over;
 mod internal_close;
 mod message_turn;
+mod owed_lease;
 mod owner_notice;
 mod run_end;
 mod run_stop;
@@ -161,6 +168,16 @@ pub fn register_title_retry(registry: &mut Registry) {
     register_each!(
         registry,
         register_arms_title_retry_policy::<crate::default_arms_title_retry_policy::DefaultArmsTitleRetryPolicy> => "title-retry arming policy",
+    );
+}
+
+/// Registers the owed incarnation's lease: an incarnation owed arms its alarm, the run's lease
+/// taken cancels it, and the alarm fired ends the incarnation `orphaned`.
+pub fn register_owed_lease(registry: &mut Registry) {
+    register_each!(
+        registry,
+        register_owed_lease_policy::<crate::default_owed_lease_policy::DefaultOwedLeasePolicy> => "owed-lease policy",
+        register_scheduler_sessions_owed_delivery_policy::<crate::default_scheduler_sessions_owed_delivery_policy::DefaultSchedulerSessionsOwedDeliveryPolicy> => "owed-lease delivery policy",
     );
 }
 

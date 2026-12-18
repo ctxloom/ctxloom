@@ -1109,6 +1109,8 @@ impl RunAggregate {
                 LeaseTaken {
                     holder: fact.holder,
                     ttl_seconds: fact.ttl_seconds,
+                    session: self.run.session.clone(),
+                    incarnation: self.run.incarnation,
                 },
             ),
         )

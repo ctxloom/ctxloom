@@ -3280,6 +3280,23 @@ fn unfinished(w: &mut World) {
         .common
         .project
         .run_with(&env_pairs(&env), &["run", "--one-shot", "one thing"]);
+    // What the killed daemon owed no one claimed is lapsed by the next daemon's scheduler
+    // once the owed lease's time has passed: the test stands for that time, so the alarm
+    // fires when the scenario says, never when a loaded machine is slow (the race rule).
+    // Written after the kill, so the daemon that was killed never saw it.
+    files::put(
+        alarms_hold(w),
+        (now_seconds() + OWED_LEASE_PASSED).to_string(),
+    );
+}
+
+/// How far past the owed lease's length the scenario stands the scheduler's clock.
+const OWED_LEASE_PASSED: u64 = sessions::OWED_LEASE_SECONDS as u64 * 2;
+
+fn now_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
 }
 
 // ------------------------------------------------------- then: the journey
@@ -4300,9 +4317,36 @@ fn run_events_of(record: &[Value], session: &str, incarnation: u64) -> Vec<Value
         .unwrap_or_default()
 }
 
+/// Whether every incarnation a session of `record` was owed has ended.
+fn no_incarnation_left_open(record: &[Value]) -> bool {
+    record
+        .iter()
+        .filter(|stream| stream["domain"] == "sessions")
+        .all(|stream| {
+            let events = stream["events"].as_array().cloned().unwrap_or_default();
+            let numbers = |kind: &str| -> std::collections::BTreeSet<u64> {
+                events
+                    .iter()
+                    .filter(|e| e["type"] == kind)
+                    .filter_map(|e| e["incarnation"].as_u64())
+                    .collect()
+            };
+            numbers("IncarnationOwed")
+                .difference(&numbers("IncarnationEnded"))
+                .next()
+                .is_none()
+        })
+}
+
 #[then("no run is left owed a runner, no incarnation is left open and no fact is recorded twice")]
 fn record_whole(w: &mut World) {
-    let record = record(w);
+    // An owed incarnation no runner claimed is ended by its lease's alarm, which the next
+    // daemon's scheduler fires once it has started: waited for, bounded, as any effect of a
+    // daemon that is not the command's answer.
+    let record = until(w, "every owed incarnation ended", DAEMON_WAIT, |w| {
+        let record = record(w);
+        no_incarnation_left_open(&record).then_some(record)
+    });
     for stream in &record {
         let events = stream["events"].as_array().cloned().unwrap_or_default();
         let mut seen = std::collections::BTreeSet::new();

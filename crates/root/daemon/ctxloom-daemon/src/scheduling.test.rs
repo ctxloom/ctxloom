@@ -933,3 +933,323 @@ mod title_retries {
         });
     }
 }
+
+// An owed incarnation's lease (production's consumers, the scheduler on a fake clock): the
+// mint owes an incarnation and arms the alarm that ends it `orphaned` when no run's lease is
+// taken for it in time, however many daemons that takes. RED when the owed-lease policy is
+// not among `ALARM_CONSUMERS`: no alarm is armed, and the incarnation stays open.
+mod owed_leases {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use angzarr_embedded::v1::{CommandBook, Cover, FactOrigin, ReferenceBook, Uuid};
+    use angzarr_embedded::{
+        Any, CommandBookExt as _, Payload as _, ReferenceBookExt as _, StreamRef, Timestamp,
+    };
+    use run_ports::Edge as _;
+    use runs::{
+        run_root, CredentialEvidence, EnqueueRun, RecordLeaseTaken, RunCommand, RunMode, RUN_DOMAIN,
+    };
+    use scheduler_ports::FakeClock;
+    use sessions::{
+        MintSession, Origin, SessionCommand, SessionEvent, SessionRef, CAUSE_ORPHANED,
+        OWED_LEASE_SECONDS, SESSION_DOMAIN,
+    };
+
+    use super::{core_over, home, log, scheduler, Core};
+    use crate::core_link::ALARM_CONSUMERS;
+
+    const SESSION: &str = "5f0c7a52-1111-5111-8111-000000000001";
+
+    fn session_cover() -> Cover {
+        Cover {
+            aggregate: SESSION_DOMAIN.to_string(),
+            root: Some(Uuid::from_bytes(
+                *uuid::Uuid::parse_str(SESSION).unwrap().as_bytes(),
+            )),
+            edition: None,
+        }
+    }
+
+    fn run_cover() -> Cover {
+        Cover {
+            aggregate: RUN_DOMAIN.to_string(),
+            root: Some(run_root(SESSION, 1)),
+            edition: None,
+        }
+    }
+
+    async fn send(core: &Core, book: impl Into<run_ports::Book>) {
+        core.edge()
+            .send(book.into())
+            .await
+            .unwrap_or_else(|failure| panic!("{failure:?}"));
+    }
+
+    /// A mint of the session, owing its first incarnation: a child when `owner` is given.
+    async fn mint(core: &Core, owner: Option<SessionRef>) {
+        let depth = u32::from(owner.is_some());
+        send(
+            core,
+            CommandBook::command_of(
+                session_cover(),
+                &SessionCommand::from(MintSession {
+                    harp: "amber-swift-owl".to_string(),
+                    project_id: "calm-otter".to_string(),
+                    project_dir: "/w".to_string(),
+                    output_dir: "/o".to_string(),
+                    engine: "claude-code".to_string(),
+                    origin: Origin::Session,
+                    started_at: None,
+                    depth,
+                    owner,
+                    workspace: String::new(),
+                    title: None,
+                    runtime: String::new(),
+                }),
+            ),
+        )
+        .await;
+    }
+
+    /// The session's events, each with its recorded instant.
+    async fn events(core: &Core) -> Vec<(SessionEvent, Timestamp)> {
+        let cover = session_cover();
+        let stream = StreamRef::try_from(&cover).unwrap();
+        angzarr_embedded::EventStore::read(core.store(), stream, 0, None)
+            .await
+            .unwrap()
+            .pages
+            .into_iter()
+            .filter_map(|page| {
+                let at = page.meta.as_ref()?.recorded_at?;
+                match page.body {
+                    Some(angzarr_embedded::v1::event_page::Body::Event(event)) => {
+                        Some((SessionEvent::from_any(&event).ok()?, at))
+                    }
+                    _ => None,
+                }
+            })
+            .collect()
+    }
+
+    /// The incarnations the session ended, with their causes.
+    async fn ended(core: &Core) -> Vec<(u32, String)> {
+        events(core)
+            .await
+            .into_iter()
+            .filter_map(|(event, _)| match event {
+                SessionEvent::IncarnationEnded(ended) => Some((ended.incarnation, ended.cause)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The instant the mint's owing was recorded, and the instant its lease lapses.
+    async fn owed_at(core: &Core) -> (Timestamp, Timestamp) {
+        let owed = events(core)
+            .await
+            .into_iter()
+            .find_map(|(e, at)| matches!(e, SessionEvent::IncarnationOwed(_)).then_some(at))
+            .expect("the mint owed an incarnation");
+        let due = Timestamp {
+            seconds: owed.seconds + OWED_LEASE_SECONDS,
+            nanos: owed.nanos,
+        };
+        (owed, due)
+    }
+
+    fn before(due: Timestamp) -> Timestamp {
+        Timestamp {
+            seconds: due.seconds - 1,
+            nanos: due.nanos,
+        }
+    }
+
+    fn orphaned(incarnation: u32) -> (u32, String) {
+        (incarnation, CAUSE_ORPHANED.to_string())
+    }
+
+    /// An incarnation no run claims lapses, `orphaned`, at its lease's end and not before.
+    #[test]
+    fn an_incarnation_no_runner_claims_lapses_orphaned_at_its_lease() {
+        let (fs, runtime) = home();
+        runtime.block_on(async {
+            let (core, dues) = core_over(&fs, ALARM_CONSUMERS).await;
+            mint(&core, None).await;
+            let (_, due) = owed_at(&core).await;
+            let clock = Arc::new(FakeClock::at(before(due).seconds));
+            clock.set(before(due));
+            let (_said, say) = log();
+            let mut scheduler = scheduler(&core, dues, &clock, say);
+            scheduler.ticked_at(before(due)).await;
+            assert_eq!(ended(&core).await, vec![], "not yet");
+            clock.set(due);
+            scheduler.wake();
+            scheduler.fired(1).await;
+            assert_eq!(ended(&core).await, vec![orphaned(1)]);
+            assert!(scheduler.stop(Duration::from_secs(10)).await);
+            core.close().await.unwrap();
+        });
+    }
+
+    /// The lapse survives the daemon that armed it: a daemon killed while the incarnation was
+    /// owed leaves the alarm in the store, the next daemon's scheduler fires it, once, and a
+    /// further daemon ends nothing more.
+    #[test]
+    fn an_owed_lease_armed_before_a_kill_lapses_in_the_next_daemon() {
+        let (fs, runtime) = home();
+        runtime.block_on(async {
+            let (core, dues) = core_over(&fs, ALARM_CONSUMERS).await;
+            mint(&core, None).await;
+            let (owed, due) = owed_at(&core).await;
+            let clock = Arc::new(FakeClock::at(owed.seconds));
+            clock.set(owed);
+            let (_said, say) = log();
+            let mut first = scheduler(&core, dues, &clock, say);
+            first.wake();
+            first.ticked_at(owed).await;
+            first.kill();
+            drop(core);
+            for now in [due.seconds + 5, due.seconds + 65] {
+                let (core, dues) = core_over(&fs, ALARM_CONSUMERS).await;
+                let now_at = Timestamp {
+                    seconds: now,
+                    nanos: 0,
+                };
+                let clock = Arc::new(FakeClock::at(now));
+                let (_said, say) = log();
+                let mut next = scheduler(&core, dues, &clock, say);
+                next.ticked_at(now_at).await;
+                assert_eq!(ended(&core).await, vec![orphaned(1)], "once, at {now}");
+                assert!(next.stop(Duration::from_secs(10)).await);
+                core.close().await.unwrap();
+            }
+        });
+    }
+
+    /// A run's lease taken for the incarnation claims it: its time passing ends nothing.
+    #[test]
+    fn a_leased_run_claims_the_incarnation_so_its_lease_never_lapses() {
+        let (fs, runtime) = home();
+        runtime.block_on(async {
+            let (core, dues) = core_over(&fs, ALARM_CONSUMERS).await;
+            mint(&core, None).await;
+            let (_, due) = owed_at(&core).await;
+            let command: RunCommand = EnqueueRun {
+                face: None,
+                session: SESSION.to_string(),
+                incarnation: 1,
+                mode: RunMode::Interactive,
+                prompt_given: true,
+                engine: "claude-code".to_string(),
+                drivable_engines: vec!["claude-code".to_string()],
+                credential: CredentialEvidence {
+                    file_only: false,
+                    builtin_variables: Vec::new(),
+                    accepted_variables: Vec::new(),
+                    accepted_set: false,
+                },
+                fatal_findings: 0,
+                fatal: Vec::new(),
+                untrusted_settings: Vec::new(),
+                grant: None,
+                spec: None,
+                session_runtime: String::new(),
+                owner: None,
+                harp: String::new(),
+                open_incarnation: None,
+                location: None,
+            }
+            .into();
+            core.edge()
+                .handle(CommandBook::command_of(run_cover(), &command))
+                .await
+                .unwrap_or_else(|failure| panic!("{failure:?}"));
+            send(
+                &core,
+                ReferenceBook::fact(
+                    run_cover(),
+                    Any::from_msg(&angzarr_embedded::markup::DomainMessage::to_wire(
+                        &RecordLeaseTaken {
+                            holder: "runner:r".to_string(),
+                            ttl_seconds: 60,
+                        },
+                    ))
+                    .unwrap(),
+                    FactOrigin {
+                        external_id: "lease:r:runner:r:take".to_string(),
+                        description: String::new(),
+                    },
+                ),
+            )
+            .await;
+            let later = Timestamp {
+                seconds: due.seconds + 600,
+                nanos: 0,
+            };
+            let clock = Arc::new(FakeClock::at(later.seconds));
+            let (said, say) = log();
+            let mut scheduler = scheduler(&core, dues, &clock, say);
+            scheduler.ticked_at(later).await;
+            assert_eq!(ended(&core).await, vec![]);
+            assert!(
+                !said
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|line| line.starts_with("alarm fired")),
+                "{:?}",
+                said.lock().unwrap()
+            );
+            assert!(scheduler.stop(Duration::from_secs(10)).await);
+            core.close().await.unwrap();
+        });
+    }
+
+    /// A child whose runner was never spawned lapses as any owed incarnation does: it ends
+    /// `orphaned`, and, having bound no conversation, is owed its next incarnation fresh, whose
+    /// own lease is armed in turn.
+    #[test]
+    fn a_child_whose_runner_was_never_spawned_lapses_and_is_owed_a_fresh_incarnation() {
+        let (fs, runtime) = home();
+        runtime.block_on(async {
+            let (core, dues) = core_over(&fs, ALARM_CONSUMERS).await;
+            let owner = SessionRef {
+                project_id: "calm-otter".to_string(),
+                session: "5f0c7a52-1111-5111-8111-000000000002".to_string(),
+            };
+            mint(&core, Some(owner)).await;
+            let (_, due) = owed_at(&core).await;
+            let clock = Arc::new(FakeClock::at(due.seconds));
+            clock.set(due);
+            let (_said, say) = log();
+            let mut scheduler = scheduler(&core, dues, &clock, say);
+            scheduler.ticked_at(due).await;
+            assert_eq!(ended(&core).await, vec![orphaned(1)]);
+            let owed: Vec<(u32, String)> = events(&core)
+                .await
+                .into_iter()
+                .filter_map(|(event, _)| match event {
+                    SessionEvent::IncarnationOwed(owed) => Some((owed.incarnation, owed.reason)),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                owed,
+                vec![(1, "first".to_string()), (2, "fresh".to_string())]
+            );
+            // The fresh incarnation is owed a lease of its own, so the next lapse ends it too.
+            let next = Timestamp {
+                seconds: due.seconds + OWED_LEASE_SECONDS + 5,
+                nanos: 0,
+            };
+            clock.set(next);
+            scheduler.wake();
+            scheduler.ticked_at(next).await;
+            assert_eq!(ended(&core).await, vec![orphaned(1), orphaned(2)]);
+            assert!(scheduler.stop(Duration::from_secs(10)).await);
+            core.close().await.unwrap();
+        });
+    }
+}

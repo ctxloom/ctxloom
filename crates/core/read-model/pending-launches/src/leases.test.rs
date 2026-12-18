@@ -64,6 +64,8 @@ fn taken(holder: &str) -> RunEvent {
     RunEvent::LeaseTaken(LeaseTaken {
         holder: holder.to_string(),
         ttl_seconds: 30,
+        session: String::new(),
+        incarnation: 1,
     })
 }
 

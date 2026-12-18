@@ -715,6 +715,8 @@ mod kept {
         RunEvent::LeaseTaken(runs::LeaseTaken {
             holder: "frontend:4242".to_string(),
             ttl_seconds: 30,
+            session: String::new(),
+            incarnation: 1,
         })
     }
 

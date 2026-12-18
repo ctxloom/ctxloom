@@ -106,7 +106,7 @@ pub type AlarmConsumer = fn(&mut Registry);
 /// (owner ruling 2026-11-16: the daemon commits every trigger, an ask and
 /// its answer or withdrawal alike) and resumed at its start: a run's ask
 /// expiry (step 8 U5, D12). A CLI command's core registers none.
-pub const ALARM_CONSUMERS: &[AlarmConsumer] = &[ask_expiry, sessions_title_retry];
+pub const ALARM_CONSUMERS: &[AlarmConsumer] = &[ask_expiry, sessions_title_retry, owed_lease];
 
 /// A run's ask expiry: an ask arms `run-ask-expiry:<run>:<request id>` for its
 /// time, its answer or withdrawal cancels it, and the alarm reached is
@@ -120,6 +120,14 @@ fn ask_expiry(registry: &mut Registry) {
 /// the daemon's round, which finds the retry owed.
 fn sessions_title_retry(registry: &mut Registry) {
     ctxloom_policies::register_title_retry(registry);
+}
+
+/// An owed incarnation's lease: an incarnation owed arms `owed-lease:<session>:<incarnation>`
+/// for the run lease's length, the lease of the run for it taken cancels it, and the alarm
+/// fired ends the incarnation `orphaned`, so a mint no runner claims (a daemon killed before its
+/// run was enqueued, a child whose runner was never spawned) does not stay owed.
+fn owed_lease(registry: &mut Registry) {
+    ctxloom_policies::register_owed_lease(registry);
 }
 
 /// Whether a core resumes, at its start, the policy work its store owes

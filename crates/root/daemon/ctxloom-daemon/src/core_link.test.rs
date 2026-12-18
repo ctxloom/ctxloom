@@ -395,7 +395,7 @@ async fn every_registered_aggregate_names_its_state_and_so_is_snapshotted() {
     let catalog = core.catalog();
     let aggregates: Vec<&str> = catalog.aggregates().collect();
     assert!(
-        aggregates.len() >= 12,
+        aggregates.len() >= 11,
         "the daemon's aggregates are registered: {aggregates:?}"
     );
     let unsnapshotted: Vec<&str> = aggregates

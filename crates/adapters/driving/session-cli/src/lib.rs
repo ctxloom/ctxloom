@@ -126,7 +126,7 @@ pub enum SessionVerb {
         after_help = "Examples:\n  ctxloom session keep amber-swift-owl\n  ctxloom session keep amber-swift-owl --undo"
     )]
     Keep(KeepArgs),
-    /// Destroy a session: every event of it and of its runs, its directory and its lock; its name stays taken. Not available in the default `ctxloom` build; this verb exists only in `ctxloom-purge`.
+    /// Destroy a session: every event of it and of its runs, its directory and its lock. Not available in the default `ctxloom` build; this verb exists only in `ctxloom-purge`.
     #[command(
         after_help = "Not available in the default `ctxloom` build; this verb exists only in `ctxloom-purge`.\n\nExamples:\n  ctxloom session remove --session amber-swift-owl\n  ctxloom session remove --session amber-swift-owl --yes\n  ctxloom session remove --older-than 90d --yes"
     )]

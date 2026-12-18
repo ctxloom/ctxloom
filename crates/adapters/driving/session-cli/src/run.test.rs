@@ -1199,7 +1199,7 @@ fn a_removal_report_in_text_names_each_file_and_the_session() {
     assert!(ran.out.contains("notes.md") && ran.out.contains("authored"));
     assert_eq!(
         *lines.last().unwrap(),
-        "session amber-swift-owl: would be destroyed, its events and its runs' with it; its name stays taken"
+        "session amber-swift-owl: would be destroyed, its events and its runs' with it"
     );
     assert!(ran.result.unwrap().would_change);
 }
@@ -1216,9 +1216,9 @@ fn an_applied_removal_says_destroyed_and_adds_no_notice() {
     assert!(ran
         .out
         .starts_with("session amber-swift-owl \u{2014} destroyed 2 file(s) (13 byte(s) freed)"));
-    assert!(ran.out.ends_with(
-        "session amber-swift-owl: destroyed, 7 event(s) of it and its runs; its name stays taken\n"
-    ));
+    assert!(ran
+        .out
+        .ends_with("session amber-swift-owl: destroyed, 7 event(s) of it and its runs\n"));
     let done = ran.result.unwrap();
     assert!(!done.would_change);
     assert!(without_authored(&ran.notes).is_empty());

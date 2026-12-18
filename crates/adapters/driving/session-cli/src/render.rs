@@ -236,12 +236,12 @@ pub(crate) fn removal_text(
     match applied {
         true => writeln!(
             out,
-            "session {}: destroyed, {} event(s) of it and its runs; its name stays taken",
+            "session {}: destroyed, {} event(s) of it and its runs",
             removal.harp, removal.events_destroyed
         ),
         false => writeln!(
             out,
-            "session {}: would be destroyed, its events and its runs' with it; its name stays taken",
+            "session {}: would be destroyed, its events and its runs' with it",
             removal.harp
         ),
     }

@@ -13,29 +13,27 @@ fn tree_name() -> library_tree::TreeName {
     library_tree::TreeName::parse_checkout(TREE).expect("a checkout's tree")
 }
 
-/// An outside change of `path` recorded on [`TREE`], against `base`.
+/// An outside change of `path` to `oid` recorded on [`TREE`] (a scan that finds every file the
+/// record holds, `path` at `oid`), against `base`.
 async fn observe(edge: &TestEdge, base: &str, path: &str, oid: &str) {
-    let fact = library_tree::RecordTreeObserved {
+    let mut checkouts = library_checkout::caught_up(library_checkout::LibraryCheckouts::default());
+    checkouts.step(&edge.store, edge.catalog()).await.unwrap();
+    let mut listing = checkouts
+        .projector()
+        .checkouts()
+        .tree(&tree_name().root())
+        .map(library_tree::Library::listed)
+        .unwrap_or_default();
+    listing.insert(path.to_string(), oid.to_string());
+    let fact = library_tree::RecordTreeListed {
         name: TREE.to_string(),
-        kind: library_tree::TreeKind::Checkout,
         base_cause: base.to_string(),
-        head_before: "h".to_string(),
-        head_after: "h".to_string(),
-        tree_after: "t".to_string(),
-        changes: vec![library_tree::Change {
-            path: path.to_string(),
-            status: library_tree::ChangeStatus::Modified,
-            from_oid: String::new(),
-            to_oid: oid.to_string(),
-            from_path: String::new(),
-        }],
-        dirty_after: vec![library_tree::DirtyPath {
-            path: path.to_string(),
-            oid: oid.to_string(),
-        }],
-        baseline: base.is_empty(),
+        files: listing
+            .into_iter()
+            .map(|(path, oid)| library_tree::DirtyPath { path, oid })
+            .collect(),
     };
-    edge.record(library_tree::observation_book(&tree_name(), &fact))
+    edge.record(library_tree::listing_book(&tree_name(), &fact))
         .await
         .unwrap();
 }

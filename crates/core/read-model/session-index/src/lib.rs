@@ -343,21 +343,17 @@ fn session_loadout(loadout: &runs::Loadout) -> sessions::Loadout {
     }
 }
 
-/// A project as its stream says it (S54, and its registration, owner
-/// 2026-11-12): its id, the harp it was named with, and the root and VCS
-/// identity a daemon client registered it from (empty until registered).
+/// A project as its stream says it (ruling K4: its id IS its harp; and its registration, owner
+/// 2026-11-12): its id, its name for display only, and the last root a daemon client saw it at
+/// and its VCS identity (empty until registered).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProjectRow {
     pub project_id: String,
-    pub harp: String,
+    /// For display only: never an address.
+    pub name: String,
     pub root: String,
     pub git_common_dir: String,
     pub root_commit: String,
-    /// The seal keys of the project seen, by id with their fingerprints
-    /// (never a key), and the id of the current one: what a lost key is
-    /// told by.
-    pub seal_keys: std::collections::BTreeMap<String, String>,
-    pub current_seal_key: String,
 }
 
 /// One session as a view of every session shows it, kept up to date as the
@@ -504,12 +500,12 @@ impl SessionIndex {
         .expect("a session index reads the sessions, projects and runs")
     }
 
-    /// The harp the project `project_id` was named with (S54), if it was.
+    /// The harp of the project `project_id` (ruling K4: its id), if it is registered.
     pub fn project_harp(&self, project_id: &str) -> Option<&str> {
         self.projects
             .values()
-            .find(|row| row.project_id == project_id && !row.harp.is_empty())
-            .map(|row| row.harp.as_str())
+            .find(|row| row.project_id == project_id && !row.project_id.is_empty())
+            .map(|row| row.project_id.as_str())
     }
 
     /// Every project, as its stream says it.
@@ -517,12 +513,7 @@ impl SessionIndex {
         self.projects.values().cloned().collect()
     }
 
-    /// The project named `harp`, as its stream says it.
-    pub fn project_named_by(&self, harp: &str) -> Option<ProjectRow> {
-        self.projects.values().find(|row| row.harp == harp).cloned()
-    }
-
-    /// The project whose id is `project_id`, as its stream registered it.
+    /// The project whose id (its harp) is `project_id`, as its stream registered it.
     pub fn project_identified_by(&self, project_id: &str) -> Option<ProjectRow> {
         self.projects
             .values()
@@ -530,8 +521,7 @@ impl SessionIndex {
             .cloned()
     }
 
-    /// Fold a project stream's `book`: the harp it names its project with,
-    /// and its registration.
+    /// Fold a project stream's `book`: its registration.
     fn project_named(&mut self, root: Vec<u8>, book: &EventBook) -> Result<(), PayloadError> {
         for page in &book.pages {
             if tombstone::is(page) {
@@ -546,27 +536,18 @@ impl SessionIndex {
             let row = self.projects.entry(root.clone()).or_default();
             let mut state = projects::ProjectState {
                 project_id: std::mem::take(&mut row.project_id),
-                harp: std::mem::take(&mut row.harp),
+                name: std::mem::take(&mut row.name),
                 root: std::mem::take(&mut row.root),
                 git_common_dir: std::mem::take(&mut row.git_common_dir),
                 root_commit: std::mem::take(&mut row.root_commit),
-                // The index keeps no removal (O2): the daemon reads them
-                // from the project's stream.
-                seal_keys: std::mem::take(&mut row.seal_keys),
-                current_seal_key: std::mem::take(&mut row.current_seal_key),
-                // Nor a move of its directories: the daemon's resolution
-                // reads it from the project's stream.
-                id_moved: false,
             };
             projects::fold_project(&mut state, ProjectEvent::from_any(event)?);
             *row = ProjectRow {
                 project_id: state.project_id,
-                harp: state.harp,
+                name: state.name,
                 root: state.root,
                 git_common_dir: state.git_common_dir,
                 root_commit: state.root_commit,
-                seal_keys: state.seal_keys,
-                current_seal_key: state.current_seal_key,
             };
         }
         Ok(())
@@ -591,16 +572,16 @@ impl SessionIndex {
             .as_ref()
             .is_some_and(|c| c.aggregate == PROJECTS_DOMAIN)
         {
-            let harps = |index: &SessionIndex| -> Vec<(String, String)> {
+            let ids = |index: &SessionIndex| -> Vec<String> {
                 index
                     .projects
                     .values()
-                    .map(|row| (row.project_id.clone(), row.harp.clone()))
+                    .map(|row| row.project_id.clone())
                     .collect()
             };
-            let before = harps(self);
+            let before = ids(self);
             self.project_named(root, book)?;
-            if harps(self) != before {
+            if ids(self) != before {
                 self.refresh_all();
             }
             return Ok(());
@@ -996,7 +977,7 @@ impl SessionIndex {
         }
     }
 
-    /// Rebuild every row: what a project's harp names changed.
+    /// Rebuild every row: which projects are registered changed.
     fn refresh_all(&mut self) {
         let ids: Vec<String> = self.roots.keys().cloned().collect();
         for id in &ids {
@@ -1098,18 +1079,15 @@ pub fn descriptor() -> angzarr_embedded::v1::ComponentDescriptor {
 pub const SOURCES: [&str; 3] = [SESSION_DOMAIN, PROJECTS_DOMAIN, RUN_DOMAIN];
 
 impl SessionIndex {
-    /// The resource name of `record` (S42): its project's harp and its own,
-    /// `projects/{project}/sessions/{session}`; while its project has no harp
-    /// the project's id stands in for it, so the name is never empty.
+    /// The resource name of `record` (S42): its project's id (its harp, ruling K4) and its own,
+    /// `projects/{project}/sessions/{session}`.
     pub fn name_of(&self, record: &SessionRecord) -> String {
-        self.name_in(&record.project_id, &record.harp)
+        Self::name_in(&record.project_id, &record.harp)
     }
 
-    /// The resource name of the session `harp` of the project `project_id`:
-    /// the project's harp where it is named, else its id.
-    fn name_in(&self, project_id: &str, harp: &str) -> String {
-        Some(self.project_harp(project_id).unwrap_or(project_id))
-            .and_then(|project| sessions::SessionName::new(project, harp).ok())
+    /// The resource name of the session `harp` of the project `project_id`.
+    fn name_in(project_id: &str, harp: &str) -> String {
+        sessions::SessionName::new(project_id, harp)
             .map(|name| name.to_string())
             .unwrap_or_default()
     }
@@ -1122,7 +1100,7 @@ impl SessionIndex {
             .and_then(|root| self.streams.get(root))
             .map(|held| {
                 let state = held.state();
-                self.name_in(&state.project_id, &state.harp)
+                Self::name_in(&state.project_id, &state.harp)
             })
             .unwrap_or_default()
     }

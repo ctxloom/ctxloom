@@ -10,7 +10,7 @@ use run_application::{Done, Placement, RunError};
 use run_control::Answer;
 use run_ports::Edge as _;
 
-use crate::server::tests::{fixture, named_apart, refused};
+use crate::server::tests::{fixture, refused};
 use crate::ApiError;
 
 const ROOT: &str = "0195f0a4-7b1e-7000-8000-000000000001";
@@ -88,14 +88,14 @@ fn one_shot(parent: &str) -> v1::CreateRunRequest {
 /// A one-shot CreateRun in a registered project is hosted with that project, the caller's directory and environment and the prompt, and answers the run once the host has placed it.
 #[tokio::test]
 async fn a_one_shot_is_hosted_in_its_project_and_answered_once_placed() {
-    let f = named_apart("calm", "calm-quiet-heron").await;
+    let f = fixture();
     f.api
         .resolve_project(v1::ResolveProjectRequest {
             caller: Some(v1::Caller {
                 cwd: "/work".to_string(),
                 ..v1::Caller::default()
             }),
-            project_id: "calm".to_string(),
+            project_id: "calm-quiet-heron".to_string(),
             root: "/work".to_string(),
             ..v1::ResolveProjectRequest::default()
         })
@@ -123,7 +123,7 @@ async fn a_one_shot_is_hosted_in_its_project_and_answered_once_placed() {
             project.harp.as_str(),
             project.root.as_str()
         ),
-        ("calm", "calm-quiet-heron", "/work")
+        ("calm-quiet-heron", "calm-quiet-heron", "/work")
     );
     assert_eq!(request.cwd, "/work/sub");
     assert_eq!(request.env.get("PATH").map(String::as_str), Some("/bin"));
@@ -133,7 +133,7 @@ async fn a_one_shot_is_hosted_in_its_project_and_answered_once_placed() {
 /// A one-shot under a user, not a project, is hosted with no project.
 #[tokio::test]
 async fn a_one_shot_outside_a_project_is_hosted_with_none() {
-    let f = fixture(vec![]);
+    let f = fixture();
     let (hosted, asked) = one_shots(false);
     let api = f.restarted().await.hosting_one_shots(hosted);
     let run = api.create_run(one_shot("users/me")).await.unwrap();
@@ -145,7 +145,7 @@ async fn a_one_shot_outside_a_project_is_hosted_with_none() {
 /// A one-shot carries the title its request names and none when untitled.
 #[tokio::test]
 async fn a_one_shot_is_hosted_with_the_title_it_was_asked_for() {
-    let f = fixture(vec![]);
+    let f = fixture();
     let (hosted, asked) = one_shots(false);
     let api = f.restarted().await.hosting_one_shots(hosted);
     let titled = v1::CreateRunRequest {
@@ -162,7 +162,7 @@ async fn a_one_shot_is_hosted_with_the_title_it_was_asked_for() {
 /// A one-shot that ended before it was hosted answers its end (code and exit) and the notices said before, with no run to name.
 #[tokio::test]
 async fn a_one_shot_that_ended_before_it_was_hosted_is_answered_with_its_end() {
-    let f = fixture(vec![]);
+    let f = fixture();
     let (hosted, _) = one_shots(true);
     let api = f.restarted().await.hosting_one_shots(hosted);
     let run = api.create_run(one_shot("users/me")).await.unwrap();
@@ -176,7 +176,7 @@ async fn a_one_shot_that_ended_before_it_was_hosted_is_answered_with_its_end() {
 /// A one-shot in a project nobody registered is refused as not found, a malformed project name is refused as invalid, and nothing is hosted for either.
 #[tokio::test]
 async fn a_one_shot_in_a_project_nobody_named_is_not_found() {
-    let f = fixture(vec![]);
+    let f = fixture();
     let (hosted, asked) = one_shots(false);
     let api = f.restarted().await.hosting_one_shots(hosted);
     let _: (_, v1::ProjectNotFound) = refused(api.create_run(one_shot("projects/far-heron")).await);
@@ -187,7 +187,7 @@ async fn a_one_shot_in_a_project_nobody_named_is_not_found() {
 /// A CreateRun with no mode is unimplemented and hosts nothing.
 #[tokio::test]
 async fn a_run_of_no_mode_is_not_served_yet() {
-    let f = fixture(vec![]);
+    let f = fixture();
     let (hosted, asked) = one_shots(false);
     let api = f.restarted().await.hosting_one_shots(hosted);
     let answered = api
@@ -207,7 +207,7 @@ async fn a_run_of_no_mode_is_not_served_yet() {
 /// hosted: with no library to read it fails, and nothing is hosted.
 #[tokio::test]
 async fn a_preview_is_planned_as_a_library_read_and_never_hosted() {
-    let f = fixture(vec![]);
+    let f = fixture();
     let (hosted, asked) = one_shots(false);
     let api = f.restarted().await.hosting_one_shots(hosted);
     let answered = api
@@ -226,7 +226,7 @@ async fn a_preview_is_planned_as_a_library_read_and_never_hosted() {
 /// GetRun and WatchRun of a run the daemon holds no record of are refused as not found.
 #[tokio::test]
 async fn a_run_it_does_not_host_is_not_found() {
-    let f = fixture(vec![]);
+    let f = fixture();
     let (hosted, _) = one_shots(false);
     let api = f.restarted().await.hosting_one_shots(hosted);
     let name = "projects/calm-quiet-heron/runs/nope".to_string();
@@ -245,7 +245,7 @@ async fn a_run_it_does_not_host_is_not_found() {
 /// A daemon wired with no one-shot host fails CreateRun instead of answering for nothing.
 #[tokio::test]
 async fn a_daemon_that_hosts_no_one_shot_fails_its_runs() {
-    let f = fixture(vec![]);
+    let f = fixture();
     let answered = f.api.create_run(one_shot("users/me")).await;
     assert!(
         matches!(answered, Err(ApiError::Failed { .. })),
@@ -375,7 +375,7 @@ async fn told(mut watch: crate::RunStream) -> Vec<v1::RunEvent> {
 /// stream, each at the sequence it came from, resumable from a position.
 #[tokio::test]
 async fn a_run_of_the_record_is_got_and_watched_from_its_stream() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let name = a_run_of_the_record(&f).await;
     let api = &f.api;
     let got = api
@@ -489,7 +489,7 @@ async fn stopped(f: &crate::server::tests::Fixture, name: &str) {
 #[tokio::test]
 async fn a_draining_daemon_serves_the_watch_of_a_run_of_its_record() {
     use crate::Calls;
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let name = a_run_of_the_record(&f).await;
     let calls: &dyn Calls = &f.api;
     calls
@@ -514,7 +514,7 @@ async fn a_draining_daemon_serves_the_watch_of_a_run_of_its_record() {
 #[tokio::test]
 async fn a_draining_daemon_answers_the_watch_of_a_run_not_of_its_record_not_found() {
     use crate::Calls;
-    let f = fixture(vec![]);
+    let f = fixture();
     let api = f.restarted().await;
     let calls: &dyn Calls = &api;
     calls
@@ -549,7 +549,7 @@ impl daemon_application::Monotonic for Ticking {
 #[tokio::test]
 async fn a_watch_naming_its_holder_keeps_it_alive_until_the_watch_ends() {
     use std::sync::atomic::Ordering;
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let name = a_run_of_the_record(&f).await;
     let run = name.rsplit('/').next().unwrap().to_string();
     let clock = std::sync::Arc::new(Ticking(0.into()));

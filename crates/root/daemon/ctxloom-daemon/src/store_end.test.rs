@@ -86,7 +86,7 @@ fn a_change_of_the_conditions_wakes_the_watch() {
 /// Every end has its message with exactly its args.
 #[test]
 fn every_store_end_has_its_message_with_exactly_its_args() {
-    let catalog = crate::project_move::EN_US.1;
+    let catalog = crate::EN_US.1;
     for sample in super::diagnostic_samples() {
         let line = catalog
             .lines()

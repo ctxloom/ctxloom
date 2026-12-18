@@ -99,10 +99,10 @@ impl crate::library_reads::Libraries for Rooted {
 /// An API over a registered project whose deps plans are `asked`.
 async fn deps_api(asked: &std::sync::Arc<Asked>) -> crate::server::tests::Fixture {
     use crate::server::tests::{observing, resolve, Gits, COMMIT};
-    let mut f = crate::server::tests::fixture_folding(vec!["calm-quiet-heron"]);
+    let mut f = crate::server::tests::fixture_folding();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     let gits = std::sync::Arc::new(Gits::default());
-    let api = std::mem::replace(&mut f.api, crate::server::tests::fixture(vec![]).api);
+    let api = std::mem::replace(&mut f.api, crate::server::tests::fixture().api);
     f.api = api
         .reading(std::sync::Arc::new(Rooted))
         .observing(observing(&f.world, &gits))
@@ -429,7 +429,7 @@ async fn a_plan_that_owns_a_runtime_is_served_where_dropping_one_is_allowed() {
     use crate::Calls;
     let asked = std::sync::Arc::new(Asked::default());
     let mut f = deps_api(&asked).await;
-    f.api = std::mem::replace(&mut f.api, crate::server::tests::fixture(vec![]).api)
+    f.api = std::mem::replace(&mut f.api, crate::server::tests::fixture().api)
         .writing_deps(std::sync::Arc::new(OwnsRuntime));
     let handle = tokio::runtime::Handle::current();
     let answered = held_projection::blocking_side::spawn_blocking(move || {
@@ -451,7 +451,7 @@ async fn a_write_whose_plan_owns_a_runtime_is_served_where_dropping_one_is_allow
     use crate::Calls;
     let asked = std::sync::Arc::new(Asked::default());
     let mut f = deps_api(&asked).await;
-    f.api = std::mem::replace(&mut f.api, crate::server::tests::fixture(vec![]).api)
+    f.api = std::mem::replace(&mut f.api, crate::server::tests::fixture().api)
         .writing_deps(std::sync::Arc::new(OwnsRuntime));
     let handle = tokio::runtime::Handle::current();
     let answered = held_projection::blocking_side::spawn_blocking(move || {
@@ -577,7 +577,7 @@ async fn a_push_asks_the_plan_to_publish_the_bundle_or_only_to_preview_it() {
 /// A writing daemon whose deps plans are `asked`.
 async fn writing_with(asked: &std::sync::Arc<Asked>) -> crate::library_writes::harness::Writing {
     let mut w = crate::library_writes::harness::writing().await;
-    let api = std::mem::replace(&mut w.api, crate::server::tests::fixture(vec![]).api);
+    let api = std::mem::replace(&mut w.api, crate::server::tests::fixture().api);
     w.api = api.writing_deps(std::sync::Arc::new(std::sync::Arc::clone(asked)));
     w
 }

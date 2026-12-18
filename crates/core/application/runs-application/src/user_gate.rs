@@ -119,7 +119,7 @@ impl UserGate {
 /// U1: `GrantTrust`, `RevokeTrust`), and an ask answered and withdrawn (step
 /// 8 U4: `AnswerApproval`, `RecordApprovalWithdrawn`), and the library
 /// domain's operations and facts (step 10a U0: the five commands, and
-/// `RecordTreeObserved`, `RecordStepDone`, `RecordStepFailed`; the daemon
+/// `RecordTreeListed`, `RecordStepDone`, `RecordStepFailed`; the daemon
 /// records them in process, and the coordinator's admission lists every
 /// message the user may send).
 ///

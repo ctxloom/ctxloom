@@ -7,8 +7,7 @@
 //!
 //! What the daemon's loop alone knows (what it hosts, how long it has been
 //! idle, how to stop it) is the [`Hosting`] port; a session's state is its
-//! lock's ([`SessionStates`]); a project's harp candidates are minted
-//! outside the core ([`Harps`]).
+//! lock's ([`SessionStates`]).
 
 use std::future::Future;
 use std::pin::Pin;
@@ -19,10 +18,7 @@ use angzarr_embedded::{Failure, Payload, Timestamp};
 use daemon_proto::v1;
 use daemon_proto::Carries as _;
 use pending_messages::PendingMessages;
-use projects::{
-    ClaimProjectName, NameProject, ProjectEvent, ProjectNameEvent, RegisterProject,
-    PROJECTS_DOMAIN, PROJECT_NAMES_DOMAIN,
-};
+use projects::{ProjectEvent, RegisterProject, PROJECTS_DOMAIN};
 use run_ports::Edge;
 use session_index::{Captured, SessionIndex, SessionIndexes, SessionRecord, State, View};
 use sessions::{keyed_book, project_id_root, ProjectName, SessionName, SessionRejection};
@@ -31,6 +27,21 @@ use daemon_api_contract::{ApiError, ApiRefusal};
 
 /// The daemon's singleton name (AIP-156).
 const DAEMON: &str = "daemon";
+
+/// A project's name for display only (never an address): its primary checkout's directory name
+/// where it is in git (a worktree's common directory is its primary's `.git`), else the last
+/// component of the root it was seen at. Empty where neither says.
+fn display_name(root: &str, git_common_dir: &str) -> String {
+    let path = std::path::Path::new(git_common_dir);
+    let primary = (path.file_name().is_some_and(|name| name == ".git"))
+        .then(|| path.parent())
+        .flatten();
+    primary
+        .or_else(|| Some(std::path::Path::new(root)))
+        .and_then(|dir| dir.file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
 
 /// A session's transcript, as its resource name ends.
 const TRANSCRIPT: &str = "/transcript";
@@ -172,11 +183,6 @@ pub trait SessionStates: Send + Sync {
     fn lock(&self, project_id: &str, harp: &str) -> String;
 }
 
-/// Fresh project harps to try, in order (minted outside the core).
-pub trait Harps: Send + Sync {
-    fn fresh(&self) -> Vec<String>;
-}
-
 /// The daemon's link to the broker its supervisor runs, as `GetDaemon` says
 /// it: none where the home has no broker.
 pub trait BrokerLinks: Send + Sync {
@@ -207,7 +213,6 @@ pub struct Parts<E> {
     pub commits: Arc<dyn angzarr_embedded::angzarr_ports::CommitNotify>,
     pub hosting: Arc<dyn Hosting>,
     pub states: Arc<dyn SessionStates>,
-    pub harps: Arc<dyn Harps>,
     pub about: About,
     /// The daemon's connection to its broker, where it has one.
     pub broker: Option<Arc<dyn BrokerLinks>>,
@@ -1749,7 +1754,7 @@ impl<E: Edge + 'static> Api<E> {
         &self,
         name: &ProjectName,
     ) -> Result<(String, String), ApiError> {
-        let row = self.parts.index.index().project_named_by(name.harp());
+        let row = self.parts.index.index().project_identified_by(name.harp());
         let row = row.filter(|row| !row.root.is_empty());
         row.map(|row| (row.root, row.project_id)).ok_or_else(|| {
             ApiError::from(ApiRefusal::of(&v1::ProjectNotFound {
@@ -1911,9 +1916,11 @@ impl<E: Edge + 'static> Api<E> {
     }
 
     /// `ResolveProject`: register-or-recheck (owner, 2026-11-12). The
-    /// project the client resolved is named on first sight (the first free
-    /// harp offered, S54), then registered with its root and VCS identity,
-    /// or rechecked against the identity registered; the project it is.
+    /// project the client resolved, whose id IS its harp (ruling K4), is
+    /// registered with its root and VCS identity on first sight, or
+    /// rechecked against the identity registered; a recheck from another
+    /// root records it, for the root is the last one seen. Its name, for
+    /// display only, is derived from where it was seen. The project it is.
     pub async fn resolve_project(
         &self,
         request: v1::ResolveProjectRequest,
@@ -1924,141 +1931,32 @@ impl<E: Edge + 'static> Api<E> {
             })
             .into());
         }
-        let expected = match request.name.is_empty() {
-            true => String::new(),
-            false => ProjectName::parse(&request.name)
-                .map_err(|rejection| invalid(&request.name, &rejection))?
-                .harp()
-                .to_string(),
-        };
-        let id = self.uid_of(&request.project_id).await?;
-        let id = id.as_str();
-        let before = self.project(id).await?;
-        if before.harp.is_empty() {
-            self.name(id).await?;
-        }
+        let id = request.project_id.as_str();
+        let (before, head) = self.project_at(id).await?;
         let register = RegisterProject {
             project_id: id.to_string(),
+            name: display_name(&request.root, &request.git_common_dir),
             root: request.root,
             git_common_dir: request.git_common_dir,
             root_commit: request.root_commit,
-            expected_harp: expected,
         };
-        // Keyed by all it says and the identity it is judged against: the
-        // same recheck against the same registration is a DUPLICATE, and
-        // decides as it did (a harp never changes, and an identity changes
-        // only once, when an empty one is adopted, after which the key is
-        // another and the recheck strict).
+        // Keyed by all it says, the identity it is judged against and the
+        // stream's length: the same recheck against the same registration is
+        // a DUPLICATE, and decides as it did, while a root seen again after
+        // another (A, B, A) is a key of its own, so the last root seen wins.
         let key = format!(
-            "register:{id}:{}:{}:{}:{}:{}:{}",
-            !before.root.is_empty(),
-            before.root_commit,
-            register.root,
-            register.git_common_dir,
-            register.root_commit,
-            register.expected_harp
+            "register:{id}:{head}:{}:{}:{}:{}",
+            before.root_commit, register.root, register.git_common_dir, register.root_commit,
         );
         self.send(keyed_book(project_cover(id), &register, &key))
             .await?;
         let state = self.project(id).await?;
         Ok(v1::Project {
-            name: format!("projects/{}", state.harp),
+            name: format!("projects/{id}"),
             root: state.root,
             uid: id.to_string(),
             git_common_dir: state.git_common_dir,
             root_commit: state.root_commit,
-        })
-    }
-
-    /// The uid whose stream is the project a client names `id` (its
-    /// marker's id): `id` itself, unless `id` is a harp another project is
-    /// named with AND that project's directories moved to it (owner rulings
-    /// 2026-12-08 and 2026-12-09), when it is that project's. A harp held
-    /// by a project not moved is no evidence: the id is a project of its
-    /// own, as a new project whose id collides with an old harp is.
-    async fn uid_of(&self, id: &str) -> Result<String, ApiError> {
-        let Ok(name) = ProjectName::new(id) else {
-            return Ok(id.to_string());
-        };
-        let cover = Cover {
-            aggregate: PROJECT_NAMES_DOMAIN.to_string(),
-            root: Some(name.root()),
-            edition: None,
-        };
-        let pages = self
-            .parts
-            .edge
-            .events(&cover, 0)
-            .await
-            .map_err(ApiError::failed)?;
-        let mut holder = String::new();
-        for page in pages {
-            let Some(event_page::Body::Event(event)) = page.body else {
-                continue;
-            };
-            if let Ok(ProjectNameEvent::ProjectNameClaimed(claimed)) =
-                ProjectNameEvent::from_any(&event)
-            {
-                holder = claimed.project_id;
-            }
-        }
-        // Unclaimed (no holder) or held by `id` itself, the read below
-        // answers `id`: an empty stream is a project not moved.
-        let held = self.project(&holder).await?;
-        Ok(match held.id_moved && held.harp == id {
-            true => holder,
-            false => id.to_string(),
-        })
-    }
-
-    /// Record that the project `uid`'s directories moved from its id to its
-    /// harp `harp` (the daemon-start move's last step): a fact on the
-    /// project's own stream, keyed `project-id-moved:<uid>:<harp>`, so a
-    /// resend is a DUPLICATE. The project records it only for its own harp.
-    pub async fn record_project_id_moved(&self, uid: &str, harp: &str) -> Result<(), ApiError> {
-        let fact = projects::RecordProjectIdMoved {
-            harp: harp.to_string(),
-        };
-        let key = format!("project-id-moved:{uid}:{harp}");
-        self.send(sessions::fact_book(project_cover(uid), &fact, &key))
-            .await
-    }
-
-    /// Name the project `id` with the first harp that no other project
-    /// holds (its claim first, then the name): its own id first, so a
-    /// project's session names and the id its marker, homes, locks,
-    /// worktrees and task log are keyed by are one id; then the harps
-    /// offered.
-    async fn name(&self, id: &str) -> Result<(), ApiError> {
-        let candidates = std::iter::once(id.to_string()).chain(self.parts.harps.fresh());
-        for harp in candidates {
-            let Ok(name) = ProjectName::new(&harp) else {
-                continue;
-            };
-            let claim = ClaimProjectName {
-                harp: harp.clone(),
-                project_id: id.to_string(),
-            };
-            let cover = Cover {
-                aggregate: PROJECT_NAMES_DOMAIN.to_string(),
-                root: Some(name.root()),
-                edition: None,
-            };
-            let claimed = keyed_book(cover, &claim, &format!("project-claim:{id}:{harp}"));
-            match self.send(claimed).await {
-                Ok(()) => {}
-                Err(ApiError::Refused(_)) => continue,
-                Err(failed) => return Err(failed),
-            }
-            let named = NameProject {
-                project_id: id.to_string(),
-                harp: harp.clone(),
-            };
-            let key = format!("project-name:{id}:{harp}");
-            return self.send(keyed_book(project_cover(id), &named, &key)).await;
-        }
-        Err(ApiError::Failed {
-            detail: format!("no harp offered was free for the project {id}"),
         })
     }
 
@@ -2076,12 +1974,18 @@ impl<E: Edge + 'static> Api<E> {
 
     /// The project `id` as its own stream says it now.
     pub(crate) async fn project(&self, id: &str) -> Result<projects::ProjectState, ApiError> {
+        Ok(self.project_at(id).await?.0)
+    }
+
+    /// The project `id` as its own stream says it now, and how many events it holds.
+    async fn project_at(&self, id: &str) -> Result<(projects::ProjectState, usize), ApiError> {
         let pages = self
             .parts
             .edge
             .events(&project_cover(id), 0)
             .await
             .map_err(ApiError::failed)?;
+        let held = pages.len();
         let mut state = projects::ProjectState::default();
         for page in pages {
             let Some(event_page::Body::Event(event)) = page.body else {
@@ -2092,7 +1996,7 @@ impl<E: Edge + 'static> Api<E> {
                 ProjectEvent::from_any(&event).map_err(ApiError::failed)?,
             );
         }
-        Ok(state)
+        Ok((state, held))
     }
 
     /// `GetProject`: a project by its resource name, from the warm index.
@@ -2104,7 +2008,7 @@ impl<E: Edge + 'static> Api<E> {
             .map_err(|rejection| invalid(&request.name, &rejection))?;
         // Read fresh, as every read is: a daemon just started answers what
         // was registered before it (a session's MCP call retried on it).
-        let row = self.parts.index.index().project_named_by(name.harp());
+        let row = self.parts.index.index().project_identified_by(name.harp());
         let row = row.ok_or_else(|| {
             ApiError::from(ApiRefusal::of(&v1::ProjectNotFound {
                 name: request.name.clone(),

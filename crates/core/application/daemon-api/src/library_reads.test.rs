@@ -106,7 +106,7 @@ fn path(value: &str) -> Option<v1::EnvVars> {
 /// said rides beside the answer (NOTICE_METADATA's notices).
 #[tokio::test]
 async fn a_library_read_is_observed_then_answered_at_the_callers_directory() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.catch_up().await;
     let gits = Arc::new(Gits::default());
@@ -146,7 +146,7 @@ async fn a_library_read_is_observed_then_answered_at_the_callers_directory() {
 /// registered root.
 #[tokio::test]
 async fn a_read_with_no_directory_is_answered_at_the_registered_root() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.catch_up().await;
     let gits = Arc::new(Gits::default());
@@ -173,7 +173,7 @@ async fn a_read_with_no_directory_is_answered_at_the_registered_root() {
 /// opened.
 #[tokio::test]
 async fn a_library_read_is_observed_and_answered_in_any_directory() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.catch_up().await;
     let gits = Arc::new(Gits::default());
@@ -196,7 +196,7 @@ async fn a_library_read_is_observed_and_answered_in_any_directory() {
 /// E5: a decline of the read's use case is its typed refusal.
 #[tokio::test]
 async fn a_read_a_name_does_not_shape_is_refused_name_invalid() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let refused = f
         .api
         .reading(Arc::new(Opened::default()))
@@ -216,7 +216,7 @@ async fn a_read_a_name_does_not_shape_is_refused_name_invalid() {
 /// project nothing registered is not found; a name of no shape is invalid.
 #[tokio::test]
 async fn assemble_context_is_made_at_the_projects_registered_root() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let opened = Arc::new(Opened::default());
     let none = f
         .restarted()
@@ -268,7 +268,7 @@ async fn assemble_context_is_made_at_the_projects_registered_root() {
 /// progress is said in its answer's notices (the MCP tool's message).
 #[tokio::test]
 async fn assemble_context_observes_the_projects_library_first() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.catch_up().await;
     let gits = Arc::new(Gits::default());
@@ -348,7 +348,7 @@ impl Libraries for WithAgent {
 /// and runtime those it settles on.
 #[tokio::test]
 async fn a_preview_is_the_plan_named_under_its_project() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.catch_up().await;
     let gits = Arc::new(Gits::default());
@@ -385,7 +385,7 @@ async fn a_preview_is_the_plan_named_under_its_project() {
 /// run keeps its names unresolved (owner ruling 2026-11-14).
 #[tokio::test]
 async fn an_unnamed_projects_preview_names_nothing() {
-    let f = fixture(vec![]);
+    let f = fixture();
     let api = f.api.reading(Arc::new(WithAgent::default()));
     let run = api
         .create_run(v1::CreateRunRequest {
@@ -409,7 +409,7 @@ async fn an_unnamed_projects_preview_names_nothing() {
 /// (exit 48), its cause the read model's own diagnostic.
 #[tokio::test]
 async fn a_deps_read_is_observed_then_answered_and_a_decline_carries_its_cause() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.catch_up().await;
     let gits = Arc::new(Gits::default());
@@ -465,7 +465,7 @@ async fn a_deps_read_is_observed_then_answered_and_a_decline_carries_its_cause()
 /// use case's own words (its code and args), not an internal one.
 #[tokio::test]
 async fn a_remote_is_browsed_as_a_deps_read_and_its_failure_keeps_its_words() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.catch_up().await;
     let gits = Arc::new(Gits::default());
@@ -560,7 +560,7 @@ impl crate::Trusts for NoSettings {
 /// The daemon over `SaysCommand`, its project registered, its trusts read
 /// from a warm index in which the user trusted it when `trusted`.
 async fn reading_trusts(trusted: bool) -> crate::Api<crate::server::tests::World> {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     let index = trust_index::TrustIndexes::default();
     if trusted {
@@ -642,7 +642,7 @@ async fn a_trusted_projects_read_shows_its_own_setting() {
 /// git-free, owner 2026-11-18).
 #[tokio::test]
 async fn a_preview_says_nothing_of_git_beside_its_plan() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.catch_up().await;
     let gits = Arc::new(Gits::default());

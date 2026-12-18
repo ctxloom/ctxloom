@@ -68,18 +68,34 @@ fn key_message(key: &(String, String)) -> ViewerKey {
     }
 }
 
+/// What an open decides.
+enum OpenViewDecision {
+    Nothing,
+    Opened(ViewOpened),
+    /// The run's close arrived first: its remembered close is settled.
+    Settled(ViewClosed),
+}
+
 impl TreeViewersAggregate {
     /// A run viewing the tree: recorded when new or when its loadout
-    /// changed; nothing when it is present as it is, was closed already, or
-    /// comes from an earlier epoch of the run's loadout than the view holds
-    /// (a recording that arrived late).
+    /// changed; nothing when it is present as it is, or comes from an earlier
+    /// epoch of the run's loadout than the view holds (a recording that
+    /// arrived late). An open of a run whose close arrived first makes no
+    /// view; it records the close again (`ViewClosed`), which drops the
+    /// remembered close now that its open has landed.
     fn decide_open_view(
         &self,
         cmd: OpenView,
         _ctx: &Context,
-    ) -> Result<Option<ViewOpened>, Failed<Unrefusable>> {
+    ) -> Result<OpenViewDecision, Failed<Unrefusable>> {
         let viewer = normalized(cmd.viewer);
         let key = key_of(&viewer);
+        if self.viewers.closed.contains(&key) {
+            return Ok(OpenViewDecision::Settled(ViewClosed {
+                tree: cmd.tree,
+                viewer: key_message(&key),
+            }));
+        }
         let held = self.viewers.viewers.get(&key);
         // The same view, whatever epoch it was recorded at, is no change.
         let unchanged = held.is_some_and(|held| {
@@ -89,17 +105,18 @@ impl TreeViewersAggregate {
             } == viewer
         });
         let stale = held.is_some_and(|held| held.epoch > viewer.epoch);
-        if unchanged || stale || self.viewers.closed.contains(&key) {
-            return Ok(None);
+        if unchanged || stale {
+            return Ok(OpenViewDecision::Nothing);
         }
-        Ok(Some(ViewOpened {
+        Ok(OpenViewDecision::Opened(ViewOpened {
             tree: cmd.tree,
             viewer,
         }))
     }
 
-    /// A run no longer viewing the tree: recorded once, present or not, so
-    /// an open that arrives later is ignored.
+    /// A run no longer viewing the tree: recorded, present or not (a close
+    /// ahead of its open is remembered, so the open that arrives later is
+    /// ignored); nothing while such a close is remembered already.
     fn decide_close_view(
         &self,
         cmd: CloseView,
@@ -152,7 +169,11 @@ impl crate::domain::TreeViewers for TreeViewersAggregate {
         ctx: &Context,
     ) -> Result<OpenViewEmits<Self>, Failed<Unrefusable>> {
         self.decide_open_view(cmd.clone(), ctx)
-            .map(|event| event.map_or_else(OpenViewEmits::none, Into::into))
+            .map(|decision| match decision {
+                OpenViewDecision::Nothing => OpenViewEmits::none(),
+                OpenViewDecision::Opened(event) => event.into(),
+                OpenViewDecision::Settled(event) => event.into(),
+            })
     }
 
     fn close_view(
@@ -181,11 +202,16 @@ impl crate::domain::TreeViewers for TreeViewersAggregate {
             .insert(key_of(&event.viewer), event.viewer.clone());
     }
 
+    /// A close of a present view removes it and remembers nothing (its open has landed). A close
+    /// of a view that is not present is remembered, so the open that follows it is ignored; the
+    /// close recorded again then (an open that finds it remembered) drops that memory.
     fn apply_view_closed(state: &mut Self, event: &ViewClosed, _page: &PageContext<'_>) {
         let key = (event.viewer.session.clone(), event.viewer.run.clone());
         state.viewers.tree.clone_from(&event.tree);
-        state.viewers.viewers.remove(&key);
-        state.viewers.closed.insert(key);
+        let present = state.viewers.viewers.remove(&key).is_some();
+        if !present && !state.viewers.closed.remove(&key) {
+            state.viewers.closed.insert(key);
+        }
     }
 
     /// An announcement changes no state: the viewers are what they were.

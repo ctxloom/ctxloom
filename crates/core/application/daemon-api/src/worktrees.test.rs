@@ -77,7 +77,7 @@ impl Scratches for Arc<Checkouts> {
 }
 
 async fn served() -> (crate::server::tests::Fixture, Arc<Checkouts>) {
-    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    let f = fixture_folding();
     f.api
         .resolve_project(v1::ResolveProjectRequest {
             caller: Some(v1::Caller {

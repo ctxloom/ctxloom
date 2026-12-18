@@ -119,8 +119,7 @@ pub use scripted::{scripted_process, Handing, Peer, SCRIPTED_PID};
 #[cfg(any(test, feature = "test-support"))]
 pub use sealing::TestSealing;
 pub use sealing::{
-    KeyInfo, KeySet, KeysSeen, ProjectEvidence, ProjectFacts, ProjectSecrets, Sealer, Sealing,
-    SealingError,
+    KeyInfo, KeySet, ProjectEvidence, ProjectFacts, ProjectSecrets, Sealer, Sealing, SealingError,
 };
 pub use session_hold::{HeldLock, LockError, SessionHeld, SessionLock};
 pub use settings::{

@@ -78,11 +78,12 @@ fn granted() -> TrustEvent {
         name: NAME.to_string(),
         project_id: "p-1".to_string(),
         actor: alice(),
+        etag: "e-1".to_string(),
     })
 }
 
 /// A grant whose etag matches the current one trusts the project and records
-/// the granting actor.
+/// the granting actor and the etag the user approved.
 #[test]
 fn a_grant_naming_what_is_there_now_trusts_the_project_with_its_actor() {
     let mut harness = trust();

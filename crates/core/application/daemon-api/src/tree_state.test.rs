@@ -1,5 +1,5 @@
 //! What the record holds of a tree, as `GetTreeState` says it: ids by path,
-//! in path order, and the commit seen; nothing for a tree never observed.
+//! in path order; nothing for a tree never observed.
 
 use daemon_proto::v1;
 use library_tree::Library;
@@ -9,7 +9,6 @@ use super::tree_state_of;
 fn library() -> Library {
     let mut library = Library {
         name: "users/me/library".to_string(),
-        head: "abc123".to_string(),
         ..Library::default()
     };
     library
@@ -23,15 +22,15 @@ fn library() -> Library {
     library
 }
 
-/// The tree's files at their content ids, in path order, with the commit last seen, and the tree named as asked.
+/// The tree's files at their content ids, in path order, and the tree named as asked.
 #[test]
-fn test_a_tree_state_is_its_listing_in_path_order_and_its_head() {
+fn test_a_tree_state_is_its_listing_in_path_order() {
     let state = tree_state_of("users/me/library", Some(&library()));
     assert_eq!(
         state,
         v1::TreeState {
             tree: "users/me/library".to_string(),
-            head: "abc123".to_string(),
+            head: String::new(),
             entries: vec![
                 v1::TreeEntry {
                     path: "a/one.md".to_string(),
@@ -70,7 +69,7 @@ mod answers {
     /// A daemon that observes no library says it serves no tree state (unimplemented), not that something broke; one that does, asked for no tree, says the request is invalid.
     #[tokio::test]
     async fn a_tree_state_that_cannot_be_asked_is_unimplemented_or_invalid() {
-        let f = fixture(vec!["calm-quiet-heron"]);
+        let f = fixture();
         let none = f
             .api
             .get_tree_state(v1::GetTreeStateRequest {

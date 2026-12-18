@@ -8,7 +8,7 @@ use prost::Name;
 #[test]
 fn every_message_is_in_the_library_package() {
     for url in [
-        v1::RecordTreeObserved::type_url(),
+        v1::RecordTreeListed::type_url(),
         v1::RecordStepDone::type_url(),
         v1::RecordStepFailed::type_url(),
         v1::ReplaceFile::type_url(),
@@ -28,13 +28,12 @@ fn every_message_is_in_the_library_package() {
     }
 }
 
-/// A step's arms and a tree observation's cause are optional fields, but one arm set encodes as that single field exactly as a oneof's arm does, so a later oneof reads stored data.
+/// A step's arms are optional fields, but one arm set encodes as that single field exactly as a oneof's arm does, so a later oneof reads stored data.
 #[test]
 fn a_steps_arms_are_the_field_numbers_a_oneof_would_give_them() {
     use prost::Message;
-    // `Step` and `TreeObserved`'s cause are optional fields, not a oneof
-    // (the domain layer maps none yet): one arm set encodes as that field
-    // alone, as a oneof's arm does, so a later oneof reads it.
+    // `Step`'s arms are optional fields, not a oneof (the domain layer maps none yet): one arm
+    // set encodes as that field alone, as a oneof's arm does, so a later oneof reads it.
     let step = v1::Step {
         trash: Some(v1::TrashPath {
             path: "p".to_string(),
@@ -44,11 +43,6 @@ fn a_steps_arms_are_the_field_numbers_a_oneof_would_give_them() {
     };
     let bytes = step.encode_to_vec();
     assert_eq!(bytes[0], (3 << 3) | 2, "field 3, length-delimited");
-    let observed = v1::TreeObserved {
-        intended: Some("r-1".to_string()),
-        ..v1::TreeObserved::default()
-    };
-    assert_eq!(observed.encode_to_vec()[0], (3 << 3) | 2);
 }
 
 /// The library's snapshot state is in a package of its own, versioned apart from its inputs.

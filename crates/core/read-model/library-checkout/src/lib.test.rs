@@ -10,8 +10,8 @@ use angzarr_embedded::testing::block_on_ready as ready;
 use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage};
 use angzarr_embedded::{Payload, ProjectorHandler};
 use library_tree::{
-    tree_root, Change, ChangeStatus, DirtyPath, External, LibraryEvent, StepApplied, TreeKind,
-    TreeObserved, LIBRARY_DOMAIN,
+    tree_root, Change, ChangeStatus, DirtyPath, LibraryEvent, StepApplied, TreeKind, TreeObserved,
+    LIBRARY_DOMAIN,
 };
 
 use crate::{caught_up, LibraryCheckout, LibraryCheckouts};
@@ -22,29 +22,14 @@ const FILE: &str = "content/bundles/v2/demo/fragments/example.md";
 fn observed(baseline: bool, changes: &[(&str, &str)]) -> LibraryEvent {
     LibraryEvent::TreeObserved(TreeObserved {
         name: TREE.to_string(),
-        external: Some(External {
-            head_before: "h-0".to_string(),
-            head_after: "h-1".to_string(),
-        }),
-        intended: None,
         changes: changes
             .iter()
             .map(|(path, oid)| Change {
                 path: path.to_string(),
                 status: ChangeStatus::Modified,
-                from_oid: String::new(),
                 to_oid: oid.to_string(),
-                from_path: String::new(),
             })
             .collect(),
-        dirty_after: changes
-            .iter()
-            .map(|(path, oid)| DirtyPath {
-                path: path.to_string(),
-                oid: oid.to_string(),
-            })
-            .collect(),
-        tree_after: "t-1".to_string(),
         baseline,
     })
 }
@@ -102,7 +87,7 @@ fn on(domain: &str, first: u64, events: Vec<LibraryEvent>) -> EventBook {
     }
 }
 
-/// A tree is folded from its stream with the domain's own fold: head and last cause come from the latest observation, each path's etag is the content id the record holds there, and a path or tree the record knows nothing of answers the empty etag or none.
+/// A tree is folded from its stream with the domain's own fold: the last cause comes from the latest observation, each path's etag is the content id the record holds there, and a path or tree the record knows nothing of answers the empty etag or none.
 #[test]
 fn a_tree_is_folded_from_its_stream_each_path_at_its_last_events_sequence() {
     let mut model = LibraryCheckout::new();
@@ -120,7 +105,6 @@ fn a_tree_is_folded_from_its_stream_each_path_at_its_last_events_sequence() {
     let tree = model.tree(&root).expect("held");
     assert_eq!(tree.name, TREE);
     assert_eq!(tree.kind, Some(TreeKind::Checkout));
-    assert_eq!(tree.head, "h-1");
     assert_eq!(tree.last_cause, "obs:1");
     assert_eq!(model.etag(&root, FILE).as_deref(), Some("f1"));
     assert_eq!(
@@ -187,7 +171,7 @@ fn another_domains_book_is_none_of_its() {
     assert!(model.tree(&tree_root(TREE)).is_none());
 }
 
-/// The projection answers a tree as the domain's `LibraryState` message (name, baseline and per-path sequence and oid), under the projector's name.
+/// The projection answers a tree as the domain's `LibraryState` message (name and per-path sequence and oid), under the projector's name.
 #[test]
 fn the_projection_is_the_trees_state_message() {
     use prost::Message as _;
@@ -205,7 +189,6 @@ fn the_projection_is_the_trees_state_message() {
     );
     let state = library_domain_proto::state::v1::LibraryState::decode(view.value.as_ref()).unwrap();
     assert_eq!(state.name, TREE);
-    assert_eq!(state.baseline_sequence, 0);
     assert_eq!(
         state
             .resources

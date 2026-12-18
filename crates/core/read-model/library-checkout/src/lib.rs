@@ -76,10 +76,8 @@ pub struct Recorded {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Changed {
     pub path: String,
-    /// `added`, `modified`, `deleted`, `renamed`, `type_changed`.
+    /// `added`, `modified`, `deleted`.
     pub status: String,
-    /// A rename's old path.
-    pub from_path: String,
 }
 
 /// A change's status as a notice says it.
@@ -88,8 +86,6 @@ fn status_text(status: library_tree::ChangeStatus) -> &'static str {
         library_tree::ChangeStatus::Added => "added",
         library_tree::ChangeStatus::Modified => "modified",
         library_tree::ChangeStatus::Deleted => "deleted",
-        library_tree::ChangeStatus::Renamed => "renamed",
-        library_tree::ChangeStatus::TypeChanged => "type_changed",
     }
 }
 
@@ -116,7 +112,7 @@ pub enum End {
 }
 
 /// The paths `event` changes, as a notice says them, judged against `row`
-/// as it was before it: an observation's changes as git saw them, a step's
+/// as it was before it: an observation's changes as the scan saw them, a step's
 /// paths each added, modified or deleted by what the record held there.
 /// None for an event that changes no path.
 fn changes_of(row: &Library, event: &LibraryEvent) -> Option<Vec<Changed>> {
@@ -128,7 +124,6 @@ fn changes_of(row: &Library, event: &LibraryEvent) -> Option<Vec<Changed>> {
                 .map(|change| Changed {
                     path: change.path.clone(),
                     status: status_text(change.status).to_string(),
-                    from_path: change.from_path.clone(),
                 })
                 .collect(),
         ),
@@ -150,7 +145,6 @@ fn changes_of(row: &Library, event: &LibraryEvent) -> Option<Vec<Changed>> {
                     Changed {
                         path: path.path.clone(),
                         status: status.to_string(),
-                        from_path: String::new(),
                     }
                 })
                 .collect(),
@@ -240,18 +234,12 @@ impl LibraryCheckout {
                 return;
             }
             LibraryEvent::StepApplied(applied) => (&applied.request_id, None),
-            LibraryEvent::TreeObserved(observed) => match &observed.intended {
-                Some(request) => (request, None),
-                None => return,
-            },
+            // The outside's, naming no intent.
+            LibraryEvent::TreeObserved(_) => return,
             LibraryEvent::ChangeFailed(failed) => (&failed.request_id, Some(End::Failed)),
             LibraryEvent::IntentSuperseded(superseded) => {
                 (&superseded.request_id, Some(End::Superseded))
             }
-            // The tree's, naming no intent (G3).
-            // Step 10c U4 makes it complete its pull's step, as a
-            // `StepApplied` does; nothing records one yet.
-            LibraryEvent::TreeInstalled(_) => return,
             LibraryEvent::BundleExported(exported) => {
                 self.exports.insert(
                     exported.request_id.clone(),
@@ -286,7 +274,6 @@ impl LibraryCheckout {
         self.logged.insert(root.to_vec(), sequence);
         let request = match event {
             LibraryEvent::StepApplied(applied) => Some(applied.request_id.clone()),
-            LibraryEvent::TreeObserved(observed) => observed.intended.clone(),
             _ => None,
         };
         let intended = request.map(|request| {

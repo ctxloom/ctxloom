@@ -67,7 +67,7 @@ fn owed() -> TitleOwed {
 }
 
 pub(crate) async fn api(layer: &'static str) -> Api<World> {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.catch_up().await;
     f.restarted().await.reading(Arc::new(Declaring(layer)))
@@ -127,7 +127,7 @@ async fn a_project_whose_config_names_no_titling_agent_hosts_none_and_records_no
 
 /// A project's prompted session, and an API reading `layer` as its config.
 async fn prompted_session(layer: &'static str) -> (Fixture, Api<World>) {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-swift-owl").await;
     f.prompt("amber-swift-owl").await;
@@ -181,7 +181,7 @@ async fn show_and_list_say_nothing_of_titling_where_an_agent_is_named() {
 /// the same project that was never prompted is said nothing of.
 #[tokio::test]
 async fn titling_is_said_off_of_the_session_that_awaits_one_and_not_of_its_neighbour() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-swift-owl").await;
     f.mint("brisk-copper-moth").await;
@@ -224,7 +224,7 @@ async fn titling_is_said_off_of_the_session_that_awaits_one_and_not_of_its_neigh
 /// A session never prompted owes no title, so show does not say titling is off for it.
 #[tokio::test]
 async fn a_session_with_no_prompt_is_not_said_to_await_a_titler() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     f.mint("amber-swift-owl").await;
     f.catch_up().await;

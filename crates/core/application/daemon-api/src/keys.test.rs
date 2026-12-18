@@ -57,7 +57,7 @@ impl Keys for Held {
 #[tokio::test]
 async fn the_key_calls_are_answered_by_the_keys_the_daemon_is_wired_with() {
     let held = Arc::new(Held::default());
-    let f = fixture(vec![]);
+    let f = fixture();
     let api = f
         .restarted()
         .await
@@ -96,7 +96,7 @@ async fn the_key_calls_are_answered_by_the_keys_the_daemon_is_wired_with() {
 /// A daemon wired with no `Keys` fails a key call and names the RPC that has no root.
 #[tokio::test]
 async fn a_daemon_wired_with_no_keys_fails_the_key_calls_and_says_which() {
-    let f = fixture(vec![]);
+    let f = fixture();
     let error = f
         .restarted()
         .await
@@ -111,7 +111,7 @@ async fn a_daemon_wired_with_no_keys_fails_the_key_calls_and_says_which() {
 #[tokio::test]
 async fn a_replace_is_answered_by_the_keys_in_a_purge_build() {
     let held = Arc::new(Held::default());
-    let f = fixture(vec![]);
+    let f = fixture();
     let api = f
         .restarted()
         .await

@@ -758,15 +758,13 @@ pub fn rejection_of(refusal: &Any) -> Option<Rejection> {
                 )
             })
         }
-        "ctxloom.projects.v1.ProjectHarpMismatch" => decode::<wire::ProjectHarpMismatch>(refusal)
+        "ctxloom.projects.v1.ProjectHarpInvalid" => decode::<wire::ProjectHarpInvalid>(refusal)
             .and_then(|r| {
                 ours(
-                    "projects-harp-mismatch",
-                    &[("project", &r.project), ("expected", &r.expected)],
+                    "projects-harp-invalid",
+                    &[("harp", &r.harp), ("reason", &r.reason)],
                 )
             }),
-        "ctxloom.projects.v1.UnnamedProject" => decode::<wire::UnnamedProject>(refusal)
-            .and_then(|r| ours("projects-not-named", &[("project_id", &r.project_id)])),
         // A setup use case's (step 10c U10): its own diagnostic, by its
         // code and args.
         "ctxloom.v1.SetupDeclined" => decode::<v1::SetupDeclined>(refusal)

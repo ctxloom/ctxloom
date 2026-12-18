@@ -50,12 +50,8 @@ pub struct Library {
     pub name: String,
     /// None until the first observation.
     pub kind: Option<TreeKind>,
-    /// The commit last seen; empty for a repository with none yet.
-    pub head: String,
-    /// The library's tree id at `head`; empty when none.
-    pub tree: String,
-    /// What git saw differing from `head`, by path: its blob id now, empty
-    /// when deleted.
+    /// The tree's listing as the record holds it: each path's content id, empty
+    /// when it was taken away.
     pub dirty: BTreeMap<String, String>,
     /// The cause last recorded: a fact's external id, or a command's id.
     pub last_cause: String,
@@ -65,8 +61,6 @@ pub struct Library {
     pub trashed: BTreeMap<String, Slot>,
     /// Per path, the last event that named it.
     pub resources: BTreeMap<String, Resource>,
-    /// The sequence of the tree's last baseline.
-    pub baseline_sequence: u64,
     /// Whether a baseline was ever recorded.
     pub baselined: bool,
     /// Each foreign writer's file (step 10c U10, L15), project-relative,
@@ -142,11 +136,8 @@ impl Library {
             LibraryEvent::StepApplied(applied) => self.applied(applied, sequence),
             LibraryEvent::ChangeFailed(failed) => self.failed(failed),
             LibraryEvent::IntentSuperseded(superseded) => self.superseded(superseded),
-            // Never emitted since the git-free ruling: a 10b stream's is
-            // nothing to fold (its cause still chains).
             // The read model keeps it; the tree is as it was.
             LibraryEvent::BundleExported(_) => {}
-            LibraryEvent::TreeInstalled(installed) => self.installed(installed, sequence),
         }
         self.last_cause = cause;
     }
@@ -185,63 +176,26 @@ impl Library {
         crate::etag_of(&self.listing_at(path))
     }
 
-    /// The dirty set once `left` (paths and the ids a step left there,
-    /// empty when it took them away) is laid over this one: what a step
-    /// done makes it. ctxloom never commits in a project, so a path it
-    /// writes differs from HEAD, and one it takes away is gone from it.
-    pub fn dirty_after(&self, left: &[crate::DirtyPath]) -> BTreeMap<String, String> {
-        let mut dirty = self.dirty.clone();
-        for path in left {
-            dirty.insert(path.path.clone(), path.oid.clone());
-        }
-        dirty
-    }
-
+    /// The outside's changes: each path's content id (empty when it is gone) tied to this
+    /// sequence, in the listing and in `resources`. The changes are the whole diff from the listing
+    /// the record held to the one found, so a baseline (the first listing) keeps what a step done
+    /// before it already left, and marks the tree as listed.
     fn observed(&mut self, observed: &TreeObserved, sequence: u64) {
-        if let Some(request) = &observed.intended {
-            // The intent's own change, seen: its step is done.
-            if let Some(intent) = self.pending.get_mut(request) {
-                intent.done += 1;
-                if intent.done as usize >= intent.steps.len() {
-                    self.pending.remove(request);
-                }
-            }
-        }
         if self.name.is_empty() {
             self.name = observed.name.clone();
             self.kind = Some(crate::kind_of(&observed.name));
         }
         if observed.baseline {
-            self.resources.clear();
-            self.baseline_sequence = sequence;
             self.baselined = true;
         }
-        if let Some(external) = &observed.external {
-            self.head = external.head_after.clone();
-        }
-        self.tree = observed.tree_after.clone();
-        self.dirty = observed
-            .dirty_after
-            .iter()
-            .map(|dirty| (dirty.path.clone(), dirty.oid.clone()))
-            .collect();
         for change in &observed.changes {
-            if change.status == ChangeStatus::Renamed && !change.from_path.is_empty() {
-                self.resources.insert(
-                    change.from_path.clone(),
-                    Resource {
-                        sequence,
-                        oid: String::new(),
-                    },
-                );
-            }
-            self.resources.insert(
-                change.path.clone(),
-                Resource {
-                    sequence,
-                    oid: change.to_oid.clone(),
-                },
-            );
+            let oid = match change.status {
+                ChangeStatus::Deleted => String::new(),
+                _ => change.to_oid.clone(),
+            };
+            self.dirty.insert(change.path.clone(), oid.clone());
+            self.resources
+                .insert(change.path.clone(), Resource { sequence, oid });
         }
     }
 
@@ -282,7 +236,16 @@ impl Library {
                 );
             }
         } else {
-            self.dirty = self.dirty_after(&applied.observed);
+            // A path outside the library's pathspec (a cache install's directory) is no
+            // file of the listing: it is tied to the sequence in `resources` alone.
+            for observed in applied
+                .observed
+                .iter()
+                .filter(|observed| crate::in_library(&observed.path))
+            {
+                self.dirty
+                    .insert(observed.path.clone(), observed.oid.clone());
+            }
         }
         for observed in applied.observed.iter().filter(|_| !foreign) {
             self.resources.insert(
@@ -306,31 +269,6 @@ impl Library {
         intent.done = intent.done.max(applied.step + 1);
         if intent.done as usize >= intent.steps.len() {
             self.pending.remove(&applied.request_id);
-        }
-    }
-
-    /// A tree installed into the cache (step 10c U4): its create step done,
-    /// and its directory's path tied to this sequence and the tree's id.
-    fn installed(&mut self, installed: &crate::TreeInstalled, sequence: u64) {
-        let Some(intent) = self.pending.get_mut(&installed.request_id) else {
-            return;
-        };
-        if let Some(create) = intent
-            .steps
-            .get(installed.step as usize)
-            .and_then(|step| step.create.as_ref())
-        {
-            self.resources.insert(
-                create.path.clone(),
-                Resource {
-                    sequence,
-                    oid: installed.tree.clone(),
-                },
-            );
-        }
-        intent.done = intent.done.max(installed.step + 1);
-        if intent.done as usize >= intent.steps.len() {
-            self.pending.remove(&installed.request_id);
         }
     }
 
@@ -363,8 +301,6 @@ impl Library {
         crate::state_layer::LibraryState {
             name: self.name.clone(),
             kind: self.kind,
-            head: self.head.clone(),
-            tree: self.tree.clone(),
             dirty: self.dirty.clone(),
             last_cause: self.last_cause.clone(),
             pending: self.pending.clone(),
@@ -391,7 +327,6 @@ impl Library {
                 .iter()
                 .map(|(path, held)| (path.clone(), resource(held)))
                 .collect(),
-            baseline_sequence: self.baseline_sequence,
             baselined: self.baselined,
             foreign: self
                 .foreign
@@ -410,8 +345,6 @@ impl Library {
         Library {
             name: anchor.name,
             kind: anchor.kind,
-            head: anchor.head,
-            tree: anchor.tree,
             dirty: anchor.dirty,
             last_cause: anchor.last_cause,
             pending: anchor.pending,
@@ -434,7 +367,6 @@ impl Library {
                 .into_iter()
                 .map(|(path, held)| (path, resource(held)))
                 .collect(),
-            baseline_sequence: anchor.baseline_sequence,
             baselined: anchor.baselined,
             foreign: anchor
                 .foreign
@@ -450,8 +382,6 @@ impl Library {
         state_wire::LibraryState {
             name: self.name.clone(),
             kind: self.kind.map(i32::from),
-            head: self.head.clone(),
-            tree: self.tree.clone(),
             dirty: self.dirty.clone(),
             last_cause: self.last_cause.clone(),
             pending: self
@@ -490,7 +420,6 @@ impl Library {
                     )
                 })
                 .collect(),
-            baseline_sequence: self.baseline_sequence,
             baselined: self.baselined,
             foreign: self
                 .foreign

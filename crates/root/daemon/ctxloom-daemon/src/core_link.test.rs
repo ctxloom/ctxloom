@@ -806,27 +806,15 @@ async fn an_observation_through_the_edge_is_answered_by_the_library_checkout() {
     let project = sessions::ProjectName::parse("projects/calm-quiet-heron").unwrap();
     let tree = library_tree::TreeName::checkout(project, "brisk-copper-moth").unwrap();
     let path = "content/bundles/v2/demo/bundle.yaml";
-    let fact = library_tree::RecordTreeObserved {
+    let fact = library_tree::RecordTreeListed {
         name: tree.to_string(),
-        kind: library_tree::TreeKind::Checkout,
         base_cause: String::new(),
-        head_before: String::new(),
-        head_after: "h-0".to_string(),
-        tree_after: "t-0".to_string(),
-        changes: vec![library_tree::Change {
-            path: path.to_string(),
-            status: library_tree::ChangeStatus::Added,
-            from_oid: String::new(),
-            to_oid: "y1".to_string(),
-            from_path: String::new(),
-        }],
-        dirty_after: vec![library_tree::DirtyPath {
+        files: vec![library_tree::DirtyPath {
             path: path.to_string(),
             oid: "y1".to_string(),
         }],
-        baseline: true,
     };
-    let book = library_tree::observation_book(&tree, &fact);
+    let book = library_tree::listing_book(&tree, &fact);
     let synced = core
         .edge()
         .serve_record_sync(
@@ -846,7 +834,6 @@ async fn an_observation_through_the_edge_is_answered_by_the_library_checkout() {
     )
     .unwrap();
     assert_eq!(state.name, tree.to_string());
-    assert_eq!(state.head, "h-0");
     assert_eq!(
         state
             .resources

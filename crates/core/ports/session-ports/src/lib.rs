@@ -54,10 +54,10 @@ pub trait ProjectStores {
 /// moved to its harp (owner rulings 2026-12-08 and 2026-12-09), the harp
 /// after.
 ///
-/// Directory naming is taskloom's; identity is the id-moved fact. An
-/// implementation asks taskloom's registry, which renamed the directory and
-/// keeps the old id as an alias of the new; it never decides which project
-/// a client means (that is the project stream's `ProjectIdMoved`).
+/// Directory naming is taskloom's; a project's identity is its id (ruling
+/// K4). An implementation asks taskloom's registry, which renamed the
+/// directory and keeps the old id as an alias of the new; it never decides
+/// which project a client means.
 pub trait ProjectDirs: Send + Sync {
     /// The id `project_id`'s directories are named by now.
     fn dir_of(&self, project_id: &str) -> String;

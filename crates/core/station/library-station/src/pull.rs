@@ -8,8 +8,8 @@
 
 use ctxloom_ports::{Base, Put};
 use library_tree::{
-    CreateDirectory, DirtyPath, Evidence, ForeignFile, RecordTreeInstalled, ReplaceFile,
-    RunSequence, Step,
+    CreateDirectory, DirtyPath, Evidence, ForeignFile, RecordStepDone, ReplaceFile, RunSequence,
+    Step,
 };
 
 use crate::foreign::{files_of, ForeignPut};
@@ -22,7 +22,7 @@ const LOCK: &str = "lock.yaml";
 
 /// A tree a pull installs: its directory below the tree's `.ctxloom`
 /// (`cache/bundles/<segments>/<bundle>/<sha>`), its files, and what its
-/// `RecordTreeInstalled` says.
+/// install's `RecordStepDone` says (its directory at its tree id).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DepsTree {
     pub path: String,
@@ -348,15 +348,20 @@ impl<R: Recording> Pipeline<'_, R> {
                 (self.dies_at)(point.word());
             })
             .map_err(|failure| StationError::diagnosed(failure.as_ref()))?;
-        let fact = RecordTreeInstalled {
+        // The install is the step done: its directory at git's tree id of what was installed
+        // (a path outside the library's pathspec, tied to the event's sequence alone).
+        let fact = RecordStepDone {
             request_id: request_id.to_string(),
             step: at,
-            identity: install.identity.clone(),
-            sha: install.sha.clone(),
-            tree: install.tree.clone(),
+            observed: vec![DirtyPath {
+                path: install.path.clone(),
+                oid: install.tree.clone(),
+            }],
+            commit: String::new(),
+            revision_failed: String::new(),
         };
         self.recording
-            .send(step_book(made.tree, &fact, &format!("installed:{request_id}:{at}")).into())
+            .send(step_book(made.tree, &fact, &format!("done:{request_id}:{at}")).into())
             .await
             .map_err(StationError::failed)?;
         Ok(())

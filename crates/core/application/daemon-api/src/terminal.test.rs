@@ -10,7 +10,7 @@ use daemon_application::{
 use daemon_proto::v1;
 use run_ports::{Launch, LaunchKind, Stdio, TurnCommand};
 
-use crate::server::tests::named_apart;
+use crate::server::tests::fixture;
 
 const ROOT: &str = "0195f0a4-7b1e-7000-8000-000000000001";
 const SESSION: &str = "projects/calm-quiet-heron/sessions/amber-quiet-heron";
@@ -122,14 +122,14 @@ fn terminal(parent: &str) -> v1::CreateRunRequest {
 }
 
 async fn resolved() -> crate::server::tests::Fixture {
-    let f = named_apart("calm", "calm-quiet-heron").await;
+    let f = fixture();
     f.api
         .resolve_project(v1::ResolveProjectRequest {
             caller: Some(v1::Caller {
                 cwd: "/work".to_string(),
                 ..v1::Caller::default()
             }),
-            project_id: "calm".to_string(),
+            project_id: "calm-quiet-heron".to_string(),
             root: "/work".to_string(),
             ..v1::ResolveProjectRequest::default()
         })
@@ -177,7 +177,7 @@ async fn a_terminal_run_is_prepared_in_its_project_and_answered_with_its_launch(
     let project = request.project.expect("its project");
     assert_eq!(
         (project.id.as_str(), project.harp.as_str()),
-        ("calm", "calm-quiet-heron")
+        ("calm-quiet-heron", "calm-quiet-heron")
     );
     assert_eq!(request.cwd, "/work/sub");
     assert_eq!(request.env.get("TERM").map(String::as_str), Some("xterm"));

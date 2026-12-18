@@ -33,7 +33,6 @@ mod phases;
 mod places;
 mod probes;
 mod project_dirs;
-mod project_move;
 mod project_secrets;
 #[cfg(test)]
 mod run_asks_support;
@@ -90,7 +89,7 @@ use ctxloom_compose::fixtures;
 use ctxloom_compose::run_id;
 #[cfg(feature = "test-support")]
 use ctxloom_compose::{checkout_harp, checkout_tree, Minting, SeedArgs, TestError};
-use ctxloom_compose::{fresh_project_harps, session_harp, LibError, Wiring};
+use ctxloom_compose::{session_harp, LibError, Wiring};
 
 /// The daemon's composition as the command line takes it (handed in by the
 /// binary): `daemon serve` and, under `test-support`, the hidden commands that read or write the store.
@@ -104,15 +103,20 @@ pub fn entry() -> DaemonEntry {
     }
 }
 
-/// Every catalog the store, the kernel host and the daemon's own project
-/// move add to the binary's.
+/// This crate's en-US messages, its name first.
+pub(crate) const EN_US: (&str, &str) = (
+    env!("CARGO_PKG_NAME"),
+    include_str!("../locales/en-US/messages.ftl"),
+);
+
+/// Every catalog the store, the kernel host and the daemon's own errors add to the binary's.
 pub fn catalog_sources() -> Vec<presentation::Source> {
     vec![
         ctxloom_store_sqlite::EN_US,
         ctxloom_store_sqlite::OPENER_EN_US,
         ctxloom_store_sqlite::TRANSFER_EN_US,
         daemon_api::EN_US,
-        project_move::EN_US,
+        EN_US,
     ]
 }
 
@@ -122,7 +126,6 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
 pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     let mut samples = ctxloom_store_sqlite::diagnostic_samples();
     samples.extend(held_set_aside::diagnostic_samples());
-    samples.extend(project_move::diagnostic_samples());
     samples.extend(store_end::diagnostic_samples());
     samples
 }

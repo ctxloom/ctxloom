@@ -18,8 +18,7 @@ pub struct Announcement {
 }
 
 /// What `event` announces, or none for an event that changes no path of the
-/// tree: an observation's changes (a rename's old path gone), and a step
-/// done's observed files.
+/// tree: an observation's changes, and a step done's observed files.
 pub fn announced(event: &LibraryEvent) -> Option<Announcement> {
     match event {
         LibraryEvent::TreeObserved(observed) => Some(Announcement {
@@ -27,12 +26,7 @@ pub fn announced(event: &LibraryEvent) -> Option<Announcement> {
             paths: observed
                 .changes
                 .iter()
-                .flat_map(|change| {
-                    let own = (change.path.clone(), change.to_oid.clone());
-                    let moved = (!change.from_path.is_empty())
-                        .then(|| (change.from_path.clone(), String::new()));
-                    std::iter::once(own).chain(moved)
-                })
+                .map(|change| (change.path.clone(), change.to_oid.clone()))
                 .collect(),
         }),
         LibraryEvent::StepApplied(applied) => Some(Announcement {

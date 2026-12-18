@@ -2,31 +2,24 @@
 //! 2026-11-27): what the application needs of a project ([`Registered`]: its
 //! id), a cache of each project's key set keyed by its id and its key file's
 //! stat ([`Cached`]: edge state like the scanner's memo, never projector
-//! state),
-//! and the telling of a key set's ids to the project's stream
-//! ([`Announcing`]).
+//! state).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use file_system::Fs;
-use run_ports::{
-    Edge, KeySet, KeysSeen, ProjectEvidence, ProjectFacts, ProjectSecrets, SealingError,
-};
+use run_ports::{KeySet, ProjectEvidence, ProjectFacts, ProjectSecrets, SealingError};
 use session_index::SessionIndexes;
 
-/// What the daemon's projections say of a project, by its harp or its id.
+/// What the daemon's projections say of a project, by its id (its harp).
 pub(crate) struct Registered {
     pub(crate) index: SessionIndexes,
 }
 
-/// The registered row of `project`, by harp else by id.
+/// The registered row of `project` (its harp is its id).
 pub(crate) fn row_of(index: &SessionIndexes, project: &str) -> Option<session_index::ProjectRow> {
-    let index = index.index();
-    index
-        .project_named_by(project)
-        .or_else(|| index.project_identified_by(project))
+    index.index().project_identified_by(project)
 }
 
 impl ProjectFacts for Registered {
@@ -98,47 +91,6 @@ impl ProjectSecrets for Cached {
             }
         }
         keys
-    }
-}
-
-/// Tells a key set's ids to its project's stream: `RecordSealKeySeen`, one
-/// per key, through the core's own edge, off the calling thread (the sealing
-/// port is synchronous). A resend is a DUPLICATE and a lost one is told
-/// again by the next set.
-pub(crate) struct Announcing<E> {
-    pub(crate) edge: Arc<E>,
-    pub(crate) index: SessionIndexes,
-    pub(crate) runtime: tokio::runtime::Handle,
-}
-
-impl<E: Edge + 'static> KeysSeen for Announcing<E> {
-    fn seen(&self, project: &str, keys: &KeySet) {
-        let Some(row) = row_of(&self.index, project) else {
-            return;
-        };
-        let cover = angzarr_embedded::v1::Cover {
-            aggregate: projects::PROJECTS_DOMAIN.to_string(),
-            root: Some(sessions::project_id_root(&row.project_id)),
-            edition: None,
-        };
-        let told = std::iter::once((keys.current(), true))
-            .chain(keys.earlier().iter().map(|key| (key, false)))
-            .map(|(key, current)| {
-                let fact = projects::RecordSealKeySeen {
-                    key_id: key.id.clone(),
-                    fingerprint: key.fingerprint.clone(),
-                    current,
-                };
-                let id = format!("sealkey:{}:{}:{current}", row.project_id, key.id);
-                sessions::fact_book(cover.clone(), &fact, &id)
-            })
-            .collect::<Vec<_>>();
-        let edge = Arc::clone(&self.edge);
-        self.runtime.spawn(async move {
-            for book in told {
-                let _ = edge.record(book).await;
-            }
-        });
     }
 }
 

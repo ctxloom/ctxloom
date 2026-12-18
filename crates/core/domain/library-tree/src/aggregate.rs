@@ -18,10 +18,10 @@ use crate::Bug;
 use crate::*;
 use crate::{
     BundleExported, ChangeFailed, ChangeIntended, ChangeStatus, CreateDirectory, DirtyPath,
-    Evidence, External, Intent, IntentSuperseded, Library, LibraryEvent, LibraryTreeRejection,
-    MovePath, PurgeSlot, PurgeTrash, RecordBundleExported, RecordStepDone, RecordStepFailed,
-    RecordTreeInstalled, RecordTreeListed, RecordTreeObserved, ReplaceFile, RunSequence, Step,
-    StepApplied, TrashPath, TreeInstalled, TreeObserved, KEEP_DAYS,
+    Evidence, Intent, IntentSuperseded, Library, LibraryEvent, LibraryTreeRejection, MovePath,
+    PurgeSlot, PurgeTrash, RecordBundleExported, RecordStepDone, RecordStepFailed,
+    RecordTreeListed, ReplaceFile, RunSequence, Step, StepApplied, TrashPath, TreeObserved,
+    KEEP_DAYS,
 };
 use std::collections::BTreeMap;
 
@@ -232,54 +232,29 @@ impl LibraryAggregate {
     /// record already holds at the same oid (an observation made against
     /// an older state, whose base another has recorded since, or one that
     /// says again what was said). None when it adds nothing.
-    fn observation(&self, fact: RecordTreeObserved) -> Option<TreeObserved> {
+    fn observation(
+        &self,
+        fact: RecordTreeListed,
+        changes: Vec<crate::Change>,
+    ) -> Option<TreeObserved> {
         let library = &self.library;
         if !library.name.is_empty() && fact.name != library.name {
             return None;
         }
-        let stale = fact.base_cause != library.last_cause;
-        let changes: Vec<_> = fact
-            .changes
+        let changes: Vec<_> = changes
             .into_iter()
             .filter(|change| {
                 library.resources.get(&change.path).map(|r| r.oid.as_str())
                     != Some(change.to_oid.as_str())
-                    || (change.status == ChangeStatus::Renamed
-                        && library
-                            .resources
-                            .get(&change.from_path)
-                            .is_some_and(|r| !r.oid.is_empty()))
             })
             .collect();
-        let dirty_after: std::collections::BTreeMap<_, _> = fact
-            .dirty_after
-            .iter()
-            .map(|dirty| (dirty.path.clone(), dirty.oid.clone()))
-            .collect();
-        let first = !library.baselined;
-        let baseline = fact.baseline || first;
-        // HEAD alone moving is nothing (QUESTIONS A), and nor is a motion
-        // alone: a read during a merge that sees what the last one saw
-        // records nothing more.
-        let same =
-            changes.is_empty() && dirty_after == library.dirty && fact.tree_after == library.tree;
-        if same && !baseline {
-            return None;
-        }
-        if same && fact.baseline && stale {
-            // A baseline someone else recorded since this one was made.
+        let baseline = !library.baselined;
+        if changes.is_empty() && !baseline {
             return None;
         }
         Some(TreeObserved {
             name: fact.name,
-            external: Some(External {
-                head_before: fact.head_before,
-                head_after: fact.head_after,
-            }),
-            intended: None,
             changes,
-            dirty_after: fact.dirty_after,
-            tree_after: fact.tree_after,
             baseline,
         })
     }
@@ -422,46 +397,58 @@ impl LibraryAggregate {
         })
     }
 
-    /// The observation of `fact`: the paths it records as added, changed or
-    /// gone, by content id (the stream holds no bytes).
-    fn observe<E: Observed>(&self, fact: RecordTreeObserved, ctx: &Context) -> Result<E, Bug> {
-        let Some(mut observed) = self.observation(fact) else {
+    /// The observation of `fact`, a scan's listing against the record's (`changes`): the paths it
+    /// records as added, changed or gone, by content id (the stream holds no bytes). The first
+    /// listing is the tree's baseline, the outside's. Past that, what the listing shows of a pending
+    /// intent's next step (its new ids) is that step done, a `StepApplied`, and what it shows beside
+    /// it is the outside's, a `TreeObserved` of the rest.
+    fn observe<E: Observed>(
+        &self,
+        fact: RecordTreeListed,
+        changes: Vec<crate::Change>,
+        ctx: &Context,
+    ) -> Result<E, Bug> {
+        let Some(observed) = self.observation(fact, changes) else {
             return Ok(E::none());
         };
-        // A baseline, or a sight past a moved HEAD (a commit, a checkout),
-        // is the outside's: its cause is the commits.
-        let moved = observed
-            .external
-            .as_ref()
-            .is_some_and(|external| external.head_after != self.library.head);
-        if observed.baseline || moved {
+        if observed.baseline {
             return self.outside(observed, None, ctx);
         }
         let Some((request_id, step, seen)) = self.attributed(&observed.changes) else {
             return self.outside(observed, None, ctx);
         };
-        let whole = seen.len() == observed.changes.len()
-            && observed.tree_after == self.library.tree
-            && self.library.dirty_after(&seen)
-                == observed
-                    .dirty_after
-                    .iter()
-                    .map(|d| (d.path.clone(), d.oid.clone()))
-                    .collect();
-        if whole {
-            return Ok(StepApplied {
-                request_id,
-                step,
-                observed: seen,
-                name: self.library.name.clone(),
-                commit: String::new(),
-                revision_failed: String::new(),
-            }
-            .into());
+        let applied = StepApplied {
+            request_id: request_id.clone(),
+            step,
+            observed: seen.clone(),
+            name: self.library.name.clone(),
+            commit: String::new(),
+            revision_failed: String::new(),
+        };
+        let rest: Vec<crate::Change> = observed
+            .changes
+            .iter()
+            .filter(|change| !seen.iter().any(|done| done.path == change.path))
+            .cloned()
+            .collect();
+        if rest.is_empty() {
+            return Ok(applied.into());
         }
-        observed.external = None;
-        observed.intended = Some(request_id.clone());
-        self.outside(observed, Some(&request_id), ctx)
+        let superseded = self.superseded(&rest, Some(&request_id));
+        let outside = TreeObserved {
+            name: observed.name,
+            changes: rest,
+            baseline: false,
+        };
+        let by_cause = fact_cause(ctx);
+        let mut events = E::from(applied).then_also(outside);
+        for request_id in superseded {
+            events = events.then_also(IntentSuperseded {
+                request_id,
+                by_cause: by_cause.clone(),
+            });
+        }
+        Ok(events)
     }
 
     /// `observed` recorded, then every pending intent but `except` it
@@ -510,9 +497,7 @@ pub fn listing_changes(held: &BTreeMap<String, String>, found: &[DirtyPath]) -> 
         changes.push(crate::Change {
             path: path.to_string(),
             status,
-            from_oid: was.unwrap_or_default().to_string(),
             to_oid: is.unwrap_or_default().to_string(),
-            from_path: String::new(),
         });
     }
     changes
@@ -523,9 +508,9 @@ fn recorded<E>(event: Option<E>) -> Result<Option<E>, Bug> {
     Ok(event)
 }
 
-/// What an observation records: [`TreeObserved`] (or the step it is, [`StepApplied`]), then the
-/// intents it overtakes ([`IntentSuperseded`]). Implemented by the Emits of each fact that is an
-/// observation (`RecordTreeObserved`, `RecordTreeListed`), so one decision serves both.
+/// What an observation records: [`TreeObserved`] (or the step it is, [`StepApplied`], and what
+/// it saw beside the step), then the intents it overtakes ([`IntentSuperseded`]). Implemented by
+/// the Emits of the fact that is an observation (`RecordTreeListed`).
 trait Observed: Sized + From<TreeObserved> + From<StepApplied> + From<IntentSuperseded> {
     fn none() -> Self;
     fn then_also(self, next: impl Into<Self>) -> Self;
@@ -543,7 +528,6 @@ macro_rules! observed {
         }
     };
 }
-observed!(RecordTreeObservedEmits);
 observed!(RecordTreeListedEmits);
 
 impl LibraryAggregate {
@@ -776,25 +760,10 @@ impl LibraryAggregate {
             ctx,
         )))
     }
-    /// An observation (L5): recorded when it adds anything to the state, a
-    /// tree's first one always (its baseline, L16); another tree's, or one
-    /// that adds nothing, records nothing.
-    ///
-    /// An observation that sees a pending intent's own new ids is the
-    /// intent's (U3's attribution, by oid): its step done (`StepApplied`)
-    /// when that is all it sees and the dirty set is what the step leaves,
-    /// else a `TreeObserved` caused by the intent.
-    fn decide_record_tree_observed(
-        &self,
-        fact: RecordTreeObserved,
-        ctx: &Context,
-    ) -> Result<RecordTreeObservedEmits, Bug> {
-        self.observe(fact, ctx)
-    }
     /// RecordTreeListed (step 10c U13 rework, the scanner): every file the
     /// scan found, compared with the listing the state holds ([`listing_changes`]),
-    /// recorded as the observation a read's would be: the first a baseline
-    /// of every file, a match nothing, an intent's own change attributed.
+    /// recorded as an observation: the first a baseline of every file, a match
+    /// nothing, an intent's own change attributed to its step.
     fn decide_record_tree_listed(
         &self,
         fact: RecordTreeListed,
@@ -808,21 +777,11 @@ impl LibraryAggregate {
             // What the record lists, a path a step took away left out.
             return Ok(RecordTreeListedEmits::none());
         }
-        let observed = RecordTreeObserved {
-            name: fact.name,
-            kind: fact.kind,
-            base_cause: fact.base_cause,
-            head_before: self.library.head.clone(),
-            head_after: String::new(),
-            tree_after: String::new(),
-            changes,
-            dirty_after: fact.files,
-            baseline: false,
-        };
-        self.observe(observed, ctx)
+        self.observe(fact, changes, ctx)
     }
     /// A pending intent's next step done: what it left becomes its paths'
-    /// record at this event's sequence. A step not pending records nothing.
+    /// record at this event's sequence (a cache install's directory is tied to
+    /// its tree id, in `resources` alone). A step not pending records nothing.
     fn decide_record_step_done(
         &self,
         fact: RecordStepDone,
@@ -841,34 +800,6 @@ impl LibraryAggregate {
             name: self.library.name.clone(),
             commit: fact.commit,
             revision_failed: fact.revision_failed,
-        }))
-    }
-    /// A pending intent's next step, a new directory in the cache, done as
-    /// an installed tree (step 10c U4, protos.md §1.2): its sha's tree
-    /// whole. A step not next, or not a new directory, records nothing.
-    fn decide_record_tree_installed(
-        &self,
-        fact: RecordTreeInstalled,
-        ctx: &Context,
-    ) -> Result<Option<TreeInstalled>, Bug> {
-        let _ = ctx;
-        let next_create = self
-            .library
-            .pending
-            .get(&fact.request_id)
-            .is_some_and(|intent| {
-                fact.step == intent.done
-                    && intent
-                        .steps
-                        .get(fact.step as usize)
-                        .is_some_and(|step| step.create.is_some())
-            });
-        recorded(next_create.then_some(TreeInstalled {
-            request_id: fact.request_id,
-            step: fact.step,
-            identity: fact.identity,
-            sha: fact.sha,
-            tree: fact.tree,
         }))
     }
     /// A pending intent's step failed: final.
@@ -956,14 +887,6 @@ impl crate::domain::Library for LibraryAggregate {
             .map(|event| event.map_or_else(PurgeTrashEmits::none, Into::into))
     }
 
-    fn record_tree_observed(
-        &self,
-        fact: &RecordTreeObserved,
-        ctx: &Context,
-    ) -> Result<RecordTreeObservedEmits, Bug> {
-        self.decide_record_tree_observed(fact.clone(), ctx)
-    }
-
     fn record_tree_listed(
         &self,
         fact: &RecordTreeListed,
@@ -979,15 +902,6 @@ impl crate::domain::Library for LibraryAggregate {
     ) -> Result<RecordStepDoneEmits, Bug> {
         self.decide_record_step_done(fact.clone(), ctx)
             .map(|event| event.map_or_else(RecordStepDoneEmits::none, Into::into))
-    }
-
-    fn record_tree_installed(
-        &self,
-        fact: &RecordTreeInstalled,
-        ctx: &Context,
-    ) -> Result<RecordTreeInstalledEmits, Bug> {
-        self.decide_record_tree_installed(fact.clone(), ctx)
-            .map(|event| event.map_or_else(RecordTreeInstalledEmits::none, Into::into))
     }
 
     fn record_step_failed(
@@ -1043,14 +957,6 @@ impl crate::domain::Library for LibraryAggregate {
     fn apply_change_failed(state: &mut Self, event: &ChangeFailed, page: &PageContext<'_>) {
         state.library.apply_page(
             &LibraryEvent::ChangeFailed(event.clone()),
-            page.sequence.sequence,
-            page.meta,
-        );
-    }
-
-    fn apply_tree_installed(state: &mut Self, event: &TreeInstalled, page: &PageContext<'_>) {
-        state.library.apply_page(
-            &LibraryEvent::TreeInstalled(event.clone()),
             page.sequence.sequence,
             page.meta,
         );

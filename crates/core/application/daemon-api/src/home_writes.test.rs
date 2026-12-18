@@ -16,7 +16,7 @@ const SECOND: &str = "0195f0a4-7b1e-7000-8000-000000000002";
 const THIRD: &str = "0195f0a4-7b1e-7000-8000-000000000003";
 
 fn api() -> Api<World> {
-    fixture(vec!["calm-quiet-heron"]).api
+    fixture().api
 }
 
 fn update(entry: &str, disabled: bool, request_id: &str) -> v1::UpdateHomeWriteRequest {

@@ -5,9 +5,9 @@
 //! `projects/{p}/checkouts/{c}/library` (`{c}` a harp in its
 //! `.ctxloom/state/checkout`, L2), or the home's, `users/me/library` (L10).
 //!
-//! An observation is a FACT (`RecordTreeObserved`, L5), keyed by
-//! [`observation_key`] (L4), and carries no sequence; the `TreeObserved` it
-//! records ties each changed path's git id to the event's own sequence,
+//! An observation is a FACT (`RecordTreeListed`, L5), keyed by
+//! [`listing_key`] (L4), and carries no sequence; the `TreeObserved` it
+//! records ties each changed path's content id to the event's own sequence,
 //! and [`Library`] folds `{last sequence, oid}` per path. A write's command
 //! carries the content id of the bytes it was planned on, and is refused
 //! stale when the record last saw another there. Commands (ReplaceFile, CreateDirectory, TrashPath,
@@ -57,9 +57,7 @@ mod state;
 pub use aggregate::{LibraryAggregate, FOREIGN_OUTSIDE_WRITER, FOREIGN_WRITERS, TREE_UNREADABLE};
 pub use announce::{announced, Announcement};
 pub use domain::*;
-pub use key::{
-    content_id, etag_of, in_library, listing_book, listing_key, observation_book, observation_key,
-};
+pub use key::{content_id, etag_of, in_library, listing_book, listing_key};
 pub use name::{kind_of, tree_root, TreeName, CHECKOUT_FILE, HOME_TREE};
 pub use refusal::NotOurs;
 #[cfg(any(test, feature = "test-support"))]

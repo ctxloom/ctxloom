@@ -6,12 +6,11 @@
 //! ```text
 //! {"tree": "projects/<p>/checkouts/<c>/library",
 //!  "events": [{"type": "TreeObserved", "sequence": n, "baseline": bool,
-//!              "head_before": "<oid>", "head_after": "<oid>",
-//!              "changes": [{"path", "status", "from_path", "oid"}]}]}
+//!              "changes": [{"path", "status", "oid"}]}]}
 //! ```
 //!
-//! A change's `from_path` is there for a rename alone, and its `oid` (the
-//! content id of the path after it) is absent when it was deleted. A tree no read
+//! A change's `oid` (the content id of the path after it) is absent when it
+//! was deleted. A tree no read
 //! has named yet (no checkout harp) is `"tree": null` with no event. It
 //! reads the record; it never observes, mints or records anything.
 
@@ -37,16 +36,11 @@ fn status_word(status: ChangeStatus) -> &'static str {
         ChangeStatus::Added => "added",
         ChangeStatus::Modified => "modified",
         ChangeStatus::Deleted => "deleted",
-        ChangeStatus::Renamed => "renamed",
-        ChangeStatus::TypeChanged => "type-changed",
     }
 }
 
 fn change_row(change: &Change) -> Value {
     let mut row = json!({"path": change.path, "status": status_word(change.status)});
-    if !change.from_path.is_empty() {
-        row["from_path"] = change.from_path.clone().into();
-    }
     if !change.to_oid.is_empty() {
         row["oid"] = change.to_oid.clone().into();
     }
@@ -122,30 +116,8 @@ pub(crate) fn event_row(page: &EventPage, show: Option<&dyn Showing>) -> Option<
     let mut row = json!({"type": kind, "sequence": page.sequence.map(|at| at.sequence)});
     match LibraryEvent::from_any(any) {
         Ok(LibraryEvent::TreeObserved(observed)) => {
-            let (before, after) = observed
-                .external
-                .map(|external| (external.head_before, external.head_after))
-                .unwrap_or_default();
             row["baseline"] = observed.baseline.into();
-            row["head_before"] = before.into();
-            row["head_after"] = after.into();
-            if let Some(intended) = observed.intended {
-                row["intended"] = intended.into();
-            }
             row["changes"] = observed.changes.iter().map(change_row).collect();
-            if let Some(contents) = show.and_then(|show| {
-                contents_row(
-                    show,
-                    row["head_after"].as_str().unwrap_or_default(),
-                    observed
-                        .changes
-                        .iter()
-                        .filter(|c| c.status != ChangeStatus::Deleted)
-                        .map(|c| (c.path.clone(), c.to_oid.clone())),
-                )
-            }) {
-                row["contents"] = contents;
-            }
         }
         Ok(LibraryEvent::ChangeIntended(intended)) => {
             row["request_id"] = intended.intent.request_id.into();
@@ -190,13 +162,6 @@ pub(crate) fn event_row(page: &EventPage, show: Option<&dyn Showing>) -> Option<
         }
         Ok(LibraryEvent::IntentSuperseded(superseded)) => {
             row["request_id"] = superseded.request_id.into();
-        }
-        Ok(LibraryEvent::TreeInstalled(installed)) => {
-            row["request_id"] = installed.request_id.into();
-            row["step"] = installed.step.into();
-            row["identity"] = installed.identity.into();
-            row["sha"] = installed.sha.into();
-            row["tree"] = installed.tree.into();
         }
         Ok(LibraryEvent::BundleExported(exported)) => {
             row["request_id"] = exported.request_id.into();

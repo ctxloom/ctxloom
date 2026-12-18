@@ -5,10 +5,7 @@
 
 use angzarr_embedded::markup::TypedRefusal;
 
-use crate::{
-    ProjectHarpInvalid, ProjectHarpMismatch, ProjectIdentityMismatch, ProjectNameTaken,
-    ProjectRejection, UnnamedProject,
-};
+use crate::{ProjectHarpInvalid, ProjectIdentityMismatch, ProjectRejection};
 
 /// What a command handler fails with for `rejection`: the typed refusal
 /// message of the variant, one of the command's `refuses(..)` choices; its
@@ -41,12 +38,6 @@ impl TryFrom<&TypedRefusal> for ProjectRejection {
         if let Some(ProjectHarpInvalid { harp, reason }) = refusal.object() {
             return Ok(ProjectRejection::HarpInvalid { harp, reason });
         }
-        if let Some(ProjectNameTaken { harp }) = refusal.object() {
-            return Ok(ProjectRejection::NameTaken { harp });
-        }
-        if let Some(UnnamedProject { project_id }) = refusal.object() {
-            return Ok(ProjectRejection::NotNamed { project_id });
-        }
         if let Some(ProjectIdentityMismatch {
             project,
             root,
@@ -60,9 +51,6 @@ impl TryFrom<&TypedRefusal> for ProjectRejection {
                 registered_commit,
                 found_commit,
             });
-        }
-        if let Some(ProjectHarpMismatch { project, expected }) = refusal.object() {
-            return Ok(ProjectRejection::HarpMismatch { project, expected });
         }
         Err(NotOurs)
     }

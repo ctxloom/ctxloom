@@ -1069,9 +1069,10 @@ fn handle_sync_answers_the_session_as_its_resource_named_by_both_harps() {
         },
         command_id: Uuid::from_bytes([n; 16]),
     };
-    let named = projects::ProjectCommand::from(projects::NameProject {
+    let named = projects::ProjectCommand::from(projects::RegisterProject {
         project_id: "calm-otter".to_string(),
-        harp: "calm-quiet-heron".to_string(),
+        name: "calm".to_string(),
+        ..projects::RegisterProject::default()
     });
     let project = Cover {
         aggregate: projects::PROJECTS_DOMAIN.to_string(),
@@ -1103,10 +1104,7 @@ fn handle_sync_answers_the_session_as_its_resource_named_by_both_harps() {
     assert_eq!(projection.projector, "session-index");
     let any = projection.projection.as_ref().expect("a view");
     let session = daemon_proto::v1::Session::decode(any.value.as_ref()).unwrap();
-    assert_eq!(
-        session.name,
-        "projects/calm-quiet-heron/sessions/amber-swift-owl"
-    );
+    assert_eq!(session.name, "projects/calm-otter/sessions/amber-swift-owl");
     assert_eq!(session.uid, id_text(FIRST));
     assert_eq!(session.engine, "claude-code");
     let mut caught = SessionIndex::caught_up(index.clone());
@@ -1114,18 +1112,19 @@ fn handle_sync_answers_the_session_as_its_resource_named_by_both_harps() {
     assert_eq!(index.index().records().len(), 1, "folded once");
 }
 
-/// The projects' stream of calm-otter, naming it `harp`, as the store hands
-/// it; `pages` none for a gone stream, else its one event.
-fn project_book(harp: Option<&str>, next_sequence: u64) -> angzarr_embedded::v1::EventBook {
+/// The projects' stream of calm-otter, registering it with the display name `name`, as the store
+/// hands it; `pages` none for a gone stream, else its one event.
+fn project_book(name: Option<&str>, next_sequence: u64) -> angzarr_embedded::v1::EventBook {
     use angzarr_embedded::v1::{event_page, EventBook, EventPage};
-    let pages = harp
-        .map(|harp| {
+    let pages = name
+        .map(|name| {
             vec![EventPage {
                 sequence: Some(angzarr_embedded::v1::Sequence::at(0)),
                 body: Some(event_page::Body::Event(
-                    projects::ProjectEvent::ProjectNamed(projects::ProjectNamed {
+                    projects::ProjectEvent::ProjectRegistered(projects::ProjectRegistered {
                         project_id: "calm-otter".to_string(),
-                        harp: harp.to_string(),
+                        name: name.to_string(),
+                        ..projects::ProjectRegistered::default()
                     })
                     .to_any(),
                 )),
@@ -1204,19 +1203,19 @@ fn a_session_is_its_resource_with_its_owner_and_children_named() {
             idle: None,
         },
     );
-    hand(index.projector(), project_book(Some("calm-quiet-heron"), 1));
+    hand(index.projector(), project_book(Some("calm"), 1));
     let held = index.projector().index();
     let child = held.resource(&held.find_by_id(&id_text(SECOND)).unwrap());
-    assert_eq!(child.name, "projects/calm-quiet-heron/sessions/kid");
+    assert_eq!(child.name, "projects/calm-otter/sessions/kid");
     assert_eq!(child.summary, "Fix the build");
     assert!(child.start_time.is_some());
     assert!(child.end_time.is_some());
     assert!(child.kept);
     assert!(child.closed);
     assert_eq!(child.incarnation, 1);
-    assert_eq!(child.owner, "projects/calm-quiet-heron/sessions/boss");
+    assert_eq!(child.owner, "projects/calm-otter/sessions/boss");
     let owner = held.resource(&held.find_by_id(&id_text(FIRST)).unwrap());
-    assert_eq!(owner.children, ["projects/calm-quiet-heron/sessions/kid"]);
+    assert_eq!(owner.children, ["projects/calm-otter/sessions/kid"]);
     assert!(!owner.kept && !owner.closed);
 }
 
@@ -1229,13 +1228,11 @@ fn a_closed_project_stream_takes_its_harp_with_it() {
         harp: "amber-swift-owl".to_string(),
         ..SessionRecord::default()
     };
-    index
-        .project(&project_book(Some("calm-quiet-heron"), 1))
-        .unwrap();
+    index.project(&project_book(Some("calm"), 1)).unwrap();
     index.project(&project_book(None, 1)).unwrap();
     assert_eq!(
         index.name_of(&record),
-        "projects/calm-quiet-heron/sessions/amber-swift-owl"
+        "projects/calm-otter/sessions/amber-swift-owl"
     );
     let mut closed = project_book(None, 2);
     closed
@@ -1295,10 +1292,10 @@ fn a_record_carries_its_name_and_the_resource_its_title() {
         "projects/calm-otter/sessions/amber-swift-owl",
         "no project harp yet: the project id stands in"
     );
-    hand(index.projector(), project_book(Some("calm-quiet-heron"), 1));
+    hand(index.projector(), project_book(Some("calm"), 1));
     assert_eq!(
         records(&index)[0].name,
-        "projects/calm-quiet-heron/sessions/amber-swift-owl"
+        "projects/calm-otter/sessions/amber-swift-owl"
     );
     project.run(
         &mut index,
@@ -1363,46 +1360,54 @@ fn a_filled_model_reads_a_gap_through_its_fill() {
     assert_eq!(*fill.0.lock().unwrap(), [(0, 2)]);
 }
 
-/// The index finds a project by its harp with the root and VCS identity it was registered from, for the daemon's project lookup.
-#[test]
-fn a_project_is_found_by_its_harp_with_its_registration() {
+/// A project stream's book of `events`, as the store hands it.
+fn project_events_book(events: &[projects::ProjectEvent]) -> angzarr_embedded::v1::EventBook {
     use angzarr_embedded::v1::{event_page, EventPage};
+    let mut book = project_book(None, events.len() as u64);
+    for (sequence, event) in (0..).zip(events) {
+        book.pages.push(EventPage {
+            sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
+            body: Some(event_page::Body::Event(event.to_any())),
+            meta: None,
+        });
+    }
+    book
+}
+
+fn registered(root: &str, common: &str, commit: &str) -> projects::ProjectEvent {
+    projects::ProjectEvent::ProjectRegistered(projects::ProjectRegistered {
+        project_id: "calm-otter".to_string(),
+        root: root.to_string(),
+        git_common_dir: common.to_string(),
+        root_commit: commit.to_string(),
+        name: "calm".to_string(),
+    })
+}
+
+/// The index finds a project by its id (its harp) with the root and VCS identity it was registered from, for the daemon's project lookup.
+#[test]
+fn a_project_is_found_by_its_id_with_its_registration() {
     let index = SessionIndexes::default();
-    let mut book = project_book(Some("calm-quiet-heron"), 2);
-    book.pages.push(EventPage {
-        sequence: Some(angzarr_embedded::v1::Sequence::at(1)),
-        body: Some(event_page::Body::Event(
-            projects::ProjectEvent::ProjectRegistered(projects::ProjectRegistered {
-                project_id: "calm-otter".to_string(),
-                root: "/work/calm".to_string(),
-                git_common_dir: "/work/calm/.git".to_string(),
-                root_commit: "c0ffee".to_string(),
-            })
-            .to_any(),
-        )),
-        meta: None,
-    });
-    hand(&index, book);
+    hand(
+        &index,
+        project_events_book(&[registered("/work/calm", "/work/calm/.git", "c0ffee")]),
+    );
     let row = index
         .index()
-        .project_named_by("calm-quiet-heron")
-        .expect("found by its harp");
+        .project_identified_by("calm-otter")
+        .expect("found by its id");
     assert_eq!(
         row,
         crate::ProjectRow {
             project_id: "calm-otter".to_string(),
-            harp: "calm-quiet-heron".to_string(),
+            name: "calm".to_string(),
             root: "/work/calm".to_string(),
             git_common_dir: "/work/calm/.git".to_string(),
             root_commit: "c0ffee".to_string(),
-            ..Default::default()
         }
     );
-    assert_eq!(
-        index.index().project_harp("calm-otter"),
-        Some("calm-quiet-heron")
-    );
-    assert!(index.index().project_named_by("far-heron").is_none());
+    assert_eq!(index.index().project_harp("calm-otter"), Some("calm-otter"));
+    assert!(index.index().project_identified_by("far-heron").is_none());
 }
 
 /// Every project the index holds is listed with its row, as a daemon's start walks them.
@@ -1410,62 +1415,66 @@ fn a_project_is_found_by_its_harp_with_its_registration() {
 fn every_project_is_listed_with_its_row() {
     let index = SessionIndexes::default();
     assert!(index.index().projects().is_empty());
-    hand(&index, project_book(Some("calm-quiet-heron"), 2));
+    hand(&index, project_book(Some("calm"), 2));
     let listed = index.index().projects();
     assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0].harp, "calm-quiet-heron");
+    assert_eq!(listed[0].project_id, "calm-otter");
+    assert_eq!(listed[0].name, "calm");
 }
 
-/// A project registered outside git that later adopted its first VCS identity is found with that identity while its root stays.
+/// A project registered outside git that later adopted its first VCS identity is found with that identity, and the root it was seen at then.
 #[test]
 fn a_project_that_adopted_its_identity_is_found_with_it() {
-    use angzarr_embedded::v1::{event_page, EventPage};
     let index = SessionIndexes::default();
-    let mut book = project_book(Some("calm-quiet-heron"), 3);
-    let events = [
-        projects::ProjectEvent::ProjectRegistered(projects::ProjectRegistered {
-            project_id: "calm-otter".to_string(),
-            root: "/work/calm".to_string(),
-            git_common_dir: String::new(),
-            root_commit: String::new(),
-        }),
-        projects::ProjectEvent::ProjectIdentityAdopted(projects::ProjectIdentityAdopted {
-            project_id: "calm-otter".to_string(),
-            git_common_dir: "/work/calm/.git".to_string(),
-            root_commit: "c0ffee".to_string(),
-        }),
-    ];
-    for (sequence, event) in (1..).zip(events) {
-        book.pages.push(EventPage {
-            sequence: Some(angzarr_embedded::v1::Sequence::at(sequence)),
-            body: Some(event_page::Body::Event(event.to_any())),
-            meta: None,
-        });
-    }
-    hand(&index, book);
+    hand(
+        &index,
+        project_events_book(&[
+            registered("/work/calm", "", ""),
+            projects::ProjectEvent::ProjectIdentityAdopted(projects::ProjectIdentityAdopted {
+                project_id: "calm-otter".to_string(),
+                git_common_dir: "/work/calm/.git".to_string(),
+                root_commit: "c0ffee".to_string(),
+                root: "/work/calm-wt".to_string(),
+            }),
+        ]),
+    );
     let row = index
         .index()
-        .project_named_by("calm-quiet-heron")
-        .expect("found by its harp");
+        .project_identified_by("calm-otter")
+        .expect("found by its id");
     assert_eq!(
         (
             row.root.as_str(),
             row.git_common_dir.as_str(),
             row.root_commit.as_str()
         ),
-        ("/work/calm", "/work/calm/.git", "c0ffee")
+        ("/work/calm-wt", "/work/calm/.git", "c0ffee")
     );
 }
 
-/// A project's harp belongs to that project alone: naming one project says nothing of another.
+/// The project's root is the last one seen: a later `ProjectRootChanged` replaces it.
+#[test]
+fn a_project_root_is_the_last_one_seen() {
+    let index = SessionIndexes::default();
+    hand(
+        &index,
+        project_events_book(&[
+            registered("/work/calm", "/work/calm/.git", "c0ffee"),
+            projects::ProjectEvent::ProjectRootChanged(projects::ProjectRootChanged {
+                root: "/work/calm-wt".to_string(),
+            }),
+        ]),
+    );
+    let row = index.index().project_identified_by("calm-otter").unwrap();
+    assert_eq!(row.root, "/work/calm-wt");
+}
+
+/// A project's harp is its id, and belongs to that project alone: registering one project says nothing of another.
 #[test]
 fn a_project_harp_is_only_its_own_projects() {
     let index = SessionIndexes::default();
-    hand(&index, project_book(Some("calm-quiet-heron"), 1));
-    assert_eq!(
-        index.index().project_harp("calm-otter"),
-        Some("calm-quiet-heron")
-    );
+    hand(&index, project_book(Some("calm"), 1));
+    assert_eq!(index.index().project_harp("calm-otter"), Some("calm-otter"));
     assert_eq!(index.index().project_harp("far-otter"), None);
 }
 
@@ -1965,14 +1974,14 @@ fn every_row_is_its_sessions_fresh_derivation_after_each_change() {
         },
     );
     assert_rows_fresh(&index);
-    hand(index.projector(), project_book(Some("calm-quiet-heron"), 1));
+    hand(index.projector(), project_book(Some("calm"), 1));
     assert_rows_fresh(&index);
     {
         let held = index.projector().index();
         let rows = held.rows();
         assert_eq!(
             rows[&id_text(FIRST)].resource.children,
-            ["projects/calm-quiet-heron/sessions/kid"],
+            ["projects/calm-otter/sessions/kid"],
             "the owner's row names its child by the project's harp"
         );
     }

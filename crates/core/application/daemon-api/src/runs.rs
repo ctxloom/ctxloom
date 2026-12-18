@@ -160,7 +160,7 @@ impl<E: Edge + 'static> Api<E> {
             return Ok(None);
         }
         let name = ProjectName::parse(parent).map_err(|rejection| invalid(parent, &rejection))?;
-        let row = self.parts.index.index().project_named_by(name.harp());
+        let row = self.parts.index.index().project_identified_by(name.harp());
         let row = row.ok_or_else(|| {
             ApiError::from(ApiRefusal::of(&v1::ProjectNotFound {
                 name: parent.to_string(),

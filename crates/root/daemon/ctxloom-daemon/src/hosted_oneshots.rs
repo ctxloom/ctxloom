@@ -272,22 +272,22 @@ pub(crate) async fn hosted_setup<E: run_ports::Edge>(
         Ok(project) => project,
         Err(e) => return Err((RunError::Project(e), synced)),
     };
-    // Named by the daemon at its client's resolution; a client outside a
-    // project's (its parent `users/me`) is named here.
+    // Registered by the daemon at its client's resolution; a client outside a
+    // project's (its parent `users/me`) is recorded here, rootless. A project's
+    // harp is its id (ruling K4).
     let project_harp = match &request.project {
         Some(named) => named.harp.clone(),
         // Through the daemon's own edge (ONE WRITER), never a second
         // connection to the store.
-        None => match sessions_application::name_through(
+        None => match sessions_application::register_rootless(
             &mut crate::EdgeDispatch {
                 edge: Arc::clone(edge),
             },
             &project,
-            &crate::fresh_project_harps(),
         )
         .await
         {
-            Ok(named) => named.harp,
+            Ok(()) => project.id.clone(),
             Err(e) => return Err((RunError::Project(Report::of(&e)), synced)),
         },
     };

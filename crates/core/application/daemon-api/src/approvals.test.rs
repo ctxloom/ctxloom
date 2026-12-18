@@ -177,7 +177,7 @@ pub(crate) async fn caught(f: &Fixture, index: &PendingApprovals) {
 /// An ask is recorded with the engine, timeout and tool the daemon knows, named under its root session's project; a retry of the same engine request is the same approval, and it is read back and listed under its root.
 #[tokio::test]
 async fn an_ask_is_recorded_with_what_the_daemon_knows_and_named_under_its_root_project() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let (api, index) = asking(&f, 300, vec!["tidy-wren"]).await;
     let made = api.create_approval(create("toolu_1")).await.unwrap();
     assert_eq!(
@@ -232,7 +232,7 @@ async fn an_ask_is_recorded_with_what_the_daemon_knows_and_named_under_its_root_
 /// An ask skips names other asks already hold and fails when no free name is left.
 #[tokio::test]
 async fn a_name_another_ask_holds_is_passed_over_and_none_free_fails() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let (api, _) = asking(&f, 300, vec!["tidy-wren", "pale-moth"]).await;
     let first = api.create_approval(create("toolu_1")).await.unwrap();
     let second = api.create_approval(create("toolu_2")).await.unwrap();
@@ -245,7 +245,7 @@ async fn a_name_another_ask_holds_is_passed_over_and_none_free_fails() {
 /// An ask whose approval timeout is zero is recorded already expired.
 #[tokio::test]
 async fn an_ask_with_no_time_is_expired_at_once() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let (api, _) = asking(&f, 0, vec!["tidy-wren"]).await;
     let made = api.create_approval(create("toolu_1")).await.unwrap();
     assert_eq!(made.state, "expired");
@@ -255,7 +255,7 @@ async fn an_ask_with_no_time_is_expired_at_once() {
 /// An ask for a session with no recorded run is refused as not hosted, and one for an unknown session as not found.
 #[tokio::test]
 async fn an_ask_of_a_session_not_hosted_or_unknown_is_refused() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let (api, _) = asking_with(&f, None, vec!["tidy-wren"]).await;
     let (_, hosted): (_, v1::SessionNotHosted) = refused(api.create_approval(create("t")).await);
     assert_eq!(hosted.name, CHILD_NAME);
@@ -268,7 +268,7 @@ async fn an_ask_of_a_session_not_hosted_or_unknown_is_refused() {
 /// A daemon wired with no approvals recorder fails create, get, wait and list instead of answering for nothing.
 #[tokio::test]
 async fn a_daemon_that_records_no_ask_fails_every_approvals_call() {
-    let f = fixture(vec![]);
+    let f = fixture();
     let failed = |r: Result<v1::Approval, ApiError>| matches!(r, Err(ApiError::Failed { .. }));
     assert!(failed(f.api.create_approval(create("t")).await));
     let name = "projects/calm-quiet-heron/approvals/ask-a".to_string();
@@ -290,7 +290,7 @@ async fn a_daemon_that_records_no_ask_fails_every_approvals_call() {
 /// Get and wait of an ask nobody asked, or a name that is no ask, are refused as unknown by the approvals domain.
 #[tokio::test]
 async fn an_ask_nobody_asked_is_refused_unknown_by_the_runs_domain() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let (api, _) = asking(&f, 300, vec!["tidy-wren"]).await;
     for name in ["projects/calm-quiet-heron/approvals/ask-none", "nonsense"] {
         let (_, unknown): (_, runs_proto::v1::AskUnknown) = refused(
@@ -314,7 +314,7 @@ async fn an_ask_nobody_asked_is_refused_unknown_by_the_runs_domain() {
 /// the child.
 #[tokio::test]
 async fn an_ask_takes_its_run_engine_and_timeout_from_the_record_not_the_loops_memory() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let (api, _) = asking_with(&f, None, vec!["tidy-wren"]).await;
     record_run(&f, Some(120), "reviewer").await;
     let made = api.create_approval(create("toolu_9")).await.unwrap();
@@ -370,7 +370,7 @@ async fn settling(
 /// A wait on an ask stays pending, with no thread, while the ask waits and resolves when a fold settles it.
 #[tokio::test]
 async fn a_wait_is_answered_once_its_ask_is_settled_and_not_before() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let (api, index) = asking(&f, 300, vec!["tidy-wren"]).await;
     let made = api.create_approval(create("toolu_1")).await.unwrap();
     caught(&f, &index).await;
@@ -404,7 +404,7 @@ async fn a_wait_is_answered_once_its_ask_is_settled_and_not_before() {
 /// Every approvals call is still served while the daemon drains, since the user's answer must still get through.
 #[tokio::test]
 async fn every_approvals_call_is_served_while_the_daemon_drains() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let (api, index) = asking(&f, 300, vec!["tidy-wren"]).await;
     crate::Hosting::drain(&*f.hosting, None);
     let calls: &dyn crate::Calls = &api;
@@ -479,7 +479,7 @@ pub(crate) fn answer(name: &str, option: &str, id: &str) -> v1::AnswerApprovalRe
 /// option; the same id sent again is one answer.
 #[tokio::test]
 async fn an_answer_names_the_ask_and_its_option_and_sent_again_is_one_answer() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let (api, index) = asking(&f, 300, vec!["tidy-wren"]).await;
     let made = api.create_approval(create("toolu_1")).await.unwrap();
     caught(&f, &index).await;
@@ -510,7 +510,7 @@ async fn an_answer_names_the_ask_and_its_option_and_sent_again_is_one_answer() {
 /// An answer sent with no request id is given one and applies.
 #[tokio::test]
 async fn an_answer_with_no_id_is_given_one() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let (api, index) = asking(&f, 300, vec!["tidy-wren"]).await;
     let made = api.create_approval(create("toolu_1")).await.unwrap();
     caught(&f, &index).await;
@@ -525,7 +525,7 @@ async fn an_answer_with_no_id_is_given_one() {
 /// each with what it says, as the daemon has it.
 #[tokio::test]
 async fn an_answer_to_a_settled_ask_or_an_option_not_offered_is_refused_by_the_domain() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let (api, index) = asking(&f, 300, vec!["tidy-wren"]).await;
     let made = api.create_approval(create("toolu_1")).await.unwrap();
     caught(&f, &index).await;
@@ -552,7 +552,7 @@ async fn an_answer_to_a_settled_ask_or_an_option_not_offered_is_refused_by_the_d
 /// An answer to an ask nobody asked is refused as unknown.
 #[tokio::test]
 async fn an_answer_to_an_ask_nobody_asked_is_refused_unknown() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let (api, _) = asking(&f, 300, vec!["tidy-wren"]).await;
     let (_, unknown): (_, runs_proto::v1::AskUnknown) = refused(
         api.answer_approval(answer(
@@ -570,7 +570,7 @@ async fn an_answer_to_an_ask_nobody_asked_is_refused_unknown() {
 /// take the lock on the blocking side, never on the async worker.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wait_on_an_approval_reads_the_index_on_the_blocking_side() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let (api, _) = asking(&f, 300, vec!["tidy-wren"]).await;
     let api = Arc::new(api);
     let waiting = tokio::spawn(async move {
@@ -605,7 +605,7 @@ fn ready_now<F: std::future::Future>(future: std::pin::Pin<&mut F>) -> Option<F:
 /// A watch of a project's waiting asks opens with the current list and then stays pending, with no timer, until the asks change.
 #[tokio::test]
 async fn a_watch_of_asks_opens_with_the_list_and_is_idle_until_the_asks_change() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let (api, _) = asking(&f, 300, vec!["tidy-wren"]).await;
     let mut tail = api.watch_approvals(watch_of_project()).await.unwrap();
     let opening = tail.next_change().await;
@@ -620,7 +620,7 @@ async fn a_watch_of_asks_opens_with_the_list_and_is_idle_until_the_asks_change()
 /// A new ask reaches the watch when its event folds, not when it is recorded and not by polling.
 #[tokio::test]
 async fn a_new_ask_reaches_the_watch_when_it_folds_with_no_poll() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let (api, index) = asking(&f, 300, vec!["tidy-wren"]).await;
     let mut tail = api.watch_approvals(watch_of_project()).await.unwrap();
     tail.next_change().await;
@@ -640,7 +640,7 @@ async fn a_new_ask_reaches_the_watch_when_it_folds_with_no_poll() {
 /// A fold that leaves the watched listing unchanged is not told to the watcher again.
 #[tokio::test]
 async fn a_fold_that_leaves_the_listing_as_it_was_is_not_told_again() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     let (api, index) = asking(&f, 300, vec!["tidy-wren"]).await;
     let mut tail = api.watch_approvals(watch_of_project()).await.unwrap();
     tail.next_change().await;
@@ -656,7 +656,7 @@ async fn a_fold_that_leaves_the_listing_as_it_was_is_not_told_again() {
 /// A daemon wired with no approvals recorder refuses a watch of asks.
 #[tokio::test]
 async fn a_watch_of_asks_is_refused_by_a_daemon_that_records_none() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = fixture();
     f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     let refused = f.api.watch_approvals(watch_of_project()).await;
     assert!(matches!(refused, Err(ApiError::Failed { .. })));

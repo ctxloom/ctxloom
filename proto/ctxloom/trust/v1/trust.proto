@@ -101,6 +101,9 @@ message TrustGranted {
   string name = 1;
   string project_id = 2;
   Actor actor = 3;
+  // The etag of what the user approved (`GrantTrust.etag`, the preview's, which the aggregate
+  // judged equal to the current one): for audit, so a grant says what it covered.
+  string etag = 4;
 }
 
 message TrustRevoked {

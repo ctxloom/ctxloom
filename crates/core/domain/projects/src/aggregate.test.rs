@@ -1,4 +1,5 @@
-//! A project's harp (owner S54): minted once, kept, and unique for the user.
+//! A project (ruling K4: its id IS its harp): registered on first sight, rechecked on every
+//! access, its root the last one seen.
 
 #![allow(
     clippy::disallowed_methods,
@@ -6,20 +7,19 @@
 )]
 
 use angzarr_embedded::markup::TypedRefusal;
-use angzarr_embedded::testing::{block_on_ready, Harness, Samples};
-use angzarr_embedded::v1::{Cover, FactOrigin, ReferenceBook};
-use angzarr_embedded::{Kernel, OnRetryable, ReferenceBookExt, Registry, Rejected};
+use angzarr_embedded::testing::{Harness, Samples};
+use angzarr_embedded::v1::Cover;
+use angzarr_embedded::{Registry, Rejected};
 
 use sessions::{project_id_root, ProjectName, SessionName};
 
 use crate::{
-    ClaimProjectName, NameProject, ProjectAggregate, ProjectEvent, ProjectIdentityAdopted,
-    ProjectNameAggregate, ProjectNameClaimed, ProjectNameEvent, ProjectNamed, ProjectRegistered,
-    ProjectRejection, RegisterProject, PROJECTS_DOMAIN, PROJECT_NAMES_DOMAIN,
+    ProjectAggregate, ProjectEvent, ProjectIdentityAdopted, ProjectRegistered, ProjectRejection,
+    ProjectRootChanged, RegisterProject, PROJECTS_DOMAIN,
 };
 
 const PROJECT: &str = "calm-otter";
-const HARP: &str = "amber-swift-owl";
+const NAME: &str = "calm";
 const ROOT: &str = "/work/calm";
 const COMMON: &str = "/work/calm/.git";
 const COMMIT: &str = "1111111111111111111111111111111111111111";
@@ -27,20 +27,12 @@ const COMMIT: &str = "1111111111111111111111111111111111111111";
 /// The project aggregate as the kernel runs it: its generated adapter.
 type ProjectAdapter = crate::adapters::Project<ProjectAggregate>;
 
-/// The project harp claim as the kernel runs it: its generated adapter.
-type ClaimAdapter = crate::adapters::ProjectName<ProjectNameAggregate>;
-
 /// The domain's rejection a refusal is, whole, by its typed refusal's type.
 fn rejection(rejected: Rejected) -> ProjectRejection {
     let typed = rejected
         .rejection::<TypedRefusal>()
         .expect("a typed refusal");
     ProjectRejection::try_from(typed).expect("a refusal of this domain")
-}
-
-/// The code of the domain's rejection a refusal is.
-fn refused(rejected: Rejected) -> String {
-    coded_diagnostic::Diagnostic::code(&rejection(rejected)).to_string()
 }
 
 fn project() -> Harness<ProjectAdapter> {
@@ -54,134 +46,21 @@ fn project() -> Harness<ProjectAdapter> {
     Harness::new(registry, cover).with_samples(Samples::starting_at(100))
 }
 
-fn claim() -> Harness<ClaimAdapter> {
-    let mut registry = Registry::new();
-    crate::register_project_name(&mut registry, ProjectNameAggregate::default).unwrap();
-    let cover = Cover {
-        aggregate: PROJECT_NAMES_DOMAIN.to_string(),
-        root: Some(ProjectName::new(HARP).unwrap().root()),
-        edition: None,
-    };
-    Harness::new(registry, cover).with_samples(Samples::starting_at(100))
-}
-
-fn name(harp: &str) -> NameProject {
-    NameProject {
-        project_id: PROJECT.to_string(),
-        harp: harp.to_string(),
-    }
-}
-
-fn register(commit: &str, expected: &str) -> RegisterProject {
+fn register(commit: &str) -> RegisterProject {
     RegisterProject {
         project_id: PROJECT.to_string(),
         root: ROOT.to_string(),
         git_common_dir: COMMON.to_string(),
         root_commit: commit.to_string(),
-        expected_harp: expected.to_string(),
+        name: NAME.to_string(),
     }
 }
 
-fn claim_for(project: &str) -> ClaimProjectName {
-    ClaimProjectName {
-        harp: HARP.to_string(),
-        project_id: project.to_string(),
-    }
-}
-
-/// S54: a project is named once, with the harp asked.
+/// The first sight of a project registers it: its root, its VCS identity and a display-only name.
 #[test]
-fn a_project_is_named_with_the_harp_asked() {
+fn a_project_is_registered_on_first_sight() {
     let mut project = project();
-    let events = project.when(name(HARP)).result().unwrap();
-    assert_eq!(
-        events,
-        [ProjectEvent::ProjectNamed(ProjectNamed {
-            project_id: PROJECT.to_string(),
-            harp: HARP.to_string(),
-        })]
-    );
-    assert_eq!(project.state().state().harp, HARP);
-}
-
-/// S54 and S42: a harp is permanent; naming the project again records
-/// nothing, whatever harp is asked.
-#[test]
-fn a_named_project_keeps_its_harp_and_records_nothing_when_named_again() {
-    let mut project = project();
-    project.when(name(HARP)).result().unwrap();
-    let before = project.pages().len();
-    assert!(project
-        .when(name("brisk-copper-moth"))
-        .result()
-        .unwrap()
-        .is_empty());
-    assert!(project.when(name(HARP)).result().unwrap().is_empty());
-    assert_eq!(project.pages().len(), before);
-    assert_eq!(project.state().state().harp, HARP);
-}
-
-/// A harp that is no harp is refused as a session's is.
-#[test]
-fn a_project_named_with_no_harp_is_refused() {
-    let mut project = project();
-    assert_eq!(
-        refused(project.when(name("")).refused()),
-        "projects-harp-invalid"
-    );
-    assert!(project.pages().is_empty());
-}
-
-/// S54: "its claim unique per user": a free harp is claimed by the first
-/// project to ask; its holder asking again records nothing; another project
-/// is refused.
-#[test]
-fn a_project_harp_is_held_by_one_project_for_the_user() {
-    let mut names = claim();
-    let events = names.when(claim_for(PROJECT)).result().unwrap();
-    assert_eq!(
-        events,
-        [ProjectNameEvent::ProjectNameClaimed(ProjectNameClaimed {
-            harp: HARP.to_string(),
-            project_id: PROJECT.to_string(),
-        })]
-    );
-    let before = names.pages().len();
-    assert!(names.when(claim_for(PROJECT)).result().unwrap().is_empty());
-    assert_eq!(
-        refused(names.when(claim_for("far-heron")).refused()),
-        "projects-name-taken"
-    );
-    assert_eq!(names.pages().len(), before);
-    assert_eq!(names.state().state().project_id, PROJECT);
-}
-
-/// The roots (owner, 2026-11-12, slice 2 re-root): a project's stream is
-/// keyed by the root of its resource name (ruling K4), a project harp's claim
-/// by the same name in its own domain, one per harp whichever project asks;
-/// neither is a session's.
-#[test]
-fn the_roots_are_the_project_id_and_the_projects_name() {
-    let id = uuid::Uuid::new_v5(
-        &sessions::NAMESPACE,
-        format!("projects/{PROJECT}").as_bytes(),
-    );
-    assert_eq!(project_id_root(PROJECT).value, id.as_bytes().to_vec());
-    assert_ne!(project_id_root(PROJECT), project_id_root("far-heron"));
-    let claim = ProjectName::new(HARP).unwrap().root();
-    let expected = uuid::Uuid::new_v5(&sessions::NAMESPACE, b"projects/amber-swift-owl");
-    assert_eq!(claim.value, expected.as_bytes().to_vec());
-    assert_ne!(claim, ProjectName::new("brisk-copper-moth").unwrap().root());
-    assert_ne!(claim, SessionName::new(HARP, HARP).unwrap().root());
-}
-
-/// Project registration (owner, 2026-11-12): the first registration of a
-/// named project records its root and VCS identity.
-#[test]
-fn a_named_project_is_registered_on_first_sight() {
-    let mut project = project();
-    project.when(name(HARP)).result().unwrap();
-    let events = project.when(register(COMMIT, "")).result().unwrap();
+    let events = project.when(register(COMMIT)).result().unwrap();
     assert_eq!(
         events,
         [ProjectEvent::ProjectRegistered(ProjectRegistered {
@@ -189,6 +68,7 @@ fn a_named_project_is_registered_on_first_sight() {
             root: ROOT.to_string(),
             git_common_dir: COMMON.to_string(),
             root_commit: COMMIT.to_string(),
+            name: NAME.to_string(),
         })]
     );
     let state = project.state().state().clone();
@@ -197,83 +77,134 @@ fn a_named_project_is_registered_on_first_sight() {
         (ROOT, COMMON)
     );
     assert_eq!(state.root_commit, COMMIT);
-    assert_eq!(state.harp, HARP, "the harp stays");
+    assert_eq!(
+        (state.project_id.as_str(), state.name.as_str()),
+        (PROJECT, NAME)
+    );
 }
 
-/// A recheck with the same identity, and the harp expected, records nothing;
-/// so does one from a worktree (another root, the same repository).
+/// K4: the id IS the harp, so an id that is no harp is refused, coded, and nothing is recorded.
+#[test]
+fn a_project_whose_id_is_no_harp_is_refused() {
+    let mut project = project();
+    let bad = RegisterProject {
+        project_id: "a/b".to_string(),
+        ..register(COMMIT)
+    };
+    let rejected = rejection(project.when(bad).refused());
+    assert_eq!(
+        coded_diagnostic::Diagnostic::code(&rejected),
+        "projects-harp-invalid"
+    );
+    assert!(matches!(
+        rejected,
+        ProjectRejection::HarpInvalid { ref harp, .. } if harp == "a/b"
+    ));
+    assert!(project.pages().is_empty());
+}
+
+/// The name is for display only: it is not an address, so an empty one registers as well as any.
+#[test]
+fn a_project_registers_with_no_display_name() {
+    let mut project = project();
+    let events = project
+        .when(RegisterProject {
+            name: String::new(),
+            ..register(COMMIT)
+        })
+        .result()
+        .unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(project.state().state().name, "");
+    assert_eq!(project.state().state().project_id, PROJECT);
+}
+
+/// A recheck with the same identity from the same root records nothing.
 #[test]
 fn a_recheck_that_matches_records_nothing() {
     let mut project = project();
-    project.when(name(HARP)).result().unwrap();
-    project.when(register(COMMIT, "")).result().unwrap();
+    project.when(register(COMMIT)).result().unwrap();
     let before = project.pages().len();
-    assert!(project
-        .when(register(COMMIT, HARP))
-        .result()
-        .unwrap()
-        .is_empty());
-    let worktree = RegisterProject {
-        root: "/work/calm-wt".to_string(),
-        ..register(COMMIT, "")
-    };
-    assert!(project.when(worktree).result().unwrap().is_empty());
+    assert!(project.when(register(COMMIT)).result().unwrap().is_empty());
     assert_eq!(project.pages().len(), before);
-    assert_eq!(project.state().state().root, ROOT, "the first root stays");
+}
+
+/// A registration that names no root (a daemon-side session with no place to register, a one-shot
+/// outside any project) says nothing of a registered project: it is no sight of the project at
+/// some place, so it is neither rechecked nor recorded; it registers an unregistered project
+/// rootless.
+#[test]
+fn a_registration_with_no_root_records_nothing_of_a_registered_project() {
+    let mut project = project();
+    let rootless = RegisterProject {
+        project_id: PROJECT.to_string(),
+        ..RegisterProject::default()
+    };
+    assert_eq!(
+        project.when(rootless.clone()).result().unwrap().len(),
+        1,
+        "an unregistered project is registered, rootless"
+    );
+    project.when(register(COMMIT)).result().unwrap();
+    let before = project.pages().len();
+    assert!(project.when(rootless).result().unwrap().is_empty());
+    assert_eq!(project.pages().len(), before);
+    assert_eq!(project.state().state().root, ROOT, "its root is kept");
+    assert_eq!(project.state().state().root_commit, COMMIT);
+}
+
+/// Unit 3: the project's root is the LAST root seen. A recheck from another root of the same
+/// repository (a second clone, a worktree) records the move, and moving back records it again.
+#[test]
+fn the_root_is_the_last_root_seen() {
+    let mut project = project();
+    project.when(register(COMMIT)).result().unwrap();
+    let elsewhere = RegisterProject {
+        root: "/work/calm-wt".to_string(),
+        ..register(COMMIT)
+    };
+    assert_eq!(
+        project.when(elsewhere.clone()).result().unwrap(),
+        [ProjectEvent::ProjectRootChanged(ProjectRootChanged {
+            root: "/work/calm-wt".to_string(),
+        })]
+    );
+    assert_eq!(project.state().state().root, "/work/calm-wt");
+    assert!(
+        project.when(elsewhere).result().unwrap().is_empty(),
+        "the same root again records nothing"
+    );
+    assert_eq!(
+        project.when(register(COMMIT)).result().unwrap().len(),
+        1,
+        "and back again is a change again"
+    );
+    assert_eq!(project.state().state().root, ROOT);
 }
 
 /// A changed root commit is another repository at the project's place:
-/// refused, naming the registered project, recording nothing.
+/// refused, naming the registered project, recording nothing, its root unmoved.
 #[test]
 fn a_recheck_whose_root_commit_changed_is_refused_naming_the_project() {
     let mut project = project();
-    project.when(name(HARP)).result().unwrap();
-    project.when(register(COMMIT, "")).result().unwrap();
+    project.when(register(COMMIT)).result().unwrap();
     let before = project.pages().len();
     let other = "2222222222222222222222222222222222222222";
+    let elsewhere = RegisterProject {
+        root: "/work/other".to_string(),
+        ..register(other)
+    };
     assert_eq!(
-        rejection(project.when(register(other, "")).refused()),
+        rejection(project.when(elsewhere).refused()),
         ProjectRejection::IdentityChanged {
-            project: "projects/amber-swift-owl".to_string(),
-            root: ROOT.to_string(),
+            project: "projects/calm-otter".to_string(),
+            root: "/work/other".to_string(),
             registered_commit: COMMIT.to_string(),
             found_commit: other.to_string(),
         }
     );
     assert_eq!(project.pages().len(), before);
-}
-
-/// A client that expects another harp is refused, naming the registered
-/// project; at the first registration too.
-#[test]
-fn a_harp_mismatch_is_refused_naming_the_project() {
-    let mismatch = ProjectRejection::HarpMismatch {
-        project: "projects/amber-swift-owl".to_string(),
-        expected: "far-heron".to_string(),
-    };
-    let mut project = project();
-    project.when(name(HARP)).result().unwrap();
-    assert_eq!(
-        rejection(project.when(register(COMMIT, "far-heron")).refused()),
-        mismatch
-    );
-    project.when(register(COMMIT, "")).result().unwrap();
-    assert_eq!(
-        rejection(project.when(register(COMMIT, "far-heron")).refused()),
-        mismatch
-    );
-}
-
-/// A project not yet named cannot be registered: its harp is what a refusal
-/// names.
-#[test]
-fn an_unnamed_project_is_not_registered() {
-    let mut project = project();
-    assert_eq!(
-        refused(project.when(register(COMMIT, "")).refused()),
-        "projects-not-named"
-    );
-    assert!(project.pages().is_empty());
+    assert_eq!(project.state().state().root, ROOT);
 }
 
 /// Outside git (an empty VCS identity, owner question): registered with
@@ -281,10 +212,9 @@ fn an_unnamed_project_is_not_registered() {
 #[test]
 fn a_project_outside_git_is_registered_with_an_empty_identity() {
     let mut project = project();
-    project.when(name(HARP)).result().unwrap();
     let outside = RegisterProject {
         git_common_dir: String::new(),
-        ..register("", "")
+        ..register("")
     };
     assert_eq!(project.when(outside.clone()).result().unwrap().len(), 1);
     assert!(project.when(outside).result().unwrap().is_empty());
@@ -292,20 +222,19 @@ fn a_project_outside_git_is_registered_with_an_empty_identity() {
 }
 
 /// Owner, 2026-11-12 (after step 5): a project registered outside git ADOPTS
-/// the first VCS identity it is seen with, recorded as an event; its root
-/// stays the one registered, and the comparison is strict from then on.
+/// the first VCS identity it is seen with, recorded as an event; the root it was seen from
+/// is the last root seen, and the comparison is strict from then on.
 #[test]
 fn a_project_registered_outside_git_adopts_its_first_identity_then_is_strict() {
     let mut project = project();
-    project.when(name(HARP)).result().unwrap();
     let outside = RegisterProject {
         git_common_dir: String::new(),
-        ..register("", "")
+        ..register("")
     };
     project.when(outside.clone()).result().unwrap();
     let inside = RegisterProject {
         root: "/work/calm-wt".to_string(),
-        ..register(COMMIT, HARP)
+        ..register(COMMIT)
     };
     assert_eq!(
         project.when(inside.clone()).result().unwrap(),
@@ -314,6 +243,7 @@ fn a_project_registered_outside_git_adopts_its_first_identity_then_is_strict() {
                 project_id: PROJECT.to_string(),
                 git_common_dir: COMMON.to_string(),
                 root_commit: COMMIT.to_string(),
+                root: "/work/calm-wt".to_string(),
             }
         )]
     );
@@ -324,22 +254,23 @@ fn a_project_registered_outside_git_adopts_its_first_identity_then_is_strict() {
             state.git_common_dir.as_str(),
             state.root_commit.as_str()
         ),
-        (ROOT, COMMON, COMMIT),
-        "the root stays the registered one"
+        ("/work/calm-wt", COMMON, COMMIT),
+        "the root is the last one seen"
     );
     let before = project.pages().len();
     assert!(project.when(inside).result().unwrap().is_empty());
     let other = "2222222222222222222222222222222222222222";
     for found in [other, ""] {
         let changed = RegisterProject {
+            root: "/work/calm-wt".to_string(),
             git_common_dir: String::new(),
-            ..register(found, "")
+            ..register(found)
         };
         assert_eq!(
             rejection(project.when(changed).refused()),
             ProjectRejection::IdentityChanged {
-                project: "projects/amber-swift-owl".to_string(),
-                root: ROOT.to_string(),
+                project: "projects/calm-otter".to_string(),
+                root: "/work/calm-wt".to_string(),
                 registered_commit: COMMIT.to_string(),
                 found_commit: found.to_string(),
             },
@@ -354,33 +285,51 @@ fn a_project_registered_outside_git_adopts_its_first_identity_then_is_strict() {
 #[test]
 fn a_repository_with_no_commit_yet_is_no_identity_to_adopt() {
     let mut project = project();
-    project.when(name(HARP)).result().unwrap();
     project
         .when(RegisterProject {
             git_common_dir: String::new(),
-            ..register("", "")
+            ..register("")
         })
         .result()
         .unwrap();
-    assert!(project.when(register("", "")).result().unwrap().is_empty());
+    assert!(project.when(register("")).result().unwrap().is_empty());
     assert_eq!(project.state().state().git_common_dir, "");
 }
 
-/// The states round-trip through their wire messages.
+/// The roots (ruling K4): a project's stream is keyed by the root of its resource name, which
+/// is not a session's.
 #[test]
-fn the_project_states_round_trip_through_the_wire() {
-    use crate::{ProjectNameState, ProjectState};
+fn the_root_is_the_projects_name() {
+    let id = uuid::Uuid::new_v5(
+        &sessions::NAMESPACE,
+        format!("projects/{PROJECT}").as_bytes(),
+    );
+    assert_eq!(project_id_root(PROJECT).value, id.as_bytes().to_vec());
+    assert_eq!(
+        project_id_root(PROJECT),
+        ProjectName::new(PROJECT).unwrap().root()
+    );
+    assert_ne!(project_id_root(PROJECT), project_id_root("far-heron"));
+    assert_ne!(
+        project_id_root(PROJECT),
+        SessionName::new(PROJECT, PROJECT).unwrap().root()
+    );
+}
+
+/// The state round-trips through its wire message.
+#[test]
+fn the_project_state_round_trips_through_the_wire() {
+    use crate::ProjectState;
     let project = ProjectState {
         project_id: PROJECT.to_string(),
-        harp: HARP.to_string(),
+        name: NAME.to_string(),
         root: ROOT.to_string(),
         git_common_dir: COMMON.to_string(),
         root_commit: COMMIT.to_string(),
-        ..ProjectState::default()
     };
     let wire = projects_proto::state::v1::ProjectState::from(project.clone());
     assert_eq!(wire.project_id, PROJECT);
-    assert_eq!(wire.harp, HARP);
+    assert_eq!(wire.name, NAME);
     assert_eq!(
         (
             wire.root.as_str(),
@@ -390,160 +339,18 @@ fn the_project_states_round_trip_through_the_wire() {
         (ROOT, COMMON, COMMIT)
     );
     assert_eq!(ProjectState::try_from(wire).unwrap(), project);
-    let claim = ProjectNameState {
-        harp: HARP.to_string(),
-        project_id: PROJECT.to_string(),
-    };
-    let wire = projects_proto::names::state::v1::ProjectNameState::from(claim.clone());
-    assert_eq!(
-        (wire.harp.as_str(), wire.project_id.as_str()),
-        (HARP, PROJECT)
-    );
-    assert_eq!(ProjectNameState::try_from(wire).unwrap(), claim);
-}
-
-/// Record `fact` on the project under the external id `id`, as the
-/// application does. What it recorded.
-fn record<F: angzarr_embedded::markup::DomainMessage>(
-    project: &mut Harness<ProjectAdapter>,
-    fact: &F,
-    id: &str,
-) -> usize {
-    let book = ReferenceBook::fact(
-        project.cover().clone(),
-        angzarr_embedded::Any::from_msg(&fact.to_wire()).unwrap(),
-        FactOrigin {
-            external_id: id.to_string(),
-            description: String::new(),
-        },
-    );
-    let sampled = Samples::starting_at(100_000).next_sample();
-    let kernel = Kernel::new(project.registry()).on_retryable(OnRetryable {
-        max_retries: 0,
-        ..OnRetryable::default()
-    });
-    match block_on_ready(kernel.record::<ProjectAdapter, _>(project.store(), book, &sampled))
-        .expect("a fact is never refused")
-    {
-        angzarr_embedded::Handled::Applied(recorded) => {
-            recorded.books().iter().map(|book| book.pages.len()).sum()
-        }
-        _ => 0,
-    }
-}
-
-/// Record a seal key seen, as the application does: a fact keyed by project,
-/// key and whether it is current. What it recorded.
-fn key_seen(project: &mut Harness<ProjectAdapter>, key_id: &str, current: bool) -> usize {
-    let fact = crate::RecordSealKeySeen {
-        key_id: key_id.to_string(),
-        fingerprint: format!("fp-{key_id}"),
-        current,
-    };
-    record(
-        project,
-        &fact,
-        &format!("sealkey:{PROJECT}:{key_id}:{current}"),
-    )
-}
-
-/// Record that the project's id moved to `harp`, as the daemon's move
-/// does: keyed `project-id-moved:<uid>:<harp>`. What it recorded.
-fn id_moved(project: &mut Harness<ProjectAdapter>, harp: &str) -> usize {
-    let fact = crate::RecordProjectIdMoved {
-        harp: harp.to_string(),
-    };
-    record(
-        project,
-        &fact,
-        &format!("project-id-moved:{PROJECT}:{harp}"),
-    )
-}
-
-/// One project, one id (owner rulings 2026-12-08 and 2026-12-09): once the
-/// daemon has moved a project's directories from its id to its harp, its
-/// stream says so, once; a move to a harp that is not its own, or of a
-/// project not yet named, records nothing.
-#[test]
-fn a_projects_id_moved_to_its_harp_is_recorded_once() {
-    let mut project = project();
-    assert_eq!(id_moved(&mut project, HARP), 0, "not named yet");
-    assert!(!project.state().state().id_moved);
-    project.when(name(HARP)).result().unwrap();
-    assert_eq!(id_moved(&mut project, "other-harp-here"), 0, "not its harp");
-    assert!(!project.state().state().id_moved);
-    assert_eq!(id_moved(&mut project, HARP), 1, "moved to its harp");
-    assert!(project.state().state().id_moved);
-    assert_eq!(id_moved(&mut project, HARP), 0, "told again");
-    assert!(project.state().state().id_moved);
-}
-
-/// A project's state written before a move could be recorded (an anchor
-/// without the field) reads as not moved: the field is additive, so old
-/// bytes need no upcaster.
-#[test]
-fn a_project_state_written_before_the_move_existed_reads_as_not_moved() {
-    use prost::Message;
-    // Field 1 `project_id` and field 2 `harp`, as a build before the move
-    // wrote them.
-    let mut old = vec![0x0a, PROJECT.len() as u8];
-    old.extend_from_slice(PROJECT.as_bytes());
-    old.extend_from_slice(&[0x12, HARP.len() as u8]);
-    old.extend_from_slice(HARP.as_bytes());
-    let wire = projects_proto::state::v1::ProjectState::decode(old.as_slice()).unwrap();
-    let state = crate::ProjectState::try_from(wire).unwrap();
-    assert_eq!(
-        (state.project_id.as_str(), state.harp.as_str()),
-        (PROJECT, HARP)
-    );
-    assert!(!state.id_moved);
-}
-
-/// Owner 2026-11-27: the project's stream holds the ids of its seal keys and
-/// which is current, never a key; a key seen again, or the current one told
-/// again, records nothing.
-#[test]
-fn a_seal_key_seen_is_recorded_once_and_moves_the_current_one() {
-    let mut project = project();
-    assert_eq!(key_seen(&mut project, "k-1", true), 1, "a first key");
-    assert_eq!(key_seen(&mut project, "k-1", true), 0, "told again");
-    assert_eq!(key_seen(&mut project, "k-0", false), 1, "an earlier key");
-    assert_eq!(key_seen(&mut project, "k-0", false), 0, "told again");
-    assert_eq!(key_seen(&mut project, "k-0", true), 1, "made current");
-    let held = project.state();
-    let state = held.state();
-    assert_eq!(state.current_seal_key, "k-0");
-    assert_eq!(state.seal_keys.len(), 2);
-    assert_eq!(state.seal_keys["k-1"], "fp-k-1");
 }
 
 /// A snapshot of the project resumes as the project the fold made.
 #[test]
 fn a_project_restored_from_its_snapshot_is_the_project_the_fold_made() {
     let mut project = project();
-    project.when(name(HARP)).result().unwrap();
-    project.when(register(COMMIT, "")).result().unwrap();
-    id_moved(&mut project, HARP);
+    project.when(register(COMMIT)).result().unwrap();
     let folded = project.state();
-    assert_eq!(folded.state().harp, HARP);
-    assert!(folded.state().id_moved);
-    let anchor =
-        crate::domain::Project::snapshot(&folded.0).expect("a named project offers a snapshot");
+    assert_eq!(folded.state().project_id, PROJECT);
+    let anchor = crate::domain::Project::snapshot(&folded.0)
+        .expect("a registered project offers a snapshot");
     let mut restored = ProjectAggregate::default();
     crate::domain::Project::restore(&mut restored, anchor).unwrap();
-    assert_eq!(restored.state(), folded.state());
-}
-
-/// A snapshot of the harp's claim resumes as the claim the fold made.
-#[test]
-fn a_project_name_restored_from_its_snapshot_is_the_claim_the_fold_made() {
-    let mut claim = claim();
-    claim.when(claim_for(PROJECT)).result().unwrap();
-    let folded = claim.state();
-    assert_eq!(folded.state().project_id, PROJECT);
-    let anchor = crate::project_names::ProjectName::snapshot(&folded.0)
-        .expect("a held harp offers a snapshot");
-    let mut restored = ProjectNameAggregate::default();
-    crate::project_names::ProjectName::restore(&mut restored, anchor).unwrap();
     assert_eq!(restored.state(), folded.state());
 }

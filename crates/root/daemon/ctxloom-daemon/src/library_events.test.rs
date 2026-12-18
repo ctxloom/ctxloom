@@ -4,8 +4,8 @@
 use angzarr_embedded::v1::{event_page, EventPage};
 use angzarr_embedded::Payload;
 use library_tree::{
-    Change, ChangeFailed, ChangeIntended, ChangeStatus, External, Intent, IntentSuperseded,
-    LibraryEvent, StepApplied, TreeName, TreeObserved,
+    Change, ChangeFailed, ChangeIntended, ChangeStatus, Intent, IntentSuperseded, LibraryEvent,
+    StepApplied, TreeName, TreeObserved,
 };
 use serde_json::json;
 
@@ -21,48 +21,35 @@ fn page(sequence: u64, event: LibraryEvent) -> EventPage {
     }
 }
 
-fn change(path: &str, status: ChangeStatus, to: &str, from_path: &str) -> Change {
+fn change(path: &str, status: ChangeStatus, to: &str) -> Change {
     Change {
         path: path.to_string(),
         status,
-        from_oid: "old".to_string(),
         to_oid: to.to_string(),
-        from_path: from_path.to_string(),
     }
 }
 
 fn observed(changes: Vec<Change>) -> LibraryEvent {
     LibraryEvent::TreeObserved(TreeObserved {
         name: "users/me/library".to_string(),
-        external: Some(External {
-            head_before: "h-0".to_string(),
-            head_after: "h-1".to_string(),
-        }),
-        intended: None,
         changes,
-        dirty_after: Vec::new(),
-        tree_after: "t".to_string(),
         baseline: false,
     })
 }
 
-/// An observed tree prints its sequence, the head before and after, and every change with its
-/// status (deleted, renamed with its source, type-changed, added, modified) and its oid where it
-/// has one.
+/// An observed tree prints its sequence and every change with its status (deleted, added,
+/// modified) and its oid where it has one.
 #[test]
-fn an_observation_prints_its_sequence_commits_and_changes() {
+fn an_observation_prints_its_sequence_and_changes() {
     let tree = TreeName::home("brisk-copper-moth").unwrap();
-    let renamed = "content/bundles/v2/demo/fragments/renamed.md";
     let doc = document(
         Some(&tree),
         &[page(
             3,
             observed(vec![
-                change(FILE, ChangeStatus::Deleted, "", ""),
-                change(renamed, ChangeStatus::Renamed, "f1", FILE),
-                change("config.yaml", ChangeStatus::TypeChanged, "c1", ""),
-                change("lock.yaml", ChangeStatus::Added, "l1", ""),
-                change("remotes.yaml", ChangeStatus::Modified, "r1", ""),
+                change(FILE, ChangeStatus::Deleted, ""),
+                change("lock.yaml", ChangeStatus::Added, "l1"),
+                change("remotes.yaml", ChangeStatus::Modified, "r1"),
             ]),
         )],
     );
@@ -74,12 +61,8 @@ fn an_observation_prints_its_sequence_commits_and_changes() {
                 "type": "TreeObserved",
                 "sequence": 3,
                 "baseline": false,
-                "head_before": "h-0",
-                "head_after": "h-1",
                 "changes": [
                     {"path": FILE, "status": "deleted"},
-                    {"path": renamed, "status": "renamed", "from_path": FILE, "oid": "f1"},
-                    {"path": "config.yaml", "status": "type-changed", "oid": "c1"},
                     {"path": "lock.yaml", "status": "added", "oid": "l1"},
                     {"path": "remotes.yaml", "status": "modified", "oid": "r1"},
                 ],
@@ -88,22 +71,20 @@ fn an_observation_prints_its_sequence_commits_and_changes() {
     );
 }
 
-/// An observation with no outside cause prints empty head commits, keeps its baseline and intended
-/// flags, and prints an empty change list.
+/// A baseline observation keeps its baseline flag and prints an empty change list; it carries no
+/// head, no cause and no whole listing.
 #[test]
-fn an_observation_of_no_outside_cause_prints_empty_commits() {
-    let LibraryEvent::TreeObserved(mut ours) = observed(Vec::new()) else {
+fn a_baseline_observation_prints_its_flag_and_no_git_fields() {
+    let LibraryEvent::TreeObserved(mut first) = observed(Vec::new()) else {
         unreachable!()
     };
-    ours.external = None;
-    ours.intended = Some("r-1".to_string());
-    ours.baseline = true;
-    let row = event_row(&page(0, LibraryEvent::TreeObserved(ours)), None).unwrap();
+    first.baseline = true;
+    let row = event_row(&page(0, LibraryEvent::TreeObserved(first)), None).unwrap();
     assert!(row.get("in_motion").is_none());
-    assert_eq!(row["head_before"], json!(""));
-    assert_eq!(row["head_after"], json!(""));
+    assert!(row.get("head_before").is_none());
+    assert!(row.get("head_after").is_none());
+    assert!(row.get("intended").is_none());
     assert_eq!(row["baseline"], json!(true));
-    assert_eq!(row["intended"], json!("r-1"));
     assert_eq!(row["changes"], json!([]));
 }
 
@@ -232,7 +213,7 @@ fn a_purge_s_step_prints_the_slot_it_removes() {
 /// list), and an installed tree prints its request, step, identity, commit and tree (step 10c U10
 /// and U4).
 #[test]
-fn a_foreign_writers_files_and_an_installed_tree_print_what_they_name() {
+fn a_foreign_writers_files_print_what_they_name() {
     let intended = LibraryEvent::ChangeIntended(ChangeIntended {
         intent: Intent {
             request_id: "r-1".to_string(),
@@ -252,21 +233,12 @@ fn a_foreign_writers_files_and_an_installed_tree_print_what_they_name() {
             ],
         },
     });
-    let installed = LibraryEvent::TreeInstalled(library_tree::TreeInstalled {
-        request_id: "r-2".to_string(),
-        step: 1,
-        identity: "ctxloom+git://h/r//bundles/demo".to_string(),
-        sha: "0123".to_string(),
-        tree: "t1".to_string(),
-    });
-    let doc = document(None, &[page(1, intended), page(2, installed)]);
+    let doc = document(None, &[page(1, intended)]);
     assert_eq!(
         doc["events"],
         json!([
             {"type": "ChangeIntended", "sequence": 1, "request_id": "r-1", "verb": "project materialize",
              "steps": [], "foreign": [{"path": "CLAUDE.md"}, {"path": ".mcp.json"}]},
-            {"type": "TreeInstalled", "sequence": 2, "request_id": "r-2", "step": 1,
-             "identity": "ctxloom+git://h/r//bundles/demo", "sha": "0123", "tree": "t1"},
         ])
     );
 }
@@ -307,70 +279,24 @@ fn an_observation_prints_no_bytes_unless_asked() {
         None,
         &[page(
             0,
-            observed(vec![change(FILE, ChangeStatus::Added, &id, "")]),
+            observed(vec![change(FILE, ChangeStatus::Added, &id)]),
         )],
     );
     assert!(row_of(&doc).get("contents").is_none(), "{doc}");
 }
 
-/// Asked for content, the reader prints the bytes of each added or modified file as the revision observed held them.
+/// An observation names no revision (the outside's changes carry no commit), so asked for
+/// content the reader has none to print for it, whatever the version control holds.
 #[test]
-fn content_asked_prints_the_bytes_of_the_revision_observed() {
+fn content_is_left_out_of_an_observation_which_names_no_revision() {
     let id = library_tree::content_id(b"body");
     let revisions = Revisions::holding("h-1", FILE, b"body");
     let doc = document_showing(
         None,
         &[page(
             0,
-            observed(vec![change(FILE, ChangeStatus::Added, &id, "")]),
+            observed(vec![change(FILE, ChangeStatus::Added, &id)]),
         )],
-        &revisions,
-    );
-    assert_eq!(
-        row_of(&doc)["contents"],
-        json!([{"path": FILE, "content_id": id, "content": "body"}])
-    );
-}
-
-/// A revision that holds other bytes than the change's id names is not printed as that change's content.
-#[test]
-fn content_is_left_out_where_the_revision_holds_other_bytes() {
-    let id = library_tree::content_id(b"body");
-    let revisions = Revisions::holding("h-1", FILE, b"something else");
-    let doc = document_showing(
-        None,
-        &[page(
-            0,
-            observed(vec![change(FILE, ChangeStatus::Modified, &id, "")]),
-        )],
-        &revisions,
-    );
-    assert!(row_of(&doc).get("contents").is_none(), "{doc}");
-}
-
-/// A deleted file has no bytes, and an observation that names no revision has none to ask.
-#[test]
-fn content_is_left_out_for_a_deleted_file_and_where_no_revision_was_recorded() {
-    let revisions = Revisions::holding("h-1", FILE, b"body");
-    let deleted = document_showing(
-        None,
-        &[page(
-            0,
-            observed(vec![change(FILE, ChangeStatus::Deleted, "", "")]),
-        )],
-        &revisions,
-    );
-    assert!(row_of(&deleted).get("contents").is_none(), "{deleted}");
-    let id = library_tree::content_id(b"body");
-    let LibraryEvent::TreeObserved(mut headless) =
-        observed(vec![change(FILE, ChangeStatus::Added, &id, "")])
-    else {
-        unreachable!()
-    };
-    headless.external = Some(External::default());
-    let doc = document_showing(
-        None,
-        &[page(0, LibraryEvent::TreeObserved(headless))],
         &revisions,
     );
     assert!(row_of(&doc).get("contents").is_none(), "{doc}");

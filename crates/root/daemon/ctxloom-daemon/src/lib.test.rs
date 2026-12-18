@@ -329,18 +329,17 @@ fn the_hosted_engines_are_composed_as_every_launchs_are() {
     );
 }
 
-/// The daemon's catalog renders each of its five project-move error samples, so the move's messages
-/// reach the binary that composes the catalogs.
+/// The daemon's catalog renders each of the daemon's own error samples, so their messages reach
+/// the binary that composes the catalogs.
 #[test]
-fn the_daemons_catalog_renders_every_move_sample_it_hands_the_binary() {
+fn the_daemons_catalog_renders_every_sample_it_hands_the_binary() {
     let catalog = presentation::Catalog::en_us(&super::catalog_sources()).expect("a catalog");
-    let samples = super::diagnostic_samples();
-    let moves: Vec<_> = samples
-        .iter()
-        .filter(|sample| sample.code().starts_with("ctxloom-daemon-project-move-"))
+    let own: Vec<_> = super::diagnostic_samples()
+        .into_iter()
+        .filter(|sample| sample.code().starts_with("ctxloom-daemon-"))
         .collect();
-    assert_eq!(moves.len(), 6, "one sample of each move error");
-    for sample in moves {
+    assert!(!own.is_empty(), "the daemon hands samples");
+    for sample in own {
         if let Err(unrendered) = catalog.render(sample.as_ref()) {
             panic!("{} does not render: {unrendered:?}", sample.code());
         }

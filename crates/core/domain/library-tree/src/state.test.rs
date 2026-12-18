@@ -4,7 +4,7 @@ use angzarr_embedded::v1::event_meta::Causation;
 use angzarr_embedded::v1::{CommandCause, EventMeta, FactCause, FactOrigin, Uuid};
 
 use super::*;
-use crate::{Change, DirtyPath, External, ReplaceFile, Step};
+use crate::{Change, DirtyPath, ReplaceFile, Step};
 
 const TREE: &str = "projects/amber-quiet-heron/checkouts/brisk-copper-moth/library";
 const FILE: &str = "content/bundles/v2/demo/fragments/example.md";
@@ -14,29 +14,14 @@ fn change(path: &str, status: ChangeStatus, to: &str) -> Change {
     Change {
         path: path.to_string(),
         status,
-        from_oid: String::new(),
         to_oid: to.to_string(),
-        from_path: String::new(),
     }
 }
 
-fn observed(baseline: bool, changes: Vec<Change>, dirty: &[(&str, &str)]) -> LibraryEvent {
+fn observed(baseline: bool, changes: Vec<Change>) -> LibraryEvent {
     LibraryEvent::TreeObserved(TreeObserved {
         name: TREE.to_string(),
-        external: Some(External {
-            head_before: "h-0".to_string(),
-            head_after: "h-1".to_string(),
-        }),
-        intended: None,
         changes,
-        dirty_after: dirty
-            .iter()
-            .map(|(path, oid)| DirtyPath {
-                path: path.to_string(),
-                oid: oid.to_string(),
-            })
-            .collect(),
-        tree_after: "t-1".to_string(),
         baseline,
     })
 }
@@ -95,115 +80,93 @@ fn resource(sequence: u64, oid: &str) -> Resource {
     }
 }
 
-/// A baseline observation names the tree, sets the baseline sequence and ties every
-/// change and dirty path to its own sequence.
+/// A baseline observation names the tree and ties every change to its own sequence, in the
+/// resources and in the listing.
 #[test]
-fn a_baseline_names_the_tree_sets_its_sequence_and_ties_each_change_to_it() {
+fn a_baseline_names_the_tree_and_ties_each_change_to_its_sequence() {
     let mut library = Library::default();
     library.apply(
-        &observed(
-            true,
-            vec![change(YAML, ChangeStatus::Added, "y1")],
-            &[(YAML, "y1")],
-        ),
+        &observed(true, vec![change(YAML, ChangeStatus::Added, "y1")]),
         4,
         "obs:1".to_string(),
     );
     assert_eq!(library.name, TREE);
     assert_eq!(library.kind, Some(TreeKind::Checkout));
-    assert_eq!(library.head, "h-1");
-    assert_eq!(library.tree, "t-1");
     assert_eq!(library.last_cause, "obs:1");
     assert!(library.baselined);
-    assert_eq!(library.baseline_sequence, 4);
     assert_eq!(library.resources.get(YAML), Some(&resource(4, "y1")));
     assert_eq!(library.dirty.get(YAML).map(String::as_str), Some("y1"));
 }
 
-/// A later observation moves only the paths its changes name and leaves the baseline
-/// sequence alone.
+/// A later observation moves only the paths its changes name.
 #[test]
 fn a_later_observation_moves_only_the_paths_it_names() {
     let mut library = Library::default();
-    library.apply(&observed(true, vec![], &[]), 0, "b".to_string());
+    library.apply(&observed(true, vec![]), 0, "b".to_string());
     library.apply(
-        &observed(
-            false,
-            vec![change(FILE, ChangeStatus::Modified, "f2")],
-            &[(FILE, "f2")],
-        ),
+        &observed(false, vec![change(FILE, ChangeStatus::Modified, "f2")]),
         3,
         "o".to_string(),
     );
-    assert_eq!(library.baseline_sequence, 0);
     assert_eq!(library.resources.get(FILE), Some(&resource(3, "f2")));
     assert!(!library.resources.contains_key(YAML));
 }
 
-/// A new baseline forgets every path the fold knew.
+/// A baseline, the first listing, keeps what a step done before it left, and marks the tree as
+/// listed: its changes are the whole diff from what the record held.
 #[test]
-fn a_rebaseline_forgets_every_path() {
+fn a_baseline_keeps_what_a_step_left_before_it() {
     let mut library = Library::default();
-    library.apply(&observed(true, vec![], &[]), 0, "b".to_string());
-    library.apply(
-        &observed(false, vec![change(FILE, ChangeStatus::Modified, "f2")], &[]),
-        1,
-        "o".to_string(),
-    );
-    library.apply(&observed(true, vec![], &[]), 7, "b2".to_string());
-    assert!(library.resources.is_empty());
+    library.apply(&intent("r-1", 1), 0, "r-1".to_string());
+    library.apply(&applied("r-1", 0, &[(FILE, "f1")]), 1, "s".to_string());
+    library.apply(&observed(true, vec![]), 2, "b".to_string());
+    assert!(library.baselined);
+    assert_eq!(library.resources.get(FILE), Some(&resource(1, "f1")));
+    assert_eq!(library.dirty.get(FILE).map(String::as_str), Some("f1"));
 }
 
-/// A rename leaves the old path known absent and the new path known present at the
-/// event's sequence.
+/// A deleted path is an entry with an empty id, known absent, and left out of the listing.
 #[test]
-fn a_rename_empties_where_it_was_and_names_where_it_is() {
-    let mut library = Library::default();
-    library.apply(&observed(true, vec![], &[]), 0, "b".to_string());
-    let renamed = Change {
-        path: "content/bundles/v2/demo/fragments/renamed.md".to_string(),
-        status: ChangeStatus::Renamed,
-        from_oid: "f1".to_string(),
-        to_oid: "f1".to_string(),
-        from_path: FILE.to_string(),
-    };
-    library.apply(&observed(false, vec![renamed], &[]), 2, "o".to_string());
-    assert_eq!(library.resources.get(FILE), Some(&resource(2, "")));
-    assert_eq!(
-        library
-            .resources
-            .get("content/bundles/v2/demo/fragments/renamed.md"),
-        Some(&resource(2, "f1"))
-    );
-    assert!(library.known_absent(FILE));
-    assert!(library.known_present("content/bundles/v2/demo/fragments/renamed.md"));
-}
-
-/// Only a rename empties its from-path; any other change status leaves that path alone.
-#[test]
-fn a_change_of_another_status_than_a_rename_empties_no_from_path() {
-    let mut library = Library::default();
-    let mut modified = change(FILE, ChangeStatus::Modified, "f2");
-    modified.from_path = YAML.to_string();
-    library.apply(&observed(true, vec![modified], &[]), 0, "b".to_string());
-    assert_eq!(library.resources.get(YAML), None);
-}
-
-/// The dirty set is replaced whole by each observation's after set, not merged.
-#[test]
-fn the_dirty_set_is_the_observations_after_whole() {
+fn a_deleted_path_is_an_entry_with_an_empty_id() {
     let mut library = Library::default();
     library.apply(
-        &observed(true, vec![], &[(FILE, "f1"), (YAML, "y1")]),
+        &observed(true, vec![change(FILE, ChangeStatus::Added, "f1")]),
         0,
         "b".to_string(),
     );
     library.apply(
-        &observed(false, vec![], &[(YAML, "y2")]),
+        &observed(false, vec![change(FILE, ChangeStatus::Deleted, "")]),
+        2,
+        "o".to_string(),
+    );
+    assert_eq!(library.resources.get(FILE), Some(&resource(2, "")));
+    assert!(library.known_absent(FILE));
+    assert!(library.listed().is_empty());
+}
+
+/// The listing is the fold of the changes: a change adds to it or moves a path in it, and
+/// never replaces the rest.
+#[test]
+fn the_listing_is_the_fold_of_the_changes() {
+    let mut library = Library::default();
+    library.apply(
+        &observed(
+            true,
+            vec![
+                change(FILE, ChangeStatus::Added, "f1"),
+                change(YAML, ChangeStatus::Added, "y1"),
+            ],
+        ),
+        0,
+        "b".to_string(),
+    );
+    library.apply(
+        &observed(false, vec![change(YAML, ChangeStatus::Modified, "y2")]),
         1,
         "o".to_string(),
     );
-    assert_eq!(library.dirty.len(), 1);
+    assert_eq!(library.dirty.len(), 2);
+    assert_eq!(library.dirty.get(FILE).map(String::as_str), Some("f1"));
     assert_eq!(library.dirty.get(YAML).map(String::as_str), Some("y2"));
 }
 
@@ -212,30 +175,14 @@ fn the_dirty_set_is_the_observations_after_whole() {
 #[test]
 fn the_name_and_kind_are_the_first_observations() {
     let mut library = Library::default();
-    library.apply(&observed(true, vec![], &[]), 0, "b".to_string());
-    let LibraryEvent::TreeObserved(mut other) = observed(false, vec![], &[]) else {
+    library.apply(&observed(true, vec![]), 0, "b".to_string());
+    let LibraryEvent::TreeObserved(mut other) = observed(false, vec![]) else {
         unreachable!()
     };
     other.name = "users/me/library".to_string();
     library.apply(&LibraryEvent::TreeObserved(other), 1, "o".to_string());
     assert_eq!(library.name, TREE);
     assert_eq!(library.kind, Some(TreeKind::Checkout));
-}
-
-/// An observation caused by one of the tree's own intents does not move the recorded
-/// head.
-#[test]
-fn an_observation_of_an_intent_keeps_the_head_it_had() {
-    let mut library = Library::default();
-    library.apply(&observed(true, vec![], &[]), 0, "b".to_string());
-    let LibraryEvent::TreeObserved(mut ours) = observed(false, vec![], &[]) else {
-        unreachable!()
-    };
-    ours.external = None;
-    ours.intended = Some("r-1".to_string());
-    library.head = "h-kept".to_string();
-    library.apply(&LibraryEvent::TreeObserved(ours), 1, "o".to_string());
-    assert_eq!(library.head, "h-kept");
 }
 
 /// An intent stays pending until its last step is applied, and each applied step ties
@@ -355,17 +302,13 @@ fn a_cause_is_a_facts_external_id_or_a_commands_id() {
     assert_eq!(cause_of(None), "");
 }
 
-/// The wire form of the state carries every part of the fold: name, kind, head, dirty
-/// set, pending, trash, resources and baseline.
+/// The wire form of the state carries every part of the fold: name, kind, listing, pending, trash
+/// and resources.
 #[test]
 fn the_wire_state_carries_every_part_of_the_fold() {
     let mut library = Library::default();
     library.apply(
-        &observed(
-            true,
-            vec![change(YAML, ChangeStatus::Added, "y1")],
-            &[(YAML, "y1")],
-        ),
+        &observed(true, vec![change(YAML, ChangeStatus::Added, "y1")]),
         4,
         "obs:1".to_string(),
     );
@@ -381,8 +324,6 @@ fn the_wire_state_carries_every_part_of_the_fold() {
     let wire = library.wire();
     assert_eq!(wire.name, TREE);
     assert_eq!(wire.kind, Some(1));
-    assert_eq!(wire.head, "h-1");
-    assert_eq!(wire.tree, "t-1");
     assert_eq!(wire.dirty.get(YAML).map(String::as_str), Some("y1"));
     assert_eq!(wire.last_cause, "r-1");
     assert_eq!(wire.pending.get("r-1").map(|i| i.steps.len()), Some(1));
@@ -398,6 +339,5 @@ fn the_wire_state_carries_every_part_of_the_fold() {
             .map(|r| (r.sequence, r.oid.as_str())),
         Some((4, "y1"))
     );
-    assert_eq!(wire.baseline_sequence, 4);
     assert_eq!(Library::default().wire().kind, None);
 }

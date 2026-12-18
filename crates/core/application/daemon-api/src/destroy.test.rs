@@ -360,7 +360,7 @@ async fn owner_running(harp: &str, files: Vec<FileItem>) -> Fixture {
 
 /// A fixture whose project is registered.
 async fn registered() -> Fixture {
-    let f = fixture_folding(vec!["calm-quiet-heron"]);
+    let f = fixture_folding();
     f.api
         .resolve_project(v1::ResolveProjectRequest {
             caller: Some(v1::Caller {

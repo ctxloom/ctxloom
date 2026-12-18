@@ -40,6 +40,7 @@ impl TrustAggregate {
             name: cmd.name,
             project_id: cmd.project_id,
             actor: cmd.actor,
+            etag: cmd.etag,
         }))
     }
 

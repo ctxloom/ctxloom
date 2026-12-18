@@ -993,7 +993,7 @@ async fn a_tree_fact_sent_twice_is_a_duplicate_and_one_with_no_key_is_refused() 
     assert_ne!(refused.code(), Code::Ok);
 }
 
-/// A run that holds a write grant on a tree is refused, at the gate and on the wire, each of the four messages that would bind it to an intent: the step's record, its failure, the tree's observation and the abandon of an intent. The run's record here is its fixture's with the step facts taken out, as the store's records of a write-granted run list none; each is answered permission-denied (no longer as the kernel answers a domain it does not serve: angzarr 14.143, and the Captain ruled the old property dropped); nothing is written.
+/// A run that holds a write grant on a tree is refused, at the gate and on the wire, each of the four messages that would bind it to an intent: the step's record, its failure, the tree's listing and the abandon of an intent. The run's record here is its fixture's with the step facts taken out, as the store's records of a write-granted run list none; each is answered permission-denied (no longer as the kernel answers a domain it does not serve: angzarr 14.143, and the Captain ruled the old property dropped); nothing is written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_run_is_answered_permission_denied_the_step_facts_the_observation_and_the_abandon_on_the_wire(
 ) {
@@ -1011,16 +1011,10 @@ async fn a_run_is_answered_permission_denied_the_step_facts_the_observation_and_
         fact: Some(fact),
         tree: OWN.to_string(),
     };
-    let observed = library_tree::RecordTreeObserved {
+    let observed = library_tree::RecordTreeListed {
         name: OWN.to_string(),
-        kind: library_tree::TreeKind::Checkout,
         base_cause: String::new(),
-        head_before: String::new(),
-        head_after: String::new(),
-        tree_after: String::new(),
-        changes: Vec::new(),
-        dirty_after: Vec::new(),
-        baseline: false,
+        files: Vec::new(),
     };
     for refused in [
         fact(any_of(&library_tree::RecordStepDone::default())),

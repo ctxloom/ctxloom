@@ -10,17 +10,11 @@ use session_ports::{Liveness, LockState};
 pub(crate) trait RunRecord: Send + Sync {
     /// Whether the session has a run open; none: the record holds no such session.
     fn run_open(&self, project_id: &str, harp: &str) -> Option<bool>;
-    /// The harps of the project's sessions a move must wait for (`Board::unsettled`).
-    fn unsettled(&self, project_id: &str) -> Vec<String>;
 }
 
 impl RunRecord for daemon_board::Boards {
     fn run_open(&self, project_id: &str, harp: &str) -> Option<bool> {
         self.board().run_open(project_id, harp)
-    }
-
-    fn unsettled(&self, project_id: &str) -> Vec<String> {
-        self.board().unsettled(project_id)
     }
 }
 

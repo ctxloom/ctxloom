@@ -8,29 +8,18 @@ package ctxloom.projects.state.v1;
 
 message ProjectState {
   string project_id = 1;
-  // The project's harp; empty until it is named.
-  string harp = 2;
+  // The project's name for display only: never an address.
+  string name = 2;
   // Its registration (owner, 2026-11-12, project registration), empty until
-  // a daemon client first registers it: the root path the client resolved,
-  // its git common directory (a worktree's is its primary checkout's, so
+  // a daemon client first registers it: the root path the client last saw it
+  // at, its git common directory (a worktree's is its primary checkout's, so
   // a worktree is its primary's project) and the repository's root commit.
   // Outside git the two are empty (an empty VCS identity).
   string root = 3;
   string git_common_dir = 4;
   string root_commit = 5;
-  // The session removals this field held now live on the session's own
-  // stream (`removal.proto`).
-  reserved 6;
-  reserved "removals";
-  // The seal keys the project's launches have been sealed with (owner
-  // 2026-11-27): each key's id to its fingerprint, and the id of the current
-  // one. Never key material: a lost key is told by its id.
-  map<string, string> seal_keys = 7;
-  string current_seal_key = 8;
-  // The project's directories (its entry in ctxloom's home, its session
-  // homes, locks and checkouts, its task log) are keyed by its harp: the
-  // daemon moved them there from its id (owner rulings 2026-12-08 and
-  // 2026-12-09: one id per project). False for a project whose id is its
-  // harp, which needs no move, and for one not moved yet.
-  bool id_moved = 9;
+  // Not held: the removals live on the session's own stream (`removal.proto`), the project's
+  // directories are keyed by its id, and the seal key ids (7, 8) nothing read.
+  reserved 6, 7, 8, 9;
+  reserved "removals", "id_moved", "seal_keys", "current_seal_key";
 }

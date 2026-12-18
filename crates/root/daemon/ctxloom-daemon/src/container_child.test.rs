@@ -366,7 +366,7 @@ fn lay_project(fs: &Arc<dyn file_system::Fs>, project: &Path) {
     }
 }
 
-/// The records the daemon hosts a child from: the project named, its owner
+/// The records the daemon hosts a child from: the project registered, its owner
 /// minted, and the owner's launch of the child on a container
 /// runtime, which carries the child's environment (`PATH`, as a launcher's
 /// does).
@@ -377,13 +377,13 @@ async fn owner_launches_child(edge: &Arc<impl run_ports::Edge>, project: &Path, 
             root: Some(sessions::project_id_root(PROJECT)),
             edition: None,
         },
-        &projects::ProjectCommand::from(projects::NameProject {
+        &projects::ProjectCommand::from(projects::RegisterProject {
             project_id: PROJECT.to_string(),
-            harp: "calm-quiet-heron".to_string(),
+            ..projects::RegisterProject::default()
         }),
     ))
     .await
-    .expect("the project is named");
+    .expect("the project is registered");
     edge.handle(handle_book(
         OWNER,
         sessions::MintSession {

@@ -1,16 +1,15 @@
 //! What the sessions domains run under, and the daemon's retention default.
 
 use angzarr_embedded::Registry;
-use projects::{ProjectAggregate, ProjectNameAggregate};
+use projects::ProjectAggregate;
 use sessions::SessionAggregate;
 
 /// The registry the sessions domains run under: the session aggregate.
 pub fn registry() -> Registry {
     let mut registry = Registry::new();
-    let expected = "the sessions, projects and project-names domains, each once";
+    let expected = "the sessions and projects domains, each once";
     sessions::register_session(&mut registry, SessionAggregate::default).expect(expected);
     projects::register_project(&mut registry, ProjectAggregate::default).expect(expected);
-    projects::register_project_name(&mut registry, ProjectNameAggregate::default).expect(expected);
     registry
 }
 

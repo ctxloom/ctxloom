@@ -232,8 +232,6 @@ async fn a_first_read_records_the_baseline_and_a_read_that_sees_nothing_new_reco
         .cloned()
         .unwrap();
     assert!(held.baselined);
-    // Seen by the scanner (step 10c U13 rework): no commit is recorded.
-    assert_eq!((held.head.as_str(), held.tree.as_str()), ("", ""));
 }
 
 /// A change on disk is recorded by the first read that sees it and not again by the next read of the same state.
@@ -278,7 +276,6 @@ async fn two_reads_that_see_one_change_against_one_state_record_it_once() {
         .unwrap();
     let listing = library_tree::RecordTreeListed {
         name: tree().to_string(),
-        kind: library_tree::TreeKind::Checkout,
         base_cause: held.last_cause.clone(),
         files: vec![library_tree::DirtyPath {
             path: BUNDLE.to_string(),
@@ -663,16 +660,6 @@ fn test_a_scan_is_as_held_only_against_a_listing_of_the_same_files() {
         ..listed.clone()
     };
     assert!(!crate::listed_as_held(&never, &files));
-    let by_git = library_tree::Library {
-        head: "c1".to_string(),
-        ..listed.clone()
-    };
-    assert!(!crate::listed_as_held(&by_git, &files));
-    let by_git_tree = library_tree::Library {
-        tree: "t1".to_string(),
-        ..listed
-    };
-    assert!(!crate::listed_as_held(&by_git_tree, &files));
     let mut taken = library_tree::Library {
         baselined: true,
         dirty: files.clone(),

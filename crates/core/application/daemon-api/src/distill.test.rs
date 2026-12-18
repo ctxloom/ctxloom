@@ -254,7 +254,7 @@ async fn watched_distill(f: &crate::server::tests::Fixture, session: &str) -> Ve
 /// A written distill is recorded as a fact of its run, carrying the notices the write said and no end of its own.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_written_distill_is_recorded_on_its_run_with_the_notices_it_said() {
-    let f = crate::server::tests::fixture(Vec::new());
+    let f = crate::server::tests::fixture();
     answered_run(&f, SESSION_ID).await;
     assert!(recorded(&f, SESSION_ID).await.is_none(), "not yet");
     let said = v1::Notice {
@@ -279,7 +279,7 @@ async fn a_written_distill_is_recorded_on_its_run_with_the_notices_it_said() {
 /// A distill refused because its source moved is recorded on its run, and the run's watch says what the run said and then ends with that refusal.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stale_source_is_recorded_as_the_refusal_that_ends_the_runs_watch() {
-    let f = crate::server::tests::fixture(Vec::new());
+    let f = crate::server::tests::fixture();
     answered_run(&f, SESSION_ID).await;
     let moved = ApiError::Refused(ApiRefusal::of(&v1::LibraryDistillSourceMoved {
         reference: "demo#fragments/x".to_string(),
@@ -311,7 +311,7 @@ async fn a_stale_source_is_recorded_as_the_refusal_that_ends_the_runs_watch() {
 /// The watch of a written distill says the write's notices, then ends as the run itself ended.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_written_distills_watch_says_its_notices_then_ends_as_the_run_did() {
-    let f = crate::server::tests::fixture(Vec::new());
+    let f = crate::server::tests::fixture();
     answered_run(&f, SESSION_ID).await;
     let said = v1::Notice {
         text: "distilled".to_string(),
@@ -338,7 +338,7 @@ async fn a_written_distills_watch_says_its_notices_then_ends_as_the_run_did() {
 /// A distill whose run failed ends its watch at once as a failed distill with the run's exit, without waiting for a write outcome that will never come.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_distill_run_that_failed_ends_as_a_failed_distill_without_waiting() {
-    let f = crate::server::tests::fixture(Vec::new());
+    let f = crate::server::tests::fixture();
     answered_run(&f, SESSION_ID).await;
     let failed = match event_end(32, "run-application-engine-failed").event {
         Some(v1::run_event::Event::End(end)) => end,
@@ -361,7 +361,7 @@ async fn a_distill_run_that_failed_ends_as_a_failed_distill_without_waiting() {
 /// the outcome recorded only once the watch is seen parked on the board.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_distills_watch_parks_on_its_stream_until_the_outcome_is_recorded() {
-    let f = crate::server::tests::fixture(Vec::new());
+    let f = crate::server::tests::fixture();
     answered_run(&f, SESSION_ID).await;
     reported(&f, SESSION_ID, &["before"], None).await;
     let mut watch = crate::RunStream::of(
@@ -418,7 +418,7 @@ async fn distill_handed(f: &crate::server::tests::Fixture, request_id: &str) -> 
 /// own.
 #[tokio::test]
 async fn a_distill_is_handed_once_per_request_id() {
-    let f = crate::server::tests::fixture(Vec::new());
+    let f = crate::server::tests::fixture();
     let first = f.api.hand_distill("r-1").await.unwrap();
     assert!(
         first.is_some(),

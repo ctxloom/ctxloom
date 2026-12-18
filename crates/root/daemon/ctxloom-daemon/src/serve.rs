@@ -1784,7 +1784,17 @@ fn under_runners(
         cert: identity.public().clone(),
     };
     let dir = files.log_path().with_file_name(RUNNERS_DIR);
-    let hosts = runners.hosts(fs, (runner_program(), dir), reach, runner_env(env));
+    let home = files
+        .log_path()
+        .parent()
+        .and_then(Path::parent)
+        .map(Path::to_path_buf);
+    let hosts = runners.hosts(
+        fs,
+        (runner_program(), dir),
+        reach,
+        runner_env(env, home.as_deref()),
+    );
     launcher.hosting_runners(Arc::new(hosts), Arc::new(OsTokenSource))
 }
 
@@ -1802,10 +1812,17 @@ fn runner_program() -> PathBuf {
 }
 
 /// The environment a runner process is started with: its program's search
-/// path, and under test-support the test's lifeline. Everything its engine
+/// path, the daemon's home (by which it finds the next daemon when this one
+/// dies), and under test-support the test's lifeline. Everything its engine
 /// is started with travels in its launch.
-fn runner_env(env: &process_env::EnvSnapshot) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+fn runner_env(
+    env: &process_env::EnvSnapshot,
+    home: Option<&Path>,
+) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
     let mut kept = Vec::new();
+    if let Some(home) = home {
+        kept.extend(ctxloom_compose::daemon::runner_reach_env(env, home));
+    }
     if let Some(path) = env.var("PATH") {
         kept.push(("PATH".into(), path.to_os_string()));
     }

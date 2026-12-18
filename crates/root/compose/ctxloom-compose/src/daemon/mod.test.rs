@@ -11,9 +11,9 @@ use hook_sink_grpc::Health;
 use super::{
     account_home, await_restart, clock_offset, daemon_env, daemon_home, declared_harness,
     give_up_refusal, holder_left, instance_lock, own_executable, replaced_at_its_path, request_id,
-    tail_of, under_home, wait_for_daemon, wait_of, Died, Holder, NotServing, Patience, Phase,
-    Waited, ACCOUNT_HOME_VARIABLE, CLOCK_OFFSET_VARIABLE, DELIVERY_MARGIN, HOOK_BOUND, SPAWN_WAIT,
-    WAIT_VARIABLE,
+    runner_reach_env, tail_of, under_home, wait_for_daemon, wait_of, Died, Holder, NotServing,
+    Patience, Phase, Waited, ACCOUNT_HOME_VARIABLE, CLOCK_OFFSET_VARIABLE, DELIVERY_MARGIN,
+    HOOK_BOUND, SPAWN_WAIT, WAIT_VARIABLE,
 };
 
 fn vars(pairs: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
@@ -1647,4 +1647,23 @@ fn test_a_call_never_carries_the_terminals_server_password() {
         .vars
         .iter()
         .all(|v| !v.value.contains("the-servers-secret")));
+}
+
+/// A runner whose daemon died finds the next by the daemon's home: its environment names it
+/// (`CTXLOOM_DATA_DIR`), and carries none of what its spawner holds.
+#[test]
+fn a_runner_is_given_the_home_it_finds_the_next_daemon_in_and_nothing_else() {
+    let env = process_env::EnvSnapshot::of([("HOME", "/spawner"), ("ANTHROPIC_API_KEY", "a key")]); // gitleaks:allow
+    let given = runner_reach_env(&env, Path::new("/the/daemons/home"));
+    assert!(
+        given.contains(&(
+            OsString::from(run_ports::DATA_DIR_VARIABLE),
+            OsString::from("/the/daemons/home")
+        )),
+        "{given:?}"
+    );
+    assert!(
+        !names(&given).contains(&"ANTHROPIC_API_KEY".to_string()),
+        "{given:?}"
+    );
 }

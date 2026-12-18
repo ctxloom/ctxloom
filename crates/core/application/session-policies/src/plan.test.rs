@@ -558,15 +558,12 @@ fn ended_child(cause: &str) -> World {
 }
 
 /// A child whose last incarnation was lost (orphaned) is re-hosted as its next incarnation, keyed
-/// by it, with its owner named for a refusal's notice.
+/// by it.
 #[test]
 fn a_child_whose_host_was_lost_is_rehosted_as_its_next_incarnation() {
     let steps = ended_child("orphaned").plan();
     assert_eq!(keys(&steps), [format!("rehost:{CHILD}:2")]);
-    let Step::Rehost {
-        at, harp, owner, ..
-    } = &steps[0]
-    else {
+    let Step::Rehost { at, harp, .. } = &steps[0] else {
         panic!("{steps:?}");
     };
     assert_eq!(
@@ -577,7 +574,6 @@ fn a_child_whose_host_was_lost_is_rehosted_as_its_next_incarnation() {
         }
     );
     assert_eq!(harp, "kid");
-    assert_eq!(owner, &at_owner());
 }
 
 /// A child a draining daemon handed over is re-hosted for the cause drain, which the re-host budget
@@ -652,6 +648,30 @@ fn a_child_whose_run_was_asked_to_stop_is_not_rehosted_when_its_host_is_lost() {
     );
     assert!(
         !keys(&steps).iter().any(|k| k.starts_with("start:")),
+        "{steps:?}"
+    );
+}
+
+/// A child the session gave up re-hosting (its budget spent, `RehostGivenUp`) is left ended: the
+/// loss that was given up owes no re-host again, however many rounds the plan is made.
+#[test]
+fn a_child_the_session_gave_up_re_hosting_is_not_rehosted_again() {
+    let mut given_up = ended_child("orphaned");
+    given_up
+        .child
+        .push(SessionEvent::RehostGivenUp(sessions::RehostGivenUp {
+            harp: "kid".to_string(),
+            limit: sessions::REHOST_BUDGET,
+            recent: sessions::REHOST_BUDGET,
+            incarnation: 1,
+            owner: Some(sessions::SessionRef {
+                project_id: "calm-otter".to_string(),
+                session: OWNER.to_string(),
+            }),
+        }));
+    let steps = given_up.plan();
+    assert!(
+        !keys(&steps).iter().any(|k| k.starts_with("rehost:")),
         "{steps:?}"
     );
 }

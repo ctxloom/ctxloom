@@ -39,6 +39,9 @@ mod default_mint_on_admission_policy {
 mod default_owner_notice_policy {
     pub(crate) use crate::owner_notice::OwnerNotice as DefaultOwnerNoticePolicy;
 }
+mod default_rehost_given_up_notice_policy {
+    pub(crate) use crate::owner_notice::RehostGivenUpNotice as DefaultRehostGivenUpNoticePolicy;
+}
 mod default_owner_turn_notice_policy {
     pub(crate) use crate::owner_notice::OwnerTurnNotice as DefaultOwnerTurnNoticePolicy;
 }
@@ -148,6 +151,7 @@ pub fn register(registry: &mut Registry) {
         register_close_cascade_policy::<crate::default_close_cascade_policy::DefaultCloseCascadePolicy> => "close-cascade policy",
         register_mint_on_admission_policy::<crate::default_mint_on_admission_policy::DefaultMintOnAdmissionPolicy> => "mint-on-admission policy",
         register_owner_notice_policy::<crate::default_owner_notice_policy::DefaultOwnerNoticePolicy> => "owner-notice policy",
+        register_rehost_given_up_notice_policy::<crate::default_rehost_given_up_notice_policy::DefaultRehostGivenUpNoticePolicy> => "rehost-given-up notice policy",
         register_owner_turn_notice_policy::<crate::default_owner_turn_notice_policy::DefaultOwnerTurnNoticePolicy> => "owner turn-notice policy",
         register_merged_interrupt_notice_policy::<crate::default_merged_interrupt_notice_policy::DefaultMergedInterruptNoticePolicy> => "merged-interrupt notice policy",
         register_undeliverable_notice_policy::<crate::default_undeliverable_notice_policy::DefaultUndeliverableNoticePolicy> => "undeliverable notice policy",

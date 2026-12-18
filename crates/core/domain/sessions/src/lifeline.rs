@@ -14,9 +14,9 @@ use crate::{Bug, RecordIncarnationEndedEmits};
 use angzarr_embedded::Timestamp;
 
 use crate::{
-    live, IncarnationEnded, IncarnationOwed, LapseOwedLease, RecordIncarnationEnded, RehostSession,
-    RequestRestart, RestartOwed, ResumeSession, SessionEvent, SessionRejection, SessionReopened,
-    SessionState,
+    live, IncarnationEnded, IncarnationOwed, LapseOwedLease, RecordIncarnationEnded, RehostGivenUp,
+    RehostSession, RequestRestart, RestartOwed, ResumeSession, SessionEvent, SessionRejection,
+    SessionReopened, SessionState,
 };
 
 /// The incarnation a mint owes: the first (owner ruling 2026-11-04, S5
@@ -116,15 +116,26 @@ pub(crate) fn recent_rehosts(held: &SessionState) -> u32 {
     u32::try_from(counted).unwrap_or(u32::MAX)
 }
 
+/// What a re-host records.
+pub(crate) enum Rehosted {
+    /// The child's next incarnation, owed.
+    Owed(IncarnationOwed),
+    /// The child given up: its budget is spent.
+    GivenUp(RehostGivenUp),
+    /// The loss was given up already: a second re-host of it records nothing.
+    AlreadyGivenUp,
+}
+
 /// What a re-host records (T19, s4-Q9): the child's next incarnation owed,
-/// for the cause it gives (`rehost`, the default, or `drain`). Refused for a
-/// stream holding no session, a closed one, one whose incarnation is open,
-/// one whose engine bound no native session, and, for a `rehost`, one with
-/// [`REHOST_BUDGET`] or more re-hosts in its recent hour.
+/// for the cause it gives (`rehost`, the default, or `drain`), or, for a
+/// `rehost` with [`REHOST_BUDGET`] or more re-hosts in its recent hour, the
+/// child given up, once for the loss. Refused for a stream holding no
+/// session, a closed one, one whose incarnation is open, and one whose
+/// engine bound no native session.
 pub(crate) fn rehosted(
     held: &SessionState,
     rehost: &RehostSession,
-) -> Result<IncarnationOwed, SessionRejection> {
+) -> Result<Rehosted, SessionRejection> {
     let held = live(held)?;
     let harp = || held.harp.clone();
     // Being destroyed, it holds no session to host again.
@@ -146,17 +157,22 @@ pub(crate) fn rehosted(
     };
     let recent = recent_rehosts(held);
     if ![DRAINED, RESTARTED].contains(&cause) && recent >= REHOST_BUDGET {
-        return Err(SessionRejection::RehostBudgetSpent {
+        if held.rehost_given_up == held.incarnation {
+            return Ok(Rehosted::AlreadyGivenUp);
+        }
+        return Ok(Rehosted::GivenUp(RehostGivenUp {
             harp: harp(),
             limit: REHOST_BUDGET,
             recent,
-        });
+            incarnation: held.incarnation,
+            owner: held.owner.clone(),
+        }));
     }
-    Ok(IncarnationOwed {
+    Ok(Rehosted::Owed(IncarnationOwed {
         incarnation: held.incarnation + 1,
         reason: cause.to_string(),
         runtime: held.runtime.clone(),
-    })
+    }))
 }
 
 /// What a restart request records (step 10e Stage 2a): the restart owed for
@@ -357,6 +373,7 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at:
             }
         }
         SessionEvent::RestartOwed(owed) => state.restart_owed = Some(owed.clone()),
+        SessionEvent::RehostGivenUp(given_up) => state.rehost_given_up = given_up.incarnation,
         SessionEvent::IncarnationEnded(ended) => {
             // What the run never answered is pending again; it stays among the
             // messages the session has taken.

@@ -1,5 +1,6 @@
-//! The owner-notice policies: a child's run ended, or a turn it was given
-//! messages for ended, so its owner is sent a wake saying so.
+//! The owner-notice policies: a child's run ended, a turn it was given
+//! messages for ended, or the session gave up re-hosting it, so its owner is
+//! sent a wake saying so.
 //!
 //! The message id is the key, and it is derived from the event alone:
 //! `notice:<child>:<incarnation>` for a run's end and
@@ -15,7 +16,8 @@ use runs::{
     TurnConcludedInterrupted as Interrupted, TurnConcludedOutcome as Outcome,
 };
 use sessions::{
-    parse_id, ChildTurn, Delivery, IncarnationEnded, SendMessage, SessionRef, SessionRoot,
+    parse_id, ChildTurn, Delivery, IncarnationEnded, RehostGivenUp, SendMessage, SessionRef,
+    SessionRoot,
 };
 
 use crate::bugs::REFUSAL_UNANSWERED;
@@ -26,6 +28,8 @@ use crate::domain::{
     OwnerNoticePolicyRefusal, OwnerNoticePolicyRefusalSends, OwnerNoticePolicySends,
     OwnerTurnNoticePolicy, OwnerTurnNoticePolicyCommand, OwnerTurnNoticePolicyRefusal,
     OwnerTurnNoticePolicyRefusalSends, OwnerTurnNoticePolicySends, PolicyContext,
+    RehostGivenUpNoticePolicy, RehostGivenUpNoticePolicyCommand, RehostGivenUpNoticePolicyRefusal,
+    RehostGivenUpNoticePolicyRefusalSends, RehostGivenUpNoticePolicySends,
     UndeliverableNoticePolicy, UndeliverableNoticePolicyCommand, UndeliverableNoticePolicyRefusal,
     UndeliverableNoticePolicyRefusalSends, UndeliverableNoticePolicySends,
 };
@@ -133,6 +137,64 @@ fn addressed(
             notice_of,
         },
     ))
+}
+
+/// `RehostGivenUp` on a child → `SendMessage` to its owner.
+#[derive(Clone, Debug, Default)]
+pub struct RehostGivenUpNotice;
+
+impl RehostGivenUpNoticePolicy for RehostGivenUpNotice {
+    fn rehost_given_up(
+        &self,
+        given_up: &RehostGivenUp,
+        ctx: &PolicyContext,
+    ) -> Result<Outputs<RehostGivenUpNoticePolicySends>, Bug> {
+        let child = ctx.source_root().to_string();
+        Ok(match rehost_notice(&child, given_up) {
+            Some((owner, message)) => Outputs::new().send_to(SessionRoot::of(owner), message),
+            None => Outputs::new(),
+        })
+    }
+
+    fn refused(
+        &self,
+        _command: RehostGivenUpNoticePolicyCommand,
+        refusal: RehostGivenUpNoticePolicyRefusal,
+        _ctx: &Refused,
+    ) -> Result<Outputs<RehostGivenUpNoticePolicyRefusalSends>, Bug> {
+        // An owner closed before its child was given up is told nothing, as a
+        // child's end is not.
+        if let RehostGivenUpNoticePolicyRefusal::SessionIsClosed(_) = refusal {
+            return Ok(Outputs::new());
+        }
+        let refusal = match refusal {
+            RehostGivenUpNoticePolicyRefusal::NoSession(_) => "NoSession",
+            RehostGivenUpNoticePolicyRefusal::SessionIsClosed(_) => "SessionIsClosed",
+            RehostGivenUpNoticePolicyRefusal::NotOwner(_) => "NotOwner",
+            RehostGivenUpNoticePolicyRefusal::DeliveryUnsupported(_) => "DeliveryUnsupported",
+            RehostGivenUpNoticePolicyRefusal::SessionNotWakeable(_) => "SessionNotWakeable",
+        };
+        Err(Bug::new(REFUSAL_UNANSWERED)
+            .arg("command", "SendMessage")
+            .arg("refusal", refusal))
+    }
+}
+
+/// The owner's stream and the notice it is owed for `child`, left ended at
+/// the incarnation `given_up` names; none for a child with no owner. Keyed by
+/// the child and that incarnation, so a replay is the session's duplicate.
+fn rehost_notice(child: &str, given_up: &RehostGivenUp) -> Option<(Uuid, SendMessage)> {
+    let owner: &SessionRef = given_up.owner.as_ref()?;
+    let key = format!(
+        "{NOTICE_PREFIX}{child}:{}:rehost-budget",
+        given_up.incarnation
+    );
+    let text = format!(
+        "child {} ended: its host was lost, and it was not re-hosted again \
+         (re-hosted {} times in the last hour, its limit {})",
+        given_up.harp, given_up.recent, given_up.limit
+    );
+    addressed(&owner.session, key, text, None)
 }
 
 /// A turn-end event on a child's run → `SendMessage` to its owner.

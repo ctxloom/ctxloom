@@ -1,46 +1,35 @@
 //! The re-host (T19, S18, S47; owner s4-Q9): a child whose host was lost (a
 //! killed daemon's, ended `orphaned` once its lease lapses) is owed its
 //! next incarnation, cause `rehost` (or, handed over by a draining daemon,
-//! cause `drain`, s4-Q5: never counted, never refused for the budget), and
+//! cause `drain`, s4-Q5: never counted, never given up for the budget), and
 //! started again by the plan's start step, resuming its own conversation in its own session home, its
 //! settings written again from the user's config (T21).
 //!
 //! The budget is the session's to decide (S47: decide reads no clock): it
 //! folds its own `IncarnationOwed{reason: rehost}` by their recorded
 //! instants and counts the hour before the loss the re-host answers. Past
-//! [`sessions::REHOST_BUDGET`] the session refuses it
-//! (`sessions-rehost-budget-spent`): the child stays ended, runner-lost, and
-//! its owner is told, `notice:<child>:<n>:rehost-budget`.
+//! [`sessions::REHOST_BUDGET`] the session gives the child up
+//! (`RehostGivenUp`): it stays ended, runner-lost, the plan makes it no
+//! re-host again, and a policy tells its owner,
+//! `notice:<child>:<n>:rehost-budget`.
 
-use angzarr_embedded::markup::TypedRefusal;
 use angzarr_embedded::Failure;
 use run_ports::Edge;
-use session_policies::{session_cover, Keyed, RunAt, Sent};
-use sessions::{Delivery, RehostSession, SendMessage, SessionRef, SessionRejection};
+use session_policies::{session_cover, Keyed, RunAt};
+use sessions::RehostSession;
 
 use crate::daemon::{Daemon, Taken};
 
-/// What the owner of a child its budget left ended is told.
-pub(crate) fn budget_notice(harp: &str, recent: u32) -> String {
-    format!(
-        "child {harp} ended: its host was lost, and it was not re-hosted again \
-         (re-hosted {recent} times in the last hour, its limit {})",
-        sessions::REHOST_BUDGET
-    )
-}
-
 impl<E: Edge + 'static> Daemon<E> {
     /// The re-host of the lost child `at` names (its next incarnation):
-    /// `RehostSession`, keyed by the incarnation it owes. Refused for the
-    /// budget, its owner is told and the step is done (the child stays ended);
-    /// refused otherwise (someone else resumed it, it closed), the step is
-    /// refused.
+    /// `RehostSession`, keyed by the incarnation it owes. Decided by the
+    /// session (owed, or given up for the budget), the step is done; refused
+    /// (someone else resumed it, it closed), the step is refused.
     pub(crate) async fn rehost(
         &mut self,
         project_id: &str,
         at: &RunAt,
         harp: &str,
-        owner: &SessionRef,
         cause: &str,
     ) -> Taken {
         let Some(cover) = session_cover(&at.session) else {
@@ -59,23 +48,14 @@ impl<E: Edge + 'static> Daemon<E> {
         match self.edge.handle(rehost.book()).await {
             Ok(_) => {
                 (self.say)(&format!(
-                    "{harp}: re-hosted as its incarnation {}",
+                    "{harp}: re-host decided for incarnation {}",
                     at.incarnation
                 ));
                 Taken::Done
             }
             Err(Failure::Rejected(rejected)) => {
-                let rejection = rejected
-                    .rejection::<TypedRefusal>()
-                    .and_then(|typed| SessionRejection::try_from(typed).ok());
-                let Some(SessionRejection::RehostBudgetSpent { recent, .. }) = rejection else {
-                    (self.say)(&format!("{key} refused: {}", rejected.report()));
-                    return Taken::Refused;
-                };
-                (self.say)(&format!(
-                    "{harp}: not re-hosted again: re-hosted {recent} times in the last hour"
-                ));
-                self.tell_budget_spent(at, harp, owner, recent).await
+                (self.say)(&format!("{key} refused: {}", rejected.report()));
+                Taken::Refused
             }
             Err(other) => {
                 if self.complained.insert(key.clone()) {
@@ -85,53 +65,4 @@ impl<E: Edge + 'static> Daemon<E> {
             }
         }
     }
-
-    /// Tell `owner` its child `harp` was left ended for its budget.
-    async fn tell_budget_spent(
-        &mut self,
-        at: &RunAt,
-        harp: &str,
-        owner: &SessionRef,
-        recent: u32,
-    ) -> Taken {
-        let board = self.board.projector().board();
-        let Some(owner_state) = board.session(&owner.session).filter(|o| !o.closed) else {
-            return Taken::Done;
-        };
-        if !sessions::told_by_the_daemon(owner_state).contains(&Delivery::Wake) {
-            return Taken::Done;
-        }
-        drop(board);
-        let Some(cover) = session_cover(&owner.session) else {
-            return Taken::Done;
-        };
-        let key = format!(
-            "notice:{}:{}:rehost-budget",
-            at.session,
-            at.incarnation.saturating_sub(1)
-        );
-        let told = Sent::from(Keyed {
-            project_id: owner.project_id.clone(),
-            cover,
-            key: key.clone(),
-            command: SendMessage {
-                message_id: key,
-                delivery: Delivery::Wake,
-                text: budget_notice(harp, recent),
-                requester: None,
-                in_reply_to: None,
-                record_unwakeable: true,
-                sender_turn: None,
-                notice_of: None,
-            },
-        });
-        match self.send(&told).await {
-            Taken::Again => Taken::Again,
-            _ => Taken::Done,
-        }
-    }
 }
-
-#[cfg(test)]
-#[path = "rehost.test.rs"]
-mod tests;

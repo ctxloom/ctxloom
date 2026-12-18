@@ -100,6 +100,17 @@ message OwnerNoticePolicy {
   };
 }
 
+// A child the session gave up re-hosting (its budget spent) wakes its owner.
+message RehostGivenUpNoticePolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-rehost-given-up-notice"
+    policy: {
+      output_aggregate: "sessions"
+      sends: ["ctxloom.sessions.v1.SendMessage"]
+    }
+  };
+}
+
 // A turn's end on a child's run wakes its owner.
 message OwnerTurnNoticePolicy {
   option (io.angzarr.v1.component) = {

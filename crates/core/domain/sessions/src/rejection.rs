@@ -70,13 +70,6 @@ pub enum SessionRejection {
         workspace: String,
         asked: String,
     },
-    /// A re-host of a child re-hosted `limit` times or more in the last
-    /// hour (S47): `recent` is how many.
-    RehostBudgetSpent {
-        harp: String,
-        limit: u32,
-        recent: u32,
-    },
     /// A lapse of an owed lease for an incarnation whose run the session has
     /// seen enqueued: the run ends it, never the lease's alarm.
     OwedLeaseRunEnqueued { harp: String, incarnation: u32 },
@@ -164,7 +157,6 @@ impl Diagnostic for SessionRejection {
             SessionRejection::NoRunToRestart { .. } => code!("no-run-to-restart"),
             SessionRejection::EngineMismatch { .. } => code!("engine-mismatch"),
             SessionRejection::WorkspaceMismatch { .. } => code!("workspace-mismatch"),
-            SessionRejection::RehostBudgetSpent { .. } => code!("rehost-budget-spent"),
             SessionRejection::OwedLeaseRunEnqueued { .. } => code!("owed-lease-run-enqueued"),
             SessionRejection::SessionLive { .. } => code!("session-live"),
             SessionRejection::SessionKept { .. } => code!("session-kept"),
@@ -246,15 +238,6 @@ impl Diagnostic for SessionRejection {
                 text("harp", harp),
                 text("workspace", workspace),
                 text("asked", asked),
-            ],
-            SessionRejection::RehostBudgetSpent {
-                harp,
-                limit,
-                recent,
-            } => vec![
-                ("harp", harp.as_str().into()),
-                ("limit", u64::from(*limit).into()),
-                ("recent", u64::from(*recent).into()),
             ],
             SessionRejection::NoSession => Vec::new(),
             SessionRejection::NameMalformed { name, reason } => vec![
@@ -346,11 +329,6 @@ fn rejection_samples() -> Vec<Box<dyn Diagnostic>> {
             harp: harp(),
             workspace: "worktree".to_string(),
             asked: "none".to_string(),
-        }),
-        Box::new(SessionRejection::RehostBudgetSpent {
-            harp: harp(),
-            limit: 60,
-            recent: 60,
         }),
         Box::new(SessionRejection::OwedLeaseRunEnqueued {
             harp: harp(),

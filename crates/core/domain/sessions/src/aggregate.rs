@@ -379,14 +379,18 @@ impl SessionAggregate {
         ctx: &Context,
     ) -> Result<RehostSessionEmits<Self>, Failed<RehostSessionRefuses>> {
         let _ = ctx;
-        let owed = lifeline::rehosted(&self.session, &cmd).map_err(|rejection| {
+        let rehosted = lifeline::rehosted(&self.session, &cmd).map_err(|rejection| {
             refuse!(
                 SessionRejection,
                 rejection,
-                [NoSession => NoSession, SessionClosed{harp} => SessionIsClosed, SessionRunning{harp} => SessionRunning, NoNativeSession{harp} => NoNativeSession, RehostBudgetSpent{harp, limit, recent} => RehostBudgetSpent]
+                [NoSession => NoSession, SessionClosed{harp} => SessionIsClosed, SessionRunning{harp} => SessionRunning, NoNativeSession{harp} => NoNativeSession]
             )
         })?;
-        Ok(RehostSessionEmits::from(owed))
+        Ok(match rehosted {
+            lifeline::Rehosted::Owed(owed) => RehostSessionEmits::from(owed),
+            lifeline::Rehosted::GivenUp(given_up) => RehostSessionEmits::from(given_up),
+            lifeline::Rehosted::AlreadyGivenUp => RehostSessionEmits::none(),
+        })
     }
     /// Restart the session's engine with resume (step 10e Stage 2a): owe a
     /// restart of its open incarnation, once.
@@ -980,6 +984,10 @@ impl crate::domain::Session for SessionAggregate {
     }
 
     fn apply_incarnation_owed(state: &mut Self, event: &IncarnationOwed, page: &PageContext<'_>) {
+        fold(&mut state.session, event.clone().into(), page);
+    }
+
+    fn apply_rehost_given_up(state: &mut Self, event: &RehostGivenUp, page: &PageContext<'_>) {
         fold(&mut state.session, event.clone().into(), page);
     }
 

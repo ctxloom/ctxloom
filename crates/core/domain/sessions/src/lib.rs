@@ -154,7 +154,9 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
             state.ended_at = Some(recorded_at);
             lifeline::apply(state, event, recorded_at);
         }
-        SessionEvent::IncarnationOwed(_) | SessionEvent::RestartOwed(_) => {
+        SessionEvent::IncarnationOwed(_)
+        | SessionEvent::RestartOwed(_)
+        | SessionEvent::RehostGivenUp(_) => {
             lifeline::apply(state, event, recorded_at);
         }
         // A clear owed holds the messages sent behind it, until it is handed; the

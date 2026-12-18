@@ -1546,12 +1546,8 @@ impl<E: Edge + 'static> Daemon<E> {
                 self.start(project_id, at, &child).await
             }
             Step::Rehost {
-                at,
-                harp,
-                owner,
-                cause,
-                ..
-            } => self.rehost(project_id, &at, &harp, &owner, &cause).await,
+                at, harp, cause, ..
+            } => self.rehost(project_id, &at, &harp, &cause).await,
             // Its run asked to stop (S19): its engine ended, the child left
             // open, its hand-off kept for its next run.
             Step::Title { owed, .. } => self.host_title(&owed).await,

@@ -141,6 +141,9 @@ pub struct LogIndex {
     asks: BTreeMap<(Vec<u8>, String), (String, String)>,
     /// What changed since the last commit to the projection.
     dirty: Dirty,
+    /// Moved each time a session's title (its first prompt) changes: what a listing of the
+    /// sessions shows of the log ([`Model::revision`]).
+    revision: u64,
 }
 
 /// What the projection has not yet been told.
@@ -291,7 +294,15 @@ impl LogIndex {
             }
             _ => {}
         }
+        // Only a prompt can change a session's title (its first prompt that says anything).
+        let titled =
+            matches!(entry.entry, Some(Arm::Prompt(_))).then(|| self.first_prompt(session));
         self.push(session, recorded, entry);
+        if let Some(before) = titled {
+            if self.first_prompt(session) != before {
+                self.revision += 1;
+            }
+        }
     }
 
     fn project_session(&mut self, book: &EventBook) -> Result<(), PayloadError> {
@@ -599,6 +610,10 @@ impl Model for LogIndex {
     const NAME: &'static str = SESSION_LOG;
     const SHAPE: Option<Shape> = Some(stored::SHAPE);
 
+    fn revision(&self) -> u64 {
+        self.revision
+    }
+
     fn row_changes(&self) -> Vec<Op> {
         stored::changes(self)
     }
@@ -665,6 +680,17 @@ impl SessionLogs {
     /// `since`: a future, so a watch is a task and parks no thread.
     pub fn changed(&self, since: u64) -> held_projection::Changed<'_, LogIndex> {
         self.0.changed(since)
+    }
+
+    /// The titles' position: it moves only when a session's title (its first prompt) changed,
+    /// never back. What a listing of the sessions awaits of the log.
+    pub fn titles_position(&self) -> u64 {
+        self.0.revision_position()
+    }
+
+    /// Resolves, with the new titles' position, once it is past `since`.
+    pub fn titles_changed(&self, since: u64) -> held_projection::Changed<'_, LogIndex> {
+        self.0.revised(since)
     }
 }
 

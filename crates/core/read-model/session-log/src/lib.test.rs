@@ -1102,3 +1102,77 @@ fn the_context_epoch_and_the_sums_survive_a_restart() {
     assert_eq!(index.captured(&session_id(1)).map(|c| c.bytes), printed);
     assert_eq!(index.last_captured(&session_id(1)), last);
 }
+
+/// The log holds the transcript exactly once in its rows: a prompt's text is in one `entries` row
+/// (the index holds none).
+#[test]
+fn the_transcript_is_stored_once() {
+    use projection_ports::{Projection as _, Query};
+    let store = kept::projection();
+    let live = kept::opened(&store);
+    kept::hand(&live, &[book(SESSION_DOMAIN, 1, 0, vec![(1, minted())])]);
+    kept::hand(
+        &live,
+        &[
+            book(RUN_DOMAIN, 7, 0, vec![(99, enqueued())]),
+            book(
+                RUN_DOMAIN,
+                7,
+                1,
+                vec![(5, prompt("a prompt only the transcript holds"))],
+            ),
+        ],
+    );
+    let holding = store
+        .query(&Query::all("entries"))
+        .unwrap()
+        .into_iter()
+        .filter(|doc| {
+            String::from_utf8_lossy(&doc.body).contains("a prompt only the transcript holds")
+        })
+        .count();
+    assert_eq!(holding, 1, "one row holds the prompt");
+    let others: usize = ["sessions", "runs"]
+        .iter()
+        .map(|collection| {
+            store
+                .query(&Query::all(collection))
+                .unwrap()
+                .into_iter()
+                .filter(|doc| {
+                    String::from_utf8_lossy(&doc.body)
+                        .contains("a prompt only the transcript holds")
+                })
+                .count()
+        })
+        .sum();
+    assert_eq!(others, 0, "no other row of the log holds it");
+}
+
+/// A late line placed before others moves their `seq` in the transcript the log answers, and the
+/// log's receipt numbers do not move.
+#[test]
+fn a_late_line_renumbers_the_transcript_and_not_the_receipts() {
+    let mut log = LogIndex::default();
+    feed(&mut log, 0, vec![(1, minted())]);
+    feed(
+        &mut log,
+        1,
+        vec![(10, prompt("second")), (3, prompt("first"))],
+    );
+    let lines = log.transcript(&session_id(1)).unwrap();
+    let texts: Vec<String> = lines
+        .iter()
+        .map(|l| match &l.entry {
+            Some(daemon_proto::v1::log_entry::Entry::Prompt(p)) => p.text.clone(),
+            other => format!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(texts, ["first", "second"]);
+    assert_eq!(lines.iter().map(|l| l.seq).collect::<Vec<_>>(), [0, 1]);
+    let receipts: Vec<u64> = log.entries(&session_id(1)).iter().map(|e| e.n).collect();
+    assert!(
+        receipts.contains(&2) && receipts.contains(&3),
+        "{receipts:?}"
+    );
+}

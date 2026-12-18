@@ -480,7 +480,7 @@ impl<E: Edge + 'static> Api<E> {
         let book = runs::loadout_book(
             &record.id,
             record.incarnation,
-            record.context_epoch,
+            self.context_epoch(&record.id),
             loadout,
         );
         let _ = self.parts.edge.record(book).await;

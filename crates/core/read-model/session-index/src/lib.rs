@@ -12,16 +12,16 @@
 //!   streams: nothing numbers across streams.
 //! - [`SessionRecord`] is what the store records of a session; [`View`]
 //!   joins it with what only the outside knows (its state from its lock) and
-//!   its title from its transcript, and is what `session list`, `search` and
+//!   its title and size from the session log, and is what `session list`, `search` and
 //!   `show` render from.
 //! - On the projector port it is a [`Held`] (S32): the same instance may be
 //!   registered in the kernel, where a `HandleSync` naming `session-index` is
 //!   answered the command's session as its resource message,
 //!   `ctxloom.v1.Session`, named by its project's harp and its own
 //!   (S42, S54: the index folds the projects' streams for their harps).
-//! - A session's transcript (typed `LogEntry`s) is folded from its capture events
-//!   too ([`SessionIndex::transcript`], [`Projection`]): no file holds it
-//!   (owner ruling 87a), so a read, live or not, sees what was delivered.
+//! - It holds NO transcript (U4b): the session log (`session-log`) holds the one copy of it, and
+//!   what a listing shows of it (its title, whether it holds one and its size, its newest
+//!   line, its context epoch) is read from the log by the code that composes the two.
 //! - Started over a projection of its own ([`SessionIndexes::stored`]) it keeps what it folded as
 //!   rows written with the fold that made them, restores them at a start and resumes its catch-up
 //!   from the stored marks, so nothing refolds from sequence 0. The rows ([`SessionRow`]s) are
@@ -86,9 +86,6 @@ pub struct SessionRecord {
     /// The highest incarnation the session owed: its runs are
     /// UUIDv5(session, 1..=incarnation) (a destroy purges each, ruling 94b).
     pub incarnation: u32,
-    /// When its hooks last delivered something to its transcript: the newest
-    /// capture event's instant (owner ruling 87a: its last activity).
-    pub last_captured: Option<Timestamp>,
     /// The owner a child was minted for (D26); `None` for a top-level
     /// session.
     pub owner: Option<SessionRef>,
@@ -113,9 +110,6 @@ pub struct SessionRecord {
     /// Where its outbox stands, as its last outbox fact said (queued,
     /// draining or clear): none until one is recorded.
     pub outbox: Option<sessions::OutboxState>,
-    /// How many times its engine's conversation was reset: the context
-    /// epoch a hook's delivery of messages is keyed by.
-    pub context_epoch: u32,
     /// Where it last was (ruling D-locations-session): the location its latest
     /// run's enqueue recorded, else what its mint says while a session holds
     /// it; none for a session of neither.
@@ -358,9 +352,7 @@ pub struct ProjectRow {
 
 /// One session as a view of every session shows it, kept up to date as the
 /// index folds: its record, its resource message and its project's harp. A
-/// row carries no last capture ([`SessionRecord::last_captured`]): that moves
-/// with every transcript line, and a row changes only when what a view shows
-/// of the session does.
+/// row changes only when what a view shows of the session does.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SessionRow {
     pub record: SessionRecord,
@@ -382,9 +374,6 @@ pub struct SessionIndex {
     /// rendered as: what finds a session by its id without rendering every
     /// root.
     roots: BTreeMap<String, Vec<u8>>,
-    /// Each session's transcript (owner ruling 87a), by root: its folding
-    /// and the text so far.
-    transcripts: BTreeMap<Vec<u8>, Folded>,
     /// The session each run stream belongs to (the session its `RunEnqueued`
     /// names), by the run's root: what finds a run's transcript lines' session.
     run_sessions: BTreeMap<Vec<u8>, Vec<u8>>,
@@ -425,59 +414,12 @@ struct Dirty {
     streams: BTreeSet<Vec<u8>>,
     /// Sessions whose loadout, its epoch or what they are owed changed.
     context: BTreeSet<Vec<u8>>,
-    /// Sessions whose transcript's fold changed.
-    transcripts: BTreeSet<Vec<u8>>,
-    /// Transcript lines made, by session and arrival number.
-    entries: BTreeSet<(Vec<u8>, u64)>,
-    /// Sessions whose transcript was forgotten: every line of it goes.
-    dropped: BTreeSet<Vec<u8>>,
     /// Sessions whose places changed.
     places: BTreeSet<Vec<u8>>,
     /// Run streams whose session or incarnation changed.
     runs: BTreeSet<Vec<u8>>,
     /// Project streams folded (or forgotten).
     projects: BTreeSet<Vec<u8>>,
-}
-
-/// A session's transcript as folded so far.
-struct Folded {
-    projection: Projection,
-    entries: Vec<daemon_proto::v1::LogEntry>,
-    /// The arrival number of each of `entries`, in step with it: how many lines the transcript
-    /// had made before it. What a line's row is keyed by, since its `seq` moves.
-    arrivals: Vec<u64>,
-    /// How many lines the transcript has made.
-    arrived: u64,
-    /// What `entries` print as ([`printed_bytes`]), kept as each arrives so a
-    /// listing reads one number and no entry.
-    printed: u64,
-    /// The instant of the newest line.
-    last: Option<Timestamp>,
-    /// How many times the engine's conversation was reset (a clear, a
-    /// compaction once finished): the context epoch a hook's delivery of
-    /// messages is keyed by.
-    epoch: u32,
-}
-
-impl Folded {
-    /// `entry` among the entries, after every one no later than it: runs'
-    /// streams are folded one after another, so a catch-up meets a later
-    /// run's lines before an earlier run's late ones, and the transcript is in
-    /// the order its lines happened whichever it met first. An entry placed
-    /// before the end moves the `seq` of those after it.
-    fn insert_by_time(&mut self, mut entry: daemon_proto::v1::LogEntry) {
-        let at = |entry: &daemon_proto::v1::LogEntry| {
-            entry.time.as_ref().map(|time| (time.seconds, time.nanos))
-        };
-        let place = self.entries.partition_point(|held| at(held) <= at(&entry));
-        entry.seq = place as u64;
-        self.entries.insert(place, entry);
-        self.arrivals.insert(place, self.arrived);
-        self.arrived += 1;
-        for (seq, later) in self.entries.iter_mut().enumerate().skip(place + 1) {
-            later.seq = seq as u64;
-        }
-    }
 }
 
 impl SessionIndex {
@@ -597,7 +539,6 @@ impl SessionIndex {
         let mut closed = false;
         for page in &book.pages {
             if tombstone::is(page) {
-                self.forget_transcript(&root);
                 let runs = &mut self.dirty.runs;
                 self.run_sessions.retain(|run, session| {
                     let keep = *session != root;
@@ -685,62 +626,6 @@ impl SessionIndex {
                     .deliver(&redelivered.files);
             }
             _ => {}
-        }
-    }
-
-    /// The transcript of the session `root` forgotten, every line of it with it.
-    fn forget_transcript(&mut self, root: &[u8]) {
-        self.transcripts.remove(root);
-        self.dirty.transcripts.remove(root);
-        self.dirty.entries.retain(|(of, _)| of != root);
-        self.dirty.dropped.insert(root.to_vec());
-    }
-
-    /// Fold `event`, page `sequence` of the stream rooted at `root` recorded
-    /// at `recorded`, into the session's transcript.
-    fn transcribe(
-        &mut self,
-        (session, run): (&[u8], &[u8]),
-        sequence: u64,
-        recorded: Timestamp,
-        event: &RunEvent,
-    ) {
-        self.dirty.transcripts.insert(session.to_vec());
-        let folded = self
-            .transcripts
-            .entry(session.to_vec())
-            .or_insert_with(|| Folded {
-                projection: Projection::new(),
-                entries: Vec::new(),
-                arrivals: Vec::new(),
-                arrived: 0,
-                printed: 0,
-                last: None,
-                epoch: 0,
-            });
-        if let Some(entry) = folded.projection.fold(run, sequence, recorded, event) {
-            if folded
-                .last
-                .is_none_or(|last| (last.seconds, last.nanos) <= (recorded.seconds, recorded.nanos))
-            {
-                folded.last = Some(recorded);
-            }
-            folded.printed += view::printed_len(&entry);
-            folded.insert_by_time(entry);
-            self.dirty
-                .entries
-                .insert((session.to_vec(), folded.arrived - 1));
-            // A new context: a clear, and a compaction once finished (its
-            // BEFORE leaves the context as it was).
-            match event {
-                RunEvent::ConversationCleared(_) => folded.epoch += 1,
-                RunEvent::Compacted(compacted)
-                    if compacted.phase == runs::CompactionPhase::After =>
-                {
-                    folded.epoch += 1;
-                }
-                _ => {}
-            }
         }
     }
 
@@ -834,23 +719,7 @@ impl SessionIndex {
                     self.dirty.context.insert(root.clone());
                     touched.push(root);
                 }
-                _ => {
-                    let Some(session) = self.run_sessions.get(&run).cloned() else {
-                        continue;
-                    };
-                    let recorded = page
-                        .meta
-                        .as_ref()
-                        .and_then(|meta| meta.recorded_at)
-                        .unwrap_or_default();
-                    self.transcribe(
-                        (&session, &run),
-                        page.sequence.map_or(0, |at| at.sequence),
-                        recorded,
-                        &event,
-                    );
-                    touched.push(session);
-                }
+                _ => {}
             }
         }
         touched.sort();
@@ -887,8 +756,6 @@ impl SessionIndex {
     fn record_of(&self, root: &[u8], session: &SessionAggregate) -> SessionRecord {
         let record = record_of(root, session);
         SessionRecord {
-            last_captured: self.transcripts.get(root).and_then(|t| t.last),
-            context_epoch: self.transcripts.get(root).map_or(0, |t| t.epoch),
             last_location: self.location_of(root, record.last_location.as_ref()),
             name: self.name_of(&record),
             loadout: self.loadouts.get(root).cloned(),
@@ -921,10 +788,7 @@ impl SessionIndex {
         Some(SessionRow {
             resource: self.resource(&record),
             project_harp: self.project_harp(&record.project_id).map(str::to_string),
-            record: SessionRecord {
-                last_captured: None,
-                ..record
-            },
+            record,
         })
     }
 
@@ -1019,49 +883,6 @@ impl SessionIndex {
         })
     }
 
-    /// The transcript of the session with the stable id `id` (owner ruling
-    /// 87a: no transcript file; the session's events in the store are the
-    /// record): D27's lines, one per capture event, `seq` counting them, as
-    /// far as the store held when this index caught up. `None` when the
-    /// session has no capture event (or no such session).
-    ///
-    pub fn transcript(&self, id: &str) -> Option<Vec<daemon_proto::v1::LogEntry>> {
-        self.entries_of(id).map(|entries| {
-            #[cfg(test)]
-            tally::cloned(entries.len());
-            entries.to_vec()
-        })
-    }
-
-    /// Whether the session with the stable id `id` holds a transcript, and
-    /// its printed size: the running values the fold keeps, so no entry is
-    /// read or cloned.
-    pub fn captured(&self, id: &str) -> Option<Captured> {
-        let root = self.roots.get(id)?;
-        self.transcripts
-            .get(root)
-            .filter(|folded| !folded.entries.is_empty())
-            .map(|folded| Captured {
-                bytes: folded.printed,
-            })
-    }
-
-    /// What the session with the stable id `id` is titled by its first
-    /// prompt ([`title_of`]); no transcript is cloned.
-    pub fn first_prompt(&self, id: &str) -> Option<String> {
-        self.entries_of(id).and_then(title_of)
-    }
-
-    /// The transcript of the session with the stable id `id`, as it is held:
-    /// none when it holds no line.
-    fn entries_of(&self, id: &str) -> Option<&[daemon_proto::v1::LogEntry]> {
-        let root = self.roots.get(id)?;
-        self.transcripts
-            .get(root)
-            .map(|folded| folded.entries.as_slice())
-            .filter(|entries| !entries.is_empty())
-    }
-
     /// The session with the stable id `id`.
     pub fn find_by_id(&self, id: &str) -> Option<SessionRecord> {
         let root = self.roots.get(id)?;
@@ -1108,12 +929,10 @@ impl SessionIndex {
     /// The session `record` as its resource message (S32): what a `Get` of
     /// it returns, as far as the store says (its state is its lock's, which
     /// no read model knows, so it is left unspecified), its title the one
-    /// `session title` set (S55) beside the first-prompt summary.
+    /// `session title` set (S55). The first-prompt summary is the session log's, which the code
+    /// that composes the two sets (the index holds no transcript).
     pub fn resource(&self, record: &SessionRecord) -> daemon_proto::v1::Session {
-        let summary = self
-            .entries_of(&record.id)
-            .and_then(title_of)
-            .unwrap_or_default();
+        let summary = String::new();
         daemon_proto::v1::Session {
             name: self.name_of(record),
             uid: record.id.clone(),
@@ -1354,7 +1173,6 @@ fn record_of(root: &[u8], session: &SessionAggregate) -> SessionRecord {
         started_at: state.started_at,
         ended_at: state.ended_at,
         incarnation: state.incarnation,
-        last_captured: None,
         owner: state.owner.clone(),
         closed: state.closed,
         children: state.children.clone(),
@@ -1364,7 +1182,6 @@ fn record_of(root: &[u8], session: &SessionAggregate) -> SessionRecord {
         loadout: None,
         context: None,
         outbox: state.outbox.clone(),
-        context_epoch: 0,
         last_location: location_of_mint(state),
     }
 }

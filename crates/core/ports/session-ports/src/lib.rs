@@ -185,7 +185,7 @@ pub trait SessionFiles {
     /// When `harp`'s engine last wrote its native history: the newest mtime
     /// of a file under it (directories and symlinks are not the
     /// conversation). `None` when it holds nothing. The session's own
-    /// capture is in its events (`SessionRecord::last_captured`).
+    /// capture is in its events (the session log's `last_captured`).
     fn last_active(&mut self, harp: &str) -> Result<Option<Timestamp>, Report>;
 
     /// Every regular file under `harp`'s directory that a remove could name,

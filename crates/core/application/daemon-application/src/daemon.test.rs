@@ -1656,13 +1656,17 @@ async fn a_fresh_daemon_catches_every_read_model_up_before_its_first_round() {
         .into_iter()
         .find(|r| r.harp == "kid")
         .expect("the session is indexed at the start");
+    let id = record.id;
+    drop(index);
+    // The transcript is the session log's: folded at the start as the index's was.
     assert!(
-        index
-            .transcript(&record.id)
+        folds
+            .timelines
+            .index()
+            .transcript(&id)
             .is_some_and(|entries| format!("{entries:?}").contains("left by the previous daemon")),
         "its transcript is folded at the start"
     );
-    drop(index);
     assert!(
         folds.board.board().session(CHILD).is_some(),
         "the board holds it at the start"

@@ -336,10 +336,11 @@ impl<E: Edge + 'static> Removals for Removing<'_, E> {
             .states
             .state(&record.project_id, &record.harp);
         let now = self.api.places().now();
+        let captured = self.api.last_captured(&record.id);
         let evidence = evidence(
             &record,
             lock,
-            last_active,
+            (last_active, captured),
             (now, self.retention.get(&record.project_id).copied()),
         );
         let removal = Removal {
@@ -429,11 +430,11 @@ fn not_ended_reason(lock: State) -> String {
 fn evidence(
     record: &SessionRecord,
     lock: State,
-    native: Option<Timestamp>,
+    (native, captured): (Option<Timestamp>, Option<Timestamp>),
     (now, cutoff): (Timestamp, Option<Timestamp>),
 ) -> sessions::RemovalEvidence {
     let not_ended = not_ended_reason(lock);
-    let last_active = [native, record.last_captured]
+    let last_active = [native, captured]
         .into_iter()
         .flatten()
         .max_by_key(|at| (at.seconds, at.nanos));

@@ -4412,8 +4412,8 @@ fn runner_gone_with_the_daemon(w: &mut World) {
     let Some(pid) = pid_in(&stub_dir(w), "runner-pid") else {
         return;
     };
-    let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
-    if String::from_utf8_lossy(&cmdline).contains("runner") {
+    let cmdline = files::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+    if cmdline.contains("runner") {
         assert!(kill_outright(pid), "the runner {pid} was killed");
         wait_for(w, "the runner's end", || !alive(pid));
     }

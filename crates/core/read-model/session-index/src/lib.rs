@@ -26,17 +26,15 @@
 //!   rows written with the fold that made them, restores them at a start and resumes its catch-up
 //!   from the stored marks, so nothing refolds from sequence 0. The rows ([`SessionRow`]s) are
 //!   derived again from what is restored.
-//! - [`title_of`] is a session's title, [`Retention`] the rule that keeps its
-//!   transcript, and [`stamp`] the instants as the rows show them.
+//! - [`Retention`] is the rule that keeps a session's transcript, and [`stamp`] the instants as
+//!   the rows show them.
 
 pub mod conversation;
-pub mod log;
 mod retention;
 pub mod stamp;
 mod stored;
 #[cfg(test)]
 mod tally;
-mod title;
 mod view;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -58,10 +56,8 @@ use sessions::{
 };
 
 pub use delivery::PendingMessage;
-pub use log::Projection;
 pub use retention::{ended, Retained, Retention};
-pub use title::{first_line_summary, title_of, TITLE_BYTES};
-pub use view::{only_state, printed_bytes, printed_len, Captured, State, View, NO_SUMMARY, STATES};
+pub use view::{only_state, Captured, State, View, NO_SUMMARY, STATES};
 
 /// What the store records of one session, as its events fold.
 #[derive(Clone, Debug, Default, PartialEq)]

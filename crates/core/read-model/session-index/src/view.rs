@@ -44,7 +44,7 @@ impl State {
 pub struct View {
     pub record: SessionRecord,
     pub state: State,
-    /// The first thing its user asked ([`crate::title_of`]); `None` when its
+    /// The first thing its user asked (the session log's `title_of`); `None` when its
     /// transcript holds none.
     pub title: Option<String>,
     /// Its transcript, when its events hold one (owner ruling 87a: no file).
@@ -52,17 +52,6 @@ pub struct View {
     /// The messages it was sent that no run has recorded fed yet (D30): what
     /// `session show` lists. Filled by `show`; a listing leaves it empty.
     pub pending: Vec<crate::PendingMessage>,
-}
-
-/// The size of `entries` as `session transcript show --format json` prints
-/// them: each entry's JSON and its newline.
-pub fn printed_bytes(entries: &[daemon_proto::v1::LogEntry]) -> u64 {
-    entries.iter().map(printed_len).sum()
-}
-
-/// The size of one entry as it prints: its JSON and its newline.
-pub fn printed_len(entry: &daemon_proto::v1::LogEntry) -> u64 {
-    serde_json::to_string(entry).map_or(0, |json| json.len() as u64 + 1)
 }
 
 /// A captured transcript, as the session's events hold it.

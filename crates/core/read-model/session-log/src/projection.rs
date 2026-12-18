@@ -333,5 +333,5 @@ fn interaction_arm_of(event: &RunEvent) -> Option<(Arm, BTreeMap<String, String>
 }
 
 #[cfg(test)]
-#[path = "log.test.rs"]
+#[path = "projection.test.rs"]
 mod tests;

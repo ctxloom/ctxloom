@@ -7,7 +7,7 @@
 //!   cause, re-hosted, restarted, closed, reopened, a launch that failed);
 //! - its asks, from its runs' streams (asked, settled);
 //! - its transcript entries, the same typed entries the session index folds
-//!   from the capture events (`session_index::Projection`), each at its
+//!   from the capture events ([`Projection`]), each at its
 //!   event's recorded instant.
 //!
 //! Every entry is one `ctxloom.v1.LogEntry`: the daemon's own (lifecycle, ask)
@@ -33,10 +33,16 @@ use daemon_proto::v1::{self, log_ask, log_entry::Entry as Arm, log_lifecycle};
 use held_projection::{Fill, Held, Lock, Model};
 use projection_ports::{Doc, Op, Projection as Store, ProjectionError, Shape};
 use runs::{RunAskSettledOutcome, RunEvent, RUN_DOMAIN};
-use session_index::Projection;
 use sessions::{SessionEvent, DRAINED, REHOSTED, RESTARTED, SESSION_DOMAIN};
 
+mod printed;
+mod projection;
 mod stored;
+mod title;
+
+pub use printed::printed_len;
+pub use projection::Projection;
+pub use title::{first_line_summary, title_of, TITLE_BYTES};
 
 /// The projector's name.
 pub const SESSION_LOG: &str = "session-log";
@@ -90,7 +96,7 @@ pub(crate) struct Timeline {
     pub(crate) received: u64,
     /// How many of the entries are transcript lines (neither lifecycle nor ask).
     pub(crate) lines: u64,
-    /// What the transcript's lines print as ([`session_index::printed_len`]), kept as each
+    /// What the transcript's lines print as ([`printed_len`]), kept as each
     /// arrives so a listing reads one number and no entry.
     pub(crate) printed: u64,
     /// The instant of the newest transcript line.
@@ -301,7 +307,7 @@ impl LogIndex {
     ) {
         let sums = self.sessions.entry(session.to_string()).or_default();
         sums.lines += 1;
-        sums.printed += session_index::printed_len(&entry);
+        sums.printed += printed_len(&entry);
         if sums
             .last
             .is_none_or(|last| (last.seconds, last.nanos) <= (recorded.seconds, recorded.nanos))
@@ -507,7 +513,7 @@ impl LogIndex {
             })
     }
 
-    /// What the session is titled by: its first prompt that says anything ([`session_index::title_of`]).
+    /// What the session is titled by: its first prompt that says anything ([`title_of`]).
     pub fn first_prompt(&self, session: &str) -> Option<String> {
         self.sessions
             .get(session)?
@@ -515,7 +521,7 @@ impl LogIndex {
             .iter()
             .find_map(|entry| match &entry.log.entry {
                 Some(Arm::Prompt(prompt)) if !prompt.text.trim().is_empty() => {
-                    Some(session_index::first_line_summary(&prompt.text))
+                    Some(first_line_summary(&prompt.text))
                 }
                 _ => None,
             })

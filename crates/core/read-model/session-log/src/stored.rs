@@ -20,9 +20,8 @@ use projection_ports::{
 };
 use prost::Message;
 use serde::{Deserialize, Serialize};
-use session_index::Projection;
 
-use crate::{Entry, LogIndex, Timeline};
+use crate::{Entry, LogIndex, Projection, Timeline};
 
 /// The log's schema generation.
 pub(crate) const SCHEMA: u32 = 3;

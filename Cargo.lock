@@ -5928,7 +5928,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sessions",
- "sha2 0.10.9",
  "time",
  "uuid",
 ]
@@ -5949,6 +5948,7 @@ dependencies = [
  "serde_json",
  "session-index",
  "sessions",
+ "sha2 0.10.9",
  "uuid",
 ]
 

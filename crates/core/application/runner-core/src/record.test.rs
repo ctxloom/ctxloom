@@ -85,7 +85,6 @@ fn a_turns_start_and_end_are_the_runs() {
                 outcome: runs::RecordTurnConcludedOutcome::Completed(
                     runs::RecordTurnConcludedCompleted {
                         native_key: "n1".to_string(),
-                        exit_code: 0,
                         answer: String::new(),
                     }
                 ),

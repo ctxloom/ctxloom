@@ -125,7 +125,6 @@ fn turn_ended(message_ids: &[String], outcome: &TurnOutcome) -> RunnerFact {
         outcome: match outcome {
             TurnOutcome::Answered { native_id, .. } => Outcome::Completed(Completed {
                 native_key: native_id.clone().unwrap_or_default(),
-                exit_code: 0,
                 answer: String::new(),
             }),
             TurnOutcome::Failed { class, detail, .. } => Outcome::Failed(Failed {

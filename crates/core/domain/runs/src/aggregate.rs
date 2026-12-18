@@ -1058,9 +1058,7 @@ impl RunAggregate {
             RecordTurnConcludedOutcome::Completed(done) => {
                 TurnConcludedOutcome::Completed(TurnConcludedCompleted {
                     native_key: done.native_key,
-                    exit_code: done.exit_code,
                     answer: done.answer,
-                    notices: Vec::new(),
                 })
             }
             RecordTurnConcludedOutcome::Failed(failed) => {

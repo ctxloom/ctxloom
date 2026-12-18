@@ -36,7 +36,6 @@ pub(crate) fn answered(turn: u64, native_key: &str, answer: &str) -> RecordTurnC
         message_ids: Vec::new(),
         outcome: RecordTurnConcludedOutcome::Completed(RecordTurnConcludedCompleted {
             native_key: native_key.to_string(),
-            exit_code: 0,
             answer: answer.to_string(),
         }),
     }

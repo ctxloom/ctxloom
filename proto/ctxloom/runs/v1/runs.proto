@@ -831,8 +831,7 @@ message RecordTurnConcluded {
   // by-reference form (owner ruling D21-D, 2026-12-03).
   message Completed {
     string native_key = 1;
-    int32 exit_code = 2;
-    string answer = 3;
+    string answer = 2;
   }
 
   // The turn failed with the engine's class and words.
@@ -1447,14 +1446,11 @@ message TurnConcluded {
     Lost lost = 10;
   }
 
-  // The turn answered: the engine's session key it named (bound once), the
-  // exit code, its ANSWER, and what it said besides it, each a notice as the
-  // run's watchers are told it, so a watch tails them from the stream.
+  // The turn answered: the engine's session key it named (bound once: the
+  // run's `native_bound` reads it) and its ANSWER.
   message Completed {
     string native_key = 1;
-    int32 exit_code = 2;
-    string answer = 3;
-    repeated RunDiagnostic notices = 4;
+    string answer = 2;
   }
 
   // The turn failed: the class and the engine's own words.

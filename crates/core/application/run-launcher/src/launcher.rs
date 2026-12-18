@@ -523,7 +523,6 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
                         runs::RecordTurnConcludedCompleted {
                             native_key: native_id.clone().unwrap_or_default(),
                             // No file holds the answer (ruling 87a).
-                            exit_code: code,
                             answer: answer.clone(),
                         },
                     )),

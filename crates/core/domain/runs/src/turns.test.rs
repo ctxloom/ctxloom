@@ -40,7 +40,6 @@ fn completed_with(turn: u64, of: &[&str], native_key: &str, answer: &str) -> Rec
         of,
         RecordTurnConcludedOutcome::Completed(RecordTurnConcludedCompleted {
             native_key: native_key.to_string(),
-            exit_code: 0,
             answer: answer.to_string(),
         }),
     )

@@ -38,7 +38,6 @@ fn completed() -> Written {
         message_ids: vec!["m-1".to_string(), "m-2".to_string()],
         outcome: runs::RecordTurnConcludedOutcome::Completed(runs::RecordTurnConcludedCompleted {
             native_key: "S1".to_string(),
-            exit_code: 0,
             answer: String::new(),
         }),
     }))

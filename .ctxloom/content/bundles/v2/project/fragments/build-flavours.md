@@ -10,8 +10,8 @@ ctxloom ships TWO builds from one source tree, and so does every member of the f
 
 - **The non-destructive build** (the default, `ctxloom`) cannot destroy event-store history.
   - The code that would is REMOVED AT COMPILE TIME, behind the cargo feature `purge`: no handler, no store call. (The destroying code is absent, not merely disabled.)
-  - Its CLI SHOWS the destroy verbs, `session remove` (which removes a named session or, with none named, sweeps by age) and `project key import --replace`. Their help says "Not available in the default `ctxloom` build; this verb exists only in `ctxloom-purge`." Running one exits 48 with a typed diagnostic (`session-cli-not-in-this-build`, `key-cli-not-in-this-build`) and destroys and sends nothing: it refuses before a home is opened or the daemon is asked.
-  - Its daemon still answers the destroy RPCs (`DeleteSession`, `SweepSessions`) with the generated UNIMPLEMENTED, and the user allowlist does not carry the commands (R-purge-plain).
+  - Its CLI SHOWS the destroy verbs, `session remove` (which removes a named session or, with none named, sweeps by age), `session prune` (which removes the stored records of every session whose data directory is gone) and `project key import --replace`. Their help says "Not available in the default `ctxloom` build; this verb exists only in `ctxloom-purge`." Running one exits 48 with a typed diagnostic (`session-cli-not-in-this-build`, `key-cli-not-in-this-build`) and destroys and sends nothing: it refuses before a home is opened or the daemon is asked.
+  - Its daemon still answers the destroy RPCs (`DeleteSession`, `SweepSessions`, `PruneSessions`) with the generated UNIMPLEMENTED, and the user allowlist does not carry the commands (R-purge-plain).
   - `scripts/plain-destroy-check.sh` holds the plain binary to this: the verbs are listed with their disclaimer, refuse, and make nothing.
 - **The destructive build** (`ctxloom-purge`, `--features purge`) runs them.
   - `scripts/purge-present-check.sh` holds the purge binary to RUNNING the verbs, not refusing them.

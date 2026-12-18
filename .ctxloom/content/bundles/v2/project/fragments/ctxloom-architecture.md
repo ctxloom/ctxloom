@@ -149,8 +149,7 @@ that touches that path.
   used as state) and wait on none.
   - The rule is about what happens at runtime, not about crates. Reusing
     another read model's pure fold functions or value types is code reuse,
-    and it is allowed: for example `held-projection`, or `session-timeline`
-    folding the transcript entries as `session-index` does.
+    and it is allowed: for example `held-projection`.
   - A projection read inside a decision is refused, because a domain depends
     on no read model (`arch-rules.toml`).
 - **Self-test:** every check is tested on a fixture that holds a violation,

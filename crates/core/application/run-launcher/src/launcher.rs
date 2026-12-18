@@ -1154,7 +1154,7 @@ impl<E: Edge> Reaper<E> {
                 lost.session,
                 lost.incarnation,
                 ORPHANED,
-                state.unfinished_messages(),
+                owed_again(&pages, &state),
             )
             .await
             .map_err(failed)?;
@@ -1213,6 +1213,28 @@ struct Lost<'a> {
     harp: &'a str,
     started: bool,
     ended: bool,
+}
+
+/// What the run owes a run again: what its end names when it ended already (a lease's lapse
+/// fails the open turns lost in the very decision that ends it, so what the turns then held is
+/// no longer in the folded state), else what its open turns hold.
+fn owed_again(
+    pages: &[angzarr_embedded::v1::EventPage],
+    state: &runs::RunState,
+) -> Vec<runs::OwedMessage> {
+    use angzarr_embedded::Payload;
+    pages
+        .iter()
+        .find_map(|page| match &page.body {
+            Some(angzarr_embedded::v1::event_page::Body::Event(any)) => {
+                match runs::RunEvent::from_any(any) {
+                    Ok(runs::RunEvent::RunEnded(ended)) => Some(ended.unfinished_messages),
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| state.unfinished_messages())
 }
 
 /// The run's state, folded from its `pages` as its aggregate folds them.

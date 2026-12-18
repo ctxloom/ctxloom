@@ -106,7 +106,9 @@ Feature: a message sent to a child reaches its engine once, on every engine
 
     Scenario Outline: A message waiting behind a turn in flight is told once after the daemon is killed and another comes
       # rewritten: the child's runner outlives the daemon, so its turn is still in flight under the next one, which holds the
-      # message as the first did; the turn cut, the message is told once.
+      # message as the first did. The turn is lost only with its runner: the run's lease lapses, its incarnation ends once, and
+      # the mail it owed is told once by the incarnation after it (a later interrupt cannot cut the turn: the feed tells a run's
+      # items in order, and the interrupt is behind the message waiting).
       Given an initialized ctxloom project
       And an open, idle child "<child>" on engine "<engine>"
       And the child's engine holds the turn of its next prompt open
@@ -121,9 +123,9 @@ Feature: a message sent to a child reaches its engine once, on every engine
       And a ctxloom daemon starts serving for this home
       Then the child's run is hosted by the next daemon, and its engine was not started again
       And the child has not received "check the tests"
-      When I run 'ctxloom session send --session <child> interrupt "enough" --id m3'
-      Then the command succeeds
-      And the child received "check the tests" exactly once
+      When the child's runner is killed outright
+      And the daemon's clock passes the lease's time of the child's run
+      Then the child's engine is started again, and it received "check the tests" exactly once
 
       Examples:
         | engine      | child             |

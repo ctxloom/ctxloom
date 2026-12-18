@@ -4454,10 +4454,12 @@ fn runner_gone_with_the_daemon(w: &mut World) {
 #[when("the daemon's clock passes the lease's time of the child's run")]
 fn clock_passes_the_childs_lease(w: &mut World) {
     let mut moved = 0;
+    // The child the scenario hosts, by its engine (an opencode child is not the claude one).
+    let harp = opencode_logs(w).map_or(CHILD, |_| "quiet-silver-fern");
     until(w, "the child's run ended by its lease", DAEMON_WAIT, |w| {
         clock_moves_on(w, &mut moved);
         let record = record(w);
-        session_root(&record, CHILD).and_then(|root| {
+        session_root(&record, harp).and_then(|root| {
             run_events_of(&record, &root, 1)
                 .iter()
                 .any(|e| e["type"] == "RunEnded")

@@ -283,11 +283,6 @@ pub trait Calls: Send + Sync {
         let _ = request;
         Box::pin(async { Err(not_served("GetTranscript")) })
     }
-    /// `CreateHandOff` (slice 4 U3); as `GetTranscript`.
-    fn create_hand_off(&self, request: v1::CreateHandOffRequest) -> Answer<'_, v1::HandOff> {
-        let _ = request;
-        Box::pin(async { Err(not_served("CreateHandOff")) })
-    }
     /// `WatchLibrary` (step 10c G7): the named trees' changes from now on,
     /// awaited; as `GetTranscript`.
     fn watch_library(
@@ -860,13 +855,6 @@ impl<E: Edge + 'static> Calls for Api<E> {
         Api::title_request(self, owed, handed)
     }
 
-    fn create_hand_off(&self, request: v1::CreateHandOffRequest) -> Answer<'_, v1::HandOff> {
-        Box::pin(async move {
-            self.creating()?;
-            Api::create_hand_off(self, request).await
-        })
-    }
-
     fn create_approval(&self, request: v1::CreateApprovalRequest) -> Answer<'_, v1::Approval> {
         Box::pin(Api::create_approval(self, request))
     }
@@ -1374,12 +1362,6 @@ pub struct Api<E> {
     pub(crate) destroyers: Option<(Arc<dyn crate::Places>, Arc<dyn crate::Purges>)>,
     /// The one-shots the daemon hosts (U4); none, `CreateRun` fails.
     pub(crate) one_shots: Option<Arc<daemon_application::OneShots>>,
-    /// Where a child's hand-off is planned and kept; none, `CreateHandOff`
-    /// fails.
-    pub(crate) launch_plans: Option<Arc<dyn crate::LaunchPlans>>,
-    /// Seals what a launch's inputs hold that may be a secret, to the
-    /// daemon's own key.
-    pub(crate) sealing: Option<Arc<dyn run_ports::Sealing>>,
     /// What moves a project's seal key to and from a file (ONE WRITER); none,
     /// the key RPCs fail.
     pub(crate) keys: Option<Arc<dyn crate::Keys>>,
@@ -1459,8 +1441,6 @@ impl<E: Edge + 'static> Api<E> {
             #[cfg(feature = "purge")]
             destroyers: None,
             one_shots: None,
-            launch_plans: None,
-            sealing: None,
             keys: None,
             stations: None,
             terminals: None,
@@ -1656,21 +1636,6 @@ impl<E: Edge + 'static> Api<E> {
     pub fn hosting_one_shots(self, one_shots: Arc<daemon_application::OneShots>) -> Api<E> {
         Api {
             one_shots: Some(one_shots),
-            ..self
-        }
-    }
-
-    /// The API, its children's launches planned by `plans`, their inputs
-    /// sealed by `sealing`.
-    #[must_use]
-    pub fn handing_off(
-        self,
-        plans: Arc<dyn crate::LaunchPlans>,
-        sealing: Arc<dyn run_ports::Sealing>,
-    ) -> Api<E> {
-        Api {
-            launch_plans: Some(plans),
-            sealing: Some(sealing),
             ..self
         }
     }

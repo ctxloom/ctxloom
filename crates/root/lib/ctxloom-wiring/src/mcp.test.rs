@@ -188,6 +188,7 @@ fn owner_launching(limit: u32) -> Result<(), String> {
             workspace: "none".to_string(),
             harp: String::new(),
             output_dir: "/work/out/kid".to_string(),
+            launch: Some(sessions::AgentLaunch::default()),
         })
         .handled()
     {

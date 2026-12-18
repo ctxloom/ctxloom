@@ -85,9 +85,7 @@ pub use deliveries::{degraded, engine_deliveries, takes, told_by_the_daemon};
 pub use domain::*;
 pub use harp::{validate, validate_session_name, RESERVED_PREFIX, RESERVED_REASON};
 pub use ids::{parse_id, request_id, IdInvalid};
-pub use launch::{
-    agent_launch_book, agent_launched_key, owned_child_grant, DEFAULT_DELEGATION_LIMIT,
-};
+pub use launch::{owned_child_grant, DEFAULT_DELEGATION_LIMIT};
 pub use lifeline::{CAUSE_ORPHANED, DRAINED, REHOSTED, REHOST_BUDGET, RESTARTED};
 pub use name::{project_id_root, root_of, ProjectName, SessionName, NAMESPACE};
 pub use outbox::outbox_said_key;
@@ -493,17 +491,6 @@ pub fn fact_book(
             description: String::new(),
         },
     )
-}
-
-/// The cover of `session`'s (its stable id's text) stream; [`IdInvalid`]
-/// for an id that names none.
-pub(crate) fn session_cover(session: &str) -> Result<angzarr_embedded::v1::Cover, IdInvalid> {
-    let id = parse_id(session)?;
-    Ok(angzarr_embedded::v1::Cover {
-        aggregate: SESSION_DOMAIN.to_string(),
-        root: Some(angzarr_embedded::v1::Uuid::from_bytes(*id.as_bytes())),
-        edition: None,
-    })
 }
 
 /// The book that records `bind` on the session stream `cover` names: a Fact

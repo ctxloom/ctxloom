@@ -14,11 +14,11 @@ use isolation_axes::{no_less_contained, Runtime, Workspace};
 
 use crate::wake::wakeable;
 use crate::{
-    degraded, live, takes, Child, ChildAdmitted, ChildReleased, ClearChild, ClearRequested,
-    CloseIntended, CloseSession, Delivery, EndChild, Face, ForgetChild, IncarnationOwed,
-    LaunchChild, MessageSent, MintChild, MintSession, Origin, RecordChildLaunchFailed,
-    ReleaseCause, SendMessage, SessionClosed, SessionEvent, SessionRef, SessionRejection,
-    SessionState,
+    degraded, live, takes, AgentLaunch, Child, ChildAdmitted, ChildReleased, ClearChild,
+    ClearRequested, CloseIntended, CloseSession, Delivery, EndChild, Face, ForgetChild,
+    IncarnationOwed, LaunchChild, MessageSent, MintChild, MintSession, Origin,
+    RecordChildLaunchFailed, ReleaseCause, SendMessage, SessionClosed, SessionEvent, SessionRef,
+    SessionRejection, SessionState,
 };
 
 /// The namespace every keyed command id is derived in:
@@ -311,6 +311,13 @@ pub(crate) fn child_launched(
         "workspace",
         &launch.workspace,
     )?;
+    // The sealed launch is the admission's, carried to the mint: a launch
+    // that names none is refused, never admitted to fail at its mint.
+    let Some(launched) = launch.launch.clone() else {
+        return Err(SessionRejection::ChildTargetMissing {
+            field: "launch".to_string(),
+        });
+    };
     if held.closed {
         return Err(SessionRejection::OwnerClosed {
             harp: held.harp.clone(),
@@ -365,6 +372,7 @@ pub(crate) fn child_launched(
         }),
         runtime: launch.runtime.clone(),
         workspace: launch.workspace.clone(),
+        launch: Some(launched),
     })
 }
 
@@ -378,6 +386,8 @@ pub(crate) enum Minted {
     /// child unminted (`CloseIntended`).
     New {
         mint: Box<MintSession>,
+        /// The launch the child's stream records with its mint.
+        launch: Box<AgentLaunch>,
         closed: Option<Box<SessionClosed>>,
     },
 }
@@ -386,9 +396,9 @@ pub(crate) enum Minted {
 /// full) decide. A resend finds the same session minted for the same owner
 /// under the same name and records nothing, so it can never kill a child that
 /// was minted; another session's stream there is `SessionExists`. The
-/// launch's engine and title are the stream's own launch record's (the
-/// `AgentLaunched` the daemon wrote at its hand-off): a stream with none
-/// refuses, naming the field.
+/// launch's engine and title are the command's own sealed launch's: the
+/// decision reads nothing another writer put on the stream, and a command
+/// with none refuses, naming the field.
 pub(crate) fn child_minted(
     held: &SessionState,
     cmd: &MintChild,
@@ -401,7 +411,7 @@ pub(crate) fn child_minted(
             }),
         };
     }
-    let Some(launch) = held.launch.as_ref() else {
+    let Some(launch) = cmd.launch.as_ref() else {
         return Err(SessionRejection::ChildTargetMissing {
             field: "launch".to_string(),
         });
@@ -438,7 +448,11 @@ pub(crate) fn child_minted(
                 project_id: cmd.project_id.clone(),
             })
         });
-    Ok(Minted::New { mint, closed })
+    Ok(Minted::New {
+        mint,
+        launch: Box::new(launch.clone()),
+        closed,
+    })
 }
 
 /// `parsed`, an axis word read, or the refusal naming the axis and the word.

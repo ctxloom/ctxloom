@@ -54,6 +54,11 @@ pub fn serve(
         .unwrap_or_default();
     let resolver = crate::daemon::project_resolver(&wiring, base);
     let outbox = outbox(&wiring, stamp);
+    // A child's name is free when its session directory is not there.
+    let free = Arc::new(ctxloom_compose::daemon::SessionDirsFree {
+        fs: wiring.fs(),
+        home: wiring.home().to_path_buf(),
+    });
     let caller = Caller::new(
         SessionReach {
             wiring: Arc::new(wiring),
@@ -67,6 +72,7 @@ pub fn serve(
     .map(|caller| {
         caller
             .naming(Box::new(crate::session_harp))
+            .placing(free)
             .resolving(resolver)
             // Keyed writes that find no daemon wait in the session's hold.
             .outboxed(outbox)

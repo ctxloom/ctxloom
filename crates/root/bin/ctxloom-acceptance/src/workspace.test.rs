@@ -923,9 +923,10 @@ const DAEMON_LIBRARY_OPENS: &[(&str, usize, &str)] = &[
     (
         "crates/root/daemon/ctxloom-daemon/src/lib.rs",
         1,
-        "a hosted child's plan at its hand-off, once `create_hand_off` observed its tree; \
-         DEPARTURE: its plan and output root read again at each launch (the daemon loop's \
-         `start`) are read unobserved: the loop has no observation to reach",
+        "a hosted child's plan, read where the daemon seals its launch (the gate's sync \
+         stamp) and again at each start (the daemon loop's `start`); DEPARTURE: both are \
+         read unobserved: neither has an observation to reach (the launch's tree was \
+         observed at the hand-off before the hand-off was deleted)",
     ),
     (
         "crates/root/daemon/ctxloom-daemon/src/hosted_oneshots.rs",

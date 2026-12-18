@@ -4358,6 +4358,32 @@ fn no_hand_off(w: &mut World) {
     });
 }
 
+/// Whether the daemon's log says a child's launch was refused with `code`:
+/// at its plan or at its enqueue (the start's pre-launch checks), the line
+/// naming the child (`harp`, when given) first.
+fn launch_refused_with(w: &World, harp: Option<&str>, code: &str) -> bool {
+    daemon_log_text(w).lines().any(|line| {
+        let named = harp.is_none_or(|harp| line.contains(&format!("{harp}: ")));
+        named
+            && (line.contains(&format!(": refused: {code}"))
+                || line.contains(&format!(": not planned: {code}")))
+    })
+}
+
+#[then(regex = r#"^the launch of "([^"]+)" was refused with "([^"]+)"$"#)]
+fn launch_of_refused(w: &mut World, harp: String, code: String) {
+    until(w, "the launch refused", DAEMON_WAIT, |w| {
+        launch_refused_with(w, Some(&harp), &code).then_some(())
+    });
+}
+
+#[then(regex = r#"^the launch of the child was refused with "([^"]+)"$"#)]
+fn launch_of_the_child_refused(w: &mut World, code: String) {
+    until(w, "the launch refused", DAEMON_WAIT, |w| {
+        launch_refused_with(w, None, &code).then_some(())
+    });
+}
+
 #[then(regex = r#"^the child ran a turn on "([^"]*)"$"#)]
 fn child_ran_turn(w: &mut World, text: String) {
     turn_on(w, &text);

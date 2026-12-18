@@ -402,7 +402,7 @@ impl Board {
     }
 
     /// Every session, by its stable id's text, in id order. A stream that
-    /// holds only its launch (a hand-off's, before the mint) is no session.
+    /// holds no mint (a close intent only) is no session.
     pub fn sessions(&self) -> impl Iterator<Item = (&str, &SessionState)> {
         self.sessions
             .iter()

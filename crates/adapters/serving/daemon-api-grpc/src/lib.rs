@@ -1071,20 +1071,6 @@ impl Ctxloom for Served {
         .await
     }
 
-    async fn create_hand_off(
-        &self,
-        request: Request<v1::CreateHandOffRequest>,
-    ) -> Result<Response<v1::HandOff>, Status> {
-        let scope = RunScope::of_request(&request);
-        self.answer(request, move |calls, mut message| async move {
-            if let Some(scope) = scope {
-                message.owner = scope.session;
-            }
-            calls.create_hand_off(message).await
-        })
-        .await
-    }
-
     async fn redeliver_context(
         &self,
         request: Request<v1::RedeliverContextRequest>,

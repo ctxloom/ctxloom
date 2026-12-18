@@ -16,8 +16,8 @@
 //! - Stdout is the protocol's alone; nothing else is written there.
 //! - A call refused or failed is the tool's error (`isError`), its text
 //!   the diagnostic's code and words; never a protocol error.
-//! - `child_launch` launches the session's own child through the daemon's
-//!   `CreateHandOff` (slice 4 U3, s4-Q1), its harp minted when it names
+//! - `child_launch` launches the session's own child in one `LaunchChild`
+//!   the daemon seals (slice 4 U3, s4-Q1), its harp minted when it names
 //!   none ([`daemon_api_client::Caller::naming`]);
 //! - `approval_prompt` (step 8 U4, S27) is a claude engine's permission
 //!   prompt: the ask recorded by the daemon (`CreateApproval`), waited on

@@ -3,7 +3,7 @@
 //! is the daemon's resource as proto3 JSON text.
 //!
 //! `child_launch` (slice 4 U3, owner ruling s4-Q1) is the session's own
-//! child's launch over the daemon's `CreateHandOff`, as `session launch` is
+//! child's launch, one `LaunchChild` the daemon seals, as `session launch` is
 //! the user's. `approval_prompt` (step 8 U4) is a claude engine's
 //! permission prompt, served by the server itself (it waits, and hears a
 //! cancel: `crate::approval`).

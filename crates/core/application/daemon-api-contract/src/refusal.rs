@@ -31,7 +31,7 @@ impl ApiRefusal {
     }
 
     /// A domain's typed refusal `refusal`, made here before any command is
-    /// sent (a hand-off's checks, S10), under `status` (a `google.rpc.Code`
+    /// sent (a pre-launch check, S10), under `status` (a `google.rpc.Code`
     /// number), the status its message declares.
     pub fn typed(refusal: &angzarr_embedded::markup::TypedRefusal, status: i32) -> ApiRefusal {
         ApiRefusal {
@@ -447,8 +447,7 @@ pub enum Rejection {
     /// A removal's (`DeleteSession`'s `RemovalRefusal`), in the words of
     /// the use case that refused it.
     Removal(RemovalRejection),
-    /// The runs domain's (a child's launch judged before its hand-off is
-    /// written, S10).
+    /// The runs domain's (a run's pre-launch checks, S10).
     Runs(runs::RunRejection),
     /// The trust domain's (a grant whose preview is stale, step 8 U1).
     Trust(trust::TrustRejection),
@@ -823,7 +822,7 @@ macro_rules! typed_as {
 }
 
 /// A refusal of the sessions or the runs domain's commands a client's write
-/// (a child verb's, S2) or a hand-off's checks (S10) was answered with, as
+/// (a child verb's, S2) or a pre-launch check (S10) was answered with, as
 /// that domain's own rejection; none for any other.
 fn domain_rejection(refusal: &Any) -> Option<Rejection> {
     let sessions: Option<angzarr_embedded::markup::TypedRefusal> = typed_as!(

@@ -63,6 +63,9 @@ pub struct UserGate {
     /// Where the outputs folder of a launch is read from; none: it is left
     /// as the launch said.
     outputs: Option<std::sync::Arc<dyn ChildOutputs>>,
+    /// What seals the launch of every `LaunchChild` it admits; none: the
+    /// values a client sent in the clear are dropped.
+    sealing: Option<std::sync::Arc<dyn crate::LaunchSealing>>,
 }
 
 impl std::fmt::Debug for UserGate {
@@ -80,6 +83,16 @@ impl UserGate {
             delegation_limit: sessions::DEFAULT_DELEGATION_LIMIT,
             limits: None,
             outputs: None,
+            sealing: None,
+        }
+    }
+
+    /// This gate sealing the launch of every `LaunchChild` it admits with
+    /// `sealing`, before the command reaches its owner.
+    pub fn with_sealing(self, sealing: std::sync::Arc<dyn crate::LaunchSealing>) -> UserGate {
+        UserGate {
+            sealing: Some(sealing),
+            ..self
         }
     }
 
@@ -306,14 +319,15 @@ impl Gate for UserGate {
                 (Some(_), None) => String::new(),
                 (None, _) => asked.output_dir.clone(),
             };
-            page.payload = Some(
-                SessionCommand::from(LaunchChild {
-                    delegation_limit: granted.unwrap_or(self.delegation_limit),
-                    output_dir,
-                    ..asked
-                })
-                .to_any(),
-            );
+            let evidenced = LaunchChild {
+                delegation_limit: granted.unwrap_or(self.delegation_limit),
+                output_dir,
+                ..asked
+            };
+            // The daemon seals the one call: the launch the owner records is
+            // the sealing's, made on the evidence stamped above.
+            let sealed = crate::launch_sealing::sealed_by(self.sealing.as_deref(), evidenced);
+            page.payload = Some(SessionCommand::from(sealed).to_any());
         }
         book
     }

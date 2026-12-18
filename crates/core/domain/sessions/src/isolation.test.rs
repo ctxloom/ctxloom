@@ -38,6 +38,7 @@ fn launch(runtime: &str, workspace: &str) -> LaunchChild {
         workspace: workspace.to_string(),
         harp: "brisk-wren".to_string(),
         output_dir: "/out/brisk-wren".to_string(),
+        launch: Some(crate::AgentLaunch::default()),
     }
 }
 

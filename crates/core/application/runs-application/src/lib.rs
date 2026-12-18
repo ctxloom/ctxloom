@@ -33,6 +33,7 @@ mod hold;
 mod holder_gate;
 mod hook_commands;
 mod identity;
+mod launch_sealing;
 #[cfg(any(test, feature = "test-support"))]
 mod memory_records;
 mod outputs;
@@ -79,6 +80,7 @@ pub use holder_gate::{
 };
 pub use hook_commands::{EdgeCommands, EdgeFailure};
 pub use identity::{Identity, Role};
+pub use launch_sealing::LaunchSealing;
 #[cfg(any(test, feature = "test-support"))]
 pub use memory_records::MemoryRunRecords;
 /// The edge port the listener serves the kernel through, for the driving adapter

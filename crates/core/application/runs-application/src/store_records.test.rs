@@ -53,31 +53,67 @@ async fn launched_for(
     grant: Option<runs::Grant>,
     distill: Option<runs::DistillPurpose>,
 ) -> Arc<KernelEdge> {
+    launched_as(face, grant, distill, None).await
+}
+
+/// [`launched_for`], the session minted by its owner's admission with a launch
+/// that granted it `session_grant` (none: minted with no launch of its own).
+async fn launched_as(
+    face: Option<runs::Face>,
+    grant: Option<runs::Grant>,
+    distill: Option<runs::DistillPurpose>,
+    session_grant: Option<sessions::Grant>,
+) -> Arc<KernelEdge> {
     let edge = Arc::new(KernelEdge::new());
     let session_cover = Cover {
         aggregate: sessions::SESSION_DOMAIN.to_string(),
         root: Some(uuid(SESSION)),
         edition: None,
     };
-    edge.handle(command_book(
-        session_cover,
-        sessions::MintSession {
-            harp: "kid".to_string(),
-            project_id: "calm-otter".to_string(),
-            project_dir: "/work".to_string(),
-            output_dir: "/out/kid".to_string(),
-            engine: "claude-code".to_string(),
-            origin: sessions::Origin::Agent,
-            started_at: None,
-            depth: 1,
-            owner: None,
-            workspace: String::new(),
-            title: None,
-            runtime: String::new(),
-        },
-    ))
-    .await
-    .unwrap();
+    if let Some(session_grant) = session_grant {
+        edge.handle(command_book(
+            session_cover.clone(),
+            sessions::MintChild {
+                harp: "kid".to_string(),
+                project_id: "calm-otter".to_string(),
+                project_dir: "/work".to_string(),
+                output_dir: "/out/kid".to_string(),
+                depth: 1,
+                owner: None,
+                runtime: String::new(),
+                workspace: String::new(),
+                session: SESSION.to_string(),
+                launch: Some(sessions::AgentLaunch {
+                    harp: "kid".to_string(),
+                    engine: "claude-code".to_string(),
+                    grant: Some(session_grant),
+                    ..Default::default()
+                }),
+            },
+        ))
+        .await
+        .unwrap();
+    } else {
+        edge.handle(command_book(
+            session_cover,
+            sessions::MintSession {
+                harp: "kid".to_string(),
+                project_id: "calm-otter".to_string(),
+                project_dir: "/work".to_string(),
+                output_dir: "/out/kid".to_string(),
+                engine: "claude-code".to_string(),
+                origin: sessions::Origin::Agent,
+                started_at: None,
+                depth: 1,
+                owner: None,
+                workspace: String::new(),
+                title: None,
+                runtime: String::new(),
+            },
+        ))
+        .await
+        .unwrap();
+    }
     edge.handle(command_book(
         run_cover(),
         runs::EnqueueRun {
@@ -163,18 +199,16 @@ async fn a_run_of_a_session_with_no_recorded_grant_is_granted_nothing() {
     assert!(record.fact_urls.is_empty());
 }
 
-/// [`bootstrapped`], the session's launch recorded with `grant`.
+/// [`bootstrapped`], the session minted with a launch that recorded `grant`.
 async fn granted(grant: sessions::Grant) -> Arc<KernelEdge> {
-    let edge = bootstrapped().await;
-    let launch = sessions::AgentLaunch {
-        harp: "kid".to_string(),
-        engine: "claude-code".to_string(),
-        grant: Some(grant),
-        ..Default::default()
-    };
-    edge.record(sessions::agent_launch_book(SESSION, launch).unwrap())
-        .await
-        .unwrap();
+    let edge = launched_as(None, None, None, Some(grant)).await;
+    edge.record(credential_book(
+        &runs::run_root(SESSION, 1),
+        runs::CredentialKind::Bootstrap,
+        digest(7).as_bytes(),
+    ))
+    .await
+    .unwrap();
     edge
 }
 

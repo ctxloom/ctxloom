@@ -295,7 +295,8 @@ impl SessionAggregate {
         })
     }
     /// Mint the child its owner admitted, on the admission's whole evidence
-    /// in `cmd` and the stream's own launch record. A resend records nothing;
+    /// and sealed launch in `cmd` and the stream's own state, and record its
+    /// launch. A resend records nothing;
     /// the owner's close of the child before this records the close after the
     /// mint, with no incarnation owed.
     fn decide_mint_child(
@@ -311,14 +312,24 @@ impl SessionAggregate {
                 [SessionExists{harp} => SessionExists, HarpInvalid{harp, reason} => HarpInvalid, ChildTargetMissing{field} => ChildTargetMissing]
             )
         };
-        let (mint, closed) = match daemon::child_minted(&self.session, &cmd).map_err(refused)? {
-            daemon::Minted::Again => return Ok(MintChildEmits::none()),
-            daemon::Minted::New { mint, closed } => (mint, closed),
-        };
+        let (mint, launch, closed) =
+            match daemon::child_minted(&self.session, &cmd).map_err(refused)? {
+                daemon::Minted::Again => return Ok(MintChildEmits::none()),
+                daemon::Minted::New {
+                    mint,
+                    launch,
+                    closed,
+                } => (mint, launch, closed),
+            };
         let minted = session_minted(&self.session, false, &mint).map_err(refused)?;
+        let launched = AgentLaunched {
+            launch: Some(*launch),
+        };
         Ok(match closed {
-            Some(closed) => MintChildEmits::from(minted).and(*closed),
-            None => MintChildEmits::from(minted).and(lifeline::first_owed(&mint.runtime)),
+            Some(closed) => MintChildEmits::from(minted).and(launched).and(*closed),
+            None => MintChildEmits::from(minted)
+                .and(launched)
+                .and(lifeline::first_owed(&mint.runtime)),
         })
     }
     /// Resume the session (owner ruling 115): owe its next incarnation.
@@ -586,19 +597,6 @@ impl SessionAggregate {
         record(live(&self.session).ok().map(|_| OneShotHanded {
             retitle: fact.retitle,
             attempt: fact.attempt,
-        }))
-    }
-    /// RecordAgentLaunch: a FACT (the description of a launch, on the launched
-    /// session's own stream), never refused: it is recorded before the
-    /// session's mint, and a resend is the same keyed fact.
-    fn decide_record_agent_launch(
-        &self,
-        fact: RecordAgentLaunch,
-        ctx: &Context,
-    ) -> Result<Option<AgentLaunched>, Bug> {
-        let _ = ctx;
-        record(Some(AgentLaunched {
-            launch: fact.launch,
         }))
     }
 }
@@ -997,15 +995,6 @@ impl crate::domain::Session for SessionAggregate {
 
     fn apply_clear_handed(state: &mut Self, event: &ClearHanded, page: &PageContext<'_>) {
         fold(&mut state.session, event.clone().into(), page);
-    }
-
-    fn record_agent_launch(
-        &self,
-        fact: &RecordAgentLaunch,
-        ctx: &Context,
-    ) -> Result<RecordAgentLaunchEmits, Bug> {
-        self.decide_record_agent_launch(fact.clone(), ctx)
-            .map(|event| event.map_or_else(RecordAgentLaunchEmits::none, Into::into))
     }
 
     fn apply_child_admitted(state: &mut Self, event: &ChildAdmitted, page: &PageContext<'_>) {

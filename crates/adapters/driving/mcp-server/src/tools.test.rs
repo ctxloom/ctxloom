@@ -382,21 +382,6 @@ impl daemon_api_client::DaemonApi for Launching {
             notices: Vec::new(),
         })
     }
-    async fn create_hand_off(
-        &self,
-        r: daemon_proto::v1::CreateHandOffRequest,
-    ) -> Result<daemon_proto::v1::HandOff, daemon_api_client::Called> {
-        self.0
-            .lock()
-            .unwrap()
-            .push(format!("hand-off {} {}{}", r.owner, r.agent, r.project));
-        Ok(daemon_proto::v1::HandOff {
-            name: format!("{}/handOffs/{}", r.parent, r.hand_off_id),
-            engine: String::new(),
-            project: r.project,
-            ..daemon_proto::v1::HandOff::default()
-        })
-    }
     async fn delete_session(
         &self,
         r: daemon_proto::v1::DeleteSessionRequest,
@@ -496,13 +481,8 @@ async fn child_launch_launches_the_sessions_own_child() {
         session["name"],
         "projects/calm-quiet-heron/sessions/brisk-copper-moth"
     );
-    assert_eq!(
-        *daemons.0.lock().unwrap(),
-        [
-            "hand-off amber-quiet-heron reviewer".to_string(),
-            "write".to_string()
-        ]
-    );
+    // ONE write: no hand-off first.
+    assert_eq!(*daemons.0.lock().unwrap(), ["write".to_string()]);
     let minted = super::dispatch(
         &caller,
         &Engine::default(),
@@ -696,12 +676,11 @@ async fn child_launch_with_a_project_launches_the_child_there() {
         session["name"],
         "projects/bold-api-pine/sessions/brisk-copper-moth"
     );
-    assert_eq!(
-        daemons.0.lock().unwrap()[..2],
-        [
-            "resolve /work/api".to_string(),
-            "hand-off amber-quiet-heron reviewerprojects/bold-api-pine".to_string(),
-        ]
+    let log = daemons.0.lock().unwrap().clone();
+    assert_eq!(log[0], "resolve /work/api");
+    assert!(
+        log.iter().all(|call| !call.starts_with("hand-off")),
+        "no hand-off: {log:?}"
     );
 }
 

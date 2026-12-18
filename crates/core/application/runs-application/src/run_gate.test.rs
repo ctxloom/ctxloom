@@ -154,6 +154,7 @@ fn launch() -> LaunchChild {
         requester: forged(),
         runtime: "container-rootless".to_string(),
         workspace: "none".to_string(),
+        launch: Some(sessions::AgentLaunch::default()),
     }
 }
 
@@ -696,6 +697,25 @@ fn stamp_places_a_same_project_child_beside_its_owner_and_a_cross_project_child_
         launched(&across).output_dir,
         "/work/registered/ctxloom/child-harp"
     );
+}
+
+/// A runner's launch never records a value sent in the clear: the gate seals
+/// nothing for a runner, so the environment it sent is dropped.
+#[test]
+fn a_runs_launch_drops_an_environment_value_sent_in_the_clear() {
+    let asked = LaunchChild {
+        launch: Some(sessions::AgentLaunch {
+            env: vec![sessions::ChildEnvEntry {
+                name: "ANTHROPIC_API_KEY".to_string(),
+                plain: "sk-secret".to_string(),
+                sealed: Vec::new(),
+            }],
+            ..sessions::AgentLaunch::default()
+        }),
+        ..launch()
+    };
+    let book = stamp(asked, who().session_cover());
+    assert!(launched(&book).launch.expect("a launch").env.is_empty());
 }
 
 /// A launch payload names only which registered project; the child root, session, trust and

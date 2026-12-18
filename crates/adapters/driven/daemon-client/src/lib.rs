@@ -926,21 +926,6 @@ impl DaemonApi for DaemonClient {
         Ok(accepted.delivery != DeliveryOutcome::Duplicate as i32)
     }
 
-    async fn create_hand_off(
-        &self,
-        request: v1::CreateHandOffRequest,
-    ) -> Result<v1::HandOff, Called> {
-        // A hand-off plans the child in the daemon, which may ask its
-        // companions: a destroy's deadline.
-        call!(
-            self,
-            create_hand_off,
-            "CreateHandOff",
-            request,
-            self.destroying
-        )
-    }
-
     async fn handle_sync(
         &self,
         book: CommandBook,

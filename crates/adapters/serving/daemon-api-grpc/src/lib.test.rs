@@ -46,7 +46,7 @@ struct Scripted {
     as_of: Option<v1::Notice>,
     read_of: Mutex<Vec<Vec<String>>>,
     /// The requester each `SendMessage` and `CloseSession` reached the use
-    /// case with, and the owner each `CreateHandOff` did.
+    /// case with.
     requesters: Mutex<Vec<String>>,
     /// How many `StopDaemon` calls reached the use case.
     stops: Mutex<u32>,
@@ -274,18 +274,6 @@ impl Calls for Scripted {
                         ..v1::Notice::default()
                     },
                 ],
-            })
-        })
-    }
-
-    fn create_hand_off(&self, request: v1::CreateHandOffRequest) -> Answer<'_, v1::HandOff> {
-        self.requesters.lock().unwrap().push(request.owner.clone());
-        Box::pin(async move {
-            Ok(v1::HandOff {
-                name: format!("{}/handOffs/{}", request.parent, request.hand_off_id),
-                engine: String::new(),
-                project: request.project,
-                ..v1::HandOff::default()
             })
         })
     }
@@ -1438,28 +1426,6 @@ async fn a_removed_session_watch_answers_unimplemented() {
     assert_eq!(status.code(), Code::Unimplemented);
 }
 
-/// CreateHandOff is served, answering its use case's answer for the project the request named
-/// (S10). No other hand-off RPC exists to serve.
-#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn the_hand_offs_are_served() {
-    let mut client = CtxloomClient::new(serve(Arc::default()).await);
-    let created = client
-        .create_hand_off(with_bearer(
-            v1::CreateHandOffRequest {
-                parent: "projects/calm-otter".to_string(),
-                hand_off_id: "c1".to_string(),
-                project: "projects/calm-otter".to_string(),
-                ..v1::CreateHandOffRequest::default()
-            },
-            BEARER,
-        ))
-        .await
-        .unwrap()
-        .into_inner();
-    assert_eq!(created.name, "projects/calm-otter/handOffs/c1");
-    assert_eq!(created.project, "projects/calm-otter");
-}
-
 /// Scripted use cases whose daemon stands warning of `codes`, each a
 /// notice with one arg.
 fn warning(codes: &[&str]) -> Arc<Scripted> {
@@ -2073,17 +2039,7 @@ async fn a_runs_requester_and_owner_are_the_credentials_not_the_requests() {
         ))
         .await
         .unwrap();
-    client
-        .create_hand_off(with_bearer(
-            v1::CreateHandOffRequest {
-                owner: forged,
-                ..v1::CreateHandOffRequest::default()
-            },
-            &bearer,
-        ))
-        .await
-        .unwrap();
-    assert_eq!(*calls.requesters.lock().unwrap(), [ME, ME, ME]);
+    assert_eq!(*calls.requesters.lock().unwrap(), [ME, ME]);
 }
 
 /// The user's own listener forces nothing: its requester reaches the use case as it was sent.

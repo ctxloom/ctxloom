@@ -1200,21 +1200,52 @@ async fn command(edge: &TestEdge, session: &str, command: sessions::SessionComma
 /// An engine with no child adapter (not in `CHILD_ENGINES`, OD-58).
 const NO_CHILD_ADAPTER: &str = "mock";
 
-/// A daemon over `OWNER`, which launched `CHILD` (a child on an engine with
-/// no child adapter, whose incarnation has ended) with a first task: the
-/// task is a WAKE, and such a child takes an inform alone, so the session
-/// refuses it each time it is sent. What the daemon logs.
-async fn a_refused_first_task(edge: &Arc<TestEdge>) -> (Daemon<TestEdge>, Arc<Mutex<Vec<String>>>) {
-    assert!(!session_policies::CHILD_ENGINES.contains(&NO_CHILD_ADAPTER));
-    mint(edge, OWNER, "boss", "opencode", None).await;
-    mint_launched(edge, CHILD, "kid", NO_CHILD_ADAPTER).await;
-    // Its first incarnation over, so none is started; an idle reap, which
-    // tells its owner nothing (step 9 tells an owner of every other end).
+/// The owner of `OWNER`: `OWNER` is itself a driven child.
+const GRANDPARENT: &str = "5f0c7a52-4444-5444-8444-000000000004";
+
+/// `child`, launched by `OWNER`, whose title failed once (retitle `retitle`),
+/// its first incarnation over (an idle reap, which tells its owner nothing),
+/// so none is started and the owner is owed the title notice alone.
+async fn titleless(edge: &Arc<TestEdge>, child: &str, harp: &str, retitle: &str) {
+    mint(edge, child, harp, "opencode", Some(OWNER)).await;
     runs_application::Facts::new(Arc::clone(edge))
-        .incarnation_ended(CHILD, 1, "idle-reaped")
+        .incarnation_ended(child, 1, "idle-reaped")
         .await
         .unwrap();
-    admitted_with_a_task(edge, CHILD, "kid", NO_CHILD_ADAPTER).await;
+    let purpose = runs::TitlePurpose {
+        session: child.to_string(),
+        project_id: "calm-otter".to_string(),
+        retitle: retitle.to_string(),
+        attempt: 1,
+        inputs: String::new(),
+    };
+    let failure = session_policies::TitleFailure {
+        reason: "no answer".to_string(),
+        kind: sessions::TitleFailureKind::Retryable,
+        inputs: String::new(),
+    };
+    let failed = session_policies::title_failed(&purpose, &failure).expect("a session id");
+    edge.record(failed.book()).await.unwrap();
+}
+
+/// The key of the notice that `child`'s title failed for `retitle`.
+fn title_notice(child: &str, retitle: &str) -> String {
+    format!("{}{child}:title:{retitle}", session_policies::NOTICE_PREFIX)
+}
+
+/// A daemon over `OWNER`, a driven child on an engine with no child adapter
+/// (it takes no delivery, so the session refuses each notice it is sent), and
+/// `CHILD`, whose title failed: the notice to `OWNER` is refused each time it
+/// is sent. What the daemon logs.
+async fn a_refused_notice(edge: &Arc<TestEdge>) -> (Daemon<TestEdge>, Arc<Mutex<Vec<String>>>) {
+    assert!(!session_policies::CHILD_ENGINES.contains(&NO_CHILD_ADAPTER));
+    mint(edge, GRANDPARENT, "root", "opencode", None).await;
+    mint(edge, OWNER, "boss", NO_CHILD_ADAPTER, Some(GRANDPARENT)).await;
+    runs_application::Facts::new(Arc::clone(edge))
+        .incarnation_ended(OWNER, 1, "idle-reaped")
+        .await
+        .unwrap();
+    titleless(edge, CHILD, "kid", "t1").await;
     let said = Arc::new(Mutex::new(Vec::new()));
     let log = Arc::clone(&said);
     let daemon = daemon_saying(
@@ -1226,92 +1257,14 @@ async fn a_refused_first_task(edge: &Arc<TestEdge>) -> (Daemon<TestEdge>, Arc<Mu
     (daemon, said)
 }
 
-/// How many times the child's first task was refused.
+/// How many times the child's title notice was refused.
 fn refusals(said: &Mutex<Vec<String>>) -> usize {
-    let refused = format!("launch:{CHILD} refused");
+    let refused = format!("{} refused", title_notice(CHILD, "t1"));
     said.lock()
         .unwrap()
         .iter()
         .filter(|line| line.starts_with(&refused))
         .count()
-}
-
-/// `OWNER` launches `child` (a child on a claude-code engine, its first
-/// incarnation over, so none is started) with a first task.
-async fn launched_with_a_task(edge: &Arc<TestEdge>, child: &str, harp: &str) {
-    mint_launched(edge, child, harp, "opencode").await;
-    runs_application::Facts::new(Arc::clone(edge))
-        .incarnation_ended(child, 1, "idle-reaped")
-        .await
-        .unwrap();
-    admitted_with_a_task(edge, child, harp, "opencode").await;
-}
-
-/// The launch of `child` with a first task, as its owner's admission carries
-/// it and its mint records it.
-fn a_launch_with_a_task(harp: &str, engine: &str) -> sessions::AgentLaunch {
-    sessions::AgentLaunch {
-        owner: Some(sessions::SessionRef {
-            project_id: "calm-otter".to_string(),
-            session: OWNER.to_string(),
-        }),
-        harp: harp.to_string(),
-        engine: engine.to_string(),
-        prompt: "port the parser".to_string(),
-        runtime: "host".to_string(),
-        workspace: "none".to_string(),
-        ..sessions::AgentLaunch::default()
-    }
-}
-
-/// `child`, minted for `OWNER` with its launch (a first task) as its mint
-/// records it.
-async fn mint_launched(edge: &TestEdge, child: &str, harp: &str, engine: &str) {
-    command(
-        edge,
-        child,
-        sessions::SessionCommand::from(sessions::MintChild {
-            harp: harp.to_string(),
-            project_id: "calm-otter".to_string(),
-            project_dir: "/work".to_string(),
-            output_dir: "/work/out".to_string(),
-            depth: 1,
-            owner: Some(SessionRef {
-                project_id: "calm-otter".to_string(),
-                session: OWNER.to_string(),
-            }),
-            runtime: "host".to_string(),
-            workspace: "none".to_string(),
-            session: child.to_string(),
-            launch: Some(a_launch_with_a_task(harp, engine)),
-        }),
-    )
-    .await;
-}
-
-/// `OWNER` admits `child`, its launch (a first task, its engine) carried.
-async fn admitted_with_a_task(edge: &Arc<TestEdge>, child: &str, harp: &str, engine: &str) {
-    command(
-        edge,
-        OWNER,
-        sessions::SessionCommand::from(sessions::LaunchChild {
-            child_project_id: "calm-otter".to_string(),
-            child_session: child.to_string(),
-            child_root: "/work".to_string(),
-            trust: sessions::TargetTrust {
-                same_project: true,
-                trusted: false,
-            },
-            delegation_limit: 4,
-            requester: None,
-            runtime: "host".to_string(),
-            workspace: "none".to_string(),
-            harp: String::new(),
-            output_dir: "/work/out/kid".to_string(),
-            launch: Some(a_launch_with_a_task(harp, engine)),
-        }),
-    )
-    .await;
 }
 
 /// The keys of the plan's sends, as the daemon would take them now.
@@ -1328,38 +1281,38 @@ fn sends(daemon: &Daemon<TestEdge>) -> Vec<String> {
 
 /// A daemon started over a store whose messages were sent before it did not
 /// send them again: the plan owes a message the store does not hold, never one
-/// it holds (the first round of every start used to re-send every notice and
-/// first task in the store's history, each a DUPLICATE the kernel answered after
-/// loading the owner's stream). What is owed after the restart is still sent.
+/// it holds (the first round of every start used to re-send every notice in
+/// the store's history, each a DUPLICATE the kernel answered after loading the
+/// owner's stream). What is owed after the restart is still sent.
 #[tokio::test]
 async fn a_restart_sends_nothing_already_sent_and_still_sends_what_is_owed() {
     let edge = Arc::new(TestEdge::new());
     mint(&edge, OWNER, "boss", "opencode", None).await;
-    launched_with_a_task(&edge, CHILD, "kid").await;
-    let task = format!("launch:{CHILD}");
+    titleless(&edge, CHILD, "kid", "t1").await;
+    let notice = title_notice(CHILD, "t1");
     let mut first = daemon(&edge, Vec::new(), Plans::default());
     first.start_up(&edge.store, edge.catalog()).await.unwrap();
-    assert!(sends(&first).contains(&task), "owed before it is sent");
+    assert!(sends(&first).contains(&notice), "owed before it is sent");
     assert!(first.tick(&edge.store, edge.catalog(), false).await, "sent");
     // The daemon restarts: a new one over the same store, nothing remembered.
     let mut second = daemon(&edge, Vec::new(), Plans::default());
     second.start_up(&edge.store, edge.catalog()).await.unwrap();
     assert!(
-        !sends(&second).contains(&task),
+        !sends(&second).contains(&notice),
         "already sent: {:?}",
         sends(&second)
     );
-    // A task owed after the restart is sent, once the daemon's models hold it.
-    launched_with_a_task(&edge, LATER_CHILD, "later").await;
-    let later = format!("launch:{LATER_CHILD}");
+    // A notice owed after the restart is sent, once the daemon's models hold it.
+    titleless(&edge, LATER_CHILD, "later", "t2").await;
+    let later = title_notice(LATER_CHILD, "t2");
     assert!(
         second.tick(&edge.store, edge.catalog(), false).await,
-        "the owed task is sent"
+        "the owed notice is sent"
     );
     let mut third = daemon(&edge, Vec::new(), Plans::default());
     third.start_up(&edge.store, edge.catalog()).await.unwrap();
     assert!(
-        !sends(&third).contains(&later) && !sends(&third).contains(&task),
+        !sends(&third).contains(&later) && !sends(&third).contains(&notice),
         "and each is recorded once sent: {:?}",
         sends(&third)
     );
@@ -1370,7 +1323,7 @@ async fn a_restart_sends_nothing_already_sent_and_still_sends_what_is_owed() {
 #[tokio::test]
 async fn a_refused_step_is_not_retried_while_the_store_is_unchanged() {
     let edge = Arc::new(TestEdge::new());
-    let (mut daemon, said) = a_refused_first_task(&edge).await;
+    let (mut daemon, said) = a_refused_notice(&edge).await;
     assert!(daemon.tick(&edge.store, edge.catalog(), false).await);
     assert_eq!(refusals(&said), 1);
     assert!(!daemon.tick(&edge.store, edge.catalog(), false).await);
@@ -1382,7 +1335,7 @@ async fn a_refused_step_is_not_retried_while_the_store_is_unchanged() {
 #[tokio::test]
 async fn a_refused_step_is_retried_once_the_store_changed() {
     let edge = Arc::new(TestEdge::new());
-    let (mut daemon, said) = a_refused_first_task(&edge).await;
+    let (mut daemon, said) = a_refused_notice(&edge).await;
     daemon.tick(&edge.store, edge.catalog(), false).await;
     assert_eq!(refusals(&said), 1);
     // A new event on a session the board folds: the child kept.

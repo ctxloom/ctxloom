@@ -14,8 +14,8 @@
 //!
 //! The steps, in the order planned:
 //!
-//! - launch (K2): a launched child's first task goes to it as a wake,
-//!   `launch:<child>`;
+//! - a launched child's first task is no step: it rides the child's launch
+//!   record, which the session holds for its first run (`launch:<child>`);
 //! - child ended: a closed child is ended on its owner;
 //! - notice: a child's failed titler is told to its owner, once;
 //! - re-host (T19, s4-Q9): a child whose last incarnation was lost (ended
@@ -230,7 +230,6 @@ fn here(project_id: &str, session: &str) -> SessionRef {
 /// The steps for `scene`, none already done.
 pub fn plan(scene: &Scene<'_>) -> Vec<Step> {
     let mut steps = Vec::new();
-    launches(scene, &mut steps);
     closes(scene, &mut steps);
     notices(scene, &mut steps);
     stuck_letters(scene, &mut steps);
@@ -319,52 +318,6 @@ fn stuck_letters(scene: &Scene<'_>, steps: &mut Vec<Step>) {
             .into(),
         ));
     }
-}
-
-/// Each launched child's first task: its owner's plan's, a child in another
-/// project's too (step 8 Q1; one store holds every project's, T14).
-fn launches(scene: &Scene<'_>, steps: &mut Vec<Step>) {
-    for (owner_id, _) in scene.sessions() {
-        for admitted in scene.board.admitted(owner_id) {
-            let child = &admitted.child;
-            // The child's launch is recorded before its owner admits it; one
-            // not yet folded waits for the next round.
-            let Some(launched) = scene.board.launch_of(&child.session) else {
-                continue;
-            };
-            match scene.board.session(&child.session) {
-                Some(state) if !state.closed && !launched.prompt.trim().is_empty() => {
-                    if let Some(sent) = prompt(child, &launched.prompt) {
-                        steps.push(Step::Send(sent));
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-}
-
-/// A launched child's first task, as a wake keyed `launch:<child>`.
-fn prompt(child: &SessionRef, text: &str) -> Option<Sent> {
-    let key = format!("launch:{}", child.session);
-    Some(
-        Keyed {
-            project_id: child.project_id.clone(),
-            cover: session_cover(&child.session)?,
-            key: key.clone(),
-            command: SendMessage {
-                message_id: key,
-                delivery: Delivery::Wake,
-                text: text.to_string(),
-                requester: None,
-                in_reply_to: None,
-                record_unwakeable: false,
-                sender_turn: None,
-                notice_of: None,
-            },
-        }
-        .into(),
-    )
 }
 
 /// The end of each closed child on its owner (the cascade of a closed owner

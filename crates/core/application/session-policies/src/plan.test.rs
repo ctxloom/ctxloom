@@ -168,6 +168,7 @@ impl World {
                     prompt: prompt.to_string(),
                     ..AgentLaunch::default()
                 }),
+                first_task: format!("launch:{CHILD}"),
             })],
             ..World::default()
         }
@@ -178,6 +179,7 @@ impl World {
         let mut world = World::launched(prompt);
         if let Some(SessionEvent::AgentLaunched(AgentLaunched {
             launch: Some(launch),
+            ..
         })) = world.child.first_mut()
         {
             launch.title = Some("a title".to_string());
@@ -318,30 +320,18 @@ fn child_run() -> RunAt {
     }
 }
 
-/// A minted child is sent its launch prompt as a keyed wake from the owner, and once done it is not
-/// planned again.
+/// A minted child's launch prompt is no step of the plan: the task rides its
+/// launch record, which its first run's hand-over feeds, so the plan sends no
+/// `launch:<child>` message for it.
 #[test]
-fn a_minted_child_is_sent_its_launch_prompt_as_a_wake() {
+fn a_minted_childs_launch_prompt_is_no_message_the_plan_sends() {
     let mut world = World::launched("port the parser");
     world.child.extend(minted("kid", Some(OWNER)));
-    let steps = world.plan();
     let key = format!("launch:{CHILD}");
-    assert_eq!(keys(&steps)[0], key);
-    let send: SendMessage = command(&steps[0]);
-    assert_eq!(send.message_id, key);
-    assert_eq!(send.delivery, Delivery::Wake);
-    assert_eq!(send.text, "port the parser");
-    let Step::Send(sent) = &steps[0] else {
-        unreachable!()
-    };
-    assert_eq!(
-        command_book(sent).page.as_ref().unwrap().command_id,
-        Some(sessions::command_id(&key))
-    );
-    world.done.insert(key.clone());
     assert!(
         !keys(&world.plan()).contains(&key.as_str()),
-        "done: not again"
+        "{:?}",
+        keys(&world.plan())
     );
 }
 
@@ -935,20 +925,21 @@ fn a_session_with_no_prompt_plans_no_title_step() {
     assert!(world.plan().is_empty());
 }
 
-/// Once minted, an admitted child's first task is sent as its launch's prompt.
+/// Once minted, an admitted child's first task is still no message the plan
+/// sends.
 #[test]
-fn a_minted_admitted_childs_first_task_is_its_launchs_prompt() {
+fn a_minted_admitted_childs_first_task_is_no_message_the_plan_sends() {
     let mut world = World::admitted("port it");
     world.child.extend(minted("kid", Some(OWNER)));
-    let steps = world.plan();
-    let sent: Vec<_> = steps
+    let sent: Vec<_> = world
+        .plan()
         .iter()
         .filter_map(|step| match step {
             Step::Send(sent) => Some(sent.key.clone()),
             _ => None,
         })
         .collect();
-    assert_eq!(sent, [format!("launch:{CHILD}")]);
+    assert!(sent.is_empty(), "{sent:?}");
 }
 
 /// A dead letter about a session stream.

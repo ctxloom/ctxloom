@@ -1438,6 +1438,87 @@ fn a_child_is_minted_from_the_admissions_evidence_and_its_own_launch() {
     assert_eq!((owed.incarnation, owed.reason.as_str()), (1, "first"));
 }
 
+/// A child's task comes from its launch: its mint records the task's id on
+/// `AgentLaunched` and holds the task unhanded for the first run, with no
+/// message of its own. The first run's enqueue hands it once; a resent mint
+/// and a second hand-over hand nothing more.
+#[test]
+fn a_childs_task_is_held_from_its_launch_and_handed_once() {
+    let mut child = launched_child();
+    let events = child.run(mint_child()).unwrap();
+    let [SessionEvent::SessionMinted(_), SessionEvent::AgentLaunched(launched), SessionEvent::IncarnationOwed(_)] =
+        events.as_slice()
+    else {
+        panic!("expected a mint, its launch and its first incarnation, got {events:?}");
+    };
+    let task = format!("launch:{CHILD}");
+    assert_eq!(launched.first_task, task);
+    let held = crate::UnhandedMessage {
+        message_id: task.clone(),
+        delivery: Delivery::Wake,
+        sender: None,
+    };
+    assert_eq!(child.state().unhanded, vec![held.clone()]);
+    assert!(child.state().sent_messages.contains(&task));
+
+    assert!(child.run(mint_child()).unwrap().is_empty(), "a resent mint");
+    assert_eq!(child.state().unhanded, vec![held.clone()]);
+
+    let handed = child.fact(crate::RecordRunTurnEnded {}, "turn-end:s:1");
+    assert!(
+        matches!(&handed[..], [SessionEvent::PendingHanded(h)]
+            if h.run == 1 && h.messages == vec![held.clone()]),
+        "{handed:?}"
+    );
+    let again = child.fact(crate::RecordRunTurnEnded {}, "turn-end:s:2");
+    assert!(again.is_empty(), "handed once: {again:?}");
+
+    // The run refuses the task's turn: it is owed again, and handed once more.
+    child.fact(refused(&task, RUN), "turn-refused:s:task:1");
+    assert_eq!(child.state().unhanded, vec![held.clone()]);
+    let rehanded = child.fact(crate::RecordRunTurnEnded {}, "turn-end:s:3");
+    assert!(
+        matches!(&rehanded[..], [SessionEvent::PendingHanded(h)]
+            if h.messages == vec![held.clone()]),
+        "{rehanded:?}"
+    );
+}
+
+/// A launch with no task holds nothing for its first run.
+#[test]
+fn a_launch_with_no_task_holds_nothing_for_its_first_run() {
+    let mut child = launched_child();
+    let events = child
+        .run(MintChild {
+            launch: Some(AgentLaunch {
+                prompt: "  \n".to_string(),
+                ..sealed_launch()
+            }),
+            ..mint_child()
+        })
+        .unwrap();
+    let [_, SessionEvent::AgentLaunched(launched), _] = events.as_slice() else {
+        panic!("{events:?}");
+    };
+    assert_eq!(launched.first_task, "");
+    assert!(child.state().unhanded.is_empty());
+}
+
+/// A task with no child id to key it by is REFUSED, naming the field: it is
+/// never dropped silently.
+#[test]
+fn a_task_with_no_child_id_is_refused_naming_the_field() {
+    let mut child = launched_child();
+    let (code, args) = child
+        .run(MintChild {
+            session: String::new(),
+            ..mint_child()
+        })
+        .unwrap_err();
+    assert_eq!(code, "sessions-child-target-missing");
+    assert_eq!(args["field"], "session");
+}
+
 /// A mint carrying no launch has nothing to take the engine from, and reads
 /// nothing another writer put on the stream: it is REFUSED, naming the field,
 /// and records nothing (never a silent nothing: the owner learns the launch

@@ -312,18 +312,20 @@ impl SessionAggregate {
                 [SessionExists{harp} => SessionExists, HarpInvalid{harp, reason} => HarpInvalid, ChildTargetMissing{field} => ChildTargetMissing]
             )
         };
-        let (mint, launch, closed) =
+        let (mint, launch, first_task, closed) =
             match daemon::child_minted(&self.session, &cmd).map_err(refused)? {
                 daemon::Minted::Again => return Ok(MintChildEmits::none()),
                 daemon::Minted::New {
                     mint,
                     launch,
+                    first_task,
                     closed,
-                } => (mint, launch, closed),
+                } => (mint, launch, first_task, closed),
             };
         let minted = session_minted(&self.session, false, &mint).map_err(refused)?;
         let launched = AgentLaunched {
             launch: Some(*launch),
+            first_task,
         };
         Ok(match closed {
             Some(closed) => MintChildEmits::from(minted).and(launched).and(*closed),

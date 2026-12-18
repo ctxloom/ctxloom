@@ -49,6 +49,7 @@ fn ended(cause: &str, notice_parent: bool, owner: Option<SessionRef>) -> Incarna
         engine: "claude-code".to_string(),
         closed_by: None,
         close_cause: None,
+        failure: None,
     }
 }
 
@@ -207,6 +208,7 @@ impl World {
             unfinished: Vec::new(),
 
             unfinished_messages: Vec::new(),
+            failure: None,
         };
         self.record_session(fact_book(cover(CHILD_BYTES), fact, "inc:1:end"));
     }

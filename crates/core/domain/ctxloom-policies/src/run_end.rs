@@ -51,6 +51,7 @@ fn told(ended: &RunEnded) -> Option<(Uuid, RecordIncarnationEnded)> {
                 cause: cause_of(ended).to_string(),
                 unfinished: ended.unfinished.clone(),
                 unfinished_messages: ended.unfinished_messages.iter().map(handed_back).collect(),
+                failure: None,
             },
         )
     })

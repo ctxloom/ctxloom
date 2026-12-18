@@ -3262,7 +3262,7 @@ impl ChildPlans for Plans {
         project_dir: &str,
         env: &BTreeMap<String, String>,
         trusted: bool,
-    ) -> Result<library_application::Previewed, String> {
+    ) -> Result<library_application::Previewed, coded_diagnostic::Report> {
         super::child_plan(
             &self.home,
             &self.temp,

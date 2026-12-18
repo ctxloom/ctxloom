@@ -292,7 +292,10 @@ fn test_a_real_refusal_of_the_mint_fails_the_launch_on_the_owner() {
         })
         .unwrap_or_else(|| panic!("the owner released the child: {:?}", names(&owner)));
     assert_eq!(released.cause, sessions::ReleaseCause::LaunchFailed);
-    assert_eq!(released.detail, "sessions-session-exists");
+    let notice = released.notice.as_ref().expect("the refusal is kept");
+    assert_eq!(notice.code, "sessions-session-exists");
+    assert_eq!(notice.pairs(), vec![("harp", CHILD_HARP)]);
+    assert_eq!(released.child_harp, CHILD_HARP);
     let lettered = ready(angzarr_embedded::DeadLetterStore::dead_lettered(
         &world.store,
         SESSION_DOMAIN,

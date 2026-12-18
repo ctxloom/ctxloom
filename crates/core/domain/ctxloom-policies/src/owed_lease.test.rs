@@ -146,6 +146,7 @@ fn a_fired_lease_ends_its_incarnation_orphaned() {
                 cause: CAUSE_ORPHANED.to_string(),
                 unfinished: Vec::new(),
                 unfinished_messages: Vec::new(),
+                failure: None,
             })
         )]
     );

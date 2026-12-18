@@ -12,6 +12,7 @@ fn ended(incarnation: u32, cause: &str) -> RecordIncarnationEnded {
         cause: cause.to_string(),
         unfinished: Vec::new(),
         unfinished_messages: Vec::new(),
+        failure: None,
     }
 }
 
@@ -75,6 +76,7 @@ fn an_end_closes_the_incarnation_and_notices_the_parent() {
             engine: "claude-code".to_string(),
             closed_by: None,
             close_cause: None,
+            failure: None,
         })]
     );
     assert_eq!(session.state().open_incarnation, None);
@@ -122,6 +124,7 @@ fn no_end_owes_a_relaunch_and_an_idle_reap_notices_nobody() {
             engine: "claude-code".to_string(),
             closed_by: None,
             close_cause: None,
+            failure: None,
         })]
     );
 }
@@ -459,6 +462,7 @@ fn a_loss_forgets_the_rehosts_older_than_the_counting_window() {
         engine: "claude-code".to_string(),
         closed_by: None,
         close_cause: None,
+        failure: None,
     });
     let counted_over_all = {
         let mut all = held.clone();
@@ -812,6 +816,7 @@ fn an_unbound_childs_loss_starts_it_fresh_without_noticing_the_owner() {
                 engine: "claude-code".to_string(),
                 closed_by: None,
                 close_cause: None,
+                failure: None,
             }),
             SessionEvent::IncarnationOwed(IncarnationOwed {
                 incarnation: 2,
@@ -961,6 +966,7 @@ fn lost_mid_first_task(unfinished: &[&str]) -> (Session, Vec<SessionEvent>) {
             unfinished: unfinished.iter().map(ToString::to_string).collect(),
 
             unfinished_messages: Vec::new(),
+            failure: None,
         },
         "end:s:1",
     );
@@ -1028,6 +1034,7 @@ fn a_spent_budget_requeues_nothing() {
             unfinished: vec!["m1".to_string()],
 
             unfinished_messages: Vec::new(),
+            failure: None,
         },
         "end:s:last",
     );
@@ -1056,6 +1063,7 @@ fn a_bound_loss_requeues_the_unfinished_as_unhanded() {
             unfinished: vec!["m1".to_string()],
 
             unfinished_messages: Vec::new(),
+            failure: None,
         },
         "end:s:1",
     );
@@ -1140,6 +1148,7 @@ fn test_a_lost_runs_unfinished_message_is_handed_to_the_rehosted_run() {
             unfinished: vec!["m1".to_string()],
 
             unfinished_messages: Vec::new(),
+            failure: None,
         },
         "end:s:1",
     );
@@ -1186,6 +1195,7 @@ fn test_a_requeued_message_keeps_its_delivery_and_sender() {
                     sender: None,
                 },
             ],
+            failure: None,
         },
         "end:s:1",
     );
@@ -1366,4 +1376,31 @@ fn test_an_end_after_an_idle_close_carries_the_close_cause() {
         panic!("{events:?}");
     };
     assert_eq!(end.close_cause.as_deref(), Some("idle"));
+}
+
+/// A start refused ends the incarnation `launch-failed` and keeps the refusal
+/// it was refused with, code and args, on the end the owner and the child's
+/// row are read from.
+#[test]
+fn a_launch_failed_end_keeps_the_refusal_it_was_refused_with() {
+    let mut session = Session::minted();
+    let refusal = crate::CodedNotice {
+        code: "runs-untrusted-project-settings".to_string(),
+        args: vec![crate::CodedNoticeArg {
+            name: "setting".to_string(),
+            text: "engines.claude-code.command".to_string(),
+        }],
+    };
+    let events = session.fact(
+        RecordIncarnationEnded {
+            failure: Some(refusal.clone()),
+            ..ended(1, "launch-failed")
+        },
+        "end:s:1",
+    );
+    let [SessionEvent::IncarnationEnded(end)] = events.as_slice() else {
+        panic!("one end: {events:?}");
+    };
+    assert_eq!(end.cause, "launch-failed");
+    assert_eq!(end.failure, Some(refusal));
 }

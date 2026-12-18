@@ -245,6 +245,7 @@ pub(crate) fn ended(
             .closed
             .then(|| held.closed_cause.clone())
             .filter(|cause| !cause.is_empty()),
+        failure: end.failure.clone(),
     };
     let mut events = RecordIncarnationEndedEmits::from(ended);
     // What the ended run never handed its engine is owed a run again: the run

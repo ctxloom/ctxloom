@@ -118,6 +118,7 @@ impl SchedulerSessionsOwedDeliveryPolicy for SessionsOwedDelivery {
                         cause: CAUSE_ORPHANED.to_string(),
                         unfinished: Vec::new(),
                         unfinished_messages: Vec::new(),
+                        failure: None,
                     },
                 )
             }

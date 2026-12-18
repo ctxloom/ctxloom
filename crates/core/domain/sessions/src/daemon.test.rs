@@ -6,10 +6,10 @@
 use crate::aggregate::tests::{mint, Session, HARP};
 use crate::{
     AgentLaunch, Child, ChildAdmitted, ChildReleased, ClearChild, ClearRequested, CloseIntended,
-    CloseSession, Delivery, EndChild, ForgetChild, IncarnationOwed, LaunchChild, MessageSent,
-    MintChild, MintSession, RecordChildLaunchFailed, RecordIncarnationEnded, RecordTurnRefused,
-    ReleaseCause, SendMessage, SessionClosed, SessionEvent, SessionRef, SetKept, TargetTrust,
-    TurnRefused,
+    CloseSession, CodedNotice, CodedNoticeArg, Delivery, EndChild, ForgetChild, IncarnationOwed,
+    LaunchChild, MessageSent, MintChild, MintSession, RecordChildLaunchFailed,
+    RecordIncarnationEnded, RecordTurnRefused, ReleaseCause, SendMessage, SessionClosed,
+    SessionEvent, SessionRef, SetKept, TargetTrust, TurnRefused,
 };
 use crate::{Face, SenderTurn};
 use crate::{IdleEvidence, CAUSE_IDLE};
@@ -154,6 +154,7 @@ fn ended(incarnation: u32) -> RecordIncarnationEnded {
         cause: "runner-exit".to_string(),
         unfinished: Vec::new(),
         unfinished_messages: Vec::new(),
+        failure: None,
     }
 }
 
@@ -1180,12 +1181,21 @@ fn the_owner_stops_holding_a_child_that_ended_failed_or_was_forgotten() {
             child: Some(at(CHILD)),
             cause: ReleaseCause::Ended,
             detail: "closed".to_string(),
+            notice: None,
+            child_harp: String::new(),
         })]
     );
     let failed = owner.fact(
         RecordChildLaunchFailed {
             child: Some(at(STRANGER)),
-            reason: "sessions-session-exists".to_string(),
+            notice: Some(CodedNotice {
+                code: "sessions-session-exists".to_string(),
+                args: vec![CodedNoticeArg {
+                    name: "harp".to_string(),
+                    text: "brisk-copper-moth".to_string(),
+                }],
+            }),
+            child_harp: "brisk-copper-moth".to_string(),
         },
         "launch-failed:o:s",
     );
@@ -1194,7 +1204,15 @@ fn the_owner_stops_holding_a_child_that_ended_failed_or_was_forgotten() {
         vec![SessionEvent::ChildReleased(ChildReleased {
             child: Some(at(STRANGER)),
             cause: ReleaseCause::LaunchFailed,
-            detail: "sessions-session-exists".to_string(),
+            detail: String::new(),
+            notice: Some(CodedNotice {
+                code: "sessions-session-exists".to_string(),
+                args: vec![CodedNoticeArg {
+                    name: "harp".to_string(),
+                    text: "brisk-copper-moth".to_string(),
+                }],
+            }),
+            child_harp: "brisk-copper-moth".to_string(),
         })]
     );
     let forgotten = owner
@@ -1208,6 +1226,8 @@ fn the_owner_stops_holding_a_child_that_ended_failed_or_was_forgotten() {
             child: Some(at(OWNER)),
             cause: ReleaseCause::Forgotten,
             detail: String::new(),
+            notice: None,
+            child_harp: String::new(),
         })]
     );
     assert!(owner.state().children.is_empty());
@@ -1231,7 +1251,8 @@ fn the_owner_stops_holding_a_child_that_ended_failed_or_was_forgotten() {
         .fact(
             RecordChildLaunchFailed {
                 child: Some(at(CHILD)),
-                reason: "x".to_string(),
+                notice: Some(CodedNotice::default()),
+                child_harp: String::new(),
             },
             "launch-failed:o:c",
         )

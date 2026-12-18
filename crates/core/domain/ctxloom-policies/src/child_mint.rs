@@ -15,7 +15,10 @@
 
 use angzarr_embedded::markup::{Outputs, Refused};
 use angzarr_embedded::v1::Uuid;
-use sessions::{ChildAdmitted, MintChild, RecordChildLaunchFailed, SessionRef, SessionRoot};
+use sessions::{
+    ChildAdmitted, CodedNotice, MintChild, RecordChildLaunchFailed, SessionRef, SessionRejection,
+    SessionRoot,
+};
 
 use crate::domain::{
     AggregateRoot, Bug, MintOnAdmissionPolicy, MintOnAdmissionPolicyCommand,
@@ -54,10 +57,19 @@ impl MintOnAdmissionPolicy for MintOnAdmission {
         ctx: &Refused,
     ) -> Result<Outputs<MintOnAdmissionPolicyRefusalSends>, Bug> {
         let MintOnAdmissionPolicyCommand::MintChild(mint) = command;
-        let reason = match refusal {
-            MintOnAdmissionPolicyRefusal::SessionExists(_) => "sessions-session-exists",
-            MintOnAdmissionPolicyRefusal::HarpInvalid(_) => "sessions-harp-invalid",
-            MintOnAdmissionPolicyRefusal::ChildTargetMissing(_) => "sessions-child-target-missing",
+        let rejection = match refusal {
+            MintOnAdmissionPolicyRefusal::SessionExists(refused) => {
+                SessionRejection::SessionExists { harp: refused.harp }
+            }
+            MintOnAdmissionPolicyRefusal::HarpInvalid(refused) => SessionRejection::HarpInvalid {
+                harp: refused.harp,
+                reason: refused.reason,
+            },
+            MintOnAdmissionPolicyRefusal::ChildTargetMissing(refused) => {
+                SessionRejection::ChildTargetMissing {
+                    field: refused.field,
+                }
+            }
         };
         Ok(Outputs::new().send_to(
             SessionRoot::of(ctx.source_root()),
@@ -66,7 +78,8 @@ impl MintOnAdmissionPolicy for MintOnAdmission {
                     project_id: mint.project_id,
                     session: mint.session,
                 }),
-                reason: reason.to_string(),
+                notice: Some(CodedNotice::of(&rejection)),
+                child_harp: mint.harp,
             },
         ))
     }

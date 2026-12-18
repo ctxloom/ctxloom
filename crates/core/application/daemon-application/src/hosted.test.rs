@@ -283,7 +283,7 @@ impl ChildPlans for Plans {
         _: &str,
         _: &BTreeMap<String, String>,
         _trusted: bool,
-    ) -> Result<Previewed, String> {
+    ) -> Result<Previewed, coded_diagnostic::Report> {
         Ok(Previewed {
             plan: DryRun {
                 agent: String::new(),
@@ -1254,7 +1254,7 @@ impl ChildPlans for Permitted {
         project_dir: &str,
         env: &BTreeMap<String, String>,
         trusted: bool,
-    ) -> Result<Previewed, String> {
+    ) -> Result<Previewed, coded_diagnostic::Report> {
         let mut previewed = Plans.preview(engine, "", project_dir, env, trusted)?;
         previewed.plan.permissions = Some(DOCUMENT.to_string());
         Ok(previewed)
@@ -1331,6 +1331,81 @@ async fn a_hosted_childs_run_journals_what_it_was_given() {
     );
 }
 
+/// A plan that cannot be made: the refusal's code and its args, as a library's
+/// diagnostic tells them.
+struct Refuses;
+
+impl Refuses {
+    fn report() -> coded_diagnostic::Report {
+        coded_diagnostic::Report::new("library-application-no-agent".to_string())
+            .arg("agent", "scribe")
+    }
+}
+
+impl ChildPlans for Refuses {
+    fn preview(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+        _: &BTreeMap<String, String>,
+        _: bool,
+    ) -> Result<Previewed, coded_diagnostic::Report> {
+        Err(Refuses::report())
+    }
+
+    fn git_user(&self, _: &str, _: &BTreeMap<String, String>) -> Option<run_ports::GitUser> {
+        None
+    }
+}
+
+/// What a refused launch is stored as: the child's end carries the refusal's
+/// code and args, and its owner's release of it carries the same refusal and
+/// the child's name, so a caller that waits on either reports it whole.
+#[tokio::test]
+async fn a_launch_refused_at_its_start_stores_the_refusal_with_its_args() {
+    let mut world = World::new(Box::new(Refuses));
+    world.mint(OWNER, "boss", None).await;
+    world.mint(CHILD, "kid", Some(OWNER)).await;
+    world.tick().await;
+    world.tick().await;
+    let refusal = sessions::CodedNotice {
+        code: "library-application-no-agent".to_string(),
+        args: vec![sessions::CodedNoticeArg {
+            name: "agent".to_string(),
+            text: "scribe".to_string(),
+        }],
+    };
+    let ends: Vec<_> = world
+        .session_events(CHILD)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::IncarnationEnded(ended) => Some((ended.cause, ended.failure)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        ends,
+        vec![("launch-failed".to_string(), Some(refusal.clone()))]
+    );
+    let released: Vec<_> = world
+        .session_events(OWNER)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::ChildReleased(released) => Some(released),
+            _ => None,
+        })
+        .collect();
+    let [released] = released.as_slice() else {
+        panic!("the owner released the child once: {released:?}");
+    };
+    assert_eq!(released.cause, sessions::ReleaseCause::LaunchFailed);
+    assert_eq!(released.notice, Some(refusal));
+    assert_eq!(released.child_harp, "kid");
+}
+
 /// A plan of the child whose run agent denies a tool.
 struct Surfaced;
 
@@ -1342,7 +1417,7 @@ impl ChildPlans for Surfaced {
         project_dir: &str,
         env: &BTreeMap<String, String>,
         trusted: bool,
-    ) -> Result<Previewed, String> {
+    ) -> Result<Previewed, coded_diagnostic::Report> {
         let mut previewed = Plans.preview(engine, "", project_dir, env, trusted)?;
         previewed.plan.surfaces.deny_tools = vec!["Bash".to_string()];
         Ok(previewed)
@@ -1754,7 +1829,7 @@ impl ChildPlans for ForAgent {
         project_dir: &str,
         env: &BTreeMap<String, String>,
         trusted: bool,
-    ) -> Result<Previewed, String> {
+    ) -> Result<Previewed, coded_diagnostic::Report> {
         self.0.lock().unwrap().push(agent.to_string());
         Plans.preview(engine, agent, project_dir, env, trusted)
     }
@@ -2014,7 +2089,7 @@ impl ChildPlans for TrustSeen {
         project_dir: &str,
         env: &BTreeMap<String, String>,
         trusted: bool,
-    ) -> Result<Previewed, String> {
+    ) -> Result<Previewed, coded_diagnostic::Report> {
         self.0.lock().unwrap().push(trusted);
         Plans.preview(engine, agent, project_dir, env, trusted)
     }
@@ -2078,7 +2153,7 @@ impl ChildPlans for WorktreePlans {
         project_dir: &str,
         env: &BTreeMap<String, String>,
         trusted: bool,
-    ) -> Result<Previewed, String> {
+    ) -> Result<Previewed, coded_diagnostic::Report> {
         let mut previewed = Plans.preview(engine, agent, project_dir, env, trusted)?;
         previewed.plan.axes.0 = "worktree".to_string();
         previewed.plan.agent = "dev".to_string();
@@ -3093,7 +3168,7 @@ impl ChildPlans for DevPlans {
         project_dir: &str,
         env: &BTreeMap<String, String>,
         trusted: bool,
-    ) -> Result<Previewed, String> {
+    ) -> Result<Previewed, coded_diagnostic::Report> {
         let mut previewed = Plans.preview(engine, agent, project_dir, env, trusted)?;
         previewed.plan.agent = "dev".to_string();
         Ok(previewed)
@@ -3536,7 +3611,7 @@ impl ChildPlans for Remodelled {
         project_dir: &str,
         env: &BTreeMap<String, String>,
         trusted: bool,
-    ) -> Result<Previewed, String> {
+    ) -> Result<Previewed, coded_diagnostic::Report> {
         let mut previewed = Plans.preview(engine, agent, project_dir, env, trusted)?;
         previewed.plan.model = self.0.clone();
         Ok(previewed)

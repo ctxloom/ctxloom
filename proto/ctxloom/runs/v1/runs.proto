@@ -61,18 +61,15 @@ message OpenTurnState {
   // The sequence of its `TurnQueued` event.
   uint64 turn = 1;
   repeated string message_ids = 2;
-  // The messages of steers taken into it, in order.
-  repeated string joined = 3;
+  reserved 3, 5, 6;
   ctxloom.type.v1.Delivery delivery = 4;
-  bool interrupt_requested = 5;
-  optional ctxloom.type.v1.SessionRef interrupted_by = 6;
   // Whether the engine started the turn (`TurnStartedRecorded`): its own
   // messages are then taken, not owed again by a run's end.
   bool started = 7;
-  // The messages of the turn (its own and its joined steers) recorded fed
+  // The messages of the turn recorded fed
   // (`TurnFed`): handed to the engine, consumed, never owed again.
   repeated string fed = 8;
-  // Each message of the turn (its own and its joined steers), with its
+  // Each message of the turn, with its
   // delivery and requester, so what the run's end owes again keeps both.
   repeated OwedMessage messages = 9;
 }
@@ -582,15 +579,15 @@ message CredentialEvidence {
 // Queue the next turn, for the session's messages `message_ids` (the turn's
 // key, S-b): the delivery policy sends it, keyed `send:<message_id>`. Taken
 // before the run's enqueue too (the turn waits for its run), refused after the
-// run's end (the end fence: there is no courier, D5 Q4). While a
-// turn is in flight: a STEER joins it (`MessagesJoined`, nothing queued); an
-// INTERRUPT or URGENT is queued and asks the turn in flight to be cut, once
-// (`InterruptRequested`); a wake is queued behind it, as every hand is a
-// `TurnQueued` and none is refused for an open turn.
+// run's end (the end fence: there is no courier, D5 Q4). Every hand is one
+// `TurnQueued` carrying its kind, whatever the turn in flight: the run does
+// not predict what an engine does with a steer, an interrupt or an urgent
+// (the feed hands it as its kind says, and the engine's own facts say what
+// came of it), and none is refused for an open turn.
 message QueueTurn {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.InterruptRequested", "ctxloom.runs.v1.MessagesJoined", "ctxloom.runs.v1.TurnQueued"]
+    emits: ["ctxloom.runs.v1.TurnQueued"]
     refuses: "ctxloom.runs.v1.RunIsEnded"
     refuses: "ctxloom.runs.v1.NoRun"
   };
@@ -741,16 +738,30 @@ message RecordTurnStarted {
   repeated string message_ids = 2;
 }
 
-// The daemon fed `message_ids` (a turn's messages, or the steers that joined
-// it) to the child's LLM, and says so (owner ruling 2026-12-05, rule 6): the
+// The daemon fed `message_ids` (a turn's messages) to the child's LLM, and says so (owner ruling 2026-12-05, rule 6): the
 // record that drops them from the pending-messages buffer of recorded and
 // unfed turns. Recorded before the feed (at most once), and on an ended run too: it states the past.
-// `turn` is the sequence of the TurnQueued (or MessagesJoined) page the ids came
-// from; keyed `fed:<run>:<turn>:<first message id>:<count>`.
+// `turn` is the sequence of the TurnQueued page the ids came from; keyed `fed:<run>:<turn>:<first message id>:<count>`.
 message RecordTurnFed {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.Run"
     emits: ["ctxloom.runs.v1.TurnFed"]
+  };
+
+  uint64 turn = 1;
+  repeated string message_ids = 2;
+}
+
+// The runner's engine took `message_ids` of the interrupt (or urgent) turn `turn`
+// (the sequence of the `TurnQueued` they came from) as the cut of the turn in
+// flight, and said so: the outcome of a feed, observed, never predicted by the
+// run. Recorded on an enqueued run, ended or not (it states the past); keyed
+// `interrupt-observed:<run>:<turn>:<first message id>`, so a redelivery is a
+// DUPLICATE.
+message RecordInterruptObserved {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.runs.v1.Run"
+    emits: ["ctxloom.runs.v1.InterruptObserved"]
   };
 
   uint64 turn = 1;
@@ -1347,44 +1358,6 @@ message TurnQueued {
   optional ctxloom.type.v1.SessionRef requester = 6;
 }
 
-// An interrupt or an urgent asked the turn in flight to be cut (S-b): the
-// driver sends the engine's own cut; the cut turn ends as it ends.
-message InterruptRequested {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
-
-  // The sequence of the TurnQueued of the turn to cut, and its messages.
-  uint64 turn = 1;
-  repeated string message_ids = 2;
-  // Whose message asked it; absent, the user.
-  optional ctxloom.type.v1.SessionRef requester = 3;
-}
-
-// A steer taken into the turn in flight, which it is not cut by: the driver
-// writes the messages to the engine at once, and the turn's end names them.
-message MessagesJoined {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
-
-  // The sequence of the TurnQueued of the turn joined.
-  uint64 turn = 1;
-  repeated string message_ids = 2;
-  // Whose steer it is (`QueueTurn.requester`); absent, the user's.
-  optional ctxloom.type.v1.SessionRef requester = 3;
-}
-
 message TurnStartedRecorded {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
@@ -1399,7 +1372,30 @@ message TurnStartedRecorded {
   repeated string message_ids = 2;
 }
 
-// The messages of a turn (or of the steers joined to it) were fed to the
+// The engine took an interrupt's (or an urgent's) message as the cut of the
+// turn in flight, observed at its feed. `merged`: an earlier interrupt handed to
+// the engine was still pending behind that turn, so this one asked no cut of
+// its own and is said so to its sender (the policy on this event). `requester`
+// is whose message it is; absent, the user.
+message InterruptObserved {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.MergedInterruptNoticePolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
+
+  // The sequence of the interrupt's `TurnQueued`, and its messages.
+  uint64 turn = 1;
+  repeated string message_ids = 2;
+  optional ctxloom.type.v1.SessionRef requester = 3;
+  bool merged = 4;
+}
+
+// The messages of a turn were fed to the
 // child's LLM. Folded by no aggregate: the pending-messages buffer drops them.
 message TurnFed {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};

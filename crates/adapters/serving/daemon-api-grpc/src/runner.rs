@@ -443,12 +443,10 @@ impl Told {
     }
 }
 
-/// How many times the engine refused the turn or steer `due` is, 0 for anything else.
+/// How many times the engine refused the turn `due` is, 0 for anything else.
 fn attempts_of(due: &daemon_api::Due) -> u32 {
     match due {
-        daemon_api::Due::Turn { attempts, .. } | daemon_api::Due::Join { attempts, .. } => {
-            *attempts
-        }
+        daemon_api::Due::Turn { attempts, .. } => *attempts,
         _ => 0,
     }
 }
@@ -480,23 +478,15 @@ pub(crate) async fn tell_owed(
             sequence,
         };
         let kind = match due {
-            // A steer is fed as a turn of its own, named by the sequence that
-            // owes it.
-            daemon_api::Due::Turn { .. } | daemon_api::Due::Join { .. } => {
-                attach_response::Kind::TurnReady(TurnReady {
-                    turn: Some(TurnRef {
-                        run: run.to_string(),
-                        turn: sequence.to_string(),
-                    }),
-                })
-            }
-            // The cut rides the turn that asked it: that turn's first message
-            // is fed with the interrupt delivery, and the engine cuts by it.
-            // An order of its own would cut twice.
-            daemon_api::Due::Interrupt { .. } => {
-                told.mark(sequence, attempts);
-                continue;
-            }
+            // Every hand, of whatever kind, is fed as a turn named by the
+            // sequence that owes it; its kind rides the feed, and the engine's
+            // adapter applies it (an interrupt's cut rides its message).
+            daemon_api::Due::Turn { .. } => attach_response::Kind::TurnReady(TurnReady {
+                turn: Some(TurnRef {
+                    run: run.to_string(),
+                    turn: sequence.to_string(),
+                }),
+            }),
             // A clear is handed at most once: recorded handed first (a DUPLICATE
             // answer says it was handed already, and nothing is handed), then
             // told, then recorded fed so the feed owes it no more and what was

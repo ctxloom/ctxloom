@@ -132,7 +132,9 @@ pub type Pending<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Due {
     /// A queued turn, not yet fed: the messages to post, the session they are
-    /// addressed to and the turn's delivery (a `ctxloom.type.v1.Delivery`).
+    /// addressed to and the turn's delivery (a `ctxloom.type.v1.Delivery`: the
+    /// kind the hand was sent as, which the engine's adapter applies; a steer
+    /// and an interrupt are turns like any other).
     Turn {
         sequence: u64,
         session: String,
@@ -141,20 +143,6 @@ pub enum Due {
         /// How many times the engine refused it: the key of its next refusal.
         attempts: u32,
     },
-    /// Messages joined to the turn in flight (a steer), not yet fed: the
-    /// turn they ride (the sequence of its `TurnQueued`), their session and
-    /// ids. Fed like a turn of their own, as a steer.
-    Join {
-        sequence: u64,
-        turn: u64,
-        session: String,
-        message_ids: Vec<String>,
-        /// How many times the engine refused it: the key of its next refusal.
-        attempts: u32,
-    },
-    /// The turn in flight is asked to be cut: the turn (the sequence of its
-    /// `TurnQueued`).
-    Interrupt { sequence: u64, turn: u64 },
     /// A clear of the engine's conversation, handed once, in order with the
     /// turns: the session whose conversation it clears.
     Clear {
@@ -173,8 +161,6 @@ impl Due {
     pub fn sequence(&self) -> u64 {
         match self {
             Due::Turn { sequence, .. }
-            | Due::Join { sequence, .. }
-            | Due::Interrupt { sequence, .. }
             | Due::Clear { sequence, .. }
             | Due::Stop { sequence }
             | Due::End { sequence } => *sequence,
@@ -246,7 +232,7 @@ fn wire_delivery(delivery: ::runs::TurnDelivery) -> i32 {
 /// `feed`'s answer for `run`: the owed items after `after` as [`Due`]s; none
 /// for a run not seen.
 ///
-/// An item past `after`, and a turn or steer the engine refused wherever it stands, is listed.
+/// An item past `after`, and a turn the engine refused wherever it stands, is listed.
 ///
 /// A terminal run's items are all announced: its client reads them as they
 /// come. A driven run's turns are gated one at a time and in order: nothing
@@ -265,9 +251,7 @@ pub fn dues(feed: &run_feed::Feed, run: &str, after: u64) -> Option<Vec<Due>> {
                 .find(|owed| {
                     matches!(
                         owed.item,
-                        run_feed::Owing::Turn(_)
-                            | run_feed::Owing::Join(_)
-                            | run_feed::Owing::Clear(_)
+                        run_feed::Owing::Turn(_) | run_feed::Owing::Clear(_)
                     )
                 })
                 .map(|owed| owed.sequence)
@@ -276,7 +260,7 @@ pub fn dues(feed: &run_feed::Feed, run: &str, after: u64) -> Option<Vec<Due>> {
     Some(
         all.into_iter()
             .filter(|owed| {
-                // A turn or steer the engine refused is owed again whatever the client's
+                // A turn the engine refused is owed again whatever the client's
                 // resume point says: the client moved its hold before the post, and the run's own
                 // record (FeedRefused, not fed since) is what says it was not told.
                 (owed.sequence > after || owed.attempts > 0)
@@ -295,17 +279,6 @@ pub fn dues(feed: &run_feed::Feed, run: &str, after: u64) -> Option<Vec<Due>> {
                     message_ids: turn.message_ids,
                     delivery: wire_delivery(turn.delivery),
                     attempts: owed.attempts,
-                },
-                run_feed::Owing::Join(join) => Due::Join {
-                    sequence: owed.sequence,
-                    turn: join.turn,
-                    session: join.session,
-                    message_ids: join.message_ids,
-                    attempts: owed.attempts,
-                },
-                run_feed::Owing::Interrupt(cut) => Due::Interrupt {
-                    sequence: owed.sequence,
-                    turn: cut.turn,
                 },
                 run_feed::Owing::Clear(clear) => Due::Clear {
                     sequence: owed.sequence,

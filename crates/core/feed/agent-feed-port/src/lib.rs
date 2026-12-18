@@ -94,7 +94,7 @@ impl Recorded {
         Recorded::answered(gate, outcome)
     }
 
-    /// The token of a buffered entry: a `TurnQueued` (or `MessagesJoined`) the
+    /// The token of a buffered entry: a `TurnQueued` the
     /// pending-messages buffer holds and no `TurnFed` has dropped. The entry
     /// exists only because the fact was recorded, which is the proof; it is
     /// the one sanctioned token not minted from an answer, and only the

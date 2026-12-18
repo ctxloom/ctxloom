@@ -4,11 +4,11 @@ use angzarr_embedded::testing::block_on_ready as ready;
 use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
 use angzarr_embedded::{Any, Payload, ProjectorHandler};
 use runs::{
-    run_root, EndCause, Face, InterruptRequested, MessagesJoined, RunEnded, RunEnqueued, RunEvent,
-    RunMode, StopRequested, TurnCompletedRecorded, TurnDelivery, TurnFed, TurnQueued, RUN_DOMAIN,
+    run_root, EndCause, Face, RunEnded, RunEnqueued, RunEvent, RunMode, StopRequested,
+    TurnCompletedRecorded, TurnDelivery, TurnFed, TurnQueued, RUN_DOMAIN,
 };
 
-use crate::{Feed, Owed, OwedEnd, OwedInterrupt, OwedJoin, OwedStop, OwedTurn, Owing, RunFeed};
+use crate::{Feed, Owed, OwedEnd, OwedStop, OwedTurn, Owing, RunFeed};
 
 const SESSION: &str = "11111111-1111-1111-1111-111111111111";
 
@@ -56,11 +56,15 @@ fn enqueued(face: Option<Face>) -> RunEvent {
 }
 
 fn queued(ids: &[&str]) -> RunEvent {
+    queued_as(ids, TurnDelivery::Wake)
+}
+
+fn queued_as(ids: &[&str], delivery: TurnDelivery) -> RunEvent {
     RunEvent::TurnQueued(TurnQueued {
         prompt_ref: String::new(),
         resume: false,
         message_ids: ids.iter().map(|id| id.to_string()).collect(),
-        delivery: TurnDelivery::Wake,
+        delivery,
         session: SESSION.to_string(),
 
         requester: None,
@@ -339,23 +343,6 @@ fn a_fold_moves_the_position_and_is_read_off_the_worker() {
     assert_eq!(seen, vec![1]);
 }
 
-fn joined(turn: u64, ids: &[&str]) -> RunEvent {
-    RunEvent::MessagesJoined(MessagesJoined {
-        turn,
-        message_ids: ids.iter().map(|id| id.to_string()).collect(),
-
-        requester: None,
-    })
-}
-
-fn interrupt_asked(turn: u64) -> RunEvent {
-    RunEvent::InterruptRequested(InterruptRequested {
-        turn,
-        message_ids: Vec::new(),
-        requester: None,
-    })
-}
-
 fn turn_completed(turn: u64) -> RunEvent {
     RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
         turn,
@@ -363,25 +350,54 @@ fn turn_completed(turn: u64) -> RunEvent {
     })
 }
 
-/// A steer joined to the turn in flight is owed at its own sequence, naming the turn it rides
-/// and its session; its fed record removes it, and not the turn.
+fn turn_completed_naming(turn: u64, ids: &[&str]) -> RunEvent {
+    RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
+        turn,
+        message_ids: ids.iter().map(ToString::to_string).collect(),
+        ..Default::default()
+    })
+}
+
+/// Every hand is owed as a turn at its own sequence, carrying its kind, oldest first: a steer
+/// or an interrupt behind an open turn is no item of another shape.
 #[test]
-fn a_steer_joined_to_a_turn_is_owed_until_it_is_fed() {
-    let feed = fold(vec![enqueued(None), queued(&["m1"]), joined(1, &["m2"])]);
+fn hands_of_every_kind_are_owed_as_turns_oldest_first() {
+    let feed = fold(vec![
+        enqueued(None),
+        queued(&["m1"]),
+        queued_as(&["m2"], TurnDelivery::Steer),
+        queued_as(&["m3"], TurnDelivery::Interrupt),
+        queued_as(&["m4"], TurnDelivery::Urgent),
+        queued(&["m5"]),
+    ]);
     let owed = feed.owed(&root(), 0);
-    assert_eq!(sequences(&owed), [1, 2]);
-    assert_eq!(
-        owed[1].item,
-        Owing::Join(OwedJoin {
-            turn: 1,
-            message_ids: vec!["m2".to_string()],
-            session: SESSION.to_string(),
+    assert_eq!(sequences(&owed), [1, 2, 3, 4, 5]);
+    let kinds: Vec<TurnDelivery> = owed
+        .iter()
+        .map(|o| match &o.item {
+            Owing::Turn(turn) => turn.delivery,
+            other => panic!("not a turn: {other:?}"),
         })
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            TurnDelivery::Wake,
+            TurnDelivery::Steer,
+            TurnDelivery::Interrupt,
+            TurnDelivery::Urgent,
+            TurnDelivery::Wake
+        ]
     );
+}
+
+/// A steer's fed record removes it and not the turn it was queued behind.
+#[test]
+fn a_queued_steer_is_owed_until_it_is_fed() {
     let after = fold(vec![
         enqueued(None),
         queued(&["m1"]),
-        joined(1, &["m2"]),
+        queued_as(&["m2"], TurnDelivery::Steer),
         fed(2, &["m2"]),
     ]);
     assert_eq!(
@@ -391,19 +407,36 @@ fn a_steer_joined_to_a_turn_is_owed_until_it_is_fed() {
     );
 }
 
-/// An interrupt asked of a turn is owed until that turn ends.
+/// The turn a steer was queued behind ends before the steer is fed: the steer is the turn in
+/// flight then, and still owed (never lost).
 #[test]
-fn an_interrupt_is_owed_until_the_turn_it_cuts_ends() {
-    let events = vec![enqueued(None), queued(&["m1"]), interrupt_asked(1)];
-    let owed = fold(events.clone()).owed(&root(), 0);
-    assert_eq!(owed[1].item, Owing::Interrupt(OwedInterrupt { turn: 1 }));
-    let mut ended = events;
-    ended.push(turn_completed(1));
-    assert_eq!(
-        sequences(&fold(ended).owed(&root(), 0)),
-        [1],
-        "only the turn's own feed is left owed"
-    );
+fn a_steer_whose_turn_ended_before_the_feed_is_the_next_turn_and_still_owed() {
+    let feed = fold(vec![
+        enqueued(None),
+        queued(&["m1"]),
+        fed(1, &["m1"]),
+        queued_as(&["m2"], TurnDelivery::Steer),
+        turn_completed_naming(1, &["m1"]),
+    ]);
+    assert_eq!(feed.in_flight(&root()), Some(3));
+    assert_eq!(sequences(&feed.owed(&root(), 0)), [3]);
+}
+
+/// An end that names a steer's message ends the steer's turn along with the turn it rode: the
+/// engine said it read the steer inside it.
+#[test]
+fn an_end_naming_a_steers_messages_ends_its_turn_too() {
+    let feed = fold(vec![
+        enqueued(None),
+        queued(&["m1"]),
+        fed(1, &["m1"]),
+        queued_as(&["m2"], TurnDelivery::Steer),
+        fed(3, &["m2"]),
+        queued(&["m3"]),
+        turn_completed_naming(1, &["m1", "m2"]),
+    ]);
+    assert_eq!(feed.in_flight(&root()), Some(5));
+    assert_eq!(sequences(&feed.owed(&root(), 0)), [5]);
 }
 
 /// The turn in flight is the oldest queued turn not ended; none when none is open or the run is
@@ -562,20 +595,21 @@ fn test_a_partly_refused_turn_owes_only_the_refused_messages_at_its_position() {
     }
 }
 
-/// A refused steer is owed again as a steer of the same turn at its own position, and a refusal
-/// of what is unknown owes nothing.
+/// A refused steer is owed again as a steer, at its own position, and a refusal of what is
+/// unknown owes nothing.
 #[test]
 fn test_a_refused_steer_stays_a_steer_at_its_position_and_an_unknown_refusal_owes_nothing() {
     let feed = fold(vec![
         enqueued(None),
         queued(&["a"]),
-        joined(1, &["s"]),
+        queued_as(&["s"], TurnDelivery::Steer),
         refused(2, &["s"]),
     ]);
     let owed = feed.owed(&root(), 0);
     assert!(matches!(
         owed.last().map(|o| (&o.item, o.sequence)),
-        Some((Owing::Join(join), 2)) if join.turn == 1 && join.message_ids == ["s"]
+        Some((Owing::Turn(turn), 2))
+            if turn.delivery == TurnDelivery::Steer && turn.message_ids == ["s"]
     ));
     assert!(fold(vec![enqueued(None), refused(9, &["z"])])
         .owed(&root(), 0)
@@ -751,7 +785,7 @@ fn test_a_restored_feed_answers_as_a_refold_from_0_does() {
         enqueued(Some(Face::Terminal)),
         queued(&["a"]),
         queued(&["b"]),
-        joined(1, &["c"]),
+        queued_as(&["c"], TurnDelivery::Steer),
         fed(1, &["a"]),
         refused(2, &["b"]),
         stopped(),

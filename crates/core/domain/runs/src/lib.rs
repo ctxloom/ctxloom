@@ -86,7 +86,7 @@ pub use rejection::{LaunchFinding, RunRejection, EN_US};
 pub use shared::{
     Delivery as TurnDelivery, LoadedFile, Loadout, SessionRef as Requester, TurnFailureClass,
 };
-pub use state::{apply, OpenTurn, RunState, RUN_DOMAIN};
+pub use state::{apply, rode, OpenTurn, RunState, RUN_DOMAIN};
 
 /// How many times in a row the engine may refuse one message before the run
 /// gives it up: the session then holds it as a new delivery, so a message an
@@ -121,7 +121,7 @@ pub fn run_text(session: &str, incarnation: u32) -> String {
 
 /// The external id of the fact that `message_ids` of `run` (its root as text)
 /// were fed to the child's LLM, from the page (`turn`: the sequence of the
-/// `TurnQueued` or `MessagesJoined`) they were queued by: `fed:<run>:<turn>:
+/// `TurnQueued`) they were queued by: `fed:<run>:<turn>:
 /// <first message id>:<count>`. A resend of the same range is a DUPLICATE; a
 /// partial feed's prefix is a range of its own.
 pub fn turn_fed_key(run: &str, turn: u64, message_ids: &[String]) -> String {
@@ -161,6 +161,14 @@ pub fn feed_refused_key(run: &str, turn: u64, message_ids: &[String], attempt: u
         "refused:{run}:{turn}:{first}:{}:{attempt}",
         message_ids.len()
     )
+}
+
+/// The external id of the fact that the runner's engine of `run` (its root as text) took the
+/// interrupt (or urgent) `message_ids` of the turn `turn` as the cut of the turn in flight:
+/// `interrupt-observed:<run>:<turn>:<first message id>`. A report sent again is a DUPLICATE.
+pub fn interrupt_observed_key(run: &str, turn: u64, message_ids: &[String]) -> String {
+    let first = message_ids.first().map_or("", String::as_str);
+    format!("interrupt-observed:{run}:{turn}:{first}")
 }
 
 /// The external id of the fact that the clear `clear_id` was handed to the

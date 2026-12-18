@@ -455,6 +455,7 @@ fn lifecycle_log(harp: &str, kind: Kind) -> v1::TopEvent {
                     run: 1,
                     cause: "runner-exit".to_string(),
                     engine: "claude-code".to_string(),
+                    ..v1::LogLifecycle::default()
                 })),
                 ..v1::LogEntry::default()
             }),

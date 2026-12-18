@@ -352,7 +352,8 @@ impl Diagnostic for CallError {
             CallError::Refused(daemon_api_contract::Rejection::Library(library)) => library.code(),
             CallError::Refused(
                 daemon_api_contract::Rejection::LibraryRead(read)
-                | daemon_api_contract::Rejection::FatalFindings(read),
+                | daemon_api_contract::Rejection::FatalFindings(read)
+                | daemon_api_contract::Rejection::Launch(read),
             ) => read.code(),
             CallError::Call(called) => called.code(),
             CallError::Unreached(unreached) => unreached.code(),
@@ -370,7 +371,8 @@ impl Diagnostic for CallError {
             CallError::Refused(daemon_api_contract::Rejection::Library(library)) => library.args(),
             CallError::Refused(
                 daemon_api_contract::Rejection::LibraryRead(read)
-                | daemon_api_contract::Rejection::FatalFindings(read),
+                | daemon_api_contract::Rejection::FatalFindings(read)
+                | daemon_api_contract::Rejection::Launch(read),
             ) => read.args(),
             CallError::Call(called) => called.args(),
             CallError::Unreached(unreached) => unreached.args(),

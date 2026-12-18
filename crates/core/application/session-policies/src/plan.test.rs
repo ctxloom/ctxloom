@@ -452,6 +452,8 @@ fn a_closed_child_its_owner_released_is_not_ended_again() {
             child: Some(at(CHILD)),
             cause: sessions::ReleaseCause::Ended,
             detail: "done".to_string(),
+            notice: None,
+            child_harp: String::new(),
         }));
     assert!(world.plan().is_empty());
 }

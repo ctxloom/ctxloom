@@ -369,6 +369,7 @@ where
                     cause: "orphaned".to_string(),
                     unfinished: Vec::new(),
                     unfinished_messages: Vec::new(),
+                    failure: None,
                 },
             ))
             .expect("a fact encodes"),

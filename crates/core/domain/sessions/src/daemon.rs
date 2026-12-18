@@ -515,6 +515,8 @@ pub(crate) fn child_ended(
         child: end.child.clone(),
         cause: ReleaseCause::Ended,
         detail: end.cause.clone(),
+        notice: None,
+        child_harp: String::new(),
     }))
 }
 
@@ -529,6 +531,8 @@ pub(crate) fn child_forgotten(
         child: forget.child.clone(),
         cause: ReleaseCause::Forgotten,
         detail: String::new(),
+        notice: None,
+        child_harp: String::new(),
     }))
 }
 
@@ -541,7 +545,9 @@ pub(crate) fn launch_failed(
     (live(held).is_ok() && holds(held, failed.child.as_ref())).then(|| ChildReleased {
         child: failed.child.clone(),
         cause: ReleaseCause::LaunchFailed,
-        detail: failed.reason.clone(),
+        detail: String::new(),
+        notice: failed.notice.clone(),
+        child_harp: failed.child_harp.clone(),
     })
 }
 

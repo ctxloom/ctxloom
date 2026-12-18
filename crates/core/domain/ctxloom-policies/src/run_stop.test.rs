@@ -197,6 +197,7 @@ impl World {
             unfinished: Vec::new(),
 
             unfinished_messages: Vec::new(),
+            failure: None,
         };
         let sampled = self.samples.next_sample();
         self.record_session(fact_book(session_cover(), ended, "inc:1:end"), &sampled);

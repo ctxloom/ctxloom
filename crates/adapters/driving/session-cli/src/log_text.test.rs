@@ -23,6 +23,7 @@ fn lifecycle(kind: v1::log_lifecycle::Kind, run: u32, cause: &str, engine: &str)
         run,
         cause: cause.to_string(),
         engine: engine.to_string(),
+        ..v1::LogLifecycle::default()
     }))
 }
 
@@ -108,6 +109,22 @@ fn the_daemons_entries_read_as_what_it_did() {
     assert_eq!(
         said(Kind::LaunchFailed, 0, "no credential", ""),
         "launch failed: no credential"
+    );
+}
+
+/// The owner's launch-failed entry names the child it is of, and says why by
+/// the refusal's code.
+#[test]
+fn a_launch_failed_entry_names_the_child() {
+    let entry = text_of(&entry(Arm::Lifecycle(v1::LogLifecycle {
+        kind: v1::log_lifecycle::Kind::LaunchFailed as i32,
+        cause: "runs-no-credential".to_string(),
+        child: "brisk-copper-moth".to_string(),
+        ..v1::LogLifecycle::default()
+    })));
+    assert_eq!(
+        entry,
+        "launch of brisk-copper-moth failed: runs-no-credential"
     );
 }
 

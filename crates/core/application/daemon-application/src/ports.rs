@@ -196,7 +196,7 @@ pub trait ChildPlans: Send + Sync {
         project_dir: &str,
         env: &BTreeMap<String, String>,
         trusted: bool,
-    ) -> Result<Previewed, String>;
+    ) -> Result<Previewed, coded_diagnostic::Report>;
 
     /// The user's git identity in the project at `project_dir`, as git
     /// resolves it there in her own environment (`env`, her launcher's, and

@@ -111,22 +111,29 @@ Feature: session launch, send, clear and close — a child of a session, run by 
       And the output contains "no session is named nobody-ever-ran"
       And no hand-off file was left behind
 
-    Scenario: A launch with no credential for the child is accepted, and the child's launch is refused with its code
-      # new: the launch is ONE call the daemon seals; what the child needs is judged by the daemon's start, which ends the incarnation launch-failed and tells the owner.
+    Scenario: A launch with no credential for the child is refused, and leaves nothing
+      # new: a child needs a credential in its environment. The launch is ONE call the daemon seals and judges at the child's start; the call waits for that judgement and reports the refusal (the daemon's start ended the incarnation launch-failed and told the owner).
       Given an initialized ctxloom project
       And a session "amber-quiet-heron" that is still running
       When I run 'ctxloom session launch amber-quiet-heron --runtime host --workspace none --name brisk-copper-moth "review"'
-      Then the command succeeds
+      Then the command exits with code 48
+      And the refusal is "runs-no-credential"
+      And the output contains "needs a credential in the environment"
       And the launch of "brisk-copper-moth" was refused with "runs-no-credential"
       And no hand-off file was left behind
 
-    Scenario: A launch naming an agent the project does not define is accepted, and the child's launch is refused in the library's words
-      # new: the refusal is the library's own, never "configuration does not read"; it is the start's, after the one call.
+    Scenario: A launch naming an agent the project does not define is refused in the library's words
+      # new: the refusal is the library's own, never "configuration does not read"; the start's, which the call waits for and reports.
       Given an initialized ctxloom project
       And Alice has exported her assistant's token
       And a session "amber-quiet-heron" that is still running
       When I run 'ctxloom session launch amber-quiet-heron --runtime host --workspace none --agent developer "review"'
-      Then the command succeeds
+      Then the command exits with code 48
+      And the refusal is "library-application-launch-no-agent"
+      And the output contains "developer"
+      And the output contains "agents defined:"
+      And the output contains "ctxloom agent create"
+      And the output does not contain "does not read"
       And the launch of the child was refused with "library-application-launch-no-agent"
       And no hand-off file was left behind
 

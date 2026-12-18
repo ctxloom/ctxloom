@@ -1,5 +1,6 @@
 //! The launcher itself: the judgement of the runs at its start, then one round at a time.
 
+use coded_diagnostic::{Diagnostic, Report};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -1658,21 +1659,26 @@ impl<E: Edge + 'static> Daemon<E> {
     /// start ends its run and its incarnation, so nothing is left owed.
     pub(crate) async fn start(&mut self, project_id: &str, at: RunAt, start: &Child<'_>) -> Taken {
         let (harp, engine, project_dir) = (start.harp, start.engine, start.project_dir);
-        let facts = Facts::new(Arc::clone(&self.edge));
         let run = at.run();
         let Some(hosted_engine) = self.engine(engine) else {
             (self.say)(&format!("{harp}: no child engine for {engine}"));
-            let _ = facts
-                .incarnation_ended(&at.session, at.incarnation, "launch-failed")
+            let refusal = runs::RunRejection::UnknownEngine {
+                name: engine.to_string(),
+                known: self.engines().join(", "),
+            };
+            self.launch_refused(project_id, &at, &Report::of(&refusal))
                 .await;
             return Taken::Done;
         };
         let handed = match self.child_inputs(&at.session) {
             Ok(handed) => handed,
             Err(error) => {
-                let code = coded_diagnostic::Diagnostic::code(&error).to_string();
-                (self.say)(&format!("{harp}: its launch inputs do not open: {code}"));
-                self.launch_refused(project_id, &at, &code).await;
+                let refusal = Report::of(&error);
+                (self.say)(&format!(
+                    "{harp}: its launch inputs do not open: {}",
+                    refusal.code()
+                ));
+                self.launch_refused(project_id, &at, &refusal).await;
                 return Taken::Done;
             }
         };
@@ -1686,9 +1692,9 @@ impl<E: Edge + 'static> Daemon<E> {
         let seen = self.snapshot_of(project_id);
         let child = match self.plan_child(&hosted_engine, &handed, project_dir, &env, trusted) {
             Ok(child) => child,
-            Err(code) => {
-                (self.say)(&format!("{harp}: not planned: {code}"));
-                self.launch_refused(project_id, &at, &code).await;
+            Err(refusal) => {
+                (self.say)(&format!("{harp}: not planned: {}", refusal.code()));
+                self.launch_refused(project_id, &at, &refusal).await;
                 return Taken::Done;
             }
         };
@@ -1699,9 +1705,12 @@ impl<E: Edge + 'static> Daemon<E> {
         {
             Ok(spec) => spec,
             Err(error) => {
-                let code = coded_diagnostic::Diagnostic::code(&error).to_string();
-                (self.say)(&format!("{harp}: its launch cannot be recorded: {code}"));
-                self.launch_refused(project_id, &at, &code).await;
+                let refusal = Report::of(&error);
+                (self.say)(&format!(
+                    "{harp}: its launch cannot be recorded: {}",
+                    refusal.code()
+                ));
+                self.launch_refused(project_id, &at, &refusal).await;
                 return Taken::Done;
             }
         };
@@ -1742,9 +1751,9 @@ impl<E: Edge + 'static> Daemon<E> {
             }
             // Judged as any child is (rulings 53, 73e): refused for good.
             Err(EnqueueError::Refused(rejection)) => {
-                let code = coded_diagnostic::Diagnostic::code(&rejection).to_string();
-                (self.say)(&format!("{harp}: refused: {code}"));
-                self.launch_refused(project_id, &at, &code).await;
+                let refusal = Report::of(&rejection);
+                (self.say)(&format!("{harp}: refused: {}", refusal.code()));
+                self.launch_refused(project_id, &at, &refusal).await;
                 return Taken::Done;
             }
             Err(EnqueueError::Failed(error)) => {
@@ -2062,7 +2071,7 @@ impl<E: Edge + 'static> Daemon<E> {
 
     /// The hosted child of `project_dir` on `engine`, planned by its
     /// project's dry run and judged on `env` (D-N46, D-N47); the plan's
-    /// error code where it cannot be planned.
+    /// refusal, code and args, where it cannot be planned.
     fn plan_child(
         &self,
         engine: &HostedEngine,
@@ -2070,7 +2079,7 @@ impl<E: Edge + 'static> Daemon<E> {
         project_dir: &str,
         env: &BTreeMap<String, String>,
         trusted: bool,
-    ) -> Result<Planned, String> {
+    ) -> Result<Planned, Report> {
         let agent = handed.agent.as_str();
         let previewed = self
             .plans
@@ -2177,31 +2186,36 @@ impl<E: Edge + 'static> Daemon<E> {
         )
     }
 
-    /// A child that could not be started (`code`, a refusal's or a plan's):
-    /// its incarnation ended, and, for its launch (its first incarnation),
-    /// its owner told the launch failed (K2's compensation), so nothing is
-    /// left owed and the owner holds it no longer.
-    async fn launch_refused(&mut self, project_id: &str, at: &RunAt, code: &str) {
+    /// A child that could not be started (`refusal`, a plan's or a judgement's,
+    /// its code and args): its incarnation ended carrying it, and, for its
+    /// launch (its first incarnation), its owner told the launch failed with
+    /// it, naming the child (K2's compensation), so nothing is left owed and
+    /// the owner holds it no longer.
+    async fn launch_refused(&mut self, project_id: &str, at: &RunAt, refusal: &Report) {
         let facts = Facts::new(Arc::clone(&self.edge));
+        let notice = sessions::CodedNotice::of(refusal);
         let _ = facts
-            .incarnation_ended(&at.session, at.incarnation, "launch-failed")
+            .incarnation_failed(&at.session, at.incarnation, notice.clone())
             .await;
         if at.incarnation != 1 {
             return;
         }
-        let owner = self
-            .board
-            .projector()
-            .board()
-            .session(&at.session)
-            .and_then(|s| s.owner.clone());
+        let (owner, harp) = {
+            let projected = self.board.projector();
+            let board = projected.board();
+            let session = board.session(&at.session);
+            (
+                session.and_then(|s| s.owner.clone()),
+                session.map(|s| s.harp.clone()).unwrap_or_default(),
+            )
+        };
         let child = sessions::SessionRef {
             project_id: project_id.to_string(),
             session: at.session.clone(),
         };
         if let Some(failed) = owner
             .as_ref()
-            .and_then(|owner| session_policies::launch_failed(owner, &child, code))
+            .and_then(|owner| session_policies::launch_failed(owner, (&child, &harp), &notice))
         {
             let _ = self.send(&Sent::from(failed)).await;
         }

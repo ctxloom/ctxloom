@@ -66,6 +66,7 @@ mod ids;
 mod launch;
 mod lifeline;
 mod name;
+mod notice;
 mod outbox;
 mod owed;
 mod refusal;

@@ -34,8 +34,8 @@ use angzarr_embedded::v1::{CommandBook, Cover, FactOrigin, ReferenceBook, Uuid};
 use angzarr_embedded::{Any, ReferenceBookExt};
 use runs::RUN_DOMAIN;
 use sessions::{
-    Child, CloseSession, Delivery, EndChild, ForgetChild, RecordChildLaunchFailed, SendMessage,
-    SessionClosed, SessionRef, SESSION_DOMAIN,
+    Child, CloseSession, CodedNotice, Delivery, EndChild, ForgetChild, RecordChildLaunchFailed,
+    SendMessage, SessionClosed, SessionRef, SESSION_DOMAIN,
 };
 
 /// A command a policy sends: the project whose store holds its stream (owner
@@ -201,13 +201,13 @@ pub fn drain_guidance(
 
 // ----------------------------------------------------------------- launch
 
-/// The launch's compensation: the claim or the mint was refused (`reason`,
-/// its code), so the owner stops holding the child. Keyed
-/// `launch-failed:<owner>:<child>`.
+/// The launch's compensation: the claim, the mint or the start was refused
+/// (`notice`, its code and args), so the owner stops holding the child
+/// `child_harp`. Keyed `launch-failed:<owner>:<child>`.
 pub fn launch_failed(
     owner: &SessionRef,
-    child: &SessionRef,
-    reason: &str,
+    (child, child_harp): (&SessionRef, &str),
+    notice: &CodedNotice,
 ) -> Option<KeyedFact<RecordChildLaunchFailed>> {
     Some(KeyedFact {
         project_id: owner.project_id.clone(),
@@ -215,7 +215,8 @@ pub fn launch_failed(
         external_id: format!("launch-failed:{}:{}", owner.session, child.session),
         fact: RecordChildLaunchFailed {
             child: Some(child.clone()),
-            reason: reason.to_string(),
+            notice: Some(notice.clone()),
+            child_harp: child_harp.to_string(),
         },
     })
 }

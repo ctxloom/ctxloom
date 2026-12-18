@@ -310,7 +310,8 @@ fn lifecycle_text(lifecycle: &v1::LogLifecycle) -> String {
         Ok(Kind::RestartOwed) => format!("a restart is owed for run {run}"),
         Ok(Kind::Closed) => format!("closed: {cause}"),
         Ok(Kind::Reopened) => format!("reopened: {cause}"),
-        Ok(Kind::LaunchFailed) => format!("launch failed: {cause}"),
+        Ok(Kind::LaunchFailed) if lifecycle.child.is_empty() => format!("launch failed: {cause}"),
+        Ok(Kind::LaunchFailed) => format!("launch of {} failed: {cause}", lifecycle.child),
         _ => "(a lifecycle event this ctxloom cannot read)".to_string(),
     }
 }

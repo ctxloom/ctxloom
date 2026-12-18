@@ -652,6 +652,37 @@ impl<E: Edge> Facts<E> {
         cause: &str,
         unfinished: Vec<runs::OwedMessage>,
     ) -> Result<Recorded, AppError> {
+        self.incarnation_ended_with(session, incarnation, cause, unfinished, None)
+            .await
+    }
+
+    /// [`Facts::incarnation_ended`] for an incarnation whose start was
+    /// refused (`launch-failed`): the end keeps the refusal (`failure`, its
+    /// code and args), which the child's row and its owner's record read.
+    pub async fn incarnation_failed(
+        &self,
+        session: &str,
+        incarnation: u32,
+        failure: sessions::CodedNotice,
+    ) -> Result<Recorded, AppError> {
+        self.incarnation_ended_with(
+            session,
+            incarnation,
+            "launch-failed",
+            Vec::new(),
+            Some(failure),
+        )
+        .await
+    }
+
+    async fn incarnation_ended_with(
+        &self,
+        session: &str,
+        incarnation: u32,
+        cause: &str,
+        unfinished: Vec<runs::OwedMessage>,
+        failure: Option<sessions::CodedNotice>,
+    ) -> Result<Recorded, AppError> {
         let root = uuid::Uuid::parse_str(session).map_err(|e| AppError::Failed {
             reason: e.to_string(),
         })?;
@@ -680,6 +711,7 @@ impl<E: Edge> Facts<E> {
                     }),
                 })
                 .collect(),
+            failure,
         };
         let book = book_of(
             cover,

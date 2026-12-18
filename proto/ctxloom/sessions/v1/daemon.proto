@@ -308,8 +308,26 @@ message RecordChildLaunchFailed {
   };
 
   optional ctxloom.type.v1.SessionRef child = 1;
-  // The refusal's code, never a credential or a secret (M4).
-  string reason = 2;
+  reserved 2;
+  reserved "reason";
+  // The refusal, as the code and args its catalog tells it by, never a
+  // credential or a secret (M4).
+  optional CodedNotice notice = 3;
+  // The child's name, so the owner's record of the failure names it.
+  string child_harp = 4;
+}
+
+// A refusal or a failure as it is stored: its catalog code and its args
+// (each its value as text, a wrapped cause flattened as `name.arg`), never
+// its English.
+message CodedNotice {
+  string code = 1;
+  repeated CodedNoticeArg args = 2;
+}
+
+message CodedNoticeArg {
+  string name = 1;
+  string text = 2;
 }
 
 // A run refused the turn a message was queued as (the run has ended): the
@@ -623,8 +641,8 @@ enum ReleaseCause {
   RELEASE_CAUSE_ENDED = 1;
   // The owner forgot the child, before the child's purge.
   RELEASE_CAUSE_FORGOTTEN = 2;
-  // The child could not be minted (a real refusal of its mint); `detail` is
-  // the refusal's code, never a credential or a secret (M4).
+  // The child could not be launched (a refusal of its mint, or of its start);
+  // `notice` is the refusal, never a credential or a secret (M4).
   RELEASE_CAUSE_LAUNCH_FAILED = 3;
 }
 
@@ -641,6 +659,9 @@ message ChildReleased {
   optional ctxloom.type.v1.SessionRef child = 1;
   ReleaseCause cause = 2;
   string detail = 3;
+  // A failed launch's refusal (LAUNCH_FAILED alone), and the child's name.
+  optional CodedNotice notice = 4;
+  string child_harp = 5;
 }
 
 // A run refused the turn a pending message was queued as. The message

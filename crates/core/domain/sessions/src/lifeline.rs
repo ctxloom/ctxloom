@@ -259,6 +259,7 @@ pub(crate) fn lapsed(
             cause: CAUSE_ORPHANED.to_string(),
             unfinished: Vec::new(),
             unfinished_messages: Vec::new(),
+            failure: None,
         },
     ))
 }
@@ -298,6 +299,7 @@ fn ending(held: &SessionState, end: &RecordIncarnationEnded) -> Option<Ending> {
             .closed
             .then(|| held.closed_cause.clone())
             .filter(|cause| !cause.is_empty()),
+        failure: end.failure.clone(),
     };
     // What the ended run never handed its engine is owed a run again: the run
     // reports only messages never recorded fed, so the next incarnation (fresh,

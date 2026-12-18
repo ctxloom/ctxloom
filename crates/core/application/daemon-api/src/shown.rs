@@ -118,6 +118,30 @@ fn notice(said: &Failed) -> v1::Notice {
     }
 }
 
+/// How a start that was refused failed, when it had no run to record it: the
+/// incarnation's end keeps the refusal (its code and args), and says it as
+/// the run of a launch that failed would. None for an end that was not a
+/// refused start.
+pub(crate) fn refused_start_of(
+    child: bool,
+    end: &sessions::IncarnationEnded,
+) -> Option<v1::SessionFailure> {
+    let refusal = end
+        .failure
+        .as_ref()
+        .filter(|_| end.cause == "launch-failed")?;
+    let cause = daemon_ports::report_of_pairs(&refusal.code, &refusal.pairs());
+    let said = match child {
+        true => Failed::LaunchChild { cause },
+        false => Failed::Launch { cause },
+    };
+    Some(v1::SessionFailure {
+        kind: "launch-failed".to_string(),
+        detail: String::new(),
+        notice: Some(notice(&said)),
+    })
+}
+
 /// How the run failed, for the session `harp` (a child's words when it has
 /// an owner): a start that failed, else its last turn's failure; none when
 /// neither did.

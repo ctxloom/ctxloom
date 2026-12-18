@@ -20,6 +20,64 @@ const ME: &str = "projects/calm-quiet-heron/sessions/amber-quiet-heron";
 const CHILD: &str = "projects/calm-quiet-heron/sessions/brisk-copper-moth";
 
 /// What one test's daemons saw.
+/// A watch's events, said in order and then ended.
+struct Scripted(std::collections::VecDeque<v1::TopEvent>);
+
+impl daemon_ports::TopEvents for Scripted {
+    fn next(&mut self) -> daemon_ports::NextTopEvent<'_> {
+        let next = self.0.pop_front().map(Ok);
+        Box::pin(async move { next })
+    }
+}
+
+/// The watch's snapshot with the sessions `names` live: their runners started.
+fn live_top(names: &[&str]) -> v1::TopEvent {
+    v1::TopEvent {
+        event: Some(v1::top_event::Event::Snapshot(v1::TopSnapshot {
+            sessions: names
+                .iter()
+                .map(|name| v1::Session {
+                    name: name.to_string(),
+                    state: v1::session::State::Live as i32,
+                    ..v1::Session::default()
+                })
+                .collect(),
+            approvals: Vec::new(),
+        })),
+    }
+}
+
+/// The owner's log entry that the launch of `child` failed with `code` and
+/// its args.
+fn launch_failed_top(child: &str, code: &str, args: &[(&str, &str)]) -> v1::TopEvent {
+    v1::TopEvent {
+        event: Some(v1::top_event::Event::Log(v1::TopLog {
+            session: ME.to_string(),
+            entry: Some(v1::LogEntry {
+                entry: Some(v1::log_entry::Entry::Lifecycle(v1::LogLifecycle {
+                    kind: v1::log_lifecycle::Kind::LaunchFailed as i32,
+                    cause: code.to_string(),
+                    child: child.to_string(),
+                    notice: Some(v1::Notice {
+                        code: code.to_string(),
+                        args: args
+                            .iter()
+                            .map(|(name, value)| v1::NeedArg {
+                                name: name.to_string(),
+                                value: value.to_string(),
+                            })
+                            .collect(),
+                        text: String::new(),
+                    }),
+                    ..v1::LogLifecycle::default()
+                })),
+                ..v1::LogEntry::default()
+            }),
+            ..v1::TopLog::default()
+        })),
+    }
+}
+
 /// What the tests' caller's requests carry of it: its client, whose version
 /// the daemon admits.
 fn context() -> v1::Caller {
@@ -65,6 +123,9 @@ struct Seen {
     park_first_write: Option<Arc<tokio::sync::Notify>>,
     /// The writes answered or parked so far.
     writes: usize,
+    /// What every `WatchTop` the daemon serves says, in order, and then ends;
+    /// none: the child `CHILD` is live.
+    top: Option<Vec<v1::TopEvent>>,
 }
 
 /// A daemon numbered `n`; `dying` ones cannot be reached for a write, after
@@ -485,6 +546,22 @@ impl DaemonApi for Fake {
             }),
             applied: Some(true),
         })
+    }
+
+    async fn watch_top(
+        &self,
+        request: v1::WatchTopRequest,
+    ) -> Result<Box<dyn daemon_ports::TopEvents>, Called> {
+        self.ask(&format!("watch {}", request.session));
+        let said = self.seen.lock().unwrap().top.clone().unwrap_or_else(|| {
+            // Every child a test launches is live: in its owner's project,
+            // or in the one a launch names.
+            vec![live_top(&[
+                CHILD,
+                "projects/bold-api-pine/sessions/brisk-copper-moth",
+            ])]
+        });
+        Ok(Box::new(Scripted(said.into())))
     }
 
     // A write no projection is awaited for (a run's RequestStop): applied.
@@ -2248,4 +2325,105 @@ async fn a_retitle_with_no_daemon_is_held_and_answered_queued() {
     };
     let asked = wire::RequestRetitle::decode(command.payload.unwrap().value.as_ref()).unwrap();
     assert_eq!(asked.id, "id-1");
+}
+
+/// A launch the daemon refuses at the child's start is refused at the call,
+/// as the refusal it was: its code and its args, from the owner's record of
+/// the failed launch, which the call watched the owner's subtree for. The
+/// watch is on the owner (the child is not minted yet, so a watch scoped to
+/// it would be refused), opened before the write.
+#[tokio::test]
+async fn a_launch_the_daemon_refuses_at_its_start_returns_the_coded_refusal_with_its_args() {
+    let world = World::new();
+    world.seen.lock().unwrap().top = Some(vec![
+        // Another child's earlier failure is not this launch's.
+        launch_failed_top("swift-amber-wren", "runs-no-credential", &[]),
+        launch_failed_top(
+            "brisk-copper-moth",
+            "runs-untrusted-project-settings",
+            &[("paths", "engines.claude-code.command")],
+        ),
+    ]);
+    let caller = world.user(false);
+    let refused = caller.launch(&a_launch()).await;
+    let Err(CallError::Refused(Rejection::Launch(report))) = refused else {
+        panic!("refused with the launch's own refusal: {refused:?}");
+    };
+    use coded_diagnostic::Diagnostic as _;
+    assert_eq!(report.code(), "runs-untrusted-project-settings");
+    let args = report.args();
+    let [("paths", coded_diagnostic::Arg::Str(paths))] = args.as_slice() else {
+        panic!("the refusal's args are kept: {:?}", report.args());
+    };
+    assert_eq!(paths, "engines.claude-code.command");
+    let asked = world.asked();
+    let write = asked.iter().position(|a| a.ends_with(":write")).unwrap();
+    let watch = asked
+        .iter()
+        .position(|a| a.starts_with("1:watch "))
+        .unwrap_or_else(|| panic!("the owner's subtree is watched: {asked:?}"));
+    assert!(
+        watch < write,
+        "the watch is open before the write: {asked:?}"
+    );
+    assert_eq!(
+        asked[watch],
+        "1:watch projects/calm-quiet-heron/sessions/amber-quiet-heron"
+    );
+}
+
+/// Two launches by one owner, in flight together, each get their own
+/// outcome: the one whose child is live is answered, the one whose launch
+/// failed is refused, whichever the daemon says first. The write of the
+/// first is parked until the second has finished: the interleaving is forced.
+#[tokio::test]
+async fn two_concurrent_launches_by_one_owner_each_get_their_own_outcome() {
+    let world = World::new();
+    let gate = Arc::new(tokio::sync::Notify::new());
+    {
+        let mut seen = world.seen.lock().unwrap();
+        seen.park_first_write = Some(Arc::clone(&gate));
+        // Both watches hear the same: the second child failed, the first is
+        // live, and neither is answered the other's.
+        seen.top = Some(vec![
+            launch_failed_top("swift-amber-wren", "runs-no-credential", &[]),
+            live_top(&[CHILD]),
+        ]);
+    }
+    let caller = world.user(false);
+    let (one, other) = (
+        a_launch(),
+        super::Launch {
+            harp: Some("swift-amber-wren".to_string()),
+            ..a_launch()
+        },
+    );
+    let first = caller.launch(&one);
+    let second = async {
+        let second = caller.launch(&other).await;
+        gate.notify_one();
+        second
+    };
+    let (first, second) = tokio::join!(first, second);
+    let started = first.expect("the first child started");
+    assert_eq!(started.session.name, CHILD);
+    let Err(CallError::Refused(Rejection::Launch(report))) = second else {
+        panic!("the second launch was refused: {second:?}");
+    };
+    use coded_diagnostic::Diagnostic as _;
+    assert_eq!(report.code(), "runs-no-credential");
+}
+
+/// A watch that ends with no word of the child leaves the call unanswered,
+/// never reported as started.
+#[tokio::test]
+async fn a_watch_that_ends_without_the_childs_outcome_is_no_start() {
+    let world = World::new();
+    world.seen.lock().unwrap().top = Some(Vec::new());
+    let caller = world.user(false);
+    let launched = caller.launch(&a_launch()).await;
+    assert!(
+        matches!(launched, Err(CallError::Call(Called::Unanswered { .. }))),
+        "{launched:?}"
+    );
 }

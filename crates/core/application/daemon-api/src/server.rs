@@ -2071,6 +2071,13 @@ impl<E: Edge + 'static> Api<E> {
                         board.session(id).map(|held| held.harp.clone())
                     });
             }
+            // A start that was refused ran nothing: its end says why.
+            if session.last_failure.is_none() {
+                session.last_failure = board
+                    .ends(&record.id)
+                    .last()
+                    .and_then(|end| crate::shown::refused_start_of(record.owner.is_some(), end));
+            }
             // Whether a wake reaches it: it names an engine.
             session.wakeable = board.session(&record.id).is_some_and(sessions::wakeable);
         }

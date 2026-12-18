@@ -1279,3 +1279,131 @@ async fn a_real_change_wakes_the_session_view_with_its_new_row() {
     let session = changed_session(&mut stream, "amber-swift-owl").await;
     assert_eq!(session.summary, "fix the build");
 }
+
+// ---- a run's watch is its own subtree's ---------------------------------
+
+/// Two trees: `amber-swift-owl` with a child and a grandchild, and
+/// `calm-river-fox` with a child, all of one project.
+async fn two_trees() -> Fixture {
+    let f = fixture();
+    f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    f.mint("amber-swift-owl").await;
+    f.mint("calm-river-fox").await;
+    f.mint_under("amber-swift-owl", "brisk-copper-moth").await;
+    f.mint_under("brisk-copper-moth", "tidy-small-wren").await;
+    f.mint_under("calm-river-fox", "bold-grey-hare").await;
+    f.catch_up().await;
+    f
+}
+
+fn as_run(session: &str) -> v1::WatchTopRequest {
+    v1::WatchTopRequest {
+        requester: session_name(session),
+        ..request()
+    }
+}
+
+/// A run's watch of everything holds its own session and its descendants
+/// (children, grandchildren), and no session of another tree.
+#[tokio::test]
+async fn a_runs_watch_holds_its_own_subtree_and_no_session_outside_it() {
+    let f = two_trees().await;
+    let mut stream = f.api.watch_top(as_run("amber-swift-owl")).await.unwrap();
+    let mut seen = names(&snapshot_of(next_of(&mut stream).await.unwrap()));
+    seen.sort();
+    assert_eq!(
+        seen,
+        [
+            session_name("amber-swift-owl"),
+            session_name("brisk-copper-moth"),
+            session_name("tidy-small-wren"),
+        ]
+    );
+}
+
+/// The user's watch (no requester) holds every session.
+#[tokio::test]
+async fn the_users_watch_holds_every_session() {
+    let f = two_trees().await;
+    let mut stream = f.api.watch_top(request()).await.unwrap();
+    assert_eq!(
+        names(&snapshot_of(next_of(&mut stream).await.unwrap())).len(),
+        5
+    );
+}
+
+/// A child minted under the run after the watch opened arrives as a change,
+/// and one minted in another tree before it never does.
+#[tokio::test]
+async fn a_runs_watch_is_told_of_a_new_child_and_never_of_a_stranger() {
+    let f = two_trees().await;
+    let mut stream = f.api.watch_top(as_run("amber-swift-owl")).await.unwrap();
+    let _ = next_of(&mut stream).await.unwrap();
+    f.mint_under("calm-river-fox", "late-red-stoat").await;
+    f.mint_under("amber-swift-owl", "zesty-pale-lynx").await;
+    f.catch_up().await;
+    let told = within(next_of(&mut stream)).await.flatten().unwrap();
+    match told.event {
+        Some(v1::top_event::Event::SessionChanged(changed)) => assert_eq!(
+            changed.session.unwrap().name,
+            session_name("zesty-pale-lynx")
+        ),
+        other => panic!("not the child's arrival: {other:?}"),
+    }
+}
+
+/// A run asking for a session of another tree, by scope, log or owner, is
+/// told there is no such session: it cannot tell one from a stranger's.
+#[tokio::test]
+async fn a_run_naming_a_session_outside_its_subtree_is_told_it_does_not_exist() {
+    let f = two_trees().await;
+    let outside = [
+        v1::WatchTopRequest {
+            session: session_name("bold-grey-hare"),
+            ..as_run("amber-swift-owl")
+        },
+        v1::WatchTopRequest {
+            session: session_name("calm-river-fox"),
+            subtree: true,
+            ..as_run("amber-swift-owl")
+        },
+        v1::WatchTopRequest {
+            log_session: session_name("calm-river-fox"),
+            ..as_run("amber-swift-owl")
+        },
+        v1::WatchTopRequest {
+            owners: vec!["calm-river-fox".to_string()],
+            ..as_run("amber-swift-owl")
+        },
+    ];
+    for request in outside {
+        let (_, missing): (_, v1::SessionNotFound) =
+            refused(f.api.watch_top(request.clone()).await.map(|_| ()));
+        assert!(!missing.name.is_empty(), "{request:?}");
+    }
+}
+
+/// A run may scope its watch to a descendant of its own.
+#[tokio::test]
+async fn a_run_may_scope_its_watch_to_a_descendant() {
+    let f = two_trees().await;
+    let mut stream = f
+        .api
+        .watch_top(v1::WatchTopRequest {
+            session: session_name("brisk-copper-moth"),
+            subtree: true,
+            log_session: session_name("amber-swift-owl"),
+            ..as_run("amber-swift-owl")
+        })
+        .await
+        .unwrap();
+    let mut seen = names(&snapshot_of(next_of(&mut stream).await.unwrap()));
+    seen.sort();
+    assert_eq!(
+        seen,
+        [
+            session_name("brisk-copper-moth"),
+            session_name("tidy-small-wren")
+        ]
+    );
+}

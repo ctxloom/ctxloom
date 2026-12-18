@@ -350,6 +350,9 @@ message RecordIncarnationEnded {
   // are handed back as they were sent; when absent (a record without it), each
   // is a wake from the user. Additive.
   repeated UnhandedMessage unfinished_messages = 4;
+  // Why the incarnation never ran, when it ended `launch-failed`: the refusal
+  // of its start, as its catalog tells it. Absent for every other end.
+  optional CodedNotice failure = 5;
 }
 
 // The owed lease of an incarnation lapsed: its alarm fired
@@ -556,6 +559,8 @@ message IncarnationEnded {
   // for one the daemon made for a quiet session), so the owner's notice can
   // name it. Absent for an open session and in an event written without it.
   optional string close_cause = 8;
+  // A `launch-failed` end's refusal (see `RecordIncarnationEnded.failure`).
+  optional CodedNotice failure = 9;
 }
 
 // endregion lifeline

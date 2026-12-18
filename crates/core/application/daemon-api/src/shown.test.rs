@@ -4,7 +4,7 @@ use daemon_board::{EndedTurn, Interruption, RunFold, TurnFailure};
 use daemon_proto::v1;
 use runs::{EndCause, Grant, TurnFailureClass};
 
-use super::{failure_of, grant_of, interruption_of};
+use super::{failure_of, grant_of, interruption_of, refused_start_of};
 
 fn run() -> RunFold {
     RunFold::default()
@@ -200,4 +200,46 @@ fn only_the_last_turns_interruption_is_said() {
         interruption: None,
     });
     assert_eq!(interruption_of(&fold, false, |_| None), None);
+}
+
+/// A child whose start was refused had no run to fail: its incarnation's end
+/// keeps the refusal, and the row says it as a launch that failed, with the
+/// refusal's own code and args under it.
+#[test]
+fn a_refused_start_is_the_childs_failure_with_the_refusals_code_and_args() {
+    let end = sessions::IncarnationEnded {
+        incarnation: 1,
+        cause: "launch-failed".to_string(),
+        failure: Some(sessions::CodedNotice {
+            code: "runs-untrusted-project-settings".to_string(),
+            args: vec![sessions::CodedNoticeArg {
+                name: "paths".to_string(),
+                text: "engines.claude-code.command".to_string(),
+            }],
+        }),
+        ..Default::default()
+    };
+    let failure = refused_start_of(true, &end).expect("a failure");
+    assert_eq!(failure.kind, "launch-failed");
+    let notice = failure.notice.expect("its notice");
+    assert_eq!(notice.code, "daemon-api-run-launch-failed-child");
+    assert_eq!(
+        notice.args,
+        [
+            v1::NeedArg {
+                name: "cause".to_string(),
+                value: "runs-untrusted-project-settings".to_string()
+            },
+            v1::NeedArg {
+                name: "cause.paths".to_string(),
+                value: "engines.claude-code.command".to_string()
+            }
+        ]
+    );
+    // An end that was no refused start says nothing.
+    let exited = sessions::IncarnationEnded {
+        cause: "runner-exit".to_string(),
+        ..Default::default()
+    };
+    assert_eq!(refused_start_of(true, &exited), None);
 }

@@ -461,6 +461,11 @@ pub enum Rejection {
     /// `materialize`, step 10c U10: `SetupFatalFindings`): its own
     /// diagnostic, the command's exit 49.
     FatalFindings(Report),
+    /// A child's launch the daemon refused at its start (its credential, its
+    /// plan, the project's untrusted settings): the refusal's own code and
+    /// args, as the daemon recorded it on the owner's launch-failed record,
+    /// so the launch reports what the start refused.
+    Launch(Report),
 }
 
 impl Rejection {
@@ -475,6 +480,7 @@ impl Rejection {
             Rejection::Library(library) => Report::of(library),
             Rejection::LibraryRead(read)
             | Rejection::FatalFindings(read)
+            | Rejection::Launch(read)
             | Rejection::Projects(read) => read.clone(),
         }
     }

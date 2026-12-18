@@ -431,7 +431,7 @@ pub(crate) fn child_git_user(
 /// engine, read as a
 /// process in that project would, with `env` (the environment its launcher
 /// sent, S6) and ctxloom's `home`. Where it cannot be planned, the error's
-/// code.
+/// refusal, its code and args.
 pub(crate) fn child_plan(
     home: &Path,
     temp: &Path,
@@ -440,10 +440,10 @@ pub(crate) fn child_plan(
     project_dir: &str,
     env: &BTreeMap<String, String>,
     trusted: bool,
-) -> Result<library_application::Previewed, String> {
+) -> Result<library_application::Previewed, coded_diagnostic::Report> {
     child_plan_typed(home, temp, engine, agent, project_dir, env, trusted).map_err(|e| match e {
-        ChildPlanError::Unreadable(code) => code,
-        ChildPlanError::Library(error) => coded_diagnostic::Diagnostic::code(&error).to_string(),
+        ChildPlanError::Unreadable(code) => coded_diagnostic::Report::new(code),
+        ChildPlanError::Library(error) => coded_diagnostic::Report::of(&error),
     })
 }
 

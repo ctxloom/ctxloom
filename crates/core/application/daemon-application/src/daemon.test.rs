@@ -102,9 +102,11 @@ impl ChildPlans for Plans {
         _: &str,
         _: &BTreeMap<String, String>,
         _trusted: bool,
-    ) -> Result<Previewed, String> {
+    ) -> Result<Previewed, coded_diagnostic::Report> {
         self.0.lock().unwrap().push(engine.to_string());
-        Err("library-application-no-agent".to_string())
+        Err(coded_diagnostic::Report::new(
+            "library-application-no-agent".to_string(),
+        ))
     }
 
     fn git_user(&self, _: &str, _: &BTreeMap<String, String>) -> Option<run_ports::GitUser> {

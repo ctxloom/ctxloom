@@ -82,11 +82,15 @@ fn the_drains_guidance_is_a_steer_to_the_child_keyed_by_its_run() {
 /// and the refusal reason.
 #[test]
 fn a_refused_launch_is_recorded_on_the_owner_keyed_by_both() {
-    let failed = launch_failed(&at(OWNER), &at(CHILD), "sessions-session-exists").unwrap();
+    let refusal = sessions::CodedNotice::of(&sessions::SessionRejection::SessionExists {
+        harp: "brisk-copper-moth".to_string(),
+    });
+    let failed = launch_failed(&at(OWNER), (&at(CHILD), "brisk-copper-moth"), &refusal).unwrap();
     assert_eq!(failed.external_id, format!("launch-failed:{OWNER}:{CHILD}"));
     assert_eq!(failed.cover, session_cover(OWNER).unwrap());
     assert_eq!(failed.fact.child, Some(at(CHILD)));
-    assert_eq!(failed.fact.reason, "sessions-session-exists");
+    assert_eq!(failed.fact.notice, Some(refusal));
+    assert_eq!(failed.fact.child_harp, "brisk-copper-moth");
 }
 
 // --------------------------------------------------------------- destroy

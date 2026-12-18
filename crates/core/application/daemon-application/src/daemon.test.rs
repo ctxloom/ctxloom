@@ -15,9 +15,7 @@ use run_ports::{
 use runs::RunEvent;
 use sessions::{SessionEvent, SessionRef};
 
-use crate::{
-    ChildHomes, ChildPlans, Daemon, Ears, Folds, HostedEngine, Place, Ports, Recording, Swept,
-};
+use crate::{ChildHomes, ChildPlans, Daemon, Ears, Folds, HostedEngine, Place, Ports, Recording};
 
 const OWNER: &str = "5f0c7a52-1111-5111-8111-000000000001";
 const CHILD: &str = "5f0c7a52-2222-5222-8222-000000000002";
@@ -305,9 +303,11 @@ impl isolation_ports::ContainerReleases for AskedOf {
     }
 }
 
-/// A child of session CHILD, minted on `runtime`, started by a killed daemon
-/// and lost: the daemon `leg` removes containers for sweeps it at start-up.
-async fn sweep_of_a_lost_child_on(runtime: &str, leg: Arc<AskedOf>) -> Vec<Swept> {
+/// A child of session CHILD, minted on `runtime`, started by a killed daemon:
+/// the daemon that starts over it ends nothing (a restart ends no run); the
+/// child's holder is silent past its lease's time, and the daemon `leg`
+/// removes containers for what the lapse's follow-up ends.
+async fn lapse_of_a_lost_child_on(runtime: &str, leg: Arc<AskedOf>) {
     let edge = Arc::new(TestEdge::new());
     mint_on(&edge, CHILD, "kid", "opencode", None, runtime).await;
     runs_application::Enqueuer::new(Arc::clone(&edge))
@@ -346,7 +346,9 @@ async fn sweep_of_a_lost_child_on(runtime: &str, leg: Arc<AskedOf>) -> Vec<Swept
         .await
         .unwrap();
     let mut daemon = daemon(&edge, vec![hosted("opencode")], Plans::default()).removing(leg);
-    daemon.start_up(&edge.store, edge.catalog()).await.unwrap()
+    assert!(daemon.start_up().await.unwrap().is_empty());
+    lapse(&edge, CHILD).await;
+    daemon.tick(&edge.store, edge.catalog(), false).await;
 }
 
 /// A lost run whose session id is no UUID is ended by the sweep but cannot be
@@ -510,30 +512,21 @@ async fn a_skipped_runs_checkout_release_is_said() {
     assert!(said.contains(&expected), "{expected:?} is said: {said:?}");
 }
 
-/// A sweep of a run that never ran in a container asks no container engine:
+/// The follow-up of a lapsed run that never ran in a container asks no container engine:
 /// a host run's end is not delayed by (or made to touch) the machine's engine.
 #[tokio::test]
-async fn the_sweep_of_a_host_childs_run_never_asks_the_container_leg() {
+async fn the_lapse_of_a_host_childs_run_never_asks_the_container_leg() {
     let leg = Arc::new(AskedOf::default());
-    let swept = sweep_of_a_lost_child_on("", Arc::clone(&leg)).await;
-    assert_eq!(swept.len(), 1);
-    assert_eq!(
-        swept[0].container,
-        isolation_ports::ContainerReleased::Nothing
-    );
+    lapse_of_a_lost_child_on("", Arc::clone(&leg)).await;
     assert!(leg.0.lock().unwrap().is_empty());
 }
 
-/// A swept child that ran on a container runtime is released through the
+/// A lapsed child that ran on a container runtime is released through the
 /// container leg, asked by its run id, and reported as removed.
 #[tokio::test]
-async fn the_sweep_of_a_container_childs_run_asks_the_container_leg_by_its_run() {
+async fn the_lapse_of_a_container_childs_run_asks_the_container_leg_by_its_run() {
     let leg = Arc::new(AskedOf::default());
-    let swept = sweep_of_a_lost_child_on("container-rootless", Arc::clone(&leg)).await;
-    assert_eq!(
-        swept[0].container,
-        isolation_ports::ContainerReleased::Removed
-    );
+    lapse_of_a_lost_child_on("container-rootless", Arc::clone(&leg)).await;
     let run = uuid::Uuid::from_slice(&runs::run_root(CHILD, 1).value)
         .unwrap()
         .hyphenated()
@@ -541,12 +534,12 @@ async fn the_sweep_of_a_container_childs_run_asks_the_container_leg_by_its_run()
     assert_eq!(*leg.0.lock().unwrap(), [run]);
 }
 
-/// T18: the daemon's FIRST step is the sweep. A child a killed daemon hosted
-/// (started, its lease the dead daemon's) is ended `RecordRunnerLost` and its
-/// incarnation closed, before anything is hosted; a second start ends
-/// nothing again.
+/// A child a killed daemon hosted (started, its lease the dead daemon's) is NOT ended by the
+/// next daemon's start: a restart ends no run. Its holder, a daemon with no one to renew its
+/// lease, lapses when its time runs out (the same lapse as any holder's), and the run is ended
+/// `RecordRunnerLost` and its incarnation closed once.
 #[tokio::test]
-async fn the_start_sweeps_a_killed_daemons_child_and_ends_it_once() {
+async fn a_killed_daemons_child_is_not_ended_at_the_start_and_lapses_once() {
     let edge = Arc::new(TestEdge::new());
     mint(&edge, CHILD, "kid", "opencode", None).await;
     let enqueued = runs_application::Enqueuer::new(Arc::clone(&edge))
@@ -586,25 +579,21 @@ async fn the_start_sweeps_a_killed_daemons_child_and_ends_it_once() {
         .await
         .unwrap();
     let mut daemon = daemon(&edge, vec![hosted("opencode")], Plans::default());
-    let swept = daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
-    assert_eq!(
-        swept,
-        [Swept {
-            run: runs::run_root(CHILD, 1),
-            session: CHILD.to_string(),
-            incarnation: 1,
-            started: true,
-            project_dir: "/work".to_string(),
-            workspace: "/work".to_string(),
-            released: run_launcher::Released::Nothing,
-            container: isolation_ports::ContainerReleased::Nothing,
-        }]
-    );
+    assert!(daemon.start_up().await.unwrap().is_empty());
     let run = Cover {
         aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(CHILD, 1)),
         edition: None,
     };
+    assert!(
+        events(&edge, &run)
+            .await
+            .iter()
+            .all(|any| !matches!(RunEvent::from_any(any), Ok(RunEvent::RunEnded(_)))),
+        "a restart ends no run"
+    );
+    lapse(&edge, CHILD).await;
+    daemon.tick(&edge.store, edge.catalog(), false).await;
     let causes: Vec<runs::EndCause> = events(&edge, &run)
         .await
         .into_iter()
@@ -618,11 +607,7 @@ async fn the_start_sweeps_a_killed_daemons_child_and_ends_it_once() {
         ended(&session_events(&edge, CHILD).await),
         [(1, "orphaned".to_string())]
     );
-    assert!(daemon
-        .start_up(&edge.store, edge.catalog())
-        .await
-        .unwrap()
-        .is_empty());
+    assert!(daemon.start_up().await.unwrap().is_empty());
 }
 
 /// Enqueue `CHILD`'s first run (its lease a frontend's of another process),
@@ -779,9 +764,9 @@ impl crate::Monotonic for Ticking {
     }
 }
 
-/// Each catch-up of the start, and the sweep after them, is said with how long
-/// it took on the daemon's clock, in the order they run: what a slow start is
-/// read from (the log is the only place a daemon's phases show).
+/// The start's one step, the judgement of the runs on their leases (it catches no read model
+/// up), is said with how long it took on the daemon's clock: what a slow start is read from (the
+/// log is the only place a daemon's phases show).
 #[tokio::test]
 async fn test_start_up_says_how_long_each_step_took() {
     let edge = Arc::new(TestEdge::new());
@@ -794,7 +779,7 @@ async fn test_start_up_says_how_long_each_step_took() {
         Box::new(move |line| log.lock().unwrap().push(line.to_string())),
     )
     .clocked(Arc::new(Ticking::default()));
-    daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
+    daemon.start_up().await.unwrap();
     let timed: Vec<String> = said
         .lock()
         .unwrap()
@@ -802,24 +787,7 @@ async fn test_start_up_says_how_long_each_step_took() {
         .filter(|line| line.starts_with("start-up: "))
         .cloned()
         .collect();
-    assert_eq!(
-        timed,
-        [
-            "start-up: the board's catch-up took 5 ms",
-            "start-up: the pending messages' catch-up took 5 ms",
-            "start-up: the session index's catch-up took 5 ms",
-            "start-up: the trust index's catch-up took 5 ms",
-            "start-up: the station index's catch-up took 5 ms",
-            "start-up: the pending approvals' catch-up took 5 ms",
-            "start-up: the session timelines' catch-up took 5 ms",
-            "start-up: the library checkouts' catch-up took 5 ms",
-            "start-up: the pending launches' catch-up took 5 ms",
-            "start-up: the run feed's catch-up took 5 ms",
-            "start-up: the sweep took 5 ms",
-            "start-up: the unrun titles' record took 5 ms",
-            "start-up: the owed distills' write took 5 ms",
-        ]
-    );
+    assert_eq!(timed, ["start-up: the judgement of the runs took 5 ms"]);
 }
 
 /// The first round after the start-up is the one that finds what the start left
@@ -837,7 +805,7 @@ async fn test_the_first_round_says_how_long_it_took_and_no_other_does() {
         Box::new(move |line| log.lock().unwrap().push(line.to_string())),
     )
     .clocked(Arc::new(Ticking::default()));
-    daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
+    daemon.start_up().await.unwrap();
     for _ in 0..3 {
         daemon.tick(&edge.store, edge.catalog(), false).await;
     }
@@ -868,7 +836,7 @@ async fn test_start_up_without_a_clock_says_no_timing() {
         Plans::default(),
         Box::new(move |line| log.lock().unwrap().push(line.to_string())),
     );
-    daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
+    daemon.start_up().await.unwrap();
     assert!(said
         .lock()
         .unwrap()
@@ -1073,11 +1041,7 @@ async fn test_the_start_adopts_a_frontends_run_and_records_nothing() {
     a_run(&edge, false).await;
     let before = run_event_count(&edge).await;
     let mut daemon = daemon(&edge, Vec::new(), Plans::default());
-    assert!(daemon
-        .start_up(&edge.store, edge.catalog())
-        .await
-        .unwrap()
-        .is_empty());
+    assert!(daemon.start_up().await.unwrap().is_empty());
     assert!(run_ends(&edge).await.is_empty());
     assert_eq!(run_event_count(&edge).await, before);
 }
@@ -1095,7 +1059,7 @@ async fn test_a_renewing_frontend_stays_live_across_a_daemon_swap() {
     let mut daemon = Daemon::new(ports(&edge, Vec::new(), Plans::default(), Box::new(|_| {})))
         .clocked(Arc::new(clock.clone()))
         .keeping_liveness(Arc::clone(&liveness));
-    daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
+    daemon.start_up().await.unwrap();
     for _ in 0..30 {
         *clock.0.lock().unwrap() += run_ports::renew_every(LEASE_SECONDS);
         liveness.renewed(&run_text(), FRONTEND);
@@ -1132,7 +1096,7 @@ async fn test_the_start_ends_a_run_that_holds_no_lease() {
         .await
         .unwrap();
     let mut daemon = daemon(&edge, Vec::new(), Plans::default());
-    let swept = daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
+    let swept = daemon.start_up().await.unwrap();
     assert_eq!(swept.len(), 1);
     assert_eq!(run_ends(&edge).await, [runs::EndCause::LaunchOrphaned]);
 }
@@ -1268,6 +1232,21 @@ fn refusals(said: &Mutex<Vec<String>>) -> usize {
         .count()
 }
 
+/// `daemon`'s board and pending messages, as a persistent model holds them when its daemon
+/// starts: current with the store's log (the test's folds are in memory, so it steps them).
+async fn caught_up(daemon: &mut Daemon<TestEdge>, edge: &Arc<TestEdge>) {
+    daemon
+        .board
+        .step(&edge.store, edge.catalog())
+        .await
+        .unwrap();
+    daemon
+        .pending
+        .step(&edge.store, edge.catalog())
+        .await
+        .unwrap();
+}
+
 /// The keys of the plan's sends, as the daemon would take them now.
 fn sends(daemon: &Daemon<TestEdge>) -> Vec<String> {
     daemon
@@ -1292,12 +1271,12 @@ async fn a_restart_sends_nothing_already_sent_and_still_sends_what_is_owed() {
     titleless(&edge, CHILD, "kid", "t1").await;
     let notice = title_notice(CHILD, "t1");
     let mut first = daemon(&edge, Vec::new(), Plans::default());
-    first.start_up(&edge.store, edge.catalog()).await.unwrap();
+    caught_up(&mut first, &edge).await;
     assert!(sends(&first).contains(&notice), "owed before it is sent");
     assert!(first.tick(&edge.store, edge.catalog(), false).await, "sent");
     // The daemon restarts: a new one over the same store, nothing remembered.
     let mut second = daemon(&edge, Vec::new(), Plans::default());
-    second.start_up(&edge.store, edge.catalog()).await.unwrap();
+    caught_up(&mut second, &edge).await;
     assert!(
         !sends(&second).contains(&notice),
         "already sent: {:?}",
@@ -1311,7 +1290,7 @@ async fn a_restart_sends_nothing_already_sent_and_still_sends_what_is_owed() {
         "the owed notice is sent"
     );
     let mut third = daemon(&edge, Vec::new(), Plans::default());
-    third.start_up(&edge.store, edge.catalog()).await.unwrap();
+    caught_up(&mut third, &edge).await;
     assert!(
         !sends(&third).contains(&later) && !sends(&third).contains(&notice),
         "and each is recorded once sent: {:?}",
@@ -1464,10 +1443,12 @@ async fn observed(edge: &TestEdge) -> library_tree::TreeName {
     tree
 }
 
-/// Step 10a U0: a fresh daemon holds the library trees a previous daemon
-/// observed at its start, before its first round.
+/// Step 10a U0, after the Captain's ruling that no read model is caught up at the start: the
+/// library checkouts are the one fold not yet persisted, so a fresh daemon holds the trees a
+/// previous daemon observed once its FIRST ROUND has caught the model up (its first scan reads
+/// every stream), never at its start.
 #[tokio::test]
-async fn a_fresh_daemon_holds_the_library_trees_observed_before_its_first_round() {
+async fn a_fresh_daemon_holds_the_library_trees_observed_once_its_first_round_has_run() {
     let edge = Arc::new(TestEdge::new());
     let tree = observed(&edge).await;
     let folds = Folds::default();
@@ -1487,8 +1468,10 @@ async fn a_fresh_daemon_holds_the_library_trees_observed_before_its_first_round(
             .etag(&tree.root(), "config.yaml")
     };
     assert_eq!(etag(), None, "nothing folded yet");
-    daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
-    assert!(etag().is_some(), "the tree is held at the start");
+    daemon.start_up().await.unwrap();
+    assert_eq!(etag(), None, "the start catches no model up");
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    assert!(etag().is_some(), "the first round holds the tree");
 }
 
 /// `session`'s first run, enqueued and never started.
@@ -1511,118 +1494,21 @@ async fn enqueue_first_run(edge: &Arc<TestEdge>, session: &str) {
         .unwrap();
 }
 
-/// A terminal run's turn queued and never fed before a restart is listed as owed by a fresh
-/// daemon at its start, with no new event on the run's stream: the run feed is caught up with the
-/// store's log like every read model the daemon answers from, so a client attaching after the
-/// restart is told what its run owes.
+/// Captain ruling 2026-12-17: "the read models should be persistent and we do not do catch up on
+/// start. The aggregate roots will get new messages as they need them and those will trigger
+/// catch ups." A fresh daemon over a store a previous daemon wrote reads NONE of that log at its
+/// start: a model that was persistent holds its rows already, and a stream is caught up when a
+/// message reaches it. The folds here are the ones this daemon's root would hand it empty and no
+/// kernel registered, so what the start read shows: nothing.
 #[tokio::test]
-async fn a_fresh_daemon_holds_the_turn_an_adopted_terminal_run_was_owed_at_its_start() {
-    let edge = Arc::new(TestEdge::new());
-    mint(&edge, CHILD, "kid", "claude-code", None).await;
-    runs_application::Enqueuer::new(Arc::clone(&edge))
-        .enqueue(runs_application::EnqueueRequest {
-            session: CHILD.to_string(),
-            owner: None,
-            harp: String::new(),
-            open_incarnation: None,
-            incarnation: 1,
-            mode: runs::RunMode::Interactive,
-            evidence: runs_application::Evidence::passing("claude-code"),
-            grant: None,
-            spec: None,
-            location: None,
-            footprint: Default::default(),
-        })
-        .await
-        .unwrap();
-    let run = Cover {
-        aggregate: runs::RUN_DOMAIN.to_string(),
-        root: Some(runs::run_root(CHILD, 1)),
-        edition: None,
-    };
-    let queue = runs::QueueTurn {
-        session: CHILD.to_string(),
-        prompt_ref: String::new(),
-        resume: false,
-        message_ids: vec!["m1".to_string()],
-        delivery: runs::TurnDelivery::Wake,
-        requester: None,
-    };
-    edge.handle(CommandBook::command_of(
-        run.clone(),
-        &runs::RunCommand::from(queue),
-    ))
-    .await
-    .unwrap();
-    let folds = Folds::default();
-    let mut daemon = Daemon::new(Ports {
-        folds: folds.clone(),
-        ..ports(
-            &edge,
-            vec![hosted("claude-code")],
-            Plans::default(),
-            Box::new(|_| {}),
-        )
-    });
-    let root = run.root.clone().expect("a run root");
-    assert!(
-        folds.run_feed.feed().owed(&root, 0).is_empty(),
-        "nothing folded yet"
-    );
-    daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
-    let owed = folds.run_feed.feed().owed(&root, 0);
-    let held: Vec<Vec<String>> = owed
-        .into_iter()
-        .filter_map(|owed| match owed.item {
-            run_feed::Owing::Turn(turn) => Some(turn.message_ids),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(held, [["m1".to_string()]], "the turn is owed at the start");
-}
-
-/// The owner's condition on a FRESH daemon: every read model it plans and
-/// answers from (the session index, its transcripts included, the board and
-/// the pending messages) is caught up with the store's log at its start,
-/// before it serves anything (the root publishes it only after `start_up`):
-/// a new daemon over a store a previous daemon wrote answers its first read
-/// from those events, with no round (`tick`) run first.
-#[tokio::test]
-async fn a_fresh_daemon_catches_every_read_model_up_before_its_first_round() {
+async fn a_fresh_daemon_catches_no_read_model_up_at_its_start() {
     let edge = Arc::new(TestEdge::new());
     // What a previous daemon left: a session, a prompt its hook recorded,
-    // a message to it, and a project's trust (step 8 U1).
+    // a message to it, a project's trust (step 8 U1) and a turn queued on a
+    // terminal run, never fed.
     mint(&edge, CHILD, "kid", "opencode", None).await;
     trusted(&edge, "projects/calm-quiet-heron/trust").await;
-    // Its first run (the transcript is the run's), enqueued and never started.
     enqueue_first_run(&edge, CHILD).await;
-    let prompt = angzarr_embedded::v1::ReferenceBook {
-        cover: Some(Cover {
-            aggregate: runs::RUN_DOMAIN.to_string(),
-            root: Some(runs::run_root(CHILD, 1)),
-            edition: None,
-        }),
-        page: Some(angzarr_embedded::v1::FactPage {
-            payload: Some(
-                angzarr_embedded::Any::from_msg(&angzarr_embedded::markup::DomainMessage::to_wire(
-                    &runs::RecordPromptSubmitted {
-                        prompt_id: "p1".to_string(),
-                        prompt: "left by the previous daemon".to_string(),
-                        ..Default::default()
-                    },
-                ))
-                .unwrap(),
-            ),
-            provenance: Some(angzarr_embedded::v1::fact_page::Provenance::External(
-                angzarr_embedded::v1::FactOrigin {
-                    external_id: format!("hook:prompt:{CHILD}:p1"),
-                    description: String::new(),
-                },
-            )),
-            ..angzarr_embedded::v1::FactPage::default()
-        }),
-    };
-    edge.record(prompt).await.unwrap();
     command(
         &edge,
         CHILD,
@@ -1638,8 +1524,6 @@ async fn a_fresh_daemon_catches_every_read_model_up_before_its_first_round() {
         }),
     )
     .await;
-    // The new daemon's folds, as its root hands them in and its API reads
-    // them: empty, none of them registered in this kernel.
     let folds = Folds::default();
     let mut daemon = Daemon::new(Ports {
         folds: folds.clone(),
@@ -1650,38 +1534,28 @@ async fn a_fresh_daemon_catches_every_read_model_up_before_its_first_round() {
             Box::new(|_| {}),
         )
     });
+    daemon.start_up().await.unwrap();
     assert!(
         folds.index.index().records().is_empty(),
-        "nothing folded yet"
+        "the session index read nothing"
     );
-    daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
-    // No tick has run.
-    let index = folds.index.index();
-    let record = index
-        .records()
-        .into_iter()
-        .find(|r| r.harp == "kid")
-        .expect("the session is indexed at the start");
     assert!(
-        index
-            .transcript(&record.id)
-            .is_some_and(|entries| format!("{entries:?}").contains("left by the previous daemon")),
-        "its transcript is folded at the start"
+        folds.board.board().session(CHILD).is_none(),
+        "the board read nothing"
     );
-    drop(index);
     assert!(
-        folds.board.board().session(CHILD).is_some(),
-        "the board holds it at the start"
+        folds.pending.pending().sent(CHILD, "m1").is_none(),
+        "the pending messages read nothing"
     );
-    // The ledger holds the message whether or not a run has fed it.
     assert!(
-        folds.pending.pending().sent(CHILD, "m1").is_some(),
-        "its message is folded at the start"
+        folds.trusts.index().trusted_now().is_empty(),
+        "the trust index read nothing"
     );
-    assert_eq!(
-        folds.trusts.index().trusted_now().len(),
-        1,
-        "the trust a previous daemon recorded is listed at the start"
+    let owed = folds.launches.pending().launches();
+    let started = folds.launches.pending().started();
+    assert!(
+        owed.is_empty() && started.is_empty(),
+        "the pending launches read nothing"
     );
 }
 
@@ -1724,7 +1598,7 @@ async fn the_sweep_ends_a_run_enqueued_and_never_started_launch_orphaned() {
         .await
         .unwrap();
     let mut daemon = Daemon::new(ports(&edge, Vec::new(), Plans::default(), Box::new(|_| {})));
-    daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
+    daemon.start_up().await.unwrap();
     assert_eq!(run_ends(&edge).await, [runs::EndCause::LaunchOrphaned]);
 }
 
@@ -1840,7 +1714,7 @@ async fn a_dead_letter_is_told_to_the_owner_once_whatever_restarts_or_clears_fol
         daemon(&edge, Vec::new(), Plans::default()).surveying_letters(Arc::clone(letters) as _)
     };
     let mut first = started(&letters);
-    first.start_up(&edge.store, edge.catalog()).await.unwrap();
+    first.start_up().await.unwrap();
     assert!(first.tick(&edge.store, edge.catalog(), false).await, "told");
     assert_eq!(
         messages_held(&edge, OWNER).await,
@@ -1856,7 +1730,7 @@ async fn a_dead_letter_is_told_to_the_owner_once_whatever_restarts_or_clears_fol
     .unwrap();
     for _ in 0..2 {
         let mut again = started(&letters);
-        again.start_up(&edge.store, edge.catalog()).await.unwrap();
+        again.start_up().await.unwrap();
         again.tick(&edge.store, edge.catalog(), false).await;
         assert!(!sends(&again).contains(&key), "{:?}", sends(&again));
     }
@@ -1876,7 +1750,7 @@ async fn the_dead_letters_are_surveyed_at_start_and_once_per_interval() {
     let mut daemon = daemon(&edge, Vec::new(), Plans::default())
         .surveying_letters(Arc::clone(&letters) as _)
         .clocked(Arc::clone(&clock) as _);
-    daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
+    daemon.start_up().await.unwrap();
     for _ in 0..3 {
         daemon.tick(&edge.store, edge.catalog(), false).await;
     }

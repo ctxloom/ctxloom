@@ -23,16 +23,26 @@ pub(crate) const FRONTEND_HOLDERS: &str = "frontend:";
 /// stream it holds open.
 pub(crate) const RUNNER_HOLDERS: &str = "runner:";
 
+/// What a lease a daemon holds begins with (`daemon:<pid>`): the daemon of that
+/// process id hosts the run in its own process (a one-shot it runs, a session
+/// it prepared for a frontend). Another daemon's is the lease of a daemon that
+/// is gone, which renews nothing: it is judged, like any, from this daemon's
+/// first sight of it, and lapses when its time runs out.
+pub(crate) const DAEMON_HOLDERS: &str = "daemon:";
+
 /// The holder a run's runner takes its lease as: the run itself, so the stream
 /// it holds (its `Attach`) names the lease it keeps.
 pub fn runner_holder(run: &str) -> String {
     format!("{RUNNER_HOLDERS}{run}")
 }
 
-/// Whether a lease is judged by the stream its holder keeps open: a
-/// frontend's or a runner's. A daemon's is not judged at all.
-fn judged_by_stream(holder: &str) -> bool {
-    holder.starts_with(FRONTEND_HOLDERS) || holder.starts_with(RUNNER_HOLDERS)
+/// Whether the lease `holder` holds is judged by the liveness: every holder's
+/// is, but this daemon's own, which lives as long as this process does.
+fn judged(holder: &str, own: &str) -> bool {
+    holder != own
+        && [FRONTEND_HOLDERS, RUNNER_HOLDERS, DAEMON_HOLDERS]
+            .iter()
+            .any(|kind| holder.starts_with(kind))
 }
 
 /// The text of the root of `session`'s run of `incarnation`: what the
@@ -52,9 +62,9 @@ pub(crate) fn root_of(text: &str) -> Result<Uuid, sessions::IdInvalid> {
 }
 
 impl<E: Edge + 'static> Daemon<E> {
-    /// Take the lease of `run` (its root as text) for this daemon: it holds
-    /// the run from its enqueue, until its end or another holder\'s take.
-    pub(crate) async fn take_lease(&mut self, run: &str) {
+    /// Take the lease of `run` (its root as text) as `holder`: it holds the
+    /// run from its enqueue, until its end or another holder\'s take.
+    pub(crate) async fn take_lease(&mut self, run: &str, holder: &str) {
         let root = match root_of(run) {
             Ok(root) => root,
             Err(invalid) => {
@@ -62,14 +72,16 @@ impl<E: Edge + 'static> Daemon<E> {
                 return;
             }
         };
-        let book = runs_application::lease_taken_book(&root, &self.holder, self.lease_seconds);
+        let book = runs_application::lease_taken_book(&root, holder, self.lease_seconds);
         if let Err(error) = Facts::new(Arc::clone(&self.edge)).lease(book).await {
             (self.say)(&format!("{run}: its lease not recorded: {error:?}"));
         }
     }
 
-    /// Record the lapse of each lease a frontend holds whose holder the
-    /// liveness has not heard from within the lease's time. Nothing is
+    /// Record the lapse of each lease whose holder the liveness has not heard
+    /// from within the lease's time (the daemon's own is no one's to judge).
+    /// A restarted daemon has heard no one: each holder has its full time from
+    /// this daemon's first sight of its lease. Nothing is
     /// recorded for a holder that is alive: its open stream is the liveness's
     /// and goes no further. Whether it recorded any.
     pub(crate) async fn watch_leases(&mut self) -> bool {
@@ -82,14 +94,14 @@ impl<E: Edge + 'static> Daemon<E> {
             .pending()
             .leases()
             .into_iter()
-            .filter(|lease| judged_by_stream(&lease.holder))
+            .filter(|lease| judged(&lease.holder, &self.holder))
             .map(|lease| crate::Open {
                 run: run_text(&lease.session, lease.incarnation),
                 holder: lease.holder,
                 ttl_seconds: lease.ttl_seconds,
             })
             .collect();
-        let lapsed = [FRONTEND_HOLDERS, RUNNER_HOLDERS]
+        let lapsed = [FRONTEND_HOLDERS, RUNNER_HOLDERS, DAEMON_HOLDERS]
             .into_iter()
             .flat_map(|kind| {
                 let of_kind: Vec<crate::Open> = open

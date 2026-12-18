@@ -1,5 +1,5 @@
 //! A daemon dying under a live TUI (owner, 2026-11-14): a new daemon adopts,
-//! at its start, the runs its sweep leaves, and takes over their end path,
+//! at its start, every run the store holds (a restart ends no run), and takes over their end path,
 //! over the real aggregates (run-launcher's `TestEdge`) and the leases the
 //! runs hold: a frontend's is adopted, a lapse is the scheduler's alarm,
 //! delivered by the test.
@@ -253,10 +253,7 @@ async fn test_a_new_daemon_adopts_a_live_tuis_run_and_its_exit_ends_the_incarnat
     let rig = Rig::new();
     rig.prepared(true).await;
     let mut daemon = rig.daemon();
-    let swept = daemon
-        .start_up(&rig.edge.store, rig.edge.catalog())
-        .await
-        .unwrap();
+    let swept = daemon.start_up().await.unwrap();
     assert!(swept.is_empty(), "its frontend holds its lease: {swept:?}");
     assert_eq!(daemon.adopted_runs().len(), 1, "adopted");
     // While the TUI runs, nothing is ended.
@@ -291,10 +288,7 @@ async fn test_an_adopted_terminal_run_that_ended_is_noticed_so_its_watch_is_told
     let rig = Rig::new();
     rig.prepared(true).await;
     let mut daemon = rig.daemon();
-    daemon
-        .start_up(&rig.edge.store, rig.edge.catalog())
-        .await
-        .unwrap();
+    daemon.start_up().await.unwrap();
     assert!(
         rig.noticed().await.is_empty(),
         "nothing noticed while it runs"
@@ -319,10 +313,7 @@ async fn test_a_new_daemon_adopts_a_runs_lease_and_records_nothing() {
     rig.prepared(true).await;
     let before = events(&rig.edge, &rig.run()).await.len();
     let mut daemon = rig.daemon();
-    daemon
-        .start_up(&rig.edge.store, rig.edge.catalog())
-        .await
-        .unwrap();
+    daemon.start_up().await.unwrap();
     assert_eq!(events(&rig.edge, &rig.run()).await.len(), before);
 }
 
@@ -336,10 +327,7 @@ async fn test_a_daemon_started_between_the_plan_and_the_start_report_reads_the_f
     let rig = Rig::new();
     rig.prepared(false).await;
     let mut daemon = rig.daemon();
-    let swept = daemon
-        .start_up(&rig.edge.store, rig.edge.catalog())
-        .await
-        .unwrap();
+    let swept = daemon.start_up().await.unwrap();
     assert!(
         swept.is_empty(),
         "its frontend holds the run's lease: {swept:?}"
@@ -369,10 +357,7 @@ async fn test_an_adopted_frontend_that_stops_renewing_has_its_run_ended_by_the_l
     let rig = Rig::new();
     rig.prepared(true).await;
     let mut daemon = rig.daemon();
-    daemon
-        .start_up(&rig.edge.store, rig.edge.catalog())
-        .await
-        .unwrap();
+    daemon.start_up().await.unwrap();
     lapse(&rig.edge, TUI).await;
     assert!(daemon.end_the_adopted().await);
     assert_eq!(causes(&rig.run_ends().await), [runs::EndCause::RunnerLoss]);
@@ -401,10 +386,7 @@ async fn test_an_adopted_run_whose_frontend_died_before_its_start_is_orphaned() 
     let rig = Rig::new();
     rig.prepared(false).await;
     let mut daemon = rig.daemon();
-    daemon
-        .start_up(&rig.edge.store, rig.edge.catalog())
-        .await
-        .unwrap();
+    daemon.start_up().await.unwrap();
     lapse(&rig.edge, TUI).await;
     assert!(daemon.end_the_adopted().await);
     daemon
@@ -429,31 +411,78 @@ async fn test_the_idle_count_leaves_an_adopted_run_to_its_end_path() {
     let rig = Rig::new();
     rig.prepared(true).await;
     let mut daemon = rig.daemon();
-    daemon
-        .start_up(&rig.edge.store, rig.edge.catalog())
-        .await
-        .unwrap();
+    daemon.start_up().await.unwrap();
     assert_eq!(daemon.live_run_count(), 1);
     assert!(rig.run_ends().await.is_empty(), "not swept as lost");
 }
 
-/// A run its daemon held the lease of (the daemon that prepared it, killed
-/// before its frontend took over) has no live holder: the start loses it.
+/// A restart ends no run: a run the killed daemon held the lease of (the daemon that prepared
+/// it, killed before its frontend took over) is adopted like any other, and the start ends
+/// nothing. Its holder, a daemon with no one to renew its lease, is judged like any holder, and
+/// lapses when its time runs out: the run ends `runner-lost`, and its incarnation `orphaned`.
 #[tokio::test]
-async fn test_a_run_the_killed_daemon_held_is_lost_at_the_start_not_adopted() {
+async fn test_a_run_the_killed_daemon_held_is_adopted_and_lapses_with_its_holder() {
     let rig = Rig::new();
     rig.prepared_by(KILLED, true).await;
     let mut daemon = rig.daemon();
-    let swept = daemon
-        .start_up(&rig.edge.store, rig.edge.catalog())
-        .await
-        .unwrap();
-    assert_eq!(swept.len(), 1, "{swept:?}");
-    assert!(daemon.adopted_runs().is_empty());
+    let swept = daemon.start_up().await.unwrap();
+    assert!(swept.is_empty(), "{swept:?}");
+    assert_eq!(daemon.adopted_runs().len(), 1, "adopted");
+    assert!(rig.run_ends().await.is_empty(), "a restart ends no run");
+    lapse(&rig.edge, TUI).await;
+    assert!(daemon.end_the_adopted().await);
     assert_eq!(causes(&rig.run_ends().await), [runs::EndCause::RunnerLoss]);
+    daemon
+        .tick(&rig.edge.store, rig.edge.catalog(), false)
+        .await;
     assert_eq!(
         rig.incarnations_ended().await,
         [(1, "orphaned".to_string())]
+    );
+}
+
+/// The launch window. A run owed a runner whose launcher (the killed daemon) took no lease for
+/// a runner never spawned a process: nothing can call in, so the start ends it launch-orphaned
+/// at once, and the incarnation is owed again.
+#[tokio::test]
+async fn test_an_owed_run_with_no_spawn_intended_is_orphaned_at_the_start() {
+    let rig = Rig::new();
+    rig.prepared_by(KILLED, false).await;
+    let mut daemon = rig.daemon();
+    let swept = daemon.start_up().await.unwrap();
+    assert_eq!(swept.len(), 1, "{swept:?}");
+    assert!(daemon.adopted_runs().is_empty());
+    assert_eq!(
+        causes(&rig.run_ends().await),
+        [runs::EndCause::LaunchOrphaned]
+    );
+}
+
+/// The launch window. A run owed a runner whose launcher took the runner's lease (its record of
+/// the intent to spawn) before the daemon was killed may have a child: the start gives it its
+/// grace to call in. It is adopted, ended by no start; a child that calls in renews the lease
+/// (nothing is recorded), and one that never does lapses with the lease, launch-orphaned: the
+/// launcher tried and the process is gone.
+#[tokio::test]
+async fn test_an_owed_run_with_a_spawn_intended_waits_its_grace_and_is_orphaned_if_no_child_calls_in(
+) {
+    let rig = Rig::new();
+    let holder = crate::runner_holder(&crate::lease::run_text(TUI, 1));
+    rig.prepared_by(&holder, false).await;
+    let mut daemon = rig.daemon();
+    let swept = daemon.start_up().await.unwrap();
+    assert!(swept.is_empty(), "{swept:?}");
+    assert_eq!(
+        daemon.adopted_runs().len(),
+        1,
+        "adopted: its child may call in"
+    );
+    assert!(rig.run_ends().await.is_empty(), "not relaunched at once");
+    lapse(&rig.edge, TUI).await;
+    assert!(daemon.end_the_adopted().await);
+    assert_eq!(
+        causes(&rig.run_ends().await),
+        [runs::EndCause::LaunchOrphaned]
     );
 }
 
@@ -464,10 +493,7 @@ async fn a_start_tried_again_adopts_a_run_once() {
     rig.prepared(true).await;
     let mut daemon = rig.daemon();
     for _ in 0..2 {
-        daemon
-            .start_up(&rig.edge.store, rig.edge.catalog())
-            .await
-            .unwrap();
+        daemon.start_up().await.unwrap();
     }
     assert_eq!(daemon.adopted_runs().len(), 1);
     let said = rig.said.lock().unwrap();
@@ -555,7 +581,7 @@ async fn exit_codes(rig: &Rig) -> Vec<Option<i32>> {
 /// OD-59 (2), owner 2026-11-16 ("ALLOW the check"): a TUI frontend that
 /// exited while no daemon served left its exit report in its session's hold,
 /// and its frontend's lease still its own. The next daemon's start delivers that session's hold
-/// BEFORE its sweep judges the run, so the run ends as the report says (its
+/// BEFORE it judges the run, so the run ends as the report says (its
 /// exit code, `runner-exit`, through the adoption's end path: the incarnation
 /// ended and the checkout let go), never `runner-lost`.
 #[tokio::test]
@@ -572,10 +598,7 @@ async fn the_start_delivers_a_held_exit_report_before_it_judges_the_run() {
     let mut daemon = rig
         .daemon()
         .flushing_at_start(Arc::clone(&hold) as Arc<dyn crate::StartHolds>);
-    let swept = daemon
-        .start_up(&rig.edge.store, rig.edge.catalog())
-        .await
-        .unwrap();
+    let swept = daemon.start_up().await.unwrap();
     assert!(swept.is_empty(), "its exit was held, not lost: {swept:?}");
     assert_eq!(*hold.asked.lock().unwrap(), [TUI.to_string()]);
     assert!(daemon.end_the_adopted().await);
@@ -596,13 +619,13 @@ async fn the_start_delivers_a_held_exit_report_before_it_judges_the_run() {
 }
 
 /// A hold the start cannot deliver whole (a record of a newer ctxloom, one
-/// that does not read, one set aside) leaves a run no frontend holds the
-/// lease of to the sweep: `runner-lost`, and the log says why the hold did
-/// not save it.
+/// that does not read, one set aside) leaves a run owed a runner that no spawn was
+/// intended for to the start's judgement: `launch-orphaned`, and the log says why
+/// the hold did not save it.
 #[tokio::test]
 async fn a_hold_the_start_cannot_deliver_leaves_the_run_lost_and_says_so() {
     let rig = Rig::new();
-    rig.prepared_by(KILLED, true).await;
+    rig.prepared_by(KILLED, false).await;
     let hold = rig.hold(
         None,
         crate::HoldFlushed {
@@ -614,12 +637,12 @@ async fn a_hold_the_start_cannot_deliver_leaves_the_run_lost_and_says_so() {
     let mut daemon = rig
         .daemon()
         .flushing_at_start(Arc::clone(&hold) as Arc<dyn crate::StartHolds>);
-    let swept = daemon
-        .start_up(&rig.edge.store, rig.edge.catalog())
-        .await
-        .unwrap();
+    let swept = daemon.start_up().await.unwrap();
     assert_eq!(swept.len(), 1, "{swept:?}");
-    assert_eq!(causes(&rig.run_ends().await), [runs::EndCause::RunnerLoss]);
+    assert_eq!(
+        causes(&rig.run_ends().await),
+        [runs::EndCause::LaunchOrphaned]
+    );
     assert_eq!(*hold.asked.lock().unwrap(), [TUI.to_string()]);
     let said = rig.said.lock().unwrap().join("\n");
     assert!(
@@ -631,7 +654,7 @@ async fn a_hold_the_start_cannot_deliver_leaves_the_run_lost_and_says_so() {
     );
     assert!(
         said.contains(&format!(
-            "{TUI}: ended runner-lost without what its hold held: 1 set aside; left held: \
+            "{TUI}: ended launch-orphaned without what its hold held: 1 set aside; left held: \
              held by a newer ctxloom (v9.0.0)"
         )),
         "{said}"
@@ -647,10 +670,7 @@ async fn the_start_asks_only_the_judged_runs_holds_and_an_empty_one_says_nothing
     let mut daemon = rig
         .daemon()
         .flushing_at_start(Arc::clone(&hold) as Arc<dyn crate::StartHolds>);
-    daemon
-        .start_up(&rig.edge.store, rig.edge.catalog())
-        .await
-        .unwrap();
+    daemon.start_up().await.unwrap();
     assert!(
         hold.asked.lock().unwrap().is_empty(),
         "no run, no hold read"
@@ -659,10 +679,7 @@ async fn the_start_asks_only_the_judged_runs_holds_and_an_empty_one_says_nothing
     let mut daemon = rig
         .daemon()
         .flushing_at_start(Arc::clone(&hold) as Arc<dyn crate::StartHolds>);
-    daemon
-        .start_up(&rig.edge.store, rig.edge.catalog())
-        .await
-        .unwrap();
+    daemon.start_up().await.unwrap();
     assert_eq!(*hold.asked.lock().unwrap(), [TUI.to_string()]);
     let said = rig.said.lock().unwrap().join("\n");
     assert!(!said.contains("its hold"), "{said}");
@@ -703,10 +720,7 @@ async fn both_reports_held(left: Option<&str>) -> (Rig, Daemon<TestEdge>) {
     let mut daemon = rig
         .daemon()
         .flushing_at_start(Arc::clone(&hold) as Arc<dyn crate::StartHolds>);
-    let swept = daemon
-        .start_up(&rig.edge.store, rig.edge.catalog())
-        .await
-        .unwrap();
+    let swept = daemon.start_up().await.unwrap();
     assert!(
         swept.is_empty(),
         "its reports were held, not lost: {swept:?}"
@@ -859,10 +873,7 @@ async fn test_a_graced_runs_hold_is_remembered_unflushed_only_when_not_whole_and
         let mut daemon = rig
             .daemon()
             .flushing_at_start(Arc::clone(&hold) as Arc<dyn crate::StartHolds>);
-        daemon
-            .start_up(&rig.edge.store, rig.edge.catalog())
-            .await
-            .unwrap();
+        daemon.start_up().await.unwrap();
         assert_eq!(*hold.asked.lock().unwrap(), [TUI.to_string()], "{answer:?}");
         assert_eq!(
             daemon.unflushed.get(TUI).map(String::as_str),

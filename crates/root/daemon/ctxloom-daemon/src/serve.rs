@@ -1373,7 +1373,7 @@ async fn advertised_and_swept(
     // Under test-support, held while `test-hold-at` names `warming`.
     #[cfg(feature = "test-support")]
     files.hold_at("warming");
-    if let Err(detail) = started_up(&mut launcher, core, files).await {
+    if let Err(detail) = started_up(&mut launcher, files).await {
         said(say, &incomplete_line(&detail));
         shared.start_up_failed_with(Some(detail));
     }
@@ -1428,12 +1428,11 @@ fn incomplete_line(detail: &str) -> String {
     )
 }
 
-/// While the start-up has failed (OD-52), it is tried again (its catch-up
-/// and its sweep, as at the start): once it succeeds the warning is
+/// While the start-up has failed (OD-52), it is tried again (its judgement
+/// of the runs, as at the start): once it succeeds the warning is
 /// cleared and the log says so; failing again, its why is the latest.
 async fn started_up_again<E: run_ports::Edge + 'static>(
     launcher: &mut Daemon<E>,
-    core: &InProcessCore<SqliteStore>,
     (files, shared): (&DaemonFiles, &Shared),
     say: &Say,
 ) {
@@ -1444,7 +1443,7 @@ async fn started_up_again<E: run_ports::Edge + 'static>(
     if daemon_api::Hosting::start_up_failed(shared).is_none() {
         return;
     }
-    match started_up(launcher, core, files).await {
+    match started_up(launcher, files).await {
         Ok(_) => {
             shared.start_up_failed_with(None);
             said(
@@ -1456,15 +1455,15 @@ async fn started_up_again<E: run_ports::Edge + 'static>(
     }
 }
 
-/// The launcher's start-up (T18): its read models caught up with the
-/// store's log, then its sweep.
+/// The launcher's start-up (T18): the judgement of the runs the store holds
+/// on their leases. No read model is caught up here: each is persistent, and
+/// a stream catches up when a message reaches it.
 #[cfg(not(feature = "test-support"))]
 async fn started_up<E: run_ports::Edge + 'static>(
     launcher: &mut Daemon<E>,
-    core: &InProcessCore<SqliteStore>,
     _: &DaemonFiles,
 ) -> Result<Vec<daemon_application::Swept>, String> {
-    launcher.start_up(core.store(), core.catalog()).await
+    launcher.start_up().await
 }
 
 /// Under test-support, failed while the switch
@@ -1473,12 +1472,11 @@ async fn started_up<E: run_ports::Edge + 'static>(
 #[cfg(feature = "test-support")]
 async fn started_up<E: run_ports::Edge + 'static>(
     launcher: &mut Daemon<E>,
-    core: &InProcessCore<SqliteStore>,
     files: &DaemonFiles,
 ) -> Result<Vec<daemon_application::Swept>, String> {
     match files.start_up_fails() {
         Some(why) => Err(why),
-        None => launcher.start_up(core.store(), core.catalog()).await,
+        None => launcher.start_up().await,
     }
 }
 
@@ -2178,7 +2176,6 @@ fn launcher(
             checkouts: kept.checkouts.clone().unwrap_or_default(),
             launches: kept.launches.clone().unwrap_or_default(),
             stations: kept.stations.clone().unwrap_or_default(),
-            run_feed: kept.run_feed.clone().unwrap_or_default(),
         },
         say: Box::new(move |line: &str| said(&say, line)),
     })
@@ -2389,7 +2386,7 @@ async fn run<E: run_ports::Edge + 'static>(
         let commit = core.store().next_commit();
         let round = shared.round_starts();
         // A start-up that failed is tried again first (OD-52).
-        started_up_again(launcher, core, (files, shared.as_ref()), say).await;
+        started_up_again(launcher, (files, shared.as_ref()), say).await;
         let busy = launcher.tick(core.store(), core.catalog(), draining).await;
         shared.round_done(round);
         // A session it prepares (asked for, or its frontend's TUI running)

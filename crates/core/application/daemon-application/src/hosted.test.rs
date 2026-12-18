@@ -1919,23 +1919,27 @@ async fn test_a_hosted_childs_lease_is_the_daemons_and_never_renewed() {
     );
 }
 
-/// Once its daemon is gone (killed: nothing renews), the next daemon's start
-/// holds `daemon.lock`, so the lease a daemon held is no one's: the run is
-/// lost and ended at once.
+/// Once its daemon is gone (killed: nothing renews), the next daemon's start ends nothing (a
+/// restart ends no run): the lease a daemon held is judged like any holder's, from the next
+/// daemon's first sight of it, and lapses when its time runs out, ending the run.
 #[tokio::test]
-async fn test_a_child_no_daemon_holds_is_lost_at_the_next_start() {
+async fn test_a_child_no_daemon_holds_lapses_after_the_next_start_and_is_not_lost_at_it() {
     let world = World::hosting().await;
     let mut next = restarted(&world);
-    let swept = next
-        .start_up(&world.edge.store, world.edge.catalog())
-        .await
-        .unwrap();
-    assert_eq!(swept.len(), 1, "a child no one holds is lost");
-    assert!(world
-        .run_events()
-        .await
-        .iter()
-        .any(|event| matches!(event, RunEvent::RunEnded(_))));
+    let swept = next.start_up().await.unwrap();
+    assert!(swept.is_empty(), "a restart ends no run: {swept:?}");
+    let ended = || async {
+        world
+            .run_events()
+            .await
+            .iter()
+            .any(|event| matches!(event, RunEvent::RunEnded(_)))
+    };
+    assert!(!ended().await, "adopted, not lost");
+    crate::tests::lapse(&world.edge, CHILD).await;
+    next.tick(&world.edge.store, world.edge.catalog(), false)
+        .await;
+    assert!(ended().await, "its holder lapsed");
 }
 
 /// The checkout a `worktree` child's workspaces make.
@@ -2266,10 +2270,10 @@ async fn a_childs_checkout_holding_work_is_kept_at_its_close_and_said() {
     );
 }
 
-/// OD-19: the start's sweep lets a lost run's checkout go WIP-safe, only one
-/// under ctxloom's own worktrees; the project itself is never removed.
+/// OD-19: the follow-up of a lapsed run lets its checkout go WIP-safe, only one under
+/// ctxloom's own worktrees; the project itself is never removed.
 #[tokio::test]
-async fn the_starts_sweep_releases_a_lost_childs_checkout_and_never_the_project() {
+async fn the_follow_up_of_a_lapsed_run_releases_a_lost_childs_checkout_and_never_the_project() {
     let (world, checkouts, said) = in_a_worktree(isolation_ports::Removal::Removed).await;
     let World { edge, homes, .. } = world;
     drop(homes);
@@ -2297,11 +2301,9 @@ async fn the_starts_sweep_releases_a_lost_childs_checkout_and_never_the_project(
         say: Box::new(|_| {}),
     })
     .placing(Arc::new(AllCheckouts(Arc::clone(&checkouts))));
-    let swept = next.start_up(&edge.store, edge.catalog()).await.unwrap();
-    assert_eq!(
-        swept.iter().map(|s| s.released.clone()).collect::<Vec<_>>(),
-        [run_launcher::Released::Removed(CHECKOUT.to_string())]
-    );
+    assert!(next.start_up().await.unwrap().is_empty());
+    crate::tests::lapse(&edge, CHILD).await;
+    next.tick(&edge.store, edge.catalog(), false).await;
     assert_eq!(
         checkouts.asked.lock().unwrap().last().map(String::as_str),
         Some(format!("remove /work {CHECKOUT}").as_str())
@@ -2373,19 +2375,16 @@ async fn owed(world: &World) -> Vec<(u32, String)> {
         .collect()
 }
 
-/// T19, S18: a killed daemon's child is swept (its run lost) by the next
-/// start, then re-hosted as its session's next incarnation, cause `rehost`,
+/// T19, S18: a killed daemon's child is lost once its holder's lease lapses (the next daemon
+/// ends no run at its start), then re-hosted as its session's next incarnation, cause `rehost`,
 /// and started again resuming its own conversation (its bound native id).
 #[tokio::test]
 async fn a_killed_daemons_child_is_rehosted_resuming_its_own_conversation() {
     let mut world = killed_with_a_bound_child().await;
     world.daemon = restarted(&world);
-    let swept = world
-        .daemon
-        .start_up(&world.edge.store, world.edge.catalog())
-        .await
-        .unwrap();
-    assert_eq!(swept.len(), 1, "the lost run is swept");
+    let swept = world.daemon.start_up().await.unwrap();
+    assert!(swept.is_empty(), "a restart ends no run: {swept:?}");
+    crate::tests::lapse(&world.edge, CHILD).await;
     for _ in 0..3 {
         world.tick().await;
     }
@@ -2430,11 +2429,8 @@ async fn a_childs_first_start_sets_the_engine_session_id_and_its_rehost_resumes_
     });
     world.tick().await;
     world.daemon = restarted(&world);
-    world
-        .daemon
-        .start_up(&world.edge.store, world.edge.catalog())
-        .await
-        .unwrap();
+    world.daemon.start_up().await.unwrap();
+    crate::tests::lapse(&world.edge, CHILD).await;
     for _ in 0..3 {
         world.tick().await;
     }
@@ -2589,11 +2585,7 @@ pub(crate) async fn past_the_rehost_budget() {
         .await
         .unwrap();
     world.daemon = restarted(&world);
-    world
-        .daemon
-        .start_up(&world.edge.store, world.edge.catalog())
-        .await
-        .unwrap();
+    world.daemon.start_up().await.unwrap();
     for _ in 0..3 {
         world.tick().await;
     }
@@ -2816,11 +2808,7 @@ async fn a_child_still_busy_after_the_period_is_handed_over_its_turn_cut_body() 
     world.tick().await;
     assert_eq!(ended(&world, CHILD).await, [(1, "drained".to_string())]);
     world.daemon = restarted(&world);
-    world
-        .daemon
-        .start_up(&world.edge.store, world.edge.catalog())
-        .await
-        .unwrap();
+    world.daemon.start_up().await.unwrap();
     for _ in 0..3 {
         world.tick().await;
     }
@@ -2923,11 +2911,7 @@ async fn the_next_daemon_rehosts_a_drained_child_resuming_its_conversation() {
     world.say(exited());
     world.tick().await;
     world.daemon = restarted(&world);
-    world
-        .daemon
-        .start_up(&world.edge.store, world.edge.catalog())
-        .await
-        .unwrap();
+    world.daemon.start_up().await.unwrap();
     for _ in 0..3 {
         world.tick().await;
     }
@@ -3430,11 +3414,8 @@ async fn a_restart_owed_survives_the_daemon_and_is_honoured_once() {
     let mut world = killed_with_a_bound_child().await;
     world.handle(CHILD, restart_request()).await;
     world.daemon = restarted(&world);
-    world
-        .daemon
-        .start_up(&world.edge.store, world.edge.catalog())
-        .await
-        .unwrap();
+    world.daemon.start_up().await.unwrap();
+    crate::tests::lapse(&world.edge, CHILD).await;
     for _ in 0..4 {
         world.tick().await;
     }
@@ -3535,11 +3516,7 @@ pub(crate) async fn a_draining_daemon_hands_over() {
         "not started again"
     );
     world.daemon = restarted(&world);
-    world
-        .daemon
-        .start_up(&world.edge.store, world.edge.catalog())
-        .await
-        .unwrap();
+    world.daemon.start_up().await.unwrap();
     settle(&mut world).await;
     assert_eq!(
         owed(&world).await,
@@ -3696,11 +3673,8 @@ impl ChildPlans for Remodelled {
 async fn a_rehost_after_a_config_edit_records_its_own_plan_and_leaves_the_first() {
     let mut world = killed_with_a_bound_child().await;
     world.daemon = restarted_on(&world, Box::new(Remodelled("sonnet".to_string())));
-    world
-        .daemon
-        .start_up(&world.edge.store, world.edge.catalog())
-        .await
-        .unwrap();
+    world.daemon.start_up().await.unwrap();
+    crate::tests::lapse(&world.edge, CHILD).await;
     for _ in 0..3 {
         world.tick().await;
     }
@@ -3710,171 +3684,6 @@ async fn a_rehost_after_a_config_edit_records_its_own_plan_and_leaves_the_first(
         "what it launched with"
     );
     assert_eq!(spec_of(&world, 2).await.model, "sonnet", "the new plan's");
-}
-
-/// The distill write as the root makes it, in its record alone: what it was
-/// asked is kept, and its outcome (a written one) recorded on the run under the
-/// run's own key.
-struct Distilled {
-    edge: Arc<TestEdge>,
-    asked: Arc<Mutex<Vec<run_control::DistillDue>>>,
-}
-
-impl crate::Distilling for Distilled {
-    fn write(&self, due: run_control::DistillDue) -> run_ports::BoxFuture<'_, Result<(), String>> {
-        Box::pin(async move {
-            let root = uuid::Uuid::parse_str(&due.run).map_err(|e| e.to_string())?;
-            let cover = Cover {
-                aggregate: runs::RUN_DOMAIN.to_string(),
-                root: Some(angzarr_embedded::v1::Uuid::from_bytes(*root.as_bytes())),
-                edition: None,
-            };
-            let key = format!("distill:{}", due.run);
-            self.asked.lock().unwrap().push(due);
-            let fact = runs::RecordDistillWritten {
-                end: Vec::new(),
-                notices: Vec::new(),
-            };
-            self.edge
-                .record(sessions::fact_book(cover, &fact, &key))
-                .await
-                .map(|_| ())
-                .map_err(|e| format!("{e:?}"))
-        })
-    }
-}
-
-const DISTILLER: &str = "5f0c7a52-4444-5444-8444-000000000004";
-
-/// A distill run's stream: enqueued with its purpose, one turn queued, and
-/// (when `answer` is given) completed with that answer.
-async fn distill_run(world: &World, answer: Option<&str>) -> Cover {
-    let cover = Cover {
-        aggregate: runs::RUN_DOMAIN.to_string(),
-        root: Some(runs::run_root(DISTILLER, 1)),
-        edition: None,
-    };
-    let enqueue = runs::EnqueueRun {
-        face: None,
-        session: DISTILLER.to_string(),
-        incarnation: 1,
-        mode: runs::RunMode::Structured,
-        prompt_given: true,
-        engine: "claude-code".to_string(),
-        drivable_engines: vec!["claude-code".to_string()],
-        credential: runs::CredentialEvidence::default(),
-        fatal_findings: 0,
-        fatal: Vec::new(),
-        untrusted_settings: Vec::new(),
-        grant: None,
-        spec: Some(runs::LaunchSpec {
-            distill: Some(runs::DistillPurpose {
-                reference: "projects/calm-quiet-heron/bundles/demo/fragments/x".to_string(),
-                kind: "fragment".to_string(),
-                digest: "d1".to_string(),
-                etag: "3".to_string(),
-                cwd: "/work".to_string(),
-                ..Default::default()
-            }),
-            ..Default::default()
-        }),
-        session_runtime: String::new(),
-        harp: String::new(),
-        owner: None,
-        open_incarnation: None,
-        location: None,
-    };
-    let queue = runs::QueueTurn {
-        session: String::new(),
-        prompt_ref: String::new(),
-        resume: false,
-        message_ids: Vec::new(),
-        delivery: TurnDelivery::Wake,
-        requester: None,
-    };
-    for command in [
-        runs::RunCommand::from(enqueue),
-        runs::RunCommand::from(queue),
-    ] {
-        world
-            .edge
-            .handle(CommandBook::command_of(cover.clone(), &command))
-            .await
-            .unwrap();
-    }
-    if let Some(answer) = answer {
-        let completed = runs::RecordTurnCompleted {
-            turn: 1,
-            answer: answer.to_string(),
-            ..Default::default()
-        };
-        world
-            .edge
-            .record(sessions::fact_book(
-                cover.clone(),
-                &completed,
-                "turn:d:1:completed",
-            ))
-            .await
-            .unwrap();
-    }
-    cover
-}
-
-/// A distill's write owed across a restart (its host died between the answer and the write) is
-/// made at the next start, once: a later start finds it written and makes none.
-#[tokio::test]
-async fn a_distill_write_owed_across_a_restart_is_made_exactly_once() {
-    let world = World::new(Box::new(Plans));
-    let run = distill_run(&world, Some("SHORT")).await;
-    let asked = Arc::new(Mutex::new(Vec::new()));
-    let distilling = || {
-        Arc::new(Distilled {
-            edge: Arc::clone(&world.edge),
-            asked: Arc::clone(&asked),
-        })
-    };
-    let written = |events: &[angzarr_embedded::Any]| {
-        events
-            .iter()
-            .filter(|any| matches!(RunEvent::from_any(any), Ok(RunEvent::DistillWritten(_))))
-            .count()
-    };
-    assert_eq!(
-        written(&events(&world.edge, &run).await),
-        0,
-        "owed: nothing was written"
-    );
-    restarted(&world)
-        .distilling(distilling())
-        .start_up(&world.edge.store, world.edge.catalog())
-        .await
-        .unwrap();
-    {
-        let asked = asked.lock().unwrap();
-        let [due] = asked.as_slice() else {
-            panic!("one write asked: {asked:?}");
-        };
-        assert_eq!(due.answer, "SHORT");
-        assert_eq!(due.purpose.digest, "d1");
-        assert_eq!(due.session, DISTILLER);
-    }
-    assert_eq!(
-        written(&events(&world.edge, &run).await),
-        1,
-        "its outcome is recorded"
-    );
-    restarted(&world)
-        .distilling(distilling())
-        .start_up(&world.edge.store, world.edge.catalog())
-        .await
-        .unwrap();
-    assert_eq!(asked.lock().unwrap().len(), 1, "a second start writes none");
-    assert_eq!(
-        written(&events(&world.edge, &run).await),
-        1,
-        "and records none"
-    );
 }
 
 // ------------------------------------------------------------ generated titles
@@ -4314,47 +4123,6 @@ async fn a_titler_lost_between_its_answer_and_its_record_is_not_launched_again()
     assert_eq!(
         (one.attempt, one.kind, one.reason.as_str()),
         (1, sessions::TitleFailureKind::Retryable, "title-run-lost")
-    );
-}
-
-/// The daemon died between the record and the launch: handed, and no run was
-/// enqueued. A daemon at its start counts it a failed attempt.
-#[tokio::test]
-async fn a_titler_handed_and_never_enqueued_is_a_failed_attempt_at_the_next_start() {
-    let mut t = titling(true).await;
-    prompt_the_person(&t.world, "fix the build").await;
-    t.world
-        .edge
-        .record(sessions::fact_book(
-            session_cover(PERSON),
-            &sessions::RecordOneShotHanded {
-                retitle: String::new(),
-                attempt: 1,
-            },
-            &sessions::title_run_key(PERSON, "", 1),
-        ))
-        .await
-        .unwrap();
-    t.world
-        .daemon
-        .start_up(&t.world.edge.store, t.world.edge.catalog())
-        .await
-        .unwrap();
-    for _ in 0..4 {
-        t.world.tick().await;
-    }
-    assert!(t.hosted.lock().unwrap().is_empty());
-    let failed = title_failures(&t.world).await;
-    let [one] = failed.as_slice() else {
-        panic!("one failed attempt: {failed:?}");
-    };
-    assert_eq!(
-        (one.attempt, one.kind, one.reason.as_str()),
-        (
-            1,
-            sessions::TitleFailureKind::Retryable,
-            "title-launch-lost"
-        )
     );
 }
 

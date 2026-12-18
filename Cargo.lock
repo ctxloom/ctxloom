@@ -1909,7 +1909,6 @@ dependencies = [
  "projects",
  "run-application",
  "run-control",
- "run-feed",
  "run-launcher",
  "run-ports",
  "runner-core",

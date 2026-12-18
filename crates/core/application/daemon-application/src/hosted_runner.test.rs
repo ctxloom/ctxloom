@@ -223,6 +223,35 @@ async fn a_runner_is_spawned_with_a_bootstrap_token_whose_digest_is_recorded() {
     );
 }
 
+/// The run's lease is the RUNNER's (`runner:<run>`), taken before the runner is spawned and
+/// before its start is recorded: it is the launcher's record of its intent to spawn. A daemon
+/// killed after it gives a child that may be running the grace to call in (a restart ends no
+/// run), and one killed before it spawned nothing. No lease of the daemon's own is taken.
+#[tokio::test]
+async fn a_runner_hosted_childs_lease_is_its_runners_taken_before_the_spawn() {
+    UNDER_RUNNER.with(|under| under.set(true));
+    let world = World::hosting().await;
+    let held: Vec<String> = world
+        .run_events()
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            RunEvent::RunEnqueued(_) => Some("enqueued".to_string()),
+            RunEvent::LeaseTaken(taken) => Some(format!("taken {}", taken.holder)),
+            RunEvent::RunnerStartedRecorded(_) => Some("started".to_string()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        held,
+        [
+            "enqueued".to_string(),
+            format!("taken runner:{}", child_run()),
+            "started".to_string()
+        ]
+    );
+}
+
 /// What the child's runner was told, in order.
 fn told(runners: &Runners) -> Vec<Down> {
     let run = child_run();

@@ -115,6 +115,21 @@ const HAND_OFF_UNREADABLE: &str = "title-hand-off-unreadable";
 /// The reason of a failed titler attempt whose run was lost with no answer.
 const TITLE_RUN_LOST: &str = "title-run-lost";
 
+/// Whether a run's end was refused only because its runner is not there to
+/// be told (not attached, or not reading yet): the runner of a run that
+/// outlived its daemon redials, and what was refused is owed again then. The
+/// run's lease is the bound: a runner that never calls back lapses, and its
+/// run ends by that.
+fn awaiting_the_runner(told: Option<&Result<run_ports::Ended, run_ports::ChildError>>) -> bool {
+    matches!(
+        told,
+        Some(Err(run_ports::ChildError::Feed(
+            agent_feed_port::FeedError::RunnerDetached { .. }
+                | agent_feed_port::FeedError::RunnerBacklogged { .. }
+        )))
+    )
+}
+
 /// What a step came to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Taken {
@@ -1522,11 +1537,12 @@ impl<E: Edge + 'static> Daemon<E> {
             Step::Title { owed, .. } => self.host_title(&owed).await,
             Step::Stop { at, .. } => match self.hosted.contains_key(&at.run()) {
                 true => {
-                    self.stopping.insert(at.run());
                     let cause = self.stop_requested(&at.run()).await;
-                    if let Some(hosted) = self.hosted.get(&at.run()) {
-                        let _ = hosted.control.end(END_GRACE, cause.as_ref());
+                    let told = self.end_hosted(&at.run(), cause.as_ref());
+                    if awaiting_the_runner(told.as_ref()) {
+                        return Taken::Again;
                     }
+                    self.stopping.insert(at.run());
                     Taken::Done
                 }
                 false => Taken::Again,
@@ -1546,13 +1562,25 @@ impl<E: Edge + 'static> Daemon<E> {
             });
             self.request_stop(&at.run(), "closed", requester, "closed")
                 .await;
-            self.closing.insert(at.run());
             let cause = self.stop_requested(&at.run()).await;
-            if let Some(hosted) = self.hosted.get(&at.run()) {
-                let _ = hosted.control.end(END_GRACE, cause.as_ref());
+            let told = self.end_hosted(&at.run(), cause.as_ref());
+            if awaiting_the_runner(told.as_ref()) {
+                return Taken::Again;
             }
+            self.closing.insert(at.run());
         }
         Taken::Done
+    }
+
+    /// End the engine of the hosted run `run`, citing `cause`. `None` when
+    /// nothing is hosted under it.
+    fn end_hosted(
+        &self,
+        run: &str,
+        cause: Option<&agent_feed_port::Cause>,
+    ) -> Option<Result<run_ports::Ended, run_ports::ChildError>> {
+        let hosted = self.hosted.get(run)?;
+        Some(hosted.control.end(END_GRACE, cause))
     }
 
     /// The enqueue of the run of the child `at` names, judged on the child's

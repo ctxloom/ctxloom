@@ -999,12 +999,35 @@ async fn watching_a_runner_after_a_restart(
     watching_a_runner_told_by(edge, idle, None).await
 }
 
-/// What the runners attached to a daemon were told, in order, by run.
+/// What the runners attached to a daemon were told, in order, by run; and whether they have
+/// redialled yet (a runner that outlived the daemon before has not, until it attaches).
 #[derive(Default)]
-struct Told(Mutex<Vec<(String, crate::Down)>>);
+struct Told(
+    Mutex<Vec<(String, crate::Down)>>,
+    std::sync::atomic::AtomicBool,
+);
+
+impl Told {
+    /// The runners as they are before they redial: a tell is refused, `runner-detached`.
+    fn detached() -> Arc<Told> {
+        let told = Told::default();
+        told.1.store(true, std::sync::atomic::Ordering::SeqCst);
+        Arc::new(told)
+    }
+
+    /// The runner redials: what is told it from now on is taken.
+    fn attach(&self) {
+        self.1.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
 
 impl crate::RunnerStreams for Told {
     fn tell(&self, run: &str, down: crate::Down) -> Result<(), agent_feed_port::FeedError> {
+        if self.1.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(agent_feed_port::FeedError::RunnerDetached {
+                run: run.to_string(),
+            });
+        }
         self.0.lock().unwrap().push((run.to_string(), down));
         Ok(())
     }
@@ -1127,6 +1150,74 @@ async fn a_run_adopted_after_a_restart_is_stopped_through_its_runner() {
     .unwrap();
     daemon.tick(&edge.store, edge.catalog(), false).await;
     daemon.tick(&edge.store, edge.catalog(), false).await;
+    let told = told.0.lock().unwrap();
+    assert!(
+        matches!(told.as_slice(), [(run, crate::Down::Close { .. })] if *run == run_text()),
+        "its runner was told to close, once: {:?}",
+        told.iter().map(|(run, _)| run).collect::<Vec<_>>()
+    );
+}
+
+/// A stop asked of a run adopted over a runner that has not yet redialled is not lost: the tell
+/// is refused (`runner-detached`), the step stays owed, and the runner told to close the round
+/// after it attaches, once.
+#[tokio::test]
+async fn a_stop_sent_before_the_runner_redials_is_applied_when_it_attaches() {
+    let edge = Arc::new(TestEdge::new());
+    let told = Told::detached();
+    let (mut daemon, _, _, _) =
+        watching_a_runner_told_by(&edge, 100, Some(Arc::clone(&told))).await;
+    edge.handle(CommandBook::command_of(
+        run_cover(),
+        &runs::RunCommand::from(runs::RequestStop {
+            reason: "stop".to_string(),
+            requester: None,
+            cause: String::new(),
+        }),
+    ))
+    .await
+    .unwrap();
+    for _ in 0..3 {
+        daemon.tick(&edge.store, edge.catalog(), false).await;
+    }
+    assert!(told.0.lock().unwrap().is_empty(), "no runner to tell yet");
+    told.attach();
+    for _ in 0..3 {
+        daemon.tick(&edge.store, edge.catalog(), false).await;
+    }
+    let told = told.0.lock().unwrap();
+    assert!(
+        matches!(told.as_slice(), [(run, crate::Down::Close { .. })] if *run == run_text()),
+        "its runner was told to close, once: {:?}",
+        told.iter().map(|(run, _)| run).collect::<Vec<_>>()
+    );
+}
+
+/// A close of a run adopted over a runner that has not yet redialled is not lost either.
+#[tokio::test]
+async fn a_close_sent_before_the_runner_redials_is_applied_when_it_attaches() {
+    let edge = Arc::new(TestEdge::new());
+    let told = Told::detached();
+    let (mut daemon, _, _, _) =
+        watching_a_runner_told_by(&edge, 100, Some(Arc::clone(&told))).await;
+    edge.handle(CommandBook::command_of(
+        session_cover(CHILD),
+        &sessions::SessionCommand::from(sessions::CloseSession {
+            cause: "done".to_string(),
+            requester: None,
+            idle: None,
+        }),
+    ))
+    .await
+    .unwrap();
+    for _ in 0..3 {
+        daemon.tick(&edge.store, edge.catalog(), false).await;
+    }
+    assert!(told.0.lock().unwrap().is_empty(), "no runner to tell yet");
+    told.attach();
+    for _ in 0..3 {
+        daemon.tick(&edge.store, edge.catalog(), false).await;
+    }
     let told = told.0.lock().unwrap();
     assert!(
         matches!(told.as_slice(), [(run, crate::Down::Close { .. })] if *run == run_text()),

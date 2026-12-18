@@ -144,9 +144,11 @@ Feature: One daemon of her own does ctxloom's work, wherever Alice types
   # Her daemon is killed outright while her assistant works, and her
   # assistant's hooks go on firing. Her next command brings a daemon back:
   # the session never stopped, everything it reported reached the record
-  # once, and the child picks up its own conversation where it was.
+  # once, and the child's runner survives the daemon: it re-attaches to the
+  # next one, which hosts the run it was running, never ended and never started
+  # again.
   Scenario: A daemon killed mid-session comes back on the next command, and nothing is lost
-    # new: the daemon's crash tolerance.
+    # rewritten: a daemon restart ends no run, so the child is not started again.
     Given Alice's session "amber-quiet-heron" is running, with a child "brisk-copper-moth" working for it
     When Alice's daemon is killed outright while her assistant works, and her assistant goes on firing its hooks
     And Alice lists her sessions:
@@ -157,7 +159,8 @@ Feature: One daemon of her own does ctxloom's work, wherever Alice types
     And a new ctxloom daemon is serving for Alice
     And "amber-quiet-heron" is listed as live, and its assistant never stopped
     And "amber-quiet-heron" found the new daemon and delivered again what the old one had not answered, and the record holds each once
-    And "brisk-copper-moth" is working again in its own conversation, with what it was launched with
+    And the next daemon hosts the run the killed daemon hosted, and it has not ended
+    And "brisk-copper-moth" was not started again, and was owed no next incarnation
 
   # Alice stops working. With nothing running, nothing hosted and no command
   # open, her daemon goes away by itself; her next command starts a new one,

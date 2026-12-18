@@ -3633,21 +3633,6 @@ fn redelivered(w: &mut World, harp: String) {
     assert_eq!(count_of(&events, "TurnEnded"), 1, "{events:?}");
 }
 
-#[then(
-    regex = r#"^"([^"]+)" is working again in its own conversation, with what it was launched with$"#
-)]
-fn rehosted(w: &mut World, child: String) {
-    assert_eq!(child, CHILD, "the child the harness hosts");
-    let starts = started_again(w);
-    assert!(resumes_the_id_set(&starts), "{starts:?}");
-    let env = until(w, "the child's environment", DAEMON_WAIT, |w| {
-        files::read(stub_dir(w).join("child-env"))
-            .ok()
-            .filter(|env| env.contains("ANTHROPIC_API_KEY=a-key")) // gitleaks:allow
-    });
-    assert!(env.contains("ANTHROPIC_API_KEY=a-key")); // gitleaks:allow
-}
-
 #[then("her daemon has exited, and nothing says it serves")]
 fn her_daemon_exited(w: &mut World) {
     daemon_exited(w);

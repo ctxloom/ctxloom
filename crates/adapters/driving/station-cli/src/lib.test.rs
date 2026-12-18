@@ -30,7 +30,7 @@ impl Served for Fake {
 fn held() -> v1::GetSiteStatusResponse {
     v1::GetSiteStatusResponse {
         site: "site-1".to_string(),
-        attached: true,
+        attached_at: Some(Default::default()),
         ..v1::GetSiteStatusResponse::default()
     }
 }
@@ -98,7 +98,8 @@ fn test_status_in_json_holds_the_daemons_record_and_the_probe() {
     let document: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
     assert_eq!(document["type"], "ctxloom.cli.v1.StationStatus");
     let value = &document["value"];
-    assert_eq!(value["attached"], true);
+    assert!(value.get("attached").is_none(), "{value}");
+    assert!(!value["attached_at"].is_null(), "{value}");
     assert_eq!(value["running"], true);
 }
 

@@ -514,7 +514,6 @@ fn bound() -> SessionEvent {
         native_id: "native-1".to_string(),
         transcript_path: String::new(),
         engine_version: String::new(),
-        displaced: None,
     })
 }
 

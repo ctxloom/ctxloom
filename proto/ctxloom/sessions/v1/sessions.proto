@@ -252,12 +252,10 @@ message SessionMinted {
   string runtime = 12;
 }
 
-// The binding the session holds after a bind. A bind that displaced an
-// earlier binding (the plan's EngineSessionRotated: an engine's /clear
-// starts a new transcript under a live process) carries it in `displaced`,
-// which joins the lineage at the page's `recorded_at`. One event, because
-// a command's handler records one event type (the markup has no either-or
-// shape).
+// The binding the session holds after a bind. A bind of a new id over a
+// held one (an engine's /clear starts a new transcript under a live process)
+// rotates: the held binding joins the lineage at the page's `recorded_at`, as
+// the fold of this event finds it.
 message EngineSessionBound {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
@@ -268,8 +266,9 @@ message EngineSessionBound {
   string native_id = 1;
   string transcript_path = 2;
   string engine_version = 3;
-  // The binding this one displaced; absent for the first bind.
-  optional Rotation displaced = 4;
+  // Was the binding this one displaced: the fold holds it.
+  reserved 4;
+  reserved "displaced";
 }
 
 message KeptChanged {

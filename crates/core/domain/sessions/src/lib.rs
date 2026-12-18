@@ -253,7 +253,7 @@ fn session_minted(
 /// A bind naming nothing records nothing. On a session already bound, the
 /// bound id again records nothing, an id that comes with no transcript never
 /// displaces the binding, and one that comes with a transcript is a
-/// rotation: the displaced binding is carried in the event. On a session not
+/// rotation: the fold keeps the binding it replaces. On a session not
 /// yet bound, the id and the transcript named are set.
 fn engine_bound(
     held: &SessionState,
@@ -281,7 +281,6 @@ fn engine_bound(
                 path.to_string()
             },
             engine_version,
-            displaced: None,
         };
         let unchanged = bound.native_id == held.native_id
             && bound.transcript_path == held.transcript_path
@@ -295,11 +294,6 @@ fn engine_bound(
         native_id: id.to_string(),
         transcript_path: path.to_string(),
         engine_version,
-        displaced: Some(Rotation {
-            native_id: held.native_id.clone(),
-            transcript_path: held.transcript_path.clone(),
-            rotated_at: None,
-        }),
     }))
 }
 
@@ -320,18 +314,24 @@ fn launch_titled(state: &mut SessionState, title: Option<&str>) {
     }
 }
 
-/// An engine session bound: the displaced binding joins the lineage once (a
-/// duplicate entry would convert the same segment twice on a rebuild), and
-/// the binding is the session's.
+/// An engine session bound: the binding it replaces (a held id that is not the
+/// bound one) joins the lineage once (a duplicate entry would convert the same
+/// segment twice on a rebuild), stamped when it was displaced, and the binding
+/// is the session's.
 fn session_bound(state: &mut SessionState, bound: &EngineSessionBound, recorded_at: Timestamp) {
-    if let Some(displaced) = &bound.displaced {
-        if !state
+    let replaced = !state.native_id.is_empty() && state.native_id != bound.native_id;
+    if replaced
+        && !state
             .rotations
             .iter()
-            .any(|r| r.native_id == displaced.native_id)
-        {
-            state.rotations.push(stamped(displaced, recorded_at));
-        }
+            .any(|r| r.native_id == state.native_id)
+    {
+        let displaced = Rotation {
+            native_id: state.native_id.clone(),
+            transcript_path: state.transcript_path.clone(),
+            rotated_at: None,
+        };
+        state.rotations.push(stamped(&displaced, recorded_at));
     }
     state.native_id = bound.native_id.clone();
     state.transcript_path = bound.transcript_path.clone();

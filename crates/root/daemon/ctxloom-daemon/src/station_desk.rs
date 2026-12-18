@@ -27,7 +27,6 @@ impl Stations for StationDesk {
             let row = self.stations.index().site(&site);
             Ok(v1::GetSiteStatusResponse {
                 site,
-                attached: row.as_ref().is_some_and(|row| row.live),
                 attached_at: row.as_ref().and_then(|row| row.attached_at).map(Into::into),
             })
         })

@@ -17,7 +17,7 @@ impl Stations for Answering {
         Box::pin(async move {
             Ok(v1::GetSiteStatusResponse {
                 site: r.site,
-                attached: true,
+                attached_at: Some(Default::default()),
                 ..v1::GetSiteStatusResponse::default()
             })
         })
@@ -57,5 +57,6 @@ async fn test_a_wired_station_use_case_answers_the_rpc() {
         })
         .await
         .unwrap();
-    assert_eq!((said.site.as_str(), said.attached), ("s", true));
+    assert_eq!(said.site, "s");
+    assert!(said.attached_at.is_some());
 }

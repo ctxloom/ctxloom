@@ -379,10 +379,10 @@ fn a_bind_fills_the_pending_session() {
     let events = session
         .bound(bind("session-uuid-123", "/tmp/transcript.jsonl"))
         .unwrap();
-    let [SessionEvent::EngineSessionBound(bound)] = events.as_slice() else {
-        panic!("one EngineSessionBound, not {events:?}");
-    };
-    assert_eq!(bound.displaced, None, "the first bind displaces nothing");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::EngineSessionBound(_)]),
+        "one EngineSessionBound, not {events:?}"
+    );
     let state = session.state();
     assert_eq!(state.native_id, "session-uuid-123");
     assert_eq!(state.transcript_path, "/tmp/transcript.jsonl");
@@ -414,16 +414,9 @@ fn a_bind_of_a_new_id_with_a_transcript_rotates_and_keeps_the_displaced_binding(
     let mut session = Session::minted();
     session.bound(bind("first-id", "/orig")).unwrap();
     let events = session.bound(bind("second-id", "/new")).unwrap();
-    let [SessionEvent::EngineSessionBound(bound)] = events.as_slice() else {
-        panic!("one EngineSessionBound, not {events:?}");
-    };
-    let displaced = bound.displaced.as_ref().expect("the displaced binding");
-    assert_eq!(
-        (
-            displaced.native_id.as_str(),
-            displaced.transcript_path.as_str()
-        ),
-        ("first-id", "/orig")
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::EngineSessionBound(_)]),
+        "one EngineSessionBound, not {events:?}"
     );
     let state = session.state();
     assert_eq!(state.native_id, "second-id", "rotation re-points the id");
@@ -435,6 +428,38 @@ fn a_bind_of_a_new_id_with_a_transcript_rotates_and_keeps_the_displaced_binding(
         state.rotations[0].rotated_at,
         Some(at(103)),
         "stamped with the instant it was displaced"
+    );
+}
+
+/// The event names only the binding that follows: the binding it replaced is the one the fold
+/// already holds, so a bind of a new id over a held one joins the lineage with no help from the
+/// event, and a first bind joins nothing.
+#[test]
+fn the_fold_rotates_a_held_binding_the_event_does_not_name() {
+    let bound = |native_id: &str, path: &str| {
+        SessionEvent::EngineSessionBound(EngineSessionBound {
+            native_id: native_id.to_string(),
+            transcript_path: path.to_string(),
+            engine_version: String::new(),
+            ..Default::default()
+        })
+    };
+    let mut state = SessionState::default();
+    crate::apply(&mut state, &bound("first-id", "/orig"), at(100));
+    assert!(
+        state.rotations.is_empty(),
+        "the first bind displaces nothing"
+    );
+    crate::apply(&mut state, &bound("second-id", "/new"), at(103));
+    assert_eq!(state.rotations.len(), 1);
+    assert_eq!(state.rotations[0].native_id, "first-id");
+    assert_eq!(state.rotations[0].transcript_path, "/orig");
+    assert_eq!(state.rotations[0].rotated_at, Some(at(103)));
+    crate::apply(&mut state, &bound("second-id", "/new"), at(104));
+    assert_eq!(
+        state.rotations.len(),
+        1,
+        "a repeat of the bound id rotates nothing"
     );
 }
 
@@ -913,7 +938,6 @@ fn an_event_is_read_back_by_its_type_url() {
         native_id: "n".to_string(),
         transcript_path: "/t".to_string(),
         engine_version: String::new(),
-        displaced: None,
     });
     let any = event.to_any();
     assert_eq!(SessionEvent::from_any(&any).unwrap(), event);

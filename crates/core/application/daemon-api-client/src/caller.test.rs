@@ -407,7 +407,7 @@ impl DaemonApi for Fake {
         self.ask(&format!("site-status [{}]", r.site));
         Ok(v1::GetSiteStatusResponse {
             site: r.site,
-            attached: true,
+            attached_at: Some(Default::default()),
             ..v1::GetSiteStatusResponse::default()
         })
     }
@@ -2034,7 +2034,12 @@ async fn a_key_import_is_asked_of_the_daemon_under_the_calls_id() {
 async fn test_a_site_status_is_asked_of_the_daemon_for_the_named_site_or_the_hosts() {
     let world = World::new();
     let caller = world.user(false);
-    assert!(caller.site_status(Some("site-9")).await.unwrap().attached);
+    assert!(caller
+        .site_status(Some("site-9"))
+        .await
+        .unwrap()
+        .attached_at
+        .is_some());
     caller.site_status(None).await.unwrap();
     let asked: Vec<String> = world
         .asked()

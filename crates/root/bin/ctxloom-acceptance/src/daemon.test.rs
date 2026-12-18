@@ -19,7 +19,7 @@ use super::files;
 use super::library::Project;
 
 /// The fake claude (engine-claude's child stub): an init, the echo of each
-/// message given, a result; a `/clear` rotates its session id (S1, then S2)
+/// message given, a result; a `/clear` rotates its session id (the id it was started under, then S2)
 /// as claude's does; a message holding `LINGER` begins a turn it never ends
 /// of its own (its turn stays in flight), and an interrupt ends the turn in
 /// flight aborted, as claude's does, unless a file `deaf` is beside it (then
@@ -34,6 +34,13 @@ const STUB_HEAD: &str = r#"#!/bin/sh
 here=$(dirname "$0")
 harp=${CTXLOOM_SESSION##*/}
 sid=S1
+# The conversation it was started under: the id set (`--session-id`) or
+# resumed (`--resume`), which claude reports as its own.
+prev=
+for a in "$@"; do
+  case "$prev" in --session-id|--resume) sid=$a ;; esac
+  prev=$a
+done
 env | sort > "$here/env-$harp.log"
 printf '%s\n' "$*" >> "$here/args-$harp.log"
 ctx=""
@@ -71,8 +78,9 @@ while IFS= read -r line; do
       printf '{"type":"user","message":{"role":"user","content":"%s"},"session_id":"%s","isReplay":true}\n' "$text" "$sid"
       ;;
     *'"content":"/clear"'*)
+      prior=$sid
       sid=S2
-      printf '{"type":"conversation_reset","new_conversation_id":"c2","trigger":"clear","session_id":"S1"}\n'
+      printf '{"type":"conversation_reset","new_conversation_id":"c2","trigger":"clear","session_id":"%s"}\n' "$prior"
       printf '{"type":"system","subtype":"init","cwd":"/work","session_id":"%s","tools":[]}\n' "$sid"
       printf '{"type":"result","subtype":"success","is_error":false,"num_turns":0,"result":"","session_id":"%s"}\n' "$sid"
       ;;
@@ -223,6 +231,19 @@ impl World {
     /// What the fake claude of `harp` wrote to `what-<harp>.log`.
     fn of(&self, what: &str, harp: &str) -> Option<String> {
         files::read(self.stub_dir.join(format!("{what}-{harp}.log"))).ok()
+    }
+
+    /// The engine session id the harp's first start was told to set
+    /// (`--session-id`), as the stub took it for its conversation's.
+    fn chosen(&self, harp: &str) -> String {
+        let args = self.of("args", harp).unwrap_or_default();
+        let first = args.lines().next().unwrap_or_default();
+        let mut words = first.split_whitespace();
+        words.find(|word| *word == "--session-id");
+        words
+            .next()
+            .unwrap_or_else(|| panic!("its first start set no session id: {args:?}"))
+            .to_string()
     }
 
     fn ok(&self, args: &[&str]) -> Value {
@@ -420,7 +441,7 @@ fn clears_and_runs_on_the_new_conversation(world: &World) {
     let lines: Vec<&str> = input.lines().collect();
     assert_eq!(lines.len(), 4, "{input}");
     assert!(
-        lines[2].starts_with("S1 ") && lines[2].contains("/clear"),
+        lines[2].starts_with(&format!("{} ", world.chosen(CHILD))) && lines[2].contains("/clear"),
         "{input}"
     );
     assert!(
@@ -535,7 +556,8 @@ fn an_owners_child_runs_its_turns_tells_its_owner_and_ends_with_the_owners_close
     assert_eq!(child["owner"], owner["name"]);
     assert_eq!(child["uid"], Value::String(child_id.clone()));
     assert_eq!(
-        child["native_session"], "S1",
+        child["native_session"],
+        world.chosen(CHILD),
         "the child's native id is bound"
     );
     assert_eq!(owner["children"], Value::Array(vec![child["name"].clone()]));
@@ -2047,7 +2069,8 @@ fn busy_older_daemon() -> (World, Killed) {
     );
     assert_eq!(launched.code, 0, "{}\n{}", launched.said(), world.log());
     world.until("the child's conversation bound", |_| {
-        (shown_by_older(&world, CHILD)["native_session"] == "S1").then_some(())
+        (shown_by_older(&world, CHILD)["native_session"] == world.chosen(CHILD).as_str())
+            .then_some(())
     });
 
     (world, daemon)
@@ -2075,7 +2098,10 @@ fn assert_older_daemon_untouched(world: &World, daemon: &mut Killed) {
         !files::exists(world.stub_dir.join("exited")),
         "the child was not ended"
     );
-    assert_eq!(shown_by_older(world, CHILD)["native_session"], "S1");
+    assert_eq!(
+        shown_by_older(world, CHILD)["native_session"],
+        world.chosen(CHILD).as_str()
+    );
 }
 
 /// Admission is by API compatibility (the Captain, 2026-12-15), end to end: a
@@ -2347,7 +2373,7 @@ fn drain_asked(world: &World) {
 }
 
 /// The child re-hosted by the next daemon a command starts, resuming its
-/// own conversation (`--resume S1`).
+/// own conversation (`--resume <the id its first start set>`).
 fn rehosted_resuming(world: &World) {
     let started = world.until("the child re-hosted", |w| {
         w.show(CHILD);
@@ -2356,7 +2382,15 @@ fn rehosted_resuming(world: &World) {
         (lines.len() == 2).then_some(lines)
     });
     assert!(!started[0].contains("--resume"), "{started:?}");
-    assert!(started[1].contains("--resume S1"), "{started:?}");
+    let set = world.chosen(CHILD);
+    assert!(
+        started[0].contains(&format!("--session-id {set}")),
+        "{started:?}"
+    );
+    assert!(
+        started[1].contains(&format!("--resume {set}")),
+        "{started:?}"
+    );
     let _ = world.run(&["daemon", "stop", "--even-if-live"]);
 }
 

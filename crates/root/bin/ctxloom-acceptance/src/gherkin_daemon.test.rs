@@ -897,6 +897,13 @@ ps -o args= -p "$PPID" > "$rec/parent" 2> /dev/null
 const CHILD_STUB_TURNS: &str = r#"
 n=1
 sid=S1
+# The conversation it was started under: the id set (`--session-id`) or
+# resumed (`--resume`), which claude reports as its own.
+prev=
+for a in "$@"; do
+  case "$prev" in --session-id|--resume) sid=$a ;; esac
+  prev=$a
+done
 busy=
 watcher=
 over="$here/asked.$$"
@@ -3600,7 +3607,7 @@ fn redelivered(w: &mut World, harp: String) {
 fn rehosted(w: &mut World, child: String) {
     assert_eq!(child, CHILD, "the child the harness hosts");
     let starts = started_again(w);
-    assert!(starts[1].contains("--resume S1"), "{starts:?}");
+    assert!(resumes_the_id_set(&starts), "{starts:?}");
     let env = until(w, "the child's environment", DAEMON_WAIT, |w| {
         files::read(stub_dir(w).join("child-env"))
             .ok()
@@ -4758,6 +4765,24 @@ fn child_starts(w: &World) -> Vec<String> {
         .collect()
 }
 
+/// The session id a child's start was told to set (`--session-id`).
+fn set_id_of(start: &str) -> Option<&str> {
+    let mut words = start.split_whitespace();
+    words.find(|word| *word == "--session-id")?;
+    words.next()
+}
+
+/// Whether the child's first start SET an engine session id and resumed none, and its second
+/// resumed exactly that id and set none.
+fn resumes_the_id_set(starts: &[String]) -> bool {
+    let Some(set) = set_id_of(&starts[0]) else {
+        return false;
+    };
+    !starts[0].contains("--resume")
+        && starts[1].contains(&format!("--resume {set}"))
+        && !starts[1].contains("--session-id")
+}
+
 /// Wait for the child to be started again, resuming its conversation.
 fn started_again(w: &World) -> Vec<String> {
     until(w, "the child started again", DAEMON_WAIT, |w| {
@@ -4773,7 +4798,7 @@ fn next_incarnation(w: &mut World, child: String) {
     assert_eq!(child, CHILD, "the child the harness hosts");
     let starts = started_again(w);
     assert!(
-        !starts[0].contains("--resume") && starts[1].contains("--resume S1"),
+        resumes_the_id_set(&starts),
         "its own conversation resumed: {starts:?}"
     );
     until(w, "its next incarnation's run started", DAEMON_WAIT, |w| {
@@ -7324,11 +7349,11 @@ fn exit_of_daemon(w: &mut World) -> Option<i32> {
 }
 
 /// The child started again by the next daemon, resuming its own
-/// conversation (`--resume S1`), where its first start resumed none.
+/// conversation (`--resume <the id its first start set>`), where its first start resumed none.
 fn rehosted_resuming(w: &World) {
     let starts = started_again(w);
     assert!(
-        !starts[0].contains("--resume") && starts[1].contains("--resume S1"),
+        resumes_the_id_set(&starts),
         "its own conversation resumed: {starts:?}"
     );
 }

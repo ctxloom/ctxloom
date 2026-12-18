@@ -34,6 +34,7 @@ const ADMITTED: &[&str] = &[
     "ResolveProject",
     "GetTrust",
     "GetTreeState",
+    "WatchTop",
 ];
 
 /// The run-scope table holds exactly the RPCs design 8.1 admits to a run's bearer, so any change to the table is also a change to the design list.
@@ -91,7 +92,7 @@ fn every_rpc_of_the_service_not_on_the_table_is_refused() {
         "SweepSessions",
         "ListSessions",
         "SearchSessions",
-        "WatchTop",
+        "WatchRun",
         "AnswerApproval",
         "ListApprovals",
         "ListTrusts",
@@ -247,6 +248,12 @@ impl DaemonApi for Recorder {
         _: v1::AnswerApprovalRequest,
     ) -> Result<v1::AnswerApprovalResponse, Called> {
         Err(self.rpc("AnswerApproval"))
+    }
+    async fn watch_top(
+        &self,
+        _: v1::WatchTopRequest,
+    ) -> Result<Box<dyn daemon_ports::TopEvents>, Called> {
+        Err(self.rpc("WatchTop"))
     }
     async fn handle_sync(
         &self,

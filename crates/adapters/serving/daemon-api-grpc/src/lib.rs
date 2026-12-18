@@ -1244,8 +1244,8 @@ impl Ctxloom for Served {
         Ok(Response::new(Box::pin(ReceiverStream::new(heard))))
     }
 
-    /// `ctxloom deck`'s watch (DRAFT): the snapshot, then each change as the
-    /// daemon's models push it, awaited on a task of its own (no thread
+    /// `ctxloom deck`'s watch (DRAFT), a run's held to its own subtree: the
+    /// snapshot, then each change as the daemon's models push it, awaited on a task of its own (no thread
     /// parked) until the caller is gone or the watch ends (its one session
     /// destroyed). Dropping the response stream ends it.
     async fn watch_top(
@@ -1253,8 +1253,14 @@ impl Ctxloom for Served {
         request: Request<v1::WatchTopRequest>,
     ) -> Result<Response<BoxStream<v1::TopEvent>>, Status> {
         let place = self.watch_place()?;
+        let scope = RunScope::of_request(&request);
         let mut events = self
-            .answer(request, |calls, message| async move {
+            .answer(request, move |calls, mut message| async move {
+                // A run's watch is its own subtree's: whoever it says it is,
+                // the use case holds it to the credential's session.
+                if let Some(scope) = scope {
+                    message.requester = scope.session;
+                }
                 calls.watch_top(message).await
             })
             .await?

@@ -601,6 +601,35 @@ impl Fixture {
         self.world.handle(book).await.unwrap();
     }
 
+    /// `harp` minted as a child of the session `owner`.
+    pub(crate) async fn mint_under(&self, owner: &str, harp: &str) {
+        let name = |harp: &str| format!("projects/calm-quiet-heron/sessions/{harp}");
+        let cover = Cover {
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
+            root: Some(sessions::SessionName::parse(&name(harp)).unwrap().root()),
+            edition: None,
+        };
+        let mint = MintSession {
+            harp: harp.to_string(),
+            project_id: PROJECT.to_string(),
+            project_dir: ROOT.to_string(),
+            output_dir: format!("{ROOT}/ctxloom/{harp}"),
+            engine: "claude-code".to_string(),
+            origin: Origin::Session,
+            started_at: None,
+            depth: 1,
+            owner: Some(sessions::SessionRef {
+                project_id: PROJECT.to_string(),
+                session: sessions::SessionName::parse(&name(owner)).unwrap().uid(),
+            }),
+            workspace: String::new(),
+            title: None,
+            runtime: String::new(),
+        };
+        let book = sessions::keyed_book(cover, &mint, &format!("mint:{harp}"));
+        self.world.handle(book).await.unwrap();
+    }
+
     /// The session `harp`'s run records a loadout naming `agent`.
     pub(crate) async fn loadout(&self, harp: &str, agent: &str) {
         self.loaded(

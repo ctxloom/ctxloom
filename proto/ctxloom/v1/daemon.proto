@@ -2205,6 +2205,12 @@ message WatchTopRequest {
   // With no `states`, include the ended sessions too: the view leaves them
   // out unless asked. Independent of `oneshots`. Additive.
   bool ended = 14 [(google.api.field_behavior) = OPTIONAL];
+  // The session whose watch this is, by its full name: a run's own session,
+  // which the daemon sets from the run's credential (anything the client
+  // sent is replaced). With it, the watch holds that session and its
+  // descendants and no other: a session, a log or an owner named outside
+  // them is `SessionNotFound`. Empty (the user), every session. Additive.
+  string requester = 15 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // DRAFT: one line of `ctxloom top`'s stream, exactly one field set.

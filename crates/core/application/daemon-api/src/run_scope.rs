@@ -7,7 +7,9 @@
 //! The table is the source. It names an RPC, not who it addresses: the
 //! per-request judgements (a run reads its OWN session and its OWN children,
 //! messages its owner or an own child, closes own children only) are the
-//! use cases', made over the run's recorded facts.
+//! use cases', made over the run's recorded facts. `WatchTop` is the run's
+//! own subtree's: the daemon sets the watch's requester from the run's
+//! credential, and the watch holds that session and its descendants only.
 
 use std::fmt;
 
@@ -35,6 +37,7 @@ pub const RUN_SCOPED: &[&str] = &[
     "ResolveProject",
     "GetTrust",
     "GetTreeState",
+    "WatchTop",
 ];
 
 /// Whether a run's bearer may call the RPC `rpc` (its name, or its full

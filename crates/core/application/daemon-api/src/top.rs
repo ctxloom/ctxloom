@@ -48,37 +48,30 @@ impl<E: Edge + 'static> Api<E> {
                     .to_string(),
             ),
         };
-        self.owners_exist(&request, project.as_deref())?;
-        let scope = match request.session.as_str() {
-            "" => None,
-            named => {
-                let name =
-                    SessionName::parse(named).map_err(|rejection| invalid(named, &rejection))?;
-                let record = self.parts.index.index().find_by_id(&name.uid());
-                let record = record.ok_or_else(|| {
+        let within = self.subtree_of(&request.requester)?;
+        let allowed = within.as_ref().map(|(_, subtree)| subtree);
+        self.owners_exist(&request, project.as_deref(), allowed)?;
+        let found = |named: &str| -> Result<String, ApiError> {
+            let name = SessionName::parse(named).map_err(|rejection| invalid(named, &rejection))?;
+            let record = self.parts.index.index().find_by_id(&name.uid());
+            record
+                .map(|record| record.id)
+                .filter(|id| allowed.is_none_or(|allowed| allowed.contains(id)))
+                .ok_or_else(|| {
                     ApiError::from(ApiRefusal::of(&v1::SessionNotFound {
                         name: named.to_string(),
                     }))
-                })?;
-                Some((record.id, request.subtree))
-            }
+                })
+        };
+        let scope = match (request.session.as_str(), &within) {
+            ("", None) => None,
+            ("", Some((root, _))) => Some((root.clone(), true)),
+            (named, _) => Some((found(named)?, request.subtree)),
         };
         let log = match (request.log_session.as_str(), &scope) {
             ("", Some((id, false))) => Some(id.clone()),
             ("", _) => None,
-            (named, _) => {
-                let uid = SessionName::parse(named)
-                    .map_err(|rejection| invalid(named, &rejection))?
-                    .uid();
-                // A log is of a session there is: asked for one nobody has,
-                // the watch is refused, not left waiting for it.
-                if self.parts.index.index().find_by_id(&uid).is_none() {
-                    return Err(ApiError::from(ApiRefusal::of(&v1::SessionNotFound {
-                        name: named.to_string(),
-                    })));
-                }
-                Some(uid)
-            }
+            (named, _) => Some(found(named)?),
         };
         let scene = Scene {
             states: Arc::clone(&self.parts.states),
@@ -100,16 +93,38 @@ impl<E: Edge + 'static> Api<E> {
 }
 
 impl<E: Edge + 'static> Api<E> {
+    /// The session `requester` names (a run's own) and the ids of it and its
+    /// descendants: all a run's watch may hold. None for the user's, which
+    /// names no requester.
+    fn subtree_of(&self, requester: &str) -> Result<Option<(String, BTreeSet<String>)>, ApiError> {
+        if requester.is_empty() {
+            return Ok(None);
+        }
+        let name =
+            SessionName::parse(requester).map_err(|rejection| invalid(requester, &rejection))?;
+        let index = self.parts.index.index();
+        let record = index.find_by_id(&name.uid()).ok_or_else(|| {
+            ApiError::from(ApiRefusal::of(&v1::SessionNotFound {
+                name: requester.to_string(),
+            }))
+        })?;
+        let records = index.records();
+        let subtree = descendants(records.iter(), &record.id, true);
+        Ok(Some((record.id, subtree)))
+    }
+
     /// Every session `--owner` names is one the project has.
     fn owners_exist(
         &self,
         request: &v1::WatchTopRequest,
         project: Option<&str>,
+        allowed: Option<&BTreeSet<String>>,
     ) -> Result<(), ApiError> {
         let index = self.parts.index.index();
         for owner in &request.owners {
             let known = index.records().iter().any(|record| {
                 index.name_of(record).rsplit('/').next() == Some(owner.as_str())
+                    && allowed.is_none_or(|allowed| allowed.contains(&record.id))
                     && project
                         .is_none_or(|harp| index.project_harp(&record.project_id) == Some(harp))
             });
@@ -140,6 +155,31 @@ struct Scene {
     /// What derives a session's "titling off" from its project's config.
     titling: Option<crate::titles::TitlingOff>,
     request: v1::WatchTopRequest,
+}
+
+/// `root`'s id, and with `subtree` the ids of its descendants (by owner, to a
+/// fixed point).
+fn descendants<'r>(
+    records: impl Iterator<Item = &'r SessionRecord> + Clone,
+    root: &str,
+    subtree: bool,
+) -> BTreeSet<String> {
+    let mut scoped = BTreeSet::from([root.to_string()]);
+    let mut grown = subtree;
+    while grown {
+        let before = scoped.len();
+        for record in records.clone() {
+            if record
+                .owner
+                .as_ref()
+                .is_some_and(|owner| scoped.contains(&owner.session))
+            {
+                scoped.insert(record.id.clone());
+            }
+        }
+        grown = scoped.len() > before;
+    }
+    scoped
 }
 
 /// The scene as it stands.
@@ -244,22 +284,7 @@ impl Scene {
         let Some((root, subtree)) = &self.scope else {
             return records.map(|record| record.id.clone()).collect();
         };
-        let mut scoped = BTreeSet::from([root.clone()]);
-        let mut grown = *subtree;
-        while grown {
-            let before = scoped.len();
-            for record in records.clone() {
-                if record
-                    .owner
-                    .as_ref()
-                    .is_some_and(|owner| scoped.contains(&owner.session))
-                {
-                    scoped.insert(record.id.clone());
-                }
-            }
-            grown = scoped.len() > before;
-        }
-        scoped
+        descendants(records, root, *subtree)
     }
 
     /// Whether `session` passes the filters: kinds AND, a kind's values OR.

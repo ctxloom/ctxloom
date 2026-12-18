@@ -229,6 +229,16 @@ impl Calls for Scripted {
         Box::pin(async { Ok(daemon_api::ApprovalTail::told(asks_told())) })
     }
 
+    /// Records the requester it was opened for, and is then not served.
+    fn watch_top(&self, request: v1::WatchTopRequest) -> Answer<'_, daemon_api::TopStream> {
+        self.requesters.lock().unwrap().push(request.requester);
+        Box::pin(async {
+            Err(ApiError::Failed {
+                detail: "WatchTop is not served here".to_string(),
+            })
+        })
+    }
+
     fn get_transcript(&self, request: v1::GetTranscriptRequest) -> Answer<'_, v1::Transcript> {
         Box::pin(async move {
             Ok(v1::Transcript {
@@ -2074,6 +2084,38 @@ async fn a_runs_requester_and_owner_are_the_credentials_not_the_requests() {
         .await
         .unwrap();
     assert_eq!(*calls.requesters.lock().unwrap(), [ME, ME]);
+}
+
+/// A run's watch of the top view is opened for the run's own session, whatever session the request
+/// names as its requester (the use case then holds the watch to that session's subtree).
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_runs_top_watch_is_opened_for_the_runs_own_session() {
+    let calls = Arc::new(Scripted::default());
+    let mut client = CtxloomClient::new(serve_run(Arc::clone(&calls)).await);
+    let bearer = run_bearer();
+    for forged in ["projects/calm-otter/sessions/someone-else", ""] {
+        let _ = client
+            .watch_top(with_bearer(
+                v1::WatchTopRequest {
+                    requester: forged.to_string(),
+                    ..v1::WatchTopRequest::default()
+                },
+                &bearer,
+            ))
+            .await;
+    }
+    assert_eq!(*calls.requesters.lock().unwrap(), [ME, ME]);
+}
+
+/// The user's own watch of the top view names no requester unless it sent one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn the_users_top_watch_leaves_the_requester_as_sent() {
+    let calls = Arc::new(Scripted::default());
+    let mut client = CtxloomClient::new(serve(Arc::clone(&calls)).await);
+    let _ = client
+        .watch_top(with_bearer(v1::WatchTopRequest::default(), BEARER))
+        .await;
+    assert_eq!(*calls.requesters.lock().unwrap(), [""]);
 }
 
 /// The user's own listener forces nothing: its requester reaches the use case as it was sent.

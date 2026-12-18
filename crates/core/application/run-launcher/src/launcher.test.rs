@@ -120,7 +120,7 @@ async fn a_spawned_silent_turn_is_already_started_when_a_catch_up_reads_it() {
     let (edge, record) = (Arc::clone(&rig.edge), Arc::clone(&seen));
     *rig.runner.during.lock().unwrap() = Some(Arc::new(move || {
         let events = now(run_events(&edge, SESSION));
-        let mut model = pending_launches::Pending::new();
+        let mut model = daemon_board::Board::new();
         let book = now(crate::fakes::run_pages(&edge, SESSION));
         model
             .project(&angzarr_embedded::v1::EventBook {
@@ -1325,9 +1325,9 @@ async fn started_run(edge: &Arc<TestEdge>) {
 
 /// What the pending model holds of the run: owed and started.
 async fn lost_runs(edge: &Arc<TestEdge>) -> Vec<crate::LostRun> {
-    let mut pending = pending_launches::catch_up();
+    let mut pending = daemon_board::catch_up();
     pending.step(&edge.store, edge.catalog()).await.unwrap();
-    let model = pending.projector().pending();
+    let model = pending.projector().board();
     let owed = model.launches();
     let started = model.started();
     owed.iter()

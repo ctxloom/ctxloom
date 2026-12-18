@@ -8,8 +8,8 @@ use angzarr_embedded::angzarr_ports::Changes;
 use angzarr_embedded::v1::{Cover, Uuid};
 use angzarr_embedded::{Catalog, CatchUp, Failure, Payload, Processed, ReadStore, Store};
 use daemon_board::{run_text, Boards};
+use daemon_board::{PendingLaunch, StartedRun};
 use delivery::DeliveryModel;
-use pending_launches::{PendingLaunch, PendingLaunches, StartedRun};
 use run_ports::{ChildControl, Edge, RunnerLauncher};
 
 use crate::lease::root_of;
@@ -75,10 +75,6 @@ pub struct Folds {
     /// The library trees as last observed (step 10a U0): what a read
     /// reconciles against and answers each resource's etag from (U2).
     pub checkouts: library_checkout::LibraryCheckouts,
-    /// The runs owed a runner and the runs started and not ended: what the
-    /// runner reads for the leases, the sweep, the adoption and its idle
-    /// count.
-    pub launches: pending_launches::PendingLaunches,
     /// The sites' station attachments: what the station lapse watch reads.
     pub stations: station_index::StationIndexes,
 }
@@ -344,9 +340,6 @@ pub struct Daemon<E: Edge> {
     pub(crate) approvals: CatchUp<pending_approvals::PendingApprovals>,
     pub(crate) timelines: CatchUp<session_timeline::SessionTimelines>,
     checkouts: CatchUp<library_checkout::LibraryCheckouts>,
-    /// What each live session is owed (step 10c U13 rework), its
-    /// positions in the store; none until [`Daemon::owing`].
-    pub(crate) launches: CatchUp<PendingLaunches>,
     pub(crate) hosted: BTreeMap<String, Hosted>,
     pub(crate) done: BTreeSet<String>,
     /// Steps refused this time round: tried again once the store changes.
@@ -525,7 +518,6 @@ impl<E: Edge + 'static> Daemon<E> {
             approvals: pending_approvals::caught_up(folds.approvals),
             timelines: session_timeline::caught_up(folds.timelines),
             checkouts: library_checkout::caught_up(folds.checkouts),
-            launches: pending_launches::caught_up(folds.launches),
             hosted: BTreeMap::new(),
             done: BTreeSet::new(),
             refused: BTreeSet::new(),
@@ -921,10 +913,10 @@ impl<E: Edge + 'static> Daemon<E> {
     /// holds whose runner started, the CLI's interactive sessions and
     /// one-shots as well as the children it hosts; one whose holder is gone
     /// is ended by its lease's alarm, and leaves the count then. What is left
-    /// keeps the daemon from idling. Read from the pending launches' held
+    /// keeps the daemon from idling. Read from the board's held
     /// fold, which the kernel folds inline: no store is walked.
     pub fn live_run_count(&self) -> usize {
-        self.launches.projector().pending().started().len()
+        self.board.projector().board().started().len()
     }
 
     /// The engines it can host a child on, by name.
@@ -1003,13 +995,6 @@ impl<E: Edge + 'static> Daemon<E> {
             .await
             .map_err(|e| format!("the library checkouts' catch-up: {e:?}"))?;
         lap.said(&mut self.say, "the library checkouts' catch-up");
-        // The kernel folds the launches inline from here on; this walk is
-        // the one that rebuilds what the store held before it started.
-        self.launches
-            .step(store, catalog)
-            .await
-            .map_err(|e| format!("the pending launches' catch-up: {e:?}"))?;
-        lap.said(&mut self.say, "the pending launches' catch-up");
         let swept = self.sweep().await?;
         lap.said(&mut self.say, "the sweep");
         self.record_unrun_titles().await;
@@ -1032,7 +1017,7 @@ impl<E: Edge + 'static> Daemon<E> {
         // before it (the re-read of each run stream, in `reaped`, sees the
         // flush's effect).
         let (owed, started) = self.launches_now();
-        let leases = self.launches.projector().pending().leases();
+        let leases = self.board.projector().board().leases();
         let holds = self.flush_the_judged_holds(&owed, &started).await;
         let held_by_a_frontend = |session: &str, incarnation: u32| {
             leases.iter().any(|lease| {
@@ -1142,10 +1127,10 @@ impl<E: Edge + 'static> Daemon<E> {
     }
 
     /// The runs owed a runner, and the runs started and not ended, as the
-    /// pending launches' held fold has them (the kernel folds it inline).
+    /// board's held fold has them (the kernel folds it inline).
     pub(crate) fn launches_now(&self) -> (Vec<PendingLaunch>, Vec<StartedRun>) {
-        let pending = self.launches.projector().pending();
-        (pending.launches(), pending.started())
+        let board = self.board.projector().board();
+        (board.launches(), board.started())
     }
 
     /// The hand-over's step (s4-Q4): each child it hosts that is bound to

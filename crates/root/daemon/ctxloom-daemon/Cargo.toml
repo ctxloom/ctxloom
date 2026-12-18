@@ -107,7 +107,6 @@ run-launcher.workspace = true
 host-launcher.workspace = true
 scope-systemd.workspace = true
 credentials.workspace = true
-pending-launches.workspace = true
 delivery.workspace = true
 daemon-board.workspace = true
 # The read models the daemon registers in its kernel (S32), sharing one fold

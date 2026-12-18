@@ -222,10 +222,6 @@ fn each_read_models_declared_sources_are_those_its_catch_up_reads() {
         read(&session_timeline::SOURCES)
     );
     assert_eq!(
-        sources_of(pending_launches::descriptor()),
-        read(&pending_launches::SOURCES)
-    );
-    assert_eq!(
         sources_of(library_checkout::descriptor()),
         read(&library_checkout::SOURCES)
     );
@@ -405,18 +401,18 @@ async fn every_registered_aggregate_names_its_state_and_so_is_snapshotted() {
     );
 }
 
-/// The pending-launches projector catches up from the core's own store and catalog: a run enqueued
+/// The board catches up from the core's own store and catalog: a run enqueued
 /// through the App is owed a runner until its runner-started fact is recorded (step 1b-ii).
 #[tokio::test]
-async fn the_pending_launches_catch_up_over_the_cores_store_and_catalog() {
+async fn the_launches_the_board_answers_catch_up_over_the_cores_store_and_catalog() {
     let world = World::new().await;
-    let mut pending = pending_launches::catch_up();
+    let mut pending = daemon_board::catch_up();
     let caught = pending
         .step(world.core.store(), world.core.catalog())
         .await
         .unwrap();
     assert!(caught.failures().is_empty());
-    let owed = pending.projector().pending().launches();
+    let owed = pending.projector().board().launches();
     assert_eq!(owed.len(), 1);
     assert_eq!(owed[0].session, SESSION);
     assert_eq!(owed[0].incarnation, 1);
@@ -435,16 +431,16 @@ async fn the_pending_launches_catch_up_over_the_cores_store_and_catalog() {
         .step(world.core.store(), world.core.catalog())
         .await
         .unwrap();
-    assert!(pending.projector().pending().launches().is_empty());
+    assert!(pending.projector().board().launches().is_empty());
 }
 
-/// The pending launches are a held projection the kernel folds inline: a run enqueued is owed a
+/// The launches the board answers are held by the projection the kernel folds inline: a run enqueued is owed a
 /// runner in the handle at once with no catch-up walk, and is not once its runner started (S32).
 #[tokio::test]
-async fn the_pending_launches_are_folded_inline_by_the_kernel_with_no_catch_up() {
+async fn the_launches_are_folded_inline_by_the_kernel_with_no_catch_up() {
     let (world, kept) = World::registered().await;
-    let launches = kept.launches.expect("the daemon's kernel registers them");
-    let owed = launches.pending().launches();
+    let launches = kept.board.expect("the daemon's kernel registers it");
+    let owed = launches.board().launches();
     assert_eq!(owed.len(), 1);
     assert_eq!(owed[0].session, SESSION);
     assert_eq!(owed[0].incarnation, 1);
@@ -459,8 +455,8 @@ async fn the_pending_launches_are_folded_inline_by_the_kernel_with_no_catch_up()
         )
         .await
         .unwrap();
-    assert!(launches.pending().launches().is_empty());
-    assert_eq!(launches.pending().started().len(), 1);
+    assert!(launches.board().launches().is_empty());
+    assert_eq!(launches.board().started().len(), 1);
 }
 
 /// A purge goes through the kernel, so its tombstone reaches every registered projector (session
@@ -473,11 +469,10 @@ async fn a_destroyed_sessions_tombstone_reaches_every_registered_projector() {
     let pending = kept.delivery.expect("the delivery model");
     let board = kept.board.expect("the board");
     let timelines = kept.timelines.expect("the timelines");
-    let launches = kept.launches.expect("the pending launches");
     assert_eq!(index.index().records().len(), 1);
     assert!(board.board().session(SESSION).is_some());
     assert!(!timelines.index().entries(SESSION).is_empty());
-    assert_eq!(launches.pending().launches().len(), 1);
+    assert_eq!(board.board().launches().len(), 1);
 
     let session = uuid::Uuid::parse_str(SESSION).unwrap();
     let run = uuid::Uuid::from_slice(&world.identity.run.value).unwrap();
@@ -499,8 +494,8 @@ async fn a_destroyed_sessions_tombstone_reaches_every_registered_projector() {
         "the timeline forgot it"
     );
     assert!(
-        launches.pending().launches().is_empty(),
-        "the pending launches forgot it"
+        board.board().launches().is_empty(),
+        "the board forgot its launch"
     );
 }
 
@@ -1486,7 +1481,6 @@ async fn test_a_restart_restores_the_delivery_model_from_its_projection_not_from
         "station-index",
         "trust-index",
         "delivery",
-        "pending-launches",
         "session-timeline",
         "session-index",
         "daemon-board",
@@ -1514,7 +1508,7 @@ async fn test_a_projection_that_cannot_open_is_said_and_the_model_is_held_in_mem
     )
     .unwrap();
     let (kept, notes) = Projectors::stored(&Arc::new(MemoryStore::default()), &fs, dir);
-    assert_eq!(notes.len(), 8, "{notes:?}");
+    assert_eq!(notes.len(), 7, "{notes:?}");
     assert!(notes[0].contains("delivery"));
     assert!(
         kept.delivery.unwrap().positions().is_none(),
@@ -1526,7 +1520,7 @@ async fn test_a_projection_that_cannot_open_is_said_and_the_model_is_held_in_mem
 /// asks from the file of its own, so angzarr keeps none for it; the two kept in memory only are
 /// tracked as before.
 #[test]
-fn test_the_eight_stored_projections_keep_their_own_position() {
+fn test_the_seven_stored_projections_keep_their_own_position() {
     use angzarr_embedded::ProjectorHandler;
     let fs = file_system::Rooted::temp().unwrap();
     let dir = std::path::Path::new("/home/u/.ctxloom/projections");
@@ -1540,10 +1534,6 @@ fn test_the_eight_stored_projections_keep_their_own_position() {
         (
             "session-timeline",
             kept.timelines.as_ref().map(|m| m.keeper().is_some()),
-        ),
-        (
-            "pending-launches",
-            kept.launches.as_ref().map(|m| m.keeper().is_some()),
         ),
         (
             "trust-index",

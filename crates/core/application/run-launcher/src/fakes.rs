@@ -38,7 +38,7 @@ pub struct TestEdge {
     /// The order the run [`enqueued_by`] records is of, as the plan of that
     /// run decided it: its mint's engine, its loadout, its spec.
     pub recorded: Mutex<Option<Order>>,
-    launches: pending_launches::PendingLaunches,
+    board: daemon_board::Boards,
     stations: station_index::StationIndexes,
 }
 
@@ -80,11 +80,11 @@ impl TestEdge {
         // The cross-domain policies the daemon registers: a run's end told to
         // its session is one.
         ctxloom_policies::register(&mut registry);
-        // The pending launches, folded inline as the daemon's kernel folds
-        // them: what the runner under test reads.
-        let launches = pending_launches::PendingLaunches::default();
+        // The board, folded inline as the daemon's kernel folds it: what the runner under test
+        // reads its launches from.
+        let board = daemon_board::Boards::default();
         registry
-            .described_projector(pending_launches::descriptor(), launches.clone())
+            .described_projector(daemon_board::descriptor(), board.clone())
             .expect(once);
         // The station index, folded inline as the daemon's kernel folds it.
         let stations = station_index::StationIndexes::default();
@@ -93,7 +93,7 @@ impl TestEdge {
             .expect(once);
         TestEdge {
             registry,
-            launches,
+            board,
             stations,
             store: MemoryStore::default(),
             samples: Mutex::new(Samples::starting_at(1_000)),
@@ -130,11 +130,11 @@ impl TestEdge {
         self.stations.clone()
     }
 
-    /// The pending launches this edge's kernel folds inline.
+    /// The board this edge's kernel folds inline: the runs owed a runner, started and leased.
     // A test double shipped for tests only; its tests are the callers', not its own.
     #[cfg_attr(test, mutants::skip)]
-    pub fn launches(&self) -> pending_launches::PendingLaunches {
-        self.launches.clone()
+    pub fn board(&self) -> daemon_board::Boards {
+        self.board.clone()
     }
 
     // A test double shipped for tests only; its tests are the callers', not its own.

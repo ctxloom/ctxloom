@@ -714,10 +714,7 @@ impl World {
                 os: "linux".to_string(),
                 user_home: None,
             },
-            folds: Folds {
-                launches: edge.launches(),
-                ..Folds::default()
-            },
+            folds: Folds::default(),
             say: Box::new(move |line: &str| log.lock().unwrap().push(line.to_string())),
         })
         .clocked(Arc::new(clock.clone()));
@@ -1006,10 +1003,7 @@ async fn started_on(os: &str, path: &str, user_home: Option<&str>) -> run_ports:
             os: os.to_string(),
             user_home: user_home.map(str::to_string),
         },
-        folds: Folds {
-            launches: world.edge.launches(),
-            ..Folds::default()
-        },
+        folds: Folds::default(),
         say: Box::new(|_| {}),
     });
     world.mint(OWNER, "boss", None).await;
@@ -1102,10 +1096,7 @@ async fn a_hosted_childs_launch_has_its_program_found_and_its_entries_applied() 
             os: "linux".to_string(),
             user_home: None,
         },
-        folds: Folds {
-            launches: world.edge.launches(),
-            ..Folds::default()
-        },
+        folds: Folds::default(),
         say: Box::new(|_| {}),
     })
     .finding(Arc::new(Finds));
@@ -1201,10 +1192,7 @@ async fn a_hosted_child_that_cannot_be_prepared_ends_its_run_with_the_causes_cod
             os: "linux".to_string(),
             user_home: None,
         },
-        folds: Folds {
-            launches: world.edge.launches(),
-            ..Folds::default()
-        },
+        folds: Folds::default(),
         say: Box::new(|_| {}),
     })
     .finding(Arc::new(FindsNothing));
@@ -1450,10 +1438,7 @@ async fn each_launch_is_composed_from_its_launchers_places() {
             os: "linux".to_string(),
             user_home: None,
         },
-        folds: Folds {
-            launches: world.edge.launches(),
-            ..Folds::default()
-        },
+        folds: Folds::default(),
         say: Box::new(|_| {}),
     });
     world.mint(OWNER, "boss", None).await;
@@ -1521,10 +1506,7 @@ async fn launched_running(
             os: "linux".to_string(),
             user_home: None,
         },
-        folds: Folds {
-            launches: world.edge.launches(),
-            ..Folds::default()
-        },
+        folds: Folds::default(),
         say: Box::new(|_| {}),
     });
     world.mint(OWNER, "boss", None).await;
@@ -2149,10 +2131,7 @@ async fn in_a_worktree(removal: isolation_ports::Removal) -> (World, Arc<Checkou
             os: "linux".to_string(),
             user_home: None,
         },
-        folds: Folds {
-            launches: world.edge.launches(),
-            ..Folds::default()
-        },
+        folds: Folds::default(),
         say: Box::new(move |line: &str| log.lock().unwrap().push(line.to_string())),
     })
     .placing(Arc::new(AllCheckouts(Arc::clone(&checkouts))));
@@ -2290,10 +2269,7 @@ async fn the_starts_sweep_releases_a_lost_childs_checkout_and_never_the_project(
             os: "linux".to_string(),
             user_home: None,
         },
-        folds: Folds {
-            launches: edge.launches(),
-            ..Folds::default()
-        },
+        folds: Folds::default(),
         say: Box::new(|_| {}),
     })
     .placing(Arc::new(AllCheckouts(Arc::clone(&checkouts))));
@@ -2340,10 +2316,7 @@ fn restarted_on(world: &World, plans: Box<dyn ChildPlans>) -> Daemon<TestEdge> {
             os: "linux".to_string(),
             user_home: None,
         },
-        folds: Folds {
-            launches: world.edge.launches(),
-            ..Folds::default()
-        },
+        folds: Folds::default(),
         say: Box::new(|_| {}),
     })
 }
@@ -4707,10 +4680,7 @@ async fn hosting_in(runtime: &str, contained: Option<Arc<dyn run_ports::RunnerLa
             os: "linux".to_string(),
             user_home: None,
         },
-        folds: Folds {
-            launches: world.edge.launches(),
-            ..Folds::default()
-        },
+        folds: Folds::default(),
         say: Box::new(|_| {}),
     })
     .finding(Arc::new(Finds));

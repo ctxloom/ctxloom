@@ -54,18 +54,11 @@ message Delivery {
   };
 }
 
-// daemon-board: what the daemon hosts: its sessions' runs and turns.
+// daemon-board: what the daemon hosts: its sessions' runs and turns, and the runs owed a runner,
+// started, and leased.
 message DaemonBoard {
   option (io.angzarr.v1.component) = {
     component_name: "daemon-board"
-    projector: {}
-  };
-}
-
-// pending-launches: runs enqueued and owed a runner.
-message PendingLaunches {
-  option (io.angzarr.v1.component) = {
-    component_name: "pending-launches"
     projector: {}
   };
 }

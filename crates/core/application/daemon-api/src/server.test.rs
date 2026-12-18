@@ -33,12 +33,10 @@ pub(crate) struct World {
     samples: Mutex<Samples>,
     /// The library trees as last observed, projected inline (step 10a U2).
     pub(crate) checkouts: library_checkout::LibraryCheckouts,
-    /// The pending launches, projected inline as the daemon's kernel does.
-    pub(crate) launches: pending_launches::PendingLaunches,
 }
 
 impl World {
-    /// The kernel with `board` and the pending launches folded inline.
+    /// The kernel with `board` folded inline.
     fn new(board: daemon_board::Boards) -> Arc<World> {
         World::watching((None, None), Some(board))
     }
@@ -84,10 +82,6 @@ impl World {
                 .described_projector(delivery::descriptor(), pending)
                 .expect(once);
         }
-        let launches = pending_launches::PendingLaunches::default();
-        registry
-            .described_projector(pending_launches::descriptor(), launches.clone())
-            .expect(once);
         if let Some(board) = board {
             registry
                 .described_projector(daemon_board::descriptor(), board)
@@ -98,7 +92,6 @@ impl World {
             store: MemoryStore::default(),
             samples: Mutex::new(Samples::starting_at(1_000)),
             checkouts,
-            launches,
         })
     }
 }

@@ -63,7 +63,7 @@ fn naming(word: &str) -> Vec<String> {
         .collect()
 }
 
-/// Row 4, pattern 1: the launcher acts on `pending-launches` alone (the
+/// Row 4, pattern 1: the launcher acts on the board alone (the
 /// run's enqueue, and the session's mint and loadout), never on a payload the
 /// enqueuing caller hands it through a mutex map.
 #[test]

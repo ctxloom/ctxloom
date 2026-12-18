@@ -101,7 +101,6 @@ projects-proto.workspace = true
 angzarr-coordinator.workspace = true
 mutants.workspace = true
 # The destroy tests read the launches the kernel folds inline.
-pending-launches.workspace = true
 run-ports = { workspace = true, features = ["test-support"] }
 # The run gate's in-memory records, which the narrowing's end-to-end test admits a run through.
 runs-application = { workspace = true, features = ["test-support"] }

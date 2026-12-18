@@ -75,10 +75,7 @@ impl Rig {
     ) -> Daemon<TestEdge> {
         let said = Arc::clone(said);
         Daemon::new(crate::Ports {
-            folds: crate::Folds {
-                launches: edge.launches(),
-                ..crate::Folds::default()
-            },
+            folds: crate::Folds::default(),
             ..ports(
                 edge,
                 Vec::new(),

@@ -211,9 +211,9 @@ impl<E: Edge + 'static> Daemon<E> {
     fn found_idle(&self, periods: &IdlePeriods, now: &Timestamp) -> Vec<Idle> {
         let open = self.open_sessions();
         let attached: BTreeSet<String> = self
-            .launches
+            .board
             .projector()
-            .pending()
+            .board()
             .leases()
             .into_iter()
             .filter(|lease| lease.holder.starts_with(crate::lease::FRONTEND_HOLDERS))

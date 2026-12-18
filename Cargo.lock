@@ -1452,7 +1452,6 @@ dependencies = [
  "mutants",
  "os",
  "pending-approvals",
- "pending-launches",
  "ports",
  "presentation",
  "process-env",
@@ -1761,7 +1760,6 @@ dependencies = [
  "library-tree",
  "mutants",
  "pending-approvals",
- "pending-launches",
  "projects",
  "projects-proto",
  "prost",
@@ -1902,7 +1900,6 @@ dependencies = [
  "library-tree",
  "mutants",
  "pending-approvals",
- "pending-launches",
  "process-env",
  "projects",
  "run-application",
@@ -4479,25 +4476,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pending-launches"
-version = "0.1.0"
-dependencies = [
- "angzarr-embedded",
- "held-projection",
- "hex",
- "mutants",
- "projection-ports",
- "prost",
- "runs",
- "serde",
- "serde_json",
- "sessions",
- "test-dir",
- "tokio",
- "uuid",
-]
-
-[[package]]
 name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5215,7 +5193,6 @@ dependencies = [
  "library-application",
  "library-tree",
  "mutants",
- "pending-launches",
  "ports",
  "run-control",
  "run-launcher",
@@ -5276,12 +5253,12 @@ dependencies = [
  "angzarr-embedded",
  "coded-diagnostic",
  "ctxloom-policies",
+ "daemon-board",
  "env-template",
  "isolation-axes",
  "isolation-ports",
  "library-tree",
  "mutants",
- "pending-launches",
  "projects",
  "run-ports",
  "runs",
@@ -6760,11 +6737,6 @@ dependencies = [
  "rustix",
  "windows-sys 0.59.0",
 ]
-
-[[package]]
-name = "test-dir"
-version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=f8fcd68e8cd3c58ff7343fb31344df7d3cf2a27d#f8fcd68e8cd3c58ff7343fb31344df7d3cf2a27d"
 
 [[package]]
 name = "text-size"

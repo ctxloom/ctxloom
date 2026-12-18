@@ -165,8 +165,6 @@ pub struct Projectors {
     pub due: Option<crate::scheduling::SchedulerDues>,
     /// The library trees as last observed (step 10a U0).
     pub checkouts: Option<library_checkout::LibraryCheckouts>,
-    /// The runs owed a runner and the runs started.
-    pub launches: Option<pending_launches::PendingLaunches>,
 }
 
 impl Projectors {
@@ -188,13 +186,12 @@ impl Projectors {
             timelines: Some(session_timeline::SessionTimelines::filled(fill())),
             due: Some(crate::scheduling::SchedulerDues::filled(fill())),
             checkouts: Some(library_checkout::LibraryCheckouts::filled(fill())),
-            launches: Some(pending_launches::PendingLaunches::filled(fill())),
         }
     }
 
     /// [`Projectors::filled`], with the read models that keep a projection of their own started
     /// over one under `dir` (`<dir>/<name>.db`, one SQLite file per projector, reached through
-    /// `fs`): the delivery model, the pending launches, the session timelines, the session index and the daemon board. A start restores each from its rows and its
+    /// `fs`): the delivery model, the session timelines, the session index and the daemon board. A start restores each from its rows and its
     /// catch-up resumes from the marks stored with them, so neither refolds from sequence 0.
     ///
     /// A projection that cannot be opened is DERIVED data, so its model is held in memory as
@@ -233,11 +230,6 @@ impl Projectors {
             })
         {
             kept.approvals = Some(model);
-        }
-        if let Some(model) = keep::<pending_launches::Pending, _>(fs, dir, &mut unopened, |p| {
-            pending_launches::PendingLaunches::stored(Some(fill()), p)
-        }) {
-            kept.launches = Some(model);
         }
         if let Some(model) =
             keep::<session_timeline::TimelineIndex, _>(fs, dir, &mut unopened, |p| {
@@ -289,8 +281,7 @@ impl Projectors {
             self.trusts,
             self.stations,
             self.approvals,
-            self.timelines,
-            self.launches
+            self.timelines
         );
     }
 
@@ -313,7 +304,6 @@ impl Projectors {
             each(&self.timelines),
             each(&self.due),
             each(&self.checkouts),
-            each(&self.launches),
         ]
         .into_iter()
         .flatten()
@@ -391,14 +381,6 @@ impl Projectors {
                 held_projection::declared(scheduler_due::NAME),
                 due,
                 "the due alarms register",
-            );
-        }
-        if let Some(launches) = self.launches {
-            register_projector(
-                registry,
-                pending_launches::descriptor(),
-                launches,
-                "the pending launches register",
             );
         }
         if let Some(checkouts) = self.checkouts {

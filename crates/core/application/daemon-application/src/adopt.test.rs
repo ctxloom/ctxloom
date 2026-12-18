@@ -108,10 +108,7 @@ impl Rig {
                 os: "linux".to_string(),
                 user_home: None,
             },
-            folds: Folds {
-                launches: self.edge.launches(),
-                ..Folds::default()
-            },
+            folds: Folds::default(),
             ..ports(
                 &self.edge,
                 Vec::new(),

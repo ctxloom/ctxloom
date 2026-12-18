@@ -168,6 +168,20 @@ fn flatten(d: &dyn Diagnostic, prefix: &str, flat: &mut Vec<v1::NeedArg>) {
                 flatten(cause.as_ref(), &format!("{name}."), flat);
                 continue;
             }
+            Arg::List(errors) => {
+                flat.push(v1::NeedArg {
+                    name: name.clone(),
+                    value: format!("[{}]", errors.len()),
+                });
+                for (i, error) in errors.iter().enumerate() {
+                    flat.push(v1::NeedArg {
+                        name: format!("{name}.{i}"),
+                        value: error.code().to_string(),
+                    });
+                    flatten(error.as_ref(), &format!("{name}.{i}."), flat);
+                }
+                continue;
+            }
         };
         flat.push(v1::NeedArg { name, value });
     }

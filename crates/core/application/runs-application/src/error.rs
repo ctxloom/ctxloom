@@ -75,13 +75,14 @@ fn domain_report(rejected: &Rejected) -> Report {
         .unwrap_or_else(|| rejected.report().clone())
 }
 
-/// An arg as text: a number or string as it is, a cause as its code.
+/// An arg as text: a number or string as it is, a cause as its code, a list as its length.
 fn arg_text(arg: &Arg) -> String {
     match arg {
         Arg::Int(n) => n.to_string(),
         Arg::Uint(n) => n.to_string(),
         Arg::Str(s) => s.clone(),
         Arg::Nested(cause) => cause.code().to_string(),
+        Arg::List(errors) => format!("[{}]", errors.len()),
     }
 }
 

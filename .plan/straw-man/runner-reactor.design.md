@@ -32,6 +32,8 @@ The re-check is the aggregate's, as the ask-expiry's is the run's: a late or sta
 
 **Why an alarm and not a sweep.** The alarm is a commit on the scheduler's stream, so it survives a daemon death: the daemon's start resumes its outbox (the arming that a kill between the commit and the policy would have lost) and the scheduler's due fold finds the alarm past due (the two restart-alarm tests in `ctxloom-daemon` `scheduling.test.rs`). Nothing is caught up at daemon start (bound ruling): the only start-time work is the existing outbox and the scheduler's own due fold.
 
+**Owed-output resend (angzarr 4ad482e9, not pinned here).** The arming is a policy output, so it is owed until delivered. Today the daemon's start sends the outbox once (`resume_at_start`), which is what re-arms a mint killed between commit and policy. With `Kernel::resend_owed` on the host clock a running daemon would also resend an arming that failed to deliver, so the alarm no longer depends on a restart. The lease needs no change for it: the arming and cancel are keyed commands (a resend is a DUPLICATE), and the lapse's `RecordIncarnationEnded` is idempotent on the open incarnation. The three policies here are pure (no I/O), so none is a reactor; nothing in this change moves to `Registry::reactor`.
+
 **Lease length.** `OWED_LEASE_SECONDS = 60`, a constant of the sessions domain beside the run lease's (`run_ports::LEASE_SECONDS`). A runner's whole path from mint to lease is local I/O plus two commands; 60 s is the run lease's own tolerance for a stalled holder. Tests move the daemon's clock, not the constant.
 
 ## 3. How the runner waits

@@ -36,6 +36,9 @@ use crate::{
     WorktreesVerb,
 };
 
+/// The words that name `session prune` in its refusal and its apply command.
+const PRUNE_VERB: &str = "session prune";
+
 /// A command that completed: what its exit adds to its answer.
 #[derive(Debug, Default)]
 pub struct Done {
@@ -83,26 +86,27 @@ pub fn is_read(session: &Session) -> bool {
 }
 
 /// Whether `session`'s command is a destroy (`remove`, one session or a sweep: owner,
-/// 2026-11-12). Both builds show it; a `purge` build runs it with [`destroy`] on the daemon, and
+/// 2026-11-12) or `prune`. Both builds show them; a `purge` build runs it with [`destroy`] on the daemon, and
 /// the default build refuses it ([`not_in_this_build`]).
 pub fn is_destroy(session: &Session) -> bool {
-    match &session.verb {
-        Some(SessionVerb::Remove(_)) => true,
-        #[cfg(feature = "purge")]
-        Some(SessionVerb::Prune(_)) => true,
-        _ => false,
-    }
+    matches!(
+        &session.verb,
+        Some(SessionVerb::Remove(_) | SessionVerb::Prune(_))
+    )
 }
 
 /// The refusal of a destroy in the default build, said before the daemon is asked anything:
 /// the verb is shown, and refused with a typed diagnostic. None for any other command. The
 /// `purge` build never asks it; the answer itself holds no destroying code.
 pub fn not_in_this_build(session: &Session) -> Option<Failure> {
-    is_destroy(session).then(|| {
-        Failure::of(CliFault::NotInThisBuild {
-            verb: REMOVE_VERB.to_string(),
-        })
-    })
+    let verb = match &session.verb {
+        Some(SessionVerb::Remove(_)) => REMOVE_VERB,
+        Some(SessionVerb::Prune(_)) => PRUNE_VERB,
+        _ => return None,
+    };
+    Some(Failure::of(CliFault::NotInThisBuild {
+        verb: verb.to_string(),
+    }))
 }
 
 /// Run `session`'s destroy ([`is_destroy`]) on the daemon's client
@@ -843,7 +847,7 @@ async fn prune<R: SessionRemovals>(
     if !args.yes {
         done.would_change = planned;
         let all = if args.all { " --all" } else { "" };
-        speaker.previewed(&format!("ctxloom session prune{all} --yes"), err);
+        speaker.previewed(&format!("ctxloom {PRUNE_VERB}{all} --yes"), err);
     }
     let text = |out: &mut dyn Write| prune_text(&report, out);
     let failure = held_error.or_else(|| {

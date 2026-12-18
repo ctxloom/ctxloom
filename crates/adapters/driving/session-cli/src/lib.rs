@@ -132,7 +132,6 @@ pub enum SessionVerb {
     )]
     Remove(RemoveArgs),
     /// Destroy the data of each session whose directory is gone, so its name can be used again. Not available in the default `ctxloom` build; this verb exists only in `ctxloom-purge`.
-    #[cfg(feature = "purge")]
     #[command(
         after_help = "Not available in the default `ctxloom` build; this verb exists only in `ctxloom-purge`.\n\nExamples:\n  ctxloom session prune\n  ctxloom session prune --yes\n  ctxloom session prune --all --yes"
     )]
@@ -383,8 +382,8 @@ pub struct RemoveArgs {
 
 /// `session prune`: each session whose data directory is gone from the filesystem has its events
 /// destroyed (as `session remove` destroys a session's), so its name is free again. A session with a
-/// run that has not ended is refused. Reported, and applied on `--yes`.
-#[cfg(feature = "purge")]
+/// run that has not ended is refused. Reported, and applied on `--yes`. Shown in both builds; the
+/// default build refuses it ([`not_in_this_build`]).
 #[derive(Args, Debug)]
 pub struct PruneArgs {
     /// Of every project on this machine, not only this one's

@@ -1303,9 +1303,9 @@ impl<D: Daemons> Caller<D> {
         on_daemon!(self, |api| api.resolve_project(request.clone()).await)
     }
 
-    /// One launch of `into`'s child for its owner on `api`: the one write,
-    /// then what the daemon says of the child's start, then the child as the
-    /// daemon has it.
+    /// One launch of `into`'s child for its owner on `api`: the owner's
+    /// subtree watched, the one write, then what the daemon says of the
+    /// child's start, then the child as the daemon has it.
     async fn launched(
         &self,
         api: &D::Api,
@@ -1314,8 +1314,12 @@ impl<D: Daemons> Caller<D> {
         launch: &Launch,
     ) -> Result<Launched, Called> {
         let (owner, child) = (into.owner, into.child);
+        // Opened before the write: the daemon answers a watch at once while it
+        // is idle, and not while its round is hosting the child the write
+        // admitted. What happened between is the watch's snapshot and log.
+        let mut watch = self.watching(api, owner).await?;
         let applied = self.launch_child(api, into, launch).await?;
-        if let Some(refusal) = self.started_or_refused(api, into).await? {
+        if let Some(refusal) = self.started_or_refused(&mut *watch, into).await? {
             return Ok(Launched::Refused(refusal));
         }
         let session = match self.read(api, child).await {
@@ -1338,31 +1342,38 @@ impl<D: Daemons> Caller<D> {
         Ok(Launched::Started(session, applied))
     }
 
+    /// A watch of `owner`'s subtree, with the owner's log: where a child's
+    /// launch is answered. It is the owner that is scoped to (the child is
+    /// not minted yet, so a watch scoped to it would be refused).
+    async fn watching(
+        &self,
+        api: &D::Api,
+        owner: &SessionName,
+    ) -> Result<Box<dyn daemon_ports::TopEvents>, Called> {
+        api.watch_top(v1::WatchTopRequest {
+            parent: EVERY_PROJECT.to_string(),
+            session: owner.to_string(),
+            subtree: true,
+            log_session: owner.to_string(),
+            ..v1::WatchTopRequest::default()
+        })
+        .await
+    }
+
     /// What the daemon says of the child's start: none when its runner is
     /// live, and the refusal when the launch failed (its mint's or its
     /// start's, from the owner's record of it). The daemon accepts a launch
-    /// and judges it at the child's start, so the call watches the OWNER's
-    /// subtree and its log, opened after the write (the child is not minted
-    /// yet, so a watch scoped to it would be refused), and is answered by
-    /// what the daemon pushes, never by looking again. A watch that ends
-    /// with neither is no answer.
+    /// and judges it at the child's start, so the call is answered by what
+    /// `watch` pushes, never by looking again. A watch that ends with
+    /// neither is no answer.
     async fn started_or_refused(
         &self,
-        api: &D::Api,
+        watch: &mut dyn daemon_ports::TopEvents,
         into: &LaunchInto<'_>,
     ) -> Result<Option<coded_diagnostic::Report>, Called> {
         use v1::log_lifecycle::Kind;
         use v1::top_event::Event;
         let (owner, child) = (into.owner, into.child);
-        let mut watch = api
-            .watch_top(v1::WatchTopRequest {
-                parent: EVERY_PROJECT.to_string(),
-                session: owner.to_string(),
-                subtree: true,
-                log_session: owner.to_string(),
-                ..v1::WatchTopRequest::default()
-            })
-            .await?;
         let (name, harp) = (child.to_string(), child.harp());
         let live = |session: &v1::Session| {
             session.name == name && session.state == v1::session::State::Live as i32

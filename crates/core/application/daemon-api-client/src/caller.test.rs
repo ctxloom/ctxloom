@@ -2330,8 +2330,8 @@ async fn a_retitle_with_no_daemon_is_held_and_answered_queued() {
 /// A launch the daemon refuses at the child's start is refused at the call,
 /// as the refusal it was: its code and its args, from the owner's record of
 /// the failed launch, which the call watched the owner's subtree for. The
-/// watch is opened after the write, on the owner (the child is not minted
-/// yet, so a watch scoped to it would be refused).
+/// watch is on the owner (the child is not minted yet, so a watch scoped to
+/// it would be refused), opened before the write.
 #[tokio::test]
 async fn a_launch_the_daemon_refuses_at_its_start_returns_the_coded_refusal_with_its_args() {
     let world = World::new();
@@ -2362,7 +2362,10 @@ async fn a_launch_the_daemon_refuses_at_its_start_returns_the_coded_refusal_with
         .iter()
         .position(|a| a.starts_with("1:watch "))
         .unwrap_or_else(|| panic!("the owner's subtree is watched: {asked:?}"));
-    assert!(write < watch, "the watch follows the write: {asked:?}");
+    assert!(
+        watch < write,
+        "the watch is open before the write: {asked:?}"
+    );
     assert_eq!(
         asked[watch],
         "1:watch projects/calm-quiet-heron/sessions/amber-quiet-heron"

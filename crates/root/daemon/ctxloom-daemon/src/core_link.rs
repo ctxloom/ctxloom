@@ -106,7 +106,8 @@ pub type AlarmConsumer = fn(&mut Registry);
 /// (owner ruling 2026-11-16: the daemon commits every trigger, an ask and
 /// its answer or withdrawal alike) and resumed at its start: a run's ask
 /// expiry (step 8 U5, D12). A CLI command's core registers none.
-pub const ALARM_CONSUMERS: &[AlarmConsumer] = &[ask_expiry, sessions_title_retry, owed_lease];
+pub const ALARM_CONSUMERS: &[AlarmConsumer] =
+    &[ask_expiry, sessions_title_retry, owed_lease, title_handed];
 
 /// A run's ask expiry: an ask arms `run-ask-expiry:<run>:<request id>` for its
 /// time, its answer or withdrawal cancels it, and the alarm reached is
@@ -128,6 +129,15 @@ fn sessions_title_retry(registry: &mut Registry) {
 /// run was enqueued, a child whose runner was never spawned) does not stay owed.
 fn owed_lease(registry: &mut Registry) {
     ctxloom_policies::register_owed_lease(registry);
+}
+
+/// A handed titler launch's alarm: the hand-off arms `title-handed:<session>:<attempt>:<retitle>`
+/// for the time a daemon is given to launch it, the run enqueued for the attempt cancels it, and
+/// the alarm fired records the attempt as a failed one (`title-launch-lost`, retryable), so a
+/// launch handed by a daemon that died before it enqueued a run is attempted again as a new
+/// delivery under the title's retry, never stranded.
+fn title_handed(registry: &mut Registry) {
+    ctxloom_policies::register_title_handed(registry);
 }
 
 /// Whether a core resumes, at its start, the policy work its store owes

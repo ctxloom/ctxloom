@@ -26,6 +26,8 @@ fn test_the_alarm_policies_are_registered_apart_from_the_rest() {
         "policy-arms-title-retry",
         "policy-owed-lease",
         "policy-scheduler-sessions-owed-delivery",
+        "policy-title-handed",
+        "policy-scheduler-sessions-title-handed-delivery",
     ] {
         assert!(!named(&registry, alarm), "{alarm}");
     }
@@ -40,6 +42,13 @@ fn test_the_alarm_policies_are_registered_apart_from_the_rest() {
     super::register_owed_lease(&mut registry);
     assert!(named(&registry, "policy-owed-lease"));
     assert!(named(&registry, "policy-scheduler-sessions-owed-delivery"));
+    let mut registry = Registry::new();
+    super::register_title_handed(&mut registry);
+    assert!(named(&registry, "policy-title-handed"));
+    assert!(named(
+        &registry,
+        "policy-scheduler-sessions-title-handed-delivery"
+    ));
 }
 
 /// Every policy the proto declares is registered by exactly one entry: `register` and the
@@ -67,6 +76,7 @@ fn test_every_generated_policy_is_in_exactly_one_entry() {
         super::register_ask_expiry,
         super::register_title_retry,
         super::register_owed_lease,
+        super::register_title_handed,
     ]
     .into_iter()
     .flat_map(names)

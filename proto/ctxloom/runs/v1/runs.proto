@@ -1029,6 +1029,7 @@ message RecordRunAskWithdrawn {
 
 message RunEnqueued {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.TitleHandedPolicy"};
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.TurnEndToHandOverPolicy"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};

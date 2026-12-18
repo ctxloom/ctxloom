@@ -73,6 +73,7 @@ mod rejection;
 mod removal;
 mod retry;
 mod state;
+mod title_handed;
 mod wake;
 
 use angzarr_embedded::Timestamp;
@@ -106,6 +107,10 @@ pub use retry::{
 };
 pub use shared::{Delivery, LoadedFile, Loadout, SessionRef};
 pub use state::{Child, SessionState, StateBytesError, SESSION_DOMAIN};
+pub use title_handed::{
+    title_handed_alarm, title_handed_at, title_handed_attempt, TITLE_HANDED_ALARM_PREFIX,
+    TITLE_HANDED_SECONDS, TITLE_LAUNCH_LOST,
+};
 pub use wake::wakeable;
 
 /// Fold a mint: every value the session holds from then on.

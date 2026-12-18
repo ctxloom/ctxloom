@@ -10,7 +10,7 @@ use crate::fakes::{plain, Mem, Setup, CONFIG, ENVELOPE};
 
 presentation::english_for!(&[crate::EN_US.1]);
 
-/// The source: long enough that a short answer clears the 2% floor.
+/// The source: a long one, against which no answer is judged.
 fn long() -> String {
     "Retry a dead-letter queue with backoff, and tell every tenant. ".repeat(20)
 }
@@ -167,33 +167,20 @@ fn test_an_answer_is_written_with_its_digest_and_used() {
         .ends_with(&format!("{ANSWER}\n")));
 }
 
-/// content_distill.feature: an implausibly short answer is refused, the
-/// good distillation surviving (a failure, exit 32).
+/// No answer is judged by its length: a short one is written as any is.
 #[test]
-fn test_a_short_answer_is_refused_and_writes_nothing() {
-    let good = "---\nsource_sha256: x\n---\nGOOD\n";
-    let (library, mem) = world(&[("fragments/rules.distilled.md", good)]);
-    let refused = library.item_distilled(
-        &plain(),
-        Kind::Fragment,
-        "lore#fragments/rules",
-        (&digest(), "tiny"),
-    );
-    let error = refused.result.unwrap_err();
-    assert!(
-        matches!(error, AppError::DistillTruncated { answer: 4, .. }),
-        "{error:?}"
-    );
-    assert_eq!(exit_code::ExitClass::exit(&error), exit_code::Exit::FAILED);
-    assert!(
-        error.english().contains("rejecting as truncated"),
-        "{}",
-        error.english()
-    );
-    assert_eq!(
-        mem.text("lore", "fragments/rules.distilled.md").unwrap(),
-        good
-    );
+fn test_a_short_answer_is_written_as_any_is() {
+    let (library, mem) = world(&[]);
+    let done = library
+        .item_distilled(
+            &plain(),
+            Kind::Fragment,
+            "lore#fragments/rules",
+            (&digest(), "tiny"),
+        )
+        .result
+        .unwrap();
+    assert!(mem.text("lore", &done.path).unwrap().ends_with("tiny\n"));
 }
 
 /// The digest rule (atomic_writes.feature's distilled Rule; step 10b): an

@@ -35,30 +35,6 @@ fn test_a_source_is_recorded_by_the_sha256_of_its_bytes() {
     assert_eq!(source_digest(b"abc"), crate::sha256::hex(b"abc"));
 }
 
-/// An answer under 2% of its source is rejected as implausibly short, counted trimmed and
-/// in characters; a short source asks only a short answer, and an empty source none.
-#[test]
-fn test_an_answer_under_two_percent_of_its_source_is_implausibly_short() {
-    let source = "x".repeat(1000);
-    assert!(implausibly_short(&source, "tiny"));
-    assert!(implausibly_short(&source, &"y".repeat(19)));
-    assert!(!implausibly_short(&source, &"y".repeat(20)));
-    assert!(!implausibly_short(&source, &"y".repeat(21)));
-    // Counted trimmed, in characters.
-    assert!(implausibly_short(
-        &source,
-        &format!("  {}  \n", "y".repeat(19))
-    ));
-    assert!(!implausibly_short(
-        &format!("\n{source}\n\n"),
-        &"\u{e9}".repeat(20)
-    ));
-    // A short source asks only a short answer, and an empty one none.
-    assert!(!implausibly_short("ab", "a"));
-    assert!(!implausibly_short("", ""));
-    assert!(implausibly_short("a long enough source", ""));
-}
-
 /// The distill request is the prompt followed by the trimmed body wrapped in its content
 /// tags.
 #[test]

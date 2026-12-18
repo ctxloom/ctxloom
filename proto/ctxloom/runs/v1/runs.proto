@@ -387,9 +387,6 @@ message DistillPurpose {
   string tree = 6;
   string path = 7;
   string base_oid = 8;
-  // How long the source was, in characters, as it was sent: an answer under
-  // a fiftieth of it is taken for a truncated one and is not written.
-  uint64 source_chars = 9;
 }
 
 message EnvEntry {

@@ -384,13 +384,10 @@ impl<E: Edge + 'static> Api<E> {
             // Where an answer's replacement is addressed (`DistillAnswered`):
             // the tree the plan lands in, the form's path there and the
             // content id the file has now (what the replacement is judged
-            // fresh against), and how long what was sent was, which the run
-            // judges the answer against: the whole request, so a source's own
-            // length is a little less and the floor a little stricter.
+            // fresh against).
             tree: previewed.tree.clone(),
             base_oid: base_oid_of(&previewed.etag, &model.done.path),
             path: model.done.path.clone(),
-            source_chars: model.request.chars().count() as u64,
         });
         // Recorded BEFORE the run is launched (rule 6, D28): a resend of this
         // request, or a daemon that restarts, launches no second distiller.

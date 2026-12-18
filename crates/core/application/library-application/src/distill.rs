@@ -11,10 +11,9 @@
 //!   `no_distill`);
 //! - [`Library::item_distilled`]: the run's answer judged and written, the
 //!   item read again as it is now: refused when its source moved while the
-//!   model was asked ([`AppError::DistillSourceMoved`]), or the answer is
-//!   implausibly short ([`library::distill::implausibly_short`]). A refused
-//!   answer writes nothing, so the form there before is kept, and an item
-//!   never distilled stays raw.
+//!   model was asked ([`AppError::DistillSourceMoved`]). A refused answer
+//!   writes nothing, so the form there before is kept, and an item never
+//!   distilled stays raw.
 //!
 //! There is no `work` domain and no provenance (owner, 2026-11-13): the
 //! file is the record.
@@ -108,8 +107,7 @@ impl Library {
 
     /// The model's `answer` for the item, asked when its source's digest
     /// was `digest`, written as its distilled form: refused, and nothing
-    /// written, when its source is no longer what was sent, or the answer
-    /// is implausibly short for it.
+    /// written, when its source is no longer what was sent.
     pub fn item_distilled(
         &self,
         flags: &Flags,
@@ -122,13 +120,6 @@ impl Library {
             if source.digest != digest {
                 return Err(AppError::DistillSourceMoved {
                     reference: reference.to_string(),
-                });
-            }
-            if distill::implausibly_short(&source.content, answer) {
-                return Err(AppError::DistillTruncated {
-                    reference: reference.to_string(),
-                    answer: answer.trim().chars().count() as u64,
-                    source: source.content.trim().chars().count() as u64,
                 });
             }
             let done = ItemDistilled {

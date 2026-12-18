@@ -13,10 +13,6 @@
 /// SHA-256, lowercase hex.
 pub const SOURCE_DIGEST_KEY: &str = "source_sha256";
 
-/// The floor an answer must clear, in hundredths of its source's length: an
-/// answer under 2% of what was sent is taken for a truncated one.
-pub const FLOOR_PERCENT: usize = 2;
-
 /// Whether an item has a distilled form, and whether it still matches its
 /// source.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -57,16 +53,6 @@ pub fn state(distilled: &str, recorded: &str, source: &str) -> DistilledState {
 /// The digest a source file is recorded by: the SHA-256 of its bytes, hex.
 pub fn source_digest(source: &[u8]) -> String {
     crate::sha256::hex(source)
-}
-
-/// Whether `answer` is implausibly short for `source`: under
-/// [`FLOOR_PERCENT`] of its length, both counted in characters, trimmed.
-/// "Too short" means something only against what was sent, so the floor is
-/// proportional, never absolute.
-pub fn implausibly_short(source: &str, answer: &str) -> bool {
-    let sent = source.trim().chars().count();
-    let got = answer.trim().chars().count();
-    got * 100 < sent * FLOOR_PERCENT
 }
 
 /// What a distiller is asked: the distill prompt (`ctxloom#prompts/distill`,

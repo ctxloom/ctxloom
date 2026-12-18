@@ -65,7 +65,6 @@ mod state;
 mod turns;
 
 pub use aggregate::{pre_launch_refusal, RunAggregate, StateBytesError, ANCHOR_SCHEMA};
-pub use answers::FLOOR_PERCENT;
 pub use approval_types::{ApprovalOption, ApprovalStatus, OptionKind};
 pub use asks::{
     ask_expiry_alarm, ask_expiry_at, ask_key, ask_uid, fact_book, parse_ask_uid, AskStatus, RunAsk,

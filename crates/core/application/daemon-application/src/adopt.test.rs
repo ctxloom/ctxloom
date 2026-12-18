@@ -12,7 +12,7 @@ use run_launcher::fakes::{uuid, TestEdge};
 use runs::RunEvent;
 
 use crate::tests::{ended, events, lapse, mint, ports, session_events, take_lease, Plans};
-use crate::{Daemon, Folds, Ports};
+use crate::{Daemon, Ports};
 
 const TUI: &str = "5f0c7a52-3333-5333-8333-000000000003";
 /// The lease holder the frontend is, from before it asked (U5's race).

@@ -989,6 +989,73 @@ async fn a_lapse_before_the_daemons_start_plus_the_lease_time_records_nothing() 
     assert_eq!(run_ends(&edge).await, [runs::EndCause::RunnerLoss]);
 }
 
+/// A daemon started `idle` seconds (on the store's clock) after its runner took the lease of
+/// `CHILD`'s started run as `runner:<run>`: the daemon that restarted over a live runner's run.
+async fn watching_a_runner_after_a_restart(
+    edge: &Arc<TestEdge>,
+    idle: u32,
+) -> (Daemon<TestEdge>, Passing, Arc<crate::Liveness>, String) {
+    a_run(edge, true).await;
+    let holder = crate::runner_holder(&run_text());
+    take_lease(edge, CHILD, &holder).await;
+    edge.advance(idle);
+    let folds = Folds::default();
+    let clock = Passing::default();
+    let liveness = Arc::new(crate::Liveness::new(Arc::new(clock.clone())));
+    let mut daemon = Daemon::new(Ports {
+        folds: folds.clone(),
+        ..ports(edge, Vec::new(), Plans::default(), Box::new(|_| {}))
+    })
+    .clocked(Arc::new(clock.clone()))
+    .dated(Arc::new(StoreClock(Arc::clone(edge))))
+    .keeping_liveness(Arc::clone(&liveness));
+    folded_by_the_kernel(&folds.launches, edge, session_cover(CHILD)).await;
+    folded_by_the_kernel(&folds.launches, edge, run_cover()).await;
+    daemon.start_up().await.unwrap();
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    (daemon, clock, liveness, holder)
+}
+
+/// A restart ends no run: the runner of a run that outlived its daemon redials the next, attaches
+/// under the same holder (`runner:<run>`, derived from the run) and holds its stream open. The
+/// next daemon judges that lease from its first sight, and the stream is what keeps it: across
+/// many lease times the run is not ended and nothing is recorded.
+#[tokio::test]
+async fn a_runner_that_redials_the_next_daemon_keeps_its_run_across_many_lease_times() {
+    let edge = Arc::new(TestEdge::new());
+    let (mut daemon, clock, liveness, holder) = watching_a_runner_after_a_restart(&edge, 100).await;
+    let _attached = liveness.holding(&run_text(), &holder);
+    let before = run_event_count(&edge).await;
+    for _ in 0..6 {
+        *clock.0.lock().unwrap() += std::time::Duration::from_secs(u64::from(LEASE_SECONDS) * 2);
+        edge.advance(LEASE_SECONDS * 2);
+        daemon.tick(&edge.store, edge.catalog(), false).await;
+    }
+    assert!(run_ends(&edge).await.is_empty(), "the run never ends");
+    assert_eq!(
+        run_event_count(&edge).await,
+        before,
+        "and nothing is recorded"
+    );
+}
+
+/// A runner that never calls back lapses after the grace: the next daemon gives it a full lease
+/// time from ITS first sight (the lease itself expired long before), and the run ends runner
+/// loss once that time has passed, not before.
+#[tokio::test]
+async fn a_runner_that_never_calls_back_lapses_after_the_next_daemons_grace() {
+    let edge = Arc::new(TestEdge::new());
+    let (mut daemon, clock, _, _) = watching_a_runner_after_a_restart(&edge, 100).await;
+    *clock.0.lock().unwrap() += std::time::Duration::from_secs(u64::from(LEASE_SECONDS));
+    edge.advance(LEASE_SECONDS);
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    assert!(run_ends(&edge).await.is_empty(), "not before its grace");
+    *clock.0.lock().unwrap() += std::time::Duration::from_secs(1);
+    edge.advance(1);
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    assert_eq!(run_ends(&edge).await, [runs::EndCause::RunnerLoss]);
+}
+
 /// A renewal reaches the daemon only: it holds the run alive past its time.
 #[tokio::test]
 async fn a_renewed_frontends_run_outlives_its_first_lease_time() {

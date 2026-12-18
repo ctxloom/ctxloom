@@ -3,7 +3,9 @@
 //! daemon's orders, the engine's observations, the link's loss, the clock's
 //! ticks), its facts and answers sent up through [`Upward`].
 
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use run_ports::ChildObservation;
@@ -11,6 +13,31 @@ use runner_core::{Applied, Cause, Clock, Fact, LaunchContext, Link, Message, Run
 use tokio::sync::{mpsc, oneshot};
 
 use super::engine::ChildHalf;
+
+/// What the runner holds of the daemon's absence, shared with the link that reattaches: the
+/// hello of an attach says it ([`Outage::state`]).
+#[derive(Clone, Default)]
+pub(crate) struct Outage(Arc<AtomicU8>);
+
+impl Outage {
+    fn keep(&self, state: runner_core::OutageState) {
+        let word = match state {
+            runner_core::OutageState::Attached => 0,
+            runner_core::OutageState::Detached => 1,
+            runner_core::OutageState::Grace => 2,
+        };
+        self.0.store(word, Ordering::SeqCst);
+    }
+
+    /// What the machine last held of the daemon's absence.
+    pub(crate) fn state(&self) -> runner_core::OutageState {
+        match self.0.load(Ordering::SeqCst) {
+            0 => runner_core::OutageState::Attached,
+            1 => runner_core::OutageState::Detached,
+            _ => runner_core::OutageState::Grace,
+        }
+    }
+}
 
 /// How often the machine's timers are looked at when nothing comes.
 const TICK: Duration = Duration::from_millis(250);
@@ -46,6 +73,9 @@ pub(crate) enum Input {
     WarnWithdrawn(Cause),
     /// The link to the daemon broke.
     Severed,
+    /// The runner attached again, to this daemon or the next: what it held
+    /// while none served is sent, in order.
+    Restored,
 }
 
 /// What the machine sends up.
@@ -89,6 +119,7 @@ pub(crate) fn run(
     engine: ChildHalf,
     inputs: Receiver<Input>,
     up: mpsc::UnboundedSender<Upward>,
+    outage: Outage,
 ) {
     let link = ChannelLink(up.clone());
     let mut runner = Runner::new(context, engine, link, Since(Instant::now()), []);
@@ -99,6 +130,7 @@ pub(crate) fn run(
             Err(RecvTimeoutError::Timeout) => runner.tick(),
             Err(RecvTimeoutError::Disconnected) => break,
         }
+        outage.keep(runner.outage_state());
     }
     let _ = up.send(Upward::Ended);
 }
@@ -129,5 +161,6 @@ fn given<L: Link, C: Clock>(
         Input::WarnGranted(grant) => runner.grant_warning(grant),
         Input::WarnWithdrawn(page) => runner.withdraw_warning(page),
         Input::Severed => runner.severed(),
+        Input::Restored => runner.restored(),
     }
 }

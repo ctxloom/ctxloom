@@ -173,14 +173,22 @@ fn unattached(status: &tonic::Status) -> Unhosted {
     }
 }
 
+/// Where the daemon that serves is now: its endpoint and the certificate it answers with, none
+/// while no daemon does. A runner whose daemon died asks it to find the next.
+pub type Locate = Arc<dyn Fn() -> Option<(String, PublicCert)> + Send + Sync>;
+
 /// Host the engine `args` name until it has ended for good. `program` is
 /// the ctxloom binary the engine's callbacks run; `say` is the runner's log.
+/// A daemon that dies is the runner's outage, not its end: the runner keeps its
+/// engine and attaches again to the daemon `locate` finds, under the key its first
+/// attach was answered.
 pub fn run(
     fs: &dyn Fs,
     args: &RunnerArgs,
     offer: &daemon_proto::Packages,
     program: &str,
     launcher: Arc<dyn RunnerLauncher>,
+    locate: Locate,
     say: impl Fn(String) + Send + 'static,
 ) -> Result<(), Unhosted> {
     let bootstrap = fs
@@ -219,6 +227,7 @@ pub fn run(
                 Unlinked::Attach(status) => unattached(&status),
                 Unlinked::NoWelcome => Unhosted::Unattached("no welcome".to_string()),
                 Unlinked::Dismissed(why) => Unhosted::Unattached(format!("dismissed: {why}")),
+                Unlinked::Unreached(why) => Unhosted::Undialed(why),
             })?;
         let context = context_of(&attached.context, &*child)?;
         let spec = attached
@@ -236,19 +245,75 @@ pub fn run(
             inputs: inputs.clone(),
             control: None,
         };
-        let machine = std::thread::spawn(move || machine::run(context, engine, machine_inputs, up));
-        let orders = tokio::spawn(link::orders(
+        let outage = machine::Outage::default();
+        let machine = std::thread::spawn({
+            let outage = outage.clone();
+            move || machine::run(context, engine, machine_inputs, up, outage)
+        });
+        let current = Arc::new(link::Current::new(
             channel.clone(),
             attached.attach_key.clone(),
-            attached.down,
+            attached.up.clone(),
+        ));
+        let (control, answers) = tokio::sync::mpsc::channel(64);
+        tokio::spawn(link::forward(answers, Arc::clone(&current)));
+        let session = args.session.clone();
+        let (attach_key, offer) = (attached.attach_key.clone(), offer.clone());
+        let dial = move |attach: u64| {
+            let (locate, attach_key, session, offer) = (
+                Arc::clone(&locate),
+                attach_key.clone(),
+                session.clone(),
+                offer.clone(),
+            );
+            let state = outage.state();
+            async move {
+                let (endpoint, cert) =
+                    locate().ok_or_else(|| Unlinked::Unreached("no daemon serves".to_string()))?;
+                let channel = local_dial::pinned_channel(
+                    &endpoint,
+                    &cert,
+                    link::DIAL_TIMEOUT,
+                    local_record::Keepalive::default(),
+                )
+                .await
+                .map_err(|e| {
+                    Unlinked::Unreached(coded_diagnostic::Diagnostic::code(&e).to_string())
+                })?;
+                let channel = link::offering(channel, &offer).ok_or_else(|| {
+                    Unlinked::Unreached("the offer is not header text".to_string())
+                })?;
+                link::reattach(channel, &attach_key, &session, (attach, state)).await
+            }
+        };
+        let serving = {
+            let (current, inputs) = (Arc::clone(&current), inputs.clone());
+            move |attached: link::Attached| {
+                current.set(
+                    attached.channel.clone(),
+                    attached.attach_key.clone(),
+                    attached.up.clone(),
+                );
+                link::orders(
+                    attached.channel,
+                    attached.attach_key,
+                    attached.down,
+                    inputs.clone(),
+                )
+            }
+        };
+        let orders = tokio::spawn(link::keep_attached(
+            attached,
+            dial,
+            serving,
+            daemon_api_client::Backoff::for_deadline(daemon_api_client::CHILD_DEFAULT_WAIT),
             inputs,
         ));
         link::upward(
-            channel,
-            attached.attach_key,
+            current,
             who,
             args.transcripts.clone(),
-            attached.up,
+            control,
             from_machine,
             say,
         )

@@ -6,9 +6,10 @@ use daemon_proto::runner::{attach_response, LaunchContext, Welcome};
 use tonic::service::Interceptor as _;
 
 use super::{
-    feed_in_order, first_hello, granted, hello_with_outage, offering, settled, withdrawn, Awaiting,
-    Offering, Settled, Unlinked,
+    feed_in_order, first_hello, granted, hello_with_outage, keep_attached, offering, settled,
+    withdrawn, Awaiting, Offering, Settled, Unlinked,
 };
+use crate::runner::machine::{Input, Order};
 
 fn welcome() -> Option<attach_response::Kind> {
     Some(attach_response::Kind::Welcome(Welcome {
@@ -202,4 +203,110 @@ async fn test_turns_told_ready_are_fed_one_at_a_time_in_the_order_told() {
         *log.lock().unwrap(),
         ["start 1", "end 1", "start 2", "end 2", "start 3", "end 3"]
     );
+}
+
+/// The attaches `keep_attached` was given, served in turn: what each was told, and the machine's
+/// inputs, in order.
+fn inputs_of(machine: &std::sync::mpsc::Receiver<Input>) -> Vec<String> {
+    machine
+        .try_iter()
+        .map(|input| match input {
+            Input::Restored => "restored".to_string(),
+            Input::Severed => "severed".to_string(),
+            Input::Control {
+                order: Order::Stop(_),
+                ..
+            } => "stop".to_string(),
+            _ => "other".to_string(),
+        })
+        .collect()
+}
+
+/// A daemon that dies is the runner's outage, not its end: the runner serves its first attach
+/// until the stream breaks, redials (no daemon answering, then one that does, counting its
+/// attaches from two), tells its machine it is restored once, and serves the attach it made,
+/// under the same machine. Time is the test's: the redial waits are the paused clock's.
+#[tokio::test(start_paused = true)]
+async fn test_a_runner_redials_a_dead_daemon_until_one_answers_and_is_restored_once() {
+    use std::sync::{Arc, Mutex};
+    let (machine, inputs) = std::sync::mpsc::channel();
+    let served: Arc<Mutex<Vec<u32>>> = Arc::default();
+    let dialed: Arc<Mutex<Vec<u64>>> = Arc::default();
+    let (served_by, dialed_by) = (Arc::clone(&served), Arc::clone(&dialed));
+    let serving = {
+        let machine = machine.clone();
+        move |attach: u32| {
+            served_by.lock().unwrap().push(attach);
+            let machine = machine.clone();
+            async move {
+                // A stream that ends sends the machine the loss of the link, as `orders` does;
+                // the last one is the machine's end, so nothing is redialed after it.
+                let _ = machine.send(Input::Severed);
+                if attach == 4 {
+                    std::future::pending::<()>().await;
+                }
+            }
+        }
+    };
+    let dial = move |attach: u64| {
+        dialed_by.lock().unwrap().push(attach);
+        async move {
+            match attach {
+                2 => Err(Unlinked::Unreached("no daemon serves".to_string())),
+                _ => Ok(attach as u32 + 1),
+            }
+        }
+    };
+    let keeping = tokio::spawn(keep_attached(
+        1_u32,
+        dial,
+        serving,
+        daemon_api_client::Backoff::new(
+            std::time::Duration::from_secs(1),
+            std::time::Duration::from_secs(4),
+        ),
+        machine,
+    ));
+    // The paused clock moves on only when everything waits: the redial waits are its to spend.
+    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+    keeping.abort();
+    assert_eq!(*dialed.lock().unwrap(), [2, 3], "tried until one answered");
+    assert_eq!(
+        *served.lock().unwrap(),
+        [1, 4],
+        "each attach it made was served"
+    );
+    assert_eq!(
+        inputs_of(&inputs),
+        ["severed", "restored", "severed"],
+        "told restored once, for the attach that was made"
+    );
+}
+
+/// A runner told by the daemon it redials that its run ended while no daemon served is sent away
+/// at its attach: its engine is stopped (the machine is told to), and it dials no more.
+#[tokio::test(start_paused = true)]
+async fn test_a_runner_whose_run_ended_while_no_daemon_served_stops_its_engine_and_redials_no_more()
+{
+    use std::sync::{Arc, Mutex};
+    let (machine, inputs) = std::sync::mpsc::channel();
+    let dialed: Arc<Mutex<u32>> = Arc::default();
+    let dialed_by = Arc::clone(&dialed);
+    let dial = move |_: u64| {
+        *dialed_by.lock().unwrap() += 1;
+        async move { Err::<u32, _>(Unlinked::Dismissed(3)) }
+    };
+    keep_attached(
+        1_u32,
+        dial,
+        |_| async {},
+        daemon_api_client::Backoff::new(
+            std::time::Duration::from_secs(1),
+            std::time::Duration::from_secs(4),
+        ),
+        machine,
+    )
+    .await;
+    assert_eq!(*dialed.lock().unwrap(), 1, "sent away: dialed no more");
+    assert_eq!(inputs_of(&inputs), ["stop"]);
 }

@@ -272,3 +272,48 @@ fn test_a_loadout_recorded_late_does_not_replace_the_view_of_a_later_epoch() {
         "later"
     );
 }
+
+const TRUST_P: &str = "projects/p/trust";
+
+/// A run that drew on a project's checkout tree views the project's trust,
+/// keyed as its view of the tree is, on the project's config; the home's tree
+/// is no project's.
+#[test]
+fn test_loadout_of_a_checkout_opens_a_view_on_its_projects_trust() {
+    let mut world = World::new();
+    world.enqueue();
+    world.record_loadout(0, vec![file(TREE_A, FILE_A, "ida")]);
+    let key = (SESSION.to_string(), run_name());
+    let trust = world.viewers(TRUST_P);
+    let viewer = trust.viewers.get(&key).expect("a view on the trust");
+    assert_eq!(viewer.paths, ["config.yaml"]);
+    assert!(viewer.files.is_empty());
+    assert_eq!(world.viewers(TREE_B).viewers.len(), 1);
+}
+
+/// What a redelivery handed the run of its project's trust is what the view
+/// holds once the loadout is recorded again, so only a later flip is owed.
+#[test]
+fn test_rerecorded_loadout_carries_the_trust_change_delivered() {
+    let mut world = World::new();
+    world.enqueue();
+    world.record_loadout(0, vec![file(TREE_A, FILE_A, "ida")]);
+    world.record_loadout(1, vec![file(TRUST_P, "config.yaml", "trusted@3")]);
+    let key = (SESSION.to_string(), run_name());
+    let viewer = world.viewers(TRUST_P).viewers[&key].clone();
+    assert_eq!(viewer.files.len(), 1);
+    assert_eq!(viewer.files[0].content_id, "trusted@3");
+}
+
+/// The run's end closes its view on the project's trust with the rest.
+#[test]
+fn test_run_end_closes_the_view_on_its_projects_trust() {
+    let mut world = World::new();
+    world.enqueue();
+    world.record_loadout(0, vec![file(TREE_A, FILE_A, "ida")]);
+    world.end_run();
+    let key = (SESSION.to_string(), run_name());
+    let state = world.viewers(TRUST_P);
+    assert!(state.viewers.is_empty(), "{state:?}");
+    assert!(state.closed.contains(&key), "{state:?}");
+}

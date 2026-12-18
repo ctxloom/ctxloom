@@ -57,6 +57,9 @@ mod default_close_views_policy {
 mod default_announce_tree_change_policy {
     pub(crate) use crate::tree_announce::AnnounceTreeChange as DefaultAnnounceTreeChangePolicy;
 }
+mod default_announce_trust_change_policy {
+    pub(crate) use crate::trust_announce::AnnounceTrustChange as DefaultAnnounceTrustChangePolicy;
+}
 mod default_fan_out_to_viewers_policy {
     pub(crate) use crate::viewers_fanout::FanOutToViewers as DefaultFanOutToViewersPolicy;
 }
@@ -95,6 +98,7 @@ mod run_stop;
 mod title_answer;
 mod title_retry;
 mod tree_announce;
+mod trust_announce;
 mod view_open_close;
 mod viewers_fanout;
 
@@ -133,6 +137,7 @@ pub fn register(registry: &mut Registry) {
         register_open_views_policy::<crate::default_open_views_policy::DefaultOpenViewsPolicy> => "open-views policy",
         register_close_views_policy::<crate::default_close_views_policy::DefaultCloseViewsPolicy> => "close-views policy",
         register_announce_tree_change_policy::<crate::default_announce_tree_change_policy::DefaultAnnounceTreeChangePolicy> => "tree-announce policy",
+        register_announce_trust_change_policy::<crate::default_announce_trust_change_policy::DefaultAnnounceTrustChangePolicy> => "trust-announce policy",
         register_fan_out_to_viewers_policy::<crate::default_fan_out_to_viewers_policy::DefaultFanOutToViewersPolicy> => "viewers fan-out policy",
         register_title_answer_policy::<crate::default_title_answer_policy::DefaultTitleAnswerPolicy> => "title-answer policy",
         register_internal_close_policy::<crate::default_internal_close_policy::DefaultInternalClosePolicy> => "internal-close policy",

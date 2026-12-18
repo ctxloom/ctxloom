@@ -15,6 +15,7 @@ runs.workspace = true
 scheduler.workspace = true
 sessions.workspace = true
 tree-viewers.workspace = true
+trust.workspace = true
 uuid.workspace = true
 
 [build-dependencies]

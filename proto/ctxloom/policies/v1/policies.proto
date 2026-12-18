@@ -166,6 +166,19 @@ message AnnounceTreeChangePolicy {
   };
 }
 
+// A trust granted or revoked is announced as a change of its project's config
+// to the viewers of the project's trust: the runs that drew on one of the
+// project's checkout trees (`OpenViewsPolicy` opens the view).
+message AnnounceTrustChangePolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-announce-trust-change"
+    policy: {
+      output_aggregate: "tree-viewers"
+      sends: ["ctxloom.tree_viewers.v1.Announce"]
+    }
+  };
+}
+
 // An announcement becomes one RecordContentChanged per viewer's session.
 message FanOutToViewersPolicy {
   option (io.angzarr.v1.component) = {

@@ -7,7 +7,7 @@
 //! is trusted, or revoking what is not, records nothing.
 
 #[allow(dead_code)]
-mod domain {
+pub mod domain {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.trust.v1.domain.rs"));
 }
 /// The aggregate's state, in the package of its own (`ctxloom.trust.state.v1`): its layer.

@@ -10,10 +10,13 @@
 //! evidence the announcement's fan-out hands the session.
 
 use angzarr_embedded::markup::Outputs;
+use library_tree::TreeName;
 use runs::{LoadoutRecorded, RunEnded};
 use tree_viewers::{
     tree_viewers_root, Change, CloseView, OpenView, TreeViewersRoot, Viewer, ViewerKey,
 };
+
+use crate::trust_announce::CONFIG_PATH;
 
 use crate::domain::{
     AggregateRoot, Bug, CloseViewsPolicy, CloseViewsPolicySends, OpenViewsPolicy,
@@ -59,8 +62,49 @@ impl OpenViewsPolicy for OpenViews {
                 },
             );
         }
+        for trust in trusts_of(&recorded.loadout.trees) {
+            let files: Vec<Change> = recorded
+                .loadout
+                .files
+                .iter()
+                .filter(|file| file.tree == trust)
+                .map(|file| Change {
+                    path: file.path.clone(),
+                    content_id: file.content_id.clone(),
+                })
+                .collect();
+            let viewer = Viewer {
+                session: recorded.session.clone(),
+                run: run.clone(),
+                paths: vec![CONFIG_PATH.to_string()],
+                files,
+                bundles: recorded.loadout.bundles.clone(),
+                epoch: recorded.epoch,
+            };
+            outputs = outputs.send_to(
+                TreeViewersRoot::of(tree_viewers_root(&trust)),
+                OpenView {
+                    tree: trust,
+                    viewer,
+                },
+            );
+        }
         Ok(outputs)
     }
+}
+
+/// The trusts of the projects whose checkout trees are among `trees`, sorted,
+/// each once: a run that drew on a project's checkout holds a context built
+/// under that project's trust, so it views the trust as it views the tree.
+fn trusts_of(trees: &[String]) -> Vec<String> {
+    let projects: std::collections::BTreeSet<String> = trees
+        .iter()
+        .filter_map(|tree| match TreeName::parse_checkout(tree)? {
+            TreeName::Checkout { project, .. } => Some(trust::trust_name(&project)),
+            TreeName::Home { .. } => None,
+        })
+        .collect();
+    projects.into_iter().collect()
 }
 
 /// `RunEnded` on a run → `CloseView` on each tree it viewed.
@@ -75,7 +119,8 @@ impl CloseViewsPolicy for CloseViews {
     ) -> Result<Outputs<CloseViewsPolicySends>, Bug> {
         let run = ctx.source_root().to_string();
         let mut outputs = Outputs::new();
-        for tree in &ended.viewed_trees {
+        let trusts = trusts_of(&ended.viewed_trees);
+        for tree in ended.viewed_trees.iter().chain(&trusts) {
             outputs = outputs.send_to(
                 TreeViewersRoot::of(tree_viewers_root(tree)),
                 CloseView {

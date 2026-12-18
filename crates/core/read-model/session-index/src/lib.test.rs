@@ -1753,6 +1753,64 @@ fn test_a_session_is_owed_each_file_whose_id_its_loadout_does_not_hold() {
     );
 }
 
+/// A trust flip is owed as a change of the project's config under its own tree and id: one delivery covers it, a flip told again at the id already delivered owes nothing, and the next flip is owed.
+#[test]
+fn test_a_trust_change_is_owed_once_and_delivered_once() {
+    const TRUST: &str = "projects/p/trust";
+    let mut project = Project::new();
+    let mut index = SessionIndex::catch_up();
+    project.run(&mut index, FIRST, mint("amber-swift-owl"));
+    let loadout = runs::Loadout {
+        agent: "a".to_string(),
+        profiles: Vec::new(),
+        bundles: vec!["demo".to_string()],
+        trees: vec!["projects/p/checkouts/c/library".to_string()],
+        files: Vec::new(),
+    };
+    project.loaded(&mut index, FIRST, 0, loadout.clone());
+    let owed_files = |index: &Index| {
+        index
+            .projector()
+            .index()
+            .find("amber-swift-owl")
+            .and_then(|record| record.context)
+            .expect("its context")
+            .owed_files()
+    };
+    let file = |id: &str| sessions::LoadedFile {
+        tree: TRUST.to_string(),
+        path: "config.yaml".to_string(),
+        content_id: id.to_string(),
+    };
+    project.run_book(
+        &mut index,
+        owed(TRUST, &loadout, &[("config.yaml", "trusted@3")]),
+    );
+    assert_eq!(owed_files(&index), vec![file("trusted@3")]);
+    let delivered = wire(&sessions::RecordContextRedelivered {
+        bundles: vec!["config".to_string()],
+        cause: String::new(),
+        size: 1,
+        sha256: String::new(),
+        carried_by: "UserPromptSubmit".to_string(),
+        files: vec![file("trusted@3")],
+    });
+    project.run_book(&mut index, fact(FIRST, delivered, "reinject:trust:1"));
+    assert!(owed_files(&index).is_empty());
+    // Told again at the id already delivered: nothing is owed.
+    project.run_book(
+        &mut index,
+        owed(TRUST, &loadout, &[("config.yaml", "trusted@3")]),
+    );
+    assert!(owed_files(&index).is_empty());
+    // The next flip is a change of its own.
+    project.run_book(
+        &mut index,
+        owed(TRUST, &loadout, &[("config.yaml", "untrusted@4")]),
+    );
+    assert_eq!(owed_files(&index), vec![file("untrusted@4")]);
+}
+
 /// A session's resource carries the agent, profiles and bundles (its tags) of the loadout its run recorded, for `ctxloom top`'s columns.
 #[test]
 fn test_a_session_resource_carries_the_agent_profiles_and_bundles_of_its_loadout() {

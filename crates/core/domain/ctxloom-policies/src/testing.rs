@@ -14,6 +14,8 @@ pub(crate) type RunAdapter = runs::adapters::Run<runs::RunAggregate>;
 /// The tree-viewers aggregate as the kernel runs it.
 pub(crate) type TreeViewersAdapter =
     tree_viewers::adapters::TreeViewers<tree_viewers::TreeViewersAggregate>;
+/// The trust aggregate as the kernel runs it.
+pub(crate) type TrustAdapter = trust::adapters::Trust<trust::TrustAggregate>;
 /// The library tree aggregate as the kernel runs it.
 pub(crate) type LibraryAdapter = library_tree::adapters::Library<library_tree::LibraryAggregate>;
 

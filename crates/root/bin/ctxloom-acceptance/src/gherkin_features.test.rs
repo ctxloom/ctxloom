@@ -585,6 +585,7 @@ mod features {
                 an_ask_nobody_answers_in_time_is_denied,
                 allow_always_is_stored_by_claude_not_by,
                 each_engine_is_asked_through_its_own,
+                an_ask_survives_a_daemon_restart,
                 a_draining_daemon_still_takes_asks_and,
                 the_terminal_session_s_own_frontend,
             );

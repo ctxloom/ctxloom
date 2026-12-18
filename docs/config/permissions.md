@@ -114,11 +114,16 @@ List the waiting asks, from any terminal in the project:
 
 Each ask is listed under the root of its session tree, with its name
 (`ask-<two words>`), the tool and an excerpt of its input, and the options it
-offers. Answer it by its name, or by the asking session's harp while that
-session has exactly one ask waiting:
+offers. An ask's name is derived from its request id, so no name is claimed
+for it; when two waiting asks derive one name, the later is listed with `-2`
+after it, and an ask's full request id always names it. Answer it by its name,
+or by the asking session's harp while that session has exactly one ask waiting:
 
     ctxloom session answer <ask> <option> ["<message>"]
     ctxloom session answer --session <harp> <option> ["<message>"]
+
+Asks are advisory: on the host the daemon cannot tell you from your own other
+processes, so an answer does not prove that a person gave it.
 
 Only you answer: ctxloom gives agents no tool that answers an ask. A claude
 ask offers four options, built by ctxloom from the rule the ask implies, the
@@ -144,6 +149,13 @@ when ctxloom's answer to its permission prompt carries the rule with
 destination `localSettings`. It is not in ctxloom's config, and a rule claude
 stored applies to every agent run in that repo. To take one back, remove it from
 that file.
+
+**An ask on a run that has ended.** The run refuses it, and the approval tool
+denies the engine's call at once, saying the run has ended. Nothing is listed.
+
+**An ask across a daemon restart.** The approval tool keeps waiting while the
+daemon is away, and reads the ask back from the daemon that comes up; once the
+ask is settled it answers the engine, once.
 
 **An ask that is withdrawn.** When the asking turn is interrupted (a steer),
 claude cancels its call and the ask is withdrawn at once: it is listed no

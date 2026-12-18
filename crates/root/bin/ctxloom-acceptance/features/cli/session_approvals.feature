@@ -20,11 +20,16 @@ Feature: session asks — a child's permission ask, answered by the user
     ctxloom session answer <ask> <option> ["<message>"]
     ctxloom session answer --session <harp> <option> ["<message>"]
 
-  AN ASK'S NAME is `ask-` and a harp of its own (`ask-tidy-wren`), minted
-  when it is asked and shown in the listing; no session's name can begin
-  `ask-`. An ask is named by it, or by the asking session's harp when that
+  AN ASK'S NAME is `ask-` and a harp of its own (`ask-tidy-wren`), derived
+  from the ask's request id and shown in the listing; no session's name can
+  begin `ask-`. Nothing claims it: when two waiting asks derive one name, the
+  later is listed `ask-tidy-wren-2`, and an ask's full request id always names
+  it. An ask is named by its name, or by the asking session's harp when that
   session has exactly one ask waiting (a second one makes the harp
   ambiguous, and the answer is refused naming each ask).
+
+  ASKS ARE ADVISORY. On the host the daemon cannot tell the human from her own
+  processes, so an answer does not prove that a person gave it.
 
   THE OPTIONS are the engine's, listed with each ask, and the answer names
   one, in one vocabulary for every engine: `allow-once`, `allow-session`,
@@ -70,9 +75,12 @@ Feature: session asks — a child's permission ask, answered by the user
   Whether an engine asks at all is its own permissions document's to say;
   ctxloom passes that document through and decides none of it.
 
-  An ask is a fact of the approvals aggregate, recorded once however often
-  it is delivered; an answer is its command, sent through the daemon's
-  command coordinator, and a second answer is refused. A draining daemon
+  An ask is a command of the asking session's run, recorded once however
+  often it is delivered, and refused (`runs-ended`) once the run has ended, in
+  which case the engine's call is denied at once; an answer is its command,
+  sent through the daemon's command coordinator, and a second answer is
+  refused. The approval tool waits across a daemon restart and relays the
+  answer once. A draining daemon
   still takes asks and answers: they are work it already holds.
 
   Every ask below is asked by the engine itself, through the path that
@@ -372,6 +380,19 @@ Feature: session asks — a child's permission ask, answered by the user
       When I run "ctxloom session answer {the ask} allow-once"
       Then the command succeeds
       And the started command succeeds, its engine told to run the tool
+
+  Rule: An ask survives a daemon restart
+
+    Scenario: An ask waits across a daemon restart, is answered after it, and its engine is told
+      # new: the approval tool redials the daemon that comes up, reads the ask back, and
+      # returns once it is settled; the answer reaches the engine once.
+      Given an initialized ctxloom project
+      And the daemon is run by its supervisor
+      And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
+      When the daemon is killed outright
+      And I run "ctxloom session answer --session brisk-copper-moth allow-once"
+      Then the command succeeds
+      And the child's engine was told to run the tool
 
   Rule: A draining daemon still takes asks and answers
 

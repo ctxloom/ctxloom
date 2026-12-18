@@ -103,6 +103,54 @@ fn base_oid_of(etag: &str, path: &str) -> String {
     }
 }
 
+/// The ask `reference` of `kind` is planned as: what the model is to be asked, or that nothing
+/// is. On an apply its write is planned too (recorded, never made) to name the path it
+/// changes, so the ask's etag is that path's.
+fn planned_ask(
+    library: &library_application::Library,
+    flags: &client_args::Flags,
+    apply: bool,
+    (kind, reference, force): (ItemKind, &str, bool),
+) -> library_application::Outcome<DistillAsk> {
+    let ask = library.item_distill_ask(flags, kind, reference, force);
+    if let (true, Ok(DistillAsk::Model(model))) = (apply, &ask.result) {
+        let probe = library.item_distilled(flags, kind, reference, (&model.digest, &model.request));
+        if let Err(error) = probe.result {
+            return library_application::Outcome {
+                result: Err(error),
+                notices: ask.notices,
+            };
+        }
+    }
+    ask
+}
+
+/// What a distill run is FOR, as its enqueue records it: the item `asked` names, the source's
+/// digest and the form's path, and the form's etag at the ask and the tree the plan lands in.
+/// Where an answer's replacement is addressed (`DistillAnswered`): the tree, the form's path
+/// there and the content id the file has now (what the replacement is judged fresh against).
+fn purpose_of(
+    asked: &Asked,
+    (digest, path): (&str, &str),
+    (etag, tree): (&str, &str),
+) -> runs::DistillPurpose {
+    runs::DistillPurpose {
+        reference: asked.write.name.clone(),
+        kind: kind_word(asked.kind).to_string(),
+        digest: digest.to_string(),
+        etag: etag.to_string(),
+        cwd: asked
+            .write
+            .caller
+            .as_ref()
+            .map(|c| c.cwd.clone())
+            .unwrap_or_default(),
+        tree: tree.to_string(),
+        base_oid: base_oid_of(etag, path),
+        path: path.to_string(),
+    }
+}
+
 /// A distill's write, as the daemon serves it: the ask's preview, and the
 /// reaction's apply. Its own type, so it carries the etag the ask
 /// answered, which a distill request does not.
@@ -329,22 +377,7 @@ impl<E: Edge + 'static> Api<E> {
         // made) to name the path it changes, so its etag is that path's.
         let previewed = self
             .library_write(&preview, verb(kind), |library, flags, apply| {
-                let ask = library.item_distill_ask(flags, kind, &reference, force);
-                if let (true, Ok(DistillAsk::Model(model))) = (apply, &ask.result) {
-                    let probe = library.item_distilled(
-                        flags,
-                        kind,
-                        &reference,
-                        (&model.digest, &model.request),
-                    );
-                    if let Err(error) = probe.result {
-                        return library_application::Outcome {
-                            result: Err(error),
-                            notices: ask.notices,
-                        };
-                    }
-                }
-                ask
+                planned_ask(library, flags, apply, (kind, &reference, force))
             })
             .await?;
         let notices = previewed.notices.clone();
@@ -394,25 +427,11 @@ impl<E: Edge + 'static> Api<E> {
         self.run_as_infrastructure(&mut host, library_application::Function::Distilling)?;
         // The write follows from the run's recorded answer, by this purpose,
         // so it survives a daemon that restarts (owner 2026-11-28).
-        host.request.distill = Some(runs::DistillPurpose {
-            reference: asked.write.name.clone(),
-            kind: kind_word(kind).to_string(),
-            digest: model.digest.clone(),
-            etag: previewed.etag.clone(),
-            cwd: asked
-                .write
-                .caller
-                .as_ref()
-                .map(|c| c.cwd.clone())
-                .unwrap_or_default(),
-            // Where an answer's replacement is addressed (`DistillAnswered`):
-            // the tree the plan lands in, the form's path there and the
-            // content id the file has now (what the replacement is judged
-            // fresh against).
-            tree: previewed.tree.clone(),
-            base_oid: base_oid_of(&previewed.etag, &model.done.path),
-            path: model.done.path.clone(),
-        });
+        host.request.distill = Some(purpose_of(
+            &asked,
+            (&model.digest, &model.done.path),
+            (&previewed.etag, &previewed.tree),
+        ));
         // Recorded BEFORE the run is launched (rule 6, D28): a resend of this
         // request, or a daemon that restarts, launches no second distiller.
         let request_id = sessions::request_id(&asked.request_id)

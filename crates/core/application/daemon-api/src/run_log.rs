@@ -18,7 +18,6 @@ use angzarr_embedded::v1::{event_page, Cover, EventPage};
 use angzarr_embedded::{Payload as _, StoreError};
 use daemon_application::{BoxFuture, Logged, Read, RunLog, RunTail, RECHECK, STOP_GRACE_MS};
 use daemon_proto::v1;
-use prost::Message as _;
 use run_ports::Edge;
 
 use crate::ApiError;

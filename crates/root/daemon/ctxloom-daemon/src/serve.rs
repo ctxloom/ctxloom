@@ -914,7 +914,7 @@ fn one_shots_over(
         core.edge(),
         core.store_handle(),
     ));
-    let shots = Arc::new(daemon_application::OneShots::new(Box::new(
+    Arc::new(daemon_application::OneShots::new(Box::new(
         crate::hosted_oneshots::HostedOneShots {
             core: core.share(),
             runtime,
@@ -924,8 +924,7 @@ fn one_shots_over(
             log,
             loadouts: Arc::clone(loadouts),
         },
-    )));
-    shots
+    )))
 }
 
 /// What a daemon's start shares with its loop and its API: its files, the

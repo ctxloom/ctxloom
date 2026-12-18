@@ -65,4 +65,6 @@ message RunState {
   repeated string clears = 37;
   // How many times in a row the engine refused each message, by id.
   map<string, uint32> refusals = 38;
+  // The ids of the messages the feed gave up on (`FeedGaveUp`): undeliverable, owed to no run.
+  repeated string given_up = 39;
 }

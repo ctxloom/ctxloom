@@ -88,7 +88,7 @@ fn rejections_display_their_code_and_the_samples_are_not_empty() {
         .to_string(),
         "runs-not-the-open-incarnation incarnation=4 open=2"
     );
-    assert_eq!(diagnostic_samples().len(), 20);
+    assert_eq!(diagnostic_samples().len(), 21);
 }
 
 /// A single refusal lists itself and an aggregate lists its member refusals in check

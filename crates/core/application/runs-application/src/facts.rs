@@ -184,22 +184,23 @@ pub fn turn_fed_book_attempt(
     )
 }
 
-/// The book of the daemon's fact that `message_ids` of `run`, recorded fed and
-/// then refused, were handed to the child after all (`runs::turn_refed_key`).
-pub fn turn_refed_book(run: &Uuid, turn: u64, message_ids: &[String]) -> ReferenceBook {
+/// The book of the daemon's fact that the engine of `run` took the interrupt
+/// `message_ids` of the turn `turn` as a cut of the turn in flight
+/// (`runs::interrupt_observed_key`).
+pub fn interrupt_observed_book(run: &Uuid, turn: u64, message_ids: &[String]) -> ReferenceBook {
     let cover = Cover {
         aggregate: runs::RUN_DOMAIN.to_string(),
         root: Some(run.clone()),
         edition: None,
     };
-    let fact = runs::RecordTurnFed {
+    let fact = runs::RecordInterruptObserved {
         turn,
         message_ids: message_ids.to_vec(),
     };
     book_of(
         cover,
         any_of(&fact),
-        runs::turn_refed_key(&text(run), turn, message_ids),
+        runs::interrupt_observed_key(&text(run), turn, message_ids),
     )
 }
 
@@ -487,6 +488,7 @@ pub fn runner_fact_urls() -> Vec<String> {
         url::<sessions::BindEngineSession>(),
         url::<runs::RecordTurnFed>(),
         url::<runs::RecordFeedRefused>(),
+        url::<runs::RecordInterruptObserved>(),
         url::<runs::RecordClearFed>(),
         url::<sessions::RecordClearHanded>(),
         url::<runs::RecordConversationCleared>(),

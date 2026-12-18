@@ -304,6 +304,7 @@ pub const EN_US: (&str, &str) = (
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     vec![
+        Box::new(crate::aggregate::fact_on_no_run("RecordTurnFed")),
         Box::new(RunRejection::AlreadyEnqueued),
         Box::new(RunRejection::NoRun),
         Box::new(RunRejection::StoppedBeforeEnqueue),

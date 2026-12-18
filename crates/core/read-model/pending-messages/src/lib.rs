@@ -4,8 +4,7 @@
 //! A message is PENDING from its `MessageSent` on the recipient session until
 //! a run of the session records it fed: a `TurnFed` naming it (recorded BEFORE
 //! the hand to the engine, rule 6), or the engine's own start, end or cut of a
-//! turn naming it. Being carried by a queued turn, or joined to the turn in
-//! flight, is not enough: a terminal turn no client feeds stays pending, and so
+//! turn naming it. Being carried by a queued turn, of whatever kind, is not enough: a terminal turn no client feeds stays pending, and so
 //! does a message whose turn was refused. A `FeedRefused` naming it makes it
 //! pending again, and so does its run's end for what the end owes
 //! (`RunEnded.unfinished`, the ONE decision of redelivery, which the session's

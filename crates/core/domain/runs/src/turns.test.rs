@@ -3,9 +3,9 @@
 
 use crate::aggregate::tests::Run;
 use crate::{
-    EnqueueRun, Face, InterruptRequested, MessagesJoined, QueueTurn, RecordRunExited,
-    RecordTurnCompleted, RecordTurnCut, RecordTurnFailed, RecordTurnStarted, RequestStop,
-    Requester, RunEvent, TurnDelivery, TurnFailureClass, TurnInterrupted, TurnQueued,
+    EnqueueRun, Face, InterruptObserved, QueueTurn, RecordInterruptObserved, RecordRunExited,
+    RecordTurnCompleted, RecordTurnCut, RecordTurnFailed, RecordTurnFed, RecordTurnStarted,
+    RequestStop, Requester, RunEvent, TurnDelivery, TurnFailureClass, TurnInterrupted, TurnQueued,
 };
 
 fn queue(ids: &[&str], delivery: TurnDelivery) -> QueueTurn {
@@ -54,10 +54,11 @@ fn a_turn_queued_carries_its_messages_and_their_delivery() {
     assert_eq!(run.state().turn_in_flight, Some(1));
 }
 
-/// An interrupt while a turn is in flight asks that turn to be cut, naming whose
-/// message asked, and queues the next turn in the same decision.
+/// Every hand is one `TurnQueued` carrying its kind, whatever the turn in flight and whatever the
+/// kind: the run does not predict what the engine does with it. An interrupt behind an open turn
+/// queues as a turn of its own, naming whose message it is, and asks nothing of the stream.
 #[test]
-fn an_interrupt_while_a_turn_is_in_flight_cuts_it_and_is_queued() {
+fn an_interrupt_while_a_turn_is_in_flight_is_queued_as_a_turn_and_nothing_else() {
     let mut run = Run::enqueued();
     run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
     let asking = Some(Requester {
@@ -72,37 +73,29 @@ fn an_interrupt_while_a_turn_is_in_flight_cuts_it_and_is_queued() {
         .unwrap();
     assert_eq!(
         events,
-        vec![
-            RunEvent::InterruptRequested(InterruptRequested {
-                turn: 1,
-                message_ids: ids(&["m1"]),
-                requester: asking.clone(),
-            }),
-            RunEvent::TurnQueued(TurnQueued {
-                prompt_ref: String::new(),
-                resume: true,
-                message_ids: ids(&["m2"]),
-                delivery: TurnDelivery::Interrupt,
-                session: String::new(),
-                requester: asking,
-            }),
-        ]
+        vec![RunEvent::TurnQueued(TurnQueued {
+            prompt_ref: String::new(),
+            resume: true,
+            message_ids: ids(&["m2"]),
+            delivery: TurnDelivery::Interrupt,
+            session: String::new(),
+            requester: asking,
+        })]
     );
     // The cut turn is still the one in flight until it ends.
     assert_eq!(run.state().turn_in_flight, Some(1));
 }
 
-/// An urgent delivery cuts the turn in flight and is queued, the same as an interrupt.
+/// An urgent delivery is queued the same as an interrupt: one `TurnQueued`.
 #[test]
-fn an_urgent_while_a_turn_is_in_flight_asks_the_cut_and_is_queued() {
+fn an_urgent_while_a_turn_is_in_flight_is_queued_as_a_turn_and_nothing_else() {
     let mut run = Run::enqueued();
     run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
     let events = run.command(queue(&["m2"], TurnDelivery::Urgent)).unwrap();
     assert!(
         matches!(
             events.as_slice(),
-            [RunEvent::InterruptRequested(_), RunEvent::TurnQueued(q)]
-                if q.delivery == TurnDelivery::Urgent
+            [RunEvent::TurnQueued(q)] if q.delivery == TurnDelivery::Urgent
         ),
         "{events:?}"
     );
@@ -129,35 +122,218 @@ fn an_urgent_that_ends_the_turn_in_flight_is_recorded_interrupted_by_its_sender(
     );
 }
 
-/// A steer joins the turn in flight rather than queueing a new one, asks no cut, and
-/// the turn's end naming the joined message ends it.
+/// A steer behind an open turn is queued as a turn of its own, as every hand is: whether it rode
+/// the turn in flight is the engine's to say, and it says it by the end that names the steer's
+/// message. Such an end ends the steer's turn along with the turn it rode.
 #[test]
-fn a_steer_while_a_turn_is_in_flight_joins_it_and_cuts_nothing() {
+fn a_steer_while_a_turn_is_in_flight_is_queued_and_an_end_naming_it_ends_its_turn_too() {
     let mut run = Run::enqueued();
     run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
     let events = run.command(queue(&["m2"], TurnDelivery::Steer)).unwrap();
-    assert_eq!(
-        events,
-        vec![RunEvent::MessagesJoined(MessagesJoined {
-            turn: 1,
-            message_ids: ids(&["m2"]),
-            requester: None,
-        })]
+    assert!(
+        matches!(events.as_slice(), [RunEvent::TurnQueued(q)]
+            if q.message_ids == ids(&["m2"]) && q.delivery == TurnDelivery::Steer),
+        "{events:?}"
     );
-    let state = run.state();
-    assert_eq!(state.turns.len(), 1);
-    assert_eq!(state.turns[0].message_ids, ids(&["m1"]));
-    assert_eq!(state.turns[0].joined, ids(&["m2"]));
-    assert!(!state.turns[0].interrupt_requested);
-    // An end naming the joined message ends the turn it joined.
+    assert_eq!(run.state().turns.len(), 2);
+    // The engine read the steer inside the turn: its end names both messages.
     run.fact(completed(0, &["m1", "m2"]), "turn:r:m1:completed");
+    assert_eq!(run.state().turn_in_flight, None);
+    assert!(run.state().turns.is_empty());
+}
+
+/// The turn a steer was meant to join ends before the steer is fed: the steer is the turn in
+/// flight then, fed once into the next turn, and the engine's start of it is recorded there.
+/// Nothing owes the steer's message again at the run's end.
+#[test]
+fn a_steer_whose_turn_ended_before_the_feed_is_fed_once_into_the_next_turn() {
+    let mut run = Run::enqueued();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap(); // seq 1
+    run.command(queue(&["m2"], TurnDelivery::Steer)).unwrap(); // seq 2
+                                                               // The turn ends, naming its own message alone, before the steer was fed.
+    run.fact(completed(0, &["m1"]), "turn:r:m1:completed");
+    assert_eq!(run.state().turn_in_flight, Some(2), "the steer is next");
+    assert_eq!(
+        run.state().unfinished(),
+        ids(&["m2"]),
+        "never lost: it is still owed while unfed"
+    );
+    // The feed hands it once; the same hand redelivered is a DUPLICATE.
+    let fed = |run: &mut Run| {
+        run.is_duplicate(
+            RecordTurnFed {
+                turn: 2,
+                message_ids: ids(&["m2"]),
+            },
+            "fed:r:2:m2:1",
+        )
+    };
+    assert!(!fed(&mut run), "the first record is applied");
+    assert!(fed(&mut run), "a redelivered one is a DUPLICATE");
+    assert!(run.state().unfinished().is_empty());
+    // The engine starts the next turn on it, and its end ends it.
+    run.fact(
+        RecordTurnStarted {
+            turn: 0,
+            message_ids: ids(&["m2"]),
+        },
+        "turn:r:m2:started",
+    );
+    assert!(run.state().turns[0].started);
+    run.fact(completed(0, &["m2"]), "turn:r:m2:completed");
     assert_eq!(run.state().turn_in_flight, None);
 }
 
-/// Only one cut is asked per turn in flight, so a second interrupt queues behind the
-/// first.
+fn observed(turn: u64, of: &[&str]) -> RecordInterruptObserved {
+    RecordInterruptObserved {
+        turn,
+        message_ids: ids(of),
+    }
+}
+
+fn fed_record(turn: u64, of: &[&str]) -> RecordTurnFed {
+    RecordTurnFed {
+        turn,
+        message_ids: ids(of),
+    }
+}
+
+fn other() -> Option<Requester> {
+    Some(Requester {
+        project_id: "p".to_string(),
+        session: "other".to_string(),
+    })
+}
+
+/// The engine reports it took an interrupt as a cut of the turn in flight: the run records that
+/// as observed, naming whose message asked it, and it is no merge.
 #[test]
-fn a_second_interrupt_asks_no_second_cut() {
+fn an_interrupt_the_engine_reports_cutting_is_recorded_observed_with_its_requester() {
+    let mut run = Run::enqueued();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap(); // seq 1
+    run.command(QueueTurn {
+        requester: owner(),
+        ..queue(&["m2"], TurnDelivery::Interrupt)
+    })
+    .unwrap(); // seq 2
+    run.fact(fed_record(2, &["m2"]), "fed:r:2:m2:1");
+    let events = run.fact(observed(2, &["m2"]), "interrupt-observed:r:2:m2");
+    assert_eq!(
+        events,
+        vec![RunEvent::InterruptObserved(InterruptObserved {
+            turn: 2,
+            message_ids: ids(&["m2"]),
+            requester: owner(),
+            merged: false,
+        })]
+    );
+}
+
+/// A second interrupt the engine reports cutting, while an earlier one it was handed is still
+/// pending behind the turn in flight, is observed as merged into it, naming its own sender: the
+/// engine asks no second cut, and the sender is told so.
+#[test]
+fn an_interrupt_merged_into_a_pending_one_is_observed_merged_naming_its_sender() {
+    let mut run = Run::enqueued();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap(); // seq 1
+    run.command(QueueTurn {
+        requester: owner(),
+        ..queue(&["m2"], TurnDelivery::Interrupt)
+    })
+    .unwrap(); // seq 2
+    run.command(QueueTurn {
+        requester: other(),
+        ..queue(&["m3"], TurnDelivery::Interrupt)
+    })
+    .unwrap(); // seq 3
+    run.fact(fed_record(2, &["m2"]), "fed:r:2:m2:1");
+    let first = run.fact(observed(2, &["m2"]), "interrupt-observed:r:2:m2");
+    assert!(
+        matches!(first.as_slice(), [RunEvent::InterruptObserved(o)] if !o.merged),
+        "{first:?}"
+    );
+    run.fact(fed_record(3, &["m3"]), "fed:r:3:m3:1");
+    let second = run.fact(observed(3, &["m3"]), "interrupt-observed:r:3:m3");
+    assert_eq!(
+        second,
+        vec![RunEvent::InterruptObserved(InterruptObserved {
+            turn: 3,
+            message_ids: ids(&["m3"]),
+            requester: other(),
+            merged: true,
+        })]
+    );
+}
+
+/// An urgent behind a handed interrupt merges as well, and an interrupt the engine was not
+/// handed (not recorded fed) is no pending cut to merge into.
+#[test]
+fn only_an_interrupt_the_engine_was_handed_is_a_pending_cut() {
+    let mut run = Run::enqueued();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap(); // seq 1
+    run.command(queue(&["m2"], TurnDelivery::Interrupt))
+        .unwrap(); // seq 2, never handed
+    run.command(QueueTurn {
+        requester: other(),
+        ..queue(&["m3"], TurnDelivery::Urgent)
+    })
+    .unwrap(); // seq 3
+    run.fact(fed_record(3, &["m3"]), "fed:r:3:m3:1");
+    let events = run.fact(observed(3, &["m3"]), "interrupt-observed:r:3:m3");
+    assert!(
+        matches!(events.as_slice(), [RunEvent::InterruptObserved(o)] if !o.merged),
+        "{events:?}"
+    );
+}
+
+/// The same observation delivered again (a runner that re-sends, a resumed stream) is a
+/// DUPLICATE and records nothing more.
+#[test]
+fn a_redelivered_interrupt_observation_is_a_duplicate() {
+    let mut run = Run::enqueued();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
+    run.command(queue(&["m2"], TurnDelivery::Interrupt))
+        .unwrap();
+    run.fact(observed(2, &["m2"]), "interrupt-observed:r:2:m2");
+    assert!(run.is_duplicate(observed(2, &["m2"]), "interrupt-observed:r:2:m2"));
+}
+
+/// Hands behind an open turn stay in the order they were handed, whatever their kinds.
+#[test]
+fn hands_of_every_kind_queue_oldest_first() {
+    let mut run = Run::enqueued();
+    run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
+    for (id, delivery) in [
+        ("m2", TurnDelivery::Steer),
+        ("m3", TurnDelivery::Interrupt),
+        ("m4", TurnDelivery::Wake),
+        ("m5", TurnDelivery::Urgent),
+    ] {
+        let events = run.command(queue(&[id], delivery)).unwrap();
+        assert!(matches!(events.as_slice(), [RunEvent::TurnQueued(_)]));
+    }
+    let queued: Vec<(Vec<String>, TurnDelivery)> = run
+        .state()
+        .turns
+        .iter()
+        .map(|open| (open.message_ids.clone(), open.delivery))
+        .collect();
+    assert_eq!(
+        queued,
+        vec![
+            (ids(&["m1"]), TurnDelivery::Wake),
+            (ids(&["m2"]), TurnDelivery::Steer),
+            (ids(&["m3"]), TurnDelivery::Interrupt),
+            (ids(&["m4"]), TurnDelivery::Wake),
+            (ids(&["m5"]), TurnDelivery::Urgent),
+        ]
+    );
+}
+
+/// A second interrupt behind a turn is queued as a turn too: the run asks no cut of its own,
+/// so it has none to ask twice.
+#[test]
+fn a_second_interrupt_is_queued_like_the_first() {
     let mut run = Run::enqueued();
     run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
     run.command(queue(&["m2"], TurnDelivery::Interrupt))
@@ -223,7 +399,7 @@ fn the_cut_turns_end_hands_the_gate_to_the_interrupt() {
     let mut run = Run::enqueued();
     run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap(); // seq 1
     run.command(queue(&["m2"], TurnDelivery::Interrupt))
-        .unwrap(); // seq 2, 3
+        .unwrap(); // seq 2
     run.fact(
         RecordTurnFailed {
             turn: 1,
@@ -233,17 +409,17 @@ fn the_cut_turns_end_hands_the_gate_to_the_interrupt() {
         },
         "turn:r:m1:failed",
     );
-    assert_eq!(run.state().turn_in_flight, Some(3));
-    let events = run.command(queue(&["m4"], TurnDelivery::Wake)).unwrap();
+    assert_eq!(run.state().turn_in_flight, Some(2));
+    let events = run.command(queue(&["m4"], TurnDelivery::Wake)).unwrap(); // seq 4
     assert!(
         matches!(events.as_slice(), [RunEvent::TurnQueued(_)]),
         "{events:?}"
     );
-    run.fact(completed(3, &["m2"]), "turn:r:m2:completed");
+    run.fact(completed(2, &["m2"]), "turn:r:m2:completed");
     assert_eq!(
         run.state().turn_in_flight,
-        Some(5),
-        "the wake queued at 5 is next"
+        Some(4),
+        "the wake queued at 4 is next"
     );
 }
 
@@ -303,7 +479,7 @@ fn a_turn_started_records_its_messages() {
     );
 }
 
-/// The open turns and their interrupt flags are folded from the stream, so the gate
+/// The open turns and their kinds are folded from the stream, so the gate
 /// survives a restart.
 #[test]
 fn the_gate_is_rebuilt_from_the_stream() {
@@ -313,7 +489,7 @@ fn the_gate_is_rebuilt_from_the_stream() {
         .unwrap();
     let state = run.state();
     assert_eq!(state.turns.len(), 2);
-    assert!(state.turns[0].interrupt_requested);
+    assert_eq!(state.turns[1].delivery, TurnDelivery::Interrupt);
     assert_eq!(state.turns[1].message_ids, ids(&["m2"]));
 }
 
@@ -402,7 +578,7 @@ fn a_cut_after_an_interrupt_is_recorded_interrupted_by_its_sender_with_the_outpu
         requester: owner(),
         ..queue(&["m2"], TurnDelivery::Interrupt)
     })
-    .unwrap(); // seq 2, 3
+    .unwrap(); // seq 2
     let events = run.fact(cut(1, &["m1"], "[Request interrupted by user]"), "cut:m1");
     assert_eq!(
         events,
@@ -415,11 +591,10 @@ fn a_cut_after_an_interrupt_is_recorded_interrupted_by_its_sender_with_the_outpu
             session: crate::aggregate::tests::SESSION.to_string(),
             owner: None,
             harp: String::new(),
-            engine: "claude-code".to_string(),
             incarnation: 1,
         })]
     );
-    assert_eq!(run.state().turn_in_flight, Some(3));
+    assert_eq!(run.state().turn_in_flight, Some(2));
 }
 
 /// A cut after a stop request is recorded with the stop's own cause and requester.
@@ -445,7 +620,6 @@ fn a_cut_after_a_stop_is_recorded_with_the_stops_cause_and_requester() {
             session: crate::aggregate::tests::SESSION.to_string(),
             owner: None,
             harp: String::new(),
-            engine: "claude-code".to_string(),
             incarnation: 1,
         })]
     );

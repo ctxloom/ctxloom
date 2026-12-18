@@ -10,17 +10,24 @@
 
 use angzarr_embedded::markup::{Outputs, Refused};
 use angzarr_embedded::v1::Uuid;
-use runs::{RunEvent, TurnCompletedRecorded, TurnFailedRecorded, TurnInterrupted};
+use runs::{
+    FeedGaveUp, InterruptObserved, RunEvent, TurnCompletedRecorded, TurnFailedRecorded,
+    TurnInterrupted,
+};
 use sessions::{
     parse_id, ChildTurn, Delivery, IncarnationEnded, SendMessage, SessionRef, SessionRoot,
 };
 
 use crate::bugs::REFUSAL_UNANSWERED;
 use crate::domain::{
-    AggregateRoot, Bug, OwnerNoticePolicy, OwnerNoticePolicyCommand, OwnerNoticePolicyRefusal,
-    OwnerNoticePolicyRefusalSends, OwnerNoticePolicySends, OwnerTurnNoticePolicy,
-    OwnerTurnNoticePolicyCommand, OwnerTurnNoticePolicyRefusal, OwnerTurnNoticePolicyRefusalSends,
-    OwnerTurnNoticePolicySends, PolicyContext,
+    AggregateRoot, Bug, MergedInterruptNoticePolicy, MergedInterruptNoticePolicyCommand,
+    MergedInterruptNoticePolicyRefusal, MergedInterruptNoticePolicyRefusalSends,
+    MergedInterruptNoticePolicySends, OwnerNoticePolicy, OwnerNoticePolicyCommand,
+    OwnerNoticePolicyRefusal, OwnerNoticePolicyRefusalSends, OwnerNoticePolicySends,
+    OwnerTurnNoticePolicy, OwnerTurnNoticePolicyCommand, OwnerTurnNoticePolicyRefusal,
+    OwnerTurnNoticePolicyRefusalSends, OwnerTurnNoticePolicySends, PolicyContext,
+    UndeliverableNoticePolicy, UndeliverableNoticePolicyCommand, UndeliverableNoticePolicyRefusal,
+    UndeliverableNoticePolicyRefusalSends, UndeliverableNoticePolicySends,
 };
 
 /// The start of the id of a notice the policy sends.
@@ -193,6 +200,133 @@ impl OwnerTurnNoticePolicy for OwnerTurnNotice {
             .arg("command", "SendMessage")
             .arg("refusal", refusal))
     }
+}
+
+/// An `InterruptObserved` on a run → `SendMessage` to the session that sent an interrupt the
+/// engine merged into a pending one.
+#[derive(Clone, Debug, Default)]
+pub struct MergedInterruptNotice;
+
+impl MergedInterruptNoticePolicy for MergedInterruptNotice {
+    fn interrupt_observed(
+        &self,
+        event: &InterruptObserved,
+        ctx: &PolicyContext,
+    ) -> Result<Outputs<MergedInterruptNoticePolicySends>, Bug> {
+        let run = ctx.source_root().to_string();
+        Ok(
+            match merged_notice(&run, &RunEvent::InterruptObserved(event.clone())) {
+                Some((sender, message)) => Outputs::new().send_to(SessionRoot::of(sender), message),
+                None => Outputs::new(),
+            },
+        )
+    }
+
+    fn refused(
+        &self,
+        _command: MergedInterruptNoticePolicyCommand,
+        refusal: MergedInterruptNoticePolicyRefusal,
+        _ctx: &Refused,
+    ) -> Result<Outputs<MergedInterruptNoticePolicyRefusalSends>, Bug> {
+        // A sender closed before the news is told nothing: a closed session takes no message.
+        if let MergedInterruptNoticePolicyRefusal::SessionIsClosed(_) = refusal {
+            return Ok(Outputs::new());
+        }
+        let refusal = match refusal {
+            MergedInterruptNoticePolicyRefusal::NoSession(_) => "NoSession",
+            MergedInterruptNoticePolicyRefusal::SessionIsClosed(_) => "SessionIsClosed",
+            MergedInterruptNoticePolicyRefusal::NotOwner(_) => "NotOwner",
+            MergedInterruptNoticePolicyRefusal::DeliveryUnsupported(_) => "DeliveryUnsupported",
+            MergedInterruptNoticePolicyRefusal::SessionNotWakeable(_) => "SessionNotWakeable",
+        };
+        Err(Bug::new(REFUSAL_UNANSWERED)
+            .arg("command", "SendMessage")
+            .arg("refusal", refusal))
+    }
+}
+
+/// A `FeedGaveUp` on a run → `SendMessage` to each session that sent a message the feed gave up
+/// on: the message is undeliverable, and its sender is told so, once.
+#[derive(Clone, Debug, Default)]
+pub struct UndeliverableNotice;
+
+impl UndeliverableNoticePolicy for UndeliverableNotice {
+    fn feed_gave_up(
+        &self,
+        gave: &FeedGaveUp,
+        ctx: &PolicyContext,
+    ) -> Result<Outputs<UndeliverableNoticePolicySends>, Bug> {
+        let run = ctx.source_root().to_string();
+        Ok(undeliverable_notices(&run, gave)
+            .into_iter()
+            .fold(Outputs::new(), |outputs, (sender, message)| {
+                outputs.send_to(SessionRoot::of(sender), message)
+            }))
+    }
+
+    fn refused(
+        &self,
+        _command: UndeliverableNoticePolicyCommand,
+        refusal: UndeliverableNoticePolicyRefusal,
+        _ctx: &Refused,
+    ) -> Result<Outputs<UndeliverableNoticePolicyRefusalSends>, Bug> {
+        // A sender closed before the news is told nothing: a closed session takes no message.
+        if let UndeliverableNoticePolicyRefusal::SessionIsClosed(_) = refusal {
+            return Ok(Outputs::new());
+        }
+        let refusal = match refusal {
+            UndeliverableNoticePolicyRefusal::NoSession(_) => "NoSession",
+            UndeliverableNoticePolicyRefusal::SessionIsClosed(_) => "SessionIsClosed",
+            UndeliverableNoticePolicyRefusal::NotOwner(_) => "NotOwner",
+            UndeliverableNoticePolicyRefusal::DeliveryUnsupported(_) => "DeliveryUnsupported",
+            UndeliverableNoticePolicyRefusal::SessionNotWakeable(_) => "SessionNotWakeable",
+        };
+        Err(Bug::new(REFUSAL_UNANSWERED)
+            .arg("command", "SendMessage")
+            .arg("refusal", refusal))
+    }
+}
+
+/// The notice each sender is owed for the messages `gave` of run `run` gave up on, one per message
+/// whose sender is a session (the user has none to tell). Keyed by the run and the message, so a
+/// replay tells the sender once.
+fn undeliverable_notices(run: &str, gave: &FeedGaveUp) -> Vec<(Uuid, SendMessage)> {
+    gave.messages
+        .iter()
+        .filter_map(|owed| {
+            let id = &owed.message_id;
+            addressed(
+                &owed.requester.as_ref()?.session,
+                format!("{NOTICE_PREFIX}undeliverable:{run}:{id}"),
+                format!(
+                    "your message {id} is undeliverable: the engine refused it repeatedly, so it was given up and will not be delivered"
+                ),
+                None,
+            )
+        })
+        .collect()
+}
+
+/// The sender's stream and the notice it is owed for an interrupt `event` observed on run `run`;
+/// none when the interrupt asked its own cut, when the user sent it (no session to tell), or when
+/// the event is no interrupt's observation. Keyed by the run and the message, so a replay tells
+/// the sender once.
+fn merged_notice(run: &str, event: &RunEvent) -> Option<(Uuid, SendMessage)> {
+    let RunEvent::InterruptObserved(observed) = event else {
+        return None;
+    };
+    if !observed.merged {
+        return None;
+    }
+    let id = observed.message_ids.first()?;
+    addressed(
+        &observed.requester.as_ref()?.session,
+        format!("{NOTICE_PREFIX}merged:{run}:{id}"),
+        format!(
+            "your interrupt {id} was merged into the interrupt already pending on the turn in flight"
+        ),
+        None,
+    )
 }
 
 /// The owner's stream and the notice it is owed for the turn `event` ended on

@@ -176,6 +176,14 @@ pub(super) async fn fed_from_feed(
                     if let Some(at) = pending.iter().position(|id| *id == took.message_id) {
                         pending.remove(at);
                     }
+                    // What the engine did with the hand is the engine's to say: an interrupt
+                    // it took as the cut of the turn in flight is recorded as observed (at
+                    // least once: a failed record is the same fact on a resend, keyed so).
+                    if took.queued == i32::from(daemon_proto::runner::Queued::Interrupting) {
+                        if let Some(request) = observed_record(&run, sequence, &took.message_id) {
+                            let _ = writes.record(&credential, None, request).await;
+                        }
+                    }
                 }
                 Some(turn_request::Kind::Refused(refused)) => {
                     if let Some(at) = pending.iter().position(|id| *id == refused.message_id) {
@@ -223,20 +231,6 @@ async fn owed_turn(
             delivery,
             attempts,
         } if at == sequence => Some((session, message_ids, delivery, sequence, attempts)),
-        // A steer joined to a turn in flight is fed as a steer.
-        Due::Join {
-            sequence: at,
-            session,
-            message_ids,
-            attempts,
-            ..
-        } if at == sequence => Some((
-            session,
-            message_ids,
-            daemon_proto::ctxloom::r#type::v1::Delivery::Steer as i32,
-            sequence,
-            attempts,
-        )),
         _ => None,
     })
 }
@@ -259,6 +253,15 @@ fn refused_record(
 ) -> Option<RecordRequest> {
     record_of(run, ids, |root| {
         runs_application::feed_refused_book(root, sequence, ids, attempts)
+    })
+}
+
+/// The `Record` that the engine of `run` took the interrupt `id` of the turn `sequence` as the cut
+/// of the turn in flight.
+fn observed_record(run: &str, sequence: u64, id: &str) -> Option<RecordRequest> {
+    let ids = [id.to_string()];
+    record_of(run, &ids, |root| {
+        runs_application::interrupt_observed_book(root, sequence, &ids)
     })
 }
 

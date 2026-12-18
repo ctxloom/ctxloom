@@ -103,7 +103,7 @@ The structure that holds this is one crate, `agent-feed-port` (`crates/core/feed
   `OutageWithdrawn`. `Recorded::gate()`
   says which a token is for.
 - `Recorded::pending()` is the one token not minted from an answer: the token of
-  a buffered entry (a `TurnQueued` or `MessagesJoined` the pending-messages
+  a buffered entry (a `TurnQueued` the pending-messages
   buffer holds and no `TurnFed` has dropped), which exists only because the
   turn was recorded. Only `daemon-application`'s `feed.rs` may call it:
   `just lint-feed-pending` (`scripts/feed-pending-check.sh`, selftest
@@ -141,15 +141,16 @@ because its retry is answered DUPLICATE and would hand nothing; only a failure
 that committed nothing is retried.
 
 **The turn feed.** A turn is two records and a feed: `QueueTurn` records it
-(`TurnQueued`, or `MessagesJoined` for a steer taken into the turn in flight, on
-the run's stream), the daemon puts its messages into the child's conversation,
+(`TurnQueued` on the run's stream, carrying the hand's kind: a wake, a steer, an
+urgent or an interrupt, never a prediction of what the engine will do with it),
+the daemon puts its messages into the child's conversation,
 and `RecordTurnFed` records that it did (`TurnFed { turn, message_ids }`, keyed
 `fed:<run>:<turn>:<first message id>:<count>`, recorded while the run is live;
 the run aggregate folds nothing from it). FEED, THEN RECORD FED, so a turn is
 at-least-once: a crash between the two feeds it once more, usually to a new
 incarnation that never saw it, and a turn nothing fed is never lost.
 
-`pending-messages` is the buffer. It folds each `TurnQueued` and `MessagesJoined`
+`pending-messages` is the buffer. It folds each `TurnQueued`
 as an unfed entry of its run (the turn is the page's sequence) and drops
 messages on a `TurnFed`, or on the engine's own `TurnStartedRecorded` or turn
 end naming them (a turn failed by the loss of its host, class `RunnerLost`, is

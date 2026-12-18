@@ -354,6 +354,9 @@ message RecordTurnRefused {
   // session needs to hand it again.
   ctxloom.type.v1.Delivery delivery = 4;
   optional ctxloom.type.v1.SessionRef sender = 5;
+  // The run's feed gave the message up (the engine refused it too often): it is
+  // undeliverable, recorded, and held for no run, never handed again.
+  bool undeliverable = 6;
 }
 
 // endregion facts
@@ -670,7 +673,8 @@ message ChildReleased {
 }
 
 // A run refused the turn a pending message was queued as. The message
-// stays pending; the fold records the refusal against it.
+// stays pending; the fold records the refusal against it. When the run's feed gave
+// it up (`undeliverable`) it is the message's terminal outcome instead: held for no run.
 message TurnRefused {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
@@ -686,6 +690,8 @@ message TurnRefused {
   // keeps it for the next run that can take it.
   ctxloom.type.v1.Delivery delivery = 4;
   optional ctxloom.type.v1.SessionRef sender = 5;
+  // The feed gave the message up: it is not held again.
+  bool undeliverable = 6;
 }
 
 // A message owed a run, as the session keeps it: what the turn that takes it

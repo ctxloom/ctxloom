@@ -20,14 +20,14 @@ use crate::DistillAnswered;
 use crate::*;
 use crate::{
     apply, run_root, ClearFed, ClearQueued, CredentialKind, DistillWritten, EndCause, EnqueueRun,
-    FeedGaveUp, FeedRefused, LaunchPrepared, LoadoutRecorded, OutageWarnGranted, QueueClear,
-    QueueTurn, RecordClearFed, RecordDistillWritten, RecordFeedRefused, RecordLaunchFailed,
-    RecordLaunchOrphaned, RecordLaunchPrepared, RecordLoadout, RecordOutageWarnGranted,
-    RecordRunCredential, RecordRunExited, RecordRunNoticed, RecordRunnerLost, RecordRunnerStarted,
-    RecordTurnCompleted, RecordTurnCut, RecordTurnFailed, RecordTurnFed, RecordTurnStarted,
-    RequestStop, RunCredentialIssued, RunDiagnosis, RunEnded, RunEnqueued, RunNoticed,
-    RunRejection, RunState, RunnerStartedRecorded, StopRequested, TitleAnswered,
-    TurnCompletedRecorded, TurnFailedRecorded, TurnFed, TurnInterrupted, TurnQueued,
+    FeedGaveUp, FeedRefused, InterruptObserved, LaunchPrepared, LoadoutRecorded, OutageWarnGranted,
+    QueueClear, QueueTurn, RecordClearFed, RecordDistillWritten, RecordFeedRefused,
+    RecordInterruptObserved, RecordLaunchFailed, RecordLaunchOrphaned, RecordLaunchPrepared,
+    RecordLoadout, RecordOutageWarnGranted, RecordRunCredential, RecordRunExited, RecordRunNoticed,
+    RecordRunnerLost, RecordRunnerStarted, RecordTurnCompleted, RecordTurnCut, RecordTurnFailed,
+    RecordTurnFed, RecordTurnStarted, RequestStop, RunCredentialIssued, RunDiagnosis, RunEnded,
+    RunEnqueued, RunNoticed, RunRejection, RunState, RunnerStartedRecorded, StopRequested,
+    TitleAnswered, TurnCompletedRecorded, TurnFailedRecorded, TurnFed, TurnInterrupted, TurnQueued,
     TurnStartedRecorded,
 };
 use crate::{DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
@@ -56,21 +56,13 @@ use crate::{
     RunMode, UnknownEngine, UntrustedProjectSettings,
 };
 use crate::{
-    HolderNotified, InterruptRequested, LaunchFinding, LeaseTaken, MessagesJoined, NotifyHolder,
-    RecordLeaseLapsed, RecordLeaseTaken, TurnDelivery,
+    HolderNotified, LaunchFinding, LeaseTaken, NotifyHolder, RecordLeaseLapsed, RecordLeaseTaken,
+    TurnDelivery,
 };
 
 /// The instant the page was recorded.
 fn recorded_of(page: &PageContext) -> Option<angzarr_embedded::Timestamp> {
     page.meta.and_then(|meta| meta.recorded_at)
-}
-
-/// What the turn gate decided for a queued message.
-enum TurnDecision {
-    /// A steer, taken into the turn in flight.
-    Join(MessagesJoined),
-    /// A turn queued, with the cut of the turn in flight it asks, if any.
-    Queue(Option<InterruptRequested>, TurnQueued),
 }
 
 /// The run aggregate: one run, folded from its stream.
@@ -115,50 +107,67 @@ impl RunAggregate {
             .filter(|lease| self.live() && lease.holder == holder)
     }
 
-    /// The turn gate (S-b): none after the end, and `NoRun` before the enqueue
-    /// (the session hands a run only after its enqueue, so that refusal is a
-    /// defence); one turn in flight, which a steer joins (its messages ride the
-    /// turn, nothing queued), behind which an interrupt or an urgent is queued,
-    /// asking the turn in flight to be cut once; a wake is queued behind it. No
-    /// hand is refused for an open turn.
-    fn decide_turn(&self, cmd: QueueTurn) -> Result<TurnDecision, RunRejection> {
+    /// The turns still open failed as lost, each as the run's own record of it: the run's host is
+    /// gone, so no turn of it will answer (S18: after the run's end it records no turn's end).
+    fn lost_turns(&self) -> Vec<TurnFailedRecorded> {
+        self.run
+            .turns
+            .iter()
+            .map(|open| TurnFailedRecorded {
+                turn: open.turn,
+                class: crate::TurnFailureClass::RunnerLost,
+                detail: LOST_TURN.to_string(),
+                message_ids: open.message_ids.clone(),
+                session: self.run.session.clone(),
+                owner: self.run.owner.clone(),
+                harp: self.run.harp.clone(),
+                incarnation: self.run.incarnation,
+            })
+            .collect()
+    }
+
+    /// Whom the cut of the open turn `turn` is for, when the queue says it is
+    /// asked: the requester of the first interrupt or urgent queued behind it
+    /// (the outer `None`: none is, so a cut of it nobody asked for). The queue
+    /// is the record of the ask, so it is there before the feed hands the
+    /// interrupt to an engine, and no fact of the engine's has to win a race
+    /// to be read.
+    fn cut_for(&self, turn: u64) -> Option<Option<crate::Requester>> {
+        self.run
+            .turns
+            .iter()
+            .skip_while(|open| open.turn != turn)
+            .skip(1)
+            .find(|open| {
+                matches!(
+                    open.delivery,
+                    TurnDelivery::Interrupt | TurnDelivery::Urgent
+                )
+            })
+            .map(|open| open.messages.first().and_then(|m| m.requester.clone()))
+    }
+
+    /// The turn gate: none after the end, and `NoRun` before the enqueue (the
+    /// session hands a run only after its enqueue, so that refusal is a
+    /// defence). Every other hand is one `TurnQueued` carrying its kind, with
+    /// no switch on it: what an engine does with a steer, an interrupt or an
+    /// urgent is the feed's to apply and the engine's to report, never the
+    /// run's to predict. No hand is refused for an open turn.
+    fn decide_turn(&self, cmd: QueueTurn) -> Result<TurnQueued, RunRejection> {
         if !self.enqueued() {
             return Err(RunRejection::NoRun);
         }
         if self.run.ended.is_some() {
             return Err(RunRejection::Ended);
         }
-        let mut interrupt = None;
-        match self.run.turns.first() {
-            None => {}
-            Some(head) if cmd.delivery == TurnDelivery::Steer => {
-                return Ok(TurnDecision::Join(MessagesJoined {
-                    turn: head.turn,
-                    message_ids: cmd.message_ids,
-                    requester: cmd.requester,
-                }));
-            }
-            Some(head)
-                if matches!(cmd.delivery, TurnDelivery::Interrupt | TurnDelivery::Urgent) =>
-            {
-                interrupt = (!head.interrupt_requested).then(|| InterruptRequested {
-                    turn: head.turn,
-                    message_ids: head.message_ids.clone(),
-                    requester: cmd.requester.clone(),
-                });
-            }
-            // A wake queues behind the open turn, on a driven run and a terminal's alike.
-            Some(_) => {}
-        }
-        let queued = TurnQueued {
+        Ok(TurnQueued {
             prompt_ref: cmd.prompt_ref,
             resume: cmd.resume,
             message_ids: cmd.message_ids,
             delivery: cmd.delivery,
             session: cmd.session,
             requester: cmd.requester,
-        };
-        Ok(TurnDecision::Queue(interrupt, queued))
+        })
     }
 
     /// The stop request: recorded once, before the enqueue too (the enqueue is
@@ -171,6 +180,25 @@ impl RunAggregate {
             requester: cmd.requester,
             cause: cmd.cause,
         })
+    }
+
+    /// What the run's end owes a run again: the messages never fed, and, when the run is LOST,
+    /// every message of a turn that never answered (fed or started), because its turn fails lost
+    /// and an unanswered message is sent again as a new delivery (never replayed into the lost
+    /// run).
+    fn unfinished_at(&self, cause: &EndCause) -> Vec<String> {
+        match cause {
+            EndCause::RunnerLoss => self.run.unanswered(),
+            _ => self.run.unfinished(),
+        }
+    }
+
+    /// [`Self::unfinished_at`] with the delivery and requester each message came with.
+    fn unfinished_messages_at(&self, cause: &EndCause) -> Vec<crate::OwedMessage> {
+        match cause {
+            EndCause::RunnerLoss => self.run.owed_messages(self.run.unanswered()),
+            _ => self.run.unfinished_messages(),
+        }
     }
 
     /// The end of the run, once: `None` when it is not live.
@@ -194,8 +222,8 @@ impl RunAggregate {
             stop_cause: self.run.stop_cause.clone(),
             native_bound: self.run.native_bound,
             incarnation: self.run.incarnation,
-            unfinished: self.run.unfinished(),
-            unfinished_messages: self.run.unfinished_messages(),
+            unfinished: self.unfinished_at(&cause),
+            unfinished_messages: self.unfinished_messages_at(&cause),
             viewed_trees: self.run.viewed_trees.clone(),
         })
     }
@@ -351,6 +379,13 @@ fn recorded<E>(event: Option<E>) -> Result<Option<E>, Bug> {
     Ok(event)
 }
 
+/// The bug of a `fact` that names a run no enqueue ever created: the engine's host
+/// is started only after the enqueue, so such a fact is impossible, and is logged
+/// and dead-lettered, never answered as a silent nothing.
+pub(crate) fn fact_on_no_run(fact: &'static str) -> Bug {
+    Bug::new(coded_diagnostic::code!("fact-on-no-run")).arg("fact", fact)
+}
+
 /// What the enqueue refuses with for `rejection`: its typed message (its status is the
 /// message type's declared one, [`Refusal::REFUSAL_STATUS`]).
 pub(crate) fn enqueue_refusal(rejection: RunRejection) -> Failed<EnqueueRunRefuses> {
@@ -432,9 +467,9 @@ fn launch_refused(
     message
 }
 /// The shape of the anchor this build writes and restores: 2 held each open
-/// turn's `started` and `fed`, 3 held the clears queued, 4 held each open turn's messages with their delivery and requester, 5 holds the refusal counts. An anchor of a lower one is refused, and the run
+/// turn's `started` and `fed`, 3 held the clears queued, 4 held each open turn's messages with their delivery and requester, 5 held the refusal counts, 6 holds the messages given up on. An anchor of a lower one is refused, and the run
 /// refolds from its events.
-pub const ANCHOR_SCHEMA: u32 = 5;
+pub const ANCHOR_SCHEMA: u32 = 6;
 
 /// Why bytes are no run state this build holds.
 #[derive(Debug, PartialEq)]
@@ -532,10 +567,7 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::state_layer::RunState {
             .map(|open| crate::domain::OpenTurnState {
                 turn: open.turn,
                 message_ids: open.message_ids.clone(),
-                joined: open.joined.clone(),
                 delivery: open.delivery,
-                interrupt_requested: open.interrupt_requested,
-                interrupted_by: open.interrupted_by.clone(),
                 started: open.started,
                 fed: open.fed.clone(),
                 messages: open.messages.clone(),
@@ -546,6 +578,7 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::state_layer::RunState {
         stop_requester: run.stop_requester.clone(),
         clears: run.clears.clone(),
         refusals: run.refusals.clone().into_iter().collect(),
+        given_up: run.given_up.clone(),
         ended: run.ended,
         grant: run.grant.clone(),
         lease: run.lease.as_ref().map(|lease| crate::domain::LeaseState {
@@ -588,10 +621,7 @@ pub(crate) fn state_of(anchor: crate::state_layer::RunState) -> RunState {
             .map(|open| crate::OpenTurn {
                 turn: open.turn,
                 message_ids: open.message_ids,
-                joined: open.joined,
                 delivery: open.delivery,
-                interrupt_requested: open.interrupt_requested,
-                interrupted_by: open.interrupted_by,
                 started: open.started,
                 fed: open.fed,
                 messages: open.messages,
@@ -602,6 +632,7 @@ pub(crate) fn state_of(anchor: crate::state_layer::RunState) -> RunState {
         stop_requester: anchor.stop_requester,
         clears: anchor.clears,
         refusals: anchor.refusals.into_iter().collect(),
+        given_up: anchor.given_up,
         ended: anchor.ended,
         grant: anchor.grant,
         lease: anchor.lease.map(|lease| crate::Lease {
@@ -634,27 +665,20 @@ impl RunAggregate {
     ) -> Result<RunEnqueued, Failed<EnqueueRunRefuses>> {
         decide_enqueue(self.enqueued(), self.run.stop_requested, ctx, cmd).map_err(enqueue_refusal)
     }
-    /// Queue a turn: none before the run is enqueued or after its end, one in
-    /// flight, a steer joining it, an interrupt or an urgent behind it
-    /// cutting it.
+    /// Queue a turn: none before the run is enqueued or after its end; else
+    /// one `TurnQueued` behind whatever is open, whatever its kind.
     fn decide_queue_turn(
         &self,
         cmd: QueueTurn,
         ctx: &Context,
-    ) -> Result<QueueTurnEmits<Self>, Failed<QueueTurnRefuses>> {
+    ) -> Result<TurnQueued, Failed<QueueTurnRefuses>> {
         let _ = ctx;
-        let decision = self.decide_turn(cmd).map_err(|rejection| {
+        self.decide_turn(cmd).map_err(|rejection| {
             refuse!(
                 RunRejection,
                 rejection,
                 [NoRun => NoRun, Ended => RunIsEnded]
             )
-        })?;
-        Ok(match decision {
-            TurnDecision::Join(joined) => QueueTurnEmits::from(joined),
-            TurnDecision::Queue(Some(interrupt), queued) => QueueTurnEmits::from(interrupt)
-                .then(move |_: &Self, _: &Context| Ok::<_, Failed<QueueTurnRefuses>>(queued)),
-            TurnDecision::Queue(None, queued) => QueueTurnEmits::from(queued),
         })
     }
     /// Ask the run to stop: recorded once; the run ends later, by its exit.
@@ -852,9 +876,57 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<Option<TurnFed>, Bug> {
         let _ = ctx;
-        recorded(self.enqueued().then_some(TurnFed {
+        if !self.enqueued() {
+            return Err(fact_on_no_run("RecordTurnFed"));
+        }
+        recorded(Some(TurnFed {
             turn: fact.turn,
             message_ids: fact.message_ids,
+        }))
+    }
+    /// The engine took an interrupt (or an urgent) as the cut of the turn in
+    /// flight, and the feed says so: recorded on an enqueued run, ended or not
+    /// (it states the past), naming whose message it is. It is `merged` when an
+    /// earlier interrupt behind the turn in flight was handed to the engine
+    /// already (recorded fed): the cut that one asked is the cut, and this
+    /// sender is told it asked no other. The run folds nothing from it.
+    fn decide_record_interrupt_observed(
+        &self,
+        fact: RecordInterruptObserved,
+        ctx: &Context,
+    ) -> Result<Option<InterruptObserved>, Bug> {
+        let _ = ctx;
+        if !self.enqueued() {
+            return Err(fact_on_no_run("RecordInterruptObserved"));
+        }
+        let at = self
+            .run
+            .turns
+            .iter()
+            .position(|open| open.turn == fact.turn);
+        let merged = at.is_some_and(|at| {
+            self.run.turns.iter().take(at).skip(1).any(|earlier| {
+                matches!(
+                    earlier.delivery,
+                    TurnDelivery::Interrupt | TurnDelivery::Urgent
+                ) && !earlier.message_ids.is_empty()
+                    && earlier
+                        .message_ids
+                        .iter()
+                        .all(|id| earlier.fed.contains(id))
+            })
+        });
+        let requester = at.and_then(|at| {
+            self.run.turns[at]
+                .messages
+                .first()
+                .and_then(|message| message.requester.clone())
+        });
+        recorded(Some(InterruptObserved {
+            turn: fact.turn,
+            message_ids: fact.message_ids,
+            requester,
+            merged,
         }))
     }
     /// The engine refused messages the feed gave it: recorded on an enqueued
@@ -867,7 +939,7 @@ impl RunAggregate {
     ) -> Result<RecordFeedRefusedEmits, Bug> {
         let _ = ctx;
         if !self.enqueued() {
-            return Ok(RecordFeedRefusedEmits::none());
+            return Err(fact_on_no_run("RecordFeedRefused"));
         }
         // A message refused `FEED_GIVE_UP_AFTER` times in a row is given up:
         // the session holds it as a new delivery.
@@ -939,7 +1011,6 @@ impl RunAggregate {
             session: self.run.session.clone(),
             owner: self.run.owner.clone(),
             harp: self.run.harp.clone(),
-            engine: self.run.engine.clone(),
             incarnation: self.run.incarnation,
             ..Default::default()
         };
@@ -965,7 +1036,6 @@ impl RunAggregate {
             session: self.run.session.clone(),
             owner: self.run.owner.clone(),
             harp: self.run.harp.clone(),
-            engine: self.run.engine.clone(),
             incarnation: self.run.incarnation,
         }))
     }
@@ -982,15 +1052,12 @@ impl RunAggregate {
             return Ok(RecordTurnCutEmits::none());
         }
         let turn = self.resolved_turn(fact.turn, &fact.message_ids);
-        let open = self.run.turns.iter().find(|t| t.turn == turn);
-        let asked = match open {
-            Some(open) if open.interrupt_requested => {
-                Some(("interrupted".to_string(), open.interrupted_by.clone()))
-            }
-            _ if self.run.stop_requested => {
+        let asked = match self.cut_for(turn) {
+            Some(requester) => Some(("interrupted".to_string(), requester)),
+            None if self.run.stop_requested => {
                 Some((self.run.stop_cause.clone(), self.run.stop_requester.clone()))
             }
-            _ => None,
+            None => None,
         };
         match asked {
             Some((cause, requester)) => Ok(TurnInterrupted {
@@ -1002,7 +1069,6 @@ impl RunAggregate {
                 session: self.run.session.clone(),
                 owner: self.run.owner.clone(),
                 harp: self.run.harp.clone(),
-                engine: self.run.engine.clone(),
                 incarnation: self.run.incarnation,
             }
             .into()),
@@ -1018,7 +1084,6 @@ impl RunAggregate {
                 session: self.run.session.clone(),
                 owner: self.run.owner.clone(),
                 harp: self.run.harp.clone(),
-                engine: self.run.engine.clone(),
                 incarnation: self.run.incarnation,
             }
             .into()),
@@ -1061,6 +1126,11 @@ impl RunAggregate {
         ctx: &Context,
     ) -> Result<RecordRunnerLostEmits, Bug> {
         let _ = ctx;
+        let lost = if self.live() {
+            self.lost_turns()
+        } else {
+            Vec::new()
+        };
         let ended = self
             .end(
                 EndCause::RunnerLoss,
@@ -1077,7 +1147,15 @@ impl RunAggregate {
                 }
                 ended
             });
-        asks::recorded_end(&self.run, ended)
+        let mut out = RecordRunnerLostEmits::none();
+        for turn in lost {
+            out = out.and(turn);
+        }
+        let out = asks::withdrawn_with(out, &self.run, &ended);
+        Ok(match ended {
+            Some(ended) => out.and(ended),
+            None => out,
+        })
     }
     /// A run owed a runner whose launcher died before starting one (ruling
     /// 100): it ends orphaned, once, and claims no launch failure.
@@ -1153,18 +1231,8 @@ impl RunAggregate {
             return Ok(RecordLeaseLapsedEmits::none());
         };
         let mut out = RecordLeaseLapsedEmits::none();
-        for open in &self.run.turns {
-            out = out.and(TurnFailedRecorded {
-                turn: open.turn,
-                class: crate::TurnFailureClass::RunnerLost,
-                detail: LOST_TURN.to_string(),
-                message_ids: open.message_ids.clone(),
-                session: self.run.session.clone(),
-                owner: self.run.owner.clone(),
-                harp: self.run.harp.clone(),
-                engine: self.run.engine.clone(),
-                incarnation: self.run.incarnation,
-            });
+        for lost in self.lost_turns() {
+            out = out.and(lost);
         }
         let ended = Some(ended);
         out = asks::withdrawn_with(out, &self.run, &ended);
@@ -1606,7 +1674,7 @@ impl crate::domain::Run for RunAggregate {
         cmd: &QueueTurn,
         ctx: &Context,
     ) -> Result<QueueTurnEmits<Self>, Failed<QueueTurnRefuses>> {
-        self.decide_queue_turn(cmd.clone(), ctx)
+        self.decide_queue_turn(cmd.clone(), ctx).map(Into::into)
     }
 
     fn request_stop(
@@ -1769,6 +1837,15 @@ impl crate::domain::Run for RunAggregate {
     ) -> Result<RecordTurnFedEmits, Bug> {
         self.decide_record_turn_fed(fact.clone(), ctx)
             .map(|event| event.map_or_else(RecordTurnFedEmits::none, Into::into))
+    }
+
+    fn record_interrupt_observed(
+        &self,
+        fact: &RecordInterruptObserved,
+        ctx: &Context,
+    ) -> Result<RecordInterruptObservedEmits, Bug> {
+        self.decide_record_interrupt_observed(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordInterruptObservedEmits::none, Into::into))
     }
 
     fn record_feed_refused(
@@ -1952,28 +2029,6 @@ impl crate::domain::Run for RunAggregate {
         );
     }
 
-    fn apply_messages_joined(state: &mut Self, event: &MessagesJoined, page: &PageContext<'_>) {
-        apply(
-            &mut state.run,
-            &event.clone().into(),
-            page.sequence.sequence,
-            recorded_of(page),
-        );
-    }
-
-    fn apply_interrupt_requested(
-        state: &mut Self,
-        event: &InterruptRequested,
-        page: &PageContext<'_>,
-    ) {
-        apply(
-            &mut state.run,
-            &event.clone().into(),
-            page.sequence.sequence,
-            recorded_of(page),
-        );
-    }
-
     fn apply_turn_started_recorded(
         state: &mut Self,
         event: &TurnStartedRecorded,
@@ -2050,6 +2105,19 @@ impl crate::domain::Run for RunAggregate {
     }
 
     fn apply_feed_refused(state: &mut Self, event: &FeedRefused, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_interrupt_observed(
+        state: &mut Self,
+        event: &InterruptObserved,
+        page: &PageContext<'_>,
+    ) {
         apply(
             &mut state.run,
             &event.clone().into(),

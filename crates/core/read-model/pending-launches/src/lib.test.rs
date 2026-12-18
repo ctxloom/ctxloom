@@ -385,7 +385,6 @@ fn a_book_after_the_first_page_does_not_start_its_stream_afresh() {
         harp: String::new(),
         owner: None,
         session: String::new(),
-        engine: String::new(),
         incarnation: 0,
     });
     let model = fold(&[enqueued(1, 1, RunMode::OneShot), later(1, 1, 1, failed)]);

@@ -33,6 +33,8 @@ message ComponentOptions {
     ProcessManagerDecl process_manager = 3;
     PolicyDecl policy = 4;
     ProjectorDecl projector = 5;
+    ReactorDecl reactor = 6;
+    IngesterDecl ingester = 7;
   }
 }
 
@@ -92,6 +94,29 @@ message ProjectorDecl {
   // it (ProjectorService.Positions) wherever it needs one; unset, angzarr
   // tracks it (decision 14.172; docs/design/projectors.md §7).
   bool keeps_position = 2;
+}
+
+// A reactor's declaration (decision 14.173). Its sources are derived from
+// the events it names (docs/design/component-options.md §4).
+message ReactorDecl {
+  // The fully-qualified names of the commands and facts it may send, to
+  // any aggregate (decision 14.126). docs/design/component-options.md §10.
+  repeated string sends = 1;
+  // Whether every effect it runs tolerates running again (an idempotency
+  // key passed to the outside system, say). Set, it implements no verdict
+  // capability: its coordinator answers DELIVER in Verdict's place, with
+  // no call, and every delivery, a redelivery included, runs the effect.
+  // Unset, the default, it answers ReactorService.Verdict before every
+  // effect. docs/design/reactors.md §3.
+  bool idempotent = 2;
+}
+
+// An ingester's declaration (decision 14.173). It names no events: an
+// outside feed wakes it (docs/design/ingesters.md).
+message IngesterDecl {
+  // The fully-qualified names of the facts it may record, to any aggregate;
+  // a command fails generation. docs/design/component-options.md §10.
+  repeated string sends = 1;
 }
 
 // Marks a message as a COMMAND: a request its aggregate decides and may

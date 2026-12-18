@@ -520,11 +520,13 @@ fn queued(of: &[&str]) -> RunEvent {
     })
 }
 
-fn joined(turn: u64, of: &[&str]) -> RunEvent {
-    RunEvent::MessagesJoined(runs::MessagesJoined {
-        turn,
+fn queued_steer(of: &[&str]) -> RunEvent {
+    RunEvent::TurnQueued(TurnQueued {
+        session: String::new(),
+        prompt_ref: String::new(),
+        resume: true,
         message_ids: ids(of),
-
+        delivery: TurnDelivery::Steer,
         requester: None,
     })
 }
@@ -623,7 +625,6 @@ fn a_turn_failed_by_the_loss_of_its_host_does_not_count_as_taken() {
             harp: String::new(),
             owner: None,
             session: String::new(),
-            engine: String::new(),
             incarnation: 0,
         })
     };
@@ -811,16 +812,16 @@ fn a_queued_turn_leaves_its_message_pending_until_the_turn_is_fed() {
     assert!(pending_ids(&pending).is_empty(), "offered again and fed");
 }
 
-/// A steer joined to the turn in flight is pending until its own `TurnFed`, though the head turn it joined was fed.
+/// A steer queued behind the turn in flight is pending until its own `TurnFed`, though the head turn was fed.
 #[test]
-fn a_joined_steer_is_pending_until_its_own_fed_record() {
+fn a_queued_steer_is_pending_until_its_own_fed_record() {
     let (m1, m2) = (
         message("m1", Delivery::Wake),
         message("m2", Delivery::Steer),
     );
     let mut pending = buffered(
         &[&m1, &m2],
-        vec![queued(&["m1"]), fed(1, &["m1"]), joined(1, &["m2"])],
+        vec![queued(&["m1"]), fed(1, &["m1"]), queued_steer(&["m2"])],
     );
     assert_eq!(pending_ids(&pending), ["m2"]);
     pending

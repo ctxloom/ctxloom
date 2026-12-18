@@ -1614,7 +1614,6 @@ async fn get_session_says_what_its_latest_run_was_given_and_how_its_last_turn_fa
                 harp: String::new(),
                 owner: None,
                 session: String::new(),
-                engine: String::new(),
                 incarnation: 0,
             }),
         ],

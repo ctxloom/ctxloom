@@ -84,6 +84,14 @@ fn flatten(d: &dyn Diagnostic, prefix: &str, flat: &mut Vec<(String, String)>) {
                 flatten(cause.as_ref(), &format!("{name}."), flat);
                 continue;
             }
+            Arg::List(errors) => {
+                flat.push((name.clone(), format!("[{}]", errors.len())));
+                for (i, error) in errors.iter().enumerate() {
+                    flat.push((format!("{name}.{i}"), error.code().to_string()));
+                    flatten(error.as_ref(), &format!("{name}.{i}."), flat);
+                }
+                continue;
+            }
         };
         flat.push((name, value));
     }

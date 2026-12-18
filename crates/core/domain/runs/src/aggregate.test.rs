@@ -46,6 +46,7 @@ fn said(diagnostic: &dyn Diagnostic) -> Said {
                 Arg::Uint(n) => n.to_string(),
                 Arg::Str(s) => s,
                 Arg::Nested(cause) => cause.code().to_string(),
+                Arg::List(errors) => format!("[{}]", errors.len()),
             };
             (name.to_string(), text)
         })
@@ -493,9 +494,47 @@ fn a_turn_fed_is_recorded_on_an_ended_run_too_and_on_no_run_not() {
         matches!(events.as_slice(), [RunEvent::TurnFed(_)]),
         "{events:?}"
     );
-    assert!(Run::new()
-        .fact(fed(1, &["m-1"]), "fed:r:1:m-1:1")
-        .is_empty());
+}
+
+/// A feed fact for a run never enqueued names a run that cannot have fed anything: it is a
+/// `Bug` (logged, dead-lettered), never a silent nothing.
+#[test]
+fn a_feed_fact_on_a_run_never_enqueued_is_a_bug() {
+    let books = [
+        (fact_book(fed(1, &["m-1"]), "fed:r:1:m-1:1"), "fed"),
+        (
+            fact_book(
+                crate::RecordFeedRefused {
+                    turn: 1,
+                    message_ids: vec!["m-1".to_string()],
+                    held_lost: false,
+                },
+                "refused:r:1:m-1:1:0",
+            ),
+            "refused",
+        ),
+        (
+            fact_book(
+                crate::RecordInterruptObserved {
+                    turn: 1,
+                    message_ids: vec!["m-1".to_string()],
+                },
+                "interrupt-observed:r:1:m-1",
+            ),
+            "interrupt-observed",
+        ),
+    ];
+    for (book, name) in books {
+        let mut run = Run::new();
+        let failure = run
+            .try_record(book)
+            .err()
+            .unwrap_or_else(|| panic!("{name} on no run is a bug"));
+        assert!(
+            format!("{failure:?}").contains("runs-fact-on-no-run"),
+            "{name}: {failure:?}"
+        );
+    }
 }
 
 /// The same fed record sent again is a DUPLICATE.
@@ -923,6 +962,10 @@ fn every_fact_applies_in_every_state() {
     ];
     for (state, make) in states {
         for (book, name) in facts() {
+            // A feed fact for a run never enqueued is a Bug, tested apart.
+            if state == "never enqueued" && name == "fed" {
+                continue;
+            }
             let mut run = make();
             let handled = run.try_record(book);
             assert!(
@@ -1730,10 +1773,7 @@ fn open_turns() -> Vec<crate::OpenTurn> {
         crate::OpenTurn {
             turn: 9,
             message_ids: vec!["m-1".to_string()],
-            joined: vec!["m-2".to_string(), "m-3".to_string()],
             delivery: crate::TurnDelivery::Steer,
-            interrupt_requested: true,
-            interrupted_by: Some(requester()),
             started: true,
             fed: vec!["m-2".to_string()],
             messages: Vec::new(),
@@ -1741,10 +1781,7 @@ fn open_turns() -> Vec<crate::OpenTurn> {
         crate::OpenTurn {
             turn: 12,
             message_ids: Vec::new(),
-            joined: Vec::new(),
             delivery: crate::TurnDelivery::Wake,
-            interrupt_requested: false,
-            interrupted_by: None,
             started: false,
             fed: Vec::new(),
             messages: Vec::new(),
@@ -1795,6 +1832,7 @@ fn full_run() -> RunState {
         stop_requester: Some(requester()),
         clears: vec!["c-1".to_string()],
         refusals: std::collections::BTreeMap::from([("m-2".to_string(), 2)]),
+        given_up: vec!["m-3".to_string()],
         ended: Some(crate::EndCause::Drained),
         grant: Some(Grant {
             mcp_servers: vec!["ctxloom".to_string()],
@@ -1974,15 +2012,16 @@ fn test_a_lost_runs_end_owes_the_sweepers_unfinished_with_its_own() {
         },
         "runner-lost:r",
     );
-    let [RunEvent::RunEnded(ended)] = events.as_slice() else {
-        panic!("one RunEnded, got {events:?}");
+    let [RunEvent::TurnFailedRecorded(lost), RunEvent::RunEnded(ended)] = events.as_slice() else {
+        panic!("the open turn lost, then RunEnded, got {events:?}");
     };
+    assert_eq!(lost.message_ids, ["held"]);
     assert_eq!(ended.unfinished, ["held", "swept"]);
 }
 
-/// A steer joined to a turn and recorded fed (the runner handed it to the engine) is consumed:
-/// the run's end, whether the runner is lost or not, does not owe it again, so a re-host that
-/// resumes the same conversation is never handed it a second time.
+/// A steer joined to a turn and recorded fed (the runner handed it to the engine) is consumed when
+/// the run ends by its runner's exit: it is not owed again, so a re-host that resumes the same
+/// conversation is never handed it a second time.
 #[test]
 fn test_a_fed_steer_is_not_owed_again_when_the_run_ends() {
     let mut run = Run::enqueued();
@@ -2004,16 +2043,75 @@ fn test_a_fed_steer_is_not_owed_again_when_the_run_ends() {
         },
         "fed:steer",
     );
+    let events = run.fact(exited(0), "exit:r");
+    let [RunEvent::RunEnded(ended)] = events.as_slice() else {
+        panic!("one RunEnded, got {events:?}");
+    };
+    assert_eq!(ended.unfinished, ["head", "unfed-steer"]);
+}
+
+/// A run LOST fails every turn still open as lost, and owes again every message of a turn the
+/// engine never started, fed or not: a fed one may never have reached the engine (the kill came
+/// between the record and the tell) or be held in its memory, and an unanswered message is sent
+/// again as a new delivery. A turn the engine started took its messages: they are not owed again.
+#[test]
+fn test_a_lost_run_fails_its_open_turns_and_owes_the_unstarted_messages_again() {
+    let mut run = Run::enqueued();
+    let turn = |id: &str, delivery| QueueTurn {
+        message_ids: vec![id.to_string()],
+        delivery,
+        ..queue_turn()
+    };
+    run.command(turn("started", crate::TurnDelivery::Wake))
+        .unwrap();
+    run.command(turn("steer", crate::TurnDelivery::Steer))
+        .unwrap();
+    run.command(turn("unfed-steer", crate::TurnDelivery::Steer))
+        .unwrap();
+    run.fact(
+        RecordTurnStarted {
+            turn: 1,
+            message_ids: vec!["started".to_string()],
+        },
+        "started:1",
+    );
+    run.fact(
+        RecordTurnFed {
+            turn: 0,
+            message_ids: vec!["steer".to_string()],
+        },
+        "fed:steer",
+    );
     let events = run.fact(
         RecordRunnerLost {
             unfinished: Vec::new(),
         },
         "runner-lost:r",
     );
-    let [RunEvent::RunEnded(ended)] = events.as_slice() else {
-        panic!("one RunEnded, got {events:?}");
+    let lost: Vec<(u64, TurnFailureClass, &[String])> = events
+        .iter()
+        .filter_map(|event| match event {
+            RunEvent::TurnFailedRecorded(failed) => {
+                Some((failed.turn, failed.class, failed.message_ids.as_slice()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        lost.iter()
+            .map(|(turn, class, _)| (*turn, *class))
+            .collect::<Vec<_>>(),
+        [
+            (1, TurnFailureClass::RunnerLost),
+            (2, TurnFailureClass::RunnerLost),
+            (3, TurnFailureClass::RunnerLost)
+        ],
+        "every open turn fails lost: {events:?}"
+    );
+    let Some(RunEvent::RunEnded(ended)) = events.last() else {
+        panic!("the run ends last: {events:?}");
     };
-    assert_eq!(ended.unfinished, ["head", "unfed-steer"]);
+    assert_eq!(ended.unfinished, ["steer", "unfed-steer"]);
 }
 
 /// A turn recorded fed whose engine start never landed is "recorded fed but never taken": lost,
@@ -2207,8 +2305,8 @@ fn test_a_run_end_owes_each_message_with_its_delivery_and_requester() {
         },
         "runner-lost:r",
     );
-    let [RunEvent::RunEnded(ended)] = events.as_slice() else {
-        panic!("one RunEnded, got {events:?}");
+    let Some(RunEvent::RunEnded(ended)) = events.last() else {
+        panic!("the run ends last: {events:?}");
     };
     let kept: Vec<_> = ended
         .unfinished_messages
@@ -2271,6 +2369,13 @@ fn test_a_message_refused_too_many_times_in_a_row_is_given_up() {
     assert_eq!(gave.message_ids, ["m1"]);
     assert_eq!(gave.session, SESSION);
     assert_eq!(gave.messages[0].delivery, crate::TurnDelivery::Steer);
+    // Terminal: the run's end owes it to no new run, so it is never delivered a second time.
+    assert!(run.state().unfinished().is_empty(), "{:?}", run.state());
+    let events = run.fact(exited(0), "exit:given-up");
+    let [RunEvent::RunEnded(ended)] = events.as_slice() else {
+        panic!("the run ends: {events:?}");
+    };
+    assert!(ended.unfinished.is_empty(), "{ended:?}");
 }
 
 /// A steer joined to a turn, handed over and then held by the engine (recorded unhanded), is consumed

@@ -149,7 +149,6 @@ fn run_events() -> Vec<Any> {
             harp: String::new(),
             owner: None,
             session: String::new(),
-            engine: String::new(),
             incarnation: 0,
         })
         .to_any(),
@@ -265,7 +264,6 @@ fn a_turn_interrupted_is_folded_with_who_why_and_the_engines_output() {
         harp: String::new(),
         owner: None,
         session: String::new(),
-        engine: String::new(),
         incarnation: 0,
     })
     .to_any();
@@ -305,7 +303,6 @@ fn a_failed_turn_is_no_interruption_whatever_its_class() {
             harp: String::new(),
             owner: None,
             session: String::new(),
-            engine: String::new(),
             incarnation: 0,
         })
         .to_any();
@@ -633,7 +630,6 @@ fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words()
             harp: String::new(),
             owner: None,
             session: String::new(),
-            engine: String::new(),
             incarnation: 0,
         })
         .to_any(),

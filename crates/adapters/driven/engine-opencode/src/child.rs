@@ -111,6 +111,12 @@ impl ChildEngine for Opencode {
         Stdio::Acp
     }
 
+    /// opencode answers its own session id (`session/new`); a chosen one
+    /// is not taken.
+    fn names_own_session(&self) -> bool {
+        true
+    }
+
     /// The agent's document (opencode's config `permission`) with
     /// `"`[`SUBAGENTS`]`": "deny"` as its LAST rule, when the grant denies
     /// subagents (a grant that denies none hands the document on untouched): opencode drops a tool

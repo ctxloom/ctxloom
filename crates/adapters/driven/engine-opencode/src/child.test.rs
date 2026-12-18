@@ -102,6 +102,13 @@ struct Running {
     child: StartedChild,
 }
 
+/// opencode declares it names its own sessions, so the first id
+/// `session/new` answers is the one bound and none is chosen for it.
+#[test]
+fn opencode_declares_it_names_its_own_session() {
+    assert!(run_ports::ChildEngine::names_own_session(&Opencode::new()));
+}
+
 fn spec(program: &str) -> ChildSpec {
     ChildSpec {
         home: "/nowhere/home".to_string(),

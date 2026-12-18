@@ -766,96 +766,6 @@ fn a_stream_holding_only_its_launch_is_no_session() {
     assert_eq!(board.sessions().count(), 1);
 }
 
-fn distilling(answer: Option<&str>, written: bool) -> Board {
-    let mut events = vec![RunEvent::RunEnqueued(RunEnqueued {
-        engine: String::new(),
-        face: None,
-        session: ID.to_string(),
-        incarnation: 1,
-        mode: RunMode::OneShot,
-        grant: None,
-        spec: Some(runs::LaunchSpec {
-            distill: Some(runs::DistillPurpose {
-                reference: "demo#fragments/x".to_string(),
-                kind: "fragment".to_string(),
-                digest: "d".to_string(),
-                etag: "1".to_string(),
-                cwd: "/work".to_string(),
-                ..Default::default()
-            }),
-            ..Default::default()
-        }),
-        harp: String::new(),
-        owner: None,
-        location: None,
-    })
-    .to_any()];
-    if let Some(answer) = answer {
-        events.push(
-            RunEvent::TurnQueued(TurnQueued {
-                session: String::new(),
-                prompt_ref: String::new(),
-                resume: false,
-                message_ids: Vec::new(),
-                delivery: TurnDelivery::Wake,
-
-                requester: None,
-            })
-            .to_any(),
-        );
-        events.push(
-            RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
-                turn: 1,
-                answer: answer.to_string(),
-                ..Default::default()
-            })
-            .to_any(),
-        );
-    }
-    if written {
-        events.push(
-            RunEvent::DistillWritten(runs::DistillWritten {
-                end: Vec::new(),
-                notices: Vec::new(),
-                ..Default::default()
-            })
-            .to_any(),
-        );
-    }
-    let mut board = Board::new();
-    board
-        .project(&book(RUN_DOMAIN, run_root(ID, 1), 0, events))
-        .unwrap();
-    board
-}
-
-/// A distill run with its answer recorded and no outcome is due its write; one
-/// with no answer yet, one already written and an ordinary run are not (owner
-/// 2026-11-28).
-#[test]
-fn a_distill_run_is_due_its_write_once_answered_and_until_its_outcome_is_recorded() {
-    assert!(
-        distilling(None, false).distills_owed().is_empty(),
-        "no answer"
-    );
-    let due = distilling(Some("SHORT"), false).distills_owed();
-    let [one] = due.as_slice() else {
-        panic!("one due: {due:?}");
-    };
-    assert_eq!(one.answer, "SHORT");
-    assert_eq!(one.purpose.reference, "demo#fragments/x");
-    assert_eq!(one.session, ID);
-    assert!(
-        distilling(Some("SHORT"), true).distills_owed().is_empty(),
-        "written"
-    );
-    let mut plain = Board::new();
-    plain
-        .project(&book(RUN_DOMAIN, run_root(ID, 1), 0, run_events()))
-        .unwrap();
-    assert!(plain.distills_owed().is_empty());
-}
-
 /// The live runs of a mode are those enqueued and not ended, each as its
 /// session and run root; none once ended, and none of another mode.
 #[test]
@@ -1716,32 +1626,6 @@ fn a_run_with_an_answer_or_still_live_is_not_a_lost_attempt() {
         ))
         .unwrap();
     assert!(board.titles_lost().is_empty(), "live");
-}
-
-/// A handed attempt with no run (the daemon died between the record and the
-/// launch) is listed for a starting daemon, and is dropped from the list once
-/// its run is enqueued.
-#[test]
-fn a_handed_attempt_with_no_run_is_listed_for_a_daemon_at_its_start() {
-    let mut board = prompted(Origin::Session, None, &["x"]);
-    more(&mut board, 3, vec![handed(1)]);
-    let unrun = board.titles_handed_unrun();
-    let [one] = unrun.as_slice() else {
-        panic!("one unrun: {unrun:?}");
-    };
-    assert_eq!((one.session.as_str(), one.attempt), (ID, 1));
-    board
-        .project(&book(
-            RUN_DOMAIN,
-            run_root(TITLER, 1),
-            0,
-            attempt_run(1, None, false),
-        ))
-        .unwrap();
-    assert!(
-        board.titles_handed_unrun().is_empty(),
-        "its run was enqueued"
-    );
 }
 
 /// A titler run that ended with its answer leaves the session owed nothing

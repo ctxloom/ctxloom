@@ -110,19 +110,6 @@ pub struct Lapsed {
     pub started: bool,
 }
 
-/// A distill run whose answer is recorded and waits to be written as the
-/// item's form: the write its host owes, found again at a daemon's start when
-/// the host died before it was made.
-#[derive(Clone, Debug, PartialEq)]
-pub struct DistillOwed {
-    /// The run's stream root, as text.
-    pub run: String,
-    /// The session's id.
-    pub session: String,
-    pub purpose: runs::DistillPurpose,
-    pub answer: String,
-}
-
 /// The most of a session's first prompt a titler is shown, in bytes.
 pub const TITLE_EXCERPT_BYTES: usize = 2048;
 
@@ -544,27 +531,6 @@ impl Board {
         self.sessions().find(|(_, state)| state.harp == harp)
     }
 
-    /// The distill runs whose answer is recorded and whose outcome is not: the
-    /// effect that hosts a run writes it once the run has ended, and a daemon
-    /// that restarts before that finds it here again.
-    pub fn distills_owed(&self) -> Vec<DistillOwed> {
-        self.runs
-            .iter()
-            .filter_map(|(run, fold)| {
-                let state = &fold.state;
-                match (&state.distill, &state.answer, state.distill_written) {
-                    (Some(purpose), Some(answer), false) => Some(DistillOwed {
-                        run: run.clone(),
-                        session: state.session.clone(),
-                        purpose: purpose.clone(),
-                        answer: answer.clone(),
-                    }),
-                    _ => None,
-                }
-            })
-            .collect()
-    }
-
     /// The sessions owed a generated title at `now`: live, of a person's or a
     /// delegated agent's (a one-shot is never titled), untitled, with a first
     /// prompt, and owed an attempt: the first, or the one after the failures
@@ -632,37 +598,6 @@ impl Board {
             .filter_map(|purpose| {
                 self.owed_a_failure(&purpose.session, &purpose.retitle, purpose.attempt)
             })
-            .collect()
-    }
-
-    /// The titler attempts recorded handed to which no run was ever enqueued:
-    /// the daemon died between the record and the launch. Only a daemon that
-    /// has launched nothing yet can say so (a live one has launches in
-    /// flight), so it asks once, at its start.
-    pub fn titles_handed_unrun(&self) -> Vec<TitleLost> {
-        let enqueued: BTreeSet<(&str, &str, u32)> = self
-            .runs
-            .values()
-            .filter_map(|fold| fold.state.title.as_ref())
-            .map(|purpose| {
-                (
-                    purpose.session.as_str(),
-                    purpose.retitle.as_str(),
-                    purpose.attempt,
-                )
-            })
-            .collect();
-        self.sessions
-            .iter()
-            .flat_map(|(id, fold)| {
-                fold.title_handed
-                    .iter()
-                    .filter(|(retitle, attempt)| {
-                        !enqueued.contains(&(id.as_str(), retitle.as_str(), *attempt))
-                    })
-                    .map(move |(retitle, attempt)| (id, retitle, *attempt))
-            })
-            .filter_map(|(id, retitle, attempt)| self.owed_a_failure(id, retitle, attempt))
             .collect()
     }
 

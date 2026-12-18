@@ -268,13 +268,14 @@ message OwedLeasePolicy {
   };
 }
 
-// A fired owed-lease alarm ends the incarnation it was armed for, orphaned.
+// A fired owed-lease alarm asks its session to lapse the incarnation it was
+// armed for; the session refuses it for a run it has seen enqueued.
 message SchedulerSessionsOwedDeliveryPolicy {
   option (io.angzarr.v1.component) = {
     component_name: "policy-scheduler-sessions-owed-delivery"
     policy: {
       output_aggregate: "sessions"
-      sends: ["ctxloom.sessions.v1.RecordIncarnationEnded"]
+      sends: ["ctxloom.sessions.v1.LapseOwedLease"]
     }
   };
 }

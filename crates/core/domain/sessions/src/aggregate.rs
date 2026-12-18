@@ -434,6 +434,36 @@ impl SessionAggregate {
         let _ = ctx;
         lifeline::ended(&self.session, &fact)
     }
+    /// An owed lease's alarm fired: the end of the incarnation, orphaned,
+    /// unless its run was seen enqueued, which only the run's own end ends
+    /// ([`lifeline::lapsed`]).
+    fn decide_lapse_owed_lease(
+        &self,
+        cmd: LapseOwedLease,
+        ctx: &Context,
+    ) -> Result<LapseOwedLeaseEmits<Self>, Failed<OwedLeaseRunEnqueued>> {
+        let _ = ctx;
+        let lapsed = lifeline::lapsed(&self.session, &cmd).map_err(|rejection| {
+            refuse!(
+                SessionRejection,
+                rejection,
+                [OwedLeaseRunEnqueued{harp, incarnation} => OwedLeaseRunEnqueued]
+            )
+        })?;
+        Ok(match lapsed {
+            Some(end) => {
+                let mut events = LapseOwedLeaseEmits::from(end.ended);
+                if let Some(owed) = end.owed {
+                    events = events.and(owed);
+                }
+                if let Some(requeued) = end.requeued {
+                    events = events.and(requeued);
+                }
+                events
+            }
+            None => LapseOwedLeaseEmits::none(),
+        })
+    }
     /// RecordOutboxDraining: a FACT (a flusher took a held batch), so never
     /// refused; recorded on a live session, nothing on a stream with none.
     fn decide_record_outbox_draining(
@@ -792,6 +822,14 @@ impl crate::domain::Session for SessionAggregate {
         ctx: &Context,
     ) -> Result<RecordIncarnationEndedEmits, Bug> {
         self.decide_record_incarnation_ended(fact.clone(), ctx)
+    }
+
+    fn lapse_owed_lease(
+        &self,
+        cmd: &LapseOwedLease,
+        ctx: &Context,
+    ) -> Result<LapseOwedLeaseEmits<Self>, Failed<OwedLeaseRunEnqueued>> {
+        self.decide_lapse_owed_lease(cmd.clone(), ctx)
     }
 
     fn record_outbox_draining(

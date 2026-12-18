@@ -1,16 +1,13 @@
 //! The owed incarnation's lease through the policies: an incarnation owed arms its alarm on
 //! the session's scheduler stream, the run's lease taken cancels it, and a firing before that
-//! ends the incarnation `orphaned`.
+//! asks the session to lapse the incarnation.
 
 use angzarr_embedded::markup::{pack_message, PolicyContext};
 use angzarr_embedded::v1::{Cover, EventRef, Sequence, Uuid};
 use angzarr_embedded::Timestamp;
 use runs::{LeaseTaken, RUN_DOMAIN};
 use scheduler::{stream_for, AlarmFired, ArmAlarm, CancelAlarm, SchedulerCommand, Stream};
-use sessions::{
-    owed_lease_alarm, owed_lease_at, IncarnationOwed, RecordIncarnationEnded, CAUSE_ORPHANED,
-    SESSION_DOMAIN,
-};
+use sessions::{owed_lease_alarm, owed_lease_at, IncarnationOwed, LapseOwedLease, SESSION_DOMAIN};
 
 use super::{OwedLease, SessionsOwedDelivery};
 use crate::domain::{OwedLeasePolicy as _, SchedulerSessionsOwedDeliveryPolicy as _};
@@ -126,9 +123,10 @@ fn fired(domain: &str, root: Vec<u8>, alarm_id: &str) -> AlarmFired {
     }
 }
 
-/// A fired owed lease ends the incarnation it was armed for, orphaned, on its session.
+/// A fired owed lease asks its session to lapse the incarnation it was armed for: the
+/// session decides, on its own state, whether the lease lapsed unclaimed.
 #[test]
-fn a_fired_lease_ends_its_incarnation_orphaned() {
+fn a_fired_lease_asks_its_session_to_lapse_its_incarnation() {
     let delivered = sent(
         SessionsOwedDelivery
             .alarm_fired(
@@ -141,12 +139,7 @@ fn a_fired_lease_ends_its_incarnation_orphaned() {
         delivered,
         [(
             Uuid::from_bytes(ROOT),
-            pack_message(&RecordIncarnationEnded {
-                incarnation: 3,
-                cause: CAUSE_ORPHANED.to_string(),
-                unfinished: Vec::new(),
-                unfinished_messages: Vec::new(),
-            })
+            pack_message(&LapseOwedLease { incarnation: 3 })
         )]
     );
 }

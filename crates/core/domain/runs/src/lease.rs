@@ -5,8 +5,8 @@
 //! lease's time, and which ends the run for runner loss, or orphaned when no
 //! runner was started; [`LEASE_EXPIRED`] is the end's detail). That a holder
 //! is still alive is not a fact: it is the daemon's in-memory liveness, and no
-//! event holds it. A lease a daemon holds ([`DAEMON_HOLDERS`]) is never ended
-//! by a lapse. A lapse is fenced ([`Lease::lapse_due`]): recorded before the
+//! event holds it. Every holder's lease lapses alike, a daemon's too (it holds
+//! the run of a process that can die). A lapse is fenced ([`Lease::lapse_due`]): recorded before the
 //! lease's expiry or before the recording daemon's start plus the lease's
 //! time, it records nothing. Nothing probes a lock, a process or a file.
 //!
@@ -14,9 +14,6 @@
 //!   take was recorded plus its time.
 
 use angzarr_embedded::Timestamp;
-
-/// What the holder of a lease a daemon holds is named with (`daemon:<pid>`).
-pub const DAEMON_HOLDERS: &str = "daemon:";
 
 /// What a turn still open when its run's lease lapsed is failed with.
 pub const LOST_TURN: &str = "its host was lost while the turn was in flight";

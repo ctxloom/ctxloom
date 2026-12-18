@@ -779,6 +779,16 @@ impl World {
             .unwrap();
     }
 
+    /// The daemon hands what it hosts over, from now.
+    pub(crate) fn hand_over(&mut self) {
+        self.daemon.hand_over();
+    }
+
+    /// The daemon's clock passes `by`.
+    pub(crate) fn pass(&self, by: std::time::Duration) {
+        self.clock.pass(by);
+    }
+
     pub(crate) async fn handle(&self, session: &str, command: impl Into<sessions::SessionCommand>) {
         let book = CommandBook::command_of(session_cover(session), &command.into());
         self.edge.handle(book).await.unwrap();
@@ -2650,7 +2660,7 @@ fn exited() -> ChildObservation {
 }
 
 /// A wake to the child.
-fn wake(id: &str) -> sessions::SendMessage {
+pub(crate) fn wake(id: &str) -> sessions::SendMessage {
     sessions::SendMessage {
         message_id: id.to_string(),
         delivery: Delivery::Wake,
@@ -2683,7 +2693,7 @@ async fn a_draining_daemon_ends_an_idle_child_at_once_keeping_its_launch() {
 
 /// A hosted child bound to its engine's session `n1` whose turn for `m-1`
 /// is in flight.
-async fn busy_child(world: &mut World) {
+pub(crate) async fn busy_child(world: &mut World) {
     world.say(ChildObservation::Started {
         native_id: "n1".to_string(),
     });

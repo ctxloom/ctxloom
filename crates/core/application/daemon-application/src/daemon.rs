@@ -1090,19 +1090,27 @@ impl<E: Edge + 'static> Daemon<E> {
             .map(|(run, _)| run.clone())
             .collect();
         drop(board);
+        let mut ended = false;
         for run in &idle {
-            self.drained.insert(run.clone());
             self.request_stop(run, "handed over", None, "drained").await;
+            // The daemon's own drain: nothing recorded asks it. It is marked
+            // drained once its runner has taken the tell; a runner not there
+            // is told again next round (the round recomputes who is idle),
+            // and one that never calls back lapses with its lease.
+            let told = self.end_hosted(run, None);
+            if told.is_none() || awaiting_the_runner(told.as_ref()) {
+                continue;
+            }
+            self.drained.insert(run.clone());
             if let Some(hosted) = self.hosted.get(run) {
                 (self.say)(&format!(
                     "{}: no turn in flight: ended, to be handed over",
                     hosted.who.harp
                 ));
-                // The daemon's own drain: nothing recorded asks it.
-                let _ = hosted.control.end(END_GRACE, None);
             }
+            ended = true;
         }
-        !idle.is_empty()
+        ended
     }
 
     /// Whether the guidance given the child of `run` is still pending (not
@@ -1191,21 +1199,26 @@ impl<E: Edge + 'static> Daemon<E> {
             .filter(|run| !self.drained.contains(*run))
             .cloned()
             .collect();
+        let mut ended = false;
         for run in &overdue {
-            self.drained.insert(run.clone());
             self.request_stop(run, "handed over", None, "drained").await;
+            // As the idle drain: marked drained once the runner took the tell.
+            let told = self.end_hosted(run, None);
+            if told.is_none() || awaiting_the_runner(told.as_ref()) {
+                continue;
+            }
+            self.drained.insert(run.clone());
             if let Some(hosted) = self.hosted.get(run) {
                 (self.say)(&format!(
                     "{}: still busy after {}: its turn in flight cut, handed over",
                     hosted.who.harp,
                     duration_text::format_exact(self.hand_over_period)
                 ));
-                // The daemon's own drain: nothing recorded asks it.
-                let _ = hosted.control.end(END_GRACE, None);
             }
+            ended = true;
         }
         let stopped = self.stop_the_overdue_one_shots().await;
-        !overdue.is_empty() || stopped
+        ended || stopped
     }
 
     /// The restarts owed whose agent is Idle (step 10e Stage 2a): the
@@ -1229,22 +1242,28 @@ impl<E: Edge + 'static> Daemon<E> {
                 continue;
             };
             let harp = hosted.who.harp.clone();
-            if !self.restarting.insert(run.clone()) {
+            if self.restarting.contains(&run) {
                 continue;
             }
             self.request_stop(&run, "restart owed", None, "restarted")
                 .await;
+            let owed = self.restart_owed(&restart.session).await;
+            // Marked restarting once its runner has taken the tell: the
+            // restart stays due on the board, so one whose runner is not
+            // there is told again next round, and one that never calls back
+            // lapses with its lease.
+            let told = self
+                .hosted
+                .get(&run)
+                .map(|hosted| hosted.control.end(END_GRACE, owed.as_ref()));
+            if awaiting_the_runner(told.as_ref()) {
+                continue;
+            }
+            self.restarting.insert(run.clone());
             (self.say)(&format!(
                 "{harp}: a restart owed ({:?}): ended, to be resumed",
                 restart.reason
             ));
-            let owed = self.restart_owed(&restart.session).await;
-            if let Some(hosted) = self
-                .hosted
-                .get(&run_text(&restart.session, restart.incarnation))
-            {
-                let _ = hosted.control.end(END_GRACE, owed.as_ref());
-            }
             ended = true;
         }
         ended
@@ -2576,9 +2595,11 @@ impl<E: Edge + 'static> Daemon<E> {
             let ended = self
                 .run_page(run, |event| matches!(event, RunEvent::RunEnded(_)))
                 .await;
-            if let Some(hosted) = self.hosted.get(run) {
-                let _ = hosted.control.end(END_GRACE, ended.as_ref());
-            }
+            // Not owed again when refused: the run is already ended and its
+            // hosting is dropped below (held, it would hold the daemon's
+            // hand-over open for a run that has nothing left to record), so a
+            // runner that is not there is let go by its lease's lapse.
+            let _ = self.end_hosted(run, ended.as_ref());
         }
         // The run's end is the session's: the run-end policy records it, with
         // the stop cause the run holds for the reason this daemon ended it.

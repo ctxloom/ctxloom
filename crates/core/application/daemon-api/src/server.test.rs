@@ -46,10 +46,7 @@ impl World {
     /// The kernel with the read models given registered inline, as the daemon's
     /// is: `models` are the session index and the pending messages.
     fn watching(
-        models: (
-            Option<SessionIndexes>,
-            Option<pending_messages::PendingMessages>,
-        ),
+        models: (Option<SessionIndexes>, Option<delivery::DeliveryModel>),
         board: Option<daemon_board::Boards>,
     ) -> Arc<World> {
         let (index, pending) = models;
@@ -84,7 +81,7 @@ impl World {
         }
         if let Some(pending) = pending {
             registry
-                .described_projector(pending_messages::descriptor(), pending)
+                .described_projector(delivery::descriptor(), pending)
                 .expect(once);
         }
         let launches = pending_launches::PendingLaunches::default();
@@ -346,7 +343,7 @@ pub(crate) struct Fixture {
     pub(crate) locks: Arc<Locks>,
     /// The pending messages the API reads, caught up only by
     /// [`Fixture::catch_up_pending`] (a round's, in the daemon).
-    pub(crate) pending: pending_messages::PendingMessages,
+    pub(crate) pending: delivery::DeliveryModel,
     /// The sessions' timelines the watches' logs read, caught up with the
     /// index.
     pub(crate) timelines: session_timeline::SessionTimelines,
@@ -367,7 +364,7 @@ pub(crate) fn fixture_folding() -> Fixture {
 fn fixture_over(inline: bool) -> Fixture {
     let board = daemon_board::Boards::default();
     let index = SessionIndexes::default();
-    let pending = pending_messages::PendingMessages::default();
+    let pending = delivery::DeliveryModel::default();
     let world = match inline {
         true => World::watching(
             (Some(index.clone()), Some(pending.clone())),
@@ -382,7 +379,7 @@ fn fixture_over(inline: bool) -> Fixture {
     let api = Api::new(Parts {
         edge: Arc::clone(&world),
         index: index.clone(),
-        pending: pending.clone(),
+        delivery: pending.clone(),
         board: board.clone(),
         commits: Arc::clone(&world) as Arc<dyn angzarr_embedded::angzarr_ports::CommitNotify>,
         hosting: Arc::clone(&hosting) as Arc<dyn Hosting>,
@@ -444,7 +441,7 @@ impl Fixture {
 
     /// The pending messages caught up with what the store holds: a round.
     pub(crate) async fn catch_up_pending(&self) {
-        let mut caught = pending_messages::caught_up(self.pending.clone());
+        let mut caught = delivery::caught_up(self.pending.clone());
         caught
             .step(&self.world.store, self.world.registry.catalog())
             .await
@@ -463,7 +460,7 @@ impl Fixture {
         Api::new(Parts {
             edge: Arc::clone(&self.world),
             index,
-            pending: pending_messages::PendingMessages::default(),
+            delivery: delivery::DeliveryModel::default(),
             board: daemon_board::Boards::default(),
             commits: Arc::clone(&self.world)
                 as Arc<dyn angzarr_embedded::angzarr_ports::CommitNotify>,
@@ -484,7 +481,7 @@ impl Fixture {
         Api::new(Parts {
             edge: Arc::clone(&self.world),
             index: self.index.clone(),
-            pending: self.pending.clone(),
+            delivery: self.pending.clone(),
             board: self.board.clone(),
             commits: Arc::clone(&self.world)
                 as Arc<dyn angzarr_embedded::angzarr_ports::CommitNotify>,
@@ -501,7 +498,7 @@ impl Fixture {
         Api::new(Parts {
             edge: Arc::clone(&self.world),
             index: self.index.clone(),
-            pending: self.pending.clone(),
+            delivery: self.pending.clone(),
             board: self.board.clone(),
             commits: Arc::clone(&self.world)
                 as Arc<dyn angzarr_embedded::angzarr_ports::CommitNotify>,

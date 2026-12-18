@@ -1,7 +1,7 @@
 [package]
-name = "pending-messages"
+name = "delivery"
 version = "0.1.0"
-description = "The messages sent a session and not yet carried by a turn: folded from the session and run streams, held in memory"
+description = "The delivery read model: the messages sent each session and what each run's client is owed"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

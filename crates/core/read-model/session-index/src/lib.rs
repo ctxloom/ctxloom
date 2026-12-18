@@ -57,8 +57,8 @@ use sessions::{
     Child, Origin, Rotation, SessionAggregate, SessionEvent, SessionRef, SESSION_DOMAIN,
 };
 
+pub use delivery::PendingMessage;
 pub use log::Projection;
-pub use pending_messages::PendingMessage;
 pub use retention::{ended, Retained, Retention};
 pub use title::{first_line_summary, title_of, TITLE_BYTES};
 pub use view::{only_state, printed_bytes, Captured, State, View, NO_SUMMARY, STATES};

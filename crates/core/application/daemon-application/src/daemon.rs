@@ -8,8 +8,8 @@ use angzarr_embedded::angzarr_ports::Changes;
 use angzarr_embedded::v1::{Cover, Uuid};
 use angzarr_embedded::{Catalog, CatchUp, Failure, Payload, Processed, ReadStore, Store};
 use daemon_board::{run_text, Boards};
+use delivery::DeliveryModel;
 use pending_launches::{PendingLaunch, PendingLaunches, StartedRun};
-use pending_messages::PendingMessages;
 use run_ports::{ChildControl, Edge, RunnerLauncher};
 
 use crate::lease::root_of;
@@ -60,7 +60,10 @@ pub struct Place {
 #[derive(Clone, Default)]
 pub struct Folds {
     pub board: Boards,
-    pub pending: PendingMessages,
+    /// The messages each session was sent and what each run owes its client: what a client
+    /// attaching to a run is told (so a run no new event reaches after a restart is still
+    /// listed), and what `session show` lists as pending.
+    pub delivery: DeliveryModel,
     pub index: SessionIndexes,
     /// The trusts given (step 8 U1): what `GetTrust` and `ListTrusts`
     /// read.
@@ -78,9 +81,6 @@ pub struct Folds {
     pub launches: pending_launches::PendingLaunches,
     /// The sites' station attachments: what the station lapse watch reads.
     pub stations: station_index::StationIndexes,
-    /// What each run owes its client: what a client attaching to a run is
-    /// told, so a run no new event reaches after a restart is still listed.
-    pub run_feed: run_feed::RunFeed,
 }
 
 /// A child the daemon hosts: its run, the runner's identity and its control.
@@ -337,7 +337,7 @@ pub struct Daemon<E: Edge> {
     place: Place,
     pub(crate) say: Box<dyn FnMut(&str) + Send>,
     pub(crate) board: CatchUp<Boards>,
-    pub(crate) pending: CatchUp<PendingMessages>,
+    pub(crate) delivery: CatchUp<DeliveryModel>,
     index: CatchUp<SessionIndexes>,
     trusts: CatchUp<trust_index::TrustIndexes>,
     pub(crate) stations: CatchUp<station_index::StationIndexes>,
@@ -347,9 +347,6 @@ pub struct Daemon<E: Edge> {
     /// What each live session is owed (step 10c U13 rework), its
     /// positions in the store; none until [`Daemon::owing`].
     pub(crate) launches: CatchUp<PendingLaunches>,
-    /// What each run owes its client, caught up at the start: the kernel folds it inline from
-    /// there, and a run no new event reaches would otherwise be unknown to it.
-    pub(crate) run_feed: CatchUp<run_feed::RunFeed>,
     pub(crate) hosted: BTreeMap<String, Hosted>,
     pub(crate) done: BTreeSet<String>,
     /// Steps refused this time round: tried again once the store changes.
@@ -521,7 +518,7 @@ impl<E: Edge + 'static> Daemon<E> {
             place,
             say,
             board: daemon_board::caught_up(folds.board),
-            pending: pending_messages::caught_up(folds.pending),
+            delivery: delivery::caught_up(folds.delivery),
             index: session_index::SessionIndex::caught_up(folds.index),
             trusts: trust_index::caught_up(folds.trusts),
             stations: station_index::caught_up(folds.stations),
@@ -529,7 +526,6 @@ impl<E: Edge + 'static> Daemon<E> {
             timelines: session_timeline::caught_up(folds.timelines),
             checkouts: library_checkout::caught_up(folds.checkouts),
             launches: pending_launches::caught_up(folds.launches),
-            run_feed: run_feed::caught_up(folds.run_feed),
             hosted: BTreeMap::new(),
             done: BTreeSet::new(),
             refused: BTreeSet::new(),
@@ -972,11 +968,11 @@ impl<E: Edge + 'static> Daemon<E> {
             .await
             .map_err(|e| format!("the board's catch-up: {e:?}"))?;
         lap.said(&mut self.say, "the board's catch-up");
-        self.pending
+        self.delivery
             .step(store, catalog)
             .await
-            .map_err(|e| format!("the pending messages' catch-up: {e:?}"))?;
-        lap.said(&mut self.say, "the pending messages' catch-up");
+            .map_err(|e| format!("the delivery model's catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the delivery model's catch-up");
         self.index
             .step(store, catalog)
             .await
@@ -1014,11 +1010,6 @@ impl<E: Edge + 'static> Daemon<E> {
             .await
             .map_err(|e| format!("the pending launches' catch-up: {e:?}"))?;
         lap.said(&mut self.say, "the pending launches' catch-up");
-        self.run_feed
-            .step(store, catalog)
-            .await
-            .map_err(|e| format!("the run feed's catch-up: {e:?}"))?;
-        lap.said(&mut self.say, "the run feed's catch-up");
         let swept = self.sweep().await?;
         lap.said(&mut self.say, "the sweep");
         self.record_unrun_titles().await;
@@ -1211,9 +1202,9 @@ impl<E: Edge + 'static> Daemon<E> {
         let (Some(id), Some(hosted)) = (self.guided.get(run), self.hosted.get(run)) else {
             return false;
         };
-        self.pending
+        self.delivery
             .projector()
-            .pending()
+            .delivery()
             .pending(&hosted.at.session)
             .iter()
             .any(|message| &message.message_id == id)
@@ -1442,14 +1433,14 @@ impl<E: Edge + 'static> Daemon<E> {
         busy |= self.watch_leases().await;
         busy |= self.end_the_adopted().await;
         let board = self.board.step_if_changed(store, catalog).await;
-        let pending = self.pending.step_if_changed(store, catalog).await;
+        let delivery = self.delivery.step_if_changed(store, catalog).await;
         busy |= self.follow_up_lapsed().await;
         // What no one visits is bounded by the same liveness, on the board just stepped.
         busy |= self.watch_unvisited().await;
         self.step_the_other_models(store, catalog).await;
         // On the timelines and asks just stepped.
         busy |= self.watch_idle().await;
-        if any_handed(handed(&board), handed(&pending)) {
+        if any_handed(handed(&board), handed(&delivery)) {
             self.refused.clear();
         }
         // The Active to Idle edge of an agent owed a restart (step 10e Stage
@@ -1575,7 +1566,7 @@ impl<E: Edge + 'static> Daemon<E> {
     /// hundreds of times before anything is hosted). One the pending
     /// messages have not folded yet is kept, and answered DUPLICATE if it was.
     fn without_what_is_sent(&self, steps: Vec<(String, Step)>) -> Vec<(String, Step)> {
-        let held = self.pending.projector().pending();
+        let held = self.delivery.projector().delivery();
         steps
             .into_iter()
             .filter(|(_, step)| match step {

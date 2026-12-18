@@ -8,7 +8,7 @@ use runs::{
     TurnCompletedRecorded, TurnDelivery, TurnFed, TurnQueued, RUN_DOMAIN,
 };
 
-use crate::{Feed, Owed, OwedEnd, OwedStop, OwedTurn, Owing, RunFeed};
+use crate::{Deliveries, DeliveryModel, Owed, OwedEnd, OwedStop, OwedTurn, Owing};
 
 const SESSION: &str = "11111111-1111-1111-1111-111111111111";
 
@@ -108,13 +108,13 @@ fn ended() -> RunEvent {
 }
 
 /// A feed that has folded `events` as the pages of the run stream, from sequence 0.
-fn fold(events: Vec<RunEvent>) -> Feed {
+fn fold(events: Vec<RunEvent>) -> Deliveries {
     let pages = events
         .into_iter()
         .enumerate()
         .map(|(at, event)| page(at as u64, event))
         .collect();
-    let mut feed = Feed::new();
+    let mut feed = Deliveries::new();
     feed.project(&book(root(), pages)).unwrap();
     feed
 }
@@ -235,7 +235,7 @@ fn a_run_ended_ends_the_list() {
 /// The feed of a run it has never seen owes nothing, and has no face.
 #[test]
 fn an_unknown_run_owes_nothing() {
-    let feed = Feed::new();
+    let feed = Deliveries::new();
     assert!(feed.owed(&root(), 0).is_empty());
     assert_eq!(feed.face(&root()), None);
 }
@@ -271,7 +271,7 @@ fn history_folds_the_same_however_it_is_handed_over() {
     ];
     let whole = fold(events.clone());
     let again = fold(events.clone());
-    let mut split = Feed::new();
+    let mut split = Deliveries::new();
     let pages: Vec<EventPage> = events
         .into_iter()
         .enumerate()
@@ -296,8 +296,8 @@ fn a_tombstone_closes_the_run() {
 /// The model is a projector named run-feed: a book dispatched to it is folded, and an event it cannot read is its error.
 #[test]
 fn the_model_is_a_projector_that_folds_the_run_domain() {
-    let model = RunFeed::default();
-    assert_eq!(model.name(), "run-feed");
+    let model = DeliveryModel::default();
+    assert_eq!(model.name(), "delivery");
     ready(model.dispatch(&ProjectRequest {
         resequenced: false,
         events: Some(book(
@@ -306,7 +306,7 @@ fn the_model_is_a_projector_that_folds_the_run_domain() {
         )),
     }))
     .unwrap();
-    assert_eq!(sequences(&model.feed().owed(&root(), 0)), vec![1]);
+    assert_eq!(sequences(&model.delivery().owed(&root(), 0)), vec![1]);
     let stranger = EventPage {
         sequence: Some(angzarr_embedded::v1::Sequence::at(0)),
         body: Some(event_page::Body::Event(Any {
@@ -327,7 +327,7 @@ fn the_model_is_a_projector_that_folds_the_run_domain() {
 /// A fold moves the model's position, a reader that read it before the fold is told it changed at once, and a read off the worker sees the fold.
 #[test]
 fn a_fold_moves_the_position_and_is_read_off_the_worker() {
-    let model = RunFeed::default();
+    let model = DeliveryModel::default();
     let before = model.position();
     ready(model.dispatch(&ProjectRequest {
         resequenced: false,
@@ -452,7 +452,7 @@ fn the_turn_in_flight_is_the_oldest_open_one() {
     assert_eq!(feed.in_flight(&root()), Some(2));
     let none = fold(vec![enqueued(None), queued(&["m1"]), turn_completed(1)]);
     assert_eq!(none.in_flight(&root()), None);
-    assert_eq!(Feed::new().in_flight(&root()), None);
+    assert_eq!(Deliveries::new().in_flight(&root()), None);
 }
 
 fn refused(turn: u64, ids: &[&str]) -> RunEvent {
@@ -720,18 +720,18 @@ use projection_ports::MemoryProjection;
 
 fn projection() -> Arc<MemoryProjection> {
     Arc::new(MemoryProjection::new(
-        <Feed as held_projection::Model>::SHAPE.expect("the run feed keeps a projection"),
+        <Deliveries as held_projection::Model>::SHAPE.expect("the run feed keeps a projection"),
     ))
 }
 
 /// A feed started over `store`: what a daemon start does.
-fn started(store: &Arc<MemoryProjection>) -> RunFeed {
-    RunFeed::stored(None, store.clone()).unwrap()
+fn started(store: &Arc<MemoryProjection>) -> DeliveryModel {
+    DeliveryModel::stored(None, store.clone()).unwrap()
 }
 
 /// `events`, each as a book of its own at its sequence from `from`, handed to `feed`: the way a
 /// run's commits reach the projector one at a time.
-fn hand(feed: &RunFeed, from: u64, events: Vec<RunEvent>) {
+fn hand(feed: &DeliveryModel, from: u64, events: Vec<RunEvent>) {
     for (at, event) in events.into_iter().enumerate() {
         let sequence = from + at as u64;
         ready(feed.dispatch(&ProjectRequest {
@@ -743,8 +743,8 @@ fn hand(feed: &RunFeed, from: u64, events: Vec<RunEvent>) {
 }
 
 /// What the feed owes the run, in memory.
-fn owed_in_memory(feed: &RunFeed) -> Vec<Owed> {
-    feed.feed().owed(&root(), 0)
+fn owed_in_memory(feed: &DeliveryModel) -> Vec<Owed> {
+    feed.delivery().owed(&root(), 0)
 }
 
 /// A restart restores the feed from its projection and hands nothing again: the run's events a
@@ -773,7 +773,7 @@ fn test_a_restart_does_not_refold_the_run_from_0() {
         1,
         "handed again, folded once"
     );
-    assert_eq!(feed.feed().face(&root()), Some(Face::Driven));
+    assert_eq!(feed.delivery().face(&root()), Some(Face::Driven));
 }
 
 /// What a restarted feed owes is what a feed folded from 0 owes: the held and attempt marks, the
@@ -795,10 +795,10 @@ fn test_a_restored_feed_answers_as_a_refold_from_0_does() {
     let refolded = fold(events);
     assert_eq!(owed_in_memory(&restored), refolded.owed(&root(), 0));
     assert_eq!(
-        restored.feed().in_flight(&root()),
+        restored.delivery().in_flight(&root()),
         refolded.in_flight(&root())
     );
-    assert_eq!(restored.feed().face(&root()), Some(Face::Terminal));
+    assert_eq!(restored.delivery().face(&root()), Some(Face::Terminal));
 }
 
 /// Turn prep asks the projection what is owed after a sequence (startup is also a turn prep): the
@@ -820,7 +820,7 @@ fn test_the_undelivered_turns_are_queried_from_the_projection_at_turn_prep_and_a
     for after in [0, 1, 2, 3] {
         assert_eq!(
             live.owed_stored(&root(), after).unwrap(),
-            live.feed().owed(&root(), after),
+            live.delivery().owed(&root(), after),
             "turn prep after {after}"
         );
     }
@@ -899,7 +899,7 @@ fn test_a_purged_run_is_forgotten_by_the_projection() {
     assert!(live.owed_stored(&root(), 0).unwrap().is_empty());
     let restarted = started(&store);
     assert!(owed_in_memory(&restarted).is_empty());
-    assert_eq!(restarted.feed().face(&root()), None);
+    assert_eq!(restarted.delivery().face(&root()), None);
 }
 
 /// A restarted feed offers its catch-up the stored marks, so the catch-up is handed the run from
@@ -911,7 +911,7 @@ fn test_the_catch_up_of_a_stored_feed_resumes_from_its_marks() {
     let positions = started(&store)
         .positions()
         .expect("a stored feed has positions");
-    let marks = ready(positions.marks("run-feed")).unwrap();
+    let marks = ready(positions.marks("delivery")).unwrap();
     assert_eq!(marks.len(), 1);
     assert_eq!(marks[0].1, 2, "the next sequence owed on the run's stream");
 }

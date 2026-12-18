@@ -747,7 +747,7 @@ fn infrastructure(error: Infrastructure, message: impl Into<String>) -> Status {
 /// it is names these (the notice `daemon-api-as-of`, only while one is behind).
 const SESSION_READS: &[&str] = &["session-index"];
 /// `GetSession` reads the pending messages and the board beside the index.
-const SESSION_DETAIL_READS: &[&str] = &["session-index", "pending-messages", "daemon-board"];
+const SESSION_DETAIL_READS: &[&str] = &["session-index", "delivery", "daemon-board"];
 const APPROVAL_READS: &[&str] = &["pending-approvals"];
 const TRUST_READS: &[&str] = &["trust-index"];
 

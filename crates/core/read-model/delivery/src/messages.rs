@@ -1,5 +1,5 @@
-//! The pending messages (D28 K3): a read model a projector folds from the
-//! session and run streams.
+//! The messages half of the delivery model: what each session was sent and what has settled it
+//! (D28 K3), folded from the session and run streams by [`crate::Deliveries`].
 //!
 //! A message is PENDING from its `MessageSent` on the recipient session until
 //! a run of the session records it fed: a `TurnFed` naming it (recorded BEFORE
@@ -21,32 +21,16 @@
 //! Nothing decides from it: the run's turn gate and the command ids
 //! (`send:<message_id>`, `fed:<run>:<turn>:<first id>:<count>`) decide.
 //! `session show` lists what is pending (D30).
-//!
-//! It is HELD in memory, and kept in a projection of its own where it is started over one
-//! ([`PendingMessages::stored`]): each fold commits the rows it changed with the stream's mark,
-//! a start restores the model from them and resumes its catch-up from the marks (nothing
-//! refolds from sequence 0), and a turn prep asks the rows which messages are undelivered
-//! ([`PendingMessages::undelivered`]). Held in memory only ([`catch_up`] is a `CatchUp::new`)
-//! it is rebuilt from each stream's start by a process's first step, like `pending-launches`. On the
-//! projector port it is a [`Held`] (S32): the same instance may also be
-//! registered in the kernel, where a `HandleSync` naming `pending-messages`
-//! is answered the stream's session as a `ctxloom.v1.Session` holding
-//! its pending messages.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
-use angzarr_embedded::angzarr_ports::tombstone;
-use angzarr_embedded::angzarr_router::cpb::{ProjectRequest, ProjectResponse};
-use angzarr_embedded::angzarr_router::error::CodedError;
-use angzarr_embedded::v1::{event_page, Cover, EventBook};
-use angzarr_embedded::{Any, CatchUp, Payload, PayloadError, ProjectorHandler};
-use held_projection::{Fill, Held, Lock, Model};
-use projection_ports::{Cell, Doc, Op, Projection, ProjectionError, Query, Shape};
+use angzarr_embedded::v1::{Cover, EventBook};
+use angzarr_embedded::Any;
+use projection_ports::{Doc, Op, ProjectionError};
 use runs::{RunEvent, RUN_DOMAIN};
 use sessions::{Delivery, SessionEvent, SessionRef, SESSION_DOMAIN};
 
-mod stored;
+use crate::messages_stored as stored;
 
 /// A message sent a session that no run has recorded fed yet.
 #[derive(Clone, Debug, PartialEq)]
@@ -65,24 +49,24 @@ pub struct PendingMessage {
 
 /// One session's messages, as its stream holds them.
 #[derive(Default)]
-struct Inbound {
+pub(crate) struct Inbound {
     /// Every message sent it, in the order sent.
-    sent: Vec<PendingMessage>,
+    pub(crate) sent: Vec<PendingMessage>,
     /// Closed: nothing it was sent is owed any more.
-    closed: bool,
+    pub(crate) closed: bool,
     /// The ids of `sent`, to tell a sent message from an unknown id.
-    sent_ids: BTreeSet<String>,
+    pub(crate) sent_ids: BTreeSet<String>,
     /// The ids sent and not fed by a run: what is
     /// pending while the session is open. Kept by the fold, so what is owed
     /// is read, not searched for.
-    unsettled: BTreeSet<String>,
+    pub(crate) unsettled: BTreeSet<String>,
     /// The positions in `sent` of each message id.
-    ords: BTreeMap<String, Vec<usize>>,
+    pub(crate) ords: BTreeMap<String, Vec<usize>>,
 }
 
 /// What changed since the projection was last written.
 #[derive(Default)]
-struct Dirty {
+pub(crate) struct Dirty {
     /// Messages, by session and position sent.
     messages: BTreeSet<(String, usize)>,
     /// Sessions whose document (closed) changed.
@@ -106,14 +90,14 @@ impl Dirty {
 /// What one run stream says: its session, and the message ids it recorded
 /// fed (or whose turn the engine started or ended).
 #[derive(Default)]
-struct Carried {
-    session: String,
-    ids: BTreeSet<String>,
+pub(crate) struct Carried {
+    pub(crate) session: String,
+    pub(crate) ids: BTreeSet<String>,
     /// The run ended: it feeds no more.
-    ended: bool,
+    pub(crate) ended: bool,
     /// The ids `ids` gained (`true`) or lost (`false`) since the fold last
     /// drained it: what keeps [`Pending::fed_by`] right.
-    delta: Vec<(String, bool)>,
+    pub(crate) delta: Vec<(String, bool)>,
 }
 
 impl Carried {
@@ -154,26 +138,28 @@ impl Carried {
 
 /// The pending messages.
 #[derive(Default)]
-pub struct Pending {
+pub(crate) struct Pending {
     /// Each session's messages, by its id text.
-    sessions: BTreeMap<String, Inbound>,
+    pub(crate) sessions: BTreeMap<String, Inbound>,
     /// Each run stream's fed ids, by its root.
-    runs: BTreeMap<Vec<u8>, Carried>,
+    pub(crate) runs: BTreeMap<Vec<u8>, Carried>,
     /// How many runs fed each message id, by the session they name: what
     /// the fold keeps so that whether a message is fed is a lookup, not
     /// a scan of every run ever folded.
-    fed_by: BTreeMap<String, BTreeMap<String, usize>>,
+    pub(crate) fed_by: BTreeMap<String, BTreeMap<String, usize>>,
     /// The sessions with something pending: open, and a message unsettled.
-    owing: BTreeSet<String>,
+    pub(crate) owing: BTreeSet<String>,
     /// What changed since the last commit to the projection.
-    dirty: Dirty,
+    pub(crate) dirty: Dirty,
+    /// How many messages the ledger has taken: moves when a text becomes readable.
+    pub(crate) taken: u64,
     /// Units of read work done (sessions visited, runs examined): the seam
     /// the cost tests count.
     #[cfg(test)]
-    work: std::sync::atomic::AtomicUsize,
+    pub(crate) work: std::sync::atomic::AtomicUsize,
 }
 
-fn root_of(book: &EventBook) -> Vec<u8> {
+pub(crate) fn root_of(book: &EventBook) -> Vec<u8> {
     book.cover
         .as_ref()
         .and_then(|cover| cover.root.as_ref())
@@ -182,51 +168,26 @@ fn root_of(book: &EventBook) -> Vec<u8> {
 }
 
 /// A stream root as the text a run names its session by.
-fn text_of(root: &[u8]) -> String {
+pub(crate) fn text_of(root: &[u8]) -> String {
     uuid::Uuid::from_slice(root)
         .map(|id| id.hyphenated().to_string())
         .unwrap_or_default()
 }
 
 impl Pending {
-    /// An empty model.
-    pub fn new() -> Pending {
-        Pending::default()
+    /// A tombstoned session stream: what the model held of it leaves, and what follows
+    /// starts afresh.
+    pub(crate) fn close_session(&mut self, session: &str) {
+        self.sessions.remove(session);
+        self.owing.remove(session);
+        self.dirty.messages.retain(|(of, _)| of != session);
+        self.dirty.sessions.remove(session);
+        self.dirty.dropped.insert(session.to_string());
     }
 
-    /// Fold `book`, one stream's events after the last projected of it, as the
-    /// projector port hands it. A tombstone (a purge's `StreamClosed`) closes
-    /// the stream: what the model held of it leaves, and what follows starts
-    /// afresh.
-    pub fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
-        let domain = book.cover.as_ref().map_or("", |c| c.aggregate.as_str());
-        let root = root_of(book);
-        let session = text_of(&root);
-        for step in steps(book) {
-            match (domain, step) {
-                (RUN_DOMAIN, Step::Closed) => self.drop_run(&root),
-                (RUN_DOMAIN, Step::Event(event)) => {
-                    self.fold_run(&root, RunEvent::from_any(event)?);
-                }
-                (SESSION_DOMAIN, Step::Closed) => {
-                    self.sessions.remove(&session);
-                    self.owing.remove(&session);
-                    self.dirty.messages.retain(|(of, _)| *of != session);
-                    self.dirty.sessions.remove(&session);
-                    self.dirty.dropped.insert(session.clone());
-                }
-                (SESSION_DOMAIN, Step::Event(event)) => {
-                    self.fold_session(&session, SessionEvent::from_any(event)?);
-                }
-                _ => {}
-            }
-        }
-        Ok(())
-    }
-
-    fn fold_run(&mut self, root: &[u8], event: RunEvent) {
+    pub(crate) fn fold_run(&mut self, root: &[u8], event: &RunEvent) {
         let relevant = matches!(
-            event,
+            *event,
             RunEvent::RunEnqueued(_)
                 | RunEvent::TurnFed(_)
                 | RunEvent::FeedRefused(_)
@@ -243,7 +204,7 @@ impl Pending {
         let run = self.runs.entry(root.to_vec()).or_default();
         let session_before = run.session.clone();
         match event {
-            RunEvent::RunEnqueued(enqueued) => run.session = enqueued.session,
+            RunEvent::RunEnqueued(enqueued) => run.session = enqueued.session.clone(),
             RunEvent::TurnFed(fed) => run.fed(&fed.message_ids),
             RunEvent::FeedRefused(refused) => run.refused(&refused.message_ids),
             // The engine started or ended the turn: it was fed, whether or
@@ -281,7 +242,7 @@ impl Pending {
     }
 
     /// A tombstoned run stream: what it fed is fed no more.
-    fn drop_run(&mut self, root: &[u8]) {
+    pub(crate) fn drop_run(&mut self, root: &[u8]) {
         self.dirty.runs.insert(root.to_vec());
         if let Some(run) = self.runs.remove(root) {
             for id in &run.ids {
@@ -350,6 +311,7 @@ impl Pending {
     /// `message` sent `session`: pending unless a run of it fed it already.
     fn take_message(&mut self, session: &str, message: PendingMessage) {
         let fed = self.fed_in(session, &message.message_id);
+        self.taken += 1;
         let inbound = self.sessions.entry(session.to_string()).or_default();
         inbound.sent_ids.insert(message.message_id.clone());
         if !fed {
@@ -366,7 +328,7 @@ impl Pending {
         self.dirty.sessions.insert(session.to_string());
     }
 
-    fn fold_session(&mut self, session: &str, event: SessionEvent) {
+    pub(crate) fn fold_session(&mut self, session: &str, event: SessionEvent) {
         match event {
             SessionEvent::MessageSent(sent) => self.take_message(
                 session,
@@ -456,7 +418,8 @@ impl Pending {
     }
 
     /// Every session with a message pending, by its id text, and its pending
-    /// messages: what a driver acts on.
+    /// messages (a test's whole-model read).
+    #[cfg(test)]
     pub fn owed(&self) -> Vec<(String, Vec<PendingMessage>)> {
         self.owing
             .iter()
@@ -465,25 +428,60 @@ impl Pending {
     }
 }
 
-/// One page of a book as the model folds it.
-enum Step<'a> {
-    /// A purge's tombstone: the stream is closed.
-    Closed,
-    /// A domain's event.
-    Event(&'a angzarr_embedded::Any),
-}
+impl Pending {
+    pub(crate) fn row_changes(&self) -> Vec<Op> {
+        let mut ops = Vec::new();
+        for session in &self.dirty.dropped {
+            ops.extend(stored::drop_session(session));
+        }
+        for session in &self.dirty.sessions {
+            if let Some(inbound) = self.sessions.get(session) {
+                ops.push(stored::session_ops(session, inbound));
+            }
+        }
+        for (session, at) in &self.dirty.messages {
+            let row = self
+                .sessions
+                .get(session)
+                .and_then(|inbound| stored::message_op(session, *at, inbound));
+            ops.extend(row);
+        }
+        for root in &self.dirty.runs {
+            ops.push(stored::run_op(root, self.runs.get(root)));
+        }
+        ops
+    }
 
-/// The steps of `book`; a framework meta page is no domain's event.
-fn steps(book: &EventBook) -> impl Iterator<Item = Step<'_>> {
-    book.pages.iter().filter_map(|page| {
-        if tombstone::is(page) {
-            return Some(Step::Closed);
+    pub(crate) fn rows_saved(&mut self) {
+        self.dirty = Dirty::default();
+    }
+
+    pub(crate) fn rows_restore(&mut self, docs: Vec<Doc>) -> Result<(), ProjectionError> {
+        let (sessions, runs) = stored::restore(docs)?;
+        self.sessions = sessions;
+        self.runs = runs;
+        for run in self.runs.values() {
+            for id in &run.ids {
+                *self
+                    .fed_by
+                    .entry(run.session.clone())
+                    .or_default()
+                    .entry(id.clone())
+                    .or_insert(0) += 1;
+            }
         }
-        match &page.body {
-            Some(event_page::Body::Event(event)) => Some(Step::Event(event)),
-            _ => None,
+        let names: Vec<String> = self.sessions.keys().cloned().collect();
+        for session in names {
+            self.refresh(&session);
         }
-    })
+        Ok(())
+    }
+
+    /// The session `cover` names, or its run's session, as the resource holding its pending
+    /// messages.
+    pub(crate) fn view(&self, cover: &Cover) -> Option<Any> {
+        view_of(self, cover)
+    }
 }
 
 /// The model's view of a stream (S32): the session it is of (a run stream's,
@@ -515,196 +513,6 @@ fn view_of(pending: &Pending, cover: &Cover) -> Option<Any> {
     Any::from_msg(&view).ok()
 }
 
-impl Model for Pending {
-    const NAME: &'static str = "pending-messages";
-    const SHAPE: Option<Shape> = Some(stored::SHAPE);
-
-    fn row_changes(&self) -> Vec<Op> {
-        let mut ops = Vec::new();
-        for session in &self.dirty.dropped {
-            ops.extend(stored::drop_session(session));
-        }
-        for session in &self.dirty.sessions {
-            if let Some(inbound) = self.sessions.get(session) {
-                ops.push(stored::session_ops(session, inbound));
-            }
-        }
-        for (session, at) in &self.dirty.messages {
-            let row = self
-                .sessions
-                .get(session)
-                .and_then(|inbound| stored::message_op(session, *at, inbound));
-            ops.extend(row);
-        }
-        for root in &self.dirty.runs {
-            ops.push(stored::run_op(root, self.runs.get(root)));
-        }
-        ops
-    }
-
-    fn rows_saved(&mut self) {
-        self.dirty = Dirty::default();
-    }
-
-    fn rows_restore(&mut self, docs: Vec<Doc>) -> Result<(), ProjectionError> {
-        let (sessions, runs) = stored::restore(docs)?;
-        self.sessions = sessions;
-        self.runs = runs;
-        for (root, run) in &self.runs {
-            let _ = root;
-            for id in &run.ids {
-                *self
-                    .fed_by
-                    .entry(run.session.clone())
-                    .or_default()
-                    .entry(id.clone())
-                    .or_insert(0) += 1;
-            }
-        }
-        let names: Vec<String> = self.sessions.keys().cloned().collect();
-        for session in names {
-            self.refresh(&session);
-        }
-        Ok(())
-    }
-
-    fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
-        Pending::project(self, book)
-    }
-
-    fn view(&self, cover: &Cover) -> Option<Any> {
-        view_of(self, cover)
-    }
-}
-
-/// The model on angzarr-embedded's projector port: every clone is the same
-/// fold ([`Held`]), so one instance can be both a catch-up's and the
-/// kernel's.
-#[derive(Clone, Default)]
-pub struct PendingMessages(Held<Pending>);
-
-impl PendingMessages {
-    /// The model kept in `store`: restored from its rows, its catch-up resuming from the marks
-    /// committed with them. `fill` reads what a gap is owed.
-    pub fn stored(
-        fill: Option<Arc<dyn Fill>>,
-        store: Arc<dyn Projection>,
-    ) -> Result<PendingMessages, ProjectionError> {
-        Held::stored(fill, store).map(PendingMessages)
-    }
-
-    /// The messages `session` (its id text) was sent that no run has fed and no delivery has
-    /// settled, in the order sent, read from the model's projection: a turn prep's question, and
-    /// the start's. It is [`Pending::pending`], as the rows hold it; a model kept in memory
-    /// only, which has no rows, answers none.
-    pub fn undelivered(&self, session: &str) -> Result<Vec<PendingMessage>, ProjectionError> {
-        let Some(store) = self.0.projection() else {
-            return Ok(Vec::new());
-        };
-        let name = Cell::Text(session.to_string());
-        for doc in store.query(&Query::all("sessions").whose("session", name.clone()))? {
-            if stored::closed(&doc)? {
-                return Ok(Vec::new());
-            }
-        }
-        let rows = Query::all("messages")
-            .whose("session", name)
-            .whose("unsettled", Cell::Integer(1))
-            .ordered_by("ord");
-        stored::messages_of(store.query(&rows)?)
-    }
-
-    /// Where a catch-up of the model resumes: its stored marks; none when held in memory only.
-    pub fn positions(&self) -> Option<Arc<dyn angzarr_embedded::angzarr_bus::Positions>> {
-        self.0.positions()
-    }
-
-    /// Why the model's last commit to its projection failed, if it did.
-    pub fn unpersisted(&self) -> Option<String> {
-        self.0.unpersisted()
-    }
-
-    /// An empty model whose gaps are read through `fill`.
-    pub fn filled(fill: Arc<dyn Fill>) -> PendingMessages {
-        PendingMessages(Held::new(Some(fill)))
-    }
-
-    /// The model, locked.
-    pub fn pending(&self) -> Lock<'_, Pending> {
-        self.0.lock()
-    }
-
-    /// `read` given the model, locked on the blocking side: for a caller that
-    /// is a task, which must not wait on the lock from an async worker.
-    pub async fn read_off_worker<R: Send + 'static>(
-        &self,
-        read: impl FnOnce(&Pending) -> R + Send + 'static,
-    ) -> R {
-        self.0.read_off_worker(read).await
-    }
-
-    /// The model's position: it moves each time a change is announced, so a
-    /// reader that read the model at a position awaits [`Self::changed`]
-    /// from it and loses no change in between.
-    pub fn position(&self) -> u64 {
-        self.0.position()
-    }
-
-    /// Resolves, with the new position, once the model's position is past
-    /// `since`: a future, so a watch is a task and parks no thread.
-    pub fn changed(&self, since: u64) -> held_projection::Changed<'_, Pending> {
-        self.0.changed(since)
-    }
-}
-
-impl held_projection::Behindness for PendingMessages {
-    fn behind(&self) -> Vec<held_projection::Behind> {
-        self.0.behind()
-    }
-
-    fn try_behind(&self) -> Option<Vec<held_projection::Behind>> {
-        self.0.try_behind()
-    }
-}
-
-impl ProjectorHandler for PendingMessages {
-    fn name(&self) -> &str {
-        self.0.name()
-    }
-
-    async fn dispatch(&self, request: &ProjectRequest) -> Result<ProjectResponse, CodedError> {
-        self.0.dispatch(request).await
-    }
-
-    /// The read model keeps its own position when it keeps a projection of its own.
-    fn keeper(&self) -> Option<&dyn angzarr_embedded::angzarr_router::router::PositionKeeper> {
-        self.0.keeper()
-    }
-}
-
-/// An empty model on the projector port, held in memory, to catch up from a
-/// store.
-pub fn catch_up() -> CatchUp<PendingMessages> {
-    caught_up(PendingMessages::default())
-}
-
-/// `model` caught up from a store: its catch-up, sharing its fold (S32).
-pub fn caught_up(model: PendingMessages) -> CatchUp<PendingMessages> {
-    match model.positions() {
-        Some(positions) => CatchUp::tracked(&SOURCES, model, positions),
-        None => CatchUp::new(&SOURCES, model),
-    }
-    .expect("the pending messages read the session and run domains")
-}
-
-/// The read model's descriptor, generated from `proto/ctxloom/readmodels`: its name and the
-/// aggregates of the events that name it.
-pub fn descriptor() -> angzarr_embedded::v1::ComponentDescriptor {
-    held_projection::declared(<Pending as Model>::NAME)
-}
-
-pub const SOURCES: [&str; 2] = [SESSION_DOMAIN, RUN_DOMAIN];
-
 #[cfg(test)]
-#[path = "lib.test.rs"]
+#[path = "messages.test.rs"]
 mod tests;

@@ -17,7 +17,7 @@ use angzarr_embedded::v1::{event_page, Cover};
 use angzarr_embedded::{Failure, Payload, Timestamp};
 use daemon_proto::v1;
 use daemon_proto::Carries as _;
-use pending_messages::PendingMessages;
+use delivery::DeliveryModel;
 use projects::{ProjectEvent, RegisterProject, PROJECTS_DOMAIN};
 use run_ports::Edge;
 use session_index::{Captured, SessionIndex, SessionIndexes, SessionRecord, State, View};
@@ -204,8 +204,8 @@ pub struct Parts<E> {
     pub edge: Arc<E>,
     /// The session index the daemon's kernel keeps warm.
     pub index: SessionIndexes,
-    /// The pending messages the daemon's kernel keeps warm (`show`'s, D30).
-    pub pending: PendingMessages,
+    /// The pending messages the daemon's kernel keeps warm (`show`s, D30).
+    pub delivery: DeliveryModel,
     /// The board the daemon's kernel keeps warm (its policies plan from
     /// it), told of a destroy as the index is.
     pub board: daemon_board::Boards,
@@ -2033,7 +2033,7 @@ impl<E: Edge + 'static> Api<E> {
         if let Some(titling) = self.titling_off() {
             titling.mark([&mut session]);
         }
-        let owed = self.parts.pending.pending().pending(&record.id);
+        let owed = self.parts.delivery.delivery().pending(&record.id);
         {
             let index = self.parts.index.index();
             session.pending = owed

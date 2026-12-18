@@ -227,7 +227,7 @@ impl<E: Edge + 'static> Daemon<E> {
             active: BTreeMap::new(),
         };
         {
-            let pending = self.pending.projector().pending();
+            let pending = self.delivery.projector().delivery();
             watched.owed = open
                 .keys()
                 .filter(|id| !pending.pending(id).is_empty())

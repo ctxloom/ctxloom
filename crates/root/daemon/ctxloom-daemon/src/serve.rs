@@ -1068,7 +1068,7 @@ async fn start(
     let api = daemon_api::Api::new(daemon_api::Parts {
         edge: Arc::clone(&edge),
         index: kept.index.clone().unwrap_or_default(),
-        pending: kept.pending.clone().unwrap_or_default(),
+        delivery: kept.delivery.clone().unwrap_or_default(),
         board: kept.board.clone().unwrap_or_default(),
         commits: core.store_handle(),
         hosting: Arc::clone(shared) as Arc<dyn daemon_api::Hosting>,
@@ -2170,7 +2170,7 @@ fn launcher(
         place: told,
         folds: Folds {
             board: kept.board.clone().unwrap_or_default(),
-            pending: kept.pending.clone().unwrap_or_default(),
+            delivery: kept.delivery.clone().unwrap_or_default(),
             index: kept.index.clone().unwrap_or_default(),
             trusts: kept.trusts.clone().unwrap_or_default(),
             approvals: kept.approvals.clone().unwrap_or_default(),
@@ -2178,7 +2178,6 @@ fn launcher(
             checkouts: kept.checkouts.clone().unwrap_or_default(),
             launches: kept.launches.clone().unwrap_or_default(),
             stations: kept.stations.clone().unwrap_or_default(),
-            run_feed: kept.run_feed.clone().unwrap_or_default(),
         },
         say: Box::new(move |line: &str| said(&say, line)),
     })

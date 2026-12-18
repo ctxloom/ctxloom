@@ -349,7 +349,7 @@ message SessionClosed {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.CloseCascadePolicy"};
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.CloseStopsRunPolicy"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
@@ -399,7 +399,7 @@ message CloseIntended {
 // session: a re-host, a message and a clear of a closed one stay refused.
 message SessionReopened {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
@@ -412,7 +412,7 @@ message SessionReopened {
 message MessageSent {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.MessageToTurnPolicy"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
@@ -458,7 +458,7 @@ enum Face {
 
 message ClearRequested {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
@@ -484,7 +484,7 @@ message RecordClearHanded {
 
 message ClearHanded {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
@@ -513,7 +513,7 @@ message RecordOneShotHanded {
 
 message OneShotHanded {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
@@ -581,7 +581,7 @@ enum NativeTool {
 // holds it unhanded, hands it, and the run's feed records it fed once.
 message AgentLaunched {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
@@ -600,7 +600,7 @@ message AgentLaunched {
 message ChildAdmitted {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.MintOnAdmissionPolicy"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
@@ -640,7 +640,7 @@ enum ReleaseCause {
 // owner's stream folds one thing.
 message ChildReleased {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
@@ -656,7 +656,7 @@ message ChildReleased {
 // it up (`undeliverable`) it is the message's terminal outcome instead: held for no run.
 message TurnRefused {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
@@ -690,7 +690,7 @@ message UnhandedMessage {
 message PendingHanded {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.HandedToTurnsPolicy"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
@@ -712,7 +712,7 @@ message PendingHanded {
 message ClearsDue {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.ClearsToQueuePolicy"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
@@ -736,7 +736,7 @@ message RecordClearRefused {
 
 message ClearRefused {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};

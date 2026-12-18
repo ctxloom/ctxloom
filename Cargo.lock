@@ -1417,6 +1417,7 @@ dependencies = [
  "daemon-application",
  "daemon-board",
  "daemon-proto",
+ "delivery",
  "deps",
  "deps-application",
  "deps-files",
@@ -1452,7 +1453,6 @@ dependencies = [
  "os",
  "pending-approvals",
  "pending-launches",
- "pending-messages",
  "ports",
  "presentation",
  "process-env",
@@ -1464,7 +1464,6 @@ dependencies = [
  "reclaim-application",
  "run-application",
  "run-control",
- "run-feed",
  "run-launcher",
  "run-ports",
  "runs",
@@ -1746,6 +1745,7 @@ dependencies = [
  "daemon-board",
  "daemon-ports",
  "daemon-proto",
+ "delivery",
  "deps-application",
  "distill-runs",
  "exit-code",
@@ -1762,7 +1762,6 @@ dependencies = [
  "mutants",
  "pending-approvals",
  "pending-launches",
- "pending-messages",
  "projects",
  "projects-proto",
  "prost",
@@ -1770,7 +1769,6 @@ dependencies = [
  "reclaim-application",
  "run-application",
  "run-control",
- "run-feed",
  "run-launcher",
  "run-ports",
  "runs",
@@ -1895,6 +1893,7 @@ dependencies = [
  "daemon-api-contract",
  "daemon-board",
  "daemon-proto",
+ "delivery",
  "duration-text",
  "isolation-axes",
  "isolation-ports",
@@ -1904,12 +1903,10 @@ dependencies = [
  "mutants",
  "pending-approvals",
  "pending-launches",
- "pending-messages",
  "process-env",
  "projects",
  "run-application",
  "run-control",
- "run-feed",
  "run-launcher",
  "run-ports",
  "runner-core",
@@ -2078,6 +2075,24 @@ name = "declared-engines"
 version = "0.1.0"
 dependencies = [
  "mutants",
+]
+
+[[package]]
+name = "delivery"
+version = "0.1.0"
+dependencies = [
+ "angzarr-embedded",
+ "daemon-proto",
+ "held-projection",
+ "hex",
+ "mutants",
+ "projection-ports",
+ "prost",
+ "runs",
+ "serde",
+ "serde_json",
+ "sessions",
+ "uuid",
 ]
 
 [[package]]
@@ -4483,24 +4498,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pending-messages"
-version = "0.1.0"
-dependencies = [
- "angzarr-embedded",
- "daemon-proto",
- "held-projection",
- "hex",
- "mutants",
- "projection-ports",
- "prost",
- "runs",
- "serde",
- "serde_json",
- "sessions",
- "uuid",
-]
-
-[[package]]
 name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5272,19 +5269,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "run-feed"
-version = "0.1.0"
-dependencies = [
- "angzarr-embedded",
- "held-projection",
- "hex",
- "projection-ports",
- "runs",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "run-launcher"
 version = "0.1.0"
 dependencies = [
@@ -5956,10 +5940,10 @@ version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
  "daemon-proto",
+ "delivery",
  "held-projection",
  "hex",
  "mutants",
- "pending-messages",
  "projection-ports",
  "projects",
  "prost",
@@ -5978,8 +5962,8 @@ version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
  "daemon-board",
+ "delivery",
  "mutants",
- "pending-messages",
  "run-ports",
  "runs",
  "sessions",

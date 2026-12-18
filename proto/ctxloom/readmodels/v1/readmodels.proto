@@ -46,10 +46,10 @@ message TrustIndex {
   };
 }
 
-// pending-messages: messages queued to sessions and not yet fed.
-message PendingMessages {
+// delivery: the messages sent each session and what each run's client is owed.
+message Delivery {
   option (io.angzarr.v1.component) = {
-    component_name: "pending-messages"
+    component_name: "delivery"
     projector: {}
   };
 }
@@ -90,14 +90,6 @@ message PendingApprovals {
 message SessionIndex {
   option (io.angzarr.v1.component) = {
     component_name: "session-index"
-    projector: {}
-  };
-}
-
-// run-feed: what each run's engine is owed.
-message RunFeed {
-  option (io.angzarr.v1.component) = {
-    component_name: "run-feed"
     projector: {}
   };
 }

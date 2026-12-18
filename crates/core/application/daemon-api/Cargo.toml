@@ -36,7 +36,7 @@ library-application.workspace = true
 deps-application.workspace = true
 library-checkout.workspace = true
 library-tree.workspace = true
-pending-messages.workspace = true
+delivery.workspace = true
 prost.workspace = true
 # The runtime the distill's watch waits on its run's stream through.
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
@@ -71,7 +71,6 @@ approvals.workspace = true
 pending-approvals.workspace = true
 # What a terminal run's client is owed: the run feed's items, as the runner
 # service serves them.
-run-feed.workspace = true
 session-timeline.workspace = true
 projects.workspace = true
 sessions.workspace = true

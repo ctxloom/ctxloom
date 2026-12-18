@@ -806,7 +806,7 @@ async fn test_start_up_says_how_long_each_step_took() {
         timed,
         [
             "start-up: the board's catch-up took 5 ms",
-            "start-up: the pending messages' catch-up took 5 ms",
+            "start-up: the delivery model's catch-up took 5 ms",
             "start-up: the session index's catch-up took 5 ms",
             "start-up: the trust index's catch-up took 5 ms",
             "start-up: the station index's catch-up took 5 ms",
@@ -814,7 +814,6 @@ async fn test_start_up_says_how_long_each_step_took() {
             "start-up: the session timelines' catch-up took 5 ms",
             "start-up: the library checkouts' catch-up took 5 ms",
             "start-up: the pending launches' catch-up took 5 ms",
-            "start-up: the run feed's catch-up took 5 ms",
             "start-up: the sweep took 5 ms",
             "start-up: the unrun titles' record took 5 ms",
             "start-up: the owed distills' write took 5 ms",
@@ -1566,15 +1565,15 @@ async fn a_fresh_daemon_holds_the_turn_an_adopted_terminal_run_was_owed_at_its_s
     });
     let root = run.root.clone().expect("a run root");
     assert!(
-        folds.run_feed.feed().owed(&root, 0).is_empty(),
+        folds.delivery.delivery().owed(&root, 0).is_empty(),
         "nothing folded yet"
     );
     daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
-    let owed = folds.run_feed.feed().owed(&root, 0);
+    let owed = folds.delivery.delivery().owed(&root, 0);
     let held: Vec<Vec<String>> = owed
         .into_iter()
         .filter_map(|owed| match owed.item {
-            run_feed::Owing::Turn(turn) => Some(turn.message_ids),
+            delivery::Owing::Turn(turn) => Some(turn.message_ids),
             _ => None,
         })
         .collect();
@@ -1675,7 +1674,7 @@ async fn a_fresh_daemon_catches_every_read_model_up_before_its_first_round() {
     );
     // The ledger holds the message whether or not a run has fed it.
     assert!(
-        folds.pending.pending().sent(CHILD, "m1").is_some(),
+        folds.delivery.delivery().sent(CHILD, "m1").is_some(),
         "its message is folded at the start"
     );
     assert_eq!(

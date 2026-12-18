@@ -4,7 +4,7 @@
 
 use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage};
 use angzarr_embedded::Payload;
-use run_feed::Feed;
+use delivery::Deliveries;
 use runs::{
     run_root, Face, RunEnqueued, RunEvent, RunMode, StopRequested, TurnDelivery, TurnFed,
     TurnQueued, RUN_DOMAIN,
@@ -47,7 +47,7 @@ fn queued(ids: &[&str]) -> RunEvent {
     })
 }
 
-fn folded(events: Vec<RunEvent>) -> Feed {
+fn folded(events: Vec<RunEvent>) -> Deliveries {
     let pages: Vec<EventPage> = events
         .into_iter()
         .enumerate()
@@ -57,7 +57,7 @@ fn folded(events: Vec<RunEvent>) -> Feed {
             meta: None,
         })
         .collect();
-    let mut feed = Feed::new();
+    let mut feed = Deliveries::new();
     feed.project(&EventBook {
         cover: Some(Cover {
             aggregate: RUN_DOMAIN.to_string(),
@@ -147,7 +147,7 @@ fn test_dues_carry_each_deliverys_wire_number() {
 /// A run never seen owes this service nothing: it is served by the old path.
 #[test]
 fn test_dues_of_an_unseen_run_are_none() {
-    assert_eq!(dues(&Feed::new(), &run_text(), 0), None);
+    assert_eq!(dues(&Deliveries::new(), &run_text(), 0), None);
 }
 
 /// A driven run's turns are announced one at a time: a later turn waits until
@@ -170,14 +170,14 @@ fn test_a_driven_runs_dues_are_gated_in_order_and_leave_the_stop() {
 
 /// The projection itself is a `RunOwed`: what its inline fold recorded is what the service reads, and a fold wakes a waiter on `changed`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn test_the_run_feed_projection_serves_dues_and_wakes_on_a_fold() {
+async fn test_the_delivery_projection_serves_dues_and_wakes_on_a_fold() {
     use angzarr_embedded::angzarr_router::cpb::ProjectRequest;
     use angzarr_embedded::ProjectorHandler as _;
-    use run_feed::RunFeed;
+    use delivery::DeliveryModel;
 
     use super::RunOwed;
 
-    let model = RunFeed::default();
+    let model = DeliveryModel::default();
     assert_eq!(RunOwed::owed(&model, &run_text(), 0).await, None);
     let since = RunOwed::position(&model);
     let waiter = tokio::spawn({

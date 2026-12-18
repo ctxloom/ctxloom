@@ -24,7 +24,7 @@ fn a_read_of_projections_that_are_not_behind_says_nothing() {
 #[test]
 fn a_read_of_a_projection_behind_says_the_newest_instant_it_folded() {
     let notices = AsOf::of_reads(
-        &["session-index", "pending-messages"],
+        &["session-index", "delivery"],
         &[
             behind("session-index", Some(100)),
             behind("session-index", Some(300)),

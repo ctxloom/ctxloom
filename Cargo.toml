@@ -117,7 +117,7 @@ scheduler-fixture = { path = "crates/core/domain/scheduler-fixture" }
 scheduler-fixture-wiring = { path = "crates/core/domain/scheduler-fixture-wiring" }
 scheduler-due = { path = "crates/core/read-model/scheduler-due" }
 pending-launches = { path = "crates/core/read-model/pending-launches" }
-pending-messages = { path = "crates/core/read-model/pending-messages" }
+delivery = { path = "crates/core/read-model/delivery" }
 held-projection = { path = "crates/core/read-model/held-projection" }
 projection-ports = { path = "crates/core/ports/projection-ports" }
 projection-sqlite = { path = "crates/adapters/driven/projection-sqlite" }
@@ -140,7 +140,6 @@ declared-engines = { path = "crates/core/domain/declared-engines" }
 station-index = { path = "crates/core/read-model/station-index" }
 site-station = { path = "crates/core/site-station/site-station" }
 trust-index = { path = "crates/core/read-model/trust-index" }
-run-feed = { path = "crates/core/read-model/run-feed" }
 library-domain-proto = { path = "crates/core/wire/library-domain-proto" }
 library-tree = { path = "crates/core/domain/library-tree" }
 library-checkout = { path = "crates/core/read-model/library-checkout" }

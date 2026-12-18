@@ -1859,7 +1859,7 @@ async fn a_read_of_a_projection_behind_carries_its_as_of_notice() {
     assert_eq!(
         *behind.read_of.lock().unwrap(),
         [
-            vec!["session-index", "pending-messages", "daemon-board"],
+            vec!["session-index", "delivery", "daemon-board"],
             vec!["trust-index"]
         ]
     );

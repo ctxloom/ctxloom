@@ -15,16 +15,17 @@
 use std::sync::Arc;
 
 use angzarr_embedded::angzarr_ports::{tombstone, BoxFuture};
+use angzarr_embedded::angzarr_proto::v1::{reason_args, AngzarrReason};
 use angzarr_embedded::angzarr_router::cpb::{
-    ClearRequest, ClearResponse, ListPositionsRequest, ListPositionsResponse, PositionsRequest,
-    PositionsResponse, StreamPosition,
+    AdvanceRequest, AdvanceResponse, ClearRequest, ClearResponse, ListPositionsRequest,
+    ListPositionsResponse, PositionsRequest, PositionsResponse, StreamPosition,
 };
-use angzarr_embedded::angzarr_router::error::CodedError;
+use angzarr_embedded::angzarr_router::error::{CodedError, GrpcCode};
 use angzarr_embedded::angzarr_router::router::PositionKeeper;
 use angzarr_embedded::v1::{Cover, EventBook, Sequence, Uuid};
 use projection_ports::{Adopted, Commit, Op, Projection, ProjectionError, StreamMark};
 
-use crate::{key, Guarded, Held, Key, Model};
+use crate::{key, Guarded, Held, Key, Model, Seen};
 
 /// How many positions a `ListPositions` page holds when the ask names no size.
 const PAGE: usize = 500;
@@ -41,6 +42,24 @@ fn unanswered(failed: &ProjectionError) -> CodedError {
             _ => None,
         });
     CodedError::bug(failed.code(), args)
+}
+
+/// The refusal `ANGZARR_REASON_POSITION_MOVED` of `component` on `stream`: the next sequence the
+/// caller read, and the one the projector holds (FAILED_PRECONDITION).
+fn position_moved(component: &str, stream: &Cover, expected: u64, actual: u64) -> CodedError {
+    CodedError {
+        code: AngzarrReason::PositionMoved.as_str_name().to_string(),
+        extras: [
+            (reason_args::COMPONENT, component.to_string()),
+            (reason_args::STREAM, stream_text(stream)),
+            (reason_args::EXPECTED, expected.to_string()),
+            (reason_args::ACTUAL, actual.to_string()),
+        ]
+        .into_iter()
+        .map(|(name, value)| (name.to_string(), value))
+        .collect(),
+        grpc: GrpcCode::FailedPrecondition,
+    }
 }
 
 /// The stream a mark is of, as the fold tells streams apart.
@@ -62,6 +81,30 @@ fn position_of(mark: &StreamMark) -> Option<StreamPosition> {
         }),
         sequence: Some(Sequence::at(applied)),
     })
+}
+
+/// What an advance came to: recorded, or refused for the position the file holds.
+enum Advanced {
+    Recorded,
+    Moved { expected: u64, actual: u64 },
+}
+
+/// The next sequence owed from the last one applied (none: nothing applied yet).
+fn next_after(applied: Option<u64>) -> u64 {
+    applied.map_or(0, |applied| applied + 1)
+}
+
+/// `stream` as a fault names it: `aggregate/root`, then `@edition` outside the main timeline.
+fn stream_text(stream: &Cover) -> String {
+    let root = stream
+        .root
+        .as_ref()
+        .map(Uuid::to_string)
+        .unwrap_or_default();
+    match &stream.edition {
+        Some(edition) => format!("{}/{root}@{edition}", stream.aggregate),
+        None => format!("{}/{root}", stream.aggregate),
+    }
 }
 
 impl<M: Model> Held<M> {
@@ -163,6 +206,67 @@ impl<M: Model> Held<M> {
         Ok(())
     }
 
+    /// `ProjectorService.Advance` (decision 14.172, as amended): `request.past` recorded as applied
+    /// on the stream without being handed, from the position `request.held` the caller read. At
+    /// or past `past` the file holds nothing to change; at `held` the stream's mark moves to
+    /// `past` in one commit that also carries any rows an earlier failed commit left unsettled,
+    /// the rows themselves unchanged; anywhere else it is refused and nothing moves. The position
+    /// compared is the file's mark, as `Positions` answers it.
+    fn advanced(&self, request: &AdvanceRequest) -> Result<Advanced, ProjectionError> {
+        self.adopted(request.store.as_ref())?;
+        let stream = request.stream.clone().unwrap_or_default();
+        let wanted = key(&stream);
+        let past = request.past.as_ref().map_or(0, |at| at.sequence);
+        let held = request.held.as_ref().map(|at| at.sequence);
+        let mut guarded = self.guarded();
+        let applied = self
+            .kept()?
+            .marks()?
+            .iter()
+            .find(|mark| key_of(mark) == wanted)
+            .and_then(|mark| mark.next.checked_sub(1));
+        if applied.is_some_and(|applied| applied >= past) {
+            return Ok(Advanced::Recorded);
+        }
+        if applied != held {
+            return Ok(Advanced::Moved {
+                expected: next_after(held),
+                actual: next_after(applied),
+            });
+        }
+        let at = guarded.seen.get(&wanted).and_then(|seen| seen.at);
+        let (domain, root, edition) = wanted.clone();
+        let mut ops = guarded.model.row_changes();
+        ops.shrink_to_fit();
+        let commit = Commit {
+            ops,
+            mark: Some(StreamMark {
+                domain,
+                root,
+                edition,
+                next: past + 1,
+                at: at.map(|at| (at.seconds, at.nanos)),
+            }),
+        };
+        match self.kept()?.commit(commit) {
+            Ok(()) => {
+                guarded.model.rows_saved();
+                guarded.unpersisted = None;
+                guarded
+                    .seen
+                    .insert(wanted.clone(), Seen { next: past + 1, at });
+                guarded.behind.remove(&wanted);
+                drop(guarded);
+                Self::wake(&self.inner.following);
+                Ok(Advanced::Recorded)
+            }
+            Err(failed) => {
+                guarded.unpersisted = Some(failed.to_string());
+                Err(failed)
+            }
+        }
+    }
+
     /// `stream` forgotten as a purge forgets it: the model is handed a tombstone at where it is,
     /// so it drops the stream's rows, and the mark goes with the rows in one commit.
     fn forgotten(&self, stream: &Cover) -> Result<(), ProjectionError> {
@@ -260,6 +364,26 @@ impl<M: Model> PositionKeeper for Held<M> {
             .await
             .map(|()| ClearResponse {})
             .map_err(|failed| unanswered(&failed))
+        })
+    }
+
+    fn advance<'a>(
+        &'a self,
+        req: &'a AdvanceRequest,
+    ) -> BoxFuture<'a, Result<AdvanceResponse, CodedError>> {
+        let request = req.clone();
+        Box::pin(async move {
+            let stream = request.stream.clone().unwrap_or_default();
+            match self
+                .off_worker(move |held| held.advanced(&request))
+                .await
+                .map_err(|failed| unanswered(&failed))?
+            {
+                Advanced::Recorded => Ok(AdvanceResponse {}),
+                Advanced::Moved { expected, actual } => {
+                    Err(position_moved(M::NAME, &stream, expected, actual))
+                }
+            }
         })
     }
 }

@@ -3127,13 +3127,47 @@ fn pruning(rows: Vec<v1::PrunedSession>) -> Daemon {
     }
 }
 
-/// `session prune` is a destroy, and the one verb of the `purge` build that has no default-build
-/// form to refuse: the default build does not know it.
+/// `session prune` is a destroy, shown in both builds as `session remove` is.
 #[test]
 fn prune_is_a_destroy_verb() {
     assert!(crate::is_destroy(&parsed(&["prune"])));
     assert!(crate::is_destroy(&parsed(&["prune", "--all", "--yes"])));
     assert!(crate::noun().find_subcommand("prune").is_some());
+}
+
+/// The default build refuses `session prune` before anything is asked of the daemon, with the same
+/// typed diagnostic as `remove`, naming the verb: exit 48 (refused).
+#[test]
+fn test_prune_is_refused_in_the_default_build_with_a_typed_diagnostic() {
+    for words in [vec!["prune"], vec!["prune", "--all", "--yes"]] {
+        let refused = crate::not_in_this_build(&parsed(&words))
+            .unwrap_or_else(|| panic!("{words:?} is refused"));
+        assert_eq!(
+            refused.failure.cause.code(),
+            "session-cli-not-in-this-build",
+            "{words:?}"
+        );
+        assert_eq!(refused.failure.exit, Exit::REFUSED, "{words:?}");
+        assert!(
+            refused.failure.cause.to_string().contains("session prune"),
+            "{words:?}: {}",
+            refused.failure.cause
+        );
+    }
+}
+
+/// `session prune`'s help says it exists only in the purge build, in the line the `session` help
+/// lists it by and in its own help.
+#[test]
+fn test_session_prune_help_says_it_exists_only_in_the_purge_build() {
+    let disclaimer =
+        "Not available in the default `ctxloom` build; this verb exists only in `ctxloom-purge`.";
+    let noun = crate::noun();
+    let prune = noun.find_subcommand("prune").expect("prune is shown");
+    let about = prune.get_about().expect("it has help").to_string();
+    assert!(about.contains(disclaimer.trim_end_matches('.')), "{about}");
+    let after = prune.get_after_help().expect("it has examples").to_string();
+    assert!(after.contains(disclaimer), "{after}");
 }
 
 /// Without --yes a prune reports each session whose directory is gone and names the command that

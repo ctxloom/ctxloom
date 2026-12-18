@@ -141,6 +141,19 @@ fn test_a_nested_verbs_help_under_json_lists_its_flags_with_their_shorts() {
     );
 }
 
+/// `session prune` is listed in the `session` group's json help with the line that says where it
+/// exists, as `session remove` is: both builds show it.
+#[test]
+fn test_the_session_groups_help_under_json_lists_prune_with_its_disclaimer() {
+    let help = help_value(&["session", "--help", "--format", "json"]);
+    let prune = find(&help["subcommands"], "name", "prune");
+    let about = prune["about"].as_str().unwrap_or_default();
+    assert!(
+        about.contains("this verb exists only in `ctxloom-purge`"),
+        "{prune}"
+    );
+}
+
 /// A command group's json help lists its subcommands with their about text.
 #[test]
 fn test_a_nested_groups_help_under_json_lists_its_subcommands() {

@@ -163,6 +163,14 @@ pub fn feed_refused_key(run: &str, turn: u64, message_ids: &[String], attempt: u
     )
 }
 
+/// The external id of the fact that the runner's engine of `run` (its root as text) took the
+/// interrupt (or urgent) `message_ids` of the turn `turn` as the cut of the turn in flight:
+/// `interrupt-observed:<run>:<turn>:<first message id>`. A report sent again is a DUPLICATE.
+pub fn interrupt_observed_key(run: &str, turn: u64, message_ids: &[String]) -> String {
+    let first = message_ids.first().map_or("", String::as_str);
+    format!("interrupt-observed:{run}:{turn}:{first}")
+}
+
 /// The external id of the fact that the clear `clear_id` was handed to the
 /// runner of `run` (its root as text): `clear-fed:<run>:<clear id>`.
 pub fn clear_fed_key(run: &str, clear_id: &str) -> String {

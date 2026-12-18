@@ -122,6 +122,17 @@ message OwnerTurnNoticePolicy {
   };
 }
 
+// An interrupt the engine merged into a pending one is told to its sender.
+message MergedInterruptNoticePolicy {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-merged-interrupt-notice"
+    policy: {
+      output_aggregate: "sessions"
+      sends: ["ctxloom.sessions.v1.SendMessage"]
+    }
+  };
+}
+
 // A session's close stops the run of the incarnation that was open.
 message CloseStopsRunPolicy {
   option (io.angzarr.v1.component) = {

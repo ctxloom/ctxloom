@@ -944,6 +944,69 @@ mod feeding {
         );
     }
 
+    /// An interrupt the engine reports it took as a cut of the turn in flight (`Interrupting`) is
+    /// recorded as an observed outcome on the run, after its fed record, keyed by the run, the turn
+    /// and the message, so the same report sent again is the same fact (a DUPLICATE).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn an_interrupt_the_engine_took_as_a_cut_is_recorded_observed_under_its_own_key() {
+        let world = world(vec![Due::Turn {
+            sequence: 4,
+            session: crate::runner::tests::SESSION.to_string(),
+            message_ids: vec!["m2".to_string()],
+            delivery: daemon_proto::ctxloom::r#type::v1::Delivery::Interrupt as i32,
+            attempts: 0,
+        }])
+        .await;
+        let mut turn = dial_turn(&world.daemon, &attach_key(), open_turn("4"))
+            .await
+            .unwrap();
+        assert_eq!(next_fed(&mut turn).await, "m2");
+        turn.up
+            .send(TurnRequest {
+                kind: Some(turn_request::Kind::Took(Took {
+                    message_id: "m2".to_string(),
+                    queued: Queued::Interrupting.into(),
+                })),
+            })
+            .await
+            .unwrap();
+        let facts = world.recorded.until(2).await;
+        assert!(facts[0]
+            .fact
+            .as_ref()
+            .unwrap()
+            .type_url
+            .ends_with("RecordTurnFed"));
+        assert_eq!(
+            facts[1].fact_id,
+            runs::interrupt_observed_key(RUN, 4, &["m2".to_string()])
+        );
+        assert!(facts[1]
+            .fact
+            .as_ref()
+            .unwrap()
+            .type_url
+            .ends_with("RecordInterruptObserved"));
+        assert_eq!(
+            facts[1].stream,
+            i32::from(daemon_proto::runner::OwnStream::Run)
+        );
+    }
+
+    /// A message the engine wrote or held records no observation: only an interrupt it took as a cut
+    /// does.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_message_the_engine_wrote_records_no_observation() {
+        let world = world(vec![turn_due(3, &["m1"])]).await;
+        let mut turn = dial_turn(&world.daemon, &attach_key(), open_turn("3"))
+            .await
+            .unwrap();
+        assert_eq!(next_fed(&mut turn).await, "m1");
+        turn.up.send(took("m1")).await.unwrap();
+        assert!(turn.down.message().await.unwrap().is_none());
+        assert_eq!(world.recorded.facts.lock().unwrap().len(), 1);
+    }
+
     /// A turn owed a child whose runner is not attached is not lost and holds nothing: once the
     /// runner attaches, it is told the turn.
     #[tokio::test(flavor = "multi_thread", worker_threads = 1)]

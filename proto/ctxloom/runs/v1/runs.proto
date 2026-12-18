@@ -752,6 +752,22 @@ message RecordTurnFed {
   repeated string message_ids = 2;
 }
 
+// The runner's engine took `message_ids` of the interrupt (or urgent) turn `turn`
+// (the sequence of the `TurnQueued` they came from) as the cut of the turn in
+// flight, and said so: the outcome of a feed, observed, never predicted by the
+// run. Recorded on an enqueued run, ended or not (it states the past); keyed
+// `interrupt-observed:<run>:<turn>:<first message id>`, so a redelivery is a
+// DUPLICATE.
+message RecordInterruptObserved {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.runs.v1.Run"
+    emits: ["ctxloom.runs.v1.InterruptObserved"]
+  };
+
+  uint64 turn = 1;
+  repeated string message_ids = 2;
+}
+
 // The runner's engine refused `message_ids` of turn `turn` (the sequence of the
 // queueing page they came from), fed down the run's Turn stream: the run feed
 // owes them again, as a turn of their own. Recorded after the refusal
@@ -1354,6 +1370,29 @@ message TurnStartedRecorded {
 
   uint64 turn = 1;
   repeated string message_ids = 2;
+}
+
+// The engine took an interrupt's (or an urgent's) message as the cut of the
+// turn in flight, observed at its feed. `merged`: an earlier interrupt handed to
+// the engine was still pending behind that turn, so this one asked no cut of
+// its own and is said so to its sender (the policy on this event). `requester`
+// is whose message it is; absent, the user.
+message InterruptObserved {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.MergedInterruptNoticePolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingLaunches"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionTimeline"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.RunFeed"};
+
+  // The sequence of the interrupt's `TurnQueued`, and its messages.
+  uint64 turn = 1;
+  repeated string message_ids = 2;
+  optional ctxloom.type.v1.SessionRef requester = 3;
+  bool merged = 4;
 }
 
 // The messages of a turn were fed to the

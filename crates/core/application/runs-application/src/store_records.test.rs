@@ -308,7 +308,7 @@ async fn two_issues_in_flight_record_one_key() {
 }
 
 /// The fact types a granted runner may write are every runner fact plus the fed and refused
-/// records, the clear's records, the engine's clear and the grant of the outage warning, so a new runner fact cannot be missed.
+/// records, the observation of an interrupt it took, the clear's records, the engine's clear and the grant of the outage warning, so a new runner fact cannot be missed.
 #[test]
 fn the_runners_facts_are_every_runner_fact_its_fed_record_and_its_clear() {
     let mut expected: Vec<String> = crate::RunnerFact::samples()
@@ -317,6 +317,7 @@ fn the_runners_facts_are_every_runner_fact_its_fed_record_and_its_clear() {
         .collect();
     expected.push(crate::message_url::<runs::RecordTurnFed>());
     expected.push(crate::message_url::<runs::RecordFeedRefused>());
+    expected.push(crate::message_url::<runs::RecordInterruptObserved>());
     expected.push(crate::message_url::<runs::RecordClearFed>());
     expected.push(crate::message_url::<sessions::RecordClearHanded>());
     expected.push(crate::message_url::<runs::RecordConversationCleared>());

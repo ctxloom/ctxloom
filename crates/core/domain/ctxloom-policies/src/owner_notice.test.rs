@@ -651,3 +651,82 @@ fn test_a_notice_to_a_closed_owner_is_dropped_not_dead_lettered() {
     world.end_child_run();
     assert!(world.notices().is_empty());
 }
+
+fn observed(requester: Option<runs::Requester>, merged: bool) -> RunEvent {
+    RunEvent::InterruptObserved(runs::InterruptObserved {
+        turn: 3,
+        message_ids: vec!["m3".to_string()],
+        requester,
+        merged,
+    })
+}
+
+/// An interrupt the engine merged into a pending one is told to the session that sent it, as a
+/// wake keyed by the run and the message, so a replay tells it once.
+#[test]
+fn test_a_merged_interrupt_is_told_to_its_sender() {
+    let (to, message) = super::merged_notice("run-1", &observed(Some(run_owner()), true)).unwrap();
+    assert_eq!(to, root(OWNER_BYTES));
+    assert_eq!(message.message_id, "notice:merged:run-1:m3");
+    assert_eq!(
+        message.text,
+        "your interrupt m3 was merged into the interrupt already pending on the turn in flight"
+    );
+    assert_eq!(message.delivery, Delivery::Wake);
+    assert!(message.record_unwakeable);
+}
+
+/// An interrupt that asked its own cut, one the user sent (no session to tell), and an event
+/// that is no interrupt's observation are told to nobody.
+#[test]
+fn test_an_unmerged_or_the_users_interrupt_is_told_to_nobody() {
+    assert!(super::merged_notice("r", &observed(Some(run_owner()), false)).is_none());
+    assert!(super::merged_notice("r", &observed(None, true)).is_none());
+    assert!(super::merged_notice("r", &RunEvent::TurnFed(runs::TurnFed::default())).is_none());
+}
+
+/// Through the kernel: the second interrupt of a turn in flight, merged into the first, tells
+/// its sender once, and the observation redelivered tells nobody twice.
+#[test]
+fn test_a_merged_interrupt_tells_its_sender_once_even_when_resent() {
+    let mut world = World::new();
+    world.mint(OWNER_BYTES, None);
+    world.mint(CHILD_BYTES, Some(owner_ref()));
+    world.run_cmd(enqueue());
+    let queue = |id: &str, delivery, requester| QueueTurn {
+        prompt_ref: String::new(),
+        resume: false,
+        message_ids: vec![id.to_string()],
+        delivery,
+        requester,
+        session: child(),
+    };
+    let third = runs::Requester {
+        project_id: "calm-otter".to_string(),
+        session: root([3; 16]).to_string(),
+    };
+    world.run_cmd(queue("m1", TurnDelivery::Wake, None)); // seq 1
+    world.run_cmd(queue("m2", TurnDelivery::Interrupt, Some(third))); // seq 2
+    world.run_cmd(queue("m3", TurnDelivery::Interrupt, Some(run_owner()))); // seq 3
+    for (turn, id) in [(2, "m2"), (3, "m3")] {
+        world.run_fact(
+            runs::RecordTurnFed {
+                turn,
+                message_ids: vec![id.to_string()],
+            },
+            &format!("fed:{turn}"),
+        );
+        for _ in 0..2 {
+            world.run_fact(
+                runs::RecordInterruptObserved {
+                    turn,
+                    message_ids: vec![id.to_string()],
+                },
+                &format!("interrupt-observed:{turn}"),
+            );
+        }
+    }
+    let told = world.notices();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].message_id.ends_with(":m3"), "{told:?}");
+}

@@ -263,6 +263,8 @@ fn fold(
         RunEvent::TurnFed(fed) => mark_fed(state, fed),
         RunEvent::ClearQueued(queued) => state.clears.push(queued.clear_id.clone()),
         RunEvent::ClearFed(_) => {}
+        // What the engine reported of a feed: said to the sender, folded by nothing.
+        RunEvent::InterruptObserved(_) => {}
         // The runner holds the right; the run's state keeps nothing of it.
         RunEvent::OutageWarnGranted(_) | RunEvent::OutageWarnWithdrawn(_) => {}
         // Given up: the run owes them no more, and the count starts again.

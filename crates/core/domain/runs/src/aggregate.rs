@@ -20,14 +20,14 @@ use crate::DistillAnswered;
 use crate::*;
 use crate::{
     apply, run_root, ClearFed, ClearQueued, CredentialKind, DistillWritten, EndCause, EnqueueRun,
-    FeedGaveUp, FeedRefused, LaunchPrepared, LoadoutRecorded, OutageWarnGranted, QueueClear,
-    QueueTurn, RecordClearFed, RecordDistillWritten, RecordFeedRefused, RecordLaunchFailed,
-    RecordLaunchOrphaned, RecordLaunchPrepared, RecordLoadout, RecordOutageWarnGranted,
-    RecordRunCredential, RecordRunExited, RecordRunNoticed, RecordRunnerLost, RecordRunnerStarted,
-    RecordTurnCompleted, RecordTurnCut, RecordTurnFailed, RecordTurnFed, RecordTurnStarted,
-    RequestStop, RunCredentialIssued, RunDiagnosis, RunEnded, RunEnqueued, RunNoticed,
-    RunRejection, RunState, RunnerStartedRecorded, StopRequested, TitleAnswered,
-    TurnCompletedRecorded, TurnFailedRecorded, TurnFed, TurnInterrupted, TurnQueued,
+    FeedGaveUp, FeedRefused, InterruptObserved, LaunchPrepared, LoadoutRecorded, OutageWarnGranted,
+    QueueClear, QueueTurn, RecordClearFed, RecordDistillWritten, RecordFeedRefused,
+    RecordInterruptObserved, RecordLaunchFailed, RecordLaunchOrphaned, RecordLaunchPrepared,
+    RecordLoadout, RecordOutageWarnGranted, RecordRunCredential, RecordRunExited, RecordRunNoticed,
+    RecordRunnerLost, RecordRunnerStarted, RecordTurnCompleted, RecordTurnCut, RecordTurnFailed,
+    RecordTurnFed, RecordTurnStarted, RequestStop, RunCredentialIssued, RunDiagnosis, RunEnded,
+    RunEnqueued, RunNoticed, RunRejection, RunState, RunnerStartedRecorded, StopRequested,
+    TitleAnswered, TurnCompletedRecorded, TurnFailedRecorded, TurnFed, TurnInterrupted, TurnQueued,
     TurnStartedRecorded,
 };
 use crate::{DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
@@ -832,6 +832,48 @@ impl RunAggregate {
         recorded(self.enqueued().then_some(TurnFed {
             turn: fact.turn,
             message_ids: fact.message_ids,
+        }))
+    }
+    /// The engine took an interrupt (or an urgent) as the cut of the turn in
+    /// flight, and the feed says so: recorded on an enqueued run, ended or not
+    /// (it states the past), naming whose message it is. It is `merged` when an
+    /// earlier interrupt behind the turn in flight was handed to the engine
+    /// already (recorded fed): the cut that one asked is the cut, and this
+    /// sender is told it asked no other. The run folds nothing from it.
+    fn decide_record_interrupt_observed(
+        &self,
+        fact: RecordInterruptObserved,
+        ctx: &Context,
+    ) -> Result<Option<InterruptObserved>, Bug> {
+        let _ = ctx;
+        let at = self
+            .run
+            .turns
+            .iter()
+            .position(|open| open.turn == fact.turn);
+        let merged = at.is_some_and(|at| {
+            self.run.turns.iter().take(at).skip(1).any(|earlier| {
+                matches!(
+                    earlier.delivery,
+                    TurnDelivery::Interrupt | TurnDelivery::Urgent
+                ) && !earlier.message_ids.is_empty()
+                    && earlier
+                        .message_ids
+                        .iter()
+                        .all(|id| earlier.fed.contains(id))
+            })
+        });
+        let requester = at.and_then(|at| {
+            self.run.turns[at]
+                .messages
+                .first()
+                .and_then(|message| message.requester.clone())
+        });
+        recorded(self.enqueued().then_some(InterruptObserved {
+            turn: fact.turn,
+            message_ids: fact.message_ids,
+            requester,
+            merged,
         }))
     }
     /// The engine refused messages the feed gave it: recorded on an enqueued
@@ -1743,6 +1785,15 @@ impl crate::domain::Run for RunAggregate {
             .map(|event| event.map_or_else(RecordTurnFedEmits::none, Into::into))
     }
 
+    fn record_interrupt_observed(
+        &self,
+        fact: &RecordInterruptObserved,
+        ctx: &Context,
+    ) -> Result<RecordInterruptObservedEmits, Bug> {
+        self.decide_record_interrupt_observed(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordInterruptObservedEmits::none, Into::into))
+    }
+
     fn record_feed_refused(
         &self,
         fact: &RecordFeedRefused,
@@ -2000,6 +2051,19 @@ impl crate::domain::Run for RunAggregate {
     }
 
     fn apply_feed_refused(state: &mut Self, event: &FeedRefused, page: &PageContext<'_>) {
+        apply(
+            &mut state.run,
+            &event.clone().into(),
+            page.sequence.sequence,
+            recorded_of(page),
+        );
+    }
+
+    fn apply_interrupt_observed(
+        state: &mut Self,
+        event: &InterruptObserved,
+        page: &PageContext<'_>,
+    ) {
         apply(
             &mut state.run,
             &event.clone().into(),

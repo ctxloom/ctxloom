@@ -219,41 +219,99 @@ async fn test_the_run_feed_projection_serves_dues_and_wakes_on_a_fold() {
     );
 }
 
-/// A steer joined to a turn and an interrupt asked of it are owed as their own items, each at the
-/// sequence of the event that owes it, the steer naming its turn, its session and its messages.
+fn queued_as(ids: &[&str], delivery: TurnDelivery) -> RunEvent {
+    RunEvent::TurnQueued(TurnQueued {
+        prompt_ref: String::new(),
+        resume: false,
+        message_ids: ids.iter().map(|id| id.to_string()).collect(),
+        delivery,
+        session: SESSION.to_string(),
+        requester: None,
+    })
+}
+
+/// A steer, an interrupt and an urgent are owed as turns like a wake, each at its own sequence
+/// and carrying its kind as the wire spells it: no item of another shape, and no cut told of
+/// its own (the interrupt's message carries it).
 #[test]
-fn test_dues_carry_a_joined_steer_and_an_asked_interrupt() {
+fn test_dues_carry_every_kind_as_a_turn_with_its_delivery() {
     let feed = folded(vec![
         enqueued(Face::Terminal),
         queued(&["m1"]),
-        RunEvent::MessagesJoined(runs::MessagesJoined {
-            turn: 1,
-            message_ids: vec!["m2".to_string()],
-
-            requester: None,
-        }),
-        RunEvent::InterruptRequested(runs::InterruptRequested {
-            turn: 1,
-            message_ids: Vec::new(),
-            requester: None,
-        }),
+        queued_as(&["m2"], TurnDelivery::Steer),
+        queued_as(&["m3"], TurnDelivery::Interrupt),
+        queued_as(&["m4"], TurnDelivery::Urgent),
     ]);
     let owed = dues(&feed, &run_text(), 0).unwrap();
+    let kinds: Vec<(u64, i32)> = owed
+        .iter()
+        .map(|due| match due {
+            Due::Turn {
+                sequence, delivery, ..
+            } => (*sequence, *delivery),
+            other => panic!("not a turn: {other:?}"),
+        })
+        .collect();
     assert_eq!(
-        owed[1..],
+        kinds,
         [
-            Due::Join {
-                sequence: 2,
-                turn: 1,
-                session: SESSION.to_string(),
-                message_ids: vec!["m2".to_string()],
-                attempts: 0,
-            },
-            Due::Interrupt {
-                sequence: 3,
-                turn: 1
-            },
+            (1, super::wire_delivery(TurnDelivery::Wake)),
+            (2, super::wire_delivery(TurnDelivery::Steer)),
+            (3, super::wire_delivery(TurnDelivery::Interrupt)),
+            (4, super::wire_delivery(TurnDelivery::Urgent)),
         ]
+    );
+}
+
+/// The feed hands the wakes queued behind an open turn oldest first and one at a time: the next
+/// is announced only once the one before it is recorded fed, and none overtakes another.
+#[test]
+fn test_the_feed_hands_queued_wakes_oldest_first() {
+    let mut events = vec![
+        enqueued(Face::Driven),
+        queued(&["a"]),
+        queued(&["b"]),
+        queued(&["c"]),
+    ];
+    let mut handed = Vec::new();
+    let mut fed_so_far = 0;
+    loop {
+        let owed = dues(&folded(events.clone()), &run_text(), 0).unwrap();
+        let Some(Due::Turn {
+            sequence,
+            message_ids,
+            ..
+        }) = owed.first().cloned()
+        else {
+            break;
+        };
+        assert_eq!(owed.len(), 1, "one at a time: {owed:?}");
+        handed.push(message_ids.clone());
+        events.push(fed_turn(sequence, &[message_ids[0].as_str()]));
+        fed_so_far += 1;
+        assert!(fed_so_far <= 3);
+    }
+    assert_eq!(
+        handed,
+        [["a".to_string()], ["b".to_string()], ["c".to_string()]]
+    );
+}
+
+/// A steer queued behind a turn the engine already took is the oldest turn still owed: it is
+/// announced at once, as a steer, though that turn is still open.
+#[test]
+fn test_a_steer_behind_a_fed_open_turn_is_announced_as_a_steer() {
+    let feed = folded(vec![
+        enqueued(Face::Driven),
+        queued(&["a"]),
+        fed_turn(1, &["a"]),
+        queued_as(&["s"], TurnDelivery::Steer),
+    ]);
+    let owed = dues(&feed, &run_text(), 0).unwrap();
+    assert!(
+        matches!(owed.as_slice(), [Due::Turn { sequence: 3, delivery, .. }]
+            if *delivery == super::wire_delivery(TurnDelivery::Steer)),
+        "{owed:?}"
     );
 }
 

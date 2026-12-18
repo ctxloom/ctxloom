@@ -143,8 +143,7 @@ impl Cause {
 }
 
 /// What a fed message answers to: the page that recorded it, and the turn
-/// its messages go into, which is that page's own for a `TurnQueued` and the
-/// turn joined for a `MessagesJoined`.
+/// its messages were queued as, which is that page's own (`TurnQueued`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Queueing {
     pub cause: Cause,
@@ -173,7 +172,7 @@ pub struct Unsent {
 /// implements the inputs it takes; the rest refuse.
 pub trait AgentFeed: Send + Sync {
     /// Send `message` into the child's conversation with `delivery`, as its
-    /// `queueing` recorded it (its turn's queueing or joining). A send that
+    /// `queueing` recorded it (its turn's queueing). A send that
     /// fails hands the token back ([`Unsent`]).
     fn send(
         &self,

@@ -86,7 +86,7 @@ pub use rejection::{LaunchFinding, RunRejection, EN_US};
 pub use shared::{
     Delivery as TurnDelivery, LoadedFile, Loadout, SessionRef as Requester, TurnFailureClass,
 };
-pub use state::{apply, OpenTurn, RunState, RUN_DOMAIN};
+pub use state::{apply, rode, OpenTurn, RunState, RUN_DOMAIN};
 
 /// How many times in a row the engine may refuse one message before the run
 /// gives it up: the session then holds it as a new delivery, so a message an
@@ -121,7 +121,7 @@ pub fn run_text(session: &str, incarnation: u32) -> String {
 
 /// The external id of the fact that `message_ids` of `run` (its root as text)
 /// were fed to the child's LLM, from the page (`turn`: the sequence of the
-/// `TurnQueued` or `MessagesJoined`) they were queued by: `fed:<run>:<turn>:
+/// `TurnQueued`) they were queued by: `fed:<run>:<turn>:
 /// <first message id>:<count>`. A resend of the same range is a DUPLICATE; a
 /// partial feed's prefix is a range of its own.
 pub fn turn_fed_key(run: &str, turn: u64, message_ids: &[String]) -> String {

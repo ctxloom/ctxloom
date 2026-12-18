@@ -1730,10 +1730,7 @@ fn open_turns() -> Vec<crate::OpenTurn> {
         crate::OpenTurn {
             turn: 9,
             message_ids: vec!["m-1".to_string()],
-            joined: vec!["m-2".to_string(), "m-3".to_string()],
             delivery: crate::TurnDelivery::Steer,
-            interrupt_requested: true,
-            interrupted_by: Some(requester()),
             started: true,
             fed: vec!["m-2".to_string()],
             messages: Vec::new(),
@@ -1741,10 +1738,7 @@ fn open_turns() -> Vec<crate::OpenTurn> {
         crate::OpenTurn {
             turn: 12,
             message_ids: Vec::new(),
-            joined: Vec::new(),
             delivery: crate::TurnDelivery::Wake,
-            interrupt_requested: false,
-            interrupted_by: None,
             started: false,
             fed: Vec::new(),
             messages: Vec::new(),

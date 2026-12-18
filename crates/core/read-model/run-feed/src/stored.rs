@@ -2,7 +2,7 @@
 //! projection so a start restores it instead of refolding every run.
 //!
 //! Two collections. `runs` holds one document per run: how it is faced and the
-//! bookkeeping a refusal needs (the turns open, the shape of every turn and steer
+//! bookkeeping a refusal needs (the turns open, the shape of every turn
 //! ever owed, the held and the counts). `owed` holds one row per item still owed
 //! (and the run's end): the rows a turn prep reads past a sequence. The two are
 //! written in one commit per fold and rebuilt into a [`Run`] by a start.
@@ -19,10 +19,10 @@ use projection_ports::{
 use runs::{EndCause, Face, Requester, TurnDelivery};
 use serde::{Deserialize, Serialize};
 
-use crate::{Owed, OwedClear, OwedEnd, OwedInterrupt, OwedJoin, OwedStop, OwedTurn, Owing, Run};
+use crate::{Owed, OwedClear, OwedEnd, OwedStop, OwedTurn, Owing, Run};
 
 /// The run feed's schema generation.
-pub(crate) const SCHEMA: u32 = 1;
+pub(crate) const SCHEMA: u32 = 2;
 
 pub(crate) const RUNS: Collection = Collection {
     name: "runs",
@@ -62,14 +62,6 @@ enum StoredOwing {
         delivery: i32,
         session: String,
     },
-    Join {
-        turn: u64,
-        message_ids: Vec<String>,
-        session: String,
-    },
-    Interrupt {
-        turn: u64,
-    },
     Clear {
         clear_id: String,
         session: String,
@@ -96,7 +88,6 @@ struct StoredOwed {
 struct StoredRun {
     face: Option<i32>,
     open: Vec<u64>,
-    sessions: Vec<(u64, String)>,
     shapes: Vec<(u64, StoredOwing)>,
     held: Vec<u64>,
     attempts: Vec<(u64, u32)>,
@@ -111,12 +102,6 @@ fn stored(item: &Owing) -> StoredOwing {
             delivery: i32::from(turn.delivery),
             session: turn.session.clone(),
         },
-        Owing::Join(join) => StoredOwing::Join {
-            turn: join.turn,
-            message_ids: join.message_ids.clone(),
-            session: join.session.clone(),
-        },
-        Owing::Interrupt(cut) => StoredOwing::Interrupt { turn: cut.turn },
         Owing::Clear(clear) => StoredOwing::Clear {
             clear_id: clear.clear_id.clone(),
             session: clear.session.clone(),
@@ -158,16 +143,6 @@ fn owing(stored: StoredOwing) -> Result<Owing, ProjectionError> {
                 .map_err(|e| corrupt(format!("delivery: {e}")))?,
             session,
         }),
-        StoredOwing::Join {
-            turn,
-            message_ids,
-            session,
-        } => Owing::Join(OwedJoin {
-            turn,
-            message_ids,
-            session,
-        }),
-        StoredOwing::Interrupt { turn } => Owing::Interrupt(OwedInterrupt { turn }),
         StoredOwing::Clear { clear_id, session } => Owing::Clear(OwedClear { clear_id, session }),
         StoredOwing::Stop {
             reason,
@@ -258,11 +233,6 @@ pub(crate) fn ops_for(root: &[u8], run: Option<&Run>) -> Vec<Op> {
         body: body(&StoredRun {
             face: run.face.map(i32::from),
             open: run.open.clone(),
-            sessions: run
-                .sessions
-                .iter()
-                .map(|(at, s)| (*at, s.clone()))
-                .collect(),
             shapes: run.shapes.iter().map(|(at, s)| (*at, stored(s))).collect(),
             held: run.held.iter().copied().collect(),
             attempts: run.attempts.iter().map(|(at, n)| (*at, *n)).collect(),
@@ -284,7 +254,6 @@ pub(crate) fn restore(docs: Vec<Doc>) -> Result<BTreeMap<Vec<u8>, Run>, Projecti
                 .map(|face| Face::try_from(face).map_err(|e| corrupt(format!("face: {e}"))))
                 .transpose()?,
             open: stored.open,
-            sessions: stored.sessions.into_iter().collect(),
             held: stored.held.into_iter().collect::<BTreeSet<u64>>(),
             attempts: stored.attempts.into_iter().collect(),
             ..Run::default()

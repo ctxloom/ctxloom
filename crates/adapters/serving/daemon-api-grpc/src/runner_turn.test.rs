@@ -882,15 +882,15 @@ mod feeding {
         }
     }
 
-    /// A steer the run joined to the turn in flight is fed as a steer, in the round its joining
-    /// is recorded, citing the `MessagesJoined` page that recorded it, never a turn of its own.
+    /// A steer is a turn of its own, as every hand is: it is fed down its own Turn stream as a
+    /// steer, citing the `TurnQueued` page that queued it.
     #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-    async fn a_steer_joined_to_the_turn_in_flight_goes_down_that_turn() {
-        let world = world(vec![Due::Join {
+    async fn a_steer_turn_is_fed_as_a_steer_citing_its_own_page() {
+        let world = world(vec![Due::Turn {
             sequence: 7,
-            turn: 5,
             session: crate::runner::tests::SESSION.to_string(),
             message_ids: vec!["m2".to_string()],
+            delivery: daemon_proto::ctxloom::r#type::v1::Delivery::Steer as i32,
             attempts: 0,
         }])
         .await;

@@ -108,6 +108,9 @@ pub(super) struct State {
     supervised: bool,
     /// The daemon directory of a supervised daemon, ended with the scenario.
     supervised_dir: Option<PathBuf>,
+    /// What the supervisor of the supervised daemon has said so far (its
+    /// stderr, drained as it is said).
+    supervisor_said: Option<std::sync::Arc<std::sync::Mutex<String>>>,
     /// A stand-in `opencode`, when a scenario hosts a child on it.
     opencode_stub: Option<PathBuf>,
     /// Processes that hold sessions' locks until the scenario ends.
@@ -351,7 +354,10 @@ fn start_daemon_serving(w: &mut World, idle: u64, more: &[&str]) {
         args.extend(["--poll-ms", poll]);
     }
     args.extend_from_slice(more);
-    let daemon = w.common.project.start_with(&env, &args);
+    let mut daemon = w.common.project.start_with(&env, &args);
+    if w.daemon_spec.supervised {
+        w.daemon_spec.supervisor_said = Some(drained(daemon.stderr.take().expect("stderr")));
+    }
     w.daemon_spec.daemon = Some(daemon);
     let deadline = Instant::now() + Duration::from_secs(30);
     while !serving_now(w) {
@@ -362,6 +368,32 @@ fn start_daemon_serving(w: &mut World, idle: u64, more: &[&str]) {
         );
         std::thread::sleep(Duration::from_millis(50));
     }
+    // A supervisor ends for good when the server it started dies before one
+    // of its looks (every `HEALTH_EVERY`) found it serving, so a scenario
+    // that kills a supervised server waits for that look first.
+    if let Some(said) = w.daemon_spec.supervisor_said.clone() {
+        until(
+            w,
+            "the supervisor to see its server serving",
+            DAEMON_WAIT,
+            |_| said.lock().unwrap().contains("is serving").then_some(()),
+        );
+    }
+}
+
+/// What a process says on `pipe`, collected as it is said.
+fn drained(pipe: impl std::io::Read + Send + 'static) -> std::sync::Arc<std::sync::Mutex<String>> {
+    let said = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let kept = std::sync::Arc::clone(&said);
+    std::thread::spawn(move || {
+        use std::io::BufRead;
+        for line in std::io::BufReader::new(pipe).lines().map_while(Result::ok) {
+            let mut kept = kept.lock().unwrap();
+            kept.push_str(&line);
+            kept.push('\n');
+        }
+    });
+    said
 }
 
 /// The project's config: one agent on claude-code, the default.

@@ -398,7 +398,14 @@ fn watch(means: &Means<'_>, server: &mut dyn Server) -> Watched {
         if looked.is_none_or(|at| now.saturating_sub(at) >= HEALTH_EVERY) {
             looked = Some(now);
             let was_suspect = seen.suspect_since.is_some();
+            let was_served = seen.served;
             let wedged = seen.judged((means.look)(server.id()), now);
+            // A server that dies before a look finds it serving is one that
+            // never served, whatever it served meanwhile: this line is what a
+            // kill of the server is made to wait for.
+            if seen.served && !was_served {
+                (means.say)(&format!("the server (pid {}) is serving", server.id()));
+            }
             if !was_suspect && seen.suspect_since.is_some() {
                 (means.say)(&format!(
                     "the server (pid {}) looks wedged: {} (killed if it stays so for {}s)",

@@ -519,6 +519,20 @@ fn the_servers_pid_is_recorded_while_it_runs() {
     );
 }
 
+/// The look that first finds the server serving is said once, with its pid: the supervisor's
+/// observable that a server it supervises has served, which a kill of the server is forced after.
+#[test]
+fn the_first_look_that_finds_the_server_serving_is_said_once() {
+    let world = World::new(vec![serving(secs(30), Exited::Clean)]);
+    assert_eq!(world.run(), Ended::Clean);
+    let said = world.said.borrow();
+    let serving: Vec<&String> = said
+        .iter()
+        .filter(|line| line.contains("serving"))
+        .collect();
+    assert_eq!(serving, ["the server (pid 100) is serving"], "{said:?}");
+}
+
 fn answers(health: Health, phase: Option<Phase>) -> Seen {
     Seen { health, phase }
 }

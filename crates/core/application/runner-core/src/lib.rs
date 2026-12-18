@@ -29,7 +29,7 @@ pub use error::{RunnerError, EN_US};
 pub use fact::{Applied, Cause, Delivery, Fact, Killed, Message, Queued, Took, Up};
 pub use filter::{Filter, NativeTool};
 pub use ports::{Clock, Engine, Link};
-pub use record::{fact_of, written, Written};
+pub use record::{fact_of, verified, written, Written};
 pub use runner::Runner;
 
 #[cfg(test)]

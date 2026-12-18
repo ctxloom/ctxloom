@@ -295,6 +295,7 @@ pub(crate) fn driven() -> LaunchContext {
             grace: secs(300),
         },
         resume_note: "/sessions/one/ctxloom-resume.md".to_string(),
+        expected_session: None,
     }
 }
 

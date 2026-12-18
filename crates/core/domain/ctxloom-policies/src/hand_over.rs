@@ -6,20 +6,18 @@
 //! turn per message, in the order the session held them. Each command is keyed
 //! by the kernel from this policy, the `PendingHanded` it answers and the
 //! message's index, so a redelivery queues nothing more. A refusal (the run
-//! ended, a turn is in flight) is the session's `RecordTurnRefused`, which
+//! ended) is the session's `RecordTurnRefused`, which
 //! returns the message to the session's unhanded list for the next hand-over.
 //!
-//! A turn's end, or the enqueue of the run, on a runner-hosted run is the other
-//! trigger: it tells the session, as a fact, to hand over what it still holds.
+//! The enqueue of the run is the other trigger: it tells the session, as a fact, to hand over
+//! what it holds. The session hands a run only after it has seen that run enqueued, and each
+//! message is handed once: a turn's end hands nothing.
 
 use angzarr_embedded::markup::{Outputs, Refused};
 use angzarr_embedded::v1::Uuid;
-use runs::{
-    run_root, FeedGaveUp, QueueClear, QueueTurn, Requester, RunEnqueued, RunEvent, RunRoot,
-    TurnCompletedRecorded, TurnFailedRecorded, TurnInterrupted,
-};
+use runs::{run_root, FeedGaveUp, QueueClear, QueueTurn, Requester, RunEnqueued, RunRoot};
 use sessions::{
-    parse_id, ClearsDue, PendingHanded, RecordClearRefused, RecordRunTurnEnded, RecordTurnRefused,
+    parse_id, ClearsDue, PendingHanded, RecordClearRefused, RecordRunEnqueued, RecordTurnRefused,
     SessionRef, SessionRoot, UnhandedMessage,
 };
 
@@ -54,7 +52,6 @@ impl HandedToTurnsPolicy for HandedToTurns {
         let HandedToTurnsPolicyCommand::QueueTurn(turn) = command;
         let reason = match refusal {
             HandedToTurnsPolicyRefusal::RunIsEnded(_) => "RunIsEnded",
-            HandedToTurnsPolicyRefusal::TurnInFlight(_) => "TurnInFlight",
             HandedToTurnsPolicyRefusal::NoRun(_) => "NoRun",
         };
         Ok(turn_refused(&turn, reason, ctx))
@@ -181,19 +178,11 @@ fn handed_back(gave: &FeedGaveUp, run: &str) -> Outputs<GaveUpToSessionPolicySen
 /// Why the session holds a message again: the engine refused it too often.
 const GAVE_UP: &str = "FeedGaveUp";
 
-/// A turn's end on a run → `RecordRunTurnEnded` on its session.
+/// The enqueue of a run → `RecordRunEnqueued` on its session: the first moment the run can
+/// take a turn, so the session hands it what it holds. A turn's end hands nothing: each message
+/// is handed once.
 #[derive(Clone, Debug, Default)]
 pub struct TurnEndToHandOver;
-
-impl TurnEndToHandOver {
-    /// What the session is told when `event` ends a turn of its run or enqueues one.
-    fn tell(event: &RunEvent) -> Result<Outputs<TurnEndToHandOverPolicySends>, Bug> {
-        Ok(match told(event) {
-            Some((root, fact)) => Outputs::new().send_to(SessionRoot::of(root), fact),
-            None => Outputs::new(),
-        })
-    }
-}
 
 impl TurnEndToHandOverPolicy for TurnEndToHandOver {
     fn run_enqueued(
@@ -201,50 +190,23 @@ impl TurnEndToHandOverPolicy for TurnEndToHandOver {
         event: &RunEnqueued,
         _ctx: &PolicyContext,
     ) -> Result<Outputs<TurnEndToHandOverPolicySends>, Bug> {
-        Self::tell(&RunEvent::RunEnqueued(event.clone()))
-    }
-
-    fn turn_completed_recorded(
-        &self,
-        event: &TurnCompletedRecorded,
-        _ctx: &PolicyContext,
-    ) -> Result<Outputs<TurnEndToHandOverPolicySends>, Bug> {
-        Self::tell(&RunEvent::TurnCompletedRecorded(event.clone()))
-    }
-
-    fn turn_failed_recorded(
-        &self,
-        event: &TurnFailedRecorded,
-        _ctx: &PolicyContext,
-    ) -> Result<Outputs<TurnEndToHandOverPolicySends>, Bug> {
-        Self::tell(&RunEvent::TurnFailedRecorded(event.clone()))
-    }
-
-    fn turn_interrupted(
-        &self,
-        event: &TurnInterrupted,
-        _ctx: &PolicyContext,
-    ) -> Result<Outputs<TurnEndToHandOverPolicySends>, Bug> {
-        Self::tell(&RunEvent::TurnInterrupted(event.clone()))
+        Ok(match told(event) {
+            Some((root, fact)) => Outputs::new().send_to(SessionRoot::of(root), fact),
+            None => Outputs::new(),
+        })
     }
 }
 
-/// The session's stream and the fact it is told when `event` ends a turn of a
-/// run or enqueues one; none for any other event or a run that names no
-/// session.
-fn told(event: &RunEvent) -> Option<(Uuid, RecordRunTurnEnded)> {
-    let session = match event {
-        RunEvent::TurnCompletedRecorded(e) => &e.session,
-        RunEvent::TurnFailedRecorded(e) => &e.session,
-        RunEvent::TurnInterrupted(e) => &e.session,
-        // The run's enqueue is the first thing that can take a turn: what the
-        // session holds (a launch's prompt, refused `NoRun` before it) is
-        // handed now.
-        RunEvent::RunEnqueued(e) => &e.session,
-        _ => return None,
-    };
-    let session = parse_id(session).ok()?;
-    Some((Uuid::from_bytes(*session.as_bytes()), RecordRunTurnEnded {}))
+/// The session's stream and the fact it is told when `event` enqueues its run; none for a run
+/// that names no session.
+fn told(event: &RunEnqueued) -> Option<(Uuid, RecordRunEnqueued)> {
+    let session = parse_id(&event.session).ok()?;
+    Some((
+        Uuid::from_bytes(*session.as_bytes()),
+        RecordRunEnqueued {
+            incarnation: event.incarnation,
+        },
+    ))
 }
 
 #[cfg(test)]

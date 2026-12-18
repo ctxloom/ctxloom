@@ -585,15 +585,13 @@ message CredentialEvidence {
 // run's end (the end fence: there is no courier, D5 Q4). While a
 // turn is in flight: a STEER joins it (`MessagesJoined`, nothing queued); an
 // INTERRUPT or URGENT is queued and asks the turn in flight to be cut, once
-// (`InterruptRequested`); a wake is refused `TurnInFlight` (it waits in the
-// pending messages until the turn ends), except on a TERMINAL run, whose turns
-// are observed, not gated: there it is queued.
+// (`InterruptRequested`); a wake is queued behind it, as every hand is a
+// `TurnQueued` and none is refused for an open turn.
 message QueueTurn {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.runs.v1.Run"
     emits: ["ctxloom.runs.v1.InterruptRequested", "ctxloom.runs.v1.MessagesJoined", "ctxloom.runs.v1.TurnQueued"]
     refuses: "ctxloom.runs.v1.RunIsEnded"
-    refuses: "ctxloom.runs.v1.TurnInFlight"
     refuses: "ctxloom.runs.v1.NoRun"
   };
 
@@ -1460,7 +1458,6 @@ message FeedRefused {
 // A turn completed; the run is idle again.
 message TurnCompletedRecorded {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.TurnEndToHandOverPolicy"};
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.OwnerTurnNoticePolicy"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
@@ -1520,7 +1517,6 @@ message LoadoutRecorded {
 
 message TurnFailedRecorded {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.TurnEndToHandOverPolicy"};
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.OwnerTurnNoticePolicy"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
@@ -1564,7 +1560,6 @@ message StopRequested {
 // the turn was cut, in full; agent-facing surfaces show one line.
 message TurnInterrupted {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.TurnEndToHandOverPolicy"};
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.OwnerTurnNoticePolicy"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingMessages"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
@@ -1822,13 +1817,6 @@ message NotTheOpenIncarnation {
 
   uint32 incarnation = 1;
   uint32 open = 2;
-}
-
-// A turn queued while one is in flight.
-message TurnInFlight {
-  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
-
-  uint64 turn = 1;
 }
 
 // A command to a run that has ended (the end fence).

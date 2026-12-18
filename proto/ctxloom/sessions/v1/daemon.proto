@@ -312,10 +312,10 @@ message RecordChildLaunchFailed {
   string reason = 2;
 }
 
-// A run refused the turn a message was queued as (the run has ended, or a
-// turn is in flight): the message-to-turn policy answers the refusal with
-// this fact on the session. The message was sent, so it stays pending (it
-// is not lost, and a later run or the next prompt hook delivers it); this
+// A run refused the turn a message was queued as (the run has ended): the
+// message-to-turn policy answers the refusal with this fact on the session.
+// The message was sent, so it stays pending (it is not lost, and the next
+// run's enqueue hands it; a hook carries no message); this
 // records that the run named did not take it. Recorded once per message and
 // run, and nothing for a message that is not pending. Keyed
 // `turn-refused:<session>:<message_id>:<run>`.
@@ -330,7 +330,7 @@ message RecordTurnRefused {
   // domain names a run (`fed:<run>:...`).
   string run = 2;
   // The name of the run's typed refusal, as the policy read it
-  // (`RunIsEnded`, `TurnInFlight`).
+  // (`RunIsEnded`).
   string reason = 3;
   // The delivery and sender of the message whose turn was refused: what the
   // session needs to hand it again.
@@ -739,16 +739,28 @@ message ClearRefused {
   string clear_id = 1;
 }
 
-// A turn of the session's run ended: the session hands what it holds
-// unhanded, to the open incarnation, unless a restart is owed. A fact the
-// policy on the run's turn-end events records, never refused: recorded once
-// per turn end (keyed by the policy and the event), and nothing when nothing
-// is held or no run is open.
-message RecordRunTurnEnded {
+// The run of the session's incarnation was enqueued: the first moment it can
+// take a turn, so the session hands it what it holds unhanded (and a clear
+// owed first), unless a restart is owed. A fact the policy on the run's
+// enqueue records, never refused: recorded once per enqueue (keyed by the
+// policy and the event). Nothing for an incarnation that is not the open one
+// or whose enqueue the session already saw.
+message RecordRunEnqueued {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.PendingHanded", "ctxloom.sessions.v1.ClearsDue"]
+    emits: ["ctxloom.sessions.v1.RunEnqueuedSeen", "ctxloom.sessions.v1.PendingHanded", "ctxloom.sessions.v1.ClearsDue"]
   };
+
+  // The incarnation whose run was enqueued.
+  uint32 incarnation = 1;
+}
+
+// The session saw the run of `incarnation` enqueued: from here it hands that
+// run what it holds, and a message sent to it goes straight to the run.
+message RunEnqueuedSeen {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
+
+  uint32 incarnation = 1;
 }
 
 // endregion events

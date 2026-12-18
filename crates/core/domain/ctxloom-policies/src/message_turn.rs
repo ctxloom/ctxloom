@@ -1,11 +1,11 @@
 //! The message-to-turn policy: a message sent to a session (terminal or
-//! driven) whose run is open becomes a turn queued on that run.
+//! driven) whose run the session has seen enqueued becomes a turn queued on that run.
 //!
 //! Its command is keyed by the kernel from this policy and the `MessageSent` it
 //! answers, so a resend of the event queues nothing more. A refusal (the run
-//! ended, a turn is in flight) is translated into the session's
-//! `RecordTurnRefused`; the message stays pending on the session, and a later
-//! run or the next prompt hook delivers it.
+//! ended) is translated into the session's `RecordTurnRefused`; the message
+//! stays pending on the session, and the next run's enqueue hands it. The
+//! prompt hook carries no message.
 
 use angzarr_embedded::markup::{Outputs, Refused};
 use runs::{run_root, QueueTurn, Requester, RunRoot, TurnDelivery};
@@ -45,7 +45,6 @@ impl MessageToTurnPolicy for MessageToTurn {
         let MessageToTurnPolicyCommand::QueueTurn(turn) = command;
         let reason = match refusal {
             MessageToTurnPolicyRefusal::RunIsEnded(_) => "RunIsEnded",
-            MessageToTurnPolicyRefusal::TurnInFlight(_) => "TurnInFlight",
             MessageToTurnPolicyRefusal::NoRun(_) => "NoRun",
         };
         Ok(turn_refused(&turn, reason, ctx))

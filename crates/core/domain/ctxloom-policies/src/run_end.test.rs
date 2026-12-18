@@ -145,10 +145,17 @@ fn test_an_unbound_childs_unfinished_task_is_pending_again_once() {
     ));
     assert_eq!(ends(&world), [(1, "orphaned".to_string())]);
     assert_eq!(session_state(&world).open_incarnation, Some(2));
+    assert_eq!(
+        session_state(&world).unhanded.len(),
+        1,
+        "held for the fresh run until its enqueue"
+    );
+    world.enqueue_incarnation(2);
     assert!(
         session_state(&world).unhanded.is_empty(),
-        "handed to the fresh run"
+        "handed to the fresh run on its enqueue"
     );
+    assert_eq!(world.turns(2).len(), 1, "queued on the fresh run, once");
 }
 
 /// The wedge: the run's end committed but the session's end never did (the daemon died between

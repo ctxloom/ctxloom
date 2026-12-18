@@ -154,9 +154,11 @@ pub(crate) fn closed(
 /// the engine cannot honour exactly is recorded as the nearest less urgent kind
 /// it can ([`degraded`]), with the kind asked beside it; any delivery to a child
 /// with no incarnation open also owes the next (M2), because each starts a
-/// turn when the session is idle. A primary owes nothing: no policy starts a
-/// run for an owner-less session, so the message waits unhanded for the
-/// human's next resume, which hands it.
+/// turn when the session is idle. A message is the run's own only once the
+/// session has seen that run enqueued; before it, it waits unhanded and the
+/// run's enqueue hands it. A primary owes nothing: no policy starts a run
+/// for an owner-less session, so the message waits unhanded for the human's
+/// next resume, whose run's enqueue hands it.
 pub(crate) fn message_sent(
     held: &SessionState,
     send: &SendMessage,
@@ -225,13 +227,20 @@ fn sent(held: &SessionState, send: &SendMessage, delivered: Delivery) -> Message
         text: send.text.clone(),
         sender: send.requester.clone(),
         in_reply_to: send.in_reply_to.clone(),
-        // None while a restart is owed, or a clear: the message waits for
-        // the run the restart brings, or for the clear (which its run feed
-        // orders ahead of it), and is handed then.
-        run: if held.restart_owed.is_some() || !held.clears_owed.is_empty() {
-            0
-        } else {
-            held.open_incarnation.unwrap_or(0)
+        // None until the session has seen the open run enqueued (a run that
+        // does not exist takes nothing: the enqueue hands the message), and
+        // while a restart is owed, or a clear: the message waits for the run
+        // the restart brings, or for the clear (which its run feed orders
+        // ahead of it), and is handed then.
+        run: match held.open_incarnation {
+            Some(open)
+                if crate::wake::enqueued(held, open)
+                    && held.restart_owed.is_none()
+                    && held.clears_owed.is_empty() =>
+            {
+                open
+            }
+            _ => 0,
         },
         face: if held.owner.is_some() {
             Face::Driven

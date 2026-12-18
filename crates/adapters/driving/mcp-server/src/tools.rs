@@ -434,12 +434,17 @@ fn answered_id(id_field: &str, written: &daemon_api_client::Written) -> String {
 /// A message's answer, `{message_id}` as [`answered_id`] has it; when the
 /// target's engine could not honour the `asked` delivery exactly, also
 /// `lowered` naming what was asked and the nearest less urgent kind it was
-/// delivered as, so the sender sees it was lowered.
+/// delivered as, so the sender sees it was lowered; and `duplicate` when the
+/// daemon already held the message id, so a resend is never taken for a
+/// first send.
 fn answered_message(written: &daemon_api_client::Written, asked: &str) -> String {
     let mut answer: Value =
         serde_json::from_str(&answered_id("message_id", written)).unwrap_or_else(|_| json!({}));
     if let Some(delivered) = written.lowered_from(asked) {
         answer["lowered"] = json!({"requested": asked, "delivered": delivered});
+    }
+    if !written.applied && written.queued.is_none() {
+        answer["duplicate"] = json!(true);
     }
     answer.to_string()
 }

@@ -171,14 +171,34 @@ fn a_second_interrupt_asks_no_second_cut() {
     );
 }
 
-/// A wake is refused while a turn is in flight, naming that turn.
+/// Wakes handed while a turn is open queue behind it, each once and in order: none is refused
+/// (N messages cost N hands, not N^2/2 refusals and re-hands), and the turn in flight stays the
+/// oldest.
 #[test]
-fn a_wake_while_a_turn_is_in_flight_is_refused() {
+fn n_wakes_queued_during_an_open_turn_are_none_refused_and_stay_in_order() {
     let mut run = Run::enqueued();
     run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
-    let (code, args) = run.command(queue(&["m9"], TurnDelivery::Wake)).unwrap_err();
-    assert_eq!(code, "runs-turn-in-flight");
-    assert_eq!(args["turn"], "1");
+    for n in 2..=6 {
+        let id = format!("m{n}");
+        let events = run
+            .command(queue(&[id.as_str()], TurnDelivery::Wake))
+            .unwrap();
+        assert!(
+            matches!(events.as_slice(), [RunEvent::TurnQueued(q)] if q.message_ids == ids(&[id.as_str()])),
+            "{events:?}"
+        );
+    }
+    let queued: Vec<Vec<String>> = run
+        .state()
+        .turns
+        .iter()
+        .map(|open| open.message_ids.clone())
+        .collect();
+    assert_eq!(
+        queued,
+        (1..=6).map(|n| vec![format!("m{n}")]).collect::<Vec<_>>()
+    );
+    assert_eq!(run.state().turn_in_flight, Some(1));
 }
 
 /// A steer, interrupt or urgent sent to an idle run is queued as an ordinary turn with
@@ -196,8 +216,8 @@ fn a_steer_interrupt_or_urgent_to_an_idle_run_is_queued_with_no_cut() {
     }
 }
 
-/// The cut turn's end hands the gate to the interrupt queued behind it, a wake still
-/// waits, and the interrupt's own end frees the gate.
+/// The cut turn's end hands the gate to the interrupt queued behind it, a wake queues behind
+/// it, and the interrupt's own end hands the gate to that wake.
 #[test]
 fn the_cut_turns_end_hands_the_gate_to_the_interrupt() {
     let mut run = Run::enqueued();
@@ -214,14 +234,17 @@ fn the_cut_turns_end_hands_the_gate_to_the_interrupt() {
         "turn:r:m1:failed",
     );
     assert_eq!(run.state().turn_in_flight, Some(3));
-    let (code, args) = run.command(queue(&["m4"], TurnDelivery::Wake)).unwrap_err();
-    assert_eq!(
-        (code.as_str(), args["turn"].as_str()),
-        ("runs-turn-in-flight", "3")
+    let events = run.command(queue(&["m4"], TurnDelivery::Wake)).unwrap();
+    assert!(
+        matches!(events.as_slice(), [RunEvent::TurnQueued(_)]),
+        "{events:?}"
     );
     run.fact(completed(3, &["m2"]), "turn:r:m2:completed");
-    assert_eq!(run.state().turn_in_flight, None);
-    assert!(run.command(queue(&["m4"], TurnDelivery::Wake)).is_ok());
+    assert_eq!(
+        run.state().turn_in_flight,
+        Some(5),
+        "the wake queued at 5 is next"
+    );
 }
 
 /// A turn ends by its message ids whatever turn number the end carries, because the
@@ -614,9 +637,9 @@ fn a_wake_on_a_terminal_run_is_queued_while_a_turn_is_in_flight() {
     assert_eq!(run.state().turn_in_flight, Some(1));
 }
 
-/// On a driven run a wake while a turn is in flight is still refused `turn-in-flight`.
+/// On a driven run a wake while a turn is in flight is queued behind it, as a terminal's is.
 #[test]
-fn a_wake_on_a_driven_run_is_refused_while_a_turn_is_in_flight() {
+fn a_wake_on_a_driven_run_is_queued_while_a_turn_is_in_flight() {
     let mut run = Run::new();
     run.command(EnqueueRun {
         face: Some(Face::Driven),
@@ -624,8 +647,12 @@ fn a_wake_on_a_driven_run_is_refused_while_a_turn_is_in_flight() {
     })
     .unwrap();
     run.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
-    let (code, _) = run.command(queue(&["m2"], TurnDelivery::Wake)).unwrap_err();
-    assert_eq!(code, "runs-turn-in-flight");
+    let events = run.command(queue(&["m2"], TurnDelivery::Wake)).unwrap();
+    assert!(
+        matches!(&events[..], [RunEvent::TurnQueued(_)]),
+        "{events:?}"
+    );
+    assert_eq!(run.state().turns.len(), 2);
 }
 
 /// A turn queued after the run's end is still refused (the end fence).

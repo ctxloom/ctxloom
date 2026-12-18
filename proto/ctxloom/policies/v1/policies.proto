@@ -55,13 +55,13 @@ message GaveUpToSessionPolicy {
   };
 }
 
-// A turn's end, or the enqueue, on a run tells its session to hand over what it still holds.
+// The enqueue of a run tells its session, which hands that run what it holds.
 message TurnEndToHandOverPolicy {
   option (io.angzarr.v1.component) = {
     component_name: "policy-turn-end-to-hand-over"
     policy: {
       output_aggregate: "sessions"
-      sends: ["ctxloom.sessions.v1.RecordRunTurnEnded"]
+      sends: ["ctxloom.sessions.v1.RecordRunEnqueued"]
     }
   };
 }

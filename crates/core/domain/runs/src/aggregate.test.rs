@@ -418,16 +418,15 @@ fn enqueue_on_a_stream_that_is_not_the_runs_own_root_is_refused() {
     assert_eq!(code, "runs-not-its-stream");
 }
 
-/// Queueing a turn while another is in flight is refused, naming the turn in flight by
-/// its stream sequence.
+/// Queueing a turn while another is in flight queues it behind: the turn in flight stays the
+/// oldest, named by the stream sequence of its `TurnQueued` event (plan 4.3).
 #[test]
-fn a_turn_is_refused_while_another_is_in_flight() {
+fn a_turn_queued_while_another_is_in_flight_waits_behind_it() {
     let mut run = Run::enqueued();
     run.command(queue_turn()).unwrap();
-    let (code, args) = run.command(queue_turn()).unwrap_err();
-    assert_eq!(code, "runs-turn-in-flight");
-    // The turn is the sequence of its TurnQueued event (plan 4.3).
-    assert_eq!(args["turn"], "1");
+    run.command(queue_turn()).unwrap();
+    assert_eq!(run.state().turns.len(), 2);
+    assert_eq!(run.state().turn_in_flight, Some(1));
 }
 
 /// A turn's start naming only its messages is recorded under the turn those messages

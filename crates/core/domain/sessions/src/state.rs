@@ -33,6 +33,9 @@ pub struct SessionState {
     pub incarnation: u32,
     /// The incarnation owed or running and not yet ended, if any.
     pub open_incarnation: Option<u32>,
+    /// The incarnation whose run the session has seen enqueued: the session
+    /// hands a run only once this is the open incarnation.
+    pub run_enqueued: Option<u32>,
     /// The owner a child was minted for (D26); `None` for a top-level
     /// session.
     pub owner: Option<SessionRef>,
@@ -190,6 +193,7 @@ impl From<SessionState> for sessions_proto::state::v1::SessionState {
             depth: value.depth,
             incarnation: value.incarnation,
             open_incarnation: value.open_incarnation,
+            run_enqueued: value.run_enqueued,
             owner: value.owner.map(sessions_proto::v1::SessionRef::from),
             closed: value.closed,
             closed_cause: value.closed_cause,
@@ -272,6 +276,7 @@ impl TryFrom<sessions_proto::state::v1::SessionState> for SessionState {
             depth: value.depth,
             incarnation: value.incarnation,
             open_incarnation: value.open_incarnation,
+            run_enqueued: value.run_enqueued,
             owner: value.owner.map(SessionRef::try_from).transpose()?,
             closed: value.closed,
             closed_cause: value.closed_cause,

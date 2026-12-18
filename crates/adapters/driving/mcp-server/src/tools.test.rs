@@ -1230,3 +1230,34 @@ fn a_message_answer_says_when_the_delivery_was_lowered() {
         serde_json::from_str(&super::answered_message(&written("urgent"), "urgent")).unwrap();
     assert_eq!(honoured, json!({"message_id": "m-1"}));
 }
+
+/// A message id the daemon already had is answered DUPLICATE: the answer says the send recorded
+/// nothing new, never a silent success. A message held for want of a daemon is queued, not a
+/// duplicate.
+#[test]
+fn a_message_answer_says_when_it_was_a_duplicate() {
+    let written =
+        |applied: bool, queued: Option<daemon_api_client::Queued>| daemon_api_client::Written {
+            session: daemon_proto::v1::Session::default(),
+            id: "m-1".to_string(),
+            applied,
+            delivered: Some("wake".to_string()),
+            queued,
+        };
+    let again: serde_json::Value =
+        serde_json::from_str(&super::answered_message(&written(false, None), "wake")).unwrap();
+    assert_eq!(again, json!({"message_id": "m-1", "duplicate": true}));
+    let first: serde_json::Value =
+        serde_json::from_str(&super::answered_message(&written(true, None), "wake")).unwrap();
+    assert_eq!(first, json!({"message_id": "m-1"}));
+    let held = daemon_api_client::Queued {
+        key: "k".to_string(),
+        notice: daemon_proto::v1::Notice::default(),
+    };
+    let queued: serde_json::Value = serde_json::from_str(&super::answered_message(
+        &written(false, Some(held)),
+        "wake",
+    ))
+    .unwrap();
+    assert!(queued.get("duplicate").is_none(), "{queued}");
+}

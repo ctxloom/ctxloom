@@ -5,7 +5,6 @@ runs-already-enqueued = this run was already enqueued
 runs-no-run = there is no such run
 runs-stopped-before-enqueue = this run was stopped before it was enqueued
 runs-not-the-open-incarnation = incarnation { $incarnation } of this session is not the one it has open ({ $open }), so no run is enqueued for it
-runs-turn-in-flight = turn { $turn } is still in flight
 runs-ended = this run has ended
 runs-not-its-stream = this stream is not the run's own
 runs-ask-unknown = this run holds no ask { $request_id }; nothing was answered.

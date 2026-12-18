@@ -40,6 +40,14 @@ fn child() -> Session {
     session
 }
 
+/// A child whose first run the session has seen enqueued: a message sent to it
+/// goes to that run.
+fn running_child() -> Session {
+    let mut session = child();
+    session.fact(enqueued(1), "run-enqueued:s:1");
+    session
+}
+
 fn close(requester: Option<&str>) -> CloseSession {
     CloseSession {
         cause: "done".to_string(),
@@ -338,7 +346,7 @@ fn a_closed_session_takes_no_message_clear_or_child() {
 /// D12, D28: one message type; it records its id, delivery, text and sender.
 #[test]
 fn a_message_records_its_id_delivery_text_and_sender() {
-    let mut session = child();
+    let mut session = running_child();
     let events = session
         .run(send("m1", Delivery::Wake, Some(OWNER)))
         .unwrap();
@@ -467,8 +475,9 @@ fn a_notice_sent_again_records_once() {
     assert_eq!(session.keyed(&notice, "notice:1").unwrap(), None);
 }
 
-/// A message to a session whose incarnation 3 is open records `run: 3`; one
-/// to an idle session records `run: 0` and owes the next incarnation.
+/// A message to a session whose open incarnation's run it has seen enqueued
+/// records that run; one to an idle session, or to a run not yet enqueued,
+/// records `run: 0` (and the idle one owes the next incarnation).
 #[test]
 fn a_message_records_the_incarnation_open_when_it_was_decided() {
     let mut session = child();
@@ -492,6 +501,8 @@ fn a_message_records_the_incarnation_open_when_it_was_decided() {
         matches!(&events[0], SessionEvent::MessageSent(m) if m.run == 0),
         "{events:?}"
     );
+    // Once the session has seen incarnation 4's run enqueued, a message names it.
+    session.fact(enqueued(4), "run-enqueued:s:4");
     let events = session.run(send("m4", Delivery::Wake, None)).unwrap();
     assert!(
         matches!(&events[0], SessionEvent::MessageSent(m) if m.run == 4),
@@ -812,7 +823,7 @@ fn a_wake_to_a_session_with_no_run_open_owes_the_next_incarnation() {
     let mut session = child();
     session.fact(ended(1), "end:s:1");
     let events = session.run(send("m1", Delivery::Wake, None)).unwrap();
-    assert_eq!(events.len(), 3, "{events:?}");
+    assert_eq!(events.len(), 2, "{events:?}");
     assert!(matches!(&events[0], SessionEvent::MessageSent(m) if m.message_id == "m1"));
     assert_eq!(
         events[1],
@@ -822,13 +833,12 @@ fn a_wake_to_a_session_with_no_run_open_owes_the_next_incarnation() {
             runtime: String::new(),
         })
     );
-    assert!(
-        matches!(&events[2], SessionEvent::PendingHanded(h)
-            if h.run == 2 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
-        "the owed incarnation is handed the unhanded message: {events:?}"
-    );
     let state = session.state();
-    assert!(state.unhanded.is_empty(), "handing clears the list");
+    assert_eq!(
+        state.unhanded.len(),
+        1,
+        "the message waits for the owed run's enqueue, which hands it"
+    );
     assert_eq!((state.incarnation, state.open_incarnation), (2, Some(2)));
     // A second wake finds the incarnation owed: nothing more is owed.
     let events = session.run(send("m2", Delivery::Wake, None)).unwrap();
@@ -840,7 +850,7 @@ fn a_wake_to_a_session_with_no_run_open_owes_the_next_incarnation() {
 /// open; one to a session with its run open owes nothing.
 #[test]
 fn every_delivery_to_an_idle_session_owes_an_incarnation() {
-    let mut open = child();
+    let mut open = running_child();
     assert_eq!(open.run(send("m1", Delivery::Wake, None)).unwrap().len(), 1);
 
     for delivery in every_delivery() {
@@ -848,7 +858,7 @@ fn every_delivery_to_an_idle_session_owes_an_incarnation() {
         idle.fact(ended(1), "end:s:1");
         assert_eq!(
             idle.run(send("m1", delivery, None)).unwrap().len(),
-            3,
+            2,
             "{delivery:?} owes its next incarnation"
         );
     }
@@ -931,7 +941,7 @@ fn refused(id: &str, run: &str) -> RecordTurnRefused {
 /// stays pending: it is not lost, and the next delivery still has it.
 #[test]
 fn test_turn_refused_is_recorded_and_the_message_stays_pending() {
-    let mut session = child();
+    let mut session = running_child();
     session.run(send("m1", Delivery::Wake, None)).unwrap();
     let events = session.fact(refused("m1", RUN), "turn-refused:s:m1:1");
     assert_eq!(
@@ -957,7 +967,7 @@ fn test_turn_refused_is_recorded_and_the_message_stays_pending() {
 /// holds for its next run, means nothing, and records nothing.
 #[test]
 fn test_turn_refused_for_a_message_not_pending_records_nothing() {
-    let mut session = child();
+    let mut session = running_child();
     assert!(session
         .fact(refused("ghost", RUN), "turn-refused:s:ghost:1")
         .is_empty());
@@ -990,7 +1000,7 @@ fn a_command_id_is_a_pure_function_of_its_key() {
 /// M1: a clear is requested of a child by its owner (or the user).
 #[test]
 fn a_clear_is_requested_by_the_owner_and_refused_from_another_session() {
-    let mut session = child();
+    let mut session = running_child();
     assert_eq!(
         session.run(clear(Some(OWNER))).unwrap(),
         vec![
@@ -1464,23 +1474,21 @@ fn a_childs_task_is_held_from_its_launch_and_handed_once() {
     assert!(child.run(mint_child()).unwrap().is_empty(), "a resent mint");
     assert_eq!(child.state().unhanded, vec![held.clone()]);
 
-    let handed = child.fact(crate::RecordRunTurnEnded {}, "turn-end:s:1");
+    let handed = child.fact(enqueued(1), "run-enqueued:s:1");
     assert!(
-        matches!(&handed[..], [SessionEvent::PendingHanded(h)]
+        matches!(&handed[..], [SessionEvent::RunEnqueuedSeen(_), SessionEvent::PendingHanded(h)]
             if h.run == 1 && h.messages == vec![held.clone()]),
         "{handed:?}"
     );
-    let again = child.fact(crate::RecordRunTurnEnded {}, "turn-end:s:2");
+    let again = child.fact(enqueued(1), "run-enqueued:s:2");
     assert!(again.is_empty(), "handed once: {again:?}");
 
-    // The run refuses the task's turn: it is owed again, and handed once more.
+    // The run refuses the task's turn: it is owed again, for the next run.
     child.fact(refused(&task, RUN), "turn-refused:s:task:1");
     assert_eq!(child.state().unhanded, vec![held.clone()]);
-    let rehanded = child.fact(crate::RecordRunTurnEnded {}, "turn-end:s:3");
     assert!(
-        matches!(&rehanded[..], [SessionEvent::PendingHanded(h)]
-            if h.messages == vec![held.clone()]),
-        "{rehanded:?}"
+        child.fact(enqueued(1), "run-enqueued:s:3").is_empty(),
+        "the same run is not handed it again"
     );
 }
 
@@ -1679,31 +1687,15 @@ fn a_launch_with_no_owner_identity_is_refused() {
     );
 }
 
-/// A message sent to an open run is the run's own (its turn is queued by the
-/// message policy), so it is not unhanded; a refusal of that turn makes it
-/// unhanded, and the turn's end hands it back to the run.
+/// The enqueue with nothing unhanded records that it was seen, and hands nothing.
 #[test]
-fn test_a_refused_message_is_handed_again_when_the_turn_ends() {
+fn test_an_enqueue_with_nothing_unhanded_hands_nothing() {
     let mut session = child();
-    session.run(send("m1", Delivery::Wake, None)).unwrap();
-    assert!(session.state().unhanded.is_empty());
-    session.fact(refused("m1", RUN), "turn-refused:s:m1:1");
-
-    let events = session.fact(crate::RecordRunTurnEnded {}, "turn-end:s:1");
+    let events = session.fact(enqueued(1), "run-enqueued:s:1");
     assert!(
-        matches!(&events[..], [SessionEvent::PendingHanded(h)]
-            if h.run == 1 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
+        matches!(&events[..], [SessionEvent::RunEnqueuedSeen(seen)] if seen.incarnation == 1),
         "{events:?}"
     );
-    assert!(session.state().unhanded.is_empty());
-}
-
-/// A turn's end with nothing unhanded hands nothing.
-#[test]
-fn test_a_turn_end_with_nothing_unhanded_hands_nothing() {
-    let mut session = child();
-    let events = session.fact(crate::RecordRunTurnEnded {}, "turn-end:s:1");
-    assert!(events.is_empty(), "{events:?}");
 }
 
 /// A turn a run refused returns its message to the unhanded list, with its
@@ -1712,13 +1704,13 @@ fn test_a_turn_end_with_nothing_unhanded_hands_nothing() {
 fn test_a_refused_turn_returns_its_message_to_unhanded() {
     let mut session = child();
     session.run(send("m1", Delivery::Steer, None)).unwrap();
-    session.fact(crate::RecordRunTurnEnded {}, "turn-end:s:1");
+    session.fact(enqueued(1), "run-enqueued:s:1");
     assert!(session.state().unhanded.is_empty());
     session.fact(
         RecordTurnRefused {
             message_id: "m1".to_string(),
             run: RUN.to_string(),
-            reason: "TurnInFlight".to_string(),
+            reason: "RunIsEnded".to_string(),
             delivery: Delivery::Steer,
             sender: None,
         },
@@ -1733,7 +1725,7 @@ fn test_a_refused_turn_returns_its_message_to_unhanded() {
 /// the new conversation; handing the clear hands it to the open run.
 #[test]
 fn test_a_message_sent_behind_an_owed_clear_is_handed_when_the_clear_is() {
-    let mut session = child();
+    let mut session = running_child();
     session.run(clear(None)).unwrap();
     let clear_id = session.state().clears_owed[0].clone();
     let events = session.run(send("m1", Delivery::Wake, None)).unwrap();
@@ -1758,16 +1750,21 @@ fn test_a_message_sent_behind_an_owed_clear_is_handed_when_the_clear_is() {
     assert!(session.state().unhanded.is_empty());
 }
 
-/// A clear still owed is handed to the run again at every hand-over trigger (a turn's end, the
-/// run's enqueue), before anything else is handed; once handed, nothing is owed.
+/// A clear asked before the run's enqueue waits for it: the enqueue hands it to the run, before
+/// anything else is handed; once handed, nothing is owed.
 #[test]
-fn test_a_clear_owed_is_handed_to_the_run_again_at_each_trigger_until_it_is_handed() {
+fn test_a_clear_owed_is_handed_on_the_runs_enqueue_until_it_is_handed() {
     let mut session = child();
-    session.run(clear(None)).unwrap();
-    let again = session.fact(crate::RecordRunTurnEnded {}, "turn-end:s:1");
+    let asked = session.run(clear(None)).unwrap();
     assert!(
-        matches!(&again[..], [SessionEvent::ClearsDue(due)] if due.clear_ids == ["c1"]),
-        "{again:?}"
+        matches!(&asked[..], [SessionEvent::ClearRequested(_)]),
+        "no run to hand it to yet: {asked:?}"
+    );
+    let seen = session.fact(enqueued(1), "run-enqueued:s:1");
+    assert!(
+        matches!(&seen[..], [SessionEvent::RunEnqueuedSeen(_), SessionEvent::ClearsDue(due)]
+            if due.clear_ids == ["c1"]),
+        "{seen:?}"
     );
     let refused = session.fact(
         crate::RecordClearRefused {
@@ -1786,9 +1783,7 @@ fn test_a_clear_owed_is_handed_to_the_run_again_at_each_trigger_until_it_is_hand
         },
         "clear-handed:s:c1",
     );
-    assert!(session
-        .fact(crate::RecordRunTurnEnded {}, "turn-end:s:2")
-        .is_empty());
+    assert!(session.state().clears_owed.is_empty());
 }
 
 /// An opencode child is handed its clear to queue on its run, as a claude-code child is.
@@ -1803,6 +1798,7 @@ fn test_a_clear_owed_an_opencode_child_is_handed_to_its_run() {
             ..mint(HARP)
         })
         .unwrap();
+    session.fact(enqueued(1), "run-enqueued:s:1");
     let events = session.run(clear(None)).unwrap();
     assert!(
         matches!(
@@ -1831,5 +1827,96 @@ fn test_a_clear_owed_an_opencode_child_parks_its_messages() {
     assert!(
         matches!(&events[0], SessionEvent::MessageSent(m) if m.run == 0),
         "{events:?}"
+    );
+}
+
+/// The run of incarnation `n` enqueued, as the policy on the run's enqueue
+/// tells the session.
+fn enqueued(n: u32) -> crate::RecordRunEnqueued {
+    crate::RecordRunEnqueued { incarnation: n }
+}
+
+/// The session hands a run only after it has seen that run enqueued. A message sent
+/// before it is held; the enqueue arriving afterwards hands it exactly once, and a
+/// second enqueue fact for the same incarnation hands nothing more.
+#[test]
+fn a_message_sent_before_the_enqueue_is_handed_exactly_once_when_it_is_seen() {
+    let mut session = child();
+    let sent = session.run(send("m1", Delivery::Wake, None)).unwrap();
+    assert!(
+        matches!(&sent[..], [SessionEvent::MessageSent(m)] if m.run == 0),
+        "no run to take it yet, so none is named and nothing is handed: {sent:?}"
+    );
+    assert_eq!(session.state().unhanded.len(), 1);
+
+    let seen = session.fact(enqueued(1), "run-enqueued:s:1");
+    assert!(
+        matches!(&seen[..], [SessionEvent::RunEnqueuedSeen(_), SessionEvent::PendingHanded(h)]
+            if h.run == 1 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
+        "{seen:?}"
+    );
+    assert!(session.state().unhanded.is_empty());
+
+    let again = session.fact(enqueued(1), "run-enqueued:s:2");
+    assert!(again.is_empty(), "handed once: {again:?}");
+}
+
+/// A message sent after the enqueue is seen goes to the run at once: the
+/// session names the run and holds nothing.
+#[test]
+fn a_message_sent_after_the_enqueue_is_seen_names_the_run() {
+    let mut session = child();
+    session.fact(enqueued(1), "run-enqueued:s:1");
+    let sent = session.run(send("m1", Delivery::Wake, None)).unwrap();
+    assert!(
+        matches!(&sent[..], [SessionEvent::MessageSent(m)] if m.run == 1),
+        "{sent:?}"
+    );
+    assert!(session.state().unhanded.is_empty());
+}
+
+/// An enqueue of an incarnation that is not the open one is nothing to hand to.
+#[test]
+fn an_enqueue_of_a_stale_incarnation_hands_nothing() {
+    let mut session = child();
+    session.run(send("m1", Delivery::Wake, None)).unwrap();
+    assert!(session.fact(enqueued(7), "run-enqueued:s:7").is_empty());
+    assert_eq!(session.state().unhanded.len(), 1);
+}
+
+/// A wake that owes the next incarnation holds the message: it is handed on the
+/// run's enqueue, never in the decision that owed the run.
+#[test]
+fn a_wake_that_owes_an_incarnation_hands_nothing_until_its_enqueue() {
+    let mut session = child();
+    session.fact(enqueued(1), "run-enqueued:s:1");
+    session.fact(ended(1), "end:s:1");
+    let events = session.run(send("m1", Delivery::Wake, None)).unwrap();
+    assert!(
+        matches!(&events[..], [SessionEvent::MessageSent(_), SessionEvent::IncarnationOwed(o)]
+            if o.incarnation == 2),
+        "{events:?}"
+    );
+    assert_eq!(session.state().unhanded.len(), 1);
+    let seen = session.fact(enqueued(2), "run-enqueued:s:2");
+    assert!(
+        matches!(&seen[..], [SessionEvent::RunEnqueuedSeen(_), SessionEvent::PendingHanded(h)]
+            if h.run == 2 && h.messages.len() == 1),
+        "{seen:?}"
+    );
+}
+
+/// The turn's end hands nothing: each message is handed once, by the enqueue.
+/// What a run refused (it ended) waits for the next run's enqueue.
+#[test]
+fn a_refused_message_waits_for_the_next_runs_enqueue() {
+    let mut session = child();
+    session.fact(enqueued(1), "run-enqueued:s:1");
+    session.run(send("m1", Delivery::Wake, None)).unwrap();
+    session.fact(refused("m1", RUN), "turn-refused:s:m1:1");
+    assert_eq!(session.state().unhanded.len(), 1);
+    assert!(
+        session.fact(enqueued(1), "run-enqueued:s:again").is_empty(),
+        "the same run's enqueue seen again hands nothing"
     );
 }

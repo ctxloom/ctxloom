@@ -1,11 +1,8 @@
 //! The hand-over policies: a session's unhanded messages become turns on its
-//! run, and a turn's end tells the session to hand over what it still holds.
+//! run, and a run's enqueue tells the session to hand over what it holds.
 
 use crate::testing::{sent, sent_as};
-use runs::{
-    QueueClear, QueueTurn, RunCommand, RunEvent, TurnCompletedRecorded, TurnFailedRecorded,
-    TurnInterrupted,
-};
+use runs::{QueueClear, QueueTurn, RunCommand, RunEvent};
 use sessions::{Delivery, PendingHanded, SessionRef, UnhandedMessage};
 
 use crate::message_turn::tests::{session_text, World};
@@ -71,45 +68,6 @@ fn test_a_hand_over_owes_a_turn_for_opencode_and_nothing_for_no_messages() {
     .is_empty());
 }
 
-fn completed(session: &str, engine: &str) -> RunEvent {
-    RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
-        turn: 1,
-        session: session.to_string(),
-        engine: engine.to_string(),
-        ..Default::default()
-    })
-}
-
-/// Each way a turn ends on a hosted run tells its session; any other event,
-/// an engine no runner hosts and a run naming no session tell nothing.
-#[test]
-fn test_a_turn_end_tells_the_session_only_for_a_hosted_run() {
-    let id = session_text();
-    assert!(super::told(&completed(&id, "claude-code")).is_some());
-    assert!(
-        super::told(&RunEvent::TurnFailedRecorded(TurnFailedRecorded {
-            turn: 1,
-            class: runs::TurnFailureClass::EngineError,
-            detail: String::new(),
-            message_ids: Vec::new(),
-            session: id.clone(),
-            owner: None,
-            harp: String::new(),
-            engine: "claude-code".to_string(),
-            incarnation: 0,
-        }))
-        .is_some()
-    );
-    assert!(super::told(&RunEvent::TurnInterrupted(TurnInterrupted {
-        session: id.clone(),
-        engine: "claude-code".to_string(),
-        ..Default::default()
-    }))
-    .is_some());
-    assert!(super::told(&completed(&id, "opencode")).is_some());
-    assert!(super::told(&completed("", "claude-code")).is_none());
-}
-
 /// End to end: a wake to an idle driven child owes its next incarnation and
 /// hands the message over in the same decision; the owed run takes its turn once it is enqueued.
 #[test]
@@ -125,26 +83,25 @@ fn test_a_wake_to_an_idle_child_queues_its_turn_on_the_owed_run() {
     assert_eq!(turns[0].message_ids, ["m1"]);
 }
 
-/// A run's enqueue tells its session too, for a hosted engine only: it is the first moment the
-/// run can take what the session holds.
+/// A run's enqueue tells its session, naming the incarnation: it is the first moment the run can
+/// take what the session holds. A run naming no session tells nothing.
 #[test]
 fn test_a_run_enqueued_tells_the_session_to_hand_over() {
-    let enqueued = |engine: &str| {
-        RunEvent::RunEnqueued(runs::RunEnqueued {
-            face: None,
-            session: session_text(),
-            incarnation: 1,
-            mode: runs::RunMode::Structured,
-            grant: None,
-            spec: None,
-            harp: String::new(),
-            owner: None,
-            engine: engine.to_string(),
-            location: None,
-        })
+    let enqueued = |session: String, incarnation: u32| runs::RunEnqueued {
+        face: None,
+        session,
+        incarnation,
+        mode: runs::RunMode::Structured,
+        grant: None,
+        spec: None,
+        harp: String::new(),
+        owner: None,
+        engine: "claude-code".to_string(),
+        location: None,
     };
-    assert!(super::told(&enqueued("claude-code")).is_some());
-    assert!(super::told(&enqueued("opencode")).is_some());
+    let (_, fact) = super::told(&enqueued(session_text(), 3)).expect("a told session");
+    assert_eq!(fact.incarnation, 3);
+    assert!(super::told(&enqueued(String::new(), 1)).is_none());
 }
 
 /// End to end: a message sent before its run is enqueued queues no turn (the run refuses it

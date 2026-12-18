@@ -50,6 +50,9 @@ message SessionState {
   // The run lifeline (plan 3.1), as the fold holds it.
   uint32 incarnation = 17;
   optional uint32 open_incarnation = 18;
+  // The incarnation whose run the session has seen enqueued (`RunEnqueuedSeen`):
+  // it hands a run only once this names the open incarnation. Absent until then.
+  optional uint32 run_enqueued = 60;
   // 19 was `relaunches` and 21 the `inbox` (owner ruling 101: the session has
   // no inbox, and nothing owes a relaunch without mail).
   // 20 was `stopped`, the stop latch (owner 2026-11-15: removed; a close is

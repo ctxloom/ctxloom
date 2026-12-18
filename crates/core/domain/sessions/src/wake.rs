@@ -43,30 +43,54 @@ pub(crate) fn unhand(
 /// The clears the session owes, handed to the run of incarnation `run` to
 /// queue; none when it owes none.
 pub(crate) fn clears_due(held: &SessionState, run: u32) -> Option<crate::ClearsDue> {
-    (!held.clears_owed.is_empty()).then(|| crate::ClearsDue {
+    (enqueued(held, run) && !held.clears_owed.is_empty()).then(|| crate::ClearsDue {
         run,
         engine: held.engine.clone(),
         clear_ids: held.clears_owed.clone(),
     })
 }
 
+/// Whether the session has seen the run of incarnation `run` enqueued: the
+/// only run it hands anything to.
+pub(crate) fn enqueued(held: &SessionState, run: u32) -> bool {
+    held.run_enqueued == Some(run)
+}
+
+/// The enqueue of the open incarnation's run, seen: recorded once, on a live
+/// session; nothing for another incarnation or one already seen.
+pub(crate) fn run_enqueued_seen(
+    held: &SessionState,
+    fact: &crate::RecordRunEnqueued,
+) -> Option<crate::RunEnqueuedSeen> {
+    (live(held).is_ok()
+        && held.open_incarnation == Some(fact.incarnation)
+        && !enqueued(held, fact.incarnation))
+    .then_some(crate::RunEnqueuedSeen {
+        incarnation: fact.incarnation,
+    })
+}
+
 /// What the session hands the run of incarnation `run` now: everything it
-/// holds unhanded, as `PendingHanded`; none when it holds nothing, or a
-/// restart or a clear is owed (the run that will take the messages is the
-/// restart's, and a clear goes before anything handed).
+/// holds unhanded, as `PendingHanded`; none when it holds nothing, when it has
+/// not seen that run enqueued (a run that does not exist takes nothing), or
+/// when a restart or a clear is owed (the run that will take the messages is
+/// the restart's, and a clear goes before anything handed).
 pub(crate) fn handed(held: &SessionState, run: u32) -> Option<crate::PendingHanded> {
-    (!held.unhanded.is_empty() && held.restart_owed.is_none() && held.clears_owed.is_empty()).then(
-        || crate::PendingHanded {
-            run,
-            engine: held.engine.clone(),
-            messages: held.unhanded.clone(),
-        },
-    )
+    (enqueued(held, run)
+        && !held.unhanded.is_empty()
+        && held.restart_owed.is_none()
+        && held.clears_owed.is_empty())
+    .then(|| crate::PendingHanded {
+        run,
+        engine: held.engine.clone(),
+        messages: held.unhanded.clone(),
+    })
 }
 
 /// `event` folded into the session's owed messages and clears.
 pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
     match event {
+        SessionEvent::RunEnqueuedSeen(seen) => state.run_enqueued = Some(seen.incarnation),
         SessionEvent::ClearRequested(asked) => state.clears_owed.push(asked.clear_id.clone()),
         SessionEvent::ClearHanded(handed) => state.clears_owed.retain(|id| *id != handed.clear_id),
         SessionEvent::MessageSent(sent) => {

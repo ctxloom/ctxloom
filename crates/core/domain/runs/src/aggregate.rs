@@ -115,12 +115,12 @@ impl RunAggregate {
             .filter(|lease| self.live() && lease.holder == holder)
     }
 
-    /// The turn gate (S-b): none after the end, and one before the enqueue
-    /// (the turn waits for its run); one turn in flight, which a steer joins
-    /// (its messages ride the turn, nothing queued), behind which an
-    /// interrupt or an urgent is queued, asking the turn in flight to be cut
-    /// once; a wake waits, unless the run is a terminal's, whose turns are
-    /// observed and not gated.
+    /// The turn gate (S-b): none after the end, and `NoRun` before the enqueue
+    /// (the session hands a run only after its enqueue, so that refusal is a
+    /// defence); one turn in flight, which a steer joins (its messages ride the
+    /// turn, nothing queued), behind which an interrupt or an urgent is queued,
+    /// asking the turn in flight to be cut once; a wake is queued behind it. No
+    /// hand is refused for an open turn.
     fn decide_turn(&self, cmd: QueueTurn) -> Result<TurnDecision, RunRejection> {
         if !self.enqueued() {
             return Err(RunRejection::NoRun);
@@ -147,8 +147,8 @@ impl RunAggregate {
                     requester: cmd.requester.clone(),
                 });
             }
-            Some(_) if self.run.face == Some(crate::Face::Terminal) => {}
-            Some(head) => return Err(RunRejection::TurnInFlight { turn: head.turn }),
+            // A wake queues behind the open turn, on a driven run and a terminal's alike.
+            Some(_) => {}
         }
         let queued = TurnQueued {
             prompt_ref: cmd.prompt_ref,
@@ -647,7 +647,7 @@ impl RunAggregate {
             refuse!(
                 RunRejection,
                 rejection,
-                [NoRun => NoRun, Ended => RunIsEnded, TurnInFlight{turn} => TurnInFlight]
+                [NoRun => NoRun, Ended => RunIsEnded]
             )
         })?;
         Ok(match decision {

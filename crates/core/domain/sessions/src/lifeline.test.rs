@@ -224,9 +224,17 @@ fn a_wake_to_a_primary_with_no_run_open_waits_and_the_resume_hands_it() {
     assert_eq!(state.open_incarnation, None);
     let events = session.run(resume("")).unwrap();
     assert!(
-        matches!(&events[..], [SessionEvent::IncarnationOwed(o), SessionEvent::PendingHanded(h)]
-            if o.incarnation == 2 && h.run == 2 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
+        matches!(&events[..], [SessionEvent::IncarnationOwed(o)] if o.incarnation == 2),
         "{events:?}"
+    );
+    let handed = session.fact(
+        crate::RecordRunEnqueued { incarnation: 2 },
+        "run-enqueued:s:2",
+    );
+    assert!(
+        matches!(&handed[..], [SessionEvent::RunEnqueuedSeen(_), SessionEvent::PendingHanded(h)]
+            if h.run == 2 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
+        "{handed:?}"
     );
 }
 
@@ -978,23 +986,25 @@ fn an_unbound_loss_mid_first_task_requeues_the_task_once() {
             }],
         })
     );
-    assert!(
-        matches!(&events[3], SessionEvent::PendingHanded(h)
-            if h.run == 2 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
-        "the fresh run is handed the task: {events:?}"
-    );
-    assert_eq!(events.len(), 4, "{events:?}");
+    assert_eq!(events.len(), 3, "{events:?}");
     assert_eq!(session.state().open_incarnation, Some(2));
+    assert_eq!(
+        session.state().unhanded.len(),
+        1,
+        "held for the fresh run, which does not exist until its enqueue"
+    );
+    let handed = session.fact(
+        crate::RecordRunEnqueued { incarnation: 2 },
+        "run-enqueued:s:2",
+    );
     assert!(
-        session.state().unhanded.is_empty(),
-        "handed to the fresh run"
+        matches!(&handed[..], [SessionEvent::RunEnqueuedSeen(_), SessionEvent::PendingHanded(h)]
+            if h.run == 2 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
+        "the fresh run is handed the task on its enqueue: {handed:?}"
     );
     let again = session.fact(ended(1, "orphaned"), "end:s:1:again");
     assert!(again.is_empty());
-    assert!(
-        session.state().unhanded.is_empty(),
-        "handed to the fresh run"
-    );
+    assert!(session.state().unhanded.is_empty(), "handed once");
 }
 
 /// NEW-DESIGN: nothing unfinished requeues nothing, and a task still pending
@@ -1103,9 +1113,17 @@ fn test_a_message_sent_while_a_restart_is_owed_is_handed_to_the_restarts_run() {
     session.fact(ended(1, "restarted"), "end:s:1");
     let events = session.run(rehost("restart")).unwrap();
     assert!(
-        matches!(&events[..], [SessionEvent::IncarnationOwed(_), SessionEvent::PendingHanded(h)]
-            if h.run == 2 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
+        matches!(&events[..], [SessionEvent::IncarnationOwed(_)]),
         "{events:?}"
+    );
+    let handed = session.fact(
+        crate::RecordRunEnqueued { incarnation: 2 },
+        "run-enqueued:s:2",
+    );
+    assert!(
+        matches!(&handed[..], [SessionEvent::RunEnqueuedSeen(_), SessionEvent::PendingHanded(h)]
+            if h.run == 2 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
+        "{handed:?}"
     );
     assert!(session.state().unhanded.is_empty());
 }
@@ -1128,9 +1146,17 @@ fn test_a_lost_runs_unfinished_message_is_handed_to_the_rehosted_run() {
     assert_eq!(session.state().unhanded.len(), 1);
     let events = session.run(rehost("")).unwrap();
     assert!(
-        matches!(&events[..], [SessionEvent::IncarnationOwed(_), SessionEvent::PendingHanded(h)]
-            if h.run == 2 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
+        matches!(&events[..], [SessionEvent::IncarnationOwed(_)]),
         "{events:?}"
+    );
+    let handed = session.fact(
+        crate::RecordRunEnqueued { incarnation: 2 },
+        "run-enqueued:s:2",
+    );
+    assert!(
+        matches!(&handed[..], [SessionEvent::RunEnqueuedSeen(_), SessionEvent::PendingHanded(h)]
+            if h.run == 2 && h.messages.len() == 1 && h.messages[0].message_id == "m1"),
+        "{handed:?}"
     );
 }
 

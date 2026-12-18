@@ -163,9 +163,11 @@ impl<E: Edge + 'static> Api<E> {
         // What the session recorded the message as: the kind asked, or the
         // nearest less urgent its engine honours.
         let delivered = recorded_delivery(events.as_ref(), &message_id);
+        // A send that recorded no message (the session already held the id by
+        // another route, or a notice of a turn it heard) is a DUPLICATE too.
         Ok(v1::SendMessageResponse {
             message_id,
-            applied: Some(applied),
+            applied: Some(applied && delivered.is_some()),
             delivered,
         })
     }

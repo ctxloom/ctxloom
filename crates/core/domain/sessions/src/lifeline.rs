@@ -249,7 +249,8 @@ pub(crate) fn ended(
     let mut events = RecordIncarnationEndedEmits::from(ended);
     // What the ended run never handed its engine is owed a run again: the run
     // reports only messages never recorded fed, so the next incarnation (fresh,
-    // or a re-host later) is handed each as a new delivery, never a replay.
+    // or a re-host later) is handed each, on its run's enqueue, as a new
+    // delivery, never a replay.
     let unfinished = pending_again(held, &end.unfinished_messages, &end.unfinished);
     if starts_fresh {
         events = events.and(IncarnationOwed {
@@ -264,18 +265,6 @@ pub(crate) fn ended(
             message_ids: unfinished.iter().map(|m| m.message_id.clone()).collect(),
             messages: unfinished.clone(),
         });
-    }
-    if starts_fresh {
-        // The fresh incarnation takes what the session held, and these.
-        let mut messages = held.unhanded.clone();
-        messages.extend(unfinished.iter().cloned());
-        if !messages.is_empty() {
-            events = events.and(crate::PendingHanded {
-                run: end.incarnation + 1,
-                engine: held.engine.clone(),
-                messages,
-            });
-        }
     }
     Ok(events)
 }
@@ -318,6 +307,7 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at:
         SessionEvent::IncarnationOwed(owed) => {
             state.incarnation = owed.incarnation;
             state.open_incarnation = Some(owed.incarnation);
+            state.run_enqueued = None;
             state.restart_owed = None;
             if counts_against_budget(&owed.reason) {
                 state.rehosted_at.push(recorded_at);
@@ -337,6 +327,7 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at:
         }
         SessionEvent::IncarnationEnded(_) => {
             state.open_incarnation = None;
+            state.run_enqueued = None;
             state.incarnation_lost_at = Some(recorded_at);
             // Only the window `recent_rehosts` counts back from this loss can
             // matter again, so a long-lived session holds no older re-host.

@@ -21,10 +21,6 @@ fn table() -> Vec<(TypedRefusal, RunRejection)> {
             TypedRefusal::of(&StoppedBeforeEnqueue {}),
             RunRejection::StoppedBeforeEnqueue,
         ),
-        (
-            TypedRefusal::of(&TurnInFlight { turn: 7 }),
-            RunRejection::TurnInFlight { turn: 7 },
-        ),
         (TypedRefusal::of(&RunIsEnded {}), RunRejection::Ended),
         (
             TypedRefusal::of(&NotItsStream {}),
@@ -166,7 +162,7 @@ fn queue_turn_refuses(rejection: RunRejection) -> Failed<QueueTurnRefuses> {
     refuse!(
         RunRejection,
         rejection,
-        [Ended => RunIsEnded, TurnInFlight{turn} => TurnInFlight]
+        [Ended => RunIsEnded, NoRun => NoRun]
     )
 }
 
@@ -181,9 +177,9 @@ fn a_handler_refuses_with_the_message_of_the_rejection_under_its_declared_status
             <RunIsEnded as Refusal>::REFUSAL_STATUS,
         ),
         (
-            RunRejection::TurnInFlight { turn: 3 },
-            TypedRefusal::of(&TurnInFlight { turn: 3 }),
-            <TurnInFlight as Refusal>::REFUSAL_STATUS,
+            RunRejection::NoRun,
+            TypedRefusal::of(&NoRun {}),
+            <NoRun as Refusal>::REFUSAL_STATUS,
         ),
     ];
     for (rejection, message, declared) in cases {

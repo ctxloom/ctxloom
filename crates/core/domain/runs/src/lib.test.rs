@@ -81,10 +81,14 @@ fn every_diagnostic_has_a_message_that_uses_exactly_its_args() {
 fn rejections_display_their_code_and_the_samples_are_not_empty() {
     use crate::RunRejection;
     assert_eq!(
-        RunRejection::TurnInFlight { turn: 4 }.to_string(),
-        "runs-turn-in-flight turn=4"
+        RunRejection::NotTheOpenIncarnation {
+            incarnation: 4,
+            open: 2
+        }
+        .to_string(),
+        "runs-not-the-open-incarnation incarnation=4 open=2"
     );
-    assert_eq!(diagnostic_samples().len(), 21);
+    assert_eq!(diagnostic_samples().len(), 20);
 }
 
 /// A single refusal lists itself and an aggregate lists its member refusals in check

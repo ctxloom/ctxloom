@@ -148,8 +148,11 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         | SessionEvent::MessagesRequeued(_) => {
             lifeline::apply(state, event, recorded_at);
         }
-        // A clear owed holds the messages sent behind it, until it is handed.
-        SessionEvent::ClearRequested(_) | SessionEvent::ClearHanded(_) => {
+        // A clear owed holds the messages sent behind it, until it is handed; the
+        // run's enqueue, seen, is what lets the session hand a run anything.
+        SessionEvent::ClearRequested(_)
+        | SessionEvent::ClearHanded(_)
+        | SessionEvent::RunEnqueuedSeen(_) => {
             wake::apply(state, event);
         }
         // Handed to the run, and refused by it: no state of the session; the

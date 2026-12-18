@@ -602,13 +602,18 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
         if within.is_zero() {
             return false;
         }
-        let fact = Observation::OutboxFlushed(sessions::RecordOutboxFlushed {
+        let fact = Observation::OutboxMoved(sessions::RecordOutboxMoved {
+            phase: if remaining == 0 {
+                sessions::OutboxPhase::Clear
+            } else {
+                sessions::OutboxPhase::Queued
+            },
+            entries: remaining,
+            oldest: tally.oldest_remaining.as_ref().map(embedded_instant),
             delivered: tally.delivered,
             duplicate: tally.duplicate,
             set_aside: tally.set_aside,
-            remaining,
-            oldest_remaining: tally.oldest_remaining.as_ref().map(embedded_instant),
-            last_key: tally.last_key.clone(),
+            key: tally.last_key.clone(),
         });
         sink.deliver(fact.session_book(session), None, within)
             .settled()
@@ -629,12 +634,16 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
         if within.is_zero() {
             return Some(Left::OutOfTime);
         }
-        let fact = Observation::OutboxDraining(sessions::RecordOutboxDraining {
+        let fact = Observation::OutboxMoved(sessions::RecordOutboxMoved {
+            phase: sessions::OutboxPhase::Draining,
             entries: deliverable.len() as u32,
             oldest: oldest_of(deliverable.iter().filter_map(|p| p.held_at.as_ref()))
                 .as_ref()
                 .map(embedded_instant),
-            first_key: deliverable[0].external_id.clone(),
+            delivered: 0,
+            duplicate: 0,
+            set_aside: 0,
+            key: deliverable[0].external_id.clone(),
         });
         let delivery = sink.deliver(fact.session_book(session), None, within);
         (!delivery.settled()).then_some(Left::Unsettled(delivery))

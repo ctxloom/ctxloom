@@ -738,10 +738,14 @@ fn a_records_outbox_is_what_the_flushers_facts_said() {
         &mut index,
         fact(
             FIRST,
-            wire(&sessions::RecordOutboxDraining {
+            wire(&sessions::RecordOutboxMoved {
+                phase: OutboxPhase::Draining,
                 entries: 2,
                 oldest: None,
-                first_key: "k1".to_string(),
+                delivered: 0,
+                duplicate: 0,
+                set_aside: 0,
+                key: "k1".to_string(),
             }),
             "outbox-draining:r:k1",
         ),
@@ -755,13 +759,14 @@ fn a_records_outbox_is_what_the_flushers_facts_said() {
         &mut index,
         fact(
             FIRST,
-            wire(&sessions::RecordOutboxFlushed {
+            wire(&sessions::RecordOutboxMoved {
+                phase: OutboxPhase::Clear,
+                entries: 0,
+                oldest: None,
                 delivered: 2,
                 duplicate: 0,
                 set_aside: 0,
-                remaining: 0,
-                oldest_remaining: None,
-                last_key: "k2".to_string(),
+                key: "k2".to_string(),
             }),
             "outbox-flushed:r:k2",
         ),

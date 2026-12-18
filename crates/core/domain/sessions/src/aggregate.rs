@@ -486,25 +486,16 @@ impl SessionAggregate {
             None => LapseOwedLeaseEmits::none(),
         })
     }
-    /// RecordOutboxDraining: a FACT (a flusher took a held batch), so never
-    /// refused; recorded on a live session, nothing on a stream with none.
-    fn decide_record_outbox_draining(
+    /// RecordOutboxMoved: a FACT (a flusher took a held batch, or a flush
+    /// settled), so never refused; recorded on a live session, nothing on a
+    /// stream with none.
+    fn decide_record_outbox_moved(
         &self,
-        fact: RecordOutboxDraining,
+        fact: RecordOutboxMoved,
         ctx: &Context,
-    ) -> Result<Option<OutboxDraining>, Bug> {
+    ) -> Result<Option<OutboxMoved>, Bug> {
         let _ = ctx;
-        record(crate::outbox::draining(&self.session, fact))
-    }
-    /// RecordOutboxFlushed: a FACT (a flush settled), so never refused;
-    /// recorded on a live session, nothing on a stream with none.
-    fn decide_record_outbox_flushed(
-        &self,
-        fact: RecordOutboxFlushed,
-        ctx: &Context,
-    ) -> Result<Option<OutboxFlushed>, Bug> {
-        let _ = ctx;
-        record(crate::outbox::flushed(&self.session, fact))
+        record(crate::outbox::moved(&self.session, fact))
     }
     /// RecordOutboxNoticeSaid: a FACT (the agent was handed the line that its
     /// outbox is clear), so never refused; recorded on a live session,
@@ -866,22 +857,13 @@ impl crate::domain::Session for SessionAggregate {
         self.decide_lapse_owed_lease(cmd.clone(), ctx)
     }
 
-    fn record_outbox_draining(
+    fn record_outbox_moved(
         &self,
-        fact: &RecordOutboxDraining,
+        fact: &RecordOutboxMoved,
         ctx: &Context,
-    ) -> Result<RecordOutboxDrainingEmits, Bug> {
-        self.decide_record_outbox_draining(fact.clone(), ctx)
-            .map(|event| event.map_or_else(RecordOutboxDrainingEmits::none, Into::into))
-    }
-
-    fn record_outbox_flushed(
-        &self,
-        fact: &RecordOutboxFlushed,
-        ctx: &Context,
-    ) -> Result<RecordOutboxFlushedEmits, Bug> {
-        self.decide_record_outbox_flushed(fact.clone(), ctx)
-            .map(|event| event.map_or_else(RecordOutboxFlushedEmits::none, Into::into))
+    ) -> Result<RecordOutboxMovedEmits, Bug> {
+        self.decide_record_outbox_moved(fact.clone(), ctx)
+            .map(|event| event.map_or_else(RecordOutboxMovedEmits::none, Into::into))
     }
 
     fn record_outbox_notice_said(
@@ -901,11 +883,7 @@ impl crate::domain::Session for SessionAggregate {
         fold(&mut state.session, event.clone().into(), page);
     }
 
-    fn apply_outbox_draining(state: &mut Self, event: &OutboxDraining, page: &PageContext<'_>) {
-        fold(&mut state.session, event.clone().into(), page);
-    }
-
-    fn apply_outbox_flushed(state: &mut Self, event: &OutboxFlushed, page: &PageContext<'_>) {
+    fn apply_outbox_moved(state: &mut Self, event: &OutboxMoved, page: &PageContext<'_>) {
         fold(&mut state.session, event.clone().into(), page);
     }
 

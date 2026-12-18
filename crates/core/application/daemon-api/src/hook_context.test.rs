@@ -170,13 +170,18 @@ async fn flushed(f: &Fixture, remaining: u32) {
         root: Some(root),
         edition: None,
     };
-    let fact = sessions::RecordOutboxFlushed {
+    let fact = sessions::RecordOutboxMoved {
+        phase: if remaining == 0 {
+            sessions::OutboxPhase::Clear
+        } else {
+            sessions::OutboxPhase::Queued
+        },
+        entries: remaining,
+        oldest: None,
         delivered: 2,
         duplicate: 1,
         set_aside: 0,
-        remaining,
-        oldest_remaining: None,
-        last_key: "k9".to_string(),
+        key: "k9".to_string(),
     };
     f.world
         .record(sessions::fact_book(cover, &fact, "outbox-flushed:r:k9"))

@@ -360,9 +360,10 @@ impl<E: Edge + 'static> Api<E> {
         };
         // The context now holds what was delivered: the run's loadout is
         // recorded again with those ids, so a later change is judged against
-        // them. Recorded after the hand-over; one that fails leaves the
-        // loadout older than the context, which can only over-owe.
-        self.rerecord_loadout(record, &fact.files).await;
+        // them. Recorded after the hand-over, as a fact like any other: one
+        // that fails is the delivery's failure, said, for a loadout left older
+        // than the context owes the same files to the LLM a second time.
+        self.rerecord_loadout(record, &fact.files).await?;
         Ok(Some((text, changed)))
     }
 
@@ -442,9 +443,9 @@ impl<E: Edge + 'static> Api<E> {
         &self,
         record: &SessionRecord,
         delivered: &[sessions::LoadedFile],
-    ) {
+    ) -> Result<(), ApiError> {
         let Some(held) = record.loadout.as_ref() else {
-            return;
+            return Ok(());
         };
         let mut files: std::collections::BTreeMap<(String, String), String> = held
             .files
@@ -483,7 +484,12 @@ impl<E: Edge + 'static> Api<E> {
             self.context_epoch(&record.id),
             loadout,
         );
-        let _ = self.parts.edge.record(book).await;
+        self.parts
+            .edge
+            .record(book)
+            .await
+            .map(|_| ())
+            .map_err(ApiError::failed)
     }
 
     /// `fact` recorded on `record`'s session, keyed by the content ids it

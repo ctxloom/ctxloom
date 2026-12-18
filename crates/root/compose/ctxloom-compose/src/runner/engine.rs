@@ -83,7 +83,7 @@ impl ChildHalf {
 
 /// Give `feed` the outage warning, or its withdrawal, `message` as a steer,
 /// with the right to feed minted from `grant`, the page the daemon recorded
-/// (`OutageWarnGranted` at the attach for the warning, `OutageWarnWithdrawn`
+/// (`OutageWarnGated` of kind `Granted` at the attach for the warning, of kind `Withdrawn`
 /// at the re-attach for the withdrawal; `just lint-feed-cited` allows this
 /// file alone). A page that names no stream proves nothing recorded.
 fn steer_under_grant(

@@ -21,8 +21,8 @@ use crate::LEASE_EXPIRED;
 use crate::*;
 use crate::{
     apply, run_root, ClearFed, ClearQueued, CredentialKind, DistillWritten, EndCause, EnqueueRun,
-    FeedGaveUp, FeedRefused, InterruptObserved, LaunchPrepared, LoadoutRecorded, OutageWarnGranted,
-    QueueClear, QueueTurn, RecordClearFed, RecordDistillWritten, RecordFeedRefused,
+    FeedGaveUp, FeedRefused, InterruptObserved, LaunchPrepared, LoadoutRecorded, OutageWarnGated,
+    OutageWarnKind, QueueClear, QueueTurn, RecordClearFed, RecordDistillWritten, RecordFeedRefused,
     RecordInterruptObserved, RecordLaunchFailed, RecordLaunchPrepared, RecordLoadout,
     RecordOutageWarnGranted, RecordRunCredential, RecordRunExited, RecordRunLost,
     RecordRunLostCause, RecordRunNoticed, RecordRunnerStarted, RecordTurnConcluded, RecordTurnFed,
@@ -800,11 +800,12 @@ impl RunAggregate {
         &self,
         fact: RecordOutageWarnGranted,
         ctx: &Context,
-    ) -> Result<Option<OutageWarnGranted>, Bug> {
+    ) -> Result<Option<OutageWarnGated>, Bug> {
         self.known("RecordOutageWarnGranted")?;
         let _ = ctx;
-        recorded(self.live().then_some(OutageWarnGranted {
+        recorded(self.live().then_some(OutageWarnGated {
             attach: fact.attach,
+            kind: OutageWarnKind::Granted.into(),
         }))
     }
     /// That the daemon is back after a warned outage: a fact of a live run,
@@ -813,11 +814,12 @@ impl RunAggregate {
         &self,
         fact: RecordOutageWarnWithdrawn,
         ctx: &Context,
-    ) -> Result<Option<OutageWarnWithdrawn>, Bug> {
+    ) -> Result<Option<OutageWarnGated>, Bug> {
         self.known("RecordOutageWarnWithdrawn")?;
         let _ = ctx;
-        recorded(self.live().then_some(OutageWarnWithdrawn {
+        recorded(self.live().then_some(OutageWarnGated {
             attach: fact.attach,
+            kind: OutageWarnKind::Withdrawn.into(),
         }))
     }
     /// The digest of a credential the daemon issued the run's runner: recorded
@@ -2029,24 +2031,7 @@ impl crate::domain::Run for RunAggregate {
         );
     }
 
-    fn apply_outage_warn_granted(
-        state: &mut Self,
-        event: &OutageWarnGranted,
-        page: &PageContext<'_>,
-    ) {
-        apply(
-            &mut state.run,
-            &event.clone().into(),
-            page.sequence.sequence,
-            recorded_of(page),
-        );
-    }
-
-    fn apply_outage_warn_withdrawn(
-        state: &mut Self,
-        event: &OutageWarnWithdrawn,
-        page: &PageContext<'_>,
-    ) {
+    fn apply_outage_warn_gated(state: &mut Self, event: &OutageWarnGated, page: &PageContext<'_>) {
         apply(
             &mut state.run,
             &event.clone().into(),

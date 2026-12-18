@@ -62,11 +62,10 @@ pub enum Observation {
     /// place (s4-Q14, H3). [`observe`] never makes one: a flush makes it
     /// from the hold's gap record ([`Observation::gap`]).
     CaptureGap(runs::RecordCaptureGap),
-    /// A flush took a held batch and is about to deliver it: the outbox
-    /// signal's "draining". Sent live by a flush, never held.
-    OutboxDraining(sessions::RecordOutboxDraining),
-    /// A flush settled: the outbox signal's "flushed". Sent live, last.
-    OutboxFlushed(sessions::RecordOutboxFlushed),
+    /// The outbox signal: a flush took a held batch and is about to deliver
+    /// it (draining), or settled (queued or clear). Sent live, never held;
+    /// the settled one last in its flush.
+    OutboxMoved(sessions::RecordOutboxMoved),
 }
 
 impl Observation {
@@ -484,8 +483,12 @@ impl Observation {
                 format!("hook:compact:{session}:{}:{trigger}:{phase}", f.prompt_id)
             }
             Observation::CaptureGap(f) => format!("hook:gap:{}", f.dropped),
-            Observation::OutboxDraining(f) => format!("outbox-draining:{session}:{}", f.first_key),
-            Observation::OutboxFlushed(f) => format!("outbox-flushed:{session}:{}", f.last_key),
+            Observation::OutboxMoved(f) => match f.phase {
+                sessions::OutboxPhase::Draining => format!("outbox-draining:{session}:{}", f.key),
+                sessions::OutboxPhase::Queued | sessions::OutboxPhase::Clear => {
+                    format!("outbox-flushed:{session}:{}", f.key)
+                }
+            },
         }
     }
 
@@ -521,8 +524,7 @@ impl Observation {
             Observation::Cleared(f) => any(f),
             Observation::Bound(f) => any(f),
             Observation::CaptureGap(f) => any(f),
-            Observation::OutboxDraining(f) => any(f),
-            Observation::OutboxFlushed(f) => any(f),
+            Observation::OutboxMoved(f) => any(f),
         }
     }
 
@@ -530,10 +532,7 @@ impl Observation {
     /// not something the engine did in the run: those are the session's
     /// stream's, every other observation is the run's (ruling "Capture").
     pub(crate) fn is_the_sessions(&self) -> bool {
-        matches!(
-            self,
-            Observation::Bound(_) | Observation::OutboxDraining(_) | Observation::OutboxFlushed(_)
-        )
+        matches!(self, Observation::Bound(_) | Observation::OutboxMoved(_))
     }
 
     /// The session's own fact (the bind, an outbox signal) as the book on

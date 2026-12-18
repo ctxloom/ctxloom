@@ -44,13 +44,13 @@ pub enum Gate {
     /// stream, keyed `distill-run:<request_id>`. Ctxloom's own one-shot LLM
     /// calls (the titler, the distiller) launch behind it.
     OneShotHanded,
-    /// `OutageWarnGranted` on the run's stream, keyed
+    /// `OutageWarnGated` (kind granted) on the run's stream, keyed
     /// `outage-warn:<run>:<attach ordinal>`: the daemon records it at each
     /// attach, while it is up, so the runner can warn its engine when the
     /// daemon is not (a record needs the daemon, a warning is needed when it
     /// is gone). The grant's page is the proof the runner spends once.
     OutageWarned,
-    /// `OutageWarnWithdrawn` on the run's stream, keyed
+    /// `OutageWarnGated` (kind withdrawn) on the run's stream, keyed
     /// `outage-back:<run>:<attach ordinal>`: the daemon records it at a
     /// re-attach after an outage that warned the engine, so the engine is
     /// told the daemon is back once.

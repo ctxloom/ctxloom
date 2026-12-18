@@ -177,9 +177,7 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         // A titler launch handed is the read side's, as a clear handed is.
         SessionEvent::OneShotHanded(_) => {}
         // Where its outbox stands: a flusher's draining and flushed facts.
-        SessionEvent::OutboxDraining(_)
-        | SessionEvent::OutboxFlushed(_)
-        | SessionEvent::OutboxNoticeSaid(_) => {
+        SessionEvent::OutboxMoved(_) | SessionEvent::OutboxNoticeSaid(_) => {
             outbox::apply(state, event, recorded_at);
         }
         // The messages still pending, so a delivery records each once.

@@ -77,6 +77,7 @@ fn an_end_closes_the_incarnation_and_notices_the_parent() {
             closed_by: None,
             close_cause: None,
             failure: None,
+            requeued: Vec::new(),
         })]
     );
     assert_eq!(session.state().open_incarnation, None);
@@ -125,6 +126,7 @@ fn no_end_owes_a_relaunch_and_an_idle_reap_notices_nobody() {
             closed_by: None,
             close_cause: None,
             failure: None,
+            requeued: Vec::new(),
         })]
     );
 }
@@ -463,6 +465,7 @@ fn a_loss_forgets_the_rehosts_older_than_the_counting_window() {
         closed_by: None,
         close_cause: None,
         failure: None,
+        requeued: Vec::new(),
     });
     let counted_over_all = {
         let mut all = held.clone();
@@ -817,6 +820,7 @@ fn an_unbound_childs_loss_starts_it_fresh_without_noticing_the_owner() {
                 closed_by: None,
                 close_cause: None,
                 failure: None,
+                requeued: Vec::new(),
             }),
             SessionEvent::IncarnationOwed(IncarnationOwed {
                 incarnation: 2,
@@ -979,20 +983,23 @@ fn lost_mid_first_task(unfinished: &[&str]) -> (Session, Vec<SessionEvent>) {
 #[test]
 fn an_unbound_loss_mid_first_task_requeues_the_task_once() {
     let (mut session, events) = lost_mid_first_task(&["m1"]);
+    let SessionEvent::IncarnationEnded(end) = &events[0] else {
+        panic!("the end comes first: {events:?}");
+    };
     assert_eq!(
-        events[2],
-        SessionEvent::MessagesRequeued(crate::MessagesRequeued {
-            incarnation: 1,
-            message_ids: vec!["m1".to_string()],
-
-            messages: vec![crate::UnhandedMessage {
-                message_id: "m1".to_string(),
-                delivery: crate::Delivery::Wake,
-                sender: None,
-            }],
-        })
+        end.requeued,
+        vec![crate::UnhandedMessage {
+            message_id: "m1".to_string(),
+            delivery: crate::Delivery::Wake,
+            sender: None,
+        }],
+        "the end names what it owes a run again"
     );
-    assert_eq!(events.len(), 3, "{events:?}");
+    assert_eq!(
+        events.len(),
+        2,
+        "the end and the fresh incarnation: {events:?}"
+    );
     assert_eq!(session.state().open_incarnation, Some(2));
     assert_eq!(
         session.state().unhanded.len(),
@@ -1019,6 +1026,10 @@ fn an_unbound_loss_mid_first_task_requeues_the_task_once() {
 fn a_fresh_start_with_nothing_unfinished_requeues_nothing() {
     let (_, events) = lost_mid_first_task(&[]);
     assert_eq!(events.len(), 2, "{events:?}");
+    let SessionEvent::IncarnationEnded(end) = &events[0] else {
+        panic!("the end comes first: {events:?}");
+    };
+    assert!(end.requeued.is_empty(), "{end:?}");
 }
 
 /// NEW-DESIGN: a spent budget leaves the child ended, so there is no fresh
@@ -1038,8 +1049,11 @@ fn a_spent_budget_requeues_nothing() {
         },
         "end:s:last",
     );
-    assert_eq!(events.len(), 2, "{events:?}");
-    assert!(matches!(events[1], SessionEvent::MessagesRequeued(_)));
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert!(
+        matches!(&events[0], SessionEvent::IncarnationEnded(e) if e.requeued.len() == 1),
+        "{events:?}"
+    );
     assert_eq!(session.state().unhanded.len(), 1);
 }
 
@@ -1067,8 +1081,11 @@ fn a_bound_loss_requeues_the_unfinished_as_unhanded() {
         },
         "end:s:1",
     );
-    assert_eq!(events.len(), 2, "{events:?}");
-    assert!(matches!(events[1], SessionEvent::MessagesRequeued(_)));
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert!(
+        matches!(&events[0], SessionEvent::IncarnationEnded(e) if e.requeued.len() == 1),
+        "{events:?}"
+    );
     assert_eq!(session.state().unhanded.len(), 1);
 }
 

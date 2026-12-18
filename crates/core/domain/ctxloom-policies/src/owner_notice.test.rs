@@ -51,6 +51,7 @@ fn ended(cause: &str, notice_parent: bool, owner: Option<SessionRef>) -> Incarna
         closed_by: None,
         close_cause: None,
         failure: None,
+        requeued: Vec::new(),
     }
 }
 

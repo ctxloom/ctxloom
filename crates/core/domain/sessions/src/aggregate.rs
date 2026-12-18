@@ -466,9 +466,6 @@ impl SessionAggregate {
                 if let Some(owed) = end.owed {
                     events = events.and(owed);
                 }
-                if let Some(requeued) = end.requeued {
-                    events = events.and(requeued);
-                }
                 events
             }
             None => LapseOwedLeaseEmits::none(),
@@ -991,10 +988,6 @@ impl crate::domain::Session for SessionAggregate {
     }
 
     fn apply_incarnation_owed(state: &mut Self, event: &IncarnationOwed, page: &PageContext<'_>) {
-        fold(&mut state.session, event.clone().into(), page);
-    }
-
-    fn apply_messages_requeued(state: &mut Self, event: &MessagesRequeued, page: &PageContext<'_>) {
         fold(&mut state.session, event.clone().into(), page);
     }
 

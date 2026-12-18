@@ -1880,6 +1880,7 @@ fn a_project_move_waits_for_every_session_not_proven_settled() {
                 closed_by: None,
                 close_cause: None,
                 failure: None,
+                requeued: Vec::new(),
             })
             .to_any(),
         );

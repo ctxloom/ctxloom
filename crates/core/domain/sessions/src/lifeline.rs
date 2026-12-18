@@ -14,9 +14,9 @@ use crate::{Bug, RecordIncarnationEndedEmits};
 use angzarr_embedded::Timestamp;
 
 use crate::{
-    live, IncarnationEnded, IncarnationOwed, LapseOwedLease, MessagesRequeued,
-    RecordIncarnationEnded, RehostSession, RequestRestart, RestartOwed, ResumeSession,
-    SessionEvent, SessionRejection, SessionReopened, SessionState,
+    live, IncarnationEnded, IncarnationOwed, LapseOwedLease, RecordIncarnationEnded, RehostSession,
+    RequestRestart, RestartOwed, ResumeSession, SessionEvent, SessionRejection, SessionReopened,
+    SessionState,
 };
 
 /// The incarnation a mint owes: the first (owner ruling 2026-11-04, S5
@@ -227,9 +227,6 @@ pub(crate) fn ended(
     if let Some(owed) = end.owed {
         events = events.and(owed);
     }
-    if let Some(requeued) = end.requeued {
-        events = events.and(requeued);
-    }
     Ok(events)
 }
 
@@ -268,7 +265,6 @@ pub(crate) fn lapsed(
 pub(crate) struct Ending {
     pub(crate) ended: IncarnationEnded,
     pub(crate) owed: Option<IncarnationOwed>,
-    pub(crate) requeued: Option<MessagesRequeued>,
 }
 
 /// The end of the open incarnation as `end` tells it; none for an incarnation
@@ -287,6 +283,11 @@ fn ending(held: &SessionState, end: &RecordIncarnationEnded) -> Option<Ending> {
     // previous loss. That is at least the count in this loss's hour.
     let spent = u32::try_from(held.rehosted_at.len()).unwrap_or(u32::MAX) >= REHOST_BUDGET;
     let starts_fresh = fresh && !spent;
+    // What the ended run never handed its engine is owed a run again: the run
+    // reports only messages never recorded fed, so the next incarnation (fresh,
+    // or a re-host later) is handed each, on its run's enqueue, as a new
+    // delivery, never a replay.
+    let requeued = pending_again(held, &end.unfinished_messages, &end.unfinished);
     let ended = IncarnationEnded {
         incarnation: end.incarnation,
         cause: end.cause.clone(),
@@ -300,27 +301,14 @@ fn ending(held: &SessionState, end: &RecordIncarnationEnded) -> Option<Ending> {
             .then(|| held.closed_cause.clone())
             .filter(|cause| !cause.is_empty()),
         failure: end.failure.clone(),
+        requeued,
     };
-    // What the ended run never handed its engine is owed a run again: the run
-    // reports only messages never recorded fed, so the next incarnation (fresh,
-    // or a re-host later) is handed each, on its run's enqueue, as a new
-    // delivery, never a replay.
-    let unfinished = pending_again(held, &end.unfinished_messages, &end.unfinished);
     let owed = starts_fresh.then(|| IncarnationOwed {
         incarnation: end.incarnation + 1,
         reason: FRESH.to_string(),
         runtime: held.runtime.clone(),
     });
-    let requeued = (!unfinished.is_empty()).then(|| MessagesRequeued {
-        incarnation: end.incarnation,
-        message_ids: unfinished.iter().map(|m| m.message_id.clone()).collect(),
-        messages: unfinished.clone(),
-    });
-    Some(Ending {
-        ended,
-        owed,
-        requeued,
-    })
+    Some(Ending { ended, owed })
 }
 
 /// The messages of `unfinished` not already owed a run, in order and without
@@ -368,18 +356,17 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at:
             }
         }
         SessionEvent::RestartOwed(owed) => state.restart_owed = Some(owed.clone()),
-        // Pending again; they stay among the messages the session has taken.
-        SessionEvent::MessagesRequeued(requeued) => {
-            for id in &requeued.message_ids {
-                // Owed the next incarnation, as it was sent when the event says
-                // so, else as a wake from the user.
-                match requeued.messages.iter().find(|m| m.message_id == *id) {
-                    Some(m) => crate::wake::unhand(state, id, m.delivery, m.sender.as_ref()),
-                    None => crate::wake::unhand(state, id, crate::Delivery::Wake, None),
-                }
+        SessionEvent::IncarnationEnded(ended) => {
+            // What the run never answered is pending again; it stays among the
+            // messages the session has taken.
+            for message in &ended.requeued {
+                crate::wake::unhand(
+                    state,
+                    &message.message_id,
+                    message.delivery,
+                    message.sender.as_ref(),
+                );
             }
-        }
-        SessionEvent::IncarnationEnded(_) => {
             state.open_incarnation = None;
             state.run_enqueued = None;
             state.incarnation_lost_at = Some(recorded_at);

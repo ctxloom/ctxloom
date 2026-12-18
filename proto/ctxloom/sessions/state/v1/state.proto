@@ -156,7 +156,7 @@ message SessionState {
   optional ctxloom.sessions.v1.OpenRemoval removal = 55;
   // The messages not yet handed to a run, in the order they became so: sent
   // with no run to take them (none open, or a restart owed), given back by an
-  // ended run (`MessagesRequeued`), or refused by the run they were queued on
+  // ended run (`IncarnationEnded.requeued`), or refused by the run they were queued on
   // (`TurnRefused`). Handed with `PendingHanded` once a run can take them.
   repeated ctxloom.sessions.v1.UnhandedMessage unhanded = 56;
   // The clears asked of the session's engine and not yet handed

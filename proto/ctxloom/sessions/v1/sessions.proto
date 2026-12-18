@@ -338,7 +338,7 @@ message TitleFailed {
 message RecordIncarnationEnded {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.IncarnationEnded", "ctxloom.sessions.v1.IncarnationOwed", "ctxloom.sessions.v1.MessagesRequeued", "ctxloom.sessions.v1.PendingHanded"]
+    emits: ["ctxloom.sessions.v1.IncarnationEnded", "ctxloom.sessions.v1.IncarnationOwed", "ctxloom.sessions.v1.PendingHanded"]
   };
 
   uint32 incarnation = 1;
@@ -366,7 +366,7 @@ message RecordIncarnationEnded {
 message LapseOwedLease {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.IncarnationEnded", "ctxloom.sessions.v1.IncarnationOwed", "ctxloom.sessions.v1.MessagesRequeued", "ctxloom.sessions.v1.PendingHanded"]
+    emits: ["ctxloom.sessions.v1.IncarnationEnded", "ctxloom.sessions.v1.IncarnationOwed", "ctxloom.sessions.v1.PendingHanded"]
     refuses: "ctxloom.sessions.v1.OwedLeaseRunEnqueued"
   };
 
@@ -513,23 +513,6 @@ message IncarnationOwed {
   string runtime = 3;
 }
 
-// The messages the ended incarnation never answered are pending again, for
-// the fresh incarnation that follows it: they stay among the messages the
-// session has taken, so a resend of one is still ignored.
-message MessagesRequeued {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionLog"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-
-  uint32 incarnation = 1;
-  repeated string message_ids = 2;
-  // The same messages with the delivery and sender each came with; absent
-  // (an event without it), each is a wake from the user. Additive.
-  repeated UnhandedMessage messages = 3;
-}
-
 message IncarnationEnded {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.OwnerNoticePolicy"};
@@ -561,6 +544,11 @@ message IncarnationEnded {
   optional string close_cause = 8;
   // A `launch-failed` end's refusal (see `RecordIncarnationEnded.failure`).
   optional CodedNotice failure = 9;
+  // The messages the ended incarnation never answered, pending again for the
+  // fresh incarnation that follows it, each with the delivery and sender it
+  // came with. They stay among the messages the session has taken, so a
+  // resend of one is still ignored.
+  repeated UnhandedMessage requeued = 10;
 }
 
 // endregion lifeline

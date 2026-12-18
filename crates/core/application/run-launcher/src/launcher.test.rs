@@ -1624,7 +1624,13 @@ async fn a_message_queued_on_a_run_the_lease_ended_is_owed_a_run_again() {
         .await
         .into_iter()
         .filter_map(|event| match event {
-            SessionEvent::MessagesRequeued(requeued) => Some(requeued.message_ids),
+            SessionEvent::IncarnationEnded(ended) if !ended.requeued.is_empty() => Some(
+                ended
+                    .requeued
+                    .into_iter()
+                    .map(|message| message.message_id)
+                    .collect(),
+            ),
             _ => None,
         })
         .collect();

@@ -143,6 +143,16 @@ pub(crate) struct Child<'a> {
     pub(crate) session_id: Option<String>,
 }
 
+/// A child spawned: where it runs, where its engine writes its transcripts,
+/// the session its engine's report must name, and the checkout it was placed
+/// in.
+type SpawnedChild = (
+    Spawned,
+    Option<String>,
+    Option<String>,
+    Option<run_launcher::Placement>,
+);
+
 /// What a child's spawn is told beside its plan.
 struct Spawn<'a> {
     project_id: &'a str,
@@ -2226,15 +2236,7 @@ impl<E: Edge + 'static> Daemon<E> {
         child: &Planned,
         handed: &ChildInputs,
         bootstrap: Option<Result<(run_ports::Token, &Identity), String>>,
-    ) -> Result<
-        (
-            Spawned,
-            Option<String>,
-            Option<String>,
-            Option<run_launcher::Placement>,
-        ),
-        Box<NotSpawned>,
-    > {
+    ) -> Result<SpawnedChild, Box<NotSpawned>> {
         let Spawn {
             project_id,
             at,

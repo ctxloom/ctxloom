@@ -595,10 +595,6 @@ fn a_child_a_draining_daemon_handed_over_is_rehosted_for_the_cause_drain() {
     assert_eq!(crate::ENDED_DRAINED, "drained");
 }
 
-fn at_owner() -> SessionRef {
-    at(OWNER)
-}
-
 /// A child that exited, closed, never bound a native session, owes its next incarnation already, or
 /// is a primary is not re-hosted, but a retired stop order does not stop a lost child's re-host.
 #[test]

@@ -18,7 +18,6 @@ impl Stations for Answering {
             Ok(v1::GetSiteStatusResponse {
                 site: r.site,
                 attached_at: Some(Default::default()),
-                ..v1::GetSiteStatusResponse::default()
             })
         })
     }

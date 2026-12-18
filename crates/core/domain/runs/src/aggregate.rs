@@ -805,7 +805,7 @@ impl RunAggregate {
         let _ = ctx;
         recorded(self.live().then_some(OutageWarnGated {
             attach: fact.attach,
-            kind: OutageWarnKind::Granted.into(),
+            kind: OutageWarnKind::Granted,
         }))
     }
     /// That the daemon is back after a warned outage: a fact of a live run,
@@ -819,7 +819,7 @@ impl RunAggregate {
         let _ = ctx;
         recorded(self.live().then_some(OutageWarnGated {
             attach: fact.attach,
-            kind: OutageWarnKind::Withdrawn.into(),
+            kind: OutageWarnKind::Withdrawn,
         }))
     }
     /// The digest of a credential the daemon issued the run's runner: recorded

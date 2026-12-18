@@ -441,7 +441,6 @@ fn the_fold_rotates_a_held_binding_the_event_does_not_name() {
             native_id: native_id.to_string(),
             transcript_path: path.to_string(),
             engine_version: String::new(),
-            ..Default::default()
         })
     };
     let mut state = SessionState::default();

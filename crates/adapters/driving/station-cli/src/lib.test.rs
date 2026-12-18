@@ -31,7 +31,6 @@ fn held() -> v1::GetSiteStatusResponse {
     v1::GetSiteStatusResponse {
         site: "site-1".to_string(),
         attached_at: Some(Default::default()),
-        ..v1::GetSiteStatusResponse::default()
     }
 }
 

@@ -28,8 +28,8 @@ use crate::render::{
 };
 #[cfg(feature = "purge")]
 use crate::{
-    render::{removal_text, removal_worktrees_text, sweep_text},
-    RemoveArgs,
+    render::{prune_text, removal_text, removal_worktrees_text, sweep_text},
+    PruneArgs, RemoveArgs,
 };
 use crate::{
     CliFault, DeliveryWord, ListArgs, Session, SessionVerb, Transcript, TranscriptVerb, Worktrees,
@@ -86,7 +86,12 @@ pub fn is_read(session: &Session) -> bool {
 /// 2026-11-12). Both builds show it; a `purge` build runs it with [`destroy`] on the daemon, and
 /// the default build refuses it ([`not_in_this_build`]).
 pub fn is_destroy(session: &Session) -> bool {
-    matches!(session.verb, Some(SessionVerb::Remove(_)))
+    match &session.verb {
+        Some(SessionVerb::Remove(_)) => true,
+        #[cfg(feature = "purge")]
+        Some(SessionVerb::Prune(_)) => true,
+        _ => false,
+    }
 }
 
 /// The refusal of a destroy in the default build, said before the daemon is asked anything:
@@ -138,6 +143,9 @@ pub fn destroy<R: SessionRemovals>(
                     sweep(removals, holds, &ask, speaker, (out, err)).await
                 }
             },
+            Some(SessionVerb::Prune(args)) => {
+                prune(removals, holds, args, speaker, (out, err)).await
+            }
             _ => unreachable!("only a destroy: session_cli::is_destroy"),
         }
     })
@@ -782,6 +790,77 @@ async fn sweep<R: SessionRemovals>(
         }
         None => {
             answer::<v2::SweepSessionsResponse>(speaker, out, &report, text)?;
+            Ok(done)
+        }
+    }
+}
+
+/// `session prune`: each session whose data directory the daemon finds gone, reported, and with
+/// `--yes` destroyed there (a destroy: the purge feature's). Each session it destroys, or plans to,
+/// has its hold warned of, and each destroyed has it discarded. A session the daemon refused (a run
+/// still open) ends the command in `session-cli-prune-refused` once the report is printed.
+#[cfg(feature = "purge")]
+async fn prune<R: SessionRemovals>(
+    removals: &R,
+    holds: &dyn SessionHolds,
+    args: &PruneArgs,
+    speaker: &Speaker<'_>,
+    (out, err): (&mut dyn Write, &mut dyn Write),
+) -> Result<Done, Failure> {
+    let report = removals
+        .prune_sessions(args.all, args.yes)
+        .await
+        .map_err(call_failure)?;
+    let mut held_error = None;
+    for row in report
+        .sessions
+        .iter()
+        .filter(|row| row.verdict != "refused")
+    {
+        match destroys_held(holds, &row.name, row.verdict == "pruned") {
+            Ok(Some(held)) => speaker.notice(
+                &DestroysHeld {
+                    harp: row.harp.clone(),
+                    facts: held.facts,
+                    set_aside: held.set_aside,
+                },
+                err,
+            ),
+            Ok(None) => {}
+            Err(error) => {
+                held_error = Some(hold_failure(error));
+                break;
+            }
+        }
+    }
+    let planned = report.sessions.iter().any(|row| row.verdict == "planned");
+    let refused = report
+        .sessions
+        .iter()
+        .filter(|row| row.verdict == "refused")
+        .count() as u64;
+    let mut done = Done::default();
+    if !args.yes {
+        done.would_change = planned;
+        let all = if args.all { " --all" } else { "" };
+        speaker.previewed(&format!("ctxloom session prune{all} --yes"), err);
+    }
+    let text = |out: &mut dyn Write| prune_text(&report, out);
+    let failure = held_error.or_else(|| {
+        (args.yes && refused > 0).then(|| fault(CliFault::PruneRefused { count: refused }))
+    });
+    match failure {
+        Some(failure) => {
+            wrote(speaker.answer_failed(
+                (out, err),
+                &as_v2::<v2::PruneSessionsResponse>(&report).map_err(lift_failure)?,
+                &failure.failure,
+                text,
+            ))?;
+            Err(failure)
+        }
+        None => {
+            answer::<v2::PruneSessionsResponse>(speaker, out, &report, text)?;
             Ok(done)
         }
     }

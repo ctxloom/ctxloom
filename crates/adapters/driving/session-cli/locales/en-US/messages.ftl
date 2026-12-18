@@ -5,6 +5,7 @@ session-cli-bad-state = --state { $value }: a session's state is one of { $state
 session-cli-runtime = could not start the runtime: { $ext_err_txt }
 session-cli-output = could not write the answer: { $ext_err_txt }
 session-cli-sweep-failed = { $count } sweep action(s) failed; the report says which
+session-cli-prune-refused = { $count } session(s) were not pruned; the report says why
 # `ctxloom deck` (DRAFT: every text of it is a draft for the owner).
 session-cli-deck-unknown-sort-column = --sort { $value }: top sorts by one of { $columns }
 session-cli-deck-tree-without-session = --tree needs a session to root it: ctxloom deck <session> --tree

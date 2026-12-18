@@ -434,6 +434,16 @@ pub trait DaemonApi: Send + Sync {
         async { Err(unserved("SweepSessions")) }
     }
 
+    /// `PruneSessions`: each session whose data directory is gone destroyed;
+    /// as `DeleteSession`, a `purge` build's.
+    fn prune_sessions(
+        &self,
+        request: v1::PruneSessionsRequest,
+    ) -> impl Future<Output = Result<v1::PruneSessionsResponse, Called>> + Send {
+        let _ = request;
+        async { Err(unserved("PruneSessions")) }
+    }
+
     // The library's reads (step 10a U2, D12): one method each, from the one
     // table; the default is a daemon that does not serve it.
     daemon_proto::library_reads!(library_read_methods);

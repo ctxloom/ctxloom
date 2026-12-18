@@ -131,6 +131,12 @@ pub enum SessionVerb {
         after_help = "Not available in the default `ctxloom` build; this verb exists only in `ctxloom-purge`.\n\nExamples:\n  ctxloom session remove --session amber-swift-owl\n  ctxloom session remove --session amber-swift-owl --yes\n  ctxloom session remove --older-than 90d --yes"
     )]
     Remove(RemoveArgs),
+    /// Destroy the data of each session whose directory is gone, so its name can be used again. Not available in the default `ctxloom` build; this verb exists only in `ctxloom-purge`.
+    #[cfg(feature = "purge")]
+    #[command(
+        after_help = "Not available in the default `ctxloom` build; this verb exists only in `ctxloom-purge`.\n\nExamples:\n  ctxloom session prune\n  ctxloom session prune --yes\n  ctxloom session prune --all --yes"
+    )]
+    Prune(PruneArgs),
     /// The recorded conversation behind a session: list it, show it
     Transcript(Transcript),
     /// The scratch git checkouts a session left behind: list them
@@ -373,6 +379,20 @@ pub struct RemoveArgs {
     /// Permit destroying a session whose owner may still be running: its run is open, or nothing on its record proves it ended
     #[arg(long, requires = "harp")]
     pub even_if_live: bool,
+}
+
+/// `session prune`: each session whose data directory is gone from the filesystem has its events
+/// destroyed (as `session remove` destroys a session's), so its name is free again. A session with a
+/// run that has not ended is refused. Reported, and applied on `--yes`.
+#[cfg(feature = "purge")]
+#[derive(Args, Debug)]
+pub struct PruneArgs {
+    /// Of every project on this machine, not only this one's
+    #[arg(long)]
+    pub all: bool,
+    /// Apply what this invocation reported (default: report only)
+    #[arg(short = 'y', long)]
+    pub yes: bool,
 }
 
 /// The `session transcript` group.

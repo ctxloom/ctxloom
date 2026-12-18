@@ -488,6 +488,17 @@ fn a_records_harp_exists_once_its_directory_does() {
     assert!(!SessionRecords::exists(&mut dirs, "brisk-copper-moth"));
 }
 
+/// A session's directory is present once the filesystem has it, and gone when
+/// the filesystem says it is not there.
+#[test]
+fn a_session_is_present_while_its_directory_is_there() {
+    let (fs, mut dirs) = dirs();
+    assert!(!SessionFiles::present(&mut dirs, HARP));
+    fs.create_dir_all(&dirs.dir(HARP), Mode::from_bits(0o755))
+        .unwrap();
+    assert!(SessionFiles::present(&mut dirs, HARP));
+}
+
 /// A session's size is every file of its directory including the home, measuring removes nothing, and a session with no directory measures 0.
 #[test]
 fn a_sessions_size_is_every_file_of_its_directory_and_removes_nothing() {

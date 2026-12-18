@@ -54,6 +54,12 @@ use sessions_application::{
 use crate::server::{invalid, Answer, Api, EVERY_PROJECT};
 use daemon_api_contract::{ApiError, ApiRefusal};
 
+/// The code of a prune's refusal of a session with a live run.
+pub const PRUNE_LIVE_RUN: &str = "prune-live-run";
+
+/// The code of a prune's refusal the session's own removal made.
+pub const PRUNE_REFUSED: &str = "prune-refused";
+
 /// A project's places a removal reaches, by its directory (the root's):
 /// its sessions' files and locks, its scratch worktrees, its configuration.
 pub trait Places: Send + Sync {
@@ -173,6 +179,21 @@ impl<E: Edge + 'static> Removing<'_, E> {
     /// passed over: a finished session's destroy is as it was. The daemon's
     /// loop ends the engine it hosts for such a run (`Daemon::hear`).
     async fn end_live_runs(&self, record: &SessionRecord) -> Result<(), AppError> {
+        let live = self.open_runs(record).await?;
+        run_launcher::Reaper::new(Arc::clone(&self.api.parts.edge))
+            .reap(&live)
+            .await
+            .map(drop)
+            .map_err(|e| app_failed(&e.to_string()))
+    }
+
+    /// The runs of `record` that were enqueued and never ended, each
+    /// incarnation's run read from its own stream: a live session's. A run
+    /// already ended, or never enqueued, is not one.
+    async fn open_runs(
+        &self,
+        record: &SessionRecord,
+    ) -> Result<Vec<run_launcher::LostRun>, AppError> {
         use angzarr_embedded::v1::event_page;
         let mut live = Vec::new();
         for incarnation in 1..=record.incarnation.max(1) {
@@ -208,11 +229,7 @@ impl<E: Edge + 'static> Removing<'_, E> {
                 ended: false,
             });
         }
-        run_launcher::Reaper::new(Arc::clone(&self.api.parts.edge))
-            .reap(&live)
-            .await
-            .map(drop)
-            .map_err(|e| app_failed(&e.to_string()))
+        Ok(live)
     }
 
     /// Purge `record`'s streams (owner rulings 94, 94b, 98): its children
@@ -1044,6 +1061,93 @@ impl<E: Edge + 'static> Api<E> {
             ..swept(&report)
         };
         Ok(swept)
+    }
+
+    /// `PruneSessions` (`session prune`, a `purge` build's): each session
+    /// under `parent` whose data directory the filesystem says is gone has its
+    /// streams destroyed through the removal `DeleteSession` runs, so its name
+    /// is free to mint again; a session whose directory is there is not
+    /// listed and not touched. A session with a live run is refused, its row
+    /// coded [`PRUNE_LIVE_RUN`]. The two judgements are made here, from the
+    /// filesystem and the run streams, and never by the session's aggregate,
+    /// which is shown evidence that a removal may proceed. `validate_only`
+    /// is the report.
+    pub async fn prune_sessions(
+        &self,
+        request: v1::PruneSessionsRequest,
+    ) -> Result<v1::PruneSessionsResponse, ApiError> {
+        let env = env_of(request.caller_env());
+        let views = self.under(&request.parent).await?;
+        let removing = Removing {
+            api: self,
+            records: views.into_iter().map(|(_, view)| view.record).collect(),
+            env,
+            retention: BTreeMap::new(),
+            request_id: request.request_id.clone(),
+            per_harp: true,
+        };
+        let mut sessions = Vec::new();
+        for record in removing.records.clone() {
+            let mut files = self.places().files(&record.project_id);
+            if files.present(&record.harp) {
+                continue;
+            }
+            let name = self.parts.index.index().name_of(&record);
+            let row = |verdict: &str, code: &str, reason: String, events: u64| v1::PrunedSession {
+                name: name.clone(),
+                harp: record.harp.clone(),
+                verdict: verdict.to_string(),
+                code: code.to_string(),
+                reason,
+                events_destroyed: events,
+            };
+            if !removing
+                .open_runs(&record)
+                .await
+                .map_err(|error| ApiError::Failed {
+                    detail: error.to_string(),
+                })?
+                .is_empty()
+            {
+                sessions.push(row(
+                    "refused",
+                    PRUNE_LIVE_RUN,
+                    "it has a run that has not ended".to_string(),
+                    0,
+                ));
+                continue;
+            }
+            if request.validate_only {
+                sessions.push(row("planned", "", String::new(), 0));
+                continue;
+            }
+            let removal = Removal {
+                harp: record.harp.clone(),
+                applied: false,
+                files: FilePlan::default(),
+                events_destroyed: 0,
+                refusal: None,
+                dead_letters: Vec::new(),
+            };
+            // Its directory is gone and no run of it is open: the evidence a
+            // removal is judged on says so, whatever its lock or retention.
+            let evidence = sessions::RemovalEvidence {
+                harp: record.harp.clone(),
+                ended: true,
+                ..sessions::RemovalEvidence::default()
+            };
+            let done = removing
+                .removed(&record, files.as_mut(), removal, (evidence, false))
+                .await
+                .map_err(|error| ApiError::Failed {
+                    detail: error.to_string(),
+                })?;
+            sessions.push(match done.refusal {
+                Some(refusal) => row("refused", PRUNE_REFUSED, refusal.to_string(), 0),
+                None => row("pruned", "", String::new(), done.events_destroyed),
+            });
+        }
+        Ok(v1::PruneSessionsResponse { sessions })
     }
 
     /// The registered root whose configuration a sweep reads: its

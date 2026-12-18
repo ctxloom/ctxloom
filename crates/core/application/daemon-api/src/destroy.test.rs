@@ -63,6 +63,9 @@ pub(crate) struct Held {
     retention_asked: Vec<String>,
     /// The directories whose files were asked for.
     files_asked: Vec<String>,
+    /// The sessions whose directory is gone from the filesystem (every other
+    /// one is there).
+    gone: std::collections::BTreeSet<String>,
 }
 
 /// A project's places over [`Held`].
@@ -84,6 +87,10 @@ impl SessionFiles for Files {
 
     fn survey(&mut self, harp: &str) -> Result<Vec<FileItem>, coded_diagnostic::Report> {
         Ok(self.0.held().survey.get(harp).cloned().unwrap_or_default())
+    }
+
+    fn present(&mut self, harp: &str) -> bool {
+        !self.0.held().gone.contains(harp)
     }
 
     fn size(&mut self, harp: &str) -> Result<u64, coded_diagnostic::Report> {
@@ -1490,4 +1497,155 @@ async fn a_preview_under_the_id_of_an_open_removal_does_not_resume_it() {
         !matches!(&previewed, Ok(done) if done.applied == Some(true)),
         "{previewed:?}"
     );
+}
+
+// ------------------------------------------------------------- the prune
+
+const OTHER: &str = "ended-brisk-moth";
+
+fn prune(yes: bool) -> v1::PruneSessionsRequest {
+    v1::PruneSessionsRequest {
+        parent: "projects/calm-quiet-heron".to_string(),
+        validate_only: !yes,
+        ..v1::PruneSessionsRequest::default()
+    }
+}
+
+/// `HARP`'s first run, live and then ended as the sweep ends a run whose
+/// holder is gone.
+async fn a_run_that_ended(f: &Fixture) {
+    a_live_run(f).await;
+    run_launcher::Reaper::new(Arc::clone(&f.world))
+        .reap(&[run_launcher::LostRun {
+            run: runs::run_root(&uid_of(HARP), 1),
+            session: uid_of(HARP),
+            incarnation: 1,
+            harp: HARP.to_string(),
+            project_dir: ROOT.to_string(),
+            started: true,
+            ended: false,
+        }])
+        .await
+        .unwrap();
+}
+
+/// `session prune --yes`: a session whose directory is gone from the
+/// filesystem is destroyed as `session remove` destroys one (its stream and
+/// its runs'), and one whose directory is there is untouched.
+#[tokio::test]
+async fn a_prune_destroys_the_session_whose_directory_is_gone_and_no_other() {
+    let f = finished(HARP, transcript_and_notes(HARP)).await;
+    add(&f, OTHER, Vec::new()).await;
+    let (session, run) = roots(NAME);
+    a_run_that_ended(&f).await;
+    f.places.held().gone.insert(HARP.to_string());
+    let report = f.api.prune_sessions(prune(true)).await.unwrap();
+    assert_eq!(report.sessions.len(), 1, "{:?}", report.sessions);
+    let row = &report.sessions[0];
+    assert_eq!((row.name.as_str(), row.verdict.as_str()), (NAME, "pruned"));
+    assert!(row.events_destroyed > 0);
+    assert!(purged(&f.world, sessions::SESSION_DOMAIN, session).await);
+    assert!(purged(&f.world, runs::RUN_DOMAIN, run).await);
+    let (other, _) = roots(&name_of(OTHER));
+    assert!(!purged(&f.world, sessions::SESSION_DOMAIN, other).await);
+    assert!(f.index.index().find_by_id(&uid_of(OTHER)).is_some());
+    assert!(f.index.index().find_by_id(&uid_of(HARP)).is_none());
+}
+
+/// Without --yes a prune names what it would destroy and destroys nothing.
+#[tokio::test]
+async fn a_prune_without_yes_plans_and_destroys_nothing() {
+    let f = finished(HARP, transcript_and_notes(HARP)).await;
+    f.places.held().gone.insert(HARP.to_string());
+    let report = f.api.prune_sessions(prune(false)).await.unwrap();
+    assert_eq!(report.sessions.len(), 1);
+    assert_eq!(report.sessions[0].verdict, "planned");
+    let (session, _) = roots(NAME);
+    assert!(!purged(&f.world, sessions::SESSION_DOMAIN, session).await);
+    assert!(f.places.held().purged.is_empty());
+}
+
+/// A session with a live run is never pruned, its directory gone or not: it
+/// is refused under its code, and every stream of it stands.
+#[tokio::test]
+async fn a_prune_refuses_a_session_with_a_live_run() {
+    let f = finished(HARP, transcript_and_notes(HARP)).await;
+    a_live_run(&f).await;
+    f.places.held().gone.insert(HARP.to_string());
+    let report = f.api.prune_sessions(prune(true)).await.unwrap();
+    assert_eq!(report.sessions.len(), 1);
+    let row = &report.sessions[0];
+    assert_eq!(
+        (row.verdict.as_str(), row.code.as_str()),
+        ("refused", "prune-live-run")
+    );
+    assert!(!row.reason.is_empty());
+    let (session, run) = roots(NAME);
+    assert!(!purged(&f.world, sessions::SESSION_DOMAIN, session).await);
+    assert!(!purged(&f.world, runs::RUN_DOMAIN, run).await);
+    assert!(f.places.held().destroyed.is_empty());
+}
+
+/// A run that ended is no live run: its session is pruned.
+#[tokio::test]
+async fn a_prune_takes_a_session_whose_run_ended() {
+    let f = finished(HARP, transcript_and_notes(HARP)).await;
+    a_run_that_ended(&f).await;
+    f.places.held().gone.insert(HARP.to_string());
+    let report = f.api.prune_sessions(prune(true)).await.unwrap();
+    assert_eq!(
+        report.sessions[0].verdict, "pruned",
+        "{:?}",
+        report.sessions
+    );
+}
+
+/// What a prune judges is the filesystem's word alone: a session its lock
+/// cannot prove ended, kept as a transcript within its retention, is pruned
+/// all the same once its directory is gone.
+#[tokio::test]
+async fn a_prune_is_judged_by_the_directory_not_the_lock_or_the_retention() {
+    let f = finished(HARP, transcript_and_notes(HARP)).await;
+    f.locks
+        .0
+        .lock()
+        .unwrap()
+        .insert(HARP.to_string(), State::Unknown);
+    f.places
+        .held()
+        .last_active
+        .insert(HARP.to_string(), at(NOW - 3600));
+    f.places.held().gone.insert(HARP.to_string());
+    let report = f.api.prune_sessions(prune(true)).await.unwrap();
+    assert_eq!(
+        report.sessions[0].verdict, "pruned",
+        "{:?}",
+        report.sessions
+    );
+}
+
+/// Names are reused: a pruned name is minted again, and is a new session.
+#[tokio::test]
+async fn a_pruned_name_is_minted_again() {
+    let f = finished(HARP, transcript_and_notes(HARP)).await;
+    f.places.held().gone.insert(HARP.to_string());
+    let report = f.api.prune_sessions(prune(true)).await.unwrap();
+    assert_eq!(
+        report.sessions[0].verdict, "pruned",
+        "{:?}",
+        report.sessions
+    );
+    f.mint(HARP).await;
+    f.catch_up().await;
+    let again = f
+        .api
+        .get_session(v1::GetSessionRequest {
+            name: NAME.to_string(),
+            detail: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(again.name, NAME);
+    let (session, _) = roots(NAME);
+    assert!(!purged(&f.world, sessions::SESSION_DOMAIN, session).await);
 }

@@ -250,6 +250,12 @@ pub trait Calls: Send + Sync {
         &self,
         request: v1::SweepSessionsRequest,
     ) -> Answer<'_, v1::SweepSessionsResponse>;
+    /// `PruneSessions`: as `DeleteSession`, a `purge` build's.
+    #[cfg(feature = "purge")]
+    fn prune_sessions(
+        &self,
+        request: v1::PruneSessionsRequest,
+    ) -> Answer<'_, v1::PruneSessionsResponse>;
     /// `GetSiteStatus`: an edge that serves none fails it.
     fn get_site_status(
         &self,
@@ -710,6 +716,17 @@ impl<E: Edge + 'static> Calls for Api<E> {
         Box::pin(async move {
             self.open()?;
             Api::sweep_sessions(self, request).await
+        })
+    }
+
+    #[cfg(feature = "purge")]
+    fn prune_sessions(
+        &self,
+        request: v1::PruneSessionsRequest,
+    ) -> Answer<'_, v1::PruneSessionsResponse> {
+        Box::pin(async move {
+            self.open()?;
+            Api::prune_sessions(self, request).await
         })
     }
 

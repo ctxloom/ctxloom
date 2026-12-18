@@ -350,7 +350,7 @@ const GIT_CALLS_PER_WORKTREE: u64 = 6;
 /// invocation of each taking its whole timeout.
 const WORKTREES_BOUNDED: u64 = 10;
 
-/// How long one destroy call (`DeleteSession`, `SweepSessions`) may take:
+/// How long one destroy call (`DeleteSession`, `SweepSessions`, `PruneSessions`) may take:
 /// its worktrees' git, each invocation bounded by worktree-git's own
 /// timeout, plus a read's wait as headroom (half an hour and five seconds).
 const DESTROY_WAIT: Duration = Duration::from_secs(

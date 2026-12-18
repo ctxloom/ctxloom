@@ -163,6 +163,10 @@ impl SessionFiles for SessionDirs {
         Ok(found)
     }
 
+    fn present(&mut self, harp: &str) -> bool {
+        SessionRecords::exists(self, harp)
+    }
+
     fn size(&mut self, harp: &str) -> Result<u64, Report> {
         let mut found = Vec::new();
         self.every_file(&self.dir(harp), &mut found);

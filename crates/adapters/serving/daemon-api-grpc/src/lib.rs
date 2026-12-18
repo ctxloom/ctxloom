@@ -26,11 +26,11 @@
 //!   `CreateRun`, `GetRun` and `WatchRun` (U4): a watch's events pumped from
 //!   a blocking thread into its stream; `GetTrust` and `ListTrusts` (step 8
 //!   U1).
-//! - `DeleteSession`, `SweepSessions` and `ReplaceSealKey` are served only in
-//!   a `purge` build (M5, the feature of the same name); every other
-//!   RPC is the generated default, UNIMPLEMENTED, to the user bearer alone
-//!   (a plain build's `DeleteSession`, `SweepSessions` and `ReplaceSealKey`
-//!   among them).
+//! - `DeleteSession`, `SweepSessions`, `PruneSessions` and `ReplaceSealKey`
+//!   are served only in a `purge` build (M5, the feature of the same name);
+//!   every other RPC is the generated default, UNIMPLEMENTED, to the user
+//!   bearer alone (a plain build's `DeleteSession`, `SweepSessions`,
+//!   `PruneSessions` and `ReplaceSealKey` among them).
 
 use std::convert::Infallible;
 use std::future::Future;
@@ -1334,6 +1334,17 @@ impl Ctxloom for Served {
     ) -> Result<Response<v1::SweepSessionsResponse>, Status> {
         self.answer(request, |calls, message| async move {
             calls.sweep_sessions(message).await
+        })
+        .await
+    }
+
+    #[cfg(feature = "purge")]
+    async fn prune_sessions(
+        &self,
+        request: Request<v1::PruneSessionsRequest>,
+    ) -> Result<Response<v1::PruneSessionsResponse>, Status> {
+        self.answer(request, |calls, message| async move {
+            calls.prune_sessions(message).await
         })
         .await
     }

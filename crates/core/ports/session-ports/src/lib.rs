@@ -199,6 +199,11 @@ pub trait SessionFiles {
     /// directory is taken into the ctxloom home's trash,
     /// then purged, never removed here). None there is 0.
     fn size(&mut self, harp: &str) -> Result<u64, Report>;
+
+    /// Whether `harp`'s session directory is there. One that cannot be
+    /// looked at counts as there: only a directory the filesystem says is
+    /// gone is gone (a prune acts on that word alone).
+    fn present(&mut self, harp: &str) -> bool;
 }
 
 #[cfg(test)]

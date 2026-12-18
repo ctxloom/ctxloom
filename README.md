@@ -188,6 +188,14 @@ it destroys no event-store history. (Removal, by contrast, needs
 `ctxloom-purge`: `ctxloom session remove` is not in the default `ctxloom`
 build.)
 
+A session's name is free to use again once its data directory is gone from the
+filesystem and its events are destroyed. `ctxloom session prune` finds each
+session whose directory is gone and destroys its events, as `session remove`
+does for one session; it reports without `--yes`, `--all` reaches every
+project's sessions, and a session with a run that has not ended is refused
+(`prune-live-run`). Not available in the default `ctxloom` build; this verb
+exists only in `ctxloom-purge`.
+
 ### Doctor and credentials
 
 `ctxloom doctor` checks that each engine in use has a credential. When the

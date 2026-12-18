@@ -466,6 +466,18 @@ impl Calls for Scripted {
             })
         })
     }
+
+    fn prune_sessions(&self, r: v1::PruneSessionsRequest) -> Answer<'_, v1::PruneSessionsResponse> {
+        Box::pin(async move {
+            Ok(v1::PruneSessionsResponse {
+                sessions: vec![v1::PrunedSession {
+                    name: r.parent,
+                    verdict: "pruned".to_string(),
+                    ..v1::PrunedSession::default()
+                }],
+            })
+        })
+    }
 }
 
 /// At most this many of a watch's events are read: more is a watch that
@@ -869,6 +881,10 @@ async fn an_rpc_not_served_is_a_bare_unauthenticated_without_the_user_bearer() {
             .await
             .unwrap_err(),
         client
+            .prune_sessions(with_bearer(v1::PruneSessionsRequest::default(), other))
+            .await
+            .unwrap_err(),
+        client
             .get_transcript(Request::new(v1::GetTranscriptRequest::default()))
             .await
             .unwrap_err(),
@@ -1105,6 +1121,24 @@ async fn a_destroy_build_serves_delete_and_sweep() {
         .unwrap()
         .into_inner();
     assert_eq!(swept.purge_cutoff, "2026-08-14");
+}
+
+/// A `purge` build serves PruneSessions to the user bearer, answering what its use case answered.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_destroy_build_serves_prune() {
+    let mut client = CtxloomClient::new(serve(Arc::default()).await);
+    let pruned = client
+        .prune_sessions(with_bearer(
+            v1::PruneSessionsRequest {
+                parent: "projects/p".to_string(),
+                ..v1::PruneSessionsRequest::default()
+            },
+            BEARER,
+        ))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(pruned.sessions[0].name, "projects/p");
 }
 
 /// GetProject, ListSessions and SearchSessions are answered with what their use cases answered.

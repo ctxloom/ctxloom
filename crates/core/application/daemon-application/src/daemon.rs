@@ -1712,7 +1712,6 @@ impl<E: Edge + 'static> Daemon<E> {
     /// start ends its run and its incarnation, so nothing is left owed.
     pub(crate) async fn start(&mut self, project_id: &str, at: RunAt, start: &Child<'_>) -> Taken {
         let (harp, engine, project_dir) = (start.harp, start.engine, start.project_dir);
-        let facts = Facts::new(Arc::clone(&self.edge));
         let run = at.run();
         let Some(hosted_engine) = self.engine(engine) else {
             (self.say)(&format!("{harp}: no child engine for {engine}"));

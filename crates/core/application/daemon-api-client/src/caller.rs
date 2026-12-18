@@ -39,7 +39,8 @@ use crate::client::CallError;
 use crate::RequestIds;
 use daemon_api_contract::{ApiRejection, Rejection};
 
-/// Every project's sessions, as a `ListSessions` parent.
+/// Every project's sessions, as a `ListSessions` parent, and the scope of a
+/// `WatchTop` over a child that may be launched into another project.
 const EVERY_PROJECT: &str = "projects/-";
 
 /// The read model a session command's answer is projected by.
@@ -1212,9 +1213,15 @@ impl<D: Daemons> Caller<D> {
             runtime: &launch.runtime,
             workspace: &launch.workspace,
         };
-        let (session, applied) = on_daemon!(self, |api| self
+        let launched = on_daemon!(self, |api| self
             .launched(api, &into, &launch.engine, launch)
             .await)?;
+        let (session, applied) = match launched {
+            Launched::Started(session, applied) => (session, applied),
+            Launched::Refused(refusal) => {
+                return Err(CallError::Refused(Rejection::Launch(refusal)));
+            }
+        };
         Ok(Written {
             session,
             id: child.uid(),
@@ -1297,16 +1304,20 @@ impl<D: Daemons> Caller<D> {
     }
 
     /// One launch of `into`'s child for its owner on `api`: the one write,
-    /// then the child as the daemon has it.
+    /// then what the daemon says of the child's start, then the child as the
+    /// daemon has it.
     async fn launched(
         &self,
         api: &D::Api,
         into: &LaunchInto<'_>,
         engine: &str,
         launch: &Launch,
-    ) -> Result<(v1::Session, bool), Called> {
+    ) -> Result<Launched, Called> {
         let (owner, child) = (into.owner, into.child);
         let applied = self.launch_child(api, into, launch).await?;
+        if let Some(refusal) = self.started_or_refused(api, into).await? {
+            return Ok(Launched::Refused(refusal));
+        }
         let session = match self.read(api, child).await {
             Ok(session) => session,
             // Not minted yet: the child as launched. The engine is the one
@@ -1324,7 +1335,64 @@ impl<D: Daemons> Caller<D> {
             },
             Err(other) => return Err(other),
         };
-        Ok((session, applied))
+        Ok(Launched::Started(session, applied))
+    }
+
+    /// What the daemon says of the child's start: none when its runner is
+    /// live, and the refusal when the launch failed (its mint's or its
+    /// start's, from the owner's record of it). The daemon accepts a launch
+    /// and judges it at the child's start, so the call watches the OWNER's
+    /// subtree and its log, opened after the write (the child is not minted
+    /// yet, so a watch scoped to it would be refused), and is answered by
+    /// what the daemon pushes, never by looking again. A watch that ends
+    /// with neither is no answer.
+    async fn started_or_refused(
+        &self,
+        api: &D::Api,
+        into: &LaunchInto<'_>,
+    ) -> Result<Option<coded_diagnostic::Report>, Called> {
+        use v1::log_lifecycle::Kind;
+        use v1::top_event::Event;
+        let (owner, child) = (into.owner, into.child);
+        let mut watch = api
+            .watch_top(v1::WatchTopRequest {
+                parent: EVERY_PROJECT.to_string(),
+                session: owner.to_string(),
+                subtree: true,
+                log_session: owner.to_string(),
+                ..v1::WatchTopRequest::default()
+            })
+            .await?;
+        let (name, harp) = (child.to_string(), child.harp());
+        let live = |session: &v1::Session| {
+            session.name == name && session.state == v1::session::State::Live as i32
+        };
+        while let Some(event) = watch.next().await {
+            match event?.event {
+                Some(Event::Snapshot(snapshot)) if snapshot.sessions.iter().any(live) => {
+                    return Ok(None);
+                }
+                Some(Event::SessionChanged(changed))
+                    if changed.session.as_ref().is_some_and(live) =>
+                {
+                    return Ok(None);
+                }
+                Some(Event::Log(log)) => {
+                    let Some(v1::log_entry::Entry::Lifecycle(entry)) =
+                        log.entry.and_then(|entry| entry.entry)
+                    else {
+                        continue;
+                    };
+                    if entry.kind == Kind::LaunchFailed as i32 && entry.child == harp {
+                        return Ok(Some(refusal_of(&entry)));
+                    }
+                }
+                _ => {}
+            }
+        }
+        Err(Called::Unanswered {
+            detail: format!("the watch of {owner} ended before {child} started or was refused"),
+        })
     }
 
     /// The owner's `LaunchChild` of `into`'s child, whole: whether it was
@@ -1440,6 +1508,30 @@ impl<D: Daemons> Caller<D> {
             workspace: into.workspace.to_string(),
             grant: None,
         }
+    }
+}
+
+/// What a launch came to.
+enum Launched {
+    /// The child, as the daemon has it, and whether this write applied.
+    Started(v1::Session, bool),
+    /// The daemon refused it, at the child's mint or its start.
+    Refused(coded_diagnostic::Report),
+}
+
+/// The refusal a launch-failed entry of the owner's log records: its code
+/// and args, as the catalog tells them.
+fn refusal_of(entry: &v1::LogLifecycle) -> coded_diagnostic::Report {
+    match &entry.notice {
+        Some(notice) => {
+            let pairs: Vec<(&str, &str)> = notice
+                .args
+                .iter()
+                .map(|arg| (arg.name.as_str(), arg.value.as_str()))
+                .collect();
+            daemon_ports::report_of_pairs(&notice.code, &pairs)
+        }
+        None => coded_diagnostic::Report::new(entry.cause.clone()),
     }
 }
 

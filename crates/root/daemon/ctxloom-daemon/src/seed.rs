@@ -627,6 +627,7 @@ fn incarnation_ended(cover: &Cover) -> ReferenceBook {
         unfinished: Vec::new(),
 
         unfinished_messages: Vec::new(),
+        failure: None,
     };
     ReferenceBook::fact(
         cover.clone(),

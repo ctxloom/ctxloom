@@ -79,9 +79,18 @@ fn run_cover(session: &str) -> angzarr_embedded::v1::Cover {
     }
 }
 
-/// A distill run of `session` with its answer recorded, as the policy finds
-/// it.
+/// A distill run of `session` with its answer recorded.
 async fn answered_run(f: &crate::server::tests::Fixture, session: &str) {
+    distill_run(f, session, true).await;
+}
+
+/// A distill run of `session` that recorded no answer.
+async fn unanswered_run(f: &crate::server::tests::Fixture, session: &str) {
+    distill_run(f, session, false).await;
+}
+
+/// A distill run of `session`, with its answer recorded when `answered`.
+async fn distill_run(f: &crate::server::tests::Fixture, session: &str, answered: bool) {
     use angzarr_embedded::CommandBookExt as _;
     let cover = run_cover(session);
     let enqueue = runs::EnqueueRun {
@@ -135,6 +144,9 @@ async fn answered_run(f: &crate::server::tests::Fixture, session: &str) {
             .await
             .unwrap();
     }
+    if !answered {
+        return;
+    }
     let completed = runs::RecordTurnConcluded {
         turn: 1,
         message_ids: Vec::new(),
@@ -170,13 +182,6 @@ async fn recorded(
                 _ => None,
             }
         })
-}
-
-fn notice_of(text: &str) -> v1::Notice {
-    v1::Notice {
-        text: text.to_string(),
-        ..v1::Notice::default()
-    }
 }
 
 fn event_end(exit: i32, code: &str) -> v1::RunEvent {
@@ -266,7 +271,7 @@ async fn a_written_distill_is_recorded_on_its_run_with_the_notices_it_said() {
         ..v1::Notice::default()
     };
     f.api
-        .record_outcome(&run_text(SESSION_ID), Ok(vec![said.clone()]))
+        .record_outcome(&run_text(SESSION_ID), &Ok(vec![said.clone()]))
         .await
         .unwrap();
     let (end, notices) = recorded(&f, SESSION_ID).await.expect("DistillWritten");
@@ -280,63 +285,111 @@ async fn a_written_distill_is_recorded_on_its_run_with_the_notices_it_said() {
     );
 }
 
-/// A distill refused because its source moved is recorded on its run, and the run's watch says what the run said and then ends with that refusal.
+/// A distill refused because its source moved is recorded on its run as the refusal that ended its write.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_stale_source_is_recorded_as_the_refusal_that_ends_the_runs_watch() {
+async fn a_stale_source_is_recorded_as_the_refusal_that_ended_the_write() {
     let f = crate::server::tests::fixture();
     answered_run(&f, SESSION_ID).await;
     let moved = ApiError::Refused(ApiRefusal::of(&v1::LibraryDistillSourceMoved {
         reference: "demo#fragments/x".to_string(),
     }));
     f.api
-        .record_outcome(&run_text(SESSION_ID), Err(moved))
+        .record_outcome(&run_text(SESSION_ID), &Err(moved))
         .await
         .unwrap();
     let (end, _) = recorded(&f, SESSION_ID).await.expect("DistillWritten");
     let end = <v1::RunEnd as prost::Message>::decode(end.as_slice()).unwrap();
     assert_eq!(end.code, "library-application-distill-source-moved");
     assert_eq!(end.exit, i32::from(Exit::REFUSED.code(false)));
-    // The run itself ended well; its watch ends as the write was refused,
-    // after the notices it had said.
+}
+
+/// A distill run that answered ends its watch as the run ended, held for nothing: the client
+/// writes the answer after it, so the end cannot wait for a write that follows it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answered_distills_watch_ends_with_its_run_without_waiting_for_a_write() {
+    let f = crate::server::tests::fixture();
+    answered_run(&f, SESSION_ID).await;
     reported(&f, SESSION_ID, &["before"], None).await;
-    f.catch_up().await;
     let events = watched_distill(&f, SESSION_ID).await;
-    let ended = events.last().expect("an end");
-    let Some(v1::run_event::Event::End(ended)) = &ended.event else {
-        panic!("an end: {events:?}");
-    };
-    assert_eq!(ended.code, "library-application-distill-source-moved");
     assert!(
         matches!(&events[0].event, Some(v1::run_event::Event::Notice(n)) if n.code == "before"),
         "what the run said comes first: {events:?}"
     );
-}
-
-/// The watch of a written distill says the write's notices, then ends as the run itself ended.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_written_distills_watch_says_its_notices_then_ends_as_the_run_did() {
-    let f = crate::server::tests::fixture();
-    answered_run(&f, SESSION_ID).await;
-    let said = v1::Notice {
-        text: "distilled".to_string(),
-        ..v1::Notice::default()
-    };
-    f.api
-        .record_outcome(&run_text(SESSION_ID), Ok(vec![said.clone()]))
-        .await
-        .unwrap();
-    reported(&f, SESSION_ID, &[], None).await;
-    f.catch_up().await;
-    let events = watched_distill(&f, SESSION_ID).await;
-    let kinds: Vec<_> = events.iter().map(|e| e.event.clone()).collect();
     assert!(
-        kinds.contains(&Some(v1::run_event::Event::Notice(said))),
-        "the write's notice: {events:?}"
+        matches!(&events[1].event, Some(v1::run_event::Event::Reply(_))),
+        "then its reply: {events:?}"
     );
     let Some(v1::run_event::Event::End(end)) = &events.last().unwrap().event else {
-        panic!("an end");
+        panic!("an end: {events:?}");
     };
-    assert_eq!(end.exit, 0, "then the run's own end");
+    assert_eq!(end.exit, 0, "the run's own end");
+    assert!(
+        recorded(&f, SESSION_ID).await.is_none(),
+        "and no write was recorded"
+    );
+}
+
+/// The answer a distill run recorded is read back from its own stream: what to write, to which
+/// item, against which etag.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_distill_runs_recorded_answer_is_read_back_from_its_stream() {
+    let f = crate::server::tests::fixture();
+    answered_run(&f, SESSION_ID).await;
+    let answered = f.api.answered_distill(&run_text(SESSION_ID)).await.unwrap();
+    assert_eq!(answered.reference, FRAGMENT);
+    assert_eq!(answered.answer, "SHORT");
+    assert_eq!(
+        (answered.digest.as_str(), answered.etag.as_str()),
+        ("d1", "3")
+    );
+}
+
+/// A write asked for a run that recorded no answer is refused in its own code, and one asked for
+/// a run that does not exist is refused as not found: nothing is written for either.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_asked_for_a_run_with_no_answer_is_refused_coded() {
+    let f = crate::server::tests::fixture();
+    unanswered_run(&f, SESSION_ID).await;
+    let error = f
+        .api
+        .answered_distill(&run_text(SESSION_ID))
+        .await
+        .unwrap_err();
+    let ApiError::Diagnosed { code, .. } = &error else {
+        panic!("not coded: {error:?}");
+    };
+    assert_eq!(code, "library-application-distill-unanswered");
+    let (_, _): (_, v1::RunNotFound) = crate::server::tests::refused(
+        f.api
+            .answered_distill("0195f0a4-7b1e-7000-8000-0000000000ff")
+            .await,
+    );
+}
+
+/// An answered distill that was never written is found for its item, digest and etag, until its
+/// write is recorded: what a repeat of the distill picks up instead of asking its model again.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answered_distill_is_picked_up_until_its_write_is_recorded() {
+    let f = crate::server::tests::fixture();
+    answered_run(&f, SESSION_ID).await;
+    f.catch_up().await;
+    assert_eq!(
+        f.api.unwritten_distill(FRAGMENT, "fragment", "d1", "3"),
+        Some(run_text(SESSION_ID))
+    );
+    assert_eq!(
+        f.api.unwritten_distill(FRAGMENT, "fragment", "d2", "3"),
+        None
+    );
+    f.api
+        .record_outcome(&run_text(SESSION_ID), &Ok(Vec::new()))
+        .await
+        .unwrap();
+    f.catch_up().await;
+    assert_eq!(
+        f.api.unwritten_distill(FRAGMENT, "fragment", "d1", "3"),
+        None
+    );
 }
 
 /// A distill whose run failed ends its watch at once as a failed distill with the run's exit, without waiting for a write outcome that will never come.
@@ -358,51 +411,6 @@ async fn a_distill_run_that_failed_ends_as_a_failed_distill_without_waiting() {
     };
     assert_eq!(end.code, "library-application-distill-failed");
     assert_eq!(end.exit, 32);
-}
-
-/// A distill's watch parks on the stream, no thread and no poll, once its run
-/// reported its end, until the policy records what the answer came to: forced,
-/// the outcome recorded only once the watch is seen parked on the board.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_distills_watch_parks_on_its_stream_until_the_outcome_is_recorded() {
-    let f = crate::server::tests::fixture();
-    answered_run(&f, SESSION_ID).await;
-    reported(&f, SESSION_ID, &["before"], None).await;
-    let mut watch = crate::RunStream::of(
-        Arc::clone(&f.world),
-        Arc::clone(&f.world) as _,
-        &run_text(SESSION_ID),
-        0,
-    );
-    let first = watch
-        .next_event()
-        .await
-        .unwrap()
-        .expect("what the run said");
-    assert!(matches!(first.event, Some(v1::run_event::Event::Notice(_))));
-    let reply = watch.next_event().await.unwrap().expect("its reply");
-    assert!(matches!(reply.event, Some(v1::run_event::Event::Reply(_))));
-    let ending = tokio::spawn(async move { (watch.next_event().await, watch) });
-    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    assert!(!ending.is_finished(), "the end is held for the outcome");
-    f.api
-        .record_outcome(&run_text(SESSION_ID), Ok(vec![notice_of("distilled")]))
-        .await
-        .unwrap();
-    f.catch_up().await;
-    let (told, mut watch) = tokio::time::timeout(std::time::Duration::from_secs(5), ending)
-        .await
-        .expect("the outcome wakes the watch")
-        .unwrap();
-    assert!(
-        matches!(told.unwrap().expect("its notice").event, Some(v1::run_event::Event::Notice(n)) if n.text == "distilled")
-    );
-    let end = watch.next_event().await.unwrap().expect("then its end");
-    assert!(matches!(end.event, Some(v1::run_event::Event::End(_))));
-    assert!(
-        watch.next_event().await.unwrap().is_none(),
-        "and nothing after it"
-    );
 }
 
 /// What the distill-run stream of `request_id` holds, in events.

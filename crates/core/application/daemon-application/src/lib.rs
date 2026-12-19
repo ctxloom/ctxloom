@@ -64,9 +64,9 @@ pub use one_shot::{
     Created, HostProject, HostRequest, OneShotHost, OneShots, Told, STOP_GRACE_MS, STOP_SIGNAL,
 };
 pub use ports::{
-    child_env_field, ChildHomes, ChildInputs, ChildPlans, ChildWorkspaces, Distilling, Ears,
-    ForLaunch, HoldFlushed, Holds, HostedEngine, Monotonic, Program, Recording, StartHolds,
-    StuckLetters, TitleHost, TitleHosting, Transcripts, WallClock,
+    child_env_field, ChildHomes, ChildInputs, ChildPlans, ChildWorkspaces, Ears, ForLaunch,
+    HoldFlushed, Holds, HostedEngine, Monotonic, Program, Recording, StartHolds, StuckLetters,
+    TitleHost, TitleHosting, Transcripts, WallClock,
 };
 pub use reports::RunRecord;
 pub use run_launcher::{LostRun, Reaper, Swept};

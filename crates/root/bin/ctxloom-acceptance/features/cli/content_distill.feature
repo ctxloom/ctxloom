@@ -6,15 +6,14 @@
 # The distiller is a one-shot on no context (`run --no-context`, OD-38) of
 #   a stub model ("the mock LLM"), never a real one.
 @doc
-Feature: Distilling authored content — does the compression happen, is it kept, and is a bad one refused?
+Feature: Distilling authored content — does the compression happen, and is it kept?
 
   Distillation is how an author keeps a bundle's guidance token-efficient: the
   raw item stays the source of truth and a compressed rendering is stored
   beside it for assembly to use. Three leaves do it — `fragment distill`,
   `command distill`, and `bundle distill` (every distillable item at once).
 
-  A failed distillation — a backend that dies, an empty answer, an
-  implausibly short answer — FAILS the command: it warns why, keeps whatever
+  A failed distillation — a backend that dies, an empty answer — FAILS the command: it warns why, keeps whatever
   was stored before, and exits non-zero, so an exit status of success never
   sits over content nobody distilled. The exit status alone still cannot tell
   a refused answer that kept the good one from a failure that stamped
@@ -75,30 +74,17 @@ Feature: Distilling authored content — does the compression happen, is it kept
     And the distilled fragment "rules" in bundle "lore" is the distiller's answer
     And the distilled command "guidance" in bundle "lore" is the distiller's answer
 
-  # A model that returns a stub or a truncated answer must not be allowed to
-  # REPLACE a good distillation with it — assembly serves whatever is stored,
-  # so accepting the stub silently degrades every future session that reads
-  # this bundle. The floor is proportional (under 2% of the source) rather than
-  # absolute, because "too short" only means anything relative to what was sent.
-  #
-  # The scenario is written as a REPLACEMENT rather than a first distillation
-  # on purpose: the claim is not merely that a stub is refused, but that
-  # refusing it leaves the previous good answer intact. A guard that rejected
-  # the stub and cleared the field would pass a first-distillation version of
-  # this and still lose the author's content.
-  Scenario: An implausibly short answer is refused, and the good distillation survives
+  # No answer is judged by its length: a short answer replaces the form as any
+  # other does. The scenario is a REPLACEMENT so that what is read back is
+  # the new answer, not a leftover of the first.
+  Scenario: A short answer is written like any other
     When I run "ctxloom bundle fragment distill lore#fragments/rules --again"
     Then the command succeeds
     And the distilled fragment "rules" in bundle "lore" is the distiller's answer
     Given the mock LLM responds "tiny"
     When I run "ctxloom bundle fragment distill lore#fragments/rules --again"
-    Then the command fails
-    # State before message, deliberately: godog stops a scenario at its first
-    # failing step, so putting the warning check first would let it mask the
-    # assertion that actually matters — a guard that warned and overwrote
-    # anyway would fail on the message and never reach the payload.
-    And the distilled fragment "rules" in bundle "lore" still contains "DISTILLED-BY-THE-CONFIGURED-LLM"
-    And the output contains "rejecting as truncated"
+    Then the command succeeds
+    And the distilled fragment "rules" in bundle "lore" still contains "tiny"
 
   # The backend-failure path, which is the one an author actually hits (a
   # missing engine binary, an expired credential). Two claims, and the second

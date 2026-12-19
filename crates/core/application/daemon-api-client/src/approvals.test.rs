@@ -563,3 +563,22 @@ async fn a_bare_ask_name_or_a_harp_outside_a_project_is_refused_naming_the_full_
     }
     assert!(seen.lock().unwrap().asked.is_empty());
 }
+
+/// An approval is named in full by its project and its request id, whatever name it is listed
+/// under; one with no request id is named as it is.
+#[test]
+fn an_approval_is_named_in_full_by_its_request_id() {
+    let listed = waiting("ask-tidy-wren-2", CHILD_NAME);
+    assert_eq!(
+        full_name(&listed),
+        "projects/calm-quiet-heron/approvals/0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b:toolu_1"
+    );
+    let bare = v1::Approval {
+        uid: String::new(),
+        ..listed
+    };
+    assert_eq!(
+        full_name(&bare),
+        "projects/calm-quiet-heron/approvals/ask-tidy-wren-2"
+    );
+}

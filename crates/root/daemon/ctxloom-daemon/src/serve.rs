@@ -38,7 +38,6 @@ use runs_application::UserGate;
 use session_files::SessionDirs;
 
 use super::files::{DaemonFiles, Instance, Unheld};
-use crate::hosted_oneshots::HostedDistilling;
 use crate::phases::Phases;
 use crate::{heartbeat, probes, InProcessCore, Pace, Projectors};
 
@@ -184,13 +183,7 @@ pub(crate) fn serve(
         // ctxloom generated for it, or its trusted `.env`'s; one set each.
         sweeps_seal_key_temps(&fs, home, &say);
         let sealing = project_sealing(&fs, &kept, home);
-        let (one_shots, distilling) = one_shots_over(
-            &core,
-            (home, &temp),
-            &sealing,
-            &checkout_loadouts(&kept),
-            &say,
-        );
+        let one_shots = one_shots_over(&core, (home, &temp), &sealing, &checkout_loadouts(&kept));
         let shared = shared_over(&kept, (&fs, home), pace);
         let terminals = terminals_over(&core, home, &temp, &sealing, &checkout_loadouts(&kept));
         // Everything detached that holds the store: the exit ends it and waits.
@@ -204,13 +197,7 @@ pub(crate) fn serve(
             &core,
             &kept,
             (os, user_home, stamp, pace, engines),
-            (
-                &files,
-                &shared,
-                &one_shots,
-                &terminals,
-                (&holders, &distilling),
-            ),
+            (&files, &shared, &one_shots, &terminals, &holders),
             (&say, &env, &sealing, &phases),
         ))
         .await;
@@ -921,18 +908,13 @@ fn one_shots_over(
     (home, temp): (&Path, &Path),
     sealing: &Arc<dyn run_ports::Sealing>,
     loadouts: &Arc<dyn run_application::LoadoutSource>,
-    say: &Say,
-) -> (Arc<daemon_application::OneShots>, HostedDistilling) {
-    let distilling = HostedDistilling::new({
-        let say = Arc::clone(say);
-        Arc::new(move |line: &str| said(&say, line))
-    });
+) -> Arc<daemon_application::OneShots> {
     let runtime = tokio::runtime::Handle::current();
     let log = Arc::new(daemon_api::StreamRunLog::new(
         core.edge(),
         core.store_handle(),
     ));
-    let shots = Arc::new(daemon_application::OneShots::new(Box::new(
+    Arc::new(daemon_application::OneShots::new(Box::new(
         crate::hosted_oneshots::HostedOneShots {
             core: core.share(),
             runtime,
@@ -941,28 +923,8 @@ fn one_shots_over(
             sealing: Arc::clone(sealing),
             log,
             loadouts: Arc::clone(loadouts),
-            distilling: distilling.clone(),
         },
-    )));
-    (shots, distilling)
-}
-
-impl HostedDistilling {
-    /// INTERIM (owner ruling Q2: the runner client writes the file): a distill
-    /// run's answer is written host-side, by the effect that hosts the run,
-    /// through the daemon's own API.
-    fn write_through(
-        &self,
-        calls: &Arc<dyn daemon_api::Calls>,
-        say: &Say,
-    ) -> Arc<dyn daemon_application::Distilling> {
-        let writes: Arc<dyn daemon_application::Distilling> = Arc::new(DistillWrites {
-            calls: Arc::clone(calls),
-            say: Arc::clone(say),
-        });
-        self.set(&writes);
-        writes
-    }
+    )))
 }
 
 /// What a daemon's start shares with its loop and its API: its files, the
@@ -972,7 +934,7 @@ type Hosts<'a> = (
     &'a Arc<Shared>,
     &'a Arc<OneShots>,
     &'a Arc<daemon_application::Terminals>,
-    (&'a daemon_api::Holders, &'a HostedDistilling),
+    &'a daemon_api::Holders,
 );
 
 /// The interactive sessions the daemon prepares (U5), each over `core`
@@ -1046,7 +1008,7 @@ async fn start(
         Pace,
         Vec<daemon_application::HostedEngine>,
     ),
-    (files, shared, one_shots, terminals, (holders, hosted_distilling)): Hosts<'_>,
+    (files, shared, one_shots, terminals, holders): Hosts<'_>,
     (say, env, sealing, phases): (
         &Say,
         &Arc<process_env::EnvSnapshot>,
@@ -1101,7 +1063,6 @@ async fn start(
         (home, temp, &stamp, core.store_handle()),
         (terminals, kept),
     );
-    let distilling = hosted_distilling.write_through(&calls, say);
     let runners = crate::runner_hosting::Runners::switched(env, &edge, kept, &liveness);
     let listener = listening(
         &edge,
@@ -1136,7 +1097,6 @@ async fn start(
     )
     .hosting_one_shots(Arc::clone(one_shots))
     .keeping_liveness(liveness)
-    .distilling(distilling)
     .titling(Arc::new(TitleHostings {
         calls: Arc::clone(&calls),
     }))
@@ -1608,7 +1568,7 @@ fn served(
             // The asks it records and reads (step 8 U4).
             .approving(daemon_api::Approving {
                 index: kept.approvals.clone().unwrap_or_default(),
-                names: Arc::new(FreshAskNames),
+                names: Arc::new(DerivedAskNames),
             })
             // The log `top` follows, one timeline a session.
             .timelining(kept.timelines.clone().unwrap_or_default())
@@ -3200,19 +3160,14 @@ impl daemon_api::SessionStates for Locks {
     }
 }
 
-/// How many ask names one ask tries before it fails.
-const ASK_NAME_TRIES: usize = 8;
+/// An ask's name from its request id (step 8 U4, Q7): the two words harp-names
+/// derives from it (`tidy-wren`), the same words every time; the daemon prefixes `ask-`.
+struct DerivedAskNames;
 
-/// Fresh ask names (step 8 U4, Q7): harp-names' two-word mints, as a
-/// task's id (`tidy-wren`); the daemon prefixes `ask-`.
-struct FreshAskNames;
-
-impl daemon_api::AskNames for FreshAskNames {
-    fn fresh(&self) -> Vec<String> {
-        use ports::Mint as _;
-        (0..ASK_NAME_TRIES)
-            .map(|_| harp_names::HarpNames.mint())
-            .collect()
+impl daemon_api::AskNames for DerivedAskNames {
+    fn derive(&self, request_id: &str) -> String {
+        use ports::Names as _;
+        harp_names::HarpNames.task_id_for(request_id, 0)
     }
 }
 
@@ -3297,29 +3252,6 @@ impl ChildPlans for Plans {
         env: &BTreeMap<String, String>,
     ) -> Option<run_ports::GitUser> {
         super::child_git_user(&self.temp, self.user_home.as_deref(), project_dir, env)
-    }
-}
-
-/// The write a distill run's recorded answer is due, made by the daemon's
-/// own API for the effect that hosts the run. A write whose outcome could not
-/// be recorded is said, and not made again: the run's watchers are told what
-/// it came to by the record alone.
-struct DistillWrites {
-    calls: Arc<dyn daemon_api::Calls>,
-    say: Say,
-}
-
-impl daemon_application::Distilling for DistillWrites {
-    fn write(&self, due: run_control::DistillDue) -> run_ports::BoxFuture<'_, Result<(), String>> {
-        Box::pin(async move {
-            if let Err(error) = self.calls.write_distilled(due).await {
-                said(
-                    &self.say,
-                    &format!("a distill's write not recorded: {error:?}"),
-                );
-            }
-            Ok(())
-        })
     }
 }
 

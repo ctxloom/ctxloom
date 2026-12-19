@@ -9,9 +9,11 @@
 //! Every approvals call is served while the daemon drains (D6): an ask comes
 //! only from a session the daemon already hosts.
 //!
-//! An ask's name is `ask-<adjective>-<noun>` (D9, Q7), minted outside the
-//! core ([`AskNames`]) and claimed in `approval-names` under its ROOT's
-//! project (Q-A). A word naming an ask begins `ask-`; any other is the
+//! An ask's name is `ask-<adjective>-<noun>` (D9), derived from its request id
+//! outside the core ([`AskNames`]) and held under its ROOT's project (Q-A). Two
+//! pending asks of one project that derive one name are told apart when listed
+//! (the later is widened, `-2`), and an ask's full request id always names it.
+//! A word naming an ask begins `ask-`; any other is the
 //! asking session's harp, which names an ask only while exactly one waits
 //! (S29): two or more are `daemon-api-contract-approval-ambiguous`, none
 //! `daemon-api-contract-approval-none-waiting`, both said here (no service method
@@ -21,13 +23,12 @@ use std::sync::Arc;
 
 use angzarr_embedded::v1::Cover;
 use angzarr_embedded::{Failure, Payload};
-use approvals::{ask_name, name_root, ApprovalName, ClaimApprovalName, APPROVAL_NAMES_DOMAIN};
+use approvals::{ask_name, ApprovalName};
 use daemon_proto::v1;
 use pending_approvals::PendingApprovals;
 use run_ports::Edge;
 use runs::{
-    ask_key, ask_uid, bounded, claude_options, fact_book, RecordRunAsked, Requester as SessionRef,
-    RUN_DOMAIN,
+    ask_key, ask_uid, bounded, claude_options, AskRun, Requester as SessionRef, RUN_DOMAIN,
 };
 
 use crate::server::Api;
@@ -37,14 +38,15 @@ use daemon_api_contract::{ApiError, ApiRefusal};
 /// taken to be cut (a session's owner names itself or a loop).
 const TREE_DEPTH: usize = 64;
 
-/// Fresh ask names to try, in order: harp-names' two-word mints
-/// (`tidy-wren`), minted outside the core.
+/// The two words an ask's name is derived from its request id (`tidy-wren`):
+/// the same request id always gives the same words, so nothing is claimed for
+/// a name. Derived outside the core.
 pub trait AskNames: Send + Sync {
-    fn fresh(&self) -> Vec<String>;
+    fn derive(&self, request_id: &str) -> String;
 }
 
 /// Where the daemon records and reads its asks: the warm pending approvals
-/// its kernel keeps (S32), and the names it mints them.
+/// its kernel keeps (S32), and what derives their names.
 #[derive(Clone)]
 pub struct Approving {
     pub index: PendingApprovals,
@@ -124,8 +126,8 @@ impl<E: Edge + 'static> Api<E> {
 
     /// `CreateApproval` (D10): the ask of the session `request.session`,
     /// which the daemon hosts, recorded with its run, engine and
-    /// `approval_timeout`, its root and claude's options; its name minted
-    /// and claimed under its root's project (Q-A). A retry of the same
+    /// `approval_timeout`, its root and claude's options; its name derived
+    /// from its request id under its root's project (Q-A). A retry of the same
     /// (session, request id) is answered the approval it made.
     pub async fn create_approval(
         &self,
@@ -154,13 +156,14 @@ impl<E: Edge + 'static> Api<E> {
             detail: format!("the project {} has no harp", root.project_id),
         })?;
         let uid = ask_uid(&asker.run, &request.engine_request_id);
-        let ask = self
-            .claim(&approving, &project, &root.project_id, &uid)
-            .await?;
+        let named = ApprovalName {
+            project: project.clone(),
+            ask: ask_name(&approving.names.derive(&uid)),
+        };
         let input = bounded(&request.tool_name, &request.input_json);
-        let fact = RecordRunAsked {
+        let ask = AskRun {
             request_id: request.engine_request_id.clone(),
-            ask_id: ask.ask.clone(),
+            ask_id: named.ask.clone(),
             child: SessionRef {
                 project_id: record.project_id.clone(),
                 session: record.id.clone(),
@@ -176,7 +179,7 @@ impl<E: Edge + 'static> Api<E> {
             input_sha256: input.sha256,
             timeout_seconds: u32::try_from(asker.approval_timeout.as_secs()).unwrap_or(u32::MAX),
             options: claude_options(&request.tool_name, &request.input_json),
-            name: ask.to_string(),
+            name: named.to_string(),
             child_name,
             root_name,
         };
@@ -189,7 +192,7 @@ impl<E: Edge + 'static> Api<E> {
         match self
             .parts
             .edge
-            .record(fact_book(cover.clone(), &fact, &key))
+            .handle(sessions::keyed_book(cover.clone(), &ask, &key))
             .await
         {
             Ok(_) => {}
@@ -269,51 +272,6 @@ impl<E: Edge + 'static> Api<E> {
             .ok_or_else(|| ApiError::Failed {
                 detail: format!("the run holds no ask {uid} (it may have ended)"),
             })
-    }
-
-    /// A fresh ask name claimed for the ask stream `stream` under the
-    /// project `project` (its harp; `project_id` its id): the first of the
-    /// names offered that no other ask holds.
-    async fn claim(
-        &self,
-        approving: &Approving,
-        project: &str,
-        project_id: &str,
-        uid: &str,
-    ) -> Result<ApprovalName, ApiError> {
-        let approval = uid.to_string();
-        for words in approving.names.fresh() {
-            let name = ApprovalName {
-                project: project.to_string(),
-                ask: ask_name(&words),
-            };
-            let cover = Cover {
-                aggregate: APPROVAL_NAMES_DOMAIN.to_string(),
-                root: Some(angzarr_embedded::v1::Uuid::from_bytes(
-                    *name_root(&name).as_bytes(),
-                )),
-                edition: None,
-            };
-            let claim = ClaimApprovalName {
-                project_id: project_id.to_string(),
-                ask_id: name.ask.clone(),
-                approval: approval.clone(),
-            };
-            let key = format!("approval-name:{}:{approval}", name.ask);
-            match self
-                .parts
-                .edge
-                .handle(sessions::keyed_book(cover, &claim, &key))
-                .await
-            {
-                Ok(_) => return Ok(name),
-                Err(Failure::Rejected(_)) => continue,
-                Err(other) => return Err(ApiError::failed(other)),
-            }
-        }
-        Err(ApiError::Failed {
-            detail: "no ask name offered was free".to_string(),
-        })
     }
 
     /// `GetApproval`: the ask `request.name` names.

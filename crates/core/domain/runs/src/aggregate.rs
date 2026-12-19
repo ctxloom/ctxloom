@@ -48,8 +48,8 @@ use crate::{
 const UNASKED_CUT: &str = "the engine cut a turn nobody asked it to";
 use crate::{AlreadyEnqueued, NotItsStream, NotTheOpenIncarnation, StoppedBeforeEnqueue};
 use crate::{
-    AnswerRunAsk, GrantExtended, RecordRunAskWithdrawn, RecordRunAsked, RequestGrant,
-    RunAskSettled, RunAsked,
+    AnswerRunAsk, AskRun, GrantExtended, RecordRunAskWithdrawn, RequestGrant, RunAskSettled,
+    RunAsked,
 };
 use crate::{
     CredentialEvidence, FileOnlyCredential, LaunchRefusals, NoCredential, NoPrompt, Refusal,
@@ -1273,15 +1273,16 @@ impl RunAggregate {
             )
         })
     }
-    /// The engine asked for permission: held by its request id (`asks`).
-    fn decide_record_run_asked(
+    /// The engine asked for permission: held by its request id (`asks`);
+    /// refused once the run has ended.
+    fn decide_ask_run(
         &self,
-        fact: RecordRunAsked,
+        cmd: AskRun,
         ctx: &Context,
-    ) -> Result<RecordRunAskedEmits, Bug> {
-        self.known("RecordRunAsked")?;
+    ) -> Result<AskRunEmits<Self>, Failed<RunIsEnded>> {
         let _ = ctx;
-        Ok(asks::decide_asked(&self.run, self.live(), fact))
+        asks::decide_asked(&self.run, self.live(), cmd)
+            .map_err(|rejection| refuse!(RunRejection, rejection, [Ended => RunIsEnded]))
     }
     /// The engine cancelled its call: its waiting ask is withdrawn.
     fn decide_record_run_ask_withdrawn(
@@ -1925,12 +1926,12 @@ impl crate::domain::Run for RunAggregate {
             .map(|event| event.map_or_else(RequestGrantEmits::none, Into::into))
     }
 
-    fn record_run_asked(
+    fn ask_run(
         &self,
-        fact: &RecordRunAsked,
+        cmd: &AskRun,
         ctx: &Context,
-    ) -> Result<RecordRunAskedEmits, Bug> {
-        self.decide_record_run_asked(fact.clone(), ctx)
+    ) -> Result<AskRunEmits<Self>, Failed<RunIsEnded>> {
+        self.decide_ask_run(cmd.clone(), ctx)
     }
 
     /// The scheduler's alarm for an ask's expiry is reached: re-checked against the

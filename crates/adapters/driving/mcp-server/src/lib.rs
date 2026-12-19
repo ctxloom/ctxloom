@@ -231,16 +231,28 @@ where
                 argument: "input".to_string(),
             })
         })?;
-        let asked = self
+        let asked = match self
             .caller
             .create_approval(tool_name, &input.to_string(), request_id)
             .await
-            .map_err(failed)?;
+        {
+            Ok(asked) => asked,
+            // The run ended: it refused the ask, and the engine's call is denied at once.
+            Err(daemon_api_client::CallError::Refused(daemon_api_client::Rejection::Runs(
+                daemon_api_client::RunRejection::Ended,
+            ))) => {
+                let denied = serde_json::json!({
+                    "behavior": "deny",
+                    "message": (self.say)(&approval::Denied::RunEnded),
+                });
+                return Ok(vec![denied.to_string()]);
+            }
+            Err(other) => return Err(failed(other)),
+        };
         let settled = match asked.state.as_str() {
             "waiting" => {
-                let until = approval::wait_until(&asked);
                 tokio::select! {
-                    waited = self.caller.wait_approval(&asked.name, until) => waited.map_err(failed)?,
+                    waited = self.settled(&asked) => waited.map_err(failed)?,
                     () = context.ct.cancelled() => {
                         let id = serde_json::to_value(&context.id)
                             .map(|id| id.to_string())
@@ -259,6 +271,43 @@ where
         Ok(vec![
             approval::answer_of(&settled, &input, &self.say).to_string()
         ])
+    }
+}
+
+impl<D> Server<D>
+where
+    D: Daemons + Send + Sync + 'static,
+    D::Api: Send + Sync,
+{
+    /// The ask `asked`, once it is settled: waited for by its request id, which names it
+    /// however its listed name changes. A daemon that goes away under the wait (or does not
+    /// answer it) does not end the tool: the ask is read back from whichever daemon answers
+    /// next, returned if it is settled there, and waited for again until its own deadline.
+    /// The tool is answered once, with the settled ask.
+    async fn settled(
+        &self,
+        asked: &daemon_proto::v1::Approval,
+    ) -> Result<daemon_proto::v1::Approval, daemon_api_client::CallError> {
+        use daemon_api_client::{AnswerTarget, CallError, Called};
+        let name = daemon_api_client::full_name(asked);
+        let until = approval::wait_until(asked);
+        loop {
+            let waited = self.caller.wait_approval(&name, until).await;
+            let lost = matches!(
+                &waited,
+                Err(CallError::Call(
+                    Called::Unreachable { .. } | Called::Unanswered { .. }
+                ))
+            );
+            if !lost || approval::past(until) {
+                return waited;
+            }
+            if let Ok(read) = self.caller.approval(&AnswerTarget::Ask(name.clone())).await {
+                if read.state != "waiting" {
+                    return Ok(read);
+                }
+            }
+        }
     }
 }
 

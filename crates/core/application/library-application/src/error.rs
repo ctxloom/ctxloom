@@ -144,17 +144,13 @@ pub enum AppError {
         reference: String,
         cause: coded_diagnostic::Report,
     },
-    /// A distiller's answer under 2% of its source (step 5): refused as
-    /// truncated, and nothing was written.
-    DistillTruncated {
-        reference: String,
-        answer: u64,
-        source: u64,
-    },
     /// The item's source is no longer the one its distiller was sent (step
     /// 10b: its digest moved while the model was asked): its answer is
     /// stale, and nothing was written.
     DistillSourceMoved { reference: String },
+    /// A write of a distill's answer was asked for a run that recorded none: nothing
+    /// was written.
+    DistillUnanswered { run: String },
 }
 
 impl AppError {
@@ -192,9 +188,7 @@ impl ExitClass for AppError {
     /// config or bundle, a reference that is no reference).
     fn exit(&self) -> Exit {
         match self {
-            AppError::Cause(_)
-            | AppError::DistillFailed { .. }
-            | AppError::DistillTruncated { .. } => Exit::FAILED,
+            AppError::Cause(_) | AppError::DistillFailed { .. } => Exit::FAILED,
             AppError::StartupAborted { .. } => Exit::FATAL_FINDINGS,
             _ => Exit::REFUSED,
         }
@@ -283,8 +277,8 @@ impl Diagnostic for AppError {
             AppError::AgentExclusive { .. } => code!("agent-exclusive"),
             AppError::NoContextExclusive { .. } => code!("no-context-exclusive"),
             AppError::DistillFailed { .. } => code!("distill-failed"),
-            AppError::DistillTruncated { .. } => code!("distill-truncated"),
             AppError::DistillSourceMoved { .. } => code!("distill-source-moved"),
+            AppError::DistillUnanswered { .. } => code!("distill-unanswered"),
             AppError::SavedCommand { .. } => code!("saved-command"),
             AppError::Workspace { .. } => code!("workspace"),
             AppError::RunNeedsDryRun => code!("run-needs-dry-run"),
@@ -409,15 +403,7 @@ impl Diagnostic for AppError {
             AppError::DistillSourceMoved { reference } => {
                 vec![("reference", reference.as_str().into())]
             }
-            AppError::DistillTruncated {
-                reference,
-                answer,
-                source,
-            } => vec![
-                ("reference", reference.as_str().into()),
-                ("answer", (*answer).into()),
-                ("source", (*source).into()),
-            ],
+            AppError::DistillUnanswered { run } => vec![("run", run.as_str().into())],
             AppError::SavedCommand { name } => vec![("name", name.as_str().into())],
             AppError::Workspace { value } => vec![("value", value.as_str().into())],
             AppError::StartupAborted { count, findings } => vec![
@@ -1159,10 +1145,8 @@ fn error_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(AppError::DistillSourceMoved {
             reference: s("demo#fragments/rules"),
         }),
-        Box::new(AppError::DistillTruncated {
-            reference: s("demo#fragments/rules"),
-            answer: 4,
-            source: 900,
+        Box::new(AppError::DistillUnanswered {
+            run: s("0195f0a4-7b1e-7000-8000-000000000001"),
         }),
         Box::new(AppError::NoContextExclusive {
             other: s("--profile"),

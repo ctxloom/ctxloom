@@ -20,7 +20,6 @@ fn urls() -> Vec<(&'static str, Vec<String>)> {
         ("user-settings", user_settings::codec().type_urls()),
         ("distill-runs", distill_runs::codec().type_urls()),
         ("tree-viewers", tree_viewers::codec().type_urls()),
-        ("approvals", approvals::codec().type_urls()),
         ("scheduler", scheduler::codec().type_urls()),
     ]
 }

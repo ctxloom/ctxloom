@@ -5,12 +5,12 @@
 
 use angzarr_embedded::Timestamp;
 
-use super::{ask_expiry_alarm, ask_expiry_at, ask_key};
+use super::{ask_expiry_alarm, ask_expiry_at};
 use crate::aggregate::tests::Run;
 use crate::{
-    run_root, AnswerRunAsk, ApprovalOption, AskStatus, OptionKind, RecordAskAlarmReached,
-    RecordRunAskWithdrawn, RecordRunAsked, RecordRunExited, Requester, RunAskSettled,
-    RunAskSettledOutcome, RunEvent, RunRejection,
+    run_root, AnswerRunAsk, ApprovalOption, AskRun, AskStatus, OptionKind, RecordAskAlarmReached,
+    RecordRunAskWithdrawn, RecordRunExited, Requester, RunAskSettled, RunAskSettledOutcome,
+    RunEvent, RunRejection,
 };
 
 const REQUEST: &str = "toolu_01";
@@ -33,8 +33,8 @@ fn option(id: &str, kind: OptionKind, engine_option_id: &str) -> ApprovalOption 
     }
 }
 
-fn asked(request_id: &str, timeout_seconds: u32) -> RecordRunAsked {
-    RecordRunAsked {
+fn asked(request_id: &str, timeout_seconds: u32) -> AskRun {
+    AskRun {
         request_id: request_id.to_string(),
         ask_id: format!("ask-tidy-{request_id}"),
         engine: "claude-code".to_string(),
@@ -95,7 +95,7 @@ fn due(run: &Run, request_id: &str, at: i64) -> RecordAskAlarmReached {
 #[test]
 fn an_ask_is_held_by_its_request_id_with_its_expiry() {
     let mut run = Run::enqueued();
-    let events = run.fact(asked(REQUEST, 300), &ask_key("r", REQUEST));
+    let events = run.command(asked(REQUEST, 300)).unwrap();
     assert!(matches!(events.as_slice(), [RunEvent::RunAsked(_)]));
     let state = run.state();
     let ask = &state.asks[0];
@@ -121,8 +121,8 @@ fn an_ask_is_held_by_its_request_id_with_its_expiry() {
 #[test]
 fn a_redelivered_ask_is_one_ask() {
     let mut run = Run::enqueued();
-    run.fact(asked(REQUEST, 300), "ask:1");
-    let again = run.fact(asked(REQUEST, 300), "ask:2");
+    run.command(asked(REQUEST, 300)).unwrap();
+    let again = run.command(asked(REQUEST, 300)).unwrap();
     assert!(again.is_empty());
     assert_eq!(run.state().asks.len(), 1);
 }
@@ -131,7 +131,7 @@ fn a_redelivered_ask_is_one_ask() {
 #[test]
 fn an_ask_with_no_time_is_expired_in_its_own_decide() {
     let mut run = Run::enqueued();
-    let events = run.fact(asked(REQUEST, 0), "ask:1");
+    let events = run.command(asked(REQUEST, 0)).unwrap();
     assert!(matches!(
         events.as_slice(),
         [
@@ -146,19 +146,21 @@ fn an_ask_with_no_time_is_expired_in_its_own_decide() {
     assert!(run.state().asks[0].alarm_id.is_empty());
 }
 
-/// An ask on an ended run records nothing.
+/// An ask on an ended run is refused, coded, and records nothing: the run knows it ended.
 #[test]
-fn an_ask_on_an_ended_run_records_nothing() {
+fn an_ask_on_an_ended_run_is_refused() {
     let mut run = Run::enqueued();
     run.fact(exited(), "exit");
-    assert!(run.fact(asked(REQUEST, 300), "ask:1").is_empty());
+    let (code, _) = run.command(asked(REQUEST, 300)).unwrap_err();
+    assert_eq!(code, "runs-ended");
+    assert!(run.state().asks.is_empty());
 }
 
 /// An answer settles the ask with its option, once.
 #[test]
 fn an_answer_settles_the_ask_once() {
     let mut run = Run::enqueued();
-    run.fact(asked(REQUEST, 300), "ask:1");
+    run.command(asked(REQUEST, 300)).unwrap();
     let events = run.command(answer(REQUEST, "allow-once")).unwrap();
     assert!(
         matches!(events.as_slice(), [RunEvent::RunAskSettled(RunAskSettled { outcome: RunAskSettledOutcome::Answered(a), .. })] if a.kind == OptionKind::AllowOnce)
@@ -184,7 +186,7 @@ fn an_answer_to_an_unknown_request_is_refused() {
 #[test]
 fn an_answer_naming_an_option_not_offered_is_refused() {
     let mut run = Run::enqueued();
-    run.fact(asked(REQUEST, 300), "ask:1");
+    run.command(asked(REQUEST, 300)).unwrap();
     let (code, args) = run.command(answer(REQUEST, "deny-always")).unwrap_err();
     assert_eq!(code, "runs-ask-option-not-offered");
     assert_eq!(args["offered"], "allow-once, deny");
@@ -198,7 +200,7 @@ fn a_message_with_an_acp_answer_is_refused() {
     let mut ask = asked(REQUEST, 300);
     ask.engine = "opencode".to_string();
     ask.options = vec![option("allow-once", OptionKind::AllowOnce, "once")];
-    run.fact(ask, "ask:1");
+    run.command(ask).unwrap();
     let mut said = answer(REQUEST, "allow-once");
     said.message = "go on".to_string();
     let (code, args) = run.command(said).unwrap_err();
@@ -210,7 +212,7 @@ fn a_message_with_an_acp_answer_is_refused() {
 #[test]
 fn the_asks_alarm_expires_a_waiting_ask() {
     let mut run = Run::enqueued();
-    run.fact(asked(REQUEST, 300), "ask:1");
+    run.command(asked(REQUEST, 300)).unwrap();
     let events = run.fact(due(&run, REQUEST, 402), "alarm:1");
     assert!(matches!(
         events.as_slice(),
@@ -226,7 +228,7 @@ fn the_asks_alarm_expires_a_waiting_ask() {
 #[test]
 fn an_alarm_that_is_not_the_asks_due_one_records_nothing() {
     let mut run = Run::enqueued();
-    run.fact(asked(REQUEST, 300), "ask:1");
+    run.command(asked(REQUEST, 300)).unwrap();
     assert!(run.fact(due(&run, REQUEST, 999), "alarm:early").is_empty());
     assert!(run.fact(due(&run, "other", 402), "alarm:other").is_empty());
     run.command(answer(REQUEST, "deny")).unwrap();
@@ -241,7 +243,7 @@ fn an_alarm_that_is_not_the_asks_due_one_records_nothing() {
 #[test]
 fn an_answer_after_expiry_is_refused() {
     let mut run = Run::enqueued();
-    run.fact(asked(REQUEST, 300), "ask:1");
+    run.command(asked(REQUEST, 300)).unwrap();
     run.fact(due(&run, REQUEST, 402), "alarm:1");
     let (code, args) = run.command(answer(REQUEST, "allow-once")).unwrap_err();
     assert_eq!(code, "runs-ask-settled");
@@ -252,7 +254,7 @@ fn an_answer_after_expiry_is_refused() {
 #[test]
 fn a_withdrawn_ask_refuses_an_answer() {
     let mut run = Run::enqueued();
-    run.fact(asked(REQUEST, 300), "ask:1");
+    run.command(asked(REQUEST, 300)).unwrap();
     let events = run.fact(
         RecordRunAskWithdrawn {
             request_id: REQUEST.to_string(),
@@ -276,7 +278,7 @@ fn a_withdrawn_ask_refuses_an_answer() {
 #[test]
 fn a_withdrawal_of_a_settled_or_unknown_ask_records_nothing() {
     let mut run = Run::enqueued();
-    run.fact(asked(REQUEST, 300), "ask:1");
+    run.command(asked(REQUEST, 300)).unwrap();
     run.command(answer(REQUEST, "deny")).unwrap();
     let withdraw = |id: &str| RecordRunAskWithdrawn {
         request_id: id.to_string(),
@@ -290,8 +292,8 @@ fn a_withdrawal_of_a_settled_or_unknown_ask_records_nothing() {
 #[test]
 fn the_runs_end_withdraws_the_waiting_asks_with_it() {
     let mut run = Run::enqueued();
-    run.fact(asked("a", 300), "ask:a");
-    run.fact(asked("b", 300), "ask:b");
+    run.command(asked("a", 300)).unwrap();
+    run.command(asked("b", 300)).unwrap();
     run.command(answer("a", "deny")).unwrap();
     let events = run.fact(exited(), "exit");
     match events.as_slice() {

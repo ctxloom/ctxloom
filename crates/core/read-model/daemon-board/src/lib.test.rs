@@ -1024,6 +1024,118 @@ fn a_run_is_found_by_its_stream_root_text() {
     assert!(board.run_of_root("no-such-root").is_none());
 }
 
+// ------------------------------------------------------------ distills answered, never written
+
+/// A distill run's events: enqueued for the item `reference` (digest `digest`, the form's etag
+/// `etag`), answered when `answer` is, and written when `written`.
+fn distilling(answer: Option<&str>, written: bool) -> Vec<Any> {
+    let mut events = vec![RunEvent::RunEnqueued(RunEnqueued {
+        engine: String::new(),
+        face: None,
+        session: TITLER.to_string(),
+        incarnation: 1,
+        mode: RunMode::OneShot,
+        grant: None,
+        spec: Some(runs::LaunchSpec {
+            distill: Some(runs::DistillPurpose {
+                reference: "projects/p/bundles/b/fragments/x".to_string(),
+                kind: "fragment".to_string(),
+                digest: "d1".to_string(),
+                etag: "e1".to_string(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        harp: String::new(),
+        owner: None,
+        location: None,
+    })
+    .to_any()];
+    if let Some(answer) = answer {
+        events.push(
+            RunEvent::TurnQueued(TurnQueued {
+                session: String::new(),
+                prompt_ref: String::new(),
+                resume: false,
+                message_ids: Vec::new(),
+                delivery: TurnDelivery::Wake,
+                requester: None,
+                retry: false,
+            })
+            .to_any(),
+        );
+        events.push(answered_turn(1, &[], answer).to_any());
+    }
+    if written {
+        events.push(
+            RunEvent::DistillWritten(runs::DistillWritten {
+                session: TITLER.to_string(),
+                ..Default::default()
+            })
+            .to_any(),
+        );
+    }
+    events
+}
+
+/// The runs answered and never written for an item are listed by the item, its source's digest
+/// and the etag of the form at the ask; one not answered, one written, and one of another item,
+/// digest or etag are not.
+#[test]
+fn a_distill_answered_and_never_written_is_found_by_its_item_digest_and_etag() {
+    let item = "projects/p/bundles/b/fragments/x";
+    let mut board = Board::new();
+    board
+        .project(&book(
+            RUN_DOMAIN,
+            run_root(TITLER, 1),
+            0,
+            distilling(Some("A"), false),
+        ))
+        .unwrap();
+    let root = run_text(TITLER, 1);
+    assert_eq!(
+        board.distills_unwritten(item, "fragment", "d1", "e1"),
+        [root]
+    );
+    assert!(board
+        .distills_unwritten(item, "fragment", "d2", "e1")
+        .is_empty());
+    assert!(board
+        .distills_unwritten(item, "fragment", "d1", "e2")
+        .is_empty());
+    assert!(board
+        .distills_unwritten(item, "command", "d1", "e1")
+        .is_empty());
+    assert!(board
+        .distills_unwritten("projects/p/bundles/b/fragments/y", "fragment", "d1", "e1")
+        .is_empty());
+    let mut unanswered = Board::new();
+    unanswered
+        .project(&book(
+            RUN_DOMAIN,
+            run_root(TITLER, 1),
+            0,
+            distilling(None, false),
+        ))
+        .unwrap();
+    assert!(unanswered
+        .distills_unwritten(item, "fragment", "d1", "e1")
+        .is_empty());
+    let mut written = Board::new();
+    written
+        .project(&book(
+            RUN_DOMAIN,
+            run_root(TITLER, 1),
+            0,
+            distilling(Some("A"), true),
+        ))
+        .unwrap();
+    assert!(written
+        .distills_unwritten(item, "fragment", "d1", "e1")
+        .is_empty());
+}
+
 // ------------------------------------------------------------ generated titles
 
 const TITLER: &str = "0c0c0c0c-0c0c-0c0c-0c0c-0c0c0c0c0c0c";

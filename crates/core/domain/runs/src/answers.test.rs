@@ -32,7 +32,7 @@ fn titler() -> Run {
     })
 }
 
-fn distiller(source_chars: u64) -> Run {
+fn distiller() -> Run {
     run_with(LaunchSpec {
         distill: Some(DistillPurpose {
             reference: "fragments/testing".to_string(),
@@ -43,7 +43,6 @@ fn distiller(source_chars: u64) -> Run {
             tree: "tree-a".to_string(),
             path: "content/fragments/testing.distilled.md".to_string(),
             base_oid: "base-oid".to_string(),
-            source_chars,
         }),
         ..Default::default()
     })
@@ -70,7 +69,7 @@ fn a_titlers_answer_is_addressed_to_the_session_it_titles() {
 /// base and etag the ask had and the content id of what is written.
 #[test]
 fn a_distills_answer_is_addressed_to_the_file_it_replaces() {
-    let mut run = distiller(100);
+    let mut run = distiller();
     let events = run.fact(completed("  a short form of it, long enough  \n"), "c1");
     match events.as_slice() {
         [RunEvent::TurnConcluded(_), RunEvent::DistillAnswered(answered)] => {
@@ -89,16 +88,17 @@ fn a_distills_answer_is_addressed_to_the_file_it_replaces() {
     }
 }
 
-/// An answer under a fiftieth of the source is addressed to no file: the form that is there
-/// survives.
+/// A short answer is addressed like any other: the run takes no view of its length.
 #[test]
-fn an_implausibly_short_distillation_is_addressed_to_no_file() {
-    let mut run = distiller(10_000);
+fn a_short_distillation_is_addressed_like_any_other() {
+    let mut run = distiller();
     let events = run.fact(completed("tiny"), "c1");
-    assert!(
-        matches!(events.as_slice(), [RunEvent::TurnConcluded(_)]),
-        "{events:?}"
-    );
+    match events.as_slice() {
+        [RunEvent::TurnConcluded(_), RunEvent::DistillAnswered(answered)] => {
+            assert_eq!(answered.answer, "tiny");
+        }
+        other => panic!("not the answer then its address: {other:?}"),
+    }
 }
 
 /// A run that is neither a titler's nor a distill's addresses its answer to nobody.

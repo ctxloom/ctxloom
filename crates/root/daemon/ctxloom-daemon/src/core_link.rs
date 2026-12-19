@@ -701,10 +701,7 @@ where
             tree_viewers::TreeViewersAggregate::default,
         )
         .expect("the tree-viewers aggregate registers");
-        // The permission asks are held by their run; what is the core's own
-        // here is the claim of an ask's name (step 8 U4, Q7).
-        approvals::register_approval_name(&mut registry, approvals::ApprovalNameAggregate::default)
-            .expect("the approval names aggregate registers");
+        // The permission asks are held by their run.
         // The scheduler (step 8 U5a): its streams are written by policies
         // and the daemon's clock loop alone, so it is exposed to nobody.
         scheduler::register_scheduler(&mut registry, SchedulerAggregate::default)

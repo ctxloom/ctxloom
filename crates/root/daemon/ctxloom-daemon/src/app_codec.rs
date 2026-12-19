@@ -25,7 +25,6 @@ pub(crate) fn app_codec() -> AppCodec {
             user_settings::codec(),
             distill_runs::codec(),
             tree_viewers::codec(),
-            approvals::codec(),
             scheduler::codec(),
         ],
     }

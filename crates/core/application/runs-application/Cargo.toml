@@ -33,8 +33,6 @@ surface-ports.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-# The user gate refuses a claim of an ask's name (step 8 U4).
-approvals.workspace = true
 angzarr-embedded = { workspace = true, features = ["test-support"] }
 run-ports = { workspace = true, features = ["test-support"] }
 mutants.workspace = true

@@ -132,6 +132,15 @@ fn a_deny_says_the_users_message_else_ctxlooms_words() {
     );
 }
 
+/// An ask on an ended run is denied in ctxloom's words, naming nothing.
+#[test]
+fn a_run_ended_denial_says_the_run_ended() {
+    assert_eq!(
+        said()(&Denied::RunEnded),
+        "mcp-server-approval-denied-run-ended []"
+    );
+}
+
 /// An expired ask is denied naming its wait, or as denied-at-once when its timeout was zero.
 #[test]
 fn an_expired_ask_is_denied_for_its_time_or_at_once() {

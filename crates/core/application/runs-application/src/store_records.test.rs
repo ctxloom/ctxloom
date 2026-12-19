@@ -492,7 +492,6 @@ async fn a_distill_run_may_record_its_distill_written_and_no_other_run_may() {
         tree: "users/me/library".to_string(),
         path: "content/a.md".to_string(),
         base_oid: "b".to_string(),
-        source_chars: 0,
     };
     let distilling = StoreRunRecords::new(bootstrapped_for(None, Some(purpose)).await);
     assert!(distilling

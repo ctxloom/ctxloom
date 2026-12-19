@@ -1193,6 +1193,11 @@ message DistillFragmentRequest {
   // source (step 10b, additive): without it, a fresh form is answered and
   // nothing is asked.
   bool force = 3 [(google.api.field_behavior) = OPTIONAL];
+  // The run whose recorded answer is to be written (its resource name, as the
+  // ask's response named it): the client's own write, keyed by the run and made
+  // against the etag the ask answered. With it, `name` is the item the run
+  // distilled and nothing is asked of a model.
+  string run = 4 [(google.api.field_behavior) = OPTIONAL];
   // The client's id for this write (AIP-155), sent again unchanged on the one
   // retry (API Q13).
   string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
@@ -1463,6 +1468,11 @@ message DistillCommandRequest {
   // source (step 10b, additive): without it, a fresh form is answered and
   // nothing is asked.
   bool force = 3 [(google.api.field_behavior) = OPTIONAL];
+  // The run whose recorded answer is to be written (its resource name, as the
+  // ask's response named it): the client's own write, keyed by the run and made
+  // against the etag the ask answered. With it, `name` is the item the run
+  // distilled and nothing is asked of a model.
+  string run = 4 [(google.api.field_behavior) = OPTIONAL];
   // The client's id for this write (AIP-155), sent again unchanged on the one
   // retry (API Q13).
   string request_id = 90 [(google.api.field_behavior) = OPTIONAL];

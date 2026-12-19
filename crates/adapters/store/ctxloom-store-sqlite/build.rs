@@ -7,7 +7,6 @@
 const PROTOS: &[&str] = &[
     "ctxloom/type/v1/type.proto",
     "ctxloom/approvals/v1/approvals.proto",
-    "ctxloom/approvals/names/v1/names.proto",
     "ctxloom/library/v1/library.proto",
     "ctxloom/projects/v1/projects.proto",
     "ctxloom/runs/v1/runs.proto",
@@ -23,7 +22,6 @@ const PROTOS: &[&str] = &[
     "ctxloom/tree_viewers/v1/tree_viewers.proto",
     "ctxloom/trust/v1/trust.proto",
     "io/angzarr/scheduler/v1/scheduler.proto",
-    "ctxloom/approvals/names/state/v1/state.proto",
     "ctxloom/library/state/v1/state.proto",
     "ctxloom/projects/state/v1/state.proto",
     "ctxloom/runs/state/v1/state.proto",

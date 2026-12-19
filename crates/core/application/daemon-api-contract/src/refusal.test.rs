@@ -81,6 +81,17 @@ fn a_registrations_refusals_are_the_projects_domains() {
     assert_eq!(code_of(&invalid), "projects-harp-invalid");
 }
 
+/// A run that has ended refuses what it is asked, and the refusal is read back as the run's own
+/// (an ask on an ended run reaches the asking tool as it).
+#[test]
+fn a_run_that_ended_refuses_as_the_runs_own() {
+    let ended = Any::from_msg(&runs_proto::v1::RunIsEnded {}).unwrap();
+    assert_eq!(
+        rejection_of(&ended),
+        Some(Rejection::Runs(runs::RunRejection::Ended))
+    );
+}
+
 /// A refusal of a type no crate here knows is none of these.
 #[test]
 fn an_unknown_refusal_is_none() {

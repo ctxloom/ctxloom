@@ -58,6 +58,7 @@ fn position_moved(component: &str, stream: &Cover, expected: u64, actual: u64) -
         .into_iter()
         .map(|(name, value)| (name.to_string(), value))
         .collect(),
+        errors: Vec::new(),
         grpc: GrpcCode::FailedPrecondition,
     }
 }

@@ -126,12 +126,11 @@ impl Edge for World {
     )]
     async fn handle(&self, book: CommandBook) -> Result<Answered, Failure<Rejected>> {
         let sampled: Sampled = self.samples.lock().unwrap().next_sample();
-        let kernel = angzarr_embedded::testing::Driven::new(
-            Kernel::new(&self.registry).on_retryable(OnRetryable {
+        let kernel =
+            angzarr_embedded::Driven::new(Kernel::new(&self.registry).on_retryable(OnRetryable {
                 max_retries: 0,
                 ..OnRetryable::default()
-            }),
-        );
+            }));
         let cover = book.cover.clone();
         let handled = match kernel.handle_any(&self.store, book, &sampled).await {
             Ok(angzarr_embedded::Answer::Accepted(handled)) => handled,
@@ -152,12 +151,11 @@ impl Edge for World {
         book: angzarr_embedded::v1::ReferenceBook,
     ) -> Result<Answered, Failure<Rejected>> {
         let sampled: Sampled = self.samples.lock().unwrap().next_sample();
-        let kernel = angzarr_embedded::testing::Driven::new(
-            Kernel::new(&self.registry).on_retryable(OnRetryable {
+        let kernel =
+            angzarr_embedded::Driven::new(Kernel::new(&self.registry).on_retryable(OnRetryable {
                 max_retries: 0,
                 ..OnRetryable::default()
-            }),
-        );
+            }));
         let cover = book.cover.clone();
         let handled = kernel
             .record_any(&self.store, book, &sampled)
@@ -197,7 +195,7 @@ impl sessions_application::Announcing for World {
         expected: u64,
     ) -> Result<u64, Failure<std::convert::Infallible>> {
         let sampled: Sampled = self.samples.lock().unwrap().next_sample();
-        angzarr_embedded::testing::Driven::new(Kernel::new(&self.registry))
+        angzarr_embedded::Driven::new(Kernel::new(&self.registry))
             .purge(&self.store, stream, expected, &sampled)
             .await
     }

@@ -7,8 +7,9 @@
 use crate::testing::{accepted, fact_book, RunAdapter, SessionAdapter, TrustAdapter};
 use angzarr_embedded::angzarr_ports::memory::MemoryStore;
 use angzarr_embedded::markup::DomainMessage;
-use angzarr_embedded::testing::{block_on_ready as ready, Driven, Samples};
+use angzarr_embedded::testing::{block_on_ready as ready, Samples};
 use angzarr_embedded::v1::{event_page, CommandBook, Cover, Uuid};
+use angzarr_embedded::Driven;
 use angzarr_embedded::{CommandBookExt as _, Kernel, OnRetryable, Payload, Registry, StreamRef};
 use runs::{
     run_root, CredentialEvidence, EnqueueRun, LoadedFile, Loadout, RecordLoadout, RecordRunExited,

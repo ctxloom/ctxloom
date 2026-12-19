@@ -4,8 +4,8 @@
 //! plants a child's past re-hosts, each with its recorded instant.
 
 use angzarr_embedded::angzarr_ports::{Changes, FeedCursors};
-use angzarr_embedded::testing::Driven;
 use angzarr_embedded::v1::{event_page, CommandBook, Cover, FactOrigin, ReferenceBook};
+use angzarr_embedded::Driven;
 use angzarr_embedded::{
     CommandBookExt, EventStore, Kernel, ListStreams, Outbox, Payload, ReadStore, ReferenceBookExt,
     Sampled, StreamRef, Timestamp,

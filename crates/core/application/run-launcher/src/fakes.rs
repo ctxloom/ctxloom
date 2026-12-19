@@ -7,8 +7,9 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use angzarr_embedded::testing::{Driven, MemoryStore, Samples};
+use angzarr_embedded::testing::{MemoryStore, Samples};
 use angzarr_embedded::v1::{CommandBook, Cover, EventBook, EventPage, ReferenceBook, Uuid};
+use angzarr_embedded::Driven;
 use angzarr_embedded::{
     Answer, Answered, CommandBookExt, Failure, Handled, Kernel, OnRetryable, Payload, Registry,
     Rejected, Sampled, StoreError, StreamRef,

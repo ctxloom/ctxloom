@@ -13,8 +13,8 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use angzarr_embedded::angzarr_ports::{Changes, FeedCursors};
-use angzarr_embedded::testing::Driven;
 use angzarr_embedded::v1::{CommandBook, Cover, FactOrigin, ReferenceBook, Uuid};
+use angzarr_embedded::Driven;
 use angzarr_embedded::{
     CommandBookExt, Kernel, Outbox, Payload, Processed, ReferenceBookExt, Sampled, Store, Timestamp,
 };

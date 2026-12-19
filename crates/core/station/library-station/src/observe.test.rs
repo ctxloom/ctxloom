@@ -94,12 +94,11 @@ impl Edge for World {
             )));
         }
         let sampled: Sampled = self.samples.lock().unwrap().next_sample();
-        let kernel = angzarr_embedded::testing::Driven::new(
-            Kernel::new(&self.registry).on_retryable(OnRetryable {
+        let kernel =
+            angzarr_embedded::Driven::new(Kernel::new(&self.registry).on_retryable(OnRetryable {
                 max_retries: 0,
                 ..OnRetryable::default()
-            }),
-        );
+            }));
         let cover = book.cover.clone();
         let handled = match kernel
             .handle_any(&self.store, book, &sampled)
@@ -126,7 +125,7 @@ impl Edge for World {
             )));
         }
         let sampled: Sampled = self.samples.lock().unwrap().next_sample();
-        let kernel = angzarr_embedded::testing::Driven::new(Kernel::new(&self.registry));
+        let kernel = angzarr_embedded::Driven::new(Kernel::new(&self.registry));
         let cover = book.cover.clone();
         let handled = kernel
             .record_any(&self.store, book, &sampled)

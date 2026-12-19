@@ -8,8 +8,9 @@
 
 use crate::testing::{accepted, fact_book, LibraryAdapter, TreeViewersAdapter};
 use angzarr_embedded::angzarr_ports::memory::MemoryStore;
-use angzarr_embedded::testing::{block_on_ready as ready, Driven, Samples};
+use angzarr_embedded::testing::{block_on_ready as ready, Samples};
 use angzarr_embedded::v1::{event_page, CommandBook, Cover};
+use angzarr_embedded::Driven;
 use angzarr_embedded::{CommandBookExt as _, Kernel, OnRetryable, Payload, Registry, StreamRef};
 use library_tree::{
     tree_root, Change as TreeChange, ChangeStatus, DirtyPath, LibraryAggregate, LibraryEvent,

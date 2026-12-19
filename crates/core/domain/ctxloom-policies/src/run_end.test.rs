@@ -2,9 +2,10 @@
 //! told to its session as the end of that incarnation.
 
 use crate::message_turn::tests::{fact_book, run_cover, session_cover, session_text, World};
-use angzarr_embedded::testing::{block_on_ready as ready, Driven};
+use angzarr_embedded::testing::block_on_ready as ready;
 use angzarr_embedded::v1::event_page;
 use angzarr_embedded::CommandBookExt as _;
+use angzarr_embedded::Driven;
 use angzarr_embedded::{Payload, StreamRef};
 use runs::{RecordLaunchFailed, RecordRunExited, RequestStop, RunCommand};
 use sessions::{SessionEvent, SessionState};

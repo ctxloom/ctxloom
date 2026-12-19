@@ -4,8 +4,9 @@
 
 use crate::testing::{accepted, SessionAdapter};
 use angzarr_embedded::angzarr_ports::memory::MemoryStore;
-use angzarr_embedded::testing::{block_on_ready as ready, Driven, Samples};
+use angzarr_embedded::testing::{block_on_ready as ready, Samples};
 use angzarr_embedded::v1::{event_page, CommandBook, Cover, Uuid};
+use angzarr_embedded::Driven;
 use angzarr_embedded::{
     CommandBookExt as _, Handled, Kernel, OnRetryable, Payload, Registry, Sampled, StreamRef,
 };

@@ -291,12 +291,14 @@ fn undelivered(report: &Report, delivery: &Delivery) -> Notice {
 
 /// One message the daemon feeds the run's client: the run-stream sequence of
 /// the `TurnQueued` it belongs to (what the client's answer is keyed by), its
-/// id and its text.
+/// id, its text, and the delivery the daemon recorded it with (what the
+/// engine's terminal places it by).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fed {
     pub sequence: u64,
     pub message_id: String,
     pub text: String,
+    pub delivery: sessions::Delivery,
 }
 
 /// What the daemon says down the run's link.

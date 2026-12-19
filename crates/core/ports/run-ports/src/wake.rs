@@ -6,12 +6,21 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use agent_feed_port::AgentFeed;
+use agent_feed_port::{AgentFeed, MessageDelivery};
 
 use crate::Launch;
 
 /// An engine's way to be fed in its terminal by the run's client.
 pub trait TerminalWake: Send + Sync {
+    /// The deliveries the engine's terminal takes EXACTLY; one it does not
+    /// take is lowered to the nearest less urgent kind it does
+    /// (`sessions::degraded`), the sender told. A wake is always taken. The
+    /// sessions domain's `terminal_deliveries` mirrors this, held to it by the
+    /// composition root's test.
+    fn deliveries(&self) -> &'static [MessageDelivery] {
+        &[MessageDelivery::Wake]
+    }
+
     /// Claims `launch` when it is this engine's terminal and the engine can
     /// be fed in it by the run's client: tells the launch, in the engine's
     /// own way, where the TUI takes a fed message (`rendezvous` is a path

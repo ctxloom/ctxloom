@@ -5,7 +5,7 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 
-use agent_feed_port::{AgentFeed, Gate, Recorded};
+use agent_feed_port::{AgentFeed, Gate, MessageDelivery, Recorded};
 use run_ports::TerminalWake as _;
 
 use crate::terminal::{Poster, PASSWORD_VARIABLE, RENDEZVOUS_VARIABLE};
@@ -238,7 +238,7 @@ fn a_fed_message_is_posted_to_the_session_the_tui_named_and_no_list_is_asked() {
     let stub = opencode();
     let fs = told(&url(stub.port), Some("ses_mine"));
     poster_on(&fs, PASSWORD)
-        .post_wake(recorded(), LINE)
+        .post_wake(recorded(), MessageDelivery::Wake, LINE)
         .expect("posted");
     let seen = stub.requests();
     assert_eq!(seen.len(), 1, "{seen:?}");
@@ -260,8 +260,12 @@ fn each_fed_message_is_one_prompt() {
     let stub = opencode();
     let fs = told(&url(stub.port), Some("ses_mine"));
     let poster = poster_on(&fs, PASSWORD);
-    poster.post_wake(recorded(), "first").unwrap();
-    poster.post_wake(recorded(), "second").unwrap();
+    poster
+        .post_wake(recorded(), MessageDelivery::Wake, "first")
+        .unwrap();
+    poster
+        .post_wake(recorded(), MessageDelivery::Wake, "second")
+        .unwrap();
     let texts: Vec<String> = stub
         .requests()
         .into_iter()
@@ -283,10 +287,16 @@ fn with_no_session_named_one_is_made_once_and_the_plugins_session_takes_over() {
     let stub = opencode();
     let fs = told(&url(stub.port), None);
     let poster = poster_on(&fs, PASSWORD);
-    poster.post_wake(recorded(), "first").unwrap();
-    poster.post_wake(recorded(), "second").unwrap();
+    poster
+        .post_wake(recorded(), MessageDelivery::Wake, "first")
+        .unwrap();
+    poster
+        .post_wake(recorded(), MessageDelivery::Wake, "second")
+        .unwrap();
     write_rendezvous(&fs, &url(stub.port), Some("ses_theirs"));
-    poster.post_wake(recorded(), "third").unwrap();
+    poster
+        .post_wake(recorded(), MessageDelivery::Wake, "third")
+        .unwrap();
     let routes: Vec<String> = stub
         .requests()
         .iter()
@@ -312,7 +322,9 @@ fn a_tui_that_has_not_said_where_it_serves_is_not_ready_until_it_does() {
     let stub = opencode();
     let fs = Arc::new(Rooted::temp().unwrap());
     let poster = poster_on(&fs, PASSWORD);
-    let failed = poster.post_wake(recorded(), LINE).expect_err("not ready");
+    let failed = poster
+        .post_wake(recorded(), MessageDelivery::Wake, LINE)
+        .expect_err("not ready");
     assert!(
         failed.contains("engine-opencode-feed-not-ready"),
         "{failed}"
@@ -320,7 +332,7 @@ fn a_tui_that_has_not_said_where_it_serves_is_not_ready_until_it_does() {
     assert!(stub.requests().is_empty());
     write_rendezvous(&fs, &url(stub.port), Some("ses_mine"));
     poster
-        .post_wake(recorded(), LINE)
+        .post_wake(recorded(), MessageDelivery::Wake, LINE)
         .expect("posted once it is there");
     assert_eq!(stub.requests().len(), 1);
 }
@@ -331,7 +343,7 @@ fn a_tui_that_has_not_said_where_it_serves_is_not_ready_until_it_does() {
 fn a_rendezvous_naming_a_foreign_address_is_refused_and_nothing_is_sent() {
     let fs = told("http://203.0.113.9:4096", Some("ses_mine"));
     let failed = poster_on(&fs, PASSWORD)
-        .post_wake(recorded(), LINE)
+        .post_wake(recorded(), MessageDelivery::Wake, LINE)
         .expect_err("foreign");
     assert!(failed.contains("engine-opencode-feed-foreign"), "{failed}");
     assert!(!failed.contains(PASSWORD), "{failed}");
@@ -344,7 +356,9 @@ fn a_refused_post_is_a_typed_failure_that_never_shows_the_password() {
     let stub = opencode();
     let fs = told(&url(stub.port), Some("ses_mine"));
     let poster = poster_on(&fs, "the-wrong-password");
-    let failed = poster.post_wake(recorded(), LINE).expect_err("refused");
+    let failed = poster
+        .post_wake(recorded(), MessageDelivery::Wake, LINE)
+        .expect_err("refused");
     assert!(failed.contains("engine-opencode-feed-refused"), "{failed}");
     assert!(failed.contains("401"), "{failed}");
     assert!(!failed.contains("the-wrong-password"), "{failed}");
@@ -361,7 +375,9 @@ fn a_server_nobody_listens_on_is_a_failure_that_left_nothing() {
     };
     let fs = told(&url(closed), Some("ses_mine"));
     let poster = poster_on(&fs, PASSWORD);
-    let failed = poster.post_wake(recorded(), LINE).expect_err("unreachable");
+    let failed = poster
+        .post_wake(recorded(), MessageDelivery::Wake, LINE)
+        .expect_err("unreachable");
     assert!(
         failed.contains("engine-opencode-feed-unreachable"),
         "{failed}"
@@ -377,7 +393,9 @@ fn a_server_error_after_the_request_is_counted_as_made_and_said() {
     let stub = Stub::serving(|_| (500, "boom".to_string()));
     let fs = told(&url(stub.port), Some("ses_mine"));
     let poster = poster_on(&fs, PASSWORD);
-    poster.post_wake(recorded(), LINE).expect("counted as made");
+    poster
+        .post_wake(recorded(), MessageDelivery::Wake, LINE)
+        .expect("counted as made");
     let said = poster.unconfirmed();
     assert_eq!(said.len(), 1);
     assert_eq!(said[0].code(), "engine-opencode-feed-unconfirmed");
@@ -391,7 +409,9 @@ fn a_connection_that_ends_after_the_request_is_counted_as_made_and_said() {
     let stub = Stub::serving(|_| (0, String::new()));
     let fs = told(&url(stub.port), Some("ses_mine"));
     let poster = poster_on(&fs, PASSWORD);
-    poster.post_wake(recorded(), LINE).expect("counted as made");
+    poster
+        .post_wake(recorded(), MessageDelivery::Wake, LINE)
+        .expect("counted as made");
     assert_eq!(poster.unconfirmed().len(), 1);
     assert_eq!(stub.requests().len(), 1, "sent once");
 }

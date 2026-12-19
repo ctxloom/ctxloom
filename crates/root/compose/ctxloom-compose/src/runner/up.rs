@@ -56,6 +56,18 @@ pub(crate) fn fed_of(feed: &v1::Feed) -> Fed {
         sequence: feed.sequence,
         message_id: feed.message_id.clone(),
         text: feed.text.clone(),
+        delivery: delivery_of(feed.delivery),
+    }
+}
+
+/// The delivery a feed's wire number says; a missing one is a wake.
+fn delivery_of(delivery: i32) -> sessions::Delivery {
+    use daemon_proto::ctxloom::r#type::v1::Delivery as Wire;
+    match Wire::try_from(delivery).unwrap_or(Wire::Wake) {
+        Wire::Steer => sessions::Delivery::Steer,
+        Wire::Urgent => sessions::Delivery::Urgent,
+        Wire::Interrupt => sessions::Delivery::Interrupt,
+        Wire::Wake | Wire::Unspecified => sessions::Delivery::Wake,
     }
 }
 

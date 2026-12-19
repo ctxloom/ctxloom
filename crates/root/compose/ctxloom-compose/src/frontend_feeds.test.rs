@@ -13,6 +13,7 @@ fn fed(sequence: u64, text: &str) -> Fed {
         sequence,
         message_id: format!("m{sequence}"),
         text: text.to_string(),
+        delivery: sessions::Delivery::Wake,
     }
 }
 
@@ -188,4 +189,65 @@ fn test_a_run_without_a_credential_has_no_run_client() {
     let mut launch = terminal_launch(engine_claude::NAME);
     assert!(Feeding::of(&wiring, &answer(""), &mut launch).is_none());
     assert!(launch.args.is_empty());
+}
+
+/// A feed that records the delivery each post named.
+struct Seen(std::sync::Mutex<Vec<agent_feed_port::MessageDelivery>>);
+
+impl agent_feed_port::AgentFeed for Seen {
+    fn post_wake(
+        &self,
+        _: agent_feed_port::Recorded,
+        delivery: agent_feed_port::MessageDelivery,
+        _: &str,
+    ) -> Result<(), String> {
+        self.0.lock().unwrap().push(delivery);
+        Ok(())
+    }
+}
+
+/// The delivery the daemon recorded for a fed message reaches the engine's feed: a steer is posted
+/// as a steer and an urgent as an urgent, not all as wakes.
+#[test]
+fn test_a_fed_message_is_posted_with_the_delivery_it_was_recorded_with() {
+    use agent_feed_port::MessageDelivery as M;
+    let seen = std::sync::Arc::new(Seen(Default::default()));
+    let poster = super::SocketWake::new(seen.clone(), "r1");
+    for delivery in [
+        sessions::Delivery::Wake,
+        sessions::Delivery::Steer,
+        sessions::Delivery::Urgent,
+        sessions::Delivery::Interrupt,
+    ] {
+        let mut fed = fed(1, "x");
+        fed.delivery = delivery;
+        block_on(poster.post(&fed)).expect("posted");
+    }
+    assert_eq!(
+        *seen.0.lock().unwrap(),
+        [M::Wake, M::Steer, M::Urgent, M::Interrupt]
+    );
+}
+
+/// Each engine's terminal declares the same deliveries as the sessions domain's table, so a send the
+/// aggregate accepts for a primary is one the terminal's poster can place.
+#[test]
+fn test_the_sessions_table_of_terminal_deliveries_is_the_adapters() {
+    for (engine, terminal) in [
+        (
+            engine_claude::NAME,
+            Box::new(engine_claude::TerminalWake) as Box<dyn run_ports::TerminalWake>,
+        ),
+        (
+            engine_opencode::NAME,
+            Box::new(engine_opencode::TerminalWake::new(fixtures::fs())),
+        ),
+    ] {
+        let adapter: Vec<&str> = terminal.deliveries().iter().map(|d| d.name()).collect();
+        let table: Vec<&str> = sessions::terminal_deliveries(engine)
+            .iter()
+            .map(|d| sessions::delivery_word(*d))
+            .collect();
+        assert_eq!(adapter, table, "{engine}");
+    }
 }

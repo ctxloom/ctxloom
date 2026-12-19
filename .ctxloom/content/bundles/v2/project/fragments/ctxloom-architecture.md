@@ -109,12 +109,17 @@ never by review alone.
      distiller.
    - Every input into an LLM is a side effect, at most once per item per
      context: a message, a wake, hook context, a clear, a task or a one-shot
-     call. It is gated by a keyed fact on the session's stream, recorded
-     through the coordinator. A DUPLICATE answer does nothing.
+     call. It is gated by a keyed fact on the stream that owns that input,
+     recorded through the coordinator: the run's stream for a message fed
+     to a run (`TurnFed`), the session's stream for a clear or hook context,
+     and the one-shot's own run for a titler or distiller call. A DUPLICATE
+     answer does nothing.
    - A restart, a catch-up, a refold, an outbox drain or a resend rebuilds
      state only. A re-send after a context reset (clear, compaction,
      repurpose, a fresh conversation) is a NEW delivery that a command or a
-     policy decides, under a new key. It is never a replay.
+     policy decides, under a new key. It is never a replay. So is a
+     message re-sent after its run was lost mid-turn: a new delivery under a
+     new key, marked as a retry when its turn had already started.
    - Enforcement: only the engine-feed layer holds the `AgentFeed` port. Its
      methods take a token built from a non-DUPLICATE gate answer, and no
      projector handler or catch-up reaches it (an ast-grep rule with a

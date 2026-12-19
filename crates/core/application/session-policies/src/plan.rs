@@ -159,13 +159,12 @@ pub enum Step {
         session_id: Option<String>,
     },
     /// Owe a lost child its next incarnation, `at` (T19): the daemon sends
-    /// `RehostSession`; the session refuses it for the budget on its own
-    /// re-host history, and `owner` is told the child ended.
+    /// `RehostSession`; the session gives the child up for the budget on its
+    /// own re-host history, and a policy tells its owner.
     Rehost {
         key: String,
         at: RunAt,
         harp: String,
-        owner: SessionRef,
         /// Why it is owed: `rehost` (its host was lost, counted against
         /// its budget) or `drain` (a draining daemon handed it over, s4-Q5,
         /// never counted).
@@ -441,9 +440,9 @@ fn asks_to_end(run: &runs::RunState) -> bool {
 /// no native session has no conversation to resume, and is left ended.
 fn rehosts(scene: &Scene<'_>, steps: &mut Vec<Step>) {
     for (id, session) in scene.sessions() {
-        let Some(owner) = session.owner.clone() else {
+        if session.owner.is_none() {
             continue;
-        };
+        }
         // A restart owed proceeds however the incarnation ended: the daemon
         // ended it for the restart, or the engine exited first (an engine
         // exit forces Idle, step 10e Stage 2a).
@@ -455,6 +454,10 @@ fn rehosts(scene: &Scene<'_>, steps: &mut Vec<Step>) {
         };
         let open = session.open_incarnation.is_some() || session.closed;
         if open || session.native_id.is_empty() {
+            continue;
+        }
+        // The session gave up this loss (its budget is spent): it stays ended.
+        if session.rehost_given_up == session.incarnation {
             continue;
         }
         // `session stop` (owner 2026-11-20): a run asked to stop was meant to
@@ -474,7 +477,6 @@ fn rehosts(scene: &Scene<'_>, steps: &mut Vec<Step>) {
             key: format!("rehost:{id}:{}", at.incarnation),
             at,
             harp: session.harp.clone(),
-            owner,
             cause: cause.to_string(),
         });
     }

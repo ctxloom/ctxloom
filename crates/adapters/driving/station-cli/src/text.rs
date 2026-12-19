@@ -11,7 +11,7 @@ pub(crate) fn status(
     out: &mut dyn Write,
 ) -> io::Result<()> {
     writeln!(out, "Site {}", site.site)?;
-    match site.attached {
+    match site.attached_at.is_some() {
         true => writeln!(out, "  record: a station holds it")?,
         false => writeln!(out, "  record: no station holds it")?,
     }

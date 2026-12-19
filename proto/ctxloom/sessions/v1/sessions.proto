@@ -252,12 +252,10 @@ message SessionMinted {
   string runtime = 12;
 }
 
-// The binding the session holds after a bind. A bind that displaced an
-// earlier binding (the plan's EngineSessionRotated: an engine's /clear
-// starts a new transcript under a live process) carries it in `displaced`,
-// which joins the lineage at the page's `recorded_at`. One event, because
-// a command's handler records one event type (the markup has no either-or
-// shape).
+// The binding the session holds after a bind. A bind of a new id over a
+// held one (an engine's /clear starts a new transcript under a live process)
+// rotates: the held binding joins the lineage at the page's `recorded_at`, as
+// the fold of this event finds it.
 message EngineSessionBound {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
@@ -268,8 +266,9 @@ message EngineSessionBound {
   string native_id = 1;
   string transcript_path = 2;
   string engine_version = 3;
-  // The binding this one displaced; absent for the first bind.
-  optional Rotation displaced = 4;
+  // Was the binding this one displaced: the fold holds it.
+  reserved 4;
+  reserved "displaced";
 }
 
 message KeptChanged {
@@ -415,21 +414,20 @@ message ResumeSession {
 // `rehost:<session>:<n+1>`, so a second daemon's is a DUPLICATE. The session
 // decides the budget on its own history: the `IncarnationOwed{reason: rehost}`
 // it folded, by their recorded instants, in the hour before the loss it
-// answers (decide reads no clock); at `REHOST_BUDGET` (60) or more it is
-// refused, and the child stays ended. A
+// answers (decide reads no clock); at `REHOST_BUDGET` (60) or more it gives
+// the child up (`RehostGivenUp`), and the child stays ended. A
 // drain's hand-over (`cause: drain`, s4-Q5) is not counted and never
-// refused for the budget. Refused, too, for a stream holding no session, a
+// given up for the budget. Refused for a stream holding no session, a
 // closed one, one whose incarnation is still open, and one whose engine
 // never bound a native session (there is no conversation to resume).
 message RehostSession {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.IncarnationOwed", "ctxloom.sessions.v1.HandedOver"]
+    emits: ["ctxloom.sessions.v1.IncarnationOwed", "ctxloom.sessions.v1.HandedOver", "ctxloom.sessions.v1.RehostGivenUp"]
     refuses: "ctxloom.sessions.v1.NoSession"
     refuses: "ctxloom.sessions.v1.SessionIsClosed"
     refuses: "ctxloom.sessions.v1.SessionRunning"
     refuses: "ctxloom.sessions.v1.NoNativeSession"
-    refuses: "ctxloom.sessions.v1.RehostBudgetSpent"
   };
 
   reserved 1;
@@ -511,6 +509,23 @@ message IncarnationOwed {
   // The runtime the incarnation is owed on: the session's own, as its mint
   // recorded it (empty for a session minted without one).
   string runtime = 3;
+}
+
+// A re-host of a child re-hosted `limit` times or more in the hour before its
+// loss (S47): the session gives it up, so it stays ended at its `incarnation`
+// (the one lost), and a policy tells its owner. Recorded once for a loss.
+message RehostGivenUp {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.policies.v1.RehostGivenUpNoticePolicy"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
+
+  string harp = 1;
+  uint32 limit = 2;
+  uint32 recent = 3;
+  uint32 incarnation = 4;
+  // The child's owner (absent for a top-level session), so the policy that
+  // tells it need not read the session.
+  optional ctxloom.type.v1.SessionRef owner = 5;
 }
 
 message IncarnationEnded {
@@ -640,16 +655,6 @@ message NoRunToRestart {
   option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
   string harp = 1;
-}
-
-// A re-host of a child re-hosted `limit` times or more in the last hour
-// (S47): it is left ended, and its owner told.
-message RehostBudgetSpent {
-  option (ctxloom.options.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
-
-  string harp = 1;
-  uint32 limit = 2;
-  uint32 recent = 3;
 }
 
 // A lapse of an owed lease for an incarnation whose run the session has seen

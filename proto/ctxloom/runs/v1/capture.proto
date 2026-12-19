@@ -331,7 +331,7 @@ message Compacted {
 // (SessionStart `source: clear`; a streaming child's
 // `conversation_reset{trigger: clear}`). It carries no content. The
 // conversation the clear left is the session's lineage already: the bind
-// that follows displaces it (`EngineSessionBound.displaced`). external_id
+// that follows displaces it (the fold of `EngineSessionBound`). external_id
 // `hook:clear:<session>:<native_session>`, the NEW conversation's id, so the
 // hook and the driver reporting one clear are one fact.
 message RecordConversationCleared {

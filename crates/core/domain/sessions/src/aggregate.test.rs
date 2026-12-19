@@ -379,10 +379,10 @@ fn a_bind_fills_the_pending_session() {
     let events = session
         .bound(bind("session-uuid-123", "/tmp/transcript.jsonl"))
         .unwrap();
-    let [SessionEvent::EngineSessionBound(bound)] = events.as_slice() else {
-        panic!("one EngineSessionBound, not {events:?}");
-    };
-    assert_eq!(bound.displaced, None, "the first bind displaces nothing");
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::EngineSessionBound(_)]),
+        "one EngineSessionBound, not {events:?}"
+    );
     let state = session.state();
     assert_eq!(state.native_id, "session-uuid-123");
     assert_eq!(state.transcript_path, "/tmp/transcript.jsonl");
@@ -414,16 +414,9 @@ fn a_bind_of_a_new_id_with_a_transcript_rotates_and_keeps_the_displaced_binding(
     let mut session = Session::minted();
     session.bound(bind("first-id", "/orig")).unwrap();
     let events = session.bound(bind("second-id", "/new")).unwrap();
-    let [SessionEvent::EngineSessionBound(bound)] = events.as_slice() else {
-        panic!("one EngineSessionBound, not {events:?}");
-    };
-    let displaced = bound.displaced.as_ref().expect("the displaced binding");
-    assert_eq!(
-        (
-            displaced.native_id.as_str(),
-            displaced.transcript_path.as_str()
-        ),
-        ("first-id", "/orig")
+    assert!(
+        matches!(events.as_slice(), [SessionEvent::EngineSessionBound(_)]),
+        "one EngineSessionBound, not {events:?}"
     );
     let state = session.state();
     assert_eq!(state.native_id, "second-id", "rotation re-points the id");
@@ -435,6 +428,37 @@ fn a_bind_of_a_new_id_with_a_transcript_rotates_and_keeps_the_displaced_binding(
         state.rotations[0].rotated_at,
         Some(at(103)),
         "stamped with the instant it was displaced"
+    );
+}
+
+/// The event names only the binding that follows: the binding it replaced is the one the fold
+/// already holds, so a bind of a new id over a held one joins the lineage with no help from the
+/// event, and a first bind joins nothing.
+#[test]
+fn the_fold_rotates_a_held_binding_the_event_does_not_name() {
+    let bound = |native_id: &str, path: &str| {
+        SessionEvent::EngineSessionBound(EngineSessionBound {
+            native_id: native_id.to_string(),
+            transcript_path: path.to_string(),
+            engine_version: String::new(),
+        })
+    };
+    let mut state = SessionState::default();
+    crate::apply(&mut state, &bound("first-id", "/orig"), at(100));
+    assert!(
+        state.rotations.is_empty(),
+        "the first bind displaces nothing"
+    );
+    crate::apply(&mut state, &bound("second-id", "/new"), at(103));
+    assert_eq!(state.rotations.len(), 1);
+    assert_eq!(state.rotations[0].native_id, "first-id");
+    assert_eq!(state.rotations[0].transcript_path, "/orig");
+    assert_eq!(state.rotations[0].rotated_at, Some(at(103)));
+    crate::apply(&mut state, &bound("second-id", "/new"), at(104));
+    assert_eq!(
+        state.rotations.len(),
+        1,
+        "a repeat of the bound id rotates nothing"
     );
 }
 
@@ -913,7 +937,6 @@ fn an_event_is_read_back_by_its_type_url() {
         native_id: "n".to_string(),
         transcript_path: "/t".to_string(),
         engine_version: String::new(),
-        displaced: None,
     });
     let any = event.to_any();
     assert_eq!(SessionEvent::from_any(&any).unwrap(), event);
@@ -980,10 +1003,27 @@ fn event_any(page: &angzarr_embedded::v1::EventPage) -> &angzarr_embedded::Any {
 // the stream is the transcript's order.
 
 use crate::{
-    ClearHanded, OneShotHanded, OutboxDraining, OutboxFlushed, OutboxNoticeSaid, OutboxPhase,
-    RecordClearHanded, RecordOneShotHanded, RecordOutboxDraining, RecordOutboxFlushed,
-    RecordOutboxNoticeSaid,
+    ClearHanded, OneShotHanded, OutboxMoved, OutboxNoticeSaid, OutboxPhase, RecordClearHanded,
+    RecordOneShotHanded, RecordOutboxMoved, RecordOutboxNoticeSaid,
 };
+
+/// A move fact of `phase`, holding `entries`, and what became of the batch: the rest unset.
+fn moving(
+    phase: OutboxPhase,
+    entries: u32,
+    counts: (u32, u32, u32),
+    key: &str,
+) -> RecordOutboxMoved {
+    RecordOutboxMoved {
+        phase,
+        entries,
+        oldest: None,
+        delivered: counts.0,
+        duplicate: counts.1,
+        set_aside: counts.2,
+        key: key.to_string(),
+    }
+}
 
 fn oldest() -> angzarr_embedded::Timestamp {
     angzarr_embedded::Timestamp {
@@ -996,48 +1036,48 @@ fn oldest() -> angzarr_embedded::Timestamp {
 /// says so, as a fact on a live session; a redelivery is a DUPLICATE; on a
 /// stream with no session it records nothing.
 #[test]
-fn an_outbox_draining_fact_is_recorded_on_a_live_session_once() {
-    let fact = RecordOutboxDraining {
-        entries: 3,
+fn an_outbox_draining_move_is_recorded_on_a_live_session_once() {
+    let fact = RecordOutboxMoved {
         oldest: Some(oldest()),
-        first_key: "k1".to_string(),
+        ..moving(OutboxPhase::Draining, 3, (0, 0, 0), "k1")
     };
     let key = "outbox-draining:r:k1";
     let mut session = Session::minted();
     assert_eq!(
         session.fact(fact.clone(), key),
-        [SessionEvent::OutboxDraining(OutboxDraining {
+        [SessionEvent::OutboxMoved(OutboxMoved {
+            phase: OutboxPhase::Draining,
             entries: 3,
             oldest: Some(oldest()),
-        })]
+            delivered: 0,
+            duplicate: 0,
+            set_aside: 0,
+            last_key: String::new(),
+        })],
+        "the first key taken is half of the fact's key, not recorded"
     );
     assert!(session.fact(fact.clone(), key).is_empty());
     assert!(Session::new().fact(fact, key).is_empty());
 }
 
-/// The outbox signal's "flushed": what became of the batch and what is still
+/// The outbox signal's "settled": what became of the batch and what is still
 /// held, once per flush (keyed by its last key), nothing on a stream with no
-/// session.
+/// session. The event's phase is what the records still held make it: CLEAR
+/// for none, QUEUED for some, whichever of the two the flusher named.
 #[test]
-fn an_outbox_flushed_fact_is_recorded_on_a_live_session_once() {
-    let fact = RecordOutboxFlushed {
-        delivered: 2,
-        duplicate: 1,
-        set_aside: 1,
-        remaining: 0,
-        oldest_remaining: None,
-        last_key: "k3".to_string(),
-    };
+fn an_outbox_settled_move_is_recorded_on_a_live_session_once() {
+    let fact = moving(OutboxPhase::Queued, 0, (2, 1, 1), "k3");
     let key = "outbox-flushed:r:k3";
     let mut session = Session::minted();
     assert_eq!(
         session.fact(fact.clone(), key),
-        [SessionEvent::OutboxFlushed(OutboxFlushed {
+        [SessionEvent::OutboxMoved(OutboxMoved {
+            phase: OutboxPhase::Clear,
+            entries: 0,
+            oldest: None,
             delivered: 2,
             duplicate: 1,
             set_aside: 1,
-            remaining: 0,
-            oldest_remaining: None,
             last_key: "k3".to_string(),
         })]
     );
@@ -1050,14 +1090,13 @@ fn an_outbox_flushed_fact_is_recorded_on_a_live_session_once() {
 /// records held makes it QUEUED again with how many remain. The session's
 /// state is exactly this, and an event of neither kind leaves it alone.
 #[test]
-fn outbox_facts_fold_into_the_sessions_outbox_phase() {
+fn outbox_moves_fold_into_the_sessions_outbox_phase() {
     let mut session = Session::minted();
     assert_eq!(session.state().outbox, None);
     session.fact(
-        RecordOutboxDraining {
-            entries: 3,
+        RecordOutboxMoved {
             oldest: Some(oldest()),
-            first_key: "k1".to_string(),
+            ..moving(OutboxPhase::Draining, 3, (0, 0, 0), "k1")
         },
         "outbox-draining:r:k1",
     );
@@ -1066,13 +1105,9 @@ fn outbox_facts_fold_into_the_sessions_outbox_phase() {
     assert_eq!(draining.entries, 3);
     assert_eq!(draining.oldest, Some(oldest()));
     session.fact(
-        RecordOutboxFlushed {
-            delivered: 2,
-            duplicate: 0,
-            set_aside: 0,
-            remaining: 1,
-            oldest_remaining: Some(oldest()),
-            last_key: "k2".to_string(),
+        RecordOutboxMoved {
+            oldest: Some(oldest()),
+            ..moving(OutboxPhase::Queued, 1, (2, 0, 0), "k2")
         },
         "outbox-flushed:r:k2",
     );
@@ -1081,14 +1116,7 @@ fn outbox_facts_fold_into_the_sessions_outbox_phase() {
     assert_eq!(queued.entries, 1);
     assert_eq!(queued.flushed_key, "k2");
     session.fact(
-        RecordOutboxFlushed {
-            delivered: 1,
-            duplicate: 1,
-            set_aside: 1,
-            remaining: 0,
-            oldest_remaining: None,
-            last_key: "k3".to_string(),
-        },
+        moving(OutboxPhase::Clear, 0, (1, 1, 1), "k3"),
         "outbox-flushed:r:k3",
     );
     let clear = session.state().outbox.expect("flushed recorded");
@@ -1112,14 +1140,7 @@ fn an_outbox_notice_said_is_recorded_once_and_folds_which_clear_was_said() {
         flushed_key: "k3".to_string(),
     };
     let key = "outbox-said:s:k3";
-    let flushed = |last: &str| RecordOutboxFlushed {
-        delivered: 1,
-        duplicate: 0,
-        set_aside: 0,
-        remaining: 0,
-        oldest_remaining: None,
-        last_key: last.to_string(),
-    };
+    let flushed = |last: &str| moving(OutboxPhase::Clear, 0, (1, 0, 0), last);
     let mut session = Session::minted();
     session.fact(flushed("k3"), "outbox-flushed:r:k3");
     assert_eq!(session.state().outbox.unwrap().said_key, "");

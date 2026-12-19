@@ -654,7 +654,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       And Alice's session "amber-quiet-heron" is running
       And Alice's session "amber-quiet-heron" is idle in her terminal, the ctxloom MCP server its engine started
       When the daemon is killed outright, and her engine's next hook starts another
-      Then "amber-quiet-heron" is watched again by the next daemon, and its run was not ended lost
+      Then "amber-quiet-heron" is adopted by the next daemon, and its run was not ended lost
       When "amber-quiet-heron" is sent the wake "adopted-token-7f3a"
       Then "amber-quiet-heron" was woken, and its next turn began with "adopted-token-7f3a"
       And the wake was posted on her engine's socket once, and the message is recorded once

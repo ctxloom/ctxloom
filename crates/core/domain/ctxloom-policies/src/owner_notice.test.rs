@@ -72,6 +72,34 @@ fn test_ended_run_of_owned_child_owes_the_owner_a_keyed_wake() {
     assert!(message.requester.is_none());
 }
 
+/// A child the session gave up re-hosting owes its owner a wake, keyed by the child and the
+/// incarnation it was lost at, saying why it is not coming back.
+#[test]
+fn test_a_child_given_up_owes_its_owner_a_keyed_wake() {
+    let given_up = sessions::RehostGivenUp {
+        harp: "amber-swift-owl".to_string(),
+        limit: 60,
+        recent: 60,
+        incarnation: 61,
+        owner: Some(owner_ref()),
+    };
+    let (to, message) = super::rehost_notice("child-1", &given_up).unwrap();
+    assert_eq!(to, root(OWNER_BYTES));
+    assert_eq!(message.message_id, "notice:child-1:61:rehost-budget");
+    assert_eq!(
+        message.text,
+        "child amber-swift-owl ended: its host was lost, and it was not re-hosted again \
+         (re-hosted 60 times in the last hour, its limit 60)"
+    );
+    assert_eq!(message.delivery, Delivery::Wake);
+    assert!(message.record_unwakeable);
+    let ownerless = sessions::RehostGivenUp {
+        owner: None,
+        ..given_up
+    };
+    assert!(super::rehost_notice("child-1", &ownerless).is_none());
+}
+
 /// The notice is a function of the event alone, so a replay builds the same
 /// message id, which the session dedupes.
 #[test]

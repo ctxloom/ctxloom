@@ -812,9 +812,9 @@ fn session_list_offers_the_ended_flag() {
     assert_eq!(tool.input_schema["properties"]["ended"]["type"], "boolean");
 }
 
-/// One `child_repurpose` call writes the clear, the title and the task, and answers with the repurpose id.
+/// One `child_repurpose` call writes ONE command (the clear, the title and the task together), and answers with the repurpose id.
 #[tokio::test]
-async fn child_repurpose_clears_titles_and_sends_in_one_call() {
+async fn child_repurpose_is_one_command_in_one_call() {
     let daemons = Launching::default();
     let answered = super::dispatch(
         &session_caller(&daemons),
@@ -831,7 +831,7 @@ async fn child_repurpose_clears_titles_and_sends_in_one_call() {
         .iter()
         .filter(|a| *a == "write")
         .count();
-    assert_eq!(writes, 3);
+    assert_eq!(writes, 1);
     assert!(
         answered.iter().any(|a| a.contains("\"repurpose_id\"")),
         "{answered:?}"

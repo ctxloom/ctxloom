@@ -15,9 +15,9 @@ use angzarr_embedded::markup::TypedRefusal;
 use crate::{
     ChildOutputUnplaced, ChildTargetMissing, DelegationLimit, DeliveryUnsupported, EngineMismatch,
     HarpInvalid, IsolationAxisInvalid, LessContainedChild, NoNativeSession, NoOpenIncarnation,
-    NoRunToRestart, NoSession, NotOwner, OwedLeaseRunEnqueued, OwnerIsClosed, RehostBudgetSpent,
-    SessionExists, SessionIsClosed, SessionIsDestroyed, SessionNotWakeable, SessionRejection,
-    SessionRunning, SessionUnknown, UntrustedTarget, WorkspaceMismatch,
+    NoRunToRestart, NoSession, NotOwner, OwedLeaseRunEnqueued, OwnerIsClosed, SessionExists,
+    SessionIsClosed, SessionIsDestroyed, SessionNotWakeable, SessionRejection, SessionRunning,
+    SessionUnknown, UntrustedTarget, WorkspaceMismatch,
 };
 
 /// What a command handler fails with for `rejection`: the typed refusal
@@ -182,18 +182,6 @@ fn daemon_rejection(refusal: &TypedRefusal) -> Option<SessionRejection> {
     }
     if let Some(OwedLeaseRunEnqueued { harp, incarnation }) = refusal.object() {
         return Some(SessionRejection::OwedLeaseRunEnqueued { harp, incarnation });
-    }
-    if let Some(RehostBudgetSpent {
-        harp,
-        limit,
-        recent,
-    }) = refusal.object()
-    {
-        return Some(SessionRejection::RehostBudgetSpent {
-            harp,
-            limit,
-            recent,
-        });
     }
     None
 }

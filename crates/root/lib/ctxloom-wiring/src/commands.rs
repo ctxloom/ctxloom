@@ -483,12 +483,12 @@ impl Commands {
             .subcommand_matches(noun)
             .and_then(|m| m.subcommand_name());
         if crate::mcp::is_serve(noun, serve.unwrap_or_default()) {
-            let wakes = call
+            let notes = call
                 .matches
                 .subcommand_matches(noun)
                 .and_then(|m| m.subcommand_matches(mcp_server::VERB))
-                .is_none_or(mcp_server::posts_wakes);
-            return Some(crate::mcp::serve(&self.env, &self.version, wakes, out));
+                .is_none_or(mcp_server::has_message_notes);
+            return Some(crate::mcp::serve(&self.env, &self.version, notes, out));
         }
         None
     }

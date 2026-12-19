@@ -1799,7 +1799,7 @@ fn the_servers_ride_an_mcp_config_the_command_names() {
     assert_eq!(
         ours,
         surface_ports::Json::parse(
-            r#"{"mcpServers":{"ctxloom":{"command":"ctxloom","args":["mcp","serve","--no-wake"]}}}"#
+            r#"{"mcpServers":{"ctxloom":{"command":"ctxloom","args":["mcp","serve","--no-message-notes"]}}}"#
         )
         .unwrap()
     );
@@ -2156,7 +2156,7 @@ fn test_ctxloom_server_entry_has_the_wake_poster_only_for_a_terminal_session() {
     );
     assert_eq!(
         args(false),
-        surface_ports::Json::parse(r#"["mcp","serve","--no-wake"]"#).unwrap()
+        surface_ports::Json::parse(r#"["mcp","serve","--no-message-notes"]"#).unwrap()
     );
 }
 

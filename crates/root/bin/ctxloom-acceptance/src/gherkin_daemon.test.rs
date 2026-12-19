@@ -4747,12 +4747,10 @@ fn killed_then_hook(w: &mut World) {
     assert_eq!(ran.code, 0, "{}", ran.said());
 }
 
-#[then(
-    regex = r#"^"([^"]+)" is watched again by the next daemon, and its run was not ended lost$"#
-)]
+#[then(regex = r#"^"([^"]+)" is adopted by the next daemon, and its run was not ended lost$"#)]
 fn watched_again(w: &mut World, harp: String) {
     // Hold point: the server's watch reaches the next daemon on its backoff.
-    until(w, "her session watched again", DAEMON_WAIT, |w| {
+    until(w, "her session adopted again", DAEMON_WAIT, |w| {
         (shown(w, &harp)["wakeable"] == true).then_some(())
     });
     let record = record(w);
@@ -5632,7 +5630,7 @@ fn launched_with(args: &[String], flag: &str, value: &str) {
 }
 
 /// The MCP config claude was named (`--mcp-config`) names ctxloom's own
-/// server, `ctxloom mcp serve --no-wake` (a hosted session's) as the running
+/// server, `ctxloom mcp serve --no-message-notes` (a hosted session's) as the running
 /// binary's name, with no identity in its entry.
 fn names_ctxloom_server(args: &[String]) {
     let file = flag_value(args, "--mcp-config");
@@ -5647,7 +5645,7 @@ fn names_ctxloom_server(args: &[String]) {
     // the terminal wake's poster.
     assert_eq!(
         entry["args"],
-        json!(["mcp", "serve", "--no-wake"]),
+        json!(["mcp", "serve", "--no-message-notes"]),
         "{config}"
     );
     assert!(entry.get("env").is_none(), "{entry}");

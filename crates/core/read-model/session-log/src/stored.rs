@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use crate::{Entry, LogIndex, Projection, Timeline};
 
 /// The log's schema generation.
-pub(crate) const SCHEMA: u32 = 3;
+pub(crate) const SCHEMA: u32 = 4;
 
 const ENTRIES: Collection = Collection {
     name: "entries",

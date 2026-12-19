@@ -391,16 +391,40 @@ fn lost_after_rehosts(times: u32) -> Session {
     session
 }
 
+/// The `RehostGivenUp` the lost child of `lost_after_rehosts`/`lost_fresh` records at its
+/// `incarnation`, `recent` re-hosts spent.
+fn given_up(incarnation: u32, recent: u32) -> SessionEvent {
+    SessionEvent::RehostGivenUp(crate::RehostGivenUp {
+        harp: crate::aggregate::tests::HARP.to_string(),
+        limit: crate::REHOST_BUDGET,
+        recent,
+        incarnation,
+        owner: Some(crate::SessionRef {
+            project_id: "calm-otter".to_string(),
+            session: "0a0a0a0a-0a0a-0a0a-0a0a-0a0a0a0a0a0a".to_string(),
+        }),
+    })
+}
+
 /// The command carries no count: the session decides the 61st on the 60
-/// re-hosts it folded itself.
+/// re-hosts it folded itself, and gives the child up as an event the owner's
+/// notice follows, not as a refusal. The give-up is held, so the same loss is
+/// given up once.
 #[test]
-fn a_rehost_is_refused_on_the_sessions_own_history() {
+fn a_rehost_past_the_budget_is_given_up_on_the_sessions_own_history() {
     let mut session = lost_after_rehosts(60);
-    let refused = session.run(rehost(""));
-    let (code, args) = refused.expect_err("60 re-hosts in the hour spend the budget");
-    assert_eq!(code, "sessions-rehost-budget-spent");
-    assert_eq!(args["recent"], "60");
-    assert_eq!(args["limit"], "60");
+    let events = session
+        .run(rehost(""))
+        .expect("a spent budget is an event, not a refusal");
+    assert_eq!(events, vec![given_up(61, 60)]);
+    let state = session.state();
+    assert_eq!(state.rehost_given_up, 61);
+    assert_eq!(state.open_incarnation, None, "no next incarnation is owed");
+    let again = session.run(rehost("")).unwrap();
+    assert!(
+        again.is_empty(),
+        "the same loss is given up once: {again:?}"
+    );
 }
 
 /// One short of the budget is allowed.
@@ -939,7 +963,7 @@ fn a_spent_budget_leaves_the_unbound_child_ended_and_tells_the_owner() {
 }
 
 /// NEW-DESIGN: fresh starts and re-hosts share one budget, so a re-host of
-/// the child that bound its native session in its last fresh start is refused
+/// the child that bound its native session in its last fresh start is given up
 /// once the fresh starts have spent it.
 #[test]
 fn fresh_starts_spend_the_budget_a_rehost_checks() {
@@ -952,11 +976,10 @@ fn fresh_starts_spend_the_budget_a_rehost_checks() {
         })
         .unwrap();
     session.fact(ended(crate::REHOST_BUDGET + 1, "orphaned"), "end:s:last");
-    let (code, args) = session
+    let events = session
         .run(rehost(""))
-        .expect_err("60 fresh starts in the hour spend the budget");
-    assert_eq!(code, "sessions-rehost-budget-spent");
-    assert_eq!(args["recent"], "60");
+        .expect("60 fresh starts in the hour spend the budget");
+    assert_eq!(events, vec![given_up(crate::REHOST_BUDGET + 1, 60)]);
 }
 
 /// An unbound child whose run took its first task `m1` (delivered, so not

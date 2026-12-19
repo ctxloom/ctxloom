@@ -2398,7 +2398,7 @@ fn test_an_outage_warning_granted_at_an_attach_is_a_fact_of_the_live_run() {
         "outage-warn:r:2",
     );
     assert!(
-        matches!(&events[..], [RunEvent::OutageWarnGranted(g)] if g.attach == 2),
+        matches!(&events[..], [RunEvent::OutageWarnGated(g)] if g.attach == 2 && g.kind == crate::OutageWarnKind::Granted),
         "{events:?}"
     );
     let mut never = Run::new();
@@ -2427,7 +2427,7 @@ fn test_the_daemon_back_after_a_warned_outage_is_a_fact_of_the_live_run() {
         "outage-back:r:2",
     );
     assert!(
-        matches!(&events[..], [RunEvent::OutageWarnWithdrawn(g)] if g.attach == 2),
+        matches!(&events[..], [RunEvent::OutageWarnGated(g)] if g.attach == 2 && g.kind == crate::OutageWarnKind::Withdrawn),
         "{events:?}"
     );
     let mut never = Run::new();

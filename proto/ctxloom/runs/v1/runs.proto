@@ -1278,16 +1278,28 @@ message RecordClearFed {
 message RecordOutageWarnGranted {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.OutageWarnGranted"]
+    emits: ["ctxloom.runs.v1.OutageWarnGated"]
   };
 
   uint64 attach = 1;
 }
 
-message OutageWarnGranted {
+// Which gate an `OutageWarnGated` opens: the warning the engine may be given
+// when the daemon is gone, or the word that the daemon is back.
+enum OutageWarnKind {
+  OUTAGE_WARN_KIND_UNSPECIFIED = 0;
+  OUTAGE_WARN_KIND_GRANTED = 1;
+  OUTAGE_WARN_KIND_WITHDRAWN = 2;
+}
+
+// The right to tell the run's engine of a daemon outage (`Granted`, recorded
+// at each attach) or that the daemon is back (`Withdrawn`, at the re-attach).
+// `attach` is the runner's attach ordinal. The fold keeps nothing.
+message OutageWarnGated {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
 
   uint64 attach = 1;
+  OutageWarnKind kind = 2;
 }
 
 // The daemon is back after an outage that warned the runner's engine: the
@@ -1296,14 +1308,8 @@ message OutageWarnGranted {
 message RecordOutageWarnWithdrawn {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.OutageWarnWithdrawn"]
+    emits: ["ctxloom.runs.v1.OutageWarnGated"]
   };
-
-  uint64 attach = 1;
-}
-
-message OutageWarnWithdrawn {
-  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
 
   uint64 attach = 1;
 }

@@ -458,7 +458,15 @@ fn an_observation_is_a_fact_on_the_run_stream_keyed_by_its_id() {
         observation.external_id(&session)
     );
     assert_eq!(fact.payload.unwrap().type_url, observation.type_url());
-    let flushed = Observation::OutboxFlushed(sessions::RecordOutboxFlushed::default());
+    let flushed = Observation::OutboxMoved(sessions::RecordOutboxMoved {
+        phase: sessions::OutboxPhase::Clear,
+        entries: 0,
+        oldest: None,
+        delivered: 0,
+        duplicate: 0,
+        set_aside: 0,
+        key: String::new(),
+    });
     let own = flushed.book(&session, &run_of(&session)).cover.unwrap();
     assert_eq!(
         (own.aggregate.as_str(), own.root),

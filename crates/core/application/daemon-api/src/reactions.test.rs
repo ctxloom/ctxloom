@@ -309,6 +309,34 @@ async fn test_a_change_recorded_while_a_context_is_handed_stays_owed() {
     assert_eq!(none, None);
 }
 
+/// The run's loadout is recorded again through the fact path, and a record that fails is the
+/// delivery's failure, never swallowed: a loadout left older than the context would owe the
+/// delivery to the engine's LLM a second time. Forced with a record naming an incarnation no run
+/// exists for, whose loadout fact is a Bug.
+#[tokio::test]
+async fn test_a_loadout_epoch_that_cannot_be_recorded_fails_the_delivery() {
+    let f = crate::server::tests::fixture();
+    f.mint("amber-swift-owl").await;
+    f.loaded("amber-swift-owl", assembled()).await;
+    owed_to(&f, "v1").await;
+    f.catch_up().await;
+    let mut record = f.index.index().find("amber-swift-owl").unwrap();
+    record.incarnation += 8;
+    let collected = f
+        .api
+        .collect(
+            &record,
+            (&Carries, "PostToolUse", run_launcher::HOOK_CONTEXT_BUDGET),
+            || async { Ok("the context".to_string()) },
+            |_| async { Vec::new() },
+        )
+        .await;
+    assert!(
+        matches!(collected, Err(crate::ApiError::Failed { .. })),
+        "{collected:?}"
+    );
+}
+
 /// A file that goes v1, v2 and back to v1 is owed and handed each time: a
 /// delivery is keyed by what it covers AND where the session's deliveries
 /// stand, so the second delivery of v1 is not the first's DUPLICATE, and the

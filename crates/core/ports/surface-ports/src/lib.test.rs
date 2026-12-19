@@ -234,14 +234,14 @@ fn only_the_context_rides_a_launch_by_default() {
     }
 }
 
-/// A hosted child's ctxloom MCP server is started with `--no-wake`, because the
+/// A hosted child's ctxloom MCP server is started with `--no-message-notes`, because the
 /// daemon owns delivery to a session it hosts; otherwise it starts the same way
 /// as any other.
 #[test]
-fn test_a_hosted_childs_ctxloom_server_is_started_without_the_wake_poster() {
+fn test_a_hosted_childs_ctxloom_server_is_started_without_message_notes() {
     assert_eq!(
         hosted_server_args(),
-        ["mcp", "serve", "--no-wake"],
+        ["mcp", "serve", "--no-message-notes"],
         "the daemon owns delivery to a session it hosts"
     );
     assert_eq!(hosted_server_args()[..2], ctxloom_server_args()[..]);

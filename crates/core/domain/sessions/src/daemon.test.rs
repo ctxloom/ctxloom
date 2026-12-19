@@ -1080,6 +1080,67 @@ fn a_clear_is_requested_by_the_owner_and_refused_from_another_session() {
     assert_eq!(code, "sessions-no-session");
 }
 
+/// A repurpose of `requester`'s asking: one command, clear `c1`, the title `new task`, and the
+/// wake `m1`.
+fn repurpose(requester: Option<&str>) -> crate::RepurposeChild {
+    crate::RepurposeChild {
+        clear_id: "c1".to_string(),
+        title: "new task".to_string(),
+        message_id: "m1".to_string(),
+        text: "the new task".to_string(),
+        requester: requester.map(at),
+    }
+}
+
+/// A child repurposed by its owner is cleared, titled and given its task in ONE decision: the
+/// clear first, handed to the run, then the title, then the task to the same run, behind the
+/// clear in its queue.
+#[test]
+fn test_a_repurpose_clears_titles_and_sends_in_one_decision() {
+    let mut session = running_child();
+    let events = session.run(repurpose(Some(OWNER))).unwrap();
+    assert!(
+        matches!(
+            &events[..],
+            [
+                SessionEvent::ClearRequested(c),
+                SessionEvent::HandedOver(h),
+                SessionEvent::TitleSet(t),
+                SessionEvent::MessageSent(m),
+            ] if c.clear_id == "c1" && h.clear_ids == ["c1"]
+                && t.title == "new task" && !t.generated
+                && m.message_id == "m1" && m.text == "the new task" && m.delivery == Delivery::Wake
+        ),
+        "{events:?}"
+    );
+    assert_eq!(session.state().title, "new task");
+}
+
+/// A repurpose that cannot proceed writes nothing, whichever of its three parts is what fails:
+/// not the owner's, a closed session, a stream with no session, a delivery its engine does not
+/// take. The refusal is the coded one the part would have been refused with alone.
+#[test]
+fn test_a_refused_repurpose_writes_nothing() {
+    let mut session = running_child();
+    let before = session.pages().len();
+    let (code, _) = session.run(repurpose(Some(STRANGER))).unwrap_err();
+    assert_eq!(code, "sessions-not-owner");
+    assert_eq!(session.pages().len(), before, "nothing was written");
+    assert!(session.state().clears_owed.is_empty());
+    assert_ne!(session.state().title, "new task");
+
+    let mut closed = running_child();
+    closed.run(close(Some(OWNER))).unwrap();
+    let before = closed.pages().len();
+    let (code, _) = closed.run(repurpose(Some(OWNER))).unwrap_err();
+    assert_eq!(code, "sessions-session-closed");
+    assert_eq!(closed.pages().len(), before);
+
+    let mut none = Session::new();
+    let (code, _) = none.run(repurpose(None)).unwrap_err();
+    assert_eq!(code, "sessions-no-session");
+}
+
 // ------------------------------------------------------------ the owner
 
 /// D26: a mint records its owner.

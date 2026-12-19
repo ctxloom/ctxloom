@@ -167,4 +167,7 @@ message SessionState {
   // stamp named them (`MessageSent.sender_turn`): what a notice of such a turn
   // is checked against. A message with no stamp adds none. Additive.
   repeated ctxloom.sessions.v1.ChildTurn heard_in = 58;
+  // The incarnation whose loss the session gave up re-hosting (`RehostGivenUp`);
+  // 0 when none was.
+  uint32 rehost_given_up = 61;
 }

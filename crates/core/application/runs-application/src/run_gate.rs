@@ -83,6 +83,7 @@ pub fn run_allowlist() -> Allowlist {
     [
         url::<sessions::LaunchChild>(),
         url::<sessions::ClearChild>(),
+        url::<sessions::RepurposeChild>(),
         url::<sessions::SendMessage>(),
         url::<sessions::SetSessionTitle>(),
         url::<sessions::RequestRetitle>(),

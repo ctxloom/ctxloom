@@ -5,8 +5,9 @@ syntax = "proto3";
 // the CLI, the hook context, the status bar) reads one folded answer.
 //  - QUEUED begins while no daemon is reachable, so it is never a fact: the
 //    client that held the record says it where it holds it;
-//  - DRAINING is sent LIVE by the flusher before it delivers a held batch,
-//    and is never itself held: a failed send leaves the queue queued;
+//  - DRAINING (an `OutboxMoved`) is sent LIVE by the flusher before it
+//    delivers a held batch, and is never itself held: a failed send leaves
+//    the queue queued;
 //  - CLEAR (or QUEUED again, when records were passed over) is recorded
 //    after the batch settled, last;
 //  - each is a fact of something that already happened, so never refused,
@@ -27,7 +28,7 @@ enum OutboxPhase {
   OUTBOX_PHASE_CLEAR = 3;
 }
 
-// The session's outbox, folded from `OutboxDraining` and `OutboxFlushed`
+// The session's outbox, folded from `OutboxMoved`
 // (see `SessionState.outbox`).
 message OutboxState {
   OutboxPhase phase = 1;
@@ -49,68 +50,52 @@ message OutboxState {
   string said_key = 9;
 }
 
-// A flush took a held batch and is about to deliver it. Sent live, never
-// held. external_id `outbox-draining:<session root>:<first key taken>`.
-message RecordOutboxDraining {
+// The outbox moved: a flush took a held batch and is about to deliver it
+// (`DRAINING`, sent live, never held), or settled (`QUEUED` or `CLEAR`:
+// what became of the batch and what is still held, delivered last in its
+// flush). external_id `outbox-draining:<session root>:<first key taken>`
+// for the first, `outbox-flushed:<session root>:<last key delivered>` for the
+// second: the key's other half is `key`.
+message RecordOutboxMoved {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.OutboxDraining"]
+    emits: ["ctxloom.sessions.v1.OutboxMoved"]
   };
 
-  // How many records the batch holds that the flusher will deliver (those
-  // the serving daemon is up to date for).
-  uint32 entries = 1;
-  // The oldest of them was held at this instant; absent when unknown.
-  optional google.protobuf.Timestamp oldest = 2;
-  // The first key it delivers: the other half of the fact's own key, so a
-  // resend of the same batch is a DUPLICATE. Not recorded in the event.
-  string first_key = 3;
+  // `DRAINING`, or the phase a settled flush leaves: `CLEAR` when no record
+  // is held, else `QUEUED` (the event records the one `entries` makes true).
+  OutboxPhase phase = 1;
+  // DRAINING: the records the batch holds that the flusher will deliver
+  // (those the serving daemon is up to date for). Settled: the records still
+  // held (passed over: newer, or the bound).
+  uint32 entries = 2;
+  // The oldest of them was held at this instant; absent when unknown or none.
+  optional google.protobuf.Timestamp oldest = 3;
+  // Settled: what became of the batch the flush took.
+  uint32 delivered = 4;
+  uint32 duplicate = 5;
+  uint32 set_aside = 6;
+  // DRAINING: the first key it delivers. Settled: the last key it delivered.
+  // The other half of the fact's own key, so a resend is a DUPLICATE; only a
+  // settled flush's is recorded in the event.
+  string key = 7;
 }
 
-message OutboxDraining {
+message OutboxMoved {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionLog"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
-  uint32 entries = 1;
-  optional google.protobuf.Timestamp oldest = 2;
-}
-
-// A flush settled: what became of the batch it took, and what is still
-// held. Delivered last in its flush. external_id
-// `outbox-flushed:<session root>:<last key delivered>`.
-message RecordOutboxFlushed {
-  option (io.angzarr.v1.fact) = {
-    component: "ctxloom.sessions.v1.Session"
-    emits: ["ctxloom.sessions.v1.OutboxFlushed"]
-  };
-
-  uint32 delivered = 1;
-  uint32 duplicate = 2;
-  uint32 set_aside = 3;
-  // Records still held: 0 is clear; more is passed over (newer, or the bound).
-  uint32 remaining = 4;
-  // The oldest still held was held at this instant; absent when none is.
-  optional google.protobuf.Timestamp oldest_remaining = 5;
-  // The last key the flush delivered: half of the fact's own key.
-  string last_key = 6;
-}
-
-message OutboxFlushed {
-  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.Session"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionLog"};
-  option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
-
-  uint32 delivered = 1;
-  uint32 duplicate = 2;
-  uint32 set_aside = 3;
-  uint32 remaining = 4;
-  optional google.protobuf.Timestamp oldest_remaining = 5;
-  string last_key = 6;
+  OutboxPhase phase = 1;
+  uint32 entries = 2;
+  optional google.protobuf.Timestamp oldest = 3;
+  uint32 delivered = 4;
+  uint32 duplicate = 5;
+  uint32 set_aside = 6;
+  // A settled flush's last key delivered; empty while DRAINING.
+  string last_key = 7;
 }
 
 // The agent was handed the line that its outbox is clear (rule 6: replay

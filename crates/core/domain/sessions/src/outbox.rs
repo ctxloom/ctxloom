@@ -1,9 +1,8 @@
 //! The outbox signal on the session: what its client-side hold of facts is
-//! doing, as the two facts a flusher sends (`RecordOutboxDraining` before it
-//! delivers a held batch, `RecordOutboxFlushed` after it settled) and the
-//! [`OutboxState`] they fold into. Both are facts of something that already
-//! happened, so never refused: recorded on a live session, nothing on a
-//! stream with none.
+//! doing, as the one fact a flusher sends (`RecordOutboxMoved`, before it
+//! delivers a held batch and after it settled) and the [`OutboxState`] it
+//! folds into. It is a fact of something that already happened, so never
+//! refused: recorded on a live session, nothing on a stream with none.
 //!
 //! "Queued" begins while no daemon is reachable, so it is no fact: it is
 //! said by the client that held the record. The fold knows QUEUED only as a
@@ -12,30 +11,44 @@
 use angzarr_embedded::Timestamp;
 
 use crate::{
-    live, OutboxDraining, OutboxFlushed, OutboxNoticeSaid, OutboxPhase, OutboxState,
-    RecordOutboxDraining, RecordOutboxFlushed, RecordOutboxNoticeSaid, SessionEvent, SessionState,
+    live, OutboxMoved, OutboxNoticeSaid, OutboxPhase, OutboxState, RecordOutboxMoved,
+    RecordOutboxNoticeSaid, SessionEvent, SessionState,
 };
 
-/// What a drain's fact records: its event, on a live session.
-pub(crate) fn draining(held: &SessionState, fact: RecordOutboxDraining) -> Option<OutboxDraining> {
+/// What a move's fact records: its event, on a live session. A settled
+/// move's phase is the one the records still held make true: CLEAR for none,
+/// else QUEUED.
+pub(crate) fn moved(held: &SessionState, fact: RecordOutboxMoved) -> Option<OutboxMoved> {
     live(held).ok()?;
-    Some(OutboxDraining {
-        entries: fact.entries,
-        oldest: fact.oldest,
+    Some(match fact.phase {
+        OutboxPhase::Draining => OutboxMoved {
+            phase: OutboxPhase::Draining,
+            entries: fact.entries,
+            oldest: fact.oldest,
+            delivered: 0,
+            duplicate: 0,
+            set_aside: 0,
+            last_key: String::new(),
+        },
+        OutboxPhase::Queued | OutboxPhase::Clear => OutboxMoved {
+            phase: settled_phase(fact.entries),
+            entries: fact.entries,
+            oldest: fact.oldest,
+            delivered: fact.delivered,
+            duplicate: fact.duplicate,
+            set_aside: fact.set_aside,
+            last_key: fact.key,
+        },
     })
 }
 
-/// What a flush's fact records: its event, on a live session.
-pub(crate) fn flushed(held: &SessionState, fact: RecordOutboxFlushed) -> Option<OutboxFlushed> {
-    live(held).ok()?;
-    Some(OutboxFlushed {
-        delivered: fact.delivered,
-        duplicate: fact.duplicate,
-        set_aside: fact.set_aside,
-        remaining: fact.remaining,
-        oldest_remaining: fact.oldest_remaining,
-        last_key: fact.last_key,
-    })
+/// The phase a settled flush leaves, by the records it left held.
+fn settled_phase(remaining: u32) -> OutboxPhase {
+    if remaining == 0 {
+        OutboxPhase::Clear
+    } else {
+        OutboxPhase::Queued
+    }
 }
 
 /// The external id of the fact that the clear flushed under `flushed_key` was
@@ -56,26 +69,26 @@ pub(crate) fn notice_said(
 }
 
 /// Fold an outbox event into `state`, recorded at `recorded_at`. A drain
-/// starts a new phase and keeps what the last settled flush said; a flush
-/// replaces the whole.
+/// starts a new phase and keeps what the last settled flush said; a settled
+/// move replaces the whole.
 pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timestamp) {
     match event {
-        SessionEvent::OutboxDraining(draining) => {
+        SessionEvent::OutboxMoved(moved) if moved.phase == OutboxPhase::Draining => {
             let last = state.outbox.take();
             state.outbox = Some(OutboxState {
                 phase: OutboxPhase::Draining,
-                entries: draining.entries,
-                oldest: draining.oldest,
+                entries: moved.entries,
+                oldest: moved.oldest,
                 at: recorded_at,
                 ..last.unwrap_or_else(|| settled(0, None, String::new(), (0, 0, 0), recorded_at))
             });
         }
-        SessionEvent::OutboxFlushed(flushed) => {
+        SessionEvent::OutboxMoved(moved) => {
             state.outbox = Some(settled(
-                flushed.remaining,
-                flushed.oldest_remaining,
-                flushed.last_key.clone(),
-                (flushed.delivered, flushed.duplicate, flushed.set_aside),
+                moved.entries,
+                moved.oldest,
+                moved.last_key.clone(),
+                (moved.delivered, moved.duplicate, moved.set_aside),
                 recorded_at,
             ));
         }
@@ -99,11 +112,7 @@ fn settled(
     at: Timestamp,
 ) -> OutboxState {
     OutboxState {
-        phase: if remaining == 0 {
-            OutboxPhase::Clear
-        } else {
-            OutboxPhase::Queued
-        },
+        phase: settled_phase(remaining),
         entries: remaining,
         oldest,
         at,

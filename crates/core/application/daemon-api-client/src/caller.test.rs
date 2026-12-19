@@ -407,8 +407,7 @@ impl DaemonApi for Fake {
         self.ask(&format!("site-status [{}]", r.site));
         Ok(v1::GetSiteStatusResponse {
             site: r.site,
-            attached: true,
-            ..v1::GetSiteStatusResponse::default()
+            attached_at: Some(Default::default()),
         })
     }
 
@@ -1040,11 +1039,11 @@ async fn a_retitle_is_requested_keyed_from_one_id() {
     );
 }
 
-/// `child_repurpose`: one call clears the child, sets its title, then sends
-/// its task as a wake, in that order, each command keyed from the ONE id
-/// minted for the call; answered with the child as the projection has it.
+/// `child_repurpose`: one call is ONE command, `RepurposeChild`, keyed from the ONE id minted for
+/// the call, carrying the clear, the title and the task; the client sends nothing else, so the
+/// session decides the three together.
 #[tokio::test]
-async fn a_repurpose_clears_then_titles_then_wakes_each_keyed_from_one_id() {
+async fn a_repurpose_is_one_command_keyed_from_one_id() {
     let world = World::new();
     let caller = world.caller(true);
     let written = caller
@@ -1057,31 +1056,32 @@ async fn a_repurpose_clears_then_titles_then_wakes_each_keyed_from_one_id() {
         .unwrap();
     assert_eq!(written.id, "id-1");
     assert!(!written.session.name.is_empty());
-    let child = sessions::SessionName::parse(CHILD).unwrap();
     let names: Vec<String> = written_in_order(&world).into_iter().map(|w| w.0).collect();
-    assert_eq!(names, ["ClearChild", "SetSessionTitle"]);
+    assert_eq!(names, ["RepurposeChild"]);
     let commands = world.commands();
-    let clear = wire::ClearChild::decode(commands[0].value.as_slice()).unwrap();
-    assert_eq!(clear.clear_id, "clear:id-1");
-    let title = wire::SetSessionTitle::decode(commands[1].value.as_slice()).unwrap();
-    assert_eq!(title.title, "fix the flaky test");
+    let repurpose = wire::RepurposeChild::decode(commands[0].value.as_slice()).unwrap();
+    assert_eq!(repurpose.clear_id, "clear:id-1");
+    assert_eq!(repurpose.title, "fix the flaky test");
+    assert_eq!(repurpose.message_id, "id-1");
+    assert_eq!(repurpose.text, "run the suite twice");
     assert_eq!(
-        world.command_ids(),
-        [
-            sessions::command_id("clear:id-1"),
-            sessions::command_id(&format!("title:{}:id-1", child.uid())),
-        ]
+        repurpose.requester.map(|r| r.session),
+        Some(sessions::SessionName::parse(ME).unwrap().uid()),
+        "the requester is the calling session"
     );
     assert_eq!(
-        world.asked().last().unwrap(),
-        &format!("3:send {CHILD} wake [{ME}] id-1 [] run the suite twice"),
-        "the task is sent last, as a wake, under the call's id"
+        world.command_ids(),
+        [sessions::command_id("repurpose:id-1")]
+    );
+    assert!(
+        !world.asked().iter().any(|a| a.contains(":send ")),
+        "the task is no message of its own: {:?}",
+        world.asked()
     );
 }
 
-/// Only the caller's own child is repurposed: the clear is first, so the
-/// domain's refusal of a session that is not its child comes before a title
-/// or a task is written.
+/// Only the caller's own child is repurposed: the session refuses the one command, and nothing
+/// of the three is kept.
 #[tokio::test]
 async fn a_repurpose_of_a_session_that_is_not_its_callers_writes_nothing_after_the_refusal() {
     let world = World::new();
@@ -1094,34 +1094,14 @@ async fn a_repurpose_of_a_session_that_is_not_its_callers_writes_nothing_after_t
     assert_eq!(
         asked.iter().filter(|a| a.ends_with(":write")).count(),
         1,
-        "only the clear was tried: {asked:?}"
+        "the one command was tried: {asked:?}"
     );
 }
 
-/// Repurposing a closed child is refused as session-closed and writes no
-/// command.
+/// A daemon killed after it applied the repurpose: the command is sent again to the next daemon
+/// under the SAME command id, so a retry is a duplicate, never a second clear, title or task.
 #[tokio::test]
-async fn a_repurpose_of_a_closed_child_is_refused_and_writes_nothing() {
-    let world = World::new();
-    *world.closed.lock().unwrap() = true;
-    let caller = world.caller(true);
-    let refused = caller.repurpose("brisk-copper-moth", "t", "x").await;
-    assert_eq!(
-        refused,
-        Err(CallError::Refused(crate::Rejection::Sessions(
-            sessions::SessionRejection::SessionClosed {
-                harp: "brisk-copper-moth".to_string()
-            }
-        )))
-    );
-    assert!(world.commands().is_empty());
-}
-
-/// A daemon killed after it applied the clear: the clear is sent again to
-/// the next daemon under the SAME command id, and the title and the task
-/// follow once each, so a retry is a duplicate, never a second clear.
-#[tokio::test]
-async fn a_repurposes_retry_on_a_new_daemon_repeats_a_command_id_never_a_second_clear() {
+async fn a_repurposes_retry_on_a_new_daemon_repeats_the_command_id() {
     let world = World::new();
     world.dying.lock().unwrap().push(1);
     let caller = world.caller(true);
@@ -1130,11 +1110,10 @@ async fn a_repurposes_retry_on_a_new_daemon_repeats_a_command_id_never_a_second_
         .await
         .unwrap();
     let ids = world.command_ids();
-    assert_eq!(ids.len(), 3, "{ids:?}");
-    assert_eq!(ids[0], ids[1], "the clear, sent again as it was");
-    assert_ne!(ids[1], ids[2]);
+    assert_eq!(ids.len(), 2, "{ids:?}");
+    assert_eq!(ids[0], ids[1], "the command, sent again as it was");
     let names: Vec<String> = written_in_order(&world).into_iter().map(|w| w.0).collect();
-    assert_eq!(names, ["ClearChild", "ClearChild", "SetSessionTitle"]);
+    assert_eq!(names, ["RepurposeChild", "RepurposeChild"]);
 }
 
 /// S19's `session stop` (OD-57): the session is named, and the daemon asks
@@ -1900,42 +1879,24 @@ fn only_an_empty_not_owner_is_told_its_requester() {
     assert_eq!(world.user(false).naming_requester(bare.clone()), bare);
 }
 
-/// A repurpose is applied when ANY of its steps was: a clear and a title
-/// already recorded, a task still new.
+/// A repurpose is one command, so it is applied or it is a duplicate whole: a first one applied,
+/// a second under the same call's key (the daemon already holds it) not.
 #[tokio::test]
-async fn a_repurpose_is_applied_when_only_its_task_was_new() {
+async fn a_repurpose_is_applied_once_and_a_duplicate_is_not() {
     let world = World::new();
-    world.seen.lock().unwrap().duplicate = true;
-    let caller = world.caller(true);
-    let written = caller
+    let applied = world
+        .caller(true)
         .repurpose("brisk-copper-moth", "t", "x")
         .await
         .unwrap();
-    assert!(written.applied, "the wake was sent, so the call applied");
-}
-
-/// Each step alone makes the call applied: a clear new while the title and
-/// the task are recorded, a title new while the clear and the task are
-/// recorded.
-#[tokio::test]
-async fn a_repurpose_is_applied_when_only_its_clear_or_only_its_title_was_new() {
-    for (recorded, new) in [
-        ("SetSessionTitle", "the clear"),
-        ("ClearChild", "the title"),
-    ] {
-        let world = World::new();
-        {
-            let mut seen = world.seen.lock().unwrap();
-            seen.duplicate_writes = vec![recorded];
-            seen.duplicate_send = true;
-        }
-        let written = world
-            .caller(true)
-            .repurpose("brisk-copper-moth", "t", "x")
-            .await
-            .unwrap();
-        assert!(written.applied, "only {new} was new, so the call applied");
-    }
+    assert!(applied.applied, "a new repurpose applies");
+    world.seen.lock().unwrap().duplicate = true;
+    let again = world
+        .caller(true)
+        .repurpose("brisk-copper-moth", "t", "x")
+        .await
+        .unwrap();
+    assert!(!again.applied, "the daemon held it already");
 }
 
 /// A hook's call carries the caller's own context (its client) with the
@@ -2034,7 +1995,12 @@ async fn a_key_import_is_asked_of_the_daemon_under_the_calls_id() {
 async fn test_a_site_status_is_asked_of_the_daemon_for_the_named_site_or_the_hosts() {
     let world = World::new();
     let caller = world.user(false);
-    assert!(caller.site_status(Some("site-9")).await.unwrap().attached);
+    assert!(caller
+        .site_status(Some("site-9"))
+        .await
+        .unwrap()
+        .attached_at
+        .is_some());
     caller.site_status(None).await.unwrap();
     let asked: Vec<String> = world
         .asked()

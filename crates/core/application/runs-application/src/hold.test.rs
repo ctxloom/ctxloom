@@ -333,7 +333,7 @@ struct Sink<'c> {
     during: RefCell<Option<Box<dyn FnOnce() + 'c>>>,
     /// Every external id delivered, the outbox signal's included, in order.
     order: RefCell<Vec<String>>,
-    /// The outbox signal facts (`RecordOutboxDraining`, `RecordOutboxFlushed`)
+    /// The outbox signal facts (`RecordOutboxMoved`)
     /// delivered, apart from `books`: they are no capture fact, so they take
     /// no scripted answer, no time and no place in `delivered`.
     signals: RefCell<Vec<ReferenceBook>>,
@@ -404,11 +404,7 @@ fn is_signal(book: &ReferenceBook) -> bool {
     let Some(payload) = fact.payload.as_ref() else {
         return false;
     };
-    [
-        url::<sessions::RecordOutboxDraining>(),
-        url::<sessions::RecordOutboxFlushed>(),
-    ]
-    .contains(&payload.type_url)
+    [url::<sessions::RecordOutboxMoved>()].contains(&payload.type_url)
 }
 
 fn external_id(book: &ReferenceBook) -> String {
@@ -1567,10 +1563,14 @@ fn moment(seconds: i64) -> angzarr_embedded::Timestamp {
 }
 
 fn draining_book(entries: u32, oldest: Option<i64>, first: &HookEvent) -> ReferenceBook {
-    Observation::OutboxDraining(sessions::RecordOutboxDraining {
+    Observation::OutboxMoved(sessions::RecordOutboxMoved {
+        phase: sessions::OutboxPhase::Draining,
         entries,
         oldest: oldest.map(moment),
-        first_key: ids_of(first).remove(0),
+        delivered: 0,
+        duplicate: 0,
+        set_aside: 0,
+        key: ids_of(first).remove(0),
     })
     .book(&session(), &run())
 }
@@ -1584,13 +1584,18 @@ struct Flushed {
 }
 
 fn flushed_book(counts: Flushed, last: &HookEvent) -> ReferenceBook {
-    Observation::OutboxFlushed(sessions::RecordOutboxFlushed {
+    Observation::OutboxMoved(sessions::RecordOutboxMoved {
+        phase: if counts.remaining == 0 {
+            sessions::OutboxPhase::Clear
+        } else {
+            sessions::OutboxPhase::Queued
+        },
+        entries: counts.remaining,
+        oldest: counts.oldest_remaining.map(moment),
         delivered: counts.delivered,
         duplicate: counts.duplicate,
         set_aside: counts.set_aside,
-        remaining: counts.remaining,
-        oldest_remaining: counts.oldest_remaining.map(moment),
-        last_key: ids_of(last).remove(0),
+        key: ids_of(last).remove(0),
     })
     .book(&session(), &run())
 }

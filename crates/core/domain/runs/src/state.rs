@@ -305,7 +305,7 @@ fn fold(
         // What the engine reported of a feed: said to the sender, folded by nothing.
         RunEvent::InterruptObserved(_) => {}
         // The runner holds the right; the run's state keeps nothing of it.
-        RunEvent::OutageWarnGranted(_) | RunEvent::OutageWarnWithdrawn(_) => {}
+        RunEvent::OutageWarnGated(_) => {}
         // Given up: the run owes them no more, and the count starts again.
         // The message is consumed as undeliverable, so the run's end never owes it to another
         // run: given up is terminal.

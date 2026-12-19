@@ -157,6 +157,12 @@ fn the_server_explains_delivered_messages_once_in_its_instructions() {
     ] {
         assert!(text.contains(word), "{word}: {text}");
     }
+    assert!(
+        text.contains(
+            "Delivery: wake is read once your turn ends (or at once if you are idle); steer is read inside your running turn, after the current tool; urgent ends your turn after the current tool and is read as the next turn; interrupt is delivered as urgent."
+        ),
+        "{text}"
+    );
 }
 
 /// A hosted child is fed messages as turns, never elements, so its server gives no instructions about them.

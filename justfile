@@ -969,8 +969,9 @@ hooks-install:
 [group('check')]
 [doc("Tests of the named crates only (nextest)")]
 [no-exit-message]
+[positional-arguments]
 test-pkg +packages: (_require-nextest "test-pkg")
-    @just --justfile '{{TOP}}/justfile' _run test-pkg "{{packages}}" tests just --justfile '{{TOP}}/justfile' _tests {{packages}}
+    @just --justfile '{{TOP}}/justfile' _run test-pkg "$*" tests just --justfile '{{TOP}}/justfile' _tests "$@"
 
 # The reconcile's bench (step 10a U2, plan O7): a library read's observation
 # as the daemon makes it, on a repository of 100 000 files with 500 in

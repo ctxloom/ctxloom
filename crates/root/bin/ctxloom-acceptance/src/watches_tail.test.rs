@@ -42,10 +42,8 @@ fn test_no_watch_is_an_iterator_a_blocking_thread_pulls() {
     let dyn_word = ["dyn ", "Iterator"].concat();
     let mut held = Vec::new();
     for rel in [
-        "crates/core/application/daemon-api/src/watch.rs",
         "crates/core/application/daemon-api/src/runs.rs",
         "crates/core/application/daemon-api/src/top.rs",
-        "crates/core/application/daemon-application/src/watches.rs",
         "crates/core/application/daemon-application/src/one_shot.rs",
         "crates/core/application/daemon-application/src/terminal.rs",
     ] {

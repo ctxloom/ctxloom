@@ -48,7 +48,7 @@ struct Family {
 /// family of its own, versioned apart. The value-type, option, policy and read-model packages are
 /// imported and never offered (`ctxloom.type`, `ctxloom.options`, `ctxloom.policies`,
 /// `ctxloom.readmodels`), nor are the daemon's on-disk file formats (`ctxloom.daemon.*`) or an aggregate's snapshot state (`ctxloom.<aggregate>.state`). `floor == current` until a family has a second package.
-const FAMILIES: [Family; 13] = [
+const FAMILIES: [Family; 12] = [
     Family {
         name: "ctxloom",
         floor: 1,
@@ -66,11 +66,6 @@ const FAMILIES: [Family; 13] = [
     },
     Family {
         name: "ctxloom.projects",
-        floor: 1,
-        current: 1,
-    },
-    Family {
-        name: "ctxloom.projects.names",
         floor: 1,
         current: 1,
     },

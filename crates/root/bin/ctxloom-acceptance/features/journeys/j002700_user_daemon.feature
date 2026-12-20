@@ -148,7 +148,7 @@ Feature: One daemon of her own does ctxloom's work, wherever Alice types
   # next one, which hosts the run it was running, never ended and never started
   # again.
   Scenario: A daemon killed mid-session comes back on the next command, and nothing is lost
-    # rewritten: a daemon restart ends no run, so the child is not started again.
+    # changed: a daemon restart ends no run, so the child is not started again.
     Given Alice's session "amber-quiet-heron" is running, with a child "brisk-copper-moth" working for it
     When Alice's daemon is killed outright while her assistant works, and her assistant goes on firing its hooks
     And Alice lists her sessions:

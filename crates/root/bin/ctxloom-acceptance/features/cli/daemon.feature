@@ -627,7 +627,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
         | while the discovery file is written           |
 
     Scenario: A child its killed daemon hosted keeps its run: its runner re-attaches to the next daemon, and nothing ends
-      # rewritten: a daemon restart ends no run, so the run is not ended, and the child is not started again.
+      # changed: a daemon restart ends no run, so the run is not ended, and the child is not started again.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" that is in the middle of a turn
       And the daemon will be killed outright while a turn is in flight
@@ -637,7 +637,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       And "brisk-copper-moth" was not started again, and was owed no next incarnation
 
     Scenario: A child whose runner is gone with its killed daemon is lost when its lease's time has passed, and started again as the next incarnation of its session
-      # rewritten: a re-host after a loss. The lost runner calls back to no daemon, so the run is judged by its lease, once.
+      # changed: a re-host after a loss. The lost runner calls back to no daemon, so the run is judged by its lease, once.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" that is in the middle of a turn
       And the daemon will be killed outright while a turn is in flight

@@ -105,7 +105,7 @@ Feature: a message sent to a child reaches its engine once, on every engine
   Rule: A message waiting for a turn when the daemon was killed is told once by the daemon that comes after
 
     Scenario Outline: A message waiting behind a turn in flight is told once after the daemon is killed and another comes
-      # rewritten: the child's runner outlives the daemon, so its turn is still in flight under the next one, which holds the
+      # changed: the child's runner outlives the daemon, so its turn is still in flight under the next one, which holds the
       # message as the first did. The turn is lost only with its runner: the run's lease lapses, its incarnation ends once, and
       # the mail it owed is told once by the incarnation after it (a later interrupt cannot cut the turn: the feed tells a run's
       # items in order, and the interrupt is behind the message waiting).
@@ -135,7 +135,7 @@ Feature: a message sent to a child reaches its engine once, on every engine
   Rule: A message sent to a child whose runner is gone is told once by the daemon that comes after
 
     Scenario Outline: A message sent to a child with no runner and no turn in flight is told once after the daemon is killed, and not again after another
-      # rewritten: a run no runner serves is judged by its lease, which the daemon's clock passing ends; its next incarnation is told once.
+      # changed: a run no runner serves is judged by its lease, which the daemon's clock passing ends; its next incarnation is told once.
       Given an initialized ctxloom project
       And an open, idle child "<child>" on engine "<engine>"
       And the daemon's rounds are held

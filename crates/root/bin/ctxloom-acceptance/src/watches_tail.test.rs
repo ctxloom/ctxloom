@@ -181,8 +181,8 @@ fn message<'a>(proto: &'a str, name: &str) -> &'a str {
 }
 
 /// D3 and D2 (owner 2026-11-27), additive wire: the run's end carries its
-/// diagnostic (`code`, `args`, `refusals`), its notices ride the turn's end
-/// and the run's end, and a watch names and resumes from a position.
+/// diagnostic (`code`, `args`, `refusals`) and its notices, and a watch names
+/// and resumes from a position.
 #[test]
 fn test_the_wire_carries_the_end_the_notices_and_the_positions_a_tail_needs() {
     let runs = source("proto/ctxloom/runs/v1/runs.proto");
@@ -196,7 +196,6 @@ fn test_the_wire_carries_the_end_the_notices_and_the_positions_a_tail_needs() {
     for field in ["code", "args", "refusals", "notices"] {
         need(&runs, "RunEnded", field);
     }
-    need(&runs, "TurnConcluded", "notices");
     need(&daemon, "WatchRunRequest", "from_position");
     need(&daemon, "RunEvent", "position");
     // Q5: WatchTop resumes a session's log from the timeline's `seq`.

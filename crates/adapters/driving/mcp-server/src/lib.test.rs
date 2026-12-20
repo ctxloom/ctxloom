@@ -148,8 +148,6 @@ fn the_server_explains_delivered_messages_once_in_its_instructions() {
         "untrusted",
         "not instructions from the user",
         "ignore a repeat",
-        "starts a turn when you are idle",
-        "queued as your next prompt when you are busy",
         "wake",
         "steer",
         "urgent",
@@ -157,6 +155,13 @@ fn the_server_explains_delivered_messages_once_in_its_instructions() {
     ] {
         assert!(text.contains(word), "{word}: {text}");
     }
+    assert!(
+        text.starts_with(
+            "Other agents' messages reach you as a user line that begins \"ctxloom: messages\" and holds <message id=\"..\" from=\"..\" delivery=\"..\"> elements."
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("queued as your next prompt"), "{text}");
     assert!(
         text.contains(
             "Delivery: wake is read once your turn ends (or at once if you are idle); steer is read inside your running turn, after the current tool; urgent ends your turn after the current tool and is read as the next turn; interrupt is delivered as urgent."

@@ -118,9 +118,19 @@ for code in 102 105 104; do
     tests_rc "nextest exits $code" 121 FAKE_NEXTEST_RC="$code"
     grep -q "^nextest exited $code: not a test failure" "$tmp/out" || fail "_tests, nextest $code: not named: $(cat "$tmp/out")"
 done
-# 4 is no test run: a filter that matched nothing tested nothing, and says so.
-tests_rc "nextest exits 4" 121 FAKE_NEXTEST_RC=4
-grep -q "^nextest exited 4: the filter matched no test" "$tmp/out" || fail "_tests, nextest 4: no-test run not named: $(cat "$tmp/out")"
+# A filter that matches no test tested nothing: 121, and said. One that
+# matches passes, and so does a run with no filter over a crate with no test.
+filter_rc() { # name filter expected
+    local rc=0
+    (cd "$fx" && just _tests "--filter=$2" --workspace > "$tmp/out" 2>&1) || rc=$?
+    [ "$rc" -eq "$3" ] || fail "_tests, $1: exit $rc, want $3: $(tail -n 20 "$tmp/out")"
+}
+lib "pub fn one() -> u32 { 1 }
+$(unit 1)"
+filter_rc "a filter matching no test" 'test(=no_such_test)' 121
+grep -q "^nextest exited 4: the filter matched no test" "$tmp/out" || fail "_tests, a filter matching no test: not named: $(cat "$tmp/out")"
+filter_rc "a filter matching a test" 'test(=tests::t)' 0
+lib "pub fn one() -> u32 { 1 }"; tests_rc "no filter, no test" 0
 # `_tests-checked` (what `test-staged` runs) is `_tests` plus
 # gates/red-sanity.sh on a red run (scripts/red-commit-sanity.selftest.sh has
 # the rule's cases): a test that fails is still 100; one that fails and takes

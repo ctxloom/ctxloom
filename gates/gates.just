@@ -646,8 +646,11 @@ _tests-capped +packages:
     read -ra rules <<< "{{feature_rules}} {{test_feature_rules}}"
     features=() narrow=()
     # `--filter=<set>` first: the nextest filterset the run is held to.
+    # A run with no filter may hold no test (a crate without one) and passes;
+    # a filter that matches no test is a mistake, and fails: it tested nothing.
+    no_tests=pass
     if [[ $1 == --filter=* ]]; then
-        narrow=(-E "${1#--filter=}")
+        narrow=(-E "${1#--filter=}") no_tests=fail
         shift
     fi
     if [ "$1" = --workspace ]; then
@@ -675,7 +678,7 @@ _tests-capped +packages:
     cargo test --manifest-path "$root/Cargo.toml" --no-run ${cargo_terse[@]+"${cargo_terse[@]}"} ${selection[@]+"${selection[@]}"} ${features[@]+"${features[@]}"}
     rc=0
     # Under one of steve's tokens (gates/jobserver.sh): the tests claim none.
-    "$root/gates/jobserver.sh" cargo nextest run --manifest-path "$root/Cargo.toml" --no-fail-fast --no-tests="${GATES_NO_TESTS:-pass}" ${terse[@]+"${terse[@]}"} \
+    "$root/gates/jobserver.sh" cargo nextest run --manifest-path "$root/Cargo.toml" --no-fail-fast --no-tests="$no_tests" ${terse[@]+"${terse[@]}"} \
         ${selection[@]+"${selection[@]}"} ${features[@]+"${features[@]}"} ${narrow[@]+"${narrow[@]}"} || rc=$?
     case "$rc" in
         0|100|101) ;;

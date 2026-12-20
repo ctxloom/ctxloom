@@ -970,8 +970,7 @@ hooks-install:
 [doc("Tests of the named crates only (nextest)")]
 [no-exit-message]
 test-pkg +packages: (_require-nextest "test-pkg")
-    @# A filter that matches no test is a mistake, never a pass: it ran nothing.
-    @{{ if packages =~ '^--filter=' { "export GATES_NO_TESTS=fail;" } else { "" } }} just --justfile '{{TOP}}/justfile' _run test-pkg "{{packages}}" tests just --justfile '{{TOP}}/justfile' _tests {{packages}}
+    @just --justfile '{{TOP}}/justfile' _run test-pkg "{{packages}}" tests just --justfile '{{TOP}}/justfile' _tests {{packages}}
 
 # The reconcile's bench (step 10a U2, plan O7): a library read's observation
 # as the daemon makes it, on a repository of 100 000 files with 500 in

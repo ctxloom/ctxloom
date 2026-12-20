@@ -58,10 +58,8 @@ fn run_event_types(w: &World, harp: &str, run: usize) -> Vec<String> {
 }
 
 /// Whether the child's newest run has nothing left that could tell a message
-/// again: its runner is up, every turn queued was fed to the engine, and every
-/// turn the engine started has ended (completed or failed), save a turn the
-/// scenario holds open in the first run. A message told twice is told by a
-/// turn queued after its first, so a run in this state tells nothing more.
+/// again (see [`owes_nothing`]). A message told twice is told by a turn queued
+/// after its first, so a run in this state tells nothing more.
 fn run_has_nothing_owed(w: &World) -> bool {
     let harp = child_harp(w);
     let mut run = 1;
@@ -74,13 +72,23 @@ fn run_has_nothing_owed(w: &World) -> bool {
         run += 1;
         newest = next;
     }
-    let count = |kind: &str| newest.iter().filter(|t| *t == kind).count();
+    owes_nothing(&newest, run == 1 && turn_held(w))
+}
+
+/// Whether a run whose events are `types` owes nothing more: its runner is up, every turn queued
+/// was fed to the engine, every turn queued was started by it and every turn it started has
+/// ended, save a turn the scenario holds open. A turn fed and received by the engine whose start
+/// the daemon has not yet recorded is still in flight: the run's loss then owes its message
+/// again, as a retry of a lost turn.
+fn owes_nothing(types: &[String], held: bool) -> bool {
+    let count = |kind: &str| types.iter().filter(|t| *t == kind).count();
     let ended = count("TurnConcluded");
-    let held = run == 1 && turn_held(w);
     count("RunnerStartedRecorded") >= 1
         && count("RunEnded") == 0
         && count("TurnFed") >= count("TurnQueued")
-        && (held || ended >= count("TurnStartedRecorded"))
+        && (held
+            || (count("TurnStartedRecorded") >= count("TurnQueued")
+                && ended >= count("TurnStartedRecorded")))
 }
 
 /// Wait until the child's newest run has nothing owed (see
@@ -380,4 +388,42 @@ fn engine_refused_times(w: &mut World, text: String, count: usize) {
         prompts_of(w),
         starts(w)
     );
+}
+
+#[cfg(test)]
+mod owed_tests {
+    use super::owes_nothing;
+
+    fn events(kinds: &[&str]) -> Vec<String> {
+        kinds.iter().map(|k| k.to_string()).collect()
+    }
+
+    /// The engine has the second prompt and the daemon has not yet recorded its turn started:
+    /// the run still owes the turn's end, and the runner killed now loses the turn.
+    #[test]
+    fn a_turn_fed_and_not_yet_started_is_still_owed() {
+        let types = events(&[
+            "RunnerStartedRecorded",
+            "TurnQueued",
+            "TurnFed",
+            "TurnStartedRecorded",
+            "TurnConcluded",
+            "TurnQueued",
+            "TurnFed",
+        ]);
+        assert!(!owes_nothing(&types, false));
+    }
+
+    /// A run whose every turn queued was fed, started and ended owes nothing.
+    #[test]
+    fn every_turn_started_and_ended_owes_nothing() {
+        let types = events(&[
+            "RunnerStartedRecorded",
+            "TurnQueued",
+            "TurnFed",
+            "TurnStartedRecorded",
+            "TurnConcluded",
+        ]);
+        assert!(owes_nothing(&types, false));
+    }
 }

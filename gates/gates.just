@@ -675,10 +675,14 @@ _tests-capped +packages:
     cargo test --manifest-path "$root/Cargo.toml" --no-run ${cargo_terse[@]+"${cargo_terse[@]}"} ${selection[@]+"${selection[@]}"} ${features[@]+"${features[@]}"}
     rc=0
     # Under one of steve's tokens (gates/jobserver.sh): the tests claim none.
-    "$root/gates/jobserver.sh" cargo nextest run --manifest-path "$root/Cargo.toml" --no-fail-fast --no-tests=pass ${terse[@]+"${terse[@]}"} \
+    "$root/gates/jobserver.sh" cargo nextest run --manifest-path "$root/Cargo.toml" --no-fail-fast --no-tests="${GATES_NO_TESTS:-pass}" ${terse[@]+"${terse[@]}"} \
         ${selection[@]+"${selection[@]}"} ${features[@]+"${features[@]}"} ${narrow[@]+"${narrow[@]}"} || rc=$?
     case "$rc" in
         0|100|101) ;;
+        4)
+            echo "nextest exited 4: the filter matched no test, so nothing was tested"
+            exit 121
+            ;;
         *)
             echo "nextest exited $rc: not a test failure (its codes:" \
                 "https://docs.rs/nextest-metadata/latest/nextest_metadata/enum.NextestExitCode.html)"

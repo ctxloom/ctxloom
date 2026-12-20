@@ -114,10 +114,13 @@ $(unit 1)"; tests_rc "a doc test fails" 120
 lib "pub fn one() -> u32 { \"s\" }"; tests_rc "the tests do not build" 101
 lib "$doc_ok
 $(unit 1)"
-for code in 102 105 104 4; do
+for code in 102 105 104; do
     tests_rc "nextest exits $code" 121 FAKE_NEXTEST_RC="$code"
     grep -q "^nextest exited $code: not a test failure" "$tmp/out" || fail "_tests, nextest $code: not named: $(cat "$tmp/out")"
 done
+# 4 is no test run: a filter that matched nothing tested nothing, and says so.
+tests_rc "nextest exits 4" 121 FAKE_NEXTEST_RC=4
+grep -q "^nextest exited 4: the filter matched no test" "$tmp/out" || fail "_tests, nextest 4: no-test run not named: $(cat "$tmp/out")"
 # `_tests-checked` (what `test-staged` runs) is `_tests` plus
 # gates/red-sanity.sh on a red run (scripts/red-commit-sanity.selftest.sh has
 # the rule's cases): a test that fails is still 100; one that fails and takes

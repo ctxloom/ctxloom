@@ -45,7 +45,7 @@ fn unanswered(failed: &ProjectionError) -> CodedError {
 }
 
 /// The refusal `ANGZARR_REASON_POSITION_MOVED` of `component` on `stream`: the next sequence the
-/// caller read, and the one the projector holds (FAILED_PRECONDITION).
+/// caller read, and the one the projector holds. Its status is the one angzarr declares for the reason.
 fn position_moved(component: &str, stream: &Cover, expected: u64, actual: u64) -> CodedError {
     CodedError {
         code: AngzarrReason::PositionMoved.as_str_name().to_string(),
@@ -59,7 +59,8 @@ fn position_moved(component: &str, stream: &Cover, expected: u64, actual: u64) -
         .map(|(name, value)| (name.to_string(), value))
         .collect(),
         errors: Vec::new(),
-        grpc: GrpcCode::FailedPrecondition,
+        grpc: GrpcCode::of_surface(AngzarrReason::PositionMoved.surface())
+            .expect("POSITION_MOVED declares a status"),
     }
 }
 

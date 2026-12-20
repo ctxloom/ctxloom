@@ -11,6 +11,7 @@ use angzarr_embedded::angzarr_proto::v1::{AngzarrReason, Sequence};
 use angzarr_embedded::angzarr_router::cpb::{
     AdvanceRequest, ClearRequest, ListPositionsRequest, PositionsRequest, ProjectRequest,
 };
+use angzarr_embedded::angzarr_router::error::GrpcCode;
 use angzarr_embedded::testing::block_on_ready;
 use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
 use angzarr_embedded::{Any, PayloadError, ProjectorHandler, Timestamp};
@@ -700,6 +701,11 @@ fn test_advance_from_any_other_position_is_refused_position_moved() {
     assert_eq!(refused.code, AngzarrReason::PositionMoved.as_str_name());
     assert_eq!(refused.extras["expected"], "1");
     assert_eq!(refused.extras["actual"], "3");
+    assert_eq!(
+        refused.grpc,
+        GrpcCode::FailedPrecondition,
+        "the status angzarr declares"
+    );
     assert_eq!(answered(&held, &ask(&[1], None)), [(1, 2)]);
     assert_eq!(store.commits.load(Ordering::SeqCst), commits);
 }

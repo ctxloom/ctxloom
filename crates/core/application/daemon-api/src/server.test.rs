@@ -1418,7 +1418,7 @@ async fn resolve_project_with_an_id_that_is_no_harp_is_refused() {
             })
             .await,
     );
-    assert_eq!(code, 3, "INVALID_ARGUMENT");
+    assert_eq!(code, 3, "the refusal travels with its proto's status");
     assert_eq!(invalid.harp, "other:project");
     assert!(f
         .api

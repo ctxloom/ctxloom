@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use agent_feed_port::{AgentFeed, Recorded};
+use agent_feed_port::{AgentFeed, MessageDelivery, Recorded};
 use coded_diagnostic::{code, Arg, Diagnostic};
 use file_system::Fs;
 use run_ports::Launch;
@@ -358,7 +358,7 @@ fn error_text(error: &reqwest::Error) -> String {
 }
 
 impl AgentFeed for Poster {
-    fn post_wake(&self, _: Recorded, line: &str) -> Result<(), String> {
+    fn post_wake(&self, _: Recorded, _: MessageDelivery, line: &str) -> Result<(), String> {
         // On a thread of its own: the blocking client does not run on the
         // runtime thread that calls this, and what calls this does so on a
         // blocking thread of its own, so the run's lease is not held up.

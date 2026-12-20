@@ -3,7 +3,8 @@
 //! (`CLAUDE_CODE_MESSAGING_SOCKET`), and a token (`..._TOKEN`), to every
 //! process it starts. A post there is
 //! NDJSON: an auth line when there is a token, then a user line, which
-//! starts a turn in an idle TUI (queued as the next prompt in a busy one).
+//! starts a turn in an idle TUI; in a busy one its top-level `priority`
+//! places it (`later`, `next`, `now`: [`priority`]).
 //! The wire is undocumented: `just validate-wake-claude` measures it on each
 //! claude bump (2.1.325, Linux: the wire as Go ctxloom read it; a post from
 //! a process that is not claude's descendant is not refused, "auth line
@@ -18,7 +19,7 @@ use std::io;
 use std::sync::Arc;
 
 use agent_feed_port::AgentFeed;
-use agent_feed_port::Recorded;
+use agent_feed_port::{MessageDelivery, Recorded};
 use coded_diagnostic::{code, Arg, Diagnostic};
 use surface_ports::Json;
 
@@ -63,6 +64,16 @@ const SOCKET_FLAG: &str = "--messaging-socket-path";
 pub struct TerminalWake;
 
 impl run_ports::TerminalWake for TerminalWake {
+    /// Wake, steer and urgent, each a priority of its own on the socket
+    /// ([`priority`]); no interrupt, because nothing cancels a running tool.
+    fn deliveries(&self) -> &'static [MessageDelivery] {
+        &[
+            MessageDelivery::Wake,
+            MessageDelivery::Steer,
+            MessageDelivery::Urgent,
+        ]
+    }
+
     /// claude's TUI listens on the socket its `--messaging-socket-path` names;
     /// a fed message is a user line posted there.
     fn prepare(
@@ -81,9 +92,25 @@ impl run_ports::TerminalWake for TerminalWake {
     }
 }
 
-/// The post of `line`: the auth line with `token` (none when it is empty),
-/// then the user line, each a JSON object on a line of its own.
-pub fn wire(token: &str, line: &str) -> String {
+/// claude's priority for a delivery posted to its messaging socket, a
+/// top-level field of the user line (measured on claude 2.1.349; one inside
+/// `message` is ignored). wake waits for the turn in flight to end; steer is
+/// read inside it, after the running tool; urgent ends the turn at that tool
+/// and runs the message as the next. Nothing cancels a running tool, so a
+/// terminal offers no interrupt ([`TerminalWake::deliveries`]) and one is
+/// lowered to urgent before it is posted: it carries urgent's priority.
+fn priority(delivery: MessageDelivery) -> &'static str {
+    match delivery {
+        MessageDelivery::Wake => "later",
+        MessageDelivery::Steer => "next",
+        MessageDelivery::Urgent | MessageDelivery::Interrupt => "now",
+    }
+}
+
+/// The post of `line` as `delivery`: the auth line with `token` (none when it
+/// is empty), then the user line carrying the delivery's [`priority`], each a
+/// JSON object on a line of its own.
+pub fn wire(token: &str, line: &str, delivery: MessageDelivery) -> String {
     let mut lines = Vec::new();
     if !token.is_empty() {
         lines.push(Json::object([
@@ -97,6 +124,7 @@ pub fn wire(token: &str, line: &str) -> String {
             "message",
             Json::object([("role", Json::text("user")), ("content", Json::text(line))]),
         ),
+        ("priority", Json::text(priority(delivery))),
     ]));
     lines
         .iter()
@@ -132,11 +160,11 @@ impl MessagingWake {
 }
 
 impl AgentFeed for MessagingWake {
-    fn post_wake(&self, _: Recorded, line: &str) -> Result<(), String> {
+    fn post_wake(&self, _: Recorded, delivery: MessageDelivery, line: &str) -> Result<(), String> {
         let socket = std::path::Path::new(&self.socket);
         self.settle(os::socket::post_local(
             socket,
-            wire(&self.token, line).as_bytes(),
+            wire(&self.token, line, delivery).as_bytes(),
             WRITE_TIMEOUT,
         ))
     }

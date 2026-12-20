@@ -23,6 +23,18 @@ pub fn engine_deliveries(engine: &str) -> &'static [Delivery] {
     }
 }
 
+/// The deliveries a primary's terminal takes EXACTLY on `engine`: what the
+/// engine's terminal feed declares (`run_ports::TerminalWake::deliveries`); the
+/// composition root's test holds this table to the adapters. claude's terminal
+/// takes no interrupt (nothing cancels its running tool); an engine whose
+/// terminal feed places nothing by kind takes a wake only.
+pub fn terminal_deliveries(engine: &str) -> &'static [Delivery] {
+    match engine {
+        "claude-code" => &[Delivery::Wake, Delivery::Steer, Delivery::Urgent],
+        _ => &[Delivery::Wake],
+    }
+}
+
 /// The deliveries the daemon's own notices may be sent `held`
 /// (`SendMessage.record_unwakeable`): a primary's, wakeable or not, because a notice to an engine-less primary is recorded and
 /// waits for its first run; a child's, what its engine takes.
@@ -40,12 +52,13 @@ fn driven(held: &SessionState) -> bool {
 }
 
 /// The deliveries `held` takes: a driven session the daemon hosts takes what
-/// its engine does; a primary takes a wake only while it is wakeable (it names
-/// an engine), never the rest; any other session none.
+/// its engine does; a primary takes what its engine's terminal does
+/// ([`terminal_deliveries`]) while it is wakeable (it names an engine); any
+/// other session none.
 pub fn takes(held: &SessionState) -> Vec<Delivery> {
     match driven(held) {
         true => engine_deliveries(&held.engine).to_vec(),
-        false if wakeable(held) => vec![Delivery::Wake],
+        false if wakeable(held) => terminal_deliveries(&held.engine).to_vec(),
         false => Vec::new(),
     }
 }

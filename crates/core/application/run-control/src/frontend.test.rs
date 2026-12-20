@@ -587,6 +587,7 @@ fn fed(sequence: u64, id: &str) -> Fed {
         sequence,
         message_id: id.to_string(),
         text: format!("text of {id}"),
+        delivery: sessions::Delivery::Wake,
     }
 }
 

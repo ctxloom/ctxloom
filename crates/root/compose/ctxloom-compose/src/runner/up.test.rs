@@ -185,9 +185,30 @@ fn a_wire_feed_is_read_as_its_sequence_id_and_text() {
         Fed {
             sequence: 7,
             message_id: "m-1".to_string(),
-            text: "hello".to_string()
+            text: "hello".to_string(),
+            delivery: sessions::Delivery::Wake,
         }
     );
+}
+
+/// The delivery a feed carries reaches the client's poster: a steer, an urgent
+/// and an interrupt stay what the daemon recorded, a feed naming none is a wake.
+#[test]
+fn a_wire_feed_keeps_the_delivery_the_daemon_recorded() {
+    use daemon_proto::ctxloom::r#type::v1::Delivery as Wire;
+    for (wire, expected) in [
+        (Wire::Unspecified, sessions::Delivery::Wake),
+        (Wire::Wake, sessions::Delivery::Wake),
+        (Wire::Steer, sessions::Delivery::Steer),
+        (Wire::Urgent, sessions::Delivery::Urgent),
+        (Wire::Interrupt, sessions::Delivery::Interrupt),
+    ] {
+        let feed = daemon_proto::runner::Feed {
+            delivery: wire as i32,
+            ..Default::default()
+        };
+        assert_eq!(fed_of(&feed).delivery, expected, "{wire:?}");
+    }
 }
 
 /// The attach names the session and carries where the client resumes, so the daemon feeds only what came after.

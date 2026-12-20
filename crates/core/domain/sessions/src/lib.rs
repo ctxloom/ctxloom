@@ -85,7 +85,7 @@ pub use daemon::{
     clear_handed_key, command_id, delivery_word, first_task_id, keyed_book, title_run_key,
     CAUSE_IDLE,
 };
-pub use deliveries::{degraded, engine_deliveries, takes, told_by_the_daemon};
+pub use deliveries::{degraded, engine_deliveries, takes, terminal_deliveries, told_by_the_daemon};
 pub use domain::*;
 pub use harp::{validate, validate_session_name, RESERVED_PREFIX, RESERVED_REASON};
 pub use ids::{parse_id, request_id, IdInvalid};

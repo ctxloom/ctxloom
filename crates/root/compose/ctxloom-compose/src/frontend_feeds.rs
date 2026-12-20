@@ -148,6 +148,18 @@ pub(crate) fn unconfirmed(feeding: Option<&Feeding>) -> Vec<library_application:
     feeding.map(Feeding::unconfirmed).unwrap_or_default()
 }
 
+/// The feed port's kind for the session's: the delivery the daemon recorded,
+/// as the engine's terminal places the message by it.
+fn message_delivery(delivery: sessions::Delivery) -> agent_feed_port::MessageDelivery {
+    use agent_feed_port::MessageDelivery;
+    match delivery {
+        sessions::Delivery::Wake => MessageDelivery::Wake,
+        sessions::Delivery::Steer => MessageDelivery::Steer,
+        sessions::Delivery::Urgent => MessageDelivery::Urgent,
+        sessions::Delivery::Interrupt => MessageDelivery::Interrupt,
+    }
+}
+
 impl SocketWake {
     /// A poster on `feed`, for the run `run`.
     pub(crate) fn new(feed: Arc<dyn agent_feed_port::AgentFeed>, run: &str) -> SocketWake {
@@ -167,8 +179,9 @@ impl WakePoster for SocketWake {
             sequence: fed.sequence,
         };
         let (feed, text) = (Arc::clone(&self.feed), fed.text.clone());
+        let delivery = message_delivery(fed.delivery);
         Box::pin(async move {
-            tokio::task::spawn_blocking(move || post_cited(feed.as_ref(), &cause, &text))
+            tokio::task::spawn_blocking(move || post_cited(feed.as_ref(), &cause, delivery, &text))
                 .await
                 .unwrap_or_else(|e| Err(format!("the post did not finish: {e}")))
         })

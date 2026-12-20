@@ -196,9 +196,15 @@ pub trait AgentFeed: Send + Sync {
     }
 
     /// Post a wake `line` where the engine takes input from outside (claude's
-    /// messaging socket). A failure is said, never a token.
-    fn post_wake(&self, recorded: Recorded, line: &str) -> Result<(), String> {
-        let _ = (recorded, line);
+    /// messaging socket) as `delivery`: the engine places it in a running turn
+    /// as the kind says. A failure is said, never a token.
+    fn post_wake(
+        &self,
+        recorded: Recorded,
+        delivery: MessageDelivery,
+        line: &str,
+    ) -> Result<(), String> {
+        let _ = (recorded, delivery, line);
         Err("this feed posts no wake".to_string())
     }
 

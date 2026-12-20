@@ -716,14 +716,14 @@ fn the_deliveries_a_session_takes() {
     };
     assert_eq!(
         takes(&primary),
-        [Delivery::Wake],
-        "a runner-hosted engine's"
+        [Delivery::Wake, Delivery::Steer, Delivery::Urgent],
+        "claude's terminal: no interrupt"
     );
     primary.engine = "opencode".to_string();
     assert_eq!(
         takes(&primary),
         [Delivery::Wake],
-        "opencode, like claude-code"
+        "opencode's terminal takes a wake only"
     );
     primary.engine = String::new();
     assert!(takes(&primary).is_empty(), "no engine");
@@ -763,7 +763,10 @@ fn a_primary_with_no_engine_takes_no_delivery() {
 
 /// A primary takes a wake whatever its engine (claude-code
 /// or opencode): its run's feed holds the turn until a client attaches, so
-/// acceptance does not wait on one. It takes nothing but a wake: the rest are lowered to it.
+/// acceptance does not wait on one. What else it takes is its terminal's: claude's takes a steer
+/// and an urgent too (each a priority on its socket), and no interrupt, which is recorded as an
+/// urgent with what was asked beside it (so the sender is told); opencode's terminal takes a wake
+/// only, so the rest are lowered to it.
 #[test]
 fn a_primary_takes_a_wake_with_no_watch_open() {
     for engine in ["claude-code", "opencode"] {
@@ -775,13 +778,31 @@ fn a_primary_takes_a_wake_with_no_watch_open() {
                 .any(|event| matches!(event, SessionEvent::MessageSent(m) if m.message_id == "m1")),
             "{engine}: {events:?}"
         );
-        let events = unwatched.run(send("m2", Delivery::Steer, None)).unwrap();
-        assert!(
-            matches!(&events[0], SessionEvent::MessageSent(m)
-                if m.delivery == Delivery::Wake && m.requested == Some(Delivery::Steer)),
-            "{engine}: {events:?}"
-        );
     }
+    let lowered = |engine: &str, asked: Delivery| {
+        let mut primary = Session::minted_on(engine);
+        match &primary.run(send("m", asked, None)).unwrap()[0] {
+            SessionEvent::MessageSent(m) => (m.delivery, m.requested),
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(
+        lowered("claude-code", Delivery::Steer),
+        (Delivery::Steer, None)
+    );
+    assert_eq!(
+        lowered("claude-code", Delivery::Urgent),
+        (Delivery::Urgent, None)
+    );
+    assert_eq!(
+        lowered("claude-code", Delivery::Interrupt),
+        (Delivery::Urgent, Some(Delivery::Interrupt)),
+        "a terminal offers no interrupt"
+    );
+    assert_eq!(
+        lowered("opencode", Delivery::Steer),
+        (Delivery::Wake, Some(Delivery::Steer))
+    );
 }
 
 /// A daemon's notice (`record_unwakeable`) to a primary that names no engine

@@ -65,11 +65,12 @@ fn queued(queued: agent_feed_port::Queued) -> Queued {
 pub(crate) fn post_cited(
     feed: &dyn agent_feed_port::AgentFeed,
     cause: &agent_feed_port::Cause,
+    delivery: MessageDelivery,
     line: &str,
 ) -> Result<(), String> {
     let recorded = Recorded::cited(Gate::TurnQueued, cause)
         .ok_or_else(|| "the feed cites no recorded page".to_string())?;
-    feed.post_wake(recorded, line)
+    feed.post_wake(recorded, delivery, line)
 }
 
 impl ChildHalf {

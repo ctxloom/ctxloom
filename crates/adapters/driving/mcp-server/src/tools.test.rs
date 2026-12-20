@@ -1264,6 +1264,13 @@ fn a_message_answer_says_when_the_delivery_was_lowered() {
         lowered,
         json!({"message_id": "m-1", "lowered": {"requested": "urgent", "delivered": "steer"}})
     );
+    let interrupt: serde_json::Value =
+        serde_json::from_str(&super::answered_message(&written("urgent"), "interrupt")).unwrap();
+    assert_eq!(
+        interrupt,
+        json!({"message_id": "m-1", "lowered": {"requested": "interrupt", "delivered": "urgent"}}),
+        "a terminal's interrupt is told as lowered to urgent"
+    );
     let honoured: serde_json::Value =
         serde_json::from_str(&super::answered_message(&written("urgent"), "urgent")).unwrap();
     assert_eq!(honoured, json!({"message_id": "m-1"}));

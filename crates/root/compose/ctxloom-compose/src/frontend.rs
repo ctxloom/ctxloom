@@ -98,13 +98,11 @@ pub fn client_terminal(
         let mut said = Vec::new();
         let stopped = std::sync::Arc::new(Mutex::new(None::<StopCause>));
         // What a drain tells this frontend, and its stop, are commands on its
-        // run's stream, which `terminal` follows IN this future, on the
-        // command's main thread, never spawned: a notice is written to
-        // stderr, whose std lock that thread holds for the command's whole
-        // run (the binary's `main`), so from the runtime's one worker the
-        // write would wait for the command's end, and the worker with it:
-        // the signals it hears (ruling 114), the stop, the session itself.
-        // Made on the runtime, before anything is launched.
+        // run's stream, which `terminal` follows in this future. Its notices
+        // are written to stderr from here; no thread holds stderr's std lock
+        // (the binary's `main` passes the handle, never its lock), so a write
+        // from any thread completes. The signals it hears (ruling 114) are
+        // made on the runtime, before anything is launched.
         let hearing = match wiring.fs().os().signals(&signals::HEARD) {
             Ok(signals) => Some(tokio::spawn(signals::forward(
                 signals,

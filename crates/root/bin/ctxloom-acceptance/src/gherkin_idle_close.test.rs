@@ -111,11 +111,18 @@ fn still_open(w: &mut World, harp: String) {
 
 #[then(expr = "{string} is told once that {string} was closed as idle")]
 fn owner_told(w: &mut World, owner: String, _child: String) {
-    let told = sent_texts(w, &owner)
-        .into_iter()
-        .filter(|text| text.contains("(idle)"))
-        .count();
-    assert_eq!(told, 1);
+    let told = |w: &World| {
+        sent_texts(w, &owner)
+            .into_iter()
+            .filter(|text| text.contains("(idle)"))
+            .count()
+    };
+    // The close is recorded before the owner's notice of it is delivered:
+    // wait for the notice, which a loaded machine delays, then count it.
+    until(w, &format!("{owner} told of the idle close"), LOOKS, |w| {
+        (told(w) > 0).then_some(())
+    });
+    assert_eq!(told(w), 1);
 }
 
 /// The session's output directory, as `session show` has it.

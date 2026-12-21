@@ -63,6 +63,11 @@ pub(super) struct State {
     /// agent), made when her first look at `deck` needs it: a scenario that
     /// says no daemon serves must not find one the Background started.
     pending: Vec<(String, String, String)>,
+    /// How many watch RPCs the daemon had served when the three watches of
+    /// "read their first lines" were started: the launches that made the
+    /// scenario's sessions watch the owner's subtree (a launch is answered by
+    /// what that watch pushes) are not the deck's calls.
+    served_before: usize,
 }
 
 /// The Background's launches are forgotten: no daemon serves, so nothing was
@@ -946,6 +951,7 @@ fn child_started(w: &mut World, child: String, owner: String, when: String) {
 
 #[when(regex = r#"^I start "([^"]+)", "([^"]+)" and "([^"]+)", and read their first lines$"#)]
 fn started_three(w: &mut World, a: String, b: String, c: String) {
+    w.deck.served_before = served_watches(w).len();
     for (at, line) in [a, b, c].into_iter().enumerate() {
         let stream = spawn_stream(w, &line);
         w.deck
@@ -972,9 +978,14 @@ fn served_watches(w: &World) -> Vec<String> {
         .collect()
 }
 
+/// The watch RPCs served since the three watches were started.
+fn served_by_the_three(w: &World) -> Vec<String> {
+    served_watches(w).split_off(w.deck.served_before)
+}
+
 #[then(expr = "the daemon's log says it served {string} three times")]
 fn served_three_times(w: &mut World, rpc: String) {
-    let served = served_watches(w);
+    let served = served_by_the_three(w);
     assert_eq!(
         served.iter().filter(|r| **r == rpc).count(),
         3,
@@ -984,7 +995,7 @@ fn served_three_times(w: &mut World, rpc: String) {
 
 #[then(expr = "it served no other watch RPC for them but {string} for the one-session watch")]
 fn served_no_other(w: &mut World, allowed: String) {
-    let served = served_watches(w);
+    let served = served_by_the_three(w);
     assert!(
         served.iter().all(|r| r == "WatchTop" || *r == allowed),
         "{served:?}"

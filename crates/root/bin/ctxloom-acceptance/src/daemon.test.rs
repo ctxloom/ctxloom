@@ -234,16 +234,26 @@ impl World {
     }
 
     /// The engine session id the harp's first start was told to set
-    /// (`--session-id`), as the stub took it for its conversation's.
-    fn chosen(&self, harp: &str) -> String {
-        let args = self.of("args", harp).unwrap_or_default();
-        let first = args.lines().next().unwrap_or_default();
+    /// (`--session-id`), as the stub took it for its conversation's: none
+    /// until the stub has written its arguments, which a launch answered at
+    /// the child's start does not wait for.
+    fn try_chosen(&self, harp: &str) -> Option<String> {
+        let args = self.of("args", harp)?;
+        let first = args.lines().next()?;
         let mut words = first.split_whitespace();
         words.find(|word| *word == "--session-id");
-        words
-            .next()
-            .unwrap_or_else(|| panic!("its first start set no session id: {args:?}"))
-            .to_string()
+        words.next().map(str::to_string)
+    }
+
+    /// [`World::try_chosen`], for a child whose start is known to have
+    /// written its arguments.
+    fn chosen(&self, harp: &str) -> String {
+        self.try_chosen(harp).unwrap_or_else(|| {
+            panic!(
+                "its first start set no session id: {:?}",
+                self.of("args", harp).unwrap_or_default()
+            )
+        })
     }
 
     fn ok(&self, args: &[&str]) -> Value {
@@ -665,9 +675,12 @@ fn the_owners_close_ends_the_child_and_the_daemon_stops(world: &World) {
 /// Rulings 53, 69, 88; S10: a child is judged on the credential its
 /// launcher sent, as its enqueue will judge it, when the daemon starts it: a
 /// launch is ONE call the daemon seals, so with no credential the launch is
-/// ACCEPTED and the start refuses it (`runs-no-credential`), ending the
-/// incarnation `launch-failed` and releasing the child from its owner; no
-/// engine is ever started, and no hand-off file is kept.
+/// accepted and the start refuses it (`runs-no-credential`), ending the
+/// incarnation `launch-failed` and releasing the child from its owner. The
+/// call waits for that judgement and reports the refusal, exit 48 (as
+/// `session_children.feature` "A launch with no credential for the child is
+/// refused, and leaves nothing"); no engine is ever started, and no hand-off
+/// file is kept.
 #[test]
 fn a_child_launched_with_no_credential_is_accepted_and_refused_at_its_start() {
     if !files::runs_scripts() {
@@ -691,7 +704,12 @@ fn a_child_launched_with_no_credential_is_accepted_and_refused_at_its_start() {
         "--format",
         "json",
     ]);
-    assert_eq!(launched.code, 0, "{}\n{}", launched.said(), world.log());
+    assert_eq!(launched.code, 48, "{}\n{}", launched.said(), world.log());
+    assert!(
+        launched.said().contains("runs-no-credential"),
+        "{}",
+        launched.said()
+    );
     world.until("the start refused it", |w| {
         w.log()
             .contains(&format!("{CHILD}: refused: runs-no-credential"))
@@ -2024,6 +2042,18 @@ fn a_hosted_childs_settings_are_read_at_its_launch_from_its_launchers_place() {
     let _ = world.run(&["daemon", "stop", "--even-if-live"]);
 }
 
+/// A child's launch is answered when the child is live, before its fake
+/// claude has written its arguments: the id its first start set is not known
+/// yet, and asking for it while waiting for it is not a failure.
+#[test]
+fn the_id_a_first_start_set_is_not_known_before_the_stub_has_written_its_arguments() {
+    if !files::runs_scripts() {
+        return;
+    }
+    let world = World::new();
+    assert_eq!(world.try_chosen(CHILD), None);
+}
+
 /// A stamp of an older ctxloom (test-support's `CTXLOOM_TEST_STAMP`): older
 /// than VERSION's, whatever this binary is built as.
 const OLDER_STAMP: &str = "v0.0.1-abc0";
@@ -2069,8 +2099,8 @@ fn busy_older_daemon() -> (World, Killed) {
     );
     assert_eq!(launched.code, 0, "{}\n{}", launched.said(), world.log());
     world.until("the child's conversation bound", |_| {
-        (shown_by_older(&world, CHILD)["native_session"] == world.chosen(CHILD).as_str())
-            .then_some(())
+        let chosen = world.try_chosen(CHILD)?;
+        (shown_by_older(&world, CHILD)["native_session"] == chosen.as_str()).then_some(())
     });
 
     (world, daemon)

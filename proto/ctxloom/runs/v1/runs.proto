@@ -624,19 +624,24 @@ message RequestStop {
   string cause = 3;
 }
 
-// Tell the run's holder something for its human (P5, owner 2026-11-27): a
-// drain tells each live frontend that ctxloom is shutting down, as a command
-// on the run's stream the frontend follows, never a `<pid>.notice` file.
-// Recorded once per distinct text; refused after the run's end.
-message NotifyHolder {
+// A drain asks the run's frontend to be done by `deadline`: the daemon is
+// shutting down and stops the run then (`RequestStop`, cause `drained`, which
+// follows once the deadline has passed). It is an event on the run's stream
+// the frontend follows, never a `<pid>.notice` file. The daemon keys it by the
+// run and the deadline, so a resend is a DUPLICATE and a moved deadline is a
+// new one; refused after the run's end.
+message RequestDrain {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.runs.v1.Run"
-    emits: ["ctxloom.runs.v1.HolderNotified"]
+    emits: ["ctxloom.runs.v1.DrainRequested"]
     refuses: "ctxloom.runs.v1.NoRun"
     refuses: "ctxloom.runs.v1.RunIsEnded"
   };
 
-  string text = 1;
+  // When the run will be stopped because of the drain.
+  google.protobuf.Timestamp deadline = 1;
+  // What its human is told of it.
+  string text = 2;
 }
 
 // Answer one of the run's asks with one of its options (S25: from the user).
@@ -1597,8 +1602,9 @@ message LeaseTaken {
   uint32 incarnation = 4;
 }
 
-// The holder was told `text`; its frontend shows it on its terminal.
-message HolderNotified {
+// The run will be stopped at `deadline`, because of the daemon's drain; its
+// frontend shows `text` to its human, once per event.
+message DrainRequested {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.DaemonBoard"};
@@ -1606,7 +1612,8 @@ message HolderNotified {
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
-  string text = 1;
+  google.protobuf.Timestamp deadline = 1;
+  string text = 2;
 }
 
 // An ask the run holds: its change only. The ask's state is the fold.

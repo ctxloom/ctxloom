@@ -931,6 +931,82 @@ async fn a_live_frontends_renewals_add_no_events() {
     assert!(run_ends(&edge).await.is_empty());
 }
 
+/// A wall clock held at one instant (seconds).
+struct HeldWall(i64);
+
+impl crate::WallClock for HeldWall {
+    fn now(&self) -> angzarr_embedded::Timestamp {
+        angzarr_embedded::Timestamp {
+            seconds: self.0,
+            nanos: 0,
+        }
+    }
+}
+
+/// Every `DrainRequested` the run `CHILD` holds, as (deadline seconds, text).
+async fn drains_requested(edge: &TestEdge) -> Vec<(i64, String)> {
+    events(edge, &run_cover())
+        .await
+        .into_iter()
+        .filter_map(|any| match RunEvent::from_any(&any).unwrap() {
+            RunEvent::DrainRequested(drain) => Some((drain.deadline.seconds, drain.text)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A drain tells each live frontend when its run will be stopped: one `DrainRequested` at the
+/// deadline (the daemon's wall clock plus what is left), once per deadline (a resend is a
+/// duplicate), another for a moved deadline, and none for a run that has ended.
+#[tokio::test]
+async fn a_drain_is_requested_of_a_live_frontend_once_per_deadline() {
+    let edge = Arc::new(TestEdge::new());
+    let (mut daemon, clock, _) = watching_a_frontend(&edge, true).await;
+    // The store's clock moves with every command it stamps; a request's deadline is the
+    // daemon's wall clock's, held still here.
+    let now = 5_000;
+    daemon.dated = Some(Arc::new(HeldWall(now)));
+    let left = std::time::Duration::from_secs(30);
+
+    assert_eq!(daemon.notify_frontends("stops in 30 s", left).await, [42]);
+    assert_eq!(
+        drains_requested(&edge).await,
+        [(now + 30, "stops in 30 s".to_string())]
+    );
+
+    daemon.notify_frontends("stops in 30 s", left).await;
+    assert_eq!(
+        drains_requested(&edge).await.len(),
+        1,
+        "the same deadline is the same request"
+    );
+
+    daemon
+        .notify_frontends("stops in 60 s", std::time::Duration::from_secs(60))
+        .await;
+    assert_eq!(
+        drains_requested(&edge).await,
+        [
+            (now + 30, "stops in 30 s".to_string()),
+            (now + 60, "stops in 60 s".to_string())
+        ]
+    );
+
+    *clock.0.lock().unwrap() += std::time::Duration::from_secs(u64::from(LEASE_SECONDS) + 1);
+    edge.advance(LEASE_SECONDS + 1);
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    assert_eq!(run_ends(&edge).await, [runs::EndCause::RunnerLoss]);
+    let before = run_event_count(&edge).await;
+    daemon
+        .notify_frontends("too late", std::time::Duration::from_secs(5))
+        .await;
+    assert_eq!(
+        run_event_count(&edge).await,
+        before,
+        "refused after the end"
+    );
+}
+
 /// The daemon renews no lease of its own: it needs no proof of itself, and a
 /// lease it holds is never ended by a lapse.
 #[tokio::test]

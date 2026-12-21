@@ -263,23 +263,29 @@ fn a_lapsed_lease_fails_each_open_turn_before_it_ends_the_run() {
     assert_eq!(ended.cause, EndCause::RunnerLoss);
 }
 
-/// A live holder is notified once per distinct text, and a run that has ended or never
-/// existed refuses the notice.
+/// A drain's request is recorded on a live run, with its deadline and text as sent (a resend is
+/// the daemon's key, not the run's), and a run that has ended or never existed refuses it, each
+/// with its own code.
 #[test]
-fn a_holder_is_told_once_per_text_and_not_after_the_runs_end() {
+fn a_drain_is_requested_of_a_live_run_and_refused_after_its_end() {
     let mut run = Run::enqueued();
-    let told = |text: &str| crate::NotifyHolder {
+    let drain = |text: &str, seconds: i64| crate::RequestDrain {
+        deadline: angzarr_embedded::Timestamp { seconds, nanos: 0 },
         text: text.to_string(),
     };
-    let events = run.command(told("shutting down")).unwrap();
+    let events = run.command(drain("shutting down", 500)).unwrap();
     assert_eq!(
         events,
-        [RunEvent::HolderNotified(crate::HolderNotified {
+        [RunEvent::DrainRequested(crate::DrainRequested {
+            deadline: angzarr_embedded::Timestamp {
+                seconds: 500,
+                nanos: 0
+            },
             text: "shutting down".to_string()
         })]
     );
-    assert!(run.command(told("shutting down")).unwrap().is_empty());
-    assert_eq!(run.command(told("again")).unwrap().len(), 1);
+    let moved = run.command(drain("shutting down", 560)).unwrap();
+    assert_eq!(moved.len(), 1, "a moved deadline is a new request");
     run.fact(
         RecordRunExited {
             code: 0,
@@ -288,8 +294,10 @@ fn a_holder_is_told_once_per_text_and_not_after_the_runs_end() {
         },
         "exit:r",
     );
-    assert!(run.command(told("late")).is_err());
-    assert!(Run::new().command(told("none")).is_err());
+    let (late, _) = run.command(drain("late", 600)).unwrap_err();
+    assert_eq!(late, "runs-ended");
+    let (none, _) = Run::new().command(drain("none", 600)).unwrap_err();
+    assert_eq!(none, "runs-no-run");
 }
 
 // ------------------------------------------------------------ old stores

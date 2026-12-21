@@ -816,7 +816,7 @@ const LIFELINE_EXIT: i32 = 32;
 ///
 /// The drain's loop, not this task, tells the live frontends when they
 /// will be stopped and asks them to stop then: both are commands on their
-/// runs' streams (`NotifyHolder`, `RequestStop`), sent through the daemon's
+/// runs' streams (`RequestDrain`, `RequestStop`), sent through the daemon's
 /// own edge.
 fn hear_terminate(
     fs: &Arc<dyn Fs>,
@@ -2547,7 +2547,7 @@ impl Staying {
                 period.saturating_sub(began.elapsed()).as_secs_f64().round() as u64,
             );
             let text = super::drain::notice_text(left);
-            for pid in launcher.notify_frontends(&text).await {
+            for pid in launcher.notify_frontends(&text, left).await {
                 said(say, &format!("told the frontend pid {pid}: {text}"));
             }
         }

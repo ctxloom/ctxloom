@@ -300,7 +300,8 @@ async fn a_typed_refusal_crossing_the_coordinator_keeps_its_object() {
             root: Some(Uuid::from_bytes([9; 16])),
             edition: None,
         },
-        runs::NotifyHolder {
+        runs::RequestDrain {
+            deadline: Default::default(),
             text: "t".to_string(),
         },
     );

@@ -56,7 +56,7 @@ use crate::{
     RunMode, UnknownEngine, UntrustedProjectSettings,
 };
 use crate::{
-    HolderNotified, LaunchFinding, LeaseTaken, NotifyHolder, RecordLeaseTaken, TurnDelivery,
+    DrainRequested, LaunchFinding, LeaseTaken, RecordLeaseTaken, RequestDrain, TurnDelivery,
 };
 
 /// The instant the page was recorded.
@@ -624,7 +624,6 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::state_layer::RunState {
             ttl_seconds: lease.ttl_seconds,
             expires: lease.expires,
         }),
-        told: run.told.clone(),
         distill: run.distill.clone(),
         answer: run.answer.clone(),
         distill_written: run.distill_written,
@@ -678,7 +677,6 @@ pub(crate) fn state_of(anchor: crate::state_layer::RunState) -> RunState {
             ttl_seconds: lease.ttl_seconds,
             expires: lease.expires,
         }),
-        told: anchor.told,
         distill: anchor.distill,
         answer: anchor.answer,
         distill_written: anchor.distill_written,
@@ -728,13 +726,14 @@ impl RunAggregate {
         let _ = ctx;
         Ok(self.decide_stop(cmd))
     }
-    /// Tell the run's holder something for its human: once per distinct
-    /// text, while the run lives.
-    fn decide_notify_holder(
+    /// Ask the run's frontend to be done by the drain's deadline: while the
+    /// run lives. A resend is the key's: the daemon keys it by run and
+    /// deadline.
+    fn decide_request_drain(
         &self,
-        cmd: NotifyHolder,
+        cmd: RequestDrain,
         ctx: &Context,
-    ) -> Result<Option<HolderNotified>, Failed<NotifyHolderRefuses>> {
+    ) -> Result<Option<DrainRequested>, Failed<RequestDrainRefuses>> {
         let _ = ctx;
         let refused = if !self.enqueued() {
             Some(RunRejection::NoRun)
@@ -750,8 +749,10 @@ impl RunAggregate {
                 [NoRun => NoRun, Ended => RunIsEnded]
             ));
         }
-        let again = self.run.told.as_deref() == Some(cmd.text.as_str());
-        Ok((!again).then_some(HolderNotified { text: cmd.text }))
+        Ok(Some(DrainRequested {
+            deadline: cmd.deadline,
+            text: cmd.text,
+        }))
     }
     /// Queue a clear of the engine's conversation: once per clear id, on a live
     /// run.
@@ -1691,13 +1692,13 @@ impl crate::domain::Run for RunAggregate {
             .map(|event| event.map_or_else(RequestStopEmits::none, Into::into))
     }
 
-    fn notify_holder(
+    fn request_drain(
         &self,
-        cmd: &NotifyHolder,
+        cmd: &RequestDrain,
         ctx: &Context,
-    ) -> Result<NotifyHolderEmits<Self>, Failed<NotifyHolderRefuses>> {
-        self.decide_notify_holder(cmd.clone(), ctx)
-            .map(|event| event.map_or_else(NotifyHolderEmits::none, Into::into))
+    ) -> Result<RequestDrainEmits<Self>, Failed<RequestDrainRefuses>> {
+        self.decide_request_drain(cmd.clone(), ctx)
+            .map(|event| event.map_or_else(RequestDrainEmits::none, Into::into))
     }
 
     fn queue_clear(
@@ -2108,7 +2109,7 @@ impl crate::domain::Run for RunAggregate {
         );
     }
 
-    fn apply_holder_notified(state: &mut Self, event: &HolderNotified, page: &PageContext<'_>) {
+    fn apply_drain_requested(state: &mut Self, event: &DrainRequested, page: &PageContext<'_>) {
         apply(
             &mut state.run,
             &event.clone().into(),

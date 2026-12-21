@@ -16,7 +16,7 @@ isolation-axes.workspace = true
 prost.workspace = true
 scheduler.workspace = true
 sessions-proto.workspace = true
-# The stored session events' versions, carried up in memory (upcast.rs).
+# Session and run ids are UUIDs: parsed, minted and read from a cover's root.
 uuid.workspace = true
 
 [build-dependencies]

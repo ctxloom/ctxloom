@@ -60,8 +60,6 @@ pub struct RunState {
     pub grant: Option<Grant>,
     /// The lease the run is held by: none until one was taken.
     pub lease: Option<Lease>,
-    /// The last text its holder was told.
-    pub told: Option<String>,
     /// What the run is for when it is a distill's, as its `RunEnqueued`
     /// recorded it (the spec's purpose).
     pub distill: Option<crate::DistillPurpose>,
@@ -345,6 +343,7 @@ fn fold(
         | RunEvent::SubagentStarted(_)
         | RunEvent::SubagentStopped(_)
         | RunEvent::Notified(_)
+        | RunEvent::DrainRequested(_)
         | RunEvent::ToolDenied(_)
         | RunEvent::EngineSessionEnded(_)
         | RunEvent::ElicitationAsked(_)
@@ -356,7 +355,6 @@ fn fold(
         RunEvent::StopRequested(stop) => stop_requested(state, stop),
         RunEvent::RunEnded(ended) => state.ended = Some(ended.cause),
         RunEvent::LeaseTaken(taken) => state.lease = Some(lease_taken(taken, recorded)),
-        RunEvent::HolderNotified(told) => state.told = Some(told.text.clone()),
         RunEvent::RunNoticed(_) => state.noticed = true,
         RunEvent::GrantExtended(extended) => crate::grants::fold_extended(state, extended),
         RunEvent::RunAsked(_) | RunEvent::RunAskSettled(_) => {

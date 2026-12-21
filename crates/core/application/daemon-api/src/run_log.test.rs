@@ -166,6 +166,38 @@ fn test_a_stream_that_reported_nothing_tells_nothing() {
     assert!(derive(&[page(0, completed("x"))]).is_empty());
 }
 
+/// A drain's request is told to a watcher as the words for its human, once, at its page: a
+/// watch resumed after that page (a catch-up, a refold) is told it no more.
+#[test]
+fn test_a_drain_requested_is_told_to_a_watcher_once_as_its_text() {
+    let drain = |seconds, text: &str| runs::DrainRequested {
+        deadline: angzarr_embedded::Timestamp { seconds, nanos: 0 },
+        text: text.to_string(),
+    };
+    let pages = [
+        page(1, drain(500, "ctxloom stops in 60 s")),
+        page(2, drain(560, "again")),
+    ];
+    let told = derive(&pages);
+    assert_eq!(kinds(&told), ["told", "told"]);
+    assert_eq!(
+        told[0].event.event,
+        Some(v1::run_event::Event::Told(
+            "ctxloom stops in 60 s".to_string()
+        ))
+    );
+    assert_eq!(told[0].sequence, 1);
+    let mut fold = super::Fold::default();
+    assert_eq!(fold.feed(&pages[..1]).len(), 1);
+    let rest = fold.feed(&pages[1..]);
+    assert_eq!(rest.len(), 1, "only the page after the last folded");
+    assert_eq!(rest[0].sequence, 2);
+    assert!(
+        fold.feed(&[]).is_empty(),
+        "a refold past the end tells nothing"
+    );
+}
+
 /// A terminal session's end waits for what its daemon said after the exit
 /// (`RunNoticed`): they are one page, the notices then the end, so a frontend
 /// that reads up to the end has them, and one resumed after that page repeats

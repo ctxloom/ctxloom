@@ -244,14 +244,14 @@ fn not_ended(w: &mut World) {
     assert_eq!(position(&events, "RunEnded"), None, "{:?}", types(&events));
 }
 
-#[then("the session's run records the holder told, then the stop requested, in that order")]
+#[then("the session's run records the drain requested, then the stop requested, in that order")]
 fn told_then_stopped(w: &mut World) {
     let events = eventually("the run's stop", WAIT, || {
         let record = record(w);
         let events = run_events(&record, &harp_of(&record));
         position(&events, "StopRequested").map(|_| events)
     });
-    let told = position(&events, "HolderNotified");
+    let told = position(&events, "DrainRequested");
     let stop = position(&events, "StopRequested").expect("a stop");
     assert!(told.is_some_and(|t| t < stop), "{:?}", types(&events));
 }

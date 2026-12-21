@@ -325,8 +325,8 @@ impl Fold {
                 }),
                 at,
             )),
-            runs::RunEvent::HolderNotified(notified) => {
-                told.push(event_of(Event::Told(notified.text), at));
+            runs::RunEvent::DrainRequested(drain) => {
+                told.push(event_of(Event::Told(drain.text), at));
             }
             runs::RunEvent::RunEnded(ended) => {
                 for notice in &ended.notices {

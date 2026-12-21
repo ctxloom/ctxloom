@@ -1929,7 +1929,6 @@ fn full_run() -> RunState {
                 nanos: 5,
             }),
         }),
-        told: Some("hello".to_string()),
         distill: Some(crate::DistillPurpose {
             reference: "r".to_string(),
             kind: "fragment".to_string(),

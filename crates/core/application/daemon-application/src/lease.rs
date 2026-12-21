@@ -294,9 +294,18 @@ impl<E: Edge + 'static> Daemon<E> {
             .collect()
     }
 
-    /// Tell each live frontend `text` for its human (`NotifyHolder` on its
-    /// run's stream, recorded once per distinct text); the pids told.
-    pub async fn notify_frontends(&mut self, text: &str) -> Vec<u32> {
+    /// Tell each live frontend that its run will be stopped in `left`, with
+    /// `text` for its human (`RequestDrain` on its run's stream, keyed by the
+    /// run and the deadline, so a resend is a duplicate); the pids told. The
+    /// deadline is `left` on the daemon's wall clock: without one nothing is
+    /// told.
+    pub async fn notify_frontends(&mut self, text: &str, left: std::time::Duration) -> Vec<u32> {
+        let Some(wall) = self.dated.clone() else {
+            (self.say)("the frontends were not told of the drain: no wall clock");
+            return Vec::new();
+        };
+        let mut deadline = wall.now();
+        deadline.seconds += i64::try_from(left.as_secs()).unwrap_or(i64::MAX);
         let live = self.live_frontends();
         for (_, run) in &live {
             let Ok(root) = root_of(run) else {
@@ -308,10 +317,12 @@ impl<E: Edge + 'static> Daemon<E> {
                 root: Some(root),
                 edition: None,
             };
-            let command = runs::NotifyHolder {
+            let command = runs::RequestDrain {
+                deadline,
                 text: text.to_string(),
             };
-            let book = sessions::keyed_book(cover, &command, &format!("notify:{run}:{text}"));
+            let key = format!("drain:{run}:{}", deadline.seconds);
+            let book = sessions::keyed_book(cover, &command, &key);
             if let Err(error) = self.edge.handle(book).await {
                 (self.say)(&format!("{run}: its holder was not told: {error:?}"));
             }

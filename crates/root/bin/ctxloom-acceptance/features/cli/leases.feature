@@ -13,7 +13,7 @@ Feature: leases — a runner holds its run by recorded facts, and its stop and n
   advisory file lock, a pid or a file. A daemon that has just started
   grants every open lease one more period, so a holder that was alive while
   no daemon served can keep its stream open to the new one. A frontend is stopped and told by commands on its
-  run's stream (`StopRequested`, `HolderNotified`), never by a `<pid>.stop`
+  run's stream (`StopRequested`, `DrainRequested`), never by a `<pid>.stop`
   or `<pid>.notice` file.
 
   The scenarios read the record (`ctxloom test record`, every stream of the
@@ -61,7 +61,7 @@ Feature: leases — a runner holds its run by recorded facts, and its stop and n
       When I run "ctxloom daemon stop 2s"
       Then the command succeeds
       And the session's human was told at once "ctxloom is shutting down: this session will be stopped in 2s; finish and exit"
-      And the session's run records the holder told, then the stop requested, in that order
+      And the session's run records the drain requested, then the stop requested, in that order
 
   Rule: A session with an engine is wakeable
 

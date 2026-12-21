@@ -84,7 +84,8 @@ mod domains {
     /// refusal's type rather than its status.
     #[tokio::test]
     async fn a_runs_refusal_is_told_as_the_runs_rejection() {
-        let notify = runs::RunCommand::from(runs::NotifyHolder {
+        let notify = runs::RunCommand::from(runs::RequestDrain {
+            deadline: Default::default(),
             text: "t".to_string(),
         });
         assert_eq!(

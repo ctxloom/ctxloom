@@ -43,12 +43,6 @@ use run_ports::{
 /// its launch is given up as never started.
 pub const START_WITHIN: Duration = Duration::from_secs(300);
 
-/// The longest a watch of a run's stream waits between two looks at its
-/// head, for a commit the store's signal does not carry. A prepared
-/// session's waits ([`Frontended`]) have no such bound: every fact they wait
-/// for commits through the daemon's store, whose signal wakes them.
-pub const RECHECK: Duration = Duration::from_secs(5);
-
 /// A session to prepare: what a hosted one-shot is asked (its project,
 /// where and in what its client runs, S7, and what it asks), the run
 /// interactive.

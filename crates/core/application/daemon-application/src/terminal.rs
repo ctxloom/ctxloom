@@ -41,7 +41,7 @@ use run_ports::{
 
 /// How long a prepared session waits for its frontend's start report before
 /// its launch is given up as never started.
-pub const START_WITHIN: Duration = Duration::from_secs(60);
+pub const START_WITHIN: Duration = Duration::from_secs(300);
 
 /// The longest a waiting session waits between two looks at the frontend's
 /// reports. The store's commit wakes it sooner ([`Waits::wait`]); this bound

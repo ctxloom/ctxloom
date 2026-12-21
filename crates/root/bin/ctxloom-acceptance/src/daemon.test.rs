@@ -234,16 +234,26 @@ impl World {
     }
 
     /// The engine session id the harp's first start was told to set
-    /// (`--session-id`), as the stub took it for its conversation's.
-    fn chosen(&self, harp: &str) -> String {
-        let args = self.of("args", harp).unwrap_or_default();
-        let first = args.lines().next().unwrap_or_default();
+    /// (`--session-id`), as the stub took it for its conversation's: none
+    /// until the stub has written its arguments, which a launch answered at
+    /// the child's start does not wait for.
+    fn try_chosen(&self, harp: &str) -> Option<String> {
+        let args = self.of("args", harp)?;
+        let first = args.lines().next()?;
         let mut words = first.split_whitespace();
         words.find(|word| *word == "--session-id");
-        words
-            .next()
-            .unwrap_or_else(|| panic!("its first start set no session id: {args:?}"))
-            .to_string()
+        words.next().map(str::to_string)
+    }
+
+    /// [`World::try_chosen`], for a child whose start is known to have
+    /// written its arguments.
+    fn chosen(&self, harp: &str) -> String {
+        self.try_chosen(harp).unwrap_or_else(|| {
+            panic!(
+                "its first start set no session id: {:?}",
+                self.of("args", harp).unwrap_or_default()
+            )
+        })
     }
 
     fn ok(&self, args: &[&str]) -> Value {
@@ -2024,6 +2034,18 @@ fn a_hosted_childs_settings_are_read_at_its_launch_from_its_launchers_place() {
     let _ = world.run(&["daemon", "stop", "--even-if-live"]);
 }
 
+/// A child's launch is answered when the child is live, before its fake
+/// claude has written its arguments: the id its first start set is not known
+/// yet, and asking for it while waiting for it is not a failure.
+#[test]
+fn the_id_a_first_start_set_is_not_known_before_the_stub_has_written_its_arguments() {
+    if !files::runs_scripts() {
+        return;
+    }
+    let world = World::new();
+    assert_eq!(world.try_chosen(CHILD), None);
+}
+
 /// A stamp of an older ctxloom (test-support's `CTXLOOM_TEST_STAMP`): older
 /// than VERSION's, whatever this binary is built as.
 const OLDER_STAMP: &str = "v0.0.1-abc0";
@@ -2069,8 +2091,8 @@ fn busy_older_daemon() -> (World, Killed) {
     );
     assert_eq!(launched.code, 0, "{}\n{}", launched.said(), world.log());
     world.until("the child's conversation bound", |_| {
-        (shown_by_older(&world, CHILD)["native_session"] == world.chosen(CHILD).as_str())
-            .then_some(())
+        let chosen = world.try_chosen(CHILD)?;
+        (shown_by_older(&world, CHILD)["native_session"] == chosen.as_str()).then_some(())
     });
 
     (world, daemon)

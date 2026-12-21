@@ -675,9 +675,12 @@ fn the_owners_close_ends_the_child_and_the_daemon_stops(world: &World) {
 /// Rulings 53, 69, 88; S10: a child is judged on the credential its
 /// launcher sent, as its enqueue will judge it, when the daemon starts it: a
 /// launch is ONE call the daemon seals, so with no credential the launch is
-/// ACCEPTED and the start refuses it (`runs-no-credential`), ending the
-/// incarnation `launch-failed` and releasing the child from its owner; no
-/// engine is ever started, and no hand-off file is kept.
+/// accepted and the start refuses it (`runs-no-credential`), ending the
+/// incarnation `launch-failed` and releasing the child from its owner. The
+/// call waits for that judgement and reports the refusal, exit 48 (as
+/// `session_children.feature` "A launch with no credential for the child is
+/// refused, and leaves nothing"); no engine is ever started, and no hand-off
+/// file is kept.
 #[test]
 fn a_child_launched_with_no_credential_is_accepted_and_refused_at_its_start() {
     if !files::runs_scripts() {
@@ -701,7 +704,12 @@ fn a_child_launched_with_no_credential_is_accepted_and_refused_at_its_start() {
         "--format",
         "json",
     ]);
-    assert_eq!(launched.code, 0, "{}\n{}", launched.said(), world.log());
+    assert_eq!(launched.code, 48, "{}\n{}", launched.said(), world.log());
+    assert!(
+        launched.said().contains("runs-no-credential"),
+        "{}",
+        launched.said()
+    );
     world.until("the start refused it", |w| {
         w.log()
             .contains(&format!("{CHILD}: refused: runs-no-credential"))

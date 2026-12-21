@@ -104,7 +104,8 @@ mutants.workspace = true
 run-ports = { workspace = true, features = ["test-support"] }
 # The run gate's in-memory records, which the narrowing's end-to-end test admits a run through.
 runs-application = { workspace = true, features = ["test-support"] }
-tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
+# The run-log wait's idle hour, passed on tokio's paused clock (`test-util`).
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "sync", "time", "test-util"] }
 prost-types.workspace = true
 # The trust commands' wire form, which a test decodes a sent book's into.
 trust-proto.workspace = true

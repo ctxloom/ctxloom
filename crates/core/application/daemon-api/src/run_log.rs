@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use angzarr_embedded::angzarr_ports::{tombstone, CommitNotify};
 use angzarr_embedded::v1::{event_page, Cover, EventPage};
 use angzarr_embedded::{Payload as _, StoreError};
-use daemon_application::{BoxFuture, Logged, Read, RunLog, RunTail, RECHECK, STOP_GRACE_MS};
+use daemon_application::{BoxFuture, Logged, Read, RunLog, RunTail, STOP_GRACE_MS};
 use daemon_proto::v1;
 use run_ports::Edge;
 
@@ -83,10 +83,9 @@ fn told_from(fold: &mut Fold, pages: &[EventPage], from: u64) -> Read {
 
 // The store's commit signal is armed before the head is asked, so a commit
 // between the two ends the wait at once. A commit to any stream wakes the
-// wait, which then costs one head lookup and no read. The RECHECK bound is
-// for the commit the signal does not carry: it reaches only commits through
-// this process's store handles, and a commit by another process is never
-// signalled, so the head is looked at again after it.
+// wait, which then costs one head lookup and no read. Only a commit ends the
+// wait: every write to a run's stream commits through the daemon's one
+// store, whose signal carries it, so no timer looks at the head again.
 async fn wait_grown<E: Edge>(
     edge: &E,
     commits: &dyn CommitNotify,
@@ -101,7 +100,7 @@ async fn wait_grown<E: Edge>(
         if edge.head(&cover).await? > seen {
             return Ok(());
         }
-        let _ = tokio::time::timeout(RECHECK, commit).await;
+        commit.await;
     }
 }
 

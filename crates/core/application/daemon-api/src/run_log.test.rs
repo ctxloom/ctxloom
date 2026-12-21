@@ -660,6 +660,32 @@ async fn test_a_head_that_cannot_be_had_is_an_error_not_a_wait_forever() {
     assert!(matches!(told, Err(ApiError::Failed { .. })), "{told:?}");
 }
 
+/// Only a commit ends the wait for a stream's growth: a whole idle hour on
+/// the paused clock neither ends it nor looks at the head again, and the
+/// next commit, which grew the stream, ends it at once.
+#[tokio::test(start_paused = true)]
+async fn test_the_wait_for_growth_is_ended_by_a_commit_and_never_by_a_timer() {
+    let w = Followed::new();
+    let log = Arc::new(w.log());
+    let waiting = {
+        let log = Arc::clone(&log);
+        let run = w.run.clone();
+        tokio::spawn(async move { daemon_application::RunLog::grown(&*log, &run, 2).await })
+    };
+    tokio::task::yield_now().await;
+    let looked = w.edge.heads.load(Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_secs(3600)).await;
+    assert!(!waiting.is_finished(), "an idle hour ends no wait");
+    assert_eq!(
+        w.edge.heads.load(Ordering::SeqCst),
+        looked,
+        "no timer looks at the head again"
+    );
+    w.edge.push(&w.cover, completed("MORE"));
+    w.signal.notify();
+    waiting.await.unwrap().unwrap();
+}
+
 fn fresh_uuid() -> uuid::Uuid {
     static NEXT: AtomicUsize = AtomicUsize::new(1);
     uuid::Uuid::from_u128(NEXT.fetch_add(1, Ordering::SeqCst) as u128)

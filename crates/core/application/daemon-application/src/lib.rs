@@ -80,7 +80,7 @@ pub use tail::{
 pub use terminal::{
     Created as TerminalCreated, FrontendReports, Frontended, Placed as TerminalPlaced,
     PreparedLaunches, RunCredentials, Seen, TerminalHost, TerminalRequest, Terminals,
-    Told as TerminalTold, Waits, RECHECK, START_WITHIN,
+    Told as TerminalTold, Waits, START_WITHIN,
 };
 
 #[cfg(test)]

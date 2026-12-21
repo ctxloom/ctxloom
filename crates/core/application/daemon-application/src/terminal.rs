@@ -43,11 +43,10 @@ use run_ports::{
 /// its launch is given up as never started.
 pub const START_WITHIN: Duration = Duration::from_secs(300);
 
-/// The longest a waiting session waits between two looks at the frontend's
-/// reports. The store's commit wakes it sooner ([`Waits::wait`]); this bound
-/// is for a commit the store's signal does not carry: the signal reaches
-/// only commits through this process's store handles, and another
-/// process's commit is never signalled.
+/// The longest a watch of a run's stream waits between two looks at its
+/// head, for a commit the store's signal does not carry. A prepared
+/// session's waits ([`Frontended`]) have no such bound: every fact they wait
+/// for commits through the daemon's store, whose signal wakes them.
 pub const RECHECK: Duration = Duration::from_secs(5);
 
 /// A session to prepare: what a hosted one-shot is asked (its project,
@@ -93,9 +92,11 @@ pub trait FrontendReports: Send + Sync {
     fn seen(&self, at: &LaunchAt) -> Seen;
 }
 
-/// The time a waiting session waits in: a pause, and how long since it
-/// began. The root's is the clock and the store's commit signal; a test's is
-/// a counter.
+/// The time a waiting session waits in: a wait for the store's next commit,
+/// and how long since it began. Every fact a prepared session waits for (the
+/// frontend's reports, the session's close, the run's end) commits through
+/// the daemon's store, whose signal ends the wait; nothing else does. The
+/// root's is the clock and that signal; a test's is a counter.
 pub trait Waits: Send + Sync {
     fn elapsed(&self) -> Duration;
 
@@ -104,9 +105,11 @@ pub trait Waits: Send + Sync {
     /// once instead of being missed.
     fn arm(&self);
 
-    /// Waits until a commit lands after the last [`Waits::arm`], or until
-    /// `pause` has passed, whichever is first.
-    fn wait(&self, pause: Duration);
+    /// Waits until a commit lands after the last [`Waits::arm`]; with a
+    /// `deadline`, until it has passed if none does first (one timed wait to
+    /// the deadline, never periodic wakes). Without one, a commit alone ends
+    /// it.
+    fn wait(&self, deadline: Option<Duration>);
 }
 
 /// A session's run as the API names it.
@@ -414,7 +417,8 @@ impl RunnerLauncher for Frontended {
                     waits: Arc::clone(&self.waits),
                 }));
             }
-            if self.waits.elapsed().saturating_sub(since) >= START_WITHIN {
+            let waited = self.waits.elapsed().saturating_sub(since);
+            if waited >= START_WITHIN {
                 return Err(LaunchFailure {
                     deterministic: false,
                     detail: format!(
@@ -423,7 +427,7 @@ impl RunnerLauncher for Frontended {
                     ),
                 });
             }
-            self.waits.wait(RECHECK);
+            self.waits.wait(Some(START_WITHIN - waited));
         }
     }
 }
@@ -472,7 +476,10 @@ impl Running for Frontend {
             if seen.closed {
                 self.told.stop("closed");
             }
-            self.waits.wait(RECHECK);
+            // Every fact that ends this wait (the exit, the close, the run's
+            // end by the lease alarm) commits through the daemon's store: its
+            // signal alone wakes it.
+            self.waits.wait(None);
         }
     }
 }

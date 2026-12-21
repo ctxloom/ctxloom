@@ -43,11 +43,25 @@ impl FrontendReports for Script {
     }
 }
 
+/// The wait's time and its commits. Only a commit or a deadline ends a wait:
+/// `commits` is how many commits will land, each ending one wait at once. A
+/// wait with no deadline and no commit left would never end, so it panics.
 #[derive(Default)]
 struct Clock {
     now: Mutex<Duration>,
-    pauses: Mutex<Vec<Duration>>,
+    pauses: Mutex<Vec<Option<Duration>>>,
     armed: Mutex<usize>,
+    commits: Mutex<usize>,
+}
+
+impl Clock {
+    /// A clock over which `commits` commits will land.
+    fn with_commits(commits: usize) -> Clock {
+        Clock {
+            commits: Mutex::new(commits),
+            ..Clock::default()
+        }
+    }
 }
 
 impl Waits for Clock {
@@ -59,9 +73,15 @@ impl Waits for Clock {
         *self.armed.lock().unwrap() += 1;
     }
 
-    fn wait(&self, pause: Duration) {
-        *self.now.lock().unwrap() += pause;
-        self.pauses.lock().unwrap().push(pause);
+    fn wait(&self, deadline: Option<Duration>) {
+        self.pauses.lock().unwrap().push(deadline);
+        let mut commits = self.commits.lock().unwrap();
+        if *commits > 0 {
+            *commits -= 1;
+            return;
+        }
+        let deadline = deadline.expect("a wait with no deadline and no commit coming never ends");
+        *self.now.lock().unwrap() += deadline;
     }
 }
 
@@ -176,14 +196,25 @@ fn launch() -> Launch {
     launch
 }
 
+/// A frontended launcher over `reports`, one commit landing for each report
+/// after the first the script holds (each report is a commit's doing).
 fn frontended(told: Told, reports: Arc<Script>) -> (Frontended, Arc<Clock>) {
     let (frontended, clock, _) = recording(told, reports);
     (frontended, clock)
 }
 
 fn recording(told: Told, reports: Arc<Script>) -> (Frontended, Arc<Clock>, Arc<Recorded>) {
+    let commits = reports.0.lock().unwrap().len().saturating_sub(1);
+    recording_with(told, reports, Clock::with_commits(commits))
+}
+
+fn recording_with(
+    told: Told,
+    reports: Arc<Script>,
+    clock: Clock,
+) -> (Frontended, Arc<Clock>, Arc<Recorded>) {
     let recorded = Arc::new(Recorded::default());
-    let clock = Arc::new(Clock::default());
+    let clock = Arc::new(clock);
     let frontended = Frontended {
         told,
         project_harp: "calm-quiet-otter".to_string(),
@@ -246,7 +277,7 @@ fn exited(code: i32) -> Seen {
 
 /// A terminal launch is recorded with the session lock path and project id, not
 /// spawned; the run's start is the pid the frontend reports once it does,
-/// polled for at the recheck pace.
+/// waited for on the store's commits.
 #[test]
 fn test_the_launch_is_handed_over_with_the_session_lock_and_its_start_is_the_frontend_s_pid() {
     let told = told();
@@ -254,8 +285,8 @@ fn test_the_launch_is_handed_over_with_the_session_lock_and_its_start_is_the_fro
     let (frontended, clock, recorded) = recording(told.clone(), reports);
     let running = frontended.start(&launch(), &limits()).unwrap();
     assert_eq!(running.pid(), 4242);
-    // It waited for the report, polling.
-    assert_eq!(clock.elapsed(), super::RECHECK * 2);
+    // It waited for the report on the store's commits: no time passed.
+    assert_eq!(clock.elapsed(), Duration::ZERO);
     let placed = told.prepared.lock().unwrap().clone().unwrap();
     assert_eq!(
         placed,
@@ -302,8 +333,49 @@ fn test_a_frontend_that_never_reports_its_start_is_given_up_after_the_bound() {
     let failure = frontended.start(&launch(), &limits()).err().unwrap();
     assert!(!failure.deterministic);
     assert!(failure.detail.contains("within 5m"), "{}", failure.detail);
-    assert!(clock.elapsed() >= START_WITHIN);
-    assert!(clock.elapsed() < START_WITHIN + super::RECHECK * 2);
+    // One timed wait to the deadline, not periodic wakes.
+    assert_eq!(clock.elapsed(), START_WITHIN);
+    assert_eq!(*clock.pauses.lock().unwrap(), [Some(START_WITHIN)]);
+}
+
+/// The start wait's deadline counts from the start, across the commits that
+/// wake it: each wait is for what is left, and the give-up still lands at
+/// the bound.
+#[test]
+fn test_the_start_deadline_is_the_time_left_after_a_commit() {
+    let reports = Script::of(vec![Seen::default(), Seen::default()]);
+    let (frontended, clock, _) = recording_with(told(), reports, Clock::with_commits(1));
+    // The commit ends the first wait at once, then time runs to the bound.
+    let failure = frontended.start(&launch(), &limits()).err().unwrap();
+    assert!(!failure.deterministic);
+    assert_eq!(clock.elapsed(), START_WITHIN);
+    assert_eq!(
+        *clock.pauses.lock().unwrap(),
+        [Some(START_WITHIN), Some(START_WITHIN)]
+    );
+}
+
+/// A session waiting for its frontend's exit is woken by a commit alone: no
+/// timer would end a wait here (the fake panics on a deadline-less wait with
+/// no commit left), so a report that is not a commit would hang it.
+#[test]
+fn test_the_exit_wait_is_ended_by_a_commit_alone() {
+    let reports = Script::of(vec![started(7), started(7), started(7), exited(3)]);
+    let (frontended, clock, _) = recording_with(told(), reports, Clock::with_commits(2));
+    let running = frontended.start(&launch(), &limits()).unwrap();
+    running.finish().unwrap();
+    assert_eq!(clock.elapsed(), Duration::ZERO);
+    assert_eq!(*clock.pauses.lock().unwrap(), [None, None]);
+}
+
+/// An exit wait with no commit coming never ends: nothing but a commit wakes it.
+#[test]
+#[should_panic(expected = "never ends")]
+fn test_the_exit_wait_has_no_timer_to_end_it() {
+    let reports = Script::of(vec![started(7), started(7), exited(3)]);
+    let (frontended, _, _) = recording_with(told(), reports, Clock::with_commits(0));
+    let running = frontended.start(&launch(), &limits()).unwrap();
+    let _ = running.finish();
 }
 
 /// The run's exit status is the one the frontend reported, code and signal.
@@ -317,11 +389,11 @@ fn test_the_exit_is_the_frontend_s_report() {
     assert_eq!(output.exit.signal, None);
 }
 
-/// An idle frontend waits on the store's commit: the pause is only the bound
-/// of the wait, never a poll, and each read is armed before it is made so a
+/// An idle frontend waits on the store's commit alone, with no deadline and
+/// no poll, and each read is armed before it is made so a
 /// commit between the read and the wait is not missed.
 #[test]
-fn test_a_waiting_frontend_arms_before_each_read_and_waits_long() {
+fn test_a_waiting_frontend_arms_before_each_read_and_waits_on_commits() {
     let reports = Script::of(vec![started(7), started(7), started(7), exited(3)]);
     let (frontended, clock) = frontended(told(), reports);
     let running = frontended.start(&launch(), &limits()).unwrap();
@@ -329,10 +401,7 @@ fn test_a_waiting_frontend_arms_before_each_read_and_waits_long() {
     running.finish().unwrap();
     let pauses = clock.pauses.lock().unwrap().clone();
     assert_eq!(pauses.len(), 2, "one wait per read that found no exit");
-    assert!(
-        pauses.iter().all(|p| *p >= Duration::from_secs(1)),
-        "{pauses:?}"
-    );
+    assert!(pauses.iter().all(Option::is_none), "{pauses:?}");
     assert_eq!(*clock.armed.lock().unwrap() - armed_before_finish, 3);
 }
 

@@ -364,7 +364,7 @@ fn a_commit_after_the_arming_ends_the_wait_before_its_pause() {
     // Landed between the arming and the wait: not missed.
     signal.notify();
     let began = std::time::Instant::now();
-    waited.wait(std::time::Duration::from_secs(30));
+    waited.wait(Some(std::time::Duration::from_secs(30)));
     assert!(began.elapsed() < std::time::Duration::from_secs(5));
 }
 
@@ -381,7 +381,7 @@ fn a_commit_during_the_wait_ends_it_before_its_pause() {
         notifier.notify();
     });
     let began = std::time::Instant::now();
-    waited.wait(std::time::Duration::from_secs(30));
+    waited.wait(Some(std::time::Duration::from_secs(30)));
     late.join().unwrap();
     assert!(began.elapsed() < std::time::Duration::from_secs(5));
 }
@@ -393,6 +393,23 @@ fn without_a_commit_the_wait_lasts_its_pause() {
     let (waited, _runtime) = waited_on(&signal);
     waited.arm();
     let began = std::time::Instant::now();
-    waited.wait(std::time::Duration::from_millis(200));
+    waited.wait(Some(std::time::Duration::from_millis(200)));
     assert!(began.elapsed() >= std::time::Duration::from_millis(200));
+}
+
+/// With no deadline a commit alone ends the wait: it lasts until the commit lands.
+#[test]
+fn without_a_deadline_only_a_commit_ends_the_wait() {
+    let signal = angzarr_embedded::angzarr_ports::CommitSignal::new();
+    let (waited, _runtime) = waited_on(&signal);
+    waited.arm();
+    let notifier = signal.clone();
+    let late = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        notifier.notify();
+    });
+    let began = std::time::Instant::now();
+    waited.wait(None);
+    late.join().unwrap();
+    assert!(began.elapsed() >= std::time::Duration::from_millis(300));
 }

@@ -202,7 +202,7 @@ async fn host_terminal(
 
 /// The daemon's clock and the store's commit signal, for a session waiting on
 /// its frontend: a wait ends at the first commit through the daemon's store
-/// handles after it was armed, or at its pause.
+/// handles after it was armed, or at its deadline when it has one.
 struct Waited<N> {
     since: Instant,
     runtime: tokio::runtime::Handle,
@@ -239,7 +239,7 @@ impl<N: CommitNotify + 'static> Waits for Waited<N> {
     // Blocks the session's own thread on the store's commit signal, awaited
     // on the daemon's runtime (this thread is inside `block_on`, so it
     // cannot await itself).
-    fn wait(&self, pause: Duration) {
+    fn wait(&self, deadline: Option<Duration>) {
         let armed = self
             .armed
             .lock()
@@ -248,7 +248,12 @@ impl<N: CommitNotify + 'static> Waits for Waited<N> {
             .unwrap_or_else(|| self.commits.next_commit());
         let (tell, heard) = std::sync::mpsc::channel();
         self.runtime.spawn(async move {
-            let _ = tokio::time::timeout(pause, armed).await;
+            match deadline {
+                Some(deadline) => {
+                    let _ = tokio::time::timeout(deadline, armed).await;
+                }
+                None => armed.await,
+            }
             let _ = tell.send(());
         });
         let _ = heard.recv();

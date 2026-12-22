@@ -542,25 +542,6 @@ fn test_a_child_owed_a_message_an_ask_or_an_attach_is_not_quiet() {
     }
 }
 
-/// R-retry-backoff: a child whose mail waits for its retry (held unhanded by the session, whatever
-/// the delivery projection says) is not quiet, so neither it nor its owner is closed as idle.
-#[test]
-fn test_a_child_whose_mail_waits_for_its_retry_is_not_quiet() {
-    let mut open = tree();
-    open.get_mut("kid")
-        .unwrap()
-        .state
-        .unhanded
-        .push(sessions::UnhandedMessage {
-            message_id: "m1".to_string(),
-            delivery: sessions::Delivery::Wake,
-            sender: None,
-            retry: false,
-        });
-    assert_eq!(super::quiet_since(&open, &watched(), "kid", 0), None);
-    assert_eq!(super::quiet_since(&open, &watched(), "boss", 0), None);
-}
-
 /// A closed child counts for nothing in its owner's quiet.
 #[test]
 fn test_a_closed_child_is_held_no_longer() {

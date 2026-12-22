@@ -379,8 +379,6 @@ fn quiet_since(
         || watched.attached.contains(session)
         || watched.owed.contains(session)
         || watched.asking.contains(session)
-        // Mail waits for the child's retry: a session that is owed a run is not quiet.
-        || !held.state.unhanded.is_empty()
     {
         return None;
     }

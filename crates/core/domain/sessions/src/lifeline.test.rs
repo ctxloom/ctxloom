@@ -1759,6 +1759,23 @@ fn a_message_to_a_child_given_up_starts_it_again() {
         .collect();
     assert_eq!(owed.len(), 1, "started once: {events:?}");
     assert_eq!(session.state().retry_streak, 0);
+    // The message began a new streak: its first failed launch is told, though starts of the
+    // streak before it still count in the hour.
+    let last = session.state().incarnation;
+    let events = session.fact(ended_owing(last, "launch-failed"), "end:s:again");
+    assert!(matches!(&events[0], SessionEvent::IncarnationEnded(e) if e.notice_parent));
+}
+
+/// A launch that hangs past the cap before it fails lived no life: the streak goes on, so its
+/// waits grow and the day gives it up.
+#[test]
+fn a_launch_that_fails_slowly_carries_the_streak_on() {
+    let mut session = unbound_child();
+    session.fact(ended_owing(1, "launch-failed"), "end:s:1");
+    session.run(rehost("retry")).unwrap();
+    session.pass(crate::RETRY_CAP_SECONDS + 60);
+    session.fact(ended_owing(2, "launch-failed"), "end:s:2");
+    assert_eq!(session.state().retry_streak, 2);
 }
 
 /// A bound child is brought back by the same retry, which resumes its conversation.

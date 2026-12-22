@@ -263,6 +263,9 @@ pub(crate) fn restart_requested(
 /// leaves the session resumable and notices nobody.
 const CAUSE_IDLE_REAPED: &str = "idle-reaped";
 
+/// The cause of an incarnation whose engine never started.
+const CAUSE_LAUNCH_FAILED: &str = "launch-failed";
+
 /// The start of the cause an incarnation ends with when a signal killed its
 /// engine and no stop was asked for: `engine-killed:<signal number>`.
 pub const CAUSE_ENGINE_KILLED: &str = "engine-killed";
@@ -389,12 +392,12 @@ fn ending(held: &SessionState, end: &RecordIncarnationEnded) -> Option<Ending> {
     let retried =
         hosted_child && mail_waiting && held.restart_owed.is_none() && retried_end(&end.cause);
     let starts_fresh = fresh_loss && !spent;
-    // A retried end is silent to the owner, but for the first failed launch of the hour (no
-    // start counted in it yet): a child that can never start must not stay silent for the whole
-    // budget (R3). A crash that is retried stays silent. A child given up is told by its
-    // give-up.
+    // A retried end is silent to the owner, but for the first failed launch of a streak (R3): a
+    // child that can never start must not stay silent until it is given up, and an owner whose
+    // message began a new streak hears how that went. A crash that is retried stays silent. A
+    // child given up is told by its give-up.
     let silent = starts_fresh || retried;
-    let first_failed_launch = end.cause == "launch-failed" && held.rehosted_at.is_empty();
+    let first_failed_launch = end.cause == CAUSE_LAUNCH_FAILED && held.retry_streak == 0;
     let ended = IncarnationEnded {
         incarnation: end.incarnation,
         cause: end.cause.clone(),
@@ -485,16 +488,18 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at:
                 );
             }
             // The streak of retried ends: an end of another cause, or one after an
-            // incarnation that lived past the cap, begins it again.
-            let lived = state
-                .incarnation_owed_at
-                .map_or(0, |owed| recorded_at.seconds - owed.seconds);
+            // incarnation that lived past the cap, begins it again. A launch that failed
+            // lived no life, however long it took.
+            let lived = ended.cause != CAUSE_LAUNCH_FAILED
+                && state
+                    .incarnation_owed_at
+                    .is_some_and(|owed| recorded_at.seconds - owed.seconds >= RETRY_CAP_SECONDS);
             match retried_end(&ended.cause) {
                 false => {
                     state.retry_streak = 0;
                     state.retry_streak_since = None;
                 }
-                true if state.retry_streak == 0 || lived >= RETRY_CAP_SECONDS => {
+                true if state.retry_streak == 0 || lived => {
                     state.retry_streak = 1;
                     state.retry_streak_since = Some(recorded_at);
                 }

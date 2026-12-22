@@ -1551,6 +1551,21 @@ impl<E: Edge + 'static> Daemon<E> {
                 false => Taken::Again,
             },
             Step::End { at, closed_by, .. } => self.end_closed(&at, closed_by).await,
+            // Stopped before its run was enqueued (R1): the incarnation ends `stopped`.
+            Step::Unstarted { at, .. } => self.end_stopped_unstarted(&at).await,
+        }
+    }
+
+    /// The incarnation `at`, whose run was stopped before it was enqueued, ended `stopped`: not a
+    /// failed launch, which waiting mail would start again.
+    async fn end_stopped_unstarted(&mut self, at: &RunAt) -> Taken {
+        let facts = Facts::new(Arc::clone(&self.edge));
+        match facts
+            .incarnation_ended(&at.session, at.incarnation, STOPPED)
+            .await
+        {
+            Ok(_) => Taken::Done,
+            Err(_) => Taken::Again,
         }
     }
 
@@ -1731,6 +1746,10 @@ impl<E: Edge + 'static> Daemon<E> {
                     "{harp}: its run was opened by another: left to it"
                 ));
                 return Taken::Done;
+            }
+            // A person's stop got there first (R1): the incarnation ends `stopped`.
+            Err(EnqueueError::Refused(runs::RunRejection::StoppedBeforeEnqueue)) => {
+                return self.end_stopped_unstarted(&at).await;
             }
             // Judged as any child is (rulings 53, 73e): refused for good.
             Err(EnqueueError::Refused(rejection)) => {

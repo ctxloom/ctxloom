@@ -249,9 +249,25 @@ impl<E: Edge + 'static> Api<E> {
             cause: "stopped".to_string(),
         };
         let key = format!("stop:{}:{}", target.uid(), held.incarnation);
-        let applied = self
-            .command(sessions::keyed_book(cover, &command, &key))
-            .await?;
+        // A run that ended with nothing waiting is started by nobody: there is no run to
+        // stop. With mail waiting a retry is to come, and the stop is recorded to hold
+        // against it.
+        let nothing_to_stop = {
+            let board = self.parts.board.board();
+            board
+                .run(&target.uid(), held.incarnation)
+                .is_some_and(|run| run.state.ended.is_some())
+                && board
+                    .session(&target.uid())
+                    .is_none_or(|session| session.unhanded.is_empty())
+        };
+        let applied = match nothing_to_stop {
+            true => false,
+            false => {
+                self.command(sessions::keyed_book(cover, &command, &key))
+                    .await?
+            }
+        };
         Ok(v1::StopSessionResponse {
             session: Some(
                 self.get_session(v1::GetSessionRequest {

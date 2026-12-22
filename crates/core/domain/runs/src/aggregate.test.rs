@@ -1064,7 +1064,7 @@ fn a_final_stop_replaces_a_stop_that_rehosts() {
 
 /// A final stop that arrives after the run ended for a re-host (the stop it
 /// held re-hosts) is recorded too, so the re-host finds the child stopped; one
-/// after an end nobody asked for, or after a final stop, is not.
+/// after a final stop is not (a person's stop after an end nobody asked for is, R1).
 #[test]
 fn a_final_stop_after_the_end_replaces_a_stop_that_rehosts() {
     let mut run = Run::enqueued();
@@ -1094,6 +1094,11 @@ fn a_final_stop_after_the_end_replaces_a_stop_that_rehosts() {
         },
         "exit:r",
     );
+    // R1: a person's stop on a run that ended with no stop asked is recorded too (the child may
+    // be about to be started again, and the stop must hold), once; a close's or a daemon's is not.
+    assert!(unasked.command(stop_for("closed")).unwrap().is_empty());
+    assert!(unasked.command(stop_for("drained")).unwrap().is_empty());
+    assert_eq!(unasked.command(stop_for("stopped")).unwrap().len(), 1);
     assert!(unasked.command(stop_for("stopped")).unwrap().is_empty());
 }
 

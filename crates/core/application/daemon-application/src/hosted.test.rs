@@ -2812,6 +2812,68 @@ async fn a_launch_that_always_fails_with_mail_waiting_stops_at_the_budget_with_o
     );
 }
 
+/// `RequestStop` for a person's stop (cause `stopped`) on the child's run of `incarnation`.
+async fn person_stops(world: &World, incarnation: u32) {
+    world
+        .edge
+        .handle(CommandBook::command_of(
+            Cover {
+                aggregate: runs::RUN_DOMAIN.to_string(),
+                root: Some(runs::run_root(CHILD, incarnation)),
+                edition: None,
+            },
+            &runs::RunCommand::from(runs::RequestStop {
+                reason: "stop".to_string(),
+                requester: None,
+                cause: "stopped".to_string(),
+            }),
+        ))
+        .await
+        .unwrap();
+}
+
+/// R1: a stop asked after the incarnation was owed and before its run was enqueued holds: the enqueue
+/// is refused, the incarnation ends `stopped` (not `launch-failed`, which would be retried), nothing
+/// is started, and the mail that waits stays waiting.
+#[tokio::test]
+async fn a_stop_asked_before_the_run_is_enqueued_ends_the_retry_loop() {
+    let mut world = World::new(Box::new(Plans));
+    world.name_project().await;
+    world.mint(OWNER, "boss", None).await;
+    // Launched and minted, no round yet: the incarnation is owed, its run not enqueued.
+    world.launch(OWNER, CHILD, "kid").await;
+    world.handle(CHILD, wake("m-1")).await;
+    person_stops(&world, 1).await;
+    for _ in 0..12 {
+        world.tick().await;
+    }
+    assert_eq!(ended(&world, CHILD).await, [(1, "stopped".to_string())]);
+    assert_eq!(owed(&world).await, [(1, "first".to_string())], "no new run");
+    assert!(world.engine.started.lock().unwrap().is_empty());
+    let handed = world
+        .session_events(CHILD)
+        .await
+        .iter()
+        .any(|event| matches!(event, SessionEvent::HandedOver(_)));
+    assert!(!handed, "the mail still waits");
+}
+
+/// R1: a stop asked during the launch of a run whose first attempt crashed with mail waiting holds:
+/// the run ends `stopped`, no new incarnation is owed, and the mail waits.
+#[tokio::test]
+async fn a_stop_asked_while_the_child_runs_ends_the_retry_loop() {
+    let mut world = hosting_from(&ForAgent::default()).await;
+    busy_child(&mut world).await;
+    person_stops(&world, 1).await;
+    world.say(exited());
+    for _ in 0..8 {
+        world.tick().await;
+    }
+    assert_eq!(ended(&world, CHILD).await, [(1, "stopped".to_string())]);
+    assert_eq!(owed(&world).await, [(1, "first".to_string())]);
+    assert_eq!(world.engine.started.lock().unwrap().len(), 1);
+}
+
 /// A hosted child's turn is in flight from its queue until its end.
 #[tokio::test]
 async fn a_hosted_childs_turn_is_in_flight_until_it_ends() {

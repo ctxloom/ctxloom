@@ -337,6 +337,36 @@ async fn a_stop_asks_the_hosted_sessions_run_to_stop_once() {
     assert_eq!(again.applied, Some(false));
 }
 
+/// R1: a stop of a child whose run ended with nothing waiting records nothing and says there was
+/// no run to stop; with mail waiting (a retry to come) it is recorded, so it holds.
+#[tokio::test]
+async fn a_stop_of_a_child_whose_run_ended_with_nothing_waiting_applies_nothing() {
+    let f = fixture_folding();
+    family(&f).await;
+    let uid = SessionName::parse(CHILD_NAME).unwrap().uid();
+    let exit = runs::RecordRunExited {
+        detail: String::new(),
+        code: 1,
+        signal: 0,
+        diagnosis: Default::default(),
+    };
+    f.world
+        .record(sessions::fact_book(
+            Cover {
+                aggregate: runs::RUN_DOMAIN.to_string(),
+                root: Some(runs::run_root(&uid, 1)),
+                edition: None,
+            },
+            &exit,
+            "exit:r",
+        ))
+        .await
+        .unwrap();
+    f.catch_up().await;
+    let stopped = f.api.stop_session(stop(CHILD_NAME)).await.unwrap();
+    assert_eq!(stopped.applied, Some(false));
+}
+
 /// Stopping a terminal session, or one whose run already ended, is refused with a typed refusal of its own for each.
 #[tokio::test]
 async fn a_stop_of_a_terminal_session_or_an_ended_one_is_refused_in_its_own_words() {

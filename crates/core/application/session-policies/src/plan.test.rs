@@ -708,6 +708,25 @@ fn a_child_whose_run_was_asked_to_stop_is_not_rehosted_when_its_host_is_lost() {
     );
 }
 
+/// R1: a stop asked after the run ended, while its mail waits for the re-host, holds: the child is
+/// not started again.
+#[test]
+fn a_stop_asked_after_the_end_holds_against_the_retry() {
+    let mut world = ended_child("runner-exit");
+    world.child.push(sent("m1", Delivery::Wake, "hello"));
+    assert!(keys(&world.plan()).iter().any(|k| k.starts_with("rehost:")));
+    world.run.push(RunEvent::StopRequested(runs::StopRequested {
+        reason: "stop".to_string(),
+        requester: None,
+        cause: "stopped".to_string(),
+    }));
+    let steps = world.plan();
+    assert!(
+        !keys(&steps).iter().any(|k| k.starts_with("rehost:")),
+        "{steps:?}"
+    );
+}
+
 /// A child the session gave up re-hosting (its budget spent, `RehostGivenUp`) is left ended: the
 /// loss that was given up owes no re-host again, however many rounds the plan is made.
 #[test]

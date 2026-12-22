@@ -180,6 +180,10 @@ pub enum Step {
     /// Stop the hosted child's run, which its stream asked (S19's `session
     /// stop`, OD-57): its engine ends, the child stays open.
     Stop { key: String, at: RunAt },
+    /// End an incarnation whose run was stopped before it was enqueued (a person's
+    /// stop in the gap between the incarnation owed and its run): it ends `stopped`, the
+    /// child stays open, and the mail that waits stays waiting.
+    Unstarted { key: String, at: RunAt },
     /// Host a titler for a session owed a generated title (`title:<session>`).
     Title { key: String, owed: TitleOwed },
 }
@@ -193,6 +197,7 @@ impl Step {
             | Step::Rehost { key, .. }
             | Step::End { key, .. }
             | Step::Stop { key, .. }
+            | Step::Unstarted { key, .. }
             | Step::Title { key, .. } => key,
         }
     }
@@ -527,6 +532,17 @@ fn runs(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                             u32::try_from(session.rotations.len()).unwrap_or(u32::MAX),
                         )
                     }),
+                });
+            }
+            // A stop recorded before its run was enqueued refuses the enqueue: the
+            // incarnation can only end, stopped (R1).
+            let stopped_unstarted = run.is_some_and(|run| {
+                run.state.mode.is_none() && run.state.ended.is_none() && asks_to_end(&run.state)
+            });
+            if stopped_unstarted {
+                steps.push(Step::Unstarted {
+                    key: format!("unstarted:{}", at.run()),
+                    at,
                 });
             }
             continue;

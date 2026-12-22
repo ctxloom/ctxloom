@@ -213,14 +213,18 @@ impl RunAggregate {
     /// final stop (`stopped`, `closed`) replaces a stop whose cause re-hosts
     /// the child (`drained`, `restarted`), so a person's stop is not lost to
     /// the daemon's own restart or hand-over, and it is recorded after the
-    /// end too while that re-host is still to come. An ended run whose stop
-    /// does not re-host has nothing left to stop.
+    /// end too while that re-host is still to come. A person's stop is also
+    /// recorded on an ended run nobody asked to stop (the retry of a child with
+    /// mail waiting is still to come); any other stop of an ended run records nothing.
     fn decide_stop(&self, cmd: RequestStop) -> Option<StopRequested> {
         let run = &self.run;
         let stoppable = if run.stop_requested {
             rehosts_after(&run.stop_cause) && !rehosts_after(&cmd.cause)
         } else {
-            run.ended.is_none()
+            // A person's stop (`stopped`) is recorded on an ended run too: a child whose
+            // run ended with waiting mail is started again, and the stop must hold in
+            // the gap before that (R1). Another end owes nothing to stop.
+            run.ended.is_none() || matches!(cmd.cause.as_str(), "" | "stopped")
         };
         stoppable.then_some(StopRequested {
             reason: cmd.reason,

@@ -1826,7 +1826,6 @@ fn a_distills_outcome_is_recorded_once_for_an_answered_distill_run_alone() {
                 kind: "fragment".to_string(),
                 digest: "d".to_string(),
                 etag: "1".to_string(),
-                cwd: "/work".to_string(),
                 ..Default::default()
             }),
             ..Default::default()
@@ -2094,7 +2093,6 @@ fn full_run() -> RunState {
             kind: "fragment".to_string(),
             digest: "d".to_string(),
             etag: "e".to_string(),
-            cwd: "/c".to_string(),
             ..Default::default()
         }),
         answer: Some("42".to_string()),

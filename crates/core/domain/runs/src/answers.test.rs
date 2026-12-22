@@ -39,7 +39,6 @@ fn distiller() -> Run {
             kind: "fragment".to_string(),
             digest: "d1".to_string(),
             etag: "e1".to_string(),
-            cwd: "/proj".to_string(),
             tree: "tree-a".to_string(),
             path: "content/fragments/testing.distilled.md".to_string(),
             base_oid: "base-oid".to_string(),
@@ -65,24 +64,19 @@ fn a_titlers_answer_is_addressed_to_the_session_it_titles() {
     }
 }
 
-/// A distill's plausible answer is addressed to the file it replaces, trimmed, with the
-/// base and etag the ask had and the content id of what is written.
+/// A distill's plausible answer is addressed to the item it replaces, trimmed, with the
+/// reference, kind, source digest and etag the ask had.
 #[test]
 fn a_distills_answer_is_addressed_to_the_file_it_replaces() {
     let mut run = distiller();
     let events = run.fact(completed("  a short form of it, long enough  \n"), "c1");
     match events.as_slice() {
         [RunEvent::TurnConcluded(_), RunEvent::DistillAnswered(answered)] => {
-            assert_eq!(answered.tree, "tree-a");
-            assert_eq!(answered.path, "content/fragments/testing.distilled.md");
-            assert_eq!(answered.base_oid, "base-oid");
+            assert_eq!(answered.reference, "fragments/testing");
+            assert_eq!(answered.kind, "fragment");
             assert_eq!(answered.etag, "e1");
             assert_eq!(answered.digest, "d1");
             assert_eq!(answered.answer, "a short form of it, long enough");
-            assert_eq!(
-                answered.content_oid,
-                hex_sha256("a short form of it, long enough")
-            );
         }
         other => panic!("not the answer then its address: {other:?}"),
     }
@@ -119,10 +113,4 @@ fn only_the_first_answer_is_addressed() {
         matches!(again.as_slice(), [RunEvent::TurnConcluded(_)]),
         "{again:?}"
     );
-}
-
-/// The SHA-256 of `text`, as lowercase hex.
-fn hex_sha256(text: &str) -> String {
-    use sha2::{Digest, Sha256};
-    hex::encode(Sha256::digest(text.as_bytes()))
 }

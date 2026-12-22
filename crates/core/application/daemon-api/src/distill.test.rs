@@ -112,7 +112,6 @@ async fn distill_run(f: &crate::server::tests::Fixture, session: &str, answered:
                 kind: "fragment".to_string(),
                 digest: "d1".to_string(),
                 etag: "3".to_string(),
-                cwd: "/work".to_string(),
                 ..Default::default()
             }),
             ..Default::default()

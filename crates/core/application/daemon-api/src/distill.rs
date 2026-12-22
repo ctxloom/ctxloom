@@ -139,12 +139,6 @@ fn purpose_of(
         kind: kind_word(asked.kind).to_string(),
         digest: digest.to_string(),
         etag: etag.to_string(),
-        cwd: asked
-            .write
-            .caller
-            .as_ref()
-            .map(|c| c.cwd.clone())
-            .unwrap_or_default(),
         tree: tree.to_string(),
         base_oid: base_oid_of(etag, path),
         path: path.to_string(),

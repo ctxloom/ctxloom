@@ -377,9 +377,8 @@ message DistillPurpose {
   string kind = 2;
   string digest = 3;
   string etag = 4;
-  // The project's root the write is planned in (the directory its ask was
-  // made from), so a daemon that restarts can still make it.
-  string cwd = 5;
+  reserved 5;
+  reserved "cwd";
   // Where the answer is to be written: the library tree's name (its stream's
   // identity), the distilled form's path in it, and the content id of the
   // file there at the ask (empty: none), the base the write is judged
@@ -1172,10 +1171,9 @@ message TitleAnswered {
 }
 
 // A distill run's turn answered with a plausible distillation, addressed to
-// the file it replaces: the tree, the path, the content id the file had at the
-// ask (`base_oid`) and its etag, so a policy intends the replacement and a
-// form edited meanwhile is refused stale. The answer is trimmed and its
-// SHA-256 is `content_oid`; the runner client writes the file.
+// the item it replaces by its reference, kind, source digest and the etag the
+// ask answered, so a form edited meanwhile is refused stale. The answer is
+// trimmed; the runner client writes the file.
 message DistillAnswered {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
@@ -1188,15 +1186,10 @@ message DistillAnswered {
   string kind = 2;
   // The digest of the source the model was sent.
   string digest = 3;
-  string tree = 4;
-  string path = 5;
-  string base_oid = 6;
+  reserved 4, 5, 6, 9, 10, 11;
+  reserved "tree", "path", "base_oid", "content_oid", "cwd", "session";
   string etag = 7;
   string answer = 8;
-  string content_oid = 9;
-  // The project's root the write is planned in, and the run's session.
-  string cwd = 10;
-  string session = 11;
 }
 
 // What the daemon said of a run AFTER its end (additive): the notices of a

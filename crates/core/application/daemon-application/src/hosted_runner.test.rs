@@ -475,8 +475,6 @@ async fn a_claude_code_childs_turn_end_tells_its_owner_once() {
     let mut world = World::hosting().await;
     assert!(owner_notices(&world).await.is_empty(), "nothing told yet");
     let queue = runs::QueueTurn {
-        session: CHILD.to_string(),
-        prompt_ref: String::new(),
         resume: false,
         message_ids: vec!["m1".to_string()],
         delivery: runs::TurnDelivery::Wake,

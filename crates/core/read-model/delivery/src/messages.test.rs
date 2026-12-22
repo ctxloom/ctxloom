@@ -105,8 +105,6 @@ fn on_run(n: u8, incarnation: u32, first: u64, turns: &[&[&str]]) -> EventBook {
     }
     for ids in turns {
         events.push(RunEvent::TurnQueued(TurnQueued {
-            session: String::new(),
-            prompt_ref: String::new(),
             resume: true,
             message_ids: ids.iter().map(|id| id.to_string()).collect(),
             delivery: TurnDelivery::Wake,
@@ -512,8 +510,6 @@ fn enqueued(n: u8, incarnation: u32) -> RunEvent {
 
 fn queued(of: &[&str]) -> RunEvent {
     RunEvent::TurnQueued(TurnQueued {
-        session: String::new(),
-        prompt_ref: String::new(),
         resume: true,
         message_ids: ids(of),
         delivery: TurnDelivery::Wake,
@@ -525,8 +521,6 @@ fn queued(of: &[&str]) -> RunEvent {
 
 fn queued_steer(of: &[&str]) -> RunEvent {
     RunEvent::TurnQueued(TurnQueued {
-        session: String::new(),
-        prompt_ref: String::new(),
         resume: true,
         message_ids: ids(of),
         delivery: TurnDelivery::Steer,
@@ -561,13 +555,18 @@ fn ended_owing(unfinished: &[&str]) -> RunEvent {
         exit_status: 0,
         session: String::new(),
         stop_cause: String::new(),
-        native_bound: false,
         incarnation: 1,
-        unfinished: ids(unfinished),
         viewed_trees: Vec::new(),
         exit_signal: None,
-
-        unfinished_messages: Vec::new(),
+        unfinished_messages: ids(unfinished)
+            .into_iter()
+            .map(|message_id| runs::OwedMessage {
+                message_id,
+                delivery: runs::TurnDelivery::Wake,
+                requester: None,
+                retry: false,
+            })
+            .collect(),
     })
 }
 

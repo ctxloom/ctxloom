@@ -1,15 +1,15 @@
 syntax = "proto3";
 
-// THE USER'S SETTINGS (P3, owner ruling 2026-11-25): the user's own engine
-// settings a launch lays over its session home (claude's `settings.json`,
-// opencode's config, opencode's `model.json`) are not the library's and not a
-// run's: they are the USER's, and change on their own. They are one stream
-// of their own, `users/me/settings`, recording each file's bytes when they
-// change (an observation, as the library tree's is); a launch reads them from
-// the stream and says which sequence it read (`LaunchSpec.user_settings_
-// sequence`), so another process, or another machine, launches with what the
-// user's files said then. Secrets inside them (an `env` of claude's settings
-// may hold a token) are SEALED, never dropped or refused.
+// THE USER'S SETTINGS (P3, owner ruling 2026-11-25; the audit stamp alone,
+// accepted default 2026-12-17): the user's own engine settings a launch lays
+// over its session home (claude's `settings.json`, opencode's config,
+// opencode's `model.json`) are not the library's and not a run's: they are the
+// USER's, and change on their own. They are one stream of their own,
+// `users/me/settings`, recording each file's path, presence and content id
+// when they change (an observation, as the library tree's is), never its
+// bytes: a launch reads its files where it stands, and says which sequence of
+// the stream it saw (`LaunchSpec.user_settings_sequence`), so the record says
+// which state of the user's files a launch had.
 //
 // Compiled by `core/wire/user-settings-proto`; the aggregate is
 // `core/domain/user-settings`.
@@ -36,8 +36,8 @@ message ObservedFileState {
   string path = 3;
   bool present = 4;
   string content_id = 5;
-  // The bytes, secrets sealed.
-  bytes content = 6;
+  reserved 6;
+  reserved "content";
 }
 
 enum SettingsKind {
@@ -65,15 +65,8 @@ message RecordSettingsObserved {
   // False: the file is not there (its earlier content is gone).
   bool present = 3;
   string content_id = 4;
-  // The file's bytes with each secret value replaced by its sealed form.
-  bytes content = 5;
-  repeated SealedSetting sealed = 6;
-}
-
-message SealedSetting {
-  string document_path = 1;
-  // The encoding of angzarr-sealed's `Sealed`.
-  bytes sealed = 2;
+  reserved 5, 6;
+  reserved "content", "sealed";
 }
 
 message SettingsObserved {
@@ -83,8 +76,8 @@ message SettingsObserved {
   string path = 2;
   bool present = 3;
   string content_id = 4;
-  bytes content = 5;
-  repeated SealedSetting sealed = 6;
+  reserved 5, 6;
+  reserved "content", "sealed";
 }
 
 // The user narrows (or restores) one entry of the predefined home write set a

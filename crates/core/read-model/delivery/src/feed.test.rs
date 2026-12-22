@@ -81,12 +81,9 @@ fn retries(owed: &[Owed]) -> Vec<bool> {
 
 fn queued_as(ids: &[&str], delivery: TurnDelivery) -> RunEvent {
     RunEvent::TurnQueued(TurnQueued {
-        prompt_ref: String::new(),
         resume: false,
         message_ids: ids.iter().map(|id| id.to_string()).collect(),
         delivery,
-        session: SESSION.to_string(),
-
         requester: None,
         retry: false,
     })
@@ -119,9 +116,7 @@ fn ended() -> RunEvent {
         exit_status: 0,
         session: SESSION.to_string(),
         stop_cause: String::new(),
-        native_bound: false,
         incarnation: 0,
-        unfinished: Vec::new(),
         viewed_trees: Vec::new(),
         exit_signal: None,
 
@@ -165,7 +160,6 @@ fn a_queued_turn_is_owed_with_what_the_client_feeds_it_from() {
         vec![Owed {
             sequence: 1,
             item: Owing::Turn(OwedTurn {
-                prompt_ref: String::new(),
                 resume: false,
                 message_ids: vec!["m1".to_string(), "m2".to_string()],
                 delivery: TurnDelivery::Wake,
@@ -666,7 +660,6 @@ fn test_a_given_up_message_is_owed_no_more() {
 fn clear_queued(id: &str) -> RunEvent {
     RunEvent::ClearQueued(runs::ClearQueued {
         clear_id: id.to_string(),
-        session: "s1".to_string(),
     })
 }
 
@@ -688,7 +681,7 @@ fn test_a_queued_clear_is_owed_in_order_until_it_is_fed() {
     ]);
     let owed = feed.owed(&root(), 0);
     assert_eq!(sequences(&owed), vec![1, 2, 3]);
-    assert!(matches!(&owed[1].item, Owing::Clear(c) if c.clear_id == "c1" && c.session == "s1"));
+    assert!(matches!(&owed[1].item, Owing::Clear(c) if c.clear_id == "c1" && c.session == SESSION));
     let fed = fold(vec![
         enqueued(None),
         queued(&["a"]),

@@ -306,9 +306,9 @@ message LaunchSpec {
   // `PATH` and is the hooks' command: `HandedPrograms` and the hand-off's
   // program go.
   ClientProgram client_program = 14;
-  // The user-settings positions the launch copied from: a launch reads the
-  // user's claude/opencode settings from the user-settings stream, and says
-  // which sequence it read.
+  // The user-settings stream's sequence the launch saw: the audit stamp of
+  // the user's claude/opencode settings files (their content ids), not their
+  // content, which the launch reads where it stands.
   optional uint64 user_settings_sequence = 15;
   // The session's checkouts directory (`isolation_ports::session_worktrees`)
   // the plan placed the workspace axis in; empty where there is none.
@@ -377,9 +377,8 @@ message DistillPurpose {
   string kind = 2;
   string digest = 3;
   string etag = 4;
-  // The project's root the write is planned in (the directory its ask was
-  // made from), so a daemon that restarts can still make it.
-  string cwd = 5;
+  reserved 5;
+  reserved "cwd";
   // Where the answer is to be written: the library tree's name (its stream's
   // identity), the distilled form's path in it, and the content id of the
   // file there at the ask (empty: none), the base the write is judged
@@ -577,8 +576,8 @@ message CredentialEvidence {
 }
 
 // Queue the next turn, for the session's messages `message_ids` (the turn's
-// key, S-b): the delivery policy sends it, keyed `send:<message_id>`. Taken
-// before the run's enqueue too (the turn waits for its run), refused after the
+// key, S-b): the delivery policy sends it, keyed `send:<message_id>`. Refused
+// before the run's enqueue (`NoRun`) and after the
 // run's end (the end fence: there is no courier, D5 Q4). Every hand is one
 // `TurnQueued` carrying its kind, whatever the turn in flight: the run does
 // not predict what an engine does with a steer, an interrupt or an urgent
@@ -592,16 +591,14 @@ message QueueTurn {
     refuses: "ctxloom.runs.v1.NoRun"
   };
 
-  string prompt_ref = 1;
+  reserved 1, 6;
+  reserved "prompt_ref", "session";
   bool resume = 2;
   repeated string message_ids = 3;
   ctxloom.type.v1.Delivery delivery = 4;
   // The session whose message asks it (an interrupt or an urgent): absent,
   // the user.
   optional ctxloom.type.v1.SessionRef requester = 5;
-  // The session the turn is for (its addressee): the turn event carries it so
-  // a reader of the run stream alone knows whom it is addressed to.
-  string session = 6;
   // The turn re-sends a message whose earlier turn started and was lost
   // (`OwedMessage.retry`): the engine is told so.
   bool retry = 7;
@@ -1174,10 +1171,9 @@ message TitleAnswered {
 }
 
 // A distill run's turn answered with a plausible distillation, addressed to
-// the file it replaces: the tree, the path, the content id the file had at the
-// ask (`base_oid`) and its etag, so a policy intends the replacement and a
-// form edited meanwhile is refused stale. The answer is trimmed and its
-// SHA-256 is `content_oid`; the runner client writes the file.
+// the item it replaces by its reference, kind, source digest and the etag the
+// ask answered, so a form edited meanwhile is refused stale. The answer is
+// trimmed; the runner client writes the file.
 message DistillAnswered {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.Run"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.Delivery"};
@@ -1190,15 +1186,10 @@ message DistillAnswered {
   string kind = 2;
   // The digest of the source the model was sent.
   string digest = 3;
-  string tree = 4;
-  string path = 5;
-  string base_oid = 6;
+  reserved 4, 5, 6, 9, 10, 11;
+  reserved "tree", "path", "base_oid", "content_oid", "cwd", "session";
   string etag = 7;
   string answer = 8;
-  string content_oid = 9;
-  // The project's root the write is planned in, and the run's session.
-  string cwd = 10;
-  string session = 11;
 }
 
 // What the daemon said of a run AFTER its end (additive): the notices of a
@@ -1251,9 +1242,9 @@ message QueueClear {
     refuses: "ctxloom.runs.v1.NoRun"
   };
 
+  reserved 2;
+  reserved "session";
   string clear_id = 1;
-  // The session whose conversation is cleared.
-  string session = 2;
 }
 
 message ClearQueued {
@@ -1264,8 +1255,9 @@ message ClearQueued {
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
+  reserved 2;
+  reserved "session";
   string clear_id = 1;
-  string session = 2;
 }
 
 // The daemon recorded the clear handed to the runner (recorded before the
@@ -1343,14 +1335,14 @@ message TurnQueued {
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
-  string prompt_ref = 1;
+  reserved 1, 5;
+  reserved "prompt_ref", "session";
   bool resume = 2;
   // The session's messages this turn carries, and their delivery (S-b): the
-  // pending messages they were consume here.
+  // pending messages they were consume here. The turn is addressed to the
+  // session its run's `RunEnqueued` names.
   repeated string message_ids = 3;
   ctxloom.type.v1.Delivery delivery = 4;
-  // The session the turn is for (`QueueTurn.session`).
-  string session = 5;
   // Whose messages the turn carries (`QueueTurn.requester`); absent, the user's.
   optional ctxloom.type.v1.SessionRef requester = 6;
   // The turn is a retry of a lost one (`QueueTurn.retry`).
@@ -1468,8 +1460,7 @@ message TurnConcluded {
     Lost lost = 10;
   }
 
-  // The turn answered: the engine's session key it named (bound once: the
-  // run's `native_bound` reads it) and its ANSWER.
+  // The turn answered: the engine's session key it named and its ANSWER.
   message Completed {
     string native_key = 1;
     string answer = 2;
@@ -1557,18 +1548,16 @@ message RunEnded {
   // Why a stop was asked of the run (`closed`, `stopped`, `drained`), as the
   // run recorded it; empty when none was.
   string stop_cause = 10;
-  // Whether a native session was bound before the run ended: a child that
-  // ends unbound starts fresh, a bound one resumes.
-  bool native_bound = 11;
+  reserved 11;
+  reserved "native_bound";
   // The run's incarnation of its session, so the end names the incarnation
   // the session is to record as ended without reading the run.
   uint32 incarnation = 12;
-  // The ids of the session's messages in turns queued or started on the run
-  // and never completed, oldest first: what a fresh start of the session
-  // owes again.
-  repeated string unfinished = 13;
-  // The same messages with the delivery and requester each came with, so the
-  // session hands them back as they were sent. Additive.
+  reserved 13;
+  reserved "unfinished";
+  // The session's messages in turns queued or started on the run and never
+  // completed, oldest first, with the delivery and requester each came with:
+  // what a fresh start of the session owes again, handed back as it was sent.
   repeated OwedMessage unfinished_messages = 15;
   // Every library tree a loadout the run recorded drew on, sorted: what a
   // policy closes the run's views of the trees by, without reading the run.

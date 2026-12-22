@@ -303,7 +303,6 @@ fn bind(id: &str, path: &str) -> BindEngineSession {
     BindEngineSession {
         native_id: id.to_string(),
         transcript_path: path.to_string(),
-        engine_version: None,
     }
 }
 
@@ -570,7 +569,6 @@ fn incarnation_ended(id: u8) -> ReferenceBook {
         wire(&sessions::RecordIncarnationEnded {
             incarnation: 1,
             cause: "runner-exit".to_string(),
-            unfinished: Vec::new(),
             unfinished_messages: Vec::new(),
             failure: None,
         }),

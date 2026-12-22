@@ -75,9 +75,7 @@ fn ended(cause: EndCause) -> Vec<RunEvent> {
         exit_status: 0,
         session: crate::aggregate::tests::SESSION.to_string(),
         stop_cause: String::new(),
-        native_bound: false,
         incarnation: 1,
-        unfinished: Vec::new(),
         viewed_trees: Vec::new(),
         exit_signal: None,
 
@@ -247,12 +245,10 @@ fn a_lapsed_lease_fails_each_open_turn_before_it_ends_the_run() {
     let mut run = held(1);
     run.fact(started(), "started:r");
     run.command(crate::QueueTurn {
-        prompt_ref: "prompt:1".to_string(),
         resume: false,
         message_ids: vec!["m-1".to_string()],
         delivery: crate::TurnDelivery::Wake,
         requester: None,
-        session: String::new(),
         retry: false,
     })
     .unwrap();

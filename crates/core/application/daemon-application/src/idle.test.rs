@@ -151,8 +151,6 @@ impl Rig {
     async fn mid_turn(&self, session: &str) {
         self.hosted(session).await;
         let queue = runs::QueueTurn {
-            session: session.to_string(),
-            prompt_ref: String::new(),
             resume: false,
             message_ids: vec!["m1".to_string()],
             delivery: runs::TurnDelivery::Wake,

@@ -12,12 +12,10 @@ use crate::{
 
 fn queue(ids: &[&str], delivery: TurnDelivery) -> QueueTurn {
     QueueTurn {
-        prompt_ref: String::new(),
         resume: true,
         message_ids: ids.iter().map(|id| id.to_string()).collect(),
         delivery,
         requester: None,
-        session: String::new(),
         retry: false,
     }
 }
@@ -95,11 +93,9 @@ fn a_turn_queued_carries_its_messages_and_their_delivery() {
     assert_eq!(
         events,
         vec![RunEvent::TurnQueued(TurnQueued {
-            prompt_ref: String::new(),
             resume: true,
             message_ids: ids(&["m1", "m2"]),
             delivery: TurnDelivery::Wake,
-            session: String::new(),
             requester: None,
             retry: false,
         })]
@@ -127,11 +123,9 @@ fn an_interrupt_while_a_turn_is_in_flight_is_queued_as_a_turn_and_nothing_else()
     assert_eq!(
         events,
         vec![RunEvent::TurnQueued(TurnQueued {
-            prompt_ref: String::new(),
             resume: true,
             message_ids: ids(&["m2"]),
             delivery: TurnDelivery::Interrupt,
-            session: String::new(),
             requester: asking,
             retry: false,
         })]
@@ -787,7 +781,6 @@ fn a_turn_queued_before_the_enqueue_is_refused_and_the_enqueue_still_succeeds() 
     let mut run = Run::new();
     let (code, _) = run
         .command(QueueTurn {
-            session: "s1".to_string(),
             ..queue(&["m1"], TurnDelivery::Wake)
         })
         .unwrap_err();
@@ -928,24 +921,6 @@ fn the_end_carries_the_stop_cause_the_run_recorded() {
     assert_eq!(the_end(unasked.fact(exit(), "exit:r")).stop_cause, "");
 }
 
-/// The end says whether a native session was bound: a completed turn that
-/// named one binds it, one that named none does not.
-#[test]
-fn the_end_says_whether_a_native_session_was_bound() {
-    let mut bound = Run::enqueued();
-    bound.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
-    bound.fact(
-        completed_with(1, &["m1"], "native-1", ""),
-        "turn:r:1:concluded",
-    );
-    assert!(the_end(bound.fact(exit(), "exit:r")).native_bound);
-
-    let mut unbound = Run::enqueued();
-    unbound.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
-    unbound.fact(completed(1, &["m1"]), "turn:r:1:concluded");
-    assert!(!the_end(unbound.fact(exit(), "exit:r")).native_bound);
-}
-
 /// The end names the run's incarnation, so the session is told which of its
 /// incarnations ended without a read of the run.
 #[test]
@@ -966,13 +941,17 @@ fn the_end_lists_the_messages_of_turns_never_completed() {
     run.fact(completed(1, &["m1"]), "turn:r:1:concluded");
     run.command(queue(&["m2", "m3"], TurnDelivery::Wake))
         .unwrap();
-    assert_eq!(
-        the_end(run.fact(exit(), "exit:r")).unfinished,
-        ids(&["m2", "m3"])
-    );
+    let owed: Vec<String> = the_end(run.fact(exit(), "exit:r"))
+        .unfinished_messages
+        .into_iter()
+        .map(|owed| owed.message_id)
+        .collect();
+    assert_eq!(owed, ids(&["m2", "m3"]));
 
     let mut clean = Run::enqueued();
-    assert!(the_end(clean.fact(exit(), "exit:r")).unfinished.is_empty());
+    assert!(the_end(clean.fact(exit(), "exit:r"))
+        .unfinished_messages
+        .is_empty());
 }
 
 /// A turn's start, completion, failure and cut are observations: each is

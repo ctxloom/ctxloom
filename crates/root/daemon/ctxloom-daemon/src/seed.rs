@@ -524,7 +524,6 @@ impl Harness<'_> {
                     &BindEngineSession {
                         native_id: native_id.clone(),
                         transcript_path: transcript_path.clone(),
-                        engine_version: None,
                     },
                 )),
             )
@@ -719,7 +718,6 @@ fn incarnation_ended(cover: &Cover) -> ReferenceBook {
     let fact = sessions::RecordIncarnationEnded {
         incarnation: 1,
         cause: "runner-exit".to_string(),
-        unfinished: Vec::new(),
 
         unfinished_messages: Vec::new(),
         failure: None,

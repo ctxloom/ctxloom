@@ -100,14 +100,12 @@ impl Settings {
     }
 }
 
-fn file(kind: SettingsKind, id: &str, bytes: &str) -> RecordSettingsObserved {
+fn file(kind: SettingsKind, id: &str) -> RecordSettingsObserved {
     RecordSettingsObserved {
         kind,
         path: "/home/u/.claude/settings.json".to_string(),
         present: true,
         content_id: id.to_string(),
-        content: bytes.as_bytes().to_vec(),
-        sealed: Vec::new(),
     }
 }
 
@@ -117,24 +115,18 @@ fn gone(kind: SettingsKind) -> RecordSettingsObserved {
         path: String::new(),
         present: false,
         content_id: String::new(),
-        content: Vec::new(),
-        sealed: Vec::new(),
     }
 }
 
-/// The first sighting of a settings file records its content id and bytes at
-/// sequence zero.
+/// The first sighting of a settings file records its content id at sequence zero.
 #[test]
-fn a_file_seen_first_is_recorded_with_its_bytes() {
+fn a_file_seen_first_is_recorded_with_its_content_id() {
     let mut settings = Settings::new();
-    let events = settings.observe(file(CLAUDE, "c1", "{}"));
+    let events = settings.observe(file(CLAUDE, "c1"));
     let [UserSettingsEvent::SettingsObserved(seen)] = &events[..] else {
         panic!("one SettingsObserved: {events:?}");
     };
-    assert_eq!(
-        (seen.content_id.as_str(), seen.content.as_slice()),
-        ("c1", b"{}".as_slice())
-    );
+    assert_eq!(seen.content_id, "c1");
     let state = settings.harness.state();
     let held = &state.state().files[&CLAUDE];
     assert_eq!((held.sequence, held.content_id.as_str()), (0, "c1"));
@@ -145,9 +137,9 @@ fn a_file_seen_first_is_recorded_with_its_bytes() {
 #[test]
 fn the_same_content_again_records_nothing() {
     let mut settings = Settings::new();
-    settings.observe(file(CLAUDE, "c1", "{}"));
+    settings.observe(file(CLAUDE, "c1"));
     // A second delivery under another key: the aggregate still adds nothing.
-    let mut again = file(CLAUDE, "c1", "{}");
+    let mut again = file(CLAUDE, "c1");
     again.path = "/elsewhere".to_string();
     assert!(settings.observe(again).is_empty());
 }
@@ -157,9 +149,9 @@ fn the_same_content_again_records_nothing() {
 #[test]
 fn changed_content_is_recorded_at_its_own_sequence_per_kind() {
     let mut settings = Settings::new();
-    settings.observe(file(CLAUDE, "c1", "{}"));
-    settings.observe(file(OPENCODE, "o1", "{\"a\":1}"));
-    let events = settings.observe(file(CLAUDE, "c2", "{\"b\":2}"));
+    settings.observe(file(CLAUDE, "c1"));
+    settings.observe(file(OPENCODE, "o1"));
+    let events = settings.observe(file(CLAUDE, "c2"));
     assert_eq!(events.len(), 1);
     let state = settings.harness.state();
     let files = &state.state().files;
@@ -174,7 +166,7 @@ fn changed_content_is_recorded_at_its_own_sequence_per_kind() {
 fn a_file_that_goes_is_recorded_once_and_a_file_never_seen_absent_is_nothing() {
     let mut settings = Settings::new();
     assert!(settings.observe(gone(CLAUDE)).is_empty(), "never there");
-    settings.observe(file(CLAUDE, "c1", "{}"));
+    settings.observe(file(CLAUDE, "c1"));
     let events = settings.observe(gone(CLAUDE));
     let [UserSettingsEvent::SettingsObserved(seen)] = &events[..] else {
         panic!("one SettingsObserved: {events:?}");
@@ -192,8 +184,8 @@ fn the_stream_root_is_one_fixed_name() {
     assert_eq!(crate::SETTINGS_NAME, "users/me/settings");
 }
 
-/// Every file survives the anchor with its sequence, path, presence, content
-/// id and bytes: a present one, and one that went.
+/// Every file survives the anchor with its sequence, path, presence and content
+/// id: a present one, and one that went.
 #[test]
 fn settings_with_files_present_and_gone_are_the_settings_their_anchor_restores() {
     let settings = crate::UserSettings {
@@ -205,7 +197,6 @@ fn settings_with_files_present_and_gone_are_the_settings_their_anchor_restores()
                     path: "/h/.claude/settings.json".to_string(),
                     present: true,
                     content_id: "c1".to_string(),
-                    content: b"{\"a\":1}".to_vec(),
                 },
             ),
             (
@@ -215,7 +206,6 @@ fn settings_with_files_present_and_gone_are_the_settings_their_anchor_restores()
                     path: "/h/opencode.json".to_string(),
                     present: false,
                     content_id: String::new(),
-                    content: Vec::new(),
                 },
             ),
         ]
@@ -230,8 +220,8 @@ fn settings_with_files_present_and_gone_are_the_settings_their_anchor_restores()
 #[test]
 fn settings_restored_from_their_snapshot_are_the_settings_the_fold_made() {
     let mut settings = Settings::new();
-    settings.observe(file(CLAUDE, "c1", "{}"));
-    settings.observe(file(OPENCODE, "o1", "{}"));
+    settings.observe(file(CLAUDE, "c1"));
+    settings.observe(file(OPENCODE, "o1"));
     settings.observe(gone(CLAUDE));
     let folded = settings.harness.state();
     assert_eq!(folded.state().files.len(), 2);

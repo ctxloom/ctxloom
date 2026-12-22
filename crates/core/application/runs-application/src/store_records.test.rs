@@ -489,7 +489,6 @@ async fn a_distill_run_may_record_its_distill_written_and_no_other_run_may() {
         kind: "fragment".to_string(),
         digest: "d".to_string(),
         etag: "e".to_string(),
-        cwd: "/work".to_string(),
         tree: "users/me/library".to_string(),
         path: "content/a.md".to_string(),
         base_oid: "b".to_string(),

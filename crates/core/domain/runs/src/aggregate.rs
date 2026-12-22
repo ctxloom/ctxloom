@@ -198,11 +198,9 @@ impl RunAggregate {
             return Err(RunRejection::Ended);
         }
         Ok(TurnQueued {
-            prompt_ref: cmd.prompt_ref,
             resume: cmd.resume,
             message_ids: cmd.message_ids,
             delivery: cmd.delivery,
-            session: cmd.session,
             requester: cmd.requester,
             retry: cmd.retry,
         })
@@ -236,15 +234,8 @@ impl RunAggregate {
     /// What the run's end owes a run again: the messages never fed, and, when the run is LOST,
     /// every message of a turn that never answered (fed or started), because its turn fails lost
     /// and an unanswered message is sent again as a new delivery (never replayed into the lost
-    /// run); one of a started turn is marked as a retry of it.
-    fn unfinished_at(&self, cause: &EndCause) -> Vec<String> {
-        match cause {
-            EndCause::RunnerLoss => self.run.unanswered(),
-            _ => self.run.unfinished(),
-        }
-    }
-
-    /// [`Self::unfinished_at`] with the delivery and requester each message came with.
+    /// run); one of a started turn is marked as a retry of it. Each with the delivery and
+    /// requester it came with.
     fn unfinished_messages_at(&self, cause: &EndCause) -> Vec<crate::OwedMessage> {
         match cause {
             EndCause::RunnerLoss => self.run.lost_messages(),
@@ -271,9 +262,7 @@ impl RunAggregate {
             exit_status: diagnosis.exit_status,
             session: self.run.session.clone(),
             stop_cause: self.run.stop_cause.clone(),
-            native_bound: self.run.native_bound,
             incarnation: self.run.incarnation,
-            unfinished: self.unfinished_at(&cause),
             unfinished_messages: self.unfinished_messages_at(&cause),
             viewed_trees: self.run.viewed_trees.clone(),
             exit_signal: None,
@@ -657,7 +646,6 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::state_layer::RunState {
         noticed: run.noticed,
         bootstrap_digest: run.bootstrap_digest.clone(),
         attach_digest: run.attach_digest.clone(),
-        native_bound: run.native_bound,
         asks: run.asks.iter().map(asks::anchor_of).collect(),
     }
 }
@@ -710,7 +698,6 @@ pub(crate) fn state_of(anchor: crate::state_layer::RunState) -> RunState {
         noticed: anchor.noticed,
         bootstrap_digest: anchor.bootstrap_digest,
         attach_digest: anchor.attach_digest,
-        native_bound: anchor.native_bound,
         asks: anchor.asks.into_iter().map(asks::ask_of).collect(),
     }
 }
@@ -805,7 +792,6 @@ impl RunAggregate {
         let again = self.run.clears.contains(&cmd.clear_id);
         Ok((!again).then_some(ClearQueued {
             clear_id: cmd.clear_id,
-            session: cmd.session,
         }))
     }
     /// The clear was handed to the runner: a fact of the run, recorded on an
@@ -1246,8 +1232,11 @@ impl RunAggregate {
         )
         .map(|mut ended| {
             for owed in fact.unfinished {
-                if !ended.unfinished.contains(&owed.message_id) {
-                    ended.unfinished.push(owed.message_id.clone());
+                if !ended
+                    .unfinished_messages
+                    .iter()
+                    .any(|held| held.message_id == owed.message_id)
+                {
                     ended.unfinished_messages.push(owed);
                 }
             }

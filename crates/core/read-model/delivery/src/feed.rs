@@ -54,7 +54,6 @@ pub enum Owing {
 /// A turn as its `TurnQueued` recorded it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OwedTurn {
-    pub prompt_ref: String,
     pub resume: bool,
     pub message_ids: Vec<String>,
     pub delivery: TurnDelivery,
@@ -90,6 +89,9 @@ pub struct OwedEnd {
 /// One run's feed.
 #[derive(Default)]
 pub(crate) struct Run {
+    /// The session the run is for, as its enqueue recorded it: the addressee of every turn and
+    /// clear queued after (the queue is refused before the enqueue).
+    pub(crate) session: String,
     /// How the run is faced, once its enqueue is seen; an enqueue that
     /// recorded none reads as driven.
     pub(crate) face: Option<Face>,
@@ -267,28 +269,31 @@ impl Run {
         match event {
             RunEvent::RunEnqueued(enqueued) => {
                 self.face = Some(enqueued.face.unwrap_or(Face::Driven));
+                self.session = enqueued.session;
             }
             RunEvent::TurnQueued(queued) => {
                 self.open.push(sequence);
                 self.owe(
                     sequence,
                     Owing::Turn(OwedTurn {
-                        prompt_ref: queued.prompt_ref,
                         resume: queued.resume,
                         message_ids: queued.message_ids,
                         delivery: queued.delivery,
-                        session: queued.session,
+                        session: self.session.clone(),
                         retry: queued.retry,
                     }),
                 );
             }
-            RunEvent::ClearQueued(queued) => self.owe(
-                sequence,
-                Owing::Clear(OwedClear {
-                    clear_id: queued.clear_id,
-                    session: queued.session,
-                }),
-            ),
+            RunEvent::ClearQueued(queued) => {
+                let session = self.session.clone();
+                self.owe(
+                    sequence,
+                    Owing::Clear(OwedClear {
+                        clear_id: queued.clear_id,
+                        session,
+                    }),
+                );
+            }
             RunEvent::ClearFed(fed) => self
                 .owed
                 .retain(|_, item| !matches!(item, Owing::Clear(c) if c.clear_id == fed.clear_id)),

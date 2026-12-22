@@ -276,7 +276,6 @@ impl World {
         let ended = RecordIncarnationEnded {
             incarnation: 1,
             cause: "runner-exit".to_string(),
-            unfinished: Vec::new(),
 
             unfinished_messages: Vec::new(),
             failure: None,
@@ -291,7 +290,6 @@ impl World {
         let ended = RecordIncarnationEnded {
             incarnation: 1,
             cause: "orphaned".to_string(),
-            unfinished: messages.iter().map(|m| m.message_id.clone()).collect(),
             unfinished_messages: messages,
             failure: None,
         };
@@ -348,7 +346,7 @@ pub(crate) fn enqueue() -> EnqueueRun {
 }
 
 /// A message to a terminal session whose run is open queues exactly one turn
-/// on that run, addressed to the session and carrying the message.
+/// on that run (the run is the session's, its root named by the session) and carrying the message.
 #[test]
 fn test_message_to_open_terminal_session_queues_one_turn_on_its_run() {
     let mut world = World::new();
@@ -358,7 +356,6 @@ fn test_message_to_open_terminal_session_queues_one_turn_on_its_run() {
     let turns = world.turns(1);
     assert_eq!(turns.len(), 1, "{turns:?}");
     assert_eq!(turns[0].message_ids, ["m1"]);
-    assert_eq!(turns[0].session, session_text());
     assert_eq!(turns[0].delivery, runs::TurnDelivery::Wake);
 }
 
@@ -389,7 +386,6 @@ fn test_driven_message_queues_one_turn_on_its_run() {
     let turns = world.turns(1);
     assert_eq!(turns.len(), 1, "{turns:?}");
     assert_eq!(turns[0].message_ids, ["m1"]);
-    assert_eq!(turns[0].session, session_text());
 }
 
 /// A message to a driven opencode child queues exactly one turn on its run, as a claude-code

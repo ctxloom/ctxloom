@@ -277,7 +277,6 @@ async fn a_fact_on_its_own_session_lands_on_the_session_stream() {
     let bound = sessions::BindEngineSession {
         native_id: "n-1".to_string(),
         transcript_path: String::new(),
-        engine_version: None,
     };
     let answered = world
         .client()

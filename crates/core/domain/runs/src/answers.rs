@@ -9,8 +9,6 @@
 //! starts a fresh conversation and asks once) is none of its purpose's. A
 //! distill's answer is addressed to its file whatever its length.
 
-use sha2::{Digest, Sha256};
-
 use crate::asks::Emitted;
 use crate::{DistillAnswered, RunState, TitleAnswered};
 
@@ -40,14 +38,8 @@ pub(crate) fn addressed<E: Emitted + From<TitleAnswered> + From<DistillAnswered>
             reference: distill.reference.clone(),
             kind: distill.kind.clone(),
             digest: distill.digest.clone(),
-            tree: distill.tree.clone(),
-            path: distill.path.clone(),
-            base_oid: distill.base_oid.clone(),
             etag: distill.etag.clone(),
             answer: trimmed.to_string(),
-            content_oid: hex::encode(Sha256::digest(trimmed.as_bytes())),
-            cwd: distill.cwd.clone(),
-            session: state.session.clone(),
         });
     }
     events

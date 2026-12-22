@@ -45,9 +45,7 @@ fn the_daemon_reads_the_start_then_the_end_as_the_exit() {
         exit_status: 0,
         session: String::new(),
         stop_cause: String::new(),
-        native_bound: false,
         incarnation: 1,
-        unfinished: Vec::new(),
         viewed_trees: Vec::new(),
         exit_signal: Some(9),
 

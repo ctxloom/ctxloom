@@ -861,7 +861,6 @@ fn bound(native_id: &str) -> RunnerFact {
     RunnerFact::EngineSessionBound(sessions::BindEngineSession {
         native_id: native_id.to_string(),
         transcript_path: String::new(),
-        engine_version: None,
     })
 }
 

@@ -759,8 +759,8 @@ message HandedOver {
 
   // The incarnation (the run) it is handed to.
   uint32 run = 1;
-  // The session's engine, so the policy knows who hosts the run.
-  string engine = 2;
+  reserved 2;
+  reserved "engine";
   repeated UnhandedMessage messages = 3;
   repeated string clear_ids = 4;
 }

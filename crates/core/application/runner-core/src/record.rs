@@ -31,7 +31,6 @@ pub fn written(fact: &Fact, transcripts: Option<&str>) -> Vec<Written> {
                     .map(|dir| format!("{dir}/{native_id}.jsonl"))
                     .unwrap_or_default(),
                 native_id: native_id.to_string(),
-                engine_version: None,
             },
         ))
     };

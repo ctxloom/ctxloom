@@ -401,9 +401,7 @@ fn a_closed_hosted_child_is_ended() {
             exit_status: 0,
             session: String::new(),
             stop_cause: String::new(),
-            native_bound: false,
             incarnation: 1,
-            unfinished: Vec::new(),
             viewed_trees: Vec::new(),
             exit_signal: None,
 
@@ -516,7 +514,6 @@ fn bound() -> SessionEvent {
     SessionEvent::EngineSessionBound(sessions::EngineSessionBound {
         native_id: "native-1".to_string(),
         transcript_path: String::new(),
-        engine_version: String::new(),
     })
 }
 
@@ -541,7 +538,6 @@ fn ended_child(cause: &str) -> World {
         .child
         .push(SessionEvent::HandedOver(sessions::HandedOver {
             run: 1,
-            engine: ENGINE.to_string(),
             messages: vec![sessions::UnhandedMessage {
                 message_id: format!("launch:{CHILD}"),
                 delivery: Delivery::Wake,
@@ -564,9 +560,7 @@ fn ended_child(cause: &str) -> World {
             exit_status: 0,
             session: String::new(),
             stop_cause: String::new(),
-            native_bound: false,
             incarnation: 1,
-            unfinished: Vec::new(),
             viewed_trees: Vec::new(),
             exit_signal: None,
 

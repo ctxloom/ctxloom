@@ -33,7 +33,6 @@ pub(crate) fn anchor_of(settings: &UserSettings) -> crate::state_layer::UserSett
                 path: file.path.clone(),
                 present: file.present,
                 content_id: file.content_id.clone(),
-                content: file.content.clone(),
             })
             .collect(),
         home_writes_disabled: settings.home_writes_disabled.iter().cloned().collect(),
@@ -54,7 +53,6 @@ pub(crate) fn settings_of(anchor: crate::state_layer::UserSettingsState) -> User
                         path: file.path,
                         present: file.present,
                         content_id: file.content_id,
-                        content: file.content,
                     },
                 )
             })
@@ -83,8 +81,6 @@ impl crate::domain::UserSettings for SettingsAggregate {
                 path: fact.path,
                 present: fact.present,
                 content_id: fact.content_id,
-                content: fact.content,
-                sealed: fact.sealed,
             })
             .map_or_else(RecordSettingsObservedEmits::none, Into::into))
     }
@@ -120,8 +116,7 @@ impl crate::domain::UserSettings for SettingsAggregate {
     }
 
     /// Snapshots the folded settings as their anchor, which holds every file as
-    /// the stream last observed it (its sequence, path, presence, content id and
-    /// bytes).
+    /// the stream last observed it (its sequence, path, presence and content id).
     fn snapshot(&self) -> Option<crate::state_layer::UserSettingsState> {
         Some(anchor_of(&self.settings))
     }

@@ -3923,7 +3923,6 @@ async fn a_restart_owed_to_an_engine_this_daemon_does_not_host_ends_no_other() {
             &sessions::BindEngineSession {
                 native_id: "p1".to_string(),
                 transcript_path: String::new(),
-                engine_version: None,
             },
         ))
         .await
@@ -4447,8 +4446,6 @@ async fn lost_titler_run(world: &World, attempt: u32) {
         location: None,
     };
     let queue = runs::QueueTurn {
-        session: String::new(),
-        prompt_ref: String::new(),
         resume: false,
         message_ids: Vec::new(),
         delivery: TurnDelivery::Wake,
@@ -4618,8 +4615,6 @@ async fn titler_run(world: &World, answer: &str) -> Cover {
         location: None,
     };
     let queue = runs::QueueTurn {
-        session: String::new(),
-        prompt_ref: String::new(),
         resume: false,
         message_ids: Vec::new(),
         delivery: TurnDelivery::Wake,

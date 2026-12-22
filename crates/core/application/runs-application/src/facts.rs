@@ -435,7 +435,6 @@ impl RunnerFact {
             RunnerFact::EngineSessionBound(sessions::BindEngineSession {
                 native_id: "native-1".to_string(),
                 transcript_path: "/t".to_string(),
-                engine_version: None,
             }),
         ]
     }
@@ -700,7 +699,6 @@ impl<E: Edge> Facts<E> {
         let fact = sessions::RecordIncarnationEnded {
             incarnation,
             cause: cause.to_string(),
-            unfinished: unfinished.iter().map(|m| m.message_id.clone()).collect(),
             unfinished_messages: unfinished
                 .iter()
                 .map(|m| sessions::UnhandedMessage {

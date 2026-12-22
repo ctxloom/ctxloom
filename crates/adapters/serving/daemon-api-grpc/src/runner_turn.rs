@@ -21,6 +21,119 @@ use tonic::Streaming;
 use super::{Feeding, RunnerWrites};
 use daemon_api::Due;
 
+/// How long after its first failed fed record a turn waits to be told again; each further failure
+/// of the same turn doubles it.
+const RETELL_BASE: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// How many times a turn is told again on one attach after its fed record failed. Past it the turn
+/// waits for the runner's next attach, as before: a store that stays away is not asked in a loop.
+const RETELL_LIMIT: u32 = 8;
+
+/// The turns whose fed record failed and are to be told to their runner again on the same attach,
+/// paced. The Turn stream notes a failure here; the control stream of the run takes what is due
+/// and tells it ([`Told::again`](super::Told)). Nothing is recorded: the feed still owes each turn
+/// (nothing was handed, rule 6), and this only says the control stream should look again.
+pub(crate) struct Retell {
+    base: std::time::Duration,
+    limit: u32,
+    state: std::sync::Mutex<RetellState>,
+}
+
+#[derive(Default)]
+struct RetellState {
+    /// Per run: the turns whose pause is over, and the wake of its control stream.
+    due: std::collections::BTreeMap<String, Waiting>,
+    /// Failures in a row of each (run, turn).
+    failures: std::collections::BTreeMap<(String, u64), u32>,
+}
+
+#[derive(Default)]
+struct Waiting {
+    turns: std::collections::BTreeSet<u64>,
+    wake: std::sync::Arc<tokio::sync::Notify>,
+}
+
+impl Default for Retell {
+    fn default() -> Retell {
+        Retell::paced(RETELL_BASE, RETELL_LIMIT)
+    }
+}
+
+impl Retell {
+    /// A retell that waits `base` after a turn's first failure (doubling after each) and tells a
+    /// turn again at most `limit` times.
+    pub(crate) fn paced(base: std::time::Duration, limit: u32) -> Retell {
+        Retell {
+            base,
+            limit,
+            state: std::sync::Mutex::default(),
+        }
+    }
+
+    fn state(&self) -> std::sync::MutexGuard<'_, RetellState> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The wake of `run`'s control stream: it fires when a turn of the run is due again.
+    pub(crate) fn wake(&self, run: &str) -> std::sync::Arc<tokio::sync::Notify> {
+        std::sync::Arc::clone(&self.state().due.entry(run.to_string()).or_default().wake)
+    }
+
+    /// The turns of `run` due to be told again, taken.
+    pub(crate) fn take(&self, run: &str) -> std::collections::BTreeSet<u64> {
+        self.state()
+            .due
+            .get_mut(run)
+            .map(|due| std::mem::take(&mut due.turns))
+            .unwrap_or_default()
+    }
+
+    /// The control stream of `run` that was woken by `wake` ended: what it was owed again is no
+    /// more. A later attach of the run holds its own wake and keeps its place.
+    pub(crate) fn forget(&self, run: &str, wake: &std::sync::Arc<tokio::sync::Notify>) {
+        let mut state = self.state();
+        if state
+            .due
+            .get(run)
+            .is_some_and(|due| std::sync::Arc::ptr_eq(&due.wake, wake))
+        {
+            state.due.remove(run);
+            state.failures.retain(|(failed, _), _| failed != run);
+        }
+    }
+
+    /// The fed record of turn `turn` of `run` was recorded: its failures are over.
+    fn recorded(&self, run: &str, turn: u64) {
+        self.state().failures.remove(&(run.to_string(), turn));
+    }
+
+    /// The fed record of turn `turn` of `run` failed: after a pause that doubles with each failure
+    /// in a row, the control stream of the run is woken to tell it again, up to the limit.
+    fn failed(self: &std::sync::Arc<Self>, run: &str, turn: u64) {
+        let key = (run.to_string(), turn);
+        let failures = {
+            let mut state = self.state();
+            let failures = state.failures.entry(key).or_insert(0);
+            *failures += 1;
+            *failures
+        };
+        if failures > self.limit {
+            return;
+        }
+        let pause = self.base * 2u32.saturating_pow(failures - 1);
+        let (retell, run) = (std::sync::Arc::clone(self), run.to_string());
+        tokio::spawn(async move {
+            tokio::time::sleep(pause).await;
+            let mut state = retell.state();
+            // A control stream that ended in the pause has nobody to tell.
+            if let Some(due) = state.due.get_mut(&run) {
+                due.turns.insert(turn);
+                due.wake.notify_one();
+            }
+        });
+    }
+}
+
 fn wrapped(feed: Feed) -> TurnResponse {
     TurnResponse {
         kind: Some(turn_response::Kind::Feed(feed)),
@@ -145,6 +258,7 @@ pub(super) async fn fed_from_feed(
     }
     let (sender, receiver) = mpsc::channel(feeds.len().max(1));
     let run = run.to_string();
+    let retell = std::sync::Arc::clone(&feeding.retell);
     tokio::spawn(async move {
         // Rule 6, record before the hand: each message is recorded fed before
         // it is sent down the stream, so a host lost between the two has it
@@ -161,8 +275,15 @@ pub(super) async fn fed_from_feed(
             // handed over; one recorded before (answered Duplicate) was handed then, and handing
             // it again would put it to the engine with no record that folds to stop it.
             match writes.record(&credential, None, request).await {
-                Ok(answered) if applied(&answered) => {}
-                _ => break,
+                Ok(answered) if applied(&answered) => retell.recorded(&run, sequence),
+                // The write did not reach the store: nothing was handed and the feed still owes
+                // the turn, which the control stream told once. Tell it again, paced.
+                Err(_) => {
+                    retell.failed(&run, sequence);
+                    break;
+                }
+                // A duplicate was handed when it was first recorded.
+                Ok(_) => break,
             }
             if sender.send(wrapped(feed)).await.is_err() {
                 break;

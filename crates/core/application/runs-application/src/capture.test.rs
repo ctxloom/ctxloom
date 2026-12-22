@@ -1384,7 +1384,6 @@ fn a_bind_with_no_native_id_is_keyed_by_its_transcript() {
         Observation::Bound(sessions::BindEngineSession {
             native_id: native_id.to_string(),
             transcript_path: "/t/x.jsonl".to_string(),
-            engine_version: None,
         })
         .external_id(&session)
     };

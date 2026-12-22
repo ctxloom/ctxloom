@@ -48,7 +48,6 @@ fn bound() -> Written {
         sessions::BindEngineSession {
             native_id: "S1".to_string(),
             transcript_path: "/t/S1.jsonl".to_string(),
-            engine_version: None,
         },
     ))
 }

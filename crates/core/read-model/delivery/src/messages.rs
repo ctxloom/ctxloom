@@ -7,7 +7,7 @@
 //! turn naming it. Being carried by a queued turn, of whatever kind, is not enough: a terminal turn no client feeds stays pending, and so
 //! does a message whose turn was refused. A `FeedRefused` naming it makes it
 //! pending again, and so does its run's end for what the end owes
-//! (`RunEnded.unfinished`, the ONE decision of redelivery, which the session's
+//! (`RunEnded.unfinished_messages`, the ONE decision of redelivery, which the session's
 //! requeue takes too). A session's close drops what it still has pending (no
 //! turn will feed it: the record of it stays in the stream).
 //!
@@ -122,9 +122,10 @@ impl Carried {
     /// The run ended: it feeds no more, and `unfinished` (the ONE decision of
     /// what is owed again, also the session's requeue) is pending again for
     /// the session's next run.
-    fn end(&mut self, unfinished: &[String]) {
+    fn end(&mut self, unfinished: &[runs::OwedMessage]) {
         self.ended = true;
-        self.drop_ids(unfinished);
+        let ids: Vec<String> = unfinished.iter().map(|m| m.message_id.clone()).collect();
+        self.drop_ids(&ids);
     }
 
     fn drop_ids(&mut self, ids: &[String]) {
@@ -214,7 +215,7 @@ impl Pending {
             {
                 run.fed(&concluded.message_ids);
             }
-            RunEvent::RunEnded(ended) => run.end(&ended.unfinished),
+            RunEvent::RunEnded(ended) => run.end(&ended.unfinished_messages),
             _ => {}
         }
         let delta = std::mem::take(&mut run.delta);

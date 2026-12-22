@@ -311,6 +311,8 @@ pub struct RunnerServer {
 pub(crate) struct Feeding {
     pub(crate) owed: Arc<dyn RunOwed>,
     pub(crate) texts: Arc<dyn MessageTexts>,
+    /// The turns whose fed record failed, to be told to their runner again.
+    pub(crate) retell: Arc<turn::Retell>,
 }
 
 /// The attach key a request presents, as the gate's credential; none when
@@ -364,7 +366,11 @@ impl RunnerServer {
         owed: Arc<dyn RunOwed>,
         texts: Arc<dyn MessageTexts>,
     ) -> RunnerServer {
-        self.feeding = Some(Feeding { owed, texts });
+        self.feeding = Some(Feeding {
+            owed,
+            texts,
+            retell: Arc::default(),
+        });
         self
     }
 
@@ -402,6 +408,84 @@ async fn moved(feeding: &Option<Feeding>, since: Option<u64>) {
     }
 }
 
+/// The retell of a run's control stream: the shared one, and the wake of this stream.
+type Retelling = Option<(Arc<turn::Retell>, Arc<tokio::sync::Notify>)>;
+
+/// One attached runner's control stream, followed until it ends: what it says is heard, and what
+/// the run owes is told as the feed moves.
+struct Following {
+    events: Arc<dyn ControlEvents>,
+    feeding: Option<Feeding>,
+    registry: Arc<Registry>,
+    run: String,
+    told: Told,
+    acting: Acting,
+    retell: Retelling,
+    incoming: Streaming<AttachRequest>,
+    attachment: Attachment,
+}
+
+impl Following {
+    async fn follow(self) {
+        let Following {
+            events,
+            feeding,
+            registry,
+            run,
+            mut told,
+            acting,
+            retell,
+            mut incoming,
+            attachment,
+        } = self;
+        // The stream is the runner's liveness: held until this task, which
+        // reads it, ends.
+        let _alive = Arc::clone(&events).holding(&run);
+        loop {
+            // Read before the list: a change between them is not lost.
+            let position = feeding.as_ref().map(|feeding| feeding.owed.position());
+            if let Some((retell, _)) = &retell {
+                told.again(retell.take(&run));
+            }
+            if let Some(feeding) = &feeding {
+                if tell_owed(feeding, &acting, &registry, &run, &mut told)
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
+            tokio::select! {
+                message = incoming.message() => match message {
+                    Ok(Some(message)) => match message.kind {
+                        Some(attach_request::Kind::Alive(_)) => events.alive(&run),
+                        Some(attach_request::Kind::Applied(applied)) => {
+                            events.applied(&run, &applied);
+                        }
+                        Some(attach_request::Kind::Flushed(_)) => events.flushed(&run),
+                        Some(attach_request::Kind::Hello(_)) | None => {}
+                    },
+                    _ => break,
+                },
+                () = moved(&feeding, position) => {}
+                () = retold(&retell) => {}
+            }
+        }
+        if let Some((retell, wake)) = &retell {
+            retell.forget(&run, wake);
+        }
+        drop(attachment);
+    }
+}
+
+/// Resolves when a turn of the run is due to be told again; never, with no feed.
+async fn retold(retell: &Retelling) {
+    match retell {
+        Some((_, wake)) => wake.notified().await,
+        None => std::future::pending().await,
+    }
+}
+
 /// What the control stream acts with: the runner's own write path and its
 /// attach key, the credential its records are made under.
 pub(crate) struct Acting {
@@ -417,6 +501,9 @@ pub(crate) struct Told {
     after: u64,
     last: u64,
     at: std::collections::BTreeMap<u64, u32>,
+    /// The turns to tell again whatever was told: their fed record failed, so nothing was handed
+    /// and the feed still owes them.
+    again: std::collections::BTreeSet<u64>,
 }
 
 impl Told {
@@ -426,10 +513,19 @@ impl Told {
             after,
             last: after,
             at: std::collections::BTreeMap::new(),
+            again: std::collections::BTreeSet::new(),
         }
     }
 
+    /// `turns` are to be told again, though they were told.
+    pub(crate) fn again(&mut self, turns: impl IntoIterator<Item = u64>) {
+        self.again.extend(turns);
+    }
+
     fn owes(&self, sequence: u64, attempts: u32) -> bool {
+        if self.again.contains(&sequence) {
+            return true;
+        }
         match self.at.get(&sequence) {
             Some(told) => attempts > *told,
             // Not told on this attach: new, or refused before it and owed again.
@@ -438,6 +534,7 @@ impl Told {
     }
 
     fn mark(&mut self, sequence: u64, attempts: u32) {
+        self.again.remove(&sequence);
         self.last = self.last.max(sequence);
         self.at.insert(sequence, attempts);
     }
@@ -680,7 +777,12 @@ impl RunnerService for RunnerServer {
         let events = Arc::clone(&self.events);
         let feeding = self.feeding.clone();
         let registry = Arc::clone(&self.registry);
-        let mut told = Told::after(hello.resume_after);
+        let told = Told::after(hello.resume_after);
+        let retell = self.feeding.as_ref().map(|feeding| {
+            let retell = Arc::clone(&feeding.retell);
+            let wake = retell.wake(&run);
+            (retell, wake)
+        });
         let acting = Acting {
             writes: Arc::clone(&self.writes),
             // The bootstrap token is spent by its exchange: what follows acts
@@ -691,38 +793,20 @@ impl RunnerService for RunnerServer {
             },
         };
         record_outage_rights(&acting, &self.registry, &run, &hello).await;
-        tokio::spawn(async move {
-            // The stream is the runner's liveness: held until this task, which
-            // reads it, ends.
-            let _alive = Arc::clone(&events).holding(&run);
-            loop {
-                // Read before the list: a change between them is not lost.
-                let position = feeding.as_ref().map(|feeding| feeding.owed.position());
-                if let Some(feeding) = &feeding {
-                    if tell_owed(feeding, &acting, &registry, &run, &mut told)
-                        .await
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-                tokio::select! {
-                    message = incoming.message() => match message {
-                        Ok(Some(message)) => match message.kind {
-                            Some(attach_request::Kind::Alive(_)) => events.alive(&run),
-                            Some(attach_request::Kind::Applied(applied)) => {
-                                events.applied(&run, &applied);
-                            }
-                            Some(attach_request::Kind::Flushed(_)) => events.flushed(&run),
-                            Some(attach_request::Kind::Hello(_)) | None => {}
-                        },
-                        _ => break,
-                    },
-                    () = moved(&feeding, position) => {}
-                }
+        tokio::spawn(
+            Following {
+                events,
+                feeding,
+                registry,
+                run,
+                told,
+                acting,
+                retell,
+                incoming,
+                attachment,
             }
-            drop(attachment);
-        });
+            .follow(),
+        );
         Ok(Response::new(Box::pin(
             ReceiverStream::new(receiver).map(Ok),
         )))

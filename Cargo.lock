@@ -5190,7 +5190,6 @@ dependencies = [
  "run-ports",
  "runs",
  "runs-application",
- "serde_json",
  "session-ports",
  "sessions",
  "surface-ports",

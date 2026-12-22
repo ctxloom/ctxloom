@@ -152,7 +152,6 @@ fn ended(incarnation: u32) -> RecordIncarnationEnded {
     RecordIncarnationEnded {
         incarnation,
         cause: "runner-exit".to_string(),
-        unfinished: Vec::new(),
         unfinished_messages: Vec::new(),
         failure: None,
     }
@@ -1087,7 +1086,6 @@ fn a_clear_is_requested_by_the_owner_and_refused_from_another_session() {
             }),
             SessionEvent::HandedOver(crate::HandedOver {
                 run: 1,
-                engine: "claude-code".to_string(),
                 messages: Vec::new(),
                 clear_ids: vec!["c1".to_string()],
             }),

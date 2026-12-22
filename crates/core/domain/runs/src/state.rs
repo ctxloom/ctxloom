@@ -78,9 +78,6 @@ pub struct RunState {
     /// The digest of the attach key the bootstrap exchange issued, once
     /// recorded: what the runner's gate admits the runner by.
     pub attach_digest: Option<Vec<u8>>,
-    /// A completed turn named a native session: the engine's session was
-    /// bound.
-    pub native_bound: bool,
     /// The permission asks the run holds, oldest first, settled ones included.
     pub asks: Vec<crate::RunAsk>,
 }
@@ -364,11 +361,10 @@ fn fold(
 }
 
 /// A turn concluded: it is no longer open, whatever its outcome; a completed one also says its
-/// answer and whether a native session was bound.
+/// answer.
 fn turn_concluded(state: &mut RunState, concluded: &crate::TurnConcluded) {
     if let crate::TurnConcludedOutcome::Completed(completed) = &concluded.outcome {
         state.answer = Some(completed.answer.clone());
-        state.native_bound |= !completed.native_key.is_empty();
     }
     free_the_gate(state, concluded.turn, &concluded.message_ids);
 }

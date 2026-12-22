@@ -45,7 +45,6 @@ pub(crate) const OWED: Collection = Collection {
 #[derive(Serialize, Deserialize)]
 enum StoredOwing {
     Turn {
-        prompt_ref: String,
         resume: bool,
         message_ids: Vec<String>,
         delivery: i32,
@@ -76,6 +75,7 @@ struct StoredOwed {
 
 #[derive(Serialize, Deserialize)]
 struct StoredRun {
+    session: String,
     face: Option<i32>,
     open: Vec<u64>,
     shapes: Vec<(u64, StoredOwing)>,
@@ -86,7 +86,6 @@ struct StoredRun {
 fn stored(item: &Owing) -> StoredOwing {
     match item {
         Owing::Turn(turn) => StoredOwing::Turn {
-            prompt_ref: turn.prompt_ref.clone(),
             resume: turn.resume,
             message_ids: turn.message_ids.clone(),
             delivery: i32::from(turn.delivery),
@@ -121,14 +120,12 @@ fn corrupt(why: impl std::fmt::Display) -> ProjectionError {
 fn owing(stored: StoredOwing) -> Result<Owing, ProjectionError> {
     Ok(match stored {
         StoredOwing::Turn {
-            prompt_ref,
             resume,
             message_ids,
             delivery,
             session,
             retry,
         } => Owing::Turn(OwedTurn {
-            prompt_ref,
             resume,
             message_ids,
             delivery: TurnDelivery::try_from(delivery)
@@ -224,6 +221,7 @@ pub(crate) fn ops_for(root: &[u8], run: Option<&Run>) -> Vec<Op> {
         key: name,
         index: Vec::new(),
         body: body(&StoredRun {
+            session: run.session.clone(),
             face: run.face.map(i32::from),
             open: run.open.clone(),
             shapes: run.shapes.iter().map(|(at, s)| (*at, stored(s))).collect(),
@@ -242,6 +240,7 @@ pub(crate) fn restore(docs: Vec<Doc>) -> Result<BTreeMap<Vec<u8>, Run>, Projecti
         let stored: StoredRun =
             serde_json::from_slice(&doc.body).map_err(|e| corrupt(format!("run body: {e}")))?;
         let mut run = Run {
+            session: stored.session,
             face: stored
                 .face
                 .map(|face| Face::try_from(face).map_err(|e| corrupt(format!("face: {e}"))))

@@ -51,7 +51,6 @@ fn view(harp: &str, state: State, ended_days_ago: i64, kept: bool) -> View {
             origin: None,
             native_id: String::new(),
             transcript_path: String::new(),
-            engine_version: String::new(),
             rotations: Vec::new(),
             kept,
             started_at: at(NOW - (ended_days_ago + 1) * DAY),

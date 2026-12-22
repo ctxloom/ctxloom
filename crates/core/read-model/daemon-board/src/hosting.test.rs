@@ -47,8 +47,6 @@ pub(super) fn started() -> Vec<Any> {
 
 pub(super) fn turn_queued() -> Any {
     run_event(RunEvent::TurnQueued(TurnQueued {
-        session: String::new(),
-        prompt_ref: String::new(),
         resume: true,
         message_ids: vec!["m1".to_string()],
         delivery: TurnDelivery::Wake,
@@ -82,9 +80,7 @@ pub(super) fn engine_ended() -> Any {
         exit_status: 0,
         session: String::new(),
         stop_cause: String::new(),
-        native_bound: false,
         incarnation: 1,
-        unfinished: Vec::new(),
         viewed_trees: Vec::new(),
         exit_signal: None,
 

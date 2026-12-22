@@ -163,12 +163,10 @@ fn test_an_unbound_childs_unfinished_task_is_pending_again_once() {
     world.handle_run(angzarr_embedded::v1::CommandBook::command_of(
         run_cover(1),
         &RunCommand::from(runs::QueueTurn {
-            prompt_ref: String::new(),
             resume: false,
             message_ids: vec!["m1".to_string()],
             delivery: runs::TurnDelivery::Wake,
             requester: None,
-            session: session_text(),
             retry: false,
         }),
     ));
@@ -243,9 +241,7 @@ fn test_a_lapsed_runs_end_is_left_to_the_lapse_follow_up() {
         exit_status: 0,
         session: session_text(),
         stop_cause: String::new(),
-        native_bound: false,
         incarnation: 1,
-        unfinished: Vec::new(),
         viewed_trees: Vec::new(),
         exit_signal: None,
 
@@ -268,7 +264,6 @@ fn test_a_run_end_hands_back_the_retry_mark() {
     let ended = runs::RunEnded {
         incarnation: 1,
         session: "07070707-0707-0707-0707-070707070707".to_string(),
-        unfinished: vec!["a".to_string(), "b".to_string()],
         cause: runs::EndCause::RunnerLoss,
         exit_code: None,
         detail: String::new(),
@@ -278,7 +273,6 @@ fn test_a_run_end_hands_back_the_retry_mark() {
         notices: Vec::new(),
         exit_status: 0,
         stop_cause: String::new(),
-        native_bound: false,
         viewed_trees: Vec::new(),
         exit_signal: None,
         unfinished_messages: vec![owed("a", true), owed("b", false)],
@@ -299,7 +293,6 @@ fn test_a_run_end_hands_back_each_message_with_its_delivery_and_sender() {
     let ended = runs::RunEnded {
         incarnation: 1,
         session: "07070707-0707-0707-0707-070707070707".to_string(),
-        unfinished: vec!["s1".to_string()],
         cause: runs::EndCause::RunnerLoss,
         exit_code: None,
         detail: String::new(),
@@ -309,7 +302,6 @@ fn test_a_run_end_hands_back_each_message_with_its_delivery_and_sender() {
         notices: Vec::new(),
         exit_status: 0,
         stop_cause: String::new(),
-        native_bound: false,
         viewed_trees: Vec::new(),
         exit_signal: None,
         unfinished_messages: vec![runs::OwedMessage {

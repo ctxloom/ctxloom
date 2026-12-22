@@ -269,7 +269,6 @@ async fn a_reopened_session_is_closed_again() {
     let bound = sessions::BindEngineSession {
         native_id: "native-1".to_string(),
         transcript_path: String::new(),
-        engine_version: None,
     };
     f.world
         .record(sessions::fact_book(cover.clone(), &bound, "bind:child"))

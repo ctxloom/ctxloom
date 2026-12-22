@@ -366,7 +366,6 @@ fn session_start(event: &HookEvent) -> Vec<Observation> {
         held.push(Observation::Bound(sessions::BindEngineSession {
             native_id: event.native_session.clone(),
             transcript_path: event.transcript.clone(),
-            engine_version: None,
         }));
     }
     held

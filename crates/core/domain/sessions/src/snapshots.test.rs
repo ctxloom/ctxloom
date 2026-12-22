@@ -16,14 +16,12 @@ fn lived() -> Session {
         .bound(BindEngineSession {
             native_id: "native-1".to_string(),
             transcript_path: "/tmp/t.jsonl".to_string(),
-            engine_version: Some("2.1.0".to_string()),
         })
         .unwrap();
     session
         .bound(BindEngineSession {
             native_id: "native-2".to_string(),
             transcript_path: "/tmp/t2.jsonl".to_string(),
-            engine_version: Some("2.1.0".to_string()),
         })
         .unwrap();
     session.run(SetKept { kept: true }).unwrap();

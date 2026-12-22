@@ -354,7 +354,6 @@ pub(crate) fn lapsed(
         &RecordIncarnationEnded {
             incarnation: lapse.incarnation,
             cause: CAUSE_ORPHANED.to_string(),
-            unfinished: Vec::new(),
             unfinished_messages: Vec::new(),
             failure: None,
         },
@@ -381,7 +380,7 @@ fn ending(held: &SessionState, end: &RecordIncarnationEnded) -> Option<Ending> {
     // reports only messages never recorded fed, so the next incarnation (fresh,
     // or a re-host later) is handed each, on its run's enqueue, as a new
     // delivery, never a replay.
-    let requeued = pending_again(held, &end.unfinished_messages, &end.unfinished);
+    let requeued = pending_again(held, &end.unfinished_messages);
     let hosted_child = held.owner.is_some() && !held.closed && held.removal.is_none();
     let fresh_loss = end.cause == CAUSE_ORPHANED && held.native_id.is_empty() && hosted_child;
     // Mail waiting owes a new run after every end but a stop or a close, a failed launch
@@ -421,34 +420,24 @@ fn ending(held: &SessionState, end: &RecordIncarnationEnded) -> Option<Ending> {
     Some(Ending { ended, owed })
 }
 
-/// The messages of `unfinished` not already owed a run, in order and without
-/// repeats, each as it was sent (`messages`); an id `messages` does not name is a
-/// wake from the user.
+/// The `messages` the ended run reports not already owed a run, in order and without
+/// repeats, each as it was sent.
 fn pending_again(
     held: &SessionState,
     messages: &[crate::UnhandedMessage],
-    unfinished: &[String],
 ) -> Vec<crate::UnhandedMessage> {
     let mut owed: Vec<crate::UnhandedMessage> = Vec::new();
-    let named = messages.iter().map(|m| m.message_id.clone());
-    for id in named.chain(unfinished.iter().cloned()) {
-        let taken = held.unhanded.iter().any(|held| held.message_id == id)
-            || owed.iter().any(|owed| owed.message_id == id);
-        if taken {
-            continue;
-        }
-        owed.push(
-            messages
+    for message in messages {
+        let taken = held
+            .unhanded
+            .iter()
+            .any(|held| held.message_id == message.message_id)
+            || owed
                 .iter()
-                .find(|m| m.message_id == id)
-                .cloned()
-                .unwrap_or(crate::UnhandedMessage {
-                    message_id: id,
-                    delivery: crate::Delivery::Wake,
-                    sender: None,
-                    retry: false,
-                }),
-        );
+                .any(|owed| owed.message_id == message.message_id);
+        if !taken {
+            owed.push(message.clone());
+        }
     }
     owed
 }

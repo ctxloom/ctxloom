@@ -268,7 +268,6 @@ impl World {
         let fact = RecordIncarnationEnded {
             incarnation: 1,
             cause: "runner-exit".to_string(),
-            unfinished: Vec::new(),
 
             unfinished_messages: Vec::new(),
             failure: None,
@@ -599,12 +598,10 @@ fn test_a_child_turn_that_fails_is_heard_by_its_owner() {
     world.mint(CHILD_BYTES, Some(owner_ref()));
     world.run_cmd(enqueue());
     world.run_cmd(QueueTurn {
-        prompt_ref: String::new(),
         resume: false,
         message_ids: vec!["m1".to_string()],
         delivery: TurnDelivery::Wake,
         requester: None,
-        session: child(),
         retry: false,
     });
     world.run_fact(
@@ -633,12 +630,10 @@ fn test_child_turn_end_tells_the_owner_once_even_when_resent() {
     world.mint(CHILD_BYTES, Some(owner_ref()));
     world.run_cmd(enqueue());
     world.run_cmd(QueueTurn {
-        prompt_ref: String::new(),
         resume: false,
         message_ids: vec!["m1".to_string()],
         delivery: TurnDelivery::Wake,
         requester: None,
-        session: child(),
         retry: false,
     });
     world.run_fact(
@@ -811,12 +806,10 @@ fn test_a_merged_interrupt_tells_its_sender_once_even_when_resent() {
     world.mint(CHILD_BYTES, Some(owner_ref()));
     world.run_cmd(enqueue());
     let queue = |id: &str, delivery, requester| QueueTurn {
-        prompt_ref: String::new(),
         resume: false,
         message_ids: vec![id.to_string()],
         delivery,
         requester,
-        session: child(),
         retry: false,
     };
     let third = runs::Requester {
@@ -895,12 +888,10 @@ fn test_an_undeliverable_message_tells_its_sender_once_even_when_resent() {
     world.mint(CHILD_BYTES, Some(owner_ref()));
     world.run_cmd(enqueue());
     world.run_cmd(QueueTurn {
-        prompt_ref: String::new(),
         resume: false,
         message_ids: vec!["m3".to_string()],
         delivery: TurnDelivery::Wake,
         requester: Some(run_owner()),
-        session: child(),
         retry: false,
     });
     for attempt in 0..runs::FEED_GIVE_UP_AFTER {
@@ -933,12 +924,10 @@ fn test_a_kill_between_the_fed_record_and_the_tell_refeeds_once_and_tells_the_ow
     world.mint(CHILD_BYTES, Some(owner_ref()));
     world.run_cmd(enqueue());
     world.run_cmd(QueueTurn {
-        prompt_ref: String::new(),
         resume: false,
         message_ids: vec!["m1".to_string()],
         delivery: TurnDelivery::Wake,
         requester: None,
-        session: child(),
         retry: false,
     });
     world.run_fact(

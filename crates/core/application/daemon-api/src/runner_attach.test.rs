@@ -37,11 +37,9 @@ fn enqueued(face: Face) -> RunEvent {
 
 fn queued(ids: &[&str]) -> RunEvent {
     RunEvent::TurnQueued(TurnQueued {
-        prompt_ref: String::new(),
         resume: false,
         message_ids: ids.iter().map(|id| id.to_string()).collect(),
         delivery: TurnDelivery::Wake,
-        session: SESSION.to_string(),
 
         requester: None,
         retry: false,
@@ -332,11 +330,9 @@ async fn test_the_delivery_projection_serves_dues_and_wakes_on_a_fold() {
 
 fn queued_as(ids: &[&str], delivery: TurnDelivery) -> RunEvent {
     RunEvent::TurnQueued(TurnQueued {
-        prompt_ref: String::new(),
         resume: false,
         message_ids: ids.iter().map(|id| id.to_string()).collect(),
         delivery,
-        session: SESSION.to_string(),
         requester: None,
         retry: false,
     })
@@ -485,7 +481,6 @@ fn test_a_steer_behind_a_fed_open_turn_is_announced_as_a_steer() {
 fn test_a_clear_gates_the_items_behind_it_on_a_driven_run() {
     let clear = RunEvent::ClearQueued(::runs::ClearQueued {
         clear_id: "c1".to_string(),
-        session: SESSION.to_string(),
     });
     let feed = folded(vec![enqueued(Face::Driven), clear, queued(&["after"])]);
     let owed = dues(&feed, &run_text(), 0).unwrap();

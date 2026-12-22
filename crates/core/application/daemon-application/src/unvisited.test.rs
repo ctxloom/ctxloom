@@ -104,7 +104,6 @@ impl Rig {
                 &sessions::BindEngineSession {
                     native_id: "native-1".to_string(),
                     transcript_path: String::new(),
-                    engine_version: None,
                 },
             ))
             .await

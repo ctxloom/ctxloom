@@ -548,18 +548,21 @@ fn named_refusal(details: &[prost_types::Any]) -> Option<prost_types::Any> {
         })
 }
 
+/// The details that say a failure, never a typed refusal.
+const FAILURE_DETAILS: [&str; 2] = ["/google.rpc.ErrorInfo", "/io.angzarr.v1.DiagnosticList"];
+
 /// What `status`, answered to `method`, came to.
 pub fn called(method: &str, status: &Status) -> Called {
     let details = RpcStatus::decode(status.details())
         .map(|rpc| rpc.details)
         .unwrap_or_default();
-    // A typed refusal is the one detail that is no `google.rpc.ErrorInfo`
-    // (angzarr's own statuses, UNAUTHENTICATED's among them, carry one);
-    // a coordinator's refusal of a command carries its object there, and
+    // A typed refusal is the one detail that says no failure itself: angzarr's
+    // own statuses carry a `google.rpc.ErrorInfo` (UNAUTHENTICATED's among
+    // them) and a `DiagnosticList` of the errors beside it. A coordinator's refusal of a command carries its object there, and
     // failing that its ErrorInfo names the type.
     let typed = details
         .iter()
-        .find(|any| !any.type_url.ends_with("/google.rpc.ErrorInfo"))
+        .find(|any| !FAILURE_DETAILS.iter().any(|of| any.type_url.ends_with(of)))
         .cloned()
         .or_else(|| named_refusal(&details));
     if let Some(refusal) = typed {

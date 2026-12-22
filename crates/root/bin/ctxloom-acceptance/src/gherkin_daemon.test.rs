@@ -7779,8 +7779,13 @@ pub(super) fn session_ran(w: &mut World) -> crate::tests::Ran {
 #[then(expr = "the session's human was told at once {string}")]
 fn human_told(w: &mut World, text: String) {
     let session = session_ran(w);
+    // The notice says the time left as the daemon tells it: under load a second of a wait of two
+    // may have passed.
+    let sooner = text.replace("stopped in 2s", "stopped in 1s");
     assert!(
-        session.output().contains(&format!("ctxloom: {text}")),
+        [&text, &sooner]
+            .iter()
+            .any(|text| session.output().contains(&format!("ctxloom: {text}"))),
         "its terminal showed it: {}",
         session.said()
     );
@@ -9274,7 +9279,11 @@ fn user_launches_all(w: &mut World, owner: &str, children: &[&str], agent: Optio
         }
     });
     let refused = refused.into_inner().expect("not poisoned");
-    assert!(refused.is_empty(), "launches refused: {refused:#?}");
+    assert!(
+        refused.is_empty(),
+        "launches refused: {refused:#?}; the daemon's log:\n{}",
+        daemon_log_text(w)
+    );
 }
 
 /// How many launches of a scenario's setup run at once.

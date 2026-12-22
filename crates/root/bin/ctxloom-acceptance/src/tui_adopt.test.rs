@@ -385,6 +385,13 @@ impl Drop for Frozen {
     }
 }
 
+/// Wait until the daemon ended `harp`'s run by itself: its frontend was silent for its lease's time.
+fn wait_lapsed(rig: &Rig, harp: &str) {
+    wait(&rig.log(), "the run's end by its lapsed lease", || {
+        rig.types(harp, true).iter().any(|t| t == "RunEnded")
+    });
+}
+
 /// Whether `pid` is there and not a zombie.
 fn alive(pid: u64) -> bool {
     procs::alive(pid)
@@ -439,6 +446,72 @@ fn test_a_daemon_killed_between_the_plan_and_the_start_report_orphans_nothing() 
             .count(),
         1,
         "{run:?}"
+    );
+    rig.stop();
+}
+
+/// A run whose daemon gave it up before its frontend started the TUI (held at the gate for longer
+/// than its lease, as a suspended machine holds it) starts no engine: the command is refused and
+/// says why.
+#[test]
+fn test_a_run_ended_before_its_tui_starts_no_engine() {
+    let Some(rig) = rig() else {
+        return;
+    };
+    rig.lease.set("3");
+    let gate = rig.home_file("test-frontend-gate");
+    files::put(&gate, "wait");
+    let session = rig.start_session(&[]);
+    let harp = rig.harp();
+    wait_lapsed(&rig, &harp);
+    files::remove(&gate);
+    // A TUI started all the same ends at once, so this fails and does not hang.
+    rig.release_tui();
+    let ran = finished(session);
+    assert_ne!(ran.code, 0, "{}", ran.said());
+    assert!(
+        ran.said().contains("ended this session's run before"),
+        "{}",
+        ran.said()
+    );
+    assert!(
+        !files::exists(rig.bin.join("tui-started")),
+        "no engine was started: {}",
+        ran.said()
+    );
+    rig.stop();
+}
+
+/// A run its daemon ended under a live TUI (the frontend was frozen for longer than its lease) is
+/// said on the terminal once the frontend hears of it, and the TUI runs on until its human ends it.
+#[test]
+fn test_a_run_ended_under_a_live_tui_is_said_and_the_tui_runs_on() {
+    let Some(rig) = rig() else {
+        return;
+    };
+    rig.lease.set("3");
+    let session = rig.start_session(&[]);
+    let harp = rig.harp();
+    wait(&rig.log(), "the start recorded", || {
+        rig.types(&harp, true)
+            .iter()
+            .any(|t| t == "RunnerStartedRecorded")
+    });
+    let frozen = Frozen::stop(u64::from(session.id()));
+    wait_lapsed(&rig, &harp);
+    drop(frozen);
+    // Time to hear the end; the TUI is released only after it, so it was not stopped by it.
+    std::thread::sleep(Duration::from_secs(5));
+    assert!(alive(u64::from(session.id())), "the TUI runs on");
+    rig.release_tui();
+    let ran = finished(session);
+    assert_eq!(
+        ran.stderr
+            .matches("the daemon ended this session's run while")
+            .count(),
+        2,
+        "said at once, and as the command ends: {}",
+        ran.said()
     );
     rig.stop();
 }

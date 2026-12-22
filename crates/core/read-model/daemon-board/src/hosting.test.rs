@@ -47,8 +47,6 @@ pub(super) fn started() -> Vec<Any> {
 
 pub(super) fn turn_queued() -> Any {
     run_event(RunEvent::TurnQueued(TurnQueued {
-        session: String::new(),
-        prompt_ref: String::new(),
         resume: true,
         message_ids: vec!["m1".to_string()],
         delivery: TurnDelivery::Wake,

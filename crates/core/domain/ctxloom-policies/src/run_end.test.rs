@@ -163,12 +163,10 @@ fn test_an_unbound_childs_unfinished_task_is_pending_again_once() {
     world.handle_run(angzarr_embedded::v1::CommandBook::command_of(
         run_cover(1),
         &RunCommand::from(runs::QueueTurn {
-            prompt_ref: String::new(),
             resume: false,
             message_ids: vec!["m1".to_string()],
             delivery: runs::TurnDelivery::Wake,
             requester: None,
-            session: session_text(),
             retry: false,
         }),
     ));

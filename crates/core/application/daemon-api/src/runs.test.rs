@@ -293,8 +293,6 @@ async fn a_run_of_the_record(f: &crate::server::tests::Fixture) -> String {
         location: None,
     };
     let queue = runs::QueueTurn {
-        session: String::new(),
-        prompt_ref: String::new(),
         resume: false,
         message_ids: Vec::new(),
         delivery: runs::TurnDelivery::Wake,

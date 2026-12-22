@@ -4447,8 +4447,6 @@ async fn lost_titler_run(world: &World, attempt: u32) {
         location: None,
     };
     let queue = runs::QueueTurn {
-        session: String::new(),
-        prompt_ref: String::new(),
         resume: false,
         message_ids: Vec::new(),
         delivery: TurnDelivery::Wake,
@@ -4618,8 +4616,6 @@ async fn titler_run(world: &World, answer: &str) -> Cover {
         location: None,
     };
     let queue = runs::QueueTurn {
-        session: String::new(),
-        prompt_ref: String::new(),
         resume: false,
         message_ids: Vec::new(),
         delivery: TurnDelivery::Wake,

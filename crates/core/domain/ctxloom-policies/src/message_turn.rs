@@ -28,7 +28,7 @@ impl MessageToTurnPolicy for MessageToTurn {
         ctx: &PolicyContext,
     ) -> Result<Outputs<MessageToTurnPolicySends>, Bug> {
         let session = ctx.source_root().to_string();
-        Ok(match turn_for(sent, &session) {
+        Ok(match turn_for(sent) {
             Some((incarnation, turn)) => {
                 Outputs::new().send_to(RunRoot::of(run_root(&session, incarnation)), turn)
             }
@@ -87,12 +87,11 @@ where
 
 /// The run (its incarnation) and the turn `sent` owes: a message with a run
 /// open on a runner-hosted session.
-fn turn_for(sent: &MessageSent, session: &str) -> Option<(u32, QueueTurn)> {
+fn turn_for(sent: &MessageSent) -> Option<(u32, QueueTurn)> {
     (sent.run > 0).then(|| {
         (
             sent.run,
             QueueTurn {
-                prompt_ref: String::new(),
                 resume: false,
                 message_ids: vec![sent.message_id.clone()],
                 delivery: turn_delivery(sent.delivery),
@@ -100,7 +99,6 @@ fn turn_for(sent: &MessageSent, session: &str) -> Option<(u32, QueueTurn)> {
                     project_id: sender.project_id.clone(),
                     session: sender.session.clone(),
                 }),
-                session: session.to_string(),
                 retry: false,
             },
         )

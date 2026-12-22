@@ -48,8 +48,6 @@ fn ended(incarnation: u32, cause: &str) -> Any {
 
 fn queued(id: &str) -> Any {
     RunEvent::TurnQueued(TurnQueued {
-        session: String::new(),
-        prompt_ref: String::new(),
         resume: true,
         message_ids: vec![id.to_string()],
         delivery: TurnDelivery::Wake,

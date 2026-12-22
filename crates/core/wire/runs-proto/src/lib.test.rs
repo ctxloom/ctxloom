@@ -63,7 +63,7 @@ fn the_generated_shared_types_are_type_protos() {
 /// A turn-queued event written when the runs package had its own delivery enum still decodes to the shared delivery.
 #[test]
 fn a_turn_queued_written_with_the_old_turn_delivery_decodes_to_the_shared_delivery() {
-    // prompt_ref = "p", message_ids = ["m"], delivery = 4.
+    // reserved field 1 = "p" (skipped), message_ids = ["m"], delivery = 4.
     let old = [0x0a, 0x01, b'p', 0x1a, 0x01, b'm', 0x20, 0x04];
 
     let event = v1::TurnQueued::decode(old.as_slice()).expect("decodes");

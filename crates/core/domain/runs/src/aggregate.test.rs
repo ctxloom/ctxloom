@@ -322,12 +322,10 @@ fn one_shot() -> EnqueueRun {
 
 fn queue_turn() -> QueueTurn {
     QueueTurn {
-        prompt_ref: "prompt:1".to_string(),
         resume: false,
         message_ids: Vec::new(),
         delivery: crate::TurnDelivery::Wake,
         requester: None,
-        session: String::new(),
         retry: false,
     }
 }
@@ -2505,7 +2503,6 @@ fn test_a_fed_message_the_engine_refused_is_owed_again_until_it_is_fed_again() {
 fn test_a_clear_is_queued_once_on_a_live_run_and_refused_on_none() {
     let queue = |id: &str| crate::QueueClear {
         clear_id: id.to_string(),
-        session: SESSION.to_string(),
     };
     let mut never = Run::new();
     let (code, _) = never.command(queue("c1")).unwrap_err();
@@ -2514,7 +2511,7 @@ fn test_a_clear_is_queued_once_on_a_live_run_and_refused_on_none() {
     let mut run = Run::enqueued();
     let events = run.command(queue("c1")).unwrap();
     assert!(
-        matches!(&events[..], [RunEvent::ClearQueued(q)] if q.clear_id == "c1" && q.session == SESSION),
+        matches!(&events[..], [RunEvent::ClearQueued(q)] if q.clear_id == "c1"),
         "{events:?}"
     );
     assert!(run.command(queue("c1")).unwrap().is_empty(), "once per id");

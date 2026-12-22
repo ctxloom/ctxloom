@@ -12,12 +12,10 @@ use crate::{
 
 fn queue(ids: &[&str], delivery: TurnDelivery) -> QueueTurn {
     QueueTurn {
-        prompt_ref: String::new(),
         resume: true,
         message_ids: ids.iter().map(|id| id.to_string()).collect(),
         delivery,
         requester: None,
-        session: String::new(),
         retry: false,
     }
 }
@@ -95,11 +93,9 @@ fn a_turn_queued_carries_its_messages_and_their_delivery() {
     assert_eq!(
         events,
         vec![RunEvent::TurnQueued(TurnQueued {
-            prompt_ref: String::new(),
             resume: true,
             message_ids: ids(&["m1", "m2"]),
             delivery: TurnDelivery::Wake,
-            session: String::new(),
             requester: None,
             retry: false,
         })]
@@ -127,11 +123,9 @@ fn an_interrupt_while_a_turn_is_in_flight_is_queued_as_a_turn_and_nothing_else()
     assert_eq!(
         events,
         vec![RunEvent::TurnQueued(TurnQueued {
-            prompt_ref: String::new(),
             resume: true,
             message_ids: ids(&["m2"]),
             delivery: TurnDelivery::Interrupt,
-            session: String::new(),
             requester: asking,
             retry: false,
         })]
@@ -787,7 +781,6 @@ fn a_turn_queued_before_the_enqueue_is_refused_and_the_enqueue_still_succeeds() 
     let mut run = Run::new();
     let (code, _) = run
         .command(QueueTurn {
-            session: "s1".to_string(),
             ..queue(&["m1"], TurnDelivery::Wake)
         })
         .unwrap_err();

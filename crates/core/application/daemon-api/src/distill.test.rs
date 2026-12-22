@@ -124,8 +124,6 @@ async fn distill_run(f: &crate::server::tests::Fixture, session: &str, answered:
         location: None,
     };
     let queue = runs::QueueTurn {
-        session: String::new(),
-        prompt_ref: String::new(),
         resume: false,
         message_ids: Vec::new(),
         delivery: runs::TurnDelivery::Wake,

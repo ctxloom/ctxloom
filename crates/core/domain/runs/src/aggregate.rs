@@ -198,11 +198,9 @@ impl RunAggregate {
             return Err(RunRejection::Ended);
         }
         Ok(TurnQueued {
-            prompt_ref: cmd.prompt_ref,
             resume: cmd.resume,
             message_ids: cmd.message_ids,
             delivery: cmd.delivery,
-            session: cmd.session,
             requester: cmd.requester,
             retry: cmd.retry,
         })
@@ -805,7 +803,6 @@ impl RunAggregate {
         let again = self.run.clears.contains(&cmd.clear_id);
         Ok((!again).then_some(ClearQueued {
             clear_id: cmd.clear_id,
-            session: cmd.session,
         }))
     }
     /// The clear was handed to the runner: a fact of the run, recorded on an

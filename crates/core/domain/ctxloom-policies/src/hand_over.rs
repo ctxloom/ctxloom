@@ -83,18 +83,16 @@ fn queued_for(handed: &HandedOver, session: &str) -> Outputs<HandedOverPolicySen
             RunRoot::of(root.clone()),
             QueueClear {
                 clear_id: id.clone(),
-                session: session.to_string(),
             },
         )
     });
     (handed.messages.iter()).fold(outputs, |outputs, held| {
-        outputs.send_to(RunRoot::of(root.clone()), turn_of(held, session))
+        outputs.send_to(RunRoot::of(root.clone()), turn_of(held))
     })
 }
 
-fn turn_of(held: &UnhandedMessage, session: &str) -> QueueTurn {
+fn turn_of(held: &UnhandedMessage) -> QueueTurn {
     QueueTurn {
-        prompt_ref: String::new(),
         resume: false,
         message_ids: vec![held.message_id.clone()],
         delivery: turn_delivery(held.delivery),
@@ -102,7 +100,6 @@ fn turn_of(held: &UnhandedMessage, session: &str) -> QueueTurn {
             project_id: sender.project_id.clone(),
             session: sender.session.clone(),
         }),
-        session: session.to_string(),
         retry: held.retry,
     }
 }

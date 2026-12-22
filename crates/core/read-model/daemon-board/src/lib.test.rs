@@ -113,8 +113,6 @@ fn run_events() -> Vec<Any> {
         })
         .to_any(),
         RunEvent::TurnQueued(TurnQueued {
-            session: String::new(),
-            prompt_ref: String::new(),
             resume: true,
             message_ids: vec!["m1".to_string()],
             delivery: TurnDelivery::Wake,
@@ -125,8 +123,6 @@ fn run_events() -> Vec<Any> {
         .to_any(),
         answered_turn(1, &["m1"], "").to_any(),
         RunEvent::TurnQueued(TurnQueued {
-            session: String::new(),
-            prompt_ref: String::new(),
             resume: true,
             message_ids: vec!["m2".to_string()],
             delivery: TurnDelivery::Wake,
@@ -615,8 +611,6 @@ fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words()
     );
     let later = vec![
         RunEvent::TurnQueued(TurnQueued {
-            session: String::new(),
-            prompt_ref: String::new(),
             resume: true,
             message_ids: vec!["m3".to_string()],
             delivery: TurnDelivery::Wake,
@@ -1057,8 +1051,6 @@ fn distilling(answer: Option<&str>, written: bool) -> Vec<Any> {
     if let Some(answer) = answer {
         events.push(
             RunEvent::TurnQueued(TurnQueued {
-                session: String::new(),
-                prompt_ref: String::new(),
                 resume: false,
                 message_ids: Vec::new(),
                 delivery: TurnDelivery::Wake,
@@ -1465,8 +1457,6 @@ fn titling(answer: Option<&str>) -> Vec<Any> {
     if let Some(answer) = answer {
         events.push(
             RunEvent::TurnQueued(TurnQueued {
-                session: String::new(),
-                prompt_ref: String::new(),
                 resume: false,
                 message_ids: Vec::new(),
                 delivery: TurnDelivery::Wake,

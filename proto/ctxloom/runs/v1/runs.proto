@@ -577,8 +577,8 @@ message CredentialEvidence {
 }
 
 // Queue the next turn, for the session's messages `message_ids` (the turn's
-// key, S-b): the delivery policy sends it, keyed `send:<message_id>`. Taken
-// before the run's enqueue too (the turn waits for its run), refused after the
+// key, S-b): the delivery policy sends it, keyed `send:<message_id>`. Refused
+// before the run's enqueue (`NoRun`) and after the
 // run's end (the end fence: there is no courier, D5 Q4). Every hand is one
 // `TurnQueued` carrying its kind, whatever the turn in flight: the run does
 // not predict what an engine does with a steer, an interrupt or an urgent
@@ -592,16 +592,14 @@ message QueueTurn {
     refuses: "ctxloom.runs.v1.NoRun"
   };
 
-  string prompt_ref = 1;
+  reserved 1, 6;
+  reserved "prompt_ref", "session";
   bool resume = 2;
   repeated string message_ids = 3;
   ctxloom.type.v1.Delivery delivery = 4;
   // The session whose message asks it (an interrupt or an urgent): absent,
   // the user.
   optional ctxloom.type.v1.SessionRef requester = 5;
-  // The session the turn is for (its addressee): the turn event carries it so
-  // a reader of the run stream alone knows whom it is addressed to.
-  string session = 6;
   // The turn re-sends a message whose earlier turn started and was lost
   // (`OwedMessage.retry`): the engine is told so.
   bool retry = 7;
@@ -1251,9 +1249,9 @@ message QueueClear {
     refuses: "ctxloom.runs.v1.NoRun"
   };
 
+  reserved 2;
+  reserved "session";
   string clear_id = 1;
-  // The session whose conversation is cleared.
-  string session = 2;
 }
 
 message ClearQueued {
@@ -1264,8 +1262,9 @@ message ClearQueued {
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
+  reserved 2;
+  reserved "session";
   string clear_id = 1;
-  string session = 2;
 }
 
 // The daemon recorded the clear handed to the runner (recorded before the
@@ -1343,14 +1342,14 @@ message TurnQueued {
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.PendingApprovals"};
   option (io.angzarr.v1.event) = {component: "ctxloom.readmodels.v1.SessionIndex"};
 
-  string prompt_ref = 1;
+  reserved 1, 5;
+  reserved "prompt_ref", "session";
   bool resume = 2;
   // The session's messages this turn carries, and their delivery (S-b): the
-  // pending messages they were consume here.
+  // pending messages they were consume here. The turn is addressed to the
+  // session its run's `RunEnqueued` names.
   repeated string message_ids = 3;
   ctxloom.type.v1.Delivery delivery = 4;
-  // The session the turn is for (`QueueTurn.session`).
-  string session = 5;
   // Whose messages the turn carries (`QueueTurn.requester`); absent, the user's.
   optional ctxloom.type.v1.SessionRef requester = 6;
   // The turn is a retry of a lost one (`QueueTurn.retry`).

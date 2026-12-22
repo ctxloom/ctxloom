@@ -776,8 +776,6 @@ impl Fixture {
             location: None,
         };
         let queue = runs::QueueTurn {
-            session: String::new(),
-            prompt_ref: String::new(),
             resume: false,
             message_ids: Vec::new(),
             delivery: runs::TurnDelivery::Wake,
@@ -1625,8 +1623,6 @@ async fn get_session_says_what_its_latest_run_was_given_and_how_its_last_turn_fa
                 location: None,
             }),
             runs::RunEvent::TurnQueued(runs::TurnQueued {
-                session: String::new(),
-                prompt_ref: String::new(),
                 resume: true,
                 message_ids: vec!["m1".to_string()],
                 delivery: runs::TurnDelivery::Wake,

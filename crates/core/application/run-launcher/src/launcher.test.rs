@@ -1793,8 +1793,6 @@ async fn queued(edge: &Arc<TestEdge>, message: &str) {
     let book = angzarr_embedded::CommandBookExt::command_of(
         cover,
         &runs::RunCommand::from(runs::QueueTurn {
-            session: String::new(),
-            prompt_ref: String::new(),
             resume: false,
             message_ids: vec![message.to_string()],
             delivery: runs::TurnDelivery::Wake,

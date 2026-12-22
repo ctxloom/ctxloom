@@ -728,14 +728,12 @@ pub(crate) fn not_found_notice(called: &Called) -> Notice {
     }
 }
 
-/// Wait `delay`, unless the TUI is over first: whether it was. A person who
-/// exits the TUI is not kept waiting on a backoff.
-async fn pause(delay: Duration, over: &Over) -> bool {
+/// Wait `delay`, or until the TUI is over: a person who exits it is not kept
+/// waiting on a backoff. The watch is then asked once more, so a daemon that
+/// serves again by then still tells the run's last word.
+async fn pause(delay: Duration, over: &Over) {
     let mut ended: Pin<Box<dyn Future<Output = ()> + Send + '_>> = Box::pin(over.ended());
-    matches!(
-        first(Box::pin(tokio::time::sleep(delay)), &mut ended).await,
-        First::Right(())
-    )
+    first(Box::pin(tokio::time::sleep(delay)), &mut ended).await;
 }
 
 /// What the run's watch said: its notices and its end.
@@ -806,9 +804,7 @@ async fn follow_via<Open, Opening>(
                 if over.is_set() {
                     return;
                 }
-                if pause(backoff.next_delay(), over).await {
-                    return;
-                }
+                pause(backoff.next_delay(), over).await;
                 continue;
             }
             // A new daemon whose board does not know the run yet: asked again,
@@ -823,9 +819,7 @@ async fn follow_via<Open, Opening>(
                 if over.is_set() {
                     return;
                 }
-                if pause(backoff.next_delay(), over).await {
-                    return;
-                }
+                pause(backoff.next_delay(), over).await;
                 continue;
             }
             // Not served (or refused otherwise): nothing more will be said of it.
@@ -834,9 +828,7 @@ async fn follow_via<Open, Opening>(
                 if over.is_set() {
                     return;
                 }
-                if pause(backoff.next_delay(), over).await {
-                    return;
-                }
+                pause(backoff.next_delay(), over).await;
                 continue;
             }
         };
@@ -848,9 +840,7 @@ async fn follow_via<Open, Opening>(
             return;
         }
         pages.reconnect();
-        if pause(backoff.next_delay(), over).await {
-            return;
-        }
+        pause(backoff.next_delay(), over).await;
     }
 }
 

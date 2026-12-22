@@ -515,7 +515,11 @@ async fn a_backoff_wait_ends_when_the_tui_is_over() {
         running: std::sync::Arc::new(false.into()),
     };
     let over = super::Over::default();
-    let open = |_from: u64| std::future::ready(Some(Err(run_not_found())));
+    let asked = std::cell::Cell::new(0);
+    let open = |_from: u64| {
+        asked.set(asked.get() + 1);
+        std::future::ready(Some(Err(run_not_found())))
+    };
     let began = tokio::time::Instant::now();
     tokio::join!(
         super::follow_via(
@@ -538,4 +542,6 @@ async fn a_backoff_wait_ends_when_the_tui_is_over() {
         "{:?}",
         began.elapsed()
     );
+    // Asked once more after the exit: a daemon back by then still tells the run's last word.
+    assert_eq!(asked.get(), 2);
 }

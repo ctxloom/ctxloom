@@ -367,6 +367,33 @@ async fn a_stop_of_a_child_whose_run_ended_with_nothing_waiting_applies_nothing(
     assert_eq!(stopped.applied, Some(false));
 }
 
+/// R1: a child whose host was lost is started again with or without mail waiting, so a stop asked
+/// after that end is recorded: it holds against the re-host.
+#[tokio::test]
+async fn a_stop_of_a_child_whose_host_was_lost_is_recorded_though_nothing_waits() {
+    let f = fixture_folding();
+    family(&f).await;
+    let uid = SessionName::parse(CHILD_NAME).unwrap().uid();
+    let lost = runs::RecordRunLost {
+        cause: runs::RecordRunLostCause::RunnerLost(Default::default()),
+    };
+    f.world
+        .record(sessions::fact_book(
+            Cover {
+                aggregate: runs::RUN_DOMAIN.to_string(),
+                root: Some(runs::run_root(&uid, 1)),
+                edition: None,
+            },
+            &lost,
+            "runner-lost:r",
+        ))
+        .await
+        .unwrap();
+    f.catch_up().await;
+    let stopped = f.api.stop_session(stop(CHILD_NAME)).await.unwrap();
+    assert_eq!(stopped.applied, Some(true));
+}
+
 /// Stopping a terminal session, or one whose run already ended, is refused with a typed refusal of its own for each.
 #[tokio::test]
 async fn a_stop_of_a_terminal_session_or_an_ended_one_is_refused_in_its_own_words() {

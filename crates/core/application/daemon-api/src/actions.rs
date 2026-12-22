@@ -249,17 +249,16 @@ impl<E: Edge + 'static> Api<E> {
             cause: "stopped".to_string(),
         };
         let key = format!("stop:{}:{}", target.uid(), held.incarnation);
-        // A run that ended with nothing waiting is started by nobody: there is no run to
-        // stop. With mail waiting a retry is to come, and the stop is recorded to hold
-        // against it.
+        // A run that ended and is started again by nobody leaves no run to stop. One that a
+        // next run follows is recorded as stopped, so the stop holds against that run.
         let nothing_to_stop = {
             let board = self.parts.board.board();
             board
                 .run(&target.uid(), held.incarnation)
-                .is_some_and(|run| run.state.ended.is_some())
-                && board
-                    .session(&target.uid())
-                    .is_none_or(|session| session.unhanded.is_empty())
+                .is_some_and(|run| {
+                    run.state.ended.is_some()
+                        && !started_again(&run.state, board.session(&target.uid()))
+                })
         };
         let applied = match nothing_to_stop {
             true => false,
@@ -357,6 +356,22 @@ fn recorded_delivery(
             }
             _ => None,
         })
+}
+
+/// Whether another run follows the ended `run` of `session` unasked: its host was lost, the daemon
+/// handed it over or is restarting it, or mail waits (`session_policies`' re-host).
+fn started_again(run: &runs::RunState, session: Option<&sessions::SessionState>) -> bool {
+    let lost = matches!(
+        run.ended,
+        Some(
+            runs::EndCause::RunnerLoss
+                | runs::EndCause::LaunchOrphaned
+                | runs::EndCause::Drained
+                | runs::EndCause::DrainInterrupted
+        )
+    );
+    lost || (run.stop_requested && runs::rehosts_after(&run.stop_cause))
+        || session.is_some_and(|held| held.restart_owed.is_some() || !held.unhanded.is_empty())
 }
 
 #[cfg(test)]

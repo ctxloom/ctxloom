@@ -172,9 +172,10 @@ impl<E: Edge + 'static> Api<E> {
         })
     }
 
-    /// `CloseSession`: the domain's `CloseSession`, keyed by the session, so
-    /// a second close is the first's duplicate. A session closed already is
-    /// told so, whoever closed it.
+    /// `CloseSession`: the domain's `CloseSession`, keyed by the session and
+    /// its incarnation, so a second close is the first's duplicate and a
+    /// close after a resume reopened it (which owes the next incarnation) is
+    /// its own. A session closed already is told so, whoever closed it.
     pub async fn close_session(
         &self,
         request: v1::CloseSessionRequest,
@@ -196,7 +197,11 @@ impl<E: Edge + 'static> Api<E> {
             idle: None,
         };
         let applied = self
-            .command_session(&target, &command, &format!("close:{}", target.uid()))
+            .command_session(
+                &target,
+                &command,
+                &format!("close:{}:{}", target.uid(), held.incarnation),
+            )
             .await?;
         Ok(v1::CloseSessionResponse {
             session: Some(

@@ -300,7 +300,9 @@ impl<E: Edge + 'static> Api<E> {
     /// within `budget` characters (over it, only the changed `fragments`,
     /// asked only then, else a pointer: `run_launcher::redelivered_within`),
     /// recorded keyed by the positions, and only then handed to `engine` at
-    /// `carried_by` (record, then hand). The text and what changed; none when nothing is owed, the
+    /// `carried_by` (record, then hand). The run's loadout recorded again
+    /// after is tried twice; failing both, the text is handed all the same and
+    /// the daemon's log says so. The text and what changed; none when nothing is owed, the
     /// budget leaves no room, the engine cannot carry it here, or another
     /// hook was handed it first.
     pub(crate) async fn collect<F, A, G, B>(
@@ -360,10 +362,22 @@ impl<E: Edge + 'static> Api<E> {
         };
         // The context now holds what was delivered: the run's loadout is
         // recorded again with those ids, so a later change is judged against
-        // them. Recorded after the hand-over, as a fact like any other: one
-        // that fails is the delivery's failure, said, for a loadout left older
-        // than the context owes the same files to the LLM a second time.
-        self.rerecord_loadout(record, &fact.files).await?;
+        // them. The delivery was recorded already, so the text is handed
+        // whatever this record does: a loadout left older than the context
+        // owes the same files a second time (one repeat delivery, which
+        // records its ids), and dropping the text would lose a change the
+        // session holds as delivered. The keyed record is tried once more,
+        // and a failure of both is said in the daemon's log.
+        if let Err(first) = self.rerecord_loadout(record, &fact.files).await {
+            if let Err(second) = self.rerecord_loadout(record, &fact.files).await {
+                if let Some(log) = &self.log {
+                    log.say(&format!(
+                        "{}: its loadout was not recorded after its changed context was handed over ({first}; again: {second})",
+                        record.harp
+                    ));
+                }
+            }
+        }
         Ok(Some((text, changed)))
     }
 

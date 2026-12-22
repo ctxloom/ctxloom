@@ -708,6 +708,34 @@ fn a_child_whose_run_was_asked_to_stop_is_not_rehosted_when_its_host_is_lost() {
     );
 }
 
+/// R2: a message to a child that finished earlier owes its start with the message (open
+/// incarnation), so the plan starts it once and re-hosts nothing.
+#[test]
+fn a_message_to_a_finished_child_is_started_not_rehosted() {
+    let mut world = ended_child("runner-exit");
+    world.child.push(sent("m1", Delivery::Wake, "hello"));
+    world
+        .child
+        .push(SessionEvent::IncarnationOwed(IncarnationOwed {
+            incarnation: 2,
+            reason: "wake".to_string(),
+            runtime: String::new(),
+        }));
+    let steps = world.plan();
+    assert!(
+        !keys(&steps).iter().any(|k| k.starts_with("rehost:")),
+        "{steps:?}"
+    );
+    assert_eq!(
+        keys(&steps)
+            .iter()
+            .filter(|k| k.starts_with("start:"))
+            .count(),
+        1,
+        "{steps:?}"
+    );
+}
+
 /// R1: a stop asked after the run ended, while its mail waits for the re-host, holds: the child is
 /// not started again.
 #[test]

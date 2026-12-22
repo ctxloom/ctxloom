@@ -2080,6 +2080,37 @@ fn a_wake_that_owes_an_incarnation_hands_nothing_until_its_enqueue() {
     );
 }
 
+/// R2: a message to a child that finished earlier is started ONCE, for its own reason (the wake
+/// owes the incarnation with the message), and no start of it counts against the re-host budget:
+/// seventy such messages in an hour leave a healthy child startable.
+#[test]
+fn messages_to_a_finished_child_owe_a_start_each_that_the_budget_never_counts() {
+    let mut session = child();
+    for n in 1..=70u32 {
+        session.fact(enqueued(n), &format!("run-enqueued:s:{n}"));
+        session.fact(ended(n), &format!("end:s:{n}"));
+        assert_eq!(session.state().open_incarnation, None, "{n}");
+        let events = session
+            .run(send(&format!("m{n}"), Delivery::Wake, None))
+            .unwrap();
+        let owed: Vec<_> = events
+            .iter()
+            .filter_map(|event| match event {
+                SessionEvent::IncarnationOwed(owed) => Some(owed),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(owed.len(), 1, "one start per message: {events:?}");
+        assert_ne!(owed[0].reason, "rehost");
+        assert_ne!(owed[0].reason, "fresh");
+        assert_eq!(owed[0].incarnation, n + 1);
+    }
+    assert!(
+        session.state().rehosted_at.is_empty(),
+        "no start was counted"
+    );
+}
+
 /// The turn's end hands nothing: each message is handed once, by the enqueue.
 /// What a run refused (it ended) waits for the next run's enqueue.
 #[test]

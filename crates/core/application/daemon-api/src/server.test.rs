@@ -833,7 +833,6 @@ impl Fixture {
         let ended = sessions::RecordIncarnationEnded {
             incarnation: 1,
             cause: cause.to_string(),
-            unfinished: Vec::new(),
             unfinished_messages: Vec::new(),
             failure,
         };

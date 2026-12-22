@@ -342,12 +342,11 @@ message RecordIncarnationEnded {
 
   uint32 incarnation = 1;
   string cause = 2;
-  // The ids of the session's messages in turns the ended run never
-  // completed, as the run recorded them: what a fresh start owes again.
-  repeated string unfinished = 3;
-  // The same messages with the delivery and sender each was sent with, so they
-  // are handed back as they were sent; when absent (a record without it), each
-  // is a wake from the user. Additive.
+  reserved 3;
+  reserved "unfinished";
+  // The session's messages in turns the ended run never completed, as the run
+  // recorded them, with the delivery and sender each was sent with: what a
+  // fresh start owes again, handed back as it was sent.
   repeated UnhandedMessage unfinished_messages = 4;
   // Why the incarnation never ran, when it ended `launch-failed`: the refusal
   // of its start, as its catalog tells it. Absent for every other end.

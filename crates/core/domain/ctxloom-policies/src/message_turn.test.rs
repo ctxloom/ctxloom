@@ -276,7 +276,6 @@ impl World {
         let ended = RecordIncarnationEnded {
             incarnation: 1,
             cause: "runner-exit".to_string(),
-            unfinished: Vec::new(),
 
             unfinished_messages: Vec::new(),
             failure: None,
@@ -291,7 +290,6 @@ impl World {
         let ended = RecordIncarnationEnded {
             incarnation: 1,
             cause: "orphaned".to_string(),
-            unfinished: messages.iter().map(|m| m.message_id.clone()).collect(),
             unfinished_messages: messages,
             failure: None,
         };

@@ -700,7 +700,6 @@ impl<E: Edge> Facts<E> {
         let fact = sessions::RecordIncarnationEnded {
             incarnation,
             cause: cause.to_string(),
-            unfinished: unfinished.iter().map(|m| m.message_id.clone()).collect(),
             unfinished_messages: unfinished
                 .iter()
                 .map(|m| sessions::UnhandedMessage {

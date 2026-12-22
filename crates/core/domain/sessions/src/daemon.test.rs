@@ -152,7 +152,6 @@ fn ended(incarnation: u32) -> RecordIncarnationEnded {
     RecordIncarnationEnded {
         incarnation,
         cause: "runner-exit".to_string(),
-        unfinished: Vec::new(),
         unfinished_messages: Vec::new(),
         failure: None,
     }

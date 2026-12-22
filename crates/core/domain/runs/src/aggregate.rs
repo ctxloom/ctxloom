@@ -234,15 +234,8 @@ impl RunAggregate {
     /// What the run's end owes a run again: the messages never fed, and, when the run is LOST,
     /// every message of a turn that never answered (fed or started), because its turn fails lost
     /// and an unanswered message is sent again as a new delivery (never replayed into the lost
-    /// run); one of a started turn is marked as a retry of it.
-    fn unfinished_at(&self, cause: &EndCause) -> Vec<String> {
-        match cause {
-            EndCause::RunnerLoss => self.run.unanswered(),
-            _ => self.run.unfinished(),
-        }
-    }
-
-    /// [`Self::unfinished_at`] with the delivery and requester each message came with.
+    /// run); one of a started turn is marked as a retry of it. Each with the delivery and
+    /// requester it came with.
     fn unfinished_messages_at(&self, cause: &EndCause) -> Vec<crate::OwedMessage> {
         match cause {
             EndCause::RunnerLoss => self.run.lost_messages(),
@@ -271,7 +264,6 @@ impl RunAggregate {
             stop_cause: self.run.stop_cause.clone(),
             native_bound: self.run.native_bound,
             incarnation: self.run.incarnation,
-            unfinished: self.unfinished_at(&cause),
             unfinished_messages: self.unfinished_messages_at(&cause),
             viewed_trees: self.run.viewed_trees.clone(),
             exit_signal: None,
@@ -1243,8 +1235,11 @@ impl RunAggregate {
         )
         .map(|mut ended| {
             for owed in fact.unfinished {
-                if !ended.unfinished.contains(&owed.message_id) {
-                    ended.unfinished.push(owed.message_id.clone());
+                if !ended
+                    .unfinished_messages
+                    .iter()
+                    .any(|held| held.message_id == owed.message_id)
+                {
                     ended.unfinished_messages.push(owed);
                 }
             }

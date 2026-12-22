@@ -557,11 +557,17 @@ fn ended_owing(unfinished: &[&str]) -> RunEvent {
         stop_cause: String::new(),
         native_bound: false,
         incarnation: 1,
-        unfinished: ids(unfinished),
         viewed_trees: Vec::new(),
         exit_signal: None,
-
-        unfinished_messages: Vec::new(),
+        unfinished_messages: ids(unfinished)
+            .into_iter()
+            .map(|message_id| runs::OwedMessage {
+                message_id,
+                delivery: runs::TurnDelivery::Wake,
+                requester: None,
+                retry: false,
+            })
+            .collect(),
     })
 }
 

@@ -268,7 +268,6 @@ impl World {
         let fact = RecordIncarnationEnded {
             incarnation: 1,
             cause: "runner-exit".to_string(),
-            unfinished: Vec::new(),
 
             unfinished_messages: Vec::new(),
             failure: None,

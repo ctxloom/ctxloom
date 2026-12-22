@@ -76,7 +76,6 @@ fn ended_on(runtime: &str) -> Session {
         RecordIncarnationEnded {
             incarnation: 1,
             cause: "runner-exit".to_string(),
-            unfinished: Vec::new(),
 
             unfinished_messages: Vec::new(),
             failure: None,
@@ -172,7 +171,6 @@ fn incarnation_owed_records_the_runtime_it_is_given() {
         RecordIncarnationEnded {
             incarnation: 1,
             cause: "runner-exit".to_string(),
-            unfinished: Vec::new(),
             unfinished_messages: Vec::new(),
             failure: None,
         },

@@ -6,11 +6,20 @@ use crate::aggregate::tests::{mint, Session};
 use crate::MintSession;
 use crate::{IncarnationEnded, IncarnationOwed, RecordIncarnationEnded, SessionEvent};
 
+/// A message the ended run never answered: a wake from the user.
+fn woken(id: &str) -> crate::UnhandedMessage {
+    crate::UnhandedMessage {
+        message_id: id.to_string(),
+        delivery: crate::Delivery::Wake,
+        sender: None,
+        retry: false,
+    }
+}
+
 fn ended(incarnation: u32, cause: &str) -> RecordIncarnationEnded {
     RecordIncarnationEnded {
         incarnation,
         cause: cause.to_string(),
-        unfinished: Vec::new(),
         unfinished_messages: Vec::new(),
         failure: None,
     }
@@ -991,9 +1000,7 @@ fn lost_mid_first_task(unfinished: &[&str]) -> (Session, Vec<SessionEvent>) {
         RecordIncarnationEnded {
             incarnation: 1,
             cause: "orphaned".to_string(),
-            unfinished: unfinished.iter().map(ToString::to_string).collect(),
-
-            unfinished_messages: Vec::new(),
+            unfinished_messages: unfinished.iter().map(|id| woken(id)).collect(),
             failure: None,
         },
         "end:s:1",
@@ -1067,9 +1074,7 @@ fn a_spent_budget_requeues_nothing() {
         RecordIncarnationEnded {
             incarnation: crate::REHOST_BUDGET + 1,
             cause: "orphaned".to_string(),
-            unfinished: vec!["m1".to_string()],
-
-            unfinished_messages: Vec::new(),
+            unfinished_messages: vec![woken("m1")],
             failure: None,
         },
         "end:s:last",
@@ -1099,9 +1104,7 @@ fn a_bound_loss_requeues_the_unfinished_as_unhanded() {
         RecordIncarnationEnded {
             incarnation: 1,
             cause: "orphaned".to_string(),
-            unfinished: vec!["m1".to_string()],
-
-            unfinished_messages: Vec::new(),
+            unfinished_messages: vec![woken("m1")],
             failure: None,
         },
         "end:s:1",
@@ -1187,9 +1190,7 @@ fn test_a_lost_runs_unfinished_message_is_handed_to_the_rehosted_run() {
         RecordIncarnationEnded {
             incarnation: 1,
             cause: "orphaned".to_string(),
-            unfinished: vec!["m1".to_string()],
-
-            unfinished_messages: Vec::new(),
+            unfinished_messages: vec![woken("m1")],
             failure: None,
         },
         "end:s:1",
@@ -1224,7 +1225,6 @@ fn test_a_requeued_message_keeps_its_delivery_and_sender() {
         RecordIncarnationEnded {
             incarnation: 1,
             cause: "orphaned".to_string(),
-            unfinished: vec!["s1".to_string(), "u1".to_string()],
             unfinished_messages: vec![
                 crate::UnhandedMessage {
                     message_id: "s1".to_string(),
@@ -1273,7 +1273,6 @@ fn test_a_requeued_retry_stays_a_retry_until_it_is_handed_over() {
         RecordIncarnationEnded {
             incarnation: 1,
             cause: "orphaned".to_string(),
-            unfinished: vec!["started".to_string(), "waiting".to_string()],
             unfinished_messages: vec![owed("started", true), owed("waiting", false)],
             failure: None,
         },
@@ -1561,7 +1560,7 @@ fn a_lapse_is_not_refused_for_another_incarnations_enqueue() {
 /// `ended(1, cause)` with the message `m1` the run never answered.
 fn ended_owing(incarnation: u32, cause: &str) -> RecordIncarnationEnded {
     RecordIncarnationEnded {
-        unfinished: vec!["m1".to_string()],
+        unfinished_messages: vec![woken("m1")],
         ..ended(incarnation, cause)
     }
 }

@@ -53,6 +53,15 @@ pub(crate) fn failed_turn(turn: u64, class: TurnFailureClass, detail: &str) -> R
     }
 }
 
+/// The ids of the messages a run's end owes again, in order.
+fn owed_ids(ended: &crate::RunEnded) -> Vec<&str> {
+    ended
+        .unfinished_messages
+        .iter()
+        .map(|owed| owed.message_id.as_str())
+        .collect()
+}
+
 fn refused(rejected: &angzarr_embedded::Rejected) -> RunRejection {
     let typed = rejected
         .rejection::<angzarr_embedded::markup::TypedRefusal>()
@@ -895,7 +904,6 @@ fn runner_lost_ends_a_started_run_for_runner_loss_once() {
             stop_cause: String::new(),
             native_bound: false,
             incarnation: 1,
-            unfinished: Vec::new(),
             viewed_trees: Vec::new(),
             exit_signal: None,
 
@@ -932,7 +940,6 @@ fn launch_orphaned_ends_a_waiting_run_orphaned_and_claims_no_launch_failure() {
             stop_cause: String::new(),
             native_bound: false,
             incarnation: 1,
-            unfinished: Vec::new(),
             viewed_trees: Vec::new(),
             exit_signal: None,
 
@@ -2250,7 +2257,7 @@ fn test_a_lost_runs_end_owes_the_sweepers_unfinished_with_its_own() {
     };
     assert!(matches!(lost.outcome, TurnConcludedOutcome::Lost(_)));
     assert_eq!(lost.message_ids, ["held"]);
-    assert_eq!(ended.unfinished, ["held", "swept"]);
+    assert_eq!(owed_ids(ended), ["held", "swept"]);
 }
 
 /// A steer joined to a turn and recorded fed (the runner handed it to the engine) is consumed when
@@ -2281,7 +2288,7 @@ fn test_a_fed_steer_is_not_owed_again_when_the_run_ends() {
     let [RunEvent::RunEnded(ended)] = events.as_slice() else {
         panic!("one RunEnded, got {events:?}");
     };
-    assert_eq!(ended.unfinished, ["head", "unfed-steer"]);
+    assert_eq!(owed_ids(ended), ["head", "unfed-steer"]);
 }
 
 /// A run LOST fails every turn still open as lost, and owes again every message of every turn it
@@ -2347,7 +2354,7 @@ fn test_a_lost_run_fails_its_open_turns_and_owes_every_message_again() {
     let Some(RunEvent::RunEnded(ended)) = events.last() else {
         panic!("the run ends last: {events:?}");
     };
-    assert_eq!(ended.unfinished, ["started", "steer", "unfed-steer"]);
+    assert_eq!(owed_ids(ended), ["started", "steer", "unfed-steer"]);
 }
 
 /// The messages of a turn the engine STARTED are owed a run again when the run is lost, as a new
@@ -2395,7 +2402,6 @@ fn test_a_lost_run_owes_a_started_turns_messages_again_marked_as_a_retry() {
         [("started", true), ("fed", false), ("waiting", false)],
         "each once; only the started turn's is a retry: {ended:?}"
     );
-    assert_eq!(ended.unfinished, ["started", "fed", "waiting"]);
 }
 
 /// A run that ends otherwise than lost (its runner exited) still owes nothing of a turn the engine
@@ -2419,7 +2425,7 @@ fn test_a_run_that_exits_owes_no_started_turns_message() {
     let Some(RunEvent::RunEnded(ended)) = events.last() else {
         panic!("the run ends last: {events:?}");
     };
-    assert!(ended.unfinished.is_empty(), "{ended:?}");
+    assert!(ended.unfinished_messages.is_empty(), "{ended:?}");
 }
 
 /// A turn queued as a retry says so in its event, and what the run owes again of it keeps the mark
@@ -2700,7 +2706,7 @@ fn test_a_message_refused_too_many_times_in_a_row_is_given_up() {
     let [RunEvent::RunEnded(ended)] = events.as_slice() else {
         panic!("the run ends: {events:?}");
     };
-    assert!(ended.unfinished.is_empty(), "{ended:?}");
+    assert!(ended.unfinished_messages.is_empty(), "{ended:?}");
 }
 
 /// A steer joined to a turn, handed over and then held by the engine (recorded unhanded), is consumed

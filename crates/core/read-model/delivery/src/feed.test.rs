@@ -118,7 +118,6 @@ fn ended() -> RunEvent {
         stop_cause: String::new(),
         native_bound: false,
         incarnation: 0,
-        unfinished: Vec::new(),
         viewed_trees: Vec::new(),
         exit_signal: None,
 

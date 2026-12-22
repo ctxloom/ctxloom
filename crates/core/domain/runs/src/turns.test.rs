@@ -959,13 +959,17 @@ fn the_end_lists_the_messages_of_turns_never_completed() {
     run.fact(completed(1, &["m1"]), "turn:r:1:concluded");
     run.command(queue(&["m2", "m3"], TurnDelivery::Wake))
         .unwrap();
-    assert_eq!(
-        the_end(run.fact(exit(), "exit:r")).unfinished,
-        ids(&["m2", "m3"])
-    );
+    let owed: Vec<String> = the_end(run.fact(exit(), "exit:r"))
+        .unfinished_messages
+        .into_iter()
+        .map(|owed| owed.message_id)
+        .collect();
+    assert_eq!(owed, ids(&["m2", "m3"]));
 
     let mut clean = Run::enqueued();
-    assert!(the_end(clean.fact(exit(), "exit:r")).unfinished.is_empty());
+    assert!(the_end(clean.fact(exit(), "exit:r"))
+        .unfinished_messages
+        .is_empty());
 }
 
 /// A turn's start, completion, failure and cut are observations: each is

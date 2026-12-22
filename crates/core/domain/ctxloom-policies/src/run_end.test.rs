@@ -243,7 +243,6 @@ fn test_a_lapsed_runs_end_is_left_to_the_lapse_follow_up() {
         stop_cause: String::new(),
         native_bound: false,
         incarnation: 1,
-        unfinished: Vec::new(),
         viewed_trees: Vec::new(),
         exit_signal: None,
 
@@ -266,7 +265,6 @@ fn test_a_run_end_hands_back_the_retry_mark() {
     let ended = runs::RunEnded {
         incarnation: 1,
         session: "07070707-0707-0707-0707-070707070707".to_string(),
-        unfinished: vec!["a".to_string(), "b".to_string()],
         cause: runs::EndCause::RunnerLoss,
         exit_code: None,
         detail: String::new(),
@@ -297,7 +295,6 @@ fn test_a_run_end_hands_back_each_message_with_its_delivery_and_sender() {
     let ended = runs::RunEnded {
         incarnation: 1,
         session: "07070707-0707-0707-0707-070707070707".to_string(),
-        unfinished: vec!["s1".to_string()],
         cause: runs::EndCause::RunnerLoss,
         exit_code: None,
         detail: String::new(),

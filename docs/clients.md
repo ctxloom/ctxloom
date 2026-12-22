@@ -131,7 +131,7 @@ This holds for every kind of client:
   (`library-application-notice-follow-refused`, naming the refusal), and the
   frontend tries again until a daemon that accepts it serves; it never stops
   following in silence. A new daemon that does not know the run yet (a "not
-  found" answer to the run's watch or the project's asks) is asked again at the
+  found" answer to the run's watch) is asked again at the
   same backoff, for a bounded while (30 answers in a row); one that never comes
   to know it is said (`library-application-notice-follow-not-found`) and the
   watch ends.

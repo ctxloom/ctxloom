@@ -706,24 +706,22 @@ impl Over {
 /// How many answers in a row of "not found" a watch is asked again after, at the
 /// shared backoff (50 ms doubling to 2 s: about a minute), for a new daemon to
 /// learn of the run: past it the run is taken to be gone, and said.
-pub(crate) const NOT_FOUND_TRIES: u32 = 30;
+const UNKNOWN_RUN_TRIES: u32 = 30;
 
-/// Whether the daemon refused a watch as naming nothing it knows.
-pub(crate) fn is_not_found(called: &Called) -> bool {
-    matches!(
-        called,
-        Called::Refused {
-            code: NOT_FOUND,
-            ..
-        }
-    )
+/// Whether the daemon refused a watch as naming a run it does not know: the typed
+/// refusal `WatchRun` answers (the asks watch answers none, a project it
+/// does not know being an empty list), read as the client reads every refusal.
+fn is_not_found(called: &Called) -> bool {
+    use daemon_api_contract::{ApiRejection, Rejection};
+    matches!(called, Called::Refused { .. })
+        && matches!(
+            daemon_api_client::CallError::from(called.clone()),
+            daemon_api_client::CallError::Refused(Rejection::Api(ApiRejection::RunNotFound { .. }))
+        )
 }
 
-/// The gRPC code of a refusal for what is not there.
-const NOT_FOUND: i32 = 5;
-
 /// The notice for a watch the daemon went on not knowing.
-pub(crate) fn not_found_notice(called: &Called) -> Notice {
+fn not_found_notice(called: &Called) -> Notice {
     Notice::FollowNotFound {
         cause: coded_diagnostic::Report::of(&daemon_api_client::CallError::from(called.clone())),
     }
@@ -748,7 +746,7 @@ pub(crate) struct Followed {
 /// `stop` asks the TUI to stop (`stop`); a broken watch (its daemon gone) is
 /// opened again on the next daemon that serves, after the shared [`Backoff`]
 /// that each watch opened restarts; a daemon that does not know the run (a
-/// new one) is asked again, for a bounded while ([`NOT_FOUND_TRIES`]), and said
+/// new one) is asked again, for a bounded while ([`UNKNOWN_RUN_TRIES`]), and said
 /// when it never comes to know the run. It starts no daemon and waits for
 /// none: it is polled in one future with the TUI's own, which a blocking
 /// wait would hold still (the reports, each bounded, are what
@@ -813,7 +811,7 @@ async fn follow_via<Open, Opening>(
             // goes on not knowing is gone, and said.
             First::Left(Some(Err(called))) if is_not_found(&called) => {
                 not_found += 1;
-                if not_found >= NOT_FOUND_TRIES {
+                if not_found >= UNKNOWN_RUN_TRIES {
                     say_refused(followed, not_found_notice(&called));
                     return;
                 }

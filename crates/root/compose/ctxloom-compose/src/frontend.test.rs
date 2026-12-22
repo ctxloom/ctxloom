@@ -446,7 +446,7 @@ async fn a_run_a_new_daemon_does_not_know_yet_is_followed_once_it_does() {
 #[tokio::test(start_paused = true)]
 async fn a_run_the_daemon_never_knows_ends_the_retry_after_the_bound_and_is_said() {
     let (opened, followed) = followed_over(vec![Some(Err(run_not_found()))]).await;
-    assert_eq!(opened as u32, super::NOT_FOUND_TRIES);
+    assert_eq!(opened as u32, super::UNKNOWN_RUN_TRIES);
     assert!(
         matches!(
             followed.notices.as_slice(),
@@ -462,7 +462,7 @@ async fn a_run_the_daemon_never_knows_ends_the_retry_after_the_bound_and_is_said
 async fn another_refusal_of_the_watch_ends_it_with_no_retry() {
     let other = daemon_ports::Called::Refused {
         code: 3,
-        refusal: daemon_ports::Any::from_msg(&v1::RunNotFound::default()).unwrap(),
+        refusal: daemon_ports::Any::from_msg(&v1::ProjectUnknown::default()).unwrap(),
     };
     let (opened, followed) = followed_over(vec![Some(Err(other))]).await;
     assert_eq!(opened, 1);

@@ -675,7 +675,7 @@ pub enum Notice {
     /// tries again until one that accepts serves.
     FollowRefused { cause: coded_diagnostic::Report },
     /// A terminal session's frontend whose daemon now serving does not know
-    /// what it watches (a run, the asks of a project), after the frontend
+    /// the run it watches, after the frontend
     /// asked again for as long as a new daemon takes to learn of it: it no
     /// longer follows, and no stop reaches the session's engine through it.
     FollowNotFound { cause: coded_diagnostic::Report },

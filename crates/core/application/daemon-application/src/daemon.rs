@@ -2630,7 +2630,28 @@ impl<E: Edge + 'static> Daemon<E> {
     /// grace, and ask every one-shot it hosts to stop (`RequestStop` on its
     /// run's stream).
     pub async fn end_all(&mut self) {
-        // The daemon's own exit: nothing recorded asks it.
+        // The daemon's own exit ends each child for good: its stop is recorded
+        // first, cause `stopped`, so the end reads as a stop asked for (never
+        // an engine killed by a signal) and no next daemon brings it back. A
+        // child already asked to stop (a drain's hand-over, a close) keeps
+        // its own cause.
+        let unasked: Vec<String> = {
+            let board = self.board.projector().board();
+            self.hosted
+                .iter()
+                .filter(|(_, hosted)| {
+                    let at = &hosted.at;
+                    board
+                        .run(&at.session, at.incarnation)
+                        .is_none_or(|run| !run.state.stop_requested)
+                })
+                .map(|(run, _)| run.clone())
+                .collect()
+        };
+        for run in &unasked {
+            self.request_stop(run, "the daemon stopped", None, STOPPED)
+                .await;
+        }
         for hosted in self.hosted.values() {
             let _ = hosted.control.end(END_GRACE, None);
         }

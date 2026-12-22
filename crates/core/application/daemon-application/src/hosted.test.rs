@@ -1801,6 +1801,25 @@ async fn ending_all_ends_each_hosted_child() {
     assert_eq!(world.engine.asked.lock().unwrap().ends, 1);
 }
 
+/// A1: the daemon's own exit records a stop with cause `stopped` on each
+/// child it ends, so the end reads as a stop asked for (never a kill by a
+/// signal), and the next daemon does not bring it back.
+#[tokio::test]
+async fn ending_all_records_a_stop_on_each_hosted_child_first() {
+    let mut world = World::hosting().await;
+    world.daemon.end_all().await;
+    let stops: Vec<String> = world
+        .run_events()
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            RunEvent::StopRequested(stop) => Some(stop.cause),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(stops, ["stopped".to_string()]);
+}
+
 /// GetDaemon (slice 2 step 5): the runs it hosts, each by its session and
 /// its run.
 #[tokio::test]
@@ -2983,15 +3002,16 @@ async fn the_next_daemon_rehosts_a_drained_child_resuming_its_conversation() {
     assert_eq!(world.daemon.hosting(), 1);
 }
 
-/// `daemon stop --even-if-live` (the escalation) ends a child as before: its
-/// incarnation ends `runner-exit`, and no daemon re-hosts it.
+/// `daemon stop --even-if-live` (the escalation) ends a child for good (A1: its
+/// stop is recorded first): its incarnation ends `stopped`, and no daemon
+/// re-hosts it.
 #[tokio::test]
 async fn a_child_ended_by_an_escalation_is_not_handed_over() {
     let mut world = idle_bound_child().await;
     world.daemon.end_all().await;
     world.say(exited());
     world.tick().await;
-    assert_eq!(ended(&world, CHILD).await, [(1, "runner-exit".to_string())]);
+    assert_eq!(ended(&world, CHILD).await, [(1, "stopped".to_string())]);
 }
 
 /// The start the plan asked for, when another opener has enqueued the run since (a frontend

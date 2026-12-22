@@ -902,6 +902,45 @@ fn an_error_info_detail_is_no_typed_refusal() {
     assert_eq!(super::called("GetDaemon", &status), Called::Unauthenticated);
 }
 
+/// angzarr answers a failure with an ErrorInfo and a DiagnosticList beside it: neither is a typed
+/// refusal, so a failure to answer in time or a write that lost a race is read as what it is.
+#[test]
+fn a_diagnostic_list_detail_is_no_typed_refusal() {
+    let read = |code: Code| {
+        let detail = |name: &str| prost_types::Any {
+            type_url: format!("type.googleapis.com/{name}"),
+            value: Vec::new(),
+        };
+        let details = RpcStatus {
+            code: code as i32,
+            message: "angzarr-some-failure".to_string(),
+            details: vec![
+                detail("google.rpc.ErrorInfo"),
+                detail("io.angzarr.v1.DiagnosticList"),
+            ],
+        };
+        let status = Status::with_details(
+            code,
+            "angzarr-some-failure",
+            Bytes::from(details.encode_to_vec()),
+        );
+        super::called("HandleCommand", &status)
+    };
+    assert_eq!(
+        read(Code::Aborted),
+        Called::Failed {
+            code: Code::Aborted as i32,
+            detail: "angzarr-some-failure".to_string()
+        }
+    );
+    assert_eq!(
+        read(Code::DeadlineExceeded),
+        Called::Unanswered {
+            detail: "angzarr-some-failure".to_string()
+        }
+    );
+}
+
 /// The coordinator refuses a command naming its refusal's type alone, in its ErrorInfo's
 /// `refusal_type`, and that reads back as a typed refusal of that type with no fields under the
 /// status's code; an ErrorInfo naming no type is no refusal (step 8 U1).

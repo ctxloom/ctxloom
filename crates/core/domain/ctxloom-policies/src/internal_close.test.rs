@@ -7,7 +7,9 @@ use runs::{DistillWritten, RUN_DOMAIN};
 use sessions::SessionCommand;
 
 use super::{close_for, InternalClose, DISTILLED};
-use crate::domain::InternalClosePolicy as _;
+use crate::domain::{
+    InternalClosePolicy as _, InternalClosePolicyCommand, InternalClosePolicyRefusal,
+};
 use crate::testing::sent_as;
 
 const SESSION: [u8; 16] = [5; 16];
@@ -58,4 +60,23 @@ fn the_policy_answers_distill_written() {
     let (root, command) = &sent[0];
     assert_eq!(root, &Uuid::from_bytes(SESSION));
     assert!(matches!(command, SessionCommand::CloseSession(_)));
+}
+
+/// D8: a close refused because the session was purged is nothing to do, not a bug; a refusal that
+/// is someone's bug still is.
+#[test]
+fn a_close_for_a_purged_session_is_dropped() {
+    let refused = || {
+        angzarr_embedded::markup::Refused::new(
+            angzarr_embedded::v1::CommandBook::default(),
+            angzarr_embedded::Any::default(),
+            EventRef::default(),
+            Default::default(),
+        )
+    };
+    let command = || InternalClosePolicyCommand::CloseSession(sessions::CloseSession::default());
+    let purged = InternalClosePolicyRefusal::NoSession(sessions::domain::NoSession::default());
+    assert!(InternalClose.refused(command(), purged, &refused()).is_ok());
+    let kept = InternalClosePolicyRefusal::NotOwner(sessions::domain::NotOwner::default());
+    assert!(InternalClose.refused(command(), kept, &refused()).is_err());
 }

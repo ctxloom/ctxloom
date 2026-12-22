@@ -740,6 +740,23 @@ fn test_a_notice_to_a_closed_owner_is_dropped_not_dead_lettered() {
     assert!(world.notices().is_empty());
 }
 
+/// D8: the owner was purged (its stream holds no session) before the child's run ended: the notice
+/// finds no session. That too is no one's bug and owes nothing, so it does not dead-letter.
+#[test]
+fn test_a_notice_to_a_purged_owner_is_dropped_not_dead_lettered() {
+    let mut world = World::new();
+    world.mint(CHILD_BYTES, Some(owner_ref()));
+    world.end_child_run();
+    assert!(world.notices().is_empty());
+    assert!(world.owner_events().is_empty());
+    let lettered = ready(angzarr_embedded::DeadLetterStore::dead_lettered(
+        &world.store,
+        sessions::SESSION_DOMAIN,
+    ))
+    .unwrap();
+    assert!(lettered.is_empty(), "{lettered:?}");
+}
+
 fn observed(requester: Option<runs::Requester>, merged: bool) -> RunEvent {
     RunEvent::InterruptObserved(runs::InterruptObserved {
         turn: 3,

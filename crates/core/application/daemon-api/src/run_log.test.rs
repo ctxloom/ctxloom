@@ -208,6 +208,30 @@ fn test_a_run_stopped_by_a_signal_as_asked_is_told_as_it_was() {
     assert_eq!(end_told(&told), v1::RunEnd::default());
 }
 
+/// B6: an end nobody diagnosed that has a recorded cause tells it (as its `cause` arg, the wire
+/// having no field of its own for it), so the failure is named, not left unexplained; an end
+/// the host diagnosed, or that answered, carries none.
+#[test]
+fn test_an_undiagnosed_failure_tells_the_cause_recorded_for_it() {
+    let lost = runs::RunEnded {
+        cause: runs::EndCause::RunnerLoss,
+        exit_code: None,
+        ..reported(&[], None)
+    };
+    let end = end_told(&derive(&[page(1, lost)]));
+    assert_eq!((end.exit, end.code.as_str()), (32, ""));
+    assert_eq!(
+        end.args,
+        [v1::NeedArg {
+            name: "cause".to_string(),
+            value: "runner-loss".to_string(),
+        }]
+    );
+    assert!(end_told(&derive(&[page(1, reported(&[], None))]))
+        .args
+        .is_empty());
+}
+
 /// An end its host diagnosed is told as the host said it, signal or none.
 #[test]
 fn test_a_diagnosed_end_by_a_signal_keeps_its_diagnosis() {

@@ -25,8 +25,9 @@ pub enum RunControlError {
     /// it with: the run's end names it, and no host diagnosed it.
     EngineKilled { signal: i32 },
     /// The run ended in a failure nobody diagnosed (its host was lost): the
-    /// status it ended with, which the command exits with.
-    Undiagnosed { exit: Exit },
+    /// status it ended with, which the command exits with, and the cause the
+    /// end recorded, if it did (a word the catalog names; empty: none).
+    Undiagnosed { exit: Exit, cause: String },
     /// No daemon could be called to host the run (S16): none could be
     /// started, or the one serving is not this client's to use.
     Unreached(daemon_ports::Unreached),
@@ -65,7 +66,7 @@ impl ExitClass for RunControlError {
     fn exit(&self) -> Exit {
         match self {
             RunControlError::Hosted(hosted) => hosted.exit,
-            RunControlError::Undiagnosed { exit } => *exit,
+            RunControlError::Undiagnosed { exit, .. } => *exit,
             RunControlError::Unreached(daemon_ports::Unreached::Declined(_)) => Exit::REFUSED,
             RunControlError::Called(called)
                 if matches!(**called, daemon_ports::Called::Refused { .. }) =>
@@ -137,9 +138,10 @@ impl Diagnostic for RunControlError {
             RunControlError::EngineKilled { signal } => {
                 vec![("signal", signal.to_string().into())]
             }
-            RunControlError::Undiagnosed { exit } => {
-                vec![("status", exit.code(true).to_string().into())]
-            }
+            RunControlError::Undiagnosed { exit, cause } => vec![
+                ("status", exit.code(true).to_string().into()),
+                ("cause", cause.as_str().into()),
+            ],
         }
     }
 }
@@ -169,7 +171,10 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             status: 143,
         }),
         Box::new(RunControlError::EngineKilled { signal: 9 }),
-        Box::new(RunControlError::Undiagnosed { exit: Exit::FAILED }),
+        Box::new(RunControlError::Undiagnosed {
+            exit: Exit::FAILED,
+            cause: "runner-loss".to_string(),
+        }),
     ]
 }
 

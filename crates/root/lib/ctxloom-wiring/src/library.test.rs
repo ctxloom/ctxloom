@@ -134,3 +134,29 @@ fn a_fatal_finding_renders_its_text_and_its_remedy_as_the_fix() {
     };
     assert_eq!(catalog.message(&bare), "second");
 }
+
+/// B6 (approved wording): a run that failed with no diagnosis says its status and, where the end
+/// recorded a cause, names it in place of the sentence that there is no explanation.
+#[test]
+fn an_undiagnosed_failure_says_its_cause_or_that_there_is_none() {
+    let catalog = presentation::Catalog::en_us(&crate::catalog_sources()).expect("builds");
+    let said = |cause: &str| {
+        let end = daemon_proto::v1::RunEnd {
+            exit: 32,
+            args: vec![daemon_proto::v1::NeedArg {
+                name: "cause".to_string(),
+                value: cause.to_string(),
+            }],
+            ..Default::default()
+        };
+        catalog.message(&run_control::client::error_of(&end).expect("a failure"))
+    };
+    assert_eq!(
+        said(""),
+        "the run failed (status 32); ctxloom has no further explanation"
+    );
+    assert_eq!(
+        said("runner-loss"),
+        "the run failed (status 32); the process that hosted it was lost"
+    );
+}

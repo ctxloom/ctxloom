@@ -507,7 +507,7 @@ fn test_a_run_ended_under_a_live_tui_is_said_and_the_tui_runs_on() {
     let ran = finished(session);
     assert_eq!(
         ran.stderr
-            .matches("the daemon ended this session's run while")
+            .matches("its run has ended, though the engine is still open here")
             .count(),
         2,
         "said at once, and as the command ends: {}",

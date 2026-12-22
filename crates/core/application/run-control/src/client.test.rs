@@ -248,6 +248,43 @@ fn test_a_failed_end_nobody_diagnosed_says_so() {
     assert!(error.to_string().contains("32"), "{error}");
 }
 
+/// B6: the cause an undiagnosed end carries is kept on the error, as its arg, for the catalog to
+/// name; an end with none carries an empty one.
+#[test]
+fn test_an_undiagnosed_end_keeps_the_cause_it_was_told() {
+    let told = error_of(&v1::RunEnd {
+        exit: 32,
+        args: vec![v1::NeedArg {
+            name: "cause".to_string(),
+            value: "runner-loss".to_string(),
+        }],
+        ..v1::RunEnd::default()
+    })
+    .expect("an error");
+    let cause = |error: &RunControlError| {
+        error
+            .args()
+            .into_iter()
+            .find(|(name, _)| *name == "cause")
+            .map(|(_, arg)| format!("{arg:?}"))
+    };
+    assert!(
+        cause(&told).is_some_and(|c| c.contains("runner-loss")),
+        "{:?}",
+        cause(&told)
+    );
+    let bare = error_of(&v1::RunEnd {
+        exit: 32,
+        ..v1::RunEnd::default()
+    })
+    .expect("an error");
+    assert!(
+        cause(&bare).is_some_and(|c| !c.contains("runner")),
+        "{:?}",
+        cause(&bare)
+    );
+}
+
 /// A notice crosses the wire as its code and args and rebuilds to the same report.
 #[test]
 fn test_a_notice_crosses_as_its_code_and_args() {

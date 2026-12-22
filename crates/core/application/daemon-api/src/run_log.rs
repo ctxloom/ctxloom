@@ -407,10 +407,19 @@ fn end_of(ended: &runs::RunEnded, stop_asked: bool) -> v1::RunEnd {
         (false, runs::EndCause::RunnerExit) => ended.exit_code.unwrap_or(0).max(0),
         (false, _) => FAILED_EXIT,
     };
+    let mut args = need_args(&ended.args);
+    // A failure nobody diagnosed says the cause recorded for it, so the
+    // person is told what became of the run (the wire has no field for it).
+    if !diagnosed && exit != 0 {
+        args.extend(cause_word(ended.cause).map(|word| v1::NeedArg {
+            name: "cause".to_string(),
+            value: word.to_string(),
+        }));
+    }
     v1::RunEnd {
         exit,
         code: ended.code.clone(),
-        args: need_args(&ended.args),
+        args,
         text: String::new(),
         refusals: ended
             .refusals
@@ -423,6 +432,21 @@ fn end_of(ended: &runs::RunEnded, stop_asked: bool) -> v1::RunEnd {
                 refusals: Vec::new(),
             })
             .collect(),
+    }
+}
+
+/// The word a catalog names an end's recorded cause by (`run-control-undiagnosed`);
+/// none for a cause that says nothing (a runner's own exit, an unspecified one).
+fn cause_word(cause: runs::EndCause) -> Option<&'static str> {
+    match cause {
+        runs::EndCause::Stopped => Some("stopped"),
+        runs::EndCause::RunnerLoss => Some("runner-loss"),
+        runs::EndCause::LaunchFailed => Some("launch-failed"),
+        runs::EndCause::IdleReaped => Some("idle-reaped"),
+        runs::EndCause::Drained => Some("drained"),
+        runs::EndCause::DrainInterrupted => Some("drain-interrupted"),
+        runs::EndCause::LaunchOrphaned => Some("launch-orphaned"),
+        runs::EndCause::RunnerExit => None,
     }
 }
 

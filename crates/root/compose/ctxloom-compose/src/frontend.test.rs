@@ -349,11 +349,15 @@ fn a_notice_shown_under_the_tui_is_in_words() {
         harp: "amber-quiet-heron".to_string(),
     });
     assert!(
-        shown.contains("the daemon ended this session's run"),
+        shown.contains(
+            "ctxloom no longer follows this session: its run has ended, though the engine is still open here. Messages and stops sent to it will not arrive."
+        ),
         "{shown}"
     );
     assert!(
-        shown.contains("ctxloom run --session amber-quiet-heron"),
+        shown.contains(
+            "Finish here and exit, then `ctxloom run --session amber-quiet-heron` to continue this session."
+        ),
         "{shown}"
     );
     assert!(!shown.contains("library-application-"), "{shown}");

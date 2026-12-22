@@ -919,8 +919,9 @@ impl RunAggregate {
     }
     /// The daemon fed a turn's (or a join's) messages to the child's LLM:
     /// recorded on an enqueued run, ended or not (a fed record states the
-    /// past: the run may have ended between the feed and it). The aggregate
-    /// folds nothing from it; the pending-messages model settles what it names.
+    /// past: the run may have ended between the feed and it). The fold marks
+    /// each message consumed by the open turn that holds it, so the run's end
+    /// does not owe it again.
     fn decide_record_turn_fed(
         &self,
         fact: RecordTurnFed,
@@ -981,8 +982,9 @@ impl RunAggregate {
         }))
     }
     /// The engine refused messages the feed gave it: recorded on an enqueued
-    /// run, ended or not, as the fed record is. The aggregate folds nothing
-    /// from it; the run feed owes the messages again.
+    /// run, ended or not, as the fed record is. The fold takes each back from
+    /// what its turn was fed and counts the refusal; the run feed owes the
+    /// messages again until they are given up.
     fn decide_record_feed_refused(
         &self,
         fact: RecordFeedRefused,

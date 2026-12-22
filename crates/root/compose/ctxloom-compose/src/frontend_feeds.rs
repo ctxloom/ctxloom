@@ -1,7 +1,7 @@
 //! The terminal run's client, the feeding half of `ctxloom run` on claude:
 //! once the TUI's messaging socket exists, it attaches to the daemon's runner
 //! service with the run's credential, resuming after the last sequence it
-//! handled (kept on disk beside the session's fact hold), and posts each
+//! handled of THIS run (a new run starts from its own first), and posts each
 //! message the daemon feeds it as a user line on that socket, which starts a
 //! turn in the idle TUI. A stop the daemon sends ends the TUI as a `WatchRun`
 //! stop does. A link that is lost is attached again from the hold, so a
@@ -190,7 +190,7 @@ impl SocketWake {
 
 impl WakePoster for SocketWake {
     /// On a blocking thread of the runtime's, so a post that takes its time (an HTTP request to a
-    /// TUI) never parks the task that also renews the run's lease.
+    /// TUI) never parks the task that also reads the run's stops.
     fn post<'a>(&'a self, fed: &'a Fed) -> run_ports::BoxFuture<'a, Result<(), String>> {
         let cause = agent_feed_port::Cause {
             stream: format!("runs/{}", self.run),

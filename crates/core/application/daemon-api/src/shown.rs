@@ -142,6 +142,23 @@ pub(crate) fn refused_start_of(
     })
 }
 
+/// How a child's engine ended when a signal killed it and no stop was asked
+/// for (the end's cause names the signal): a failure of its own kind. None for
+/// any other end.
+pub(crate) fn killed_of(end: &sessions::IncarnationEnded) -> Option<v1::SessionFailure> {
+    let signal = sessions::killed_by(&end.cause)?;
+    let said = run_control::RunControlError::EngineKilled { signal };
+    Some(v1::SessionFailure {
+        kind: "engine-killed".to_string(),
+        detail: String::new(),
+        notice: Some(v1::Notice {
+            code: said.code().to_string(),
+            args: run_control::client::flat_args(&said),
+            text: said.to_string(),
+        }),
+    })
+}
+
 /// How the run failed, for the session `harp` (a child's words when it has
 /// an owner): a start that failed, else its last turn's failure; none when
 /// neither did.

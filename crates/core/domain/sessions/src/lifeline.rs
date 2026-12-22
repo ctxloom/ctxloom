@@ -208,6 +208,26 @@ pub(crate) fn restart_requested(
 /// leaves the session resumable and notices nobody.
 const CAUSE_IDLE_REAPED: &str = "idle-reaped";
 
+/// The start of the cause an incarnation ends with when a signal killed its
+/// engine and no stop was asked for: `engine-killed:<signal number>`.
+pub const CAUSE_ENGINE_KILLED: &str = "engine-killed";
+
+/// The cause of an incarnation whose engine `signal` killed.
+#[must_use]
+pub fn engine_killed_cause(signal: i32) -> String {
+    format!("{CAUSE_ENGINE_KILLED}:{signal}")
+}
+
+/// The signal that killed the engine of an incarnation that ended with `cause`.
+#[must_use]
+pub fn killed_by(cause: &str) -> Option<i32> {
+    cause
+        .strip_prefix(CAUSE_ENGINE_KILLED)?
+        .strip_prefix(':')?
+        .parse()
+        .ok()
+}
+
 /// The cause a sweep ends a run with when its host was lost: the one loss an
 /// unbound child is started fresh after.
 pub const CAUSE_ORPHANED: &str = "orphaned";

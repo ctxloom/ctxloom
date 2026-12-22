@@ -56,6 +56,26 @@ fn ended(cause: &str, notice_parent: bool, owner: Option<SessionRef>) -> Incarna
     }
 }
 
+/// R-run-end-signal: the owner of a child whose engine a signal killed is told
+/// so, with the signal's number and name (a number with no name shows alone).
+#[test]
+fn test_the_owner_is_told_of_an_engine_killed_by_a_signal() {
+    let text = |cause: &str| {
+        super::notice("child-1", &ended(cause, true, Some(owner_ref())))
+            .unwrap()
+            .1
+            .text
+    };
+    assert_eq!(
+        text("engine-killed:9"),
+        "child amber-swift-owl ended its run 2: its engine was killed by signal 9 (SIGKILL)"
+    );
+    assert_eq!(
+        text("engine-killed:200"),
+        "child amber-swift-owl ended its run 2: its engine was killed by signal 200"
+    );
+}
+
 /// An owned child's ended run owes its owner a wake, keyed by the child and
 /// the incarnation, worded as the daemon's own notice was.
 #[test]

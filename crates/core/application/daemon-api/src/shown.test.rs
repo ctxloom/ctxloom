@@ -4,7 +4,7 @@ use daemon_board::{EndedTurn, Interruption, RunFold, TurnFailure};
 use daemon_proto::v1;
 use runs::{EndCause, Grant, TurnFailureClass};
 
-use super::{failure_of, grant_of, interruption_of, refused_start_of};
+use super::{failure_of, grant_of, interruption_of, killed_of, refused_start_of};
 
 fn run() -> RunFold {
     RunFold::default()
@@ -242,4 +242,34 @@ fn a_refused_start_is_the_childs_failure_with_the_refusals_code_and_args() {
         ..Default::default()
     };
     assert_eq!(refused_start_of(true, &exited), None);
+}
+
+/// R-run-end-signal: a child whose engine a signal killed shows a failure,
+/// saying the signal; an end that was not a kill shows none.
+#[test]
+fn an_engine_killed_by_a_signal_is_a_failure() {
+    let end = |cause: &str| sessions::IncarnationEnded {
+        incarnation: 1,
+        cause: cause.to_string(),
+        notice_parent: true,
+        harp: "kid".to_string(),
+        owner: None,
+        engine: String::new(),
+        closed_by: None,
+        close_cause: None,
+        failure: None,
+        requeued: Vec::new(),
+    };
+    let failure = killed_of(&end("engine-killed:9")).expect("a failure");
+    assert_eq!(failure.kind, "engine-killed");
+    let notice = failure.notice.expect("its notice");
+    assert_eq!(notice.code, "run-control-engine-killed");
+    assert_eq!(
+        notice.args,
+        [v1::NeedArg {
+            name: "signal".to_string(),
+            value: "9 (SIGKILL)".to_string()
+        }]
+    );
+    assert_eq!(killed_of(&end("runner-exit")), None);
 }

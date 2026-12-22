@@ -190,7 +190,7 @@ fn test_a_run_a_signal_killed_is_told_as_a_failure_naming_it() {
             end.args,
             [v1::NeedArg {
                 name: "signal".to_string(),
-                value: "9".to_string(),
+                value: "9 (SIGKILL)".to_string(),
             }]
         );
     }

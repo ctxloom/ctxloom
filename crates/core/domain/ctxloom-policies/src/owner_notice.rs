@@ -105,9 +105,16 @@ fn notice(child: &str, ended: &IncarnationEnded) -> Option<(Uuid, SendMessage)> 
         Some(sessions::CAUSE_IDLE) => format!(" ({})", sessions::CAUSE_IDLE),
         _ => String::new(),
     };
+    let how = match sessions::killed_by(&ended.cause) {
+        Some(signal) => format!(
+            "its engine was killed by signal {}",
+            runs::signal_text(signal)
+        ),
+        None => ended.cause.clone(),
+    };
     let text = format!(
-        "child {} ended its run {}: {}{why}",
-        ended.harp, ended.incarnation, ended.cause
+        "child {} ended its run {}: {how}{why}",
+        ended.harp, ended.incarnation
     );
     addressed(&owner.session, key, text, None)
 }

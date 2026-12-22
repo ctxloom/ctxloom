@@ -89,6 +89,39 @@ fn test_a_stop_cause_is_the_incarnations_end_cause() {
     }
 }
 
+/// R-run-end-signal: an engine a signal killed, with no stop asked, ends the
+/// incarnation with a cause that names the signal; a stop asked keeps its own.
+#[test]
+fn test_an_engine_killed_by_a_signal_ends_the_incarnation_with_it() {
+    let killed = |stop: Option<&str>| {
+        let mut world = World::new();
+        world.mint(None);
+        world.enqueue_run();
+        if let Some(cause) = stop {
+            world.handle_run(angzarr_embedded::v1::CommandBook::command_of(
+                run_cover(1),
+                &RunCommand::from(RequestStop {
+                    reason: String::new(),
+                    requester: None,
+                    cause: cause.to_string(),
+                }),
+            ));
+        }
+        world.record_run(fact_book(
+            run_cover(1),
+            RecordRunExited {
+                code: -1,
+                signal: 9,
+                diagnosis: Default::default(),
+            },
+            "exit:r",
+        ));
+        ends(&world)
+    };
+    assert_eq!(killed(None), [(1, "engine-killed:9".to_string())]);
+    assert_eq!(killed(Some("stopped")), [(1, "stopped".to_string())]);
+}
+
 /// A launch that failed ends the incarnation `launch-failed`.
 #[test]
 fn test_a_failed_launch_ends_the_incarnation_launch_failed() {

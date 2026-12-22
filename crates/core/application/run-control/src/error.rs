@@ -135,7 +135,7 @@ impl Diagnostic for RunControlError {
             RunControlError::NotStarted { detail } => vec![("detail", detail.as_str().into())],
             RunControlError::Stopped { signal, .. } => vec![("signal", signal.as_str().into())],
             RunControlError::EngineKilled { signal } => {
-                vec![("signal", signal.to_string().into())]
+                vec![("signal", runs::signal_text(*signal).into())]
             }
             RunControlError::Undiagnosed { exit } => {
                 vec![("status", exit.code(true).to_string().into())]

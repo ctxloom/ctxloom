@@ -48,7 +48,7 @@ fn told(ended: &RunEnded) -> Option<(Uuid, RecordIncarnationEnded)> {
             Uuid::from_bytes(*session.as_bytes()),
             RecordIncarnationEnded {
                 incarnation: ended.incarnation,
-                cause: cause_of(ended).to_string(),
+                cause: cause_of(ended),
                 unfinished: ended.unfinished.clone(),
                 unfinished_messages: ended.unfinished_messages.iter().map(handed_back).collect(),
                 failure: None,
@@ -86,21 +86,27 @@ const IDLE_REAPED: &str = "idle-reaped";
 
 /// Why the incarnation ended: the reason the run recorded for asking it to
 /// stop, else how the run itself ended.
-fn cause_of(ended: &RunEnded) -> &'static str {
+fn cause_of(ended: &RunEnded) -> String {
     match ended.stop_cause.as_str() {
-        CLOSED => return CLOSED,
-        STOPPED => return STOPPED,
-        DRAINED => return DRAINED,
-        RESTARTED => return RESTARTED,
+        CLOSED => return CLOSED.to_string(),
+        STOPPED => return STOPPED.to_string(),
+        DRAINED => return DRAINED.to_string(),
+        RESTARTED => return RESTARTED.to_string(),
         _ => {}
     }
+    // An engine a signal killed that no stop was asked of and no host
+    // diagnosed (R-run-end-signal): the cause names the signal.
+    let diagnosed = !ended.code.is_empty() || ended.exit_status != 0;
+    if let Some(signal) = ended.exit_signal.filter(|_| !diagnosed) {
+        return sessions::engine_killed_cause(signal);
+    }
     match ended.cause {
-        EndCause::Stopped => STOPPED,
-        EndCause::RunnerLoss | EndCause::LaunchOrphaned => ORPHANED,
-        EndCause::LaunchFailed => LAUNCH_FAILED,
-        EndCause::IdleReaped => IDLE_REAPED,
-        EndCause::Drained | EndCause::DrainInterrupted => DRAINED,
-        EndCause::RunnerExit => RUNNER_EXIT,
+        EndCause::Stopped => STOPPED.to_string(),
+        EndCause::RunnerLoss | EndCause::LaunchOrphaned => ORPHANED.to_string(),
+        EndCause::LaunchFailed => LAUNCH_FAILED.to_string(),
+        EndCause::IdleReaped => IDLE_REAPED.to_string(),
+        EndCause::Drained | EndCause::DrainInterrupted => DRAINED.to_string(),
+        EndCause::RunnerExit => RUNNER_EXIT.to_string(),
     }
 }
 

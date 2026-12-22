@@ -2218,6 +2218,7 @@ impl<E> Api<E> {
     }
 
     /// The instant of the session `id`'s newest transcript line, from the session log.
+    #[cfg(feature = "purge")]
     pub(crate) fn last_captured(&self, id: &str) -> Option<Timestamp> {
         self.timelines.as_ref()?.index().last_captured(id)
     }

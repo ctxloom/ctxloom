@@ -140,6 +140,9 @@ mod feeding {
         wrote: tokio::sync::Notify,
         /// Answer every record as a duplicate: the fact was recorded before.
         duplicate: std::sync::atomic::AtomicBool,
+        /// How many of the next records fail (the store was not reachable), each counted in
+        /// `facts` as asked.
+        failing: std::sync::atomic::AtomicUsize,
     }
 
     impl Recorded {
@@ -167,6 +170,12 @@ mod feeding {
             Box::pin(async move {
                 self.facts.lock().unwrap().push(request);
                 self.wrote.notify_waiters();
+                let failing = self.failing.load(std::sync::atomic::Ordering::SeqCst);
+                if failing > 0 {
+                    self.failing
+                        .store(failing - 1, std::sync::atomic::Ordering::SeqCst);
+                    return Err(tonic::Status::unavailable("the store is away"));
+                }
                 let delivery = match self.duplicate.load(std::sync::atomic::Ordering::SeqCst) {
                     true => WriteDelivery::Duplicate,
                     false => WriteDelivery::Applied,
@@ -550,6 +559,7 @@ mod feeding {
         let feeding = Feeding {
             owed: Arc::clone(&owes) as Arc<dyn RunOwed>,
             texts: Arc::new(Texts) as Arc<dyn MessageTexts>,
+            retell: Arc::default(),
         };
         let recorded = Arc::new(Recorded::default());
         let acting = Acting {
@@ -566,6 +576,37 @@ mod feeding {
             recorded.facts.lock().unwrap().is_empty(),
             "neither handed nor fed was recorded"
         );
+    }
+
+    /// A turn whose fed record FAILS (the write did not reach the store) is told again on the same
+    /// attach, not only when the runner re-attaches: nothing was handed (rule 6, the record comes
+    /// first), the feed still owes it, and the control stream had told it once.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_turn_whose_fed_record_failed_is_told_again_on_the_same_attach() {
+        let recorded = Arc::new(Recorded::default());
+        recorded
+            .failing
+            .store(1, std::sync::atomic::Ordering::SeqCst);
+        let world = world_over(vec![turn_due(4, &["m1"])], recorded).await;
+        let mut runner = attach_after(&world, 0).await;
+        assert_eq!(next_ready(&mut runner).await, "4");
+        let mut first = dial_turn(&world.daemon, &attach_key(), open_turn("4"))
+            .await
+            .unwrap();
+        assert!(
+            first.down.message().await.unwrap().is_none(),
+            "the record failed: nothing was handed"
+        );
+        let again =
+            tokio::time::timeout(std::time::Duration::from_secs(10), next_ready(&mut runner))
+                .await
+                .expect("the turn is told again on this attach");
+        assert_eq!(again, "4");
+        let mut again = dial_turn(&world.daemon, &attach_key(), open_turn("4"))
+            .await
+            .unwrap();
+        assert_eq!(next_fed(&mut again).await, "m1");
+        assert_eq!(world.recorded.until(2).await.len(), 2);
     }
 
     /// A message told again after the engine refused or held it is recorded fed under the key of its
@@ -1056,4 +1097,45 @@ mod feeding {
         assert_eq!(refused.map(|s| s.code()), Some(Code::Unauthenticated));
         assert!(world.recorded.facts.lock().unwrap().is_empty());
     }
+}
+
+/// A turn whose fed record keeps failing is told again at most as many times as the limit says,
+/// paced, and then not again on that attach: a store that stays away is not asked in a loop.
+#[tokio::test]
+async fn a_turn_whose_fed_record_keeps_failing_is_told_again_a_bounded_number_of_times() {
+    let retell = Arc::new(super::Retell::paced(std::time::Duration::from_millis(1), 3));
+    let wake = retell.wake(RUN);
+    let mut told = 0;
+    for _ in 0..6 {
+        retell.failed(RUN, 4);
+        let woken =
+            tokio::time::timeout(std::time::Duration::from_millis(300), wake.notified()).await;
+        if woken.is_ok() {
+            told += 1;
+            assert_eq!(retell.take(RUN), [4].into());
+        }
+    }
+    assert_eq!(told, 3);
+}
+
+/// A control stream that ended is not woken, and an earlier stream's end leaves a later attach's
+/// place of the same run alone.
+#[tokio::test]
+async fn an_earlier_attachs_end_leaves_a_later_attachs_wake_alone() {
+    let retell = Arc::new(super::Retell::paced(std::time::Duration::from_millis(1), 3));
+    let earlier = retell.wake(RUN);
+    let later = retell.wake(RUN);
+    assert!(
+        Arc::ptr_eq(&earlier, &later),
+        "one place per run until forgotten"
+    );
+    retell.forget(RUN, &earlier);
+    let fresh = retell.wake(RUN);
+    assert!(!Arc::ptr_eq(&earlier, &fresh));
+    retell.forget(RUN, &earlier);
+    retell.failed(RUN, 7);
+    tokio::time::timeout(std::time::Duration::from_millis(300), fresh.notified())
+        .await
+        .expect("the later attach is woken");
+    assert_eq!(retell.take(RUN), [7].into());
 }

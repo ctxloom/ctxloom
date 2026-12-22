@@ -3923,7 +3923,6 @@ async fn a_restart_owed_to_an_engine_this_daemon_does_not_host_ends_no_other() {
             &sessions::BindEngineSession {
                 native_id: "p1".to_string(),
                 transcript_path: String::new(),
-                engine_version: None,
             },
         ))
         .await

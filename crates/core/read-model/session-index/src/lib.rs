@@ -73,7 +73,6 @@ pub struct SessionRecord {
     /// The engine's own session key and transcript for the current binding.
     pub native_id: String,
     pub transcript_path: String,
-    pub engine_version: String,
     /// Every binding displaced, oldest first.
     pub rotations: Vec<Rotation>,
     pub kept: bool,
@@ -1163,7 +1162,6 @@ fn record_of(root: &[u8], session: &SessionAggregate) -> SessionRecord {
         origin: state.origin,
         native_id: state.native_id.clone(),
         transcript_path: state.transcript_path.clone(),
-        engine_version: state.engine_version.clone(),
         rotations: state.rotations.clone(),
         kept: state.kept,
         started_at: state.started_at,

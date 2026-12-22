@@ -15,7 +15,6 @@ fn bound(native_id: &str, transcript_path: &str) -> Written {
         sessions::BindEngineSession {
             native_id: native_id.to_string(),
             transcript_path: transcript_path.to_string(),
-            engine_version: None,
         },
     ))
 }

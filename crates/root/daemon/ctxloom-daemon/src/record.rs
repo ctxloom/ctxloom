@@ -261,7 +261,6 @@ impl Harness<'_> {
                     let bind = sessions::BindEngineSession {
                         native_id: native_id.to_string(),
                         transcript_path: String::new(),
-                        engine_version: None,
                     };
                     let sampled = Sampled {
                         now: System.now(),

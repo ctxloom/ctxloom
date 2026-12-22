@@ -48,7 +48,6 @@ fn bound(native_id: &str) -> RunnerFact {
     RunnerFact::EngineSessionBound(sessions::BindEngineSession {
         native_id: native_id.to_string(),
         transcript_path: "/t".to_string(),
-        engine_version: None,
     })
 }
 
@@ -141,7 +140,6 @@ fn the_engine_session_bind_is_identified_by_session_and_native_id() {
     let bound = RunnerFact::EngineSessionBound(sessions::BindEngineSession {
         native_id: "native-1".to_string(),
         transcript_path: "/t".to_string(),
-        engine_version: None,
     });
     assert_eq!(
         bound.external_id(&who),

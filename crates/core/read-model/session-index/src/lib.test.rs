@@ -303,7 +303,6 @@ fn bind(id: &str, path: &str) -> BindEngineSession {
     BindEngineSession {
         native_id: id.to_string(),
         transcript_path: path.to_string(),
-        engine_version: None,
     }
 }
 

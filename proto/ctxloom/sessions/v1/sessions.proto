@@ -124,7 +124,8 @@ message BindEngineSession {
 
   string native_id = 1;
   string transcript_path = 2;
-  optional string engine_version = 3;
+  reserved 3;
+  reserved "engine_version";
 }
 
 // Mark (kept) or unmark the session's transcript as never reclaimable.
@@ -265,10 +266,9 @@ message EngineSessionBound {
 
   string native_id = 1;
   string transcript_path = 2;
-  string engine_version = 3;
   // Was the binding this one displaced: the fold holds it.
-  reserved 4;
-  reserved "displaced";
+  reserved 3, 4;
+  reserved "engine_version", "displaced";
 }
 
 message KeptChanged {

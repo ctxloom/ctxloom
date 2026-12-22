@@ -30,7 +30,8 @@ message SessionState {
   // empty until bound.
   string native_id = 7;
   string transcript_path = 8;
-  string engine_version = 9;
+  reserved 9;
+  reserved "engine_version";
   // Every binding this session has displaced, oldest first.
   repeated ctxloom.sessions.v1.Rotation rotations = 10;
   bool kept = 11;

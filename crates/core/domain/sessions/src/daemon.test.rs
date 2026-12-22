@@ -1086,7 +1086,6 @@ fn a_clear_is_requested_by_the_owner_and_refused_from_another_session() {
             }),
             SessionEvent::HandedOver(crate::HandedOver {
                 run: 1,
-                engine: "claude-code".to_string(),
                 messages: Vec::new(),
                 clear_ids: vec!["c1".to_string()],
             }),

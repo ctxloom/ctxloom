@@ -80,7 +80,6 @@ pub(crate) fn handed_over(held: &SessionState, run: u32) -> Option<crate::Handed
     };
     (!messages.is_empty() || !held.clears_owed.is_empty()).then(|| crate::HandedOver {
         run,
-        engine: held.engine.clone(),
         messages,
         clear_ids: held.clears_owed.clone(),
     })

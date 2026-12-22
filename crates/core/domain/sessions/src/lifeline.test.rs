@@ -168,7 +168,6 @@ fn bound_and_ended_in(workspace: Option<&str>) -> Session {
         .bound(crate::BindEngineSession {
             native_id: "native-1".to_string(),
             transcript_path: String::new(),
-            engine_version: None,
         })
         .unwrap();
     session.fact(ended(1, "runner-exit"), "end:s:1");
@@ -260,7 +259,6 @@ fn a_resume_while_an_incarnation_is_open_is_refused_as_running() {
         .bound(crate::BindEngineSession {
             native_id: "native-1".to_string(),
             transcript_path: String::new(),
-            engine_version: None,
         })
         .unwrap();
     let (code, args) = session.run(resume("")).unwrap_err();
@@ -362,7 +360,6 @@ fn lost_child() -> Session {
         .bound(crate::BindEngineSession {
             native_id: "native-1".to_string(),
             transcript_path: String::new(),
-            engine_version: None,
         })
         .unwrap();
     session.fact(ended(1, "orphaned"), "end:s:1");
@@ -663,7 +660,6 @@ fn running_child() -> Session {
         .bound(crate::BindEngineSession {
             native_id: "native-1".to_string(),
             transcript_path: String::new(),
-            engine_version: None,
         })
         .unwrap();
     session
@@ -982,7 +978,6 @@ fn fresh_starts_spend_the_budget_a_rehost_checks() {
         .bound(crate::BindEngineSession {
             native_id: "native-1".to_string(),
             transcript_path: String::new(),
-            engine_version: None,
         })
         .unwrap();
     session.fact(ended(crate::REHOST_BUDGET + 1, "orphaned"), "end:s:last");
@@ -1097,7 +1092,6 @@ fn a_bound_loss_requeues_the_unfinished_as_unhanded() {
         .bound(crate::BindEngineSession {
             native_id: "native-1".to_string(),
             transcript_path: String::new(),
-            engine_version: None,
         })
         .unwrap();
     let events = session.fact(
@@ -1150,7 +1144,6 @@ fn test_a_message_sent_while_a_restart_is_owed_is_handed_to_the_restarts_run() {
         .bound(crate::BindEngineSession {
             native_id: "native-1".to_string(),
             transcript_path: String::new(),
-            engine_version: None,
         })
         .unwrap();
     session
@@ -1793,7 +1786,6 @@ fn lost_child_not_ended() -> Session {
         .bound(crate::BindEngineSession {
             native_id: "native-1".to_string(),
             transcript_path: String::new(),
-            engine_version: None,
         })
         .unwrap();
     session

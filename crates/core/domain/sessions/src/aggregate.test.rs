@@ -307,7 +307,6 @@ fn bind(native_id: &str, transcript_path: &str) -> BindEngineSession {
     BindEngineSession {
         native_id: native_id.to_string(),
         transcript_path: transcript_path.to_string(),
-        engine_version: None,
     }
 }
 
@@ -447,7 +446,6 @@ fn the_fold_rotates_a_held_binding_the_event_does_not_name() {
         SessionEvent::EngineSessionBound(EngineSessionBound {
             native_id: native_id.to_string(),
             transcript_path: path.to_string(),
-            engine_version: String::new(),
         })
     };
     let mut state = SessionState::default();
@@ -524,22 +522,6 @@ fn a_bind_of_a_transcript_alone_binds_the_transcript() {
     assert_eq!(state.transcript_path, "/t0");
 }
 
-/// Go: BindSession records the engine's version only with `RecordEngineVersion`;
-/// here it rides the bind that learned it, and an empty one never blanks it.
-#[test]
-fn a_bind_records_the_engine_version_and_a_later_one_without_it_keeps_it() {
-    let mut session = Session::minted();
-    session
-        .bound(BindEngineSession {
-            engine_version: Some("2.1.229 (Claude Code)".to_string()),
-            ..bind("id-1", "/t1")
-        })
-        .unwrap();
-    assert_eq!(session.state().engine_version, "2.1.229 (Claude Code)");
-    session.bound(bind("id-2", "/t2")).unwrap();
-    assert_eq!(session.state().engine_version, "2.1.229 (Claude Code)");
-}
-
 /// Go: TestBindSession_UnknownHarpErrors. Updated per the owner ruling
 /// 2026-11-04 (S5 review item 8): a bind is a fact now, never refused, so a
 /// bind on a stream holding no session records nothing.
@@ -596,25 +578,6 @@ fn a_transcript_only_bind_is_identified_by_its_transcript() {
         "bind:07070707-0707-0707-0707-070707070707:path:/t0"
     );
     assert_ne!(id(book("/t0")), id(book("/t1")));
-}
-
-/// An engine version given empty never blanks the one held.
-#[test]
-fn a_bind_naming_an_empty_engine_version_keeps_the_one_held() {
-    let mut session = Session::minted();
-    session
-        .bound(BindEngineSession {
-            engine_version: Some("2.1".to_string()),
-            ..bind("id-1", "/t1")
-        })
-        .unwrap();
-    session
-        .bound(BindEngineSession {
-            engine_version: Some(String::new()),
-            ..bind("id-2", "/t2")
-        })
-        .unwrap();
-    assert_eq!(session.state().engine_version, "2.1");
 }
 
 /// A repeat of a transcript-only bind (an unbound session) changes nothing.
@@ -943,7 +906,6 @@ fn an_event_is_read_back_by_its_type_url() {
     let event = SessionEvent::from(EngineSessionBound {
         native_id: "n".to_string(),
         transcript_path: "/t".to_string(),
-        engine_version: String::new(),
     });
     let any = event.to_any();
     assert_eq!(SessionEvent::from_any(&any).unwrap(), event);
@@ -1284,29 +1246,6 @@ fn a_bind_on_a_bound_session_rotates_only_with_a_new_id_and_a_transcript() {
     assert_eq!(session.state().transcript_path, "/t1");
     assert_eq!(session.bound(bind("id-3", "/t3")).unwrap().len(), 1);
     assert_eq!(session.state().native_id, "id-3");
-}
-
-/// A bind that names no id on a session not yet bound is a change only when
-/// something it carries differs: the engine's version alone is one, the same
-/// again is none.
-#[test]
-fn a_bind_on_an_unbound_session_records_a_new_engine_version_alone() {
-    let held = crate::SessionState {
-        harp: "kid".to_string(),
-        transcript_path: "/t0".to_string(),
-        engine_version: "1.0".to_string(),
-        ..Default::default()
-    };
-    let bind = |version: Option<&str>| BindEngineSession {
-        engine_version: version.map(str::to_string),
-        ..bind("", "/t0")
-    };
-    assert!(crate::engine_bound(&held, &bind(None)).unwrap().is_none());
-    assert!(crate::engine_bound(&held, &bind(Some("1.0")))
-        .unwrap()
-        .is_none());
-    let changed = crate::engine_bound(&held, &bind(Some("2.0"))).unwrap();
-    assert_eq!(changed.unwrap().engine_version, "2.0");
 }
 
 fn title_failed(

@@ -435,7 +435,6 @@ impl RunnerFact {
             RunnerFact::EngineSessionBound(sessions::BindEngineSession {
                 native_id: "native-1".to_string(),
                 transcript_path: "/t".to_string(),
-                engine_version: None,
             }),
         ]
     }

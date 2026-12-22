@@ -524,7 +524,6 @@ impl Harness<'_> {
                     &BindEngineSession {
                         native_id: native_id.clone(),
                         transcript_path: transcript_path.clone(),
-                        engine_version: None,
                     },
                 )),
             )

@@ -514,7 +514,6 @@ fn bound() -> SessionEvent {
     SessionEvent::EngineSessionBound(sessions::EngineSessionBound {
         native_id: "native-1".to_string(),
         transcript_path: String::new(),
-        engine_version: String::new(),
     })
 }
 
@@ -539,7 +538,6 @@ fn ended_child(cause: &str) -> World {
         .child
         .push(SessionEvent::HandedOver(sessions::HandedOver {
             run: 1,
-            engine: ENGINE.to_string(),
             messages: vec![sessions::UnhandedMessage {
                 message_id: format!("launch:{CHILD}"),
                 delivery: Delivery::Wake,

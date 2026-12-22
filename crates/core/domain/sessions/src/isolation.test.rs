@@ -69,7 +69,6 @@ fn ended_on(runtime: &str) -> Session {
         .bound(BindEngineSession {
             native_id: "native-1".to_string(),
             transcript_path: String::new(),
-            engine_version: None,
         })
         .unwrap();
     session.fact(

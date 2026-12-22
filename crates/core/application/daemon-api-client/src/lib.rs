@@ -38,7 +38,7 @@ pub use approvals::{ask_of, full_name, settled_of, AnswerTarget, Answered, Appro
 pub use backoff::{Backoff, CHILD_DEFAULT_WAIT};
 pub use caller::{
     delivery_of, AgentDescriptions, Caller, ChildWrites, Launch, NameFree, Outbox, ProjectResolver,
-    Queued, Written, HELD_QUEUED,
+    Queued, Written, HELD_QUEUED, HELD_UNANSWERED,
 };
 pub use client::{reconcile, reconcile_session, resolve, stop, CallError, Reconciled, SkewError};
 pub use daemon_api_contract::{

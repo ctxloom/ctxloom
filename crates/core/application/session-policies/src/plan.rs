@@ -461,7 +461,7 @@ fn rehosts(scene: &Scene<'_>, steps: &mut Vec<Step>) {
             Some((n, other))
                 if n == session.incarnation
                     && !session.unhanded.is_empty()
-                    && !["stopped", "closed"].contains(&other) =>
+                    && !sessions::ENDS_FOR_GOOD.contains(&other) =>
             {
                 sessions::REHOSTED
             }

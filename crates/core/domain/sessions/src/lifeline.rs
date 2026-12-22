@@ -229,7 +229,7 @@ pub fn killed_by(cause: &str) -> Option<i32> {
 }
 
 /// The ends that are for good: a stop and a close owe no run, whatever waits.
-const ENDS_FOR_GOOD: [&str; 2] = ["stopped", "closed"];
+pub const ENDS_FOR_GOOD: [&str; 2] = ["stopped", "closed"];
 
 /// The ends the plan re-hosts already (a host lost, a hand-over, a restart).
 const REHOSTED_ENDS: [&str; 3] = [CAUSE_ORPHANED, "drained", "restarted"];

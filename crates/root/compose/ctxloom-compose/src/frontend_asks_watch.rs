@@ -11,7 +11,7 @@ use daemon_ports::{ApprovalSnapshots, Called};
 use daemon_proto::v1;
 use library_application::Notice;
 
-use crate::frontend::{first, First, UNKNOWN_RUN_TRIES};
+use crate::frontend::{first, First};
 
 /// A future that is ready once the terminal is over.
 pub(crate) type Until<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
@@ -34,13 +34,11 @@ pub(crate) async fn tell_pushed<Open, Opening>(
     Opening: Future<Output = Option<Result<Box<dyn ApprovalSnapshots>, Called>>> + Send,
 {
     let mut told = false;
-    let mut not_found = 0;
     loop {
         let mut snapshots = match first(Box::pin(open()), until).await {
             First::Right(()) => return,
             First::Left(Some(Ok(snapshots))) => {
                 backoff.restart();
-                not_found = 0;
                 snapshots
             }
             First::Left(Some(Err(called))) => {
@@ -48,13 +46,6 @@ pub(crate) async fn tell_pushed<Open, Opening>(
                     Some(notice) => {
                         if !std::mem::replace(&mut told, true) {
                             refused(notice);
-                        }
-                    }
-                    None if crate::frontend::is_not_found(&called) => {
-                        not_found += 1;
-                        if not_found >= UNKNOWN_RUN_TRIES {
-                            refused(crate::frontend::not_found_notice(&called));
-                            return;
                         }
                     }
                     None if matches!(

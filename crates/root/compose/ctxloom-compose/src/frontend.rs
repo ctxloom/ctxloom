@@ -706,12 +706,12 @@ impl Over {
 /// How many answers in a row of "not found" a watch is asked again after, at the
 /// shared backoff (50 ms doubling to 2 s: about a minute), for a new daemon to
 /// learn of the run: past it the run is taken to be gone, and said.
-pub(crate) const UNKNOWN_RUN_TRIES: u32 = 30;
+const UNKNOWN_RUN_TRIES: u32 = 30;
 
 /// Whether the daemon refused a watch as naming a run it does not know: the typed
 /// refusal `WatchRun` answers (the asks watch answers none, a project it
 /// does not know being an empty list), read as the client reads every refusal.
-pub(crate) fn is_not_found(called: &Called) -> bool {
+fn is_not_found(called: &Called) -> bool {
     use daemon_api_contract::{ApiRejection, Rejection};
     matches!(called, Called::Refused { .. })
         && matches!(
@@ -721,7 +721,7 @@ pub(crate) fn is_not_found(called: &Called) -> bool {
 }
 
 /// The notice for a watch the daemon went on not knowing.
-pub(crate) fn not_found_notice(called: &Called) -> Notice {
+fn not_found_notice(called: &Called) -> Notice {
     Notice::FollowNotFound {
         cause: coded_diagnostic::Report::of(&daemon_api_client::CallError::from(called.clone())),
     }

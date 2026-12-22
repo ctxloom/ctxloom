@@ -19,7 +19,7 @@ use run_control::frontend::{follow_feeds, Fed, FeedsEnd, ResumeHold, WakePoster}
 use run_ports::{Launch, TerminalWake};
 
 use crate::daemon::Reach;
-use crate::frontend::{first, First, Over, StopCause};
+use crate::frontend::{first, First, Followed, Over, StopCause};
 use crate::runner::{attach_run, offering, post_cited, Unlinked, DIAL_TIMEOUT};
 use crate::Wiring;
 
@@ -214,7 +214,7 @@ pub(crate) async fn follow_run(
     wiring: &Wiring,
     feeding: Option<&Feeding>,
     (stop, stopped): (&host_launcher::Stop, &Mutex<Option<StopCause>>),
-    over: &Over,
+    (over, followed): (&Over, &Mutex<Followed>),
 ) {
     let Some(feeding) = feeding else { return };
     let poster = &feeding.poster;
@@ -271,16 +271,14 @@ pub(crate) async fn follow_run(
             // The daemon sent the run's client away: it has no run to feed.
             First::Left(Some(Err(Unlinked::Dismissed(_)))) => return,
             // A daemon of another build that does not accept this client's
-            // packages: said once, at once, and tried again (a daemon that
+            // packages: said once, at once, whichever watch hears it first, and tried again (a daemon that
             // accepts them may serve next).
             First::Left(Some(Err(Unlinked::Attach(status)))) => {
                 let called = daemon_client::called("Attach", &status);
                 if !told_refusal {
                     if let Some(notice) = crate::frontend::refused_by_revision(&called) {
                         told_refusal = true;
-                        crate::frontend::show_on_stderr(
-                            &coded_diagnostic::Report::of(&notice).to_string(),
-                        );
+                        crate::frontend::say_refused(followed, notice);
                     }
                 }
             }

@@ -59,7 +59,70 @@ fn queued_retry(ids: &[&str]) -> RunEvent {
     })
 }
 
+/// The messages `ids` as the session's stream sent them, folded into `feed`.
+fn sent(feed: &mut Deliveries, ids: &[String]) {
+    feed.project(&sent_book(ids)).unwrap();
+}
+
+/// The session's stream holding the messages `ids`.
+fn sent_book(ids: &[String]) -> EventBook {
+    let pages: Vec<EventPage> = ids
+        .iter()
+        .enumerate()
+        .map(|(at, id)| EventPage {
+            sequence: Some(angzarr_embedded::v1::Sequence::at(at as u64)),
+            body: Some(event_page::Body::Event(
+                sessions::SessionEvent::MessageSent(sessions::MessageSent {
+                    message_id: id.clone(),
+                    text: format!("text of {id}"),
+                    delivery: sessions::Delivery::Wake,
+                    run: 1,
+                    face: sessions::Face::Driven,
+                    engine: String::new(),
+                    sender_turn: None,
+                    settled: false,
+                    requested: None,
+                    sender: None,
+                    in_reply_to: None,
+                })
+                .to_any(),
+            )),
+            meta: None,
+        })
+        .collect();
+    EventBook {
+        cover: Some(Cover {
+            aggregate: sessions::SESSION_DOMAIN.to_string(),
+            root: Some(angzarr_embedded::v1::Uuid::from_bytes(
+                *uuid::Uuid::parse_str(SESSION).unwrap().as_bytes(),
+            )),
+            edition: None,
+        }),
+        next_sequence: Some(angzarr_embedded::v1::Sequence::at(pages.len() as u64)),
+        pages,
+        snapshot: None,
+    }
+}
+
+/// The run's `events` folded, after the messages its turns name.
 fn folded(events: Vec<RunEvent>) -> Deliveries {
+    let mut named: Vec<String> = events
+        .iter()
+        .filter_map(|event| match event {
+            RunEvent::TurnQueued(queued) => Some(queued.message_ids.clone()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    named.sort();
+    named.dedup();
+    let mut feed = folded_before_its_messages(events);
+    sent(&mut feed, &named);
+    feed
+}
+
+/// The run's `events` folded, and no session's: the two streams are folded in no order.
+fn folded_before_its_messages(events: Vec<RunEvent>) -> Deliveries {
     let pages: Vec<EventPage> = events
         .into_iter()
         .enumerate()
@@ -246,6 +309,21 @@ async fn test_the_delivery_projection_serves_dues_and_wakes_on_a_fold() {
         .await
         .unwrap();
     assert!(waiter.await.unwrap() > since);
+    // The turn is seen before the message it names: withheld, and the message's own fold wakes
+    // who waits, which then finds it.
+    assert_eq!(
+        RunOwed::owed(&model, &run_text(), 0).await,
+        Some(Vec::new())
+    );
+    let since = RunOwed::position(&model);
+    model
+        .dispatch(&ProjectRequest {
+            resequenced: false,
+            events: Some(sent_book(&["a".to_string()])),
+        })
+        .await
+        .unwrap();
+    assert!(RunOwed::position(&model) > since);
     assert_eq!(
         RunOwed::owed(&model, &run_text(), 0).await,
         Some(vec![turn(1, &["a"])])
@@ -503,5 +581,39 @@ fn test_a_turn_refused_again_after_it_was_fed_again_carries_two_refusals() {
     assert!(
         matches!(&owed[..], [Due::Turn { attempts: 2, .. }]),
         "{owed:?}"
+    );
+}
+
+/// A run's stream is folded in no order with its session's, so a queued turn can be seen before
+/// the message it names. It is announced once a client attaches and never again, so it is not
+/// announced until its text can be read (it would be opened, be fed nothing, and stall); nor is
+/// what is queued behind it, which would overtake it. The stop and the end wait for no message.
+#[test]
+fn test_a_turn_is_not_announced_before_the_message_it_names_is_known() {
+    for face in [Face::Terminal, Face::Driven] {
+        let mut feed = folded_before_its_messages(vec![
+            enqueued(face),
+            queued(&["a"]),
+            queued_as(&["b"], TurnDelivery::Steer),
+        ]);
+        assert_eq!(dues(&feed, &run_text(), 0), Some(vec![]), "{face:?}");
+        sent(&mut feed, &["b".to_string()]);
+        assert_eq!(dues(&feed, &run_text(), 0), Some(vec![]), "{face:?}");
+        sent(&mut feed, &["a".to_string()]);
+        let listed = dues(&feed, &run_text(), 0).unwrap();
+        assert_eq!(listed.first(), Some(&turn(1, &["a"])), "{face:?}");
+    }
+    let stopped = folded_before_its_messages(vec![
+        enqueued(Face::Terminal),
+        queued(&["a"]),
+        RunEvent::StopRequested(StopRequested {
+            reason: "closed".to_string(),
+            requester: None,
+            cause: "closed".to_string(),
+        }),
+    ]);
+    assert_eq!(
+        dues(&stopped, &run_text(), 0),
+        Some(vec![Due::Stop { sequence: 2 }])
     );
 }

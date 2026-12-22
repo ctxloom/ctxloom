@@ -250,6 +250,10 @@ fn wire_delivery(delivery: ::runs::TurnDelivery) -> i32 {
 /// one the engine took it would only be held in the engine's own queue, recorded fed
 /// though the engine never read it, and lost with the runner. A steer, an urgent and an
 /// interrupt act on the turn in flight, so they are announced behind it.
+/// A turn naming a message the model has not folded yet (its session's stream is folded in no
+/// order with the run's) is withheld with every turn and clear behind it: a turn is announced once
+/// to a client, and one opened before its text can be read would be fed nothing and stall. The
+/// message's own fold wakes who waits on the model, and the turn is listed then.
 /// A driven run's stop and end are not announced here: the daemon's own
 /// closing paths carry them.
 pub fn dues(feed: &delivery::Deliveries, run: &str, after: u64) -> Option<Vec<Due>> {
@@ -258,6 +262,14 @@ pub fn dues(feed: &delivery::Deliveries, run: &str, after: u64) -> Option<Vec<Du
     let terminal = feed.face(&root)? == ::runs::Face::Terminal;
     let all = feed.owed(&root, 0);
     let in_flight = feed.in_flight(&root);
+    let unread = all.iter().find_map(|owed| match &owed.item {
+        delivery::Owing::Turn(turn) => turn
+            .message_ids
+            .iter()
+            .any(|id| !feed.has_sent(&turn.session, id))
+            .then_some(owed.sequence),
+        _ => None,
+    });
     let head = (!terminal)
         .then(|| {
             all.iter()
@@ -278,6 +290,11 @@ pub fn dues(feed: &delivery::Deliveries, run: &str, after: u64) -> Option<Vec<Du
                 // record (FeedRefused, not fed since) is what says it was not told.
                 (owed.sequence > after || owed.attempts > 0)
                     && !owed.held
+                    && (unread.is_none_or(|unread| owed.sequence < unread)
+                        || matches!(
+                            owed.item,
+                            delivery::Owing::Stop(_) | delivery::Owing::End(_)
+                        ))
                     && (terminal
                         || (head.is_none_or(|head| owed.sequence <= head)
                             && !matches!(

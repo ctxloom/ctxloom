@@ -108,7 +108,7 @@ fn an_option_whose_rule_has_no_shape_carries_no_rule_and_never_a_null_content() 
     }
 }
 
-/// A deny carries the user's message, or ctxloom's own denied wording when none was given or the ask was withdrawn.
+/// A deny carries the user's message, or ctxloom's own denied wording when none was given.
 #[test]
 fn a_deny_says_the_users_message_else_ctxlooms_words() {
     let input = json!({});
@@ -126,9 +126,16 @@ fn a_deny_says_the_users_message_else_ctxlooms_words() {
         ),
         json!({"behavior": "deny", "message": "mcp-server-approval-denied []"})
     );
+}
+
+/// B2: an ask withdrawn while it waited (its run ended; the engine's own
+/// cancel is never read back) is told as the run's end, not as the user's
+/// denial. This pinned "denied by the user" before.
+#[test]
+fn a_withdrawn_ask_is_told_as_the_runs_end_not_as_the_users_denial() {
     assert_eq!(
-        answer_of(&approval("withdrawn", "", ""), &input, &said()),
-        json!({"behavior": "deny", "message": "mcp-server-approval-denied []"})
+        answer_of(&approval("withdrawn", "", ""), &json!({}), &said()),
+        json!({"behavior": "deny", "message": "mcp-server-approval-denied-run-ended []"})
     );
 }
 

@@ -129,7 +129,7 @@ pub enum Denied {
     AtOnce { engine: String },
     /// The user denied it and said nothing more.
     ByUser,
-    /// The run the ask was made on has ended: the run refused it.
+    /// The run the ask was made on has ended: the run refused it, or withdrew it while it waited.
     RunEnded,
 }
 
@@ -211,6 +211,9 @@ pub(crate) fn answer_of(approval: &v1::Approval, input: &Value, say: &Say) -> Va
                 approval.timeout_seconds,
             ))),
         }),
+        // Withdrawn while it waited: the run ended (the engine's own cancel
+        // is never read back, its call is gone).
+        ("withdrawn", _) => deny(Denied::RunEnded),
         _ => deny(Denied::ByUser),
     }
 }

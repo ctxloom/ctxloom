@@ -303,7 +303,7 @@ async fn a_watch_the_daemon_never_comes_to_know_ends_after_the_bound_and_is_said
     let daemon = Daemon::default();
     let mut watch = Watch::begin(&daemon);
     let mut ended = false;
-    for _ in 0..=crate::frontend::NOT_FOUND_TRIES {
+    for _ in 0..=crate::frontend::UNKNOWN_RUN_TRIES {
         *daemon.refusal.lock().unwrap() = Some(not_found());
         if watch.poll() {
             ended = true;
@@ -312,7 +312,7 @@ async fn a_watch_the_daemon_never_comes_to_know_ends_after_the_bound_and_is_said
         tokio::time::advance(BACKOFF).await;
     }
     assert!(ended || watch.poll(), "the retry is bounded");
-    assert_eq!(daemon.opens() as u32, crate::frontend::NOT_FOUND_TRIES);
+    assert_eq!(daemon.opens() as u32, crate::frontend::UNKNOWN_RUN_TRIES);
     let said = watch.said.lock().unwrap();
     assert!(
         matches!(

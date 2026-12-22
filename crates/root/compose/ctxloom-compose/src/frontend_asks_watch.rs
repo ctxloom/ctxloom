@@ -11,7 +11,7 @@ use daemon_ports::{ApprovalSnapshots, Called};
 use daemon_proto::v1;
 use library_application::Notice;
 
-use crate::frontend::{first, First, NOT_FOUND_TRIES};
+use crate::frontend::{first, First, UNKNOWN_RUN_TRIES};
 
 /// A future that is ready once the terminal is over.
 pub(crate) type Until<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
@@ -52,7 +52,7 @@ pub(crate) async fn tell_pushed<Open, Opening>(
                     }
                     None if crate::frontend::is_not_found(&called) => {
                         not_found += 1;
-                        if not_found >= NOT_FOUND_TRIES {
+                        if not_found >= UNKNOWN_RUN_TRIES {
                             refused(crate::frontend::not_found_notice(&called));
                             return;
                         }

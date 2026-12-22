@@ -395,6 +395,7 @@ fn lost_after_rehosts(times: u32) -> Session {
 /// `incarnation`, `recent` re-hosts spent.
 fn given_up(incarnation: u32, recent: u32) -> SessionEvent {
     SessionEvent::RehostGivenUp(crate::RehostGivenUp {
+        streak_hours: 0,
         harp: crate::aggregate::tests::HARP.to_string(),
         limit: crate::REHOST_BUDGET,
         recent,
@@ -1565,58 +1566,55 @@ fn ended_owing(incarnation: u32, cause: &str) -> RecordIncarnationEnded {
     }
 }
 
-/// R-mail-restart-launch-failed: an unbound child whose run ended by anything
-/// but a stop or a close, with mail waiting, is owed a new incarnation with its
-/// end, counted against the re-host budget, and its owner is not told.
+/// R-retry-backoff: an end with mail waiting owes nothing at once, whatever its cause (but a
+/// stop or a close, which owe nothing ever); the retry is asked of the session when its wait is
+/// over (`RehostSession`, cause `retry`), and then owes the next incarnation, counted against
+/// the budget: fresh for a child with no conversation, a re-host for one with.
 #[test]
-fn mail_waiting_at_an_end_owes_an_unbound_child_a_new_run() {
+fn mail_waiting_at_an_end_owes_nothing_until_the_retry_is_asked() {
     for cause in [
         "runner-exit",
         "launch-failed",
         "idle-reaped",
         "engine-killed:9",
     ] {
-        let mut session = unbound_child();
-        let events = session.fact(ended_owing(1, cause), "end:s:1");
-        assert_eq!(events.len(), 2, "{cause}: {events:?}");
-        // Silent, but for the first failed launch of the hour (R3), which is told.
-        let told = cause == "launch-failed";
-        assert!(
-            matches!(&events[0], SessionEvent::IncarnationEnded(e) if e.notice_parent == told && e.requeued.len() == 1),
-            "{cause}: {events:?}"
-        );
-        assert!(
-            matches!(&events[1], SessionEvent::IncarnationOwed(o) if o.incarnation == 2 && o.reason == "fresh"),
-            "{cause}: {events:?}"
-        );
-        assert_eq!(session.state().open_incarnation, Some(2), "{cause}");
-        assert_eq!(session.state().rehosted_at.len(), 1, "counted");
+        for (mut session, reason) in [
+            (unbound_child(), "fresh"),
+            (lost_child_not_ended(), "rehost"),
+        ] {
+            let events = session.fact(ended_owing(1, cause), "end:s:1");
+            assert_eq!(events.len(), 1, "{cause}: the end alone: {events:?}");
+            // Silent, but for the first failed launch of the hour (R3), which is told.
+            let told = cause == "launch-failed";
+            assert!(
+                matches!(&events[0], SessionEvent::IncarnationEnded(e) if e.notice_parent == told && e.requeued.len() == 1),
+                "{cause}: {events:?}"
+            );
+            assert_eq!(session.state().open_incarnation, None, "{cause}");
+            let owed = session.run(rehost("retry")).unwrap();
+            assert!(
+                matches!(&owed[..], [SessionEvent::IncarnationOwed(o)] if o.incarnation == 2 && o.reason == reason),
+                "{cause}: {owed:?}"
+            );
+            assert_eq!(session.state().rehosted_at.len(), 1, "counted");
+        }
     }
 }
 
 /// Mail already held unhanded (sent while the child had no run) waits as well.
 #[test]
-fn mail_held_unhanded_owes_a_new_run_too() {
+fn mail_held_unhanded_waits_for_the_retry_too() {
     let mut session = unbound_child();
-    session
-        .run(crate::SendMessage {
-            message_id: "m9".to_string(),
-            delivery: crate::Delivery::Wake,
-            text: "hello".to_string(),
-            requester: None,
-            in_reply_to: None,
-            record_unwakeable: false,
-            sender_turn: None,
-            notice_of: None,
-        })
-        .unwrap();
-    session.fact(ended(1, "runner-exit"), "end:s:1");
-    // The run ended before the message reached it: it is held, and owes a run.
+    session.run(send_text("m9", "hello")).unwrap();
+    let events = session.fact(ended(1, "runner-exit"), "end:s:1");
+    assert!(matches!(&events[0], SessionEvent::IncarnationEnded(e) if !e.notice_parent));
+    assert_eq!(session.state().open_incarnation, None);
+    session.run(rehost("retry")).unwrap();
     assert_eq!(session.state().open_incarnation, Some(2));
 }
 
-/// A stop or a close, an end with no mail, a top-level session and a closed
-/// child are owed nothing; the owner is told of the end as before.
+/// A stop or a close, an end with no mail, a top-level session and a closed child are notified
+/// as before and owe nothing.
 #[test]
 fn a_stop_a_close_no_mail_no_owner_or_a_closed_child_is_owed_no_run() {
     for cause in ["stopped", "closed"] {
@@ -1626,30 +1624,64 @@ fn a_stop_a_close_no_mail_no_owner_or_a_closed_child_is_owed_no_run() {
         assert!(matches!(&events[0], SessionEvent::IncarnationEnded(e) if e.notice_parent));
     }
     let mut quiet = unbound_child();
-    assert_eq!(quiet.fact(ended(1, "runner-exit"), "end:s:1").len(), 1);
+    let events = quiet.fact(ended(1, "runner-exit"), "end:s:1");
+    assert!(matches!(&events[0], SessionEvent::IncarnationEnded(e) if e.notice_parent));
     let mut primary = Session::minted();
     let events = primary.fact(ended_owing(1, "runner-exit"), "end:s:1");
     assert_eq!(events.len(), 1, "a primary is not hosted: {events:?}");
-    let mut closed = unbound_child();
-    closed
-        .run(crate::CloseSession {
-            cause: "done".to_string(),
-            requester: Some(owner_ref()),
-            idle: None,
-        })
-        .unwrap();
-    assert_eq!(
-        closed
-            .fact(ended_owing(1, "launch-failed"), "end:s:1")
-            .len(),
-        1
-    );
+    assert!(matches!(&events[0], SessionEvent::IncarnationEnded(e) if e.notice_parent));
 }
 
-/// A child that can never start is retried to the budget and then left ended,
-/// its owner told once, by the end.
+/// The wait before the retry after the `n`th failure in a row: 5 seconds, doubling, at most 5
+/// minutes.
 #[test]
-fn a_launch_that_always_fails_stops_at_the_budget_telling_the_first_and_the_last() {
+fn the_wait_doubles_from_five_seconds_to_five_minutes() {
+    let waits: Vec<i64> = (1..=9).map(crate::retry_wait_seconds).collect();
+    assert_eq!(waits, [5, 10, 20, 40, 80, 160, 300, 300, 300]);
+    assert_eq!(crate::retry_wait_seconds(0), 5);
+    assert_eq!(crate::retry_wait_seconds(u32::MAX), 300);
+}
+
+/// The streak is folded from the ends and their recorded times: each retried end adds one, and
+/// the retry's due time follows; an end of another cause, an incarnation that lived past the cap
+/// (5 minutes) and an incarnation owed for another reason (a message) begin it again.
+#[test]
+fn the_streak_counts_consecutive_retried_ends_and_is_broken_by_a_life_or_a_message() {
+    let mut session = unbound_child();
+    for n in 1..=3 {
+        session.fact(ended_owing(n, "launch-failed"), &format!("end:s:{n}"));
+        assert_eq!(session.state().retry_streak, n);
+        let lost = session.state().incarnation_lost_at.unwrap();
+        assert_eq!(
+            crate::retry_due_at(&session.state()).seconds,
+            lost.seconds + crate::retry_wait_seconds(n)
+        );
+        session.run(rehost("retry")).unwrap();
+    }
+    // An incarnation that lived past the cap: the next end begins a streak of one.
+    session.pass(crate::RETRY_CAP_SECONDS);
+    session.fact(ended_owing(4, "runner-exit"), "end:s:4");
+    assert_eq!(
+        session.state().retry_streak,
+        1,
+        "it lived, so this end begins again"
+    );
+    // An end of another cause ends it.
+    session.run(rehost("retry")).unwrap();
+    session.fact(ended(5, "stopped"), "end:s:5");
+    assert_eq!(session.state().retry_streak, 0);
+    assert_eq!(session.state().retry_streak_since, None);
+    // A message that owes the next incarnation begins it again.
+    session.run(send_text("m2", "again")).unwrap();
+    session.fact(ended_owing(6, "runner-exit"), "end:s:6");
+    assert_eq!(session.state().retry_streak, 1);
+}
+
+/// The hourly budget stays the backstop: after sixty retries in the hour the retry is given up
+/// (the event the owner's notice follows), the end that came with it told once (the first failed
+/// launch) and the mail kept.
+#[test]
+fn a_launch_that_always_fails_is_retried_to_the_budget_and_then_given_up() {
     let mut session = unbound_child();
     let mut told = 0;
     for incarnation in 1..=crate::REHOST_BUDGET + 1 {
@@ -1661,38 +1693,77 @@ fn a_launch_that_always_fails_stops_at_the_budget_telling_the_first_and_the_last
             .iter()
             .filter(|e| matches!(e, SessionEvent::IncarnationEnded(e) if e.notice_parent))
             .count();
+        let retried = session.run(rehost("retry")).unwrap();
+        if incarnation <= crate::REHOST_BUDGET {
+            assert!(matches!(&retried[..], [SessionEvent::IncarnationOwed(_)]));
+        } else {
+            assert_eq!(retried, vec![given_up(incarnation, crate::REHOST_BUDGET)]);
+        }
     }
-    // The first failed launch, told when it happened, and the give-up (R3).
-    assert_eq!(told, 2);
+    assert_eq!(
+        told, 1,
+        "the first failed launch: the give-up tells the rest"
+    );
     assert_eq!(session.state().open_incarnation, None);
+    assert_eq!(session.state().unhanded.len(), 1, "the mail is kept");
+    // A second retry of the same loss records nothing.
+    assert!(session.run(rehost("retry")).unwrap().is_empty());
 }
 
-/// R3: only the FIRST failed launch of the hour is told; the retries after it are silent, and a
-/// crash that is retried is silent even when it is the first.
+/// R-retry-backoff D2: an unbroken streak of retried ends over 24 hours gives the child up, the
+/// owner told by the event (its `streak_hours` says which limit), the mail kept; the hourly
+/// budget never counted it.
 #[test]
-fn only_the_first_failed_launch_of_the_hour_is_told() {
+fn an_unbroken_day_of_failing_gives_the_child_up() {
     let mut session = unbound_child();
-    let told = |events: &[SessionEvent]| matches!(&events[0], SessionEvent::IncarnationEnded(e) if e.notice_parent);
-    assert!(told(
-        &session.fact(ended_owing(1, "launch-failed"), "end:s:1")
-    ));
-    assert!(!told(
-        &session.fact(ended_owing(2, "launch-failed"), "end:s:2")
-    ));
-    assert!(!told(
-        &session.fact(ended_owing(3, "launch-failed"), "end:s:3")
-    ));
-    let mut crashed = unbound_child();
-    assert!(!told(
-        &crashed.fact(ended_owing(1, "runner-exit"), "end:s:1")
-    ));
+    let mut incarnation = 1;
+    let given = loop {
+        session.fact(
+            ended_owing(incarnation, "launch-failed"),
+            &format!("end:s:{incarnation}"),
+        );
+        // The retries wait five minutes (the cap), and each incarnation dies at once.
+        session.pass(crate::RETRY_CAP_SECONDS);
+        let retried = session.run(rehost("retry")).unwrap();
+        match &retried[..] {
+            [SessionEvent::IncarnationOwed(_)] => {}
+            [SessionEvent::RehostGivenUp(given)] => break given.clone(),
+            other => panic!("{other:?}"),
+        }
+        incarnation += 1;
+        assert!(incarnation < 400, "the day ends");
+    };
+    assert_eq!(given.streak_hours, 24);
+    assert_eq!(given.incarnation, incarnation);
+    assert!(session.state().retry_streak_since.is_some());
+    assert_eq!(session.state().unhanded.len(), 1, "the mail is kept");
 }
 
-/// A bound child is brought back by the plan's re-host (which resumes its
-/// conversation and gives it up at the budget), so its end owes nothing here
-/// and is silent while that is to come.
+/// D3: a message to a child given up starts it again by the existing wake path, once, and begins
+/// a new streak.
 #[test]
-fn a_bound_child_with_mail_waiting_is_silent_and_left_to_the_rehost() {
+fn a_message_to_a_child_given_up_starts_it_again() {
+    let mut session = unbound_child();
+    for incarnation in 1..=crate::REHOST_BUDGET + 1 {
+        session.fact(
+            ended_owing(incarnation, "launch-failed"),
+            &format!("end:s:{incarnation}"),
+        );
+        session.run(rehost("retry")).unwrap();
+    }
+    assert_eq!(session.state().open_incarnation, None, "given up");
+    let events = session.run(send_text("m-again", "try again")).unwrap();
+    let owed: Vec<_> = events
+        .iter()
+        .filter(|e| matches!(e, SessionEvent::IncarnationOwed(_)))
+        .collect();
+    assert_eq!(owed.len(), 1, "started once: {events:?}");
+    assert_eq!(session.state().retry_streak, 0);
+}
+
+/// A bound child is brought back by the same retry, which resumes its conversation.
+#[test]
+fn a_bound_child_with_mail_waiting_is_silent_and_retried_when_asked() {
     let mut session = lost_child_not_ended();
     let events = session.fact(ended_owing(1, "runner-exit"), "end:s:1");
     assert_eq!(events.len(), 1, "{events:?}");
@@ -1710,4 +1781,18 @@ fn lost_child_not_ended() -> Session {
         })
         .unwrap();
     session
+}
+
+/// A wake of `text` the user sends, under `id`.
+fn send_text(id: &str, text: &str) -> crate::SendMessage {
+    crate::SendMessage {
+        message_id: id.to_string(),
+        delivery: crate::Delivery::Wake,
+        text: text.to_string(),
+        requester: None,
+        in_reply_to: None,
+        record_unwakeable: false,
+        sender_turn: None,
+        notice_of: None,
+    }
 }

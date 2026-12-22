@@ -2402,7 +2402,8 @@ fn idle_exit<E: run_ports::Edge + 'static>(
         // interactive session the CLI runs) keeps it, once the runs
         // whose owner is gone are ended; asked only at the idle limit,
         // which is when it matters.
-        match launcher.live_run_count() {
+        // A child waiting for its paced retry keeps it too: the retry is owed to no one else.
+        match launcher.live_run_count() + usize::from(launcher.retries_waiting()) {
             0 => {
                 said(say, "idle: exiting");
                 return true;

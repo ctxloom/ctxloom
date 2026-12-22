@@ -845,6 +845,31 @@ impl<E: Edge + 'static> Daemon<E> {
         self.hand_over_began = self.clock.as_ref().map(|clock| clock.now());
     }
 
+    /// Whether a child is waiting for its paced retry (R-retry-backoff): it has mail, its last
+    /// incarnation ended for a cause that is retried, and nothing (a stop, a give-up, its
+    /// close) has ended the retrying. The daemon is not idle while one is, or the retry would
+    /// be owed to no one.
+    pub fn retries_waiting(&self) -> bool {
+        let projected = self.board.projector();
+        let board = projected.board();
+        let waiting = board.sessions().any(|(id, session)| {
+            let ended_retried = board.ends(id).last().is_some_and(|end| {
+                end.incarnation == session.incarnation && sessions::retried_end(&end.cause)
+            });
+            let stopped = board.run(id, session.incarnation).is_some_and(|run| {
+                run.state.stop_requested && !runs::rehosts_after(&run.state.stop_cause)
+            });
+            session.owner.is_some()
+                && !session.closed
+                && session.open_incarnation.is_none()
+                && !session.unhanded.is_empty()
+                && session.rehost_given_up != session.incarnation
+                && ended_retried
+                && !stopped
+        });
+        waiting
+    }
+
     /// How many runs it hosts now: its children and its one-shots.
     pub fn hosting(&self) -> usize {
         self.hosted.len() + self.one_shots.as_ref().map_or(0, |o| o.hosting())

@@ -98,6 +98,44 @@ pub const RESTARTED: &str = "restart";
 /// How many re-hosts a child may have in the hour before a loss (S47).
 pub const REHOST_BUDGET: u32 = 60;
 
+/// Why a re-host is asked for the paced retry of a child whose run ended and whose mail
+/// waits: counted against the budget, and a child with no conversation is started fresh.
+pub const RETRIED: &str = "retry";
+
+/// How long the first retry waits after an end, seconds; each retry in a streak waits twice
+/// as long as the one before, up to [`RETRY_CAP_SECONDS`].
+pub const RETRY_FIRST_WAIT_SECONDS: i64 = 5;
+
+/// The most a retry waits (5 minutes), and the age an incarnation must reach to have lived
+/// (and so end a streak of failures).
+pub const RETRY_CAP_SECONDS: i64 = 300;
+
+/// An unbroken streak of retried ends this long (24 hours) gives the child up.
+pub const RETRY_GIVE_UP_SECONDS: i64 = 24 * 3600;
+
+/// Whether an incarnation ended for `cause` is retried while mail waits: any end but a stop or
+/// close (for good) and the ends the plan re-hosts at once (a lost host, a hand-over, a restart).
+pub fn retried_end(cause: &str) -> bool {
+    !ENDS_FOR_GOOD.contains(&cause) && !REHOSTED_ENDS.contains(&cause)
+}
+
+/// How long the retry after the `streak`th retried end in a row waits, seconds: 5, doubling,
+/// at most 5 minutes.
+pub fn retry_wait_seconds(streak: u32) -> i64 {
+    let doublings = streak.saturating_sub(1).min(16);
+    (RETRY_FIRST_WAIT_SECONDS << doublings).min(RETRY_CAP_SECONDS)
+}
+
+/// When the paced retry of `held`, whose last incarnation ended, is due: its end plus the wait
+/// its streak earns.
+pub fn retry_due_at(held: &SessionState) -> Timestamp {
+    let lost = held.incarnation_lost_at.unwrap_or_default();
+    Timestamp {
+        seconds: lost.seconds + retry_wait_seconds(held.retry_streak),
+        nanos: lost.nanos,
+    }
+}
+
 /// The hour before a loss the re-host budget counts over, in seconds.
 const REHOST_WINDOW_SECONDS: i64 = 3_600;
 
@@ -148,19 +186,36 @@ pub(crate) fn rehosted(
     if held.open_incarnation.is_some() {
         return Err(SessionRejection::SessionRunning { harp: harp() });
     }
-    if held.native_id.is_empty() {
+    let retry = rehost.cause == RETRIED;
+    // The paced retry of a child with no conversation starts it fresh.
+    if held.native_id.is_empty() && !retry {
         return Err(SessionRejection::NoNativeSession { harp: harp() });
     }
     let cause = match rehost.cause.as_str() {
         "" => REHOSTED,
+        RETRIED if held.native_id.is_empty() => FRESH,
+        RETRIED => REHOSTED,
         cause => cause,
     };
     let recent = recent_rehosts(held);
-    if ![DRAINED, RESTARTED].contains(&cause) && recent >= REHOST_BUDGET {
+    // An unbroken streak of retried ends over a day gives the child up (the hourly budget stays
+    // the backstop); the lost incarnation's end is the streak's clock, as the budget's.
+    let streak_over = retry
+        && held.retry_streak_since.is_some_and(|since| {
+            held.incarnation_lost_at
+                .is_some_and(|lost| lost.seconds - since.seconds >= RETRY_GIVE_UP_SECONDS)
+        });
+    let budget_spent = ![DRAINED, RESTARTED].contains(&cause) && recent >= REHOST_BUDGET;
+    if streak_over || budget_spent {
         if held.rehost_given_up == held.incarnation {
             return Ok(Rehosted::AlreadyGivenUp);
         }
         return Ok(Rehosted::GivenUp(RehostGivenUp {
+            streak_hours: if budget_spent {
+                0
+            } else {
+                u32::try_from(RETRY_GIVE_UP_SECONDS / 3600).unwrap_or(24)
+            },
             harp: harp(),
             limit: REHOST_BUDGET,
             recent,
@@ -326,24 +381,19 @@ fn ending(held: &SessionState, end: &RecordIncarnationEnded) -> Option<Ending> {
     let requeued = pending_again(held, &end.unfinished_messages, &end.unfinished);
     let hosted_child = held.owner.is_some() && !held.closed && held.removal.is_none();
     let fresh_loss = end.cause == CAUSE_ORPHANED && held.native_id.is_empty() && hosted_child;
-    // Mail waiting owes a new run after every end but a stop or a close, a
-    // failed launch included (R-mail-restart-launch-failed): a child with no
-    // conversation is started fresh here, one with a conversation is
-    // re-hosted by the plan (which gives it up at the budget). The ends the
-    // plan re-hosts already, and a restart owed, are not owed twice.
+    // Mail waiting owes a new run after every end but a stop or a close, a failed launch
+    // included (R-mail-restart-launch-failed), but not at once and not here: the paced retry is
+    // the plan's, asked of the session (`RehostSession`, cause `retry`) when its wait is over
+    // (R-retry-backoff). The ends the plan re-hosts at once, and a restart owed, are not retried.
     let mail_waiting = !held.unhanded.is_empty() || !requeued.is_empty();
-    let retried = hosted_child
-        && mail_waiting
-        && held.restart_owed.is_none()
-        && !ENDS_FOR_GOOD.contains(&end.cause.as_str())
-        && !REHOSTED_ENDS.contains(&end.cause.as_str());
-    let fresh = fresh_loss || (retried && held.native_id.is_empty());
-    let starts_fresh = fresh && !spent;
-    let retried_by_rehost = retried && !held.native_id.is_empty();
+    let retried =
+        hosted_child && mail_waiting && held.restart_owed.is_none() && retried_end(&end.cause);
+    let starts_fresh = fresh_loss && !spent;
     // A retried end is silent to the owner, but for the first failed launch of the hour (no
     // start counted in it yet): a child that can never start must not stay silent for the whole
-    // budget (R3). A crash that is retried stays silent.
-    let silent = starts_fresh || retried_by_rehost;
+    // budget (R3). A crash that is retried stays silent. A child given up is told by its
+    // give-up.
+    let silent = starts_fresh || retried;
     let first_failed_launch = end.cause == "launch-failed" && held.rehosted_at.is_empty();
     let ended = IncarnationEnded {
         incarnation: end.incarnation,
@@ -406,6 +456,13 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at:
         // The next incarnation owed closes a restart owed.
         SessionEvent::IncarnationOwed(owed) => {
             state.incarnation = owed.incarnation;
+            state.incarnation_owed_at = Some(recorded_at);
+            // A retry carries the streak on; any other reason (a message, a resume, the
+            // first) starts it again.
+            if !counts_against_budget(&owed.reason) {
+                state.retry_streak = 0;
+                state.retry_streak_since = None;
+            }
             state.open_incarnation = Some(owed.incarnation);
             state.run_enqueued = None;
             state.restart_owed = None;
@@ -426,6 +483,22 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at:
                     message.sender.as_ref(),
                     message.retry,
                 );
+            }
+            // The streak of retried ends: an end of another cause, or one after an
+            // incarnation that lived past the cap, begins it again.
+            let lived = state
+                .incarnation_owed_at
+                .map_or(0, |owed| recorded_at.seconds - owed.seconds);
+            match retried_end(&ended.cause) {
+                false => {
+                    state.retry_streak = 0;
+                    state.retry_streak_since = None;
+                }
+                true if state.retry_streak == 0 || lived >= RETRY_CAP_SECONDS => {
+                    state.retry_streak = 1;
+                    state.retry_streak_since = Some(recorded_at);
+                }
+                true => state.retry_streak += 1,
             }
             state.open_incarnation = None;
             state.run_enqueued = None;

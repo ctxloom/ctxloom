@@ -144,6 +144,8 @@ struct World {
     done: BTreeSet<String>,
     /// The dead letters the store keeps.
     letters: Vec<StuckLetter>,
+    /// The plan's clock; no end in these worlds was recorded at a time, so an end is at second 0.
+    now: Timestamp,
 }
 
 impl World {
@@ -277,7 +279,7 @@ impl World {
             board: &board,
             hosted: &hosted,
             done: &self.done,
-            now: Timestamp::default(),
+            now: self.now,
             letters: &self.letters,
         })
     }
@@ -652,6 +654,7 @@ fn a_bound_child_with_mail_waiting_is_rehosted_after_any_end_but_a_stop_or_close
             _ => None,
         })
     };
+    let at = |seconds| Timestamp { seconds, nanos: 0 };
     for cause in [
         "runner-exit",
         "launch-failed",
@@ -660,10 +663,16 @@ fn a_bound_child_with_mail_waiting_is_rehosted_after_any_end_but_a_stop_or_close
     ] {
         let mut world = ended_child(cause);
         world.child.push(sent("m1", Delivery::Wake, "hello"));
+        // Paced (R-retry-backoff): the first retry waits 5 seconds from the end.
+        world.now = at(4);
+        assert_eq!(rehost_cause(world), None, "{cause}: not due at 4 seconds");
+        let mut world = ended_child(cause);
+        world.child.push(sent("m1", Delivery::Wake, "hello"));
+        world.now = at(5);
         assert_eq!(
             rehost_cause(world).as_deref(),
-            Some(sessions::REHOSTED),
-            "{cause}"
+            Some(sessions::RETRIED),
+            "{cause}: due at 5"
         );
         assert_eq!(rehost_cause(ended_child(cause)), None, "{cause}: no mail");
     }
@@ -708,6 +717,58 @@ fn a_child_whose_run_was_asked_to_stop_is_not_rehosted_when_its_host_is_lost() {
     );
 }
 
+/// A retry waits out its streak: 5 seconds after the first end, 10 after the second, up to 5
+/// minutes; a lost host and a hand-over do not wait. A child with no conversation is retried
+/// too (fresh), where a lost one is only started by its end.
+#[test]
+fn the_retry_waits_as_long_as_its_streak_and_the_rest_do_not_wait() {
+    let due_at = |streak: u32| {
+        let mut world = ended_child("launch-failed");
+        // The session's streak is its ends in a row, folded: one more end for each retry.
+        for incarnation in 2..=streak {
+            world
+                .child
+                .push(SessionEvent::IncarnationOwed(IncarnationOwed {
+                    incarnation,
+                    reason: "rehost".to_string(),
+                    runtime: String::new(),
+                }));
+            world
+                .child
+                .push(incarnation_ended(incarnation, "launch-failed"));
+        }
+        world.child.push(sent("m1", Delivery::Wake, "hello"));
+        for seconds in 0..=400 {
+            world.now = Timestamp { seconds, nanos: 0 };
+            if keys(&world.plan()).iter().any(|k| k.starts_with("rehost:")) {
+                return seconds;
+            }
+        }
+        panic!("never due");
+    };
+    assert_eq!([1, 2, 3, 7, 9].map(due_at), [5, 10, 20, 300, 300]);
+    for cause in ["orphaned", "drained"] {
+        assert!(
+            keys(&ended_child(cause).plan())
+                .iter()
+                .any(|k| k.starts_with("rehost:")),
+            "{cause} does not wait"
+        );
+    }
+    let mut unbound = World::with_child();
+    unbound.child.push(incarnation_ended(1, "launch-failed"));
+    unbound.child.push(sent("m1", Delivery::Wake, "hello"));
+    unbound.now = Timestamp {
+        seconds: 5,
+        nanos: 0,
+    };
+    let steps = unbound.plan();
+    assert!(
+        matches!(&steps[..], [Step::Rehost { cause, .. }] if cause == sessions::RETRIED),
+        "{steps:?}"
+    );
+}
+
 /// R2: a message to a child that finished earlier owes its start with the message (open
 /// incarnation), so the plan starts it once and re-hosts nothing.
 #[test]
@@ -742,6 +803,10 @@ fn a_message_to_a_finished_child_is_started_not_rehosted() {
 fn a_stop_asked_after_the_end_holds_against_the_retry() {
     let mut world = ended_child("runner-exit");
     world.child.push(sent("m1", Delivery::Wake, "hello"));
+    world.now = Timestamp {
+        seconds: 5,
+        nanos: 0,
+    };
     assert!(keys(&world.plan()).iter().any(|k| k.starts_with("rehost:")));
     world.run.push(RunEvent::StopRequested(runs::StopRequested {
         reason: "stop".to_string(),
@@ -763,6 +828,7 @@ fn a_child_the_session_gave_up_re_hosting_is_not_rehosted_again() {
     given_up
         .child
         .push(SessionEvent::RehostGivenUp(sessions::RehostGivenUp {
+            streak_hours: 0,
             harp: "kid".to_string(),
             limit: sessions::REHOST_BUDGET,
             recent: sessions::REHOST_BUDGET,

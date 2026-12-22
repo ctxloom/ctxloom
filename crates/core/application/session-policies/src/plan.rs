@@ -456,19 +456,24 @@ fn rehosts(scene: &Scene<'_>, steps: &mut Vec<Step>) {
             Some((n, ORPHANED)) if n == session.incarnation => sessions::REHOSTED,
             Some((n, ENDED_DRAINED)) if n == session.incarnation => sessions::DRAINED,
             // Waiting mail owes a new run after every other end but a stop or a
-            // close (R-mail-restart-launch-failed): the same re-host, counted
-            // against its budget.
+            // close (R-mail-restart-launch-failed), paced (R-retry-backoff): the
+            // retry is asked once its wait is over, 5 seconds after the first end of a
+            // streak and doubling to 5 minutes. Counted against the re-host budget.
             Some((n, other))
                 if n == session.incarnation
                     && !session.unhanded.is_empty()
-                    && !sessions::ENDS_FOR_GOOD.contains(&other) =>
+                    && sessions::retried_end(other) =>
             {
-                sessions::REHOSTED
+                if scene.now.seconds < sessions::retry_due_at(session).seconds {
+                    continue;
+                }
+                sessions::RETRIED
             }
             _ => continue,
         };
         let open = session.open_incarnation.is_some() || session.closed;
-        if open || session.native_id.is_empty() {
+        // A child with no conversation is started fresh by its retry alone.
+        if open || (session.native_id.is_empty() && cause != sessions::RETRIED) {
             continue;
         }
         // The session gave up this loss (its budget is spent): it stays ended.

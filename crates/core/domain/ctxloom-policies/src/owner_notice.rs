@@ -200,11 +200,20 @@ fn rehost_notice(child: &str, given_up: &RehostGivenUp) -> Option<(Uuid, SendMes
         "{NOTICE_PREFIX}{child}:{}:rehost-budget",
         given_up.incarnation
     );
-    let text = format!(
-        "child {} ended: its host was lost, and it was not re-hosted again \
-         (re-hosted {} times in the last hour, its limit {})",
-        given_up.harp, given_up.recent, given_up.limit
-    );
+    // The words a model reads. The first is approved; the second (the 24 hours) is a DRAFT
+    // for the owner's ruling.
+    let text = match given_up.streak_hours {
+        0 => format!(
+            "child {} ended and will not be started again by itself: it was restarted {} times in \
+             the last hour, its limit {}. Send it a message to try again.",
+            given_up.harp, given_up.recent, given_up.limit
+        ),
+        hours => format!(
+            "child {} ended and will not be started again by itself: it kept failing for {hours} \
+             hours. Send it a message to try again.",
+            given_up.harp
+        ),
+    };
     addressed(&owner.session, key, text, None)
 }
 

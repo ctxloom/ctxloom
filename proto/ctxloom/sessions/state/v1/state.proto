@@ -170,4 +170,15 @@ message SessionState {
   // The incarnation whose loss the session gave up re-hosting (`RehostGivenUp`);
   // 0 when none was.
   uint32 rehost_given_up = 61;
+  // The streak of ends the session retries while mail waits (`launch-failed`,
+  // `runner-exit`, `engine-killed`, `idle-reaped`): how many came one after
+  // another, folded from `IncarnationEnded`. An incarnation that lived longer
+  // than the retry cap, an end of another cause, or an incarnation owed for
+  // another reason (a message, a resume) ends the streak. Additive.
+  uint32 retry_streak = 62;
+  // When the streak's first end was recorded; absent when no streak runs.
+  optional google.protobuf.Timestamp retry_streak_since = 63;
+  // When the open (or last) incarnation was owed, so an end can tell how long
+  // the incarnation lived; absent until one was.
+  optional google.protobuf.Timestamp incarnation_owed_at = 64;
 }

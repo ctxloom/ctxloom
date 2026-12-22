@@ -101,6 +101,12 @@ pub struct SessionState {
     pub rehost_given_up: u32,
     /// When the last incarnation ended; none until one has.
     pub incarnation_lost_at: Option<Timestamp>,
+    /// How many retried ends came one after another; 0 when no streak runs.
+    pub retry_streak: u32,
+    /// When the streak's first end was recorded.
+    pub retry_streak_since: Option<Timestamp>,
+    /// When the open (or last) incarnation was owed.
+    pub incarnation_owed_at: Option<Timestamp>,
     /// Where its outbox stands, as its last recorded outbox fact said; none
     /// until one is recorded.
     pub outbox: Option<crate::OutboxState>,
@@ -229,6 +235,9 @@ impl From<SessionState> for sessions_proto::state::v1::SessionState {
             rehosted_at: value.rehosted_at,
             rehost_given_up: value.rehost_given_up,
             incarnation_lost_at: value.incarnation_lost_at,
+            retry_streak: value.retry_streak,
+            retry_streak_since: value.retry_streak_since,
+            incarnation_owed_at: value.incarnation_owed_at,
             outbox: value.outbox.map(sessions_proto::v1::OutboxState::from),
             driven: value.driven,
             grant: value.grant.map(sessions_proto::v1::Grant::from),
@@ -320,6 +329,9 @@ impl TryFrom<sessions_proto::state::v1::SessionState> for SessionState {
             rehosted_at: value.rehosted_at,
             rehost_given_up: value.rehost_given_up,
             incarnation_lost_at: value.incarnation_lost_at,
+            retry_streak: value.retry_streak,
+            retry_streak_since: value.retry_streak_since,
+            incarnation_owed_at: value.incarnation_owed_at,
             outbox: value.outbox.map(crate::OutboxState::try_from).transpose()?,
             driven: value.driven,
             grant: value.grant.map(crate::Grant::try_from).transpose()?,

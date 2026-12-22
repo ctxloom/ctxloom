@@ -98,6 +98,7 @@ fn test_ended_run_of_owned_child_owes_the_owner_a_keyed_wake() {
 #[test]
 fn test_a_child_given_up_owes_its_owner_a_keyed_wake() {
     let given_up = sessions::RehostGivenUp {
+        streak_hours: 0,
         harp: "amber-swift-owl".to_string(),
         limit: 60,
         recent: 60,
@@ -109,12 +110,23 @@ fn test_a_child_given_up_owes_its_owner_a_keyed_wake() {
     assert_eq!(message.message_id, "notice:child-1:61:rehost-budget");
     assert_eq!(
         message.text,
-        "child amber-swift-owl ended: its host was lost, and it was not re-hosted again \
-         (re-hosted 60 times in the last hour, its limit 60)"
+        "child amber-swift-owl ended and will not be started again by itself: it was restarted \
+         60 times in the last hour, its limit 60. Send it a message to try again."
+    );
+    // The 24 hours' words are a DRAFT, for the owner.
+    let day = sessions::RehostGivenUp {
+        streak_hours: 24,
+        ..given_up.clone()
+    };
+    assert_eq!(
+        super::rehost_notice("child-1", &day).unwrap().1.text,
+        "child amber-swift-owl ended and will not be started again by itself: it kept failing \
+         for 24 hours. Send it a message to try again."
     );
     assert_eq!(message.delivery, Delivery::Wake);
     assert!(message.record_unwakeable);
     let ownerless = sessions::RehostGivenUp {
+        streak_hours: 0,
         owner: None,
         ..given_up
     };

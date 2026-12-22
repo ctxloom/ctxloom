@@ -1622,9 +1622,6 @@ impl Screen {
     }
 }
 
-/// One ask as the asks pane lists it: a waiting one with its options (and,
-/// when it is the ask of a session not selected, the session it waits on), a
-/// settled one as a quiet line saying how it was answered.
 /// What a deck's asks are keyed by: the ask's id (its `uid`), which no other
 /// ask shares, not its listed name, which widens and renumbers as asks settle.
 fn ask_key(ask: &v1::Approval) -> String {
@@ -1634,6 +1631,9 @@ fn ask_key(ask: &v1::Approval) -> String {
     }
 }
 
+/// One ask as the asks pane lists it: a waiting one with its options (and,
+/// when it is the ask of a session not selected, the session it waits on), a
+/// settled one as a quiet line saying how it was answered.
 fn ask_entry(
     ask: &v1::Approval,
     focus: Option<&str>,

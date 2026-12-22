@@ -502,3 +502,40 @@ fn a_refused_watch_is_said_once_in_words_then_the_code() {
     assert_eq!(super::refusal_words(&followed, refused()), None);
     assert_eq!(followed.into_inner().unwrap().notices.len(), 1);
 }
+
+/// A person who exits the TUI while the watch waits out a backoff is not kept waiting on it:
+/// the wait is raced against the TUI's end (paused time: a wait not raced shows as the hour).
+#[tokio::test(start_paused = true)]
+async fn a_backoff_wait_ends_when_the_tui_is_over() {
+    let stop = host_launcher::Stop::new();
+    let stopped = std::sync::Mutex::new(None);
+    let followed = std::sync::Mutex::new(super::Followed::default());
+    let tui = super::Tui {
+        harp: "amber-quiet-heron".to_string(),
+        running: std::sync::Arc::new(false.into()),
+    };
+    let over = super::Over::default();
+    let open = |_from: u64| std::future::ready(Some(Err(run_not_found())));
+    let began = tokio::time::Instant::now();
+    tokio::join!(
+        super::follow_via(
+            open,
+            super::Backoff::new(
+                std::time::Duration::from_secs(3600),
+                std::time::Duration::from_secs(3600),
+            ),
+            (&stop, &stopped),
+            (&over, &tui),
+            &followed,
+        ),
+        async {
+            tokio::task::yield_now().await;
+            over.set();
+        }
+    );
+    assert!(
+        began.elapsed() < std::time::Duration::from_secs(60),
+        "{:?}",
+        began.elapsed()
+    );
+}

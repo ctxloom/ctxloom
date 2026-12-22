@@ -728,6 +728,16 @@ pub(crate) fn not_found_notice(called: &Called) -> Notice {
     }
 }
 
+/// Wait `delay`, unless the TUI is over first: whether it was. A person who
+/// exits the TUI is not kept waiting on a backoff.
+async fn pause(delay: Duration, over: &Over) -> bool {
+    let mut ended: Pin<Box<dyn Future<Output = ()> + Send + '_>> = Box::pin(over.ended());
+    matches!(
+        first(Box::pin(tokio::time::sleep(delay)), &mut ended).await,
+        First::Right(())
+    )
+}
+
 /// What the run's watch said: its notices and its end.
 #[derive(Default)]
 pub(crate) struct Followed {
@@ -796,7 +806,9 @@ async fn follow_via<Open, Opening>(
                 if over.is_set() {
                     return;
                 }
-                tokio::time::sleep(backoff.next_delay()).await;
+                if pause(backoff.next_delay(), over).await {
+                    return;
+                }
                 continue;
             }
             // A new daemon whose board does not know the run yet: asked again,
@@ -811,7 +823,9 @@ async fn follow_via<Open, Opening>(
                 if over.is_set() {
                     return;
                 }
-                tokio::time::sleep(backoff.next_delay()).await;
+                if pause(backoff.next_delay(), over).await {
+                    return;
+                }
                 continue;
             }
             // Not served (or refused otherwise): nothing more will be said of it.
@@ -820,7 +834,9 @@ async fn follow_via<Open, Opening>(
                 if over.is_set() {
                     return;
                 }
-                tokio::time::sleep(backoff.next_delay()).await;
+                if pause(backoff.next_delay(), over).await {
+                    return;
+                }
                 continue;
             }
         };
@@ -832,7 +848,9 @@ async fn follow_via<Open, Opening>(
             return;
         }
         pages.reconnect();
-        tokio::time::sleep(backoff.next_delay()).await;
+        if pause(backoff.next_delay(), over).await {
+            return;
+        }
     }
 }
 

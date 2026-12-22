@@ -76,7 +76,10 @@ impl Feeding {
             poster: SocketWake::new(feed, &run),
             session,
             socket,
-            resume: Arc::new(DiskResume::at(wiring.fs(), hold.with_extension("resumed"))),
+            resume: Arc::new(DiskResume::fresh(
+                wiring.fs(),
+                hold.with_extension("resumed"),
+            )),
         })
     }
 }
@@ -89,7 +92,22 @@ pub(crate) struct DiskResume {
 }
 
 impl DiskResume {
-    /// The hold at `path`: what it holds, else none handled.
+    /// The hold of a run that is starting, at `path`: none handled. The file
+    /// is the session's and a sequence is its run's own, so what an earlier
+    /// run left there names nothing of this one, and is removed. One that
+    /// cannot be removed is still not read.
+    pub(crate) fn fresh(fs: Arc<dyn Fs>, path: PathBuf) -> DiskResume {
+        let _ = fs.remove_file(&path);
+        DiskResume {
+            fs,
+            path,
+            after: AtomicU64::new(0),
+        }
+    }
+
+    /// The hold at `path`: what it holds, else none handled. No run reads
+    /// another's, so only a test looks.
+    #[cfg(test)]
     pub(crate) fn at(fs: Arc<dyn Fs>, path: PathBuf) -> DiskResume {
         let after = fs
             .read_to_string(&path)

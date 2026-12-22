@@ -257,7 +257,7 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Holding<'a, H, C> {
                 },
             })
             .collect();
-        self.items(session, &observed, serving)
+        self.items(session, &observed, serving, Some(HOOK_SLICE))
     }
 
     /// Deliver or hold a FRONTEND's reports of the session's run (slice 4,
@@ -266,7 +266,8 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Holding<'a, H, C> {
     /// hook's observations are: behind what the session's hold holds, held
     /// when no up-to-date daemon takes them, so the next attempt (the
     /// frontend's next report, or any command's flush) delivers them in
-    /// order. Infallible by type.
+    /// order. No hook, so the backlog it delivers is bounded by its clock
+    /// alone, not by [`HOOK_SLICE`]. Infallible by type.
     pub fn report<S: FactSink + CommandSink + ?Sized>(
         &self,
         session: &Uuid,
@@ -281,15 +282,17 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Holding<'a, H, C> {
                 incarnation: report.incarnation,
             })
             .collect();
-        self.items(session, &items, serving)
+        self.items(session, &items, serving, None)
     }
 
-    /// Deliver or hold `observed`, in order, as `serving` allows.
+    /// Deliver or hold `observed`, in order, as `serving` allows, behind at
+    /// most `slice` held records (none: all the clock allows).
     fn items<S: FactSink + CommandSink + ?Sized>(
         &self,
         session: &Uuid,
         observed: &[Item],
         serving: Serving<'_, S>,
+        slice: Option<usize>,
     ) -> HoldReport {
         let mut report = HoldReport::default();
         if observed.is_empty() {
@@ -313,7 +316,7 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Holding<'a, H, C> {
             report.own = self.hold_all(&root, observed, &why);
             return report;
         }
-        let clear = self.flush(&root, stamp, sink, &mut report);
+        let clear = self.flush(&root, (stamp, sink), slice, &mut report);
         report.own = if clear {
             self.deliver_own(&root, observed, sink)
         } else {
@@ -327,13 +330,16 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Holding<'a, H, C> {
     fn flush<S: FactSink + CommandSink + ?Sized>(
         &self,
         root: &uuid::Uuid,
-        daemon: &str,
-        sink: &S,
+        (daemon, sink): (&str, &S),
+        slice: Option<usize>,
         report: &mut HoldReport,
     ) -> bool {
-        let done = Flush::new(self.held, self.clock)
-            .sliced(HOOK_SLICE)
-            .session(root, daemon, sink);
+        let flush = Flush::new(self.held, self.clock);
+        let flush = match slice {
+            Some(records) => flush.sliced(records),
+            None => flush,
+        };
+        let done = flush.session(root, daemon, sink);
         report.flushed.extend(done.flushed);
         report.outbox = done.outbox;
         done.left == Left::Nothing

@@ -246,6 +246,11 @@ pub fn error_of(end: &v1::RunEnd) -> Option<RunControlError> {
     if end.code.is_empty() && end.exit == 0 {
         return None;
     }
+    if end.code.is_empty() {
+        return Some(RunControlError::Undiagnosed {
+            exit: exit_of(end.exit),
+        });
+    }
     Some(RunControlError::Hosted(Box::new(HostedEnd {
         report: report_of(&end.code, &end.args),
         exit: exit_of(end.exit),

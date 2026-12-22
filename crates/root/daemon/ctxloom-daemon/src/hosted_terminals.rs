@@ -461,7 +461,7 @@ fn seen_in(
                 Some(_) => {
                     seen.exited = Some(run_ports::Exit {
                         code: ended.exit_code,
-                        signal: None,
+                        signal: ended.exit_signal,
                     })
                 }
                 None => {

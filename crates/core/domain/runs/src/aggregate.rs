@@ -263,6 +263,7 @@ impl RunAggregate {
             unfinished: self.unfinished_at(&cause),
             unfinished_messages: self.unfinished_messages_at(&cause),
             viewed_trees: self.run.viewed_trees.clone(),
+            exit_signal: None,
         })
     }
 }
@@ -918,8 +919,9 @@ impl RunAggregate {
     }
     /// The daemon fed a turn's (or a join's) messages to the child's LLM:
     /// recorded on an enqueued run, ended or not (a fed record states the
-    /// past: the run may have ended between the feed and it). The aggregate
-    /// folds nothing from it; the pending-messages model settles what it names.
+    /// past: the run may have ended between the feed and it). The fold marks
+    /// each message consumed by the open turn that holds it, so the run's end
+    /// does not owe it again.
     fn decide_record_turn_fed(
         &self,
         fact: RecordTurnFed,
@@ -980,8 +982,9 @@ impl RunAggregate {
         }))
     }
     /// The engine refused messages the feed gave it: recorded on an enqueued
-    /// run, ended or not, as the fed record is. The aggregate folds nothing
-    /// from it; the run feed owes the messages again.
+    /// run, ended or not, as the fed record is. The fold takes each back from
+    /// what its turn was fed and counts the refusal; the run feed owes the
+    /// messages again until they are given up.
     fn decide_record_feed_refused(
         &self,
         fact: RecordFeedRefused,
@@ -1117,12 +1120,17 @@ impl RunAggregate {
     ) -> Result<RecordRunExitedEmits, Bug> {
         self.known("RecordRunExited")?;
         let _ = ctx;
-        let ended = self.end(
-            EndCause::RunnerExit,
-            Some(fact.code),
-            String::new(),
-            fact.diagnosis,
-        );
+        let ended = self
+            .end(
+                EndCause::RunnerExit,
+                Some(fact.code),
+                String::new(),
+                fact.diagnosis,
+            )
+            .map(|ended| RunEnded {
+                exit_signal: (fact.signal > 0).then_some(fact.signal),
+                ..ended
+            });
         let out = asks::withdrawn_with(RecordRunExitedEmits::none(), &self.run, &ended);
         Ok(match ended {
             Some(ended) => out.and(ended),

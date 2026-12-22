@@ -234,6 +234,20 @@ fn test_an_answered_end_is_no_error() {
     .is_some());
 }
 
+/// An end that failed with no diagnostic (a run whose host was lost) is an error of its own, which
+/// names its status and keeps it, never an error with an empty code.
+#[test]
+fn test_a_failed_end_nobody_diagnosed_says_so() {
+    let error = error_of(&v1::RunEnd {
+        exit: 32,
+        ..v1::RunEnd::default()
+    })
+    .expect("an error");
+    assert_eq!(error.code(), "run-control-undiagnosed");
+    assert_eq!(error.exit(), Exit::FAILED);
+    assert!(error.to_string().contains("32"), "{error}");
+}
+
 /// A notice crosses the wire as its code and args and rebuilds to the same report.
 #[test]
 fn test_a_notice_crosses_as_its_code_and_args() {

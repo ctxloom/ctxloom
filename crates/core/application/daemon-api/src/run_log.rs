@@ -256,6 +256,9 @@ pub(crate) struct Fold {
     reference: Option<String>,
     /// A terminal session's end waits for what its daemon says after the exit.
     terminal: bool,
+    /// Whether a stop was asked of the run: a signal that then ends its engine
+    /// is how it was stopped, not a failure.
+    stop_asked: bool,
     awaiting: Option<v1::RunEnd>,
     /// The first end told, so a later read knows a position lies past it.
     ended_at: Option<u64>,
@@ -317,13 +320,16 @@ impl Fold {
                     self.answer = completed.answer;
                 }
             }
-            runs::RunEvent::StopRequested(stop) => told.push(event_of(
-                Event::Stop(v1::RunStop {
-                    reason: stop.reason,
-                    grace_ms: STOP_GRACE_MS,
-                }),
-                at,
-            )),
+            runs::RunEvent::StopRequested(stop) => {
+                self.stop_asked = true;
+                told.push(event_of(
+                    Event::Stop(v1::RunStop {
+                        reason: stop.reason,
+                        grace_ms: STOP_GRACE_MS,
+                    }),
+                    at,
+                ));
+            }
             runs::RunEvent::DrainRequested(drain) => {
                 told.push(event_of(Event::Told(drain.text), at));
             }
@@ -331,7 +337,7 @@ impl Fold {
                 for notice in &ended.notices {
                     told.push(notice_of(notice, at));
                 }
-                let end = end_of(&ended);
+                let end = end_of(&ended, self.stop_asked);
                 if self.terminal {
                     self.awaiting = Some(end);
                     return;
@@ -385,10 +391,17 @@ fn need_args(args: &[runs::DiagnosticArg]) -> Vec<v1::NeedArg> {
 
 /// The end a run's `RunEnded` says to its watchers: how its host said it
 /// ended (its exit status, code, args and refusals), else, for a run no host
-/// diagnosed (a session's, a sweep's), what its cause and exit say. Its text
+/// diagnosed (a session's, a sweep's), what its cause and exit say: an engine a
+/// signal killed failed, unless a stop had been asked (`stop_asked`). Its text
 /// is the watcher's own catalog's.
-fn end_of(ended: &runs::RunEnded) -> v1::RunEnd {
+fn end_of(ended: &runs::RunEnded, stop_asked: bool) -> v1::RunEnd {
     let diagnosed = !ended.code.is_empty() || ended.exit_status != 0;
+    if let Some(signal) = ended.exit_signal.filter(|_| !diagnosed && !stop_asked) {
+        return v1::RunEnd {
+            text: String::new(),
+            ..run_control::client::end_of(&run_control::RunControlError::EngineKilled { signal })
+        };
+    }
     let exit = match (diagnosed, ended.cause) {
         (true, _) => ended.exit_status,
         (false, runs::EndCause::RunnerExit) => ended.exit_code.unwrap_or(0).max(0),

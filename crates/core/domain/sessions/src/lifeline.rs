@@ -3,12 +3,12 @@
 //!
 //! What drives it (owner ruling 85): a mint owes the first incarnation, and
 //! the run application tells the session when that run ends, however it ends
-//! (`RecordIncarnationEnded`: `runner-exit`, `launch-failed`, or `orphaned`
-//! from a sweep), so no incarnation stays open. A later one is owed only by a
-//! resume (`ResumeSession`, owner ruling 115: `run --session`): never a
-//! relaunch, which was owed only when mail was pending, and the session has no
-//! inbox (owner ruling 101; mail returns as one command to the recipient
-//! session, the daemon's design).
+//! (`RecordIncarnationEnded`: `runner-exit`, `launch-failed`, `orphaned` and
+//! the daemon's own causes), so no incarnation stays open. A later one is owed
+//! by a resume (`ResumeSession`, owner ruling 115: `run --session`), by a
+//! message to a hosted child with none open (`crate::daemon`), by a re-host or
+//! a restart (`RehostSession`, `RequestRestart`), and by the end of a run that
+//! was lost before its engine bound a conversation (a fresh start).
 
 use crate::{Bug, RecordIncarnationEndedEmits};
 use angzarr_embedded::Timestamp;

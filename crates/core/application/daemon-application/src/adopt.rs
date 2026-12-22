@@ -42,6 +42,10 @@ pub(crate) struct Adopted {
     pub(crate) incarnation: u32,
     pub(crate) project_dir: String,
     pub(crate) harp: String,
+    /// What its stream said as far as it was read, and the sequence the next
+    /// round reads from.
+    read: Read,
+    pub(crate) next: u64,
 }
 
 /// The run's stream, as far as its end path reads it.
@@ -62,8 +66,8 @@ fn text(root: &Uuid) -> String {
         .unwrap_or_default()
 }
 
-fn read(pages: &[EventPage]) -> Read {
-    let mut read = Read::default();
+/// `read` with what `pages`, the stream's next, add to it.
+fn read_on(mut read: Read, pages: &[EventPage]) -> Read {
     for page in pages {
         let Some(event_page::Body::Event(any)) = &page.body else {
             continue;
@@ -101,6 +105,8 @@ impl<E: Edge + 'static> Daemon<E> {
             incarnation: launch.incarnation,
             project_dir: launch.project_dir.clone(),
             harp: launch.harp.clone(),
+            read: Read::default(),
+            next: 0,
         });
         let started = started.iter().map(|run| Adopted {
             run: run.run.clone(),
@@ -108,6 +114,8 @@ impl<E: Edge + 'static> Daemon<E> {
             incarnation: run.incarnation,
             project_dir: run.project_dir.clone(),
             harp: run.harp.clone(),
+            read: Read::default(),
+            next: 0,
         });
         for adopted in owed.chain(started) {
             let hosted = by_a_runner(&adopted.session, adopted.incarnation);
@@ -206,16 +214,27 @@ impl<E: Edge + 'static> Daemon<E> {
         }
     }
 
-    /// `adopted`'s run stream, as its end path reads it; none (said) when it
-    /// cannot be read.
+    /// `adopted`'s run stream, as its end path reads it, read on from where
+    /// the last round got to; none (said) when it cannot be read.
     async fn run_read(&mut self, adopted: &Adopted) -> Option<Read> {
         let cover = angzarr_embedded::v1::Cover {
             aggregate: runs::RUN_DOMAIN.to_string(),
             root: Some(adopted.run.clone()),
             edition: None,
         };
-        match self.edge.events(&cover, 0).await {
-            Ok(pages) => Some(read(&pages)),
+        match self.edge.events(&cover, adopted.next).await {
+            Ok(pages) => {
+                let read = read_on(adopted.read.clone(), &pages);
+                let next = pages
+                    .last()
+                    .and_then(|page| page.sequence)
+                    .map_or(adopted.next, |at| at.sequence + 1);
+                if let Some(held) = self.adopted.get_mut(&text(&adopted.run)) {
+                    held.read = read.clone();
+                    held.next = next;
+                }
+                Some(read)
+            }
             Err(e) => {
                 (self.say)(&format!("{}: its run's stream: {e}", adopted.session));
                 None

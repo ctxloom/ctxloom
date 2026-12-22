@@ -565,6 +565,7 @@ fn ended_owing(unfinished: &[&str]) -> RunEvent {
         incarnation: 1,
         unfinished: ids(unfinished),
         viewed_trees: Vec::new(),
+        exit_signal: None,
 
         unfinished_messages: Vec::new(),
     })

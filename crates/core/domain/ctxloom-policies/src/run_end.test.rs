@@ -212,6 +212,7 @@ fn test_a_lapsed_runs_end_is_left_to_the_lapse_follow_up() {
         incarnation: 1,
         unfinished: Vec::new(),
         viewed_trees: Vec::new(),
+        exit_signal: None,
 
         unfinished_messages: Vec::new(),
     };
@@ -244,6 +245,7 @@ fn test_a_run_end_hands_back_the_retry_mark() {
         stop_cause: String::new(),
         native_bound: false,
         viewed_trees: Vec::new(),
+        exit_signal: None,
         unfinished_messages: vec![owed("a", true), owed("b", false)],
     };
     let (_, fact) = super::told(&ended).expect("an end is told");
@@ -274,6 +276,7 @@ fn test_a_run_end_hands_back_each_message_with_its_delivery_and_sender() {
         stop_cause: String::new(),
         native_bound: false,
         viewed_trees: Vec::new(),
+        exit_signal: None,
         unfinished_messages: vec![runs::OwedMessage {
             message_id: "s1".to_string(),
             delivery: runs::TurnDelivery::Steer,

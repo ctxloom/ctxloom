@@ -254,6 +254,57 @@ async fn a_close_closes_the_session_and_a_second_close_applies_nothing() {
     assert_eq!(again.applied, Some(false));
 }
 
+/// A closed session that `run --session` reopened is closed by the next close: that close is a
+/// new one, not the first's duplicate.
+#[tokio::test]
+async fn a_reopened_session_is_closed_again() {
+    let f = fixture_folding();
+    family(&f).await;
+    let cover = Cover {
+        aggregate: sessions::SESSION_DOMAIN.to_string(),
+        root: Some(SessionName::parse(CHILD_NAME).unwrap().root()),
+        edition: None,
+    };
+    let facts = runs_application::Facts::new(std::sync::Arc::clone(&f.world));
+    let bound = sessions::BindEngineSession {
+        native_id: "native-1".to_string(),
+        transcript_path: String::new(),
+        engine_version: None,
+    };
+    f.world
+        .record(sessions::fact_book(cover.clone(), &bound, "bind:child"))
+        .await
+        .unwrap();
+    let first = f.api.close_session(close(CHILD_NAME)).await.unwrap();
+    assert_eq!(first.applied, Some(true));
+    facts
+        .incarnation_ended(&uid(CHILD_NAME), 1, "stopped")
+        .await
+        .unwrap();
+    let resume = sessions::ResumeSession {
+        harp: "brisk-copper-moth".to_string(),
+        engine: "claude-code".to_string(),
+        workspace: String::new(),
+        runtime: String::new(),
+    };
+    f.world
+        .handle(sessions::keyed_book(cover, &resume, "resume:1"))
+        .await
+        .unwrap();
+    let reopened = f
+        .api
+        .get_session(v1::GetSessionRequest {
+            name: CHILD_NAME.to_string(),
+            detail: false,
+        })
+        .await
+        .unwrap();
+    assert!(!reopened.closed, "the resume reopened it");
+    let second = f.api.close_session(close(CHILD_NAME)).await.unwrap();
+    assert!(second.session.unwrap().closed, "closed again");
+    assert_eq!(second.applied, Some(true));
+}
+
 /// Closing a session nobody recorded is refused as not found, naming it.
 #[tokio::test]
 async fn a_close_of_a_session_nobody_recorded_is_not_found() {

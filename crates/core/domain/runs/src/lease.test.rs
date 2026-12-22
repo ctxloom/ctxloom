@@ -79,6 +79,7 @@ fn ended(cause: EndCause) -> Vec<RunEvent> {
         incarnation: 1,
         unfinished: Vec::new(),
         viewed_trees: Vec::new(),
+        exit_signal: None,
 
         unfinished_messages: Vec::new(),
     })]

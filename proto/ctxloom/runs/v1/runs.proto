@@ -1568,6 +1568,10 @@ message RunEnded {
   // Every library tree a loadout the run recorded drew on, sorted: what a
   // policy closes the run's views of the trees by, without reading the run.
   repeated string viewed_trees = 14;
+  // The signal that ended the engine, as its host saw it (additive); absent
+  // when it exited of its own, and in an event written without it, where
+  // whether a signal ended it is unknown.
+  optional int32 exit_signal = 16;
 }
 
 // One argument of a diagnostic, its value as text.

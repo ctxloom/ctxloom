@@ -345,6 +345,7 @@ fn what_the_daemon_hosts_is_the_children_of_the_round_and_the_live_one_shots_of_
             incarnation: 1,
             unfinished: Vec::new(),
             viewed_trees: Vec::new(),
+            exit_signal: None,
 
             unfinished_messages: Vec::new(),
         }),

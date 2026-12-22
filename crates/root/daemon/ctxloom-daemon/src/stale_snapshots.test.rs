@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use angzarr_embedded::angzarr_ports::{Append, EventStore as _, Write};
 use angzarr_embedded::angzarr_proto::v1::Snapshot;
 use angzarr_embedded::angzarr_store_sqlite::SqliteStore;
 use angzarr_embedded::v1::{CommandBook, Cover, Uuid};
@@ -103,8 +104,18 @@ async fn rewritten_as(core: &InProcessCore<SqliteStore>, url: &str) {
         type_url: url.to_string(),
         value: state.encode_to_vec().into(),
     });
+    // A snapshot lands in a write of its stream's; this one appends no page.
+    let head = core.store().read(stream, 0, None).await.unwrap();
     core.store()
-        .write_snapshot(stream, &snapshot)
+        .write(Write {
+            events: Some(Append {
+                stream,
+                expected: head.next_sequence,
+                pages: &[],
+                snapshot: Some(&snapshot),
+            }),
+            ..Write::by("a test")
+        })
         .await
         .unwrap();
 }

@@ -999,12 +999,11 @@ mod resume_at_start {
             self.inner.read_snapshot(stream).await
         }
 
-        async fn write_snapshot(
+        async fn read_reactor_state(
             &self,
-            stream: StreamRef<'_>,
-            snapshot: &Snapshot,
-        ) -> Result<(), StoreError> {
-            self.inner.write_snapshot(stream, snapshot).await
+            key: PositionKey<'_>,
+        ) -> Result<Option<Snapshot>, StoreError> {
+            self.inner.read_reactor_state(key).await
         }
     }
 

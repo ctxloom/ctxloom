@@ -340,10 +340,15 @@ fn ending(held: &SessionState, end: &RecordIncarnationEnded) -> Option<Ending> {
     let fresh = fresh_loss || (retried && held.native_id.is_empty());
     let starts_fresh = fresh && !spent;
     let retried_by_rehost = retried && !held.native_id.is_empty();
+    // A retried end is silent to the owner, but for the first failed launch of the hour (no
+    // start counted in it yet): a child that can never start must not stay silent for the whole
+    // budget (R3). A crash that is retried stays silent.
+    let silent = starts_fresh || retried_by_rehost;
+    let first_failed_launch = end.cause == "launch-failed" && held.rehosted_at.is_empty();
     let ended = IncarnationEnded {
         incarnation: end.incarnation,
         cause: end.cause.clone(),
-        notice_parent: end.cause != CAUSE_IDLE_REAPED && !starts_fresh && !retried_by_rehost,
+        notice_parent: end.cause != CAUSE_IDLE_REAPED && (!silent || first_failed_launch),
         harp: held.harp.clone(),
         owner: held.owner.clone(),
         engine: held.engine.clone(),

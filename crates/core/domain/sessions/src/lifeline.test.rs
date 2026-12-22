@@ -1579,8 +1579,10 @@ fn mail_waiting_at_an_end_owes_an_unbound_child_a_new_run() {
         let mut session = unbound_child();
         let events = session.fact(ended_owing(1, cause), "end:s:1");
         assert_eq!(events.len(), 2, "{cause}: {events:?}");
+        // Silent, but for the first failed launch of the hour (R3), which is told.
+        let told = cause == "launch-failed";
         assert!(
-            matches!(&events[0], SessionEvent::IncarnationEnded(e) if !e.notice_parent && e.requeued.len() == 1),
+            matches!(&events[0], SessionEvent::IncarnationEnded(e) if e.notice_parent == told && e.requeued.len() == 1),
             "{cause}: {events:?}"
         );
         assert!(
@@ -1647,7 +1649,7 @@ fn a_stop_a_close_no_mail_no_owner_or_a_closed_child_is_owed_no_run() {
 /// A child that can never start is retried to the budget and then left ended,
 /// its owner told once, by the end.
 #[test]
-fn a_launch_that_always_fails_stops_at_the_budget_with_one_notice() {
+fn a_launch_that_always_fails_stops_at_the_budget_telling_the_first_and_the_last() {
     let mut session = unbound_child();
     let mut told = 0;
     for incarnation in 1..=crate::REHOST_BUDGET + 1 {
@@ -1660,8 +1662,30 @@ fn a_launch_that_always_fails_stops_at_the_budget_with_one_notice() {
             .filter(|e| matches!(e, SessionEvent::IncarnationEnded(e) if e.notice_parent))
             .count();
     }
-    assert_eq!(told, 1);
+    // The first failed launch, told when it happened, and the give-up (R3).
+    assert_eq!(told, 2);
     assert_eq!(session.state().open_incarnation, None);
+}
+
+/// R3: only the FIRST failed launch of the hour is told; the retries after it are silent, and a
+/// crash that is retried is silent even when it is the first.
+#[test]
+fn only_the_first_failed_launch_of_the_hour_is_told() {
+    let mut session = unbound_child();
+    let told = |events: &[SessionEvent]| matches!(&events[0], SessionEvent::IncarnationEnded(e) if e.notice_parent);
+    assert!(told(
+        &session.fact(ended_owing(1, "launch-failed"), "end:s:1")
+    ));
+    assert!(!told(
+        &session.fact(ended_owing(2, "launch-failed"), "end:s:2")
+    ));
+    assert!(!told(
+        &session.fact(ended_owing(3, "launch-failed"), "end:s:3")
+    ));
+    let mut crashed = unbound_child();
+    assert!(!told(
+        &crashed.fact(ended_owing(1, "runner-exit"), "end:s:1")
+    ));
 }
 
 /// A bound child is brought back by the plan's re-host (which resumes its

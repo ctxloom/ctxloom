@@ -2801,12 +2801,13 @@ async fn a_launch_that_always_fails_with_mail_waiting_stops_at_the_budget_with_o
         .into_iter()
         .filter(|text| text.contains("ended its run"))
         .collect();
-    // The first run's end was told as today (no mail waited yet); every retried end was silent,
-    // and the budget's end is told once.
+    // The first run's end was told as today (no mail waited yet); the first failed launch that
+    // is retried is told too (R3), every other retried end is silent, and the budget's end is told.
     assert_eq!(
         told,
         [
             "child kid ended its run 1: launch-failed".to_string(),
+            "child kid ended its run 2: launch-failed".to_string(),
             "child kid ended its run 62: launch-failed".to_string()
         ]
     );

@@ -1467,8 +1467,7 @@ message TurnConcluded {
     Lost lost = 10;
   }
 
-  // The turn answered: the engine's session key it named (bound once: the
-  // run's `native_bound` reads it) and its ANSWER.
+  // The turn answered: the engine's session key it named and its ANSWER.
   message Completed {
     string native_key = 1;
     string answer = 2;
@@ -1556,9 +1555,8 @@ message RunEnded {
   // Why a stop was asked of the run (`closed`, `stopped`, `drained`), as the
   // run recorded it; empty when none was.
   string stop_cause = 10;
-  // Whether a native session was bound before the run ended: a child that
-  // ends unbound starts fresh, a bound one resumes.
-  bool native_bound = 11;
+  reserved 11;
+  reserved "native_bound";
   // The run's incarnation of its session, so the end names the incarnation
   // the session is to record as ended without reading the run.
   uint32 incarnation = 12;

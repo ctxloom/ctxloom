@@ -116,7 +116,6 @@ fn ended() -> RunEvent {
         exit_status: 0,
         session: SESSION.to_string(),
         stop_cause: String::new(),
-        native_bound: false,
         incarnation: 0,
         viewed_trees: Vec::new(),
         exit_signal: None,

@@ -555,7 +555,6 @@ fn ended_owing(unfinished: &[&str]) -> RunEvent {
         exit_status: 0,
         session: String::new(),
         stop_cause: String::new(),
-        native_bound: false,
         incarnation: 1,
         viewed_trees: Vec::new(),
         exit_signal: None,

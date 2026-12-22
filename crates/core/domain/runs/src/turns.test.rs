@@ -921,24 +921,6 @@ fn the_end_carries_the_stop_cause_the_run_recorded() {
     assert_eq!(the_end(unasked.fact(exit(), "exit:r")).stop_cause, "");
 }
 
-/// The end says whether a native session was bound: a completed turn that
-/// named one binds it, one that named none does not.
-#[test]
-fn the_end_says_whether_a_native_session_was_bound() {
-    let mut bound = Run::enqueued();
-    bound.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
-    bound.fact(
-        completed_with(1, &["m1"], "native-1", ""),
-        "turn:r:1:concluded",
-    );
-    assert!(the_end(bound.fact(exit(), "exit:r")).native_bound);
-
-    let mut unbound = Run::enqueued();
-    unbound.command(queue(&["m1"], TurnDelivery::Wake)).unwrap();
-    unbound.fact(completed(1, &["m1"]), "turn:r:1:concluded");
-    assert!(!the_end(unbound.fact(exit(), "exit:r")).native_bound);
-}
-
 /// The end names the run's incarnation, so the session is told which of its
 /// incarnations ended without a read of the run.
 #[test]

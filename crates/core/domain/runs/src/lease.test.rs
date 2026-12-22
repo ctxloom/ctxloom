@@ -75,7 +75,6 @@ fn ended(cause: EndCause) -> Vec<RunEvent> {
         exit_status: 0,
         session: crate::aggregate::tests::SESSION.to_string(),
         stop_cause: String::new(),
-        native_bound: false,
         incarnation: 1,
         viewed_trees: Vec::new(),
         exit_signal: None,

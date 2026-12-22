@@ -43,7 +43,6 @@ fn reported(notices: &[&str], end: Option<v1::RunEnd>) -> runs::RunEnded {
         exit_status: end.exit,
         session: String::new(),
         stop_cause: String::new(),
-        native_bound: false,
         incarnation: 1,
         viewed_trees: Vec::new(),
         exit_signal: None,

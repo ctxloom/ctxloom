@@ -262,7 +262,6 @@ impl RunAggregate {
             exit_status: diagnosis.exit_status,
             session: self.run.session.clone(),
             stop_cause: self.run.stop_cause.clone(),
-            native_bound: self.run.native_bound,
             incarnation: self.run.incarnation,
             unfinished_messages: self.unfinished_messages_at(&cause),
             viewed_trees: self.run.viewed_trees.clone(),
@@ -647,7 +646,6 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::state_layer::RunState {
         noticed: run.noticed,
         bootstrap_digest: run.bootstrap_digest.clone(),
         attach_digest: run.attach_digest.clone(),
-        native_bound: run.native_bound,
         asks: run.asks.iter().map(asks::anchor_of).collect(),
     }
 }
@@ -700,7 +698,6 @@ pub(crate) fn state_of(anchor: crate::state_layer::RunState) -> RunState {
         noticed: anchor.noticed,
         bootstrap_digest: anchor.bootstrap_digest,
         attach_digest: anchor.attach_digest,
-        native_bound: anchor.native_bound,
         asks: anchor.asks.into_iter().map(asks::ask_of).collect(),
     }
 }

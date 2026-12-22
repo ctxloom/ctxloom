@@ -40,9 +40,8 @@ message RunState {
   optional bytes attach_digest = 25;
   // How the run is faced, as its `RunEnqueued` recorded it.
   optional ctxloom.runs.v1.Face face = 26;
-  // A completed turn named a native session: the run's engine session was
-  // bound.
-  bool native_bound = 27;
+  reserved 27;
+  reserved "native_bound";
   // The permission asks the run holds, oldest first, settled ones included
   // (a settled ask keeps its key, so a late answer is refused as settled).
   repeated ctxloom.runs.v1.RunAskState asks = 28;

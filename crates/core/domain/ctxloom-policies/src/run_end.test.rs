@@ -241,7 +241,6 @@ fn test_a_lapsed_runs_end_is_left_to_the_lapse_follow_up() {
         exit_status: 0,
         session: session_text(),
         stop_cause: String::new(),
-        native_bound: false,
         incarnation: 1,
         viewed_trees: Vec::new(),
         exit_signal: None,
@@ -274,7 +273,6 @@ fn test_a_run_end_hands_back_the_retry_mark() {
         notices: Vec::new(),
         exit_status: 0,
         stop_cause: String::new(),
-        native_bound: false,
         viewed_trees: Vec::new(),
         exit_signal: None,
         unfinished_messages: vec![owed("a", true), owed("b", false)],
@@ -304,7 +302,6 @@ fn test_a_run_end_hands_back_each_message_with_its_delivery_and_sender() {
         notices: Vec::new(),
         exit_status: 0,
         stop_cause: String::new(),
-        native_bound: false,
         viewed_trees: Vec::new(),
         exit_signal: None,
         unfinished_messages: vec![runs::OwedMessage {

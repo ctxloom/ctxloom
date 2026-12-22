@@ -815,6 +815,7 @@ fn a_capture_fact_applied_with_no_event_had_no_session() {
     let command = crate::fakes::fact_book(
         fact.cover.clone().unwrap(),
         runs::RecordRunExited {
+            detail: String::new(),
             code: 0,
             signal: 0,
             diagnosis: Default::default(),

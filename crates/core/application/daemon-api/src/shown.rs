@@ -142,6 +142,20 @@ pub(crate) fn refused_start_of(
     })
 }
 
+/// The last words of an engine that exited on its own and ended its run: the start of its stderr
+/// as its run's end kept it. Shown only where a person asks for one session's detail (never in
+/// a notice to a model); none for a run that did not end by its engine's exit or whose engine said
+/// nothing.
+pub(crate) fn last_words_of(run: &RunFold) -> Option<v1::SessionFailure> {
+    (run.state.ended == Some(runs::EndCause::RunnerExit) && !run.end_detail.is_empty()).then(|| {
+        v1::SessionFailure {
+            kind: "engine-exited".to_string(),
+            detail: run.end_detail.clone(),
+            notice: None,
+        }
+    })
+}
+
 /// How a child's engine ended when a signal killed it and no stop was asked
 /// for (the end's cause names the signal): a failure of its own kind. None for
 /// any other end.

@@ -180,6 +180,7 @@ impl Rig {
             .record(
                 &self.who(),
                 runs_application::RunnerFact::RunExited(runs::RecordRunExited {
+                    detail: String::new(),
                     code: 0,
                     signal: 0,
                     diagnosis: Default::default(),
@@ -582,6 +583,7 @@ impl Rig {
 
 fn exited_with(code: i32) -> Option<runs::RecordRunExited> {
     Some(runs::RecordRunExited {
+        detail: String::new(),
         code,
         signal: 0,
         diagnosis: Default::default(),

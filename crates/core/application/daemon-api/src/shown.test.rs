@@ -4,7 +4,7 @@ use daemon_board::{EndedTurn, Interruption, RunFold, TurnFailure};
 use daemon_proto::v1;
 use runs::{EndCause, Grant, TurnFailureClass};
 
-use super::{failure_of, grant_of, interruption_of, killed_of, refused_start_of};
+use super::{failure_of, grant_of, interruption_of, killed_of, last_words_of, refused_start_of};
 
 fn run() -> RunFold {
     RunFold::default()
@@ -272,4 +272,23 @@ fn an_engine_killed_by_a_signal_is_a_failure() {
         }]
     );
     assert_eq!(killed_of(&end("runner-exit")), None);
+}
+
+/// D6: the last words of an engine that crashed idle (the start of its stderr, on its run's end)
+/// are a failure of their own kind, said only for a run that ended by its engine's exit.
+#[test]
+fn an_engines_last_words_are_a_failure_only_of_a_run_it_ended() {
+    let mut fold = run();
+    fold.end_detail = "boom: out of memory".to_string();
+    assert_eq!(last_words_of(&fold), None, "the run did not end");
+    fold.state.ended = Some(EndCause::RunnerExit);
+    let failure = last_words_of(&fold).expect("its last words");
+    assert_eq!(failure.kind, "engine-exited");
+    assert_eq!(failure.detail, "boom: out of memory");
+    assert_eq!(failure.notice, None, "no words to a model or a notice");
+    fold.end_detail.clear();
+    assert_eq!(last_words_of(&fold), None, "it said nothing");
+    fold.end_detail = "x".to_string();
+    fold.state.ended = Some(EndCause::RunnerLoss);
+    assert_eq!(last_words_of(&fold), None, "a lost run has no last words");
 }

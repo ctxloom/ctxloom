@@ -208,15 +208,18 @@ fn an_exit_is_the_runs_with_what_it_lacks_filled() {
             code: None,
             signal: Some(9),
         },
+        detail: String::new(),
     };
     let coded = Fact::RunExited {
         exit: Exit {
             code: Some(3),
             signal: None,
         },
+        detail: String::new(),
     };
     let exited = |code, signal| {
         Written::Runner(RunnerFact::RunExited(runs::RecordRunExited {
+            detail: String::new(),
             code,
             signal,
             diagnosis: Default::default(),
@@ -274,7 +277,10 @@ fn what_the_engine_says_is_its_fact() {
                 exit,
                 detail: "bye".to_string(),
             },
-            Some(Fact::RunExited { exit }),
+            Some(Fact::RunExited {
+                exit,
+                detail: "bye".to_string(),
+            }),
         ),
     ];
     for (observation, fact) in cases {
@@ -336,7 +342,10 @@ fn every_record_a_runners_fact_is_written_as_is_on_the_runners_list() {
                 native_id: None,
             },
         },
-        Fact::RunExited { exit },
+        Fact::RunExited {
+            exit,
+            detail: String::new(),
+        },
         Fact::TurnFed {
             cause: Cause {
                 stream: "runs/r".to_string(),

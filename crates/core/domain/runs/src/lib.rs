@@ -51,6 +51,7 @@ mod approval_types {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.approvals.v1.domain.rs"));
 }
 mod aggregate;
+pub use aggregate::EXIT_DETAIL_MAX;
 mod answers;
 mod asks;
 mod grants;

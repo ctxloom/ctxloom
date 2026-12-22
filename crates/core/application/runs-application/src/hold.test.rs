@@ -1421,6 +1421,7 @@ fn run_report(incarnation: u32, started: bool) -> RunReport {
             pid: 4242,
         }),
         false => crate::RunnerFact::RunExited(runs::RecordRunExited {
+            detail: String::new(),
             code: 0,
             signal: 0,
             diagnosis: Default::default(),

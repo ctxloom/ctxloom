@@ -115,6 +115,7 @@ use angzarr_embedded::v1::CommandBook;
 
 fn exited() -> RunnerFact {
     RunnerFact::RunExited(runs::RecordRunExited {
+        detail: String::new(),
         code: 0,
         signal: 0,
         diagnosis: Default::default(),

@@ -651,6 +651,7 @@ fn report_book(launch: &Launch, report: &Report) -> Result<ReferenceBook, sessio
         }
         Report::Exited { code, signal } => {
             runs_application::RunnerFact::RunExited(runs::RecordRunExited {
+                detail: String::new(),
                 code: code.unwrap_or(0),
                 signal: signal.unwrap_or(0),
                 diagnosis: Default::default(),

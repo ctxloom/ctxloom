@@ -261,6 +261,7 @@ async fn no_record_for_a_run_with_no_runner_to_admit() {
     edge.record(crate::fakes::fact_book(
         run_cover(),
         runs::RecordRunExited {
+            detail: String::new(),
             code: 0,
             signal: 0,
             diagnosis: Default::default(),

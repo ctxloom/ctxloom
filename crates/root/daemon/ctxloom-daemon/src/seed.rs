@@ -755,6 +755,7 @@ fn lease_book(cover: &Cover, session: &str) -> Result<ReferenceBook, TestError> 
 pub(crate) fn exit_book(cover: &Cover, session: &str) -> Result<ReferenceBook, TestError> {
     use angzarr_embedded::markup::DomainMessage;
     let exited = runs::RecordRunExited {
+        detail: String::new(),
         code: 0,
         signal: 0,
         diagnosis: Default::default(),

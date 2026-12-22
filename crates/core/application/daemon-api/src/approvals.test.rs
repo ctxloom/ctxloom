@@ -302,6 +302,7 @@ async fn an_ask_on_an_ended_run_is_refused_and_records_nothing() {
         .record(runs::fact_book(
             run_cover.clone(),
             &runs::RecordRunExited {
+                detail: String::new(),
                 code: 0,
                 signal: 0,
                 diagnosis: Default::default(),

@@ -573,6 +573,7 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         self.record(
             who,
             RunnerFact::RunExited(runs::RecordRunExited {
+                detail: String::new(),
                 code,
                 signal,
                 diagnosis: Default::default(),
@@ -607,6 +608,7 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
         self.record(
             who,
             RunnerFact::RunExited(runs::RecordRunExited {
+                detail: String::new(),
                 code: output.exit.code.unwrap_or(0),
                 signal: output.exit.signal.unwrap_or(0),
                 diagnosis: Default::default(),

@@ -913,6 +913,11 @@ message RecordRunExited {
   // hosted one-shot's launcher does not record its end; its host does, once
   // the diagnostic is known.
   RunDiagnosis diagnosis = 3;
+  // The start of the engine's stderr when it exited on its own (additive),
+  // bounded by the recorder: the last words of an engine that crashed idle.
+  // Recorded on `RunEnded.detail`; for a person who asks for one session's
+  // detail, never for a notice to a model or a log.
+  string detail = 4;
 }
 
 message RecordLaunchFailed {

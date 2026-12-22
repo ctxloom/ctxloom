@@ -110,6 +110,7 @@ fn test_an_engine_killed_by_a_signal_ends_the_incarnation_with_it() {
         world.record_run(fact_book(
             run_cover(1),
             RecordRunExited {
+                detail: String::new(),
                 code: -1,
                 signal: 9,
                 diagnosis: Default::default(),
@@ -205,6 +206,7 @@ fn test_a_lost_incarnation_end_is_recorded_when_the_policies_resume() {
     world.record_run_then_die(fact_book(
         run_cover(1),
         RecordRunExited {
+            detail: String::new(),
             code: 0,
             signal: 0,
             diagnosis: Default::default(),

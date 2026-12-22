@@ -277,6 +277,18 @@ impl RunAggregate {
     }
 }
 
+/// The most of an engine's last words (the start of its stderr) a run's end keeps, in bytes.
+pub const EXIT_DETAIL_MAX: usize = 512;
+
+/// `text` cut to at most `max` bytes at a character boundary: its start.
+fn bounded(text: &str, max: usize) -> String {
+    let mut end = text.len().min(max);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].to_string()
+}
+
 /// The enqueue: once, on its own derived stream.
 fn decide_enqueue(
     enqueued: bool,
@@ -1133,7 +1145,7 @@ impl RunAggregate {
             .end(
                 EndCause::RunnerExit,
                 Some(fact.code),
-                String::new(),
+                bounded(&fact.detail, EXIT_DETAIL_MAX),
                 fact.diagnosis,
             )
             .map(|ended| RunEnded {

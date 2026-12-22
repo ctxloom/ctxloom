@@ -86,6 +86,9 @@ pub struct Runner<E: Engine, L: Link, C: Clock> {
     attached: bool,
     absence: Option<Absence>,
     outages: u32,
+    /// The start of the stderr of the engine's last exit: its last words, which the run's end
+    /// carries if that exit ends it.
+    exit_detail: String,
     /// Facts not yet sent, in the order they happened.
     held: VecDeque<Fact>,
     /// The grant of one outage warning the daemon recorded at the current
@@ -138,6 +141,7 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
             recorded: BTreeSet::new(),
             engine_held: Vec::new(),
             held_losses: 0,
+            exit_detail: String::new(),
             refusing: BTreeMap::new(),
             restarts: Vec::new(),
             attached: true,
@@ -308,7 +312,10 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
             }
             ChildObservation::InterruptAnswered { .. } => {}
             ChildObservation::Exited { .. } if self.phase == Phase::Ended => {}
-            ChildObservation::Exited { exit, .. } => self.exited(exit),
+            ChildObservation::Exited { exit, detail } => {
+                self.exit_detail = detail;
+                self.exited(exit);
+            }
         }
     }
 
@@ -542,7 +549,8 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
     }
 
     fn ended_with(&mut self, exit: Exit) {
-        self.emit(Fact::RunExited { exit });
+        let detail = std::mem::take(&mut self.exit_detail);
+        self.emit(Fact::RunExited { exit, detail });
         self.phase = Phase::Ended;
     }
 

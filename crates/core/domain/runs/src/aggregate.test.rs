@@ -334,6 +334,7 @@ fn queue_turn() -> QueueTurn {
 
 fn exited(code: i32) -> RecordRunExited {
     RecordRunExited {
+        detail: String::new(),
         code,
         signal: 0,
         diagnosis: Default::default(),
@@ -800,6 +801,7 @@ fn an_end_by_a_signal_names_the_signal() {
         let mut run = Run::enqueued();
         let events = run.fact(
             RecordRunExited {
+                detail: String::new(),
                 code,
                 signal,
                 diagnosis: Default::default(),
@@ -814,6 +816,38 @@ fn an_end_by_a_signal_names_the_signal() {
     assert_eq!(ended(-1, 9), (Some(-1), Some(9)));
     assert_eq!(ended(0, 15), (Some(0), Some(15)));
     assert_eq!(ended(3, 0), (Some(3), None));
+}
+
+/// D6: the start of an engine's stderr, its last words, rides on the run's end as its detail, bounded;
+/// an exit with none leaves the detail empty.
+#[test]
+fn an_exit_carries_the_engines_last_words_bounded_on_the_end() {
+    let detail_of = |detail: String| {
+        let mut run = Run::enqueued();
+        let events = run.fact(
+            RecordRunExited {
+                detail,
+                code: 1,
+                signal: 0,
+                diagnosis: Default::default(),
+            },
+            "exit:r",
+        );
+        match events.as_slice() {
+            [RunEvent::RunEnded(ended)] => ended.detail.clone(),
+            other => panic!("one end: {other:?}"),
+        }
+    };
+    assert_eq!(detail_of("out of memory".to_string()), "out of memory");
+    assert_eq!(detail_of(String::new()), "");
+    let long = "\u{e9}".repeat(1000);
+    let kept = detail_of(long.clone());
+    assert!(kept.len() <= crate::EXIT_DETAIL_MAX, "{}", kept.len());
+    assert!(
+        long.starts_with(&kept),
+        "the start is kept, on a char boundary"
+    );
+    assert!(!kept.is_empty());
 }
 
 /// A runner-lost fact on a started run ends it for runner loss, once, and a redelivery
@@ -1037,6 +1071,7 @@ fn a_final_stop_after_the_end_replaces_a_stop_that_rehosts() {
     run.command(stop_for("drained")).unwrap();
     run.fact(
         RecordRunExited {
+            detail: String::new(),
             code: 0,
             signal: 0,
             diagnosis: Default::default(),
@@ -1052,6 +1087,7 @@ fn a_final_stop_after_the_end_replaces_a_stop_that_rehosts() {
     let mut unasked = Run::enqueued();
     unasked.fact(
         RecordRunExited {
+            detail: String::new(),
             code: 0,
             signal: 0,
             diagnosis: Default::default(),
@@ -1813,6 +1849,7 @@ fn the_diagnosis_an_end_fact_carries_is_recorded_on_the_run_ended() {
     let mut run = Run::enqueued();
     let events = run.fact(
         RecordRunExited {
+            detail: String::new(),
             code: 1,
             signal: 0,
             diagnosis: diagnosis(),

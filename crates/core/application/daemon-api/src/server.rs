@@ -2056,6 +2056,10 @@ impl<E: Edge + 'static> Api<E> {
                 session.grant = crate::shown::grant_of(run);
                 session.last_failure =
                     crate::shown::failure_of(&record.harp, record.owner.is_some(), run);
+                // An engine's last words, only for a person who asked for the detail.
+                if session.last_failure.is_none() && request.detail {
+                    session.last_failure = crate::shown::last_words_of(run);
+                }
                 session.last_interruption =
                     crate::shown::interruption_of(run, request.detail, |id| {
                         board.session(id).map(|held| held.harp.clone())

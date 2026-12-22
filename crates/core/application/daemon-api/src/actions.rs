@@ -249,9 +249,24 @@ impl<E: Edge + 'static> Api<E> {
             cause: "stopped".to_string(),
         };
         let key = format!("stop:{}:{}", target.uid(), held.incarnation);
-        let applied = self
-            .command(sessions::keyed_book(cover, &command, &key))
-            .await?;
+        // A run that ended and is started again by nobody leaves no run to stop. One that a
+        // next run follows is recorded as stopped, so the stop holds against that run.
+        let nothing_to_stop = {
+            let board = self.parts.board.board();
+            board
+                .run(&target.uid(), held.incarnation)
+                .is_some_and(|run| {
+                    run.state.ended.is_some()
+                        && !started_again(&run.state, board.session(&target.uid()))
+                })
+        };
+        let applied = match nothing_to_stop {
+            true => false,
+            false => {
+                self.command(sessions::keyed_book(cover, &command, &key))
+                    .await?
+            }
+        };
         Ok(v1::StopSessionResponse {
             session: Some(
                 self.get_session(v1::GetSessionRequest {
@@ -287,12 +302,23 @@ impl<E: Edge + 'static> Api<E> {
                 name: request.name.clone(),
             })
             .await?;
-        ApprovalName::parse(&request.name).ok_or_else(|| {
+        let named = ApprovalName::parse(&request.name).ok_or_else(|| {
             ApiError::from(ApiRefusal::of(&v1::NameInvalid {
                 name: request.name.clone(),
                 reason: "shape".to_string(),
             }))
         })?;
+        // Read back by the ask's own id, not the name it was asked by: a
+        // listed `-2` is no one's once the ask settles, and renumbers.
+        let read_back = if ask.uid.contains('/') {
+            request.name.clone()
+        } else {
+            ApprovalName {
+                project: named.project,
+                ask: ask.uid.clone(),
+            }
+            .to_string()
+        };
         let (run, request_id) = runs::parse_ask_uid(&ask.uid).ok_or_else(|| {
             ApiError::stream_id_invalid(sessions::IdInvalid {
                 id: ask.uid.clone(),
@@ -314,7 +340,7 @@ impl<E: Edge + 'static> Api<E> {
             .await?;
         Ok(v1::AnswerApprovalResponse {
             approval: Some(
-                self.get_approval(v1::GetApprovalRequest { name: request.name })
+                self.get_approval(v1::GetApprovalRequest { name: read_back })
                     .await?,
             ),
             applied: Some(applied),
@@ -341,6 +367,22 @@ fn recorded_delivery(
             }
             _ => None,
         })
+}
+
+/// Whether another run follows the ended `run` of `session` unasked: its host was lost, the daemon
+/// handed it over or is restarting it, or mail waits (`session_policies`' re-host).
+fn started_again(run: &runs::RunState, session: Option<&sessions::SessionState>) -> bool {
+    let lost = matches!(
+        run.ended,
+        Some(
+            runs::EndCause::RunnerLoss
+                | runs::EndCause::LaunchOrphaned
+                | runs::EndCause::Drained
+                | runs::EndCause::DrainInterrupted
+        )
+    );
+    lost || (run.stop_requested && runs::rehosts_after(&run.stop_cause))
+        || session.is_some_and(|held| held.restart_owed.is_some() || !held.unhanded.is_empty())
 }
 
 #[cfg(test)]

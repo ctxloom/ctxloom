@@ -209,10 +209,23 @@ impl RunAggregate {
     }
 
     /// The stop request: recorded once, before the enqueue too (the enqueue is
-    /// then refused); an ended run has nothing left to stop and a second
-    /// request changes nothing.
+    /// then refused); a second request changes nothing. One exception: a
+    /// final stop (`stopped`, `closed`) replaces a stop whose cause re-hosts
+    /// the child (`drained`, `restarted`), so a person's stop is not lost to
+    /// the daemon's own restart or hand-over, and it is recorded after the
+    /// end too while that re-host is still to come. A person's stop is also
+    /// recorded on an ended run nobody asked to stop (the retry of a child with
+    /// mail waiting is still to come); any other stop of an ended run records nothing.
     fn decide_stop(&self, cmd: RequestStop) -> Option<StopRequested> {
-        let stoppable = self.run.ended.is_none() && !self.run.stop_requested;
+        let run = &self.run;
+        let stoppable = if run.stop_requested {
+            rehosts_after(&run.stop_cause) && !rehosts_after(&cmd.cause)
+        } else {
+            // A person's stop (`stopped`) is recorded on an ended run too: a child whose
+            // run ended with waiting mail is started again, and the stop must hold in
+            // the gap before that (R1). Another end owes nothing to stop.
+            run.ended.is_none() || matches!(cmd.cause.as_str(), "" | "stopped")
+        };
         stoppable.then_some(StopRequested {
             reason: cmd.reason,
             requester: cmd.requester,
@@ -266,6 +279,18 @@ impl RunAggregate {
             exit_signal: None,
         })
     }
+}
+
+/// The most of an engine's last words (the start of its stderr) a run's end keeps, in bytes.
+pub const EXIT_DETAIL_MAX: usize = 512;
+
+/// `text` cut to at most `max` bytes at a character boundary: its start.
+fn bounded(text: &str, max: usize) -> String {
+    let mut end = text.len().min(max);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].to_string()
 }
 
 /// The enqueue: once, on its own derived stream.
@@ -1124,7 +1149,11 @@ impl RunAggregate {
             .end(
                 EndCause::RunnerExit,
                 Some(fact.code),
-                String::new(),
+                // Last words are a crash's: a clean exit's stderr is nobody's failure.
+                match fact.code != 0 || fact.signal > 0 {
+                    true => bounded(&fact.detail, EXIT_DETAIL_MAX),
+                    false => String::new(),
+                },
                 fact.diagnosis,
             )
             .map(|ended| RunEnded {

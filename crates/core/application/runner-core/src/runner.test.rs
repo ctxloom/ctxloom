@@ -516,7 +516,10 @@ fn a_one_turn_engine_has_its_input_closed_at_the_result_and_not_before() {
     assert!(rig.runner.ended());
     assert_eq!(
         rig.link.facts().last(),
-        Some(&Fact::RunExited { exit: quit() })
+        Some(&Fact::RunExited {
+            exit: quit(),
+            detail: String::new()
+        })
     );
 }
 
@@ -578,7 +581,10 @@ fn the_backoff_doubles_and_the_budgets_last_crash_does_not_restart() {
                 k: 3,
                 window: secs(600)
             },
-            Fact::RunExited { exit: crashed() },
+            Fact::RunExited {
+                exit: crashed(),
+                detail: String::new()
+            },
         ]
     );
 }
@@ -590,7 +596,13 @@ fn never_restarted(mut rig: Rig, exit: Exit) {
     rig.wait(secs(60));
     assert_eq!(rig.engine.starts().len(), 1);
     assert!(rig.runner.ended());
-    assert_eq!(rig.link.facts().last(), Some(&Fact::RunExited { exit }));
+    assert_eq!(
+        rig.link.facts().last(),
+        Some(&Fact::RunExited {
+            exit,
+            detail: String::new()
+        })
+    );
 }
 
 /// An engine that exits after the run was closed is never restarted and the runner ends.
@@ -644,7 +656,33 @@ fn a_stop_delivered_during_the_backoff_prevents_the_restart() {
     assert_eq!((stopped, again), (Applied::Done, Applied::NotApplicable));
     assert_eq!(rig.engine.starts().len(), 1);
     assert!(rig.runner.ended());
-    assert_eq!(rig.link.facts(), vec![Fact::RunExited { exit: crashed() }]);
+    assert_eq!(
+        rig.link.facts(),
+        vec![Fact::RunExited {
+            exit: crashed(),
+            detail: String::new()
+        }]
+    );
+}
+
+/// D6: an engine that crashes with its restart budget spent (or exits for good) leaves its last
+/// words, the start of its stderr, on the run's end.
+#[test]
+fn an_exit_carries_the_start_of_the_engines_stderr_to_the_runs_end() {
+    let mut rig = running(driven());
+    assert_eq!(rig.runner.close(cause(11)), Applied::Done);
+    rig.runner.observe(ChildObservation::Exited {
+        exit: quit(),
+        detail: "boom: out of memory".to_string(),
+    });
+    rig.wait(secs(60));
+    assert_eq!(
+        rig.link.facts().last(),
+        Some(&Fact::RunExited {
+            exit: quit(),
+            detail: "boom: out of memory".to_string()
+        })
+    );
 }
 
 // 6. outage
@@ -827,7 +865,10 @@ fn ready_to_die_in_the_grace_closes_the_engine_and_holds_the_fact() {
         vec![
             Fact::GraceWarned,
             Fact::ReadyToDie,
-            Fact::RunExited { exit: quit() }
+            Fact::RunExited {
+                exit: quit(),
+                detail: String::new()
+            }
         ]
     );
 }
@@ -861,7 +902,10 @@ fn the_grace_ending_without_ready_to_die_kills_the_engine() {
             Fact::AgentKilled {
                 why: Killed::GraceEnded
             },
-            Fact::RunExited { exit: killed },
+            Fact::RunExited {
+                exit: killed,
+                detail: String::new()
+            },
         ]
     );
 }

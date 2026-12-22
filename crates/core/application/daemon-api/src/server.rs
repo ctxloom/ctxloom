@@ -2054,20 +2054,22 @@ impl<E: Edge + 'static> Api<E> {
                 .find_map(|incarnation| board.run(&record.id, incarnation));
             if let Some(run) = latest {
                 session.grant = crate::shown::grant_of(run);
-                session.last_failure =
-                    crate::shown::failure_of(&record.harp, record.owner.is_some(), run);
                 session.last_interruption =
                     crate::shown::interruption_of(run, request.detail, |id| {
                         board.session(id).map(|held| held.harp.clone())
                     });
             }
-            // A start that was refused ran nothing: its end says why.
-            if session.last_failure.is_none() {
-                session.last_failure = board
-                    .ends(&record.id)
-                    .last()
-                    .and_then(|end| crate::shown::refused_start_of(record.owner.is_some(), end));
-            }
+            // Why it failed: the last attempt's reason, though another is open or owed.
+            let ends = board.ends(&record.id);
+            session.last_failure = crate::shown::failure_over(
+                (&record.harp, record.owner.is_some(), request.detail),
+                (1..=record.incarnation).rev().map(|incarnation| {
+                    (
+                        board.run(&record.id, incarnation),
+                        ends.iter().find(|end| end.incarnation == incarnation),
+                    )
+                }),
+            );
             // Whether a wake reaches it: it names an engine.
             session.wakeable = board.session(&record.id).is_some_and(sessions::wakeable);
         }

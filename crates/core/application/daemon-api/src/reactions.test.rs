@@ -309,32 +309,49 @@ async fn test_a_change_recorded_while_a_context_is_handed_stays_owed() {
     assert_eq!(none, None);
 }
 
-/// The run's loadout is recorded again through the fact path, and a record that fails is the
-/// delivery's failure, never swallowed: a loadout left older than the context would owe the
-/// delivery to the engine's LLM a second time. Forced with a record naming an incarnation no run
+/// A loadout that cannot be recorded again after the delivery was recorded does not drop the
+/// text: the context was recorded as delivered, so it is handed, the record tried once more, and the
+/// failure said in the daemon's log (a loadout left older than the context owes the same files a
+/// second time, which a repeat delivery repairs). Forced with a record naming an incarnation no run
 /// exists for, whose loadout fact is a Bug.
 #[tokio::test]
-async fn test_a_loadout_epoch_that_cannot_be_recorded_fails_the_delivery() {
-    let f = crate::server::tests::fixture();
+async fn test_a_loadout_epoch_that_cannot_be_recorded_still_hands_the_context_and_says_so() {
+    let mut f = crate::server::tests::fixture();
+    let log = std::sync::Arc::new(Kept::default());
+    f.api.log = Some(std::sync::Arc::clone(&log) as std::sync::Arc<dyn crate::server::DaemonLog>);
     f.mint("amber-swift-owl").await;
     f.loaded("amber-swift-owl", assembled()).await;
     owed_to(&f, "v1").await;
     f.catch_up().await;
     let mut record = f.index.index().find("amber-swift-owl").unwrap();
     record.incarnation += 8;
+    let engine = Counting::default();
     let collected = f
         .api
         .collect(
             &record,
-            (&Carries, "PostToolUse", run_launcher::HOOK_CONTEXT_BUDGET),
+            (&engine, "PostToolUse", run_launcher::HOOK_CONTEXT_BUDGET),
             || async { Ok("the context".to_string()) },
             |_| async { Vec::new() },
         )
-        .await;
-    assert!(
-        matches!(collected, Err(crate::ApiError::Failed { .. })),
-        "{collected:?}"
-    );
+        .await
+        .unwrap();
+    assert!(collected.is_some(), "the text is handed over");
+    assert_eq!(engine.handed(), 1);
+    let said = log.0.lock().unwrap().clone();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("amber-swift-owl"), "{said:?}");
+    assert!(said[0].contains("loadout"), "{said:?}");
+}
+
+/// A daemon's log, kept.
+#[derive(Default)]
+struct Kept(std::sync::Mutex<Vec<String>>);
+
+impl crate::server::DaemonLog for Kept {
+    fn say(&self, line: &str) {
+        self.0.lock().unwrap().push(line.to_string());
+    }
 }
 
 /// A file that goes v1, v2 and back to v1 is owed and handed each time: a

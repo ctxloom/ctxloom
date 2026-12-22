@@ -48,7 +48,7 @@ impl<E: Edge> Recorder<E> {
                 said.push(format!("{}: not recorded: {error:?}", who.harp));
             }
         }
-        if let runner_core::Fact::RunExited { exit } = fact {
+        if let runner_core::Fact::RunExited { exit, .. } = fact {
             said.push(format!("{}: exited {exit:?}", who.harp));
         }
         (!said.is_empty()).then(|| said.join("\n"))

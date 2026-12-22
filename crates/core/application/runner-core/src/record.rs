@@ -79,8 +79,9 @@ pub fn written(fact: &Fact, transcripts: Option<&str>) -> Vec<Written> {
                 diagnosis: runs_application::diagnosis_of_cause(error),
             },
         ))],
-        Fact::RunExited { exit } => vec![Written::Runner(RunnerFact::RunExited(
+        Fact::RunExited { exit, detail } => vec![Written::Runner(RunnerFact::RunExited(
             runs::RecordRunExited {
+                detail: detail.clone(),
                 code: exit.code.unwrap_or(-1),
                 signal: exit.signal.unwrap_or(0),
                 diagnosis: Default::default(),
@@ -183,7 +184,7 @@ pub fn fact_of(observation: ChildObservation) -> Option<Fact> {
             outcome,
         }),
         ChildObservation::InterruptAnswered { .. } => None,
-        ChildObservation::Exited { exit, .. } => Some(Fact::RunExited { exit }),
+        ChildObservation::Exited { exit, detail } => Some(Fact::RunExited { exit, detail }),
     }
 }
 

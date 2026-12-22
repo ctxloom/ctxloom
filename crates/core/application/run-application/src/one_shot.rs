@@ -1443,6 +1443,7 @@ where
                     .record(
                         &identity,
                         runs_application::RunnerFact::RunExited(runs::RecordRunExited {
+                            detail: String::new(),
                             code,
                             signal,
                             diagnosis,

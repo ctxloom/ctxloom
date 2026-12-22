@@ -674,6 +674,11 @@ pub enum Notice {
     /// no stop reaches the session's engine through it, and the frontend
     /// tries again until one that accepts serves.
     FollowRefused { cause: coded_diagnostic::Report },
+    /// A terminal session's frontend whose daemon now serving does not know
+    /// the run it watches, after the frontend
+    /// asked again for as long as a new daemon takes to learn of it: it no
+    /// longer follows, and no stop reaches the session's engine through it.
+    FollowNotFound { cause: coded_diagnostic::Report },
     /// The daemon ended the run of the session `harp` while its engine still
     /// runs on this terminal: the engine is left running.
     RunEndedUnderTerminal { harp: String },
@@ -782,6 +787,7 @@ impl Diagnostic for Notice {
             Notice::StopNotSent { .. } => code!("notice-stop-not-sent"),
             Notice::StopNotDelivered { .. } => code!("notice-stop-not-delivered"),
             Notice::FollowRefused { .. } => code!("notice-follow-refused"),
+            Notice::FollowNotFound { .. } => code!("notice-follow-not-found"),
             Notice::RunEndedUnderTerminal { .. } => code!("notice-run-ended-under-terminal"),
             Notice::RuntimeOverride { change, .. } => match change {
                 library::config::engines::Change::Weakens => code!("notice-runtime-weakens"),
@@ -1001,7 +1007,9 @@ impl Diagnostic for Notice {
                     ("cause", Arg::nested(cause)),
                 ]
             }
-            Notice::FollowRefused { cause } => vec![("cause", Arg::nested(cause))],
+            Notice::FollowRefused { cause } | Notice::FollowNotFound { cause } => {
+                vec![("cause", Arg::nested(cause))]
+            }
             Notice::RunEndedUnderTerminal { harp } => vec![("harp", harp.as_str().into())],
         }
     }
@@ -1366,6 +1374,9 @@ fn notice_samples() -> Vec<Box<dyn Diagnostic>> {
             harp: s("amber-quiet-heron"),
         }),
         Box::new(Notice::FollowRefused {
+            cause: coded_diagnostic::Report::of(&Notice::UntrustedDotenv),
+        }),
+        Box::new(Notice::FollowNotFound {
             cause: coded_diagnostic::Report::of(&Notice::UntrustedDotenv),
         }),
         Box::new(runtime_override(library::config::engines::Change::Weakens)),

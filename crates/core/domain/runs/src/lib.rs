@@ -51,6 +51,7 @@ mod approval_types {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.approvals.v1.domain.rs"));
 }
 mod aggregate;
+pub use aggregate::EXIT_DETAIL_MAX;
 mod answers;
 mod asks;
 mod grants;
@@ -61,6 +62,7 @@ mod loadout_tests;
 mod options;
 mod refusal;
 mod rejection;
+mod signal;
 mod state;
 mod turns;
 
@@ -85,7 +87,8 @@ pub use rejection::{LaunchFinding, RunRejection, EN_US};
 pub use shared::{
     Delivery as TurnDelivery, LoadedFile, Loadout, SessionRef as Requester, TurnFailureClass,
 };
-pub use state::{apply, rode, OpenTurn, RunState, RUN_DOMAIN};
+pub use signal::signal_text;
+pub use state::{apply, rehosts_after, rode, OpenTurn, RunState, RUN_DOMAIN};
 
 /// How many times in a row the engine may refuse one message before the run
 /// gives it up: the session then holds it as a new delivery, so a message an

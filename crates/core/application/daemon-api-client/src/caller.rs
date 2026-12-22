@@ -50,6 +50,10 @@ const SESSION_INDEX: &str = "session-index";
 /// Q-N9: the owner's to word).
 pub const HELD_QUEUED: &str = "daemon-api-client-held-queued";
 
+/// The code of the notice a message is answered with when a daemon was reached
+/// and did not answer it twice, and it is held to be sent again under its id.
+pub const HELD_UNANSWERED: &str = "daemon-api-client-held-unanswered";
+
 /// The id of a close's one need, its cascade's confirmation (D16).
 pub const CLOSE_NEED: &str = "confirm";
 
@@ -804,7 +808,13 @@ impl<D: Daemons> Caller<D> {
     /// be held (this caller has no outbox, the hold is at its bound or
     /// cannot be written), so nothing is ever answered queued that is not on
     /// disk.
-    pub(crate) fn queue(&self, key: &str, what: &str, body: run_ports::HeldBody) -> Option<Queued> {
+    pub(crate) fn queue(
+        &self,
+        key: &str,
+        what: &str,
+        body: run_ports::HeldBody,
+        notice: fn(&str, &str) -> v1::Notice,
+    ) -> Option<Queued> {
         let outbox = self.outbox.as_ref()?;
         let me = self.me.as_ref()?;
         let command = run_ports::HeldCommand {
@@ -818,10 +828,30 @@ impl<D: Daemons> Caller<D> {
         match outbox.held.hold_command(&me.id(), command) {
             Ok(run_ports::Held::Kept) => Some(Queued {
                 key: key.to_string(),
-                notice: held_queued(what, key),
+                notice: notice(what, key),
             }),
             Ok(run_ports::Held::Full { .. }) | Err(_) => None,
         }
+    }
+
+    /// One send of `message_id` to `target` on the daemon reached, once more on
+    /// the daemon reached again if the first could not be reached (S8).
+    async fn sent_once(
+        &self,
+        target: &SessionName,
+        message_id: &str,
+        delivery: Delivery,
+        text: &str,
+        in_reply_to: Option<&str>,
+    ) -> Result<v1::SendMessageResponse, CallError> {
+        // An async block: the macro's `?` ends the block, not the call, so
+        // a daemon that cannot be reached is the held case in `message`.
+        async {
+            on_daemon!(self, |api| self
+                .sent(api, target, message_id, delivery, text, in_reply_to)
+                .await)
+        }
+        .await
     }
 
     /// `child_send`: `text` to the child `target`, at `delivery`, under an id
@@ -865,21 +895,24 @@ impl<D: Daemons> Caller<D> {
             Some(id) => id.to_string(),
             None => (self.ids)(),
         };
-        // An async block: the macro's `?` ends the block, not the call, so
-        // a daemon that cannot be reached is the held case below.
-        let sent = async {
-            on_daemon!(self, |api| self
-                .sent(api, &name, &message_id, delivery, text, in_reply_to)
-                .await)
+        let mut sent = self
+            .sent_once(&name, &message_id, delivery, text, in_reply_to)
+            .await;
+        // A send that reached a daemon and was not answered may have been
+        // applied: it is sent once more under the SAME id, which the daemon
+        // keys the message by, so it is one message either way.
+        if matches!(sent, Err(CallError::Call(Called::Unanswered { .. }))) {
+            sent = self
+                .sent_once(&name, &message_id, delivery, text, in_reply_to)
+                .await;
         }
-        .await;
         let session = v1::Session {
             name: name.to_string(),
             ..v1::Session::default()
         };
         let sent = match sent {
             Ok(sent) => sent,
-            Err(error) if unreached(&error) => {
+            Err(error) if unreached(&error) || unanswered(&error) => {
                 let request = self.message_request(&name, &message_id, delivery, text, in_reply_to);
                 let body = run_ports::HeldBody::Request {
                     type_url: format!(
@@ -889,7 +922,11 @@ impl<D: Daemons> Caller<D> {
                     value: prost::Message::encode_to_vec(&request),
                 };
                 let what = format!("the message to {}", name.harp());
-                return match self.queue(&message_id, &what, body) {
+                let notice = match unanswered(&error) {
+                    true => held_unanswered,
+                    false => held_queued,
+                };
+                return match self.queue(&message_id, &what, body, notice) {
                     Some(queued) => Ok(Written {
                         session,
                         id: message_id,
@@ -897,7 +934,18 @@ impl<D: Daemons> Caller<D> {
                         delivered: None,
                         queued: Some(queued),
                     }),
-                    None => Err(error),
+                    // Nothing can hold it: an unanswered send says the id it
+                    // was sent under, so it is sent again under it, not anew.
+                    None => Err(match error {
+                        CallError::Call(Called::Unanswered { detail }) => {
+                            CallError::Call(Called::Unanswered {
+                                detail: format!(
+                                    "{detail}; the message may have arrived: its id is {message_id}, send it again under that id and it is one message"
+                                ),
+                            })
+                        }
+                        other => other,
+                    }),
                 };
             }
             Err(error) => return Err(error),
@@ -1026,7 +1074,7 @@ impl<D: Daemons> Caller<D> {
                 let book = Self::keyed(&name, &command, &key);
                 let what = format!("the retitle of {}", name.harp());
                 let body = run_ports::HeldBody::Book(prost::Message::encode_to_vec(&book));
-                return match self.queue(&key, &what, body) {
+                return match self.queue(&key, &what, body, held_queued) {
                     Some(queued) => Ok(Written {
                         session: v1::Session {
                             name: name.to_string(),
@@ -1681,6 +1729,32 @@ pub(crate) fn unreached(error: &CallError) -> bool {
         error,
         CallError::Unreached(_) | CallError::Call(Called::Unreachable { .. })
     )
+}
+
+/// Whether `error` is that a daemon was reached and did not answer in time.
+fn unanswered(error: &CallError) -> bool {
+    matches!(error, CallError::Call(Called::Unanswered { .. }))
+}
+
+/// The notice a message held after a daemon did not answer it twice is
+/// answered with (wording approved by the owner).
+fn held_unanswered(what: &str, key: &str) -> v1::Notice {
+    v1::Notice {
+        code: HELD_UNANSWERED.to_string(),
+        args: vec![
+            v1::NeedArg {
+                name: "what".to_string(),
+                value: what.to_string(),
+            },
+            v1::NeedArg {
+                name: "key".to_string(),
+                value: key.to_string(),
+            },
+        ],
+        text: format!(
+            "a daemon did not answer in time: {what} is held as {key} and will be sent when one serves, under the same id, so it arrives once"
+        ),
+    }
 }
 
 /// The notice a write held for want of a daemon is answered with (wording

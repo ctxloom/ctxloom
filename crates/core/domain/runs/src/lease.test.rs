@@ -110,6 +110,7 @@ fn a_take_on_a_run_that_never_was_or_has_ended_records_nothing() {
     let mut run = Run::enqueued();
     run.fact(
         RecordRunExited {
+            detail: String::new(),
             code: 0,
             signal: 0,
             diagnosis: Default::default(),
@@ -229,6 +230,7 @@ fn a_lapsed_lease_after_the_runs_own_end_records_nothing() {
     let lapse = lapsed();
     run.fact(
         RecordRunExited {
+            detail: String::new(),
             code: 0,
             signal: 0,
             diagnosis: Default::default(),
@@ -289,6 +291,7 @@ fn a_drain_is_requested_of_a_live_run_and_refused_after_its_end() {
     assert_eq!(moved.len(), 1, "a moved deadline is a new request");
     run.fact(
         RecordRunExited {
+            detail: String::new(),
             code: 0,
             signal: 0,
             diagnosis: Default::default(),

@@ -206,6 +206,7 @@ async fn reported(
 ) {
     let end = end.unwrap_or_default();
     let fact = runs::RecordRunExited {
+        detail: String::new(),
         code: 0,
         signal: 0,
         diagnosis: runs::RunDiagnosis {

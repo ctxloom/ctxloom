@@ -507,7 +507,7 @@ fn test_a_run_ended_under_a_live_tui_is_said_and_the_tui_runs_on() {
     let ran = finished(session);
     assert_eq!(
         ran.stderr
-            .matches("the daemon ended this session's run while")
+            .matches("its run has ended, though the engine is still open here")
             .count(),
         2,
         "said at once, and as the command ends: {}",
@@ -757,10 +757,11 @@ fn test_a_daemon_stop_with_a_span_tells_a_live_tui_at_once_and_stops_it_at_the_e
     let stop = rig.run(&["daemon", "stop", "2s"]);
     assert_eq!(stop.code, 0, "{}\n{}", stop.said(), rig.log());
     let ran = finished(session);
+    // The time left as the daemon tells it: under load a second of the two may have passed.
     assert!(
-        ran.stderr.contains(
-            "ctxloom: ctxloom is shutting down: this session will be stopped in 2s; finish and exit"
-        ),
+        ["2s", "1s"].iter().any(|left| ran.stderr.contains(&format!(
+            "ctxloom: ctxloom is shutting down: this session will be stopped in {left}; finish and exit"
+        ))),
         "its terminal showed the notice: {}",
         ran.said()
     );

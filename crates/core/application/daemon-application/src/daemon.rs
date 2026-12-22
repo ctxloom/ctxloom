@@ -845,6 +845,31 @@ impl<E: Edge + 'static> Daemon<E> {
         self.hand_over_began = self.clock.as_ref().map(|clock| clock.now());
     }
 
+    /// Whether a child is waiting for its paced retry (R-retry-backoff): it has mail, its last
+    /// incarnation ended for a cause that is retried, and nothing (a stop, a give-up, its
+    /// close) has ended the retrying. The daemon is not idle while one is, or the retry would
+    /// be owed to no one.
+    pub fn retries_waiting(&self) -> bool {
+        let projected = self.board.projector();
+        let board = projected.board();
+        let waiting = board.sessions().any(|(id, session)| {
+            let ended_retried = board.ends(id).last().is_some_and(|end| {
+                end.incarnation == session.incarnation && sessions::retried_end(&end.cause)
+            });
+            let stopped = board.run(id, session.incarnation).is_some_and(|run| {
+                run.state.stop_requested && !runs::rehosts_after(&run.state.stop_cause)
+            });
+            session.owner.is_some()
+                && !session.closed
+                && session.open_incarnation.is_none()
+                && !session.unhanded.is_empty()
+                && session.rehost_given_up != session.incarnation
+                && ended_retried
+                && !stopped
+        });
+        waiting
+    }
+
     /// How many runs it hosts now: its children and its one-shots.
     pub fn hosting(&self) -> usize {
         self.hosted.len() + self.one_shots.as_ref().map_or(0, |o| o.hosting())
@@ -1551,6 +1576,21 @@ impl<E: Edge + 'static> Daemon<E> {
                 false => Taken::Again,
             },
             Step::End { at, closed_by, .. } => self.end_closed(&at, closed_by).await,
+            // Stopped before its run was enqueued (R1): the incarnation ends `stopped`.
+            Step::Unstarted { at, .. } => self.end_stopped_unstarted(&at).await,
+        }
+    }
+
+    /// The incarnation `at`, whose run was stopped before it was enqueued, ended `stopped`: not a
+    /// failed launch, which waiting mail would start again.
+    async fn end_stopped_unstarted(&mut self, at: &RunAt) -> Taken {
+        let facts = Facts::new(Arc::clone(&self.edge));
+        match facts
+            .incarnation_ended(&at.session, at.incarnation, STOPPED)
+            .await
+        {
+            Ok(_) => Taken::Done,
+            Err(_) => Taken::Again,
         }
     }
 
@@ -1731,6 +1771,10 @@ impl<E: Edge + 'static> Daemon<E> {
                     "{harp}: its run was opened by another: left to it"
                 ));
                 return Taken::Done;
+            }
+            // A person's stop got there first (R1): the incarnation ends `stopped`.
+            Err(EnqueueError::Refused(runs::RunRejection::StoppedBeforeEnqueue)) => {
+                return self.end_stopped_unstarted(&at).await;
             }
             // Judged as any child is (rulings 53, 73e): refused for good.
             Err(EnqueueError::Refused(rejection)) => {
@@ -2630,7 +2674,28 @@ impl<E: Edge + 'static> Daemon<E> {
     /// grace, and ask every one-shot it hosts to stop (`RequestStop` on its
     /// run's stream).
     pub async fn end_all(&mut self) {
-        // The daemon's own exit: nothing recorded asks it.
+        // The daemon's own exit ends each child for good: its stop is recorded
+        // first, cause `stopped`, so the end reads as a stop asked for (never
+        // an engine killed by a signal) and no next daemon brings it back. A
+        // child already asked to stop (a drain's hand-over, a close) keeps
+        // its own cause.
+        let unasked: Vec<String> = {
+            let board = self.board.projector().board();
+            self.hosted
+                .iter()
+                .filter(|(_, hosted)| {
+                    let at = &hosted.at;
+                    board
+                        .run(&at.session, at.incarnation)
+                        .is_none_or(|run| !run.state.stop_requested)
+                })
+                .map(|(run, _)| run.clone())
+                .collect()
+        };
+        for run in &unasked {
+            self.request_stop(run, "the daemon stopped", None, STOPPED)
+                .await;
+        }
         for hosted in self.hosted.values() {
             let _ = hosted.control.end(END_GRACE, None);
         }

@@ -349,12 +349,199 @@ fn a_notice_shown_under_the_tui_is_in_words() {
         harp: "amber-quiet-heron".to_string(),
     });
     assert!(
-        shown.contains("the daemon ended this session's run"),
+        shown.contains(
+            "ctxloom no longer follows this session: its run has ended, though the engine is still open here. Messages and stops sent to it will not arrive."
+        ),
         "{shown}"
     );
     assert!(
-        shown.contains("ctxloom run --session amber-quiet-heron"),
+        shown.contains(
+            "Finish here and exit, then `ctxloom run --session amber-quiet-heron` to continue this session."
+        ),
         "{shown}"
     );
     assert!(!shown.contains("library-application-"), "{shown}");
+}
+
+fn run_not_found() -> daemon_ports::Called {
+    daemon_ports::Called::Refused {
+        code: 5,
+        refusal: daemon_ports::Any::from_msg(&v1::RunNotFound {
+            name: "projects/p/runs/r-1".to_string(),
+        })
+        .unwrap(),
+    }
+}
+
+/// What `follow_via` did over `answers`, one for each time it opened the watch
+/// (the last repeated): how many times it opened, and what it left in `followed`.
+async fn followed_over(
+    answers: Vec<Option<Result<Box<dyn daemon_ports::RunEvents>, daemon_ports::Called>>>,
+) -> (usize, super::Followed) {
+    let stop = host_launcher::Stop::new();
+    let stopped = std::sync::Mutex::new(None);
+    let followed = std::sync::Mutex::new(super::Followed::default());
+    let tui = super::Tui {
+        harp: "amber-quiet-heron".to_string(),
+        running: std::sync::Arc::new(false.into()),
+    };
+    let over = super::Over::default();
+    let opened = std::sync::atomic::AtomicUsize::new(0);
+    let answers = std::sync::Mutex::new(
+        answers
+            .into_iter()
+            .collect::<std::collections::VecDeque<_>>(),
+    );
+    let open = |_from: u64| {
+        opened.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let mut answers = answers.lock().unwrap();
+        // The last answer stays.
+        let next = if answers.len() > 1 {
+            answers.pop_front().unwrap()
+        } else {
+            match answers.front() {
+                Some(Some(Err(called))) => Some(Err(called.clone())),
+                _ => answers.pop_front().unwrap_or(None),
+            }
+        };
+        std::future::ready(next)
+    };
+    super::follow_via(
+        open,
+        super::Backoff::new(
+            std::time::Duration::from_millis(1),
+            std::time::Duration::from_millis(1),
+        ),
+        (&stop, &stopped),
+        (&over, &tui),
+        &followed,
+    )
+    .await;
+    (
+        opened.load(std::sync::atomic::Ordering::SeqCst),
+        followed.into_inner().unwrap(),
+    )
+}
+
+/// B3: a new daemon whose board does not know the run yet is asked again, and the run it then
+/// knows is followed to its end: the terminal does not stop following on the first "not found".
+#[tokio::test(start_paused = true)]
+async fn a_run_a_new_daemon_does_not_know_yet_is_followed_once_it_does() {
+    let ends = Ends(Some(v1::RunEvent {
+        position: 1,
+        event: Some(v1::run_event::Event::End(v1::RunEnd::default())),
+    }));
+    let (opened, followed) = followed_over(vec![
+        Some(Err(run_not_found())),
+        Some(Err(run_not_found())),
+        Some(Ok(Box::new(ends))),
+    ])
+    .await;
+    assert_eq!(opened, 3);
+    assert!(followed.end.is_some(), "the run's end is heard");
+    assert!(followed.notices.is_empty());
+}
+
+/// B3: a run the daemon never comes to know ends the retry, after the bound, and is said.
+#[tokio::test(start_paused = true)]
+async fn a_run_the_daemon_never_knows_ends_the_retry_after_the_bound_and_is_said() {
+    let (opened, followed) = followed_over(vec![Some(Err(run_not_found()))]).await;
+    assert_eq!(opened as u32, super::UNKNOWN_RUN_TRIES);
+    assert!(
+        matches!(
+            followed.notices.as_slice(),
+            [library_application::Notice::FollowNotFound { .. }]
+        ),
+        "{} notices",
+        followed.notices.len()
+    );
+}
+
+/// B3: another refusal stays as it was: nothing more is said of the run, and nothing is retried.
+#[tokio::test(start_paused = true)]
+async fn another_refusal_of_the_watch_ends_it_with_no_retry() {
+    let other = daemon_ports::Called::Refused {
+        code: 3,
+        refusal: daemon_ports::Any::from_msg(&v1::ProjectUnknown::default()).unwrap(),
+    };
+    let (opened, followed) = followed_over(vec![Some(Err(other))]).await;
+    assert_eq!(opened, 1);
+    assert!(followed.notices.is_empty());
+}
+
+/// B4: a daemon that refuses this frontend's watches refuses each of them (the run's, the asks',
+/// the feed's): the person is told once while the command runs, in words first and then the full
+/// coded report after them (the scenario in `cli/daemon_compat.feature` reads both codes).
+#[test]
+fn a_refused_watch_is_said_once_in_words_then_the_code() {
+    let followed = std::sync::Mutex::new(super::Followed::default());
+    let refused = || {
+        super::refused_by_revision(&daemon_ports::Called::Refused {
+            code: 9,
+            refusal: daemon_ports::Any::from_msg(&v1::ClientRevisionNewer {
+                package: "ctxloom.sessions.v99".to_string(),
+                current: 1,
+                accepts: daemon_api_contract::accepts(),
+            })
+            .unwrap(),
+        })
+        .expect("a refusal over the offer")
+    };
+    let shown = super::refusal_words(&followed, refused()).expect("the first is said");
+    let words = shown.find("this terminal no longer follows its session");
+    let code = shown.find("library-application-notice-follow-refused");
+    assert!(
+        words.is_some() && code.is_some() && words < code,
+        "words, then the code: {shown}"
+    );
+    assert!(shown.contains("ctxloom daemon stop"), "{shown}");
+    assert!(
+        shown.contains("daemon-api-contract-client-revision-newer"),
+        "the nested code stays: {shown}"
+    );
+    assert_eq!(super::refusal_words(&followed, refused()), None);
+    assert_eq!(followed.into_inner().unwrap().notices.len(), 1);
+}
+
+/// A person who exits the TUI while the watch waits out a backoff is not kept waiting on it:
+/// the wait is raced against the TUI's end (paused time: a wait not raced shows as the hour).
+#[tokio::test(start_paused = true)]
+async fn a_backoff_wait_ends_when_the_tui_is_over() {
+    let stop = host_launcher::Stop::new();
+    let stopped = std::sync::Mutex::new(None);
+    let followed = std::sync::Mutex::new(super::Followed::default());
+    let tui = super::Tui {
+        harp: "amber-quiet-heron".to_string(),
+        running: std::sync::Arc::new(false.into()),
+    };
+    let over = super::Over::default();
+    let asked = std::cell::Cell::new(0);
+    let open = |_from: u64| {
+        asked.set(asked.get() + 1);
+        std::future::ready(Some(Err(run_not_found())))
+    };
+    let began = tokio::time::Instant::now();
+    tokio::join!(
+        super::follow_via(
+            open,
+            super::Backoff::new(
+                std::time::Duration::from_secs(3600),
+                std::time::Duration::from_secs(3600),
+            ),
+            (&stop, &stopped),
+            (&over, &tui),
+            &followed,
+        ),
+        async {
+            tokio::task::yield_now().await;
+            over.set();
+        }
+    );
+    assert!(
+        began.elapsed() < std::time::Duration::from_secs(60),
+        "{:?}",
+        began.elapsed()
+    );
+    // Asked once more after the exit: a daemon back by then still tells the run's last word.
+    assert_eq!(asked.get(), 2);
 }

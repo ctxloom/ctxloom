@@ -433,7 +433,9 @@ message RehostSession {
   reserved 1;
   // Why it is re-hosted: `rehost` (empty: the same), after its host was
   // lost; `drain`, handed over by a draining daemon (not counted);
-  // `restart`, a restart owed (`RestartOwed`, Stage 2a; not counted).
+  // `restart`, a restart owed (`RestartOwed`, Stage 2a; not counted); `retry`,
+  // the paced retry of a child whose run ended and whose mail waits (counted;
+  // a child with no conversation is started fresh).
   string cause = 2;
   // The runtime axis the re-host was asked for; carried as given, read by
   // nobody yet.
@@ -526,6 +528,9 @@ message RehostGivenUp {
   // The child's owner (absent for a top-level session), so the policy that
   // tells it need not read the session.
   optional ctxloom.type.v1.SessionRef owner = 5;
+  // The hours of an unbroken streak of retried ends the child was given up for
+  // (24); 0 when it was the hourly budget. Additive.
+  uint32 streak_hours = 6;
 }
 
 message IncarnationEnded {

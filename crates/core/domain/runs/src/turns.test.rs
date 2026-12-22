@@ -866,6 +866,7 @@ fn a_turn_after_the_end_is_still_refused() {
     let mut run = Run::enqueued();
     run.fact(
         crate::RecordRunExited {
+            detail: String::new(),
             code: 0,
             signal: 0,
             diagnosis: Default::default(),
@@ -880,6 +881,7 @@ fn a_turn_after_the_end_is_still_refused() {
 
 fn exit() -> RecordRunExited {
     RecordRunExited {
+        detail: String::new(),
         code: 0,
         signal: 0,
         diagnosis: Default::default(),

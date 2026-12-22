@@ -725,7 +725,11 @@ pub enum Called {
     Unreachable { detail: String },
     /// A daemon was reached and did not answer in time. It may have applied
     /// the call: a caller neither retries nor holds it as one no daemon
-    /// served, and reads the state back before it acts again.
+    /// served, and reads the state back before it acts again. The one
+    /// exception is a KEYED message (`SendMessage`, whose request id the
+    /// daemon keys it by, so a second send of it is a duplicate): the caller
+    /// sends it once more under the same id and, if that is not answered
+    /// either, holds it under its key in the session's hold.
     Unanswered { detail: String },
     /// Any other status: its gRPC code and the text it carried.
     Failed { code: i32, detail: String },

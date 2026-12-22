@@ -341,6 +341,7 @@ async fn reported(f: &crate::server::tests::Fixture, name: &str, notices: usize)
         edition: None,
     };
     let fact = runs::RecordRunExited {
+        detail: String::new(),
         code: 0,
         signal: 0,
         diagnosis: runs::RunDiagnosis {

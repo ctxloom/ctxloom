@@ -56,6 +56,26 @@ fn ended(cause: &str, notice_parent: bool, owner: Option<SessionRef>) -> Incarna
     }
 }
 
+/// R-run-end-signal: the owner of a child whose engine a signal killed is told
+/// so, with the signal's number and name (a number with no name shows alone).
+#[test]
+fn test_the_owner_is_told_of_an_engine_killed_by_a_signal() {
+    let text = |cause: &str| {
+        super::notice("child-1", &ended(cause, true, Some(owner_ref())))
+            .unwrap()
+            .1
+            .text
+    };
+    assert_eq!(
+        text("engine-killed:9"),
+        "child amber-swift-owl ended its run 2: its engine was killed by signal 9 (SIGKILL)"
+    );
+    assert_eq!(
+        text("engine-killed:200"),
+        "child amber-swift-owl ended its run 2: its engine was killed by signal 200"
+    );
+}
+
 /// An owned child's ended run owes its owner a wake, keyed by the child and
 /// the incarnation, worded as the daemon's own notice was.
 #[test]
@@ -78,6 +98,7 @@ fn test_ended_run_of_owned_child_owes_the_owner_a_keyed_wake() {
 #[test]
 fn test_a_child_given_up_owes_its_owner_a_keyed_wake() {
     let given_up = sessions::RehostGivenUp {
+        streak_hours: 0,
         harp: "amber-swift-owl".to_string(),
         limit: 60,
         recent: 60,
@@ -89,12 +110,23 @@ fn test_a_child_given_up_owes_its_owner_a_keyed_wake() {
     assert_eq!(message.message_id, "notice:child-1:61:rehost-budget");
     assert_eq!(
         message.text,
-        "child amber-swift-owl ended: its host was lost, and it was not re-hosted again \
-         (re-hosted 60 times in the last hour, its limit 60)"
+        "child amber-swift-owl ended and will not be started again by itself: it was restarted \
+         60 times in the last hour, its limit 60. Send it a message to try again."
+    );
+    // The 24 hours' words are a DRAFT, for the owner.
+    let day = sessions::RehostGivenUp {
+        streak_hours: 24,
+        ..given_up.clone()
+    };
+    assert_eq!(
+        super::rehost_notice("child-1", &day).unwrap().1.text,
+        "child amber-swift-owl ended and will not be started again by itself: it kept failing \
+         for 24 hours. Send it a message to try again."
     );
     assert_eq!(message.delivery, Delivery::Wake);
     assert!(message.record_unwakeable);
     let ownerless = sessions::RehostGivenUp {
+        streak_hours: 0,
         owner: None,
         ..given_up
     };
@@ -718,6 +750,23 @@ fn test_a_notice_to_a_closed_owner_is_dropped_not_dead_lettered() {
     }
     world.end_child_run();
     assert!(world.notices().is_empty());
+}
+
+/// D8: the owner was purged (its stream holds no session) before the child's run ended: the notice
+/// finds no session. That too is no one's bug and owes nothing, so it does not dead-letter.
+#[test]
+fn test_a_notice_to_a_purged_owner_is_dropped_not_dead_lettered() {
+    let mut world = World::new();
+    world.mint(CHILD_BYTES, Some(owner_ref()));
+    world.end_child_run();
+    assert!(world.notices().is_empty());
+    assert!(world.owner_events().is_empty());
+    let lettered = ready(angzarr_embedded::DeadLetterStore::dead_lettered(
+        &world.store,
+        sessions::SESSION_DOMAIN,
+    ))
+    .unwrap();
+    assert!(lettered.is_empty(), "{lettered:?}");
 }
 
 fn observed(requester: Option<runs::Requester>, merged: bool) -> RunEvent {

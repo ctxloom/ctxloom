@@ -12,7 +12,7 @@ use runs::{EnqueueRun, LaunchSpec, RecordTurnConcluded, RunCommand, RunMode, Tit
 use sessions::SessionEvent;
 
 use super::{suggestion, TitleAnswer};
-use crate::domain::TitleAnswerPolicy as _;
+use crate::domain::{TitleAnswerPolicy as _, TitleAnswerPolicyCommand, TitleAnswerPolicyRefusal};
 use crate::message_turn::tests::{enqueue, fact_book, run_cover, session_text, World};
 use crate::testing::sent_as;
 
@@ -126,4 +126,18 @@ fn a_titlers_answer_is_one_title_on_its_session_through_the_policy_path_alone() 
     assert_eq!(titles.len(), 1, "one title: {titles:?}");
     assert_eq!(titles[0].title, "Fixing the build");
     assert!(titles[0].generated);
+}
+
+/// D8: a suggestion refused because its session was purged is nothing to do, not a bug.
+#[test]
+fn a_suggestion_for_a_purged_session_is_dropped() {
+    let refusal = TitleAnswerPolicyRefusal::NoSession(sessions::domain::NoSession::default());
+    let refused = angzarr_embedded::markup::Refused::new(
+        CommandBook::default(),
+        angzarr_embedded::Any::default(),
+        EventRef::default(),
+        Default::default(),
+    );
+    let command = TitleAnswerPolicyCommand::SuggestTitle(sessions::SuggestTitle::default());
+    assert!(TitleAnswer.refused(command, refusal, &refused).is_ok());
 }

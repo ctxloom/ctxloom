@@ -12,7 +12,6 @@ use angzarr_embedded::v1::Uuid;
 use runs::TitleAnswered;
 use sessions::{generated_title, parse_id, SessionRoot, SuggestTitle};
 
-use crate::bugs::REFUSAL_UNANSWERED;
 use crate::domain::{
     AggregateRoot, Bug, PolicyContext, TitleAnswerPolicy, TitleAnswerPolicyCommand,
     TitleAnswerPolicyRefusal, TitleAnswerPolicyRefusalSends, TitleAnswerPolicySends,
@@ -41,10 +40,10 @@ impl TitleAnswerPolicy for TitleAnswer {
         refusal: TitleAnswerPolicyRefusal,
         _ctx: &Refused,
     ) -> Result<Outputs<TitleAnswerPolicyRefusalSends>, Bug> {
+        // The session the title was for was purged before the answer: there is
+        // nothing to suggest it, and no one's bug.
         let TitleAnswerPolicyRefusal::NoSession(_) = refusal;
-        Err(Bug::new(REFUSAL_UNANSWERED)
-            .arg("command", "SuggestTitle")
-            .arg("refusal", "NoSession"))
+        Ok(Outputs::new())
     }
 }
 

@@ -238,6 +238,7 @@ fn test_a_run_that_has_ended_still_takes_a_capture_fact() {
     let mut run = Run::enqueued();
     run.fact(
         crate::RecordRunExited {
+            detail: String::new(),
             code: 0,
             signal: 0,
             diagnosis: Default::default(),

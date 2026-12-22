@@ -2845,3 +2845,37 @@ fn test_a_row_says_nothing_of_a_clear_outbox() {
     let row = &screen.frame().rows[0];
     assert!(!row.contains("clear") && !row.contains("queued"), "{row}");
 }
+
+/// B1: the deck keys its asks by the ask's id, not the name it is listed
+/// under: when the first of two same-named asks settles the second takes
+/// its name, and the second's own settle (told under that name) must still
+/// clear it from the waiting asks.
+#[test]
+fn test_asks_are_keyed_by_id_so_a_renumbered_ask_settles_where_it_stands() {
+    let mut screen = Screen::new("this project", None);
+    let with_uid = |name: &str, uid: &str| v1::Approval {
+        uid: uid.to_string(),
+        ..ask(name, "brisk-copper-moth")
+    };
+    screen.apply(snapshot(
+        vec![session("brisk-copper-moth", "", "", 20)],
+        vec![with_uid("ask-a", "run:1"), with_uid("ask-a-2", "run:2")],
+    ));
+    let settle = |ask: v1::Approval| v1::TopEvent {
+        event: Some(v1::top_event::Event::ApprovalSettled(
+            v1::TopApprovalSettled {
+                approval: Some(v1::Approval {
+                    state: "answered".to_string(),
+                    ..ask
+                }),
+            },
+        )),
+    };
+    screen.apply(settle(with_uid("ask-a", "run:1")));
+    // The second now lists as `ask-a`; it settles under that name.
+    screen.apply(settle(with_uid("ask-a", "run:2")));
+    assert!(
+        !screen.has_waiting_asks(),
+        "the renumbered ask is settled, not left under its old name"
+    );
+}

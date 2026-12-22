@@ -68,9 +68,11 @@ impl OwnerNoticePolicy for OwnerNotice {
         refusal: OwnerNoticePolicyRefusal,
         _ctx: &Refused,
     ) -> Result<Outputs<OwnerNoticePolicyRefusalSends>, Bug> {
-        // An owner closed before its child's run ended is told nothing: a
-        // closed session takes no message, and no one is owed the news.
-        if let OwnerNoticePolicyRefusal::SessionIsClosed(_) = refusal {
+        // An owner closed or purged before its child's run ended is told
+        // nothing: such a session takes no message, and no one is owed the news.
+        if let OwnerNoticePolicyRefusal::SessionIsClosed(_)
+        | OwnerNoticePolicyRefusal::NoSession(_) = refusal
+        {
             return Ok(Outputs::new());
         }
         let refusal = match refusal {
@@ -105,9 +107,16 @@ fn notice(child: &str, ended: &IncarnationEnded) -> Option<(Uuid, SendMessage)> 
         Some(sessions::CAUSE_IDLE) => format!(" ({})", sessions::CAUSE_IDLE),
         _ => String::new(),
     };
+    let how = match sessions::killed_by(&ended.cause) {
+        Some(signal) => format!(
+            "its engine was killed by signal {}",
+            runs::signal_text(signal)
+        ),
+        None => ended.cause.clone(),
+    };
     let text = format!(
-        "child {} ended its run {}: {}{why}",
-        ended.harp, ended.incarnation, ended.cause
+        "child {} ended its run {}: {how}{why}",
+        ended.harp, ended.incarnation
     );
     addressed(&owner.session, key, text, None)
 }
@@ -164,7 +173,9 @@ impl RehostGivenUpNoticePolicy for RehostGivenUpNotice {
     ) -> Result<Outputs<RehostGivenUpNoticePolicyRefusalSends>, Bug> {
         // An owner closed before its child was given up is told nothing, as a
         // child's end is not.
-        if let RehostGivenUpNoticePolicyRefusal::SessionIsClosed(_) = refusal {
+        if let RehostGivenUpNoticePolicyRefusal::SessionIsClosed(_)
+        | RehostGivenUpNoticePolicyRefusal::NoSession(_) = refusal
+        {
             return Ok(Outputs::new());
         }
         let refusal = match refusal {
@@ -189,11 +200,20 @@ fn rehost_notice(child: &str, given_up: &RehostGivenUp) -> Option<(Uuid, SendMes
         "{NOTICE_PREFIX}{child}:{}:rehost-budget",
         given_up.incarnation
     );
-    let text = format!(
-        "child {} ended: its host was lost, and it was not re-hosted again \
-         (re-hosted {} times in the last hour, its limit {})",
-        given_up.harp, given_up.recent, given_up.limit
-    );
+    // The words a model reads. The first is approved; the second (the 24 hours) is a DRAFT
+    // for the owner's ruling.
+    let text = match given_up.streak_hours {
+        0 => format!(
+            "child {} ended and will not be started again by itself: it was restarted {} times in \
+             the last hour, its limit {}. Send it a message to try again.",
+            given_up.harp, given_up.recent, given_up.limit
+        ),
+        hours => format!(
+            "child {} ended and will not be started again by itself: it kept failing for {hours} \
+             hours. Send it a message to try again.",
+            given_up.harp
+        ),
+    };
     addressed(&owner.session, key, text, None)
 }
 
@@ -230,9 +250,11 @@ impl OwnerTurnNoticePolicy for OwnerTurnNotice {
         refusal: OwnerTurnNoticePolicyRefusal,
         _ctx: &Refused,
     ) -> Result<Outputs<OwnerTurnNoticePolicyRefusalSends>, Bug> {
-        // An owner closed before its child's run ended is told nothing: a
-        // closed session takes no message, and no one is owed the news.
-        if let OwnerTurnNoticePolicyRefusal::SessionIsClosed(_) = refusal {
+        // An owner closed or purged before its child's run ended is told
+        // nothing: such a session takes no message, and no one is owed the news.
+        if let OwnerTurnNoticePolicyRefusal::SessionIsClosed(_)
+        | OwnerTurnNoticePolicyRefusal::NoSession(_) = refusal
+        {
             return Ok(Outputs::new());
         }
         let refusal = match refusal {
@@ -275,7 +297,9 @@ impl MergedInterruptNoticePolicy for MergedInterruptNotice {
         _ctx: &Refused,
     ) -> Result<Outputs<MergedInterruptNoticePolicyRefusalSends>, Bug> {
         // A sender closed before the news is told nothing: a closed session takes no message.
-        if let MergedInterruptNoticePolicyRefusal::SessionIsClosed(_) = refusal {
+        if let MergedInterruptNoticePolicyRefusal::SessionIsClosed(_)
+        | MergedInterruptNoticePolicyRefusal::NoSession(_) = refusal
+        {
             return Ok(Outputs::new());
         }
         let refusal = match refusal {
@@ -317,7 +341,9 @@ impl UndeliverableNoticePolicy for UndeliverableNotice {
         _ctx: &Refused,
     ) -> Result<Outputs<UndeliverableNoticePolicyRefusalSends>, Bug> {
         // A sender closed before the news is told nothing: a closed session takes no message.
-        if let UndeliverableNoticePolicyRefusal::SessionIsClosed(_) = refusal {
+        if let UndeliverableNoticePolicyRefusal::SessionIsClosed(_)
+        | UndeliverableNoticePolicyRefusal::NoSession(_) = refusal
+        {
             return Ok(Outputs::new());
         }
         let refusal = match refusal {

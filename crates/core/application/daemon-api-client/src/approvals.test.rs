@@ -321,8 +321,24 @@ async fn an_answer_names_the_ask_its_option_and_message_and_the_id_minted_for_it
     assert_eq!(answered.approval.state, "answered");
     assert_eq!(
         seen.lock().unwrap().asked,
-        ["answer projects/calm-quiet-heron/approvals/ask-a-b deny [not yet] id-1"]
+        [format!(
+            "answer projects/calm-quiet-heron/approvals/{} deny [not yet] id-1",
+            waiting("ask-a-b", CHILD_NAME).uid
+        )]
     );
+}
+
+/// B1: an answer prepared for an ask listed as `-2` names the ask by its
+/// request id, so the ask that takes the name after it settles is never
+/// the one answered.
+#[tokio::test]
+async fn an_answer_for_a_widened_name_is_sent_by_the_ask_id_not_the_listed_name() {
+    let (caller, seen) = user();
+    let widened = waiting("ask-tidy-wren-2", CHILD_NAME);
+    caller.answer_approval(&widened, "deny", "").await.unwrap();
+    let asked = seen.lock().unwrap().asked.clone();
+    assert!(!asked[0].contains("ask-tidy-wren-2"), "{asked:?}");
+    assert!(asked[0].contains(&widened.uid), "{asked:?}");
 }
 
 /// An ask of another project is answered by its own full name, wherever the
@@ -335,9 +351,7 @@ async fn an_answer_to_another_projects_ask_names_it_in_full() {
     caller.answer_approval(&ask, "deny", "").await.unwrap();
     assert_eq!(
         seen.lock().unwrap().asked,
-        [format!(
-            "answer {OTHER}/approvals/ask-broken-pursuit deny [] id-1"
-        )]
+        [format!("answer {OTHER}/approvals/{} deny [] id-1", ask.uid)]
     );
 }
 

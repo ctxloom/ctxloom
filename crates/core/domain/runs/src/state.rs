@@ -373,6 +373,13 @@ fn turn_concluded(state: &mut RunState, concluded: &crate::TurnConcluded) {
     free_the_gate(state, concluded.turn, &concluded.message_ids);
 }
 
+/// Whether a stop of this `cause` leaves the child to be re-hosted (the daemon's
+/// own hand-over, `drained`, or restart, `restarted`): every other cause, an
+/// empty one included (a plain stop), ends it for good.
+pub fn rehosts_after(cause: &str) -> bool {
+    matches!(cause, "drained" | "restarted")
+}
+
 /// A stop asked: why, and by whom (a stop with no cause is a plain one).
 fn stop_requested(state: &mut RunState, stop: &crate::StopRequested) {
     state.stop_requested = true;

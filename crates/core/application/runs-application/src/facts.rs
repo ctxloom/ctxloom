@@ -422,6 +422,7 @@ impl RunnerFact {
                 outcome: runs::RecordTurnConcludedOutcome::Completed(Default::default()),
             }),
             RunnerFact::RunExited(runs::RecordRunExited {
+                detail: String::new(),
                 code: 0,
                 signal: 0,
                 diagnosis: Default::default(),

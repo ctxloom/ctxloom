@@ -138,3 +138,17 @@ fn a_lock_failure_carries_its_causes_args() {
         said(&failed)
     );
 }
+
+/// The engine-killed message names the signal by number and name; an unknown
+/// number shows alone.
+#[test]
+fn an_engine_killed_is_said_with_the_signal_named() {
+    assert_eq!(
+        said(&RunControlError::EngineKilled { signal: 9 }),
+        "the run's engine was killed by signal 9 (SIGKILL)"
+    );
+    assert_eq!(
+        said(&RunControlError::EngineKilled { signal: 200 }),
+        "the run's engine was killed by signal 200"
+    );
+}

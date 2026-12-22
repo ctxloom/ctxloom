@@ -144,6 +144,8 @@ struct World {
     done: BTreeSet<String>,
     /// The dead letters the store keeps.
     letters: Vec<StuckLetter>,
+    /// The plan's clock; no end in these worlds was recorded at a time, so an end is at second 0.
+    now: Timestamp,
 }
 
 impl World {
@@ -277,7 +279,7 @@ impl World {
             board: &board,
             hosted: &hosted,
             done: &self.done,
-            now: Timestamp::default(),
+            now: self.now,
             letters: &self.letters,
         })
     }
@@ -533,6 +535,21 @@ fn incarnation_ended(incarnation: u32, cause: &str) -> SessionEvent {
 fn ended_child(cause: &str) -> World {
     let mut world = World::with_child();
     world.child.push(bound());
+    // Its first task was handed to its run, so no mail waits (a test that
+    // wants some sends it).
+    world
+        .child
+        .push(SessionEvent::HandedOver(sessions::HandedOver {
+            run: 1,
+            engine: ENGINE.to_string(),
+            messages: vec![sessions::UnhandedMessage {
+                message_id: format!("launch:{CHILD}"),
+                delivery: Delivery::Wake,
+                sender: None,
+                retry: false,
+            }],
+            clear_ids: Vec::new(),
+        }));
     world.child.push(incarnation_ended(1, cause));
     world.run = vec![
         enqueued(),
@@ -626,6 +643,56 @@ fn a_child_that_exited_closed_or_owes_its_next_is_not_rehosted() {
     assert!(!rehosted(primary), "a primary is never re-hosted");
 }
 
+/// R-mail-restart-launch-failed: a bound child whose run ended by anything but a stop or a
+/// close, with mail waiting, is re-hosted (the cause `rehost`, which the budget counts); without
+/// mail, or after a stop or a close, it is not.
+#[test]
+fn a_bound_child_with_mail_waiting_is_rehosted_after_any_end_but_a_stop_or_close() {
+    let rehost_cause = |world: World| {
+        world.plan().into_iter().find_map(|step| match step {
+            Step::Rehost { cause, .. } => Some(cause),
+            _ => None,
+        })
+    };
+    let at = |seconds| Timestamp { seconds, nanos: 0 };
+    for cause in [
+        "runner-exit",
+        "launch-failed",
+        "idle-reaped",
+        "engine-killed:9",
+    ] {
+        let mut world = ended_child(cause);
+        world.child.push(sent("m1", Delivery::Wake, "hello"));
+        // Paced (R-retry-backoff): the first retry waits 5 seconds from the end.
+        world.now = at(4);
+        assert_eq!(rehost_cause(world), None, "{cause}: not due at 4 seconds");
+        let mut world = ended_child(cause);
+        world.child.push(sent("m1", Delivery::Wake, "hello"));
+        world.now = at(5);
+        assert_eq!(
+            rehost_cause(world).as_deref(),
+            Some(sessions::RETRIED),
+            "{cause}: due at 5"
+        );
+        assert_eq!(rehost_cause(ended_child(cause)), None, "{cause}: no mail");
+    }
+    for cause in ["stopped", "closed"] {
+        let mut world = ended_child(cause);
+        world.child.push(sent("m1", Delivery::Wake, "hello"));
+        assert_eq!(rehost_cause(world), None, "{cause}");
+    }
+    // A cause that is re-hosted already is owed once, whatever waits.
+    let mut lost = ended_child("orphaned");
+    lost.child.push(sent("m1", Delivery::Wake, "hello"));
+    assert_eq!(
+        lost.plan()
+            .iter()
+            .filter(|s| matches!(s, Step::Rehost { .. }))
+            .count(),
+        1
+    );
+}
+
 /// A run asked to stop stays stopped: a host lost after the request leaves the child ended, neither
 /// re-hosted nor restarted.
 #[test]
@@ -650,6 +717,109 @@ fn a_child_whose_run_was_asked_to_stop_is_not_rehosted_when_its_host_is_lost() {
     );
 }
 
+/// A retry waits out its streak: 5 seconds after the first end, 10 after the second, up to 5
+/// minutes; a lost host and a hand-over do not wait. A child with no conversation is retried
+/// too (fresh), where a lost one is only started by its end.
+#[test]
+fn the_retry_waits_as_long_as_its_streak_and_the_rest_do_not_wait() {
+    let due_at = |streak: u32| {
+        let mut world = ended_child("launch-failed");
+        // The session's streak is its ends in a row, folded: one more end for each retry.
+        for incarnation in 2..=streak {
+            world
+                .child
+                .push(SessionEvent::IncarnationOwed(IncarnationOwed {
+                    incarnation,
+                    reason: "rehost".to_string(),
+                    runtime: String::new(),
+                }));
+            world
+                .child
+                .push(incarnation_ended(incarnation, "launch-failed"));
+        }
+        world.child.push(sent("m1", Delivery::Wake, "hello"));
+        for seconds in 0..=400 {
+            world.now = Timestamp { seconds, nanos: 0 };
+            if keys(&world.plan()).iter().any(|k| k.starts_with("rehost:")) {
+                return seconds;
+            }
+        }
+        panic!("never due");
+    };
+    assert_eq!([1, 2, 3, 7, 9].map(due_at), [5, 10, 20, 300, 300]);
+    for cause in ["orphaned", "drained"] {
+        assert!(
+            keys(&ended_child(cause).plan())
+                .iter()
+                .any(|k| k.starts_with("rehost:")),
+            "{cause} does not wait"
+        );
+    }
+    let mut unbound = World::with_child();
+    unbound.child.push(incarnation_ended(1, "launch-failed"));
+    unbound.child.push(sent("m1", Delivery::Wake, "hello"));
+    unbound.now = Timestamp {
+        seconds: 5,
+        nanos: 0,
+    };
+    let steps = unbound.plan();
+    assert!(
+        matches!(&steps[..], [Step::Rehost { cause, .. }] if cause == sessions::RETRIED),
+        "{steps:?}"
+    );
+}
+
+/// R2: a message to a child that finished earlier owes its start with the message (open
+/// incarnation), so the plan starts it once and re-hosts nothing.
+#[test]
+fn a_message_to_a_finished_child_is_started_not_rehosted() {
+    let mut world = ended_child("runner-exit");
+    world.child.push(sent("m1", Delivery::Wake, "hello"));
+    world
+        .child
+        .push(SessionEvent::IncarnationOwed(IncarnationOwed {
+            incarnation: 2,
+            reason: "wake".to_string(),
+            runtime: String::new(),
+        }));
+    let steps = world.plan();
+    assert!(
+        !keys(&steps).iter().any(|k| k.starts_with("rehost:")),
+        "{steps:?}"
+    );
+    assert_eq!(
+        keys(&steps)
+            .iter()
+            .filter(|k| k.starts_with("start:"))
+            .count(),
+        1,
+        "{steps:?}"
+    );
+}
+
+/// R1: a stop asked after the run ended, while its mail waits for the re-host, holds: the child is
+/// not started again.
+#[test]
+fn a_stop_asked_after_the_end_holds_against_the_retry() {
+    let mut world = ended_child("runner-exit");
+    world.child.push(sent("m1", Delivery::Wake, "hello"));
+    world.now = Timestamp {
+        seconds: 5,
+        nanos: 0,
+    };
+    assert!(keys(&world.plan()).iter().any(|k| k.starts_with("rehost:")));
+    world.run.push(RunEvent::StopRequested(runs::StopRequested {
+        reason: "stop".to_string(),
+        requester: None,
+        cause: "stopped".to_string(),
+    }));
+    let steps = world.plan();
+    assert!(
+        !keys(&steps).iter().any(|k| k.starts_with("rehost:")),
+        "{steps:?}"
+    );
+}
+
 /// A child the session gave up re-hosting (its budget spent, `RehostGivenUp`) is left ended: the
 /// loss that was given up owes no re-host again, however many rounds the plan is made.
 #[test]
@@ -658,6 +828,7 @@ fn a_child_the_session_gave_up_re_hosting_is_not_rehosted_again() {
     given_up
         .child
         .push(SessionEvent::RehostGivenUp(sessions::RehostGivenUp {
+            streak_hours: 0,
             harp: "kid".to_string(),
             limit: sessions::REHOST_BUDGET,
             recent: sessions::REHOST_BUDGET,

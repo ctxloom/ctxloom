@@ -334,6 +334,7 @@ fn queue_turn() -> QueueTurn {
 
 fn exited(code: i32) -> RecordRunExited {
     RecordRunExited {
+        detail: String::new(),
         code,
         signal: 0,
         diagnosis: Default::default(),
@@ -800,6 +801,7 @@ fn an_end_by_a_signal_names_the_signal() {
         let mut run = Run::enqueued();
         let events = run.fact(
             RecordRunExited {
+                detail: String::new(),
                 code,
                 signal,
                 diagnosis: Default::default(),
@@ -814,6 +816,56 @@ fn an_end_by_a_signal_names_the_signal() {
     assert_eq!(ended(-1, 9), (Some(-1), Some(9)));
     assert_eq!(ended(0, 15), (Some(0), Some(15)));
     assert_eq!(ended(3, 0), (Some(3), None));
+}
+
+/// D6: the start of an engine's stderr, its last words, rides on the run's end as its detail, bounded;
+/// an exit with none leaves the detail empty.
+#[test]
+fn an_exit_carries_the_engines_last_words_bounded_on_the_end() {
+    let detail_of = |detail: String| {
+        let mut run = Run::enqueued();
+        let events = run.fact(
+            RecordRunExited {
+                detail,
+                code: 1,
+                signal: 0,
+                diagnosis: Default::default(),
+            },
+            "exit:r",
+        );
+        match events.as_slice() {
+            [RunEvent::RunEnded(ended)] => ended.detail.clone(),
+            other => panic!("one end: {other:?}"),
+        }
+    };
+    assert_eq!(detail_of("out of memory".to_string()), "out of memory");
+    // A clean exit (code 0, no signal) has no last words, whatever its stderr said (R5).
+    let clean = |detail: &str| {
+        let mut run = Run::enqueued();
+        let events = run.fact(
+            RecordRunExited {
+                detail: detail.to_string(),
+                code: 0,
+                signal: 0,
+                diagnosis: Default::default(),
+            },
+            "exit:r",
+        );
+        match events.as_slice() {
+            [RunEvent::RunEnded(ended)] => ended.detail.clone(),
+            other => panic!("one end: {other:?}"),
+        }
+    };
+    assert_eq!(clean("warning: deprecated"), "");
+    assert_eq!(detail_of(String::new()), "");
+    let long = "\u{e9}".repeat(1000);
+    let kept = detail_of(long.clone());
+    assert!(kept.len() <= crate::EXIT_DETAIL_MAX, "{}", kept.len());
+    assert!(
+        long.starts_with(&kept),
+        "the start is kept, on a char boundary"
+    );
+    assert!(!kept.is_empty());
 }
 
 /// A runner-lost fact on a started run ends it for runner loss, once, and a redelivery
@@ -988,6 +1040,84 @@ fn a_stop_request_is_recorded_once_and_does_not_end_the_run() {
     let state = run.state();
     assert!(state.stop_requested);
     assert_eq!(state.ended, None);
+}
+
+/// A request to stop for `cause`.
+fn stop_for(cause: &str) -> RequestStop {
+    RequestStop {
+        reason: "why".to_string(),
+        requester: None,
+        cause: cause.to_string(),
+    }
+}
+
+/// A stop that is final (`stopped`, `closed`) replaces one that re-hosts
+/// (`drained`, `restarted`): the child is not brought back. A repeated stop, or
+/// a re-hosting one after a final one, changes nothing.
+#[test]
+fn a_final_stop_replaces_a_stop_that_rehosts() {
+    for rehosting in ["drained", "restarted"] {
+        for fin in ["stopped", "closed", ""] {
+            let mut run = Run::enqueued();
+            assert_eq!(run.command(stop_for(rehosting)).unwrap().len(), 1);
+            assert_eq!(
+                run.command(stop_for(fin)).unwrap().len(),
+                1,
+                "{rehosting} -> {fin}"
+            );
+            let want = if fin.is_empty() { "stopped" } else { fin };
+            assert_eq!(run.state().stop_cause, want);
+            assert!(run.command(stop_for(fin)).unwrap().is_empty(), "repeated");
+            assert!(
+                run.command(stop_for(rehosting)).unwrap().is_empty(),
+                "a re-hosting stop after a final one"
+            );
+            assert_eq!(run.state().stop_cause, want);
+        }
+        let mut run = Run::enqueued();
+        run.command(stop_for(rehosting)).unwrap();
+        assert!(run.command(stop_for(rehosting)).unwrap().is_empty());
+    }
+}
+
+/// A final stop that arrives after the run ended for a re-host (the stop it
+/// held re-hosts) is recorded too, so the re-host finds the child stopped; one
+/// after a final stop is not (a person's stop after an end nobody asked for is, R1).
+#[test]
+fn a_final_stop_after_the_end_replaces_a_stop_that_rehosts() {
+    let mut run = Run::enqueued();
+    run.command(stop_for("drained")).unwrap();
+    run.fact(
+        RecordRunExited {
+            detail: String::new(),
+            code: 0,
+            signal: 0,
+            diagnosis: Default::default(),
+        },
+        "exit:r",
+    );
+    assert!(run.state().ended.is_some());
+    assert!(run.command(stop_for("drained")).unwrap().is_empty());
+    assert_eq!(run.command(stop_for("stopped")).unwrap().len(), 1);
+    assert_eq!(run.state().stop_cause, "stopped");
+    assert!(run.command(stop_for("stopped")).unwrap().is_empty());
+
+    let mut unasked = Run::enqueued();
+    unasked.fact(
+        RecordRunExited {
+            detail: String::new(),
+            code: 0,
+            signal: 0,
+            diagnosis: Default::default(),
+        },
+        "exit:r",
+    );
+    // R1: a person's stop on a run that ended with no stop asked is recorded too (the child may
+    // be about to be started again, and the stop must hold), once; a close's or a daemon's is not.
+    assert!(unasked.command(stop_for("closed")).unwrap().is_empty());
+    assert!(unasked.command(stop_for("drained")).unwrap().is_empty());
+    assert_eq!(unasked.command(stop_for("stopped")).unwrap().len(), 1);
+    assert!(unasked.command(stop_for("stopped")).unwrap().is_empty());
 }
 
 type State = (&'static str, fn() -> Run);
@@ -1742,6 +1872,7 @@ fn the_diagnosis_an_end_fact_carries_is_recorded_on_the_run_ended() {
     let mut run = Run::enqueued();
     let events = run.fact(
         RecordRunExited {
+            detail: String::new(),
             code: 1,
             signal: 0,
             diagnosis: diagnosis(),

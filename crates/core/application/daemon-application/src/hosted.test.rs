@@ -717,7 +717,9 @@ impl World {
             folds: Folds::default(),
             say: Box::new(move |line: &str| log.lock().unwrap().push(line.to_string())),
         })
-        .clocked(Arc::new(clock.clone()));
+        .clocked(Arc::new(clock.clone()))
+        // The store's clock: a test moves it with `TestEdge::advance`.
+        .dated(Arc::new(crate::tests::StoreClock(Arc::clone(&edge))));
         let daemon = crate::hosted_runner::hosting_of(daemon, &edge);
         let daemon = match period {
             Some(period) => daemon.handing_over_within(period),
@@ -1679,7 +1681,8 @@ async fn what_a_child_says_is_recorded_and_its_exit_ends_it() {
             _ => None,
         })
         .collect();
-    assert_eq!(ended, [(1, "runner-exit".to_string())]);
+    // Killed by a signal with no stop asked: the cause names the signal (A3).
+    assert_eq!(ended, [(1, "engine-killed:9".to_string())]);
     assert_eq!(world.daemon.hosting(), 0, "let go");
 }
 
@@ -1799,6 +1802,25 @@ async fn ending_all_ends_each_hosted_child() {
     let mut world = World::hosting().await;
     world.daemon.end_all().await;
     assert_eq!(world.engine.asked.lock().unwrap().ends, 1);
+}
+
+/// A1: the daemon's own exit records a stop with cause `stopped` on each
+/// child it ends, so the end reads as a stop asked for (never a kill by a
+/// signal), and the next daemon does not bring it back.
+#[tokio::test]
+async fn ending_all_records_a_stop_on_each_hosted_child_first() {
+    let mut world = World::hosting().await;
+    world.daemon.end_all().await;
+    let stops: Vec<String> = world
+        .run_events()
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            RunEvent::StopRequested(stop) => Some(stop.cause),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(stops, ["stopped".to_string()]);
 }
 
 /// GetDaemon (slice 2 step 5): the runs it hosts, each by its session and
@@ -2670,6 +2692,308 @@ pub(crate) async fn past_the_rehost_budget() {
     assert!(notice.1.starts_with("child kid ended"), "{}", notice.1);
 }
 
+/// The texts of the messages the child's owner holds, which is how the owner was told.
+async fn told_owner(world: &World) -> Vec<String> {
+    world
+        .session_events(OWNER)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::MessageSent(sent) => Some(sent.text),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A hosted child whose turn was in flight when its engine crashed has mail waiting (the
+/// message of the turn it never answered): its run ends `runner-exit`, a new run is owed and
+/// started (a re-host, counted against its budget), the owner is not told of the end, and the
+/// message is handed once, to the new run, as a new delivery.
+#[tokio::test]
+async fn an_engine_that_crashes_with_mail_waiting_is_started_again_silently() {
+    let mut world = hosting_from(&ForAgent::default()).await;
+    busy_child(&mut world).await;
+    world.say(ChildObservation::Exited {
+        exit: Exit {
+            code: Some(1),
+            signal: None,
+        },
+        detail: String::new(),
+    });
+    for _ in 0..6 {
+        world.tick().await;
+    }
+    assert_eq!(
+        ended(&world, CHILD).await[0],
+        (1, "runner-exit".to_string())
+    );
+    // Paced (R-retry-backoff): nothing is owed or started until the first wait, 5 seconds, is
+    // over, however many rounds go by (the exact edges are the plan's tests', on injected time).
+    assert_eq!(owed(&world).await, [(1, "first".to_string())], "it waits");
+    world.edge.advance(5);
+    for _ in 0..6 {
+        world.tick().await;
+    }
+    assert_eq!(owed(&world).await.last(), Some(&(2, "rehost".to_string())));
+    assert_eq!(
+        world.engine.started.lock().unwrap().len(),
+        2,
+        "started again"
+    );
+    let told = told_owner(&world).await;
+    assert!(
+        !told.iter().any(|text| text.contains("ended its run 1")),
+        "retried ends are silent: {told:?}"
+    );
+    let handed: Vec<String> = world
+        .session_events(CHILD)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::HandedOver(handed) if handed.run == 2 => Some(
+                handed
+                    .messages
+                    .iter()
+                    .map(|m| m.message_id.clone())
+                    .collect::<Vec<_>>()
+                    .join(","),
+            ),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(handed, ["m-1".to_string()], "handed once, to the new run");
+}
+
+/// The same crash after the child was told to stop (the daemon's end records it) starts nothing,
+/// whatever waits.
+#[tokio::test]
+async fn a_stopped_child_with_mail_waiting_is_not_started_again() {
+    let mut world = hosting_from(&ForAgent::default()).await;
+    busy_child(&mut world).await;
+    world.daemon.end_all().await;
+    world.say(exited());
+    for _ in 0..6 {
+        world.tick().await;
+    }
+    assert_eq!(ended(&world, CHILD).await[0], (1, "stopped".to_string()));
+    assert_eq!(owed(&world).await.last(), Some(&(1, "first".to_string())));
+    assert_eq!(
+        world.engine.started.lock().unwrap().len(),
+        1,
+        "nothing started"
+    );
+}
+
+/// A child whose engine crashed with mail waiting, in its wait: ended `runner-exit`, nothing owed.
+async fn waiting_for_its_retry() -> World {
+    let mut world = hosting_from(&ForAgent::default()).await;
+    busy_child(&mut world).await;
+    world.say(ChildObservation::Exited {
+        exit: Exit {
+            code: Some(1),
+            signal: None,
+        },
+        detail: String::new(),
+    });
+    for _ in 0..6 {
+        world.tick().await;
+    }
+    assert_eq!(owed(&world).await, [(1, "first".to_string())], "it waits");
+    world
+}
+
+/// R-retry-backoff: a message to the waiting child starts it at once by the wake path, exactly
+/// once: when its wait is over the paced retry starts nothing more.
+#[tokio::test]
+async fn a_message_to_the_waiting_child_starts_it_once_and_the_retry_adds_nothing() {
+    let mut world = waiting_for_its_retry().await;
+    world.handle(CHILD, wake("m-2")).await;
+    for _ in 0..6 {
+        world.tick().await;
+    }
+    let owed_now = owed(&world).await;
+    assert_eq!(owed_now.len(), 2, "started at once: {owed_now:?}");
+    assert_eq!(owed_now[1], (2, "wake".to_string()));
+    world.edge.advance(600);
+    for _ in 0..6 {
+        world.tick().await;
+    }
+    assert_eq!(owed(&world).await, owed_now, "the retry started no second");
+    assert_eq!(world.engine.started.lock().unwrap().len(), 2);
+}
+
+/// R1 extended: a stop asked during the wait holds; the mail stays waiting and nothing starts.
+#[tokio::test]
+async fn a_stop_asked_during_the_wait_holds() {
+    let mut world = waiting_for_its_retry().await;
+    person_stops(&world, 1).await;
+    world.edge.advance(600);
+    for _ in 0..8 {
+        world.tick().await;
+    }
+    assert_eq!(owed(&world).await, [(1, "first".to_string())]);
+    assert_eq!(world.engine.started.lock().unwrap().len(), 1);
+    assert!(
+        !world.daemon.retries_waiting(),
+        "a stopped child is not waiting to be retried"
+    );
+}
+
+/// A child waiting for its retry keeps the daemon from idling out; once it is started it does not
+/// wait.
+#[tokio::test]
+async fn a_child_waiting_for_its_retry_is_a_retry_waiting() {
+    let mut world = waiting_for_its_retry().await;
+    assert!(world.daemon.retries_waiting());
+    world.edge.advance(5);
+    for _ in 0..6 {
+        world.tick().await;
+    }
+    assert!(!world.daemon.retries_waiting(), "it was started");
+}
+
+/// A launch that always fails, with mail waiting, is tried again at the paced waits (5 seconds,
+/// doubling, at most 5 minutes) and told to the owner once for its first failure; after a day of
+/// failing it is given up, the owner told once more, and the mail kept. A message to it starts
+/// it again.
+#[tokio::test]
+async fn a_launch_that_always_fails_with_mail_waiting_is_retried_paced_and_given_up_after_a_day() {
+    let mut world = World::new(Box::new(Refuses));
+    world.mint(OWNER, "boss", None).await;
+    world.mint(CHILD, "kid", Some(OWNER)).await;
+    world.handle(CHILD, wake("m-1")).await;
+    for _ in 0..6 {
+        world.tick().await;
+    }
+    // The wake's run failed to launch with the message waiting: a retry is owed, not yet.
+    let waiting = owed(&world).await;
+    assert_eq!(
+        waiting
+            .iter()
+            .map(|(_, why)| why.as_str())
+            .collect::<Vec<_>>(),
+        ["first", "wake"]
+    );
+    for _ in 0..40 {
+        world.tick().await;
+    }
+    assert_eq!(owed(&world).await, waiting, "rounds alone owe nothing");
+    // Each wait is the cap or less; pass it and the retry follows.
+    let mut rounds = 0;
+    while !told_owner(&world)
+        .await
+        .iter()
+        .any(|text| text.contains("kept failing for 24 hours"))
+    {
+        world.edge.advance(300);
+        for _ in 0..4 {
+            world.tick().await;
+        }
+        rounds += 1;
+        assert!(rounds < 400, "the day ends");
+    }
+    let ends = ended(&world, CHILD).await;
+    assert!(ends.iter().all(|(_, cause)| cause == "launch-failed"));
+    let told: Vec<String> = told_owner(&world)
+        .await
+        .into_iter()
+        .filter(|text| text.contains("ended"))
+        .collect();
+    // The first run's end was told as today (no mail waited yet), the first failed launch that
+    // is retried too (R3); every other retry is silent, and the day's give-up is told once.
+    assert_eq!(
+        told,
+        [
+            "child kid ended its run 1: launch-failed".to_string(),
+            "child kid ended its run 2: launch-failed".to_string(),
+            "child kid ended and will not be started again by itself: it kept failing for 24 \
+             hours. Send it a message to try again."
+                .to_string()
+        ]
+    );
+    let settled = ends.len();
+    for _ in 0..20 {
+        world.edge.advance(300);
+        world.tick().await;
+    }
+    assert_eq!(
+        ended(&world, CHILD).await.len(),
+        settled,
+        "given up: not started again"
+    );
+    // A message to it starts it once, by the wake path.
+    let before = owed(&world).await.len();
+    world.handle(CHILD, wake("m-2")).await;
+    for _ in 0..4 {
+        world.tick().await;
+    }
+    let after = owed(&world).await;
+    assert_eq!(after.len(), before + 1, "started once: {after:?}");
+    assert_eq!(after.last().map(|(_, why)| why.as_str()), Some("wake"));
+}
+
+/// `RequestStop` for a person's stop (cause `stopped`) on the child's run of `incarnation`.
+async fn person_stops(world: &World, incarnation: u32) {
+    world
+        .edge
+        .handle(CommandBook::command_of(
+            Cover {
+                aggregate: runs::RUN_DOMAIN.to_string(),
+                root: Some(runs::run_root(CHILD, incarnation)),
+                edition: None,
+            },
+            &runs::RunCommand::from(runs::RequestStop {
+                reason: "stop".to_string(),
+                requester: None,
+                cause: "stopped".to_string(),
+            }),
+        ))
+        .await
+        .unwrap();
+}
+
+/// R1: a stop asked after the incarnation was owed and before its run was enqueued holds: the enqueue
+/// is refused, the incarnation ends `stopped` (not `launch-failed`, which would be retried), nothing
+/// is started, and the mail that waits stays waiting.
+#[tokio::test]
+async fn a_stop_asked_before_the_run_is_enqueued_ends_the_retry_loop() {
+    let mut world = World::new(Box::new(Plans));
+    world.name_project().await;
+    world.mint(OWNER, "boss", None).await;
+    // Launched and minted, no round yet: the incarnation is owed, its run not enqueued.
+    world.launch(OWNER, CHILD, "kid").await;
+    world.handle(CHILD, wake("m-1")).await;
+    person_stops(&world, 1).await;
+    for _ in 0..12 {
+        world.tick().await;
+    }
+    assert_eq!(ended(&world, CHILD).await, [(1, "stopped".to_string())]);
+    assert_eq!(owed(&world).await, [(1, "first".to_string())], "no new run");
+    assert!(world.engine.started.lock().unwrap().is_empty());
+    let handed = world
+        .session_events(CHILD)
+        .await
+        .iter()
+        .any(|event| matches!(event, SessionEvent::HandedOver(_)));
+    assert!(!handed, "the mail still waits");
+}
+
+/// R1: a stop asked during the launch of a run whose first attempt crashed with mail waiting holds:
+/// the run ends `stopped`, no new incarnation is owed, and the mail waits.
+#[tokio::test]
+async fn a_stop_asked_while_the_child_runs_ends_the_retry_loop() {
+    let mut world = hosting_from(&ForAgent::default()).await;
+    busy_child(&mut world).await;
+    person_stops(&world, 1).await;
+    world.say(exited());
+    for _ in 0..8 {
+        world.tick().await;
+    }
+    assert_eq!(ended(&world, CHILD).await, [(1, "stopped".to_string())]);
+    assert_eq!(owed(&world).await, [(1, "first".to_string())]);
+    assert_eq!(world.engine.started.lock().unwrap().len(), 1);
+}
+
 /// A hosted child's turn is in flight from its queue until its end.
 #[tokio::test]
 async fn a_hosted_childs_turn_is_in_flight_until_it_ends() {
@@ -2983,15 +3307,16 @@ async fn the_next_daemon_rehosts_a_drained_child_resuming_its_conversation() {
     assert_eq!(world.daemon.hosting(), 1);
 }
 
-/// `daemon stop --even-if-live` (the escalation) ends a child as before: its
-/// incarnation ends `runner-exit`, and no daemon re-hosts it.
+/// `daemon stop --even-if-live` (the escalation) ends a child for good (A1: its
+/// stop is recorded first): its incarnation ends `stopped`, and no daemon
+/// re-hosts it.
 #[tokio::test]
 async fn a_child_ended_by_an_escalation_is_not_handed_over() {
     let mut world = idle_bound_child().await;
     world.daemon.end_all().await;
     world.say(exited());
     world.tick().await;
-    assert_eq!(ended(&world, CHILD).await, [(1, "runner-exit".to_string())]);
+    assert_eq!(ended(&world, CHILD).await, [(1, "stopped".to_string())]);
 }
 
 /// The start the plan asked for, when another opener has enqueued the run since (a frontend

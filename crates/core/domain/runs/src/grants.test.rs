@@ -152,6 +152,7 @@ fn test_a_request_on_an_ended_run_is_refused() {
     let mut run = Run::enqueued();
     run.fact(
         RecordRunExited {
+            detail: String::new(),
             code: 0,
             signal: 0,
             diagnosis: Default::default(),

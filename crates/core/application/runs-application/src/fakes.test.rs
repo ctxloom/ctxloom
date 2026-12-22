@@ -360,6 +360,7 @@ impl World {
         let book = fact_book(
             party.identity.run_cover(),
             runs::RecordRunExited {
+                detail: String::new(),
                 code: 0,
                 signal: 0,
                 diagnosis: Default::default(),

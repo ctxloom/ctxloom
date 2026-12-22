@@ -43,6 +43,10 @@ impl InternalClosePolicy for InternalClose {
         refusal: InternalClosePolicyRefusal,
         _ctx: &Refused,
     ) -> Result<Outputs<InternalClosePolicyRefusalSends>, Bug> {
+        // The session to close was purged already: nothing to close.
+        if let InternalClosePolicyRefusal::NoSession(_) = refusal {
+            return Ok(Outputs::new());
+        }
         let refusal = match refusal {
             InternalClosePolicyRefusal::NoSession(_) => "NoSession",
             InternalClosePolicyRefusal::NotOwner(_) => "NotOwner",

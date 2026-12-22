@@ -180,6 +180,10 @@ pub enum Step {
     /// Stop the hosted child's run, which its stream asked (S19's `session
     /// stop`, OD-57): its engine ends, the child stays open.
     Stop { key: String, at: RunAt },
+    /// End an incarnation whose run was stopped before it was enqueued (a person's
+    /// stop in the gap between the incarnation owed and its run): it ends `stopped`, the
+    /// child stays open, and the mail that waits stays waiting.
+    Unstarted { key: String, at: RunAt },
     /// Host a titler for a session owed a generated title (`title:<session>`).
     Title { key: String, owed: TitleOwed },
 }
@@ -193,6 +197,7 @@ impl Step {
             | Step::Rehost { key, .. }
             | Step::End { key, .. }
             | Step::Stop { key, .. }
+            | Step::Unstarted { key, .. }
             | Step::Title { key, .. } => key,
         }
     }
@@ -431,7 +436,7 @@ pub const ENDED_RESTARTED: &str = "restarted";
 /// Whether the run was asked to end for good (`stopped`, `closed`): the daemon's own hand-over and
 /// restart record a stop too, and those children are continued.
 fn asks_to_end(run: &runs::RunState) -> bool {
-    run.stop_requested && ![ENDED_DRAINED, ENDED_RESTARTED].contains(&run.stop_cause.as_str())
+    run.stop_requested && !runs::rehosts_after(&run.stop_cause)
 }
 
 /// Each child of this project whose last incarnation was lost (cause
@@ -450,10 +455,25 @@ fn rehosts(scene: &Scene<'_>, steps: &mut Vec<Step>) {
             _ if session.restart_owed.is_some() => sessions::RESTARTED,
             Some((n, ORPHANED)) if n == session.incarnation => sessions::REHOSTED,
             Some((n, ENDED_DRAINED)) if n == session.incarnation => sessions::DRAINED,
+            // Waiting mail owes a new run after every other end but a stop or a
+            // close (R-mail-restart-launch-failed), paced (R-retry-backoff): the
+            // retry is asked once its wait is over, 5 seconds after the first end of a
+            // streak and doubling to 5 minutes. Counted against the re-host budget.
+            Some((n, other))
+                if n == session.incarnation
+                    && !session.unhanded.is_empty()
+                    && sessions::retried_end(other) =>
+            {
+                if scene.now.seconds < sessions::retry_due_at(session).seconds {
+                    continue;
+                }
+                sessions::RETRIED
+            }
             _ => continue,
         };
         let open = session.open_incarnation.is_some() || session.closed;
-        if open || session.native_id.is_empty() {
+        // A child with no conversation is started fresh by its retry alone.
+        if open || (session.native_id.is_empty() && cause != sessions::RETRIED) {
             continue;
         }
         // The session gave up this loss (its budget is spent): it stays ended.
@@ -517,6 +537,17 @@ fn runs(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                             u32::try_from(session.rotations.len()).unwrap_or(u32::MAX),
                         )
                     }),
+                });
+            }
+            // A stop recorded before its run was enqueued refuses the enqueue: the
+            // incarnation can only end, stopped (R1).
+            let stopped_unstarted = run.is_some_and(|run| {
+                run.state.mode.is_none() && run.state.ended.is_none() && asks_to_end(&run.state)
+            });
+            if stopped_unstarted {
+                steps.push(Step::Unstarted {
+                    key: format!("unstarted:{}", at.run()),
+                    at,
                 });
             }
             continue;

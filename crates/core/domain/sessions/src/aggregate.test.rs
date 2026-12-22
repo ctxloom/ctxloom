@@ -132,6 +132,13 @@ impl Session {
         done
     }
 
+    /// Let `seconds` pass on the shared clock (a test's injected time).
+    pub(crate) fn pass(&mut self, seconds: i64) {
+        for _ in 0..seconds {
+            self.clock.next_sample();
+        }
+    }
+
     /// The events of the pages stored after the first `before`.
     fn events_since(&self, before: usize) -> Vec<SessionEvent> {
         self.harness.pages()[before..]

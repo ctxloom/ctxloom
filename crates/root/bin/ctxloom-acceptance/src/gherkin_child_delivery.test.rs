@@ -7,7 +7,7 @@
 //! `prompts` a prompt, one in `starts` a start). A step names the engine
 //! once, in its Given; the assertions count lines and know no engine.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cucumber::{given, then, when};
 
@@ -170,11 +170,33 @@ fn receipts(w: &World, text: &str) -> usize {
     prompts(w).iter().filter(|line| line.contains(text)).count()
 }
 
+/// What a message not received is judged by: the session's events and its first run's (which
+/// hand-off never came), the prompts received, and the daemon's log.
+fn where_it_stands(w: &World) -> String {
+    let harp = child_harp(w);
+    let session: Vec<String> = daemon_spec::session_events(w, harp)
+        .iter()
+        .map(|e| e["type"].as_str().unwrap_or("?").to_string())
+        .collect();
+    format!(
+        "the session's events: {session:?}; its first run's: {:?}; the prompts: {:?}; the daemon's log:\n{}",
+        run_event_types(w, harp, 1),
+        prompts(w),
+        daemon_spec::daemon_log_text(w)
+    )
+}
+
 /// `text` reached the engine, and then reached it no more.
 fn received_exactly_once(w: &World, text: &str) {
-    until(w, &format!("a prompt holding {text:?}"), DAEMON_WAIT, |w| {
-        (receipts(w, text) >= 1).then_some(())
-    });
+    let deadline = Instant::now() + DAEMON_WAIT;
+    while receipts(w, text) == 0 {
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for a prompt holding {text:?}; {}",
+            where_it_stands(w)
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
     until_nothing_owed(w);
     let seen = prompts(w);
     assert_eq!(

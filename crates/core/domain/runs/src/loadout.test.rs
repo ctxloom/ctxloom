@@ -92,6 +92,7 @@ fn test_no_loadout_is_recorded_before_the_enqueue_or_after_the_end() {
     let mut run = Run::enqueued();
     run.fact(
         crate::RecordRunExited {
+            detail: String::new(),
             code: 0,
             signal: 0,
             diagnosis: Default::default(),
@@ -141,6 +142,7 @@ fn test_run_end_names_every_tree_a_recorded_loadout_drew_on() {
     );
     let events = run.fact(
         crate::RecordRunExited {
+            detail: String::new(),
             code: 0,
             signal: 0,
             diagnosis: Default::default(),

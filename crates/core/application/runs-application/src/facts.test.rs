@@ -37,6 +37,7 @@ fn turn_started(turn: u64) -> RunnerFact {
 
 fn exited() -> RunnerFact {
     RunnerFact::RunExited(runs::RecordRunExited {
+        detail: String::new(),
         code: 0,
         signal: 0,
         diagnosis: Default::default(),

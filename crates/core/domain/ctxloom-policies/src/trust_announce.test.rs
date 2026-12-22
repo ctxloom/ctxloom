@@ -297,6 +297,7 @@ fn test_a_grant_after_the_run_ended_owes_nothing() {
     let mut world = World::viewing();
     world.run_fact(
         RecordRunExited {
+            detail: String::new(),
             code: 0,
             signal: 0,
             diagnosis: Default::default(),

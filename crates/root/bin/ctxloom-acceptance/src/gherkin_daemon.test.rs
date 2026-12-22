@@ -459,7 +459,13 @@ pub(super) fn set_round_period(w: &mut World, ms: u64) {
 
 /// A session `harp`, ended long ago and kept by nothing, in this project.
 pub(super) fn ended_session(w: &mut World, harp: &str) {
-    hosting_daemon(w);
+    // Planted before the scenario's daemon serves: the seed writes the mint and the run's enqueue
+    // apart, and a serving daemon that sees the first alone fires the start's lease, long overdue
+    // at the mint's instant, which ends the session today and keeps it from removal.
+    assert!(
+        w.daemon_spec.daemon.is_none(),
+        "an old session is planted before the daemon serves"
+    );
     let seeded = run_now(
         w,
         &[
@@ -476,6 +482,7 @@ pub(super) fn ended_session(w: &mut World, harp: &str) {
         ],
     );
     assert_eq!(seeded.code, 0, "{}", seeded.said());
+    hosting_daemon(w);
     await_known(w, None, harp);
     // The listing by state is the daemon's too: waited for as well.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
@@ -7772,8 +7779,13 @@ pub(super) fn session_ran(w: &mut World) -> crate::tests::Ran {
 #[then(expr = "the session's human was told at once {string}")]
 fn human_told(w: &mut World, text: String) {
     let session = session_ran(w);
+    // The notice says the time left as the daemon tells it: under load a second of a wait of two
+    // may have passed.
+    let sooner = text.replace("stopped in 2s", "stopped in 1s");
     assert!(
-        session.output().contains(&format!("ctxloom: {text}")),
+        [&text, &sooner]
+            .iter()
+            .any(|text| session.output().contains(&format!("ctxloom: {text}"))),
         "its terminal showed it: {}",
         session.said()
     );
@@ -9267,7 +9279,11 @@ fn user_launches_all(w: &mut World, owner: &str, children: &[&str], agent: Optio
         }
     });
     let refused = refused.into_inner().expect("not poisoned");
-    assert!(refused.is_empty(), "launches refused: {refused:#?}");
+    assert!(
+        refused.is_empty(),
+        "launches refused: {refused:#?}; the daemon's log:\n{}",
+        daemon_log_text(w)
+    );
 }
 
 /// How many launches of a scenario's setup run at once.

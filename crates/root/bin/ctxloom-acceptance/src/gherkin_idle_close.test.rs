@@ -100,7 +100,11 @@ fn is_closed_with(w: &mut World, harp: String, cause: String) {
         .collect();
     assert_eq!(closes.len(), 1, "{closes:?}");
     assert_eq!(closes[0]["cause"], cause.as_str());
-    assert_eq!(shown(w, &harp)["closed"], Value::Bool(true));
+    // The close is the daemon's own command, recorded in the store (read above); the read model
+    // behind `session show` follows it and nothing promises it is there at once, so wait for it.
+    until(w, &format!("{harp} shown closed"), LOOKS, |w| {
+        (shown(w, &harp)["closed"] == Value::Bool(true)).then_some(())
+    });
 }
 
 #[then(expr = "{string} is still open")]

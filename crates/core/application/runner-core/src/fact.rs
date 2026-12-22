@@ -84,6 +84,8 @@ pub enum Fact {
     /// The engine ended, for good.
     RunExited {
         exit: Exit,
+        /// The start of the engine's stderr, its last words; empty when it said none.
+        detail: String,
     },
     /// The engine crashed and was started again, the `k`th time in the
     /// policy's window, resuming `native_id`.

@@ -33,6 +33,9 @@ pub(crate) struct World {
     samples: Mutex<Samples>,
     /// The library trees as last observed, projected inline (step 10a U2).
     pub(crate) checkouts: library_checkout::LibraryCheckouts,
+    /// The pending approvals folded inline after every command, as the
+    /// daemon's are (`HandleSync`), once a test sets it.
+    pub(crate) folding: Mutex<Option<pending_approvals::PendingApprovals>>,
 }
 
 impl World {
@@ -90,6 +93,7 @@ impl World {
             store: MemoryStore::default(),
             samples: Mutex::new(Samples::starting_at(1_000)),
             checkouts,
+            folding: Mutex::new(None),
         })
     }
 }
@@ -139,6 +143,13 @@ impl Edge for World {
             }
             Err(failure) => return Err(widen(failure)),
         };
+        let folding = self.folding.lock().unwrap().clone();
+        if let Some(index) = folding {
+            pending_approvals::caught_up(index)
+                .step(&self.store, self.registry.catalog())
+                .await
+                .unwrap();
+        }
         Ok(answered(handled, cover))
     }
 

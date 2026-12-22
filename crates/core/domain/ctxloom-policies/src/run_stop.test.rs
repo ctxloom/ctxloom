@@ -207,6 +207,7 @@ impl World {
     /// The first run exits.
     fn end_run(&mut self) {
         let exited = RecordRunExited {
+            detail: String::new(),
             code: 0,
             signal: 0,
             diagnosis: Default::default(),

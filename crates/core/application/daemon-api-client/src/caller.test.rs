@@ -105,6 +105,8 @@ struct Seen {
     duplicate_send: bool,
     /// Whether every write is applied and then not answered in time.
     unanswered: bool,
+    /// How many of the next sent messages are applied and then not answered in time.
+    unanswered_sends: usize,
     /// Each call, `<daemon>:<what>`.
     asked: Vec<String>,
     /// Each write's book.
@@ -471,6 +473,15 @@ impl DaemonApi for Fake {
             return Err(Called::Unreachable {
                 detail: "killed after the apply".to_string(),
             });
+        }
+        {
+            let mut seen = self.seen.lock().unwrap();
+            if seen.unanswered_sends > 0 {
+                seen.unanswered_sends -= 1;
+                return Err(Called::Unanswered {
+                    detail: "no answer within the deadline".to_string(),
+                });
+            }
         }
         Ok(v1::SendMessageResponse {
             message_id: r.request_id,
@@ -2392,4 +2403,78 @@ async fn a_watch_that_ends_without_the_childs_outcome_is_no_start() {
         matches!(launched, Err(CallError::Call(Called::Unanswered { .. }))),
         "{launched:?}"
     );
+}
+
+fn sends(world: &World) -> Vec<String> {
+    world
+        .asked()
+        .into_iter()
+        .filter(|line| line.contains(":send "))
+        .collect()
+}
+
+/// B5: a send that reached a daemon and was not answered is sent once more under the SAME
+/// message id (the daemon keys a message by it, so it is one message); answered then, the caller
+/// is told as if it had been answered the first time.
+#[tokio::test]
+async fn a_message_not_answered_in_time_is_sent_again_under_the_same_id() {
+    let world = World::new();
+    world.seen.lock().unwrap().unanswered_sends = 1;
+    let up = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let caller = session_caller(&world, &up, None);
+    let written = caller
+        .message("brisk-copper-moth", Delivery::Wake, "hello", None, None)
+        .await
+        .unwrap();
+    assert_eq!(written.id, "id-1");
+    assert_eq!(written.queued, None);
+    let sent = sends(&world);
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert!(sent.iter().all(|line| line.contains(" id-1 ")), "{sent:?}");
+}
+
+/// B5: a send not answered twice is held in the session's outbox under its key, and the caller is
+/// told it is held and will be sent (not an error that invites a second message under a new id).
+#[tokio::test]
+async fn a_message_not_answered_twice_is_held_under_its_key_and_said_so() {
+    let world = World::new();
+    world.seen.lock().unwrap().unanswered_sends = 2;
+    let spool = Arc::new(Spool::default());
+    let up = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let caller = session_caller(&world, &up, Some(&spool));
+    let written = caller
+        .message("brisk-copper-moth", Delivery::Wake, "hello", None, None)
+        .await
+        .unwrap();
+    let queued = written.queued.expect("held");
+    assert_eq!((queued.key.as_str(), written.id.as_str()), ("id-1", "id-1"));
+    assert_eq!(queued.notice.code, crate::HELD_UNANSWERED);
+    assert!(
+        queued.notice.text.contains("will be sent"),
+        "{}",
+        queued.notice.text
+    );
+    assert_eq!(sends(&world).len(), 2);
+    let held = spool.commands.lock().unwrap();
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].1.key, "id-1");
+}
+
+/// B5: where nothing can be held (a person's command), the error names the message id.
+#[tokio::test]
+async fn a_message_not_answered_twice_and_not_held_fails_naming_its_id() {
+    let world = World::new();
+    world.seen.lock().unwrap().unanswered_sends = 2;
+    let up = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let caller = session_caller(&world, &up, None);
+    let error = caller
+        .message("brisk-copper-moth", Delivery::Wake, "hello", None, None)
+        .await
+        .unwrap_err();
+    match error {
+        CallError::Call(Called::Unanswered { detail }) => {
+            assert!(detail.contains("id-1"), "{detail}");
+        }
+        other => panic!("{other:?}"),
+    }
 }

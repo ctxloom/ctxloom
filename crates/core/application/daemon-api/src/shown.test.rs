@@ -4,7 +4,9 @@ use daemon_board::{EndedTurn, Interruption, RunFold, TurnFailure};
 use daemon_proto::v1;
 use runs::{EndCause, Grant, TurnFailureClass};
 
-use super::{failure_of, grant_of, interruption_of, killed_of, last_words_of, refused_start_of};
+use super::{
+    failure_of, failure_over, grant_of, interruption_of, killed_of, last_words_of, refused_start_of,
+};
 
 fn run() -> RunFold {
     RunFold::default()
@@ -291,4 +293,95 @@ fn an_engines_last_words_are_a_failure_only_of_a_run_it_ended() {
     fold.end_detail = "x".to_string();
     fold.state.ended = Some(EndCause::RunnerLoss);
     assert_eq!(last_words_of(&fold), None, "a lost run has no last words");
+}
+
+/// An open run of its own mode.
+fn open_run(started: bool) -> RunFold {
+    let mut fold = run();
+    fold.state.mode = Some(runs::RunMode::Structured);
+    if started {
+        fold.state.runner_started = Some(Default::default());
+    }
+    fold
+}
+
+/// A run whose launch failed.
+fn launch_failed_run() -> RunFold {
+    let mut fold = open_run(false);
+    fold.state.ended = Some(EndCause::LaunchFailed);
+    fold.end_detail = "program not found".to_string();
+    fold
+}
+
+/// The incarnation end of `cause`.
+fn end_of_cause(incarnation: u32, cause: &str) -> sessions::IncarnationEnded {
+    sessions::IncarnationEnded {
+        incarnation,
+        cause: cause.to_string(),
+        notice_parent: true,
+        harp: "kid".to_string(),
+        owner: None,
+        engine: String::new(),
+        closed_by: None,
+        close_cause: None,
+        failure: None,
+        requeued: Vec::new(),
+    }
+}
+
+/// R4: a child retried while its mail waits shows the last failed attempt's reason although a new
+/// attempt is open (not started) or owed (no run yet); one that did start clears it.
+#[test]
+fn a_retrying_child_shows_the_last_failed_attempts_reason_until_one_starts() {
+    let failed = launch_failed_run();
+    let in_flight = open_run(false);
+    let kind = |attempts: Vec<(Option<&RunFold>, Option<&sessions::IncarnationEnded>)>| {
+        failure_over(("kid", true, false), attempts.into_iter()).map(|failure| failure.kind)
+    };
+    let launch = Some("launch-failed".to_string());
+    assert_eq!(
+        kind(vec![(Some(&in_flight), None), (Some(&failed), None)]),
+        launch
+    );
+    assert_eq!(
+        kind(vec![(None, None), (Some(&failed), None)]),
+        launch,
+        "owed, no run yet"
+    );
+    assert_eq!(
+        kind(vec![(Some(&open_run(true)), None), (Some(&failed), None)]),
+        None,
+        "an attempt that started clears it"
+    );
+    let mut clean = open_run(true);
+    clean.state.ended = Some(EndCause::RunnerExit);
+    assert_eq!(
+        kind(vec![(Some(&clean), None), (Some(&failed), None)]),
+        None
+    );
+}
+
+/// R5: a kill stays `engine-killed` with its notice and the approved words; under detail the
+/// engine's last words are its detail, and without it there are none.
+#[test]
+fn a_killed_engines_last_words_ride_on_its_kill_not_in_its_place() {
+    let mut killed = open_run(true);
+    killed.state.ended = Some(EndCause::RunnerExit);
+    killed.end_detail = "out of memory".to_string();
+    let end = end_of_cause(1, "engine-killed:9");
+    let shown = |detail: bool| {
+        failure_over(
+            ("kid", true, detail),
+            vec![(Some(&killed), Some(&end))].into_iter(),
+        )
+        .expect("a failure")
+    };
+    let asked = shown(true);
+    assert_eq!(asked.kind, "engine-killed");
+    assert_eq!(asked.detail, "out of memory");
+    assert_eq!(
+        asked.notice.expect("its notice").code,
+        "run-control-engine-killed"
+    );
+    assert_eq!(shown(false).detail, "");
 }

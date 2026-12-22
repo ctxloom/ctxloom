@@ -146,7 +146,7 @@ pub(crate) fn refused_start_of(
 /// as its run's end kept it. Shown only where a person asks for one session's detail (never in
 /// a notice to a model); none for a run that did not end by its engine's exit or whose engine said
 /// nothing.
-pub(crate) fn last_words_of(run: &RunFold) -> Option<v1::SessionFailure> {
+fn last_words_of(run: &RunFold) -> Option<v1::SessionFailure> {
     (run.state.ended == Some(runs::EndCause::RunnerExit) && !run.end_detail.is_empty()).then(|| {
         v1::SessionFailure {
             kind: "engine-exited".to_string(),
@@ -171,6 +171,52 @@ pub(crate) fn killed_of(end: &sessions::IncarnationEnded) -> Option<v1::SessionF
             text: said.to_string(),
         }),
     })
+}
+
+/// What `session show` says failed, looking back over the child's attempts, newest first (each its
+/// run, when it has one, and the end its incarnation recorded, when it has one): the reason the
+/// last attempt that failed gave, though a new attempt is open or owed (a child retried while
+/// its mail waits); a later attempt that did start clears it (R4). A kill stays `engine-killed`
+/// with its notice, and the engine's last words, which only `detail` asks for, are its detail
+/// (R5).
+pub(crate) fn failure_over<'a>(
+    (harp, child, detail): (&str, bool, bool),
+    attempts: impl Iterator<Item = (Option<&'a RunFold>, Option<&'a sessions::IncarnationEnded>)>,
+) -> Option<v1::SessionFailure> {
+    for (run, end) in attempts {
+        let Some(run) = run else {
+            // Owed, or refused before it had a run.
+            if let Some(failure) =
+                end.and_then(|end| refused_start_of(child, end).or_else(|| killed_of(end)))
+            {
+                return Some(failure);
+            }
+            continue;
+        };
+        if let Some(failure) = failure_of(harp, child, run) {
+            return Some(failure);
+        }
+        match (run.live(), run.state.ended) {
+            // Open and not started yet: an attempt in flight, whose failure is the last's.
+            (true, _) if run.state.runner_started.is_none() => continue,
+            // Started and going on: nothing failed.
+            (true, _) => return None,
+            // Never enqueued (a stop got there first).
+            (false, None) => continue,
+            (false, Some(_)) => {
+                let killed = end.and_then(killed_of).map(|mut killed| {
+                    if detail {
+                        killed.detail.clone_from(&run.end_detail);
+                    }
+                    killed
+                });
+                return killed
+                    .or_else(|| detail.then(|| last_words_of(run)).flatten())
+                    .or_else(|| end.and_then(|end| refused_start_of(child, end)));
+            }
+        }
+    }
+    None
 }
 
 /// How the run failed, for the session `harp` (a child's words when it has

@@ -839,6 +839,24 @@ fn an_exit_carries_the_engines_last_words_bounded_on_the_end() {
         }
     };
     assert_eq!(detail_of("out of memory".to_string()), "out of memory");
+    // A clean exit (code 0, no signal) has no last words, whatever its stderr said (R5).
+    let clean = |detail: &str| {
+        let mut run = Run::enqueued();
+        let events = run.fact(
+            RecordRunExited {
+                detail: detail.to_string(),
+                code: 0,
+                signal: 0,
+                diagnosis: Default::default(),
+            },
+            "exit:r",
+        );
+        match events.as_slice() {
+            [RunEvent::RunEnded(ended)] => ended.detail.clone(),
+            other => panic!("one end: {other:?}"),
+        }
+    };
+    assert_eq!(clean("warning: deprecated"), "");
     assert_eq!(detail_of(String::new()), "");
     let long = "\u{e9}".repeat(1000);
     let kept = detail_of(long.clone());

@@ -1149,7 +1149,11 @@ impl RunAggregate {
             .end(
                 EndCause::RunnerExit,
                 Some(fact.code),
-                bounded(&fact.detail, EXIT_DETAIL_MAX),
+                // Last words are a crash's: a clean exit's stderr is nobody's failure.
+                match fact.code != 0 || fact.signal > 0 {
+                    true => bounded(&fact.detail, EXIT_DETAIL_MAX),
+                    false => String::new(),
+                },
                 fact.diagnosis,
             )
             .map(|ended| RunEnded {

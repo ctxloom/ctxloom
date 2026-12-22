@@ -71,16 +71,20 @@ Feature: Delegation — each child sees only its own context, and hears from and
     Then "amber-quiet-heron" was woken, and its next turn began with "child brisk-copper-moth finished its turn"
     And "brisk-copper-moth" reports "librarian"'s guidance, not "cartographer"'s
 
-  # A child that cannot start: its task waits, so the daemon starts it again
-  # (silently, up to the re-host budget of 60 an hour, R-mail-restart-launch-failed)
-  # and tells its orchestrator once, when the budget is spent. Sixty starts are
-  # too slow for a scenario: the daemon's unit tests hold the budget and the
-  # notice. Here the child never takes a turn.
-  Scenario: A child that cannot start records no turn
-    # substitution: the child's run ends launch-failed, and is started again while its task waits
+  # A child that cannot start: its orchestrator is told that its run ended
+  # without starting, Alice can see why, and the child recorded no turn.
+  Scenario: A child that cannot start tells its orchestrator so, and Alice sees why
+    # substitution: the orchestrator hears through its owner's notice, the child's run ended launch-failed
     Given the claude program a child runs cannot be found
     When Alice's orchestrator launches "brisk-copper-moth" on "librarian" to "say what guidance you were given"
-    Then "brisk-copper-moth" recorded no turn
+    Then "amber-quiet-heron" lists "child brisk-copper-moth ended its run 1: launch-failed" as waiting for a turn
+    And "brisk-copper-moth" recorded no turn
+    When Alice looks at the child:
+      """
+      ctxloom session show brisk-copper-moth --format json
+      """
+    Then the command succeeds
+    And the output contains "could not start the child's engine"
 
   # Alice's project works in checkouts. Two children at work at the same
   # time each get a checkout of their own, on a branch of their own; what

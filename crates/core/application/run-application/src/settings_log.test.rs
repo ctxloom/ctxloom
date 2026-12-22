@@ -6,7 +6,7 @@ use angzarr_embedded::{
     Answered, Failure, Kernel, OnRetryable, Payload, Registry, Rejected, Sampled, StoreError,
     StreamRef,
 };
-use run_ports::{Edge, SettingsFile, SettingsFileKind, TestSealing, Unserved};
+use run_ports::{Edge, SettingsFile, SettingsFileKind, Unserved};
 use std::sync::Mutex;
 
 use super::observed;
@@ -138,9 +138,7 @@ async fn recorded(edge: &SettingsEdge) -> Vec<String> {
 }
 
 async fn scan(edge: &SettingsEdge, bytes: &str) -> Option<u64> {
-    observed(edge, &[claude(bytes)], (&TestSealing, "p"))
-        .await
-        .unwrap()
+    observed(edge, &[claude(bytes)]).await.unwrap()
 }
 
 /// A file reverted A→B→A is recorded again on its return, and the stream
@@ -183,14 +181,10 @@ async fn a_file_deleted_between_two_observations_is_recorded_absent() {
     let edge = SettingsEdge::new();
     let id = library_tree::content_id(br#"{"a":1}"#);
     scan(&edge, r#"{"a":1}"#).await;
-    let last = observed(&edge, &[gone()], (&TestSealing, "p"))
-        .await
-        .unwrap();
+    let last = observed(&edge, &[gone()]).await.unwrap();
     assert_eq!(recorded(&edge).await, [id, String::new()]);
     assert_eq!(last, Some(1), "the sequence read is the going");
-    observed(&edge, &[gone()], (&TestSealing, "p"))
-        .await
-        .unwrap();
+    observed(&edge, &[gone()]).await.unwrap();
     assert_eq!(
         recorded(&edge).await.len(),
         2,
@@ -203,14 +197,33 @@ async fn a_file_deleted_between_two_observations_is_recorded_absent() {
 #[tokio::test]
 async fn a_file_never_there_records_nothing_and_one_that_returns_is_recorded() {
     let edge = SettingsEdge::new();
-    let none = observed(&edge, &[gone()], (&TestSealing, "p"))
-        .await
-        .unwrap();
+    let none = observed(&edge, &[gone()]).await.unwrap();
     assert_eq!(none, None);
     scan(&edge, r#"{"a":1}"#).await;
-    observed(&edge, &[gone()], (&TestSealing, "p"))
-        .await
-        .unwrap();
+    observed(&edge, &[gone()]).await.unwrap();
     scan(&edge, r#"{"a":1}"#).await;
     assert_eq!(recorded(&edge).await.len(), 3, "present, absent, present");
+}
+
+/// The stream holds a file's place, presence and content id and none of its bytes: a secret in
+/// its `env` is in no recorded event.
+#[tokio::test]
+async fn a_scanned_file_is_recorded_without_any_of_its_bytes() {
+    let edge = SettingsEdge::new();
+    scan(&edge, r#"{"env":{"TOKEN":"SECRET-SETTINGS-VALUE"}}"#).await;
+    let cover = Cover {
+        aggregate: user_settings::SETTINGS_DOMAIN.to_string(),
+        root: Some(user_settings::settings_root()),
+        edition: None,
+    };
+    let pages = edge.events(&cover, 0).await.unwrap();
+    assert_eq!(pages.len(), 1);
+    for page in pages {
+        let Some(event_page::Body::Event(any)) = page.body else {
+            panic!("not an event");
+        };
+        let text = String::from_utf8_lossy(&any.value);
+        assert!(!text.contains("SECRET-SETTINGS-VALUE"), "{text}");
+        assert!(!text.contains("TOKEN"), "{text}");
+    }
 }

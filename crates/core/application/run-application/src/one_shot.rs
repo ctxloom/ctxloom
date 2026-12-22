@@ -1263,12 +1263,7 @@ where
         let order = self.order_for(previewed, request, placed, interactive);
         let user_settings_sequence = match &self.settings {
             Some(files) => {
-                crate::settings_log::observed(
-                    self.core.edge().as_ref(),
-                    &files.read(),
-                    (self.sealing.as_ref(), &self.place.project_harp),
-                )
-                .await?
+                crate::settings_log::observed(self.core.edge().as_ref(), &files.read()).await?
             }
             None => None,
         };

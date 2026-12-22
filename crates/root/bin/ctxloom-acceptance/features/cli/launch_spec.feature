@@ -143,9 +143,9 @@ Feature: launch spec — what a plan decided is on the event that records it, so
       Then the library's record names "mcp/docs.yaml" by one content id
       And the library's record holds no byte of "SECRET-HEADER-VALUE"
 
-  Rule: The user's own engine settings are a stream of their own, read by a launch from the stream
+  Rule: The user's own engine settings are a stream of their own: the audit stamp of what a launch had, never their content
 
-    Scenario: Her claude settings are recorded when they change, secrets sealed, and a launch names the sequence it read
+    Scenario: Her claude settings are recorded by content id when they change, none of their content kept, and a launch names the sequence it saw
       # new: P3 item 7.
       Given an initialized ctxloom project
       And Alice has exported her assistant's token

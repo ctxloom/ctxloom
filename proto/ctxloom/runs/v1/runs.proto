@@ -306,9 +306,9 @@ message LaunchSpec {
   // `PATH` and is the hooks' command: `HandedPrograms` and the hand-off's
   // program go.
   ClientProgram client_program = 14;
-  // The user-settings positions the launch copied from: a launch reads the
-  // user's claude/opencode settings from the user-settings stream, and says
-  // which sequence it read.
+  // The user-settings stream's sequence the launch saw: the audit stamp of
+  // the user's claude/opencode settings files (their content ids), not their
+  // content, which the launch reads where it stands.
   optional uint64 user_settings_sequence = 15;
   // The session's checkouts directory (`isolation_ports::session_worktrees`)
   // the plan placed the workspace axis in; empty where there is none.

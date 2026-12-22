@@ -119,8 +119,7 @@ fn row(any: &angzarr_embedded::Any) -> Value {
     } else if let Ok(user_settings::UserSettingsEvent::SettingsObserved(observed)) =
         user_settings::UserSettingsEvent::from_any(any)
     {
-        // The user's settings (P3): which file, where, and how many of its
-        // values were sealed; never the text (its secrets are sealed in it).
+        // The user's settings (P3): which file, where, and its content id; never the text.
         row["kind"] = match observed.kind {
             user_settings::SettingsKind::ClaudeSettings => "CLAUDE_SETTINGS",
             user_settings::SettingsKind::OpencodeConfig => "OPENCODE_CONFIG",
@@ -130,7 +129,6 @@ fn row(any: &angzarr_embedded::Any) -> Value {
         row["path"] = observed.path.into();
         row["present"] = observed.present.into();
         row["content_id"] = observed.content_id.into();
-        row["sealed"] = observed.sealed.len().into();
     }
     row
 }

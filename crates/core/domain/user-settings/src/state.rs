@@ -15,8 +15,6 @@ pub struct ObservedFile {
     pub path: String,
     pub present: bool,
     pub content_id: String,
-    /// The bytes, secrets sealed.
-    pub content: Vec<u8>,
 }
 
 /// The settings, by file kind.
@@ -37,7 +35,6 @@ impl UserSettings {
                 path: event.path,
                 present: event.present,
                 content_id: event.content_id,
-                content: event.content,
             },
         );
     }

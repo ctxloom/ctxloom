@@ -7,3 +7,4 @@ run-control-not-started = the engine was not started: { $detail }
 run-control-empty-answer = the engine answered nothing
 run-control-stopped = the run was stopped by { $signal }: its engine was stopped and the run's end recorded
 run-control-engine-killed = the run's engine was killed by signal { $signal }
+run-control-undiagnosed = the run ended with status { $status } and no reason was recorded for it

@@ -24,6 +24,9 @@ pub enum RunControlError {
     /// The run's engine was killed by a signal nobody asked ctxloom to stop
     /// it with: the run's end names it, and no host diagnosed it.
     EngineKilled { signal: i32 },
+    /// The run ended in a failure nobody diagnosed (its host was lost): the
+    /// status it ended with, which the command exits with.
+    Undiagnosed { exit: Exit },
     /// No daemon could be called to host the run (S16): none could be
     /// started, or the one serving is not this client's to use.
     Unreached(daemon_ports::Unreached),
@@ -62,6 +65,7 @@ impl ExitClass for RunControlError {
     fn exit(&self) -> Exit {
         match self {
             RunControlError::Hosted(hosted) => hosted.exit,
+            RunControlError::Undiagnosed { exit } => *exit,
             RunControlError::Unreached(daemon_ports::Unreached::Declined(_)) => Exit::REFUSED,
             RunControlError::Called(called)
                 if matches!(**called, daemon_ports::Called::Refused { .. }) =>
@@ -116,6 +120,7 @@ impl Diagnostic for RunControlError {
             RunControlError::EmptyAnswer => code!("empty-answer"),
             RunControlError::Stopped { .. } => code!("stopped"),
             RunControlError::EngineKilled { .. } => code!("engine-killed"),
+            RunControlError::Undiagnosed { .. } => code!("undiagnosed"),
         }
     }
 
@@ -131,6 +136,9 @@ impl Diagnostic for RunControlError {
             RunControlError::Stopped { signal, .. } => vec![("signal", signal.as_str().into())],
             RunControlError::EngineKilled { signal } => {
                 vec![("signal", signal.to_string().into())]
+            }
+            RunControlError::Undiagnosed { exit } => {
+                vec![("status", exit.code(true).to_string().into())]
             }
         }
     }
@@ -161,6 +169,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             status: 143,
         }),
         Box::new(RunControlError::EngineKilled { signal: 9 }),
+        Box::new(RunControlError::Undiagnosed { exit: Exit::FAILED }),
     ]
 }
 

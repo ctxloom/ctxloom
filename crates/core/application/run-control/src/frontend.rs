@@ -331,8 +331,8 @@ pub trait RunLink: Send {
 /// The engine's way in: a turn started in the idle TUI, carrying the wake.
 ///
 /// The post is a future, so a post that takes its time (an engine whose TUI
-/// is reached over HTTP) never parks the task that also renews the run's
-/// lease and watches its stop.
+/// is reached over HTTP) never parks the task that also holds the run's
+/// watch open (its lease) and hears its stop.
 pub trait WakePoster: Send + Sync {
     fn post<'a>(&'a self, fed: &'a Fed) -> BoxFuture<'a, Result<(), String>>;
 }

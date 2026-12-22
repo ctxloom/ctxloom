@@ -13,10 +13,8 @@
 //! init's interview): its project resolved and named by the daemon, the
 //! daemon reached (started if none serves, S16; none, exit 32 before
 //! anything is planned), `CreateRun{TERMINAL}` answered with the launch,
-//! then `run_application::frontend` over this host: the run's own lock
-//! taken BEFORE the daemon is asked (U5's start-report race: a daemon
-//! started before the start report reads its owner alive), the session's
-//! lock taken, the TUI started on this terminal with exactly the launch's
+//! then `run_control::frontend` over this host: the session's lock taken,
+//! the TUI started on this terminal with exactly the launch's
 //! program, arguments, environment and directory (`run_terminal`), its
 //! start and exit reported as the run's facts to whichever daemon serves
 //! (found, or started), each ONE attempt behind what the session's hold
@@ -797,10 +795,8 @@ async fn heard_out(
 /// ([`frontend_asks`]), and no line, for the TUI owns the terminal (the count
 /// is the statusline's). The daemon pushes them on one `WatchApprovals`
 /// stream; a quiet terminal asks it for nothing, and the stream is opened
-/// again only when it breaks. It runs in the command's main-thread future
-/// beside the TUI, never spawned, as the stop watch does: it writes to
-/// stderr, whose std lock that thread holds. It asks the daemon serving and
-/// starts none (a daemon that is not there has no asks to tell of).
+/// again only when it breaks. It runs in the command's own future beside the
+/// TUI, as the stop watch does. It asks the daemon serving and starts none (a daemon that is not there has no asks to tell of).
 async fn tell_of_asks(
     reach: &Reach<'_>,
     session: &str,

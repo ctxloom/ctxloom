@@ -792,6 +792,30 @@ fn the_first_terminal_input_ends_the_run_and_a_second_records_nothing() {
     assert_eq!(run.event_count(), before);
 }
 
+/// The end of an engine a signal killed names the signal, beside the code its host reported; the
+/// end of one that exited of its own names none.
+#[test]
+fn an_end_by_a_signal_names_the_signal() {
+    let ended = |code: i32, signal: i32| {
+        let mut run = Run::enqueued();
+        let events = run.fact(
+            RecordRunExited {
+                code,
+                signal,
+                diagnosis: Default::default(),
+            },
+            "exit:r",
+        );
+        match events.as_slice() {
+            [RunEvent::RunEnded(ended)] => (ended.exit_code, ended.exit_signal),
+            other => panic!("one end: {other:?}"),
+        }
+    };
+    assert_eq!(ended(-1, 9), (Some(-1), Some(9)));
+    assert_eq!(ended(0, 15), (Some(0), Some(15)));
+    assert_eq!(ended(3, 0), (Some(3), None));
+}
+
 /// A runner-lost fact on a started run ends it for runner loss, once, and a redelivery
 /// is a DUPLICATE.
 #[test]
@@ -823,6 +847,7 @@ fn runner_lost_ends_a_started_run_for_runner_loss_once() {
             incarnation: 1,
             unfinished: Vec::new(),
             viewed_trees: Vec::new(),
+            exit_signal: None,
 
             unfinished_messages: Vec::new(),
         })]
@@ -859,6 +884,7 @@ fn launch_orphaned_ends_a_waiting_run_orphaned_and_claims_no_launch_failure() {
             incarnation: 1,
             unfinished: Vec::new(),
             viewed_trees: Vec::new(),
+            exit_signal: None,
 
             unfinished_messages: Vec::new(),
         })]

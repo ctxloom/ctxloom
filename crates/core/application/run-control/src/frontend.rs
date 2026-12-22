@@ -8,7 +8,9 @@
 //!    running`, exit 48) and holds it for the TUI's whole life (rulings 85,
 //!    92), so the session reads live;
 //! 2. it starts the launch on the terminal (its program, arguments, WHOLE
-//!    environment and directory, nothing inherited);
+//!    environment and directory, nothing inherited), unless the daemon says
+//!    the run already ended (its launch given up): nothing would follow, feed
+//!    or stop that engine, so none is started;
 //! 3. it reports the start (`RecordRunnerStarted`, with the pid the spawn gave),
 //!    waits for the TUI's exit, and reports it (`RecordRunExited`), or reports a
 //!    launch that never started (`RecordLaunchFailed`);
@@ -96,6 +98,10 @@ pub enum Reported {
 /// daemon takes it.
 pub trait Reports: Send + Sync {
     fn deliver<'a>(&'a self, launch: &'a Launch, report: &'a Report) -> BoxFuture<'a, Reported>;
+
+    /// Whether the daemon serving says `prepared`'s run already ended. A
+    /// daemon that is not there, or cannot tell, is no proof of an end: false.
+    fn ended<'a>(&'a self, prepared: &'a Prepared) -> BoxFuture<'a, bool>;
 }
 
 /// The terminal the launch is started on: spawned (an `Err` started
@@ -121,6 +127,10 @@ pub struct Frontend<'a> {
     /// ([`run_ports::Engine::resumes_interactive`]).
     pub engines: &'a [Arc<dyn run_ports::Engine>],
 }
+
+/// Why an engine whose run was already over is not started.
+const ENDED_BEFORE_START: &str =
+    "the daemon ended this session's run before its engine was started; run the command again";
 
 /// What the TUI came to, before the daemon's last word: its end, and what the
 /// frontend itself noticed (a report it could not deliver).
@@ -159,6 +169,14 @@ impl Frontend<'_> {
             seconds: self.lease_seconds,
         };
         self.report(launch, &leased, notices).await;
+        // Asked only now: an ended run records no lease, and nothing else
+        // says so.
+        if self.reports.ended(prepared).await {
+            drop(lock);
+            return Err(RunControlError::NotStarted {
+                detail: ENDED_BEFORE_START.to_string(),
+            });
+        }
         let running = match self.terminal.start(launch, &self.limits) {
             Ok(running) => running,
             Err(failure) => return Err(self.not_started(launch, failure, lock, notices).await),

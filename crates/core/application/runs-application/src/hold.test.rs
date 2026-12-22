@@ -2018,6 +2018,30 @@ fn a_hook_of_a_session_with_a_large_hold_delivers_at_most_one_slice_of_it() {
     );
 }
 
+/// A frontend's report is no hook: it delivers the whole of its session's hold within its clock,
+/// so a run's start and exit are recorded when they are reported, however much is held.
+#[test]
+fn a_frontends_report_delivers_a_hold_larger_than_a_hooks_slice() {
+    let events: Vec<HookEvent> = (0..HOOK_SLICE * 3)
+        .map(|i| prompt(&format!("h{i}")))
+        .collect();
+    let memory = Memory::holding(events.iter().map(|e| held_of(e, OWN)).collect());
+    let clock = long();
+    let sink = Sink::new();
+    let exited = run_report(1, false);
+    let report = Holding::new(&memory, &clock, OWN, NAME).report(
+        &session(),
+        std::slice::from_ref(&exited),
+        daemon(OWN, &sink),
+    );
+    assert_eq!(
+        outcomes(&report.own),
+        vec![Outcome::Delivered(Delivery::Applied)]
+    );
+    assert_eq!(sink.delivered().last(), Some(&exited.external_id));
+    assert!(memory.entries().is_empty(), "the hold is cut");
+}
+
 /// H1: a hold of exactly one slice is cleared by the hook, so its own facts
 /// are delivered, not held.
 #[test]

@@ -49,6 +49,7 @@ fn the_daemon_reads_the_start_then_the_end_as_the_exit() {
         incarnation: 1,
         unfinished: Vec::new(),
         viewed_trees: Vec::new(),
+        exit_signal: Some(9),
 
         unfinished_messages: Vec::new(),
     }));
@@ -56,7 +57,8 @@ fn the_daemon_reads_the_start_then_the_end_as_the_exit() {
     assert_eq!(seen.started, Some(7));
     assert_eq!(seen.exited, None);
     let seen = seen_in(Seen::default(), &[started, ended.clone()], &[]);
-    assert_eq!(seen.exited.map(|e| e.code), Some(Some(3)));
+    let exit = seen.exited.expect("it exited");
+    assert_eq!((exit.code, exit.signal), (Some(3), Some(9)));
     assert!(seen.failed.is_none());
     // An end before any start: it never started.
     let seen = seen_in(Seen::default(), &[ended], &[]);

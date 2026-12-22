@@ -32,6 +32,7 @@
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::Poll;
 use std::time::{Duration, Instant};
@@ -161,6 +162,19 @@ pub(crate) fn show_on_stderr(text: &str) {
     let _ = err.flush();
 }
 
+/// `notice` in words, as the command's own end would say it: this shows on the
+/// terminal while the TUI runs, before anything renders the command's notes.
+fn words_of(notice: &Notice) -> String {
+    let Ok(catalog) = presentation::Catalog::en_us(&crate::catalog_sources()) else {
+        return coded_diagnostic::Report::of(notice).to_string();
+    };
+    let message = catalog.message(notice);
+    match catalog.fix(notice) {
+        Some(fix) => format!("{message}\r\n  note: {fix}"),
+        None => message,
+    }
+}
+
 /// The terminal's bell, rung on its standard error: a control character
 /// that draws nothing, so it cannot land in the TUI's input box as a line
 /// would. Written by the command's main thread alone.
@@ -236,8 +250,10 @@ async fn terminal(
         home: wiring.home().to_path_buf(),
         own: crate::daemon::own_stamp(wiring.env(), stamp).to_string(),
         session: prepared.session.clone(),
+        reach: &reach,
     };
     let tty = Tty::capped(stop.clone(), wiring);
+    let tui = tty.tui(&prepared);
     let lease_seconds = crate::daemon::lease_seconds(wiring.env());
     // The lock the daemon named in the launch: its project's id is the
     // daemon's to know, and `at.project_id` is not always it.
@@ -262,7 +278,7 @@ async fn terminal(
     let watch = (run.name.as_str(), holder.as_str());
     let watched = both(
         both(
-            follow(&reach, watch, (stop, stopped), &over, &followed),
+            follow(&reach, watch, (stop, stopped), (&over, &tui), &followed),
             tell_of_asks(&reach, &run.session, &over, (wiring, &followed)),
         ),
         crate::frontend_feeds::follow_run(&reach, wiring, feeding.as_ref(), (stop, stopped), &over),
@@ -289,22 +305,42 @@ async fn terminal(
 }
 
 /// The TUI on this terminal: `run_terminal`, its wait on a blocking thread.
-struct Tty(HostLauncher);
+struct Tty {
+    launcher: HostLauncher,
+    /// Whether its TUI runs now.
+    running: Arc<AtomicBool>,
+}
+
+/// The TUI, as what follows its run sees it.
+struct Tui {
+    harp: String,
+    running: Arc<AtomicBool>,
+}
 
 impl Tty {
     /// The terminal's engine, in a memory-capped scope of its own where one
     /// can be had.
     fn capped(stop: host_launcher::Stop, wiring: &Wiring) -> Tty {
-        Tty(crate::engine_scope::placed_by_home(
-            HostLauncher::stopped_by(stop),
-            wiring,
-        ))
+        Tty {
+            launcher: crate::engine_scope::placed_by_home(HostLauncher::stopped_by(stop), wiring),
+            running: Arc::default(),
+        }
+    }
+
+    /// Its TUI, for what follows the run of `prepared`.
+    fn tui(&self, prepared: &Prepared) -> Tui {
+        Tui {
+            harp: prepared.launch.at.harp.clone(),
+            running: Arc::clone(&self.running),
+        }
     }
 }
 
 impl Terminal for Tty {
     fn start(&self, launch: &Launch, limits: &Limits) -> Result<Box<dyn Running>, LaunchFailure> {
-        run_ports::RunnerLauncher::start(&self.0, launch, limits)
+        let running = run_ports::RunnerLauncher::start(&self.launcher, launch, limits)?;
+        self.running.store(true, Ordering::SeqCst);
+        Ok(running)
     }
 
     fn wait(
@@ -312,14 +348,18 @@ impl Terminal for Tty {
         running: Box<dyn Running>,
     ) -> BoxFuture<'_, Result<run_ports::TurnOutput, LaunchFailure>> {
         Box::pin(async move {
-            tokio::task::spawn_blocking(move || running.finish())
+            let finished = tokio::task::spawn_blocking(move || running.finish())
                 .await
                 .unwrap_or_else(|e| {
                     Err(LaunchFailure {
                         deterministic: false,
                         detail: e.to_string(),
                     })
-                })
+                });
+            // Before the exit is reported: the end that report makes is the
+            // run's normal one.
+            self.running.store(false, Ordering::SeqCst);
+            finished
         })
     }
 }
@@ -333,7 +373,7 @@ const REPORT_BOUND: Duration = crate::daemon::HOOK_BOUND;
 /// or started and waited for), behind what the session's hold holds (it is
 /// delivered first, in order), and HELD in the session's hold when no
 /// up-to-date daemon takes it (`runs_application::Holding::report`).
-struct DaemonReports {
+struct DaemonReports<'a> {
     env: Arc<process_env::EnvSnapshot>,
     fs: Arc<dyn file_system::Fs>,
     home: PathBuf,
@@ -341,9 +381,34 @@ struct DaemonReports {
     own: String,
     /// The session's resource name.
     session: String,
+    /// The daemon serving, asked whether the run is already over.
+    reach: &'a Reach<'a>,
 }
 
-impl Reports for DaemonReports {
+impl Reports for DaemonReports<'_> {
+    /// The run is one the daemon holds, and its session is not live on it: ended, or gone on to a
+    /// later incarnation. A run the daemon does not hold yet proves nothing.
+    fn ended<'a>(&'a self, prepared: &'a Prepared) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            let Ok(Some(api)) = self.reach.serving().await else {
+                return false;
+            };
+            let run = v1::GetRunRequest {
+                name: prepared.run.clone(),
+            };
+            if api.get_run(run).await.is_err() {
+                return false;
+            }
+            let asked = v1::GetSessionRequest {
+                name: prepared.session.clone(),
+                ..Default::default()
+            };
+            api.get_session(asked)
+                .await
+                .is_ok_and(|session| over_at(&session, prepared.launch.at.incarnation))
+        })
+    }
+
     fn deliver<'a>(&'a self, launch: &'a Launch, report: &'a Report) -> BoxFuture<'a, Reported> {
         let (env, fs, home) = (
             Arc::clone(&self.env),
@@ -393,6 +458,20 @@ impl Reports for DaemonReports {
                 why: format!("the report's thread failed: {e}"),
             })
         })
+    }
+}
+
+/// Whether `session` says its run of `incarnation`, one its daemon holds, is over: a later one is
+/// open, or this one is and the session is not live on it. An end the daemon only inferred (the
+/// lease lapsed) reads as an unknown state, and is an end of the run all the same.
+fn over_at(session: &v1::Session, incarnation: u32) -> bool {
+    use v1::session::State;
+    match session.incarnation.cmp(&incarnation) {
+        std::cmp::Ordering::Less => false,
+        std::cmp::Ordering::Equal => [State::Ended, State::Unknown]
+            .iter()
+            .any(|over| session.state == *over as i32),
+        std::cmp::Ordering::Greater => true,
     }
 }
 
@@ -639,7 +718,7 @@ async fn follow(
     reach: &Reach<'_>,
     (name, holder): (&str, &str),
     (stop, stopped): (&host_launcher::Stop, &Mutex<Option<StopCause>>),
-    over: &Over,
+    (over, tui): (&Over, &Tui),
     followed: &Mutex<Followed>,
 ) {
     let mut until: Pin<Box<dyn Future<Output = ()> + Send + '_>> = Box::pin(over.and_last_word());
@@ -686,7 +765,8 @@ async fn follow(
                 continue;
             }
         };
-        if heard_out(events, (stop, stopped), &mut until, (followed, &mut pages)).await {
+        let told = (followed, &mut pages);
+        if heard_out(events, (stop, stopped), &mut until, told, tui).await {
             return;
         }
         if over.is_set() {
@@ -749,12 +829,15 @@ fn watching(name: &str, from_position: u64, holder: &str) -> v1::WatchRunRequest
 }
 
 /// Read `events` until their end (true), the bound `until` (true), or a
-/// broken stream (false).
+/// broken stream (false). An end heard while `tui` still runs is said at once
+/// and the TUI left running (owner 2026-12-22): stopping it could lose the
+/// human's work.
 async fn heard_out(
     mut events: Box<dyn RunEvents>,
     (stop, stopped): (&host_launcher::Stop, &Mutex<Option<StopCause>>),
     until: &mut Pin<Box<dyn Future<Output = ()> + Send + '_>>,
     (followed, pages): (&Mutex<Followed>, &mut client::Pages),
+    tui: &Tui,
 ) -> bool {
     loop {
         let next = match first(events.next(), until).await {
@@ -781,6 +864,13 @@ async fn heard_out(
             }
             Some(v1::run_event::Event::End(end)) => {
                 followed.end = Some(end);
+                if tui.running.load(Ordering::SeqCst) {
+                    let notice = Notice::RunEndedUnderTerminal {
+                        harp: tui.harp.clone(),
+                    };
+                    show_on_stderr(&words_of(&notice));
+                    followed.notices.push(notice);
+                }
                 pages.finish();
                 return true;
             }

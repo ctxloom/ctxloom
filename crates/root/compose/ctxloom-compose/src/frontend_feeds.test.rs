@@ -31,6 +31,38 @@ fn test_the_resume_hold_survives_a_restart_and_moves_forward_only() {
     assert_eq!(DiskResume::at(fixtures::fs(), path).after(), 7);
 }
 
+/// A new run's client resumes after nothing: what an earlier run of the session handled are
+/// sequences of that run's own stream, and resuming after them would drop this run's messages.
+#[test]
+fn test_a_new_run_does_not_resume_after_an_earlier_runs_sequences() {
+    let world = fixtures::World::new("next-run");
+    let wiring = world.wiring();
+    let client = |run: &str| {
+        let mut launch = terminal_launch(engine_claude::NAME);
+        launch.at.run = run.to_string();
+        Feeding::of(&wiring, &answer("secret"), &mut launch).expect("a client")
+    };
+    let earlier = client("run-1");
+    let held = earlier.resume.path.parent().expect("a directory");
+    wiring
+        .fs()
+        .create_dir_all(held, os::Mode::from_bits(0o700))
+        .unwrap();
+    earlier.resume.advance(40);
+    assert_eq!(
+        DiskResume::at(wiring.fs(), earlier.resume.path.clone()).after(),
+        40,
+        "the earlier run's point is on disk"
+    );
+    let next = client("run-2");
+    assert_eq!(next.resume.after(), 0);
+    assert_eq!(
+        DiskResume::at(wiring.fs(), next.resume.path.clone()).after(),
+        0,
+        "nothing of the earlier run is left on disk"
+    );
+}
+
 fn terminal_launch(engine: &str) -> Launch {
     let mut launch = Launch::new(
         LaunchKind::Terminal,

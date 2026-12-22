@@ -257,6 +257,7 @@ impl Diagnostic for LibError {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
 fn temp_root_sample() -> LibError {
     LibError::TempRootOnRealStore {
         root: "/tmp/proj".to_string(),

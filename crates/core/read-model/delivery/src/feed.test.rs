@@ -123,6 +123,7 @@ fn ended() -> RunEvent {
         incarnation: 0,
         unfinished: Vec::new(),
         viewed_trees: Vec::new(),
+        exit_signal: None,
 
         unfinished_messages: Vec::new(),
     })

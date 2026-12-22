@@ -259,3 +259,102 @@ fn the_frontends_watch_names_the_holder_of_its_lease() {
         }
     );
 }
+
+/// A watch that says the run's end, and nothing after.
+struct Ends(Option<v1::RunEvent>);
+
+impl daemon_ports::RunEvents for Ends {
+    fn next(&mut self) -> daemon_ports::NextEvent<'_> {
+        let event = self.0.take().map(Ok);
+        Box::pin(async move { event })
+    }
+}
+
+/// What the frontend said, and whether its TUI was asked to stop, once its watch told it the
+/// run's end while its TUI ran (or did not).
+async fn heard_the_end(running: bool) -> (Vec<library_application::Notice>, bool) {
+    let stop = host_launcher::Stop::new();
+    let stopped = std::sync::Mutex::new(None);
+    let followed = std::sync::Mutex::new(super::Followed::default());
+    let tui = super::Tui {
+        harp: "amber-quiet-heron".to_string(),
+        running: std::sync::Arc::new(running.into()),
+    };
+    let mut never: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> =
+        Box::pin(std::future::pending());
+    let events = Ends(Some(v1::RunEvent {
+        position: 9,
+        event: Some(v1::run_event::Event::End(v1::RunEnd::default())),
+    }));
+    let over = super::heard_out(
+        Box::new(events),
+        (&stop, &stopped),
+        &mut never,
+        (&followed, &mut run_control::client::Pages::default()),
+        &tui,
+    )
+    .await;
+    assert!(over, "the run's end ends its watch");
+    let followed = followed.into_inner().unwrap();
+    assert!(followed.end.is_some(), "the end is kept");
+    (followed.notices, stop.is_requested())
+}
+
+/// A run that ends while its TUI still runs is said, and the TUI is left running: stopping it
+/// could lose the human's work.
+#[tokio::test]
+async fn a_run_that_ends_under_a_live_tui_is_said_and_the_tui_is_left_running() {
+    let (notices, stopped) = heard_the_end(true).await;
+    assert!(
+        matches!(
+            notices.as_slice(),
+            [library_application::Notice::RunEndedUnderTerminal { harp }] if harp == "amber-quiet-heron"
+        ),
+        "{} notices",
+        notices.len()
+    );
+    assert!(!stopped, "the TUI is not asked to stop");
+}
+
+/// A run's normal end, heard once its TUI has exited, says nothing new.
+#[tokio::test]
+async fn a_run_that_ends_after_its_tui_says_nothing() {
+    let (notices, stopped) = heard_the_end(false).await;
+    assert!(notices.is_empty(), "{} notices", notices.len());
+    assert!(!stopped);
+}
+
+/// A run is over when its session is ended, or in a state the daemon cannot prove, at that run's
+/// incarnation, or is at a later one; a live session, or one not yet told of the run, is not.
+#[test]
+fn a_run_is_over_when_its_session_is_no_longer_live_on_it() {
+    use v1::session::State;
+    let session = |state: State, incarnation| v1::Session {
+        state: state as i32,
+        incarnation,
+        ..v1::Session::default()
+    };
+    assert!(super::over_at(&session(State::Ended, 2), 2));
+    assert!(super::over_at(&session(State::Unknown, 2), 2));
+    assert!(super::over_at(&session(State::Live, 3), 2));
+    assert!(!super::over_at(&session(State::Live, 2), 2));
+    assert!(!super::over_at(&session(State::Unspecified, 2), 2));
+    assert!(!super::over_at(&session(State::Ended, 1), 2));
+}
+
+/// What the frontend shows on the terminal under a live TUI is words and what to do, never a code.
+#[test]
+fn a_notice_shown_under_the_tui_is_in_words() {
+    let shown = super::words_of(&library_application::Notice::RunEndedUnderTerminal {
+        harp: "amber-quiet-heron".to_string(),
+    });
+    assert!(
+        shown.contains("the daemon ended this session's run"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("ctxloom run --session amber-quiet-heron"),
+        "{shown}"
+    );
+    assert!(!shown.contains("library-application-"), "{shown}");
+}

@@ -110,9 +110,15 @@ struct Daemon {
     /// The lease reports it was told, in order, off the timeline: `taken`
     /// says where in it each came.
     leases: Mutex<Vec<String>>,
+    /// Whether it says the run is already over.
+    ended: bool,
 }
 
 impl Reports for Daemon {
+    fn ended<'a>(&'a self, _: &'a Prepared) -> BoxFuture<'a, bool> {
+        Box::pin(async { self.ended })
+    }
+
     fn deliver<'a>(&'a self, _: &'a Launch, report: &'a Report) -> BoxFuture<'a, Reported> {
         let lease = match report {
             Report::LeaseTaken { holder, seconds } => Some(format!("taken {holder} {seconds}")),
@@ -247,6 +253,7 @@ fn rig(script: Vec<Reported>) -> Rig {
             timeline: Arc::clone(&timeline),
             script: Mutex::new(script.into()),
             leases: Mutex::new(Vec::new()),
+            ended: false,
         },
         timeline,
         engines: vec![
@@ -305,6 +312,24 @@ async fn test_the_lock_is_taken_before_the_start_and_let_go_after_the_exit_is_re
             "report exited applied",
             "unlock amber-quiet-heron",
         ]
+    );
+}
+
+/// A run its daemon already ended (a launch given up while its frontend was held) starts no
+/// engine: it is refused as never started, saying why, and the lock is let go.
+#[tokio::test]
+async fn test_a_run_that_already_ended_starts_no_engine_and_says_why() {
+    let mut rig = rig(Vec::new());
+    rig.daemon.ended = true;
+    let done = run(&mut rig).await;
+    let Err(RunControlError::NotStarted { detail }) = &done.result else {
+        panic!("refused: {:?}", done.result);
+    };
+    assert!(detail.contains("ended this session's run"), "{detail}");
+    assert_eq!(
+        timeline(&rig),
+        ["lock amber-quiet-heron", "unlock amber-quiet-heron"],
+        "no engine, and nothing reported on a run that is over"
     );
 }
 

@@ -21,6 +21,12 @@ pub enum RunControlError {
     /// the daemon said it (code and args), the exit it ends the command
     /// with, and an aggregate refusal's refusals, in check order.
     Hosted(Box<HostedEnd>),
+    /// The run's engine was killed by a signal nobody asked ctxloom to stop
+    /// it with: the run's end names it, and no host diagnosed it.
+    EngineKilled { signal: i32 },
+    /// The run ended in a failure nobody diagnosed (its host was lost): the
+    /// status it ended with, which the command exits with.
+    Undiagnosed { exit: Exit },
     /// No daemon could be called to host the run (S16): none could be
     /// started, or the one serving is not this client's to use.
     Unreached(daemon_ports::Unreached),
@@ -54,10 +60,12 @@ impl ExitClass for RunControlError {
     /// How a command this ends exits: what the daemon said for a run it
     /// hosted, refused (48) for a daemon that declined or refused the call
     /// and for a lock another process holds, the signal for a run a signal
-    /// stopped (128 plus its number), failed (32) otherwise.
+    /// stopped or whose engine one killed (128 plus its number), failed (32)
+    /// otherwise.
     fn exit(&self) -> Exit {
         match self {
             RunControlError::Hosted(hosted) => hosted.exit,
+            RunControlError::Undiagnosed { exit } => *exit,
             RunControlError::Unreached(daemon_ports::Unreached::Declined(_)) => Exit::REFUSED,
             RunControlError::Called(called)
                 if matches!(**called, daemon_ports::Called::Refused { .. }) =>
@@ -65,6 +73,8 @@ impl ExitClass for RunControlError {
                 Exit::REFUSED
             }
             RunControlError::Stopped { status, .. } => Exit::signal(signal_number(*status)),
+            RunControlError::EngineKilled { signal } => u8::try_from(*signal)
+                .map_or(Exit::FAILED, |number| Exit::signal(number.clamp(1, 127))),
             // Held by another process: the session is live (ruling 152); a
             // lock file not made is a failure, below.
             RunControlError::Lock(LockError::Held(_)) => Exit::REFUSED,
@@ -109,6 +119,8 @@ impl Diagnostic for RunControlError {
             RunControlError::NotStarted { .. } => code!("not-started"),
             RunControlError::EmptyAnswer => code!("empty-answer"),
             RunControlError::Stopped { .. } => code!("stopped"),
+            RunControlError::EngineKilled { .. } => code!("engine-killed"),
+            RunControlError::Undiagnosed { .. } => code!("undiagnosed"),
         }
     }
 
@@ -122,6 +134,12 @@ impl Diagnostic for RunControlError {
             RunControlError::Session { reason } => vec![("reason", reason.as_str().into())],
             RunControlError::NotStarted { detail } => vec![("detail", detail.as_str().into())],
             RunControlError::Stopped { signal, .. } => vec![("signal", signal.as_str().into())],
+            RunControlError::EngineKilled { signal } => {
+                vec![("signal", signal.to_string().into())]
+            }
+            RunControlError::Undiagnosed { exit } => {
+                vec![("status", exit.code(true).to_string().into())]
+            }
         }
     }
 }
@@ -150,6 +168,8 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             signal: "SIGTERM".to_string(),
             status: 143,
         }),
+        Box::new(RunControlError::EngineKilled { signal: 9 }),
+        Box::new(RunControlError::Undiagnosed { exit: Exit::FAILED }),
     ]
 }
 

@@ -459,7 +459,13 @@ pub(super) fn set_round_period(w: &mut World, ms: u64) {
 
 /// A session `harp`, ended long ago and kept by nothing, in this project.
 pub(super) fn ended_session(w: &mut World, harp: &str) {
-    hosting_daemon(w);
+    // Planted before the scenario's daemon serves: the seed writes the mint and the run's enqueue
+    // apart, and a serving daemon that sees the first alone fires the start's lease, long overdue
+    // at the mint's instant, which ends the session today and keeps it from removal.
+    assert!(
+        w.daemon_spec.daemon.is_none(),
+        "an old session is planted before the daemon serves"
+    );
     let seeded = run_now(
         w,
         &[
@@ -476,6 +482,7 @@ pub(super) fn ended_session(w: &mut World, harp: &str) {
         ],
     );
     assert_eq!(seeded.code, 0, "{}", seeded.said());
+    hosting_daemon(w);
     await_known(w, None, harp);
     // The listing by state is the daemon's too: waited for as well.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);

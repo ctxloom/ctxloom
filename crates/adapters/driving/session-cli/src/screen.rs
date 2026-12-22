@@ -577,7 +577,7 @@ impl Screen {
                 self.asks = snapshot
                     .approvals
                     .into_iter()
-                    .map(|ask| (ask.name.clone(), ask))
+                    .map(|ask| (ask_key(&ask), ask))
                     .collect();
                 self.bell |= opening && !self.asks.is_empty();
                 self.seen_asks.extend(self.asks.keys().cloned());
@@ -597,16 +597,16 @@ impl Screen {
             Event::ApprovalAsked(asked) => {
                 if let Some(ask) = asked.approval {
                     let waiting = ask.state == "waiting" || ask.state.is_empty();
-                    if self.seen_asks.insert(ask.name.clone()) && waiting {
+                    if self.seen_asks.insert(ask_key(&ask)) && waiting {
                         self.bell = true;
                     }
-                    self.asks.insert(ask.name.clone(), ask);
+                    self.asks.insert(ask_key(&ask), ask);
                 }
             }
             Event::ApprovalSettled(settled) => {
                 if let Some(ask) = settled.approval {
-                    self.asks.remove(&ask.name);
-                    self.settled.insert(ask.name.clone(), ask);
+                    self.asks.remove(&ask_key(&ask));
+                    self.settled.insert(ask_key(&ask), ask);
                 }
             }
             Event::Log(log) => self.logs.entry(log.session.clone()).or_default().push(log),
@@ -753,7 +753,7 @@ impl Screen {
         let mut settled: Vec<&v1::Approval> = self
             .settled
             .values()
-            .filter(|ask| ask.child == session && !self.asks.contains_key(&ask.name))
+            .filter(|ask| ask.child == session && !self.asks.contains_key(&ask_key(ask)))
             .collect();
         settled.sort_by(|a, b| {
             let when = |ask: &v1::Approval| ask.ask_time.as_ref().map_or(0, |t| t.seconds);
@@ -1597,7 +1597,7 @@ impl Screen {
     /// last settled), then, under a line of their own, every other ask
     /// waiting in the deck, so none hides behind a filter or a row.
     fn ask_lines(&self, session: Option<&str>) -> Vec<(String, Vec<Mark>)> {
-        let focus = self.ask_in_focus(session).map(|ask| ask.name.clone());
+        let focus = self.ask_in_focus(session).map(ask_key);
         // The table's selected row alone carries a `>` while the asks do not
         // have the focus: another session's ask is marked only once they do.
         let others_focus = focus.as_deref().filter(|_| self.focus() == Focus::Asks);
@@ -1622,6 +1622,15 @@ impl Screen {
     }
 }
 
+/// What a deck's asks are keyed by: the ask's id (its `uid`), which no other
+/// ask shares, not its listed name, which widens and renumbers as asks settle.
+fn ask_key(ask: &v1::Approval) -> String {
+    match ask.uid.is_empty() {
+        true => ask.name.clone(),
+        false => ask.uid.clone(),
+    }
+}
+
 /// One ask as the asks pane lists it: a waiting one with its options (and,
 /// when it is the ask of a session not selected, the session it waits on), a
 /// settled one as a quiet line saying how it was answered.
@@ -1640,7 +1649,7 @@ fn ask_entry(
     if ask.state == "waiting" || ask.state.is_empty() {
         // `>` marks the ask the digit keys answer, as the table marks its
         // selected row.
-        let focused = focus == Some(ask.name.as_str());
+        let focused = focus == Some(ask_key(ask).as_str());
         let mark = if focused { '>' } else { ' ' };
         // The ask the digit keys answer shows its whole input, over as many
         // lines as it has; the others stay one line.

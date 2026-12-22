@@ -39,6 +39,8 @@ use std::time::{Duration, Instant};
 
 use angzarr_embedded::v1::{ReferenceBook, Uuid};
 use client_args::Flags;
+use coded_diagnostic::Diagnostic as _;
+use daemon_api_client::Backoff;
 use daemon_ports::{Called, DaemonApi, Daemons, RunEvents};
 use daemon_proto::v1;
 use host_launcher::HostLauncher;
@@ -276,12 +278,13 @@ async fn terminal(
         done
     };
     let watch = (run.name.as_str(), holder.as_str());
+    let told = (&over, &followed);
     let watched = both(
         both(
             follow(&reach, watch, (stop, stopped), (&over, &tui), &followed),
             tell_of_asks(&reach, &run.session, &over, (wiring, &followed)),
         ),
-        crate::frontend_feeds::follow_run(&reach, wiring, feeding.as_ref(), (stop, stopped), &over),
+        crate::frontend_feeds::follow_run(&reach, wiring, feeding.as_ref(), (stop, stopped), told),
     );
     let (mut done, _) = both(session, watched).await;
     // What the engine's feed sent and could not confirm: said as the run ends.
@@ -700,9 +703,43 @@ impl Over {
     }
 }
 
+/// How many answers in a row of "not found" a watch is asked again after, at the
+/// shared backoff (50 ms doubling to 2 s: about a minute), for a new daemon to
+/// learn of the run: past it the run is taken to be gone, and said.
+pub(crate) const NOT_FOUND_TRIES: u32 = 30;
+
+/// Whether the daemon refused a watch as naming nothing it knows.
+pub(crate) fn is_not_found(called: &Called) -> bool {
+    matches!(
+        called,
+        Called::Refused {
+            code: NOT_FOUND,
+            ..
+        }
+    )
+}
+
+/// The gRPC code of a refusal for what is not there.
+const NOT_FOUND: i32 = 5;
+
+/// The notice for a watch the daemon went on not knowing.
+pub(crate) fn not_found_notice(called: &Called) -> Notice {
+    Notice::FollowNotFound {
+        cause: coded_diagnostic::Report::of(&daemon_api_client::CallError::from(called.clone())),
+    }
+}
+
+/// Wait `delay`, or until the TUI is over: a person who exits it is not kept
+/// waiting on a backoff. The watch is then asked once more, so a daemon that
+/// serves again by then still tells the run's last word.
+async fn pause(delay: Duration, over: &Over) {
+    let mut ended: Pin<Box<dyn Future<Output = ()> + Send + '_>> = Box::pin(over.ended());
+    first(Box::pin(tokio::time::sleep(delay)), &mut ended).await;
+}
+
 /// What the run's watch said: its notices and its end.
 #[derive(Default)]
-struct Followed {
+pub(crate) struct Followed {
     notices: Vec<Notice>,
     end: Option<v1::RunEnd>,
 }
@@ -711,31 +748,47 @@ struct Followed {
 /// `stop` asks the TUI to stop (`stop`); a broken watch (its daemon gone) is
 /// opened again on the next daemon that serves, after the shared [`Backoff`]
 /// that each watch opened restarts; a daemon that does not know the run (a
-/// new one) has nothing more to say of it. It starts no daemon and waits for
+/// new one) is asked again, for a bounded while ([`NOT_FOUND_TRIES`]), and said
+/// when it never comes to know the run. It starts no daemon and waits for
 /// none: it is polled in one future with the TUI's own, which a blocking
 /// wait would hold still (the reports, each bounded, are what
 /// start one).
 async fn follow(
     reach: &Reach<'_>,
     (name, holder): (&str, &str),
+    stoppers: (&host_launcher::Stop, &Mutex<Option<StopCause>>),
+    ended: (&Over, &Tui),
+    followed: &Mutex<Followed>,
+) {
+    let open = |from_position: u64| async move {
+        let api = reach.serving().await.ok()??;
+        Some(api.watch_run(watching(name, from_position, holder)).await)
+    };
+    follow_via(open, reach.backoff(), stoppers, ended, followed).await;
+}
+
+/// [`follow`], the daemon's watch opened by `open` (from a position).
+async fn follow_via<Open, Opening>(
+    mut open: Open,
+    mut backoff: Backoff,
     (stop, stopped): (&host_launcher::Stop, &Mutex<Option<StopCause>>),
     (over, tui): (&Over, &Tui),
     followed: &Mutex<Followed>,
-) {
+) where
+    Open: FnMut(u64) -> Opening,
+    Opening: Future<Output = Option<Result<Box<dyn RunEvents>, Called>>> + Send,
+{
     let mut until: Pin<Box<dyn Future<Output = ()> + Send + '_>> = Box::pin(over.and_last_word());
     let mut pages = client::Pages::default();
-    let mut backoff = reach.backoff();
     let mut told_refusal = false;
+    let mut not_found = 0;
     loop {
         let from_position = pages.resume();
-        let opened = async {
-            let api = reach.serving().await.ok()??;
-            Some(api.watch_run(watching(name, from_position, holder)).await)
-        };
-        let events = match first(Box::pin(opened), &mut until).await {
+        let events = match first(Box::pin(open(from_position)), &mut until).await {
             First::Right(()) => return,
             First::Left(Some(Ok(events))) => {
                 backoff.restart();
+                not_found = 0;
                 events
             }
             // A daemon of another build that does not accept this frontend's
@@ -752,17 +805,31 @@ async fn follow(
                 if over.is_set() {
                     return;
                 }
-                tokio::time::sleep(backoff.next_delay()).await;
+                pause(backoff.next_delay(), over).await;
                 continue;
             }
-            // Not this daemon's run (a new daemon), or not served: nothing
-            // more will be said of it.
+            // A new daemon whose board does not know the run yet: asked again,
+            // for a bounded while, as one that cannot be reached is; a run it
+            // goes on not knowing is gone, and said.
+            First::Left(Some(Err(called))) if is_not_found(&called) => {
+                not_found += 1;
+                if not_found >= NOT_FOUND_TRIES {
+                    say_refused(followed, not_found_notice(&called));
+                    return;
+                }
+                if over.is_set() {
+                    return;
+                }
+                pause(backoff.next_delay(), over).await;
+                continue;
+            }
+            // Not served (or refused otherwise): nothing more will be said of it.
             First::Left(Some(Err(Called::Refused { .. } | Called::Unimplemented { .. }))) => return,
             First::Left(_) => {
                 if over.is_set() {
                     return;
                 }
-                tokio::time::sleep(backoff.next_delay()).await;
+                pause(backoff.next_delay(), over).await;
                 continue;
             }
         };
@@ -774,7 +841,7 @@ async fn follow(
             return;
         }
         pages.reconnect();
-        tokio::time::sleep(backoff.next_delay()).await;
+        pause(backoff.next_delay(), over).await;
     }
 }
 
@@ -805,17 +872,29 @@ pub(crate) fn refused_by_revision(called: &Called) -> Option<Notice> {
 /// `notice`, a daemon's refusal of one of this frontend's watches, said at once
 /// above the TUI and kept for the command's end. The frontend's watches are
 /// refused together, so it is said once whichever says it first.
-fn say_refused(followed: &Mutex<Followed>, notice: Notice) {
-    let mut followed = followed.lock().unwrap_or_else(|e| e.into_inner());
-    if followed
-        .notices
-        .iter()
-        .any(|said| matches!(said, Notice::FollowRefused { .. }))
-    {
-        return;
+pub(crate) fn say_refused(followed: &Mutex<Followed>, notice: Notice) {
+    if let Some(shown) = refusal_words(followed, notice) {
+        show_on_stderr(&shown);
     }
-    show_on_stderr(&coded_diagnostic::Report::of(&notice).to_string());
+}
+
+/// What `notice`, a refused watch's, is shown as the first time one is kept;
+/// none once one was.
+fn refusal_words(followed: &Mutex<Followed>, notice: Notice) -> Option<String> {
+    let mut followed = followed.lock().unwrap_or_else(|e| e.into_inner());
+    let code = notice.code().to_string();
+    if followed.notices.iter().any(|said| said.code() == code) {
+        return None;
+    }
+    // Words first, for the person; the full coded report after them, to
+    // search for (the repeat as the command ends is on purpose).
+    let shown = format!(
+        "{}\r\n  code: {}",
+        words_of(&notice),
+        coded_diagnostic::Report::of(&notice)
+    );
     followed.notices.push(notice);
+    Some(shown)
 }
 
 /// The watch of the run `name` from `from_position`, speaking for `holder`:

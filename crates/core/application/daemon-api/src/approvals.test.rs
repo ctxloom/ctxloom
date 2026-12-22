@@ -276,6 +276,46 @@ async fn two_asks_deriving_one_name_are_widened_when_listed_and_each_named_by_it
     );
 }
 
+/// B1: answering the listed `-2` is answered, and read back as the ask
+/// answered, not "unknown ask" (the listed name is no longer anyone's once it
+/// settles); an answer prepared by the first ask's full id, after the first
+/// settled and `-2` took the plain name, grants the first only.
+#[tokio::test]
+async fn an_answer_is_read_back_by_the_ask_it_was_for_though_the_listed_names_shift() {
+    let f = fixture();
+    let (api, index) = asking(&f, 300, vec!["tidy-wren"]).await;
+    let first = api.create_approval(create("toolu_1")).await.unwrap();
+    let second = api.create_approval(create("toolu_2")).await.unwrap();
+    caught(&f, &index).await;
+    *f.world.folding.lock().unwrap() = Some(index.clone());
+    let project = "projects/calm-quiet-heron/approvals";
+    let answered = api
+        .answer_approval(answer(&format!("{project}/ask-tidy-wren-2"), "deny", "b-1"))
+        .await
+        .expect("the answer to the listed -2 is read back");
+    assert_eq!(answered.approval.unwrap().uid, second.uid);
+    caught(&f, &index).await;
+    // The plain name is still the first's; answer the first by its id.
+    let by_id = api
+        .answer_approval(answer(
+            &format!("{project}/{}", first.uid),
+            "allow-once",
+            "b-2",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(by_id.approval.as_ref().unwrap().uid, first.uid);
+    assert_eq!(by_id.approval.unwrap().option, "allow-once");
+    caught(&f, &index).await;
+    let second_now = api
+        .get_approval(v1::GetApprovalRequest {
+            name: format!("{project}/{}", second.uid),
+        })
+        .await
+        .unwrap();
+    assert_eq!(second_now.option, "deny", "the second is the one denied");
+}
+
 /// An ask's name is a function of its request id alone.
 #[tokio::test]
 async fn an_ask_names_itself_from_its_request_id() {

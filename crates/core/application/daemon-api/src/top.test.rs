@@ -970,6 +970,46 @@ async fn an_ask_settled_after_the_snapshot_is_told_settled_with_its_answer() {
     }
 }
 
+/// B1: the watch keys the asks it told by their ids: when the first of two
+/// same-named asks settles, the second takes its listed name, and the first
+/// is told settled (not lost), the second left waiting.
+#[tokio::test]
+async fn a_settled_ask_is_told_though_another_takes_its_listed_name() {
+    let f = crate::server::tests::fixture();
+    let (api, index) = crate::approvals::tests::asking(&f, 300, vec!["same-wren"]).await;
+    f.catch_up().await;
+    let first = api
+        .create_approval(crate::approvals::tests::create("toolu_1"))
+        .await
+        .unwrap();
+    let second = api
+        .create_approval(crate::approvals::tests::create("toolu_2"))
+        .await
+        .unwrap();
+    crate::approvals::tests::caught(&f, &index).await;
+    let mut stream = api.watch_top(request()).await.unwrap();
+    let opening = snapshot_of(next_of(&mut stream).await.unwrap());
+    assert_eq!(opening.approvals.len(), 2);
+    api.answer_approval(crate::approvals::tests::answer(
+        &format!("projects/calm-quiet-heron/approvals/{}", first.uid),
+        "deny",
+        "a-1",
+    ))
+    .await
+    .unwrap();
+    crate::approvals::tests::caught(&f, &index).await;
+    let told = within(next_of(&mut stream)).await.expect("woken").unwrap();
+    match told.event {
+        Some(v1::top_event::Event::ApprovalSettled(settled)) => {
+            let approval = settled.approval.expect("the settled ask");
+            assert_eq!(approval.uid, first.uid);
+            assert_ne!(approval.state, "waiting");
+        }
+        other => panic!("the first's settle was not told: {other:?}"),
+    }
+    assert_ne!(first.uid, second.uid);
+}
+
 /// An ask already told is not told again when another is made: only the new ask is.
 #[tokio::test]
 async fn an_ask_already_told_is_not_told_again_when_another_is_made() {

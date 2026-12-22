@@ -403,6 +403,7 @@ fn a_closed_hosted_child_is_ended() {
             incarnation: 1,
             unfinished: Vec::new(),
             viewed_trees: Vec::new(),
+            exit_signal: None,
 
             unfinished_messages: Vec::new(),
         }),
@@ -550,6 +551,7 @@ fn ended_child(cause: &str) -> World {
             incarnation: 1,
             unfinished: Vec::new(),
             viewed_trees: Vec::new(),
+            exit_signal: None,
 
             unfinished_messages: Vec::new(),
         }),

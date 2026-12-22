@@ -263,6 +263,7 @@ impl RunAggregate {
             unfinished: self.unfinished_at(&cause),
             unfinished_messages: self.unfinished_messages_at(&cause),
             viewed_trees: self.run.viewed_trees.clone(),
+            exit_signal: None,
         })
     }
 }
@@ -1117,12 +1118,17 @@ impl RunAggregate {
     ) -> Result<RecordRunExitedEmits, Bug> {
         self.known("RecordRunExited")?;
         let _ = ctx;
-        let ended = self.end(
-            EndCause::RunnerExit,
-            Some(fact.code),
-            String::new(),
-            fact.diagnosis,
-        );
+        let ended = self
+            .end(
+                EndCause::RunnerExit,
+                Some(fact.code),
+                String::new(),
+                fact.diagnosis,
+            )
+            .map(|ended| RunEnded {
+                exit_signal: (fact.signal > 0).then_some(fact.signal),
+                ..ended
+            });
         let out = asks::withdrawn_with(RecordRunExitedEmits::none(), &self.run, &ended);
         Ok(match ended {
             Some(ended) => out.and(ended),

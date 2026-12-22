@@ -47,6 +47,7 @@ fn reported(notices: &[&str], end: Option<v1::RunEnd>) -> runs::RunEnded {
         incarnation: 1,
         unfinished: Vec::new(),
         viewed_trees: Vec::new(),
+        exit_signal: None,
         unfinished_messages: Vec::new(),
     }
 }
@@ -158,6 +159,86 @@ fn test_a_stop_asked_is_told_where_the_stream_recorded_it() {
     let told = derive(&pages);
     assert_eq!(kinds(&told), ["stop"]);
     assert_eq!(told[0].sequence, 3);
+}
+
+/// An undiagnosed end by `signal`, its host having reported `code`.
+fn ended_by(code: i32, signal: Option<i32>) -> runs::RunEnded {
+    runs::RunEnded {
+        exit_code: Some(code),
+        exit_signal: signal,
+        ..reported(&[], None)
+    }
+}
+
+/// The end `told` last tells.
+fn end_told(told: &[daemon_application::Logged]) -> v1::RunEnd {
+    match told.last().map(|logged| logged.event.event.clone()) {
+        Some(Some(v1::run_event::Event::End(end))) => end,
+        other => panic!("an end: {other:?}"),
+    }
+}
+
+/// A run whose engine a signal killed is told to its watchers as a failure naming the signal,
+/// whatever code its host reported with it (a runner says -1, a frontend 0).
+#[test]
+fn test_a_run_a_signal_killed_is_told_as_a_failure_naming_it() {
+    for code in [-1, 0] {
+        let end = end_told(&derive(&[page(1, ended_by(code, Some(9)))]));
+        assert_eq!(end.exit, 137, "code {code}");
+        assert_eq!(end.code, "run-control-engine-killed", "code {code}");
+        assert_eq!(
+            end.args,
+            [v1::NeedArg {
+                name: "signal".to_string(),
+                value: "9".to_string(),
+            }]
+        );
+    }
+}
+
+/// An end by a signal is no failure where a stop had been asked: the signal is how it was stopped.
+#[test]
+fn test_a_run_stopped_by_a_signal_as_asked_is_told_as_it_was() {
+    let stop = runs::StopRequested {
+        reason: "SIGTERM".to_string(),
+        requester: None,
+        cause: "stopped".to_string(),
+    };
+    let told = derive(&[page(1, stop), page(2, ended_by(-1, Some(15)))]);
+    assert_eq!(end_told(&told), v1::RunEnd::default());
+}
+
+/// An end its host diagnosed is told as the host said it, signal or none.
+#[test]
+fn test_a_diagnosed_end_by_a_signal_keeps_its_diagnosis() {
+    let said = v1::RunEnd {
+        exit: 32,
+        code: "run-application-turn-failed".to_string(),
+        ..Default::default()
+    };
+    let ended = runs::RunEnded {
+        exit_signal: Some(9),
+        ..reported(&[], Some(said.clone()))
+    };
+    assert_eq!(end_told(&derive(&[page(1, ended)])), said);
+}
+
+/// An end stored before the signal was recorded reads with the signal unknown, and is told as it
+/// was then: the bytes are the old event's (cause RUNNER_EXIT, exit code -1, incarnation 1).
+#[test]
+fn test_a_stored_end_without_the_signal_reads_and_shows_as_it_did() {
+    let mut old = vec![0x08, 0x02, 0x10];
+    old.extend([0xff; 9]);
+    old.extend([0x01, 0x60, 0x01]);
+    let mut stored = runs::RunEvent::from(ended_by(-1, None)).to_any();
+    stored.value = old.into();
+    let Ok(runs::RunEvent::RunEnded(read)) = runs::RunEvent::from_any(&stored) else {
+        panic!("the old event reads");
+    };
+    assert_eq!((read.exit_code, read.exit_signal), (Some(-1), None));
+    let mut stored_page = page(1, read);
+    stored_page.body = Some(event_page::Body::Event(stored));
+    assert_eq!(end_told(&derive(&[stored_page])), v1::RunEnd::default());
 }
 
 /// A run stream with no report yet tells its watchers nothing, even if a turn answered.

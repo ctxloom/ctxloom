@@ -1556,3 +1556,134 @@ fn a_lapse_is_not_refused_for_another_incarnations_enqueue() {
     let lapsed = session.run(lapse(1)).expect("incarnation 1 has no run");
     assert!(matches!(&lapsed[0], SessionEvent::IncarnationEnded(_)));
 }
+
+/// `ended(1, cause)` with the message `m1` the run never answered.
+fn ended_owing(incarnation: u32, cause: &str) -> RecordIncarnationEnded {
+    RecordIncarnationEnded {
+        unfinished: vec!["m1".to_string()],
+        ..ended(incarnation, cause)
+    }
+}
+
+/// R-mail-restart-launch-failed: an unbound child whose run ended by anything
+/// but a stop or a close, with mail waiting, is owed a new incarnation with its
+/// end, counted against the re-host budget, and its owner is not told.
+#[test]
+fn mail_waiting_at_an_end_owes_an_unbound_child_a_new_run() {
+    for cause in [
+        "runner-exit",
+        "launch-failed",
+        "idle-reaped",
+        "engine-killed:9",
+    ] {
+        let mut session = unbound_child();
+        let events = session.fact(ended_owing(1, cause), "end:s:1");
+        assert_eq!(events.len(), 2, "{cause}: {events:?}");
+        assert!(
+            matches!(&events[0], SessionEvent::IncarnationEnded(e) if !e.notice_parent && e.requeued.len() == 1),
+            "{cause}: {events:?}"
+        );
+        assert!(
+            matches!(&events[1], SessionEvent::IncarnationOwed(o) if o.incarnation == 2 && o.reason == "fresh"),
+            "{cause}: {events:?}"
+        );
+        assert_eq!(session.state().open_incarnation, Some(2), "{cause}");
+        assert_eq!(session.state().rehosted_at.len(), 1, "counted");
+    }
+}
+
+/// Mail already held unhanded (sent while the child had no run) waits as well.
+#[test]
+fn mail_held_unhanded_owes_a_new_run_too() {
+    let mut session = unbound_child();
+    session
+        .run(crate::SendMessage {
+            message_id: "m9".to_string(),
+            delivery: crate::Delivery::Wake,
+            text: "hello".to_string(),
+            requester: None,
+            in_reply_to: None,
+            record_unwakeable: false,
+            sender_turn: None,
+            notice_of: None,
+        })
+        .unwrap();
+    session.fact(ended(1, "runner-exit"), "end:s:1");
+    // The run ended before the message reached it: it is held, and owes a run.
+    assert_eq!(session.state().open_incarnation, Some(2));
+}
+
+/// A stop or a close, an end with no mail, a top-level session and a closed
+/// child are owed nothing; the owner is told of the end as before.
+#[test]
+fn a_stop_a_close_no_mail_no_owner_or_a_closed_child_is_owed_no_run() {
+    for cause in ["stopped", "closed"] {
+        let mut session = unbound_child();
+        let events = session.fact(ended_owing(1, cause), "end:s:1");
+        assert_eq!(events.len(), 1, "{cause}: {events:?}");
+        assert!(matches!(&events[0], SessionEvent::IncarnationEnded(e) if e.notice_parent));
+    }
+    let mut quiet = unbound_child();
+    assert_eq!(quiet.fact(ended(1, "runner-exit"), "end:s:1").len(), 1);
+    let mut primary = Session::minted();
+    let events = primary.fact(ended_owing(1, "runner-exit"), "end:s:1");
+    assert_eq!(events.len(), 1, "a primary is not hosted: {events:?}");
+    let mut closed = unbound_child();
+    closed
+        .run(crate::CloseSession {
+            cause: "done".to_string(),
+            requester: Some(owner_ref()),
+            idle: None,
+        })
+        .unwrap();
+    assert_eq!(
+        closed
+            .fact(ended_owing(1, "launch-failed"), "end:s:1")
+            .len(),
+        1
+    );
+}
+
+/// A child that can never start is retried to the budget and then left ended,
+/// its owner told once, by the end.
+#[test]
+fn a_launch_that_always_fails_stops_at_the_budget_with_one_notice() {
+    let mut session = unbound_child();
+    let mut told = 0;
+    for incarnation in 1..=crate::REHOST_BUDGET + 1 {
+        let events = session.fact(
+            ended_owing(incarnation, "launch-failed"),
+            &format!("end:s:{incarnation}"),
+        );
+        told += events
+            .iter()
+            .filter(|e| matches!(e, SessionEvent::IncarnationEnded(e) if e.notice_parent))
+            .count();
+    }
+    assert_eq!(told, 1);
+    assert_eq!(session.state().open_incarnation, None);
+}
+
+/// A bound child is brought back by the plan's re-host (which resumes its
+/// conversation and gives it up at the budget), so its end owes nothing here
+/// and is silent while that is to come.
+#[test]
+fn a_bound_child_with_mail_waiting_is_silent_and_left_to_the_rehost() {
+    let mut session = lost_child_not_ended();
+    let events = session.fact(ended_owing(1, "runner-exit"), "end:s:1");
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert!(matches!(&events[0], SessionEvent::IncarnationEnded(e) if !e.notice_parent));
+}
+
+/// A bound child whose first run is still open.
+fn lost_child_not_ended() -> Session {
+    let mut session = unbound_child();
+    session
+        .bound(crate::BindEngineSession {
+            native_id: "native-1".to_string(),
+            transcript_path: String::new(),
+            engine_version: None,
+        })
+        .unwrap();
+    session
+}

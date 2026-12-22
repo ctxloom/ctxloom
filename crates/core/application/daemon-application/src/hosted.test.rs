@@ -1679,7 +1679,8 @@ async fn what_a_child_says_is_recorded_and_its_exit_ends_it() {
             _ => None,
         })
         .collect();
-    assert_eq!(ended, [(1, "runner-exit".to_string())]);
+    // Killed by a signal with no stop asked: the cause names the signal (A3).
+    assert_eq!(ended, [(1, "engine-killed:9".to_string())]);
     assert_eq!(world.daemon.hosting(), 0, "let go");
 }
 
@@ -2687,6 +2688,128 @@ pub(crate) async fn past_the_rehost_budget() {
         .find(|(id, _)| id == &format!("notice:{CHILD}:61:rehost-budget"))
         .unwrap_or_else(|| panic!("the owner was told: {told:?}"));
     assert!(notice.1.starts_with("child kid ended"), "{}", notice.1);
+}
+
+/// The texts of the messages the child's owner holds, which is how the owner was told.
+async fn told_owner(world: &World) -> Vec<String> {
+    world
+        .session_events(OWNER)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::MessageSent(sent) => Some(sent.text),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A hosted child whose turn was in flight when its engine crashed has mail waiting (the
+/// message of the turn it never answered): its run ends `runner-exit`, a new run is owed and
+/// started (a re-host, counted against its budget), the owner is not told of the end, and the
+/// message is handed once, to the new run, as a new delivery.
+#[tokio::test]
+async fn an_engine_that_crashes_with_mail_waiting_is_started_again_silently() {
+    let mut world = hosting_from(&ForAgent::default()).await;
+    busy_child(&mut world).await;
+    world.say(ChildObservation::Exited {
+        exit: Exit {
+            code: Some(1),
+            signal: None,
+        },
+        detail: String::new(),
+    });
+    for _ in 0..6 {
+        world.tick().await;
+    }
+    assert_eq!(
+        ended(&world, CHILD).await[0],
+        (1, "runner-exit".to_string())
+    );
+    assert_eq!(owed(&world).await.last(), Some(&(2, "rehost".to_string())));
+    assert_eq!(
+        world.engine.started.lock().unwrap().len(),
+        2,
+        "started again"
+    );
+    let told = told_owner(&world).await;
+    assert!(
+        !told.iter().any(|text| text.contains("ended its run 1")),
+        "retried ends are silent: {told:?}"
+    );
+    let handed: Vec<String> = world
+        .session_events(CHILD)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::HandedOver(handed) if handed.run == 2 => Some(
+                handed
+                    .messages
+                    .iter()
+                    .map(|m| m.message_id.clone())
+                    .collect::<Vec<_>>()
+                    .join(","),
+            ),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(handed, ["m-1".to_string()], "handed once, to the new run");
+}
+
+/// The same crash after the child was told to stop (the daemon's end records it) starts nothing,
+/// whatever waits.
+#[tokio::test]
+async fn a_stopped_child_with_mail_waiting_is_not_started_again() {
+    let mut world = hosting_from(&ForAgent::default()).await;
+    busy_child(&mut world).await;
+    world.daemon.end_all().await;
+    world.say(exited());
+    for _ in 0..6 {
+        world.tick().await;
+    }
+    assert_eq!(ended(&world, CHILD).await[0], (1, "stopped".to_string()));
+    assert_eq!(owed(&world).await.last(), Some(&(1, "first".to_string())));
+    assert_eq!(
+        world.engine.started.lock().unwrap().len(),
+        1,
+        "nothing started"
+    );
+}
+
+/// A launch that always fails, with mail waiting, is tried again silently until the re-host budget
+/// is spent (60 an hour), then the child stays ended and its owner is told ONCE.
+#[tokio::test]
+async fn a_launch_that_always_fails_with_mail_waiting_stops_at_the_budget_with_one_notice() {
+    let mut world = World::new(Box::new(Refuses));
+    world.mint(OWNER, "boss", None).await;
+    world.mint(CHILD, "kid", Some(OWNER)).await;
+    world.handle(CHILD, wake("m-1")).await;
+    for _ in 0..400 {
+        world.tick().await;
+    }
+    let ends = ended(&world, CHILD).await;
+    let fresh = owed(&world)
+        .await
+        .into_iter()
+        .filter(|(_, reason)| reason == "fresh")
+        .count();
+    assert_eq!(fresh, 60, "retried to the budget and no further");
+    // The first run, the start the message itself owed, and the 60 retries.
+    assert_eq!(ends.len(), 62, "{}", ends.len());
+    assert!(ends.iter().all(|(_, cause)| cause == "launch-failed"));
+    let told: Vec<String> = told_owner(&world)
+        .await
+        .into_iter()
+        .filter(|text| text.contains("ended its run"))
+        .collect();
+    // The first run's end was told as today (no mail waited yet); every retried end was silent,
+    // and the budget's end is told once.
+    assert_eq!(
+        told,
+        [
+            "child kid ended its run 1: launch-failed".to_string(),
+            "child kid ended its run 62: launch-failed".to_string()
+        ]
+    );
 }
 
 /// A hosted child's turn is in flight from its queue until its end.

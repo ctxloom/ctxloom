@@ -228,6 +228,12 @@ pub fn killed_by(cause: &str) -> Option<i32> {
         .ok()
 }
 
+/// The ends that are for good: a stop and a close owe no run, whatever waits.
+const ENDS_FOR_GOOD: [&str; 2] = ["stopped", "closed"];
+
+/// The ends the plan re-hosts already (a host lost, a hand-over, a restart).
+const REHOSTED_ENDS: [&str; 3] = [CAUSE_ORPHANED, "drained", "restarted"];
+
 /// The cause a sweep ends a run with when its host was lost: the one loss an
 /// unbound child is started fresh after.
 pub const CAUSE_ORPHANED: &str = "orphaned";
@@ -309,25 +315,35 @@ fn ending(held: &SessionState, end: &RecordIncarnationEnded) -> Option<Ending> {
     if live(held).is_err() || held.open_incarnation != Some(end.incarnation) {
         return None;
     }
-    let fresh = end.cause == CAUSE_ORPHANED
-        && held.native_id.is_empty()
-        && held.owner.is_some()
-        && !held.closed
-        && held.removal.is_none();
     // Every re-host the session holds counts: a loss prunes the ones older
     // than its hour when it is folded, so what is held was in the hour of the
     // previous loss. That is at least the count in this loss's hour.
     let spent = u32::try_from(held.rehosted_at.len()).unwrap_or(u32::MAX) >= REHOST_BUDGET;
-    let starts_fresh = fresh && !spent;
     // What the ended run never handed its engine is owed a run again: the run
     // reports only messages never recorded fed, so the next incarnation (fresh,
     // or a re-host later) is handed each, on its run's enqueue, as a new
     // delivery, never a replay.
     let requeued = pending_again(held, &end.unfinished_messages, &end.unfinished);
+    let hosted_child = held.owner.is_some() && !held.closed && held.removal.is_none();
+    let fresh_loss = end.cause == CAUSE_ORPHANED && held.native_id.is_empty() && hosted_child;
+    // Mail waiting owes a new run after every end but a stop or a close, a
+    // failed launch included (R-mail-restart-launch-failed): a child with no
+    // conversation is started fresh here, one with a conversation is
+    // re-hosted by the plan (which gives it up at the budget). The ends the
+    // plan re-hosts already, and a restart owed, are not owed twice.
+    let mail_waiting = !held.unhanded.is_empty() || !requeued.is_empty();
+    let retried = hosted_child
+        && mail_waiting
+        && held.restart_owed.is_none()
+        && !ENDS_FOR_GOOD.contains(&end.cause.as_str())
+        && !REHOSTED_ENDS.contains(&end.cause.as_str());
+    let fresh = fresh_loss || (retried && held.native_id.is_empty());
+    let starts_fresh = fresh && !spent;
+    let retried_by_rehost = retried && !held.native_id.is_empty();
     let ended = IncarnationEnded {
         incarnation: end.incarnation,
         cause: end.cause.clone(),
-        notice_parent: end.cause != CAUSE_IDLE_REAPED && !starts_fresh,
+        notice_parent: end.cause != CAUSE_IDLE_REAPED && !starts_fresh && !retried_by_rehost,
         harp: held.harp.clone(),
         owner: held.owner.clone(),
         engine: held.engine.clone(),

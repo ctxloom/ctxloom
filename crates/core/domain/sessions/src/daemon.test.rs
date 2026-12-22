@@ -2041,11 +2041,18 @@ fn a_message_sent_after_the_enqueue_is_seen_names_the_run() {
 }
 
 /// An enqueue of an incarnation that is not the open one is nothing to hand to.
+/// (The run ended by a stop: any other end with mail waiting owes a new run.)
 #[test]
 fn an_enqueue_of_a_stale_incarnation_hands_nothing() {
     let mut session = child();
     session.run(send("m1", Delivery::Wake, None)).unwrap();
-    session.fact(ended(1), "end:s:1");
+    session.fact(
+        RecordIncarnationEnded {
+            cause: "stopped".to_string(),
+            ..ended(1)
+        },
+        "end:s:1",
+    );
     assert_eq!(session.state().open_incarnation, None);
     assert!(session.fact(enqueued(1), "run-enqueued:s:1").is_empty());
     assert_eq!(session.state().unhanded.len(), 1);

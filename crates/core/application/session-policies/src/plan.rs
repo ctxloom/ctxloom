@@ -450,6 +450,16 @@ fn rehosts(scene: &Scene<'_>, steps: &mut Vec<Step>) {
             _ if session.restart_owed.is_some() => sessions::RESTARTED,
             Some((n, ORPHANED)) if n == session.incarnation => sessions::REHOSTED,
             Some((n, ENDED_DRAINED)) if n == session.incarnation => sessions::DRAINED,
+            // Waiting mail owes a new run after every other end but a stop or a
+            // close (R-mail-restart-launch-failed): the same re-host, counted
+            // against its budget.
+            Some((n, other))
+                if n == session.incarnation
+                    && !session.unhanded.is_empty()
+                    && !["stopped", "closed"].contains(&other) =>
+            {
+                sessions::REHOSTED
+            }
             _ => continue,
         };
         let open = session.open_incarnation.is_some() || session.closed;

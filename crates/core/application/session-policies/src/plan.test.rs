@@ -533,6 +533,21 @@ fn incarnation_ended(incarnation: u32, cause: &str) -> SessionEvent {
 fn ended_child(cause: &str) -> World {
     let mut world = World::with_child();
     world.child.push(bound());
+    // Its first task was handed to its run, so no mail waits (a test that
+    // wants some sends it).
+    world
+        .child
+        .push(SessionEvent::HandedOver(sessions::HandedOver {
+            run: 1,
+            engine: ENGINE.to_string(),
+            messages: vec![sessions::UnhandedMessage {
+                message_id: format!("launch:{CHILD}"),
+                delivery: Delivery::Wake,
+                sender: None,
+                retry: false,
+            }],
+            clear_ids: Vec::new(),
+        }));
     world.child.push(incarnation_ended(1, cause));
     world.run = vec![
         enqueued(),
@@ -624,6 +639,49 @@ fn a_child_that_exited_closed_or_owes_its_next_is_not_rehosted() {
     primary.owner.push(bound());
     primary.owner.push(incarnation_ended(1, "orphaned"));
     assert!(!rehosted(primary), "a primary is never re-hosted");
+}
+
+/// R-mail-restart-launch-failed: a bound child whose run ended by anything but a stop or a
+/// close, with mail waiting, is re-hosted (the cause `rehost`, which the budget counts); without
+/// mail, or after a stop or a close, it is not.
+#[test]
+fn a_bound_child_with_mail_waiting_is_rehosted_after_any_end_but_a_stop_or_close() {
+    let rehost_cause = |world: World| {
+        world.plan().into_iter().find_map(|step| match step {
+            Step::Rehost { cause, .. } => Some(cause),
+            _ => None,
+        })
+    };
+    for cause in [
+        "runner-exit",
+        "launch-failed",
+        "idle-reaped",
+        "engine-killed:9",
+    ] {
+        let mut world = ended_child(cause);
+        world.child.push(sent("m1", Delivery::Wake, "hello"));
+        assert_eq!(
+            rehost_cause(world).as_deref(),
+            Some(sessions::REHOSTED),
+            "{cause}"
+        );
+        assert_eq!(rehost_cause(ended_child(cause)), None, "{cause}: no mail");
+    }
+    for cause in ["stopped", "closed"] {
+        let mut world = ended_child(cause);
+        world.child.push(sent("m1", Delivery::Wake, "hello"));
+        assert_eq!(rehost_cause(world), None, "{cause}");
+    }
+    // A cause that is re-hosted already is owed once, whatever waits.
+    let mut lost = ended_child("orphaned");
+    lost.child.push(sent("m1", Delivery::Wake, "hello"));
+    assert_eq!(
+        lost.plan()
+            .iter()
+            .filter(|s| matches!(s, Step::Rehost { .. }))
+            .count(),
+        1
+    );
 }
 
 /// A run asked to stop stays stopped: a host lost after the request leaves the child ended, neither

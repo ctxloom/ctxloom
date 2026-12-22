@@ -31,7 +31,7 @@ pub fn settled_of(error: &CallError) -> Option<String> {
 /// reused as asks come and go.
 pub fn full_name(approval: &v1::Approval) -> String {
     match ApprovalName::parse(&approval.name) {
-        Some(name) if !approval.uid.is_empty() => ApprovalName {
+        Some(name) if !approval.uid.is_empty() && !approval.uid.contains('/') => ApprovalName {
             project: name.project,
             ask: approval.uid.clone(),
         }
@@ -200,7 +200,9 @@ impl<D: Daemons> Caller<D> {
         message: &str,
     ) -> Result<Answered, CallError> {
         let request = v1::AnswerApprovalRequest {
-            name: approval.name.clone(),
+            // The ask's full id, not its listed name: `-2` renumbers as asks
+            // settle, and the plain name may come to be another ask's.
+            name: full_name(approval),
             option: option.to_string(),
             message: message.to_string(),
             request_id: (self.ids)(),

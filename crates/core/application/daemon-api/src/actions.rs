@@ -287,12 +287,23 @@ impl<E: Edge + 'static> Api<E> {
                 name: request.name.clone(),
             })
             .await?;
-        ApprovalName::parse(&request.name).ok_or_else(|| {
+        let named = ApprovalName::parse(&request.name).ok_or_else(|| {
             ApiError::from(ApiRefusal::of(&v1::NameInvalid {
                 name: request.name.clone(),
                 reason: "shape".to_string(),
             }))
         })?;
+        // Read back by the ask's own id, not the name it was asked by: a
+        // listed `-2` is no one's once the ask settles, and renumbers.
+        let read_back = if ask.uid.contains('/') {
+            request.name.clone()
+        } else {
+            ApprovalName {
+                project: named.project,
+                ask: ask.uid.clone(),
+            }
+            .to_string()
+        };
         let (run, request_id) = runs::parse_ask_uid(&ask.uid).ok_or_else(|| {
             ApiError::stream_id_invalid(sessions::IdInvalid {
                 id: ask.uid.clone(),
@@ -314,7 +325,7 @@ impl<E: Edge + 'static> Api<E> {
             .await?;
         Ok(v1::AnswerApprovalResponse {
             approval: Some(
-                self.get_approval(v1::GetApprovalRequest { name: request.name })
+                self.get_approval(v1::GetApprovalRequest { name: read_back })
                     .await?,
             ),
             applied: Some(applied),

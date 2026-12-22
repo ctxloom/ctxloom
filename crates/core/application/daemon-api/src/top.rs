@@ -320,7 +320,8 @@ impl Scene {
                 || (!session.owner.is_empty() && request.owners.contains(&harp_of(&session.owner))))
     }
 
-    /// The asks waiting on the sessions in scope, by name. The filters
+    /// The asks waiting on the sessions in scope, by id (their listed names widen
+    /// and renumber as asks settle). The filters
     /// narrow the session table, never the asks: an ask on a session the
     /// filters hide (a one-shot, another agent) is still sent, so a waiting
     /// ask is never unseen. Only a scope (one session, a subtree) bounds it.
@@ -342,7 +343,7 @@ impl Scene {
             .into_iter()
             .flat_map(|project| index.listed(project, None, true))
             .filter(|row| in_scope.contains(&row.child_name))
-            .map(|row| (row.name.clone(), row.resource()))
+            .map(|row| (row.uid.clone(), row.resource()))
             .collect()
     }
 
@@ -384,9 +385,9 @@ impl Scene {
         told
     }
 
-    /// The ask `name` as the index has it now, settled or not.
-    fn ask(&self, name: &str) -> Option<v1::Approval> {
-        let row = self.approvals.as_ref()?.index().named(name)?;
+    /// The ask `uid` as the index has it now, settled or not.
+    fn ask(&self, uid: &str) -> Option<v1::Approval> {
+        let row = self.approvals.as_ref()?.index().by_uid(uid)?;
         (row.state != AskState::Waiting).then(|| row.resource())
     }
 }

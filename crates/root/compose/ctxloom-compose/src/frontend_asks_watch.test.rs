@@ -262,3 +262,64 @@ async fn a_watch_refused_over_the_offer_is_said_once_and_tried_again() {
     assert!(!watch.poll());
     assert_eq!(watch.heard().len(), 1, "a daemon that accepts is heard");
 }
+
+fn not_found() -> Called {
+    use daemon_ports::Any;
+    Called::Refused {
+        code: 5,
+        refusal: Any::from_msg(&v1::RunNotFound {
+            name: "projects/p/runs/r-1".to_string(),
+        })
+        .unwrap(),
+    }
+}
+
+/// B3: a daemon that does not know what is watched yet (a new one, its board
+/// still filling) is asked again after the backoff, as one that cannot be reached is.
+#[tokio::test(start_paused = true)]
+async fn a_watch_the_daemon_does_not_know_yet_is_tried_again_after_the_backoff() {
+    let daemon = Daemon::default();
+    *daemon.refusal.lock().unwrap() = Some(not_found());
+    let mut watch = Watch::begin(&daemon);
+    assert!(!watch.poll(), "not found does not end the watch");
+    assert_eq!(daemon.opens(), 1);
+    let push = daemon.will_serve();
+    push.send(listing(&["ask-tidy-wren"])).unwrap();
+    tokio::time::advance(BACKOFF).await;
+    assert!(!watch.poll());
+    assert_eq!(daemon.opens(), 2, "asked again after the backoff");
+    assert_eq!(
+        watch.heard().len(),
+        1,
+        "the daemon that came to know it is heard"
+    );
+    assert!(watch.said.lock().unwrap().is_empty());
+}
+
+/// B3: a daemon that goes on not knowing it ends the retry after a bound, and
+/// the end is said.
+#[tokio::test(start_paused = true)]
+async fn a_watch_the_daemon_never_comes_to_know_ends_after_the_bound_and_is_said() {
+    let daemon = Daemon::default();
+    let mut watch = Watch::begin(&daemon);
+    let mut ended = false;
+    for _ in 0..=crate::frontend::NOT_FOUND_TRIES {
+        *daemon.refusal.lock().unwrap() = Some(not_found());
+        if watch.poll() {
+            ended = true;
+            break;
+        }
+        tokio::time::advance(BACKOFF).await;
+    }
+    assert!(ended || watch.poll(), "the retry is bounded");
+    assert_eq!(daemon.opens() as u32, crate::frontend::NOT_FOUND_TRIES);
+    let said = watch.said.lock().unwrap();
+    assert!(
+        matches!(
+            said.as_slice(),
+            [library_application::Notice::FollowNotFound { .. }]
+        ),
+        "said once, in words: {} notices",
+        said.len()
+    );
+}

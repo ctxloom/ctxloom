@@ -130,7 +130,11 @@ This holds for every kind of client:
   said loudly, at once on the terminal and again as the command ends
   (`library-application-notice-follow-refused`, naming the refusal), and the
   frontend tries again until a daemon that accepts it serves; it never stops
-  following in silence.
+  following in silence. A new daemon that does not know the run yet (a "not
+  found" answer to the run's watch or the project's asks) is asked again at the
+  same backoff, for a bounded while (30 answers in a row); one that never comes
+  to know it is said (`library-application-notice-follow-not-found`) and the
+  watch ends.
 - **A hosted runner** offers its packages (the runner family, the daemon API and
   the runs and sessions it writes) on every call of the runner protocol, and
   the daemon judges them at the runner service as it does the daemon API's. A

@@ -1737,7 +1737,7 @@ fn unanswered(error: &CallError) -> bool {
 }
 
 /// The notice a message held after a daemon did not answer it twice is
-/// answered with (DRAFT wording, for the owner to approve, as Q-N9).
+/// answered with (wording approved by the owner).
 fn held_unanswered(what: &str, key: &str) -> v1::Notice {
     v1::Notice {
         code: HELD_UNANSWERED.to_string(),

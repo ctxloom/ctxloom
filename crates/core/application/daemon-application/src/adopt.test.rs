@@ -273,6 +273,32 @@ async fn test_a_new_daemon_adopts_a_live_tuis_run_and_its_exit_ends_the_incarnat
     assert!(said.contains("adopted"), "{said}");
 }
 
+/// A round reads an adopted run's stream from where the last one got to: the run may be long, and
+/// every round of the daemon asks. What it read of the start is kept for the end path.
+#[tokio::test]
+async fn test_a_round_reads_only_what_an_adopted_runs_stream_added() {
+    let rig = Rig::new();
+    rig.prepared(true).await;
+    let mut daemon = rig.daemon();
+    daemon.start_up().await.unwrap();
+    assert!(!daemon.end_the_adopted().await);
+    let held = u64::try_from(events(&rig.edge, &rig.run()).await.len()).unwrap();
+    let next = |daemon: &Daemon<TestEdge>| -> Vec<u64> {
+        daemon.adopted_runs().values().map(|a| a.next).collect()
+    };
+    assert_eq!(next(&daemon), [held], "the round got to the stream's end");
+    // A round with nothing new asks from there, and what it knew stands.
+    assert!(!daemon.end_the_adopted().await);
+    assert_eq!(next(&daemon), [held]);
+    rig.report_exited().await;
+    assert!(daemon.end_the_adopted().await);
+    assert_eq!(
+        rig.removed(),
+        [format!("/work {CHECKOUT}")],
+        "the workspace read rounds ago"
+    );
+}
+
 /// What a watch of a terminal session's run waits for: its end is told with what its daemon said
 /// after the exit (`RunNoticed`), which the hosting thread of the daemon that prepared the session
 /// records. That thread died with its daemon, so the daemon that adopted the run says it (nothing

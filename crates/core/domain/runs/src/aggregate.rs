@@ -209,10 +209,19 @@ impl RunAggregate {
     }
 
     /// The stop request: recorded once, before the enqueue too (the enqueue is
-    /// then refused); an ended run has nothing left to stop and a second
-    /// request changes nothing.
+    /// then refused); a second request changes nothing. One exception: a
+    /// final stop (`stopped`, `closed`) replaces a stop whose cause re-hosts
+    /// the child (`drained`, `restarted`), so a person's stop is not lost to
+    /// the daemon's own restart or hand-over, and it is recorded after the
+    /// end too while that re-host is still to come. An ended run whose stop
+    /// does not re-host has nothing left to stop.
     fn decide_stop(&self, cmd: RequestStop) -> Option<StopRequested> {
-        let stoppable = self.run.ended.is_none() && !self.run.stop_requested;
+        let run = &self.run;
+        let stoppable = if run.stop_requested {
+            rehosts_after(&run.stop_cause) && !rehosts_after(&cmd.cause)
+        } else {
+            run.ended.is_none()
+        };
         stoppable.then_some(StopRequested {
             reason: cmd.reason,
             requester: cmd.requester,

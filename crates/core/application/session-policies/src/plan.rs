@@ -431,7 +431,7 @@ pub const ENDED_RESTARTED: &str = "restarted";
 /// Whether the run was asked to end for good (`stopped`, `closed`): the daemon's own hand-over and
 /// restart record a stop too, and those children are continued.
 fn asks_to_end(run: &runs::RunState) -> bool {
-    run.stop_requested && ![ENDED_DRAINED, ENDED_RESTARTED].contains(&run.stop_cause.as_str())
+    run.stop_requested && !runs::rehosts_after(&run.stop_cause)
 }
 
 /// Each child of this project whose last incarnation was lost (cause

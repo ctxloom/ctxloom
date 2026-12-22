@@ -85,7 +85,7 @@ pub use rejection::{LaunchFinding, RunRejection, EN_US};
 pub use shared::{
     Delivery as TurnDelivery, LoadedFile, Loadout, SessionRef as Requester, TurnFailureClass,
 };
-pub use state::{apply, rode, OpenTurn, RunState, RUN_DOMAIN};
+pub use state::{apply, rehosts_after, rode, OpenTurn, RunState, RUN_DOMAIN};
 
 /// How many times in a row the engine may refuse one message before the run
 /// gives it up: the session then holds it as a new delivery, so a message an

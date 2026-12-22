@@ -990,6 +990,77 @@ fn a_stop_request_is_recorded_once_and_does_not_end_the_run() {
     assert_eq!(state.ended, None);
 }
 
+/// A request to stop for `cause`.
+fn stop_for(cause: &str) -> RequestStop {
+    RequestStop {
+        reason: "why".to_string(),
+        requester: None,
+        cause: cause.to_string(),
+    }
+}
+
+/// A stop that is final (`stopped`, `closed`) replaces one that re-hosts
+/// (`drained`, `restarted`): the child is not brought back. A repeated stop, or
+/// a re-hosting one after a final one, changes nothing.
+#[test]
+fn a_final_stop_replaces_a_stop_that_rehosts() {
+    for rehosting in ["drained", "restarted"] {
+        for fin in ["stopped", "closed", ""] {
+            let mut run = Run::enqueued();
+            assert_eq!(run.command(stop_for(rehosting)).unwrap().len(), 1);
+            assert_eq!(
+                run.command(stop_for(fin)).unwrap().len(),
+                1,
+                "{rehosting} -> {fin}"
+            );
+            let want = if fin.is_empty() { "stopped" } else { fin };
+            assert_eq!(run.state().stop_cause, want);
+            assert!(run.command(stop_for(fin)).unwrap().is_empty(), "repeated");
+            assert!(
+                run.command(stop_for(rehosting)).unwrap().is_empty(),
+                "a re-hosting stop after a final one"
+            );
+            assert_eq!(run.state().stop_cause, want);
+        }
+        let mut run = Run::enqueued();
+        run.command(stop_for(rehosting)).unwrap();
+        assert!(run.command(stop_for(rehosting)).unwrap().is_empty());
+    }
+}
+
+/// A final stop that arrives after the run ended for a re-host (the stop it
+/// held re-hosts) is recorded too, so the re-host finds the child stopped; one
+/// after an end nobody asked for, or after a final stop, is not.
+#[test]
+fn a_final_stop_after_the_end_replaces_a_stop_that_rehosts() {
+    let mut run = Run::enqueued();
+    run.command(stop_for("drained")).unwrap();
+    run.fact(
+        RecordRunExited {
+            code: 0,
+            signal: 0,
+            diagnosis: Default::default(),
+        },
+        "exit:r",
+    );
+    assert!(run.state().ended.is_some());
+    assert!(run.command(stop_for("drained")).unwrap().is_empty());
+    assert_eq!(run.command(stop_for("stopped")).unwrap().len(), 1);
+    assert_eq!(run.state().stop_cause, "stopped");
+    assert!(run.command(stop_for("stopped")).unwrap().is_empty());
+
+    let mut unasked = Run::enqueued();
+    unasked.fact(
+        RecordRunExited {
+            code: 0,
+            signal: 0,
+            diagnosis: Default::default(),
+        },
+        "exit:r",
+    );
+    assert!(unasked.command(stop_for("stopped")).unwrap().is_empty());
+}
+
 type State = (&'static str, fn() -> Run);
 
 /// One book of every fact the run takes, and its name.

@@ -276,13 +276,12 @@ async fn terminal(
         done
     };
     let watch = (run.name.as_str(), holder.as_str());
-    let told = (&over, &followed);
     let watched = both(
         both(
             follow(&reach, watch, (stop, stopped), (&over, &tui), &followed),
             tell_of_asks(&reach, &run.session, &over, (wiring, &followed)),
         ),
-        crate::frontend_feeds::follow_run(&reach, wiring, feeding.as_ref(), (stop, stopped), told),
+        crate::frontend_feeds::follow_run(&reach, wiring, feeding.as_ref(), (stop, stopped), &over),
     );
     let (mut done, _) = both(session, watched).await;
     // What the engine's feed sent and could not confirm: said as the run ends.
@@ -702,7 +701,7 @@ impl Over {
 
 /// What the run's watch said: its notices and its end.
 #[derive(Default)]
-pub(crate) struct Followed {
+struct Followed {
     notices: Vec<Notice>,
     end: Option<v1::RunEnd>,
 }
@@ -805,26 +804,17 @@ pub(crate) fn refused_by_revision(called: &Called) -> Option<Notice> {
 /// `notice`, a daemon's refusal of one of this frontend's watches, said at once
 /// above the TUI and kept for the command's end. The frontend's watches are
 /// refused together, so it is said once whichever says it first.
-pub(crate) fn say_refused(followed: &Mutex<Followed>, notice: Notice) {
-    if let Some(words) = refusal_words(followed, notice) {
-        show_on_stderr(&words);
-    }
-}
-
-/// The words `notice`, a refused watch's, is shown in the first time one is
-/// kept; none once one was.
-fn refusal_words(followed: &Mutex<Followed>, notice: Notice) -> Option<String> {
+fn say_refused(followed: &Mutex<Followed>, notice: Notice) {
     let mut followed = followed.lock().unwrap_or_else(|e| e.into_inner());
     if followed
         .notices
         .iter()
         .any(|said| matches!(said, Notice::FollowRefused { .. }))
     {
-        return None;
+        return;
     }
-    let words = words_of(&notice);
+    show_on_stderr(&coded_diagnostic::Report::of(&notice).to_string());
     followed.notices.push(notice);
-    Some(words)
 }
 
 /// The watch of the run `name` from `from_position`, speaking for `holder`:

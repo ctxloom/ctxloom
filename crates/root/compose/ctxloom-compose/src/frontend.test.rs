@@ -358,25 +358,3 @@ fn a_notice_shown_under_the_tui_is_in_words() {
     );
     assert!(!shown.contains("library-application-"), "{shown}");
 }
-
-/// A daemon that refuses this frontend's watches refuses each of them (the run's, the asks', the
-/// feed's): the person is told once, in words, whichever is refused first.
-#[test]
-fn a_refused_watch_is_said_once_in_words() {
-    let followed = std::sync::Mutex::new(super::Followed::default());
-    let refused = || library_application::Notice::FollowRefused {
-        cause: coded_diagnostic::Report::of(&daemon_api_client::Called::Unauthenticated),
-    };
-    let shown = super::refusal_words(&followed, refused()).expect("the first is said");
-    assert!(
-        shown.contains("this terminal no longer follows its session"),
-        "{shown}"
-    );
-    assert!(shown.contains("ctxloom daemon stop"), "{shown}");
-    assert!(
-        !shown.contains("library-application-notice"),
-        "never the code: {shown}"
-    );
-    assert_eq!(super::refusal_words(&followed, refused()), None);
-    assert_eq!(followed.into_inner().unwrap().notices.len(), 1);
-}

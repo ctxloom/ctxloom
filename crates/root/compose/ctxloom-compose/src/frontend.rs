@@ -278,12 +278,13 @@ async fn terminal(
         done
     };
     let watch = (run.name.as_str(), holder.as_str());
+    let told = (&over, &followed);
     let watched = both(
         both(
             follow(&reach, watch, (stop, stopped), (&over, &tui), &followed),
             tell_of_asks(&reach, &run.session, &over, (wiring, &followed)),
         ),
-        crate::frontend_feeds::follow_run(&reach, wiring, feeding.as_ref(), (stop, stopped), &over),
+        crate::frontend_feeds::follow_run(&reach, wiring, feeding.as_ref(), (stop, stopped), told),
     );
     let (mut done, _) = both(session, watched).await;
     // What the engine's feed sent and could not confirm: said as the run ends.
@@ -729,7 +730,7 @@ pub(crate) fn not_found_notice(called: &Called) -> Notice {
 
 /// What the run's watch said: its notices and its end.
 #[derive(Default)]
-struct Followed {
+pub(crate) struct Followed {
     notices: Vec<Notice>,
     end: Option<v1::RunEnd>,
 }
@@ -862,14 +863,29 @@ pub(crate) fn refused_by_revision(called: &Called) -> Option<Notice> {
 /// `notice`, a daemon's refusal of one of this frontend's watches, said at once
 /// above the TUI and kept for the command's end. The frontend's watches are
 /// refused together, so it is said once whichever says it first.
-fn say_refused(followed: &Mutex<Followed>, notice: Notice) {
+pub(crate) fn say_refused(followed: &Mutex<Followed>, notice: Notice) {
+    if let Some(shown) = refusal_words(followed, notice) {
+        show_on_stderr(&shown);
+    }
+}
+
+/// What `notice`, a refused watch's, is shown as the first time one is kept;
+/// none once one was.
+fn refusal_words(followed: &Mutex<Followed>, notice: Notice) -> Option<String> {
     let mut followed = followed.lock().unwrap_or_else(|e| e.into_inner());
     let code = notice.code().to_string();
     if followed.notices.iter().any(|said| said.code() == code) {
-        return;
+        return None;
     }
-    show_on_stderr(&coded_diagnostic::Report::of(&notice).to_string());
+    // Words first, for the person; the full coded report after them, to
+    // search for (the repeat as the command ends is on purpose).
+    let shown = format!(
+        "{}\r\n  code: {}",
+        words_of(&notice),
+        coded_diagnostic::Report::of(&notice)
+    );
     followed.notices.push(notice);
+    Some(shown)
 }
 
 /// The watch of the run `name` from `from_position`, speaking for `holder`:

@@ -464,3 +464,37 @@ async fn another_refusal_of_the_watch_ends_it_with_no_retry() {
     assert_eq!(opened, 1);
     assert!(followed.notices.is_empty());
 }
+
+/// B4: a daemon that refuses this frontend's watches refuses each of them (the run's, the asks',
+/// the feed's): the person is told once while the command runs, in words first and then the full
+/// coded report after them (the scenario in `cli/daemon_compat.feature` reads both codes).
+#[test]
+fn a_refused_watch_is_said_once_in_words_then_the_code() {
+    let followed = std::sync::Mutex::new(super::Followed::default());
+    let refused = || {
+        super::refused_by_revision(&daemon_ports::Called::Refused {
+            code: 9,
+            refusal: daemon_ports::Any::from_msg(&v1::ClientRevisionNewer {
+                package: "ctxloom.sessions.v99".to_string(),
+                current: 1,
+                accepts: daemon_api_contract::accepts(),
+            })
+            .unwrap(),
+        })
+        .expect("a refusal over the offer")
+    };
+    let shown = super::refusal_words(&followed, refused()).expect("the first is said");
+    let words = shown.find("this terminal no longer follows its session");
+    let code = shown.find("library-application-notice-follow-refused");
+    assert!(
+        words.is_some() && code.is_some() && words < code,
+        "words, then the code: {shown}"
+    );
+    assert!(shown.contains("ctxloom daemon stop"), "{shown}");
+    assert!(
+        shown.contains("daemon-api-contract-client-revision-newer"),
+        "the nested code stays: {shown}"
+    );
+    assert_eq!(super::refusal_words(&followed, refused()), None);
+    assert_eq!(followed.into_inner().unwrap().notices.len(), 1);
+}

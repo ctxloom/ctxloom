@@ -687,6 +687,9 @@ mod store_close;
 #[path = "store_export.test.rs"]
 mod store_export;
 
+#[path = "store_judge.test.rs"]
+mod store_judge;
+
 #[path = "store_migration.test.rs"]
 mod store_migration;
 

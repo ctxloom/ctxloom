@@ -13,6 +13,19 @@ const SCRATCH: &str = "judged-";
 const JUDGED: &str = "judged.db";
 
 impl Stores {
+    /// What the store under the home is to this build, asked without opening it, backing it up
+    /// or changing it: [`Generation::Absent`] where there is no file, [`Generation::Previous`]
+    /// with its level for a store of the previous generation, else [`Generation::Current`].
+    pub async fn generation(&self) -> Result<Generation, StoreOpenError> {
+        if !self.fs.exists(&self.path()).unwrap_or(false) {
+            return Ok(Generation::Absent);
+        }
+        Ok(match self.previous_level().await? {
+            Some(level) => Generation::Previous { level },
+            None => Generation::Current,
+        })
+    }
+
     /// The level of a store of the previous generation, judged where it lies and, if that is not
     /// a verdict of current, on a copy that is removed again: `None` for a store that is current
     /// or absent. Nothing is changed.

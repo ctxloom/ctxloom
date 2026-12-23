@@ -53,6 +53,8 @@ mod seed;
 mod serve;
 mod store_export;
 pub use store_export::{export_store, EXPORT_WORD, STORE_VERB};
+mod store_judge;
+pub use store_judge::{judge_store, said as judged_line, JUDGE_WORD};
 mod setup_reads;
 mod station_desk;
 #[cfg(feature = "test-support")]

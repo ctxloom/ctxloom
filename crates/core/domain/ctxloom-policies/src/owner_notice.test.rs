@@ -98,7 +98,7 @@ fn test_ended_run_of_owned_child_owes_the_owner_a_keyed_wake() {
 #[test]
 fn test_a_child_given_up_owes_its_owner_a_keyed_wake() {
     let given_up = sessions::RehostGivenUp {
-        streak_hours: 0,
+        streak_seconds: None,
         harp: "amber-swift-owl".to_string(),
         limit: 60,
         recent: 60,
@@ -113,20 +113,29 @@ fn test_a_child_given_up_owes_its_owner_a_keyed_wake() {
         "child amber-swift-owl ended and will not be started again by itself: it was restarted \
          60 times in the last hour, its limit 60. Send it a message to try again."
     );
-    // The 24 hours' words are a DRAFT, for the owner.
-    let day = sessions::RehostGivenUp {
-        streak_hours: 24,
-        ..given_up.clone()
+    // The time limit's words name the limit in force as the project's duration text writes it,
+    // and its message id is its own: the two notices never share a key.
+    let told = |seconds: u64| {
+        let by_time = sessions::RehostGivenUp {
+            streak_seconds: Some(seconds),
+            ..given_up.clone()
+        };
+        super::rehost_notice("child-1", &by_time).unwrap().1
     };
-    assert_eq!(
-        super::rehost_notice("child-1", &day).unwrap().1.text,
-        "child amber-swift-owl ended and will not be started again by itself: it kept failing \
-         for 24 hours. Send it a message to try again."
-    );
+    for (seconds, time) in [(24 * 3600, "24h"), (90 * 60, "1h 30m"), (3600, "1h")] {
+        assert_eq!(
+            told(seconds).text,
+            format!(
+                "child amber-swift-owl ended and will not be started again by itself: it kept \
+                 failing for {time}. Send it a message to try again."
+            )
+        );
+    }
+    assert_eq!(told(3600).message_id, "notice:child-1:61:retry-time-limit");
     assert_eq!(message.delivery, Delivery::Wake);
     assert!(message.record_unwakeable);
     let ownerless = sessions::RehostGivenUp {
-        streak_hours: 0,
+        streak_seconds: None,
         owner: None,
         ..given_up
     };

@@ -2656,6 +2656,7 @@ pub(crate) async fn past_the_rehost_budget() {
                 sessions::RehostSession {
                     cause: String::new(),
                     runtime: String::new(),
+                    give_up_after_seconds: None,
                 },
             )
             .await;
@@ -2883,7 +2884,7 @@ async fn a_launch_that_always_fails_with_mail_waiting_is_retried_paced_and_given
     while !told_owner(&world)
         .await
         .iter()
-        .any(|text| text.contains("kept failing for 24 hours"))
+        .any(|text| text.contains("kept failing for 24h"))
     {
         world.edge.advance(300);
         for _ in 0..4 {
@@ -2906,8 +2907,8 @@ async fn a_launch_that_always_fails_with_mail_waiting_is_retried_paced_and_given
         [
             "child kid ended its run 1: launch-failed".to_string(),
             "child kid ended its run 2: launch-failed".to_string(),
-            "child kid ended and will not be started again by itself: it kept failing for 24 \
-             hours. Send it a message to try again."
+            "child kid ended and will not be started again by itself: it kept failing for 24h. \
+             Send it a message to try again."
                 .to_string()
         ]
     );

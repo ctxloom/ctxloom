@@ -339,6 +339,15 @@ fn rehost(cause: &str) -> crate::RehostSession {
     crate::RehostSession {
         cause: cause.to_string(),
         runtime: String::new(),
+        give_up_after_seconds: None,
+    }
+}
+
+/// The paced retry, asked with the time limit `give_up_after` seconds the configuration says.
+fn retry_within(give_up_after: u64) -> crate::RehostSession {
+    crate::RehostSession {
+        give_up_after_seconds: Some(give_up_after),
+        ..rehost("retry")
     }
 }
 
@@ -401,7 +410,7 @@ fn lost_after_rehosts(times: u32) -> Session {
 /// `incarnation`, `recent` re-hosts spent.
 fn given_up(incarnation: u32, recent: u32) -> SessionEvent {
     SessionEvent::RehostGivenUp(crate::RehostGivenUp {
-        streak_hours: 0,
+        streak_seconds: None,
         harp: crate::aggregate::tests::HARP.to_string(),
         limit: crate::REHOST_BUDGET,
         recent,
@@ -1703,8 +1712,8 @@ fn a_launch_that_always_fails_is_retried_to_the_budget_and_then_given_up() {
 }
 
 /// R-retry-backoff D2: an unbroken streak of retried ends over 24 hours gives the child up, the
-/// owner told by the event (its `streak_hours` says which limit), the mail kept; the hourly
-/// budget never counted it.
+/// owner told by the event (its `streak_seconds` names the limit, absent for the hourly budget),
+/// the mail kept; the hourly budget never counted it.
 #[test]
 fn an_unbroken_day_of_failing_gives_the_child_up() {
     let mut session = unbound_child();
@@ -1725,7 +1734,7 @@ fn an_unbroken_day_of_failing_gives_the_child_up() {
         incarnation += 1;
         assert!(incarnation < 400, "the day ends");
     };
-    assert_eq!(given.streak_hours, 24);
+    assert_eq!(given.streak_seconds, Some(24 * 3600));
     assert_eq!(given.incarnation, incarnation);
     assert!(session.state().retry_streak_since.is_some());
     assert_eq!(session.state().unhanded.len(), 1, "the mail is kept");
@@ -1803,4 +1812,130 @@ fn send_text(id: &str, text: &str) -> crate::SendMessage {
         sender_turn: None,
         notice_of: None,
     }
+}
+
+/// A child whose launch fails again and again, each retried after the cap, until `retry_with`
+/// (asked each time with the limit its argument says, none for the default) gives it up or the
+/// streak is `most` seconds old: the event it was given up with, and how long the streak had
+/// lasted at the last loss (the clock the limit is measured on).
+fn fail_until_given_up(
+    session: &mut Session,
+    most: i64,
+    retry_with: impl Fn(i64) -> crate::RehostSession,
+) -> (Option<crate::RehostGivenUp>, i64) {
+    let mut incarnation = 1;
+    let mut elapsed = 0;
+    while elapsed < most {
+        session.fact(
+            ended_owing(incarnation, "launch-failed"),
+            &format!("end:s:{incarnation}"),
+        );
+        session.pass(crate::RETRY_CAP_SECONDS);
+        elapsed += crate::RETRY_CAP_SECONDS;
+        match &session.run(retry_with(elapsed)).unwrap()[..] {
+            [SessionEvent::IncarnationOwed(_)] => incarnation += 1,
+            [SessionEvent::RehostGivenUp(given)] => {
+                return (Some(given.clone()), streak_age(session));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    (None, streak_age(session))
+}
+
+/// How long the session's streak of retried ends had lasted at its last loss.
+fn streak_age(session: &Session) -> i64 {
+    let state = session.state();
+    state.incarnation_lost_at.unwrap().seconds - state.retry_streak_since.unwrap().seconds
+}
+
+/// A time limit shorter than the default gives the child up at that limit, and the event
+/// carries it exactly: 90 minutes is not rounded to whole hours.
+#[test]
+fn a_shorter_configured_limit_gives_the_child_up_sooner() {
+    let ninety_minutes = 90 * 60;
+    let mut session = unbound_child();
+    let (given, age) = fail_until_given_up(&mut session, 24 * 3600, |_| {
+        retry_within(ninety_minutes as u64)
+    });
+    let given = given.expect("given up well before a day");
+    assert_eq!(given.streak_seconds, Some(ninety_minutes as u64));
+    assert!(
+        (ninety_minutes..ninety_minutes + crate::RETRY_CAP_SECONDS).contains(&age),
+        "given up at {age}s"
+    );
+}
+
+/// A limit longer than the default keeps retrying past 24 hours and gives up at its own.
+#[test]
+fn a_longer_configured_limit_keeps_retrying_past_a_day() {
+    let two_days = 48 * 3600;
+    let mut session = unbound_child();
+    let (given, age) = fail_until_given_up(&mut session, 3 * 24 * 3600, |_| retry_within(two_days));
+    let given = given.expect("given up at two days");
+    assert_eq!(given.streak_seconds, Some(two_days));
+    assert!(
+        (two_days as i64..two_days as i64 + crate::RETRY_CAP_SECONDS).contains(&age),
+        "given up at {age}s"
+    );
+}
+
+/// A command with no limit uses the default of 24 hours.
+#[test]
+fn a_retry_with_no_limit_gives_up_at_the_default() {
+    let mut session = unbound_child();
+    let (given, age) = fail_until_given_up(&mut session, 2 * 24 * 3600, |_| rehost("retry"));
+    assert_eq!(
+        given.expect("given up at a day").streak_seconds,
+        Some(crate::DEFAULT_RETRY_GIVE_UP_SECONDS as u64)
+    );
+    assert!(
+        (crate::DEFAULT_RETRY_GIVE_UP_SECONDS
+            ..crate::DEFAULT_RETRY_GIVE_UP_SECONDS + crate::RETRY_CAP_SECONDS)
+            .contains(&age),
+        "given up at {age}s"
+    );
+}
+
+/// The limit is the retry's evidence each time, so one changed while a streak runs applies to
+/// the streak so far: two hours into a streak, a shortened limit gives it up at once, and a
+/// lengthened one spares it.
+#[test]
+fn a_limit_changed_while_a_streak_runs_applies_to_the_streak() {
+    let hour = 3600;
+    let two_hours = 2 * hour;
+    // Shortened: the default would hold on for a day.
+    let mut session = unbound_child();
+    let (given, _) = fail_until_given_up(&mut session, two_hours, |_| rehost("retry"));
+    assert!(given.is_none(), "two hours is within the default");
+    session.fact(
+        ended_owing(session.state().incarnation, "launch-failed"),
+        "end:s:late",
+    );
+    session.pass(crate::RETRY_CAP_SECONDS);
+    let events = session.run(retry_within(hour as u64)).unwrap();
+    assert!(
+        matches!(&events[..], [SessionEvent::RehostGivenUp(g)] if g.streak_seconds == Some(hour as u64)),
+        "{events:?}"
+    );
+    // Lengthened: a limit of an hour would have given it up.
+    let mut session = unbound_child();
+    let (given, _) = fail_until_given_up(&mut session, two_hours, |elapsed| {
+        retry_within(if elapsed < hour {
+            hour as u64
+        } else {
+            24 * 3600
+        })
+    });
+    assert!(given.is_none(), "{given:?}");
+}
+
+/// A limit of 0 is no time limit: the child is retried past a day, and only the hourly budget
+/// can give it up.
+#[test]
+fn no_time_limit_never_gives_the_child_up_for_time() {
+    let mut session = unbound_child();
+    let (given, age) = fail_until_given_up(&mut session, 3 * 24 * 3600, |_| retry_within(0));
+    assert!(given.is_none(), "{given:?}");
+    assert!(age >= 3 * 24 * 3600 - 2 * crate::RETRY_CAP_SECONDS, "{age}");
 }

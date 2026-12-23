@@ -1,14 +1,15 @@
-//! The idle periods, read from the daemon's own layered configuration each
+//! The idle periods and the give-up time of a failing child, read from the daemon's own layered configuration each
 //! time the watch looks, so an edit takes effect without a restart. They are
 //! the user's, so the configuration is read at the daemon's home, not at any
 //! project.
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use config_files::ConfigFilesFs;
 use ctxloom_compose::SweepSettings;
-use daemon_application::{IdleConfig, IdlePeriods};
+use daemon_application::{IdleConfig, IdlePeriods, RetryConfig};
 use file_system::Fs;
 
 pub(crate) struct HomeIdleConfig {
@@ -38,8 +39,9 @@ impl HomeIdleConfig {
     }
 }
 
-impl IdleConfig for HomeIdleConfig {
-    fn periods(&mut self) -> Result<IdlePeriods, String> {
+impl HomeIdleConfig {
+    /// The layered configuration at the daemon's home, read now.
+    fn settings(&self) -> SweepSettings {
         let at = self.home.display().to_string();
         let wiring = super::caller_wiring(
             &self.home,
@@ -55,7 +57,18 @@ impl IdleConfig for HomeIdleConfig {
             )),
             self.env.clone(),
         )
-        .idle_periods()
+    }
+}
+
+impl IdleConfig for HomeIdleConfig {
+    fn periods(&mut self) -> Result<IdlePeriods, String> {
+        self.settings().idle_periods()
+    }
+}
+
+impl RetryConfig for HomeIdleConfig {
+    fn give_up_after(&mut self) -> Result<Option<Duration>, String> {
+        self.settings().give_up_after()
     }
 }
 
@@ -65,5 +78,14 @@ pub(crate) fn home_periods(
     dirs: (&std::path::Path, &std::path::Path),
     env: &process_env::EnvSnapshot,
 ) -> Box<dyn IdleConfig> {
+    Box::new(HomeIdleConfig::new(fs, dirs, env))
+}
+
+/// Where the daemon reads how long a failing child is retried: its home's configuration.
+pub(crate) fn home_give_up(
+    fs: &Arc<dyn Fs>,
+    dirs: (&std::path::Path, &std::path::Path),
+    env: &process_env::EnvSnapshot,
+) -> Box<dyn RetryConfig> {
     Box::new(HomeIdleConfig::new(fs, dirs, env))
 }

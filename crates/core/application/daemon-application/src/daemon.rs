@@ -407,6 +407,8 @@ pub struct Daemon<E: Edge> {
     /// The bound on a quiet session: where its periods are read and when it
     /// last looked.
     pub(crate) idle: crate::idle::IdleWatch,
+    /// Where a retry's give-up time is read from.
+    pub(crate) retry: crate::give_up::RetryWatch,
     /// Whether a round has run since it started: the first is timed.
     ticked: bool,
     /// The wall clock a titler's backoff is measured on; none, the epoch
@@ -550,6 +552,7 @@ impl<E: Edge + 'static> Daemon<E> {
             clock: None,
             ticked: false,
             idle: crate::idle::IdleWatch::default(),
+            retry: crate::give_up::RetryWatch::default(),
             dated: None,
             started: None,
             stuck_source: None,
@@ -752,6 +755,13 @@ impl<E: Edge + 'static> Daemon<E> {
     /// The daemon, closing each session quiet past the periods `config` says.
     pub fn closing_idle(mut self, config: Box<dyn crate::IdleConfig>) -> Daemon<E> {
         self.idle.config = Some(config);
+        self
+    }
+
+    /// The daemon, giving up a child that keeps failing after the time `config` says, read each
+    /// time a retry is asked for.
+    pub fn giving_up_by(mut self, config: Box<dyn crate::RetryConfig>) -> Daemon<E> {
+        self.retry.config = Some(config);
         self
     }
 

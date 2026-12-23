@@ -19,7 +19,7 @@ fn texts(doc: &str) -> Vec<String> {
 /// validator never refuses a correct file.
 #[test]
 fn test_a_config_using_every_key_correctly_has_no_violation() {
-    let doc = "schema_version: 8\neditor:\n  command: vim\n  args: [-u, NONE]\nconfig:\n  content_form: original\n  statusline: none\nsync:\n  on_run: none\nworkspace: worktree\nruntime:\n  use: host\ndelegation:\n  concurrency: 3\n  depth: 2\n  idle_timeout: 5m\nshell_timeout:\n  default: 30s\n  max: 1h\noutput:\n  dir: /var/out\ncompanions:\n  acme:\n    state: enabled\n  beta:\n    state: disabled\nui:\n  prefix_key: ctrl-b\n  list_window: 7d\nsession_reap_age: 30d\nsession_purge_age: 90d\nsession_transcript_retention: 365d\nsession_idle_close: 48h\nsession_idle_close_orphan: 12h\nsession_idle_close_primary: off\nnon_tty_format: json\nagents:\n  dev:\n    engine:\n      use: claude-code\n      claude-code:\n        model: opus\n        effort: low\n        permissions:\n          defaultMode: plan\n    profiles: [p1]\n    runtime:\n      use: host\n    driving: oneshot\n    env: {ALPHA: '${env:ALPHA}'}\ndefault_agent: dev\nengines:\n  claude-code:\n    auth:\n      use: login\n";
+    let doc = "schema_version: 8\neditor:\n  command: vim\n  args: [-u, NONE]\nconfig:\n  content_form: original\n  statusline: none\nsync:\n  on_run: none\nworkspace: worktree\nruntime:\n  use: host\ndelegation:\n  concurrency: 3\n  depth: 2\n  idle_timeout: 5m\nshell_timeout:\n  default: 30s\n  max: 1h\noutput:\n  dir: /var/out\ncompanions:\n  acme:\n    state: enabled\n  beta:\n    state: disabled\nui:\n  prefix_key: ctrl-b\n  list_window: 7d\nsession_reap_age: 30d\nsession_purge_age: 90d\nsession_transcript_retention: 365d\nsession_idle_close: 48h\nsession_idle_close_orphan: 12h\nsession_idle_close_primary: off\nchild_retry_give_up: 90m\nnon_tty_format: json\nagents:\n  dev:\n    engine:\n      use: claude-code\n      claude-code:\n        model: opus\n        effort: low\n        permissions:\n          defaultMode: plan\n    profiles: [p1]\n    runtime:\n      use: host\n    driving: oneshot\n    env: {ALPHA: '${env:ALPHA}'}\ndefault_agent: dev\nengines:\n  claude-code:\n    auth:\n      use: login\n";
     assert_eq!(texts(doc), Vec::<String>::new());
 }
 
@@ -29,7 +29,7 @@ fn test_a_config_using_every_key_correctly_has_no_violation() {
 fn test_an_unknown_top_level_key_is_named_with_the_keys_there_are() {
     assert_eq!(
         texts("schema_version: 8\nzzz: 1\n"),
-        ["unknown key `zzz` in config.yaml: ctxloom does not know it (known keys at the top level: agents, companions, config, daemon, default_agent, delegation, editor, engines, infrastructure, isolation, non_tty_format, output, runtime, schema_version, session_idle_close, session_idle_close_orphan, session_idle_close_primary, session_purge_age, session_reap_age, session_transcript_retention, shell_timeout, sync, ui, workspace)"]
+        ["unknown key `zzz` in config.yaml: ctxloom does not know it (known keys at the top level: agents, child_retry_give_up, companions, config, daemon, default_agent, delegation, editor, engines, infrastructure, isolation, non_tty_format, output, runtime, schema_version, session_idle_close, session_idle_close_orphan, session_idle_close_primary, session_purge_age, session_reap_age, session_transcript_retention, shell_timeout, sync, ui, workspace)"]
     );
     // The inline profiles block, the native mcp block and the retired turn cap
     // are keys the schema does not describe.

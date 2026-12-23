@@ -87,7 +87,7 @@ enum Pat {
     Span,
     ListWindow,
     /// `off`, or an age that is not zero: how long a session sits quiet before
-    /// the daemon closes it.
+    /// the daemon closes it, or a failing child is retried before it is given up.
     IdlePeriod,
     /// A systemd size (digits, at most one of `KMGTPE`), or `none`.
     Size,
@@ -481,6 +481,8 @@ fn root() -> Node {
             ("session_idle_close", pattern(Pat::IdlePeriod)),
             ("session_idle_close_orphan", pattern(Pat::IdlePeriod)),
             ("session_idle_close_primary", pattern(Pat::IdlePeriod)),
+            // How long a failing child is retried before it is given up: `off`, or an age.
+            ("child_retry_give_up", pattern(Pat::IdlePeriod)),
             // plan supersedes Go: D28, json and text only
             ("non_tty_format", choice(&["json", "text"])),
         ],

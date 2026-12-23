@@ -215,8 +215,8 @@ def main(argv):
     )
     back = f"mv -n {shlex.quote(str(dest))}/* {shlex.quote(str(home))}/"
     print(
-        f"ok   old store moved aside: {shown} ({size_text(size)}) from {home} to {dest}; "
-        f"to put it back, with the daemon stopped and no {home / STORE}: {back}"
+        f"ok   old store moved aside to {dest}: {shown} ({size_text(size)}); "
+        f"put back, with the daemon stopped and no {home / STORE}: {back}"
     )
     return 0
 

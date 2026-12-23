@@ -88,8 +88,10 @@ never by review alone.
    - It never mutates an aggregate's state or another stream's store
      directly.
 4. **One writer.**
-   - Only the daemon (the host) opens the store or the kernel. Every other
-     process is the daemon's client.
+   - Only the daemon opens the EVENT store, the one angzarr store that holds
+     the aggregates' streams. Every other process is the daemon's client for
+     it. A projection or a reactor may keep a store of its own, for its read
+     model, or its position and outbox; that store is never a source of truth.
    - A CLI command, a hook or a frontend that needs a write sends it. One that
      needs a read asks a projection the daemon serves.
 5. **An aggregate never depends on a projection** (owner ruling 2026-12-04).

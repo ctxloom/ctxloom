@@ -6,13 +6,18 @@ tags:
 ---
 # Stored data: upcast, don't break (overrides prototype mode)
 
+**Until the straw-man build is first installed, its store is empty: change
+stored shapes directly, reserve removed field numbers, and write no upcaster
+(owner ruling 2026-12-22). From that install on, the rule below applies.**
+
 Owner ruling, 2026-12-04. In this project, prototype mode's data-migration
 rule is OFF. Prototype mode's "Migration = someone else's problem" and "no
 legacy accommodation" do not apply to stored data.
 
 When a change breaks a data store, a proto or a stored event (any shape
 already written to disk), ship a **tidemark upcaster** that lifts the old
-shape to the new one. The `sessions::upcast` registries are the pattern. Do
+shape to the new one. Register it in the daemon's one upcaster list,
+`domain_upcasters`. Do
 not hard-migrate. Do not refuse the old shape. Do not leave it unread.
 
 Why: this is how we get a handle on tidemark and prove it works, on real

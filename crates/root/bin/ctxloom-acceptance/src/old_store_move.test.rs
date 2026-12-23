@@ -96,6 +96,7 @@ fn step_with(env: &Env, extra: &[&str]) -> Ran {
         .env_clear()
         .env("HOME", env.home())
         .env("TMPDIR", crate::tests::temp_root())
+        .env(crate::tests::LIFELINE, crate::tests::lifeline())
         .current_dir(env.home());
     for name in ["PATH", "SystemRoot"] {
         if let Some(value) = crate::tests::host_var(name) {
@@ -303,6 +304,7 @@ fn test_a_daemon_that_holds_its_lock_stops_the_move() {
         .env_clear()
         .env("HOME", env.home())
         .env("TMPDIR", crate::tests::temp_root())
+        .env(crate::tests::LIFELINE, crate::tests::lifeline())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -420,6 +422,7 @@ fn test_a_holds_directory_on_another_filesystem_stops_the_move() {
             .env_clear()
             .env("HOME", env.home())
             .env("TMPDIR", crate::tests::temp_root())
+            .env(crate::tests::LIFELINE, crate::tests::lifeline())
             .current_dir(env.home());
         if let Some(path) = crate::tests::host_var("PATH") {
             command.env("PATH", path);

@@ -678,6 +678,9 @@ mod materialize;
 #[path = "post_tool_hooks.test.rs"]
 mod post_tool_hooks;
 
+#[path = "old_store_move.test.rs"]
+mod old_store_move;
+
 #[path = "session_start.test.rs"]
 mod session_start;
 

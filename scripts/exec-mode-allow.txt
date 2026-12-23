@@ -22,3 +22,5 @@ crates/root/compose/ctxloom-compose/src/lib.test.rs | executable(&first, "tool.c
 crates/root/compose/ctxloom-compose/src/lib.test.rs | executable(&second, "git.exe", 0o755) | the PATH search finds only executable files, by PATHEXT; never run
 crates/root/compose/ctxloom-compose/src/lib.test.rs | executable(&second, "tool.exe", 0o755) | the PATH search finds only executable files, by PATHEXT; never run
 crates/root/compose/ctxloom-compose/src/lib.test.rs | .set_permissions(&home, os::Mode::from_bits(0o770)) | a home directory made wider than 0700, to see it held; never run
+crates/root/bin/ctxloom-acceptance/src/old_store_move.test.rs | mode(0o555); | a directory made unmovable (searchable, not writable) so renaming it fails; never run
+crates/root/bin/ctxloom-acceptance/src/old_store_move.test.rs | mode(0o755); | that directory restored to usable; never run

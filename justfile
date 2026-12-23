@@ -305,6 +305,11 @@ install profile="dev":
     "{{TOP}}/scripts/nats-install.sh" stage {{TOP}} "$nats_stage" "$lib/nats-server"
     if cmp -s "$built" "$program"; then
         echo "ok   unchanged $program"
+        # one-time: remove after it next runs (owner ruling 2026-12-22)
+        # Stops nothing, so it moves nothing while a daemon runs: it stops the
+        # install, naming the daemon, if a store this build cannot open is
+        # there (scripts/store-move-once.py).
+        "{{TOP}}/scripts/store-move-once.py" "$built" "$HOME/.ctxloom" || exit 1
         "{{TOP}}/scripts/taskloom-install.sh" place "$taskloom_stage" "$taskloom_dest"
         "{{TOP}}/scripts/nats-install.sh" place "$nats_stage" "$lib/nats-server"
     else
@@ -314,6 +319,18 @@ install profile="dev":
         # keeps its file.
         install -m 0755 "$built" "$program.new"
         "{{TOP}}/scripts/install-shutdown.sh" "$built" "$HOME/.ctxloom" || {
+            rm -f "$program.new"
+            exit 1
+        }
+        # one-time: remove after it next runs (owner ruling 2026-12-22)
+        # The daemon is stopped and the new binary not yet in place: a store
+        # the new binary cannot open (the previous generation's) is moved, with
+        # its -wal, -shm and the holds kept for its sessions, to a dated
+        # directory beside it, never deleted (scripts/store-move-once.py). The
+        # new daemon then starts on an empty store. A failure (a lock still
+        # held, a file in use, a rename that fails) stops the install with the
+        # old binary and the old store in place.
+        "{{TOP}}/scripts/store-move-once.py" "$built" "$HOME/.ctxloom" || {
             rm -f "$program.new"
             exit 1
         }

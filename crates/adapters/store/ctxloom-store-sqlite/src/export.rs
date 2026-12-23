@@ -134,19 +134,91 @@ impl Stores {
     }
 
     /// The store's file and the log and shared memory beside it, copied to `copy` and beside it.
+    ///
+    /// A store still closing (its last connection folds the log into the main file and removes
+    /// the log and shared memory) can take a side file away between the look at it and its
+    /// copy, or after the main file was copied without what the log held. A copy during which
+    /// a side file that was there at the look vanished, or the main file changed, is thrown
+    /// away and taken again from the start, [`COPY_ATTEMPTS`] times in all. Past that a vanished
+    /// file is the error it is, and a main file that still changes is copied as it stands, as a
+    /// copy of a file a writer holds always was. Every other failure fails at once.
     pub(crate) fn copy_of_store(&self, source: &Path, copy: &Path) -> Result<(), ExportError> {
-        for suffix in ["", "-wal", "-shm"] {
-            let (from, to) = (suffixed(source, suffix), suffixed(copy, suffix));
-            if suffix.is_empty() || self.fs.exists(&from).unwrap_or(false) {
-                self.copy_file(&from, &to)?;
+        let mut attempt = 1;
+        loop {
+            if attempt > 1 {
+                for suffix in SIDES_AND_MAIN {
+                    let _ = self.fs.remove_file(&suffixed(copy, suffix));
+                }
+            }
+            let outcome = self.copy_once(source, copy)?;
+            let last = attempt == COPY_ATTEMPTS;
+            match outcome {
+                Taken::Whole => return Ok(()),
+                Taken::MainChanged if last => return Ok(()),
+                Taken::Vanished(error) if last => return Err(error),
+                Taken::MainChanged | Taken::Vanished(_) => attempt += 1,
             }
         }
-        Ok(())
+    }
+
+    /// One copy of the store's files, and whether they held still while it was made.
+    fn copy_once(&self, source: &Path, copy: &Path) -> Result<Taken, ExportError> {
+        let there: Vec<&str> = SIDES
+            .into_iter()
+            .filter(|suffix| self.fs.exists(&suffixed(source, suffix)).unwrap_or(false))
+            .collect();
+        let stamp = |path: &Path| {
+            self.fs
+                .metadata(path)
+                .ok()
+                .map(|meta| (meta.len, meta.modified))
+        };
+        let before = stamp(source);
+        self.copy_file(source, &suffixed(copy, ""))?;
+        for suffix in &there {
+            if let Some(error) =
+                self.copy_side(&suffixed(source, suffix), &suffixed(copy, suffix))?
+            {
+                return Ok(Taken::Vanished(error));
+            }
+        }
+        for suffix in &there {
+            let from = suffixed(source, suffix);
+            if !self.fs.exists(&from).unwrap_or(false) {
+                return Ok(Taken::Vanished(copy_failed(
+                    &from,
+                    &io::Error::new(io::ErrorKind::NotFound, "gone while the store was copied"),
+                )));
+            }
+        }
+        Ok(match stamp(source) == before {
+            true => Taken::Whole,
+            false => Taken::MainChanged,
+        })
+    }
+
+    /// A side file copied; the error when it was gone at its opening, the one failure a store
+    /// closing causes.
+    fn copy_side(&self, from: &Path, to: &Path) -> Result<Option<ExportError>, ExportError> {
+        match self.fs.open(from, Open::Read) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                Ok(Some(copy_failed(from, &error)))
+            }
+            Err(error) => Err(copy_failed(to, &error)),
+            Ok(input) => self.copy_from(input, to).map(|()| None),
+        }
     }
 
     fn copy_file(&self, from: &Path, to: &Path) -> Result<(), ExportError> {
+        let input = self
+            .fs
+            .open(from, Open::Read)
+            .map_err(|error| copy_failed(to, &error))?;
+        self.copy_from(input, to)
+    }
+
+    fn copy_from(&self, mut input: std::fs::File, to: &Path) -> Result<(), ExportError> {
         let copied = (|| -> io::Result<()> {
-            let mut input = self.fs.open(from, Open::Read)?;
             let mut output = self.fs.open(to, Open::CreateNew(Mode::PRIVATE_FILE))?;
             io::copy(&mut input, &mut output)?;
             output.flush()
@@ -178,6 +250,25 @@ impl Stores {
                 _ => failed(error),
             })
     }
+}
+
+/// How many times the store's files are copied before a side file that keeps vanishing is an
+/// error: a close takes them away once, so a second copy is the one that holds.
+const COPY_ATTEMPTS: u32 = 4;
+
+/// The files beside the store's own that a writer keeps: the log and the shared memory.
+const SIDES: [&str; 2] = ["-wal", "-shm"];
+
+/// The copy's files, to be cleared before a copy is taken again.
+const SIDES_AND_MAIN: [&str; 3] = ["", "-wal", "-shm"];
+
+/// What one copy of the store's files came to.
+enum Taken {
+    Whole,
+    /// A side file there at the look was gone when it was copied or checked.
+    Vanished(ExportError),
+    /// The main file was written while it was copied.
+    MainChanged,
 }
 
 /// `path` with `suffix` on its file name.

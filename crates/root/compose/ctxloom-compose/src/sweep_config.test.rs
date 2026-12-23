@@ -168,3 +168,59 @@ fn test_a_malformed_idle_period_is_refused_by_name() {
     let refused = idle(vec!["session_idle_close_orphan: soon\n"]).unwrap_err();
     assert!(refused.contains("session_idle_close_orphan"), "{refused}");
 }
+
+fn give_up(
+    layers: Vec<&'static str>,
+    environ: &[(&str, &str)],
+) -> Result<Option<std::time::Duration>, String> {
+    let environ = environ
+        .iter()
+        .map(|(n, v)| (n.to_string(), v.to_string()))
+        .collect();
+    SweepSettings::new(Arc::new(Layers(layers)), environ).give_up_after()
+}
+
+/// With the key unset, a failing child is given up after 24 hours.
+#[test]
+fn test_unset_child_retry_give_up_reads_as_a_day() {
+    assert_eq!(
+        give_up(vec!["workspace: worktree\n"], &[]).unwrap(),
+        Some(std::time::Duration::from_secs(86_400))
+    );
+}
+
+/// The key sets the time, an environment override beats the files, and `off` is no limit.
+#[test]
+fn test_child_retry_give_up_is_set_overridden_and_switched_off() {
+    let secs = |s| Some(std::time::Duration::from_secs(s));
+    assert_eq!(
+        give_up(vec!["child_retry_give_up: 90m\n"], &[]).unwrap(),
+        secs(5_400)
+    );
+    let environ = [("CTXLOOM_CONFIG__CHILD_RETRY_GIVE_UP", "2d")];
+    assert_eq!(
+        give_up(vec!["child_retry_give_up: 90m\n"], &environ).unwrap(),
+        secs(172_800)
+    );
+    assert_eq!(
+        give_up(vec!["child_retry_give_up: off\n"], &[]).unwrap(),
+        None
+    );
+}
+
+/// A value that is no time, or is zero, is refused by the key's name.
+#[test]
+fn test_a_malformed_child_retry_give_up_is_refused_by_name() {
+    for text in ["soon", "0s"] {
+        let refused = give_up(
+            vec![if text == "soon" {
+                "child_retry_give_up: soon\n"
+            } else {
+                "child_retry_give_up: 0s\n"
+            }],
+            &[],
+        )
+        .unwrap_err();
+        assert!(refused.contains("child_retry_give_up"), "{refused}");
+    }
+}

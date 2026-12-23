@@ -647,6 +647,28 @@ pub(crate) struct World {
     held: Arc<Mutex<std::collections::BTreeSet<String>>>,
 }
 
+/// The give-up time the configuration says, which a test sets.
+#[derive(Clone)]
+struct GiveUp(Arc<Mutex<Result<Option<std::time::Duration>, String>>>);
+
+impl GiveUp {
+    fn of(seconds: u64) -> GiveUp {
+        GiveUp(Arc::new(Mutex::new(Ok(Some(
+            std::time::Duration::from_secs(seconds),
+        )))))
+    }
+
+    fn set(&self, now: Result<Option<std::time::Duration>, String>) {
+        *self.0.lock().unwrap() = now;
+    }
+}
+
+impl crate::RetryConfig for GiveUp {
+    fn give_up_after(&mut self) -> Result<Option<std::time::Duration>, String> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
 /// A clock a test moves by hand: never the time of day.
 #[derive(Clone, Default)]
 struct Moving(Arc<Mutex<std::time::Duration>>);
@@ -685,6 +707,16 @@ impl World {
         inputs: Inputs,
         period: Option<std::time::Duration>,
     ) -> World {
+        World::built_giving_up(plans, inputs, period, None)
+    }
+
+    /// [`World::built_within`], a failing child given up after the time `give_up` says.
+    fn built_giving_up(
+        plans: Box<dyn ChildPlans>,
+        inputs: Inputs,
+        period: Option<std::time::Duration>,
+        give_up: Option<GiveUp>,
+    ) -> World {
         let edge = Arc::new(TestEdge::new());
         let engine = Arc::new(Scripted::default());
         let homes = Homes::default();
@@ -721,6 +753,10 @@ impl World {
         // The store's clock: a test moves it with `TestEdge::advance`.
         .dated(Arc::new(crate::tests::StoreClock(Arc::clone(&edge))));
         let daemon = crate::hosted_runner::hosting_of(daemon, &edge);
+        let daemon = match give_up {
+            Some(give_up) => daemon.giving_up_by(Box::new(give_up)),
+            None => daemon,
+        };
         let daemon = match period {
             Some(period) => daemon.handing_over_within(period),
             None => daemon,
@@ -2656,6 +2692,7 @@ pub(crate) async fn past_the_rehost_budget() {
                 sessions::RehostSession {
                     cause: String::new(),
                     runtime: String::new(),
+                    give_up_after_seconds: None,
                 },
             )
             .await;
@@ -2883,7 +2920,7 @@ async fn a_launch_that_always_fails_with_mail_waiting_is_retried_paced_and_given
     while !told_owner(&world)
         .await
         .iter()
-        .any(|text| text.contains("kept failing for 24 hours"))
+        .any(|text| text.contains("kept failing for 24h"))
     {
         world.edge.advance(300);
         for _ in 0..4 {
@@ -2906,8 +2943,8 @@ async fn a_launch_that_always_fails_with_mail_waiting_is_retried_paced_and_given
         [
             "child kid ended its run 1: launch-failed".to_string(),
             "child kid ended its run 2: launch-failed".to_string(),
-            "child kid ended and will not be started again by itself: it kept failing for 24 \
-             hours. Send it a message to try again."
+            "child kid ended and will not be started again by itself: it kept failing for 24h. \
+             Send it a message to try again."
                 .to_string()
         ]
     );
@@ -5032,3 +5069,122 @@ async fn a_hosted_child_whose_launch_names_no_grant_is_denied_as_an_owned_child_
 
 #[path = "hosted_stack.test.rs"]
 mod stack;
+
+/// A world whose child's launch always fails with mail waiting, given up after the time
+/// `give_up` says.
+async fn failing_under(give_up: &GiveUp) -> World {
+    let mut world = World::built_giving_up(
+        Box::new(Refuses),
+        Inputs::of(BTreeMap::from([(
+            "PATH".to_string(),
+            "/usr/bin".to_string(),
+        )])),
+        None,
+        Some(give_up.clone()),
+    );
+    world.mint(OWNER, "boss", None).await;
+    world.mint(CHILD, "kid", Some(OWNER)).await;
+    world.handle(CHILD, wake("m-1")).await;
+    for _ in 0..6 {
+        world.tick().await;
+    }
+    world
+}
+
+/// One more retry's wait of a failing child: the cap passes and the rounds follow.
+async fn a_retry_passes(world: &mut World) {
+    world.edge.advance(300);
+    for _ in 0..4 {
+        world.tick().await;
+    }
+}
+
+/// What the owner was told of the child's give-up, if it was.
+async fn given_up_notice(world: &World) -> Option<String> {
+    told_owner(world)
+        .await
+        .into_iter()
+        .find(|text| text.contains("kept failing for"))
+}
+
+/// The give-up time the user configured is the one the child is given up at: an hour, not a
+/// day, and the owner is told the hour.
+#[tokio::test]
+async fn a_configured_give_up_time_gives_a_failing_child_up_at_that_time() {
+    let mut world = failing_under(&GiveUp::of(3600)).await;
+    let mut rounds = 0;
+    while given_up_notice(&world).await.is_none() {
+        a_retry_passes(&mut world).await;
+        rounds += 1;
+        assert!(rounds < 40, "an hour of waits, not a day's");
+    }
+    assert_eq!(
+        given_up_notice(&world).await.as_deref(),
+        Some(
+            "child kid ended and will not be started again by itself: it kept failing for 1h. \
+             Send it a message to try again."
+        )
+    );
+}
+
+/// The limit is read each time a retry is asked, so one changed while a streak runs applies to
+/// the streak already under way: lengthened it spares the child, shortened it gives it up.
+#[tokio::test]
+async fn a_give_up_time_changed_while_a_streak_runs_applies_at_once() {
+    let give_up = GiveUp::of(3600);
+    let mut world = failing_under(&give_up).await;
+    give_up.set(Ok(Some(std::time::Duration::from_secs(48 * 3600))));
+    for _ in 0..60 {
+        a_retry_passes(&mut world).await;
+    }
+    assert!(
+        given_up_notice(&world).await.is_none(),
+        "five hours into a streak of 48"
+    );
+    give_up.set(Ok(Some(std::time::Duration::from_secs(5400))));
+    a_retry_passes(&mut world).await;
+    assert_eq!(
+        given_up_notice(&world).await.as_deref(),
+        Some(
+            "child kid ended and will not be started again by itself: it kept failing for 1h 30m. \
+             Send it a message to try again."
+        )
+    );
+}
+
+/// `off` is no time limit: the child is retried past a day, never given up for time.
+#[tokio::test]
+async fn no_give_up_time_retries_a_failing_child_past_a_day() {
+    let give_up = GiveUp::of(3600);
+    let mut world = failing_under(&give_up).await;
+    give_up.set(Ok(None));
+    for _ in 0..300 {
+        a_retry_passes(&mut world).await;
+    }
+    assert!(given_up_notice(&world).await.is_none());
+}
+
+/// A configuration that cannot be read asks no retry and is said once; mended, the retry goes on.
+#[tokio::test]
+async fn a_give_up_time_that_cannot_be_read_holds_the_retry_and_is_said_once() {
+    let give_up = GiveUp::of(3600);
+    let mut world = failing_under(&give_up).await;
+    let before = owed(&world).await.len();
+    give_up.set(Err("child_retry_give_up: \"x\" is not a period".to_string()));
+    for _ in 0..5 {
+        a_retry_passes(&mut world).await;
+    }
+    assert_eq!(owed(&world).await.len(), before, "no retry was asked");
+    let said = world.said.lock().unwrap().clone();
+    assert_eq!(
+        said.iter()
+            .filter(|line| line.contains("child_retry_give_up"))
+            .count(),
+        1,
+        "{said:?}"
+    );
+    give_up.set(Ok(Some(std::time::Duration::from_secs(3600))));
+    world.clock.pass(std::time::Duration::from_secs(61));
+    a_retry_passes(&mut world).await;
+    assert!(owed(&world).await.len() > before, "the retry went on");
+}

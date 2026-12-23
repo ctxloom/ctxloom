@@ -390,6 +390,7 @@ where
             sessions::SessionCommand::from(sessions::RehostSession {
                 cause: String::new(),
                 runtime: String::new(),
+                give_up_after_seconds: None,
             })
             .to_any(),
         );

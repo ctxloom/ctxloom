@@ -92,8 +92,8 @@ pub use ids::{parse_id, request_id, IdInvalid};
 pub use launch::{owned_child_grant, DEFAULT_DELEGATION_LIMIT};
 pub use lifeline::{
     engine_killed_cause, killed_by, retried_end, retry_due_at, retry_wait_seconds,
-    CAUSE_ENGINE_KILLED, CAUSE_ORPHANED, DRAINED, ENDS_FOR_GOOD, REHOSTED, REHOST_BUDGET,
-    RESTARTED, RETRIED, RETRY_CAP_SECONDS, RETRY_FIRST_WAIT_SECONDS, RETRY_GIVE_UP_SECONDS,
+    CAUSE_ENGINE_KILLED, CAUSE_ORPHANED, DEFAULT_RETRY_GIVE_UP_SECONDS, DRAINED, ENDS_FOR_GOOD,
+    REHOSTED, REHOST_BUDGET, RESTARTED, RETRIED, RETRY_CAP_SECONDS, RETRY_FIRST_WAIT_SECONDS,
 };
 pub use name::{project_id_root, root_of, ProjectName, SessionName, NAMESPACE};
 pub use outbox::outbox_said_key;

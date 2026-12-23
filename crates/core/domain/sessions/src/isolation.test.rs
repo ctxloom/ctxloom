@@ -150,6 +150,7 @@ fn incarnation_owed_records_the_runtime_it_is_given() {
         .run(RehostSession {
             cause: String::new(),
             runtime: String::new(),
+            give_up_after_seconds: None,
         })
         .unwrap();
     assert_eq!(owed_of(&events).runtime, "container-rootful");

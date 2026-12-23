@@ -439,6 +439,12 @@ message RehostSession {
   // The runtime axis the re-host was asked for; carried as given, read by
   // nobody yet.
   string runtime = 3;
+  // How long an unbroken streak of retried ends may last before a `retry` gives
+  // the child up, in seconds: the user's setting (`child_retry_give_up`), read
+  // by whoever asks for the retry, as the session reads no configuration. Absent
+  // is the default (24 hours); 0 is no time limit (the hourly budget still
+  // holds). Read for `retry` only.
+  optional uint64 give_up_after_seconds = 4;
 }
 
 // Step 10e Stage 2a (owner rulings 2026-11-20): why a session's engine is
@@ -527,9 +533,12 @@ message RehostGivenUp {
   // The child's owner (absent for a top-level session), so the policy that
   // tells it need not read the session.
   optional ctxloom.type.v1.SessionRef owner = 5;
-  // The hours of an unbroken streak of retried ends the child was given up for
-  // (24); 0 when it was the hourly budget. Additive.
-  uint32 streak_hours = 6;
+  reserved 6;
+  reserved "streak_hours";
+  // The time limit in force, in seconds, when the child was given up for an
+  // unbroken streak of retried ends that long; absent when it was given up for
+  // the hourly budget (`limit`, `recent`).
+  optional uint64 streak_seconds = 7;
 }
 
 message IncarnationEnded {

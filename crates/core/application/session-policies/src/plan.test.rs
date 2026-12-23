@@ -822,7 +822,7 @@ fn a_child_the_session_gave_up_re_hosting_is_not_rehosted_again() {
     given_up
         .child
         .push(SessionEvent::RehostGivenUp(sessions::RehostGivenUp {
-            streak_hours: 0,
+            streak_seconds: None,
             harp: "kid".to_string(),
             limit: sessions::REHOST_BUDGET,
             recent: sessions::REHOST_BUDGET,

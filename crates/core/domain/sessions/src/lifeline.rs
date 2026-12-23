@@ -110,8 +110,9 @@ pub const RETRY_FIRST_WAIT_SECONDS: i64 = 5;
 /// (and so end a streak of failures).
 pub const RETRY_CAP_SECONDS: i64 = 300;
 
-/// An unbroken streak of retried ends this long (24 hours) gives the child up.
-pub const RETRY_GIVE_UP_SECONDS: i64 = 24 * 3600;
+/// How long an unbroken streak of retried ends gives the child up when the retry names no
+/// limit (24 hours): the user's setting rides on `RehostSession`, as the session reads none.
+pub const DEFAULT_RETRY_GIVE_UP_SECONDS: i64 = 24 * 3600;
 
 /// Whether an incarnation ended for `cause` is retried while mail waits: any end but a stop or
 /// close (for good) and the ends the plan re-hosts at once (a lost host, a hand-over, a restart).
@@ -198,12 +199,20 @@ pub(crate) fn rehosted(
         cause => cause,
     };
     let recent = recent_rehosts(held);
-    // An unbroken streak of retried ends over a day gives the child up (the hourly budget stays
-    // the backstop); the lost incarnation's end is the streak's clock, as the budget's.
+    // An unbroken streak of retried ends past the retry's time limit gives the child up (the
+    // hourly budget stays the backstop); the lost incarnation's end is the streak's clock, as
+    // the budget's. A limit of 0 is none.
+    let give_up_after = rehost
+        .give_up_after_seconds
+        .map_or(DEFAULT_RETRY_GIVE_UP_SECONDS.unsigned_abs(), |seconds| {
+            seconds
+        });
     let streak_over = retry
+        && give_up_after > 0
         && held.retry_streak_since.is_some_and(|since| {
-            held.incarnation_lost_at
-                .is_some_and(|lost| lost.seconds - since.seconds >= RETRY_GIVE_UP_SECONDS)
+            held.incarnation_lost_at.is_some_and(|lost| {
+                u64::try_from(lost.seconds - since.seconds).is_ok_and(|age| age >= give_up_after)
+            })
         });
     let budget_spent = ![DRAINED, RESTARTED].contains(&cause) && recent >= REHOST_BUDGET;
     if streak_over || budget_spent {
@@ -211,11 +220,7 @@ pub(crate) fn rehosted(
             return Ok(Rehosted::AlreadyGivenUp);
         }
         return Ok(Rehosted::GivenUp(RehostGivenUp {
-            streak_hours: if budget_spent {
-                0
-            } else {
-                u32::try_from(RETRY_GIVE_UP_SECONDS / 3600).unwrap_or(24)
-            },
+            streak_seconds: (!budget_spent).then_some(give_up_after),
             harp: harp(),
             limit: REHOST_BUDGET,
             recent,

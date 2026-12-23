@@ -19,6 +19,7 @@ use session_policies::{session_cover, Keyed, RunAt};
 use sessions::RehostSession;
 
 use crate::daemon::{Daemon, Taken};
+use crate::give_up::Refused;
 
 impl<E: Edge + 'static> Daemon<E> {
     /// The re-host of the lost child `at` names (its next incarnation):
@@ -36,6 +37,23 @@ impl<E: Edge + 'static> Daemon<E> {
             return Taken::Done;
         };
         let key = format!("rehost:{}:{}", at.session, at.incarnation);
+        // The paced retry is given up after the time the user's configuration says, read now so
+        // a change applies to a streak already running; the session reads no configuration.
+        let give_up_after_seconds = match cause == sessions::RETRIED {
+            true => match self
+                .retry
+                .evidence(self.clock.as_ref().map(|clock| clock.now()))
+            {
+                Ok(limit) => limit,
+                Err(refused) => {
+                    if let Refused::New(why) = refused {
+                        (self.say)(&format!("{harp}: the retry is held, not asked: {why}"));
+                    }
+                    return Taken::Again;
+                }
+            },
+            false => None,
+        };
         let rehost = Keyed {
             project_id: project_id.to_string(),
             cover,
@@ -43,6 +61,7 @@ impl<E: Edge + 'static> Daemon<E> {
             command: RehostSession {
                 cause: cause.to_string(),
                 runtime: String::new(),
+                give_up_after_seconds,
             },
         };
         match self.edge.handle(rehost.book()).await {

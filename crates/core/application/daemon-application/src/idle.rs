@@ -101,6 +101,15 @@ impl IdlePeriods {
 }
 
 fn period(key: &'static str, text: &str) -> Result<Duration, IdleConfigError> {
+    non_zero_span(key, text, errmsg::ZERO)
+}
+
+/// The span `text` is, refused by `key`'s name when it is none, or zero (for `zero`'s reason).
+pub(crate) fn non_zero_span(
+    key: &'static str,
+    text: &str,
+    zero: &'static str,
+) -> Result<Duration, IdleConfigError> {
     let refused = |reason| IdleConfigError {
         key,
         value: text.to_string(),
@@ -108,7 +117,7 @@ fn period(key: &'static str, text: &str) -> Result<Duration, IdleConfigError> {
     };
     let span = duration_text::parse(text).map_err(|_| refused(errmsg::NOT_A_PERIOD))?;
     if span.is_zero() {
-        return Err(refused(errmsg::ZERO));
+        return Err(refused(zero));
     }
     Ok(span)
 }

@@ -9,6 +9,8 @@
 //! second `MessageSent`: the owner's LLM is told once (rule 6), the
 //! session's `MessageSent` being the keyed fact recorded first.
 
+use std::time::Duration;
+
 use angzarr_embedded::markup::{Outputs, Refused};
 use angzarr_embedded::v1::Uuid;
 use runs::{
@@ -196,24 +198,28 @@ impl RehostGivenUpNoticePolicy for RehostGivenUpNotice {
 /// the child and that incarnation, so a replay is the session's duplicate.
 fn rehost_notice(child: &str, given_up: &RehostGivenUp) -> Option<(Uuid, SendMessage)> {
     let owner: &SessionRef = given_up.owner.as_ref()?;
-    let key = format!(
-        "{NOTICE_PREFIX}{child}:{}:rehost-budget",
-        given_up.incarnation
-    );
-    // The words a model reads. The first is approved; the second (the 24 hours) is a DRAFT
-    // for the owner's ruling.
-    let text = match given_up.streak_hours {
-        0 => format!(
-            "child {} ended and will not be started again by itself: it was restarted {} times in \
-             the last hour, its limit {}. Send it a message to try again.",
-            given_up.harp, given_up.recent, given_up.limit
+    // The words a model reads, approved by the owner. The two causes keep their own keys and
+    // words: the hourly budget counts restarts, the time limit names how long it kept failing.
+    let (reason, text) = match given_up.streak_seconds {
+        None => (
+            "rehost-budget",
+            format!(
+                "child {} ended and will not be started again by itself: it was restarted {} \
+                 times in the last hour, its limit {}. Send it a message to try again.",
+                given_up.harp, given_up.recent, given_up.limit
+            ),
         ),
-        hours => format!(
-            "child {} ended and will not be started again by itself: it kept failing for {hours} \
-             hours. Send it a message to try again.",
-            given_up.harp
+        Some(seconds) => (
+            "retry-time-limit",
+            format!(
+                "child {} ended and will not be started again by itself: it kept failing for \
+                 {}. Send it a message to try again.",
+                given_up.harp,
+                duration_text::format_exact(Duration::from_secs(seconds))
+            ),
         ),
     };
+    let key = format!("{NOTICE_PREFIX}{child}:{}:{reason}", given_up.incarnation);
     addressed(&owner.session, key, text, None)
 }
 

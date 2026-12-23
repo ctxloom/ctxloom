@@ -148,6 +148,23 @@ fn store_export(args: &[std::ffi::OsString], env: &EnvSnapshot, catalog: &Catalo
     }
 }
 
+/// `ctxloom store judge`: what this build can do with the store under the home, said once on
+/// stdout; or why it could not be judged, in words on the error stream, with the exit code of a
+/// failed command.
+fn store_judge(env: &EnvSnapshot, catalog: &Catalog) -> ExitCode {
+    match ctxloom_daemon::judge_store(env) {
+        Ok(generation) => {
+            let _ = writeln!(io::stdout(), "{}", ctxloom_daemon::judged_line(generation));
+            ExitCode::SUCCESS
+        }
+        Err(refused) => {
+            let speaker = ctxloom_presentation::Speaker::new(Format::Text, catalog);
+            speaker.failed(&Failure::new(refused, Exit::FAILED), &mut io::stderr());
+            ExitCode::from(Exit::FAILED.code(false))
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let catalog = match catalog() {
         Ok(catalog) => catalog,
@@ -198,6 +215,18 @@ fn main() -> ExitCode {
         && args.len() <= 4
     {
         return store_export(&args, &env, &catalog);
+    }
+    // The store's judgment, hidden as the export is: what the install asks before it moves a
+    // store of the previous generation aside. No daemon is started for it.
+    if args
+        .get(1)
+        .is_some_and(|verb| verb == ctxloom_daemon::STORE_VERB)
+        && args
+            .get(2)
+            .is_some_and(|word| word == ctxloom_daemon::JUDGE_WORD)
+        && args.len() == 3
+    {
+        return store_judge(&env, &catalog);
     }
     let context = Context {
         version: version.to_string(),

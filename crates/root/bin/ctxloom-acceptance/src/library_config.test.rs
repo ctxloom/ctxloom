@@ -176,7 +176,7 @@ fn test_an_unknown_key_is_refused_naming_it_and_degraded_carries_on() {
     refused
         .fails()
         .contains("unknown key `zzz`")
-        .contains("known keys at the top level: agents, companions, config");
+        .contains("known keys at the top level: agents, child_retry_give_up, companions, config");
     project
         .run(&["--degraded", "bundle", "list"])
         .succeeds()

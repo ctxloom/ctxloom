@@ -54,6 +54,17 @@ impl SweepSettings {
 }
 
 impl SweepSettings {
+    /// How long a child that keeps failing is retried before it is given up, as the layered
+    /// configuration says: unset is 24 hours, `off` none. A value that is no time, or is zero,
+    /// is refused by its key's name: nothing is retried on a guess.
+    pub fn give_up_after(&self) -> Result<Option<std::time::Duration>, String> {
+        let text = self.key(daemon_application::GIVE_UP_KEY);
+        daemon_application::parse_give_up(text.map_err(|why| why.to_string())?.as_deref())
+            .map_err(|refused| refused.to_string())
+    }
+}
+
+impl SweepSettings {
     /// The configuration's `key`, none where it is unset.
     fn key(&self, key: &str) -> Result<Option<String>, Failure> {
         // The notices the load raises belong to the commands that read the

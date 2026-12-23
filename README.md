@@ -181,6 +181,30 @@ any session within one period of the daemon's start, so a daemon that was down
 for days does not find everything idle at once. An owner is as recent as its
 most recent child, and is not closed while a child is busy.
 
+### Failing children are retried, then given up
+
+A child whose run ends with a message waiting (a launch that failed, a crash, a
+killed engine) is started again by the daemon after a wait that doubles from 5
+seconds to 5 minutes. A child that keeps failing for `child_retry_give_up` is
+given up: it stays ended, its owner is told once how long it kept failing
+("it kept failing for 24h"), and a message to it tries again. A child that is
+restarted 60 times in an hour is given up too, whatever the time; its owner is
+told that count instead.
+
+| Key (config, any layer) | Applies to | Default |
+|---|---|---|
+| `child_retry_give_up` | how long a child may keep failing before it is given up | `24h` |
+
+It takes an age such as `90m`, `24h` or `2d`, or `off`: `off` sets no time
+limit (the hourly count still gives up a child that restarts 60 times in an
+hour), and a zero age is refused. Like the idle keys it is the user's, read
+from the daemon's home config each time a retry is asked, so an edit needs no
+restart and applies to a streak already running; the daemon's environment
+(`CTXLOOM_CONFIG__CHILD_RETRY_GIVE_UP`) overrides the files, as for the idle
+keys (a `--config-set` belongs to the command that carries it, not to the
+daemon). A value that cannot be read holds the retries (said once) rather
+than guessing a limit.
+
 A close is terminal for the session, which cannot be resumed unless it is
 reopened explicitly, but it removes nothing: the session's branches,
 worktrees, output directory and history all stay. It is in the default build:

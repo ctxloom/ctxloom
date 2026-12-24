@@ -19,6 +19,9 @@ that reads two ways goes back to the owner.
   come before them. Read it before the skill.
 - **Cucumber is the tracking.** What is wanted, built and working is read from
   the features and their run. Keep no status anywhere else.
+- **Today's code and features say what ctxloom is, never what the owner
+  decided.** Mark what you take from them `[found]`, mark new ideas
+  `[proposed]`, and ask. See "What today's sources prove" there.
 - Project intent goes into these documents, never only into an agent's memory
   or a plan.
 - The project's gates (`just build`, `just lint`, `just test`) are hard. The

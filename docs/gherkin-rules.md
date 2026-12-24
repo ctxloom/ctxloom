@@ -31,9 +31,22 @@ found.
 - **The scenarios are examples that pin the rule**: the fewest that do, and at least one. Prefer a row or a merge to a
   new scenario. A new one starts with a `# new: <why>` comment, which the feature lint asks for.
 
+## What today's sources prove
+
+Today's code, features, documents and design notes say what ctxloom **is**. They do not say what the owner decided: much
+of it was designed by an LLM where the owner had not said enough. So:
+
+- For what ctxloom does today, read the code; it wins over any document about it.
+- For what ctxloom should do, only the owner's word counts: what they said, or their answer to a question that put the
+  matter plainly. A feature, a comment that says "ruling" or a line that says "accepted cost" is a reason to ask.
+- A design marks `[found]` what it takes from today's sources and `[proposed]` what is new, until the owner rules. A part
+  is approved only when neither mark is left in it.
+- Where the owner's word is thin, say so and ask; do not fill the gap in silence.
+
 ## Existing rules and scenarios
 
-- They all still bind until their part is converted.
+- They keep today's behaviour from breaking by accident until their part is converted. They do not decide what the part
+  should do.
 - **Converting a part starts from its design, not from its scenarios.** Write the rules the design needs, then see which
   existing rules and scenarios fit under them. Each one left over is merged, or proposed to the owner for removal with
   the code only it needs. Starting from the scenarios would carry the old design over.
@@ -77,7 +90,8 @@ Two reviews come before the first stop, each by a reader who did not write the d
 
 - **A blind reader** gets only the titles and texts of the new rules and of the others in their area, and lists every
   second reading and every conflict. This is the skill's edge audit.
-- **An adversarial reviewer** gets the design, the rules and the code, and tries to break them: a crash or a race that
+- **An adversarial reviewer** gets the design, the rules, the owner's rulings and the code, and tries to break them: an
+  unmarked claim the owner never made, a crash or a race that
   breaks a promise, a rule no scenario would catch being broken, a claim about the code that is false, a part that could
   be left out. The skill has no such step; this one is ours.
 

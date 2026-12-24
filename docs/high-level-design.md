@@ -44,15 +44,17 @@ The engine does the thinking. ctxloom decides what it is told, where it runs and
 5. **A crash loses nothing recorded.** The next command brings the daemon back, and work goes on from the record.
 6. **A cloned project cannot take over.** It cannot choose the program, credentials or home of a run until the user
    agrees, and a dependency changes version only after the user has seen what the new one would run.
-7. **Nothing fails silently.** What was dropped, refused or not delivered is said, with its reason and what to do.
+7. **A container protects the user from their own agent.** That is what containers are for. An agent that runs in one
+   reaches only what it was given, even with its permission prompts turned off.
+8. **Nothing fails silently.** What was dropped, refused or not delivered is said, with its reason and what to do.
 
 ## Non-Goals
 
 - Being an engine, or a screen in place of an engine's own.
 - Serving several people from one daemon, or running as a hosted service `[proposed]`.
 - Making an agent obey. Guidance asks; only permissions, hooks and isolation enforce.
-- Protecting the user from their own agents on their own machine. ctxloom guards against other users, the network and
-  content from outside.
+- Protecting the user from an agent that runs directly on their machine. There it runs as them and can do what they can;
+  a checkout or a session home of its own is a place to work, not a wall.
 - Holding back everything a cloned project brings. The hooks and MCP servers of its bundles, its companions and its
   editor command apply without trust; that is an accepted cost.
 - Sessions that ctxloom did not start, for now: its hooks do nothing there.
@@ -122,7 +124,7 @@ daemon's client.
 | **Engines** | One adapter for each engine: writing a loadout in its form, starting it, speaking to it, reading its transcript | Deciding what it is told, or when |
 | **Sessions** | Names, parents and children, messages between them, limits, closing | How an engine is run |
 | **Runs** | One life of an engine: its launch, loadout, turns, permission asks and end; the runner; ctxloom's own short runs, such as those that write a title | Who may talk to whom |
-| **Isolation** | Worktrees and containers: what a run can see and reach | What it is told |
+| **Isolation** | Containers, which bound what an agent can reach; worktrees, which give it a place of its own to work | What it is told |
 | **Daemon** | Starting, stopping and replacing itself; who may call it; what clients hold while it is away | Any business decision |
 | **Watching** | Session lists, logs, transcripts, the watch screen, finding an old conversation | What the screen's keys do: it sends the other parts' commands |
 | **Command line** | The verbs, their previews, output, errors and exit codes; init and doctor | Any rule another part owns |
@@ -170,6 +172,13 @@ engines stay in their adapters. Separate paths for each were the alternative, an
 A runner holds a connection to the daemon while its engine lives. When it goes and does not return in time, the run is
 ended and the reason recorded. Only an end that was reported or asked for counts as proven: nothing that destroys a
 session's files acts on a guess.
+
+### A container is the wall
+An agent in a container has a fresh home, the project it works on, and what the user's own settings add; nothing else of
+the machine, not ctxloom's record or keys either. If the container cannot be had, the run is refused. The wall also holds
+for what the agent asks others to do: a child it starts runs in a container too, and nothing it writes runs outside
+before the user has seen it `[proposed]`. Relying on the engine's permission prompts was the alternative; people turn
+those off, because nobody can work while approving every step.
 
 ### An ask waits for a person
 What an engine may do is the engine's own permission system, written in the agent's settings and passed on unchanged.

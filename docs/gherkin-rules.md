@@ -43,7 +43,8 @@ of it was designed by an LLM where the owner had not said enough. So:
   is approved only when neither mark is left in it.
 - Where the owner's word is thin, say so and ask; do not fill the gap in silence.
 - **Goals and rules are drawn from the owner, one at a time**, and written from the answers: one matter in each question,
-  with a concrete example of what each answer would lead to. A finished draft handed over for approval is not enough; what
+  with a note of what exists today and an example of what each answer would lead to. What exists is probably right; the
+  question is there to find where it is not. A finished draft handed over for approval is not enough; what
   the owner does not notice in it passes for their decision.
 
 ## Existing rules and scenarios

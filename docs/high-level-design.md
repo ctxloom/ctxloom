@@ -176,9 +176,12 @@ session's files acts on a guess.
 ### A container is the wall
 An agent in a container has a fresh home, the project it works on, and what the user's own settings add; nothing else of
 the machine, not ctxloom's record or keys either. If the container cannot be had, the run is refused. The wall also holds
-for what the agent asks others to do: a child it starts runs in a container too, and nothing it writes runs outside
-before the user has seen it `[proposed]`. Relying on the engine's permission prompts was the alternative; people turn
-those off, because nobody can work while approving every step.
+for what the agent asks of ctxloom: a child it starts is contained at least as well, and ctxloom runs no hook, server or
+setting that it wrote outside the container before the user has seen it `[proposed]`. Relying on the engine's permission
+prompts was the alternative; people turn those off, because nobody can work while approving every step.
+
+The wall has gates. The agent can change its project, use the network and the engine login it was given, and send
+messages to agents outside. What it leaves in the project is the user's to look at before running it.
 
 ### An ask waits for a person
 What an engine may do is the engine's own permission system, written in the agent's settings and passed on unchanged.

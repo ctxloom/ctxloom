@@ -20,16 +20,18 @@ It gets harder when one assistant hands work to others. Each needs its own part 
 its own place to work. Their messages must arrive, and somebody must see which of them is stuck. What was said and
 decided is then scattered over each engine's private store, and goes when the engine does.
 
-## Approach `[found]`
+## Approach
 
-ctxloom is one program for a person's machine. It does three things:
+ctxloom is one program for a person's machine. Running agents is its heart; the rest serves that.
 
-- **It keeps the context in a library.** Guidance, commands, skills, servers and hooks are written once, as files under
-  version control, and shared between projects through git.
-- **It delivers that context to an engine, in the engine's own form.** ctxloom starts the engine with exactly what its
-  profile names. The project and the engine's own configuration are left as they were.
-- **It runs the sessions.** An agent can start others, each with its own context, and exchange messages with them. One
-  daemon records what happened, in every project, so it can be watched, resumed and looked up later.
+1. **It runs agents.** One agent hands work to others, each with its own context, permissions and place to work. They
+   exchange messages, and a person watches and answers. One daemon records what happened.
+2. **It keeps the context in a library**, which is what makes those agents good. Guidance, commands, skills, servers and
+   hooks are written once, as files, and shared between projects through git.
+3. **It delivers that context to any engine in the engine's own form.** This is wanted, and may wait when it holds up the
+   first two.
+
+When two of these pull apart, the earlier one wins.
 
 The engine does the thinking. ctxloom decides what it is told, where it runs and what it may reach, and keeps the record.
 

@@ -201,10 +201,12 @@ prompts was another; people turn those off, because nobody can work while approv
 The wall has gates. The agent can change its project, use the network and the engine login it was given, and send
 messages to agents outside `[found]`. What it leaves in the project is the user's to look at before running it.
 
-### An ask waits for a person `[found]`
-What an engine may do is the engine's own permission system, written in the agent's settings and passed on unchanged.
-When it asks, the ask goes to the user, in whichever terminal they are, and is denied if nobody answers in time. ctxloom
-never answers it itself.
+### An ask waits for a person, and is parked if nobody answers
+What an engine may do is the engine's own permission system, written in the agent's settings and passed on unchanged
+`[found]`. When it asks, the ask appears at once and the agent waits. If nobody answers in time, the ask is parked: it
+stays open on one list, the agent is told to go on with something else, and the answer reaches it later as a message.
+Denying it was the alternative; the agent may then work around the denial, and the person has nothing left to answer.
+Waiting on was another; one ask at night would cost the whole night.
 
 ### Trust is given once, by the user `[found]`
 A cloned project's settings that reach beyond the project (which program runs, with which credentials) do nothing until

@@ -34,7 +34,9 @@ ctxloom is one program for a person's machine. Running agents is its heart; the 
 When two of these pull apart, the earlier one wins.
 
 A person plans with the agents while present, seldom watching each step. Then the agents work alone for long stretches,
-often overnight. ctxloom is built for the second: what keeps an agent safe may not depend on somebody being there.
+often overnight. Both must work, and so must watching an agent closely and answering it as it goes. That is the more
+straightforward case. Working alone is the harder one and shapes the design: what keeps an agent safe may not depend on
+somebody being there.
 
 The engine does the thinking. ctxloom decides what it is told, where it runs and what it may reach, and keeps the record.
 

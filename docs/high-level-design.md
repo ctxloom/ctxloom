@@ -91,6 +91,7 @@ The engine does the thinking. ctxloom decides what it is told, where it runs and
 | **Run** | One life of the engine within a session. A resumed session has a new run. |
 | **Runner** | The process beside the engine that starts it, speaks to it, and reads and writes files for it. |
 | **Daemon** | The one process per user that keeps the record and decides. |
+| **Orchestrator** | The agent that started a session, and that the session reports to. |
 | **Companion** | Another program on the machine that the user registered, and that brings content of its own. |
 
 ### How it fits together
@@ -177,8 +178,9 @@ session's files acts on a guess.
 An agent in a container has a fresh home, the project it works on, and what the user's own settings add; nothing else of
 the machine, not ctxloom's record or keys either. If the container cannot be had, the run is refused. The wall also holds
 for ctxloom's own part: a child it starts is contained at least as well, and the project's `.ctxloom` is mounted read-only,
-so it cannot leave a hook, server or setting there for a later session outside to run. Letting it write there and asking
-the user afterwards was the alternative; it needs tracking, and the mount needs none. Relying on the engine's permission
+so it cannot leave a hook, server or setting there for a later session outside to run. An edit there is refused, and the
+refusal says what to do: ask the orchestrator for the change, which asks the person before making it. Letting the agent
+write there and asking the user afterwards was the alternative; it needs tracking, and the mount needs none. Relying on the engine's permission
 prompts was another; people turn those off, because nobody can work while approving every step.
 
 The wall has gates. The agent can change its project, use the network and the engine login it was given, and send

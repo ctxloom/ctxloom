@@ -208,6 +208,11 @@ stays open on one list, the agent is told to go on with something else, and the 
 Denying it was the alternative; the agent may then work around the denial, and the person has nothing left to answer.
 Waiting on was another; one ask at night would cost the whole night.
 
+### What needs the person is in one place
+Permission asks and questions about the work ("which of these two designs?") are on the same list, whichever agent or
+project they come from. Each can be understood by somebody who has forgotten the matter. Leaving questions in messages,
+reports and files was the alternative; the person must then hunt for them.
+
 ### Trust is given once, by the user `[found]`
 A cloned project's settings that reach beyond the project (which program runs, with which credentials) do nothing until
 the user has seen them and agreed. The agreement then covers the project until it is taken back, whatever its settings

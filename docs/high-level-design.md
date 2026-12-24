@@ -33,6 +33,9 @@ ctxloom is one program for a person's machine. Running agents is its heart; the 
 
 When two of these pull apart, the earlier one wins.
 
+A person plans with the agents while present, seldom watching each step. Then the agents work alone for long stretches,
+often overnight. ctxloom is built for the second: what keeps an agent safe may not depend on somebody being there.
+
 The engine does the thinking. ctxloom decides what it is told, where it runs and what it may reach, and keeps the record.
 
 ## Target Users `[found]`
@@ -55,6 +58,7 @@ The engine does the thinking. ctxloom decides what it is told, where it runs and
    agrees, and a dependency changes version only after the user has seen what the new one would run `[found]`.
 7. **A container protects the user from their own agent.** That is what containers are for. An agent that runs in one
    reaches only what it was given, even with its permission prompts turned off.
+   An agent whose prompts are off runs in one.
 8. **Nothing fails silently.** What was dropped, refused or not delivered is said, with its reason and what to do `[found]`.
 
 ## Non-Goals

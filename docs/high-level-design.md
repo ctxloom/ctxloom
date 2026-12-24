@@ -6,6 +6,8 @@ This page says what ctxloom should be, which may differ from what is built. Two 
   not what the owner wants.
 - `[proposed]`: new here.
 
+**This is material to ask from, not a page to approve.** Each section is written again from the owner's answers.
+
 Everything else rests on something the owner said, or on an answer to a question. The marks go as the owner rules.
 
 ## Problem `[found]`

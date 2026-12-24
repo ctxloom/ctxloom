@@ -42,6 +42,9 @@ of it was designed by an LLM where the owner had not said enough. So:
 - A design marks `[found]` what it takes from today's sources and `[proposed]` what is new, until the owner rules. A part
   is approved only when neither mark is left in it.
 - Where the owner's word is thin, say so and ask; do not fill the gap in silence.
+- **Goals and rules are drawn from the owner, one at a time**, and written from the answers: one matter in each question,
+  with a concrete example of what each answer would lead to. A finished draft handed over for approval is not enough; what
+  the owner does not notice in it passes for their decision.
 
 ## Existing rules and scenarios
 

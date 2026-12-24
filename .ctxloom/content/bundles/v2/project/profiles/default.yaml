@@ -19,3 +19,5 @@ bundles:
   - ctxloom+local:project#fragments/ctxloom-architecture
   - ctxloom+local:project#fragments/build-flavours
   - ctxloom+local:project#fragments/stored-data-upcasters
+  - ctxloom+local:linked-intent#fragments/linked-intent
+  - ctxloom+local:linked-intent#skills/linked-intent-dev

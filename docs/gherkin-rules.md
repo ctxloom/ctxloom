@@ -1,0 +1,86 @@
+# Requirements are Gherkin rules
+
+A requirement of ctxloom is one `Rule:` in a feature file (`crates/root/bin/ctxloom-acceptance/features/`). Where the
+`linked-intent-dev` skill says EARS spec, spec line or `{node}-specs.md`, read `Rule:`; no specs file is written. The
+skill's advice on wording, scope and stable IDs holds.
+
+Where a rule exists, it wins over any README, design document, ruling or comment that says the same thing. The commit
+that adds a rule deletes what it replaces. A commit that puts existing scenarios under rules leaves fewer words than it
+found.
+
+## One requirement, one rule
+
+```gherkin
+  @SESSION-CLOSE-001
+  Rule: When a session is closed, its children are closed with it
+
+    A child whose owner is gone has nobody to report to. What happens to its files is another rule's.
+
+    # new: the owner's close reaches a grandchild
+    Scenario: ...
+```
+
+- **The title is the requirement.** One behaviour, one sentence, in the user's words: "When ..., ...", "While ..., ...",
+  "If ..., then ...", or a plain statement when it always holds.
+- **It says what, never how.** If a change of implementation would change the wording, it is too low. Commands, exit
+  codes and messages a user meets are what, not how.
+- **A rule is what the owner would say aloud**, not each case of it. Several scenarios usually share one.
+- **The ID is a tag on the rule**, `@<AREA>-<NNN>`. The area begins with the prefix of a part under `docs/intent/`. An ID
+  is never renumbered or used again.
+- **The text beneath** says why, and what the rule does not cover. It adds no requirement.
+- **The scenarios are examples that pin the rule**: the fewest that do, and at least one. Prefer a row or a merge to a
+  new scenario. A new one starts with a `# new: <why>` comment, which the feature lint asks for.
+
+## Existing rules and scenarios
+
+- They all still bind until their part is converted.
+- **Converting a part starts from its design, not from its scenarios.** Write the rules the design needs, then see which
+  existing rules and scenarios fit under them. Each one left over is merged, or proposed to the owner for removal with
+  the code only it needs. Starting from the scenarios would carry the old design over.
+- Before writing a rule, search for one that covers, limits or contradicts the behaviour. If it is the same requirement,
+  add a scenario to that rule. Changing or removing what a rule says is the owner's decision: quote it and ask.
+- **A `Rule:` takes every scenario below it until the next `Rule:`**, whatever the indentation. Scenarios under no rule
+  stay at the top of the file.
+- A rule stands once, in one file.
+
+## Cucumber is the tracking
+
+What is wanted, built and working is read from the features and their run, and written down nowhere else: no status in a
+design, no index, no list of finished rules.
+
+| State | How it shows |
+|---|---|
+| Wanted, not built | the rule, or a scenario of it, is tagged `@pending` |
+| Being built | its scenarios run and fail, on a branch |
+| Built | none of its scenarios is `@pending`, and all pass in `just test` |
+| Deferred or withdrawn | there is no rule; the owner is told |
+
+taskloom says who does what next. It does not say what ctxloom does.
+
+## Links
+
+- Code cites the rule once, where the behaviour starts: `// @spec SESSION-CLOSE-001`, in place of a ruling or task name
+  there. A unit test cites a rule only when no scenario pins it.
+- Before work is called done, show the searches: each `@spec` ID is a tag on exactly one rule, and each rule has an ID
+  and a scenario.
+
+## At the stops
+
+These three replace the skill's stops after each phase. The owner approves at each.
+
+1. **Design and rules**: the design, each rule's title and reason, one line for each planned scenario.
+2. **Scenarios and tests**, in full, failing for the right reason. Their assertions then change only with the owner's
+   agreement.
+3. **Code.**
+
+Two reviews come before the first stop, each by a reader who did not write the design:
+
+- **A blind reader** gets only the titles and texts of the new rules and of the others in their area, and lists every
+  second reading and every conflict. This is the skill's edge audit.
+- **An adversarial reviewer** gets the design, the rules and the code, and tries to break them: a crash or a race that
+  breaks a promise, a rule no scenario would catch being broken, a claim about the code that is false, a part that could
+  be left out. The skill has no such step; this one is ours.
+
+The adversarial reviewer comes again before the third stop, with the code. The owner is shown every finding that stands,
+with the proposed fix, and is told how many were rejected and why. A review that finds nothing says where it looked
+hardest.

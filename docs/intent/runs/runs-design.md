@@ -42,6 +42,9 @@ flowchart LR
 
 - **The runner is a process of its own**, one for each session, in the same space as the daemon and outside the agent's
   container. A daemon that stops, crashes or is replaced does not touch the agent.
+- **For a session that a person types into, `ctxloom run` is the runner**, and the terminal is the agent's directly, with or
+  without a container. When the terminal closes, the agent is stopped and the run ends; the session can be resumed. For a
+  child, the daemon starts the runner. An editor plugin starts `ctxloom run` in a terminal of its own `[proposed]`.
 - **It opens the connection to the daemon**, and wishes come back down that connection. If it breaks, the runner keeps the
   agent working, records as before, and connects again.
 - **It listens for one thing: its own agent's hooks**, through a gRPC service of ctxloom's own. The service takes only what an
@@ -97,7 +100,7 @@ writes are recorded in the run only. Watching a run live reads them from its run
 | **The daemon is gone** | The agent works on. Results wait. A terminal session is not disturbed. |
 | **It is back** | The runner connects. The daemon has that session caught up, and what was set aside is sent. |
 | **The runner is gone** | The run is over; Sessions says so. No other runner takes it up. A helper opens the store and sends what was not sent. |
-| **The agent was still working when its runner went** | It is ended `[proposed]`. There are never two agents in one session. |
+| **The agent was still working when its runner went** | It is ended first. Then the session goes on as a new run, from where the conversation stands. There are never two agents in one session. |
 | **A wish for a run that is over** | Refused, never "try later": otherwise it would block every later message of the session. |
 | **The agent does not start** | The run ends with the reason. |
 
@@ -112,12 +115,13 @@ writes are recorded in the run only. Watching a run live reads them from its run
 |---|---|---|
 | The run is recorded by its runner | in the daemon's store | Each side saves its own decision before telling the other |
 | One runner for each session, a process of its own | in the daemon; one for all sessions | One crash or upgrade must not end every agent's turn |
+| Closing the terminal stops its agent | a separate runner that a terminal joins and leaves | Nothing stands between the person and the agent's screen, and there is less to build. Accepted: a closed window ends the work |
+| An agent without its runner is ended | a new runner picks it up; waiting for the person | What it did unrecorded cannot be recovered, and a crash at night must not stop the session until morning |
 | Recorded, then handed over | handed over, then recorded | A lost text costs less than work done twice |
 | Whole turns to the daemon | every piece of text | Far fewer writes; live watching has the pieces |
 | A limit that lifts goes on by itself | waiting for the person | One limit at night would end the work of every agent on the account |
 
 ## Open
-- **A terminal session.** Is `ctxloom run` itself the runner, as today, or does it show an agent that a separate runner
-  holds? It decides what closing the terminal does, and how a terminal in another container is served.
-- How an agent that outlived its runner is found and ended.
+- How an agent that outlived its runner is found and ended, and who does it.
+- After a crash, does a terminal session go on by itself, or only when the person resumes it? Its terminal went with the runner.
 - Whether ACP's word "prompt" replaces "message" for what the person types.

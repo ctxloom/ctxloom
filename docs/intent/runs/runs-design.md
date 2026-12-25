@@ -74,6 +74,9 @@ to the session's next run, as new deliveries.
 A crash between 2 and 3 loses the text at worst; it is never given twice. It is then shown as "given, not confirmed", and the
 person can send it again `[proposed]`.
 
+**The more urgent goes first.** Interrupt, then urgent, then steer, then wake; within one way, the oldest. So an agent may read
+a newer message before an older one.
+
 **A second try gives nothing.** angzarr may offer a hand-over again. If anything may have left the runner the first time, the
 run records "not confirmed". It is tried again only when it is certain that nothing left. And **only the process that began a run acts
 for it**: whoever opens its store later starts nothing and hands over nothing.
@@ -97,6 +100,9 @@ If it does, the runner hands over nothing and only sees it work again. If not, t
 limit lifts; without a time, after growing waits. What arrives meanwhile waits; a stop works at once `[proposed]`. If the run ends
 while it is paused, the time goes to the daemon with the end, so that the next run does not start too early.
 
+**A one-off request does not wait.** It ends at once with an exit code of its own, and says when the limit lifts. ctxloom's own
+short runs end in the same way and are tried again later.
+
 ## An ask
 | Where | How it asks |
 |---|---|
@@ -108,6 +114,10 @@ The run records the ask and tells the daemon, where Asks takes over; the agent w
 decides when the waiting has lasted too long, and records **parked**. An answer that comes before that is given to the agent; one
 that comes after is a message, which the session owes even if the run has ended. The agent was told meanwhile that it was not
 allowed for now, and to go on with something else.
+
+**A late yes allows that call once.** When the agent tries exactly that call again in that session, it is allowed without asking
+the person again. The yes is used up by that, and lapses when the session ends. A call that differs in anything asks anew.
+Asks keeps the yes, since the call may come in a later run; the run asks it.
 
 If the daemon is away, the agent waits as for a slow person, and parks in the same way `[proposed]`.
 
@@ -124,7 +134,7 @@ writes are recorded in the run only. Watching a run live reads them from its run
 | **It is back** | The runner connects. The daemon has that session caught up and sends what was set aside for the runner; the runner does the same with its results. While the daemon is away, one alert is enough. |
 | **The runner returns to a run that was declared over** | It is told so, stops its agent, and ends `[proposed]`. |
 | **The runner is gone** | The run is over; Sessions says so. A helper opens the store, records there that the run ended with its runner, and sends what was not sent. It only sends. The next run starts after it, and only once it holds the session's store. |
-| **The agent was still working when its runner went** | It is ended first. Then the session goes on as a new run, from where the conversation stands. There are never two agents in one session. |
+| **The agent was still working when its runner went** | It is ended first. Then the session goes on as a new run, from where the conversation stands. There are never two agents in one session. In a session that a person types into, the agent is ended too, and the person resumes it. |
 | **A wish for a run that is over** | Refused, never "try later": otherwise it would block every later message of the session. |
 | **The agent does not start** | The run ends with the reason. |
 
@@ -151,7 +161,10 @@ new store, which must hand over nothing again.
 | A limit that lifts goes on by itself | waiting for the person | One limit at night would end the work of every agent on the account |
 
 ## Open
-- What starts the helper when the whole machine went down, since the daemon looks through nothing at its start.
-- How an agent that outlived its runner is found and ended, and who does it.
-- After a crash, does a terminal session go on by itself, or only when the person resumes it? Its terminal went with the runner.
+- **What notices a runner that is gone**, also after the whole machine went down. `[proposed]` An alarm that the daemon sets for
+  each live run and moves while the runner is connected. It fires after a restart too, so nothing has to look through the
+  sessions. Sessions then ends the run and starts the helper.
+- **How a leftover agent is found.** `[proposed]` A container carries its run's name as a label `[found]`; without a container, the
+  runner records the process it started. Isolation says how each is ended.
+- Architecture rule 6 names the session's stream for clears and hook context. This design puts them on the run.
 - Whether ACP's word "prompt" replaces "message" for what the person types.

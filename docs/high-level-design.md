@@ -245,8 +245,9 @@ Denying it was the alternative; the agent may then work around the denial, and t
 Waiting on was another; one ask at night would cost the whole night.
 
 ### After a usage limit, work goes on by itself
-When a child reaches its provider's usage limit, its run ends and the lists show until when. When the limit lifts, its session goes
-on in a new run, as after a crash. Without a time from the provider it tries again after growing waits. A session that a person
+When a child reaches its provider's usage limit, the lists show until when, and its work goes on when the limit lifts. How differs from
+program to program, and the adapter says so: one that waits and resumes by itself is left to it, and its run goes on; for another, the
+run ends and a new one goes on, as after a crash. Without a time from the provider it tries again after growing waits. A session that a person
 types into is left to its program, which waits and goes on by itself. Waiting for the person was the alternative; one limit
 at night would end the work of every agent on the account. So was a paused run: a second mechanism beside the one for
 crashes. Accepted: what the agent left running in the background ends with its run.

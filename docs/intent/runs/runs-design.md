@@ -68,7 +68,7 @@ flowchart LR
 | **Ended** | Once and for good. The end says how: exited, killed by a signal (a failure, unless a stop was asked for), stopped, could not start, usage limit, cleared, upgrade, runner lost. Resuming the session makes a new run. |
 
 **One way back to work.** A child's run may be cut off by a crash of its runner or its agent, by a usage limit, or by an
-incompatible upgrade. Each time Sessions starts a new run that resumes the conversation. After a crash it waits a little longer each
+incompatible upgrade. A program that waits out a usage limit and resumes by itself keeps its run; the adapter says which do. Otherwise Sessions starts a new run that resumes the conversation. After a crash it waits a little longer each
 time; after a limit, until the limit lifts. The new run is given again, marked as a retry, whatever the last one was given
 and no finished turn answered. So a crash, a limit and an upgrade need no states of their own in the run.
 
@@ -153,6 +153,9 @@ start, the machine's start, and where it was started. If the daemon cannot look 
 | Run stores are kept | deleted when the session has ended | The ordinary build destroys no history. Accepted: disk use |
 
 ## To be tested before it is built
-- What Claude Code's and opencode's compaction and typed clear do with guidance given in the conversation.
+- What compaction and a typed clear do with guidance given in the conversation. Claude Code's documentation says that a
+  compaction keeps the system prompt and summarises what hooks added; it says nothing about a clear. opencode is unknown.
+- Whether a child Claude Code waits out a usage limit when it is started with `CLAUDE_CODE_RETRY_WATCHDOG`, as documented, and
+  says until when.
 - What a terminal session's program shows of its text while it writes.
 - Finding and ending a leftover agent on macOS, on Windows and from a dev container.

@@ -63,6 +63,9 @@ flowchart LR
 | **Paused** | The agent reached its provider's usage limit. See below. |
 | **Ended** | The agent exited, was stopped, or could not be started. The run records how, once, and tells the daemon. A run that has ended never starts again; resuming the session makes a new run. |
 
+**A session whose agent is at work cannot be resumed a second time.** The attempt is refused. It says since when the session is at
+work and how it was started, and names the command that follows it and the one that stops it.
+
 ## Handing something over
 1. The daemon wishes a message posted. The run records it as waiting. The same message sent again is recognised by its id.
 2. When its way of delivery allows, the run records **handed over**, and only then the reactor gives it to the agent.
@@ -71,8 +74,8 @@ flowchart LR
 Each of the three is told to the daemon. So Sessions always knows which messages an ended run never handed over, and owes them
 to the session's next run, as new deliveries.
 
-A crash between 2 and 3 loses the text at worst; it is never given twice. It is then shown as "given, not confirmed", and the
-person can send it again `[proposed]`.
+A crash between 2 and 3 loses the text at worst; it is never given twice. It is then shown as "given, not confirmed" on the
+person's list, with its text, to be sent again or dismissed. An orchestrator that sent it is told too.
 
 **The more urgent goes first.** Interrupt, then urgent, then steer, then wake; within one way, the oldest. So an agent may read
 a newer message before an older one.
@@ -111,7 +114,7 @@ short runs end in the same way and are tried again later.
 | **A session a person types into** | on its own screen, to that person. ctxloom is not asked `[found]` |
 
 The run records the ask and tells the daemon, where Asks takes over; the agent waits. The answer comes back as a wish. The run
-decides when the waiting has lasted too long, and records **parked**. An answer that comes before that is given to the agent; one
+decides when the waiting has lasted too long, five minutes unless the setting says otherwise, and records **parked**. An answer that comes before that is given to the agent; one
 that comes after is a message, which the session owes even if the run has ended. The agent was told meanwhile that it was not
 allowed for now, and to go on with something else.
 

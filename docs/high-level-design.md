@@ -132,20 +132,25 @@ The daemon is an application on **angzarr**, embedded. How aggregates, projector
 messages travel between them, is in angzarr's high-level design and is not repeated here. The runner is a small angzarr
 application of its own. Every other process is the daemon's client.
 
-### The parts `[proposed]`
+### The parts
 
-| Part | Responsible for | Not responsible for |
+A part makes decisions that no other part makes. It need not be an aggregate. The order is the order of design.
+
+| Part | Decides | Leaves to others |
 |---|---|---|
-| **Library** | Items, bundles, profiles, roles and settings; a project's id; composing, editing and searching; noticing changes to the files | Where they came from; writing them for an agent |
-| **Dependencies** | What comes from elsewhere: remotes, pins, pull and upgrade, companions; showing what a change of pin would run | Whether a project is trusted |
-| **Trust** | The user's word on a project's settings; credentials and secrets; what may reach an agent | What the operating system enforces |
-| **Agents** | One adapter for each agent: writing a loadout in its form, starting it, speaking to it, reading its transcript | Deciding what it is told, or when |
-| **Sessions** | Names, parents and children, messages between them, limits, closing | How an agent is run |
-| **Runs** | One life of an agent: its launch, loadout, turns, permission asks and end; the runner; ctxloom's own short runs, such as those that write a title | Who may talk to whom |
-| **Isolation** | Containers, which bound what an agent can reach; worktrees, which give it a place of its own to work | What it is told |
-| **Daemon** | Starting, stopping and replacing itself; who may call it; what clients hold while it is away | Any business decision |
-| **Watching** | Session lists, logs, transcripts, the watch screen, finding an old conversation | What the screen's keys do: it sends the other parts' commands |
-| **Command line** | The verbs, their previews, output, errors and exit codes; init and doctor | Any rule another part owns |
+| **Runs** | One life of an agent, in its runner: its turns, what it is fed and when, stopping, pausing, the run's store | Whether it may start; what happens when its runner is gone |
+| **Asks** | Everything that needs the person: open, parked, answered, withdrawn; who may answer | Acting on the answer |
+| **Sessions** | Names, parents and children, messages, whether a launch may go ahead, ending a run whose runner is gone, starting again, closing; the history and the lists | How an agent is fed |
+| **Isolation** | Containers and what they let through; worktrees; where an agent with prompts off may run; keeping the stores out of reach | What the agent is told |
+| **Agents** | What each program's adapter must do: write a loadout in its form, start it, speak to it, read its transcript, and say what it cannot carry | What the agent is told, or when |
+| **Settings and trust** | Where each setting lives and which one wins; roles; a project's identity; what is held back until the user agrees | The content the settings point to |
+| **Library** | Items, bundles and profiles; composing, editing, searching; distilled forms; noticing changed files | Where they came from |
+| **Dependencies** | Remotes, pins, pull and upgrade, companions; showing what a change of pin would run | Whether a project is trusted |
+| **Daemon** | Starting, stopping and replacing itself; who may call it | Any business decision |
+| **User interfaces** | How a person or an agent sees and asks: the command line and its watch screen, the opencode plugin, the VS Code plugin, the tools an agent calls | Every rule another part owns |
+
+Every user interface talks to the daemon, and may start a runner. What binds all parts (lifting old records, the build that
+can destroy history) stays on this page.
 
 ## Key Design Decisions
 

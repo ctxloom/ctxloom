@@ -97,6 +97,9 @@ A stop does not wait behind a start or a hand-over that hangs: each has a reacto
 it launches the agent, and again after, so that a stop in between is not missed. A stop asks the agent to end, and after a time ends it `[found]`. If the run has ended already, the
 answer says so, and nothing is done.
 
+A stopped session stays stopped until it is resumed or sent a new message. Messages that were waiting do not start it; its next run
+gets them `[found]`.
+
 ## A usage limit
 The run records that it is paused and until when, and the lists show it. Its adapter says whether the agent resumes by itself.
 If it does, the runner hands over nothing and only sees it work again. If not, the run hands over a text to go on when the
@@ -135,9 +138,9 @@ writes are recorded in the run only. Watching a run live reads them from its run
 |---|---|
 | **The daemon is gone** | The agent works on. Results wait. A terminal session is not disturbed. |
 | **It is back** | The runner connects. The daemon has that session caught up and sends what was set aside for the runner; the runner does the same with its results. While the daemon is away, one alert is enough. |
-| **The runner returns to a run that was declared over** | It is told so, stops its agent, and ends `[proposed]`. |
+| **The runner is silent, but its process is there** | It is not lost: the computer slept, or the connection broke. The run goes on `[proposed]`. |
 | **The runner is gone** | The run is over; Sessions says so. A helper opens the store, records there that the run ended with its runner, and sends what was not sent. It only sends. The next run starts after it, and only once it holds the session's store. |
-| **The agent was still working when its runner went** | It is ended first. Then the session goes on as a new run, from where the conversation stands. There are never two agents in one session. In a session that a person types into, the agent is ended too, and the person resumes it. |
+| **The agent was still working when its runner went** | It is ended first. Then the session goes on as a new run, from where the conversation stands. If runners are lost again and again, the waits between them grow, and at last the person is told. There are never two agents in one session. In a session that a person types into, the agent is ended too, and the person resumes it. |
 | **A wish for a run that is over** | Refused, never "try later": otherwise it would block every later message of the session. |
 | **The agent does not start** | The run ends with the reason. |
 
@@ -164,9 +167,11 @@ new store, which must hand over nothing again.
 | A limit that lifts goes on by itself | waiting for the person | One limit at night would end the work of every agent on the account |
 
 ## Open
-- **What notices a runner that is gone**, also after the whole machine went down. `[proposed]` An alarm that the daemon sets for
-  each live run and moves while the runner is connected. It fires after a restart too, so nothing has to look through the
-  sessions. Sessions then ends the run and starts the helper.
+- **What notices a runner that is gone**, also after the whole machine went down. `[proposed]` Being lost means that its process is
+  gone. The runner holds a lock that its agent does not inherit, and the daemon, on the same machine, sees whether it is free. An
+  alarm that the daemon sets for each live run makes it look, after a restart too, so nothing has to go through all sessions.
+  Sessions then ends the run and starts the helper.
+- **A runner that is there but hangs** takes no stop. Whether the daemon then ends its process is not decided.
 - **How a leftover agent is found.** `[proposed]` A container carries its run's name as a label `[found]`; without a container, the
   runner records the process it started. Isolation says how each is ended.
 - Architecture rule 6 names the session's stream for clears and hook context. This design puts them on the run.

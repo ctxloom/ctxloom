@@ -232,6 +232,16 @@ stays open on one list, the agent is told to go on with something else, and the 
 Denying it was the alternative; the agent may then work around the denial, and the person has nothing left to answer.
 Waiting on was another; one ask at night would cost the whole night.
 
+### A usage limit pauses an agent, and it goes on by itself
+When an agent reaches its provider's usage limit, it waits and shows when the limit lifts, then goes on without the person.
+If no time is given, it is tried again after growing waits. Where an agent resumes by itself, ctxloom leaves that to it and
+does not tell it to go on as well. The person can stop it at any time. Waiting for the person was the alternative; one limit
+at night then ends the work of every agent on the account.
+
+### Unusual use is warned about, not stopped
+Unusual spending, or very many children, is put on the person's list, and the work goes on. Accepted: a real runaway
+continues until somebody looks. Limits that hold work back were the alternative; set wrongly, they cost the night too.
+
 ### What needs the person is in one place
 Permission asks and questions about the work ("which of these two designs?") are on the same list, whichever agent or
 project they come from. Each can be understood by somebody who has forgotten the matter.

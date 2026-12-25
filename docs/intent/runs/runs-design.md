@@ -76,8 +76,8 @@ to the session's next run, as new deliveries.
 
 A crash between 2 and 3 loses the text at worst; it is never given twice. That run does not get it a second time. What
 follows depends on the session:
-- **A child whose runner is lost during a turn** gets the message of that turn once more in its next run, as a new delivery with a
-  line in front: this is a retry, some of the work may be done already, check before doing it again. So it works on at night.
+- **A child whose runner is lost during a turn** gets everything it was given in that turn once more in its next run, in order, as
+  new deliveries with a line in front: this is a retry, some of the work may be done already, check before doing it again. So it works on at night.
 - **In a session that a person types into**, the message is shown as "given, not confirmed" on the person's list, with its text,
   to be sent again or dismissed. An orchestrator that sent it is told too.
 
@@ -91,7 +91,7 @@ for it**: whoever opens its store later starts nothing and hands over nothing.
 **What was handed over is the run's to say, for everything the agent is told**: messages, context given again after an item
 changed, the answer to a parked ask, a clear. One place, so that "never twice" is proven once.
 
-**A clear** starts the agent's conversation again within the same run `[found]`. What was launched with stays, in the system
+**A clear or a compaction that the person or the program makes itself** is recorded when it is seen. **A clear** by ctxloom starts the agent's conversation again within the same run `[found]`. What was launched with stays, in the system
 prompt. Context that was given again since then is lost with the conversation, so it is handed over once more, as a new
 delivery. Messages that wait go on waiting.
 
@@ -100,14 +100,15 @@ A stop does not wait behind a start or a hand-over that hangs: each has a reacto
 it launches the agent, and again after, so that a stop in between is not missed. A stop asks the agent to end, and after a time ends it `[found]`. If the run has ended already, the
 answer says so, and nothing is done.
 
-A stopped session stays stopped until it is resumed or sent a new message. Messages that were waiting do not start it; its next run
-gets them `[found]`.
+A stopped session stays stopped until it is resumed or sent a new message. Messages that were waiting do not start it, nor does a
+restart that was due; its next run gets the messages `[found]`. A runner that dies after the stop was recorded changes nothing about that:
+Sessions decides only after the helper has sent what the store holds.
 
 ## A usage limit
 The run records that it is paused and until when, and the lists show it. Its adapter says whether the agent resumes by itself.
 If it does, the runner hands over nothing and only sees it work again. If not, the run hands over a text to go on when the
 limit lifts; without a time, after growing waits. What arrives meanwhile waits; a stop works at once `[proposed]`. If the run ends
-while it is paused, the time goes to the daemon with the end, so that the next run does not start too early.
+while it is paused, the time goes to the daemon with the end, and a child's next run is given nothing before it.
 
 **A one-off request does not wait.** It ends at once with an exit code of its own, and says when the limit lifts. ctxloom's own
 short runs end in the same way and are tried again later.
@@ -140,7 +141,7 @@ writes are recorded in the run only. Watching a run live reads them from its run
 | What | Then |
 |---|---|
 | **The daemon is gone** | The agent works on. Results wait. A terminal session is not disturbed. |
-| **It is back** | The runner connects. The daemon has that session caught up and sends what was set aside for the runner; the runner does the same with its results. While the daemon is away, one alert is enough. |
+| **It is back** | The runner connects. The daemon has that session caught up and sends what was set aside for the runner; the runner does the same with its results. |
 | **The runner is silent, but its process is there** | It is not lost: the computer slept, or the connection broke. The run goes on `[proposed]`. |
 | **The runner is gone** | The run is over; Sessions says so. A helper opens the store, records there that the run ended with its runner, and sends what was not sent. It only sends. The next run starts after it, and only once it holds the session's store. |
 | **The agent was still working when its runner went** | It is ended first. Then the session goes on as a new run, from where the conversation stands. If runners are lost again and again, the waits between them grow, and at last the person is told. There are never two agents in one session. In a session that a person types into, the agent is ended too, and the person resumes it. |
@@ -171,10 +172,13 @@ new store, which must hand over nothing again.
 
 ## Open
 - **What notices a runner that is gone**, also after the whole machine went down. `[proposed]` Being lost means that its process is
-  gone. The runner holds a lock that its agent does not inherit, and the daemon, on the same machine, sees whether it is free. An
-  alarm that the daemon sets for each live run makes it look, after a restart too, so nothing has to go through all sessions.
+  gone. The runner holds a lock of its own, which its agent does not inherit; the run records that it was taken. The daemon, on the
+  same machine, sees whether it is free. It looks when the connection breaks, and when an alarm that it sets for each live run
+  fires, after a restart too, so nothing has to go through all sessions. The agent keeps the session's lock, as decided before, so
+  that one shows whether an agent is still there.
   Sessions then ends the run and starts the helper.
 - **A runner that is there but hangs** takes no stop. Whether the daemon then ends its process is not decided.
 - **How a leftover agent is found.** `[proposed]` A container carries its run's name as a label `[found]`; without a container, the
-  runner records the process it started. Isolation says how each is ended.
+  runner records the process it started, with the time of its start, so that a reused number is not mistaken for it. If ctxloom cannot
+  tell that the agent is gone, nothing starts, and the person is told. Isolation says how each is ended.
 - Whether ACP's word "prompt" replaces "message" for what the person types.

@@ -215,7 +215,7 @@ does by command changes the files at once and is then reported, like an edit by 
 A terminal session, a child and a one-off request are all runs, with a runner beside the agent. The differences between
 agents stay in their adapters. Separate paths for each were the alternative, and behaved differently.
 
-### An open connection means alive
+### A runner is alive while its process is
 A runner holds a connection to the daemon while its agent lives. A runner is lost when
 its process is gone, not when it is only silent `[proposed]`; then the run is ended and the reason recorded. Only an end that was reported or asked for counts as proven: nothing that destroys a
 session's files acts on a guess.

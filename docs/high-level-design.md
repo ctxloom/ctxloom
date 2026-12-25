@@ -13,12 +13,12 @@ Everything else rests on something the owner said, or on an answer to a question
 ## Problem `[found]`
 
 A coding assistant is only as good as the context it is given. Left to chance, every engineer's assistant behaves
-differently, and none knows the team's standards. Each engine wants its context in files of its own, so changing engine
+differently, and none knows the team's standards. Each agent wants its context in files of its own, so changing agent
 means starting again. When guidance stops arriving, nothing says so.
 
 It gets harder when one assistant hands work to others. Each needs its own part of the context, its own permissions and
 its own place to work. Their messages must arrive, and somebody must see which of them is stuck. What was said and
-decided is then scattered over each engine's private store, and goes when the engine does.
+decided is then scattered over each agent's private store, and goes when the agent does.
 
 ## Approach
 
@@ -28,7 +28,7 @@ ctxloom is one program for a person's machine. Running agents is its heart; the 
    exchange messages, and a person watches and answers. One daemon records what happened.
 2. **It keeps the context in a library**, which is what makes those agents good. Guidance, commands, skills, servers and
    hooks are written once, as files, and shared between projects through git.
-3. **It delivers that context to any engine in the engine's own form.** This is wanted, and may wait when it holds up the
+3. **It delivers that context to any agent in the agent's own form.** This is wanted, and may wait when it holds up the
    first two.
 
 When two of these pull apart, the earlier one wins.
@@ -38,7 +38,7 @@ often overnight. Both must work, and so must watching an agent closely and answe
 straightforward case. Working alone is the harder one and shapes the design: what keeps an agent safe may not depend on
 somebody being there.
 
-The engine does the thinking. ctxloom decides what it is told, where it runs and what it may reach, and keeps the record.
+The agent does the thinking. ctxloom decides what it is told, where it runs and what it may reach, and keeps the record.
 
 ## Target Users `[found]`
 
@@ -48,7 +48,7 @@ The engine does the thinking. ctxloom decides what it is told, where it runs and
 
 ## Goals
 
-1. **Write it once, and every engine gets it**, each in its own form `[found]`.
+1. **Write it once, and every agent gets it**, each in its own form `[found]`.
 2. **What an agent was given can always be shown**: which items, which version, and what was left out and why. The text
    itself can be shown as long as git or the file still has that version `[found]`.
 3. **Leaving is easy.** Deleting `.ctxloom` and `~/.ctxloom` removes ctxloom, with the checkouts its agents worked in.
@@ -65,7 +65,7 @@ The engine does the thinking. ctxloom decides what it is told, where it runs and
 
 ## Non-Goals
 
-- Being an engine, or a screen in place of an engine's own `[found]`.
+- Being an agent, or a screen in place of an agent's own `[found]`.
 - Serving several people from one daemon, or running as a hosted service `[proposed]`.
 - Making an agent obey. Guidance asks; only permissions, hooks and isolation enforce `[found]`.
 - Protecting the user from an agent that runs directly on their machine. There it runs as them and can do what they can;
@@ -84,7 +84,7 @@ The engine does the thinking. ctxloom decides what it is told, where it runs and
   work twice.
 - **Refuse rather than weaken.** Isolation or trust that was asked for and is missing refuses the run. A missing login
   refuses a child, which nobody could help; a person's own session starts and says so `[found]`.
-- **The engine's own way first.** ctxloom uses what an engine offers before adding anything of its own `[proposed]`.
+- **The agent's own way first.** ctxloom uses what an agent offers before adding anything of its own `[proposed]`.
 - **angzarr's way before ours.** Delivery, order, retry, positions and alarms are angzarr's; ctxloom hands it a clock.
   What it lacks is asked of it before it is built here.
 
@@ -94,17 +94,17 @@ The engine does the thinking. ctxloom decides what it is told, where it runs and
 
 | Word | Meaning |
 |---|---|
-| **Engine** | The assistant program ctxloom drives, such as Claude Code or opencode. The set is fixed. |
+| **Agent** | The assistant program ctxloom drives, such as Claude Code or opencode, and that program at work in a session. |
 | **Item** | One piece of content: a fragment, command, skill, MCP server or hook. |
 | **Bundle** | A package of items. |
 | **Profile** | A named choice of bundles and items. |
-| **Agent** | A named setup: an engine with its settings, its profiles, and where it runs. Also the assistant at work under it, where that is plain. |
-| **Library** | The bundles, profiles and agents a directory can use: the project's `.ctxloom` and the user's own. |
+| **Role** | A named setup: an agent with its settings, its profiles, and where it runs. A child is launched in a role. |
+| **Library** | The bundles, profiles and roles a directory can use: the project's `.ctxloom` and the user's own. |
 | **Loadout** | Exactly what one run was given, each item with its version. |
 | **Project** | One body of work, whatever the number of clones and worktrees. Its id is committed with it. |
 | **Session** | One line of work with an agent, with a name that never changes. It may have a parent and children. Clearing it starts a new conversation in the same session. |
-| **Run** | One life of the engine within a session. A resumed session has a new run. |
-| **Runner** | The process that starts one session's engine, speaks to it, and reads and writes files for it. It decides for its run and keeps that run's record. |
+| **Run** | One life of the agent within a session. A resumed session has a new run. |
+| **Runner** | The process that starts one session's agent, speaks to it, and reads and writes files for it. It decides for its run and keeps that run's record. |
 | **Daemon** | The one process per user that keeps the record of everything but a run's own decisions: sessions, messages, permission answers. |
 | **Orchestrator** | The agent that started a session, and that the session reports to. |
 | **Companion** | Another program on the machine that the user registered, and that brings content of its own. |
@@ -114,9 +114,9 @@ The engine does the thinking. ctxloom decides what it is told, where it runs and
 ```mermaid
 flowchart LR
   person[Person] --> cli[Command line, watch screen]
-  subgraph beside[Beside each engine]
-    runner[Runner] <-->|the engine's own way| engine[Engine]
-    engine --> tools[ctxloom's MCP server and hooks]
+  subgraph beside[Beside each agent]
+    runner[Runner] <-->|the agent's own way| agent[Agent]
+    agent --> tools[ctxloom's MCP server and hooks]
   end
   cli <-->|gRPC| daemon
   runner <-->|gRPC| daemon
@@ -135,12 +135,12 @@ application of its own. Every other process is the daemon's client.
 
 | Part | Responsible for | Not responsible for |
 |---|---|---|
-| **Library** | Items, bundles, profiles, agents and settings; a project's id; composing, editing and searching; noticing changes to the files | Where they came from; writing them for an engine |
+| **Library** | Items, bundles, profiles, roles and settings; a project's id; composing, editing and searching; noticing changes to the files | Where they came from; writing them for an agent |
 | **Dependencies** | What comes from elsewhere: remotes, pins, pull and upgrade, companions; showing what a change of pin would run | Whether a project is trusted |
-| **Trust** | The user's word on a project's settings; credentials and secrets; what may reach an engine | What the operating system enforces |
-| **Engines** | One adapter for each engine: writing a loadout in its form, starting it, speaking to it, reading its transcript | Deciding what it is told, or when |
-| **Sessions** | Names, parents and children, messages between them, limits, closing | How an engine is run |
-| **Runs** | One life of an engine: its launch, loadout, turns, permission asks and end; the runner; ctxloom's own short runs, such as those that write a title | Who may talk to whom |
+| **Trust** | The user's word on a project's settings; credentials and secrets; what may reach an agent | What the operating system enforces |
+| **Agents** | One adapter for each agent: writing a loadout in its form, starting it, speaking to it, reading its transcript | Deciding what it is told, or when |
+| **Sessions** | Names, parents and children, messages between them, limits, closing | How an agent is run |
+| **Runs** | One life of an agent: its launch, loadout, turns, permission asks and end; the runner; ctxloom's own short runs, such as those that write a title | Who may talk to whom |
 | **Isolation** | Containers, which bound what an agent can reach; worktrees, which give it a place of its own to work | What it is told |
 | **Daemon** | Starting, stopping and replacing itself; who may call it; what clients hold while it is away | Any business decision |
 | **Watching** | Session lists, logs, transcripts, the watch screen, finding an old conversation | What the screen's keys do: it sends the other parts' commands |
@@ -154,20 +154,20 @@ contents in events was the alternative; two copies could disagree, and secrets i
 ctxloom commits only in the home library it created itself. In a project it changes files, and the user commits.
 
 ### A run is given its context at launch, and that is recorded first
-The loadout is recorded before the engine starts, and goes into the engine's system prompt, where clearing the
+The loadout is recorded before the agent starts, and goes into the agent's system prompt, where clearing the
 conversation does not lose it. When an item the run loaded changes, the run is given its context again, once for that
 change.
 
-### Nothing is written into the project or the engine's configuration `[found]`
-Each session has a home of its own for the engine's files. Writing into the engine's shared configuration was the
+### Nothing is written into the project or the agent's configuration `[found]`
+Each session has a home of its own for the agent's files. Writing into the agent's shared configuration was the
 alternative; it would change the assistant for those who do not use ctxloom, and leaving would mean repairs. A person can
 ask for files in the project instead (materialize).
 
 ### An agent is told a thing once, and a rare loss is accepted
-Before anything goes to an engine, its runner records that it was given. A repeat is recognised and does nothing, and
-rebuilding a read model never feeds an engine. If the runner is killed between the record and the
+Before anything goes to an agent, its runner records that it was given. A repeat is recognised and does nothing, and
+rebuilding a read model never feeds an agent. If the runner is killed between the record and the
 hand-over, that message is lost. Recording afterwards was the alternative; after a crash the agent would do the same work
-twice. A message that was recorded and never confirmed by the engine is shown as "given, not confirmed" in the session's
+twice. A message that was recorded and never confirmed by the agent is shown as "given, not confirmed" in the session's
 log, so that a person can send it again `[proposed]`.
 
 ### One daemon, one record
@@ -187,7 +187,7 @@ process's store.
 The daemon keeps the person's permission answers itself, and never takes a runner's record as proof that one was given.
 
 ### A run's store is out of the agent's reach
-In a container, the runner stays outside with its store, and only the engine is inside. Without a container the agent runs
+In a container, the runner stays outside with its store, and only the agent is inside. Without a container the agent runs
 as the user, so ctxloom keeps the agent's file tools away from the store, and any other command that would reach it
 is asked about like every command. That is a guard and not a wall, which is why an agent with its prompts off is refused
 outside a container. Hiding the store with the operating system's sandbox, or running ctxloom as a user of its own, were
@@ -196,15 +196,15 @@ working on the user's files.
 
 ### Whoever is beside the files does the file work
 The runner reads and writes files for its session, and the command line for its user. The daemon may not see those files
-at all, if the engine is in a container. What a person
+at all, if the agent is in a container. What a person
 does by command changes the files at once and is then reported, like an edit by hand.
 
-### Every engine runs the same way
-A terminal session, a child and a one-off request are all runs, with a runner beside the engine. The differences between
-engines stay in their adapters. Separate paths for each were the alternative, and behaved differently.
+### Every agent runs the same way
+A terminal session, a child and a one-off request are all runs, with a runner beside the agent. The differences between
+agents stay in their adapters. Separate paths for each were the alternative, and behaved differently.
 
 ### An open connection means alive
-A runner holds a connection to the daemon while its engine lives. When it goes and does not return in time, the run is
+A runner holds a connection to the daemon while its agent lives. When it goes and does not return in time, the run is
 ended and the reason recorded. Only an end that was reported or asked for counts as proven: nothing that destroys a
 session's files acts on a guess.
 
@@ -214,14 +214,14 @@ the machine, not ctxloom's record or keys either. If the container cannot be had
 for ctxloom's own part: a child it starts is contained at least as well `[found]`, and the project's `.ctxloom` is mounted read-only,
 so it cannot leave a hook, server or setting there for a later session outside to run. An edit there is refused, and the
 refusal says what to do: ask the orchestrator for the change, which asks the person before making it. Letting the agent
-write there and asking the user afterwards was the alternative; it needs tracking, and the mount needs none. Relying on the engine's permission
+write there and asking the user afterwards was the alternative; it needs tracking, and the mount needs none. Relying on the agent's permission
 prompts was another; people turn those off, because nobody can work while approving every step.
 
-The wall has gates. The agent can change its project, use the network and the engine login it was given, and send
+The wall has gates. The agent can change its project, use the network and the agent login it was given, and send
 messages to agents outside `[found]`. What it leaves in the project is the user's to look at before running it.
 
 ### An ask waits for a person, and is parked if nobody answers
-What an engine may do is the engine's own permission system, written in the agent's settings and passed on unchanged
+What an agent may do is the agent's own permission system, written in the role's settings and passed on unchanged
 `[found]`. When it asks, the ask appears at once and the agent waits. If nobody answers in time, the ask is parked: it
 stays open on one list, the agent is told to go on with something else, and the answer reaches it later as a message.
 Denying it was the alternative; the agent may then work around the denial, and the person has nothing left to answer.
@@ -247,7 +247,7 @@ different: each new version is shown before its pin moves.
 ### Secrets are referred to, never copied
 Files under version control name a secret; its value stays outside them. Before ctxloom ships, what must pass through the record is encrypted, with angzarr's
 sealing. Until then launch values are recorded as they are, on the developer's own machine only, and those stores are wiped
-before anything ships. No secret is written to a log, a report, or anything an engine reads as context `[found]`.
+before anything ships. No secret is written to a log, a report, or anything an agent reads as context `[found]`.
 
 ### Destroying history needs another build
 The ordinary `ctxloom` cannot remove a session or its events: that code is not in it. `ctxloom-purge` can. A switch at run
@@ -255,8 +255,21 @@ time was the alternative; an agent could turn it on. Making one secret unreadabl
 both `[proposed]`.
 
 ### The Agent Client Protocol's words and shapes come first
-Where the Agent Client Protocol (ACP, agentclientprotocol.com) has a word or a message for something, ctxloom uses it
-rather than one of its own. ctxloom adds only what ACP lacks. How far this goes is still to be settled `[proposed]`.
+Where the Agent Client Protocol (ACP, agentclientprotocol.com) has a word or a message for something, ctxloom uses it. The
+protocol itself is spoken where ctxloom meets another program: the agents it runs that offer it, and later the editors
+that show its sessions. ctxloom's own processes speak gRPC to each other. Speaking ACP between them too was the
+alternative; it is made for driving an agent and not for keeping a record, and would need many additions.
+
+| ACP | In ctxloom |
+|---|---|
+| agent, session, prompt, message ID, stop reason | the same |
+| permission request; elicitation | what needs the person: a permission ask; a question about the work |
+| `running`, `idle`, `requires_action`, `unknown` | the states a session is shown in |
+| subagent, session message | a child, and the messages between sessions |
+| `idempotencyKey` | the key that makes a second sending do nothing |
+
+ACP has nothing for these, so they are ctxloom's own: parking an ask, steering a turn that is running, prompting a child
+directly, limits, clearing, the loadout, the role, the run and the runner.
 
 ### Old records are lifted, not migrated
 When a stored shape changes, a small converter reads the old one as the new one. A read model is instead thrown away and
@@ -264,7 +277,7 @@ rebuilt.
 
 ## Success Metrics `[proposed]`
 
-- The same profile gives each engine the same items, and any it cannot carry is named.
+- The same profile gives each agent the same items, and any it cannot carry is named.
 - Starting a session or a command takes no longer after a year of use than on the first day.
 - A daemon killed at any instant is followed by one that goes on, with nothing told twice.
 - Every moving part in the code traces to a rule, and every rule to these documents. One that does not is removed.

@@ -179,8 +179,10 @@ log, so that a person can send it again `[proposed]`.
 ### One daemon, one record
 One daemon per user owns the event store for all projects. Only the runs are recorded elsewhere, by their runners. The first command that needs it starts it, and it exits
 when idle `[found]`. It holds nothing in memory that matters: a new one goes on from the record. angzarr
-offers an event again only at its stream's next event, or when it is asked to. What asks, for a session that has gone
-quiet, is still to be settled.
+offers an event again only at its stream's next event, or when it is asked to. So each time a runner connects, the daemon asks for
+that session to be caught up, and for what was set aside while the runner was away to be sent. Runners connect again after
+the daemon restarts, so that is covered too. Nothing looks through the sessions at a start. A session with no runner goes
+on by its launch alarm.
 
 ### A run is decided and recorded by its runner
 The runner keeps its run in a store of its own, one for each session, open in one process at a time. The daemon sends it

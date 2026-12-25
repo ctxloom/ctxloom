@@ -104,6 +104,12 @@ A stopped session stays stopped until it is resumed or sent a new message. Messa
 restart that was due; its next run gets the messages `[found]`. A runner that dies after the stop was recorded changes nothing about that:
 Sessions decides only after the helper has sent what the store holds.
 
+**A runner that hangs** cannot refuse a stop. If it does not confirm one within a set time, the daemon ends the runner's process and
+then the agent. What the runner had not yet recorded is lost.
+
+**Stopping the daemon does not stop agents.** It says how many are still at work, and they go on. A separate option stops every
+agent too.
+
 ## A usage limit
 The run records that it is paused and until when, and the lists show it. Its adapter says whether the agent resumes by itself.
 If it does, the runner hands over nothing and only sees it work again. If not, the run hands over a text to go on when the
@@ -140,7 +146,8 @@ writes are recorded in the run only. Watching a run live reads them from its run
 ## When something breaks
 | What | Then |
 |---|---|
-| **The daemon is gone** | The agent works on. Results wait. A terminal session is not disturbed. |
+| **The daemon is gone** | The agent works on. Results wait. A terminal session is not disturbed. After a crash its supervisor starts it again `[found]`. |
+| **The whole machine restarts** | Nothing goes on by itself. The person's first ctxloom command starts the daemon, which then takes up the children that were cut off. |
 | **It is back** | The runner connects. The daemon has that session caught up and sends what was set aside for the runner; the runner does the same with its results. |
 | **The runner is silent, but its process is there** | It is not lost: the computer slept, or the connection broke. The run goes on `[proposed]`. |
 | **The runner is gone** | The run is over; Sessions says so. A helper opens the store, records there that the run ended with its runner, and sends what was not sent. It only sends. The next run starts after it, and only once it holds the session's store. |
@@ -177,7 +184,6 @@ new store, which must hand over nothing again.
   fires, after a restart too, so nothing has to go through all sessions. The agent keeps the session's lock, as decided before, so
   that one shows whether an agent is still there.
   Sessions then ends the run and starts the helper.
-- **A runner that is there but hangs** takes no stop. Whether the daemon then ends its process is not decided.
 - **How a leftover agent is found.** `[proposed]` A container carries its run's name as a label `[found]`; without a container, the
   runner records the process it started, with the time of its start, so that a reused number is not mistaken for it. If ctxloom cannot
   tell that the agent is gone, nothing starts, and the person is told. Isolation says how each is ended.

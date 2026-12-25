@@ -220,6 +220,10 @@ prompts was another; people turn those off, because nobody can work while approv
 The wall has gates. The agent can change its project, use the network and the agent login it was given, and send
 messages to agents outside `[found]`. What it leaves in the project is the user's to look at before running it.
 
+The same holds for the project's other files that make a program run something: the assistants' settings and git's own
+configuration are read-only too, and a change is asked for in the same way. So git commands that write its configuration
+fail inside. Instruction files such as `CLAUDE.md` stay writable; they are text, and show in the diff.
+
 ### An ask waits for a person, and is parked if nobody answers
 What an agent may do is the agent's own permission system, written in the role's settings and passed on unchanged
 `[found]`. When it asks, the ask appears at once and the agent waits. If nobody answers in time, the ask is parked: it
@@ -245,8 +249,9 @@ command, which program an agent is, turning prompts off, leaving a container. A 
 it is known to be safe. The user is shown what the project would run, and agrees once for the project. Letting hooks and
 servers run without asking was the alternative; opening a stranger's project could then run their code.
 
-How long the agreement lasts when those settings change is still to be settled `[found: until it is taken back]`. A
-dependency is different: each new version is shown before its pin moves `[found]`.
+The agreement lasts until the user takes it back, whatever those settings say later. Accepted for now: a commit in a
+trusted project can bring a hook that runs unseen. Asking again when what runs has changed, and showing only the
+difference, is wanted later. A dependency is different: each new version is shown before its pin moves `[found]`.
 
 ### Secrets are referred to, never copied
 Files under version control name a secret; its value stays outside them. Before ctxloom ships, what must pass through the record is encrypted, with angzarr's

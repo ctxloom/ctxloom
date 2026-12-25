@@ -161,8 +161,8 @@ ctxloom commits only in the home library it created itself. In a project it chan
 
 ### A run is given its context at launch, and that is recorded first
 The loadout is recorded before the agent starts, and goes into the agent's system prompt, where clearing the
-conversation does not lose it. When an item the run loaded changes, the run is given its context again, once for that
-change.
+conversation does not lose it. When an item the run loaded changes, the run is given that item again, once for that
+change, and never the conversation.
 
 ### Nothing is written into the project or the agent's configuration `[found]`
 Each session has a home of its own for the agent's files. Writing into the agent's shared configuration was the
@@ -178,18 +178,19 @@ checks what is done already. In a session that a person types into, the message 
 
 ### One daemon, one record
 One daemon per user owns the event store for all projects. Only the runs are recorded elsewhere, by their runners. The first command that needs it starts it, and it exits
-when idle `[found]`. It holds nothing in memory that matters: a new one goes on from the record. angzarr
+when idle `[found]`; it is not idle while something is due, such as a child that waits for its usage limit. It is event sourced: whatever it
+must still do is in its events, and a new one resumes from them. angzarr
 offers an event again only at its stream's next event, or when it is asked to. So each time a runner connects, the daemon asks for
 that session to be caught up, and for what was set aside while the runner was away to be sent. Runners connect again after
-the daemon restarts, so that is covered too. Nothing looks through the sessions at a start. A session with no runner goes
-on by its launch alarm.
+the daemon restarts, so that is covered too. At its start it looks only at the runs that its events show
+as running, to see whether their processes still exist.
 
 ### A run is decided and recorded by its runner
 The runner keeps its run in a store of its own, one for each session, open in one process at a time. The daemon sends it
 wishes (stop, post a turn); it sends back what came of them. Each side saves its own decision before it tells the other,
-so neither has to follow the other's events. The runner opens the connection. It listens only for its own agent's hooks. The daemon keeps a copy
-of each finished turn, and watching a run live reads from the runner. If a runner dies with something unsent, the daemon
-starts a helper that sends it. Keeping runs in the daemon was the alternative; the runner then had to be fed from another
+so neither has to follow the other's events. The runner opens the connection. It listens only for its own agent: its hooks, and its asks for a permission. The daemon keeps a copy
+of each finished turn, and watching a run live reads from the runner. If a runner dies with something unsent, the session's
+next runner sends it, started for that alone if no new run is wanted. Keeping runs in the daemon was the alternative; the runner then had to be fed from another
 process's store.
 
 The daemon keeps the person's permission answers itself, and never takes a runner's record as proof that one was given.
@@ -243,11 +244,12 @@ stays open on one list, the agent is told to go on with something else, and the 
 Denying it was the alternative; the agent may then work around the denial, and the person has nothing left to answer.
 Waiting on was another; one ask at night would cost the whole night.
 
-### A usage limit pauses an agent, and it goes on by itself
-When an agent reaches its provider's usage limit, it waits and shows when the limit lifts, then goes on without the person.
-If no time is given, it is tried again after growing waits. Where an agent resumes by itself, ctxloom leaves that to it and
-does not tell it to go on as well. The person can stop it at any time. Waiting for the person was the alternative; one limit
-at night then ends the work of every agent on the account.
+### After a usage limit, work goes on by itself
+When a child reaches its provider's usage limit, its run ends and the lists show until when. When the limit lifts, its session goes
+on in a new run, as after a crash. Without a time from the provider it tries again after growing waits. A session that a person
+types into is left to its program, which waits and goes on by itself. Waiting for the person was the alternative; one limit
+at night would end the work of every agent on the account. So was a paused run: a second mechanism beside the one for
+crashes. Accepted: what the agent left running in the background ends with its run.
 
 ### Unusual use is warned about, not stopped
 Unusual spending, or very many children, is put on the person's list, and the work goes on. Accepted: a real runaway

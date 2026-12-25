@@ -121,9 +121,14 @@ make a call the same: for a shell command, the command. A one-off request cannot
 | **The store cannot be opened** | Nothing starts and the person is told. On their word it is set aside, and the session goes on with a new one `[proposed]`. |
 | **The whole machine restarts** | The person's first ctxloom command starts the daemon, which then takes up the children that were cut off. |
 
+**The daemon resumes from its own events.** Restarts that are due, the time a limit lifts, open and parked asks, stops, and wishes not
+yet sent are all recorded, so after any restart it goes on where it was. Nothing it must still do is kept in memory only, and it does not
+exit as idle while something is due. One thing
+its events cannot tell is whether a runner's process still exists.
+
 **How a loss is noticed** `[proposed]`. The runner holds a lock that its agent does not inherit, and the run records that it was
 taken. The daemon looks at it when the connection breaks, until the runner is back or the lock is free. When the daemon starts, it
-looks only at the runs that its list shows as running.
+looks only at the runs that its events show as running.
 
 **How a leftover agent is found** `[proposed]`. By its container's label, or by the process that the runner recorded, with the time of its
 start, the machine's start, and where it was started. If the daemon cannot look in the same place, the answer is "cannot tell", never "gone".

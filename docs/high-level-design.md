@@ -178,9 +178,9 @@ log, so that a person can send it again `[proposed]`.
 
 ### One daemon, one record
 One daemon per user owns the event store for all projects. Only the runs are recorded elsewhere, by their runners. The first command that needs it starts it, and it exits
-when idle `[found]`. It holds nothing in memory that matters: a new one goes on from the record. angzarr's default leaves work cut
-off by a crash until its stream's next event, and a quiet session may have none. So ctxloom turns on angzarr's list of
-unfinished streams, kept at every write, and its message outbox `[proposed]`.
+when idle `[found]`. It holds nothing in memory that matters: a new one goes on from the record. angzarr
+offers an event again only at its stream's next event, or when it is asked to. What asks, for a session that has gone
+quiet, is still to be settled.
 
 ### A run is decided and recorded by its runner
 The runner keeps its run in a store of its own, one for each session, open in one process at a time. The daemon sends it
@@ -193,12 +193,15 @@ process's store.
 The daemon keeps the person's permission answers itself, and never takes a runner's record as proof that one was given.
 
 ### A run's store is out of the agent's reach
-In a container, the runner stays outside with its store, and only the agent is inside. Without a container the agent runs
-as the user, so ctxloom keeps the agent's file tools away from the store, and any other command that would reach it
-is asked about like every command. That is a guard and not a wall, which is why an agent with its prompts off is refused
-outside a container. Hiding the store with the operating system's sandbox, or running ctxloom as a user of its own, were
-the alternatives; the first is separate work on every system, the second needs an administrator and gets in the way of
-working on the user's files.
+The agent can neither read nor write its run's store, in a container or not. The runner and the agent may be in the same
+container, or the runner may be outside; so may the person, whose own session can run in one. How the store is closed to an
+agent beside it in a container is the Isolation design's to say.
+
+Without a container the agent runs as the user, so ctxloom keeps the agent's file tools away from the store, and any
+other command that would reach it is asked about like every command. That is a guard and not a wall, which is why an agent
+with its prompts off is refused outside a container. Hiding the store with the operating system's sandbox, or running
+ctxloom as a user of its own, were the alternatives; the first is separate work on every system, the second needs an
+administrator and gets in the way of working on the user's files.
 
 ### Whoever is beside the files does the file work
 The runner reads and writes files for its session, and the command line for its user. The daemon may not see those files

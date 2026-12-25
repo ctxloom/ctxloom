@@ -173,8 +173,8 @@ ask for files in the project instead (materialize).
 Before anything goes to an agent, its runner records that it was given. A repeat is recognised and does nothing, and
 rebuilding a read model never feeds an agent. If the runner is killed between the record and the
 hand-over, that message is lost. Recording afterwards was the alternative; after a crash the agent would do the same work
-twice. A message that was recorded and never confirmed by the agent is shown as "given, not confirmed" in the session's
-log, so that a person can send it again `[proposed]`.
+twice without knowing. A child whose runner is lost during a turn gets that turn's message once more, marked as a retry, so that it
+checks what is done already. In a session that a person types into, the message goes on that person's list instead.
 
 ### One daemon, one record
 One daemon per user owns the event store for all projects. Only the runs are recorded elsewhere, by their runners. The first command that needs it starts it, and it exits
@@ -216,8 +216,8 @@ A terminal session, a child and a one-off request are all runs, with a runner be
 agents stay in their adapters. Separate paths for each were the alternative, and behaved differently.
 
 ### An open connection means alive
-A runner holds a connection to the daemon while its agent lives. When it goes and does not return in time, the run is
-ended and the reason recorded. Only an end that was reported or asked for counts as proven: nothing that destroys a
+A runner holds a connection to the daemon while its agent lives. A runner is lost when
+its process is gone, not when it is only silent `[proposed]`; then the run is ended and the reason recorded. Only an end that was reported or asked for counts as proven: nothing that destroys a
 session's files acts on a guess.
 
 ### A container is the wall

@@ -117,10 +117,9 @@ never by review alone.
      distiller.
    - Every input into an LLM is a side effect, at most once per item per
      context: a message, a wake, hook context, a clear, a task or a one-shot
-     call. It is gated by a keyed fact on the stream that owns that input,
-     recorded through the coordinator: the run's stream for a message fed
-     to a run (`TurnFed`), the session's stream for a clear or hook context,
-     and the one-shot's own run for a titler or distiller call. A DUPLICATE
+     call. It is gated by a keyed fact, recorded through the coordinator on
+     the run's stream, for everything an agent is told: a message, context,
+     a clear. A titler or distiller call is a run of its own. A DUPLICATE
      answer does nothing.
    - A restart, a catch-up, a refold, an outbox drain or a resend rebuilds
      state only. A re-send after a context reset (clear, compaction,

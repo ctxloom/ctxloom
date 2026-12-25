@@ -74,8 +74,12 @@ work and how it was started, and names the command that follows it and the one t
 Each of the three is told to the daemon. So Sessions always knows which messages an ended run never handed over, and owes them
 to the session's next run, as new deliveries.
 
-A crash between 2 and 3 loses the text at worst; it is never given twice. It is then shown as "given, not confirmed" on the
-person's list, with its text, to be sent again or dismissed. An orchestrator that sent it is told too.
+A crash between 2 and 3 loses the text at worst; it is never given twice. That run does not get it a second time. What
+follows depends on the session:
+- **A child whose runner is lost during a turn** gets the message of that turn once more in its next run, as a new delivery with a
+  line in front: this is a retry, some of the work may be done already, check before doing it again. So it works on at night.
+- **In a session that a person types into**, the message is shown as "given, not confirmed" on the person's list, with its text,
+  to be sent again or dismissed. An orchestrator that sent it is told too.
 
 **The more urgent goes first.** Interrupt, then urgent, then steer, then wake; within one way, the oldest. So an agent may read
 a newer message before an older one.
@@ -85,8 +89,7 @@ run records "not confirmed". It is tried again only when it is certain that noth
 for it**: whoever opens its store later starts nothing and hands over nothing.
 
 **What was handed over is the run's to say, for everything the agent is told**: messages, context given again after an item
-changed, the answer to a parked ask, a clear. One place, so that "never twice" is proven once. `[open]` The architecture
-rules still put a clear and a hook's context on the session's stream.
+changed, the answer to a parked ask, a clear. One place, so that "never twice" is proven once.
 
 **A clear** starts the agent's conversation again within the same run `[found]`. What was launched with stays, in the system
 prompt. Context that was given again since then is lost with the conversation, so it is handed over once more, as a new
@@ -174,5 +177,4 @@ new store, which must hand over nothing again.
 - **A runner that is there but hangs** takes no stop. Whether the daemon then ends its process is not decided.
 - **How a leftover agent is found.** `[proposed]` A container carries its run's name as a label `[found]`; without a container, the
   runner records the process it started. Isolation says how each is ended.
-- Architecture rule 6 names the session's stream for clears and hook context. This design puts them on the run.
 - Whether ACP's word "prompt" replaces "message" for what the person types.

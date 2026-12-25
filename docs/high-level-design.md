@@ -60,7 +60,7 @@ The engine does the thinking. ctxloom decides what it is told, where it runs and
    agrees, and a dependency changes version only after the user has seen what the new one would run `[found]`.
 7. **A container protects the user from their own agent.** That is what containers are for. An agent that runs in one
    reaches only what it was given, even with its permission prompts turned off.
-   An agent whose prompts are off runs in one.
+   An agent whose prompts are off runs in one; started anywhere else, it is refused.
 8. **Nothing fails silently.** What was dropped, refused or not delivered is said, with its reason and what to do `[found]`.
 
 ## Non-Goals
@@ -104,8 +104,8 @@ The engine does the thinking. ctxloom decides what it is told, where it runs and
 | **Project** | One body of work, whatever the number of clones and worktrees. Its id is committed with it. |
 | **Session** | One line of work with an agent, with a name that never changes. It may have a parent and children. Clearing it starts a new conversation in the same session. |
 | **Run** | One life of the engine within a session. A resumed session has a new run. |
-| **Runner** | The process beside the engine that starts it, speaks to it, and reads and writes files for it. |
-| **Daemon** | The one process per user that keeps the record and decides. |
+| **Runner** | The process that starts one session's engine, speaks to it, and reads and writes files for it. It decides for its run and keeps that run's record. |
+| **Daemon** | The one process per user that keeps the record of everything but a run's own decisions: sessions, messages, permission answers. |
 | **Orchestrator** | The agent that started a session, and that the session reports to. |
 | **Companion** | Another program on the machine that the user registered, and that brings content of its own. |
 
@@ -124,11 +124,12 @@ flowchart LR
   daemon[Daemon: aggregates, policies, projectors, on angzarr] <--> store[(Event store)]
   cli <--> files[(Library files)]
   runner <--> files
+  runner <--> runstore[(The session's run store)]
 ```
 
 The daemon is an application on **angzarr**, embedded. How aggregates, projectors, policies and reactors work, and how
-messages travel between them, is in angzarr's high-level design and is not repeated here. Every other process is the
-daemon's client.
+messages travel between them, is in angzarr's high-level design and is not repeated here. The runner is a small angzarr
+application of its own. Every other process is the daemon's client.
 
 ### The parts `[proposed]`
 
@@ -163,21 +164,39 @@ alternative; it would change the assistant for those who do not use ctxloom, and
 ask for files in the project instead (materialize).
 
 ### An agent is told a thing once, and a rare loss is accepted
-Before anything goes to an engine, the daemon records that it was given. A repeat is recognised and does nothing, and
-rebuilding a read model never feeds an engine. If the daemon or the runner is killed between the record and the
+Before anything goes to an engine, its runner records that it was given. A repeat is recognised and does nothing, and
+rebuilding a read model never feeds an engine. If the runner is killed between the record and the
 hand-over, that message is lost. Recording afterwards was the alternative; after a crash the agent would do the same work
 twice. A message that was recorded and never confirmed by the engine is shown as "given, not confirmed" in the session's
 log, so that a person can send it again `[proposed]`.
 
 ### One daemon, one record
-One daemon per user owns the one event store, for all projects. The first command that needs it starts it, and it exits
+One daemon per user owns the event store for all projects. Only the runs are recorded elsewhere, by their runners. The first command that needs it starts it, and it exits
 when idle `[found]`. It holds nothing in memory that matters: a new one goes on from the record. angzarr's default leaves work cut
 off by a crash until its stream's next event, and a quiet session may have none. So ctxloom turns on angzarr's list of
 unfinished streams, kept at every write, and its message outbox `[proposed]`.
 
+### A run is decided and recorded by its runner
+The runner keeps its run in a store of its own, one for each session, open in one process at a time. The daemon sends it
+wishes (stop, post a turn); it sends back what came of them. Each side saves its own decision before it tells the other,
+so neither has to follow the other's events. The runner opens the connection and listens nowhere. The daemon keeps a copy
+of each finished turn, and watching a run live reads from the runner. If a runner dies with something unsent, the daemon
+starts a helper that sends it. Keeping runs in the daemon was the alternative; the runner then had to be fed from another
+process's store.
+
+The daemon keeps the person's permission answers itself, and never takes a runner's record as proof that one was given.
+
+### A run's store is out of the agent's reach
+In a container, the runner stays outside with its store, and only the engine is inside. Without a container the agent runs
+as the user, so ctxloom keeps the agent's file tools away from the store, and any other command that would reach it
+is asked about like every command. That is a guard and not a wall, which is why an agent with its prompts off is refused
+outside a container. Hiding the store with the operating system's sandbox, or running ctxloom as a user of its own, were
+the alternatives; the first is separate work on every system, the second needs an administrator and gets in the way of
+working on the user's files.
+
 ### Whoever is beside the files does the file work
 The runner reads and writes files for its session, and the command line for its user. The daemon may not see those files
-at all, if the engine is in a container. For a run, the daemon decides and the runner reports what it did. What a person
+at all, if the engine is in a container. What a person
 does by command changes the files at once and is then reported, like an edit by hand.
 
 ### Every engine runs the same way
@@ -210,7 +229,13 @@ Waiting on was another; one ask at night would cost the whole night.
 
 ### What needs the person is in one place
 Permission asks and questions about the work ("which of these two designs?") are on the same list, whichever agent or
-project they come from. Each can be understood by somebody who has forgotten the matter. Leaving questions in messages,
+project they come from. Each can be understood by somebody who has forgotten the matter.
+
+How it gets there depends on its kind. A permission ask comes straight to the person, and no agent can answer it. A
+question about the work goes to the orchestrator first. It answers what the plan settles, says which it answered, and puts
+the rest on the list with what the person needs to decide. A change to `.ctxloom` goes through the orchestrator too, but
+ctxloom makes it only on the person's yes. Sending everything straight to the person was the alternative; the same
+question then comes from three agents, without context. Leaving questions in messages,
 reports and files was the alternative; the person must then hunt for them.
 
 ### Trust is given once, by the user `[found]`
@@ -220,13 +245,18 @@ say later. Asking again at every change was the alternative; every pull could th
 different: each new version is shown before its pin moves.
 
 ### Secrets are referred to, never copied
-Files under version control name a secret; its value stays outside them. What must pass through the record is encrypted
-with the project's own key. No secret is written to a log, a report, or anything an engine reads as context `[found]`.
+Files under version control name a secret; its value stays outside them. Before ctxloom ships, what must pass through the record is encrypted, with angzarr's
+sealing. Until then launch values are recorded as they are, on the developer's own machine only, and those stores are wiped
+before anything ships. No secret is written to a log, a report, or anything an engine reads as context `[found]`.
 
 ### Destroying history needs another build
 The ordinary `ctxloom` cannot remove a session or its events: that code is not in it. `ctxloom-purge` can. A switch at run
 time was the alternative; an agent could turn it on. Making one secret unreadable, by destroying its key, is possible in
 both `[proposed]`.
+
+### The Agent Client Protocol's words and shapes come first
+Where the Agent Client Protocol (ACP, agentclientprotocol.com) has a word or a message for something, ctxloom uses it
+rather than one of its own. ctxloom adds only what ACP lacks. How far this goes is still to be settled `[proposed]`.
 
 ### Old records are lifted, not migrated
 When a stored shape changes, a small converter reads the old one as the new one. A read model is instead thrown away and

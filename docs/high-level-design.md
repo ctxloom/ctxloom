@@ -70,8 +70,8 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 - Making an agent obey. Guidance asks; only permissions, hooks and isolation enforce `[found]`.
 - Protecting the user from an agent that runs directly on their machine. There it runs as them and can do what they can;
   a checkout or a session home of its own is a place to work, not a wall.
-- Holding back everything a cloned project brings `[found]`. The hooks and MCP servers of its bundles, its companions and
-  its editor command apply without trust today.
+- Judging the words a cloned project brings. Its guidance loads without trust, and bad advice in it is met by permissions
+  and isolation.
 - Sessions that ctxloom did not start, for now: its hooks do nothing there.
 - Exact order between sessions. A message that crosses a close may lose the race.
 
@@ -238,11 +238,15 @@ ctxloom makes it only on the person's yes. Sending everything straight to the pe
 question then comes from three agents, without context. Leaving questions in messages,
 reports and files was the alternative; the person must then hunt for them.
 
-### Trust is given once, by the user `[found]`
-A cloned project's settings that reach beyond the project (which program runs, with which credentials) do nothing until
-the user has seen them and agreed. The agreement then covers the project until it is taken back, whatever its settings
-say later. Asking again at every change was the alternative; every pull could then stop the work. A dependency is
-different: each new version is shown before its pin moves.
+### A cloned project runs nothing until the user trusts it
+Until then only what is known to be safe applies: its guidance text, and settings that cannot run a program, reach a
+credential or loosen a protection. Everything else is held back and named: hooks, MCP servers, companions, the editor
+command, which program an agent is, turning prompts off, leaving a container. A new kind of item or setting is held until
+it is known to be safe. The user is shown what the project would run, and agrees once for the project. Letting hooks and
+servers run without asking was the alternative; opening a stranger's project could then run their code.
+
+How long the agreement lasts when those settings change is still to be settled `[found: until it is taken back]`. A
+dependency is different: each new version is shown before its pin moves `[found]`.
 
 ### Secrets are referred to, never copied
 Files under version control name a secret; its value stays outside them. Before ctxloom ships, what must pass through the record is encrypted, with angzarr's

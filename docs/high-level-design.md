@@ -40,11 +40,12 @@ somebody being there.
 
 The agent does the thinking. ctxloom decides what it is told, where it runs and what it may reach, and keeps the record.
 
-## Target Users `[found]`
+## Target Users
 
-- **A developer** who uses one or more coding assistants, in several projects at once.
-- **A team lead** who writes the team's standards once, and wants them to reach every member's assistant.
+- **One developer who runs many agents**, in several projects at once. This version is built for them, and where goals
+  conflict, theirs win.
 - **An agent** that hands out work. It uses ctxloom through tools, where a person uses the command line.
+- **A team**, later. Sharing content by git, with pinned versions, stays as it is; nothing new is designed for teams yet.
 
 ## Goals
 
@@ -56,8 +57,8 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 4. **An agent is never told the same thing twice.** Each message or piece of context goes to it at most once, whatever
    crashes or restarts.
 5. **A crash loses nothing recorded.** The next command brings the daemon back, and work goes on from the record.
-6. **A cloned project cannot take over.** It cannot choose the program, credentials or home of a run until the user
-   agrees, and a dependency changes version only after the user has seen what the new one would run `[found]`.
+6. **A cloned project cannot take over.** It runs nothing until the user agrees, and a dependency changes version only
+   after the user has seen what the new one would run.
 7. **A container protects the user from their own agent.** That is what containers are for. An agent that runs in one
    reaches only what it was given, even with its permission prompts turned off.
    An agent whose prompts are off runs in one; started anywhere else, it is refused.

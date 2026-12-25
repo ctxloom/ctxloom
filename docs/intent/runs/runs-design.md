@@ -20,7 +20,7 @@ is spoken to (Agents). The words stand in the [high-level design](../../high-lev
 | **Hand-over** | Giving a text to the agent: a message, context, a clear. |
 | **Wish** | What the daemon wants of a run: post this, stop. The run may refuse it. |
 | **Result** | What the runner tells the daemon: a turn ended, an ask was raised, the run ended. |
-| **Way of delivery** | When a message reaches a busy agent `[found]`. *Wake*: at the next turn. *Steer*: into the turn that is running. *Urgent*: the turn ends at its next point, then a new one starts. *Interrupt*: the turn is cut now. |
+| **Way of delivery** | When a message reaches a busy agent `[found]`. *Wake*: at the next turn. *Steer*: into the turn that is running. *Urgent*: the turn ends at its next point, then a new one starts. *Interrupt*: the turn is cut now. What an agent cannot do becomes the nearest gentler way, never a stronger one. |
 
 ## How it fits together
 ```mermaid
@@ -44,12 +44,14 @@ flowchart LR
   container. A daemon that stops, crashes or is replaced does not touch the agent.
 - **For a session that a person types into, `ctxloom run` is the runner**, and the terminal is the agent's directly, with or
   without a container. When the terminal closes, the agent is stopped and the run ends; the session can be resumed. For a
-  child, the daemon starts the runner. An editor plugin starts `ctxloom run` in a terminal of its own `[proposed]`.
+  child, and for ctxloom's own short runs (titles, distilling), the daemon starts the runner. A one-off request is its own runner. An editor plugin starts `ctxloom run` in a terminal of its own `[proposed]`.
 - **It opens the connection to the daemon**, and wishes come back down that connection. If it breaks, the runner keeps the
   agent working, records as before, and connects again.
 - **It listens for one thing: its own agent's hooks**, through a gRPC service of ctxloom's own. The service takes only what an
-  agent may report. It takes no wish and no answer to an ask, so an agent cannot stop itself or approve its own ask through it.
+  agent may report `[proposed]`. It takes no wish and no answer to an ask, so an agent cannot stop itself or approve its own ask through it.
   Each run's agent has a key of its own `[proposed]`. A call that is repeated has the same id and is recorded once `[proposed]`.
+  What it says is the agent's claim. The exit, the conversation's id and a usage limit are taken from the program's process or
+  its stream where they can be `[proposed]`.
 - **The store holds the session's runs**, one stream for each. The agent cannot reach it.
 
 ## The life of a run
@@ -64,45 +66,72 @@ flowchart LR
 ## Handing something over
 1. The daemon wishes a message posted. The run records it as waiting. The same message sent again is recognised by its id.
 2. When its way of delivery allows, the run records **handed over**, and only then the reactor gives it to the agent.
-3. When the agent shows that it took the text, that is recorded too.
+3. When the agent shows that it took the text, the run records **confirmed**.
+
+Each of the three is told to the daemon. So Sessions always knows which messages an ended run never handed over, and owes them
+to the session's next run, as new deliveries.
 
 A crash between 2 and 3 loses the text at worst; it is never given twice. It is then shown as "given, not confirmed", and the
-person can send it again. Messages are handed over in the order in which they came, within one way of delivery `[found]`.
+person can send it again `[proposed]`.
+
+**A second try gives nothing.** angzarr may offer a hand-over again. If anything may have left the runner the first time, the
+run records "not confirmed". It is tried again only when it is certain that nothing left. And **only the process that began a run acts
+for it**: whoever opens its store later starts nothing and hands over nothing.
 
 **What was handed over is the run's to say, for everything the agent is told**: messages, context given again after an item
-changed, the answer to a parked ask, a clear. One place, so that "never twice" is proven once.
+changed, the answer to a parked ask, a clear. One place, so that "never twice" is proven once. `[open]` The architecture
+rules still put a clear and a hook's context on the session's stream.
+
+**A clear** starts the agent's conversation again within the same run `[found]`. What was launched with stays, in the system
+prompt. Context that was given again since then is lost with the conversation, so it is handed over once more, as a new
+delivery. Messages that wait go on waiting.
 
 ## Stopping
 A stop does not wait behind a start or a hand-over that hangs: each has a reactor of its own. A start looks for a stop before
-it launches the agent. A stop asks the agent to end, and after a time ends it `[found]`. If the run has ended already, the
+it launches the agent, and again after, so that a stop in between is not missed. A stop asks the agent to end, and after a time ends it `[found]`. If the run has ended already, the
 answer says so, and nothing is done.
 
 ## A usage limit
-The run records that it is paused and until when, and the lists show it. When the limit lifts, the run hands over a text to
-go on. If the agent resumes by itself, the runner sees it work and hands over nothing. Without a time, it tries again after
-growing waits. What arrives meanwhile waits; a stop works at once.
+The run records that it is paused and until when, and the lists show it. Its adapter says whether the agent resumes by itself.
+If it does, the runner hands over nothing and only sees it work again. If not, the run hands over a text to go on when the
+limit lifts; without a time, after growing waits. What arrives meanwhile waits; a stop works at once `[proposed]`. If the run ends
+while it is paused, the time goes to the daemon with the end, so that the next run does not start too early.
 
 ## An ask
-The agent asks through its hook. The run records the ask and tells the daemon, where Asks takes over; the agent waits. The
-answer comes back as a wish. If nobody answers in time, the ask is parked: the agent is told that it was not allowed for now
-and to go on with something else. The answer, when it comes, is handed over as a message.
+| Where | How it asks |
+|---|---|
+| **A child, Claude Code** | through a tool of ctxloom's that Claude calls for a permission `[found]` |
+| **A child that speaks ACP** | with ACP's permission request, to its runner |
+| **A session a person types into** | on its own screen, to that person. ctxloom is not asked `[found]` |
 
-`[proposed]` If the daemon is away, the agent waits as for a slow person, and the time to parking runs in the runner.
+The run records the ask and tells the daemon, where Asks takes over; the agent waits. The answer comes back as a wish. The run
+decides when the waiting has lasted too long, and records **parked**. An answer that comes before that is given to the agent; one
+that comes after is a message, which the session owes even if the run has ended. The agent was told meanwhile that it was not
+allowed for now, and to go on with something else.
+
+If the daemon is away, the agent waits as for a slow person, and parks in the same way `[proposed]`.
 
 ## What the daemon is told
 Each result is a fact with an id made from its event, so that sending it again changes nothing: the run began; a turn
-started; a turn ended, with its whole text; an ask was raised or withdrawn; paused; going on; ended. Pieces of text while the agent
+started; a turn ended, with its whole text; a message was handed over, confirmed or not confirmed; an
+ask was raised, parked or withdrawn; paused, with the time; going on; the agent's id for its conversation, also after a clear; ended. Pieces of text while the agent
 writes are recorded in the run only. Watching a run live reads them from its runner, through the daemon.
 
 ## When something breaks
 | What | Then |
 |---|---|
 | **The daemon is gone** | The agent works on. Results wait. A terminal session is not disturbed. |
-| **It is back** | The runner connects. The daemon has that session caught up, and what was set aside is sent. |
-| **The runner is gone** | The run is over; Sessions says so. No other runner takes it up. A helper opens the store and sends what was not sent. |
+| **It is back** | The runner connects. The daemon has that session caught up and sends what was set aside for the runner; the runner does the same with its results. While the daemon is away, one alert is enough. |
+| **The runner returns to a run that was declared over** | It is told so, stops its agent, and ends `[proposed]`. |
+| **The runner is gone** | The run is over; Sessions says so. A helper opens the store, records there that the run ended with its runner, and sends what was not sent. It only sends. The next run starts after it, and only once it holds the session's store. |
 | **The agent was still working when its runner went** | It is ended first. Then the session goes on as a new run, from where the conversation stands. There are never two agents in one session. |
 | **A wish for a run that is over** | Refused, never "try later": otherwise it would block every later message of the session. |
 | **The agent does not start** | The run ends with the reason. |
+
+## The store
+One for each session, open in one process at a time. The agent cannot reach it in a container; outside one that is a guard and
+not a wall. It is deleted when the session has ended and nothing is left to send. A session that is resumed after that has a
+new store, which must hand over nothing again.
 
 ## Relies on
 - **angzarr**: a runner carries wishes over its own connection, through `Registry::remote`; reactors run at least once; catching
@@ -122,6 +151,7 @@ writes are recorded in the run only. Watching a run live reads them from its run
 | A limit that lifts goes on by itself | waiting for the person | One limit at night would end the work of every agent on the account |
 
 ## Open
+- What starts the helper when the whole machine went down, since the daemon looks through nothing at its start.
 - How an agent that outlived its runner is found and ended, and who does it.
 - After a crash, does a terminal session go on by itself, or only when the person resumes it? Its terminal went with the runner.
 - Whether ACP's word "prompt" replaces "message" for what the person types.

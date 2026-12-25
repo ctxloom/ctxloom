@@ -187,7 +187,7 @@ on by its launch alarm.
 ### A run is decided and recorded by its runner
 The runner keeps its run in a store of its own, one for each session, open in one process at a time. The daemon sends it
 wishes (stop, post a turn); it sends back what came of them. Each side saves its own decision before it tells the other,
-so neither has to follow the other's events. The runner opens the connection and listens nowhere. The daemon keeps a copy
+so neither has to follow the other's events. The runner opens the connection. It listens only for its own agent's hooks. The daemon keeps a copy
 of each finished turn, and watching a run live reads from the runner. If a runner dies with something unsent, the daemon
 starts a helper that sends it. Keeping runs in the daemon was the alternative; the runner then had to be fed from another
 process's store.
@@ -195,9 +195,10 @@ process's store.
 The daemon keeps the person's permission answers itself, and never takes a runner's record as proof that one was given.
 
 ### A run's store is out of the agent's reach
-The agent can neither read nor write its run's store, in a container or not. The runner and the agent may be in the same
-container, or the runner may be outside; so may the person, whose own session can run in one. How the store is closed to an
-agent beside it in a container is the Isolation design's to say.
+The runner is in the same space as the daemon and outside the agent's container. It launches the agent into the container,
+and the store is never mounted there. That space is mostly the person's machine; it may be a dev container, with the daemon
+and its runners in it. The agent's hooks call the runner back, over a gRPC service of ctxloom's own on ports that the
+runner opens for them. The runner decides what a call means and records it; angzarr is not open to the container.
 
 Without a container the agent runs as the user, so ctxloom keeps the agent's file tools away from the store, and any
 other command that would reach it is asked about like every command. That is a guard and not a wall, which is why an agent

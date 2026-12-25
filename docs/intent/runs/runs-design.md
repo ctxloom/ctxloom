@@ -96,7 +96,7 @@ changed, the answer to a parked ask, a clear. One place, so that "never twice" i
 
 **A clear or a compaction that the person or the program makes itself** is recorded when it is seen. **A clear** by ctxloom starts the agent's conversation again within the same run `[found]`. Messages that wait go on waiting.
 
-**Changed guidance after a clear or a compaction** `[proposed]`. Of the static context, an item that changed since the launch was given again
+**Changed guidance after a clear or a compaction.** Of the static context, an item that changed since the launch was given again
 in the conversation, so a clear or a compaction may remove it. What each does differs from program to program: the adapter says what its
 program keeps. Only an item that changed and that the program did not keep is given again, once, as a new delivery. The
 conversation is never given again.
@@ -107,7 +107,7 @@ it launches the agent, and again after, so that a stop in between is not missed.
 answer says so, and nothing is done.
 
 A stopped session stays stopped until it is resumed or sent a new message. Messages that were waiting do not start it, nor does a
-restart that was due; its next run gets the messages `[found]`. A runner that dies after the stop was recorded changes nothing about that:
+restart that was due; its next run gets the messages. A runner that dies after the stop was recorded changes nothing about that:
 Sessions decides only after the helper has sent what the store holds.
 
 **A runner that hangs** cannot refuse a stop. If it does not confirm one within a set time, the daemon ends the runner's process and
@@ -119,8 +119,8 @@ agent too.
 ## A usage limit
 The run records that it is paused and until when, and the lists show it. Its adapter says whether the agent resumes by itself.
 If it does, the runner hands over nothing and only sees it work again. If not, the run hands over a text to go on when the
-limit lifts; without a time, after growing waits. What arrives meanwhile waits; a stop works at once `[proposed]`. If the run ends
-while it is paused, the time goes to the daemon with the end, and a child's next run is given nothing before it.
+limit lifts; without a time, after growing waits. What arrives meanwhile waits; a stop works at once. If the run ends
+while it is paused, the next run simply meets the limit and pauses again.
 
 **A one-off request does not wait.** It ends at once with an exit code of its own, and says when the limit lifts. ctxloom's own
 short runs end in the same way and are tried again later.
@@ -141,7 +141,7 @@ allowed for now, and to go on with something else.
 the person again. The yes is used up by that, and lapses when the session ends. A call that differs in anything asks anew.
 Asks keeps the yes, since the call may come in a later run; the run asks it.
 
-If the daemon is away, the agent waits as for a slow person, and parks in the same way `[proposed]`.
+If the daemon is away, the agent waits as for a slow person, and parks in the same way.
 
 ## What the daemon is told
 Each result is a fact with an id made from its event, so that sending it again changes nothing: the run began; a turn
@@ -155,7 +155,7 @@ writes are recorded in the run only. Watching a run live reads them from its run
 | **The daemon is gone** | The agent works on. Results wait. A terminal session is not disturbed. After a crash its supervisor starts it again `[found]`. |
 | **The whole machine restarts** | Nothing goes on by itself. The person's first ctxloom command starts the daemon, which then takes up the children that were cut off. |
 | **It is back** | The runner connects. The daemon has that session caught up and sends what was set aside for the runner; the runner does the same with its results. |
-| **The runner is silent, but its process is there** | It is not lost: the computer slept, or the connection broke. The run goes on `[proposed]`. |
+| **The runner is silent, but its process is there** | It is not lost: the computer slept, or the connection broke. The run goes on. |
 | **The runner is gone** | The run is over; Sessions says so. A helper opens the store, records there that the run ended with its runner, and sends what was not sent. It only sends. The next run starts after it, and only once it holds the session's store. |
 | **The agent was still working when its runner went** | It is ended first. Then the session goes on as a new run, from where the conversation stands. If runners are lost again and again, the waits between them grow, and at last the person is told. There are never two agents in one session. In a session that a person types into, the agent is ended too, and the person resumes it. |
 | **A wish for a run that is over** | Refused, never "try later": otherwise it would block every later message of the session. |

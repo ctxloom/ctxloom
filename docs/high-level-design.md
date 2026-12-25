@@ -54,8 +54,8 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
    itself can be shown as long as git or the file still has that version `[found]`.
 3. **Leaving is easy.** Deleting `.ctxloom` and `~/.ctxloom` removes ctxloom, with the checkouts its agents worked in.
    Only what a person asked it to write elsewhere, and the branches of those checkouts, stay `[found]`.
-4. **An agent is never told the same thing twice.** Each message or piece of context goes to it at most once, whatever
-   crashes or restarts.
+4. **An agent is never told the same thing twice.** Each message or piece of guidance goes to it once at most.
+   The one exception is a child whose turn was cut off by a crash: it is given that turn's messages again, marked as a retry.
 5. **A crash loses nothing recorded.** The next command brings the daemon back, and work goes on from the record.
 6. **A cloned project cannot take over.** It runs nothing until the user agrees, and a dependency changes version only
    after the user has seen what the new one would run.

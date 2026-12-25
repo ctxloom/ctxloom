@@ -87,13 +87,19 @@ never by review alone.
      id, a command by a minted id), so a resend is a DUPLICATE.
    - It never mutates an aggregate's state or another stream's store
      directly.
-4. **One writer.**
-   - Only the daemon opens the EVENT store, the one angzarr store that holds
-     the aggregates' streams. Every other process is the daemon's client for
-     it. A projection or a reactor may keep a store of its own, for its read
-     model, or its position and outbox; that store is never a source of truth.
-   - A CLI command, a hook or a frontend that needs a write sends it. One that
-     needs a read asks a projection the daemon serves.
+4. **One writer for each event store** (owner ruling 2026-12-24).
+   - The daemon alone opens the daemon's event store: projects, sessions,
+     messages, permission answers. Every other process is its client.
+   - Each session's runner alone opens that session's run store, one process
+     at a time. The daemon never opens it.
+   - The two tell each other things only by commands and facts, each saving
+     its own decision first.
+   - A projection or a reactor may keep a store of its own. That store is
+     never a source of truth.
+   - A command, hook or frontend that needs a write sends it. One that needs a
+     read asks a projection that the daemon serves; watching a run live reads
+     from its runner, through the daemon.
+   - Until the runner is converted, runs stay in the daemon's store.
 5. **An aggregate never depends on a projection** (owner ruling 2026-12-04).
    - An aggregate decides on its own state and on the evidence in the
      command. It holds no read model and reads none.

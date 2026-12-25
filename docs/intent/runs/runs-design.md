@@ -18,6 +18,7 @@ is spoken to (Agents). The words stand in the [high-level design](../../high-lev
 |---|---|
 | **Turn** | One round of the agent's work: it is given something, works, and stops. ACP's word. |
 | **Hand-over** | Giving a text to the agent: a message, context, a clear. |
+| **Static context** | The guidance an agent was launched with: rules, instructions, what its role loads. Never the conversation, its messages or its results. |
 | **Wish** | What the daemon wants of a run: post this, stop. The run may refuse it. |
 | **Result** | What the runner tells the daemon: a turn ended, an ask was raised, the run ended. |
 | **Way of delivery** | When a message reaches a busy agent `[found]`. *Wake*: at the next turn. *Steer*: into the turn that is running. *Urgent*: the turn ends at its next point, then a new one starts. *Interrupt*: the turn is cut now. What an agent cannot do becomes the nearest gentler way, never a stronger one. |
@@ -48,7 +49,9 @@ flowchart LR
 - **It opens the connection to the daemon**, and wishes come back down that connection. If it breaks, the runner keeps the
   agent working, records as before, and connects again.
 - **It listens for one thing: its own agent's hooks**, through a gRPC service of ctxloom's own. The service takes only what an
-  agent may report `[proposed]`. It takes no wish and no answer to an ask, so an agent cannot stop itself or approve its own ask through it.
+  agent may report. Its contract has no call for a wish or for an answer to an ask, so an agent cannot stop itself or approve its
+  own ask through it. That is how it is proven: a test holds the contract to its list of calls, and another shows that a hook's key is
+  refused everywhere else. The calls go straight to the runner, not through angzarr; the runner records what they report.
   Each run's agent has a key of its own `[proposed]`. A call that is repeated has the same id and is recorded once `[proposed]`.
   What it says is the agent's claim. The exit, the conversation's id and a usage limit are taken from the program's process or
   its stream where they can be `[proposed]`.
@@ -91,9 +94,12 @@ for it**: whoever opens its store later starts nothing and hands over nothing.
 **What was handed over is the run's to say, for everything the agent is told**: messages, context given again after an item
 changed, the answer to a parked ask, a clear. One place, so that "never twice" is proven once.
 
-**A clear or a compaction that the person or the program makes itself** is recorded when it is seen. **A clear** by ctxloom starts the agent's conversation again within the same run `[found]`. What was launched with stays, in the system
-prompt. Context that was given again since then is lost with the conversation, so it is handed over once more, as a new
-delivery. Messages that wait go on waiting.
+**A clear or a compaction that the person or the program makes itself** is recorded when it is seen. **A clear** by ctxloom starts the agent's conversation again within the same run `[found]`. Messages that wait go on waiting.
+
+**Changed guidance after a clear or a compaction** `[proposed]`. Of the static context, an item that changed since the launch was given again
+in the conversation, so a clear or a compaction may remove it. What each does differs from program to program: the adapter says what its
+program keeps. Only an item that changed and that the program did not keep is given again, once, as a new delivery. The
+conversation is never given again.
 
 ## Stopping
 A stop does not wait behind a start or a hand-over that hangs: each has a reactor of its own. A start looks for a stop before

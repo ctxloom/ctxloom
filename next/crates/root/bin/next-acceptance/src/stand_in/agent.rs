@@ -102,11 +102,29 @@ fn read_json(path: Option<&str>) -> Value {
         .unwrap_or(Value::Null)
 }
 
-/// The id by which the agent finds its folder: what ctxloom exports for the seat, or the test's own word.
-fn identity(env: &dyn Fn(&str) -> Option<String>) -> String {
+/// The id by which the agent finds its folder: what ctxloom exports for the seat, or the test's own word; failing both, a seat
+/// name of the test's `names` list that is in a path the program was given (its settings, its working folder, its home).
+fn identity(
+    env: &dyn Fn(&str) -> Option<String>,
+    args: &[String],
+    test_home: &Path,
+    cwd: &str,
+) -> String {
     for name in ["STAND_IN_ID", "CTXLOOM_SEAT", "CTXLOOM_SESSION"] {
         if let Some(value) = env(name).filter(|v| !v.is_empty()) {
             return value.rsplit('/').next().unwrap_or(&value).to_string();
+        }
+    }
+    let names = std::fs::read_to_string(test_home.join("names")).unwrap_or_default();
+    let known: Vec<&str> = names
+        .lines()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .collect();
+    let places = args.iter().map(String::as_str).chain(std::iter::once(cwd));
+    for place in places {
+        if let Some(found) = place.split('/').find(|part| known.contains(part)) {
+            return found.to_string();
         }
     }
     "unnamed".to_string()
@@ -124,7 +142,8 @@ pub fn main(args: Vec<String>, env: &dyn Fn(&str) -> Option<String>) -> i32 {
         );
         return 2;
     };
-    let id = identity(env);
+    let cwd = env("PWD").unwrap_or_else(|| "/".into());
+    let id = identity(env, &args, &test_home, &cwd);
     let dir = AgentDir::of(&test_home, &id);
     let _ = dir.create();
     let config = dir.config();
@@ -141,7 +160,6 @@ pub fn main(args: Vec<String>, env: &dyn Fn(&str) -> Option<String>) -> i32 {
             || format!("00000000-0000-4000-8000-{pid:012}"),
             str::to_string,
         );
-    let cwd = env("PWD").unwrap_or_else(|| "/".into());
     let socket = arg_after(&args, "--messaging-socket-path").map(str::to_string);
     let mut agent = Agent {
         dir,

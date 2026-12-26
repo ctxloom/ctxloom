@@ -89,3 +89,8 @@ pub fn ring_all(dir: &Path) -> io::Result<()> {
     }
     Ok(())
 }
+
+/// Rings every bell of `dir` (see [`ring_all`]); named for callers outside the stand-in.
+pub fn ring_all_in(dir: &Path) -> io::Result<()> {
+    ring_all(dir)
+}

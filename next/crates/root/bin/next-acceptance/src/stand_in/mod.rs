@@ -9,5 +9,5 @@ mod mcp;
 mod wire;
 
 pub use agent::{main, proc_start, Form, COMMAND_MODE};
-pub use bell::{ring, Bell};
+pub use bell::{ring, ring_all_in, Bell};
 pub use dir::{AgentDir, Config};

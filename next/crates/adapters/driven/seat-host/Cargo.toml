@@ -22,9 +22,12 @@ pty-unix.workspace = true
 seat-ports.workspace = true
 tokio = { workspace = true, features = ["macros", "process", "rt", "sync", "time"] }
 uuid.workspace = true
+engine-ports.workspace = true
+pty-ports.workspace = true
+scope-systemd.workspace = true
 
 [dev-dependencies]
-seat-ports = { workspace = true, features = ["test-support"] }
+seat-test-support.workspace = true
 test-dir.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "test-util"] }
 

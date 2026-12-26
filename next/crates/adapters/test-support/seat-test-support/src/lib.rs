@@ -1,0 +1,28 @@
+//! The seam of the tests: a clock a scenario moves, for every process of a test home, and the named moments at which a
+//! scenario holds or kills a process.
+//!
+//! A dev-dependency of the parts it tests; in a program only behind that program's own `test-support` feature. Processes find each
+//! other through named pipes under the test home, so a sleeper sleeps until it is written to and nothing polls at an
+//! interval. A process opens both ends of the pipe it owns, so a pipe whose owner has died has no reader and is known stale.
+
+// The programs' own crates go through a file system and a clock given to them; this crate is what a test gives instead, and
+// a test home is shared by processes through its files.
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a test home is files, threads and processes, and this crate is in no program's normal build"
+)]
+
+mod clock;
+mod moments;
+mod pipes;
+
+pub use clock::SharedClock;
+pub use moments::TestMoments;
+
+/// The variable that tells a program of a test where its test home is, for `SharedClock::open` and `TestMoments::open`.
+pub const TEST_HOME_VARIABLE: &str = "CTXLOOM_NEXT_TEST_HOME";
+
+#[cfg(test)]
+#[path = "lib.test.rs"]
+mod tests;

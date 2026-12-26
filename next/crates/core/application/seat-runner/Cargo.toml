@@ -14,9 +14,12 @@ futures.workspace = true
 seat-ports.workspace = true
 seat-rules.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+engine-ports.workspace = true
+agent-feed-port.workspace = true
 
 [dev-dependencies]
-seat-ports = { workspace = true, features = ["test-support"] }
+engine-ports = { workspace = true, features = ["test-support"] }
+seat-test-support.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "test-util"] }
 
 [lints]

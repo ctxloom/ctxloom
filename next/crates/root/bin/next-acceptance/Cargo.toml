@@ -12,11 +12,15 @@ cucumber.workspace = true
 door-proto = { workspace = true, features = ["client"] }
 fixture-program.workspace = true
 futures.workspace = true
-seat-ports = { workspace = true, features = ["test-support"] }
+seat-ports.workspace = true
+seat-test-support.workspace = true
 serde_json.workspace = true
 test-dir.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
 tonic = { workspace = true, features = ["channel"] }
+engine-ports = { workspace = true, features = ["test-support"] }
+engine-claude.workspace = true
+host-launcher.workspace = true
 
 [lints]
 workspace = true

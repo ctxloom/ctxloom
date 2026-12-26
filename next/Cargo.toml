@@ -21,6 +21,7 @@ seat-rules = { path = "crates/core/domain/seat-rules" }
 door-proto = { path = "crates/core/wire/door-proto" }
 seat-ports = { path = "crates/core/ports/seat-ports" }
 tree-ports = { path = "crates/core/ports/tree-ports" }
+seat-test-support = { path = "crates/adapters/test-support/seat-test-support" }
 seat-runner = { path = "crates/core/application/seat-runner" }
 supervisor = { path = "crates/core/application/supervisor" }
 seat-host = { path = "crates/adapters/driven/seat-host" }
@@ -32,6 +33,14 @@ agent-tools = { path = "crates/adapters/driving/agent-tools" }
 # They take their own dependencies from the old root, so their rust-support is its pin.
 pty-unix = { path = "../crates/adapters/driven/pty-unix" }
 git-cli = { path = "../crates/adapters/support/git-cli" }
+pty-ports = { path = "../crates/core/ports/pty-ports" }
+engine-ports = { path = "../crates/core/ports/engine-ports" }
+agent-feed-port = { path = "../crates/core/feed/agent-feed-port" }
+surface-ports = { path = "../crates/core/ports/surface-ports" }
+hook-relay = { path = "../crates/core/application/hook-relay" }
+engine-claude = { path = "../crates/adapters/driven/engine-claude" }
+host-launcher = { path = "../crates/adapters/driven/host-launcher" }
+scope-systemd = { path = "../crates/adapters/driven/scope-systemd" }
 
 # rust-support, at the commit the root workspace pins.
 coded-diagnostic = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }

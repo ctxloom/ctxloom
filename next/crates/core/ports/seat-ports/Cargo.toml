@@ -9,13 +9,11 @@ publish.workspace = true
 
 [dependencies]
 coded-diagnostic.workspace = true
-door-proto.workspace = true
 futures.workspace = true
 seat-rules.workspace = true
-uuid.workspace = true
 
 [features]
-# The clock and the named moments that every process of a test home shares.
+# One value of every error (`diagnostic_samples`), for the program's catalog test.
 test-support = []
 
 [lints]

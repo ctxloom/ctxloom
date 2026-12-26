@@ -2247,6 +2247,7 @@ dependencies = [
  "engine-ports",
  "file-lock",
  "file-system",
+ "futures",
  "libc",
  "os",
  "process-env",
@@ -2257,6 +2258,7 @@ dependencies = [
  "seat-test-support",
  "test-dir",
  "tokio",
+ "tree-ports",
  "uuid",
 ]
 

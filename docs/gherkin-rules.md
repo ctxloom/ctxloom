@@ -36,6 +36,11 @@ found.
   scenario changes it and shows that the change counts. A value that only the scenario needs is named by its meaning ("longer than
   any wait"), or stands in the examples. The same goes for ctxloom's exit codes: they are named, not numbered.
 
+- **An interchangeable part is named as the part, not as one kind of it**: the bus, a child, a container. The tags `@every-agent`,
+  `@every-bus` and `@every-container-runtime` run a scenario once for each kind that ctxloom has an adapter for, so a new adapter
+  is tested without a new scenario. Where kinds differ, name the ability and not the product. An ability that a kind claims is
+  tested on that kind.
+
 ## What today's sources prove
 
 Today's code, features, documents and design notes say what ctxloom **is**. They do not say what the owner decided: much

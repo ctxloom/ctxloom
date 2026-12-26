@@ -710,7 +710,7 @@ fn test_annals_has_left_the_workspace() {
 /// M10b's container launcher joins this list when it lands; a review of
 /// M10b flags the function as dead code if it lands without calling it.
 const HOOK_ENVIRONMENT_CALLERS: [&str; 2] = [
-    "crates/core/ports/run-ports/src/hook.rs",
+    "crates/core/ports/engine-ports/src/hook.rs",
     "crates/core/ports/run-ports/src/hook.test.rs",
 ];
 

@@ -35,6 +35,7 @@ mod native_env;
 mod permit;
 mod process;
 mod program;
+mod running;
 #[cfg(any(test, feature = "test-support"))]
 mod scripted;
 mod settings;
@@ -90,6 +91,7 @@ pub use permit::{
 pub use process::NeverStarted;
 pub use process::{PipedProcess, ProcessControl, ProcessError, Waited};
 pub use program::{check_batch_arguments, is_batch_file, BatchArguments, ProgramNotFound};
+pub use running::{CannotTell, Leftover, RunningAgents};
 #[cfg(any(test, feature = "test-support"))]
 pub use scripted::{scripted_process, Handing, Peer, SCRIPTED_PID};
 pub use settings::{
@@ -129,6 +131,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     samples.extend(tls::diagnostic_samples());
     samples.extend(child::diagnostic_samples());
     samples.extend(process::diagnostic_samples());
+    samples.extend(running::diagnostic_samples());
     samples.push(Box::new(EngineError::NotYet {
         engine: "claude-code".to_string(),
         operation: "drive_interactive".to_string(),

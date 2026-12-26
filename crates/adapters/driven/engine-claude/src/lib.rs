@@ -24,6 +24,7 @@ mod drive;
 mod hooks;
 mod messaging;
 mod relocate;
+mod running;
 mod skills;
 mod stream;
 
@@ -47,6 +48,7 @@ pub use relocate::{
     relocated_folder, relocated_state, transcripts_folder, Relocation, RELOCATED_FILES,
     TRANSCRIPTS_DIR,
 };
+pub use running::{Processes, PROCESS_FILES};
 
 /// The engine's name.
 pub const NAME: &str = "claude-code";

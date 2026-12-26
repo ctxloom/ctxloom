@@ -243,7 +243,7 @@ seat's files acts on a guess.
 
 ### A container is the wall
 An agent in a container has a fresh home, the project it works on, and what the user's own settings add; nothing else of
-the machine, not ctxloom's record or keys either. If the container cannot be had, the run is refused `[inferred]`. The wall also holds
+the machine, not ctxloom's record or keys either. If the container cannot be had, the run is refused, and the reason is named. The wall also holds
 for ctxloom's own part: a child it starts is contained at least as well `[inferred]`, and the project's `.ctxloom` is mounted read-only,
 so it cannot leave a hook, server or setting there for a later seat outside to run. An edit there is refused, and the
 refusal says what to do: ask the orchestrator for the change, which asks the person before making it. Letting the agent

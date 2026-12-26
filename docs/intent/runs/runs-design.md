@@ -182,15 +182,14 @@ log is no proof: a silent agent may be thinking or running a long command.
 | How the agent's hooks reach the runner | gRPC, a service of ctxloom's own | Through angzarr | The service simply has no call to stop a run or answer an ask |
 | An upgrade | The protocol's version decides: compatible runs go on, others are ended and started again | Always ending runs | An upgrade should not cost a turn where it need not |
 | A turn that is running at an incompatible upgrade | May finish, for a set time | Cut at once; finish, however long | Little work is lost, and a person's terminal does not close in mid-sentence. Accepted: until then messages wait |
+| Times after which ctxloom acts by itself | Each is a setting: an ask 5 minutes, giving up 24 hours, the longest wait before a new start 5 minutes, reacting to a stop 10 seconds, finishing a turn at an incompatible upgrade 10 minutes | Fixed times | Nobody can know beforehand what is right for each person's work. Accepted: five settings to document and test |
+| A role that says container when none can be had | Refused, naming the reason | Asking whether the host will do | A yes given in a hurry would take the wall away. Accepted: such children wait until it is repaired |
 | A stop of a run that has ended | Succeeds, and says that there was nothing to stop | Refused | What was wanted is already so, and an agent can always end a moment earlier. Accepted: stopping the wrong seat looks like success |
 
 ## Open Questions & Future Decisions
-1. How long does an agent and its runner have to react to a stop before they are ended?
-2. How is a runner kept from reading or commanding another's run over NATS?
-3. How large may a finished turn be? NATS limits the size of a message.
-4. Does every time after which ctxloom acts by itself have to be a setting?
-5. How long may a turn go on at an incompatible upgrade?
-6. Does an agent have one key for its hooks and its tools, or two?
+1. How is a runner kept from reading or commanding another's run over NATS?
+2. How large may a finished turn be? NATS limits the size of a message.
+3. Does an agent have one key for its hooks and its tools, or two?
 
 To be tested with the real programs before it is built:
 - What compaction and a typed clear do with guidance given in the conversation. Claude Code's documentation says that a

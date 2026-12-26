@@ -37,6 +37,13 @@ fn files(what: &str, e: impl ToString) -> BusError {
     }
 }
 
+/// The address the bus in `dir` was last started on, for a client that has no bus of its own to ask. It holds no key.
+pub fn endpoint_in(fs: &dyn Fs, dir: &Path) -> Option<String> {
+    let text = fs.read_to_string(&dir.join("endpoint")).ok()?;
+    let url = text.trim();
+    url.starts_with("nats://").then(|| url.to_string())
+}
+
 impl Bus {
     /// The bus whose files are in `dir` (an absolute path), run from the `nats_server` program, with the key of `keys`.
     pub fn new(
@@ -65,9 +72,7 @@ impl Bus {
 
     /// The address of the bus, as the last start recorded it. It holds no key.
     pub fn endpoint(&self) -> Option<String> {
-        let text = self.fs.read_to_string(&self.record()).ok()?;
-        let url = text.trim();
-        url.starts_with("nats://").then(|| url.to_string())
+        endpoint_in(self.fs.as_ref(), &self.dir)
     }
 
     /// The program is there, can be run, and says it is a nats-server.

@@ -15,7 +15,7 @@ mod config;
 mod error;
 mod key;
 
-pub use bus::{Bus, Launch};
+pub use bus::{endpoint_in, Bus, Launch};
 pub use client::{answers, client_options};
 pub use config::{Config, Pings};
 pub use error::BusError;

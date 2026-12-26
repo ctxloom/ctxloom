@@ -20,8 +20,8 @@ The named, lasting places in which agents work. The design is still to be writte
 | What starts a child that was given up | What starts a stopped seat, with a fresh time; its unanswered messages are given again as a retry | Only the person's resume | One rule for both. Accepted: an orchestrator that keeps writing keeps the attempts going |
 | A message that a person's own seat may have lost in a crash | On the person's list, to be sent again or dismissed | Sent again by itself | The person is there to judge |
 | Who keeps the worktree | The seat | The run | Unfinished work must outlive a run. Accepted: it stays on disk until the seat is closed |
+| What guards removing a seat with its history | What it checks today: not running, ended at least 30 days ago unless set otherwise, not marked to be kept, no unsaved work in its worktrees; and it only reports unless told to go ahead | Refusing it from an agent; the person's list; a passphrase | None of them stops an agent on the host, which could delete the files. Accepted: such an agent can remove an older seat unseen |
 
 ## Open Questions & Future Decisions
 1. Is an orchestrator a seat or an agent?
 2. Is an agent told once, at its launch, whether it is somebody's child?
-3. What guards removing a seat, now that every ctxloom can do it and an agent on the host can run its commands?

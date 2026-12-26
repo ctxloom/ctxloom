@@ -304,8 +304,9 @@ before anything ships. No secret is written to a log, a report, or anything an a
 ### One build, and it can destroy history
 Every `ctxloom` can remove a seat with its events, and make one secret unreadable by destroying its key. Two builds, an ordinary one
 without that code and `ctxloom-purge` with it, were the alternative; that is twice the work to build and test, for a program that nobody
-would use. Accepted: an agent that runs directly on the machine could run the command too, so what guards it has to be designed
-([Seats](intent/seats/seats-design.md)). Until the second build's removal has been agreed in detail, both exist.
+would use. Removing refuses a seat that is running, ended a short time ago, is marked to be kept or holds unsaved work, and does not
+ask who runs the command. Accepted: an agent that runs directly on the machine can remove an older seat. Until the second build's removal
+has been agreed in detail, both exist.
 
 ### The Agent Client Protocol's words and shapes come first
 Where the Agent Client Protocol (ACP, agentclientprotocol.com) has a word or a message for something, ctxloom uses it. The

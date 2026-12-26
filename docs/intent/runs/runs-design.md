@@ -9,7 +9,8 @@ carries no mark is decided.
 
 ## Purpose
 A run is one life of an agent within a conversation, from its launch to its end. A seat has one conversation at a time, and a
-conversation one run at a time. This part decides, while the agent lives, what
+conversation one run at a time. A one-off request, and each of ctxloom's own short runs, is a run without a seat: it is never
+resumed, and nothing waits for it. This part decides, while the agent lives, what
 it is given and when, and records what it did. It does **not** decide whether a run may start, or what follows its end
 (Seats), who may answer an ask (Asks), what the container lets through (Isolation), or how one program is spoken to
 (Agents). The words stand in the [high-level design](../../high-level-design.md).
@@ -110,7 +111,7 @@ ended already is no error: the answer says so.
 
 The run records the ask and tells the daemon, where Asks takes over; the turn waits. The run decides when that has lasted too long
 and records **parked**, also while the daemon is away. An answer before that is given to the agent; one after it is a message,
-which the seat owes. A late yes is kept by Asks, and the run asks for it before it asks a person. The adapter says which arguments
+which the seat owes. An answer "for this session" or "always" is passed to the program, which keeps it or not; ctxloom does not. Only a late yes is kept, by Asks, and the run asks for it before it asks a person. The adapter says which arguments
 make a call the same: for a shell command, the command. A one-off request cannot wait for a late answer, so it ends.
 
 ## When something breaks

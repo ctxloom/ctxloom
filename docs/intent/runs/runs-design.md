@@ -57,7 +57,7 @@ flowchart LR
   wait, and a stop ends its process.
 - **It listens for its own agent only**, through a gRPC service of ctxloom's own, not through angzarr. The agent's hooks report
   there and get their answer there, a child asks there for a permission, and ctxloom's tools are called there; the runner passes a tool's
-  call on to the daemon in the name of its own seat. The contract has no call to stop a run or to
+  call on to the daemon in the name of its own seat. The contract has no call to stop a run, except a tool that ends one of the seat's own children, and none to
   answer an ask; a test holds it to its list of calls. Each run's agent has one key of its own, for all of these, refused everywhere else. A repeated call has the same id and gets the same answer.
 - **What comes in there is the agent's claim.** The exit, the conversation's id and a usage limit are taken from the program's
   process or stream where they can be.
@@ -76,10 +76,10 @@ flowchart LR
 **One way back to work.** A child's run may be cut off in a turn by a crash of its runner or its agent (any end in a turn that nobody asked for,
 whatever the exit code), by a usage limit, or by an
 incompatible upgrade. A program that waits out a usage limit and resumes by itself keeps its run; the adapter says which do. Otherwise Seats starts a new run that resumes the conversation. After a crash it waits a little longer each
-time, and gives up after a set time, which it puts on the person's list; after a limit, until the limit lifts. The new run is given again, marked as a retry, whatever the last one was given
+time, and gives up after a set time, which it puts in the person's inbox; after a limit, until the limit lifts. The new run is given again, marked as a retry, whatever the last one was given
 and no finished turn answered. So a crash, a limit and an upgrade need no states of their own in the run.
 
-A seat that a person types into waits for the person instead, and shows the same messages on their list. At a usage
+A seat that a person types into waits for the person instead, and shows the same messages in their inbox. At a usage
 limit it is left to its program. The orchestrator that sent such a message is told that it may have been lost.
 
 A child that was idle had nothing cut off: its old agent is ended, and its next message starts the new run.

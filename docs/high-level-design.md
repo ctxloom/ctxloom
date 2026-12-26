@@ -95,16 +95,16 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 | **Item** | One piece of content: a fragment, command, skill, MCP server or hook. |
 | **Bundle** | A package of items. |
 | **Profile** | A named choice of bundles and items: what an agent is told, and nothing else. |
-| **Role** | A named, reusable setup: an agent with its settings, its profiles, and where it runs. A role sits in a seat; the same role can sit in many. |
+| **Role** | A named, reusable setup: an agent with its settings, its profiles, and where it runs. Written once in a file, used many times. |
 | **Library** | The bundles, profiles and roles a directory can use: the project's `.ctxloom` and the user's own. |
 | **Loadout** | Exactly what one run was given, each item with its version. |
 | **Project** | One body of work, whatever the number of clones and worktrees. Its id is committed with it. |
-| **Seat** | One named place, in which a role sits, kept until it is closed: its name, its waiting messages, its orchestrator and children, its worktree. It has one conversation at a time. "Session" is left to the programs and to ACP, where it means one conversation. |
+| **Seat** | One use of a role, with a name of its own, kept until it is closed, through crashes and clears: its name, which ctxloom makes up, its waiting messages, its orchestrator and children, its worktree. It has one conversation at a time. "Session" is left to the programs and to ACP, where it means one conversation. |
 | **Conversation** | What an agent remembers of its work in a seat. A clear ends it and begins the next, empty, with the current guidance. |
 | **Run** | One life of the agent within a conversation. A resumed conversation has a new run. |
 | **Runner** | The process that starts one seat's agent, speaks to it, and reads and writes files for it. It decides for its run and keeps that run's record. |
 | **Daemon** | The one process per user that keeps the record of everything but a run's own decisions: seats, messages, permission answers. |
-| **Orchestrator** | The agent that started a seat, and that the seat reports to. |
+| **Orchestrator** | The agent, in a seat of its own, that started a seat, and that the seat reports to. It is addressed by its seat, so the bond outlasts a clear, a crash and a new run. |
 | **Companion** | Another program on the machine that the user registered, and that brings content of its own. |
 
 ### Where one word ends and the next begins
@@ -114,13 +114,14 @@ Each fact has one home. The home is the thing whose end is also the end of the f
 | | Answers | Holds | Does not hold | Lasts until |
 |---|---|---|---|---|
 | **Profile** | What is the agent told? | A choice of bundles, items and other profiles | Program, model, permissions, a name to write to | It is edited in the library |
-| **Role** | What does a seat get, and who sits there? | The seat's tools and setup, and whether it runs on the host or in a container; then its occupant: program, model, effort, permissions, profiles | Anything about one particular seat | It is edited in the library |
-| **Seat** | Which one, and where? | Its name, waiting messages, orchestrator and children, its worktree, and which role sits in it | What the agent is told or remembers | It is closed |
+| **Role** | What is a seat started with? | Program, model, effort, permissions, profiles, tools, and whether it runs on the host or in a container | Anything about one particular seat | It is edited in the library |
+| **Seat** | Which one, and where? | Its name, waiting messages, orchestrator and children, its worktree, and which role it is a use of | What the agent is told or remembers | It is closed |
 | **Conversation** | What does the agent remember? | The program's own id for it, the transcript, what was said, its title; and, in the program, any yes given "for this session" | Waiting messages, the name | A clear |
 | **Run** | What is alive now? | The place it set up, the agent's input and output, the process, the loadout it was given, its turns, how it ended | Anything needed after its end, except as record | The program ends, or its conversation does |
 
-A role decides what tools and setup a seat has, and then populates it. It stays for the seat's whole life; another
-role needs another seat. A one-off request has no seat: a role runs once, and only the
+A seat is one use of a role: three developers at work are one role and three seats. The role is edited; the seat is written to, stopped,
+resumed and closed. The role stays for the seat's whole life; another role needs another seat. A command takes one kind of name, never both:
+`ctxloom run developer` starts a seat, and `ctxloom seat stop copper-moth` ends its agent. A one-off request has no seat: a role runs once, and only the
 run is recorded. A role and a profile are definitions: they can be used many times and know nothing of who uses them. A seat, a conversation and a run
 are particular: there is one of each at a time, one inside the other, and each keeps its record after its end. A definition that is
 edited changes no run by itself; the run's loadout says what it was really given.
@@ -190,7 +191,7 @@ rebuilding a read model never feeds an agent. If the runner is killed between th
 hand-over, that message is lost. Recording afterwards was the alternative; after a crash the agent would do the same work
 twice without knowing. A child whose turn is cut off by a crash, a usage limit or an incompatible upgrade gets that turn's messages once
 more, marked as a retry, so that it checks what is done already. After a crash in a seat that a person types into, they go on that
-person's list instead. A turn that was cut on purpose, by a stop or a closed terminal, is not repeated.
+inbox instead. A turn that was cut on purpose, by a stop or a closed terminal, is not repeated.
 
 ### One daemon, one record
 One daemon per user owns the event store for all projects. Only the runs are recorded elsewhere, by their runners. The first command that needs it starts it, and it runs
@@ -271,16 +272,17 @@ at night would end the work of every agent on the account. So was a paused run: 
 crashes. Accepted: what the agent left running in the background ends with its run.
 
 ### Unusual use is warned about, not stopped
-Unusual spending, or very many children, is put on the person's list, and the work goes on. Accepted: a real runaway
+Unusual spending, or very many children, is put in the person's inbox, and the work goes on. Accepted: a real runaway
 continues until somebody looks. Limits that hold work back were the alternative; set wrongly, they cost the night too.
 
-### What needs the person is in one place
-Permission asks and questions about the work ("which of these two designs?") are on the same list, whichever agent or
-project they come from. Each can be understood by somebody who has forgotten the matter.
+### What needs the person is in one place: the inbox
+Permission asks and questions about the work ("which of these two designs?") are in the same inbox, whichever agent or
+project they come from, and so are messages that a crash may have lost and children that were given up. Each entry has a short name of its own,
+and `ctxloom inbox` lists, shows, answers, resends or dismisses it. Each can be understood by somebody who has forgotten the matter.
 
 How it gets there depends on its kind. A permission ask comes straight to the person, and no agent can answer it. A
 question about the work goes to the orchestrator first. It answers what the plan settles, says which it answered, and puts
-the rest on the list with what the person needs to decide. A change to `.ctxloom` goes through the orchestrator too, but
+the rest in the inbox with what the person needs to decide. A change to `.ctxloom` goes through the orchestrator too, but
 ctxloom makes it only on the person's yes. Sending everything straight to the person was the alternative; the same
 question then comes from three agents, without context. Leaving questions in messages,
 reports and files was the alternative; the person must then hunt for them.

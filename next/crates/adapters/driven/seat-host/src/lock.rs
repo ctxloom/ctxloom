@@ -5,7 +5,7 @@ use std::sync::Arc;
 use file_lock::LockError;
 use file_system::{Fs, Open};
 use os::LockKind;
-use seat_ports::{Held, RunnerLock, SeatName, Taken};
+use seat_ports::{Held, Moment, Moments, NoMoments, RunnerLock, SeatName, Taken};
 
 use crate::{HostError, Places};
 
@@ -16,19 +16,35 @@ use crate::{HostError, Places};
 ///
 /// The file is never removed: a lock on a file that is replaced locks nothing.
 ///
-/// `is_held` and `wait_until_free` look by taking a shared lock for the moment of the look, so a taker that
-/// tries in that very moment is told "another holds it" once without it being so `[inferred]`; the one
-/// that takes the lock for good is always exactly one. (An open file description lock, which only looks,
-/// is Linux's alone.)
-#[derive(Clone, Debug)]
+/// A look (`is_held`, `wait_until_free`) takes a shared lock for the moment of the look, and a taker is never
+/// refused for it: refused the exclusive lock, `take` tries a shared one. Refused that too, an exclusive holder
+/// exists: `ByAnother`. Granted, there were only lookers (or the holder has just gone): it lets go and tries the
+/// exclusive one again, without sleeping. That ends: every round that goes on saw no exclusive holder, the lookers
+/// that stand in the way hold for the length of one call and wait for nothing, and a holder that appears ends the
+/// rounds at the next one.
+#[derive(Clone)]
 pub struct FileLocks {
     places: Places,
     fs: Arc<dyn Fs>,
+    moments: Arc<dyn Moments>,
 }
+
+/// Reached each time a taker, refused the exclusive lock, finds only lookers and goes round again.
+pub const RETRY: Moment = Moment::new("lock-retry");
 
 impl FileLocks {
     pub fn new(places: Places, fs: Arc<dyn Fs>) -> FileLocks {
-        FileLocks { places, fs }
+        FileLocks {
+            places,
+            fs,
+            moments: Arc::new(NoMoments),
+        }
+    }
+
+    /// The same, naming its moments to `moments` (a test's seam).
+    pub fn with_moments(mut self, moments: Arc<dyn Moments>) -> FileLocks {
+        self.moments = moments;
+        self
     }
 
     fn unreadable(seat: &SeatName, e: impl ToString) -> Taken {
@@ -63,12 +79,32 @@ impl RunnerLock for FileLocks {
         self.places
             .make_dir(&*self.fs, &dir)
             .map_err(|e| Self::unreadable(seat, e))?;
-        // Gives up at the first "held": a taker never waits.
         let held = |path: &std::path::Path| LockError::Timeout {
             path: path.display().to_string(),
             waited_ms: 0,
         };
-        match file_lock::lock(&*self.fs, &path, &mut || Err(held(&path))) {
+        // Called each time the exclusive lock is refused: refused again for a shared one means an exclusive
+        // holder, so give up; granted means there were only lookers (or the holder has just gone), so let go and
+        // go round again.
+        let mut pause = || {
+            self.moments.reached(RETRY);
+            let file = self
+                .look(seat)
+                .map_err(|e| LockError::Io {
+                    path: path.display().to_string(),
+                    detail: e.to_string(),
+                })?
+                .ok_or_else(|| held(&path))?;
+            match self.fs.os().try_lock(&file, LockKind::Shared) {
+                Ok(true) => Ok(()),
+                Ok(false) => Err(held(&path)),
+                Err(e) => Err(LockError::Io {
+                    path: path.display().to_string(),
+                    detail: e.to_string(),
+                }),
+            }
+        };
+        match file_lock::lock(&*self.fs, &path, &mut pause) {
             Ok(locked) => Ok(Held::new(locked)),
             Err(LockError::Timeout { .. }) => Err(Taken::ByAnother { seat: seat.clone() }),
             Err(e) => Err(Self::unreadable(seat, e)),

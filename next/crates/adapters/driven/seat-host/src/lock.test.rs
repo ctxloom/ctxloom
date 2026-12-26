@@ -25,6 +25,10 @@ fn rig() -> Rig {
 }
 
 impl Rig {
+    fn fs(&self) -> Arc<dyn file_system::Fs> {
+        real_fs()
+    }
+
     /// A second real process that tries to take this seat's lock.
     fn second(&self) -> Second {
         Second::start(
@@ -135,4 +139,72 @@ fn a_name_that_leaves_the_folder_is_unreadable() {
         Err(Taken::Unreadable { .. })
     ));
     assert!(rig.locks.is_held(&bad).is_err());
+}
+
+/// Lets go of what it holds the first time the taker goes round again: the test's decision, not a time.
+struct LetGo(std::sync::Mutex<Option<std::fs::File>>);
+
+impl seat_ports::Moments for LetGo {
+    fn reached(&self, moment: seat_ports::Moment) {
+        assert_eq!(moment, RETRY);
+        self.0.lock().unwrap().take();
+    }
+}
+
+/// A runner is never refused because somebody was only looking: a looker holds the shared lock while `take`
+/// runs, and `take` waits (without sleeping) for it to let go and then holds the lock.
+#[test]
+fn a_looker_never_makes_a_taker_refused() {
+    let rig = rig();
+    drop(rig.locks.take(&rig.seat).unwrap());
+    let path = rig.places.runner_lock(&rig.seat).unwrap();
+    let looker = rig.fs().open(&path, file_system::Open::Read).unwrap();
+    assert!(rig
+        .fs()
+        .os()
+        .try_lock(&looker, os::LockKind::Shared)
+        .unwrap());
+    let locks = rig
+        .locks
+        .clone()
+        .with_moments(Arc::new(LetGo(std::sync::Mutex::new(Some(looker)))));
+    let held = locks.take(&rig.seat).unwrap();
+    assert!(rig.locks.is_held(&rig.seat).unwrap());
+    drop(held);
+}
+
+/// Two takers and a looker at once: exactly one taker wins, the other is told another holds it.
+#[test]
+fn with_a_looker_about_exactly_one_of_two_takers_wins() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    for _ in 0..200 {
+        let rig = rig();
+        let done = Arc::new(AtomicBool::new(false));
+        let looker = {
+            let (locks, seat, done) = (rig.locks.clone(), rig.seat.clone(), done.clone());
+            std::thread::spawn(move || {
+                while !done.load(Ordering::Relaxed) {
+                    locks.is_held(&seat).unwrap();
+                }
+            })
+        };
+        let takers: Vec<_> = (0..2)
+            .map(|_| {
+                let (locks, seat) = (rig.locks.clone(), rig.seat.clone());
+                std::thread::spawn(move || locks.take(&seat))
+            })
+            .collect();
+        let results: Vec<_> = takers.into_iter().map(|t| t.join().unwrap()).collect();
+        done.store(true, Ordering::Relaxed);
+        looker.join().unwrap();
+        let won = results.iter().filter(|r| r.is_ok()).count();
+        assert_eq!(won, 1, "{results:?}");
+        let lost = results.iter().find_map(|r| r.as_ref().err()).unwrap();
+        assert_eq!(
+            lost,
+            &Taken::ByAnother {
+                seat: rig.seat.clone()
+            }
+        );
+    }
 }

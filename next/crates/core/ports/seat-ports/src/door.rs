@@ -21,6 +21,14 @@ pub enum Tool {
         way: Way,
     },
     ListSeats,
+    /// Stop a child of the caller's. Whether it is the caller's own is the daemon's to judge, and a refusal comes as `ToolAnswer::Refused`.
+    StopChild {
+        seat: SeatName,
+    },
+    /// Close a child of the caller's, under the same judgement.
+    CloseChild {
+        seat: SeatName,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,6 +44,8 @@ pub enum ToolAnswer {
     Launched { seat: SeatName },
     Sent { message: MessageId },
     Seats(Vec<SeatInfo>),
+    Stopped { seat: SeatName },
+    Closed { seat: SeatName },
     Refused { why: String, what_to_do: String },
 }
 

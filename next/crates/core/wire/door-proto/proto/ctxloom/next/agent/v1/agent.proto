@@ -1,0 +1,108 @@
+syntax = "proto3";
+package ctxloom.next.agent.v1;
+
+// The whole of what an agent may call on its runner. The key is in the
+// metadata ("authorization: Bearer <key>"), one key for one run, and it is the
+// only thing that says who the caller is: no message below has a field in which
+// a caller names itself, and the runner tells who sends from the key.
+service AgentDoor {
+  // A hook: what the agent did or was given.
+  rpc Report(ReportRequest) returns (ReportAnswer);
+  // Answers when somebody answered, or the time is over.
+  rpc AskPermission(AskRequest) returns (AskAnswer);
+  // One of ctxloom's tools.
+  rpc UseTool(ToolRequest) returns (ToolAnswer);
+}
+
+// `call_id` is made by the client once and kept while it repeats the call: a
+// call repeated under one is the same call.
+message ReportRequest {
+  string call_id = 1;
+  string event = 2;
+  // The program's own words, as it gave them.
+  bytes input = 3;
+}
+// What the hook prints.
+message ReportAnswer { bytes output = 1; }
+
+message AskRequest {
+  string call_id = 1;
+  string tool = 2;
+  bytes input = 3;
+}
+message AskAnswer {
+  oneof answer {
+    Allowed allowed = 1;
+    Denied denied = 2;
+  }
+  message Allowed {
+    // What the program may run; it may differ from what it asked.
+    bytes input = 1;
+    // The program's own option, as chosen.
+    string option = 2;
+  }
+  message Denied { string why = 1; }
+}
+
+message ToolRequest {
+  string call_id = 1;
+  oneof tool {
+    LaunchChild launch_child = 2;
+    SendMessage send_message = 3;
+    ListSeats list_seats = 4;
+    StopChild stop_child = 5;
+    CloseChild close_child = 6;
+  }
+}
+// An empty directory is the caller's.
+message LaunchChild {
+  string role = 1;
+  string task = 2;
+  string directory = 3;
+}
+// There is no sender: the runner says it.
+message SendMessage {
+  string to = 1;
+  string text = 2;
+  Way way = 3;
+}
+message ListSeats {}
+// `seat` is the child to stop. Only the caller's own children may be stopped;
+// the daemon judges that, and a refusal comes as `ToolAnswer.refused`.
+message StopChild { string seat = 1; }
+// `seat` is the child to close, under the same judgement.
+message CloseChild { string seat = 1; }
+
+enum Way {
+  WAY_UNSPECIFIED = 0;
+  WAY_WAKE = 1;
+  WAY_STEER = 2;
+  WAY_URGENT = 3;
+  WAY_INTERRUPT = 4;
+}
+
+message ToolAnswer {
+  oneof answer {
+    Launched launched = 1;
+    Sent sent = 2;
+    Seats seats = 3;
+    Refused refused = 4;
+    Stopped stopped = 5;
+    Closed closed = 6;
+  }
+  message Launched { string seat = 1; }
+  message Sent { string message_id = 1; }
+  message Stopped { string seat = 1; }
+  message Closed { string seat = 1; }
+  message Refused {
+    string why = 1;
+    string what_to_do = 2;
+  }
+}
+message Seats { repeated Seat seats = 1; }
+message Seat {
+  string name = 1;
+  string role = 2;
+  string orchestrator = 3;
+  string state = 4;
+}

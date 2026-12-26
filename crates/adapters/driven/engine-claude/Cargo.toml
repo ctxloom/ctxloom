@@ -14,6 +14,8 @@ ctxloom-ports.workspace = true
 # The terminal wake's post to claude's messaging socket (`os::socket`).
 os.workspace = true
 engine-ports.workspace = true
+# The program's own process files, read through the seam.
+file-system.workspace = true
 surface-ports.workspace = true
 
 [dev-dependencies]

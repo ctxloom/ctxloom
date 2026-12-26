@@ -111,6 +111,22 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 | **Orchestrator** | The agent that started a seat, and that the seat reports to. |
 | **Companion** | Another program on the machine that the user registered, and that brings content of its own. |
 
+### Where one word ends and the next begins
+
+Each fact has one home. The home is the thing whose end is also the end of the fact. `[proposed]` marks the writer's.
+
+| | Answers | Holds | Does not hold | Lasts until |
+|---|---|---|---|---|
+| **Profile** | What is the agent told? | A choice of bundles, items and other profiles | Program, model, permissions, a name to write to | It is edited in the library |
+| **Role** | Who sits there? | Program, model, effort, permissions, profiles; whether it must be contained `[proposed]` | Anything about one particular seat | It is edited in the library |
+| **Seat** | Which one, and where? | Its name, waiting messages, orchestrator and children, worktree; which role sits in it, and the container it really runs in `[proposed]` | What the agent is told or remembers | It is closed |
+| **Conversation** | What does the agent remember? | The program's own id for it, the transcript, what was said | Waiting messages, the name | A clear |
+| **Run** | What is alive now? | The process, the loadout it was given, its turns, how it ended | Anything needed after its end, except as record | The program ends |
+
+A role and a profile are definitions: they can be used many times and know nothing of who uses them. A seat, a conversation and a run
+are particular: there is one of each at a time, one inside the other, and each keeps its record after its end. A definition that is
+edited changes no run by itself; the run's loadout says what it was really given.
+
 ### How it fits together
 
 ```mermaid

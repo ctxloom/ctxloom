@@ -139,7 +139,7 @@ flowchart LR
     agent --> tools[ctxloom's MCP server and hooks]
   end
   cli <-->|gRPC| daemon
-  runner <-->|gRPC| daemon
+  runner <-->|NATS| daemon
   tools -->|gRPC| daemon
   daemon[Daemon: aggregates, policies, projectors, on angzarr] <--> store[(Event store)]
   cli <--> files[(Library files)]
@@ -196,8 +196,9 @@ twice without knowing. A child whose runner is lost during a turn gets that turn
 checks what is done already. In a seat that a person types into, the message goes on that person's list instead.
 
 ### One daemon, one record
-One daemon per user owns the event store for all projects. Only the runs are recorded elsewhere, by their runners. The first command that needs it starts it, and it exits
-when idle `[found]`; it is not idle while something is due, such as a child that waits for its usage limit. It is event sourced: whatever it
+One daemon per user owns the event store for all projects. Only the runs are recorded elsewhere, by their runners. The first command that needs it starts it, and it runs
+until it is stopped or the computer shuts down. NATS, which carries what daemon and runners tell each other, is started with it. NATS is always on
+and is restarted after growing waits for as long as it takes; the lists say when it is away. The daemon is event sourced: whatever it
 must still do is in its events, and a new one resumes from them. angzarr
 offers an event again only at its stream's next event, or when it is asked to. So each time a runner connects, the daemon asks for
 that seat to be caught up, and for what was set aside while the runner was away to be sent. Runners connect again after
@@ -207,8 +208,9 @@ as running, to see whether their processes still exist.
 ### A run is decided and recorded by its runner
 The runner keeps its run in a store of its own, one for each seat, open in one process at a time. The daemon sends it
 wishes (stop, post a turn); it sends back what came of them. Each side saves its own decision before it tells the other,
-so neither has to follow the other's events. The runner opens the connection. It listens only for its own agent: its hooks, and its asks for a permission. The daemon keeps a copy
-of each finished turn, and watching a run live reads from the runner. If a runner dies with something unsent, the seat's
+so neither has to follow the other's events. Both travel over NATS: neither side listens on an address for the other. While NATS
+is away the agent works on and what it did is recorded, but nothing new reaches it. The runner listens only for its own agent: its hooks, and its asks for a permission. The daemon keeps a copy
+of each finished turn, and watching a run live asks the runner, over NATS, for what was written since a given place. If a runner dies with something unsent, the seat's
 next runner sends it, started for that alone if no new run is wanted. Keeping runs in the daemon was the alternative; the runner then had to be fed from another
 process's store.
 
@@ -236,7 +238,7 @@ A terminal seat, a child and a one-off request are all runs, with a runner besid
 agents stay in their adapters. Separate paths for each were the alternative, and behaved differently.
 
 ### A runner is alive while its process is
-A runner holds a connection to the daemon while its agent lives. A runner is lost when
+A runner is lost when
 its process is gone, not when it is only silent `[proposed]`; then the run is ended and the reason recorded. Only an end that was reported or asked for counts as proven: nothing that destroys a
 seat's files acts on a guess.
 
@@ -311,7 +313,7 @@ both `[proposed]`.
 ### The Agent Client Protocol's words and shapes come first
 Where the Agent Client Protocol (ACP, agentclientprotocol.com) has a word or a message for something, ctxloom uses it. The
 protocol itself is spoken where ctxloom meets another program: the agents it runs that offer it, and later the editors
-that show its seats. ctxloom's own processes speak gRPC to each other. Speaking ACP between them too was the
+that show its seats. ctxloom's own processes speak gRPC to each other, and the daemon and its runners NATS. Speaking ACP between them too was the
 alternative; it is made for driving an agent and not for keeping a record, and would need many additions.
 
 | ACP | In ctxloom |

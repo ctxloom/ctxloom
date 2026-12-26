@@ -48,8 +48,10 @@ flowchart LR
 - **Who starts it.** For a seat that a person types into, `ctxloom run` is the runner, and the terminal is the agent's
   directly, with or without a container. A one-off request is its own runner. For a child and for ctxloom's own short runs
   (titles, distilling) the daemon starts it.
-- **It opens the connection to the daemon**, and wishes come back down that connection. If it breaks, the runner keeps the
-  agent working, records as before, and connects again.
+- **It talks to the daemon over NATS**, and so does the daemon to it: the run takes wishes from its command bus, the seat takes
+  results from its own. NATS keeps nothing: what found nobody is set aside at the sender and sent again when both are back. If NATS
+  or the daemon is away, the runner keeps the agent working, records as before, and connects again. A runner can neither send to nor
+  read what belongs to another `[proposed]`.
 - **The two agree on a protocol version** when they connect. If it is compatible, the run goes on. If not, the runner lets the turn
   finish for a set time `[proposed]`, ends the run, and the seat starts again with the new version.
 - **It listens for its own agent only**, through a gRPC service of ctxloom's own, not through angzarr. The agent's hooks report
@@ -124,17 +126,16 @@ ask nobody answers ends.
 | **It is back** | The runner connects. The daemon has that seat caught up and sends what was set aside for the runner; the runner does the same with its results. |
 | **The runner is gone** | The next runner of the seat records in the store that the run was lost, sends what was not sent, and asks whether to begin a run. If none is wanted, it exits. |
 | **The agent still works then** | It is ended first, with everything it started. If ctxloom cannot reach it to end it, nothing starts until it has exited, and the person is told where it runs. |
-| **The runner is silent, but its process is there** | It is not lost: the computer slept, or the connection broke. |
+| **The runner is silent, but its process is there** | It is not lost: the computer slept, or NATS is away. |
 | **The store cannot be opened** | Nothing starts and the person is told. On their word it is set aside, and the seat goes on with a new one `[proposed]`. |
 | **The whole machine restarts** | The person's first ctxloom command starts the daemon, which then takes up the children that were cut off. |
 
 **The daemon resumes from its own events.** Restarts that are due, the time a limit lifts, open asks, stops, and wishes not
-yet sent are all recorded, so after any restart it goes on where it was. Nothing it must still do is kept in memory only, and it does not
-exit as idle while something is due. One thing
+yet sent are all recorded, so after any restart it goes on where it was. Nothing it must still do is kept in memory only. It does not exit when idle. One thing
 its events cannot tell is whether a runner's process still exists.
 
 **How a loss is noticed** `[proposed]`. The runner holds a lock that its agent does not inherit, and the run records that it was
-taken. The daemon looks at it when the connection breaks, until the runner is back or the lock is free. When the daemon starts, it
+taken. The daemon waits for that lock, which the system frees when the runner's process ends. When the daemon starts, it
 looks only at the runs that its events show as running.
 
 **How an agent's exit is known.** While the runner lives, it is the agent's parent and is told. After a runner's crash, the program's
@@ -147,7 +148,7 @@ container is asked about at the container runtime. If the agent lives where ctxl
 log is no proof: a silent agent may be thinking or running a long command.
 
 ## Relies on
-- **angzarr**: wishes over the runner's own connection through `Registry::remote`; reactors run at least once; catching
+- **angzarr**: wishes and results over NATS through `Registry::remote`, with a command bus for each side; reactors run at least once; catching
   up and putting back are calls that ctxloom makes; a store of an older version can be read.
 - **Seats** for the decision to launch and what follows an end. **Isolation** for the container and for keeping the store out of
   reach. **Agents** for starting, feeding and stopping one program, and for telling whether it still runs. **Asks** for the answer.

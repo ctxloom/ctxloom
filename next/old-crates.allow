@@ -3,3 +3,4 @@
 # that walk done again (scripts/path-deps-check.sh --next refuses any other).
 pty-ports
 pty-unix
+git-cli

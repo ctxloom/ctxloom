@@ -20,15 +20,18 @@ publish = false
 seat-rules = { path = "crates/core/domain/seat-rules" }
 door-proto = { path = "crates/core/wire/door-proto" }
 seat-ports = { path = "crates/core/ports/seat-ports" }
+tree-ports = { path = "crates/core/ports/tree-ports" }
 seat-runner = { path = "crates/core/application/seat-runner" }
 supervisor = { path = "crates/core/application/supervisor" }
 seat-host = { path = "crates/adapters/driven/seat-host" }
+seat-tree = { path = "crates/adapters/driven/seat-tree" }
 door-grpc = { path = "crates/adapters/serving/door-grpc" }
 agent-tools = { path = "crates/adapters/driving/agent-tools" }
 
 # Crates of the old workspace, by path (next/old-crates.allow lists the ones allowed).
 # They take their own dependencies from the old root, so their rust-support is its pin.
 pty-unix = { path = "../crates/adapters/driven/pty-unix" }
+git-cli = { path = "../crates/adapters/support/git-cli" }
 
 # rust-support, at the commit the root workspace pins.
 coded-diagnostic = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }

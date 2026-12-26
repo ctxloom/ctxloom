@@ -52,7 +52,8 @@ flowchart LR
   or the daemon is away, the runner keeps the agent working, records as before, and connects again. A runner can neither send to nor
   read what belongs to another `[inferred]`.
 - **The two agree on a protocol version** when they connect. If it is compatible, the run goes on. If not, the runner lets the turn
-  finish for a set time `[inferred]`, ends the run, and the seat starts again with the new version.
+  finish for a set time, then ends the run, and the seat goes on with the new version. Until then the daemon cannot speak to it: messages
+  wait, and a stop ends its process.
 - **It listens for its own agent only**, through a gRPC service of ctxloom's own, not through angzarr. The agent's hooks report
   there and get their answer there, and a child asks there for a permission. The contract has no call to stop a run or to
   answer an ask; a test holds it to its list of calls. Each run's agent has a key of its own, refused everywhere else
@@ -71,13 +72,16 @@ flowchart LR
 | **At work** | Turns, one at a time, each recorded when it starts and when it ends, with why it stopped. |
 | **Ended** | Once and for good. The end says how: exited, killed by a signal (a failure, unless a stop was asked for), stopped, could not start, usage limit, cleared, upgrade, runner lost. Resuming the conversation makes a new run. |
 
-**One way back to work.** A child's run may be cut off by a crash of its runner or its agent, by a usage limit, or by an
+**One way back to work.** A child's run may be cut off in a turn by a crash of its runner or its agent (any end in a turn that nobody asked for,
+whatever the exit code), by a usage limit, or by an
 incompatible upgrade. A program that waits out a usage limit and resumes by itself keeps its run; the adapter says which do. Otherwise Seats starts a new run that resumes the conversation. After a crash it waits a little longer each
 time, and gives up after a set time, which it puts on the person's list; after a limit, until the limit lifts. The new run is given again, marked as a retry, whatever the last one was given
 and no finished turn answered. So a crash, a limit and an upgrade need no states of their own in the run.
 
 A seat that a person types into waits for the person instead, and shows the same messages on their list. At a usage
 limit it is left to its program. The orchestrator that sent such a message is told that it may have been lost.
+
+A child that was idle had nothing cut off: its old agent is ended, and its next message starts the new run.
 
 A one-off request has no next run. At a usage limit it ends at once, with an exit code of its own, and says when the limit lifts. ctxloom's
 own short runs are tried again later.
@@ -177,15 +181,16 @@ log is no proof: a silent agent may be thinking or running a long command.
 | How daemon and runner talk | Over NATS, which is always on | gRPC, alone or as a fallback | One road for everything. Accepted: without NATS no agent can be reached through ctxloom |
 | How the agent's hooks reach the runner | gRPC, a service of ctxloom's own | Through angzarr | The service simply has no call to stop a run or answer an ask |
 | An upgrade | The protocol's version decides: compatible runs go on, others are ended and started again | Always ending runs | An upgrade should not cost a turn where it need not |
+| A turn that is running at an incompatible upgrade | May finish, for a set time | Cut at once; finish, however long | Little work is lost, and a person's terminal does not close in mid-sentence. Accepted: until then messages wait |
+| A stop of a run that has ended | Succeeds, and says that there was nothing to stop | Refused | What was wanted is already so, and an agent can always end a moment earlier. Accepted: stopping the wrong seat looks like success |
 
 ## Open Questions & Future Decisions
 1. How long does an agent and its runner have to react to a stop before they are ended?
 2. How is a runner kept from reading or commanding another's run over NATS?
 3. How large may a finished turn be? NATS limits the size of a message.
 4. Does every time after which ctxloom acts by itself have to be a setting?
-5. Which ends of an agent count as a crash? Killed by a signal does; an exit by itself in the middle of a turn is open.
-6. May the turn that is running at an incompatible upgrade finish first, and for how long?
-7. Does an agent have one key for its hooks and its tools, or two?
+5. How long may a turn go on at an incompatible upgrade?
+6. Does an agent have one key for its hooks and its tools, or two?
 
 To be tested with the real programs before it is built:
 - What compaction and a typed clear do with guidance given in the conversation. Claude Code's documentation says that a

@@ -3,3 +3,17 @@
 # that walk done again (scripts/path-deps-check.sh --next refuses any other).
 pty-ports
 pty-unix
+# The crates below, and what they bring by path (the whole tree is free of angzarr):
+# engine-ports   -> agent-feed-port, surface-ports, declared-engines, env-template
+# engine-claude  -> engine-ports, hook-relay, ctxloom-ports and what those bring
+# host-launcher  -> engine-ports, scope-systemd, pty-ports
+agent-feed-port
+ctxloom-ports
+declared-engines
+engine-claude
+engine-ports
+env-template
+hook-relay
+host-launcher
+scope-systemd
+surface-ports

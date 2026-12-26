@@ -22,6 +22,10 @@ seat-rules.workspace = true
 seat-runner.workspace = true
 supervisor.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "time"] }
+engine-claude.workspace = true
+engine-ports.workspace = true
+host-launcher.workspace = true
+scope-systemd.workspace = true
 
 [lints]
 workspace = true

@@ -14,6 +14,4 @@ The one process for each user that keeps the record and starts the children. The
 | Whether NATS is optional | No: started with the daemon and never given up | Off unless switched on | Daemon and runners talk over nothing else |
 | What stopping the daemon does to agents | Nothing; one option stops them all | Ending them, or handing them over | An upgrade must not cost anyone a turn |
 | How it goes on after a restart | From its own events | From memory or files | It is event sourced |
-
-## Open Questions & Future Decisions
-1. What do the daemon's lists read once the run's events are kept by its runner? `[inferred]`: the seat's own events, which carry what the run reported. Five of today's projectors follow the run's events directly.
+| What the daemon's lists are built from | The seats' own events, which carry what each runner reported | The runs' events | Those are in the runners' stores. Accepted: five of today's projectors must be rebuilt on other events |

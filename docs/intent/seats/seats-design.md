@@ -19,8 +19,9 @@ The named, lasting places in which agents work. The design is still to be writte
 | How long a child that keeps crashing is started again | For 24 hours unless set otherwise, after growing waits of at most 5 minutes; then it is on the person's list | A fixed number of tries | Sixty tries were used up in half a minute, before any fault could clear. Accepted: up to 5 minutes' delay once it has |
 | What starts a child that was given up | What starts a stopped seat, with a fresh time; its unanswered messages are given again as a retry | Only the person's resume | One rule for both. Accepted: an orchestrator that keeps writing keeps the attempts going |
 | A message that a person's own seat may have lost in a crash | On the person's list, to be sent again or dismissed | Sent again by itself | The person is there to judge |
+| Who keeps the worktree | The seat | The run | Unfinished work must outlive a run. Accepted: it stays on disk until the seat is closed |
 
 ## Open Questions & Future Decisions
-1. Does the worktree belong to the seat? `[inferred]`: yes, since unfinished work must outlive a run.
-2. Is an orchestrator a seat or an agent?
-3. Is an agent told once, at its launch, whether it is somebody's child?
+1. Is an orchestrator a seat or an agent?
+2. Is an agent told once, at its launch, whether it is somebody's child?
+3. What guards removing a seat, now that every ctxloom can do it and an agent on the host can run its commands?

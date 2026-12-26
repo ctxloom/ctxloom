@@ -4,7 +4,7 @@ This page says what ctxloom should be, which may differ from what is built. `[in
 taken from today's code and documents, or is the writer's suggestion. The mark goes when the owner has confirmed or changed it. Everything
 else is decided.
 
-## Problem `[inferred]`
+## Problem
 
 A coding assistant is only as good as the context it is given. Left to chance, every engineer's assistant behaves
 differently, and none knows the team's standards. Each agent wants its context in files of its own, so changing agent
@@ -21,7 +21,7 @@ ctxloom is one program for a person's machine. Running agents is its heart; the 
 1. **It runs agents.** One agent hands work to others, each with its own context, permissions and place to work. They
    exchange messages, and a person watches and answers. One daemon records what happened.
 2. **It keeps the context in a library**, which is what makes those agents good. Guidance, commands, skills, servers and
-   hooks are written once, as files, and shared between projects through git.
+   hooks are written once, as files, and shared between projects through version control.
 3. **It delivers that context to any agent in the agent's own form.** This is wanted, and may wait when it holds up the
    first two.
 
@@ -39,15 +39,15 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 - **One developer who runs many agents**, in several projects at once. This version is built for them, and where goals
   conflict, theirs win.
 - **An agent** that hands out work. It uses ctxloom through tools, where a person uses the command line.
-- **A team**, later. Sharing content by git, with pinned versions, stays as it is; nothing new is designed for teams yet.
+- **A team**, later. Sharing content by version control, with pinned versions, stays as it is; nothing new is designed for teams yet.
 
 ## Goals
 
-1. **Write it once, and every agent gets it**, each in its own form `[inferred]`.
+1. **Write it once, and every agent gets it**, each in its own form.
 2. **What an agent was given can always be shown**: which items, which version, and what was left out and why. The text
-   itself can be shown as long as git or the file still has that version `[inferred]`.
+   itself can be shown as long as version control or the file still has that version.
 3. **Leaving is easy.** Deleting `.ctxloom` and `~/.ctxloom` removes ctxloom, with the checkouts its agents worked in.
-   Only what a person asked it to write elsewhere, and the branches of those checkouts, stay `[inferred]`.
+   Only what a person asked it to write elsewhere, and the branches of those checkouts, stay.
 4. **An agent is never told the same thing twice.** Each message or piece of guidance goes to it once at most.
    The one exception is a child whose turn was cut off by a crash, a usage limit or an incompatible upgrade: it is given that turn's
    messages again, marked as a retry.
@@ -58,13 +58,12 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 7. **A container protects the user from their own agent.** That is what containers are for. An agent that runs in one
    reaches only what it was given, even with its permission prompts turned off.
    An agent whose prompts are off runs in one; started anywhere else, it is refused.
-8. **Nothing fails silently.** What was dropped, refused or not delivered is said, with its reason and what to do `[inferred]`.
+8. **Nothing fails silently.** What was dropped, refused or not delivered is said, with its reason and what to do.
 
 ## Non-Goals
 
-- Being an agent, or a screen in place of an agent's own `[inferred]`.
-- Serving several people from one daemon, or running as a hosted service `[inferred]`.
-- Making an agent obey. Guidance asks; only permissions, hooks and isolation enforce `[inferred]`.
+- Being an agent, or a screen in place of an agent's own.
+- Serving several people from one daemon, or running as a hosted service.
 - Protecting the user from an agent that runs directly on their machine. There it runs as them and can do what they can;
   a checkout or a seat home of its own is a place to work, not a wall.
 - Judging the words a cloned project brings. Its guidance loads without trust, and bad advice in it is met by permissions
@@ -74,14 +73,15 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 
 ## Tenets
 
-- **Small enough to hold in one head.** One person can know the whole design: this page and one short design per part `[inferred]`.
+- **Guidance asks; hooks and containers enforce, to some degree.** What must hold does not rest on guidance alone.
+- **Small enough to hold in one head.** One person can know the whole design: this page and one short design per part.
 - **Cover the uncommon, not the far-fetched.** What will happen in real use gets machinery. A freak chain of events is
-  written down and left for a person to repair `[inferred]`.
+  written down and left for a person to repair.
 - **Lose a message rather than repeat it.** An agent acts on what it is told, and a repeat costs tokens and may do the
   work twice.
 - **Refuse rather than weaken.** Isolation or trust that was asked for and is missing refuses the run. A missing login
-  refuses a child, which nobody could help; a person's own seat starts and says so `[inferred]`.
-- **The agent's own way first.** ctxloom uses what an agent offers before adding anything of its own `[inferred]`.
+  refuses a child, which nobody could help; a person's own seat starts and says so.
+- **The agent's own way first.** ctxloom uses what an agent offers before adding anything of its own.
 - **angzarr's way before ours.** Delivery, order, retry, positions and alarms are angzarr's; ctxloom hands it a clock.
   What it lacks is asked of it before it is built here.
 
@@ -109,13 +109,13 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 
 ### Where one word ends and the next begins
 
-Each fact has one home. The home is the thing whose end is also the end of the fact. `[inferred]` marks the writer's.
+Each fact has one home. The home is the thing whose end is also the end of the fact.
 
 | | Answers | Holds | Does not hold | Lasts until |
 |---|---|---|---|---|
 | **Profile** | What is the agent told? | A choice of bundles, items and other profiles | Program, model, permissions, a name to write to | It is edited in the library |
 | **Role** | What does a seat get, and who sits there? | The seat's tools and setup, and whether it runs on the host or in a container; then its occupant: program, model, effort, permissions, profiles | Anything about one particular seat | It is edited in the library |
-| **Seat** | Which one, and where? | Its name, waiting messages, orchestrator and children, its worktree `[inferred]`, and which role sits in it | What the agent is told or remembers | It is closed |
+| **Seat** | Which one, and where? | Its name, waiting messages, orchestrator and children, its worktree, and which role sits in it | What the agent is told or remembers | It is closed |
 | **Conversation** | What does the agent remember? | The program's own id for it, the transcript, what was said, its title; and, in the program, any yes given "for this session" | Waiting messages, the name | A clear |
 | **Run** | What is alive now? | The place it set up, the agent's input and output, the process, the loadout it was given, its turns, how it ended | Anything needed after its end, except as record | The program ends, or its conversation does |
 
@@ -132,12 +132,10 @@ flowchart LR
   person[Person] --> cli[Command line, watch screen]
   subgraph beside[Beside each agent]
     runner[Runner] <-->|the agent's own way| agent[Agent]
-    agent -->|hooks, and asks for a permission: gRPC| runner
-    agent --> tools[ctxloom's tools for the agent]
+    agent -->|hooks, asks for a permission, ctxloom's tools: gRPC| runner
   end
   cli <-->|gRPC| daemon
   runner <-->|NATS| daemon
-  tools -->|gRPC| daemon
   daemon[Daemon: aggregates, policies, projectors, on angzarr] <--> store[(Event store)]
   cli <--> files[(Library files)]
   runner <--> files
@@ -146,8 +144,9 @@ flowchart LR
 
 The daemon is an application on **angzarr**, embedded. How aggregates, projectors, policies and reactors work, and how
 messages travel between them, is in angzarr's high-level design and is not repeated here. The runner is a small angzarr
-application of its own. Every other process is the daemon's client. The agent's hooks and its asks for a permission go to its runner; the
-tools with which it starts children and sends messages reach the daemon `[inferred]`.
+application of its own. Every other process is the daemon's client. An agent calls only its runner: with its
+hooks, its asks for a permission, and the tools with which it starts children and sends messages. The runner passes the last on to
+the daemon and says whose agent is calling, so a container has one opening, and an agent cannot pose as another seat.
 
 ### The parts
 
@@ -166,13 +165,12 @@ A part makes decisions that no other part makes. It need not be an aggregate. Th
 | **Daemon** | Starting, stopping and replacing itself; who may call it | Any business decision |
 | **User interfaces** | How a person or an agent sees and asks: the command line and its watch screen, the opencode plugin, the VS Code plugin, the tools an agent calls | Every rule another part owns |
 
-Every user interface talks to the daemon, and may start a runner. What binds all parts (lifting old records, the build that
-can destroy history) stays on this page.
+Every user interface talks to the daemon, and may start a runner. What binds all parts (lifting old records, destroying history) stays on this page.
 
 ## Key Design Decisions
 
-### The library is files, and git is its history
-The files are the truth, in git or not; git is what keeps their older versions. The event store records what changed, by content id, and never their contents. Keeping the
+### The library is files, and version control is its history
+The files are the truth, under version control or not; version control, today git, is what keeps their older versions. The event store records what changed, by content id, and never their contents. Keeping the
 contents in events was the alternative; two copies could disagree, and secrets in files would be stored for good.
 ctxloom commits only in the home library it created itself. In a project it changes files, and the user commits.
 
@@ -181,7 +179,7 @@ The loadout is recorded before the agent starts, and goes into the agent's syste
 conversation does not lose it. When an item the run loaded changes, the run is given that item again, once for that
 change, and never the conversation.
 
-### Nothing is written into the project or the agent's configuration `[inferred]`
+### Nothing is written into the project or the agent's configuration
 Each seat has a home of its own for the agent's files. Writing into the agent's shared configuration was the
 alternative; it would change the assistant for those who do not use ctxloom, and leaving would mean repairs. A person can
 ask for files in the project instead (materialize).
@@ -208,7 +206,7 @@ as running, to see whether their processes still exist.
 The runner keeps its run in a store of its own, one for each seat, open in one process at a time. The daemon sends it
 wishes (stop, post a turn); it sends back what came of them. Each side saves its own decision before it tells the other,
 so neither has to follow the other's events. Both travel over NATS: neither side listens on an address for the other. While NATS
-is away the agent works on and what it did is recorded, but nothing new reaches it. The runner listens only for its own agent: its hooks, and its asks for a permission. The daemon keeps a copy
+is away the agent works on and what it did is recorded, but nothing new reaches it. The runner listens only for its own agent: its hooks, its asks for a permission, and its use of ctxloom's tools, which the runner passes on to the daemon. The daemon keeps a copy
 of each finished turn, and watching a run live asks the runner, over NATS, for what was written since a given place. If a runner dies with something unsent, the seat's
 next runner sends it, started for that alone if no new run is wanted. Keeping runs in the daemon was the alternative; the runner then had to be fed from another
 process's store.
@@ -238,28 +236,27 @@ agents stay in their adapters. Separate paths for each were the alternative, and
 
 ### A runner is alive while its process is
 A runner is lost when
-its process is gone, not when it is only silent `[inferred]`; then the run is ended and the reason recorded. Only an end that was reported or asked for counts as proven: nothing that destroys a
+its process is gone, not when it is only silent; then the run is ended and the reason recorded. Only an end that was reported or asked for counts as proven: nothing that destroys a
 seat's files acts on a guess.
 
 ### A container is the wall
 An agent in a container has a fresh home, the project it works on, and what the user's own settings add; nothing else of
 the machine, not ctxloom's record or keys either. If the container cannot be had, the run is refused, and the reason is named. The wall also holds
-for ctxloom's own part: a child it starts is contained at least as well `[inferred]`, and the project's `.ctxloom` is mounted read-only,
+for ctxloom's own part: a child it starts is contained at least as well, unless the person agrees to that one start, and the project's `.ctxloom` is mounted read-only,
 so it cannot leave a hook, server or setting there for a later seat outside to run. An edit there is refused, and the
 refusal says what to do: ask the orchestrator for the change, which asks the person before making it. Letting the agent
 write there and asking the user afterwards was the alternative; it needs tracking, and the mount needs none. Relying on the agent's permission
 prompts was another; people turn those off, because nobody can work while approving every step.
 
 The wall has gates. The agent can change its project, use the network and the agent login it was given, and send
-messages to agents outside `[inferred]`. What it leaves in the project is the user's to look at before running it.
+messages to its orchestrator, its children and whoever wrote to it first. What it leaves in the project is the user's to look at before running it.
 
 The same holds for the project's other files that make a program run something: the assistants' settings and git's own
 configuration are read-only too, and a change is asked for in the same way. So git commands that write its configuration
 fail inside. Instruction files such as `CLAUDE.md` stay writable; they are text, and show in the diff.
 
 ### An ask waits for a person, and is declined if nobody answers
-What an agent may do is the agent's own permission system, written in the role's settings and passed on unchanged
-`[inferred]`. When it asks, the ask appears at once and the agent waits. If nobody answers in time, the ask is
+What an agent may do is the agent's own permission system, written in the role's settings and passed on unchanged. When it asks, the ask appears at once and the agent waits. If nobody answers in time, the ask is
 declined and closed; the agent is told that nobody answered, and goes on with something else. The record shows what was
 declined. Keeping the ask open for a late answer was the alternative; ctxloom would have to remember answers and give them
 again, which is the program's business. Waiting on was another; one ask at night would cost the whole night. Accepted: work
@@ -297,17 +294,18 @@ servers run without asking was the alternative; opening a stranger's project cou
 
 The agreement lasts until the user takes it back, whatever those settings say later. Accepted for now: a commit in a
 trusted project can bring a hook that runs unseen. Asking again when what runs has changed, and showing only the
-difference, is wanted later. A dependency is different: each new version is shown before its pin moves `[inferred]`.
+difference, is wanted later. A dependency is different: each new version is shown before its pin moves.
 
 ### Secrets are referred to, never copied
 Files under version control name a secret; its value stays outside them. Before ctxloom ships, what must pass through the record is encrypted, with angzarr's
 sealing. Until then launch values are recorded as they are, on the developer's own machine only, and those stores are wiped
-before anything ships. No secret is written to a log, a report, or anything an agent reads as context `[inferred]`.
+before anything ships. No secret is written to a log, a report, or anything an agent reads as context.
 
-### Destroying history needs another build
-The ordinary `ctxloom` cannot remove a seat or its events: that code is not in it. `ctxloom-purge` can. A switch at run
-time was the alternative; an agent could turn it on. Making one secret unreadable, by destroying its key, is possible in
-both `[inferred]`.
+### One build, and it can destroy history
+Every `ctxloom` can remove a seat with its events, and make one secret unreadable by destroying its key. Two builds, an ordinary one
+without that code and `ctxloom-purge` with it, were the alternative; that is twice the work to build and test, for a program that nobody
+would use. Accepted: an agent that runs directly on the machine could run the command too, so what guards it has to be designed
+([Seats](intent/seats/seats-design.md)). Until the second build's removal has been agreed in detail, both exist.
 
 ### The Agent Client Protocol's words and shapes come first
 Where the Agent Client Protocol (ACP, agentclientprotocol.com) has a word or a message for something, ctxloom uses it. The
@@ -331,12 +329,14 @@ directly, limits, clearing, the loadout, the role, the run and the runner.
 When a stored shape changes, a small converter reads the old one as the new one. A read model is instead thrown away and
 rebuilt.
 
-## Success Metrics `[inferred]`
+## Success Metrics
 
 - The same profile gives each agent the same items, and any it cannot carry is named.
-- Starting a seat or a command takes no longer after a year of use than on the first day.
+- Starting a seat or a command takes hardly longer after a year of use than on the first day. A read model may grow a little; growth is
+  avoided wherever it can be.
 - A daemon killed at any instant is followed by one that goes on, with nothing told twice.
-- Every moving part in the code traces to a rule, and every rule to these documents. One that does not is removed.
+- Every moving part in the code traces to a rule, and every rule to these documents. One that does not is raised with the
+  owner, in concept, before anything is removed.
 - The code gets much smaller.
 
 ## References

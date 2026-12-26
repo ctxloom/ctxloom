@@ -39,7 +39,7 @@ flowchart LR
     agent[Agent]
   end
   act -->|starts, feeds, stops| agent
-  agent -->|hooks, and asks for a permission| svc
+  agent -->|hooks, asks for a permission, tools| svc
 ```
 
 - **The runner is a process of its own**, one for each seat, in the same space as the daemon and outside the agent's
@@ -49,19 +49,20 @@ flowchart LR
   (titles, distilling) the daemon starts it.
 - **It talks to the daemon over NATS**, and so does the daemon to it: the run takes wishes from its command bus, the seat takes
   results from its own. NATS keeps nothing: what found nobody is set aside at the sender and sent again when both are back. If NATS
-  or the daemon is away, the runner keeps the agent working, records as before, and connects again. A runner can neither send to nor
-  read what belongs to another `[inferred]`.
+  or the daemon is away, the runner keeps the agent working, records as before, and connects again. The daemon and all
+  runners share one key, which no agent is given. Each message names its seat, and what is meant for another seat is refused. The key is
+  handed out and checked in one place only, so that a key for each runner can take its place later, which is likely.
 - **The two agree on a protocol version** when they connect. If it is compatible, the run goes on. If not, the runner lets the turn
   finish for a set time, then ends the run, and the seat goes on with the new version. Until then the daemon cannot speak to it: messages
   wait, and a stop ends its process.
 - **It listens for its own agent only**, through a gRPC service of ctxloom's own, not through angzarr. The agent's hooks report
-  there and get their answer there, and a child asks there for a permission. The contract has no call to stop a run or to
-  answer an ask; a test holds it to its list of calls. Each run's agent has a key of its own, refused everywhere else
-  `[inferred]`. A repeated call has the same id and gets the same answer `[inferred]`.
+  there and get their answer there, a child asks there for a permission, and ctxloom's tools are called there; the runner passes a tool's
+  call on to the daemon in the name of its own seat. The contract has no call to stop a run or to
+  answer an ask; a test holds it to its list of calls. Each run's agent has one key of its own, for all of these, refused everywhere else. A repeated call has the same id and gets the same answer.
 - **What comes in there is the agent's claim.** The exit, the conversation's id and a usage limit are taken from the program's
-  process or stream where they can be `[inferred]`.
+  process or stream where they can be.
 - **The store holds the seat's runs**, one stream for each. An agent in a container cannot reach it; outside one that is a
-  guard and not a wall. The ordinary build never deletes it.
+  guard and not a wall. Only removing the seat deletes it.
 
 ## The life of a run
 | Step | What happens |
@@ -101,7 +102,7 @@ Both are told to the daemon, so Seats knows what an ended run never took and wha
   and the next run waits for a word. Only a crash, a limit or an upgrade makes ctxloom give it again.
 - **A clear ends the conversation, and with it the run.** It waits until the turn that is running has ended. The seat stays, with its name and its role. Its next conversation begins empty,
   with the current guidance, and gets the messages that waited. When ctxloom clears, it starts the program anew. When a person types
-  a clear, the program goes on; the runner sees it, and records the end of the one and the start of the other `[inferred]`.
+  a clear, the program goes on; the runner sees it, and records the end of the one and the start of the other.
 - **Guidance that changed is given again**, once for each change, no later than the next message. Only the item that changed.
 - **Guidance that was removed is given again.** What a typed clear or a compaction removes differs from program to program; the
   adapter says so. If the agent lost guidance that it should have, it gets that guidance again, once, and never the conversation.
@@ -141,16 +142,15 @@ ask nobody answers ends, with an exit code of its own, and names the ask. An ask
 yet sent are all recorded, so after any restart it goes on where it was. Nothing it must still do is kept in memory only. It does not exit when idle. One thing
 its events cannot tell is whether a runner's process still exists.
 
-**How a loss is noticed** `[inferred]`. The runner holds a lock that its agent does not inherit, and the run records that it was
+**How a loss is noticed.** The runner holds a lock that its agent does not inherit, and the run records that it was
 taken. The daemon waits for that lock, which the system frees when the runner's process ends. When the daemon starts, it
 looks only at the runs that its events show as running.
 
 **How an agent's exit is known.** While the runner lives, it is the agent's parent and is told. After a runner's crash, the program's
 adapter is asked whether the seat's agent still runs. Claude Code keeps a file in the seat's home for each of its running processes,
 with the process number, its start time and the place in which that number holds; its adapter reads that file. The file goes at a clean
-exit and stays after a kill, so the adapter checks the number and the start time against the system. opencode has no such file, so its adapter
-keeps one with the same details: ctxloom's plugin, which runs inside opencode, writes it when opencode starts and removes it at a clean
-exit `[inferred]`. How a program's adapter knows is its own matter; the runner and the daemon only ask. An agent in a
+exit and stays after a kill, so the adapter checks the number and the start time against the system. opencode has no such file; its adapter
+will have a way of its own, which need not be a file (see the open questions). How a program's adapter knows is its own matter; the runner and the daemon only ask. An agent in a
 container is asked about at the container runtime. If the agent lives where ctxloom cannot end it, the seat waits for its exit. The agent's
 log is no proof: a silent agent may be thinking or running a long command.
 
@@ -171,7 +171,7 @@ log is no proof: a silent agent may be thinking or running a long command.
 | A leftover agent | An agent without its runner is ended | a new runner picks it up | What it did unrecorded cannot be recovered |
 | What a clear is | A clear is a new conversation in the same seat | an emptied conversation; a new name for the seat | Nothing to order, and fresh guidance by itself. A clear takes as long as a start |
 | Unsent results | The next runner sends what is left | a helper process | No second kind of process |
-| Old run stores | Run stores are kept | deleted when the seat has ended | The ordinary build destroys no history. Accepted: disk use |
+| Old run stores | Run stores are kept until the person removes the seat | deleted when the seat has ended | The end of a seat is no wish to lose its history. Accepted: disk use |
 | When a clear takes effect | When the running turn has ended | It cuts the turn | A clear should lose no work. Accepted: it can take long, and a turn that hangs must be stopped by hand |
 | A message whose turn was cut on purpose | Not given again | Given again, marked as a retry | Whoever stopped it had a reason, and the message is still in the conversation. Accepted: a resumed seat waits for a word |
 | A message that the agent refuses | Offered again when a turn ends | Kept for the next run | The agent is alive and could take it a minute later |
@@ -180,7 +180,9 @@ log is no proof: a silent agent may be thinking or running a long command.
 | How it is known that an agent still runs | The program's adapter is asked; for Claude Code it reads Claude's own file | A lock that the agent holds; the agent's log | Each program knows best. A silent log proves nothing |
 | How daemon and runner talk | Over NATS, which is always on | gRPC, alone or as a fallback | One road for everything. Accepted: without NATS no agent can be reached through ctxloom |
 | How the agent's hooks reach the runner | gRPC, a service of ctxloom's own | Through angzarr | The service simply has no call to stop a run or answer an ask |
-| How the hooks' list of calls is held to | A scenario, though it speaks of internals | A unit test | It stays visible with the requirement. Accepted: it may need review or revision when the service changes |
+| How ctxloom's tools reach the daemon | Through the agent's runner, with the same key as its hooks | Straight to the daemon | One opening in a container's wall, and an agent cannot pose as another seat. Accepted: the runner passes every call on |
+| How runners are kept apart on NATS | One key for the daemon and all runners; each message names its seat | A key for each runner | An agent in a container never reaches NATS, and one on the host could read any key. A key for each runner is likely later, so the place for it is kept. Accepted: a faulty runner could reach another seat |
+| How the list of calls open to an agent is held to | A scenario, though it speaks of internals | A unit test | It stays visible with the requirement. Accepted: it may need review or revision when the service changes |
 | An upgrade | The protocol's version decides: compatible runs go on, others are ended and started again | Always ending runs | An upgrade should not cost a turn where it need not |
 | A turn that is running at an incompatible upgrade | May finish, for a set time | Cut at once; finish, however long | Little work is lost, and a person's terminal does not close in mid-sentence. Accepted: until then messages wait |
 | Times after which ctxloom acts by itself | Each is a setting: an ask 5 minutes, giving up 24 hours, the longest wait before a new start 5 minutes, reacting to a stop 10 seconds, finishing a turn at an incompatible upgrade 10 minutes | Fixed times | Nobody can know beforehand what is right for each person's work. Accepted: five settings to document and test |
@@ -188,9 +190,9 @@ log is no proof: a silent agent may be thinking or running a long command.
 | A stop of a run that has ended | Succeeds, and says that there was nothing to stop | Refused | What was wanted is already so, and an agent can always end a moment earlier. Accepted: stopping the wrong seat looks like success |
 
 ## Open Questions & Future Decisions
-1. How is a runner kept from reading or commanding another's run over NATS?
-2. How large may a finished turn be? NATS limits the size of a message.
-3. Does an agent have one key for its hooks and its tools, or two?
+1. How large may a finished turn be? NATS limits the size of a message.
+2. How does opencode's adapter tell whether an agent still runs? Candidates: a file or a lock that ctxloom's plugin keeps, or asking
+   opencode's own server.
 
 To be tested with the real programs before it is built:
 - What compaction and a typed clear do with guidance given in the conversation. Claude Code's documentation says that a
@@ -198,6 +200,6 @@ To be tested with the real programs before it is built:
 - Whether a child Claude Code waits out a usage limit when it is started with `CLAUDE_CODE_RETRY_WATCHDOG`, as documented, and
   says until when.
 - What a terminal seat's program shows of its text while it writes.
-- How soon opencode's plugin is loaded after the start: until then its file is missing.
+- How soon opencode's plugin is loaded after the start, if the answer for opencode rests on it.
 - Claude Code's file for a running process, on macOS and Windows. It was tried on Linux, also for a child, and is undocumented, so a new
   version may change it. Ending a leftover agent in the same places, and one whose place is a dev container that shares the seat's data.

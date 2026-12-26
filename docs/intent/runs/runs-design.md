@@ -22,7 +22,7 @@ it is given and when, and records what it did. It does **not** decide whether a 
 | **Guidance** | The static context: rules, instructions, what the role loads. Never the conversation, its messages or its results. |
 | **Wish** | What the daemon wants of a run: post this, stop. |
 | **Result** | What the runner tells the daemon: a turn ended, an ask was raised, the run ended. |
-| **Way of delivery** | When a message reaches a busy agent. *Wake*: at the next turn. *Steer*: into the turn that is running. *Urgent*: the turn ends at its next point, then a new one starts. *Interrupt*: the turn is cut now. What an agent cannot do becomes the nearest less urgent one. |
+| **Way of delivery** | When a message reaches a busy agent. *Wake*: at the next turn. *Steer*: into the turn that is running. *Urgent*: the turn ends at its next point, then a new one starts. *Interrupt*: the turn is cut now. What an agent cannot do is lowered step by step to what it can, at the least to a wake, which every agent takes. Never raised, never refused; the sender is told. |
 
 ## How it fits together
 ```mermaid
@@ -97,7 +97,8 @@ Both are told to the daemon, so Seats knows what an ended run never took and wha
 - **The more urgent goes first**, then the oldest. Nothing passes a clear that was sent before it.
 - **A second try gives nothing.** angzarr may offer a hand-over again. It is given again only when it is certain that nothing
   left the runner. Only the process that began a run hands over in it.
-- **What an agent refuses is offered again** when a turn ends, and otherwise goes to the seat's next run.
+- **What an agent refuses is offered again** when the agent next takes a prompt, and otherwise goes to the seat's next run. When that is, or
+  whether it comes, is the agent's own affair; ctxloom promises no moment.
 - **What was cut on purpose is not given again.** A stop or a closed terminal cuts a turn; its message stays in the conversation,
   and the next run waits for a word. Only a crash, a limit or an upgrade makes ctxloom give it again.
 - **A clear ends the conversation, and with it the run.** It waits until the turn that is running has ended. The seat stays, with its name and its role. Its next conversation begins empty,
@@ -106,6 +107,19 @@ Both are told to the daemon, so Seats knows what an ended run never took and wha
 - **Guidance that changed is given again**, once for each change, no later than the next message. Only the item that changed.
 - **Guidance that was removed is given again.** What a typed clear or a compaction removes differs from program to program; the
   adapter says so. If the agent lost guidance that it should have, it gets that guidance again, once, and never the conversation.
+
+### Ways of delivery in each program
+The four words are ctxloom's own. ACP's version 1 knows a prompt and a cancel and does not say what a second prompt does during a turn; its
+draft of version 2 allows one, and leaves queueing and steering to a later proposal. When ACP names them, ctxloom takes its words. Each program has
+its own levers. The program's adapter says which
+it has, and does the rest.
+
+| Way | Claude Code, a child | Claude Code, in a terminal | opencode | Another ACP agent |
+|---|---|---|---|---|
+| **Wake** | held by the adapter until the turn ends | priority `later` | held until the turn ends, then a prompt | the same |
+| **Steer** | priority `next` | priority `next` | a prompt during the turn, which joins it | the same if a second prompt joins; else a wake |
+| **Urgent** | priority `now` | priority `now` | a steer | a steer or a wake |
+| **Interrupt** | an interrupt request, then a new turn | urgent | `session/cancel`, then a prompt | the same |
 
 ## Stopping
 A stop does not wait behind a start or a hand-over that hangs: each has a reactor of its own. A start looks for a stop before
@@ -174,7 +188,7 @@ log is no proof: a silent agent may be thinking or running a long command.
 | Old run stores | Run stores are kept until the person removes the seat | deleted when the seat has ended | The end of a seat is no wish to lose its history. Accepted: disk use |
 | When a clear takes effect | When the running turn has ended | It cuts the turn | A clear should lose no work. Accepted: it can take long, and a turn that hangs must be stopped by hand |
 | A message whose turn was cut on purpose | Not given again | Given again, marked as a retry | Whoever stopped it had a reason, and the message is still in the conversation. Accepted: a resumed seat waits for a word |
-| A message that the agent refuses | Offered again when a turn ends | Kept for the next run | The agent is alive and could take it a minute later |
+| A message that the agent refuses | Offered again when the agent next takes a prompt, at a moment that ctxloom does not promise | Kept for the next run | The agent is alive and could take it a minute later |
 | An ask that nobody answers in time | Declined and closed | Kept open for a late answer; waiting without end | ctxloom would have to remember answers, which is the program's business. Accepted: no yes in the morning; the agent asks again |
 | "For this session" and "always" | Passed to the program | Kept by ctxloom | ctxloom only relays an answer |
 | How it is known that an agent still runs | The program's adapter is asked; for Claude Code it reads Claude's own file | A lock that the agent holds; the agent's log | Each program knows best. A silent log proves nothing |

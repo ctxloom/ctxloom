@@ -31,13 +31,11 @@ found.
 - **The scenarios are examples that pin the rule**: the fewest that do, and at least one. Prefer a row or a merge to a
   new scenario. A new one starts with a `# new: <why>` comment, which the feature lint asks for.
 
-- **A feature file is standard Gherkin**: the official parser reads it, and tags only select. What a name in braces stands for is the
-  steps' matter; Gherkin sees plain text.
-- **A value that the settings decide is read, not stated.** A name in braces, such as `{give-up time}`, stands for the value in
-  force, read when the scenario runs. What ctxloom's own value is stands once, in the table of the rule that owns it, and one
-  scenario changes it and shows that the change counts. A value that only the scenario needs is named by its meaning ("longer than
-  any wait"), or stands in the examples. The same goes for ctxloom's exit codes: they are named, not numbered.
-
+- **A feature file is standard Gherkin**: the official parser reads it, and tags only select.
+- **A scenario sets up its own world.** A value that a setting decides is set by the scenario and shown, with `<name>` and an
+  `Examples:` table; it is not read from the environment, and not assumed. The table uses values other than ctxloom's own, so
+  that a number fixed in the code fails. What ctxloom uses unless changed is stated by one scenario, once. An exit code is named by
+  its meaning, not by its number.
 - **An interchangeable part is named as the part, not as one kind of it**: the bus, a child, a container. The suite is run once with
   each kind that ctxloom has an adapter for, and the tags `@every-agent`, `@every-bus` and `@every-container-runtime` select what
   belongs to such a run, so a new adapter is tested without a new scenario. Where kinds differ, name the ability and not the product. An ability that a kind claims is

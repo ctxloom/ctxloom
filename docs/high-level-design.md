@@ -49,8 +49,10 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 3. **Leaving is easy.** Deleting `.ctxloom` and `~/.ctxloom` removes ctxloom, with the checkouts its agents worked in.
    Only what a person asked it to write elsewhere, and the branches of those checkouts, stay `[inferred]`.
 4. **An agent is never told the same thing twice.** Each message or piece of guidance goes to it once at most.
-   The one exception is a child whose turn was cut off by a crash: it is given that turn's messages again, marked as a retry.
-5. **A crash loses nothing recorded.** The next command brings the daemon back, and work goes on from the record.
+   The one exception is a child whose turn was cut off by a crash, a usage limit or an incompatible upgrade: it is given that turn's
+   messages again, marked as a retry.
+5. **A crash loses nothing recorded.** The daemon is started again by its supervisor or, after the computer was restarted, by the
+   next command, and work goes on from the record.
 6. **A cloned project cannot take over.** It runs nothing until the user agrees, and a dependency changes version only
    after the user has seen what the new one would run.
 7. **A container protects the user from their own agent.** That is what containers are for. An agent that runs in one
@@ -115,7 +117,7 @@ Each fact has one home. The home is the thing whose end is also the end of the f
 | **Role** | What does a seat get, and who sits there? | The seat's tools and setup, and whether it runs on the host or in a container; then its occupant: program, model, effort, permissions, profiles | Anything about one particular seat | It is edited in the library |
 | **Seat** | Which one, and where? | Its name, waiting messages, orchestrator and children, its worktree `[inferred]`, and which role sits in it | What the agent is told or remembers | It is closed |
 | **Conversation** | What does the agent remember? | The program's own id for it, the transcript, what was said, its title; and, in the program, any yes given "for this session" | Waiting messages, the name | A clear |
-| **Run** | What is alive now? | The place it set up, the agent's input and output, the process, the loadout it was given, its turns, how it ended | Anything needed after its end, except as record | The program ends |
+| **Run** | What is alive now? | The place it set up, the agent's input and output, the process, the loadout it was given, its turns, how it ended | Anything needed after its end, except as record | The program ends, or its conversation does |
 
 A role decides what tools and setup a seat has, and then populates it. It stays for the seat's whole life; another
 role needs another seat. A one-off request has no seat: a role runs once, and only the
@@ -130,7 +132,8 @@ flowchart LR
   person[Person] --> cli[Command line, watch screen]
   subgraph beside[Beside each agent]
     runner[Runner] <-->|the agent's own way| agent[Agent]
-    agent --> tools[ctxloom's MCP server and hooks]
+    agent -->|hooks, and asks for a permission: gRPC| runner
+    agent --> tools[ctxloom's tools for the agent]
   end
   cli <-->|gRPC| daemon
   runner <-->|NATS| daemon
@@ -143,7 +146,8 @@ flowchart LR
 
 The daemon is an application on **angzarr**, embedded. How aggregates, projectors, policies and reactors work, and how
 messages travel between them, is in angzarr's high-level design and is not repeated here. The runner is a small angzarr
-application of its own. Every other process is the daemon's client.
+application of its own. Every other process is the daemon's client. The agent's hooks and its asks for a permission go to its runner; the
+tools with which it starts children and sends messages reach the daemon `[inferred]`.
 
 ### The parts
 
@@ -151,7 +155,7 @@ A part makes decisions that no other part makes. It need not be an aggregate. Th
 
 | Part | Decides | Leaves to others |
 |---|---|---|
-| **Runs** | One life of an agent, in its runner: its turns, what it is fed and when, stopping, pausing, the run's store | Whether it may start; what happens when its runner is gone |
+| **Runs** | One life of an agent, in its runner: its turns, what it is fed and when, stopping, the run's store | Whether it may start; what happens when its runner is gone |
 | **Asks** | Everything that needs the person: open, answered, declined, withdrawn; who may answer | Acting on the answer |
 | **Seats** | Names, parents and children, messages, whether a launch may go ahead, ending a run whose runner is gone, starting again, closing; the history and the lists | How an agent is fed |
 | **Isolation** | Containers and what they let through; worktrees; where an agent with prompts off may run; keeping the stores out of reach | What the agent is told |
@@ -186,8 +190,9 @@ ask for files in the project instead (materialize).
 Before anything goes to an agent, its runner records that it was given. A repeat is recognised and does nothing, and
 rebuilding a read model never feeds an agent. If the runner is killed between the record and the
 hand-over, that message is lost. Recording afterwards was the alternative; after a crash the agent would do the same work
-twice without knowing. A child whose runner is lost during a turn gets that turn's message once more, marked as a retry, so that it
-checks what is done already. In a seat that a person types into, the message goes on that person's list instead.
+twice without knowing. A child whose turn is cut off by a crash, a usage limit or an incompatible upgrade gets that turn's messages once
+more, marked as a retry, so that it checks what is done already. After a crash in a seat that a person types into, they go on that
+person's list instead. A turn that was cut on purpose, by a stop or a closed terminal, is not repeated.
 
 ### One daemon, one record
 One daemon per user owns the event store for all projects. Only the runs are recorded elsewhere, by their runners. The first command that needs it starts it, and it runs

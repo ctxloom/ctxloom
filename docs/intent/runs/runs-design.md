@@ -88,7 +88,10 @@ Both are told to the daemon, so Seats knows what an ended run never took and wha
 - **The more urgent goes first**, then the oldest. Nothing passes a clear that was sent before it.
 - **A second try gives nothing.** angzarr may offer a hand-over again. It is given again only when it is certain that nothing
   left the runner. Only the process that began a run hands over in it.
-- **A clear ends the conversation, and with it the run.** The seat stays, with its name and its role. Its next conversation begins empty,
+- **What an agent refuses is offered again** when a turn ends, and otherwise goes to the seat's next run.
+- **What was cut on purpose is not given again.** A stop or a closed terminal cuts a turn; its message stays in the conversation,
+  and the next run waits for a word. Only a crash, a limit or an upgrade makes ctxloom give it again.
+- **A clear ends the conversation, and with it the run.** It waits until the turn that is running has ended. The seat stays, with its name and its role. Its next conversation begins empty,
   with the current guidance, and gets the messages that waited. When ctxloom clears, it starts the program anew. When a person types
   a clear, the program goes on; the runner sees it, and records the end of the one and the start of the other `[proposed]`.
 - **Guidance that was removed is given again.** What a typed clear or a compaction removes differs from program to program; the
@@ -110,9 +113,9 @@ ended already is no error: the answer says so.
 | **A seat a person types into** | on its own screen, to that person. ctxloom is not asked |
 
 The run records the ask and tells the daemon, where Asks takes over; the turn waits. The run decides when that has lasted too long
-and records **parked**, also while the daemon is away. An answer before that is given to the agent; one after it is a message,
-which the seat owes. An answer "for this session" or "always" is passed to the program, which keeps it or not; ctxloom does not. Only a late yes is kept, by Asks, and the run asks for it before it asks a person. The adapter says which arguments
-make a call the same: for a shell command, the command. A one-off request cannot wait for a late answer, so it ends.
+and **declines** the ask, also while the daemon is away. An answer that comes after that is refused, and says why. An answer
+"for this session" or "always" is passed to the program, which keeps it or not; ctxloom keeps none. A one-off request whose
+ask nobody answers ends.
 
 ## When something breaks
 | What | Then |
@@ -125,7 +128,7 @@ make a call the same: for a shell command, the command. A one-off request cannot
 | **The store cannot be opened** | Nothing starts and the person is told. On their word it is set aside, and the seat goes on with a new one `[proposed]`. |
 | **The whole machine restarts** | The person's first ctxloom command starts the daemon, which then takes up the children that were cut off. |
 
-**The daemon resumes from its own events.** Restarts that are due, the time a limit lifts, open and parked asks, stops, and wishes not
+**The daemon resumes from its own events.** Restarts that are due, the time a limit lifts, open asks, stops, and wishes not
 yet sent are all recorded, so after any restart it goes on where it was. Nothing it must still do is kept in memory only, and it does not
 exit as idle while something is due. One thing
 its events cannot tell is whether a runner's process still exists.

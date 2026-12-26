@@ -158,7 +158,7 @@ A part makes decisions that no other part makes. It need not be an aggregate. Th
 | Part | Decides | Leaves to others |
 |---|---|---|
 | **Runs** | One life of an agent, in its runner: its turns, what it is fed and when, stopping, pausing, the run's store | Whether it may start; what happens when its runner is gone |
-| **Asks** | Everything that needs the person: open, parked, answered, withdrawn; who may answer | Acting on the answer |
+| **Asks** | Everything that needs the person: open, answered, declined, withdrawn; who may answer | Acting on the answer |
 | **Seats** | Names, parents and children, messages, whether a launch may go ahead, ending a run whose runner is gone, starting again, closing; the history and the lists | How an agent is fed |
 | **Isolation** | Containers and what they let through; worktrees; where an agent with prompts off may run; keeping the stores out of reach | What the agent is told |
 | **Agents** | What each program's adapter must do: write a loadout in its form, start it, speak to it, read its transcript, and say what it cannot carry | What the agent is told, or when |
@@ -256,12 +256,13 @@ The same holds for the project's other files that make a program run something: 
 configuration are read-only too, and a change is asked for in the same way. So git commands that write its configuration
 fail inside. Instruction files such as `CLAUDE.md` stay writable; they are text, and show in the diff.
 
-### An ask waits for a person, and is parked if nobody answers
+### An ask waits for a person, and is declined if nobody answers
 What an agent may do is the agent's own permission system, written in the role's settings and passed on unchanged
-`[found]`. When it asks, the ask appears at once and the agent waits. If nobody answers in time, the ask is parked: it
-stays open on one list, the agent is told to go on with something else, and the answer reaches it later as a message.
-Denying it was the alternative; the agent may then work around the denial, and the person has nothing left to answer.
-Waiting on was another; one ask at night would cost the whole night.
+`[found]`. When it asks, the ask appears at once and the agent waits. If nobody answers in time, the ask is
+declined and closed; the agent is told that nobody answered, and goes on with something else. The record shows what was
+declined. Keeping the ask open for a late answer was the alternative; ctxloom would have to remember answers and give them
+again, which is the program's business. Waiting on was another; one ask at night would cost the whole night. Accepted: work
+that needed the permission is not done until the agent asks again.
 
 ### After a usage limit, work goes on by itself
 When a child reaches its provider's usage limit, the lists show until when, and its work goes on when the limit lifts. How differs from
@@ -322,7 +323,7 @@ alternative; it is made for driving an agent and not for keeping a record, and w
 | subagent, session message | a child, and the messages between seats |
 | `idempotencyKey` | the key that makes a second sending do nothing |
 
-ACP has nothing for these, so they are ctxloom's own: parking an ask, steering a turn that is running, prompting a child
+ACP has nothing for these, so they are ctxloom's own: steering a turn that is running, prompting a child
 directly, limits, clearing, the loadout, the role, the run and the runner.
 
 ### Old records are lifted, not migrated

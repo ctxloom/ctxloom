@@ -99,11 +99,11 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 | **Item** | One piece of content: a fragment, command, skill, MCP server or hook. |
 | **Bundle** | A package of items. |
 | **Profile** | A named choice of bundles and items: what an agent is told, and nothing else. |
-| **Role** | A named, reusable setup: an agent with its settings, its profiles, and where it runs. A seat is set up from a role; many seats can have the same one. |
+| **Role** | A named, reusable setup: an agent with its settings, its profiles, and where it runs. A role sits in a seat; the same role can sit in many. |
 | **Library** | The bundles, profiles and roles a directory can use: the project's `.ctxloom` and the user's own. |
 | **Loadout** | Exactly what one run was given, each item with its version. |
 | **Project** | One body of work, whatever the number of clones and worktrees. Its id is committed with it. |
-| **Seat** | One named place for an agent, set up from a role and kept until it is closed: its name, its waiting messages, its orchestrator and children, its worktree. It has one conversation at a time. "Session" is left to the programs and to ACP, where it means one conversation. |
+| **Seat** | One named place, in which a role sits, kept until it is closed: its name, its waiting messages, its orchestrator and children, its worktree. It has one conversation at a time. "Session" is left to the programs and to ACP, where it means one conversation. |
 | **Conversation** | What an agent remembers of its work in a seat. A clear ends it and begins the next, empty, with the current guidance. |
 | **Run** | One life of the agent within a conversation. A resumed conversation has a new run. |
 | **Runner** | The process that starts one seat's agent, speaks to it, and reads and writes files for it. It decides for its run and keeps that run's record. |

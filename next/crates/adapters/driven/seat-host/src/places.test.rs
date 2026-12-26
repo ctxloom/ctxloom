@@ -83,7 +83,7 @@ fn directories_are_private_and_so_is_a_file_with_a_key() {
     let fs = real_fs();
     let places = Places::at(tmp.path().join("data")).unwrap();
     let key = places.bus_dir().join("deep").join("key");
-    places.write_private(&fs, &key, b"secret").unwrap();
+    places.write_private(&*fs, &key, b"secret").unwrap();
     assert_eq!(fs.read(&key).unwrap(), b"secret");
     assert_eq!(mode(&*fs, &key), 0o600);
     for dir in [
@@ -102,8 +102,8 @@ fn nothing_is_made_outside_the_data_directory() {
     let fs = real_fs();
     let places = Places::at(tmp.path().join("data")).unwrap();
     let outside = tmp.path().join("elsewhere");
-    assert!(places.make_dir(&fs, &outside).is_err());
+    assert!(places.make_dir(&*fs, &outside).is_err());
     let climbing = places.root().join("..").join("elsewhere");
-    assert!(places.write_private(&fs, &climbing, b"x").is_err());
+    assert!(places.write_private(&*fs, &climbing, b"x").is_err());
     assert!(!fs.exists(&outside).unwrap());
 }

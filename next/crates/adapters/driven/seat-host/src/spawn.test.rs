@@ -19,7 +19,8 @@ echo "args $*"
 echo "pwd $(pwd)"
 echo "stdin $(readlink /proc/$$/fd/0)"
 echo "stdout $(readlink /proc/$$/fd/1)"
-for fd in /proc/$$/fd/*; do echo "fd $(readlink $fd)"; done
+echo "descriptors:"
+readlink /proc/$$/fd/*
 echo "session $(cut -d' ' -f6 /proc/$$/stat) is-pid $$"
 echo "data $CTXLOOM_DATA_DIR passed $PASSED_VAR secret $SECRET_VAR"
 echo ready > "$SEAT_HOST_TEST_FIFO"
@@ -162,7 +163,7 @@ fn the_runner_is_started_alone_in_a_session_of_its_own() {
         )),
         "{log}"
     );
-    assert!(!log.contains("fd pipe:"), "a descriptor crossed: {log}");
+    assert!(!log.contains("pipe:"), "a descriptor crossed: {log}");
     assert!(!log.contains("runner.lock"), "{log}");
     let pid = spawned.pid();
     assert!(log.contains(&format!("is-pid {pid}")), "{log}");

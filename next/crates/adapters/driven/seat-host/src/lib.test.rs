@@ -127,7 +127,7 @@ fn a_second_process() {
                     daemon_scope: false,
                     ..Default::default()
                 },
-                env.clone(),
+                process_env::EnvSnapshot::from_process(),
             );
             let spawned = spawner
                 .spawn(&seat, &seat_ports::RunId::from("run-1"))

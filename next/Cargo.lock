@@ -477,23 +477,34 @@ name = "ctxloom-next"
 version = "0.1.0"
 dependencies = [
  "agent-tools",
+ "async-nats",
+ "bearer-token",
  "clap",
  "coded-diagnostic",
  "door-grpc",
  "engine-claude",
  "engine-ports",
  "exit-code",
+ "file-lock",
  "file-system",
+ "fixture-program",
+ "futures",
  "host-launcher",
+ "libc",
  "os",
  "process-env",
  "scope-systemd",
+ "seat-bus",
  "seat-host",
  "seat-ports",
  "seat-rules",
  "seat-runner",
  "supervisor",
+ "test-dir",
  "tokio",
+ "tokio-stream",
+ "tonic",
+ "tonic-health",
 ]
 
 [[package]]
@@ -2234,6 +2245,20 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "seat-bus"
+version = "0.1.0"
+dependencies = [
+ "async-nats",
+ "bearer-token",
+ "coded-diagnostic",
+ "file-system",
+ "fixture-program",
+ "os",
+ "test-dir",
+ "tokio",
 ]
 
 [[package]]

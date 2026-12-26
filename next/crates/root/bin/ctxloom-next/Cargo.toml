@@ -9,23 +9,37 @@ publish.workspace = true
 
 [dependencies]
 agent-tools.workspace = true
+async-nats.workspace = true
+bearer-token.workspace = true
 clap.workspace = true
 coded-diagnostic.workspace = true
 door-grpc.workspace = true
 exit-code.workspace = true
+file-lock.workspace = true
 file-system.workspace = true
+futures.workspace = true
+libc.workspace = true
 os.workspace = true
 process-env.workspace = true
+seat-bus.workspace = true
 seat-host.workspace = true
 seat-ports.workspace = true
 seat-rules.workspace = true
 seat-runner.workspace = true
 supervisor.workspace = true
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "time"] }
+tokio = { workspace = true, features = ["macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-stream.workspace = true
+tonic = { workspace = true, features = ["router", "server"] }
+tonic-health.workspace = true
 engine-claude.workspace = true
 engine-ports.workspace = true
 host-launcher.workspace = true
 scope-systemd.workspace = true
+
+[dev-dependencies]
+fixture-program.workspace = true
+test-dir.workspace = true
+tonic = { workspace = true, features = ["channel", "router", "server"] }
 
 [lints]
 workspace = true

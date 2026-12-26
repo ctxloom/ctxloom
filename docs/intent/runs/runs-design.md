@@ -73,11 +73,14 @@ flowchart LR
 
 **One way back to work.** A child's run may be cut off by a crash of its runner or its agent, by a usage limit, or by an
 incompatible upgrade. A program that waits out a usage limit and resumes by itself keeps its run; the adapter says which do. Otherwise Seats starts a new run that resumes the conversation. After a crash it waits a little longer each
-time; after a limit, until the limit lifts. The new run is given again, marked as a retry, whatever the last one was given
+time, and gives up after a set time, which it puts on the person's list; after a limit, until the limit lifts. The new run is given again, marked as a retry, whatever the last one was given
 and no finished turn answered. So a crash, a limit and an upgrade need no states of their own in the run.
 
 A seat that a person types into waits for the person instead, and shows the same messages on their list. At a usage
-limit it is left to its program.
+limit it is left to its program. The orchestrator that sent such a message is told that it may have been lost.
+
+A one-off request has no next run. At a usage limit it ends at once, with an exit code of its own, and says when the limit lifts. ctxloom's
+own short runs are tried again later.
 
 ## Handing something over
 1. The daemon wishes a message posted. The run records it as waiting. The same send is recognised by its id.
@@ -116,7 +119,7 @@ ended already is no error: the answer says so.
 The run records the ask and tells the daemon, where Asks takes over; the turn waits. The run decides when that has lasted too long
 and **declines** the ask, also while the daemon is away. An answer that comes after that is refused, and says why. An answer
 "for this session" or "always" is passed to the program, which keeps it or not; ctxloom keeps none. A one-off request whose
-ask nobody answers ends.
+ask nobody answers ends, with an exit code of its own, and names the ask. An ask whose turn is interrupted is closed with the turn.
 
 ## When something breaks
 | What | Then |
@@ -179,6 +182,10 @@ log is no proof: a silent agent may be thinking or running a long command.
 2. How is a runner kept from reading or commanding another's run over NATS?
 3. How large may a finished turn be? NATS limits the size of a message.
 4. Does every time after which ctxloom acts by itself have to be a setting?
+5. Which ends of an agent count as a crash? Killed by a signal does; an exit by itself in the middle of a turn is open.
+6. May the turn that is running at an incompatible upgrade finish first, and for how long?
+7. Does an agent have one key for its hooks and its tools, or two?
+8. The high-level design gives an agent an item again when it changed during the run. When does it get it, and which rule says so?
 
 To be tested with the real programs before it is built:
 - What compaction and a typed clear do with guidance given in the conversation. Claude Code's documentation says that a

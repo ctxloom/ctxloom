@@ -14,6 +14,7 @@ The named, lasting places in which agents work. The design is still to be writte
 | What a title describes | The conversation; one set by hand stays until the next clear | The seat, for ever | A title that is no longer true is worse than none |
 | What starts a stopped seat again | A resume, or a message from the person or its own orchestrator | Any message | Who stopped it must not find it at work again. Accepted: reports from its children wait |
 | Resuming a seat that is in use | Refused, saying since when, how it was started, and how to follow or stop it | Joining it | A second agent in one seat would undo the first one's work |
+| How long a child that keeps crashing is started again | For 24 hours unless set otherwise, after growing waits of at most 5 minutes; then it is on the person's list | A fixed number of tries | Sixty tries were used up in half a minute, before any fault could clear. Accepted: up to 5 minutes' delay once it has |
 | A message that a person's own seat may have lost in a crash | On the person's list, to be sent again or dismissed | Sent again by itself | The person is there to judge |
 
 ## Open Questions & Future Decisions

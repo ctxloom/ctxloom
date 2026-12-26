@@ -86,6 +86,18 @@ design, no index, no list of finished rules.
 
 taskloom says who does what next. It does not say what ctxloom does.
 
+## The levels agree
+
+High-level design, part designs, rules, scenarios, tests and code say the same thing at every moment, each in its own detail.
+
+- **A decision is carried to every level in the same change**, upward as well as downward. An answer given about a scenario may
+  change a design, and even a goal. Search all levels for the words it touches, and for what it makes untrue.
+- **Before each stop, compare the levels both ways**: each promise of a design has a rule or is an open question; each rule and scenario
+  has its reason in a design; no two say different things. Show the owner what you found, with the stop.
+- **Repair what is already decided, and say so. Ask about the rest.** A rule may not rest on a sentence marked `[inferred]`: get that
+  sentence confirmed first.
+- A level that is not written yet has its open point under "Open Questions & Future Decisions" of the design that will own it.
+
 ## Links
 
 - Code cites the rule once, where the behaviour starts: `// @spec SESSION-CLOSE-001`, in place of a ruling or task name

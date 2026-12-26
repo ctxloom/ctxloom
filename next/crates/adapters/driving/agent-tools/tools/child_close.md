@@ -1,0 +1,1 @@
+Close one of your children: its agent is ended, it takes no more messages, and its worktree goes if everything in it is committed. You may close your own children and nobody else's; any other seat is refused, and the answer says what to do.

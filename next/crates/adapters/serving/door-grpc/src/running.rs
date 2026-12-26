@@ -85,7 +85,11 @@ pub async fn open(
         DigestVerifier::new(token.digest()),
     )
     .limits(limits)
-    .add_service(AgentDoorServer::new(Door::new(keeper)))
+    .add_service(
+        AgentDoorServer::new(Door::new(keeper))
+            .max_decoding_message_size(door_proto::MAX_MESSAGE)
+            .max_encoding_message_size(door_proto::MAX_MESSAGE),
+    )
     .serve()
     .await
     .map_err(|e| DoorGrpcError::CannotServe {

@@ -84,9 +84,8 @@ impl DoorKeeper for Keeper {
     }
 }
 
-type Wired = AgentDoorClient<
-    InterceptedService<Channel, Box<dyn FnMut(Request<()>) -> Result<Request<()>, Status> + Send>>,
->;
+type Interceptor = Box<dyn FnMut(Request<()>) -> Result<Request<()>, Status> + Send>;
+type Wired = AgentDoorClient<InterceptedService<Channel, Interceptor>>;
 
 async fn open_door(keeper: &Arc<Keeper>, byte: u8) -> RunningDoor {
     open(
@@ -109,13 +108,12 @@ async fn dial(door: &RunningDoor, shown: Option<&str>) -> Wired {
     .await
     .unwrap();
     let value: Option<MetadataValue<Ascii>> = shown.map(|s| s.parse().unwrap());
-    let interceptor: Box<dyn FnMut(Request<()>) -> Result<Request<()>, Status> + Send> =
-        Box::new(move |mut r: Request<()>| {
-            if let Some(v) = &value {
-                r.metadata_mut().insert("authorization", v.clone());
-            }
-            Ok(r)
-        });
+    let interceptor: Interceptor = Box::new(move |mut r: Request<()>| {
+        if let Some(v) = &value {
+            r.metadata_mut().insert("authorization", v.clone());
+        }
+        Ok(r)
+    });
     AgentDoorClient::with_interceptor(channel, interceptor)
 }
 
@@ -476,7 +474,6 @@ async fn the_key_is_in_no_debug_and_no_error() {
 /// The record a runner writes for its agent is for its owner alone, and holds what a client needs.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_record_file_is_private_and_holds_the_runs_key() {
-    use std::os::unix::fs::PermissionsExt;
     let keeper = Arc::new(Keeper::default());
     let door = open_door(&keeper, 4).await;
     let fs = file_system::Rooted::temp().unwrap();
@@ -488,11 +485,8 @@ async fn the_record_file_is_private_and_holds_the_runs_key() {
         record.bearer.to_text().as_str(),
         door.address().expose_key()
     );
-    let mode = std::fs::metadata(file_system::Fs::real_path(&fs, path).unwrap())
-        .unwrap()
-        .permissions()
-        .mode();
-    assert_eq!(mode & 0o777, 0o600);
+    let meta = file_system::Fs::metadata(&fs, path).unwrap();
+    assert_eq!(meta.mode, Some(os::Mode::PRIVATE_FILE));
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -21,6 +21,7 @@ tokio = { workspace = true, features = ["rt"] }
 tonic = { workspace = true, features = ["router", "server"] }
 
 [dev-dependencies]
+os.workspace = true
 door-proto = { workspace = true, features = ["server", "client"] }
 local-dial.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }

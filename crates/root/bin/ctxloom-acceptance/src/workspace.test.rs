@@ -703,15 +703,15 @@ fn test_annals_has_left_the_workspace() {
     assert!(annals.is_empty(), "still in the graph: {annals:?}");
 }
 
-/// The sources that may call `run_ports::hook_environment`: its own module
+/// The sources that may call `engine_ports::hook_environment`: its own module
 /// and that module's tests. It is KEPT for M10b's container arrival (OD-13),
 /// and no host run calls it (slice 4 U7: the per-run listener is gone, and
 /// with it the endpoint, bearer and certificate a host engine was told).
 /// M10b's container launcher joins this list when it lands; a review of
 /// M10b flags the function as dead code if it lands without calling it.
 const HOOK_ENVIRONMENT_CALLERS: [&str; 2] = [
-    "crates/core/ports/run-ports/src/hook.rs",
-    "crates/core/ports/run-ports/src/hook.test.rs",
+    "crates/core/ports/engine-ports/src/hook.rs",
+    "crates/core/ports/engine-ports/src/hook.test.rs",
 ];
 
 /// Nothing outside M10b's kept list calls `hook_environment` (U7, OD-13).

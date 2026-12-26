@@ -377,5 +377,5 @@ fn test_claudes_spelling_has_a_default_only_where_it_can_say_one() {
 }
 
 fn native_variable_in(text: &str) -> String {
-    run_ports::native_references(text, super::OPENER, &native_variable)
+    engine_ports::native_references(text, super::OPENER, &native_variable)
 }

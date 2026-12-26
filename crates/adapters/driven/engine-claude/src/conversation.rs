@@ -42,7 +42,7 @@ use agent_feed_port::FeedError;
 use std::collections::{BTreeSet, VecDeque};
 
 use agent_feed_port::{ChildMessage, MessageDelivery, Queued};
-use run_ports::{ChildObservation, Exit, FailureClass, TurnOutcome};
+use engine_ports::{ChildObservation, Exit, FailureClass, TurnOutcome};
 use surface_ports::Json;
 
 /// What claude's `/clear` is, sent as a user message.

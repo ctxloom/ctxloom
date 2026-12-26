@@ -113,7 +113,7 @@ to = "sessions"
 reason = "the stop's book is `sessions::keyed_book` over the run's cover, and an answer names its session by `SessionName`; retires: every aggregate command goes through angzarr's handle as a packed wire message (row unaired-enjoyer)"
 
 [[entry]]
-from = "run-ports"
+from = "engine-ports"
 to = "env-template"
 reason = "run control names a daemon-side port or template crate; retires: split run-application (row judicial-entire): run control brings its own ports"
 

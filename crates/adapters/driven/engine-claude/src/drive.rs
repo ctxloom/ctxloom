@@ -18,7 +18,7 @@
 
 use std::collections::BTreeMap;
 
-use run_ports::{
+use engine_ports::{
     copy_in, Credentials, Engine, EngineError, HomeFile, LeftOut, PrepareRequest, Prepared,
     SessionHome, TurnCommand, TurnOutcome, TurnOutput, TurnRequest,
 };
@@ -98,8 +98,8 @@ const PROGRAM: &str = "claude";
 /// session, and the env-named arrival's endpoint, bearer and certificate,
 /// which no host run sets (slice 4 U7) and which are kept for M10b's
 /// container arrival (OD-13). On Windows,
-/// what a program needs to start (`run_ports::WINDOWS_STARTUP_VARIABLES`) and
-/// the user's profile directories (`run_ports::WINDOWS_PROFILE_VARIABLES`),
+/// what a program needs to start (`engine_ports::WINDOWS_STARTUP_VARIABLES`) and
+/// the user's profile directories (`engine_ports::WINDOWS_PROFILE_VARIABLES`),
 /// passed on as they are; none of them is set on unix. Every other variable
 /// stays behind.
 pub const ENV_ALLOWLIST: &[&str] = &[
@@ -128,19 +128,19 @@ pub const ENV_ALLOWLIST: &[&str] = &[
     "LOCALAPPDATA",
     "CLAUDE_CODE_OAUTH_TOKEN",
     "ANTHROPIC_API_KEY",
-    run_ports::DATA_DIR_VARIABLE,
-    run_ports::ROOT_VARIABLE,
-    run_ports::LIFELINE_VARIABLE,
-    run_ports::RUSTUP_HOME,
-    run_ports::CARGO_HOME,
-    run_ports::NPM_CACHE,
-    run_ports::ENDPOINT_VARIABLE,
-    run_ports::BEARER_VARIABLE,
-    run_ports::RUN_VARIABLE,
-    run_ports::INCARNATION_VARIABLE,
-    run_ports::TLS_CERT_VARIABLE,
-    run_ports::SESSION_VARIABLE,
-    run_ports::DELEGATION_LIMIT_VARIABLE,
+    engine_ports::DATA_DIR_VARIABLE,
+    engine_ports::ROOT_VARIABLE,
+    engine_ports::LIFELINE_VARIABLE,
+    engine_ports::RUSTUP_HOME,
+    engine_ports::CARGO_HOME,
+    engine_ports::NPM_CACHE,
+    engine_ports::ENDPOINT_VARIABLE,
+    engine_ports::BEARER_VARIABLE,
+    engine_ports::RUN_VARIABLE,
+    engine_ports::INCARNATION_VARIABLE,
+    engine_ports::TLS_CERT_VARIABLE,
+    engine_ports::SESSION_VARIABLE,
+    engine_ports::DELEGATION_LIMIT_VARIABLE,
 ];
 
 /// The variables of the caller's environment the human's terminal session is
@@ -177,19 +177,19 @@ pub const INTERACTIVE_ENV_ALLOWLIST: &[&str] = &[
     "CLAUDE_CODE_OAUTH_TOKEN",
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
-    run_ports::DATA_DIR_VARIABLE,
-    run_ports::ROOT_VARIABLE,
-    run_ports::LIFELINE_VARIABLE,
-    run_ports::RUSTUP_HOME,
-    run_ports::CARGO_HOME,
-    run_ports::NPM_CACHE,
-    run_ports::ENDPOINT_VARIABLE,
-    run_ports::BEARER_VARIABLE,
-    run_ports::RUN_VARIABLE,
-    run_ports::INCARNATION_VARIABLE,
-    run_ports::TLS_CERT_VARIABLE,
-    run_ports::SESSION_VARIABLE,
-    run_ports::DELEGATION_LIMIT_VARIABLE,
+    engine_ports::DATA_DIR_VARIABLE,
+    engine_ports::ROOT_VARIABLE,
+    engine_ports::LIFELINE_VARIABLE,
+    engine_ports::RUSTUP_HOME,
+    engine_ports::CARGO_HOME,
+    engine_ports::NPM_CACHE,
+    engine_ports::ENDPOINT_VARIABLE,
+    engine_ports::BEARER_VARIABLE,
+    engine_ports::RUN_VARIABLE,
+    engine_ports::INCARNATION_VARIABLE,
+    engine_ports::TLS_CERT_VARIABLE,
+    engine_ports::SESSION_VARIABLE,
+    engine_ports::DELEGATION_LIMIT_VARIABLE,
 ];
 
 /// The variables any one of which authenticates a child agent's run: the
@@ -252,8 +252,8 @@ impl Engine for Claude {
         true
     }
 
-    fn declared(&self) -> run_ports::DeclaredEngine {
-        run_ports::DeclaredEngine::new(NAME, &["subscription", "api-key", "login", "none"])
+    fn declared(&self) -> engine_ports::DeclaredEngine {
+        engine_ports::DeclaredEngine::new(NAME, &["subscription", "api-key", "login", "none"])
     }
 
     fn prepare(&self, request: &PrepareRequest) -> Result<Prepared, EngineError> {
@@ -371,7 +371,7 @@ impl Engine for Claude {
     /// variables, the primary-only token excluded; or one a settings entry
     /// reads (`${env:NAME}`), the primary-only token included: the config
     /// names it.
-    fn child_may_have(&self, settings: &run_ports::EngineSettings, name: &str) -> bool {
+    fn child_may_have(&self, settings: &engine_ports::EngineSettings, name: &str) -> bool {
         let policy = settings.credentials(self.credentials());
         passes(name, false, ENV_ALLOWLIST, &policy.child_env)
             || settings.referenced_names().iter().any(|n| n == name)
@@ -399,7 +399,7 @@ impl Engine for Claude {
         stream::read_turn(output)
     }
 
-    fn advise(&self, planned: &run_ports::Planned) -> Vec<run_ports::Advice> {
+    fn advise(&self, planned: &engine_ports::Planned) -> Vec<engine_ports::Advice> {
         crate::advice::advise(planned)
     }
 
@@ -613,7 +613,7 @@ fn items(surfaces: &surface_ports::Inputs) -> Vec<HomeFile> {
 /// What the session home's settings start from (owner ruling 169): the
 /// user's own when they are a JSON object; none of hers, `{}`; one that is
 /// not an object (or could not be read), `{}` and the file named as left out.
-fn user_base(user: Option<&run_ports::UserSettings>) -> (Json, Option<LeftOut>) {
+fn user_base(user: Option<&engine_ports::UserSettings>) -> (Json, Option<LeftOut>) {
     let Some(user) = user else {
         return (Json::Object(Vec::new()), None);
     };

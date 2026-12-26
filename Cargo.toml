@@ -151,6 +151,7 @@ pending-approvals = { path = "crates/core/read-model/pending-approvals" }
 session-log = { path = "crates/core/read-model/session-log" }
 agent-feed-port = { path = "crates/core/feed/agent-feed-port" }
 run-ports = { path = "crates/core/ports/run-ports" }
+engine-ports = { path = "crates/core/ports/engine-ports" }
 # The pseudo-terminal port and its Unix adapter (the binary's `pty-unix` feature).
 pty-ports = { path = "crates/core/ports/pty-ports" }
 pty-unix = { path = "crates/adapters/driven/pty-unix" }

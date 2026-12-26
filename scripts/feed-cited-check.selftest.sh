@@ -34,7 +34,7 @@ expect 0 "$(fixture in-engine 'fn f() { let _ = Recorded::cited(Gate::TurnQueued
 expect 0 "$(fixture warn-in-engine 'fn f() { let _ = Recorded::cited(Gate::OutageWarned, &grant); }' $engine)" "the engine feed, an outage warning's grant"
 expect 0 "$(fixture qualified-in-engine 'fn f() { let _ = agent_feed_port::Recorded::cited(g, &c); }' $engine)" "the engine feed, a qualified path"
 expect 0 "$(fixture own-tests 'fn f() { let _ = Recorded::cited(Gate::ClearHanded, &c); }' $own_tests)" "the constructor's own tests"
-expect 0 "$(fixture answered 'fn f() { let _ = Recorded::applied(Gate::TurnQueued, true); let _ = Recorded::answered(g, o); }' crates/core/application/x/src/lib.rs)" "tokens minted from an answer"
+expect 0 "$(fixture answered 'fn f() { let _ = Recorded::applied(Gate::TurnQueued, true); let _ = daemon_application::answered(g, o); }' crates/core/application/x/src/lib.rs)" "tokens minted from an answer"
 expect 0 "$(fixture unrelated 'fn f(m: &Page) { let _ = m.cited(s); let _ = Cited::new(); }' crates/core/application/x/src/lib.rs)" "an unrelated cited"
 expect 0 "$(fixture a-comment '// Recorded::cited is the runner token
 fn f() {}' crates/core/application/x/src/lib.rs)" "a mention in a comment"

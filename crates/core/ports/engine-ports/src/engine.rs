@@ -15,7 +15,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use coded_diagnostic::{code, Arg, Diagnostic};
+use coded_diagnostic::{Arg, Diagnostic};
 
 use crate::launcher::{TurnCommand, TurnOutput};
 use agent_feed_port::{AgentFeed, NoFeed};
@@ -577,11 +577,11 @@ impl fmt::Display for EngineError {
 impl Diagnostic for EngineError {
     fn code(&self) -> &str {
         match self {
-            EngineError::NotYet { .. } => code!("engine-not-yet"),
-            EngineError::UnknownEffort { .. } => code!("engine-unknown-effort"),
-            EngineError::NoHostHome { .. } => code!("engine-no-host-home"),
-            EngineError::BadPermissions { .. } => code!("engine-bad-permissions"),
-            EngineError::CannotCarry { .. } => code!("engine-cannot-carry"),
+            EngineError::NotYet { .. } => run_ports_code!("engine-not-yet"),
+            EngineError::UnknownEffort { .. } => run_ports_code!("engine-unknown-effort"),
+            EngineError::NoHostHome { .. } => run_ports_code!("engine-no-host-home"),
+            EngineError::BadPermissions { .. } => run_ports_code!("engine-bad-permissions"),
+            EngineError::CannotCarry { .. } => run_ports_code!("engine-cannot-carry"),
         }
     }
 

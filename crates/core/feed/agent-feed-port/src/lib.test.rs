@@ -1,26 +1,19 @@
 //! The token of the feed port (owner ruling 2026-12-04, rule 6): built only
 //! from an answer that recorded the gate's fact.
 
-use angzarr_embedded::v1::DeliveryOutcome;
-
 use crate::{Cause, Gate, Recorded};
 
-/// An Applied gate answer yields the Recorded token for that gate, the only
-/// right to feed an LLM.
+/// An applied write is the right to feed once, for the gate it recorded.
 #[test]
-fn an_applied_answer_is_the_right_to_feed_once() {
-    let token = Recorded::answered(Gate::OneShotHanded, DeliveryOutcome::Applied).unwrap();
+fn an_applied_write_is_the_right_to_feed_once() {
+    let token = Recorded::applied(Gate::OneShotHanded, true).unwrap();
     assert_eq!(token.gate(), Gate::OneShotHanded);
 }
 
 /// A DUPLICATE means the feed already happened (or is owed to nobody): do
-/// nothing. Nothing else that recorded nothing is a token either.
+/// nothing.
 #[test]
-fn a_duplicate_or_unrecorded_answer_is_no_token() {
-    for outcome in [DeliveryOutcome::Duplicate, DeliveryOutcome::Unspecified] {
-        assert_eq!(Recorded::answered(Gate::OneShotHanded, outcome), None);
-    }
-    assert!(Recorded::applied(Gate::OneShotHanded, true).is_some());
+fn a_write_not_applied_is_no_token() {
     assert_eq!(Recorded::applied(Gate::OneShotHanded, false), None);
 }
 

@@ -28,7 +28,7 @@ use tidemark_prost::Decoders;
 
 use local_record::{parse_endpoint, EndpointError, Fields, PublicCert, Record, RecordExtra};
 
-use crate::token::Token;
+use engine_ports::Token;
 
 /// The daemon's directory under the ctxloom home.
 pub const DAEMON_DIR: &str = "daemon";

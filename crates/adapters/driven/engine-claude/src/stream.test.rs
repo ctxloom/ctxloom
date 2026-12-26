@@ -4,7 +4,7 @@
 //! failure streams are synthetic: the real run's `result` event with the
 //! `is_error` and `api_error_status` fields set as claude sets them.
 
-use run_ports::{Exit, FailureClass, TurnOutcome, TurnOutput};
+use engine_ports::{Exit, FailureClass, TurnOutcome, TurnOutput};
 
 use crate::stream::read_turn;
 

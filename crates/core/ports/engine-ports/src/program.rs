@@ -23,7 +23,7 @@
 
 use std::fmt;
 
-use coded_diagnostic::{code, Arg, Diagnostic};
+use coded_diagnostic::{Arg, Diagnostic};
 
 use crate::TurnCommand;
 
@@ -50,9 +50,9 @@ impl std::error::Error for ProgramNotFound {}
 impl Diagnostic for ProgramNotFound {
     fn code(&self) -> &str {
         if self.dirs.is_empty() {
-            code!("program-not-found-no-path")
+            run_ports_code!("program-not-found-no-path")
         } else {
-            code!("program-not-found")
+            run_ports_code!("program-not-found")
         }
     }
 
@@ -87,7 +87,7 @@ impl std::error::Error for BatchArguments {}
 
 impl Diagnostic for BatchArguments {
     fn code(&self) -> &str {
-        code!("batch-arguments")
+        run_ports_code!("batch-arguments")
     }
 
     fn args(&self) -> Vec<(&str, Arg)> {

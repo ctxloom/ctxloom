@@ -49,7 +49,7 @@ fn each_kind_has_the_priority_claude_measured_for_it() {
 /// The terminal offers no interrupt: claude's socket cannot cancel a running tool.
 #[test]
 fn the_terminal_offers_wake_steer_and_urgent_and_no_interrupt() {
-    use run_ports::TerminalWake as _;
+    use engine_ports::TerminalWake as _;
     assert_eq!(
         TerminalWake.deliveries(),
         &[
@@ -103,12 +103,12 @@ fn a_post_to_no_listener_fails_saying_where() {
     assert!(!failed.contains("secret-token-value"), "{failed}");
 }
 
-fn terminal_launch(engine: &str) -> run_ports::Launch {
-    run_ports::Launch::new(
-        run_ports::LaunchKind::Terminal,
+fn terminal_launch(engine: &str) -> engine_ports::Launch {
+    engine_ports::Launch::new(
+        engine_ports::LaunchKind::Terminal,
         engine,
-        run_ports::Stdio::Inherit,
-        run_ports::TurnCommand::new("claude"),
+        engine_ports::Stdio::Inherit,
+        engine_ports::TurnCommand::new("claude"),
     )
 }
 
@@ -116,7 +116,7 @@ fn terminal_launch(engine: &str) -> run_ports::Launch {
 /// on that socket comes back.
 #[test]
 fn claude_claims_its_terminal_and_names_the_socket_it_listens_on() {
-    use run_ports::TerminalWake as _;
+    use engine_ports::TerminalWake as _;
     let mut launch = terminal_launch(crate::NAME);
     let poster = TerminalWake.prepare(&mut launch, std::path::Path::new("/tmp/r.sock"));
     assert!(poster.is_some());
@@ -132,7 +132,7 @@ fn claude_claims_its_terminal_and_names_the_socket_it_listens_on() {
 /// Another engine's terminal is not claude's to claim, and its launch is left as it was.
 #[test]
 fn claude_leaves_another_engines_terminal_alone() {
-    use run_ports::TerminalWake as _;
+    use engine_ports::TerminalWake as _;
     let mut launch = terminal_launch("opencode");
     assert!(TerminalWake
         .prepare(&mut launch, std::path::Path::new("/tmp/r.sock"))

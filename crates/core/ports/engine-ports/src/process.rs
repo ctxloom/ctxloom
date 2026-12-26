@@ -8,7 +8,7 @@ use std::io::{Read, Write};
 use std::sync::Arc;
 use std::time::Duration;
 
-use coded_diagnostic::{code, Arg, Diagnostic};
+use coded_diagnostic::{Arg, Diagnostic};
 
 use crate::Exit;
 
@@ -36,7 +36,7 @@ impl fmt::Display for ProcessError {
 impl Diagnostic for ProcessError {
     fn code(&self) -> &str {
         match self {
-            ProcessError::Io { .. } => code!("process-io"),
+            ProcessError::Io { .. } => run_ports_code!("process-io"),
         }
     }
 

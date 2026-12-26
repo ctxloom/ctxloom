@@ -311,7 +311,10 @@ impl<E: Edge + 'static> Api<E> {
             ))
             .await
             .map_err(ApiError::failed)?;
-        Ok(Recorded::answered(Gate::OneShotHanded, answered.delivery()))
+        Ok(daemon_application::answered(
+            Gate::OneShotHanded,
+            answered.delivery(),
+        ))
     }
 
     /// `DistillFragment`.

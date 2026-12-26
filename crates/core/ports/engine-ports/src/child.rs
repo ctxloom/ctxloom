@@ -24,7 +24,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
-use coded_diagnostic::{code, Arg, Diagnostic};
+use coded_diagnostic::{Arg, Diagnostic};
 
 use crate::engine::{EngineError, TurnOutcome};
 use crate::launch::{Launch, Stdio};
@@ -297,9 +297,9 @@ impl Diagnostic for ChildError {
     fn code(&self) -> &str {
         match self {
             ChildError::Engine(error) => error.code(),
-            ChildError::NotStarted { .. } => code!("child-not-started"),
+            ChildError::NotStarted { .. } => run_ports_code!("child-not-started"),
             ChildError::Feed(error) => error.code(),
-            ChildError::SessionMismatch { .. } => code!("child-session-mismatch"),
+            ChildError::SessionMismatch { .. } => run_ports_code!("child-session-mismatch"),
         }
     }
 

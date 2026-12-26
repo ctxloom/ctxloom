@@ -22,7 +22,7 @@
 
 use std::fmt;
 
-use coded_diagnostic::{code, Arg, Diagnostic};
+use coded_diagnostic::{Arg, Diagnostic};
 
 use crate::TurnCommand;
 
@@ -82,7 +82,7 @@ impl std::error::Error for CommandTooLong {}
 
 impl Diagnostic for CommandTooLong {
     fn code(&self) -> &str {
-        code!("command-too-long")
+        run_ports_code!("command-too-long")
     }
 
     fn args(&self) -> Vec<(&str, Arg)> {

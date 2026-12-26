@@ -1,0 +1,112 @@
+# The second workspace: the new daemon and runner, built beside the old code, with a
+# lock and rules of its own. Every dependency of every crate is stated here, so a
+# crate's owner changes the crate and never this file.
+#
+# What it never holds (scripts/path-deps-check.sh --next judges both): a local
+# angzarr, and an angzarr that is not a pushed commit. rust-support is pinned at the
+# commit the root workspace pins.
+[workspace]
+resolver = "2"
+members = ["crates/*/*/*"]
+
+[workspace.package]
+edition = "2021"
+rust-version = "1.96"
+license = "Apache-2.0 OR BSD-3-Clause"
+publish = false
+
+[workspace.dependencies]
+# This workspace's crates.
+seat-rules = { path = "crates/core/domain/seat-rules" }
+door-proto = { path = "crates/core/wire/door-proto" }
+seat-ports = { path = "crates/core/ports/seat-ports" }
+seat-runner = { path = "crates/core/application/seat-runner" }
+supervisor = { path = "crates/core/application/supervisor" }
+seat-host = { path = "crates/adapters/driven/seat-host" }
+door-grpc = { path = "crates/adapters/serving/door-grpc" }
+agent-tools = { path = "crates/adapters/driving/agent-tools" }
+
+# Crates of the old workspace, by path (next/old-crates.allow lists the ones allowed).
+# They take their own dependencies from the old root, so their rust-support is its pin.
+pty-unix = { path = "../crates/adapters/driven/pty-unix" }
+
+# rust-support, at the commit the root workspace pins.
+coded-diagnostic = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
+bearer-token = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
+local-record = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
+local-serve = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
+local-dial = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
+os = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
+file-system = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
+file-lock = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
+process-env = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
+exit-code = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
+test-dir = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
+fixture-program = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
+
+# Third party, at the versions of the root Cargo.lock (this lock was cut from it).
+tokio = { version = "1", features = ["rt", "time"] }
+tokio-stream = { version = "0.1", features = ["net"] }
+futures = "0.3"
+tonic = { version = "0.14", default-features = false, features = ["codegen"] }
+tonic-prost = "0.14"
+tonic-prost-build = { version = "0.14", default-features = false }
+prost = "0.14"
+prost-types = "0.14"
+async-nats = { version = "0.53", default-features = false, features = ["jetstream", "ring", "server_2_10", "server_2_11", "server_2_12", "server_2_14"] }
+rmcp = { version = "=3.9.0", default-features = false, features = ["server", "transport-io"] }
+clap = { version = "4.5", features = ["derive", "string"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v5", "v7"] }
+libc = "0.2"
+cucumber = "0.21"
+
+[workspace.lints.clippy]
+invisible_characters = "deny"
+unicode_not_nfc = "deny"
+non_ascii_literal = "deny"
+# Complexity, at clippy's defaults except nesting, whose threshold is in
+# clippy.toml (and crates/core/clippy.toml, which shadows it there).
+cognitive_complexity = "warn"
+too_many_lines = "warn"
+excessive_nesting = "warn"
+
+# The release (owner ruling 2026-11-12): fat LTO in one codegen unit, at
+# opt-level 3, keeping line tables and every symbol (`strip = "none"`), and
+# unwinding panics (no `panic = "abort"`). Cargo's own strip would delete what
+# the debug file needs: stripping is release packaging's, per platform
+# (`just release-package`, scripts/release-package.sh), which ships the
+# stripped binary next to its debug file. `split-debuginfo` is cargo's
+# default (linux: off, so objcopy splits it; macOS: packed, a .dSYM; Windows
+# MSVC: a .pdb).
+# Dev and test builds carry no debug info, neither the workspace's crates
+# nor their dependencies (2026-12-15, the owner's ruling, the same in
+# angzarr, after the sccache and opt-level trial): a backtrace still names
+# functions (symbols are kept), but not file:line, and a debugger shows no
+# variables. The workspace's own crates build at opt-level 0 (cargo's dev
+# default) and dependencies at opt-level 2 (the same ruling): a cold build
+# pays once for optimised dependencies, and tests that spend their time in
+# them (prost, sqlite, tokio) run faster. The test profile inherits it. The
+# release and ci-artifact profiles are their own and unaffected.
+[profile.dev]
+debug = 0
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+debug = "line-tables-only"
+strip = "none"
+
+# CI's per-push artifact on main (`just release-binary ci-artifact`): cargo's
+# release defaults, no LTO, so the release's link time is not every push's;
+# unstripped (`strip = "none"`, inherited).
+[profile.ci-artifact]
+inherits = "release"
+lto = false
+codegen-units = 16
+debug = 0

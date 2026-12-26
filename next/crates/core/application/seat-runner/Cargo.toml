@@ -1,0 +1,23 @@
+[package]
+name = "seat-runner"
+version = "0.1.0"
+description = "Starts, feeds and stops one agent, answers its calls, ends a leftover agent; knows no angzarr."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+coded-diagnostic.workspace = true
+door-proto.workspace = true
+futures.workspace = true
+seat-ports.workspace = true
+seat-rules.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+
+[dev-dependencies]
+seat-ports = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "test-util"] }
+
+[lints]
+workspace = true

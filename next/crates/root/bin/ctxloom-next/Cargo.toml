@@ -1,0 +1,27 @@
+[package]
+name = "ctxloom-next"
+version = "0.1.0"
+description = "The one program: supervisor, daemon, runner, the agent's tools and the person's commands."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+agent-tools.workspace = true
+clap.workspace = true
+coded-diagnostic.workspace = true
+door-grpc.workspace = true
+exit-code.workspace = true
+file-system.workspace = true
+os.workspace = true
+process-env.workspace = true
+seat-host.workspace = true
+seat-ports.workspace = true
+seat-rules.workspace = true
+seat-runner.workspace = true
+supervisor.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "time"] }
+
+[lints]
+workspace = true

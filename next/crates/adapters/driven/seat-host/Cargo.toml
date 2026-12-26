@@ -1,0 +1,32 @@
+[package]
+name = "seat-host"
+version = "0.1.0"
+description = "This machine: data directory, locks, seat home, the nats-server process, spawning a runner."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-nats.workspace = true
+bearer-token.workspace = true
+coded-diagnostic.workspace = true
+door-proto.workspace = true
+file-lock.workspace = true
+file-system.workspace = true
+libc.workspace = true
+os.workspace = true
+process-env.workspace = true
+# An old crate by path: the proof that the second workspace builds one.
+pty-unix.workspace = true
+seat-ports.workspace = true
+tokio = { workspace = true, features = ["macros", "process", "rt", "sync", "time"] }
+uuid.workspace = true
+
+[dev-dependencies]
+seat-ports = { workspace = true, features = ["test-support"] }
+test-dir.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "test-util"] }
+
+[lints]
+workspace = true

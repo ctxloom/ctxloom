@@ -1,0 +1,22 @@
+[package]
+name = "seat-ports"
+version = "0.1.0"
+description = "Traits and types between a seat's parts: the agent body, the run record, the door keeper, the runner lock, clock and named moments."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+coded-diagnostic.workspace = true
+door-proto.workspace = true
+futures.workspace = true
+seat-rules.workspace = true
+uuid.workspace = true
+
+[features]
+# The clock and the named moments that every process of a test home shares.
+test-support = []
+
+[lints]
+workspace = true

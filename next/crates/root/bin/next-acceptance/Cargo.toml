@@ -12,6 +12,7 @@ cucumber.workspace = true
 door-proto = { workspace = true, features = ["client"] }
 fixture-program.workspace = true
 futures.workspace = true
+libc.workspace = true
 seat-ports.workspace = true
 seat-test-support.workspace = true
 serde_json.workspace = true

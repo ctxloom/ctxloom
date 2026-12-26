@@ -533,7 +533,7 @@ impl<E: Edge + 'static> Api<E> {
             .record(sessions::fact_book(cover, fact, &key))
             .await
             .map_err(ApiError::failed)?;
-        Ok(agent_feed_port::Recorded::answered(
+        Ok(daemon_application::answered(
             agent_feed_port::Gate::ContextRedelivered,
             answered.delivery(),
         ))

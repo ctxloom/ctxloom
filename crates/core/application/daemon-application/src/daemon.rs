@@ -675,7 +675,7 @@ impl<E: Edge + 'static> Daemon<E> {
             .record(sessions::fact_book(cover, &fact, &key))
             .await
         {
-            Ok(answered) => Ok(Recorded::answered(
+            Ok(answered) => Ok(crate::answered(
                 Gate::OneShotHanded,
                 match answered {
                     angzarr_embedded::Answered::Accepted { delivery, .. } => delivery,

@@ -35,6 +35,7 @@
 
 mod adopt;
 mod daemon;
+mod feed_token;
 mod give_up;
 mod holder_records;
 mod idle;
@@ -56,6 +57,7 @@ mod unvisited;
 
 pub use daemon::STUCK_SURVEY_INTERVAL;
 pub use daemon::{record_bootstrap, Daemon, Folds, Place, Ports, Taken};
+pub use feed_token::answered;
 pub use give_up::{parse as parse_give_up, RetryConfig, KEY as GIVE_UP_KEY};
 pub use holder_records::StoreHolderRecords;
 pub use idle::{IdleConfig, IdleConfigError, IdlePeriods};

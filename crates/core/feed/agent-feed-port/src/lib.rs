@@ -19,9 +19,10 @@
 //! This is a crate of its own so that rule 6 is a gate: `arch-rules.toml`
 //! lists the crates that may depend on it, and `just lint-arch` refuses any
 //! other, so no crate can mint or take the token unseen. The port that spends
-//! it (`run_ports::AgentFeed`) stays with the child types its methods carry.
+//! it (`AgentFeed`) is taken by `engine_ports`, with the child types its
+//! methods carry. The answer that mints it is angzarr's, so the one function
+//! that reads that answer is `daemon_application::answered`, not this crate's.
 
-use angzarr_embedded::v1::DeliveryOutcome;
 mod feed;
 
 pub use feed::{
@@ -77,21 +78,12 @@ pub struct Recorded {
 }
 
 impl Recorded {
-    /// The token for `gate`'s fact, from the coordinator's `outcome` for it.
-    /// Only `Applied` is a first recording; a DUPLICATE (and anything that
-    /// recorded nothing) is none: do nothing.
-    pub fn answered(gate: Gate, outcome: DeliveryOutcome) -> Option<Recorded> {
-        (outcome == DeliveryOutcome::Applied).then_some(Recorded { gate })
-    }
-
     /// The token for `gate`'s fact, from a daemon's answer as the clients
-    /// give it: whether the write was applied (not a DUPLICATE).
+    /// give it: whether the write was applied. Only a first recording is
+    /// one; a DUPLICATE (and anything that recorded nothing) is none: do
+    /// nothing.
     pub fn applied(gate: Gate, applied: bool) -> Option<Recorded> {
-        let outcome = match applied {
-            true => DeliveryOutcome::Applied,
-            false => DeliveryOutcome::Duplicate,
-        };
-        Recorded::answered(gate, outcome)
+        applied.then_some(Recorded { gate })
     }
 
     /// The token of a buffered entry: a `TurnQueued` the

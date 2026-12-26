@@ -1,0 +1,109 @@
+use std::path::Path;
+
+use file_system::Fs;
+use test_dir::TestDir;
+
+use crate::tests::real_fs;
+
+use super::*;
+
+fn env(vars: &[(&str, &str)]) -> EnvSnapshot {
+    EnvSnapshot::of(vars.iter().copied())
+}
+
+/// The setting wins over the variable, which wins over the home: the order of today's ctxloom.
+#[test]
+fn the_setting_then_the_variable_then_the_home() {
+    let both = env(&[("CTXLOOM_DATA_DIR", "/var"), ("HOME", "/home/a")]);
+    let setting = Places::resolve(Some(Path::new("/set")), &both).unwrap();
+    assert_eq!(setting.root(), Path::new("/set"));
+    let variable = Places::resolve(None, &both).unwrap();
+    assert_eq!(variable.root(), Path::new("/var"));
+    let home = Places::resolve(None, &env(&[("HOME", "/home/a")])).unwrap();
+    assert_eq!(home.root(), Path::new("/home/a/.ctxloom-next"));
+}
+
+/// An empty variable is no variable, and no way to find the directory is said, not guessed.
+#[test]
+fn an_empty_variable_is_unset_and_nothing_at_all_is_refused() {
+    let empty = env(&[("CTXLOOM_DATA_DIR", ""), ("HOME", "/h")]);
+    assert_eq!(
+        Places::resolve(None, &empty).unwrap().root(),
+        Path::new("/h/.ctxloom-next")
+    );
+    assert_eq!(
+        Places::resolve(None, &env(&[])).unwrap_err(),
+        HostError::NoDataDir
+    );
+}
+
+/// A relative data directory would move with the working directory of whoever reads it.
+#[test]
+fn a_relative_data_directory_is_refused() {
+    let err = Places::resolve(None, &env(&[("CTXLOOM_DATA_DIR", "data")])).unwrap_err();
+    assert_eq!(
+        err,
+        HostError::RelativeDataDir {
+            path: "data".into()
+        }
+    );
+}
+
+/// Every path of a seat lies in its own folder, and a name that is a way out of it is refused.
+#[test]
+fn a_seat_has_one_folder_and_no_name_leaves_it() {
+    let places = Places::at("/d").unwrap();
+    let seat = SeatName::from("brave-otter");
+    assert_eq!(
+        places.seat_dir(&seat).unwrap(),
+        Path::new("/d/seats/brave-otter")
+    );
+    for path in [
+        places.runner_lock(&seat).unwrap(),
+        places.runner_log(&seat).unwrap(),
+        places.seat_home(&seat).unwrap(),
+    ] {
+        assert!(path.starts_with("/d/seats/brave-otter"), "{path:?}");
+    }
+    for bad in ["../x", "a/b", "", "-x", "a b"] {
+        let err = places.seat_dir(&SeatName::from(bad)).unwrap_err();
+        assert_eq!(err, HostError::BadName { name: bad.into() });
+    }
+    assert!(places.role_file("../etc").is_err());
+}
+
+fn mode(fs: &dyn Fs, path: &Path) -> u32 {
+    fs.metadata(path).unwrap().mode.unwrap().bits()
+}
+
+/// Directories are `0700` at every level that was made, a file with a key `0600`, whatever the umask.
+#[test]
+fn directories_are_private_and_so_is_a_file_with_a_key() {
+    let tmp = TestDir::new("places");
+    let fs = real_fs();
+    let places = Places::at(tmp.path().join("data")).unwrap();
+    let key = places.bus_dir().join("deep").join("key");
+    places.write_private(&fs, &key, b"secret").unwrap();
+    assert_eq!(fs.read(&key).unwrap(), b"secret");
+    assert_eq!(mode(&*fs, &key), 0o600);
+    for dir in [
+        places.root().to_path_buf(),
+        places.bus_dir(),
+        places.bus_dir().join("deep"),
+    ] {
+        assert_eq!(mode(&*fs, &dir), 0o700, "{dir:?}");
+    }
+}
+
+/// Nothing is made or written outside the data directory, also by a path that climbs out of it.
+#[test]
+fn nothing_is_made_outside_the_data_directory() {
+    let tmp = TestDir::new("places-out");
+    let fs = real_fs();
+    let places = Places::at(tmp.path().join("data")).unwrap();
+    let outside = tmp.path().join("elsewhere");
+    assert!(places.make_dir(&fs, &outside).is_err());
+    let climbing = places.root().join("..").join("elsewhere");
+    assert!(places.write_private(&fs, &climbing, b"x").is_err());
+    assert!(!fs.exists(&outside).unwrap());
+}

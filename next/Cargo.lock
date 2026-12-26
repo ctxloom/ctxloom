@@ -2218,10 +2218,10 @@ name = "seat-ports"
 version = "0.1.0"
 dependencies = [
  "coded-diagnostic",
- "door-proto",
  "futures",
+ "libc",
  "seat-rules",
- "uuid",
+ "test-dir",
 ]
 
 [[package]]

@@ -4,8 +4,7 @@ prefix: RUN
 ---
 # Runs
 
-Written from the owner's answers. `[found]`: today's code does it, and nobody has decided it. `[proposed]`: the writer's. What
-carries no mark is decided.
+`[inferred]` marks what the owner has not confirmed.
 
 ## Purpose
 A run is one life of an agent within a conversation, from its launch to its end. A seat has one conversation at a time, and a
@@ -51,15 +50,15 @@ flowchart LR
 - **It talks to the daemon over NATS**, and so does the daemon to it: the run takes wishes from its command bus, the seat takes
   results from its own. NATS keeps nothing: what found nobody is set aside at the sender and sent again when both are back. If NATS
   or the daemon is away, the runner keeps the agent working, records as before, and connects again. A runner can neither send to nor
-  read what belongs to another `[proposed]`.
+  read what belongs to another `[inferred]`.
 - **The two agree on a protocol version** when they connect. If it is compatible, the run goes on. If not, the runner lets the turn
-  finish for a set time `[proposed]`, ends the run, and the seat starts again with the new version.
+  finish for a set time `[inferred]`, ends the run, and the seat starts again with the new version.
 - **It listens for its own agent only**, through a gRPC service of ctxloom's own, not through angzarr. The agent's hooks report
   there and get their answer there, and a child asks there for a permission. The contract has no call to stop a run or to
   answer an ask; a test holds it to its list of calls. Each run's agent has a key of its own, refused everywhere else
-  `[proposed]`. A repeated call has the same id and gets the same answer `[proposed]`.
+  `[inferred]`. A repeated call has the same id and gets the same answer `[inferred]`.
 - **What comes in there is the agent's claim.** The exit, the conversation's id and a usage limit are taken from the program's
-  process or stream where they can be `[proposed]`.
+  process or stream where they can be `[inferred]`.
 - **The store holds the seat's runs**, one stream for each. An agent in a container cannot reach it; outside one that is a
   guard and not a wall. The ordinary build never deletes it.
 
@@ -95,7 +94,7 @@ Both are told to the daemon, so Seats knows what an ended run never took and wha
   and the next run waits for a word. Only a crash, a limit or an upgrade makes ctxloom give it again.
 - **A clear ends the conversation, and with it the run.** It waits until the turn that is running has ended. The seat stays, with its name and its role. Its next conversation begins empty,
   with the current guidance, and gets the messages that waited. When ctxloom clears, it starts the program anew. When a person types
-  a clear, the program goes on; the runner sees it, and records the end of the one and the start of the other `[proposed]`.
+  a clear, the program goes on; the runner sees it, and records the end of the one and the start of the other `[inferred]`.
 - **Guidance that was removed is given again.** What a typed clear or a compaction removes differs from program to program; the
   adapter says so. If the agent lost guidance that it should have, it gets that guidance again, once, and never the conversation.
 
@@ -127,14 +126,14 @@ ask nobody answers ends.
 | **The runner is gone** | The next runner of the seat records in the store that the run was lost, sends what was not sent, and asks whether to begin a run. If none is wanted, it exits. |
 | **The agent still works then** | It is ended first, with everything it started. If ctxloom cannot reach it to end it, nothing starts until it has exited, and the person is told where it runs. |
 | **The runner is silent, but its process is there** | It is not lost: the computer slept, or NATS is away. |
-| **The store cannot be opened** | Nothing starts and the person is told. On their word it is set aside, and the seat goes on with a new one `[proposed]`. |
+| **The store cannot be opened** | Nothing starts and the person is told. On their word it is set aside, and the seat goes on with a new one `[inferred]`. |
 | **The whole machine restarts** | The person's first ctxloom command starts the daemon, which then takes up the children that were cut off. |
 
 **The daemon resumes from its own events.** Restarts that are due, the time a limit lifts, open asks, stops, and wishes not
 yet sent are all recorded, so after any restart it goes on where it was. Nothing it must still do is kept in memory only. It does not exit when idle. One thing
 its events cannot tell is whether a runner's process still exists.
 
-**How a loss is noticed** `[proposed]`. The runner holds a lock that its agent does not inherit, and the run records that it was
+**How a loss is noticed** `[inferred]`. The runner holds a lock that its agent does not inherit, and the run records that it was
 taken. The daemon waits for that lock, which the system frees when the runner's process ends. When the daemon starts, it
 looks only at the runs that its events show as running.
 
@@ -143,7 +142,7 @@ adapter is asked whether the seat's agent still runs. Claude Code keeps a file i
 with the process number, its start time and the place in which that number holds; its adapter reads that file. The file goes at a clean
 exit and stays after a kill, so the adapter checks the number and the start time against the system. opencode has no such file, so its adapter
 keeps one with the same details: ctxloom's plugin, which runs inside opencode, writes it when opencode starts and removes it at a clean
-exit `[proposed]`. How a program's adapter knows is its own matter; the runner and the daemon only ask. An agent in a
+exit `[inferred]`. How a program's adapter knows is its own matter; the runner and the daemon only ask. An agent in a
 container is asked about at the container runtime. If the agent lives where ctxloom cannot end it, the seat waits for its exit. The agent's
 log is no proof: a silent agent may be thinking or running a long command.
 
@@ -153,20 +152,35 @@ log is no proof: a silent agent may be thinking or running a long command.
 - **Seats** for the decision to launch and what follows an end. **Isolation** for the container and for keeping the store out of
   reach. **Agents** for starting, feeding and stopping one program, and for telling whether it still runs. **Asks** for the answer.
 
-## Decisions and alternatives
-| Decision | Instead of | Because |
-|---|---|---|
-| The run is recorded by its runner | in the daemon's store | Each side saves its own decision before telling the other |
-| One runner for each seat, a process of its own | in the daemon; one for all seats | One crash or upgrade must not end every agent's turn |
-| Closing the terminal stops its agent | a separate runner that a terminal joins and leaves | Nothing stands between the person and the agent's screen. Accepted: a closed window ends the work |
-| Recorded, then handed over | handed over, then recorded | A text is never given twice without saying so |
-| One way back after a crash, a limit and an upgrade | a paused run | One mechanism. Accepted: the agent's background processes end |
-| An agent without its runner is ended | a new runner picks it up | What it did unrecorded cannot be recovered |
-| A clear is a new conversation in the same seat | an emptied conversation; a new name for the seat | Nothing to order, and fresh guidance by itself. A clear takes as long as a start |
-| The next runner sends what is left | a helper process | No second kind of process |
-| Run stores are kept | deleted when the seat has ended | The ordinary build destroys no history. Accepted: disk use |
+## Decisions & Alternatives
+| Decision | Chosen | Alternatives Considered | Rationale |
+|---|---|---|---|
+| Who records a run | The run is recorded by its runner | in the daemon's store | Each side saves its own decision before telling the other |
+| Where the runner lives | One runner for each seat, a process of its own | in the daemon; one for all seats | One crash or upgrade must not end every agent's turn |
+| A closed terminal | Closing the terminal stops its agent | a separate runner that a terminal joins and leaves | Nothing stands between the person and the agent's screen. Accepted: a closed window ends the work |
+| Order of a hand-over | Recorded, then handed over | handed over, then recorded | A text is never given twice without saying so |
+| Going on after a cut | One way back after a crash, a limit and an upgrade | a paused run | One mechanism. Accepted: the agent's background processes end |
+| A leftover agent | An agent without its runner is ended | a new runner picks it up | What it did unrecorded cannot be recovered |
+| What a clear is | A clear is a new conversation in the same seat | an emptied conversation; a new name for the seat | Nothing to order, and fresh guidance by itself. A clear takes as long as a start |
+| Unsent results | The next runner sends what is left | a helper process | No second kind of process |
+| Old run stores | Run stores are kept | deleted when the seat has ended | The ordinary build destroys no history. Accepted: disk use |
+| When a clear takes effect | When the running turn has ended | It cuts the turn | A clear should lose no work. Accepted: it can take long, and a turn that hangs must be stopped by hand |
+| A message whose turn was cut on purpose | Not given again | Given again, marked as a retry | Whoever stopped it had a reason, and the message is still in the conversation. Accepted: a resumed seat waits for a word |
+| A message that the agent refuses | Offered again when a turn ends | Kept for the next run | The agent is alive and could take it a minute later |
+| An ask that nobody answers in time | Declined and closed | Kept open for a late answer; waiting without end | ctxloom would have to remember answers, which is the program's business. Accepted: no yes in the morning; the agent asks again |
+| "For this session" and "always" | Passed to the program | Kept by ctxloom | ctxloom only relays an answer |
+| How it is known that an agent still runs | The program's adapter is asked; for Claude Code it reads Claude's own file | A lock that the agent holds; the agent's log | Each program knows best. A silent log proves nothing |
+| How daemon and runner talk | Over NATS, which is always on | gRPC, alone or as a fallback | One road for everything. Accepted: without NATS no agent can be reached through ctxloom |
+| How the agent's hooks reach the runner | gRPC, a service of ctxloom's own | Through angzarr | The service simply has no call to stop a run or answer an ask |
+| An upgrade | The protocol's version decides: compatible runs go on, others are ended and started again | Always ending runs | An upgrade should not cost a turn where it need not |
 
-## To be tested before it is built
+## Open Questions & Future Decisions
+1. How long does an agent and its runner have to react to a stop before they are ended?
+2. How is a runner kept from reading or commanding another's run over NATS?
+3. How large may a finished turn be? NATS limits the size of a message.
+4. Does every time after which ctxloom acts by itself have to be a setting?
+
+To be tested with the real programs before it is built:
 - What compaction and a typed clear do with guidance given in the conversation. Claude Code's documentation says that a
   compaction keeps the system prompt and summarises what hooks added; it says nothing about a clear. opencode is unknown.
 - Whether a child Claude Code waits out a usage limit when it is started with `CLAUDE_CODE_RETRY_WATCHDOG`, as documented, and

@@ -1,16 +1,10 @@
 # High-Level Design: ctxloom
 
-This page says what ctxloom should be, which may differ from what is built. Two marks say what the owner has not decided:
+This page says what ctxloom should be, which may differ from what is built. `[inferred]` marks what the owner has not confirmed: it was
+taken from today's code and documents, or is the writer's suggestion. The mark goes when the owner has confirmed or changed it. Everything
+else is decided.
 
-- `[found]`: taken from today's code, features or older documents. They show what exists, often designed by an LLM, and
-  not what the owner wants.
-- `[proposed]`: new here.
-
-**This is material to ask from, not a page to approve.** Each section is written again from the owner's answers.
-
-Everything else rests on something the owner said, or on an answer to a question. The marks go as the owner rules.
-
-## Problem `[found]`
+## Problem `[inferred]`
 
 A coding assistant is only as good as the context it is given. Left to chance, every engineer's assistant behaves
 differently, and none knows the team's standards. Each agent wants its context in files of its own, so changing agent
@@ -49,11 +43,11 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 
 ## Goals
 
-1. **Write it once, and every agent gets it**, each in its own form `[found]`.
+1. **Write it once, and every agent gets it**, each in its own form `[inferred]`.
 2. **What an agent was given can always be shown**: which items, which version, and what was left out and why. The text
-   itself can be shown as long as git or the file still has that version `[found]`.
+   itself can be shown as long as git or the file still has that version `[inferred]`.
 3. **Leaving is easy.** Deleting `.ctxloom` and `~/.ctxloom` removes ctxloom, with the checkouts its agents worked in.
-   Only what a person asked it to write elsewhere, and the branches of those checkouts, stay `[found]`.
+   Only what a person asked it to write elsewhere, and the branches of those checkouts, stay `[inferred]`.
 4. **An agent is never told the same thing twice.** Each message or piece of guidance goes to it once at most.
    The one exception is a child whose turn was cut off by a crash: it is given that turn's messages again, marked as a retry.
 5. **A crash loses nothing recorded.** The next command brings the daemon back, and work goes on from the record.
@@ -62,13 +56,13 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 7. **A container protects the user from their own agent.** That is what containers are for. An agent that runs in one
    reaches only what it was given, even with its permission prompts turned off.
    An agent whose prompts are off runs in one; started anywhere else, it is refused.
-8. **Nothing fails silently.** What was dropped, refused or not delivered is said, with its reason and what to do `[found]`.
+8. **Nothing fails silently.** What was dropped, refused or not delivered is said, with its reason and what to do `[inferred]`.
 
 ## Non-Goals
 
-- Being an agent, or a screen in place of an agent's own `[found]`.
-- Serving several people from one daemon, or running as a hosted service `[proposed]`.
-- Making an agent obey. Guidance asks; only permissions, hooks and isolation enforce `[found]`.
+- Being an agent, or a screen in place of an agent's own `[inferred]`.
+- Serving several people from one daemon, or running as a hosted service `[inferred]`.
+- Making an agent obey. Guidance asks; only permissions, hooks and isolation enforce `[inferred]`.
 - Protecting the user from an agent that runs directly on their machine. There it runs as them and can do what they can;
   a checkout or a seat home of its own is a place to work, not a wall.
 - Judging the words a cloned project brings. Its guidance loads without trust, and bad advice in it is met by permissions
@@ -78,14 +72,14 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 
 ## Tenets
 
-- **Small enough to hold in one head.** One person can know the whole design: this page and one short design per part `[proposed]`.
+- **Small enough to hold in one head.** One person can know the whole design: this page and one short design per part `[inferred]`.
 - **Cover the uncommon, not the far-fetched.** What will happen in real use gets machinery. A freak chain of events is
-  written down and left for a person to repair `[proposed]`.
+  written down and left for a person to repair `[inferred]`.
 - **Lose a message rather than repeat it.** An agent acts on what it is told, and a repeat costs tokens and may do the
   work twice.
 - **Refuse rather than weaken.** Isolation or trust that was asked for and is missing refuses the run. A missing login
-  refuses a child, which nobody could help; a person's own seat starts and says so `[found]`.
-- **The agent's own way first.** ctxloom uses what an agent offers before adding anything of its own `[proposed]`.
+  refuses a child, which nobody could help; a person's own seat starts and says so `[inferred]`.
+- **The agent's own way first.** ctxloom uses what an agent offers before adding anything of its own `[inferred]`.
 - **angzarr's way before ours.** Delivery, order, retry, positions and alarms are angzarr's; ctxloom hands it a clock.
   What it lacks is asked of it before it is built here.
 
@@ -113,13 +107,13 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 
 ### Where one word ends and the next begins
 
-Each fact has one home. The home is the thing whose end is also the end of the fact. `[proposed]` marks the writer's.
+Each fact has one home. The home is the thing whose end is also the end of the fact. `[inferred]` marks the writer's.
 
 | | Answers | Holds | Does not hold | Lasts until |
 |---|---|---|---|---|
 | **Profile** | What is the agent told? | A choice of bundles, items and other profiles | Program, model, permissions, a name to write to | It is edited in the library |
 | **Role** | What does a seat get, and who sits there? | The seat's tools and setup, and whether it runs on the host or in a container; then its occupant: program, model, effort, permissions, profiles | Anything about one particular seat | It is edited in the library |
-| **Seat** | Which one, and where? | Its name, waiting messages, orchestrator and children, its worktree `[proposed]`, and which role sits in it | What the agent is told or remembers | It is closed |
+| **Seat** | Which one, and where? | Its name, waiting messages, orchestrator and children, its worktree `[inferred]`, and which role sits in it | What the agent is told or remembers | It is closed |
 | **Conversation** | What does the agent remember? | The program's own id for it, the transcript, what was said, its title; and, in the program, any yes given "for this session" | Waiting messages, the name | A clear |
 | **Run** | What is alive now? | The place it set up, the agent's input and output, the process, the loadout it was given, its turns, how it ended | Anything needed after its end, except as record | The program ends |
 
@@ -183,7 +177,7 @@ The loadout is recorded before the agent starts, and goes into the agent's syste
 conversation does not lose it. When an item the run loaded changes, the run is given that item again, once for that
 change, and never the conversation.
 
-### Nothing is written into the project or the agent's configuration `[found]`
+### Nothing is written into the project or the agent's configuration `[inferred]`
 Each seat has a home of its own for the agent's files. Writing into the agent's shared configuration was the
 alternative; it would change the assistant for those who do not use ctxloom, and leaving would mean repairs. A person can
 ask for files in the project instead (materialize).
@@ -239,20 +233,20 @@ agents stay in their adapters. Separate paths for each were the alternative, and
 
 ### A runner is alive while its process is
 A runner is lost when
-its process is gone, not when it is only silent `[proposed]`; then the run is ended and the reason recorded. Only an end that was reported or asked for counts as proven: nothing that destroys a
+its process is gone, not when it is only silent `[inferred]`; then the run is ended and the reason recorded. Only an end that was reported or asked for counts as proven: nothing that destroys a
 seat's files acts on a guess.
 
 ### A container is the wall
 An agent in a container has a fresh home, the project it works on, and what the user's own settings add; nothing else of
-the machine, not ctxloom's record or keys either. If the container cannot be had, the run is refused `[found]`. The wall also holds
-for ctxloom's own part: a child it starts is contained at least as well `[found]`, and the project's `.ctxloom` is mounted read-only,
+the machine, not ctxloom's record or keys either. If the container cannot be had, the run is refused `[inferred]`. The wall also holds
+for ctxloom's own part: a child it starts is contained at least as well `[inferred]`, and the project's `.ctxloom` is mounted read-only,
 so it cannot leave a hook, server or setting there for a later seat outside to run. An edit there is refused, and the
 refusal says what to do: ask the orchestrator for the change, which asks the person before making it. Letting the agent
 write there and asking the user afterwards was the alternative; it needs tracking, and the mount needs none. Relying on the agent's permission
 prompts was another; people turn those off, because nobody can work while approving every step.
 
 The wall has gates. The agent can change its project, use the network and the agent login it was given, and send
-messages to agents outside `[found]`. What it leaves in the project is the user's to look at before running it.
+messages to agents outside `[inferred]`. What it leaves in the project is the user's to look at before running it.
 
 The same holds for the project's other files that make a program run something: the assistants' settings and git's own
 configuration are read-only too, and a change is asked for in the same way. So git commands that write its configuration
@@ -260,7 +254,7 @@ fail inside. Instruction files such as `CLAUDE.md` stay writable; they are text,
 
 ### An ask waits for a person, and is declined if nobody answers
 What an agent may do is the agent's own permission system, written in the role's settings and passed on unchanged
-`[found]`. When it asks, the ask appears at once and the agent waits. If nobody answers in time, the ask is
+`[inferred]`. When it asks, the ask appears at once and the agent waits. If nobody answers in time, the ask is
 declined and closed; the agent is told that nobody answered, and goes on with something else. The record shows what was
 declined. Keeping the ask open for a late answer was the alternative; ctxloom would have to remember answers and give them
 again, which is the program's business. Waiting on was another; one ask at night would cost the whole night. Accepted: work
@@ -298,17 +292,17 @@ servers run without asking was the alternative; opening a stranger's project cou
 
 The agreement lasts until the user takes it back, whatever those settings say later. Accepted for now: a commit in a
 trusted project can bring a hook that runs unseen. Asking again when what runs has changed, and showing only the
-difference, is wanted later. A dependency is different: each new version is shown before its pin moves `[found]`.
+difference, is wanted later. A dependency is different: each new version is shown before its pin moves `[inferred]`.
 
 ### Secrets are referred to, never copied
 Files under version control name a secret; its value stays outside them. Before ctxloom ships, what must pass through the record is encrypted, with angzarr's
 sealing. Until then launch values are recorded as they are, on the developer's own machine only, and those stores are wiped
-before anything ships. No secret is written to a log, a report, or anything an agent reads as context `[found]`.
+before anything ships. No secret is written to a log, a report, or anything an agent reads as context `[inferred]`.
 
 ### Destroying history needs another build
 The ordinary `ctxloom` cannot remove a seat or its events: that code is not in it. `ctxloom-purge` can. A switch at run
 time was the alternative; an agent could turn it on. Making one secret unreadable, by destroying its key, is possible in
-both `[proposed]`.
+both `[inferred]`.
 
 ### The Agent Client Protocol's words and shapes come first
 Where the Agent Client Protocol (ACP, agentclientprotocol.com) has a word or a message for something, ctxloom uses it. The
@@ -332,7 +326,7 @@ directly, limits, clearing, the loadout, the role, the run and the runner.
 When a stored shape changes, a small converter reads the old one as the new one. A read model is instead thrown away and
 rebuilt.
 
-## Success Metrics `[proposed]`
+## Success Metrics `[inferred]`
 
 - The same profile gives each agent the same items, and any it cannot carry is named.
 - Starting a seat or a command takes no longer after a year of use than on the first day.

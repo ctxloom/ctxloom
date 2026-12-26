@@ -31,14 +31,16 @@ found.
 - **The scenarios are examples that pin the rule**: the fewest that do, and at least one. Prefer a row or a merge to a
   new scenario. A new one starts with a `# new: <why>` comment, which the feature lint asks for.
 
+- **A feature file is standard Gherkin**: the official parser reads it, and tags only select. What a name in braces stands for is the
+  steps' matter; Gherkin sees plain text.
 - **A value that the settings decide is read, not stated.** A name in braces, such as `{give-up time}`, stands for the value in
   force, read when the scenario runs. What ctxloom's own value is stands once, in the table of the rule that owns it, and one
   scenario changes it and shows that the change counts. A value that only the scenario needs is named by its meaning ("longer than
   any wait"), or stands in the examples. The same goes for ctxloom's exit codes: they are named, not numbered.
 
-- **An interchangeable part is named as the part, not as one kind of it**: the bus, a child, a container. The tags `@every-agent`,
-  `@every-bus` and `@every-container-runtime` run a scenario once for each kind that ctxloom has an adapter for, so a new adapter
-  is tested without a new scenario. Where kinds differ, name the ability and not the product. An ability that a kind claims is
+- **An interchangeable part is named as the part, not as one kind of it**: the bus, a child, a container. The suite is run once with
+  each kind that ctxloom has an adapter for, and the tags `@every-agent`, `@every-bus` and `@every-container-runtime` select what
+  belongs to such a run, so a new adapter is tested without a new scenario. Where kinds differ, name the ability and not the product. An ability that a kind claims is
   tested on that kind.
 
 ## What today's sources prove
@@ -49,8 +51,10 @@ of it was designed by an LLM where the owner had not said enough. So:
 - For what ctxloom does today, read the code; it wins over any document about it.
 - For what ctxloom should do, only the owner's word counts: what they said, or their answer to a question that put the
   matter plainly. A feature, a comment that says "ruling" or a line that says "accepted cost" is a reason to ask.
-- A design marks `[found]` what it takes from today's sources and `[proposed]` what is new, until the owner rules. A part
-  is approved only when neither mark is left in it.
+- A design marks `[inferred]`, as the skill does, whatever the owner has not confirmed; a
+  part is approved only when no mark is left in it. A decision goes into the Decisions &
+  Alternatives table of the design that owns it, and what is not decided into its Open Questions. No log of rulings is kept beside
+  the designs; git has the history.
 - Where the owner's word is thin, say so and ask; do not fill the gap in silence.
 - **Goals and rules are drawn from the owner, one at a time**, and written from the answers: one matter in each question,
   with a note of what exists today and an example of what each answer would lead to. What exists is probably right; the
@@ -104,7 +108,7 @@ Two reviews come before the first stop, each by a reader who did not write the d
 
 - **A blind reader** gets only the titles and texts of the new rules and of the others in their area, and lists every
   second reading and every conflict. This is the skill's edge audit.
-- **An adversarial reviewer** gets the design, the rules, the owner's rulings and the code, and tries to break them: an
+- **An adversarial reviewer** gets the design, the rules, the owner's answers and the code, and tries to break them: an
   unmarked claim the owner never made, a crash or a race that
   breaks a promise, a rule no scenario would catch being broken, a claim about the code that is false, a part that could
   be left out. The skill has no such step; this one is ours.

@@ -98,6 +98,7 @@ Both are told to the daemon, so Seats knows what an ended run never took and wha
 - **A clear ends the conversation, and with it the run.** It waits until the turn that is running has ended. The seat stays, with its name and its role. Its next conversation begins empty,
   with the current guidance, and gets the messages that waited. When ctxloom clears, it starts the program anew. When a person types
   a clear, the program goes on; the runner sees it, and records the end of the one and the start of the other `[inferred]`.
+- **Guidance that changed is given again**, once for each change, no later than the next message. Only the item that changed.
 - **Guidance that was removed is given again.** What a typed clear or a compaction removes differs from program to program; the
   adapter says so. If the agent lost guidance that it should have, it gets that guidance again, once, and never the conversation.
 
@@ -129,7 +130,7 @@ ask nobody answers ends, with an exit code of its own, and names the ask. An ask
 | **The runner is gone** | The next runner of the seat records in the store that the run was lost, sends what was not sent, and asks whether to begin a run. If none is wanted, it exits. |
 | **The agent still works then** | It is ended first, with everything it started. If ctxloom cannot reach it to end it, nothing starts until it has exited, and the person is told where it runs. |
 | **The runner is silent, but its process is there** | It is not lost: the computer slept, or NATS is away. |
-| **The store cannot be opened** | Nothing starts and the person is told. On their word it is set aside, and the seat goes on with a new one `[inferred]`. |
+| **The store cannot be opened** | Nothing starts and the person is told. On their word it is set aside, and the seat goes on with a new one. |
 | **The whole machine restarts** | The person's first ctxloom command starts the daemon, which then takes up the children that were cut off. |
 
 **The daemon resumes from its own events.** Restarts that are due, the time a limit lifts, open asks, stops, and wishes not
@@ -185,7 +186,6 @@ log is no proof: a silent agent may be thinking or running a long command.
 5. Which ends of an agent count as a crash? Killed by a signal does; an exit by itself in the middle of a turn is open.
 6. May the turn that is running at an incompatible upgrade finish first, and for how long?
 7. Does an agent have one key for its hooks and its tools, or two?
-8. The high-level design gives an agent an item again when it changed during the run. When does it get it, and which rule says so?
 
 To be tested with the real programs before it is built:
 - What compaction and a typed clear do with guidance given in the conversation. Claude Code's documentation says that a

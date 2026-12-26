@@ -64,7 +64,8 @@ flowchart LR
 | Step | What happens |
 |---|---|
 | **Launch** | Seats decides that it may start, with every check made and every refusal said at once. |
-| **Recorded first** | The run records what it was launched with, then starts the agent. |
+| **Recorded first** | The run records what it was launched with. |
+| **Set up** | The run sets up the host or a container, as the role says, and starts the agent there. A container is made for one run and ends with it. |
 | **At work** | Turns, one at a time, each recorded when it starts and when it ends, with why it stopped. |
 | **Ended** | Once and for good. The end says how: exited, killed by a signal (a failure, unless a stop was asked for), stopped, could not start, usage limit, cleared, upgrade, runner lost. Resuming the conversation makes a new run. |
 

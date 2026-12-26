@@ -123,7 +123,7 @@ ask nobody answers ends.
 | **The daemon is gone** | The agent works on, results wait. After a crash its supervisor starts it again. |
 | **It is back** | The runner connects. The daemon has that seat caught up and sends what was set aside for the runner; the runner does the same with its results. |
 | **The runner is gone** | The next runner of the seat records in the store that the run was lost, sends what was not sent, and asks whether to begin a run. If none is wanted, it exits. |
-| **The agent still works then** | It is ended first, with everything it started. If ctxloom cannot tell that it is gone, nothing starts and the person is told. |
+| **The agent still works then** | It is ended first, with everything it started. If ctxloom cannot reach it to end it, nothing starts until it has exited, and the person is told where it runs. |
 | **The runner is silent, but its process is there** | It is not lost: the computer slept, or the connection broke. |
 | **The store cannot be opened** | Nothing starts and the person is told. On their word it is set aside, and the seat goes on with a new one `[proposed]`. |
 | **The whole machine restarts** | The person's first ctxloom command starts the daemon, which then takes up the children that were cut off. |
@@ -137,8 +137,12 @@ its events cannot tell is whether a runner's process still exists.
 taken. The daemon looks at it when the connection breaks, until the runner is back or the lock is free. When the daemon starts, it
 looks only at the runs that its events show as running.
 
-**How a leftover agent is found** `[proposed]`. By its container's label, or by the process that the runner recorded, with the time of its
-start, the machine's start, and where it was started. If the daemon cannot look in the same place, the answer is "cannot tell", never "gone".
+**How an agent's exit is known.** ctxloom follows the exit itself. While the runner lives, it is the agent's parent and is told. For the
+time after a runner's crash, the runner opens a lock in the seat's data and hands it to the agent's process at its start. The system
+frees it when that process exits, however it exits, so whoever finds it free knows that the agent is gone `[proposed]`. An agent in a
+container is asked about at the container runtime. To end a leftover agent, ctxloom uses the container's label, or the process number
+with its start time and the place in which that number holds, as Claude Code itself records it. If the agent lives where ctxloom cannot
+end it, the seat waits for its exit. The agent's log is no proof: a silent agent may be thinking or running a long command.
 
 ## Relies on
 - **angzarr**: wishes over the runner's own connection through `Registry::remote`; reactors run at least once; catching
@@ -165,4 +169,5 @@ start, the machine's start, and where it was started. If the daemon cannot look 
 - Whether a child Claude Code waits out a usage limit when it is started with `CLAUDE_CODE_RETRY_WATCHDOG`, as documented, and
   says until when.
 - What a terminal seat's program shows of its text while it writes.
-- Finding and ending a leftover agent on macOS, on Windows and from a dev container.
+- The lock that shows an agent's exit, on macOS, on Windows, and on a folder shared between a container and its host. On Linux it was
+  tried with Claude Code and opencode. Ending a leftover agent in the same places.

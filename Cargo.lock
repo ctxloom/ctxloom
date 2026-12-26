@@ -2431,7 +2431,6 @@ dependencies = [
  "env-template",
  "local-record",
  "mutants",
- "serde_json",
  "surface-ports",
 ]
 

@@ -123,7 +123,8 @@ Each fact has one home. The home is the thing whose end is also the end of the f
 | **Conversation** | What does the agent remember? | The program's own id for it, the transcript, what was said | Waiting messages, the name | A clear |
 | **Run** | What is alive now? | The place it set up, the agent's input and output, the process, the loadout it was given, its turns, how it ended | Anything needed after its end, except as record | The program ends |
 
-A role decides what tools and setup a seat has, and then populates it. A role and a profile are definitions: they can be used many times and know nothing of who uses them. A seat, a conversation and a run
+A role decides what tools and setup a seat has, and then populates it. It stays for the seat's whole life; another
+role needs another seat. A role and a profile are definitions: they can be used many times and know nothing of who uses them. A seat, a conversation and a run
 are particular: there is one of each at a time, one inside the other, and each keeps its record after its end. A definition that is
 edited changes no run by itself; the run's loadout says what it was really given.
 

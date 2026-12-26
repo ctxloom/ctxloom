@@ -57,7 +57,8 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
    after the user has seen what the new one would run.
 7. **A container protects the user from their own agent.** That is what containers are for. An agent that runs in one
    reaches only what it was given, even with its permission prompts turned off.
-   An agent whose prompts are off runs in one; started anywhere else, it is refused.
+   An agent whose prompts are off runs in one; started anywhere else, it is refused. Until containers are
+   built into the new version, a setting that is off by default can allow it.
 8. **Nothing fails silently.** What was dropped, refused or not delivered is said, with its reason and what to do.
 
 ## Non-Goals

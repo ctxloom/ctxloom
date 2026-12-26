@@ -703,6 +703,94 @@ fn test_annals_has_left_the_workspace() {
     assert!(annals.is_empty(), "still in the graph: {annals:?}");
 }
 
+/// The crates a daemon and runner built beside angzarr reuse. They stay free of angzarr with everything they pull in;
+/// `arch-lint` reads direct edges only, and `cargo deny` bans a crate for the whole workspace.
+const FREE: [&str; 5] = [
+    "engine-ports",
+    "agent-feed-port",
+    "engine-claude",
+    "host-launcher",
+    "surface-ports",
+];
+
+/// A crate is angzarr's when it is named so.
+fn is_angzarr(name: &str) -> bool {
+    name.starts_with("angzarr")
+}
+
+/// The package names reachable from `root` over normal and build edges, with the first path that reaches each.
+fn reached_from(
+    meta: &serde_json::Value,
+    root: &str,
+) -> std::collections::BTreeMap<String, Vec<String>> {
+    let names: std::collections::BTreeMap<&str, &str> = meta["packages"]
+        .as_array()
+        .expect("packages")
+        .iter()
+        .map(|p| (p["id"].as_str().unwrap(), p["name"].as_str().unwrap()))
+        .collect();
+    let edges: std::collections::BTreeMap<&str, Vec<&str>> = meta["resolve"]["nodes"]
+        .as_array()
+        .expect("nodes")
+        .iter()
+        .map(|n| {
+            let to = n["deps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|d| {
+                    d["dep_kinds"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|k| k["kind"].is_null() || k["kind"] == "build")
+                })
+                .map(|d| d["pkg"].as_str().unwrap())
+                .collect();
+            (n["id"].as_str().unwrap(), to)
+        })
+        .collect();
+    let start = names
+        .iter()
+        .find(|(_, name)| **name == root)
+        .map(|(id, _)| *id)
+        .unwrap_or_else(|| panic!("{root} is not in the workspace"));
+    let mut paths: std::collections::BTreeMap<String, Vec<String>> =
+        std::collections::BTreeMap::new();
+    let mut seen = std::collections::BTreeSet::from([start]);
+    let mut queue = vec![(start, vec![root.to_string()])];
+    while let Some((id, path)) = queue.pop() {
+        for next in &edges[id] {
+            if seen.insert(next) {
+                let mut through = path.clone();
+                through.push(names[next].to_string());
+                paths.insert(names[next].to_string(), through.clone());
+                queue.push((next, through));
+            }
+        }
+    }
+    paths
+}
+
+/// None of the crates a daemon and runner beside angzarr reuse reaches an angzarr crate by a normal or a build dependency.
+#[test]
+fn test_no_reused_crate_reaches_angzarr() {
+    let meta = super::cargo_metadata();
+    let mut found = Vec::new();
+    for root in FREE {
+        for (name, path) in reached_from(&meta, root) {
+            if is_angzarr(&name) {
+                found.push(path.join(" -> "));
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "angzarr is reached:\n{}",
+        found.join("\n")
+    );
+}
+
 /// The sources that may call `engine_ports::hook_environment`: its own module
 /// and that module's tests. It is KEPT for M10b's container arrival (OD-13),
 /// and no host run calls it (slice 4 U7: the per-run listener is gone, and

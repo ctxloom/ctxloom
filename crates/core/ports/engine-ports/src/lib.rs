@@ -6,7 +6,7 @@
 //! terminal wake they are written over.
 //!
 //! The crate reaches no angzarr crate, through any chain of dependencies
-//! (`tests/no_angzarr.rs`), so a runner built beside angzarr reuses it.
+//! (the acceptance suite's `workspace` tests), so a runner built beside angzarr reuses it.
 //! `run-ports` re-exports all of it, so its callers do not change.
 //!
 //! Every error's code begins `run-ports-`, the crate these modules were

@@ -18,7 +18,6 @@ surface-ports.workspace = true
 
 [dev-dependencies]
 mutants.workspace = true
-serde_json.workspace = true
 
 [features]
 # The scripted process and `diagnostic_samples`, for other crates' tests.

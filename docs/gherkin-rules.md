@@ -31,6 +31,11 @@ found.
 - **The scenarios are examples that pin the rule**: the fewest that do, and at least one. Prefer a row or a merge to a
   new scenario. A new one starts with a `# new: <why>` comment, which the feature lint asks for.
 
+- **A value that the settings decide is read, not stated.** A name in braces, such as `{give-up time}`, stands for the value in
+  force, read when the scenario runs. What ctxloom's own value is stands once, in the table of the rule that owns it, and one
+  scenario changes it and shows that the change counts. A value that only the scenario needs is named by its meaning ("longer than
+  any wait"), or stands in the examples. The same goes for ctxloom's exit codes: they are named, not numbered.
+
 ## What today's sources prove
 
 Today's code, features, documents and design notes say what ctxloom **is**. They do not say what the owner decided: much

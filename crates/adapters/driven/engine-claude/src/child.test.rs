@@ -11,13 +11,13 @@ use std::time::Duration;
 
 use agent_feed_port::{ChildMessage, MessageDelivery, Queued};
 use agent_feed_port::{Gate, Recorded};
-use engine_test_support::Spawning;
-use file_system::{Fs, Rooted};
-use run_ports::{scripted_process, Handing, SCRIPTED_PID};
-use run_ports::{
+use engine_ports::{scripted_process, Handing, SCRIPTED_PID};
+use engine_ports::{
     ChildEngine, ChildError, ChildObservation, ChildPermissions, ChildSpec, EngineSettings, Exit,
     Launch, LaunchKind, NativeTool, StartedChild, Stdio, TurnOutcome,
 };
+use engine_test_support::Spawning;
+use file_system::{Fs, Rooted};
 
 use crate::child::{child_command, detail_of};
 use crate::Claude;
@@ -331,13 +331,13 @@ fn a_child_starts_its_launch_as_it_is() {
 fn the_environment_a_launcher_sends_is_what_a_child_may_be_given() {
     let settings = EngineSettings {
         env: vec![
-            run_ports::EnvEntry::pass_through("EXTRA"),
-            run_ports::EnvEntry {
+            engine_ports::EnvEntry::pass_through("EXTRA"),
+            engine_ports::EnvEntry {
                 variable: "RENAMED".to_string(),
-                template: run_ports::EnvTemplate::parse("${env:MY_SOURCE}").unwrap(),
+                template: engine_ports::EnvTemplate::parse("${env:MY_SOURCE}").unwrap(),
             },
         ],
-        auth: run_ports::AuthSetting::Source {
+        auth: engine_ports::AuthSetting::Source {
             env: vec!["ACME_KEY".to_string()],
             file: None,
         },
@@ -368,7 +368,7 @@ fn the_environment_a_launcher_sends_is_what_a_child_may_be_given() {
     .iter()
     .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
     .collect();
-    let sent = run_ports::launcher_environment(&Claude::new(), &settings, &caller);
+    let sent = engine_ports::launcher_environment(&Claude::new(), &settings, &caller);
     assert_eq!(
         sent.keys().map(String::as_str).collect::<Vec<_>>(),
         [
@@ -399,7 +399,7 @@ fn a_childs_transcripts_are_under_its_config_dir_by_its_working_directory() {
     asked
         .env
         .insert("HOME".to_string(), "/elsewhere".to_string());
-    asked.settings.session_home = run_ports::SessionHome::Host;
+    asked.settings.session_home = engine_ports::SessionHome::Host;
     assert_eq!(crate::transcripts_of(&asked), None, "no user home");
     asked.user_home = Some("/home/u".to_string());
     assert_eq!(

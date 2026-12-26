@@ -3,7 +3,7 @@
 # `Recorded::cited`, the token a runner holds for the page the daemon cited
 # when it told it to feed or clear, is called in the runner's engine feed and
 # in the constructor's own tests, and nowhere else. Every other token is
-# minted from an answer that recorded the gate's fact (`Recorded::answered`,
+# minted from an answer that recorded the gate's fact (`daemon_application::answered`,
 # `Recorded::applied`).
 #
 # The rule is ast-grep's (scripts/feed-cited-rules/): a path ending
@@ -38,7 +38,7 @@ done < <(ast-grep scan --config "$config" --json=stream crates 2>/dev/null \
   | sort -t$'\t' -k1,1 -k2,2n)
 
 if [ "$found" -gt 0 ]; then
-  echo "FAIL lint-feed-cited: $found use(s) of Recorded::cited outside $allowed and $own_tests; mint the token from the answer that recorded the gate's fact (Recorded::answered, Recorded::applied)" >&2
+  echo "FAIL lint-feed-cited: $found use(s) of Recorded::cited outside $allowed and $own_tests; mint the token from the answer that recorded the gate's fact (daemon_application::answered, Recorded::applied)" >&2
   exit 1
 fi
 echo "ok   lint-feed-cited (only $allowed takes it)"

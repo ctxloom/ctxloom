@@ -25,7 +25,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use coded_diagnostic::{code, Arg, Diagnostic};
+use coded_diagnostic::{Arg, Diagnostic};
 
 use crate::tls::PublicCert;
 use crate::token::Token;
@@ -193,10 +193,10 @@ impl fmt::Display for EndpointError {
 impl Diagnostic for EndpointError {
     fn code(&self) -> &str {
         match self {
-            EndpointError::Malformed { .. } => code!("endpoint-malformed"),
-            EndpointError::Scheme { .. } => code!("endpoint-scheme"),
-            EndpointError::Plaintext { .. } => code!("endpoint-plaintext"),
-            EndpointError::PortZero { .. } => code!("endpoint-port-zero"),
+            EndpointError::Malformed { .. } => run_ports_code!("endpoint-malformed"),
+            EndpointError::Scheme { .. } => run_ports_code!("endpoint-scheme"),
+            EndpointError::Plaintext { .. } => run_ports_code!("endpoint-plaintext"),
+            EndpointError::PortZero { .. } => run_ports_code!("endpoint-port-zero"),
         }
     }
 
@@ -341,7 +341,7 @@ impl fmt::Display for BearerError {
 
 impl Diagnostic for BearerError {
     fn code(&self) -> &str {
-        code!("bearer-malformed")
+        run_ports_code!("bearer-malformed")
     }
 
     fn args(&self) -> Vec<(&str, Arg)> {

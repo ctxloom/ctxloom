@@ -63,7 +63,7 @@ const SOCKET_FLAG: &str = "--messaging-socket-path";
 /// claude's terminal feed: its messaging socket, named by the launch.
 pub struct TerminalWake;
 
-impl run_ports::TerminalWake for TerminalWake {
+impl engine_ports::TerminalWake for TerminalWake {
     /// Wake, steer and urgent, each a priority of its own on the socket
     /// ([`priority`]); no interrupt, because nothing cancels a running tool.
     fn deliveries(&self) -> &'static [MessageDelivery] {
@@ -78,7 +78,7 @@ impl run_ports::TerminalWake for TerminalWake {
     /// a fed message is a user line posted there.
     fn prepare(
         &self,
-        launch: &mut run_ports::Launch,
+        launch: &mut engine_ports::Launch,
         rendezvous: &std::path::Path,
     ) -> Option<Arc<dyn AgentFeed>> {
         if launch.engine != crate::NAME {

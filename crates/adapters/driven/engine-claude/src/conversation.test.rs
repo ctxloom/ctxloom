@@ -7,7 +7,7 @@
 //! time.
 
 use agent_feed_port::{ChildMessage, FeedError, MessageDelivery, Queued};
-use run_ports::{ChildObservation, Exit, FailureClass, TurnOutcome};
+use engine_ports::{ChildObservation, Exit, FailureClass, TurnOutcome};
 use surface_ports::Json;
 
 use crate::conversation::Conversation;
@@ -375,7 +375,7 @@ fn a_steer_an_urgent_or_an_interrupt_to_an_idle_child_is_a_wake() {
 /// round: a declared delivery is never refused, and an undeclared one is (the send lowers it first, so the adapter never guesses a kind).
 #[test]
 fn every_delivery_is_declared_exactly_when_the_conversation_takes_it() {
-    use run_ports::ChildEngine;
+    use engine_ports::ChildEngine;
     let declared = crate::Claude::default().deliveries();
     for delivery in [
         MessageDelivery::Wake,

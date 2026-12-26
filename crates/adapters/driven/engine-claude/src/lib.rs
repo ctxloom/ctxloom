@@ -1,7 +1,7 @@
 //! Claude Code's two halves. The drive half (`drive`, step 1b-i) is a child
 //! agent's turn-as-command: what one `claude -p` turn is handed and how its
 //! stream is read; and (`child`, `conversation`, D15) a long-lived child, one
-//! streaming `claude -p` process for many turns, behind `run_ports::ChildEngine`. The surface half (S9; Go's `internal/engines/claude`
+//! streaming `claude -p` process for many turns, behind `engine_ports::ChildEngine`. The surface half (S9; Go's `internal/engines/claude`
 //! `definition.go`, `surfaces.go`, `commandfiles.go`, `hookcodec.go`) is
 //! below.
 //!
@@ -99,7 +99,7 @@ pub struct Claude {
     program: String,
     /// The user's own claude `settings.json`, as the composition root found
     /// it: the session home's settings start from it (owner ruling 169).
-    user_settings: Option<run_ports::UserSettings>,
+    user_settings: Option<engine_ports::UserSettings>,
 }
 
 impl Default for Claude {
@@ -131,7 +131,7 @@ impl Claude {
     /// config dir as claude finds it; none, there is none): a session home's
     /// user-scope settings are hers with ctxloom's values laid over them
     /// (owner ruling 169).
-    pub fn over_user_settings(self, user: Option<run_ports::UserSettings>) -> Claude {
+    pub fn over_user_settings(self, user: Option<engine_ports::UserSettings>) -> Claude {
         Claude {
             user_settings: user,
             ..self
@@ -262,7 +262,7 @@ impl EngineSurfaces for Claude {
 /// One server as `.mcp.json` spells it: a command to spawn, or a URL to
 /// reach.
 pub(crate) fn mcp_entry(server: &McpServer) -> Json {
-    let spelled = |text: &str| run_ports::native_references(text, OPENER, &native_variable);
+    let spelled = |text: &str| engine_ports::native_references(text, OPENER, &native_variable);
     let map = |m: &std::collections::BTreeMap<String, String>| {
         Json::Object(
             m.iter()

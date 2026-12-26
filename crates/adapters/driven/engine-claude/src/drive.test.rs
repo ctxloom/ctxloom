@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use run_ports::{
+use engine_ports::{
     AuthSetting, Engine, EngineError, EngineSettings, PrepareRequest, SessionHome, TurnRequest,
 };
 
@@ -159,7 +159,7 @@ fn preparing_a_home_writes_the_context_file_it_names() {
             cwd: None,
             existing: Default::default(),
             permissions: None,
-            session_home: run_ports::SessionHome::Session,
+            session_home: engine_ports::SessionHome::Session,
             surfaces: Default::default(),
         })
         .unwrap();
@@ -256,7 +256,7 @@ fn a_caller_without_a_home_gives_the_engine_none() {
     assert!(!command.env.contains_key("HOME"));
 }
 
-fn prepared(interactive: bool) -> run_ports::Prepared {
+fn prepared(interactive: bool) -> engine_ports::Prepared {
     Claude::new()
         .prepare(&PrepareRequest {
             home: "/h".to_string(),
@@ -266,7 +266,7 @@ fn prepared(interactive: bool) -> run_ports::Prepared {
             cwd: None,
             existing: Default::default(),
             permissions: None,
-            session_home: run_ports::SessionHome::Session,
+            session_home: engine_ports::SessionHome::Session,
             surfaces: Default::default(),
         })
         .unwrap()
@@ -321,7 +321,7 @@ fn an_interactive_home_gets_settings_whose_hooks_call_ctxloom_execute() {
 
 /// The native events a prepared home's `settings.json` registers, each checked
 /// to call `ctxloom hook claude-code execute <Event>`.
-fn registered_events(prepared: &run_ports::Prepared) -> Vec<String> {
+fn registered_events(prepared: &engine_ports::Prepared) -> Vec<String> {
     let settings = prepared
         .files
         .iter()
@@ -511,15 +511,15 @@ fn the_terminal_and_a_childs_turn_are_both_passed_the_listener_variables() {
         Claude::new().drive_interactive(&asked).unwrap(),
         Claude::new().drive_turn(&asked).unwrap(),
     ] {
-        for name in run_ports::HOOK_VARIABLES {
+        for name in engine_ports::HOOK_VARIABLES {
             assert_eq!(command.env.get(name), asked.env.get(name), "{name}");
         }
         // s3-Q3: retired; the session's name is `CTXLOOM_SESSION`'s alone.
         assert!(!command.env.contains_key("CTXLOOM_SESSION_HARP"));
     }
-    for name in run_ports::HOOK_VARIABLES
+    for name in engine_ports::HOOK_VARIABLES
         .into_iter()
-        .chain([run_ports::DATA_DIR_VARIABLE, run_ports::ROOT_VARIABLE])
+        .chain([engine_ports::DATA_DIR_VARIABLE, engine_ports::ROOT_VARIABLE])
     {
         assert!(INTERACTIVE_ENV_ALLOWLIST.contains(&name), "{name}");
         assert!(ENV_ALLOWLIST.contains(&name), "{name} reaches a turn");
@@ -625,7 +625,7 @@ fn an_effort_claude_does_not_take_is_refused_before_launch() {
 const HOOKS_FILE: &str = "ctxloom-hooks.json";
 
 /// The file of a prepared home at `rel`, as text.
-fn file_of(prepared: &run_ports::Prepared, rel: &str) -> Option<String> {
+fn file_of(prepared: &engine_ports::Prepared, rel: &str) -> Option<String> {
     prepared
         .files
         .iter()
@@ -638,7 +638,7 @@ fn prepare_home(
     interactive: bool,
     permissions: Option<&str>,
     existing: BTreeMap<String, Vec<u8>>,
-) -> run_ports::Prepared {
+) -> engine_ports::Prepared {
     Claude::new()
         .prepare(&PrepareRequest {
             home: "/h".to_string(),
@@ -648,7 +648,7 @@ fn prepare_home(
             cwd: None,
             existing,
             permissions: permissions.map(String::from),
-            session_home: run_ports::SessionHome::Session,
+            session_home: engine_ports::SessionHome::Session,
             surfaces: Default::default(),
         })
         .unwrap()
@@ -764,7 +764,7 @@ fn a_document_that_is_not_json_is_refused() {
         cwd: None,
         existing: Default::default(),
         permissions: Some("{not json".to_string()),
-        session_home: run_ports::SessionHome::Session,
+        session_home: engine_ports::SessionHome::Session,
         surfaces: Default::default(),
     });
     assert!(
@@ -832,7 +832,7 @@ fn the_configured_command_is_the_program_for_a_turn_and_for_the_terminal() {
 fn the_primarys_token_is_never_a_childs_whatever_the_config_says() {
     let mut asked = request();
     asked.settings =
-        settings(|s| s.env = vec![run_ports::EnvEntry::pass_through("ANTHROPIC_AUTH_TOKEN")]);
+        settings(|s| s.env = vec![engine_ports::EnvEntry::pass_through("ANTHROPIC_AUTH_TOKEN")]);
     asked.env = env(&[
         ("CTXLOOM_BEARER", "run.secret"),
         ("CTXLOOM_ENDPOINT", "e"),
@@ -865,7 +865,8 @@ fn the_primarys_token_is_never_a_childs_whatever_the_config_says() {
 #[test]
 fn only_the_allowlist_is_passed_by_the_adapter() {
     let mut asked = request();
-    asked.settings = settings(|s| s.env = vec![run_ports::EnvEntry::pass_through("ALPHA_TOKEN")]);
+    asked.settings =
+        settings(|s| s.env = vec![engine_ports::EnvEntry::pass_through("ALPHA_TOKEN")]);
     asked.env = env(&[
         ("PATH", "/usr/bin"),
         ("ALPHA_TOKEN", "a"), // gitleaks:allow
@@ -1022,7 +1023,7 @@ fn claude_state(existing: Option<&str>, cwd: Option<&str>) -> Option<String> {
                 })
                 .unwrap_or_default(),
             permissions: None,
-            session_home: run_ports::SessionHome::Session,
+            session_home: engine_ports::SessionHome::Session,
             surfaces: Default::default(),
         })
         .unwrap();
@@ -1149,7 +1150,7 @@ fn a_home_prepared_by_a_claude_calling_another_program_calls_that_program() {
                 cwd: None,
                 existing: Default::default(),
                 permissions: None,
-                session_home: run_ports::SessionHome::Session,
+                session_home: engine_ports::SessionHome::Session,
                 surfaces: Default::default(),
             })
             .unwrap();
@@ -1195,8 +1196,8 @@ fn the_terminal_session_is_told_the_terminal_and_its_colours() {
 }
 
 /// The user's own settings file, read, at a path of hers.
-fn users(text: &str) -> run_ports::UserSettings {
-    run_ports::UserSettings {
+fn users(text: &str) -> engine_ports::UserSettings {
+    engine_ports::UserSettings {
         path: "/home/a/.claude/settings.json".to_string(),
         bytes: Some(text.as_bytes().to_vec()),
     }
@@ -1205,10 +1206,10 @@ fn users(text: &str) -> run_ports::UserSettings {
 /// A `prepare` by a Claude told the user's own settings (`user`), the agent's
 /// `permissions` given.
 fn prepare_over(
-    user: Option<run_ports::UserSettings>,
+    user: Option<engine_ports::UserSettings>,
     permissions: Option<&str>,
-    session_home: run_ports::SessionHome,
-) -> run_ports::Prepared {
+    session_home: engine_ports::SessionHome,
+) -> engine_ports::Prepared {
     Claude::new()
         .over_user_settings(user)
         .prepare(&PrepareRequest {
@@ -1226,7 +1227,7 @@ fn prepare_over(
 }
 
 /// The session home's `settings.json`, parsed.
-fn home_settings(prepared: &run_ports::Prepared) -> surface_ports::Json {
+fn home_settings(prepared: &engine_ports::Prepared) -> surface_ports::Json {
     surface_ports::Json::parse(&file_of(prepared, "settings.json").expect("settings.json")).unwrap()
 }
 
@@ -1336,7 +1337,7 @@ fn the_users_own_settings_are_the_session_homes_base() {
             r#"{"attribution":{"commit":"","pr":""},"model":"opus","env":{"K":"v"}}"#,
         )),
         Some(r#"{"defaultMode":"acceptEdits"}"#),
-        run_ports::SessionHome::Session,
+        engine_ports::SessionHome::Session,
     );
     assert_eq!(
         without_ours(home_settings(&prepared)),
@@ -1354,13 +1355,13 @@ fn the_agents_permissions_replace_the_users_whole() {
     let prepared = prepare_over(
         Some(users(hers)),
         Some(r#"{"deny":["WebFetch"]}"#),
-        run_ports::SessionHome::Session,
+        engine_ports::SessionHome::Session,
     );
     assert_eq!(
         without_ours(home_settings(&prepared)),
         doc(r#"{"permissions":{"deny":["WebFetch"]},"x":1}"#)
     );
-    let none = prepare_over(Some(users(hers)), None, run_ports::SessionHome::Session);
+    let none = prepare_over(Some(users(hers)), None, engine_ports::SessionHome::Session);
     assert_eq!(without_ours(home_settings(&none)), doc(r#"{"x":1}"#));
 }
 
@@ -1370,7 +1371,7 @@ fn the_users_acceptance_of_the_bypass_warning_crosses_with_her_settings() {
     let prepared = prepare_over(
         Some(users(r#"{"skipDangerousModePermissionPrompt":true}"#)),
         Some(r#"{"defaultMode":"bypassPermissions"}"#),
-        run_ports::SessionHome::Session,
+        engine_ports::SessionHome::Session,
     );
     assert_eq!(
         without_ours(home_settings(&prepared)),
@@ -1383,7 +1384,7 @@ fn the_users_acceptance_of_the_bypass_warning_crosses_with_her_settings() {
 /// A user settings file that is not a JSON object, is empty or could not be read is left out and reported by path, never a refusal.
 #[test]
 fn a_users_file_that_is_no_object_is_left_out_and_named() {
-    let unread = run_ports::UserSettings {
+    let unread = engine_ports::UserSettings {
         path: "/home/a/.claude/settings.json".to_string(),
         bytes: None,
     };
@@ -1391,7 +1392,7 @@ fn a_users_file_that_is_no_object_is_left_out_and_named() {
         let prepared = prepare_over(
             Some(user.clone()),
             Some(r#"{"defaultMode":"acceptEdits"}"#),
-            run_ports::SessionHome::Session,
+            engine_ports::SessionHome::Session,
         );
         assert_eq!(
             without_ours(home_settings(&prepared)),
@@ -1400,7 +1401,7 @@ fn a_users_file_that_is_no_object_is_left_out_and_named() {
         );
         assert_eq!(
             prepared.left_out,
-            vec![run_ports::LeftOut {
+            vec![engine_ports::LeftOut {
                 engine: "claude-code".to_string(),
                 path: "/home/a/.claude/settings.json".to_string(),
             }],
@@ -1415,14 +1416,14 @@ fn a_missing_users_file_is_a_start_from_nothing() {
     let prepared = prepare_over(
         None,
         Some(r#"{"defaultMode":"acceptEdits"}"#),
-        run_ports::SessionHome::Session,
+        engine_ports::SessionHome::Session,
     );
     assert_eq!(
         without_ours(home_settings(&prepared)),
         doc(r#"{"permissions":{"defaultMode":"acceptEdits"}}"#)
     );
     assert!(prepared.left_out.is_empty());
-    let bare = prepare_over(None, None, run_ports::SessionHome::Session);
+    let bare = prepare_over(None, None, engine_ports::SessionHome::Session);
     assert_eq!(without_ours(home_settings(&bare)), doc("{}"));
 }
 
@@ -1433,12 +1434,12 @@ fn the_users_settings_are_copied_afresh_at_every_launch() {
     let first = prepare_over(
         Some(users(r#"{"model":"opus"}"#)),
         None,
-        run_ports::SessionHome::Session,
+        engine_ports::SessionHome::Session,
     );
     let second = prepare_over(
         Some(users(r#"{"model":"sonnet"}"#)),
         None,
-        run_ports::SessionHome::Session,
+        engine_ports::SessionHome::Session,
     );
     assert_eq!(
         without_ours(home_settings(&first)),
@@ -1457,7 +1458,7 @@ fn under_a_host_home_nothing_of_her_settings_is_copied() {
         let prepared = prepare_over(
             Some(user),
             Some(r#"{"defaultMode":"acceptEdits"}"#),
-            run_ports::SessionHome::Host,
+            engine_ports::SessionHome::Host,
         );
         assert_eq!(file_of(&prepared, "settings.json"), None);
         assert!(prepared.left_out.is_empty());
@@ -1492,8 +1493,13 @@ fn windows_caller() -> BTreeMap<String, String> {
 /// Every Windows startup and profile variable is on both allowlists, since a program cannot start on Windows without them and claude finds its home through USERPROFILE.
 #[test]
 fn every_windows_startup_and_profile_variable_is_on_both_allowlists() {
-    let profile = run_ports::WINDOWS_PROFILE_VARIABLES.iter().map(|(n, _)| n);
-    for name in run_ports::WINDOWS_STARTUP_VARIABLES.iter().chain(profile) {
+    let profile = engine_ports::WINDOWS_PROFILE_VARIABLES
+        .iter()
+        .map(|(n, _)| n);
+    for name in engine_ports::WINDOWS_STARTUP_VARIABLES
+        .iter()
+        .chain(profile)
+    {
         assert!(ENV_ALLOWLIST.contains(name), "{name} reaches a turn");
         assert!(
             INTERACTIVE_ENV_ALLOWLIST.contains(name),
@@ -1511,10 +1517,10 @@ fn on_windows_the_profile_and_the_system_pass_on_as_the_caller_has_them() {
         Claude::new().drive_turn(&asked).unwrap(),
         Claude::new().drive_interactive(&asked).unwrap(),
     ] {
-        for (name, _) in run_ports::WINDOWS_PROFILE_VARIABLES {
+        for (name, _) in engine_ports::WINDOWS_PROFILE_VARIABLES {
             assert_eq!(command.env[*name], asked.env[*name], "{name}");
         }
-        for name in run_ports::WINDOWS_STARTUP_VARIABLES {
+        for name in engine_ports::WINDOWS_STARTUP_VARIABLES {
             assert_eq!(command.env[*name], asked.env[*name], "{name}");
         }
         assert_eq!(command.env["PATH"], asked.env["PATH"]);
@@ -1537,7 +1543,7 @@ fn a_host_session_home_is_the_resolved_home_and_her_profile_passes_on() {
     ] {
         assert_eq!(command.env["HOME"], r"C:\Users\her");
         assert_eq!(command.env["CLAUDE_CONFIG_DIR"], r"C:\Users\her/.claude");
-        for (name, _) in run_ports::WINDOWS_PROFILE_VARIABLES {
+        for (name, _) in engine_ports::WINDOWS_PROFILE_VARIABLES {
             assert_eq!(command.env[*name], asked.env[*name], "{name}");
         }
     }
@@ -1546,10 +1552,10 @@ fn a_host_session_home_is_the_resolved_home_and_her_profile_passes_on() {
 /// claude has no notice to give about a plan that names an agent.
 #[test]
 fn claude_advises_nothing_of_a_plan() {
-    use run_ports::Engine;
-    let planned = run_ports::Planned {
+    use engine_ports::Engine;
+    let planned = engine_ports::Planned {
         agent: "dev".to_string(),
-        ..run_ports::Planned::default()
+        ..engine_ports::Planned::default()
     };
     assert!(Claude::new().advise(&planned).is_empty());
 }
@@ -1576,7 +1582,7 @@ fn prepare_carrying(
     session_home: SessionHome,
     permissions: Option<&str>,
     surfaces: surface_ports::Inputs,
-) -> run_ports::Prepared {
+) -> engine_ports::Prepared {
     Claude::new()
         .prepare(&PrepareRequest {
             home: "/h".to_string(),
@@ -1587,7 +1593,7 @@ fn prepare_carrying(
             existing: Default::default(),
             permissions: permissions.map(String::from),
             session_home,
-            surfaces: run_ports::LaunchSurfaces(surfaces),
+            surfaces: engine_ports::LaunchSurfaces(surfaces),
         })
         .unwrap()
 }
@@ -1642,7 +1648,7 @@ fn carried() -> surface_ports::Inputs {
     }
 }
 
-fn hooks_doc(prepared: &run_ports::Prepared) -> surface_ports::Json {
+fn hooks_doc(prepared: &engine_ports::Prepared) -> surface_ports::Json {
     surface_ports::Json::parse(&file_of(prepared, HOOKS_FILE).expect("the hooks file")).unwrap()
 }
 
@@ -1739,7 +1745,7 @@ fn the_statusline_rides_the_hooks_file() {
 /// `deny_tools` is added to `permissions.deny` of the user settings after the document's own denies, or into the hooks file's permissions under a host home.
 #[test]
 fn deny_tools_ride_the_permissions_where_the_document_lives() {
-    let doc = |prepared: &run_ports::Prepared| {
+    let doc = |prepared: &engine_ports::Prepared| {
         surface_ports::Json::parse(&file_of(prepared, "settings.json").unwrap()).unwrap()
     };
     let deny = |doc: &surface_ports::Json| -> Vec<String> {
@@ -1906,7 +1912,7 @@ fn a_skills_declared_script_rides_the_launch_executable() {
         bytes: b"#!/bin/sh\necho ran\n".to_vec(),
         executable: true,
     });
-    let executable = |files: &[run_ports::HomeFile], rel: &str| {
+    let executable = |files: &[engine_ports::HomeFile], rel: &str| {
         files
             .iter()
             .find(|f| f.rel == rel)
@@ -1977,7 +1983,7 @@ fn a_hook_claude_cannot_narrow_refuses_the_launch() {
             existing: Default::default(),
             permissions: None,
             session_home: SessionHome::Session,
-            surfaces: run_ports::LaunchSurfaces(surfaces),
+            surfaces: engine_ports::LaunchSurfaces(surfaces),
         })
         .unwrap_err();
     assert!(
@@ -2024,7 +2030,7 @@ fn a_childs_turn_is_given_an_mcp_tool_timeout_past_a_long_approval_timeout() {
         turn.env.get(crate::MCP_TOOL_TIMEOUT).map(String::as_str),
         Some("3660000")
     );
-    let child = crate::child::child_command(&run_ports::ChildSpec {
+    let child = crate::child::child_command(&engine_ports::ChildSpec {
         home: asked.home.clone(),
         context_path: asked.context_path.clone(),
         env: asked.env.clone(),
@@ -2035,7 +2041,7 @@ fn a_childs_turn_is_given_an_mcp_tool_timeout_past_a_long_approval_timeout() {
         settings: asked.settings.clone(),
         resume: None,
         session_id: None,
-        permissions: run_ports::ChildPermissions::default(),
+        permissions: engine_ports::ChildPermissions::default(),
     })
     .unwrap();
     assert_eq!(
@@ -2056,11 +2062,11 @@ fn a_childs_turn_is_given_an_mcp_tool_timeout_past_a_long_approval_timeout() {
 #[test]
 fn a_set_mcp_tool_timeout_is_owned_and_no_entry_replaces_it() {
     let caller = env(&[("PATH", "/usr/bin")]);
-    let entry = run_ports::EnvEntry {
+    let entry = engine_ports::EnvEntry {
         variable: crate::MCP_TOOL_TIMEOUT.to_string(),
-        template: run_ports::EnvTemplate::parse("1000").unwrap(),
+        template: engine_ports::EnvTemplate::parse("1000").unwrap(),
     };
-    let world = run_ports::EnvWorld {
+    let world = engine_ports::EnvWorld {
         caller: &caller,
         dotenv: None,
         user_home: None,
@@ -2071,11 +2077,11 @@ fn a_set_mcp_tool_timeout_is_owned_and_no_entry_replaces_it() {
     asked.env = caller.clone();
     asked.settings.approval_timeout = std::time::Duration::from_secs(3600);
     let mut turn = Claude::new().drive_turn(&asked).unwrap();
-    let owned = run_ports::owned_names(&caller, &turn.env, &[]);
-    let said = run_ports::apply_env(
+    let owned = engine_ports::owned_names(&caller, &turn.env, &[]);
+    let said = engine_ports::apply_env(
         std::slice::from_ref(&entry),
         &world,
-        run_ports::Dotenv::Absent,
+        engine_ports::Dotenv::Absent,
         &mut turn.env,
         &owned,
     );
@@ -2085,18 +2091,18 @@ fn a_set_mcp_tool_timeout_is_owned_and_no_entry_replaces_it() {
     );
     assert_eq!(
         said,
-        [run_ports::Ignored::Owned {
+        [engine_ports::Ignored::Owned {
             variable: crate::MCP_TOOL_TIMEOUT.to_string()
         }]
     );
     let mut default = request();
     default.env = caller.clone();
     let mut turn = Claude::new().drive_turn(&default).unwrap();
-    let owned = run_ports::owned_names(&caller, &turn.env, &[]);
-    let said = run_ports::apply_env(
+    let owned = engine_ports::owned_names(&caller, &turn.env, &[]);
+    let said = engine_ports::apply_env(
         std::slice::from_ref(&entry),
         &world,
-        run_ports::Dotenv::Absent,
+        engine_ports::Dotenv::Absent,
         &mut turn.env,
         &owned,
     );
@@ -2163,7 +2169,7 @@ fn test_ctxloom_server_entry_has_the_wake_poster_only_for_a_terminal_session() {
 /// An interactive claude session resumes by its native session, since its session-start hook binds it.
 #[test]
 fn test_an_interactive_session_resumes() {
-    assert!(run_ports::Engine::resumes_interactive(&Claude::calling(
+    assert!(engine_ports::Engine::resumes_interactive(&Claude::calling(
         "ctxloom"
     )));
 }

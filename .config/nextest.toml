@@ -428,6 +428,7 @@ default-filter = '''
     | rdeps(worktree-git)
     | test(/::os::/)
     | package(run-ports)
+    | package(engine-ports)
     | package(setup-application)
     | package(reclaim-application)
     | package(library-application)

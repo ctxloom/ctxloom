@@ -9,30 +9,28 @@ publish.workspace = true
 
 [dependencies]
 # The transport-free gRPC status (`Code`) the infrastructure root names.
-agent-feed-port.workspace = true
 angzarr-coordinator.workspace = true
 coded-diagnostic.workspace = true
 angzarr-embedded.workspace = true
-bearer-token.workspace = true
 local-record.workspace = true
 daemon-proto.workspace = true
-declared-engines.workspace = true
-env-template.workspace = true
+# The modules that name no angzarr, re-exported by this crate.
+engine-ports.workspace = true
 prost.workspace = true
 session-ports.workspace = true
 tidemark.workspace = true
 tidemark-prost.workspace = true
 time.workspace = true
-surface-ports.workspace = true
 # A hold is named by its session's root (s4-Q14, H1).
 uuid.workspace = true
 
 [dev-dependencies]
+engine-ports = { workspace = true, features = ["test-support"] }
 mutants.workspace = true
 
 [features]
 # `diagnostic_samples`, for other crates' catalog tests.
-test-support = []
+test-support = ["engine-ports/test-support"]
 
 [lints]
 workspace = true

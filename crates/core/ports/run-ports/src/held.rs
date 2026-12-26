@@ -39,7 +39,7 @@ use daemon_proto::Packages;
 use prost::Message;
 use uuid::Uuid;
 
-use crate::version::newer;
+use engine_ports::newer;
 
 /// The holds' directory under the ctxloom home.
 pub const HELD_DIR: &str = "held";

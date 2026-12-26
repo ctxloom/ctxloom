@@ -12,16 +12,16 @@
 //!
 //! On Windows an executable is preferred to a batch file wherever each is on
 //! the PATH: a batch file runs through cmd.exe, which std will not hand an
-//! argument of more than one line (`run_ports::check_batch_arguments`), so
+//! argument of more than one line (`engine_ports::check_batch_arguments`), so
 //! claude's native `claude.exe` is taken over an npm `claude.cmd` earlier on
 //! the PATH. Among executables, and among batch files, PATH's order and then
 //! PATHEXT's decide, as the shell's search does.
 
 use std::path::Path;
 
+use engine_ports::{is_batch_file, ProgramNotFound, TurnCommand};
 use file_system::{Fs, Kind};
 use os::Flavor;
-use run_ports::{is_batch_file, ProgramNotFound, TurnCommand};
 
 /// The file `command`'s program is spawned as, on `flavor`'s rules, looked
 /// up through `fs`; or what was looked for and where, when it is nowhere.

@@ -7,7 +7,7 @@
 //! (assistant text, tool use and results, hook and rate-limit notices) is
 //! skipped, as is a line that is not JSON.
 
-use run_ports::{FailureClass, TurnOutcome, TurnOutput};
+use engine_ports::{FailureClass, TurnOutcome, TurnOutput};
 use surface_ports::Json;
 
 /// How much of stderr a failure's detail keeps.

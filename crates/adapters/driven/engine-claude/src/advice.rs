@@ -11,7 +11,7 @@
 use std::fmt;
 
 use coded_diagnostic::{code, Arg, Diagnostic};
-use run_ports::{Advice, Planned};
+use engine_ports::{Advice, Planned};
 
 /// A notice of claude's on what the plan resolved for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,7 +51,7 @@ impl Diagnostic for ClaudeNotice {
 /// child, whose missing token its run's enqueue refuses; another OS; a
 /// token set; the plan, which knows no OS) is told nothing.
 pub(crate) fn advise(planned: &Planned) -> Vec<Advice> {
-    if planned.os == run_ports::WINDOWS && planned.interactive && !planned.credential_set {
+    if planned.os == engine_ports::WINDOWS && planned.interactive && !planned.credential_set {
         return vec![Box::new(ClaudeNotice::WindowsTokenOnly)];
     }
     Vec::new()

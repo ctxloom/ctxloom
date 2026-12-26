@@ -30,7 +30,7 @@ expect() { # code, dir, label
 
 expect 0 "$(fixture in-feed 'fn f() { let _ = Recorded::pending(); }' $feed)" "the feed module's own call"
 expect 0 "$(fixture qualified-in-feed 'fn f() { let _ = agent_feed_port::Recorded::pending(); }' $feed)" "the feed module, a qualified path"
-expect 0 "$(fixture answered 'fn f() { let _ = Recorded::applied(Gate::TurnQueued, true); let _ = Recorded::answered(g, o); }' crates/core/application/x/src/lib.rs)" "tokens minted from an answer"
+expect 0 "$(fixture answered 'fn f() { let _ = Recorded::applied(Gate::TurnQueued, true); let _ = daemon_application::answered(g, o); }' crates/core/application/x/src/lib.rs)" "tokens minted from an answer"
 expect 0 "$(fixture unrelated 'fn f(m: &Pending) { let _ = m.pending(s); let _ = Pending::new(); let _ = PendingMessages::pending(&m); }' crates/core/application/x/src/lib.rs)" "an unrelated pending"
 expect 0 "$(fixture a-comment '// Recorded::pending is the buffered token
 fn f() {}' crates/core/application/x/src/lib.rs)" "a mention in a comment"

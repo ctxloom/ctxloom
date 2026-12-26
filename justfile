@@ -868,6 +868,62 @@ lint-containment:
 lint-path-deps:
     @just --justfile {{TOP}}/justfile _run path-deps staged path-deps {{TOP}}/scripts/path-deps-check.sh {{TOP}}
 
+# The second workspace, next/ (the new daemon and runner): its own manifest, lock,
+# rules and clippy.toml, never the root's. Every recipe of it first runs the guard.
+
+# No local angzarr reaches next/ (no cargo config in force for it patches, local-pins
+# included), and what next/ commits holds no angzarr that is a path or not a pushed
+# commit: scripts/path-deps-check.sh --next, tested by its selftest.
+[group('next')]
+[doc("next/: no local pin in force, no angzarr that is a path or not pushed")]
+[no-exit-message]
+next-guard:
+    @just --justfile {{TOP}}/justfile _run next-guard next path-deps {{TOP}}/scripts/path-deps-check.sh --next {{TOP}}
+
+[group('next')]
+[doc("next/: build every crate")]
+[no-exit-message]
+next-build: next-guard
+    @just --justfile {{TOP}}/justfile _run next-build next cargo cargo build -q --message-format=short --manifest-path {{TOP}}/next/Cargo.toml --workspace
+
+# The cargo selection of next-test is cargo's own: `just next-test -p seat-rules -p supervisor`,
+# every crate when none is given.
+[group('next')]
+[doc("next/: tests of the given cargo selection (-p crate ...), every crate when none (nextest)")]
+[no-exit-message]
+[positional-arguments]
+next-test +selection="--workspace": next-guard
+    @just --justfile {{TOP}}/justfile _run next-test next tests cargo nextest run --manifest-path {{TOP}}/next/Cargo.toml --no-fail-fast --no-tests=pass --hide-progress-bar --cargo-quiet "$@"
+
+[group('next')]
+[doc("next/: format the Rust")]
+[no-exit-message]
+next-fmt:
+    cargo fmt --manifest-path {{TOP}}/next/Cargo.toml --all
+
+[group('next')]
+[doc("next/: check the formatting, changing nothing")]
+[no-exit-message]
+next-fmt-check:
+    @just --justfile {{TOP}}/justfile _run next-fmt-check next cargo cargo fmt --manifest-path {{TOP}}/next/Cargo.toml --all -- --check
+
+[group('next')]
+[doc("next/: the dependency edges against next/arch-rules.toml")]
+[no-exit-message]
+next-lint-arch: _arch-lint-ready
+    @just --justfile {{TOP}}/justfile _run next-lint-arch next arch-lint {{arch_lint}} --manifest-path {{TOP}}/next/Cargo.toml --rules {{TOP}}/next/arch-rules.toml
+
+[group('next')]
+[doc("next/: clippy, warnings denied")]
+[no-exit-message]
+next-clippy:
+    @just --justfile {{TOP}}/justfile _run next-clippy next cargo cargo clippy -q --message-format=short --manifest-path {{TOP}}/next/Cargo.toml --workspace --all-targets -- -D warnings
+
+[group('next')]
+[doc("next/: the guard, the architecture rules, the formatting and clippy")]
+[no-exit-message]
+next-lint: next-guard next-lint-arch next-fmt-check next-clippy
+
 # No crate declares a dependency its sources never name: cargo-machete, at
 # cargo_machete_version, over the whole workspace (scripts/unused-deps-check.sh).
 # A dependency only generated code uses is listed in its crate's

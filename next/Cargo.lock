@@ -2201,6 +2201,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "seat-bus"
+version = "0.1.0"
+dependencies = [
+ "async-nats",
+ "bearer-token",
+ "coded-diagnostic",
+ "file-system",
+ "fixture-program",
+ "os",
+ "test-dir",
+ "tokio",
+]
+
+[[package]]
 name = "seat-host"
 version = "0.1.0"
 dependencies = [

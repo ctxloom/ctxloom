@@ -26,6 +26,7 @@ seat-runner = { path = "crates/core/application/seat-runner" }
 supervisor = { path = "crates/core/application/supervisor" }
 seat-host = { path = "crates/adapters/driven/seat-host" }
 seat-tree = { path = "crates/adapters/driven/seat-tree" }
+seat-bus = { path = "crates/adapters/driven/seat-bus" }
 door-grpc = { path = "crates/adapters/serving/door-grpc" }
 agent-tools = { path = "crates/adapters/driving/agent-tools" }
 

@@ -37,7 +37,7 @@ fn a_seat_name_that_could_leave_the_trees_folder_is_not_valid() {
     for good in ["amber-quiet-heron", "a", "S_1"] {
         assert!(valid_seat(good), "{good}");
     }
-    for bad in ["", "-x", "a/b", "..", "a b", "a.b", "é"] {
+    for bad in ["", "-x", "a/b", "..", "a b", "a.b", "\u{e9}"] {
         assert!(!valid_seat(bad), "{bad}");
     }
 }

@@ -1,0 +1,132 @@
+//! The few git questions the adapter asks, each answered in this crate's terms.
+
+use std::path::{Path, PathBuf};
+
+use git_cli::{Failure, Invocation, Ran, Runner};
+use tree_ports::TreeError;
+
+/// A git that is run in `dir`.
+pub(crate) struct Git<'a> {
+    pub runner: &'a Runner,
+}
+
+/// What a probe of a folder found.
+pub(crate) enum Probe {
+    /// Git cannot be run at all.
+    GitMissing,
+    /// Not in a work tree of a repository.
+    NotARepository,
+    /// In one: its top folder and the path of the probed folder below it.
+    Inside { top: PathBuf, prefix: String },
+}
+
+pub(crate) fn fail(operation: &str, failure: Failure) -> TreeError {
+    let why = match &failure {
+        Failure::Exited { .. } => failure.said(),
+        Failure::TimedOut(limit) => format!("it did not finish within {limit:?}"),
+        Failure::Spawn(error) => error.to_string(),
+    };
+    TreeError::Git {
+        operation: operation.to_string(),
+        why,
+    }
+}
+
+impl Git<'_> {
+    pub fn run(&self, dir: &Path, args: &[&str]) -> Result<Ran, Failure> {
+        self.runner.run(&Invocation::new(Some(dir), args))
+    }
+
+    /// `args`' first line of output, or the failure as a [`TreeError`].
+    pub fn line(&self, operation: &str, dir: &Path, args: &[&str]) -> Result<String, TreeError> {
+        self.run(dir, args)
+            .map(|ran| String::from_utf8_lossy(&ran.stdout).trim().to_string())
+            .map_err(|f| fail(operation, f))
+    }
+
+    /// Whether a question whose answer is its exit status was answered yes.
+    /// Only an exit is a no; a git that did not run is an error.
+    pub fn yes(&self, operation: &str, dir: &Path, args: &[&str]) -> Result<bool, TreeError> {
+        match self.run(dir, args) {
+            Ok(_) => Ok(true),
+            Err(Failure::Exited { .. }) => Ok(false),
+            Err(f) => Err(fail(operation, f)),
+        }
+    }
+
+    pub fn probe(&self, dir: &Path) -> Result<Probe, TreeError> {
+        let ran = match self.run(
+            dir,
+            &[
+                "rev-parse",
+                "--is-inside-work-tree",
+                "--show-toplevel",
+                "--show-prefix",
+            ],
+        ) {
+            Ok(ran) => ran,
+            Err(f) if f.is_not_found() => return Ok(Probe::GitMissing),
+            Err(Failure::Exited { .. }) => return Ok(Probe::NotARepository),
+            Err(f) => return Err(fail("look for a repository", f)),
+        };
+        let text = String::from_utf8_lossy(&ran.stdout);
+        let mut lines = text.lines();
+        if lines.next() != Some("true") {
+            return Ok(Probe::NotARepository);
+        }
+        let top = PathBuf::from(lines.next().unwrap_or_default());
+        let prefix = lines.next().unwrap_or_default().to_string();
+        Ok(Probe::Inside { top, prefix })
+    }
+
+    /// The paths under `dir`'s work tree that are changed, staged or new
+    /// (ignored files are not), untracked folders that are repositories
+    /// named as the folder.
+    pub fn unsaved(&self, dir: &Path) -> Result<Vec<String>, TreeError> {
+        let ran = self
+            .run(
+                dir,
+                &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
+            )
+            .map_err(|f| fail("read the status", f))?;
+        Ok(paths_of_status(&ran.stdout))
+    }
+}
+
+/// The paths of `git status --porcelain=v1 -z`: `XY path`, and after a rename
+/// or a copy the path it came from, which is not named.
+pub(crate) fn paths_of_status(out: &[u8]) -> Vec<String> {
+    let mut paths = Vec::new();
+    let mut fields = out.split(|b| *b == 0).filter(|f| !f.is_empty());
+    while let Some(entry) = fields.next() {
+        let text = String::from_utf8_lossy(entry);
+        if text.len() < 4 {
+            continue;
+        }
+        if matches!(text.as_bytes()[0], b'R' | b'C') || matches!(text.as_bytes()[1], b'R' | b'C') {
+            fields.next();
+        }
+        paths.push(text[3..].to_string());
+    }
+    paths
+}
+
+/// The registered worktrees of a repository, their folders.
+pub(crate) fn registered(listing: &[u8]) -> Vec<PathBuf> {
+    listing
+        .split(|b| *b == 0)
+        .filter_map(|f| f.strip_prefix(b"worktree "))
+        .map(|p| PathBuf::from(String::from_utf8_lossy(p).into_owned()))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::paths_of_status;
+
+    #[test]
+    fn a_rename_names_the_new_path_only() {
+        let out = b"R  new.txt\0old.txt\0?? u.txt\0 M a.txt\0";
+        assert_eq!(paths_of_status(out), ["new.txt", "u.txt", "a.txt"]);
+    }
+}

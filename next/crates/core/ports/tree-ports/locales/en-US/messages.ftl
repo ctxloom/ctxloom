@@ -7,3 +7,4 @@ tree-ports-trees-in-repository-fix = keep trees under a data directory that is o
 tree-ports-occupied = { $folder } is already there and is not the tree of seat { $seat } on branch { $branch }: { $why }
 tree-ports-occupied-fix = move or remove { $folder } by hand, then launch again
 tree-ports-git = git could not { $operation }: { $why }
+tree-ports-files = could not read or write { $path }: { $why }

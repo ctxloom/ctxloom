@@ -27,6 +27,8 @@ pub enum TreeError {
     },
     /// git could not do what it was asked: the operation, and git's words.
     Git { operation: String, why: String },
+    /// A file or folder of the trees' own could not be read or written.
+    Files { path: String, why: String },
 }
 
 impl fmt::Display for TreeError {
@@ -44,6 +46,7 @@ impl Diagnostic for TreeError {
             TreeError::TreesInRepository { .. } => code!("trees-in-repository"),
             TreeError::Occupied { .. } => code!("occupied"),
             TreeError::Git { .. } => code!("git"),
+            TreeError::Files { .. } => code!("files"),
         }
     }
 
@@ -69,6 +72,9 @@ impl Diagnostic for TreeError {
                 ("operation", operation.as_str().into()),
                 ("why", why.as_str().into()),
             ],
+            TreeError::Files { path, why } => {
+                vec![("path", path.as_str().into()), ("why", why.as_str().into())]
+            }
         }
     }
 }
@@ -92,6 +98,10 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(TreeError::Git {
             operation: "add a worktree".into(),
             why: "fatal".into(),
+        }),
+        Box::new(TreeError::Files {
+            path: "/t/s.base".into(),
+            why: "denied".into(),
         }),
     ]
 }

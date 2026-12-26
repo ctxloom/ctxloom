@@ -1,0 +1,316 @@
+//! The git adapter of `tree-ports`: a worktree of its own for a child seat, on
+//! a branch of its own, and its removal that never loses unsaved work.
+//!
+//! The tree of seat `S` is the folder `<trees_dir>/S`, on the branch
+//! `ctxloom/S`, started at the commit the orchestrator is on. The commit is
+//! also written to `<trees_dir>/S.base`, before the tree is made: a branch
+//! that has moved on, a close that kept it, and a crash between the making
+//! and the answer all answer the same base `[inferred]`.
+//!
+//! Never forced: no `--force`, no `branch -D`, no `worktree prune` (it would
+//! clear the entries of worktrees that are not this seat's). Only this seat's
+//! own entry is removed, by `git worktree remove` on its path.
+//!
+//! What is "unsaved" is what `git status` shows: changed, staged and new
+//! files, a nested repository as its folder. Ignored files, such as build
+//! output, do not count, and go with the folder `[inferred]`. Submodules are
+//! not filled in a new tree (git does not), and one that is filled in keeps
+//! its folder, because git refuses to remove a worktree that holds one.
+//!
+//! One caller at a time per seat: the supervisor that launches a child
+//! serialises its own makes and closes.
+
+mod git;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use file_system::{Fs, Perms};
+use git_cli::{Failure, Runner};
+use os::Mode;
+use tree_ports::{
+    valid_seat, Closed, KeptBecause, NoTree, Placement, SeatSite, SeatTree, SeatTrees, TreeAnswer,
+    TreeError,
+};
+
+use git::{fail, registered, Git, Probe};
+
+/// Makes and closes seat trees with the git command line.
+pub struct GitSeatTrees {
+    git: Runner,
+    fs: Arc<dyn Fs>,
+}
+
+impl GitSeatTrees {
+    /// `git` is the runner every command goes through (its environment and
+    /// time limit are the caller's); `fs` reads and writes the base records.
+    pub fn new(git: Runner, fs: Arc<dyn Fs>) -> GitSeatTrees {
+        GitSeatTrees { git, fs }
+    }
+
+    fn git(&self) -> Git<'_> {
+        Git { runner: &self.git }
+    }
+
+    fn files<T>(&self, path: &Path, r: std::io::Result<T>) -> Result<T, TreeError> {
+        r.map_err(|e| TreeError::Files {
+            path: path.display().to_string(),
+            why: e.to_string(),
+        })
+    }
+
+    /// The nearest existing folder at or above `dir`.
+    fn existing_ancestor(&self, dir: &Path) -> Result<PathBuf, TreeError> {
+        let mut at = dir;
+        loop {
+            if self.files(at, self.fs.exists(at))? {
+                return Ok(at.to_path_buf());
+            }
+            match at.parent() {
+                Some(up) => at = up,
+                None => return Ok(at.to_path_buf()),
+            }
+        }
+    }
+
+    /// The trees' folder, made, real, and outside every repository.
+    fn trees_dir(&self, site: &SeatSite) -> Result<PathBuf, TreeError> {
+        let near = self.existing_ancestor(&site.trees_dir)?;
+        if let Probe::Inside { top, .. } = self.git().probe(&near)? {
+            return Err(TreeError::TreesInRepository {
+                dir: site.trees_dir.display().to_string(),
+                repository: top.display().to_string(),
+            });
+        }
+        self.files(
+            &site.trees_dir,
+            self.fs.create_dir_all(&site.trees_dir, Mode::DIR),
+        )?;
+        self.files(&site.trees_dir, self.fs.canonicalize(&site.trees_dir))
+    }
+
+    fn record_of(trees_dir: &Path, seat: &str) -> PathBuf {
+        trees_dir.join(format!("{seat}.base"))
+    }
+
+    fn read_base(&self, record: &Path) -> Result<Option<String>, TreeError> {
+        if !self.files(record, self.fs.exists(record))? {
+            return Ok(None);
+        }
+        let text = self.files(record, self.fs.read_to_string(record))?;
+        Ok(Some(text.trim().to_string()).filter(|c| !c.is_empty()))
+    }
+
+    fn write_base(&self, record: &Path, commit: &str) -> Result<(), TreeError> {
+        let text = format!("{commit}\n");
+        self.files(
+            record,
+            self.fs
+                .write_atomic(record, text.as_bytes(), Perms::Exact(Mode::FILE)),
+        )
+    }
+
+    /// The commit the seat's branch started at: the record if it names a
+    /// commit the repository has, else where the branch and `head` part.
+    fn base_of(
+        &self,
+        top: &Path,
+        record: &Path,
+        branch: &str,
+        head: &str,
+    ) -> Result<String, TreeError> {
+        let git = self.git();
+        if let Some(recorded) = self.read_base(record)? {
+            let spec = format!("{recorded}^{{commit}}");
+            if git.yes("check the recorded base", top, &["cat-file", "-e", &spec])? {
+                return Ok(recorded);
+            }
+        }
+        let base = git.line(
+            "find the base of the branch",
+            top,
+            &["merge-base", branch, head],
+        )?;
+        self.write_base(record, &base)?;
+        Ok(base)
+    }
+}
+
+impl SeatTrees for GitSeatTrees {
+    fn make(&self, site: &SeatSite, placement: Placement) -> Result<TreeAnswer, TreeError> {
+        if !valid_seat(&site.seat) {
+            return Err(TreeError::InvalidSeat {
+                seat: site.seat.clone(),
+            });
+        }
+        if placement == Placement::SameFolder {
+            return Ok(TreeAnswer::NoTree(NoTree::RoleSaysSameFolder));
+        }
+        let git = self.git();
+        let (top, prefix) = match git.probe(&site.orchestrator_dir)? {
+            Probe::GitMissing => return Ok(TreeAnswer::NoTree(NoTree::GitUnavailable)),
+            Probe::NotARepository => return Ok(TreeAnswer::NoTree(NoTree::NoVersionControl)),
+            Probe::Inside { top, prefix } => (top, prefix),
+        };
+        let head = match git.run(&top, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]) {
+            Ok(ran) => String::from_utf8_lossy(&ran.stdout).trim().to_string(),
+            Err(Failure::Exited { .. }) => return Ok(TreeAnswer::NoTree(NoTree::NoCommitYet)),
+            Err(f) => return Err(fail("read HEAD", f)),
+        };
+        let trees_dir = self.trees_dir(site)?;
+        let folder = trees_dir.join(&site.seat);
+        let branch = site.branch();
+        let record = Self::record_of(&trees_dir, &site.seat);
+        let left_out = git.unsaved(&top)?;
+
+        let listing = git
+            .run(&top, &["worktree", "list", "--porcelain", "-z"])
+            .map_err(|f| fail("list the worktrees", f))?;
+        let is_registered = registered(&listing.stdout).contains(&folder);
+        let present = self.files(&folder, self.fs.exists(&folder))?;
+        let ref_name = format!("refs/heads/{branch}");
+        let branch_exists = git.yes(
+            "look for the branch",
+            &top,
+            &["show-ref", "--verify", "--quiet", &ref_name],
+        )?;
+
+        let base = if is_registered && present {
+            self.base_of(&top, &record, &branch, &head)?
+        } else {
+            if is_registered {
+                // Deleted by hand: only this seat's own entry goes.
+                git.run(&top, &["worktree", "remove", &folder.to_string_lossy()])
+                    .map_err(|f| fail("clear the entry of the deleted folder", f))?;
+            } else if present {
+                return Err(TreeError::Occupied {
+                    folder: folder.display().to_string(),
+                    seat: site.seat.clone(),
+                    branch,
+                    why: "it is not a worktree of this repository".into(),
+                });
+            }
+            let folder_arg = folder.to_string_lossy();
+            if branch_exists {
+                let base = self.base_of(&top, &record, &branch, &head)?;
+                git.run(&top, &["worktree", "add", "--quiet", &folder_arg, &branch])
+                    .map_err(|f| fail("add a worktree on the existing branch", f))?;
+                base
+            } else {
+                self.write_base(&record, &head)?;
+                git.run(
+                    &top,
+                    &[
+                        "worktree",
+                        "add",
+                        "--quiet",
+                        "-b",
+                        &branch,
+                        &folder_arg,
+                        &head,
+                    ],
+                )
+                .map_err(|f| fail("add a worktree on a new branch", f))?;
+                head
+            }
+        };
+        let work_dir = folder.join(prefix.trim_end_matches('/'));
+        Ok(TreeAnswer::Tree(SeatTree {
+            folder,
+            work_dir,
+            branch: site.branch(),
+            base,
+            left_out,
+        }))
+    }
+
+    fn close(&self, site: &SeatSite) -> Result<Closed, TreeError> {
+        if !valid_seat(&site.seat) {
+            return Err(TreeError::InvalidSeat {
+                seat: site.seat.clone(),
+            });
+        }
+        let git = self.git();
+        let branch = site.branch();
+        let trees_dir = self.files(
+            &site.trees_dir,
+            if self.files(&site.trees_dir, self.fs.exists(&site.trees_dir))? {
+                self.fs.canonicalize(&site.trees_dir)
+            } else {
+                Ok(site.trees_dir.clone())
+            },
+        )?;
+        let folder = trees_dir.join(&site.seat);
+        let kept = |because| {
+            Ok(Closed::Kept {
+                folder: folder.clone(),
+                branch: branch.clone(),
+                because,
+            })
+        };
+        let folder_arg = folder.to_string_lossy().into_owned();
+
+        if !self.files(&folder, self.fs.exists(&folder))? {
+            if let Probe::Inside { top, .. } = git.probe(&site.orchestrator_dir)? {
+                let listing = git
+                    .run(&top, &["worktree", "list", "--porcelain", "-z"])
+                    .map_err(|f| fail("list the worktrees", f))?;
+                if registered(&listing.stdout).contains(&folder) {
+                    git.run(&top, &["worktree", "remove", &folder_arg])
+                        .map_err(|f| fail("clear the entry of the deleted folder", f))?;
+                }
+            }
+            return Ok(Closed::AlreadyGone { folder, branch });
+        }
+
+        let Probe::Inside { top, .. } = git.probe(&folder)? else {
+            return kept(KeptBecause::GitRefused {
+                why: "it is not a git worktree".into(),
+            });
+        };
+        if self.files(&top, self.fs.canonicalize(&top))? != folder {
+            return kept(KeptBecause::GitRefused {
+                why: "it is not the root of a git worktree".into(),
+            });
+        }
+        let files = git.unsaved(&folder)?;
+        if !files.is_empty() {
+            return kept(KeptBecause::Unsaved { files });
+        }
+        if !git.yes(
+            "read the branch of the tree",
+            &folder,
+            &["symbolic-ref", "--quiet", "HEAD"],
+        )? {
+            let head = git.line("read HEAD", &folder, &["rev-parse", "HEAD"])?;
+            let held = git.line(
+                "look for the refs that hold HEAD",
+                &folder,
+                &[
+                    "for-each-ref",
+                    "--count=1",
+                    "--format=%(refname)",
+                    "--contains",
+                    &head,
+                    "refs/heads",
+                    "refs/tags",
+                    "refs/remotes",
+                ],
+            )?;
+            if held.is_empty() {
+                return kept(KeptBecause::DetachedCommits { head });
+            }
+        }
+        match git.run(&folder, &["worktree", "remove", &folder_arg]) {
+            Ok(_) => Ok(Closed::Removed { folder, branch }),
+            Err(failure @ Failure::Exited { .. }) => kept(KeptBecause::GitRefused {
+                why: failure.said(),
+            }),
+            Err(f) => Err(fail("remove the worktree", f)),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "lib.test.rs"]
+mod tests;

@@ -559,10 +559,15 @@ impl Agent {
             .arg(if ignore_term { "ignore-term" } else { "" })
             .envs(self.command_env())
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn();
-        let Ok(child) = child else { return };
+        let Ok(mut child) = child else { return };
+        // The command says that it listens on its pipe, so a release written after this event is never lost.
+        if let Some(mut out) = child.stdout.take() {
+            let mut ready = [0u8; 1];
+            let _ = std::io::Read::read_exact(&mut out, &mut ready);
+        }
         let pid = child.id();
         let _ = std::fs::write(self.dir.pid_path(name), pid.to_string());
         self.event(json!({"ev":"command-started","name":name,"command_pid":pid,"tool":tool}));
@@ -684,6 +689,7 @@ impl Agent {
             "refuse" => {
                 let on = order.get("on").and_then(Value::as_bool).unwrap_or(true);
                 self.refusing.store(on, Ordering::SeqCst);
+                self.event(json!({"ev":"refusing","on":on}));
             }
             "deaf" => self.config.deaf = order.get("on").and_then(Value::as_bool).unwrap_or(true),
             "ignore" => {
@@ -1009,6 +1015,8 @@ fn command(args: &[String]) -> i32 {
     else {
         return 3;
     };
+    let _ = std::io::stdout().write_all(b"r");
+    let _ = std::io::stdout().flush();
     let mut byte = [0u8; 1];
     let _ = pipe.read_exact(&mut byte);
     0

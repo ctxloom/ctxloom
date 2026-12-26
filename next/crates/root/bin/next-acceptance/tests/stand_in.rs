@@ -209,7 +209,10 @@ fn a_refused_message_begins_no_turn_and_says_so() {
         .handle
         .order(&json!({"op":"refuse","on":false}))
         .expect("order");
-    agent.handle.wait(" take messages", |_| true).expect("wait");
+    agent
+        .handle
+        .wait_for("refusing", 1)
+        .expect("the order was taken");
     agent.user("m2", "now the docs", None);
     assert_eq!(agent.result()["user_message_uuids"], json!(["m2"]));
 }

@@ -137,18 +137,19 @@ its events cannot tell is whether a runner's process still exists.
 taken. The daemon looks at it when the connection breaks, until the runner is back or the lock is free. When the daemon starts, it
 looks only at the runs that its events show as running.
 
-**How an agent's exit is known.** ctxloom follows the exit itself. While the runner lives, it is the agent's parent and is told. For the
-time after a runner's crash, the runner opens a lock in the seat's data and hands it to the agent's process at its start. The system
-frees it when that process exits, however it exits, so whoever finds it free knows that the agent is gone `[proposed]`. An agent in a
-container is asked about at the container runtime. To end a leftover agent, ctxloom uses the container's label, or the process number
-with its start time and the place in which that number holds, as Claude Code itself records it. If the agent lives where ctxloom cannot
-end it, the seat waits for its exit. The agent's log is no proof: a silent agent may be thinking or running a long command.
+**How an agent's exit is known.** While the runner lives, it is the agent's parent and is told. After a runner's crash, the program's
+adapter is asked whether the seat's agent still runs. Claude Code keeps a file in the seat's home for each of its running processes,
+with the process number, its start time and the place in which that number holds; its adapter reads that file. The file goes at a clean
+exit and stays after a kill, so the adapter checks the number and the start time against the system. opencode has no such file: for it, and
+wherever a program's file is missing, the adapter uses the same details from the runner's record of the launch `[proposed]`. An agent in a
+container is asked about at the container runtime. If the agent lives where ctxloom cannot end it, the seat waits for its exit. The agent's
+log is no proof: a silent agent may be thinking or running a long command.
 
 ## Relies on
 - **angzarr**: wishes over the runner's own connection through `Registry::remote`; reactors run at least once; catching
   up and putting back are calls that ctxloom makes; a store of an older version can be read.
 - **Seats** for the decision to launch and what follows an end. **Isolation** for the container and for keeping the store out of
-  reach. **Agents** for starting, feeding and stopping one program. **Asks** for the answer.
+  reach. **Agents** for starting, feeding and stopping one program, and for telling whether it still runs. **Asks** for the answer.
 
 ## Decisions and alternatives
 | Decision | Instead of | Because |
@@ -169,5 +170,5 @@ end it, the seat waits for its exit. The agent's log is no proof: a silent agent
 - Whether a child Claude Code waits out a usage limit when it is started with `CLAUDE_CODE_RETRY_WATCHDOG`, as documented, and
   says until when.
 - What a terminal seat's program shows of its text while it writes.
-- The lock that shows an agent's exit, on macOS, on Windows, and on a folder shared between a container and its host. On Linux it was
-  tried with Claude Code and opencode. Ending a leftover agent in the same places.
+- Claude Code's file for a running process, on macOS and Windows. It was tried on Linux, also for a child, and is undocumented, so a new
+  version may change it. Ending a leftover agent in the same places, and one whose place is a dev container that shares the seat's data.

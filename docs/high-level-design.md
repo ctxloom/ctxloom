@@ -161,7 +161,7 @@ A part makes decisions that no other part makes. It need not be an aggregate. Th
 | **Asks** | Everything that needs the person: open, answered, declined, withdrawn; who may answer | Acting on the answer |
 | **Seats** | Names, parents and children, messages, whether a launch may go ahead, ending a run whose runner is gone, starting again, closing; the history and the lists | How an agent is fed |
 | **Isolation** | Containers and what they let through; worktrees; where an agent with prompts off may run; keeping the stores out of reach | What the agent is told |
-| **Agents** | What each program's adapter must do: write a loadout in its form, start it, speak to it, read its transcript, and say what it cannot carry | What the agent is told, or when |
+| **Agents** | What each program's adapter must do: write a loadout in its form, start it, speak to it, tell whether it still runs, read its transcript, and say what it cannot carry | What the agent is told, or when |
 | **Settings and trust** | Where each setting lives and which one wins; roles; a project's identity; what is held back until the user agrees | The content the settings point to |
 | **Library** | Items, bundles and profiles; composing, editing, searching; distilled forms; noticing changed files | Where they came from |
 | **Dependencies** | Remotes, pins, pull and upgrade, companions; showing what a change of pin would run | Whether a project is trusted |

@@ -9,14 +9,18 @@ publish.workspace = true
 
 [dependencies]
 coded-diagnostic.workspace = true
-door-proto.workspace = true
 futures.workspace = true
+libc = { workspace = true, optional = true }
 seat-rules.workspace = true
-uuid.workspace = true
+
+[dev-dependencies]
+test-dir.workspace = true
 
 [features]
-# The clock and the named moments that every process of a test home shares.
-test-support = []
+# The clock and the named moments that every process of a test home shares. Off, none of
+# that code is in the crate; on, it needs libc (named pipes, kill, flock) and a thread
+# for each sleeper and held process.
+test-support = ["dep:libc"]
 
 [lints]
 workspace = true

@@ -1,0 +1,68 @@
+@seats
+Feature: Where a child works, and what it may do there
+
+  An orchestrator hands work to children. Each works in a checkout of its own,
+  so that two of them never write the same file, and nothing that a child has
+  not saved is lost. The rules come from the designs of Seats and Isolation.
+
+  @SEAT-TREE-001 @pending
+  Rule: A child works in a worktree of its own, on a new branch from the commit its orchestrator is on, unless its role says "same folder" or the project has no version control.
+
+    Scenario: Two children that write the same file do not meet
+      # new: the reason for the rule.
+      Given Alice's own seat "amber-quiet-heron" in a project under version control
+      When its agent launches two children, and each writes a file "notes.md" of its own
+      Then the two files are in two folders, on two new branches that start at the commit "amber-quiet-heron" is on
+      And the folder of "amber-quiet-heron" has no "notes.md"
+
+    Scenario: What is not committed is left out, and the orchestrator is told
+      # new: otherwise the child would work on an old state without anybody knowing.
+      Given Alice's own seat "amber-quiet-heron" whose folder has a change that is not committed
+      When its agent launches a child
+      Then the child's folder does not have that change
+      And the agent of "amber-quiet-heron" is told that changes were left out, and which files
+
+    Scenario Outline: A child without a worktree works in its orchestrator's folder, which is told
+      # new: both reasons.
+      Given Alice's own seat "amber-quiet-heron" in <a project>
+      When its agent launches a child in a role that <says>
+      Then the child works in the folder of "amber-quiet-heron"
+      And the agent of "amber-quiet-heron" is told so, and why
+
+      Examples:
+        | a project                         | says                 |
+        | a project under version control   | says "same folder"   |
+        | a project without version control | says nothing of this |
+
+  @SEAT-TREE-002 @pending
+  Rule: When a child is closed, its worktree goes only if everything in it is committed; its branch stays.
+
+    Scenario: A child that has committed everything leaves its branch
+      # new: from the design.
+      Given a child "brisk-copper-moth" in a worktree of its own, with everything committed
+      When I run "ctxloom seat close brisk-copper-moth"
+      Then its folder is gone, and its branch has the commits
+
+    Scenario: What a child has not committed stays where it is
+      # new: nothing unsaved is lost, and the person finds it.
+      Given a child "brisk-copper-moth" in a worktree of its own, with a change that is not committed
+      When I run "ctxloom seat close brisk-copper-moth"
+      Then the command succeeds, and says where the folder is and that it holds unsaved work
+      And the folder and the change are still there
+
+  @ISO-PROMPTS @pending
+  Rule: An agent whose permission prompts are off is refused outside a container, unless a setting allows it; then each such start says so.
+
+    The setting is off by default, and goes when containers are built in.
+
+    Scenario Outline: A role with its prompts off, on the host
+      # new: both sides of the setting.
+      Given a role "developer" whose permission prompts are off and that runs on the host
+      And the setting that allows this is <set>
+      When an orchestrator launches a child in the role "developer"
+      Then <what follows>
+
+      Examples:
+        | set | what follows                                                          |
+        | off | it is refused, naming the role, the reason and the setting            |
+        | on  | the child runs, and its orchestrator is told that its prompts are off |

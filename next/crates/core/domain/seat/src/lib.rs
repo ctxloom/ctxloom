@@ -27,6 +27,7 @@ pub use generated::adapters;
 include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 
 mod apply;
+mod asks;
 mod commands;
 mod convert;
 pub mod default_seat;
@@ -38,6 +39,9 @@ pub use facts::{GIVE_UP, RESTART, STOP};
 #[cfg(test)]
 #[path = "alarm.test.rs"]
 mod alarm_tests;
+#[cfg(test)]
+#[path = "asks.test.rs"]
+mod asks_tests;
 #[cfg(test)]
 #[path = "crash.test.rs"]
 mod crash_tests;

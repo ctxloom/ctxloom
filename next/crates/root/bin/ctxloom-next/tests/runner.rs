@@ -19,7 +19,7 @@ use std::time::Duration;
 use angzarr_bus_nats::{CommandReceiver, CommandSender};
 use angzarr_embedded::angzarr_bus::stop;
 use angzarr_embedded::v1::Cover;
-use angzarr_embedded::{Registry, Remote};
+use angzarr_embedded::{Payload as _, Registry, Remote};
 use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
 use angzarr_store_sqlite::{connect, SqliteStore};
 use bearer_token::Token;
@@ -80,6 +80,8 @@ struct Scripted {
     /// The texts of the order, by the run asked for.
     texts: Mutex<Vec<(String, Vec<(String, String)>)>>,
     asked: Mutex<Vec<String>>,
+    /// The conversation that the order says to resume, and whether its texts are marked as given before and not answered.
+    resume: Mutex<(String, bool)>,
 }
 
 impl DaemonAnswers for Scripted {
@@ -99,6 +101,7 @@ impl DaemonAnswers for Scripted {
                 .find(|(run, _)| *run == ask.run)
                 .map(|(_, t)| t.clone())
                 .unwrap_or_default();
+            let (resume, retry) = self.resume.lock().unwrap().clone();
             Ok(ToStart::Order(wire::Order {
                 loadout: Some(words::wire::Loadout {
                     role: "worker".into(),
@@ -115,7 +118,7 @@ impl DaemonAnswers for Scripted {
                     ],
                     ..words::wire::Loadout::default()
                 }),
-                resume: String::new(),
+                resume,
                 texts: texts
                     .into_iter()
                     .map(|(id, text)| words::wire::Text {
@@ -123,7 +126,7 @@ impl DaemonAnswers for Scripted {
                         text,
                         way: words::wire::Way::Wake.into(),
                         from: "alice".into(),
-                        retry: false,
+                        retry,
                     })
                     .collect(),
             }))
@@ -313,6 +316,7 @@ impl World {
             folder: work,
             texts: Mutex::new(Vec::new()),
             asked: Mutex::new(Vec::new()),
+            resume: Mutex::new((String::new(), false)),
         });
         World {
             dir,
@@ -514,6 +518,18 @@ async fn a_runner_starts_feeds_and_reports_its_run_and_ends_when_stopped() {
 
 /// The events of a run's own store, in order, read by the test from the file once nobody writes it.
 async fn old_run_events(world: &World, run: &str) -> Vec<String> {
+    old_run(world, run)
+        .await
+        .iter()
+        .map(|event| {
+            let full = format!("{event:?}");
+            full.split('(').next().unwrap_or(&full).to_string()
+        })
+        .collect()
+}
+
+/// The events of a run's own store, decoded.
+async fn old_run(world: &World, run: &str) -> Vec<run::domain::RunEvent> {
     let file = world
         .data()
         .join("seats")
@@ -538,16 +554,13 @@ async fn old_run_events(world: &World, run: &str) -> Vec<String> {
         edition: None,
     };
     let pages = app.events(&cover).await.unwrap_or_default();
-    let names = pages
+    let events = pages
         .iter()
         .filter_map(angzarr_embedded::angzarr_router::page_event)
-        .map(|any| {
-            let full = angzarr_embedded::type_name(&any.type_url);
-            full.rsplit('.').next().unwrap_or(full).to_string()
-        })
+        .filter_map(|any| run::domain::RunEvent::from_any(any).ok())
         .collect();
     app.shutdown(WITHIN).await;
-    names
+    events
 }
 
 /// A runner killed at `moment`, and the runner after it: what the first left, and what the second found and did.
@@ -802,4 +815,242 @@ async fn what_a_runner_could_not_tell_its_seat_is_kept_and_sent_in_order_and_onc
     assert!(last("HandedOver") < last("TurnDone"), "in order: {told:?}");
     assert!(last("TurnDone") < last("RunEnded"), "in order: {told:?}");
     world.end().await;
+}
+
+// ---- RUN-FEED-001: what the agent's conversation says it took ----
+
+/// claude's name for the folder of a working directory.
+fn folder_of(cwd: &Path) -> String {
+    cwd.display()
+        .to_string()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect()
+}
+
+/// The conversation `OLD` of the seat, as the stand-in agent writes it: one line for each of `lines`.
+fn conversation(world: &World, lines: &[serde_json::Value]) {
+    let file = world
+        .data()
+        .join("seats")
+        .join(SEAT)
+        .join("home/projects")
+        .join(folder_of(&world.daemon.folder))
+        .join("OLD.jsonl");
+    let mut text = String::new();
+    for line in lines {
+        text.push_str(&line.to_string());
+        text.push('\n');
+    }
+    let dir = file.parent().expect("a folder");
+    fs().create_dir_all(dir, os::Mode::from_bits(0o700))
+        .expect("the folder of the conversation");
+    fs().write_atomic(
+        &file,
+        text.as_bytes(),
+        file_system::Perms::Exact(os::Mode::FILE),
+    )
+    .expect("the conversation");
+}
+
+fn took(id: &str, text: &str) -> serde_json::Value {
+    let uuid = seat_runner::program_id(&SeatName::from(SEAT), &seat_ports::MessageId::from(id));
+    json!({"type":"user","uuid":uuid,"message":{"role":"user","content":text}})
+}
+
+fn ended() -> serde_json::Value {
+    json!({"type":"assistant","message":{"role":"assistant","stop_reason":"end_turn"}})
+}
+
+/// What a run that was given the message `t1` as one given before, in the conversation `OLD`, did and what it told its seat.
+struct Taking {
+    received: Vec<serde_json::Value>,
+    continued: Vec<serde_json::Value>,
+    start: serde_json::Value,
+    run: Vec<String>,
+    /// The texts of the run's first event, and what the run recorded of them: the retry mark and the ids taken.
+    begun: Vec<(String, bool)>,
+    taken: Vec<String>,
+    seat: Vec<String>,
+}
+
+async fn taking(name: &str, lines: Option<&[serde_json::Value]>, over_goes_on: bool) -> Taking {
+    let mut world = World::start(name).await;
+    world
+        .agent()
+        .configure(&json!({}))
+        .expect("the stand-in's config");
+    *world.daemon.resume.lock().unwrap() = ("OLD".to_owned(), true);
+    world.texts("brisk-copper-moth.1", &[("t1", "hello")]);
+    world.open_seat("brisk-copper-moth.1").await;
+    if let Some(lines) = lines {
+        conversation(&world, lines);
+    }
+    let runner = world.runner("brisk-copper-moth.1");
+    // What the run does is told by its agent: the turn that it goes on with, or the message it is given, ends.
+    let events = world.agent().wait("a turn ends", |events| {
+        events.iter().any(|e| e["ev"] == "turn-ended")
+            || (!over_goes_on && events.iter().any(|e| e["ev"] == "ready"))
+    });
+    assert!(
+        events.is_ok(),
+        "{:?}\nthe agent's events: {:?}\nrunner: {}",
+        events.err(),
+        world
+            .agent()
+            .events()
+            .iter()
+            .map(|e| e["ev"].to_string())
+            .collect::<Vec<_>>(),
+        world.log("brisk-copper-moth.1")
+    );
+    world.stop_run("brisk-copper-moth.1").await;
+    let (world, status) = tokio::task::spawn_blocking(move || {
+        let status = world.children[runner].wait().expect("the runner ends");
+        (world, status)
+    })
+    .await
+    .expect("joined");
+    assert!(status.success(), "{}", world.log("brisk-copper-moth.1"));
+    let (begun, taken) = match old_run(&world, "brisk-copper-moth.1").await.first() {
+        Some(run::domain::RunEvent::RunBegun(begun)) => (
+            begun
+                .texts
+                .iter()
+                .map(|t| (t.id.clone(), t.retry))
+                .collect(),
+            begun.taken.clone(),
+        ),
+        other => panic!("the run did not begin: {other:?}"),
+    };
+    let found = Taking {
+        received: world.agent().events_of("received"),
+        continued: world.agent().events_of("turn-continued"),
+        start: world.agent().events_of("start").remove(0),
+        run: old_run_events(&world, "brisk-copper-moth.1").await,
+        begun,
+        taken,
+        seat: world.seat_events().await,
+    };
+    world.end().await;
+    found
+}
+
+const GO_ON: &str = "CLAUDE_CODE_RESUME_INTERRUPTED_TURN";
+
+/// The conversation holds the message and the turn was cut: the agent is launched to go on with it, is given nothing, answers
+/// it, and the seat is told that the message was handed over and then answered.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_that_the_conversation_holds_in_a_cut_turn_is_gone_on_with_and_not_given_again() {
+    let found = taking("feed-held-cut", Some(&[took("t1", "hello")]), true).await;
+    assert!(found.received.is_empty(), "{:?}", found.received);
+    assert_eq!(found.continued.len(), 1);
+    assert_eq!(found.continued[0]["texts"], json!(["hello"]));
+    assert_eq!(found.start["env"][GO_ON], "1");
+    assert!(
+        found.start["args"].to_string().contains("OLD"),
+        "{}",
+        found.start["args"]
+    );
+    assert_eq!(found.run.first().map(String::as_str), Some("RunBegun"));
+    assert!(
+        found.run.contains(&"TurnEnded".to_owned()),
+        "{:?}",
+        found.run
+    );
+    assert!(
+        !found.run.contains(&"MessageHandedOver".to_owned()),
+        "{:?}",
+        found.run
+    );
+    assert_eq!(
+        found.taken,
+        ["t1"],
+        "recorded in the run's first event, before anything was given"
+    );
+    assert_eq!(found.begun, [("t1".to_owned(), true)]);
+    assert!(
+        found.seat.contains(&"HandedOver".to_owned()),
+        "{:?}",
+        found.seat
+    );
+    assert!(
+        found.seat.contains(&"TurnDone".to_owned()),
+        "{:?}",
+        found.seat
+    );
+}
+
+/// The conversation shows the turn over: the message is answered at the begin, the agent is not asked to go on with anything.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_that_the_conversation_holds_in_a_turn_that_is_over_is_answered_and_not_given_again(
+) {
+    let found = taking(
+        "feed-held-over",
+        Some(&[took("t1", "hello"), ended()]),
+        false,
+    )
+    .await;
+    assert!(found.received.is_empty(), "{:?}", found.received);
+    assert!(found.continued.is_empty());
+    assert!(
+        found.start["env"].get(GO_ON).is_none(),
+        "{}",
+        found.start["env"]
+    );
+    assert!(
+        found.seat.contains(&"HandedOver".to_owned()),
+        "{:?}",
+        found.seat
+    );
+    assert!(
+        found.seat.contains(&"TurnDone".to_owned()),
+        "{:?}",
+        found.seat
+    );
+}
+
+/// The conversation does not hold the message: the agent is given it, once, as new (no mark that it was given before), and is not
+/// launched to go on with a turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_that_the_conversation_lacks_is_given_as_new() {
+    let found = taking(
+        "feed-lacking",
+        Some(&[took("other", "earlier"), ended()]),
+        true,
+    )
+    .await;
+    assert_eq!(found.received.len(), 1, "{:?}", found.received);
+    let text = found.received[0]["text"].as_str().unwrap_or_default();
+    assert!(text.contains("hello"), "{text}");
+    assert!(found.taken.is_empty());
+    assert_eq!(
+        found.begun,
+        [("t1".to_owned(), false)],
+        "given as new: the mark is taken off in the first event"
+    );
+    assert!(found.continued.is_empty());
+    assert!(found.start["env"].get(GO_ON).is_none());
+}
+
+/// The conversation cannot be read: as before, the message is given again, marked as a retry.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_whose_conversation_cannot_be_read_is_given_again_marked_as_a_retry() {
+    let found = taking("feed-cannot-say", None, true).await;
+    assert_eq!(found.received.len(), 1, "{:?}", found.received);
+    let text = found.received[0]["text"].as_str().unwrap_or_default();
+    assert!(text.contains("hello"), "{text}");
+    assert!(found.taken.is_empty());
+    assert_eq!(
+        found.begun,
+        [("t1".to_owned(), true)],
+        "as before: given again, marked as a retry"
+    );
+    assert!(found.continued.is_empty());
 }

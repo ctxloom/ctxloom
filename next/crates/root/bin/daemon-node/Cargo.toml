@@ -22,6 +22,7 @@ seat-ports.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
 
 [dev-dependencies]
+angzarr-store-sqlite.workspace = true
 file-system.workspace = true
 os.workspace = true
 seat-host.workspace = true

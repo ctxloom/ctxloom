@@ -257,6 +257,11 @@ impl DefaultSeat {
                 seat: self.name.clone(),
             }));
         }
+        if self.closed {
+            return Err(refuse(IsClosed {
+                seat: self.name.clone(),
+            }));
+        }
         self.may_end(&cmd.caller)
             .map_err(refuse::<StopSeatRefuses, _>)?;
         let mut emits = StopSeatEmits::none();
@@ -279,6 +284,11 @@ impl DefaultSeat {
     ) -> Result<CloseSeatEmits<Self>, Failed<CloseSeatRefuses>> {
         if !self.opened {
             return Err(refuse(NoSuchSeat {
+                seat: self.name.clone(),
+            }));
+        }
+        if self.closed {
+            return Err(refuse(IsClosed {
                 seat: self.name.clone(),
             }));
         }

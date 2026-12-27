@@ -54,6 +54,7 @@ struct End<'a> {
     signal: i32,
     at: Timestamp,
     limit_until: Option<Timestamp>,
+    detail: &'a str,
 }
 
 impl DefaultSeat {
@@ -80,6 +81,7 @@ impl DefaultSeat {
                 run: fact.run.clone(),
                 protocol: fact.protocol,
                 pid: fact.pid,
+                at: fact.at,
             }
             .into(),
             _ => RecordRunnerConnectedEmits::none(),
@@ -140,6 +142,7 @@ impl DefaultSeat {
             signal: fact.signal,
             at: fact.at,
             limit_until: (fact.limit_until != epoch).then_some(fact.limit_until),
+            detail: &fact.detail,
         })
     }
 
@@ -153,6 +156,7 @@ impl DefaultSeat {
             signal: 0,
             at: fact.at,
             limit_until: None,
+            detail: "",
         })
     }
 
@@ -191,6 +195,7 @@ impl DefaultSeat {
             at: end.at,
             cause,
             maybe_lost,
+            detail: end.detail.to_string(),
         })];
         let seat_kind = if child {
             SeatKind::Child

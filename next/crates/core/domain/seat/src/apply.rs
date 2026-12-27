@@ -3,11 +3,88 @@
 use seat_rules::MessageId;
 
 use crate::convert::{message_ids, patience_of, rule_way};
-use crate::default_seat::{DefaultSeat, Live, Streak};
+use crate::default_seat::{DefaultSeat, Due, Live, Streak};
 use crate::domain::*;
 use crate::words::TurnEnd;
 
 impl DefaultSeat {
+    pub(crate) fn fold_stop_wished(&mut self, event: &StopWished) {
+        self.stop_by = Some((event.run.clone(), event.stop_by));
+    }
+
+    pub(crate) fn fold_stopped(&mut self) {
+        self.stopped = true;
+        self.due = None;
+    }
+
+    pub(crate) fn fold_closed(&mut self) {
+        self.closed = true;
+        self.due = None;
+    }
+
+    /// The runner of the present run reported itself: from then on the run has lived since that moment, by the clock of the
+    /// runner that said it (a fact that names none leaves the moment of the wish).
+    pub(crate) fn fold_connected(&mut self, event: &RunnerConnected) {
+        if let Some(run) = self.run.as_mut().filter(|run| run.id == event.run) {
+            run.connected = true;
+            if event.at != angzarr_embedded::Timestamp::UNIX_EPOCH {
+                run.since = event.at;
+            }
+        }
+    }
+
+    pub(crate) fn fold_restart_due(&mut self, event: &RestartDue) {
+        self.due = Some(Due::Restart { at: event.at });
+        self.count_crashes(event.tries);
+    }
+
+    pub(crate) fn fold_give_up_due(&mut self, event: &GiveUpDue) {
+        self.due = Some(Due::GiveUp { at: event.at });
+        self.count_crashes(event.tries);
+    }
+
+    pub(crate) fn fold_given_up(&mut self, event: &SeatGivenUp) {
+        self.given_up = true;
+        self.due = None;
+        self.count_crashes(event.tries);
+    }
+
+    /// One recorded event, folded as the generated `apply_*` fold it. For whoever reads a seat's whole stream and needs what the
+    /// seat itself works out (its mail), so that the two cannot drift apart.
+    pub fn fold_event(&mut self, event: &SeatEvent) {
+        match event {
+            SeatEvent::SeatOpened(e) => self.fold_opened(e),
+            SeatEvent::MessageAccepted(e) => self.fold_accepted(e),
+            SeatEvent::RunWished(e) => self.fold_wished(e),
+            SeatEvent::TimesSet(e) => self.fold_times(e),
+            SeatEvent::StopWished(e) => self.fold_stop_wished(e),
+            SeatEvent::StopOverdue(_) => self.stop_by = None,
+            SeatEvent::SeatStopped(_) => self.fold_stopped(),
+            SeatEvent::CloseAsked(_) => self.closing = true,
+            SeatEvent::SeatClosed(_) => self.fold_closed(),
+            SeatEvent::RunnerConnected(e) => self.fold_connected(e),
+            SeatEvent::AgentStarted(e) => self.conversation.clone_from(&e.conversation),
+            SeatEvent::HandedOver(e) => self.fold_handed(e),
+            SeatEvent::TurnDone(e) => self.fold_turn_done(e),
+            SeatEvent::RunEnded(e) => self.fold_ended(e),
+            SeatEvent::RestartDue(e) => self.fold_restart_due(e),
+            SeatEvent::GiveUpDue(e) => self.fold_give_up_due(e),
+            SeatEvent::SeatGivenUp(e) => self.fold_given_up(e),
+        }
+    }
+
+    /// The ids that wait for a run, in the mailbox's own order, after these events.
+    pub fn waiting_after(events: &[SeatEvent]) -> Vec<String> {
+        let mut seat = DefaultSeat::default();
+        for event in events {
+            seat.fold_event(event);
+        }
+        seat.mail
+            .waiting()
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    }
     pub(crate) fn fold_opened(&mut self, event: &SeatOpened) {
         self.opened = true;
         self.name.clone_from(&event.name);

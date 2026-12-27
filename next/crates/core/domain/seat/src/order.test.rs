@@ -1,7 +1,7 @@
 //! What a run reports counts only while it is the seat's present run, and late, doubled and crossed facts leave
 //! a state that is sound: first by name, then over generated sequences.
 
-use crate::default_seat::Due;
+use crate::default_seat::{DefaultSeat, Due};
 use crate::domain::*;
 use crate::testing::*;
 use crate::words::{Ending, TurnEnd, Way};
@@ -406,6 +406,16 @@ fn any_order_of_commands_and_facts_leaves_a_sound_seat() {
             let (op, events) = step(&mut world, &mut rng, &mut clock, n);
             done.push_str(&format!(" | {op}"));
             model.check(&done, &events);
+            // What a reader of the whole stream works out of the mail is what the seat itself holds.
+            let all = world.events();
+            let own: Vec<String> = world
+                .state()
+                .mail
+                .waiting()
+                .iter()
+                .map(ToString::to_string)
+                .collect();
+            assert_eq!(DefaultSeat::waiting_after(&all), own, "{done}");
         }
     }
 }

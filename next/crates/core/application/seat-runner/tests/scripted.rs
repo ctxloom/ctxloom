@@ -33,6 +33,9 @@ use seat_test_support::TestMoments;
 use serde_json::{json, Value};
 use test_dir::TestDir;
 
+/// What the far end says to end a turn.
+type Ends = Box<dyn Fn(&Peer, &str)>;
+
 /// A launcher that hands a scripted process over once, and counts how often it was asked.
 struct Counting {
     inner: Handing,
@@ -405,7 +408,7 @@ fn a_turns_end_is_told_apart() {
     let body = rig.wiring.body(SeatedAt::Pipes);
     rig.start(&body);
     let mut peer = rig.peer.take().unwrap();
-    let cases: [(&str, Box<dyn Fn(&Peer, &str)>); 4] = [
+    let cases: [(&str, Ends); 4] = [
         ("m1", Box::new(|p, id| result(p, &[id], "done"))),
         ("m2", Box::new(|p, _| failed(p, 429, "usage limit reached"))),
         ("m3", Box::new(|p, _| failed(p, 500, "overloaded"))),
@@ -666,4 +669,109 @@ fn a_container_is_refused() {
     refused.role.place = seat_ports::Place::Container;
     assert!(body.start(refused).is_err());
     assert_eq!(rig.launches.load(Ordering::SeqCst), 0);
+}
+
+/// A write that blocks until it is let go, and says when it has begun.
+struct Stuck {
+    entered: mpsc::Sender<()>,
+    gate: Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
+}
+
+impl Write for Stuck {
+    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+        let _ = self.entered.send(());
+        let (open, bell) = &*self.gate;
+        let _guard = bell
+            .wait_while(open.lock().unwrap(), |open| !*open)
+            .unwrap();
+        Err(io::Error::from(io::ErrorKind::BrokenPipe))
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The handle of a process whose kill is what a kill does to a real one: it exits, its pipes close, and whatever
+/// was blocked writing to it is let go.
+struct Dies {
+    inner: Arc<dyn engine_ports::ProcessControl>,
+    peer: std::sync::Mutex<Option<Peer>>,
+    gate: Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
+}
+
+impl engine_ports::ProcessControl for Dies {
+    fn pid(&self) -> u32 {
+        self.inner.pid()
+    }
+    fn try_wait(&self) -> Result<Option<engine_ports::Waited>, engine_ports::ProcessError> {
+        self.inner.try_wait()
+    }
+    fn wait(&self) -> Result<engine_ports::Waited, engine_ports::ProcessError> {
+        self.inner.wait()
+    }
+    fn terminate(&self, grace: Duration) -> Result<(), engine_ports::ProcessError> {
+        self.inner.terminate(grace)
+    }
+    fn kill(&self) -> Result<(), engine_ports::ProcessError> {
+        if let Some(peer) = self.peer.lock().unwrap().take() {
+            peer.exit(Exit {
+                code: None,
+                signal: Some(9),
+            });
+        }
+        let (open, bell) = &*self.gate;
+        *open.lock().unwrap() = true;
+        bell.notify_all();
+        Ok(())
+    }
+}
+
+/// A hand-over that hangs inside the program's own write, holding the program's lock, does not hold a stop: the stop kills
+/// the process when the grace has passed, the exit is told once, and the hand-over comes back as "perhaps given".
+#[test]
+fn a_stop_does_not_wait_for_a_write_that_hangs_and_the_hand_over_is_perhaps_given() {
+    let (entered, hung) = mpsc::channel();
+    let gate = Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+    let (mut piped, peer) = scripted_process();
+    piped.stdin = Box::new(Stuck {
+        entered,
+        gate: Arc::clone(&gate),
+    });
+    piped.process = Arc::new(Dies {
+        inner: Arc::clone(&piped.process),
+        peer: std::sync::Mutex::new(Some(peer)),
+        gate,
+    });
+    let rig = Rig::with(move |_| piped, common::no_moments());
+    let body = Arc::new(rig.wiring.body(SeatedAt::Pipes));
+    rig.start(&body);
+    let giver = {
+        let body = Arc::clone(&body);
+        std::thread::spawn(move || body.hand_over(wake("m1", "one")))
+    };
+    hung.recv_timeout(BACKSTOP).expect("the write began");
+    body.stop(Duration::from_millis(300));
+    let seen = rig.record.wait("the exit", |s| {
+        s.iter().any(|x| matches!(x, Seen::AgentExited { .. }))
+    });
+    // The turn that the write began is ended as cut by the exit, then the exit, once.
+    assert!(
+        matches!(
+            seen.as_slice(),
+            [
+                Seen::TurnEnded {
+                    how: TurnEnd::Cut,
+                    ..
+                },
+                Seen::AgentExited {
+                    code: None,
+                    signal: Some(9),
+                    ..
+                }
+            ]
+        ),
+        "{seen:?}"
+    );
+    let answer = giver.join().unwrap();
+    assert!(matches!(answer, Err(NotGiven::MaybeGiven(_))), "{answer:?}");
 }

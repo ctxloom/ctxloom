@@ -155,8 +155,10 @@ impl RunnerBody {
                     process,
                 });
             }
-            ChildObservation::TurnStarted { .. } => {
-                let (first, messages) = shared.state().ledger.prompted();
+            // On a terminal the ids a prompt names are those of the messages' tags, not the program's own (a hook knows none).
+            ChildObservation::TurnStarted { message_ids } => {
+                let ids: Vec<MessageId> = message_ids.into_iter().map(MessageId::from).collect();
+                let (first, messages) = shared.state().ledger.prompted(&ids);
                 if first {
                     shared.tell(Seen::TurnStarted { messages });
                 }

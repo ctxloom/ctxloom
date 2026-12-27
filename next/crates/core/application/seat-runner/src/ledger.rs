@@ -12,7 +12,7 @@
 //!   the order the agent said it) and the messages that are given or written and not yet answered. An interrupt's message,
 //!   written while a turn runs, keeps a wake out from the cut turn's end to the end of its own turn, with no counter.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 
 use seat_ports::{MaybeGiven, MessageId, NotGiven};
 
@@ -35,9 +35,6 @@ pub(crate) struct Ledger {
     names: BTreeMap<String, MessageId>,
     /// The agent said a turn began and has not said it ended; the watcher alone writes it.
     turn: bool,
-    /// The messages the program has (or may have) that no turn has taken, oldest first: a terminal's turns name none, so a prompt
-    /// takes the oldest.
-    untaken: VecDeque<String>,
     /// The messages that the turn which runs has taken.
     taken: Vec<String>,
     /// The messages that the agent held when it was started, and the turn that it goes on with by itself answers: the
@@ -94,7 +91,6 @@ impl Ledger {
         if let Some(at) = self.handed.get_mut(uuid) {
             if *at == Handed::Giving {
                 *at = to;
-                self.untaken.push_back(uuid.to_string());
             }
         }
     }
@@ -102,7 +98,6 @@ impl Ledger {
     /// The message was certainly not written: it is as if it was never handed over.
     pub(crate) fn forget(&mut self, uuid: &str) {
         if self.handed.get(uuid) == Some(&Handed::Giving) {
-            self.untaken.retain(|u| u != uuid);
             self.handed.remove(uuid);
             self.names.remove(uuid);
         }
@@ -128,16 +123,27 @@ impl Ledger {
         self.names_of(&uuids)
     }
 
-    /// A terminal's hook said a prompt was submitted: it takes the oldest message that no turn has (a prompt that the person typed
-    /// takes none). Whether this began the turn, and the name of the message it took.
-    pub(crate) fn prompted(&mut self) -> (bool, Vec<MessageId>) {
+    /// A terminal's hook said a prompt was submitted, and which messages stand in it (by the ids of their tags): those that were handed over
+    /// (or may have been) and no turn has answered are taken by the turn. A prompt that holds none, as one that the person typed,
+    /// takes none, and an id that no message has is ignored. A message that no prompt names stays "not known to be answered".
+    /// Whether this began the turn, and the names of the messages it took.
+    pub(crate) fn prompted(&mut self, ids: &[MessageId]) -> (bool, Vec<MessageId>) {
         let first = !self.turn;
         self.turn = true;
-        let Some(uuid) = self.untaken.pop_front() else {
-            return (first, Vec::new());
-        };
-        let names = self.names_of(std::slice::from_ref(&uuid));
-        self.taken.push(uuid);
+        let mut names = Vec::new();
+        for id in ids {
+            let found = self.names.iter().find_map(|(uuid, name)| {
+                let live = matches!(
+                    self.handed.get(uuid),
+                    Some(Handed::Giving | Handed::Written | Handed::Maybe(_))
+                );
+                (name == id && live && !self.taken.contains(uuid)).then(|| uuid.clone())
+            });
+            if let Some(uuid) = found {
+                names.push(id.clone());
+                self.taken.push(uuid);
+            }
+        }
         (first, names)
     }
 

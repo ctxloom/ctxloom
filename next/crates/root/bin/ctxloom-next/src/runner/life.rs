@@ -376,7 +376,9 @@ impl HookSink for BodyHooks {
             // The body tells the record from the thread it is on, which waits: not a thread of the runtime's.
             let _ = tokio::task::spawn_blocking(move || {
                 let payload = String::from_utf8_lossy(&payload);
-                if let Some(seen) = engine_claude::terminal_observation(&event, &payload) {
+                if let Some(seen) =
+                    engine_claude::terminal_observation(&event, &payload, &runner_app::ids_in)
+                {
                     body.observe(seen);
                 }
             })

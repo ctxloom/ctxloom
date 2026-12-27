@@ -470,7 +470,7 @@ fn what_a_terminals_hooks_say_is_what_the_run_learns_of_its_agent() {
     });
     body.hand_over(wake("m1", "check the tests")).unwrap();
     body.observe(ChildObservation::TurnStarted {
-        message_ids: Vec::new(),
+        message_ids: vec!["m1".to_owned()],
     });
     body.observe(ChildObservation::TurnEnded {
         message_ids: Vec::new(),

@@ -45,7 +45,7 @@ pub use door::{HookCell, HookSink, RunnerDoor};
 pub use facts::RunFacts;
 pub use handling::{Handling, Wiring};
 pub use say::say;
-pub use tag::{as_given, AGAIN};
+pub use tag::{as_given, ids_in, AGAIN};
 
 /// The most of a finished turn's text that the seat's copy holds. The run's own record holds it whole.
 pub const SEAT_TEXT_LIMIT: usize = 512 * 1024;

@@ -198,41 +198,47 @@ fn a_message_handed_over_again_is_answered_and_not_new() {
     assert!(!ledger.turn_runs());
 }
 
-/// A terminal's turns name no message: a prompt takes the oldest message that no turn has, and the stop that ends the turn answers
-/// every message the turn took.
+/// A terminal's prompt names the messages it holds by the ids of their tags: those are taken by the turn, and the stop that ends the turn
+/// answers them. A prompt that the person typed holds none and takes none; an id that no message has is ignored.
 #[test]
-fn a_terminals_prompt_takes_the_oldest_message_no_turn_has_and_a_stop_answers_it() {
+fn a_terminals_prompt_takes_the_messages_it_names_and_a_stop_answers_them() {
     let mut ledger = Ledger::default();
-    for (uuid, name) in [("u1", "m1"), ("u2", "m2")] {
+    for (uuid, name) in [("u1", "m1"), ("u2", "m2"), ("u3", "m3")] {
         ledger.begin(uuid, &MessageId::from(name));
         ledger.written(uuid);
     }
-    let (first, taken) = ledger.prompted();
+    let (first, taken) = ledger.prompted(&[MessageId::from("m1")]);
     assert!(first, "the first prompt begins a turn");
     assert_eq!(taken, vec![MessageId::from("m1")]);
     assert!(ledger.turn_runs());
-    // Another prompt of the same turn takes the next message, and does not begin a turn again.
-    let (first, taken) = ledger.prompted();
+    // Another prompt of the same turn; an id that no message has is ignored.
+    let (first, taken) = ledger.prompted(&[MessageId::from("m2"), MessageId::from("unknown")]);
     assert!(!first);
     assert_eq!(taken, vec![MessageId::from("m2")]);
     assert_eq!(
         ledger.stopped(),
         vec![MessageId::from("m1"), MessageId::from("m2")]
     );
-    assert!(!ledger.turn_runs(), "both are answered and no turn runs");
-    // A prompt that the person typed takes no message.
-    let (first, taken) = ledger.prompted();
+    // m3 was never in a prompt: it is not known to be answered, and the agent may be given it again after a crash.
+    assert_eq!(ledger.answer("u3"), Some(Ok(())));
+    assert!(
+        ledger.turn_runs(),
+        "m3 is written and no turn has answered it"
+    );
+    // A prompt that the person typed takes no message, though one waits.
+    let (first, taken) = ledger.prompted(&[]);
     assert!(first && taken.is_empty());
     assert!(ledger.stopped().is_empty());
+    assert!(ledger.turn_runs(), "m3 is still not answered");
 }
 
-/// A message that was refused after it was begun is not taken by a prompt.
+/// A message that was refused after it was begun is not taken by a prompt that names it.
 #[test]
 fn a_refused_message_is_not_taken_by_a_terminals_prompt() {
     let mut ledger = Ledger::default();
     ledger.begin("u1", &MessageId::from("m1"));
     ledger.forget("u1");
-    assert!(ledger.prompted().1.is_empty());
+    assert!(ledger.prompted(&[MessageId::from("m1")]).1.is_empty());
 }
 
 /// What the agent took up before it was started is written and unanswered: a turn runs, a message of that id is not written again,

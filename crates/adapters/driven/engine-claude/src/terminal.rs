@@ -26,7 +26,11 @@ fn class_of(error: &str) -> FailureClass {
 
 /// What the hook `event` (the program's own name for it: `SessionStart`, `UserPromptSubmit`, `Stop`, `StopFailure`) with `payload`
 /// says of the session, or none for a hook that says nothing of a session's life or turns.
-pub fn terminal_observation(event: &str, payload: &str) -> Option<ChildObservation> {
+pub fn terminal_observation(
+    event: &str,
+    payload: &str,
+    ids_in: &dyn Fn(&str) -> Vec<String>,
+) -> Option<ChildObservation> {
     let doc = Json::parse(payload).ok()?;
     let named = text(&doc, "hook_event_name");
     let native = if named.is_empty() { event } else { &named };
@@ -34,8 +38,11 @@ pub fn terminal_observation(event: &str, payload: &str) -> Option<ChildObservati
     let native_id = Some(session.clone()).filter(|s| !s.is_empty());
     match native {
         "SessionStart" => Some(ChildObservation::Started { native_id: session }),
+        // The hook carries the prompt's text, and so which messages stand in it: `ids_in` reads them (the one place that writes the
+        // id in a message reads it). A prompt the person typed holds none. One hook for each message, also of messages that are joined
+        // in one turn; a message that is read inside a running turn (steer) may have no hook, and is then in no prompt.
         "UserPromptSubmit" => Some(ChildObservation::TurnStarted {
-            message_ids: Vec::new(),
+            message_ids: ids_in(&text(&doc, "prompt")),
         }),
         "Stop" => Some(ChildObservation::TurnEnded {
             message_ids: Vec::new(),

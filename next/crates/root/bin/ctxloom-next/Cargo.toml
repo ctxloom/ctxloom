@@ -9,6 +9,11 @@ publish.workspace = true
 
 [dependencies]
 agent-tools.workspace = true
+daemon-app.workspace = true
+daemon-node.workspace = true
+git-cli.workspace = true
+seat-tree.workspace = true
+tree-ports.workspace = true
 async-nats.workspace = true
 bearer-token.workspace = true
 clap.workspace = true

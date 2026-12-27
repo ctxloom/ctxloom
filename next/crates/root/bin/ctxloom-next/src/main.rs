@@ -12,10 +12,12 @@ mod hook_input;
 mod keeper;
 mod messages;
 mod person;
+mod real;
 mod seams;
 mod start;
 mod status;
 mod supervise;
+mod switch;
 mod wake;
 
 use std::path::PathBuf;
@@ -248,7 +250,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
         }
         Command::Daemon {
             command: DaemonCommand::Serve,
-        } => daemon::serve(fs, &places, &seams)
+        } => daemon::serve(fs, &places, &seams, env)
             .await
             .map(|()| ExitCode::SUCCESS),
         Command::Daemon {

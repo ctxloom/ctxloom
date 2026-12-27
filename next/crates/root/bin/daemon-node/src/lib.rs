@@ -244,7 +244,7 @@ fn put_back_all(app: &Arc<Shop>) {
 
 /// One request and its answer on `nats`, which a second subscription of this connection answers: the server has taken what was
 /// subscribed before it, which a flush does not prove.
-async fn ping(nats: &async_nats::Client) -> Result<(), Failure> {
+pub async fn ping(nats: &async_nats::Client) -> Result<(), Failure> {
     let subject = format!("ctxloom.next.daemon.ping.{}", std::process::id());
     let mut asked = nats.subscribe(subject.clone()).await?;
     let answering = nats.clone();
@@ -258,6 +258,14 @@ async fn ping(nats: &async_nats::Client) -> Result<(), Failure> {
     tokio::time::timeout(Duration::from_secs(5), nats.request(subject, "".into())).await??;
     answer.await?;
     Ok(())
+}
+
+/// Until the bus answers a request: a bus that is away is not the end of the daemon, it waits. [inferred] It asks again a second after
+/// each failure; nothing in the client tells when a connection that never was is made.
+pub async fn wait_for_bus(nats: &async_nats::Client) {
+    while ping(nats).await.is_err() {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
 }
 
 /// A moment of the daemon's own clock, for the tests that move it.

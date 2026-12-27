@@ -1,5 +1,7 @@
-//! The daemon, for now only this: it connects to the bus, says "serving, protocol 1" there and at a health check, goes on
-//! serving when it has nothing to do, and ends cleanly when it is told to. No store, no events.
+//! The daemon: it serves the person's door at once, connects to the bus, says "serving, protocol 1" there and at a health check,
+//! and, when the bus answers, starts the daemon on angzarr (`daemon-node`: its store, its seats, its policies and reactors, the
+//! answers to the runners) and puts it behind the person's door in place of the interim answers. It goes on serving when it has
+//! nothing to do, and ends cleanly when it is told to.
 //!
 //! - On the bus it answers a request on [`HELLO`] with [`serving_text`]. [inferred] The subject is this crate's choice.
 //! - It is a local TLS server (`local-serve`): a loopback port of the system's choosing, a certificate of its own, a key
@@ -13,11 +15,13 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use bearer_token::Token;
+use daemon_node::{wait_for_bus, Daemon, Settings};
 use file_system::Fs;
 use futures::StreamExt;
 use local_record::Record;
 use local_serve::{DigestVerifier, LocalServer};
 use local_tls::CertNames;
+use process_env::EnvSnapshot;
 use seat_bus::{client_options, endpoint_in, os_entropy, KeyFile, Keys};
 use seat_host::Places;
 use seat_ports::{Moment, PersonKeeper, PROTOCOL};
@@ -25,7 +29,9 @@ use tokio::signal::unix::{signal, SignalKind};
 
 use crate::error::{boxed, Failure, NextError};
 use crate::keeper::InterimKeeper;
+use crate::real;
 use crate::seams::Seams;
+use crate::switch::Switch;
 
 /// The subject on which the daemon answers that it serves.
 pub const HELLO: &str = "ctxloom.daemon.hello";
@@ -126,8 +132,16 @@ async fn serve_local(
     Ok(server)
 }
 
+/// How old a dead letter is when the application puts it back by itself. [inferred] Half a minute.
+const PUT_BACK_AFTER: Duration = Duration::from_secs(30);
+
 /// Serves until told to end by a signal, and ends cleanly.
-pub async fn serve(fs: Arc<dyn Fs>, places: &Places, seams: &Seams) -> Result<(), Failure> {
+pub async fn serve(
+    fs: Arc<dyn Fs>,
+    places: &Places,
+    seams: &Seams,
+    env: &EnvSnapshot,
+) -> Result<(), Failure> {
     let signals = |e: std::io::Error| {
         boxed(NextError::DaemonFailed {
             why: format!("the signals: {e}"),
@@ -135,20 +149,48 @@ pub async fn serve(fs: Arc<dyn Fs>, places: &Places, seams: &Seams) -> Result<()
     };
     let mut term = signal(SignalKind::terminate()).map_err(signals)?;
     let mut int = signal(SignalKind::interrupt()).map_err(signals)?;
-    let person = Arc::new(InterimKeeper::new(Arc::clone(&fs), places.root()));
-    let server = serve_local(&fs, places, seams, person).await?;
+    // Until the daemon on angzarr is there, the person's door answers as far as it is built: the settings and the roles.
+    let switch = Arc::new(Switch::new(InterimKeeper::new(
+        Arc::clone(&fs),
+        places.root(),
+    )));
+    let server = serve_local(&fs, places, seams, switch.clone()).await?;
     seams.moments.reached(SERVING);
     let keys = KeyFile::new(Arc::clone(&fs), &places.bus_key());
-    let work = async {
-        let url = bus_address(fs.as_ref(), places).await;
-        let key: Token = keys.shared().map_err(boxed)?;
-        // Connects in the background and goes on trying: a bus that is away is not the end of the daemon.
-        let client = client_options(&key).connect(&url).await.map_err(|e| {
-            boxed(NextError::DaemonFailed {
-                why: format!("the bus: {e}"),
-            })
-        })?;
-        answer_hello(client).await
+    let started: Arc<tokio::sync::Mutex<Option<Daemon>>> = Arc::default();
+    let work = {
+        let (fs, places, seams, env) =
+            (Arc::clone(&fs), places.clone(), seams.clone(), env.clone());
+        let (switch, started) = (switch.clone(), started.clone());
+        async move {
+            let url = bus_address(fs.as_ref(), &places).await;
+            let key: Token = keys.shared().map_err(boxed)?;
+            // Connects in the background and goes on trying: a bus that is away is not the end of the daemon.
+            let client = client_options(&key).connect(&url).await.map_err(|e| {
+                boxed(NextError::DaemonFailed {
+                    why: format!("the bus: {e}"),
+                })
+            })?;
+            let hello = tokio::spawn(answer_hello(client.clone()));
+            wait_for_bus(&client).await;
+            places
+                .make_dir(fs.as_ref(), &places.daemon_dir())
+                .map_err(boxed)?;
+            let settings = Settings {
+                file: places.daemon_dir().join("store.db"),
+                nats: client,
+                outside: real::outside(&fs, &places, &seams, &env)?,
+                put_back_after: PUT_BACK_AFTER,
+            };
+            let daemon = Daemon::start(settings)
+                .await
+                .map_err(|e| boxed(NextError::DaemonFailed { why: e.to_string() }))?;
+            switch.fill(daemon.keeper());
+            *started.lock().await = Some(daemon);
+            hello
+                .await
+                .map_err(|e| boxed(NextError::DaemonFailed { why: e.to_string() }))?
+        }
     };
     let outcome = tokio::select! {
         result = work => result,
@@ -157,6 +199,9 @@ pub async fn serve(fs: Arc<dyn Fs>, places: &Places, seams: &Seams) -> Result<()
     };
     // The record goes first: nobody is told of a daemon that is ending.
     let _ = fs.remove_file(&places.daemon_record());
+    if let Some(daemon) = started.lock().await.take() {
+        daemon.shutdown(GRACE).await;
+    }
     server
         .stop_within(GRACE)
         .await

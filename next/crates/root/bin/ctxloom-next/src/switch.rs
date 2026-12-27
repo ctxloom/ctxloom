@@ -1,85 +1,123 @@
 //! The person's door while the daemon on angzarr starts, and after: until it is there (the bus has to answer first) the interim
 //! answers stand; from then on every call is the daemon's own.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
+use std::time::Duration;
 
 use futures::future::BoxFuture;
 use seat_ports::{
     CallId, Closed, DaemonStopped, Entry, EntryDetail, EntryDone, OpenSeat, PersonKeeper, Reply,
     ResumeSeat, SeatDetail, SeatName, SeatRow, SendTo, Sent, Setting, Started, Turn,
 };
+use tokio::sync::watch;
 
 use crate::keeper::InterimKeeper;
 
+/// How long a call that only the daemon can answer waits for it. [inferred] The daemon serves before its bus answers, and a
+/// command that finds it serving must not be told "not built" for the moments the bus takes; a bus that does not come in this
+/// time is a bus that is away, and the interim answer stands.
+pub const WAIT_FOR_DAEMON: Duration = Duration::from_secs(20);
+
 pub struct Switch {
     interim: InterimKeeper,
-    real: OnceLock<Arc<dyn PersonKeeper>>,
+    real: watch::Sender<Option<Arc<dyn PersonKeeper>>>,
+    patience: Duration,
 }
 
 impl Switch {
     pub fn new(interim: InterimKeeper) -> Switch {
+        Switch::waiting(interim, WAIT_FOR_DAEMON)
+    }
+
+    /// A switch whose calls wait `patience` for the daemon.
+    pub fn waiting(interim: InterimKeeper, patience: Duration) -> Switch {
         Switch {
             interim,
-            real: OnceLock::new(),
+            real: watch::channel(None).0,
+            patience,
         }
     }
 
-    /// The daemon is there: it answers from now on. Once.
+    /// The daemon is there: it answers from now on, and the calls that wait for it go to it. Once.
     pub fn fill(&self, keeper: Arc<dyn PersonKeeper>) {
-        let _ = self.real.set(keeper);
+        self.real.send_if_modified(|real| {
+            let first = real.is_none();
+            if first {
+                *real = Some(keeper);
+            }
+            first
+        });
     }
 
-    fn keeper(&self) -> &dyn PersonKeeper {
-        match self.real.get() {
-            Some(real) => real.as_ref(),
-            None => &self.interim,
-        }
+    /// The daemon if it is there, else the interim answers.
+    fn now(&self) -> Option<Arc<dyn PersonKeeper>> {
+        self.real.borrow().clone()
     }
+
+    /// The daemon, waited for up to the switch's patience; `None` when it did not come.
+    async fn daemon(&self) -> Option<Arc<dyn PersonKeeper>> {
+        let mut seen = self.real.subscribe();
+        let waited = tokio::time::timeout(self.patience, seen.wait_for(Option::is_some)).await;
+        let came = waited.ok()?.ok()?.clone();
+        came
+    }
+}
+
+/// A call that the daemon answers, waited for if it is not there yet, else answered by the interim keeper.
+macro_rules! of_daemon {
+    ($self:ident, $call:ident($($arg:expr),*)) => {
+        Box::pin(async move {
+            match $self.daemon().await {
+                Some(real) => real.$call($($arg),*).await,
+                None => $self.interim.$call($($arg),*).await,
+            }
+        })
+    };
 }
 
 impl PersonKeeper for Switch {
     fn open_seat(&self, call: CallId, asked: OpenSeat) -> BoxFuture<'_, Reply<Started>> {
-        self.keeper().open_seat(call, asked)
+        of_daemon!(self, open_seat(call, asked))
     }
 
     fn resume_seat(&self, call: CallId, asked: ResumeSeat) -> BoxFuture<'_, Reply<Started>> {
-        self.keeper().resume_seat(call, asked)
+        of_daemon!(self, resume_seat(call, asked))
     }
 
     fn send(&self, call: CallId, asked: SendTo) -> BoxFuture<'_, Reply<Sent>> {
-        self.keeper().send(call, asked)
+        of_daemon!(self, send(call, asked))
     }
 
     fn stop_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<()>> {
-        self.keeper().stop_seat(call, seat)
+        of_daemon!(self, stop_seat(call, seat))
     }
 
     fn close_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Closed>> {
-        self.keeper().close_seat(call, seat)
+        of_daemon!(self, close_seat(call, seat))
     }
 
     fn list_seats(&self) -> BoxFuture<'_, Reply<Vec<SeatRow>>> {
-        self.keeper().list_seats()
+        of_daemon!(self, list_seats())
     }
 
     fn show_seat(&self, seat: SeatName) -> BoxFuture<'_, Reply<SeatDetail>> {
-        self.keeper().show_seat(seat)
+        of_daemon!(self, show_seat(seat))
     }
 
     fn transcript(&self, seat: SeatName) -> BoxFuture<'_, Reply<Vec<Turn>>> {
-        self.keeper().transcript(seat)
+        of_daemon!(self, transcript(seat))
     }
 
     fn wait_stopped(&self, seat: SeatName) -> BoxFuture<'_, Reply<bool>> {
-        self.keeper().wait_stopped(seat)
+        of_daemon!(self, wait_stopped(seat))
     }
 
     fn list_inbox(&self) -> BoxFuture<'_, Reply<Vec<Entry>>> {
-        self.keeper().list_inbox()
+        of_daemon!(self, list_inbox())
     }
 
     fn show_entry(&self, name: String) -> BoxFuture<'_, Reply<EntryDetail>> {
-        self.keeper().show_entry(name)
+        of_daemon!(self, show_entry(name))
     }
 
     fn answer_entry(
@@ -88,22 +126,32 @@ impl PersonKeeper for Switch {
         name: String,
         answer: String,
     ) -> BoxFuture<'_, Reply<EntryDone>> {
-        self.keeper().answer_entry(call, name, answer)
+        of_daemon!(self, answer_entry(call, name, answer))
     }
 
     fn resend_entry(&self, call: CallId, name: String) -> BoxFuture<'_, Reply<EntryDone>> {
-        self.keeper().resend_entry(call, name)
+        of_daemon!(self, resend_entry(call, name))
     }
 
     fn dismiss_entry(&self, call: CallId, name: String) -> BoxFuture<'_, Reply<EntryDone>> {
-        self.keeper().dismiss_entry(call, name)
+        of_daemon!(self, dismiss_entry(call, name))
     }
 
     fn stop_daemon(&self, call: CallId, with_agents: bool) -> BoxFuture<'_, Reply<DaemonStopped>> {
-        self.keeper().stop_daemon(call, with_agents)
+        of_daemon!(self, stop_daemon(call, with_agents))
     }
 
     fn settings(&self) -> BoxFuture<'_, Reply<Vec<Setting>>> {
-        self.keeper().settings()
+        // What the interim keeper reads is the daemon's own answer too: no call waits for it.
+        Box::pin(async move {
+            match self.now() {
+                Some(real) => real.settings().await,
+                None => self.interim.settings().await,
+            }
+        })
     }
 }
+
+#[cfg(test)]
+#[path = "switch.test.rs"]
+mod tests;

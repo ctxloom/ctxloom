@@ -7,7 +7,8 @@ use futures::future::BoxFuture;
 
 use crate::wire::{
     self, request::Ask, ChildClosed, ChildOpened, ChildStopped, CloseChild, ListSeats,
-    NothingToStart, OpenChild, Order, Seats, SendMessage, Sent, StopChild, WhatToStart,
+    NothingToStart, OpenChild, Order, Seats, SendMessage, Sent, StopChild, Text, TextHeld,
+    WhatToStart,
 };
 use crate::{AskError, Refusal, PROTOCOL};
 
@@ -41,6 +42,14 @@ pub trait DaemonAnswers: Send + Sync {
     fn close_child(&self, who: Who, ask: CloseChild)
         -> BoxFuture<'_, Result<ChildClosed, Refusal>>;
     fn list_seats(&self, who: Who) -> BoxFuture<'_, Result<Seats, Refusal>>;
+    /// The text of the seat's turn that runs, told by its runner. A daemon that holds none refuses.
+    fn text(&self, _who: Who, _ask: Text) -> BoxFuture<'_, Result<TextHeld, Refusal>> {
+        Box::pin(async {
+            Err(Refusal::Unavailable {
+                why: "this daemon holds no text of a turn".to_owned(),
+            })
+        })
+    }
 }
 
 /// What the runner asks, as its seat's: the seat is named by the asker itself. A change carries the call's id, made once by
@@ -65,6 +74,14 @@ pub trait RunnerAsks: Send + Sync {
         ask: CloseChild,
     ) -> BoxFuture<'_, Result<ChildClosed, AskError>>;
     fn list_seats(&self) -> BoxFuture<'_, Result<Seats, AskError>>;
+    /// Tells the daemon the text of the turn that runs, and learns what it holds.
+    fn text(&self, _ask: Text) -> BoxFuture<'_, Result<TextHeld, AskError>> {
+        Box::pin(async {
+            Err(AskError::Garbled {
+                why: "this end tells no text".to_owned(),
+            })
+        })
+    }
 }
 
 /// The daemon's answer to a request, whole: the rule of the protocol and the routing, with no I/O. An unequal protocol is
@@ -105,6 +122,7 @@ async fn serve(
         Some(Ask::StopChild(ask)) => Outcome::ChildStopped(daemon.stop_child(who, ask).await?),
         Some(Ask::CloseChild(ask)) => Outcome::ChildClosed(daemon.close_child(who, ask).await?),
         Some(Ask::ListSeats(ListSeats {})) => Outcome::Seats(daemon.list_seats(who).await?),
+        Some(Ask::Text(ask)) => Outcome::TextHeld(daemon.text(who, ask).await?),
         None => {
             return Err(Refusal::Unknown {
                 name: "empty_request".to_owned(),
@@ -218,6 +236,12 @@ pub mod expect {
             _ => Err(unexpected("close a child")),
         }
     }
+    pub fn text_held(outcome: Outcome) -> Result<crate::wire::TextHeld, AskError> {
+        match outcome {
+            Outcome::TextHeld(a) => Ok(a),
+            _ => Err(unexpected("tell a text")),
+        }
+    }
     pub fn seats(outcome: Outcome) -> Result<Seats, AskError> {
         match outcome {
             Outcome::Seats(a) => Ok(a),
@@ -267,5 +291,8 @@ impl RunnerAsks for Direct {
                     .await?,
             )
         })
+    }
+    fn text(&self, ask: Text) -> BoxFuture<'_, Result<TextHeld, AskError>> {
+        Box::pin(async move { expect::text_held(self.ask(String::new(), Ask::Text(ask)).await?) })
     }
 }

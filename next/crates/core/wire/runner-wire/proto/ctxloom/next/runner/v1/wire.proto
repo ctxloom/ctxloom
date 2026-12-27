@@ -23,6 +23,7 @@ message Request {
     StopChild stop_child = 13;
     CloseChild close_child = 14;
     ListSeats list_seats = 15;
+    Text text = 16;
   }
 }
 
@@ -38,6 +39,7 @@ message Answer {
     ChildClosed child_closed = 15;
     Seats seats = 16;
     Refusal refusal = 17;
+    TextHeld text_held = 18;
   }
 }
 
@@ -114,4 +116,24 @@ message SeatInfo {
 message Refusal {
   string name = 1;
   map<string, string> args = 2;
+}
+
+// The text of the turn that runs, as the run's record has it: `text` begins at byte `offset` of the turn's text. It is told
+// again from what the daemon says it holds, so that a piece that was missed, or a daemon that was away, leaves no gap and a repeat
+// no doubled text. An empty `text` asks only what the daemon holds. Changes nothing the daemon keeps but a copy in its memory: the
+// run's record is the text's own place.
+message Text {
+  string run = 1;
+  // The ordinal of the turn in the run, from 1.
+  uint32 turn = 2;
+  uint64 offset = 3;
+  string text = 4;
+}
+
+// What the daemon holds of the seat's latest turn: the run and turn, and how many bytes of its text. When the turn is another
+// than the one told, the runner begins the other from the start.
+message TextHeld {
+  string run = 1;
+  uint32 turn = 2;
+  uint64 have = 3;
 }

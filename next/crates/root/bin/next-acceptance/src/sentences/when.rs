@@ -74,7 +74,7 @@ fn launch_in_role(world: &mut World, role: &str, own: bool) -> Check {
     if own {
         world.start_own("amber-quiet-heron", role)
     } else {
-        world.launch_child("brisk-copper-moth", None, role, "stand by")
+        world.try_launch_child("brisk-copper-moth", role, "stand by")
     }
 }
 

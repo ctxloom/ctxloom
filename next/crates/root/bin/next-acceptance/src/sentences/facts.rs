@@ -52,6 +52,14 @@ pub enum Fact {
     },
     StopNotReceived,
     MessageNotReceived(String),
+    /// The project is under version control or not.
+    Vcs(bool),
+    /// The folder of the seat has a change that is not committed.
+    Dirty,
+    /// A child in a worktree of its own, with everything committed or with a change that is not.
+    Worktree {
+        committed: bool,
+    },
     /// The program offers an answer for more than one call ("for this session", "always").
     ProgramOffers(String),
     /// Whether the program waits out a usage limit by itself.
@@ -121,6 +129,9 @@ fn patterns() -> &'static [Pattern] {
             (format!(r"that has a child {q} of its own"), |g| Fact::HasChild(g[1].clone())),
             (format!(r"that has a child {q}"), |g| Fact::HasChild(g[1].clone())),
             (format!(r"(?:, and )?whose program offers the answer {q}"), |g| Fact::ProgramOffers(g[1].clone())),
+            (r"in a project (under|without) version control".to_string(), |g| Fact::Vcs(g[1] == "under")),
+            (r"whose folder has a change that is not committed".to_string(), |_| Fact::Dirty),
+            (r"in a worktree of its own, with (everything committed|a change that is not committed)".to_string(), |g| Fact::Worktree { committed: g[1] == "everything committed" }),
             (r"whose agent waits out a usage limit by itself".to_string(), |_| Fact::WaitsOut(true)),
             (r"whose agent does not wait out a usage limit".to_string(), |_| Fact::WaitsOut(false)),
             (format!(r", sent by {q}"), |g| Fact::SentBy(g[1].clone())),
@@ -251,6 +262,12 @@ fn plan_of(world: &mut World, name: &str, facts: &[Fact]) -> Check {
     }
     if has(|f| matches!(f, Fact::Crashes(_) | Fact::Crashed)) {
         world.plan(name)["crashes_in_turn"] = json!(true);
+    }
+    if has(|f| matches!(f, Fact::Vcs(false))) {
+        world.d.without_version_control();
+    }
+    if has(|f| matches!(f, Fact::Dirty)) {
+        world.d.with_uncommitted_change();
     }
     if has(|f| matches!(f, Fact::WaitsOut(true))) {
         world.plan(name)["waits_out_limit"] = json!(true);
@@ -425,6 +442,29 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
             send_and_wait_begun(world, name, task, false, None)?;
             world.wait_event(name, "limit-reached", reached + 1)?;
         }
+        Fact::Worktree { committed } => {
+            let folder = world
+                .folder_of(name)
+                .ok_or_else(|| wrong(format!("the agent of {name} did not say where it works")))?;
+            let branch = world
+                .d
+                .git(&folder, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+            if *committed {
+                std::fs::write(folder.join("work.txt"), "work\n")
+                    .map_err(|e| wrong(e.to_string()))?;
+                world.d.git(&folder, &["add", "work.txt"])?;
+                world
+                    .d
+                    .git(&folder, &["commit", "-q", "-m", "work of the child"])?;
+            } else {
+                std::fs::write(
+                    folder.join("README.md"),
+                    "a project\nchanged, not committed\n",
+                )
+                .map_err(|e| wrong(e.to_string()))?;
+            }
+            world.folders.insert(name.to_string(), (folder, branch));
+        }
         Fact::Stopped => world.cmd(&format!("ctxloom seat stop {name}"))?,
         Fact::HasChild(child) => {
             world.launch_child(child, Some(name), "developer", "stand by")?;
@@ -512,6 +552,8 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
         | Fact::EveryWay
         | Fact::SteerNotUrgent
         | Fact::WaitsOut(_)
+        | Fact::Vcs(_)
+        | Fact::Dirty
         | Fact::ProgramOffers(_)
         | Fact::SentBy(_)
         | Fact::LimitInTurn { .. } => {}

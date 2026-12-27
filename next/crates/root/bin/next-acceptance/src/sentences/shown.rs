@@ -366,7 +366,48 @@ fn given_up(t: &mut Vec<Sentence>) {
     );
 }
 
+/// What Alice's terminal of the seat the scenario speaks of shows.
+fn screen_of(w: &World) -> Result<String, Failure> {
+    let name = w.cur.clone();
+    w.seats
+        .get(&name)
+        .and_then(|s| s.terminal.as_ref())
+        .map(crate::driver::Terminal::screen)
+        .ok_or_else(|| wrong(format!("{name} has no terminal of Alice's")))
+}
+
+fn terminal(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"her terminal says that the seat was ended because of an upgrade"#,
+        |w, _| {
+            let screen = screen_of(w)?;
+            expect(screen.to_lowercase().contains("upgrade"), || {
+                format!("her terminal does not say that the seat ended for an upgrade: {screen}")
+            })
+        },
+    );
+    sentence(t, r#"her terminal says @Q"#, |w, a| {
+        let screen = screen_of(w)?;
+        expect(screen.contains(a.get(1)), || {
+            format!("her terminal does not say {:?}: {screen}", a.get(1))
+        })
+    });
+    sentence(
+        t,
+        r#"its agent has exited, and no other agent of @Q was started"#,
+        |w, a| {
+            agent_has_exited(w, a.get(1))?;
+            let n = w.runs_of(a.get(1)).len();
+            expect(n == 1, || {
+                format!("{n} agents of {} were started", a.get(1))
+            })
+        },
+    );
+}
+
 fn lists(t: &mut Vec<Sentence>) {
+    terminal(t);
     sentence(t, r"the record of that run says (.*)", |_, a| {
         Err(undecided(format!(
             "what a person reads of what a run was given or where it ran ({}): `seat show` lists a run's times and end, `seat transcript` only finished turns; neither has a line for the guidance, a hook's answer, a message before its turn or the place",

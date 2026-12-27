@@ -730,6 +730,7 @@ impl Agent {
                 self.given_by_hook(&answer);
             }
             "mcp" => self.mcp_call(order),
+            "file" => self.write_file(name, text),
             "ask" => self.ask(order),
             "ask_on_screen" => {
                 let tool = order
@@ -831,6 +832,12 @@ impl Agent {
     }
 
     /// A call to a tool of the MCP server the program was given. The answer is an event.
+    /// The agent writes a file in the folder it works in.
+    fn write_file(&self, name: &str, text: &str) {
+        let result = std::fs::write(Path::new(&self.cwd).join(name), text);
+        self.event(json!({"ev":"file-written","name":name,"cwd":self.cwd,"ok":result.is_ok()}));
+    }
+
     fn mcp_call(&self, order: &Value) {
         let server = order
             .get("server")

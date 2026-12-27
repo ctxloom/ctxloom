@@ -7,6 +7,7 @@ mod facts;
 mod given;
 mod limits;
 mod more;
+mod seats;
 mod shown;
 mod then;
 mod when;
@@ -81,6 +82,7 @@ fn table() -> &'static [Sentence] {
         shown::add(&mut table);
         asks::add(&mut table);
         limits::add(&mut table);
+        seats::add(&mut table);
         then::add(&mut table);
         more::add(&mut table);
         when::add(&mut table);

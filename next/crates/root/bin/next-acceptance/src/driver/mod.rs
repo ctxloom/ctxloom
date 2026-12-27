@@ -228,6 +228,48 @@ impl Driver {
         git(&["commit", "-q", "--allow-empty", "-m", "first"]);
     }
 
+    /// Runs git in `dir` as a person would, in the home of the test, and says what it printed.
+    pub fn git(&self, dir: &Path, args: &[&str]) -> Result<String, Failure> {
+        let output = Command::new("git")
+            .args([
+                "-c",
+                "user.name=alice",
+                "-c",
+                "user.email=alice@example.invalid",
+            ])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(dir)
+            .env("HOME", &self.home)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .map_err(|e| crate::reasons::wrong(format!("git: {e}")))?;
+        if !output.status.success() {
+            return Err(crate::reasons::wrong(format!(
+                "git {} in {}: {}",
+                args.join(" "),
+                dir.display(),
+                String::from_utf8_lossy(&output.stderr)
+            )));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    }
+
+    /// The project has no version control: its `.git` is taken away.
+    pub fn without_version_control(&mut self) {
+        self.ensure_project();
+        let _ = std::fs::remove_dir_all(self.project.join(".git"));
+    }
+
+    /// The project has a change that is not committed: a tracked file is changed.
+    pub fn with_uncommitted_change(&mut self) {
+        self.ensure_project();
+        let _ = std::fs::write(
+            self.project.join("README.md"),
+            "a project\nchanged, not committed\n",
+        );
+    }
+
     /// Writes the roles, the settings and the names the scenario has set, where the program reads them. Done before every run.
     pub fn write_files(&self) {
         std::fs::create_dir_all(self.data.join("roles")).expect("roles folder");

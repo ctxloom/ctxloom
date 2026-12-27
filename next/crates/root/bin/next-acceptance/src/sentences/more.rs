@@ -874,7 +874,12 @@ fn refusals(t: &mut Vec<Sentence>) {
                 let answered = w.agent(&w.cur.clone()).events_of("mcp-answered");
                 answered
                     .iter()
-                    .filter_map(|e| e["text"].as_str().map(String::from))
+                    .filter_map(|e| {
+                        e["text"]
+                            .as_str()
+                            .or_else(|| e["error"].as_str())
+                            .map(String::from)
+                    })
                     .collect::<Vec<_>>()
                     .join("\n")
             };

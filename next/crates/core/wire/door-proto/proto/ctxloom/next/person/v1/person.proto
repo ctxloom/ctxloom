@@ -63,6 +63,8 @@ enum Reason {
   REASON_NOT_RUNNING = 10;
   // `file`, `key`, `allowed` and `problem` of what is wrong in the settings file.
   REASON_CONFIG_INVALID = 11;
+  // `role`, and `key` is the mode of its settings that the host does not support yet.
+  REASON_MODE_NOT_SUPPORTED = 12;
 }
 
 message Refused {

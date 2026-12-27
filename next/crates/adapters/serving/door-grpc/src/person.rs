@@ -158,6 +158,11 @@ fn refused(refusal: Refusal) -> wire::Refused {
             reason(R::NotRunning);
             out.seat = seat;
         }
+        Refusal::ModeNotSupported { role, mode } => {
+            reason(R::ModeNotSupported);
+            out.role = role;
+            out.key = mode;
+        }
         Refusal::ConfigInvalid {
             file,
             key,

@@ -86,6 +86,11 @@ pub enum Refusal {
     NotRunning {
         seat: String,
     },
+    /// The role's permission mode is one that this host does not support yet.
+    ModeNotSupported {
+        role: String,
+        mode: String,
+    },
     /// What is wrong in the settings file: the file, the key, what it may be, and the stable code of the problem.
     ConfigInvalid {
         file: String,

@@ -390,7 +390,7 @@ impl World {
             Some((first, rest)) if first == "ctxloom" => rest.to_vec(),
             _ => return Err(wrong(format!("not a command of ctxloom: {line}"))),
         };
-        let ran = self.d.run(&args)?;
+        let ran = self.d.run(&with_text(args))?;
         self.last = Some(ran);
         self.last_read.set(false);
         Ok(())
@@ -399,7 +399,7 @@ impl World {
     pub fn start_cmd(&mut self, line: &str) -> Check {
         let words = split_words(line).ok_or_else(|| wrong(format!("not a command: {line}")))?;
         let args = words.get(1..).unwrap_or_default().to_vec();
-        let started = self.d.start(&args)?;
+        let started = self.d.start(&with_text(args))?;
         self.started.push(started);
         Ok(())
     }
@@ -594,3 +594,16 @@ pub fn split_words(line: &str) -> Option<Vec<String>> {
 #[cfg(test)]
 #[path = "world.test.rs"]
 mod tests;
+
+/// A command that a scenario runs is one whose words it reads (what it reads as data it asks for with `json`, which sets the
+/// format itself): where the scenario gave no `--format`, it is given `--format text`, since standard output is no terminal
+/// here, and json is what the program then prints.
+fn with_text(mut args: Vec<String>) -> Vec<String> {
+    if !args
+        .iter()
+        .any(|a| a == "--format" || a.starts_with("--format="))
+    {
+        args.extend(["--format".into(), "text".into()]);
+    }
+    args
+}

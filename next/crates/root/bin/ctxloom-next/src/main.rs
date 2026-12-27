@@ -36,9 +36,10 @@ struct Cli {
     /// The data directory: this, else CTXLOOM_DATA_DIR, else ~/.ctxloom-next.
     #[arg(long, global = true)]
     data: Option<PathBuf>,
-    /// Prints lists and shows as JSON, one object for each entry with the names of the columns.
-    #[arg(long, global = true)]
-    json: bool,
+    /// The output format: json or text (json when stdout is not a terminal). Under json a list or a show is one JSON value,
+    /// an object for each entry with the names of the columns.
+    #[arg(long, global = true, value_enum)]
+    format: Option<seat_cli::Format>,
     #[command(subcommand)]
     command: Command,
 }
@@ -234,6 +235,10 @@ async fn stop(
 /// The commands that the daemon and the supervisor are, which wait on a runtime of their own making.
 async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCode, Failure> {
     let places = Places::resolve(cli.data.as_deref(), env).map_err(boxed)?;
+    let json = seat_cli::Format::choose(
+        cli.format,
+        std::io::IsTerminal::is_terminal(&std::io::stdout()),
+    ) == seat_cli::Format::Json;
     let seams = Seams::of(env)?;
     match cli.command {
         Command::Supervise {
@@ -276,20 +281,12 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
             command: DaemonCommand::Stop { with_agents },
         } => stop(&fs, &places, &seams, env, with_agents).await,
         Command::Run(args) => {
-            person(
-                person::Command::Run(args),
-                cli.json,
-                &fs,
-                &places,
-                &seams,
-                env,
-            )
-            .await
+            person(person::Command::Run(args), json, &fs, &places, &seams, env).await
         }
         Command::Seat { command } => {
             person(
                 person::Command::Seat(command),
-                cli.json,
+                json,
                 &fs,
                 &places,
                 &seams,
@@ -300,7 +297,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
         Command::Inbox { command } => {
             person(
                 person::Command::Inbox(command),
-                cli.json,
+                json,
                 &fs,
                 &places,
                 &seams,
@@ -311,7 +308,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
         Command::Config { command } => {
             person(
                 person::Command::Config(command),
-                cli.json,
+                json,
                 &fs,
                 &places,
                 &seams,

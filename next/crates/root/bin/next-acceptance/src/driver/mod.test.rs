@@ -107,3 +107,73 @@ fn only_a_daemon_serve_is_a_daemon() {
 fn file_system_for_test() -> impl file_system::Fs {
     file_system::Os::new(os::host(), std::path::Path::new("/")).expect("a file system")
 }
+
+// --- the homes of tests that are gone -----------------------------------------------------------------------------------------------
+
+/// A home as a test leaves it, named by the number of the test process and made by hand: with a process of its own in it, which
+/// carries the home in its environment and works in its folder.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a test crate: the home and its process are the test's own"
+)]
+fn left_home(owner: u32, n: u32) -> (std::path::PathBuf, std::process::Child) {
+    let root = std::env::temp_dir().join(format!("next-acceptance-{owner}-{n}"));
+    for dir in ["home", "test", "data"] {
+        std::fs::create_dir_all(root.join(dir)).expect("a folder of the home");
+    }
+    let child = std::process::Command::new("sleep")
+        .arg("600")
+        .env("HOME", root.join("home"))
+        .current_dir(&root)
+        .spawn()
+        .expect("a process left in the home");
+    (root, child)
+}
+
+/// The number of a process that has ended and been waited for: no test is that now.
+fn dead_number() -> u32 {
+    let mut child = std::process::Command::new("true").spawn().expect("true");
+    let pid = child.id();
+    child.wait().expect("ended");
+    pid
+}
+
+fn gone(child: &mut std::process::Child) -> bool {
+    // Waited for here, so that it is not a zombie of this test.
+    std::thread::sleep(Duration::ZERO);
+    child.try_wait().expect("waitable").is_some()
+}
+
+/// A home of a test process that is gone is ended and removed when a `Driver` is made; the home of a test that lives is not touched,
+/// and a number that was given out again (a living process that began after the home was last touched) does not keep a home.
+#[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a test crate: the homes are the test's own"
+)]
+fn a_driver_ends_and_removes_the_homes_of_tests_that_are_gone_and_no_other() {
+    let (dead, mut left) = left_home(dead_number(), 0);
+    let (living, mut kept) = left_home(std::process::id(), 900_001);
+    // A number given out again: this very process, but the home was last touched before it began.
+    let (reused, mut stale) = left_home(std::process::id(), 900_002);
+    let long_ago = std::time::SystemTime::now() - Duration::from_secs(10 * 365 * 86_400);
+    std::fs::File::open(&reused)
+        .and_then(|f| f.set_modified(long_ago))
+        .expect("the home's time is set back");
+    let _driver = Driver::new();
+    assert!(!dead.exists(), "the home of a gone test was left");
+    assert!(gone(&mut left), "its process runs still");
+    assert!(
+        !reused.exists(),
+        "a home whose number was given out again was kept"
+    );
+    assert!(gone(&mut stale), "its process runs still");
+    assert!(living.exists(), "the home of a living test was removed");
+    assert!(
+        !gone(&mut kept),
+        "the process of a living test's home was ended"
+    );
+    kept.kill().expect("ended");
+    kept.wait().expect("waited");
+    std::fs::remove_dir_all(&living).expect("removed");
+}

@@ -482,7 +482,12 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
     let nats = connect(&host).await?;
     let mut hearing = hear(&nats).await.map_err(|e| failed("the bus", e))?;
     let asks: Arc<dyn RunnerAsks> = Arc::new(NatsAsks::new(nats.clone(), args.seat.to_string()));
-    let names = Arc::new(Names::default().with_moments(Arc::clone(&host.seams.moments)));
+    let tail = Arc::new(runner_app::Tail::default());
+    let names = Arc::new(
+        Names::default()
+            .with_moments(Arc::clone(&host.seams.moments))
+            .with_tail(Arc::clone(&tail)),
+    );
 
     settle_earlier(&host, &args, &nats, &names, &mut hearing).await?;
 
@@ -508,6 +513,7 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
     };
     let app = store::open(&file, &parts).await?;
     let run_cover = cover(&ids::run_uuid(&args.run));
+    let telling = super::text::Telling::start(&nats, args.seat.as_str(), Arc::clone(&tail)).await;
     let (fire, stopped) = stop();
     let receiving = store::receive(&nats, &app, &run_cover, stopped).await?;
     let facts = Arc::new(RunFacts::new(
@@ -579,6 +585,7 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
             fire,
             receiving,
             door,
+            telling,
         },
     )
     .await?;
@@ -598,6 +605,7 @@ struct Ending {
     fire: angzarr_embedded::angzarr_bus::StopHandle,
     receiving: tokio::task::JoinHandle<()>,
     door: Arc<door_grpc::RunningDoor>,
+    telling: Option<super::text::Telling>,
 }
 
 /// All reported, then the order of the ending: the thread that mends, the receiver, the door, the application.
@@ -618,6 +626,9 @@ async fn finish(host: &Host<'_>, args: &Args, mut end: Ending) -> Result<(), Fai
             "the daemon is away: what this run has still to tell {} is told by the next run of the seat",
             args.seat
         );
+    }
+    if let Some(telling) = end.telling.take() {
+        telling.finish().await;
     }
     end.mending_done.store(true, Ordering::SeqCst);
     end.body.wake_trouble();

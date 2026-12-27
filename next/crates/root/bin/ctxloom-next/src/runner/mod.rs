@@ -4,6 +4,7 @@ mod conversations;
 mod life;
 mod store;
 mod surroundings;
+mod text;
 
 pub use life::{run, Args, Host};
 

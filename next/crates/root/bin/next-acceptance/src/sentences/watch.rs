@@ -29,8 +29,17 @@ fn shown_until(
             return Ok(seen);
         }
         if Instant::now() >= until {
+            let ended = started.peek().map_or_else(
+                || "the watch runs on".to_owned(),
+                |ran| {
+                    format!(
+                        "the watch ended with {:?} {:?}: {}",
+                        ran.code, ran.signal, ran.stderr
+                    )
+                },
+            );
             return Err(wrong(format!(
-                "the watch did not show {what} in time; it showed: {seen:?}"
+                "the watch did not show {what} in time; it showed: {seen:?}; {ended}"
             )));
         }
         std::thread::sleep(LOOK);

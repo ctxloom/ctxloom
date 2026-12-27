@@ -186,7 +186,9 @@ fn commands(t: &mut Vec<Sentence>) {
         "a ctxloom daemon starts serving for this home",
         |w, _| {
             // A daemon that was killed is started again by its supervisor after a wait by the machine's time: the scenario's clock is
-            // not moved here, since what is due on it (a restart of an agent) is for the steps that follow to say.
+            // not moved here, since what is due on it (a restart of an agent) is for the steps that follow to say. One that was
+            // held at its start is let go.
+            let _ = w.d.moments.release(STARTING_MOMENT);
             w.cmd("ctxloom seat list")?;
             expect_daemon(w)
         },
@@ -286,8 +288,15 @@ fn deaths(t: &mut Vec<Sentence>) {
     });
     sentence(
         t,
-        r"the daemon is killed outright(?:, and none can start)?",
-        |w, _| {
+        r"the daemon is killed outright(, and none can start)?",
+        |w, a| {
+            // None can start: the daemon that the supervisor starts in its place is held where it starts, until a step lets it serve.
+            if !a.get(1).is_empty() {
+                w.d.moments
+                    .hold(STARTING_MOMENT)
+                    .map_err(|e| wrong(e.to_string()))?;
+                w.armed.push(STARTING_MOMENT.to_owned());
+            }
             let daemons = w.d.daemons();
             if daemons.is_empty() {
                 return Err(no_daemon(
@@ -459,3 +468,6 @@ fn wait_until_stopping(world: &mut World, name: &str) -> Check {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
 }
+
+/// Where a daemon that is started is held when none can start.
+const STARTING_MOMENT: &str = "daemon-starting";

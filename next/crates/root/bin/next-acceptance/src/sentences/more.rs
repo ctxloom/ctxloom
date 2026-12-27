@@ -350,6 +350,7 @@ fn holds(t: &mut Vec<Sentence>) {
         |w, _| {
             let all: Vec<u32> = w.d.live().into_iter().map(|p| p.pid).collect();
             World::signal(&all, libc::SIGCONT);
+            let _ = w.d.moments.release("daemon-starting");
             w.cmd("ctxloom seat list")?;
             crate::sentences::when::expect_daemon(w)
         },

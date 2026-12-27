@@ -39,8 +39,7 @@ fn begin(texts: Vec<Text>, ways: &[Way]) -> BeginRun {
         texts,
         protocol: 1,
         taken: Vec::new(),
-        taken_turn: TakenTurn::GoesOn,
-        taken_answer: String::new(),
+        answered: Vec::new(),
     }
 }
 fn post(t: Text) -> PostMessage {
@@ -826,10 +825,22 @@ fn retried(id: &str) -> Text {
     }
 }
 
-fn begin_taken(texts: Vec<Text>, taken: &[&str], turn: TakenTurn) -> BeginRun {
+fn begin_taken(texts: Vec<Text>, taken: &[&str], over: bool) -> BeginRun {
+    let ids: Vec<String> = taken.iter().map(|t| (*t).to_owned()).collect();
+    let (taken, answered) = if over {
+        (
+            Vec::new(),
+            vec![Answered {
+                messages: ids,
+                text: "the docs are done".to_owned(),
+            }],
+        )
+    } else {
+        (ids, Vec::new())
+    };
     BeginRun {
-        taken: taken.iter().map(|t| (*t).to_owned()).collect(),
-        taken_turn: turn,
+        taken,
+        answered,
         ..begin(texts, ALL)
     }
 }
@@ -853,7 +864,7 @@ fn a_cut_turn_that_the_agent_goes_on_with_holds_its_messages_and_is_answered_by_
         s.0.begin(&begin_taken(
             vec![retried("m1"), retried("m2"), text("m3", Way::Wake)],
             &["m1", "m2"],
-            TakenTurn::GoesOn,
+            false,
         ))
         .unwrap();
     assert!(matches!(begun.as_slice(), [RunEvent::RunBegun(e)] if e.taken == ["m1", "m2"]));
@@ -873,12 +884,8 @@ fn a_cut_turn_that_the_agent_goes_on_with_holds_its_messages_and_is_answered_by_
     // What the body says of it names the messages it answers, and those are answered.
     let mut s2 = Scene::new();
     let begun =
-        s2.0.begin(&begin_taken(
-            vec![retried("m1")],
-            &["m1"],
-            TakenTurn::GoesOn,
-        ))
-        .unwrap();
+        s2.0.begin(&begin_taken(vec![retried("m1")], &["m1"], false))
+            .unwrap();
     s2.take(begun);
     s2.agent_started();
     s2.turn_ended(&["m1"], TurnEnd::Answered);
@@ -891,12 +898,8 @@ fn a_cut_turn_that_the_agent_goes_on_with_holds_its_messages_and_is_answered_by_
 fn a_taken_message_sent_again_is_known() {
     let mut s = Scene::new();
     let begun =
-        s.0.begin(&begin_taken(
-            vec![retried("m1")],
-            &["m1"],
-            TakenTurn::GoesOn,
-        ))
-        .unwrap();
+        s.0.begin(&begin_taken(vec![retried("m1")], &["m1"], false))
+            .unwrap();
     s.take(begun);
     assert!(s.0.post(&post(text("m1", Way::Wake))).unwrap().is_empty());
 }
@@ -905,18 +908,18 @@ fn a_taken_message_sent_again_is_known() {
 /// no turn runs; what is new goes to the agent as soon as it is up, and not before.
 #[test]
 fn a_turn_that_is_over_answers_the_messages_the_conversation_holds_at_the_begin() {
-    for turn in [TakenTurn::Answered] {
+    for over in [true] {
         let mut s = Scene::new();
         let begun =
             s.0.begin(&begin_taken(
                 vec![retried("m1"), text("m2", Way::Wake)],
                 &["m1"],
-                turn,
+                over,
             ))
             .unwrap();
         assert!(handed_over(&begun).is_empty(), "no agent is up: {begun:?}");
         s.take(begun);
-        assert_eq!(s.0.turn(), Turn::None, "{turn:?}");
+        assert_eq!(s.0.turn(), Turn::None, "{over:?}");
         assert!(s.0.unanswered().is_empty());
         let up = s.agent_started();
         assert_eq!(handed_over(&up), ["m2"]);
@@ -931,12 +934,8 @@ fn what_the_conversation_does_not_hold_is_given_when_the_agent_is_up() {
     let mut unmarked = text("m1", Way::Wake);
     unmarked.retry = false;
     let begun =
-        s.0.begin(&begin_taken(
-            vec![unmarked, retried("m2")],
-            &[],
-            TakenTurn::GoesOn,
-        ))
-        .unwrap();
+        s.0.begin(&begin_taken(vec![unmarked, retried("m2")], &[], false))
+            .unwrap();
     assert_eq!(
         handed_over(&begun),
         Vec::<String>::new(),
@@ -957,12 +956,8 @@ fn what_the_conversation_does_not_hold_is_given_when_the_agent_is_up() {
 fn a_taken_name_that_is_no_text_of_the_order_is_no_message() {
     let s = Scene::new();
     let begun =
-        s.0.begin(&begin_taken(
-            vec![retried("m1")],
-            &["nope"],
-            TakenTurn::GoesOn,
-        ))
-        .unwrap();
+        s.0.begin(&begin_taken(vec![retried("m1")], &["nope"], false))
+            .unwrap();
     assert!(matches!(begun.as_slice(), [RunEvent::RunBegun(e)] if e.taken.is_empty()));
 }
 
@@ -971,12 +966,8 @@ fn a_taken_name_that_is_no_text_of_the_order_is_no_message() {
 fn the_events_of_a_begin_that_took_messages_fold_the_same_way_replayed() {
     let s = Scene::new();
     let begun =
-        s.0.begin(&begin_taken(
-            vec![retried("m1")],
-            &["m1"],
-            TakenTurn::GoesOn,
-        ))
-        .unwrap();
+        s.0.begin(&begin_taken(vec![retried("m1")], &["m1"], false))
+            .unwrap();
     let mut replayed = Scene::new();
     replayed.take(begun.clone());
     let mut folded = DefaultRun::default();

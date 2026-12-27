@@ -20,7 +20,7 @@ use angzarr_embedded::{Payload as _, Registry};
 use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
 use angzarr_store_sqlite::{connect, SqliteStore};
 use run::default_run::DefaultRun;
-use run::domain::{RunClient, RunEvent, RunRoot, TakenTurn};
+use run::domain::{RunClient, RunEvent, RunRoot};
 use run::words::{Loadout, Text, Way};
 use runner_app::default_feeder::DefaultFeeder;
 use runner_app::default_starter::DefaultStarter;
@@ -228,11 +228,12 @@ impl Rig {
 
     /// The process's own `BeginRun`, accepted, as the life of the process does it.
     pub async fn begin(&self, texts: Vec<Text>) {
-        self.begin_taking(texts, &[], TakenTurn::GoesOn).await;
+        self.begin_taking(texts, &[], false).await;
     }
 
     /// As [`Rig::begin`], with `taken` of the texts held by the conversation that the agent resumes.
-    pub async fn begin_taking(&self, texts: Vec<Text>, taken: &[&str], turn: TakenTurn) {
+    pub async fn begin_taking(&self, texts: Vec<Text>, taken: &[&str], over: bool) {
+        let ids: Vec<String> = taken.iter().map(|t| (*t).to_owned()).collect();
         let begun = self
             .client()
             .begin_run(root())
@@ -240,9 +241,15 @@ impl Rig {
             .loadout(loadout())
             .resume(if taken.is_empty() { "" } else { "c0" })
             .texts(texts)
-            .taken(taken.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>())
-            .taken_turn(turn)
-            .taken_answer("")
+            .taken(if over { Vec::new() } else { ids.clone() })
+            .answered(if over {
+                vec![run::domain::Answered {
+                    messages: ids,
+                    text: String::new(),
+                }]
+            } else {
+                Vec::new()
+            })
             .protocol(1)
             .send(command(1), LIMIT)
             .await

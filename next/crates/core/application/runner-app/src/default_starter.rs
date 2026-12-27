@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use run::domain::{RunBegun, TakenTurn};
+use run::domain::RunBegun;
 use run::words::Loadout;
 use seat_ports::{ConversationId, MessageId, Place, Role, StartOrder};
 
@@ -49,14 +49,11 @@ fn order(wiring: &Wiring, event: &RunBegun) -> StartOrder {
         at: wiring.at,
         door: wiring.door.clone(),
         // The agent goes on with the turn that took them by itself; for a turn that is over there is nothing to go on with.
-        continues: match event.taken_turn {
-            TakenTurn::GoesOn => event
-                .taken
-                .iter()
-                .map(|m| MessageId::from(m.as_str()))
-                .collect(),
-            TakenTurn::Answered => Vec::new(),
-        },
+        continues: event
+            .taken
+            .iter()
+            .map(|m| MessageId::from(m.as_str()))
+            .collect(),
     }
 }
 

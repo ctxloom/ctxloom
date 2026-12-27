@@ -6,7 +6,6 @@
 
 mod support;
 
-use run::domain::TakenTurn;
 use run::words::{Ending, Way};
 use runner_app::RunFacts;
 use seat_ports::{MaybeGiven, NotGiven, NotTaken, Process, RunRecord as _, Seen};
@@ -289,7 +288,7 @@ async fn an_agent_that_goes_on_with_a_cut_turn_is_not_given_what_it_holds() {
     rig.begin_taking(
         vec![retried("m1"), retried("m2"), text("m3", Way::Wake)],
         &["m1", "m2"],
-        TakenTurn::GoesOn,
+        false,
     )
     .await;
     rig.quiet().await;
@@ -342,12 +341,8 @@ async fn an_agent_that_goes_on_with_a_cut_turn_is_not_given_what_it_holds() {
 async fn an_agent_whose_cut_turn_is_over_is_given_only_what_is_new() {
     let dir = TestDir::new("runner-app");
     let rig = open(&dir.path().join("run.db"), true).await;
-    rig.begin_taking(
-        vec![retried("m1"), text("m2", Way::Wake)],
-        &["m1"],
-        TakenTurn::Answered,
-    )
-    .await;
+    rig.begin_taking(vec![retried("m1"), text("m2", Way::Wake)], &["m1"], true)
+        .await;
     rig.quiet().await;
     rig.body
         .wait("the start", |b| !b.started.lock().unwrap().is_empty());

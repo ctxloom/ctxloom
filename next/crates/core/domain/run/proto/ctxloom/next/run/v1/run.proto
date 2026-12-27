@@ -38,20 +38,14 @@ message BeginRun {
   string resume = 3;
   repeated ctxloom.next.words.v1.Text texts = 4;
   uint32 protocol = 5;
-  // The ids among `texts` that the agent's own conversation holds: it took them in the run before, and is not given them again.
+  // The ids among `texts` that the agent's own conversation holds in a turn that was cut: it took them in the run before, and is
+  // not given them again; it goes on with that turn by itself.
   repeated string taken = 6;
-  // What came of the turn that took them: the agent goes on with it by itself (and says when it ends), or it is over (the
-  // conversation shows its end) and they are answered by it. Ignored when none is taken.
-  TakenTurn taken_turn = 7;
-  // What that turn answered, as its conversation holds it, when it is over; empty when the conversation could not give it.
-  string taken_answer = 8;
+  // The ids among `texts` that the conversation holds in a turn that is over (it shows the turn's end): answered by it, and given
+  // nothing, with what that turn answered in its words (empty when the conversation could not give them).
+  repeated Answered answered = 7;
 }
 
-enum TakenTurn {
-  TAKEN_TURN_UNSPECIFIED = 0;
-  TAKEN_TURN_GOES_ON = 1;
-  TAKEN_TURN_ANSWERED = 2;
-}
 
 message PostMessage {
   option (io.angzarr.v1.command) = {};
@@ -141,8 +135,7 @@ message RunBegun {
   uint32 protocol = 4;
   repeated ctxloom.next.words.v1.Text texts = 5;
   repeated string taken = 6;
-  TakenTurn taken_turn = 7;
-  string taken_answer = 8;
+  repeated Answered answered = 7;
 }
 message MessagePosted { ctxloom.next.words.v1.Text text = 1; }
 // Recorded first, and only then the agent is given the text. It names the message and the way it is given in, which is the
@@ -161,6 +154,10 @@ message TurnStarted { repeated string messages = 1; }
 message TurnEnded { repeated string messages = 1; ctxloom.next.words.v1.TurnEnd how = 2; string text = 3; }
 message MessageRefused { string message = 1; string why = 2; }
 message MessageMaybeGiven { string message = 1; string why = 2; }
+message Answered {
+  repeated string messages = 1;
+  string text = 2;
+}
 message StopAsked {}
 message RunOver {
   ctxloom.next.words.v1.Ending ending = 1;

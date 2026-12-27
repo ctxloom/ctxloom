@@ -11,7 +11,7 @@ use angzarr_embedded::{Payload as _, Registry};
 use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
 use angzarr_store_sqlite::{connect, SqliteStore};
 use run::default_run::DefaultRun;
-use run::domain::{RunClient, RunEvent, RunRoot, TakenTurn};
+use run::domain::{RunClient, RunEvent, RunRoot};
 use run::words::{Ending, Loadout, Text, TurnEnd, Way};
 
 type Shop = App<Arc<SqliteStore>>;
@@ -113,8 +113,6 @@ async fn before_the_restart(file: &Path) -> Vec<RunEvent> {
         .loadout(loadout.clone())
         .resume("")
         .protocol(1)
-        .taken_turn(TakenTurn::GoesOn)
-        .taken_answer("")
         .send(command(1), LIMIT)
         .await
         .expect("begins");

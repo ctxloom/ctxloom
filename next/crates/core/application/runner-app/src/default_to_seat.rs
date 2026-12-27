@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use angzarr_embedded::v1::Uuid;
-use run::domain::{AgentStarted, MessageHandedOver, RunBegun, RunOver, TakenTurn, TurnEnded};
+use run::domain::{AgentStarted, MessageHandedOver, RunBegun, RunOver, TurnEnded};
 use seat::domain::{
     RecordAgentStarted, RecordHandedOver, RecordRunEnded, RecordTurnDone, SeatRoot,
 };
@@ -135,7 +135,8 @@ impl ToSeat for DefaultToSeat {
         };
         let root = || SeatRoot::of(ids::seat_root(&seat));
         let mut out = Outputs::new();
-        for message in &event.taken {
+        let answered = event.answered.iter().flat_map(|a| &a.messages);
+        for message in event.taken.iter().chain(answered) {
             out = out.send_to(
                 root(),
                 RecordHandedOver {
@@ -144,18 +145,18 @@ impl ToSeat for DefaultToSeat {
                 },
             );
         }
-        if event.taken_turn == TakenTurn::GoesOn || event.taken.is_empty() {
-            return Ok(out);
+        for answered in &event.answered {
+            out = out.send_to(
+                root(),
+                RecordTurnDone {
+                    run: run.to_string(),
+                    messages: answered.messages.clone(),
+                    how: seat::words::TurnEnd::Answered,
+                    text: taken_answer(&answered.text),
+                },
+            );
         }
-        Ok(out.send_to(
-            root(),
-            RecordTurnDone {
-                run: run.to_string(),
-                messages: event.taken.clone(),
-                how: seat::words::TurnEnd::Answered,
-                text: taken_answer(&event.taken_answer),
-            },
-        ))
+        Ok(out)
     }
 
     fn message_handed_over(&self, event: &MessageHandedOver, ctx: &PolicyContext) -> Said {

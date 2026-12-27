@@ -29,7 +29,7 @@ use engine_claude::{Claude, Processes};
 use file_system::Fs;
 use host_launcher::HostLauncher;
 use process_env::EnvSnapshot;
-use run::domain::{RunClient, RunEvent, RunOver, RunRoot, TakenTurn};
+use run::domain::{RunClient, RunEvent, RunOver, RunRoot};
 use runner_app::{ids, say, Handling, Names, RunFacts, RunnerDoor, Wiring};
 use runner_wire::wire::{NothingToStart, Order, WhatToStart};
 use runner_wire::{AskError, RunnerAsks, ToStart, PROTOCOL};
@@ -534,8 +534,7 @@ async fn finish(host: &Host<'_>, args: &Args, mut end: Ending) -> Result<(), Fai
 struct Taking {
     texts: Vec<run::words::Text>,
     taken: Vec<String>,
-    turn: TakenTurn,
-    answer: String,
+    answered: Vec<run::domain::Answered>,
 }
 
 fn taking(
@@ -553,8 +552,7 @@ fn taking(
     let mut taking = Taking {
         texts,
         taken: Vec::new(),
-        turn: TakenTurn::GoesOn,
-        answer: String::new(),
+        answered: Vec::new(),
     };
     if resume.is_empty() || given_before.is_empty() {
         return Ok(taking);
@@ -578,11 +576,12 @@ fn taking(
         }
     }
     taking.taken = settled.held.iter().map(ToString::to_string).collect();
-    taking.turn = match settled.turn {
-        TurnAfter::GoesOn => TakenTurn::GoesOn,
-        TurnAfter::Over => TakenTurn::Answered,
-    };
-    taking.answer = settled.answer.unwrap_or_default();
+    if settled.turn == TurnAfter::Over && !taking.taken.is_empty() {
+        taking.answered = vec![run::domain::Answered {
+            messages: std::mem::take(&mut taking.taken),
+            text: settled.answer.unwrap_or_default(),
+        }];
+    }
     Ok(taking)
 }
 
@@ -604,8 +603,7 @@ async fn begin(
         .resume(resume)
         .texts(taking.texts)
         .taken(taking.taken)
-        .taken_turn(taking.turn)
-        .taken_answer(taking.answer)
+        .answered(taking.answered)
         .protocol(PROTOCOL)
         .send(ids::command_id(&args.run, "begin"), WITHIN)
         .await

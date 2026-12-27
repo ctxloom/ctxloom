@@ -63,7 +63,7 @@ impl DefaultRun {
                 for text in &e.texts {
                     self.accept(text);
                 }
-                self.take(&e.taken, e.taken_turn);
+                self.take(&e.taken, &e.answered);
             }
             RunEvent::MessagePosted(e) => self.accept(&e.text),
             RunEvent::MessageHandedOver(e) => self.give(e),
@@ -115,22 +115,24 @@ impl DefaultRun {
         }
     }
 
-    /// What the agent's conversation held at the start: given, in the turn that goes on with them or answered by the turn that
-    /// is over. The run has no agent yet, and none is assumed by this.
-    fn take(&mut self, taken: &[String], turn: TakenTurn) {
-        let ids: Vec<MessageId> = taken.iter().map(|m| MessageId::from(m.as_str())).collect();
-        let ids: Vec<MessageId> = ids.into_iter().filter(|id| self.mail.given(id)).collect();
-        if ids.is_empty() {
-            return;
+    /// What the agent's conversation held at the start: given, in the turn that goes on with them (`taken`) or answered by the
+    /// turn that is over (`answered`). The run has no agent yet, and none is assumed by this.
+    fn take(&mut self, taken: &[String], answered: &[Answered]) {
+        let given = |run: &mut Self, ids: &[String]| -> Vec<MessageId> {
+            ids.iter()
+                .map(|m| MessageId::from(m.as_str()))
+                .filter(|id| run.mail.given(id))
+                .collect()
+        };
+        let goes_on = given(self, taken);
+        if !goes_on.is_empty() {
+            self.turn = Turn::Running;
+            self.unconfirmed = false;
+            self.in_turn.extend(goes_on);
         }
-        match turn {
-            TakenTurn::GoesOn => {
-                self.turn = Turn::Running;
-                self.unconfirmed = false;
-                self.in_turn.extend(ids);
-            }
-            TakenTurn::Answered => self.mail.answered(&ids),
-        }
+        let ids: Vec<String> = answered.iter().flat_map(|a| a.messages.clone()).collect();
+        let over = given(self, &ids);
+        self.mail.answered(&over);
     }
 
     fn accept(&mut self, text: &Text) {
@@ -216,8 +218,15 @@ impl DefaultRun {
             protocol: cmd.protocol,
             texts: cmd.texts.clone(),
             taken: taken_of(&cmd.texts, &cmd.taken),
-            taken_turn: cmd.taken_turn,
-            taken_answer: cmd.taken_answer.clone(),
+            answered: cmd
+                .answered
+                .iter()
+                .map(|a| Answered {
+                    messages: taken_of(&cmd.texts, &a.messages),
+                    text: a.text.clone(),
+                })
+                .filter(|a| !a.messages.is_empty())
+                .collect(),
         }
         .into()]))
     }

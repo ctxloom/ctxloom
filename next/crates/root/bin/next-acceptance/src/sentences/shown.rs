@@ -139,6 +139,12 @@ fn shown_ended(w: &mut World, seat: &str, number: u64, because: &str, once: bool
         })?;
     }
     if once {
+        // T4. The end is read again after the time a repeat takes to come: it is the same end, how and when, and the run is on the list once.
+        w.settle();
+        let again = run_line(w, seat, number)?;
+        expect(again == line, || {
+            format!("the run {number} of {seat} was ended again: {line:?}, then {again:?}")
+        })?;
         // A seat that goes on after an end has a next run on record before its agent is started: only this run's end is counted.
         let info = w.seat_info(seat)?;
         expect(

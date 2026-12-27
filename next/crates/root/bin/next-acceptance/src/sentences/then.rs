@@ -159,6 +159,10 @@ fn received(t: &mut Vec<Sentence>) {
         t,
         r#"the agent of @Q has been started (\d+) times?(?:, and received @Q once and nothing else)?"#,
         |w, a| {
+            // "Started once" is a claim about the end of the starts: one that is on its way is waited for.
+            if a.n(2) == 1 {
+                w.settle();
+            }
             let runs = w.runs_of(a.get(1));
             expect(runs.len() == a.n(2), || {
                 format!("the agent of {} was started {} times", a.get(1), runs.len())
@@ -314,6 +318,8 @@ fn words_received(world: &mut World, seat: &str, run: &Run, wording: &str) -> Ch
                 .find(|r| r.pid == pid)
                 .is_some_and(|r| expected.iter().all(|(t, n)| count(r, t) >= *n))
         });
+        // Each is there once or more: a repeat that is on its way is waited for, since "once" is a claim about the end of it.
+        world.settle();
         world
             .runs_of(seat)
             .into_iter()

@@ -338,6 +338,13 @@ impl World {
         Ok(())
     }
 
+    /// T4. A check that something happened once, and not twice, cannot see a repeat that is still on its way: this gives one the time that
+    /// a retry of the program takes to come (its first wait after a lost report is a second). `[inferred]` There is no event to wait
+    /// for the absence of one: this is the one wait of the harness that is a time.
+    pub fn settle(&self) {
+        std::thread::sleep(Duration::from_millis(1500));
+    }
+
     /// The seat that stands for "an orchestrator" when a scenario names none.
     pub fn some_orchestrator(&mut self) -> Result<String, Failure> {
         if let Some((name, _)) = self.seats.iter().find(|(_, s)| s.own) {

@@ -12,6 +12,7 @@ use common::{fails_as_wrong, passes, received, start, world_with};
 use next_acceptance::driver::Ran;
 use next_acceptance::reasons::Why;
 use next_acceptance::sentences::dispatch;
+use next_acceptance::stand_in::AgentDir;
 use next_acceptance::world::World;
 use serde_json::{json, Value};
 
@@ -359,4 +360,21 @@ fn every_command_the_agent_started_is_looked_at_and_an_agent_never_started_is_no
     // No agent was started, and nothing held its start.
     let mut none = World::new();
     fails_as_wrong(&mut none, SENTENCE);
+}
+
+/// T4. "Exactly once" waits for a repeat that is on its way: a second copy that comes a moment after the first is a wrong answer.
+#[test]
+fn a_message_that_comes_twice_a_moment_apart_is_not_received_exactly_once() {
+    const SENTENCE: &str =
+        r#"the agent of "brisk-copper-moth" received "now the docs" exactly once"#;
+    let mut once = world_with(SEAT, &[(7, start(0)), (7, received("now the docs"))]);
+    passes(&mut once, SENTENCE);
+    let mut twice = world_with(SEAT, &[(7, start(0)), (7, received("now the docs"))]);
+    let dir = AgentDir::of(&twice.d.test, SEAT);
+    let late = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        dir.event(7, received("now the docs"));
+    });
+    fails_as_wrong(&mut twice, SENTENCE);
+    late.join().expect("the late one was written");
 }

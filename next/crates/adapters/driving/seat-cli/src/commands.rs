@@ -515,9 +515,18 @@ async fn send(
 }
 
 async fn stop(ctx: &Context<'_>, name: &str) -> Result<Outcome, CliError> {
-    let (seat, state) = seat_row(ctx, name).await?;
-    // What was wanted is already so: nothing is asked of the daemon.
-    if state == Some(wire::StateKind::StateStopped) {
+    let seat = seat_named(ctx, name).await?;
+    let answer = ctx
+        .desk
+        .stop_seat(wire::StopSeatRequest {
+            call_id: (ctx.new_id)(),
+            seat: seat.clone(),
+        })
+        .await?;
+    let asked = unwrap_answer!(ctx.zone, answer, stop_seat_answer, Asked)?;
+    // What was wanted is already so: the seat said it had no run to stop. What the list shows is a projection that may be behind,
+    // and is not what decides; this only says what the seat answered.
+    if !asked.had_run {
         if ctx.json {
             return Ok(Outcome::done(render::pretty(
                 &serde_json::json!({"seat": seat, "stopped": false, "run": "none"}),
@@ -528,14 +537,6 @@ async fn stop(ctx: &Context<'_>, name: &str) -> Result<Outcome, CliError> {
             plain::line(&seat)
         )));
     }
-    let answer = ctx
-        .desk
-        .stop_seat(wire::StopSeatRequest {
-            call_id: (ctx.new_id)(),
-            seat: seat.clone(),
-        })
-        .await?;
-    unwrap_answer!(ctx.zone, answer, stop_seat_answer, Asked)?;
     let waited = ctx
         .desk
         .wait_stopped(wire::WaitStoppedRequest { seat: seat.clone() })

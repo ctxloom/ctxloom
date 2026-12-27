@@ -19,6 +19,8 @@ pub struct Script {
     pub turns: Mutex<Vec<wire::Turn>>,
     pub sent: Mutex<Option<wire::send_answer::Answer>>,
     pub not_over: Mutex<bool>,
+    /// The seat answers a stop that it had no run to stop.
+    pub no_run: Mutex<bool>,
     pub closed: Mutex<Option<wire::close_seat_answer::Answer>>,
     pub entry: Mutex<Option<wire::entry_answer::Answer>>,
     pub entry_shown: Mutex<Option<wire::show_entry_answer::Answer>>,
@@ -155,7 +157,10 @@ impl Desk for Script {
         Box::pin(async move {
             Ok(wire::StopSeatAnswer {
                 answer: Some(wire::stop_seat_answer::Answer::Asked(
-                    wire::stop_seat_answer::Asked { seat: request.seat },
+                    wire::stop_seat_answer::Asked {
+                        seat: request.seat,
+                        had_run: !*self.no_run.lock().unwrap(),
+                    },
                 )),
             })
         })

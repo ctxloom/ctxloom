@@ -244,6 +244,41 @@ async fn a_stop_that_is_not_confirmed_in_time_is_ended_by_force_and_is_then_over
     node.shutdown().await;
 }
 
+/// The seat says whether there was a run to stop, from what it holds and not from the list: a stop of a seat with a run that lives
+/// is asked for and says so, and a second stop of the same seat finds none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_says_whether_the_seat_had_a_run_by_what_the_seat_holds() {
+    let world = World::new("stop-had-run");
+    let node = world.start().await;
+    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let child = open_child(&world, &planner, "c1", "dev").await;
+    let run = format!("{child}.1");
+    let runner = Runner::start(&world, "runner.db").await;
+    let _lock = world.take(&child);
+    runner.connected(&child, &run, pid()).await;
+    quiet(&node).await;
+    let keeper = node.daemon().keeper();
+    let mut said = Vec::new();
+    for call in ["first", "second"] {
+        said.push(
+            node.on({
+                let (keeper, seat) = (keeper.clone(), child.clone());
+                async move {
+                    keeper
+                        .stop_seat(CallId::from(call), seat.as_str().into())
+                        .await
+                }
+            })
+            .await
+            .expect("answered")
+            .had_run,
+        );
+    }
+    assert_eq!(said, [true, false]);
+    runner.shutdown().await;
+    node.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_transcript_the_inbox_and_the_resend_of_what_may_have_been_lost() {
     let world = World::new("inbox");

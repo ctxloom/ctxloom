@@ -16,7 +16,7 @@ use seat_list::{entries, list, mark_entry, row_named, runs_of, turns_of, Marks};
 use seat_ports::{
     At, CallId, Closed, DaemonStopped, DoorError, Entry, EntryDetail, EntryDone, EntryKind,
     OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, SeatDetail, SeatName,
-    SeatRow, SendTo, Sent, Setting, Started, TerminalOrder, Turn, Way,
+    SeatRow, SendTo, Sent, Setting, Started, Stopped, TerminalOrder, Turn, Way,
 };
 use seat_rules::{seat_root, MessageId};
 
@@ -213,7 +213,7 @@ impl Keeper {
         stamp(now.checked_add(wait).unwrap_or(now))
     }
 
-    async fn do_stop(&self, call: CallId, seat: SeatName) -> Reply<()> {
+    async fn do_stop(&self, call: CallId, seat: SeatName) -> Reply<Stopped> {
         let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
         let answer = SeatClient::new(shop)
             .stop_seat(root(seat.as_str()))
@@ -223,7 +223,14 @@ impl Keeper {
             .await
             .map_err(unavailable)?;
         match answer {
-            Answer::Accepted(_) => Ok(()),
+            // The seat decided: it asked a stop of a run that lives, or it had none. What the list shows is not looked at.
+            Answer::Accepted(accepted) => Ok(Stopped {
+                had_run: accepted
+                    .events()
+                    .map_err(unavailable)?
+                    .iter()
+                    .any(|e| matches!(e, seat::domain::SeatEvent::StopWished(_))),
+            }),
             Answer::Refused(StopSeatRefuses::NoSuchSeat(_)) => Err(no_seat(seat.as_str())),
             Answer::Refused(StopSeatRefuses::IsClosed(_)) => Err(is_closed(seat.as_str())),
             Answer::Refused(StopSeatRefuses::NotYourChild(_)) => {
@@ -440,7 +447,7 @@ impl PersonKeeper for Keeper {
         self.do_send(call, asked).boxed()
     }
 
-    fn stop_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<()>> {
+    fn stop_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Stopped>> {
         self.do_stop(call, seat).boxed()
     }
 

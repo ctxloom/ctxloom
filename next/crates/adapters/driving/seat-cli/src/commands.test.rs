@@ -576,9 +576,10 @@ async fn stop_asks_then_waits_and_says_when_it_is_over() {
     assert_eq!((out.code, out.stdout.as_str()), (0, "stopped x-y\n"));
 }
 
-/// A seat that is stopped already has no run to stop: that is said, it is no failure, and the daemon is asked nothing.
+/// The seat decides whether there was a run to stop, and the command only says it: a list that still shows the seat as stopped
+/// (it is a projection, and may be behind a resume or a wake) does not keep the stop from being asked.
 #[tokio::test]
-async fn a_stop_of_a_seat_that_is_stopped_already_says_there_is_no_run_to_stop() {
+async fn a_stop_is_asked_though_the_list_still_says_stopped_and_the_seats_answer_is_what_is_said() {
     let r = Run::new();
     r.desk
         .seats
@@ -586,17 +587,29 @@ async fn a_stop_of_a_seat_that_is_stopped_already_says_there_is_no_run_to_stop()
         .unwrap()
         .push(row("x-y", "developer", wire::StateKind::StateStopped));
     let out = seat(&r.context(), SeatCommand::Stop { name: "x-y".into() }).await;
-    assert_eq!(r.desk.logged(), vec!["list_seats"]);
+    assert_eq!(
+        r.desk.logged(),
+        vec![
+            "list_seats",
+            "stop id=id-1 seat=x-y",
+            "wait_stopped seat=x-y"
+        ]
+    );
+    assert_eq!((out.code, out.stdout.as_str()), (0, "stopped x-y\n"));
+}
+
+#[tokio::test]
+async fn a_stop_of_a_seat_that_had_no_run_says_so_and_waits_for_nothing() {
+    let r = Run::new();
+    *r.desk.no_run.lock().unwrap() = true;
+    let out = seat(&r.context(), SeatCommand::Stop { name: "x-y".into() }).await;
+    assert_eq!(r.desk.logged(), vec!["list_seats", "stop id=id-1 seat=x-y"]);
     assert_eq!(
         (out.code, out.stdout.as_str()),
         (0, "x-y has no run of it to stop\n")
     );
     let json = Run::new();
-    json.desk
-        .seats
-        .lock()
-        .unwrap()
-        .push(row("x-y", "developer", wire::StateKind::StateStopped));
+    *json.desk.no_run.lock().unwrap() = true;
     let ctx = Context {
         json: true,
         ..json.context()

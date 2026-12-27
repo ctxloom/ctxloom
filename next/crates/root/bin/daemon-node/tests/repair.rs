@@ -514,7 +514,8 @@ async fn a_closed_seat_is_refused_by_resume_send_stop_and_close_alike() {
     closed(
         keeper
             .stop_seat(CallId::from("st"), child.as_str().into())
-            .await,
+            .await
+            .map(|_| ()),
     );
     closed(
         keeper

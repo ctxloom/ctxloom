@@ -73,7 +73,10 @@ impl PersonDoor for Daemon {
         }
         Ok(Response::new(wire::StopSeatAnswer {
             answer: Some(wire::stop_seat_answer::Answer::Asked(
-                wire::stop_seat_answer::Asked { seat: r.seat },
+                wire::stop_seat_answer::Asked {
+                    seat: r.seat,
+                    had_run: true,
+                },
             )),
         }))
     }

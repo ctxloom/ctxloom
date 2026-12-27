@@ -976,3 +976,16 @@ fn the_events_of_a_begin_that_took_messages_fold_the_same_way_replayed() {
     }
     assert_eq!(replayed.0, folded);
 }
+
+/// An agent that dies in its turn records no end of it: the run's end is what ends the turn, and what was given in it stays
+/// unanswered, for the seat to give back.
+#[test]
+fn the_end_of_a_run_ends_the_turn_it_was_in_and_leaves_its_messages_unanswered() {
+    let mut s = Scene::ready(ALL);
+    s.post(text("m1", Way::Wake));
+    s.turn_started(&["m1"]);
+    assert_eq!(s.0.turn(), Turn::Running);
+    s.over(Ending::Killed);
+    assert_eq!(s.0.turn(), Turn::None);
+    assert_eq!(s.0.unanswered(), vec![MessageId::from("m1")]);
+}

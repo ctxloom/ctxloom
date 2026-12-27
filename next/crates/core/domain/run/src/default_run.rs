@@ -111,7 +111,13 @@ impl DefaultRun {
             RunEvent::MessageMaybeGiven(e) => {
                 self.not_in_turn(&MessageId::from(e.message.as_str()))
             }
-            RunEvent::RunOver(e) => self.over = Some(e.ending),
+            RunEvent::RunOver(e) => {
+                // An agent that died in its turn records no end of it: the run's end is the end of the turn.
+                self.over = Some(e.ending);
+                self.turn = Turn::None;
+                self.in_turn.clear();
+                self.unconfirmed = false;
+            }
         }
     }
 

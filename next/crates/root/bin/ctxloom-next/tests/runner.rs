@@ -1158,3 +1158,102 @@ async fn a_runner_killed_in_the_turn_it_went_on_with_has_the_next_run_go_on_with
     assert!(status.success(), "{}", world.log("brisk-copper-moth.2"));
     world.end().await;
 }
+
+/// What the seat's events say, decoded.
+async fn seat_decoded(world: &World) -> Vec<seat::domain::SeatEvent> {
+    let cover = Cover {
+        aggregate: "seat".to_owned(),
+        root: Some(ids::seat_root(&SeatName::from(SEAT))),
+        edition: None,
+    };
+    let pages = world.seat_app.events(&cover).await.unwrap_or_default();
+    pages
+        .iter()
+        .filter_map(angzarr_embedded::angzarr_router::page_event)
+        .filter_map(|any| seat::domain::SeatEvent::from_any(any).ok())
+        .collect()
+}
+
+/// An agent that dies in its turn while its runner lives (SIGKILL) has not ended the turn: the run's own end says so, the seat is
+/// told no turn is done, the message is given back, and the next run holds it in the conversation as taken, goes on with the turn
+/// and is given nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_killed_in_its_turn_while_its_runner_lives_has_its_message_given_back_and_gone_on_with(
+) {
+    let mut world = World::start("feed-agent-killed").await;
+    world
+        .agent()
+        .configure(&json!({"held": true}))
+        .expect("the stand-in's config");
+    world.texts("brisk-copper-moth.1", &[("t1", "hello")]);
+    world.open_seat("brisk-copper-moth.1").await;
+    let first = world.runner("brisk-copper-moth.1");
+    world
+        .agent()
+        .wait_for("turn-begun", 1)
+        .expect("the agent is in its turn");
+    world
+        .agent()
+        .order(&json!({"op":"signal","signal":"KILL"}))
+        .expect("the order");
+    let (mut world, status) = tokio::task::spawn_blocking(move || {
+        let status = world.children[first].wait().expect("the first runner ends");
+        (world, status)
+    })
+    .await
+    .expect("joined");
+    assert!(status.success(), "{}", world.log("brisk-copper-moth.1"));
+    // The run: no end of the turn, only the end of the run.
+    let run = old_run_events(&world, "brisk-copper-moth.1").await;
+    assert!(!run.contains(&"TurnEnded".to_owned()), "{run:?}");
+    assert_eq!(run.last().map(String::as_str), Some("RunOver"));
+    // The seat: not a turn done, and the message waits again for a run.
+    let events = seat_decoded(&world).await;
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, seat::domain::SeatEvent::TurnDone(_))),
+        "nothing was answered"
+    );
+    assert_eq!(
+        seat::default_seat::DefaultSeat::waiting_after(&events),
+        ["t1"],
+        "given back"
+    );
+    let conversation = events
+        .iter()
+        .find_map(|e| match e {
+            seat::domain::SeatEvent::AgentStarted(started) => Some(started.conversation.clone()),
+            _ => None,
+        })
+        .expect("the seat knows the conversation");
+    // The next run: the order says what the seat holds, marked as given before.
+    *world.daemon.resume.lock().unwrap() = (conversation, true);
+    world.texts("brisk-copper-moth.2", &[("t1", "hello")]);
+    world
+        .agent()
+        .configure(&json!({}))
+        .expect("the stand-in's config");
+    let second = world.runner("brisk-copper-moth.2");
+    world
+        .agent()
+        .wait_for("turn-continued", 1)
+        .expect("the next agent goes on with the turn");
+    assert_eq!(
+        world.agent().events_of("received").len(),
+        1,
+        "only the first agent was given it"
+    );
+    world.agent().wait_for("turn-ended", 1).expect("it ends");
+    world.stop_run("brisk-copper-moth.2").await;
+    let (world, status) = tokio::task::spawn_blocking(move || {
+        let status = world.children[second]
+            .wait()
+            .expect("the second runner ends");
+        (world, status)
+    })
+    .await
+    .expect("joined");
+    assert!(status.success(), "{}", world.log("brisk-copper-moth.2"));
+    world.end().await;
+}

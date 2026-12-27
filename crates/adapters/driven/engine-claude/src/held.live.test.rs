@@ -6,6 +6,9 @@
 //! `CTXLOOM_CHILD_CLAUDE_CODE_OAUTH_TOKEN`). Every run is in a throwaway home with the cheapest model, and ended by the test;
 //! the login is passed on by the environment and never printed.
 //!
+//! How it was run: the `#[ignore]` lines were taken off for one run, and `CTXLOOM_LIVE_CLAUDE=1 just test-pkg engine-claude` made
+//! (the gates cannot pass `--run-ignored`); then they were put back.
+//!
 //! Measured on claude 2.1.358 (Linux, Haiku), each case alone: killed 100 ms after the write, the message is not held; after the
 //! echo it is, and the cut turn is finished by the resumed agent with the variable and waited out without it; a finished turn is
 //! held and over; two sends merged into one line are both held, and one that waited in claude's queue is not held until claude
@@ -221,6 +224,11 @@ fn test_live_a_message_is_held_exactly_when_the_agent_took_it() {
     let looked = place.holds(&ids);
     assert_eq!(looked.holds, [Holds::Held]);
     assert!(looked.turn_over);
+    assert!(
+        looked.answer.as_deref().is_some_and(|a| a.contains("ONE")),
+        "the words of the turn that ended: {:?}",
+        looked.answer
+    );
 }
 
 /// The resumed agent goes on with the cut turn exactly when the launch says so.

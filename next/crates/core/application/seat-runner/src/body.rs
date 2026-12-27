@@ -92,6 +92,9 @@ struct State {
     exit_answered: bool,
     /// The messages handed over and the agent's turns.
     ledger: Ledger,
+    /// The runner asked to cut the turn that runs (an interrupt or an urgent message): until a turn ends, an exit is the cut that was
+    /// asked for. [inferred] A death that falls between the ask and the agent's answer cannot be told from the cut, and is taken for it.
+    cut_asked: bool,
 }
 
 struct Shared {
@@ -467,7 +470,17 @@ impl Shared {
                     message_ids,
                     outcome,
                 } => {
-                    let messages = self.state().ledger.turn_ended(&message_ids);
+                    let dead = matches!(outcome, TurnOutcome::Cut { exited: true, .. });
+                    let messages = {
+                        let mut state = self.state();
+                        let asked = std::mem::take(&mut state.cut_asked) || state.stopping;
+                        if dead && !asked {
+                            // The agent died in its turn and nobody asked it to: that is no end of the turn. Its messages stay given and
+                            // unanswered, and the exit that follows is what the seat is told, so that they are given back.
+                            continue;
+                        }
+                        state.ledger.turn_ended(&message_ids)
+                    };
                     for seen in turn_ended(messages, outcome) {
                         self.tell(seen);
                     }
@@ -657,6 +670,9 @@ impl AgentBody for RunnerBody {
                     "a turn runs: a wake is handed over when it has ended",
                 ));
             }
+            if matches!(given.way, Way::Interrupt | Way::Urgent) && state.ledger.turn_runs() {
+                state.cut_asked = true;
+            }
             state.ledger.begin(&uuid, &given.message);
             (live, uuid)
         };
@@ -743,7 +759,10 @@ enum Written {
 
 impl RunnerBody {
     fn forget(&self, uuid: &str) {
-        self.shared.state().ledger.forget(uuid);
+        let mut state = self.shared.state();
+        // A cut that was asked for and certainly not written was not asked.
+        state.cut_asked = false;
+        state.ledger.forget(uuid);
     }
 
     fn settle(&self, uuid: &str, given: &HandOver, answer: Written) -> Result<(), NotGiven> {

@@ -525,7 +525,7 @@ fn an_exit_is_told_once_from_the_process_as_it_was() {
 
 /// An exit in the middle of a turn ends that turn as cut, then the agent, and no message of it is told answered.
 #[test]
-fn an_exit_in_a_turn_ends_the_turn_and_then_the_agent() {
+fn an_exit_in_a_turn_that_nobody_asked_for_ends_no_turn_and_is_only_the_exit() {
     let mut rig = Rig::new();
     let body = rig.wiring.body(SeatedAt::Pipes);
     rig.start(&body);
@@ -544,14 +544,82 @@ fn an_exit_in_a_turn_ends_the_turn_and_then_the_agent() {
         .iter()
         .map(|s| match s {
             Seen::TurnStarted { .. } => "started",
-            Seen::TurnEnded {
-                how: TurnEnd::Cut, ..
-            } => "cut",
+            Seen::TurnEnded { .. } => "ended",
             Seen::AgentExited { .. } => "exit",
             _ => "other",
         })
         .collect();
-    assert_eq!(kinds, ["started", "cut", "exit"]);
+    // The agent died in the turn: that is no end of it. Its messages stay unanswered, for the run's loss to give back.
+    assert_eq!(kinds, ["started", "exit"]);
+}
+
+/// A cut that the runner asked for (an interrupt or an urgent message to a turn that runs) is a cut even when the agent then dies:
+/// the runner cannot tell the two apart, and what it asked for is what it says.
+#[test]
+fn an_exit_after_the_runner_asked_to_cut_the_turn_is_the_cut_it_asked_for() {
+    for way in [Way::Interrupt, Way::Urgent] {
+        let mut rig = Rig::new();
+        let body = rig.wiring.body(SeatedAt::Pipes);
+        rig.start(&body);
+        let mut peer = rig.peer.take().unwrap();
+        body.hand_over(wake("m1", "one")).unwrap();
+        heard(&mut peer);
+        echo(&peer, "m1");
+        rig.record.wait("the turn began", |s| !s.is_empty());
+        body.hand_over(hand("m2", "two", way)).unwrap();
+        heard(&mut peer);
+        peer.exit(Exit {
+            code: None,
+            signal: Some(9),
+        });
+        let seen = rig.record.wait("the exit", |s| {
+            s.iter().any(|x| matches!(x, Seen::AgentExited { .. }))
+        });
+        assert!(
+            seen.iter().any(|s| matches!(
+                s,
+                Seen::TurnEnded {
+                    how: TurnEnd::Cut,
+                    ..
+                }
+            )),
+            "{way:?}: {seen:?}"
+        );
+    }
+}
+
+/// A turn that was cut as asked has ended: a death after it, in the turn that follows, is the agent's own.
+#[test]
+fn a_death_in_the_turn_after_a_cut_that_was_asked_for_is_the_agents_own() {
+    let mut rig = Rig::new();
+    let body = rig.wiring.body(SeatedAt::Pipes);
+    rig.start(&body);
+    let mut peer = rig.peer.take().unwrap();
+    body.hand_over(wake("m1", "one")).unwrap();
+    heard(&mut peer);
+    echo(&peer, "m1");
+    rig.record.wait("the turn began", |s| !s.is_empty());
+    body.hand_over(hand("m2", "two", Way::Interrupt)).unwrap();
+    heard(&mut peer);
+    peer.say(
+        &json!({"type":"result","subtype":"error_during_execution","is_error":true,
+                "terminal_reason":"aborted_tools","session_id":"S1"})
+        .to_string(),
+    );
+    rig.record.wait("the cut turn ended", turns_ended(1));
+    echo(&peer, "m2");
+    peer.exit(Exit {
+        code: Some(1),
+        signal: None,
+    });
+    let seen = rig.record.wait("the exit", |s| {
+        s.iter().any(|x| matches!(x, Seen::AgentExited { .. }))
+    });
+    assert_eq!(
+        turn_ends(&seen).len(),
+        1,
+        "only the cut that was asked for: {seen:?}"
+    );
 }
 
 /// A stop that finds the start held before the agent is launched returns at once, and the start, let go, launches nothing.

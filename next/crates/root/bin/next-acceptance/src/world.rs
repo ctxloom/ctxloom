@@ -126,6 +126,7 @@ impl World {
     pub fn name_seat(&mut self, name: &str) {
         if !self.d.names.iter().any(|n| n == name) {
             self.d.names.push(name.to_string());
+            self.d.write_names();
         }
     }
 

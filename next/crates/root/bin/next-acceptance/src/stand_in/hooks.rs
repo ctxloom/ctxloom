@@ -1,5 +1,6 @@
-//! The hooks a program was given: `hooks.<Event>[{matcher, hooks:[{type:"command", command}]}]` in the `--settings` file, each
-//! run as `sh -c <command>` with the event as JSON on its stdin, as claude does. The payloads follow the recorded ones
+//! The hooks a program was given: `hooks.<Event>[{matcher, hooks:[{type:"command", command, args?}]}]` in the `--settings` file,
+//! each run with the event as JSON on its stdin, as claude does: as `sh -c <command>`, or, when the hook has `args`, as the
+//! program `command` with those arguments and no shell. The payloads follow the recorded ones
 //! (`engine-claude/src/fixtures/*.json`).
 
 use std::io::Write;
@@ -58,18 +59,35 @@ pub fn call(settings: &Value, event: &str, tool: Option<&str>, payload: &Value) 
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
-            .filter_map(|h| h.get("command").and_then(Value::as_str));
-        for command in commands {
-            answer = run(command, payload);
+            .filter_map(|h| {
+                let command = h.get("command").and_then(Value::as_str)?;
+                let args: Option<Vec<&str>> = h
+                    .get("args")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(Value::as_str).collect());
+                Some((command, args))
+            });
+        for (command, args) in commands {
+            answer = run(command, args.as_deref(), payload);
         }
     }
     answer
 }
 
-fn run(command: &str, payload: &Value) -> HookAnswer {
-    let Ok(mut child) = Command::new("sh")
-        .arg("-c")
-        .arg(command)
+fn run(command: &str, args: Option<&[&str]>, payload: &Value) -> HookAnswer {
+    let mut process = match args {
+        Some(args) => {
+            let mut process = Command::new(command);
+            process.args(args);
+            process
+        }
+        None => {
+            let mut process = Command::new("sh");
+            process.arg("-c").arg(command);
+            process
+        }
+    };
+    let Ok(mut child) = process
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -104,3 +122,7 @@ pub fn added_context(answer: &HookAnswer) -> Option<String> {
         .and_then(Value::as_str)
         .map(str::to_string)
 }
+
+#[cfg(test)]
+#[path = "hooks.test.rs"]
+mod tests;

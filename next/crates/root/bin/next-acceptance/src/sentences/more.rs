@@ -445,7 +445,7 @@ fn stops(t: &mut Vec<Sentence>) {
         r#"the agent of @Q stops @Q with ctxloom's tool"#,
         |w, a| {
             // `[inferred]` The tool is `child_stop`.
-            w.agent(a.get(1)).order(&json!({"op":"mcp","server":"","tool":"child_stop","args":{"seat":a.get(2)},"label":"stop"})).map_err(|e| wrong(e.to_string()))?;
+            w.agent(a.get(1)).order(&json!({"op":"mcp","server":"","tool":"child_stop","args":{"child":a.get(2)},"label":"stop"})).map_err(|e| wrong(e.to_string()))?;
             w.wait_agent(a.get(1), "have the answer to child_stop", |ev| {
                 ev.iter()
                     .any(|e| e["ev"] == "mcp-answered" && e["label"] == "stop")

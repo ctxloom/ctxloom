@@ -356,6 +356,12 @@ impl Driver {
             serde_json::Value::Object(settings).to_string(),
         )
         .expect("settings");
+        self.write_names();
+    }
+
+    /// The names the program is to give the seats it makes, where it reads them: written as soon as one is said, since a seat
+    /// that an agent's tool opens is made without a command of the person's, which would write them.
+    pub fn write_names(&self) {
         std::fs::write(self.test.join("names"), self.names.join("\n")).expect("names");
     }
 

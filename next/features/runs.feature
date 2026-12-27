@@ -576,15 +576,14 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | seat                                 | name              | not taken                                                                                                                                        |
         | Alice's own seat "amber-quiet-heron" | amber-quiet-heron | "now the docs" is sent and waits, and then its agent exits by itself                                                                             |
         | Alice's own seat "amber-quiet-heron" | amber-quiet-heron | its agent exits by itself, and then "now the docs" is sent                                                                                       |
+        | a child "brisk-copper-moth"          | brisk-copper-moth | "now the docs" is sent and waits, and then the child is stopped                                                                                  |
+        | a child "brisk-copper-moth"          | brisk-copper-moth | the child is stopped, and then "now the docs" is sent by a seat that is not its orchestrator                                                     |
 
-      # Review number 1: a seat stopped and resumed at once stays "starting" (the old runner still holds the seat's lock); the crash unit fixes it.
       @pending
       Examples:
         | seat                                 | name              | not taken                                                                                                                                        |
         | a child "brisk-copper-moth"          | brisk-copper-moth | its agent is let go and ends its turn, then refuses "now the docs", and then the child is stopped                                                |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | "now the docs" is sent and waits, and then the child is stopped                                                                                  |
         | a child "brisk-copper-moth"          | brisk-copper-moth | its agent says that it holds "now the docs" for after its turn, exits by itself before that, and the child is stopped before it is started again |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | the child is stopped, and then "now the docs" is sent by a seat that is not its orchestrator                                                     |
 
     @pending
     Scenario: A message that the agent refuses is offered again when it next takes a prompt
@@ -606,11 +605,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Examples:
         | seat                                 | name              | the cut                                     |
         | Alice's own seat "amber-quiet-heron" | amber-quiet-heron | Alice's terminal is closed                  |
-
-      # Review number 1: a child that is stopped and resumed at once does not start again (the old runner still holds its lock); the crash unit fixes it.
-      @pending
-      Examples:
-        | seat                                 | name              | the cut                                     |
         | a child "brisk-copper-moth"          | brisk-copper-moth | I run "ctxloom seat stop brisk-copper-moth" |
 
   @RUN-FEED-003

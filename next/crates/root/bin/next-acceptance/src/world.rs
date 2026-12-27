@@ -24,7 +24,10 @@ pub struct Seat {
 pub struct Run {
     pub pid: u64,
     pub args: Vec<String>,
+    /// The words of each message the agent was given, without the tag that says who sent it.
     pub received: Vec<String>,
+    /// The same messages with what their tags say: who sent them, and whether they are given again.
+    pub messages: Vec<crate::said::Given>,
     pub guidance: Vec<String>,
     pub given_by_hook: Vec<String>,
     pub turns: Vec<Vec<String>>,
@@ -55,6 +58,10 @@ pub struct World {
     pub exit_wait: Duration,
     /// The daemon processes that served when the scenario last said "a daemon that serves": "the same daemon" is these.
     pub daemon_pids: Vec<u32>,
+    /// The time on ctxloom's clock, in seconds, at which the provider said that a usage limit lifts.
+    pub limit_lifts_at: Option<u64>,
+    /// The seat whose agent sent a message that claims another's name.
+    pub forger: Option<String>,
 }
 
 impl World {
@@ -74,6 +81,8 @@ impl World {
             group: None,
             exit_wait: Duration::from_secs(5),
             daemon_pids: Vec::new(),
+            limit_lifts_at: None,
+            forger: None,
         };
         world.role("developer").default = true;
         world
@@ -384,7 +393,12 @@ pub fn runs_from(events: &[Value]) -> Vec<Run> {
         };
         let text = event["text"].as_str().map(String::from);
         match event["ev"].as_str().unwrap_or("") {
-            "received" => run.received.extend(text),
+            "received" => {
+                for message in text.iter().flat_map(|t| crate::said::given(t)) {
+                    run.received.push(message.body.clone());
+                    run.messages.push(message);
+                }
+            }
             "guidance" => run.guidance.extend(text),
             "given" => run.given_by_hook.extend(text),
             "turn-begun" => run.turns.push(

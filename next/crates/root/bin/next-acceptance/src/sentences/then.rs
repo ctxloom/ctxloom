@@ -8,10 +8,6 @@ use super::{sentence, Sentence};
 use crate::reasons::{expect, wrong, Check, Failure};
 use crate::world::{Run, World};
 
-/// Where the program's way of showing a thing is not decided: the step names what is missing.
-const SHOWN: &str = "how a run, its end and its cause are shown (`seat show`, the lists)";
-const INBOX: &str = "what `ctxloom inbox list` shows of an entry (the form of it)";
-
 /// Which life of an agent a sentence means.
 fn which(world: &World, seat: &str, wording: &str) -> Result<Run, Failure> {
     let runs = world.runs_of(seat);
@@ -57,7 +53,6 @@ pub fn add(t: &mut Vec<Sentence>) {
     commands(t);
     received(t);
     lives(t);
-    shown(t);
 }
 
 fn commands(t: &mut Vec<Sentence>) {
@@ -105,28 +100,6 @@ fn commands(t: &mut Vec<Sentence>) {
             )
         })
     });
-    sentence(
-        t,
-        r#"the output says that (.*) is (.*), by ctxloom's own choice"#,
-        |w, a| {
-            let ran = w.said()?;
-            let key = crate::driver::layout::time_key(a.get(1))
-                .ok_or_else(|| wrong(format!("no setting for: {}", a.get(1))))?;
-            // What `config show` prints for a time (the setting's name, words or seconds, and how "ctxloom's own choice" is said) is
-            // not written anywhere: the check looks for the name, and says so.
-            let _ = (key, ran);
-            w.undecided("the form of `ctxloom config show` for a time: its name, its unit (words as the scenario has them, or seconds) and how the source \"ctxloom's own choice\" is said")
-        },
-    );
-    sentence(
-        t,
-        "the command exits with the code for a refusal",
-        |w, _| {
-            w.undecided(
-                "the exit code that means a refusal (the codes of the program are not written)",
-            )
-        },
-    );
 }
 
 fn received(t: &mut Vec<Sentence>) {
@@ -343,9 +316,6 @@ fn lives(t: &mut Vec<Sentence>) {
             })
         },
     );
-    sentence(t, r#"the run of @Q has not ended"#, |w, a| {
-        w.undecided(&format!("{SHOWN}: for {}", a.get(1)))
-    });
     sentence(t, "its agent is still in its turn", |w, _| {
         let name = w.cur.clone();
         let ev = w.agent(&name).events();
@@ -367,20 +337,5 @@ fn lives(t: &mut Vec<Sentence>) {
                 )
             },
         )
-    });
-}
-
-fn shown(t: &mut Vec<Sentence>) {
-    sentence(
-        t,
-        r"(?:the )?runs? of (.*) (?:is|are) shown ended.*",
-        |w, _| w.undecided(SHOWN),
-    );
-    sentence(t, r"the run that was given .* is shown ended.*", |w, _| {
-        w.undecided(SHOWN)
-    });
-    sentence(t, r"Alice's inbox .*", |w, _| w.undecided(INBOX));
-    sentence(t, r"the record of that run says .*", |w, _| {
-        w.undecided("what a person reads of a run's record (`seat transcript show`, `seat show`)")
     });
 }

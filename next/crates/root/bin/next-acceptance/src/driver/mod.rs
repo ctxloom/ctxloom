@@ -162,6 +162,12 @@ impl Driver {
         }
     }
 
+    /// Puts another program in place of the one under test: for the tests of the checks, which give a command a right and a wrong
+    /// answer to read.
+    pub fn set_program(&mut self, program: PathBuf) {
+        self.program = Some(program);
+    }
+
     pub fn root(&self) -> &Path {
         self.dir.path()
     }

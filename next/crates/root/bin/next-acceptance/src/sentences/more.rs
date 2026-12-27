@@ -399,9 +399,6 @@ fn roles(t: &mut Vec<Sentence>) {
             w.pass(secs(DEFAULT_LONGEST_WAIT + 1))
         },
     );
-    sentence(t, r#"@Q is shown in the role @Q"#, |w, _| {
-        w.undecided("how `seat show` / `seat list` shows a seat's role")
-    });
     sentence(
         t,
         r#"its agent runs with the program, the model, the permissions and the guidance of @Q"#,
@@ -447,18 +444,6 @@ fn roles(t: &mut Vec<Sentence>) {
                         role.name, run.guidance
                     )
                 },
-            )
-        },
-    );
-    sentence(t, r#"the output says that @Q has the role @Q"#, |w, _| {
-        w.undecided("how a refused resume says which role the seat has")
-    });
-    sentence(
-        t,
-        r#"the output says since when its agent has been running, as its record has it, and that it was started (.*)"#,
-        |w, _| {
-            w.undecided(
-                "how a refusal of a resume says since when the agent runs and how it was started",
             )
         },
     );
@@ -575,9 +560,6 @@ fn looks(t: &mut Vec<Sentence>) {
             )
         },
     );
-    sentence(t, r#"the new run of @Q has not ended"#, |w, _| {
-        w.undecided("how a run's end is shown (`seat show`, the lists)")
-    });
     sentence(t, r#"@Q goes on in a new run"#, |w, a| {
         w.pass(secs(DEFAULT_LONGEST_WAIT + 1))?;
         let n = w.runs_of(a.get(1)).len();
@@ -751,8 +733,6 @@ fn crashes(t: &mut Vec<Sentence>) {
     });
 }
 
-const SHOWN: &str = "how a run, its end and its cause are shown (`seat show`, the lists)";
-
 fn refusals(t: &mut Vec<Sentence>) {
     sentence(
         t,
@@ -779,9 +759,6 @@ fn refusals(t: &mut Vec<Sentence>) {
         expect(started == w.runs_before, || {
             format!("{} agents were started", started - w.runs_before)
         })
-    });
-    sentence(t, r#"no ask of @Q is in Alice's inbox"#, |w, _| {
-        w.undecided("what `ctxloom inbox list` shows of an entry (the form of it)")
     });
     sentence(
         t,
@@ -836,26 +813,6 @@ fn refusals(t: &mut Vec<Sentence>) {
         r#"each of them does one of these, and each of these is offered:"#,
         |_, _| {
             Err(Failure::new(Why::NotBuilt, "door-proto has no service of the agent's door yet (A4): there are no calls to list"))
-        },
-    );
-    sentence(
-        t,
-        r#"its agent has exited, and its run is shown ended once, because it was stopped"#,
-        |w, _| {
-            let name = w.cur.clone();
-            let run = w
-                .runs_of(&name)
-                .last()
-                .cloned()
-                .ok_or_else(|| wrong("no agent was started"))?;
-            expect(
-                w.d.wait_gone(
-                    u32::try_from(run.pid).unwrap_or(0),
-                    crate::agent_handle::DEADLINE,
-                ),
-                || "the agent still runs".into(),
-            )?;
-            w.undecided(SHOWN)
         },
     );
 }

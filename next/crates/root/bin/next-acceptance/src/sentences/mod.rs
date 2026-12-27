@@ -5,6 +5,7 @@ mod agents;
 mod facts;
 mod given;
 mod more;
+mod shown;
 mod then;
 mod when;
 
@@ -75,6 +76,7 @@ fn table() -> &'static [Sentence] {
     TABLE.get_or_init(|| {
         let mut table = Vec::new();
         // The specific first: what looks at (then), what does (when), and last what sets up, whose "its agent ..." takes the rest.
+        shown::add(&mut table);
         then::add(&mut table);
         more::add(&mut table);
         when::add(&mut table);

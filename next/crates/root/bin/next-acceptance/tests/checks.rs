@@ -6,50 +6,14 @@
     reason = "a test crate: its files are the test's own"
 )]
 
+mod common;
+
+use common::{fails_as_wrong, passes, received, start, world_with};
 use next_acceptance::driver::Ran;
 use next_acceptance::reasons::Why;
 use next_acceptance::sentences::dispatch;
-use next_acceptance::stand_in::AgentDir;
 use next_acceptance::world::World;
 use serde_json::{json, Value};
-
-/// A world in which the agent of `seat` has said `events`, each as of the process `pid`.
-fn world_with(seat: &str, events: &[(u32, Value)]) -> World {
-    let world = World::new();
-    let dir = AgentDir::of(&world.d.test, seat);
-    dir.create().expect("folder");
-    for (pid, event) in events {
-        dir.event(*pid, event.clone());
-    }
-    world
-}
-
-fn start(at: u64) -> Value {
-    json!({"ev":"start","args":["-p","--session-id","S1"],"at":at,"session":"S1"})
-}
-
-fn received(text: &str) -> Value {
-    json!({"ev":"received","text":text})
-}
-
-#[track_caller]
-fn passes(world: &mut World, sentence: &str) {
-    if let Err(failure) = dispatch(world, sentence) {
-        panic!("a right answer was refused: {sentence}: {failure}");
-    }
-}
-
-#[track_caller]
-fn fails_as_wrong(world: &mut World, sentence: &str) {
-    match dispatch(world, sentence) {
-        Ok(()) => panic!("a wrong answer was accepted: {sentence}"),
-        Err(failure) => assert_eq!(
-            failure.why,
-            Why::Wrong,
-            "refused, but not as a wrong answer: {failure}"
-        ),
-    }
-}
 
 const SEAT: &str = "brisk-copper-moth";
 

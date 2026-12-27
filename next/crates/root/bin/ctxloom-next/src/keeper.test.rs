@@ -62,7 +62,11 @@ async fn a_fault_in_the_settings_file_is_a_refusal_that_names_the_file_and_the_k
 #[tokio::test]
 async fn a_role_is_judged_as_the_real_daemon_will_before_it_is_found_that_nothing_opens_yet() {
     let dir = TestDir::new("keeper-roles");
-    put(&dir, "roles/developer.json", r#"{"program":"p"}"#);
+    put(
+        &dir,
+        "roles/developer.json",
+        r#"{"program":"p","place":"host"}"#,
+    );
     put(
         &dir,
         "roles/box.json",

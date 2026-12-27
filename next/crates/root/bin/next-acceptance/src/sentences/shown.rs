@@ -42,15 +42,6 @@ fn refusals(t: &mut Vec<Sentence>) {
         "the command exits with the code for a refusal",
         |w, _| said::refused(w.said()?, &[]),
     );
-    sentence(t, r#"the output says that @Q has the role @Q"#, |w, a| {
-        let ran = w.said()?;
-        for name in [a.get(1), a.get(2)] {
-            expect(ran.said().contains(name), || {
-                format!("the refusal does not name {name:?}: {}", ran.said())
-            })?;
-        }
-        Ok(())
-    });
     sentence(
         t,
         r#"the output says since when its agent has been running, as its record has it, and that it was started (.*)"#,

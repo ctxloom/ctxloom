@@ -154,9 +154,10 @@ fn parse(file: &str, name: &str, object: &Map<String, Value>) -> Result<RoleFile
     let model = text("model", false)?;
     let effort = text("effort", false)?;
     let place = match object.get("place").map(Value::as_str) {
-        None | Some(Some("host")) => Place::Host,
+        Some(Some("host")) => Place::Host,
         Some(Some("container")) => Place::Container,
-        Some(_) => return Err(bad("place", "host, container")),
+        // A role that names no place is refused like one that names a wrong one: neither is taken by accident.
+        None | Some(_) => return Err(bad("place", "host, container")),
     };
     let same_folder = match object.get("same_folder") {
         None => false,

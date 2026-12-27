@@ -433,6 +433,18 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | in a container | Alice resumes a seat of her own in the role "reviewer"                                         |
         | in a container | a child in the role "reviewer" is started again after its runner was killed outright in a turn |
 
+    Scenario Outline: A role that does not say where its agent runs is refused
+      # new: neither place is taken by accident, and the message is enough to correct the role.
+      Given a role "reviewer" that does not say where its agent runs
+      When <a run is asked for>
+      Then it is refused, saying that the role "reviewer" has to name the host or a container
+      And no agent was started
+
+      Examples:
+        | a run is asked for                                      |
+        | an orchestrator launches a child in the role "reviewer" |
+        | Alice starts a seat of her own in the role "reviewer"   |
+
     Scenario Outline: A role that says container is refused when no container can be had
       # new: the host is never the way out.
       Given a role "reviewer" that says that its agent runs in a container
@@ -1253,7 +1265,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Then the same daemon still serves
 
   @SEAT-ROLE @pending
-  Rule: A seat keeps the role it began with; resuming it brings the same role back, and asking for another is refused.
+  Rule: A seat keeps the role it began with; resuming it brings the same role back.
 
     Whoever writes to a seat relies on what it is. Another role needs
     another seat.
@@ -1271,15 +1283,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | Alice's own seat "amber-quiet-heron" | amber-quiet-heron | it has ended, and Alice resumes it without naming a role          |
         | a child "brisk-copper-moth"          | brisk-copper-moth | it has been stopped, and Alice resumes it without naming a role   |
         | a child "brisk-copper-moth"          | brisk-copper-moth | its runner is killed outright in a turn, and it goes on by itself |
-
-    Scenario: Resuming a seat in another role is refused
-      # new: neither obeyed nor passed over in silence.
-      Given the roles "reviewer" and "developer"
-      And Alice's own seat "amber-quiet-heron" that was started in the role "reviewer" and has ended
-      When Alice resumes "amber-quiet-heron" and names the role "developer"
-      Then the command exits with the code for a refusal
-      And the output says that "amber-quiet-heron" has the role "reviewer"
-      And no agent of "amber-quiet-heron" is running
 
   @SEAT-BUSY @pending
   Rule: Resuming a seat whose agent is running, busy or idle, is refused, and the refusal says since when, how it was started, and how to follow or stop it.

@@ -102,11 +102,6 @@ fn commands(t: &mut Vec<Sentence>) {
     sentence(t, r#"Alice resumes @Q( from another terminal)?"#, |w, a| {
         resume(w, a.get(1))
     });
-    sentence(t, r#"Alice resumes @Q and names the role @Q"#, |w, _| {
-        w.undecided(
-            "how a resume names a role: `--role` does not exist, and no other way is written",
-        )
-    });
     sentence(
         t,
         r#"Alice has the run record of @Q set aside, and resumes @Q"#,

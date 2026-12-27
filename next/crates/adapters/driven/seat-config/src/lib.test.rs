@@ -54,8 +54,8 @@ fn a_role_without_a_file_is_none_and_the_names_are_those_of_the_files() {
     let dir = TestDir::new("seat-config-names");
     assert_eq!(read_role(&fs(), dir.path(), "nobody").unwrap(), None);
     assert_eq!(role_names(&fs(), dir.path()), Vec::<String>::new());
-    write(&dir, "roles/b.json", r#"{"program":"p"}"#);
-    write(&dir, "roles/a.json", r#"{"program":"p"}"#);
+    write(&dir, "roles/b.json", r#"{"program":"p","place":"host"}"#);
+    write(&dir, "roles/a.json", r#"{"program":"p","place":"host"}"#);
     write(&dir, "roles/readme.txt", "no");
     assert_eq!(role_names(&fs(), dir.path()), vec!["a", "b"]);
 }
@@ -66,7 +66,7 @@ fn a_role_that_leaves_its_prompts_off_says_so() {
     write(
         &dir,
         "roles/free.json",
-        r#"{"program":"p","settings":{"permissions":{"defaultMode":"bypassPermissions"}}}"#,
+        r#"{"program":"p","place":"host","settings":{"permissions":{"defaultMode":"bypassPermissions"}}}"#,
     );
     assert!(read_role(&fs(), dir.path(), "free")
         .unwrap()
@@ -78,7 +78,11 @@ fn a_role_that_leaves_its_prompts_off_says_so() {
 #[test]
 fn an_unknown_key_names_the_file_the_key_and_the_keys_there_are() {
     let dir = TestDir::new("seat-config-key");
-    write(&dir, "roles/dev.json", r#"{"program":"p","modle":"x"}"#);
+    write(
+        &dir,
+        "roles/dev.json",
+        r#"{"program":"p","place":"host","modle":"x"}"#,
+    );
     let error = read_role(&fs(), dir.path(), "dev").unwrap_err();
     assert_eq!(error.code(), "seat-config-bad-key");
     let (file, key, allowed) = error.parts();
@@ -101,14 +105,14 @@ fn a_wrong_value_names_the_file_the_key_and_what_it_may_be() {
     write(
         &dir,
         "roles/dev.json",
-        r#"{"program":"p","same_folder":"yes"}"#,
+        r#"{"program":"p","place":"host","same_folder":"yes"}"#,
     );
     let error = read_role(&fs(), dir.path(), "dev").unwrap_err();
     assert_eq!(error.parts().1, "same_folder");
     write(
         &dir,
         "roles/dev.json",
-        r#"{"program":"p","guidance":"one.md"}"#,
+        r#"{"program":"p","place":"host","guidance":"one.md"}"#,
     );
     assert_eq!(
         read_role(&fs(), dir.path(), "dev").unwrap_err().parts().1,
@@ -137,9 +141,17 @@ fn a_role_needs_a_program_and_is_json() {
 #[test]
 fn a_name_in_the_file_must_be_the_name_of_the_file() {
     let dir = TestDir::new("seat-config-name");
-    write(&dir, "roles/dev.json", r#"{"name":"dev","program":"p"}"#);
+    write(
+        &dir,
+        "roles/dev.json",
+        r#"{"name":"dev","program":"p","place":"host"}"#,
+    );
     assert!(read_role(&fs(), dir.path(), "dev").unwrap().is_some());
-    write(&dir, "roles/dev.json", r#"{"name":"other","program":"p"}"#);
+    write(
+        &dir,
+        "roles/dev.json",
+        r#"{"name":"other","program":"p","place":"host"}"#,
+    );
     let error = read_role(&fs(), dir.path(), "dev").unwrap_err();
     assert_eq!(error.code(), "seat-config-bad-value");
     assert_eq!(error.parts().1, "name");
@@ -254,8 +266,16 @@ fn settings_with(dir: &TestDir, text: Option<&str>) -> Settings {
 #[test]
 fn a_role_that_there_is_not_is_refused_and_the_roles_that_there_are_are_named() {
     let dir = TestDir::new("seat-config-admit-none");
-    write(&dir, "roles/developer.json", r#"{"program":"p"}"#);
-    write(&dir, "roles/planner.json", r#"{"program":"p"}"#);
+    write(
+        &dir,
+        "roles/developer.json",
+        r#"{"program":"p","place":"host"}"#,
+    );
+    write(
+        &dir,
+        "roles/planner.json",
+        r#"{"program":"p","place":"host"}"#,
+    );
     let settings = settings_with(&dir, None);
     assert_eq!(
         admit_role(&fs(), dir.path(), "fix", &settings).unwrap_err(),
@@ -302,6 +322,17 @@ fn a_role_that_says_container_is_refused() {
     );
 }
 
+/// RUN-LIFE-006: a role that does not say where its agent runs is refused, and the refusal names both places.
+#[test]
+fn a_role_that_names_no_place_is_refused() {
+    let dir = TestDir::new("seat-config-role");
+    write(&dir, "roles/dev.json", r#"{"program":"p"}"#);
+    let error = read_role(&fs(), dir.path(), "dev").unwrap_err();
+    let (_, key, allowed) = error.parts();
+    assert_eq!(key, "place");
+    assert!(allowed.iter().any(|a| a == "host") && allowed.iter().any(|a| a == "container"));
+}
+
 /// RUN-PLACE: prompts off is refused on the host unless the setting allows it, and then the opening says so.
 #[test]
 fn a_role_with_its_prompts_off_is_refused_unless_the_setting_allows_it_and_then_says_so() {
@@ -309,9 +340,9 @@ fn a_role_with_its_prompts_off_is_refused_unless_the_setting_allows_it_and_then_
     write(
         &dir,
         "roles/free.json",
-        r#"{"program":"p","settings":{"permissions":{"defaultMode":"bypassPermissions"}}}"#,
+        r#"{"program":"p","place":"host","settings":{"permissions":{"defaultMode":"bypassPermissions"}}}"#,
     );
-    write(&dir, "roles/asks.json", r#"{"program":"p"}"#);
+    write(&dir, "roles/asks.json", r#"{"program":"p","place":"host"}"#);
     let off = settings_with(&dir, None);
     assert_eq!(
         admit_role(&fs(), dir.path(), "free", &off).unwrap_err(),
@@ -336,7 +367,9 @@ fn with_mode(dir: &TestDir, mode: &str) -> Result<Option<RoleFile>, ConfigError>
     write(
         dir,
         "roles/m.json",
-        &format!(r#"{{"program":"p","settings":{{"permissions":{{"defaultMode":"{mode}"}}}}}}"#),
+        &format!(
+            r#"{{"program":"p","place":"host","settings":{{"permissions":{{"defaultMode":"{mode}"}}}}}}"#
+        ),
     );
     read_role(&fs(), dir.path(), "m")
 }
@@ -367,7 +400,7 @@ fn every_mode_that_does_not_ask_is_prompts_off_and_a_mode_not_known_is_an_error(
     write(
         &dir,
         "roles/m.json",
-        r#"{"program":"p","settings":{"permissions":{"defaultMode":1}}}"#,
+        r#"{"program":"p","place":"host","settings":{"permissions":{"defaultMode":1}}}"#,
     );
     assert!(read_role(&fs(), dir.path(), "m").is_err());
 }
@@ -379,7 +412,7 @@ fn dont_ask_is_refused_as_not_supported_and_not_as_prompts_off() {
     write(
         &dir,
         "roles/d.json",
-        r#"{"program":"p","settings":{"permissions":{"defaultMode":"dontAsk"}}}"#,
+        r#"{"program":"p","place":"host","settings":{"permissions":{"defaultMode":"dontAsk"}}}"#,
     );
     for allow in [None, Some(r#"{"allow_prompts_off_on_host":true}"#)] {
         let settings = settings_with(&dir, allow);

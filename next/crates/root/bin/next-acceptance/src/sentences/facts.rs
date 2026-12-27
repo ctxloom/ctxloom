@@ -36,6 +36,8 @@ pub enum Fact {
     RunnerFrozen,
     Silent,
     StartHeld,
+    /// T3. A runner that a newer daemon cannot speak to: no seam makes one.
+    Protocol,
     Crashed,
     ExitedWith {
         code: i32,
@@ -287,6 +289,11 @@ fn plan_of(world: &mut World, name: &str, facts: &[Fact]) -> Check {
         world.plan(name)["ignore"] = json!(["TERM"]);
         world.plan(name)["deaf"] = json!(true);
     }
+    if has(|f| matches!(f, Fact::Protocol)) {
+        return Err(crate::reasons::undecided(
+            "how a runner is made that the new daemon does not speak to: the protocol number is one constant of the program, and no seam of a test home changes it, so the row would repeat a plain stop",
+        ));
+    }
     if has(|f| matches!(f, Fact::StartHeld)) {
         let moment = crate::driver::layout::moments::before_launch(name);
         world
@@ -295,6 +302,7 @@ fn plan_of(world: &mut World, name: &str, facts: &[Fact]) -> Check {
             .hold(&moment)
             .map_err(|e| wrong(e.to_string()))?;
         world.armed.push(moment);
+        world.start_held = true;
     }
     Ok(())
 }
@@ -539,6 +547,7 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
         }
         Fact::Idle
         | Fact::Nothing
+        | Fact::Protocol
         | Fact::IgnoresStop
         | Fact::Middle
         | Fact::Role(_)

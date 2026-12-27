@@ -72,6 +72,8 @@ pub struct World {
     pub last_launch: Option<Value>,
     /// The folder and the branch of a child, as they were when the scenario looked first.
     pub folders: BTreeMap<String, (std::path::PathBuf, String)>,
+    /// The next child's start is held before its agent is launched: what is waited for is the start reaching the moment, not the agent.
+    pub start_held: bool,
     /// The seat whose agent sent a message that claims another's name.
     pub forger: Option<String>,
 }
@@ -95,6 +97,7 @@ impl World {
             exit_wait: Duration::from_secs(20),
             daemon_pids: Vec::new(),
             limit_lifts_at: None,
+            start_held: false,
             forger: None,
             last_launch: None,
             folders: BTreeMap::new(),
@@ -380,7 +383,10 @@ impl World {
             ev.iter()
                 .any(|e| e["ev"] == "mcp-answered" && e["label"] == format!("launch-{name}"))
         })?;
-        if wait_ready {
+        if std::mem::take(&mut self.start_held) {
+            self.d
+                .wait_held(&crate::driver::layout::moments::before_launch(name), 1)?;
+        } else if wait_ready {
             self.wait_event(name, "ready", before + 1)?;
         } else {
             self.wait_event(name, "start", before + 1)?;

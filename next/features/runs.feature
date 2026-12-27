@@ -520,7 +520,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | the daemon will be killed outright after it has taken the next message, before it says so         |
         | the daemon will be killed outright after the runner has taken the next message, before it says so |
 
-    @pending
     @every-agent
     Scenario Outline: When the runner is killed before its agent has a message, the next run is given it, as new
       # new: the two moments at which the record and the agent may differ; in both the agent does not know the message.
@@ -534,6 +533,10 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Examples:
         | moment                                                          |
         | before it has recorded the hand-over of                         |
+
+      @pending
+      Examples: the run that was killed shows its agent as given the message (not yet examined: the moment may be reached after the hand-over)
+        | moment                                                          |
         | after it has recorded, and before it has made, the hand-over of |
 
     @pending

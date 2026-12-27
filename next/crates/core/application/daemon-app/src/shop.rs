@@ -65,14 +65,45 @@ pub fn cover_of(root: &Uuid) -> Cover {
     }
 }
 
-/// Every event of a seat's stream, in order, as the seat's own type; a stream that does not read is empty.
-pub async fn events(shop: &Shop, cover: &Cover) -> Vec<SeatEvent> {
-    let Ok(pages) = shop.events(cover).await else {
-        return Vec::new();
-    };
-    pages
+/// A record that cannot be read: the store failed, or an event of it does not decode. Never an empty record, which is a record that
+/// has nothing in it: a reader that took the one for the other would decide on a seat that is not there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unreadable {
+    pub why: String,
+}
+
+impl std::fmt::Display for Unreadable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "a record cannot be read: {}", self.why)
+    }
+}
+
+impl std::error::Error for Unreadable {}
+
+impl From<Unreadable> for Bug {
+    /// In a reactor: told again after a while, since the store may be there again, and then dead-lettered.
+    fn from(unreadable: Unreadable) -> Bug {
+        Bug::new("daemon-app-unreadable")
+            .arg("why", unreadable.why)
+            .retryable(angzarr_embedded::markup::RetryableStatus::Unavailable)
+    }
+}
+
+/// Every event of a seat's stream, in order, as the seat's own type. A stream with no event is empty; one that cannot be read, or
+/// holds an event that does not decode, is [`Unreadable`].
+pub async fn events(shop: &Shop, cover: &Cover) -> Result<Vec<SeatEvent>, Unreadable> {
+    let pages = shop
+        .events(cover)
+        .await
+        .map_err(|e| Unreadable { why: e.to_string() })?;
+    let mut events = Vec::new();
+    for any in pages
         .iter()
         .filter_map(angzarr_embedded::angzarr_router::page_event)
-        .filter_map(|any| SeatEvent::from_any(any).ok())
-        .collect()
+    {
+        events.push(SeatEvent::from_any(any).map_err(|e| Unreadable {
+            why: format!("an event does not decode: {e}"),
+        })?);
+    }
+    Ok(events)
 }

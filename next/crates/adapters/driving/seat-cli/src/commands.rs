@@ -246,6 +246,7 @@ pub fn refusal(refused: wire::Refused, zone: &dyn Zone) -> CliError {
             problem: refused.problem,
         },
         R::NotRunning => CliError::NotRunning { seat: refused.seat },
+        R::IsClosed => CliError::IsClosed { seat: refused.seat },
         R::ConfigInvalid => CliError::ConfigInvalid {
             file: refused.file,
             key: refused.key,
@@ -367,9 +368,17 @@ fn hand_over(ctx: &Context<'_>, started: wire::Started) -> Result<Outcome, CliEr
             plain::line(role)
         ));
     }
-    let order = started.order.ok_or_else(|| CliError::EmptyAnswer {
-        call: "started".to_owned(),
-    })?;
+    // A child goes on in the background, as a child: the daemon started it, and this terminal has nothing to run.
+    let Some(order) = started.order else {
+        return Ok(Outcome {
+            code: 0,
+            stdout: format!(
+                "{seat} goes on in the background, as a child. Write to it with \"ctxloom seat send {seat}\".\n",
+                seat = plain::line(&started.seat)
+            ),
+            stderr,
+        });
+    };
     let code = ctx.runner.run(order)?;
     Ok(Outcome {
         code: u8::try_from(code).unwrap_or(REFUSED),

@@ -15,7 +15,10 @@ use seat_rules::run_root;
 
 use crate::facts::SeatFacts;
 use crate::ports::Outside;
-use crate::shop::{cover, events, Handle, LIMIT};
+use crate::shop::{cover, events, Handle, Unreadable, LIMIT};
+
+/// How long a fact that could not be told waits before it is told again, by ctxloom's clock.
+const RETRY: Duration = Duration::from_secs(1);
 
 /// The seat's name, from the id of one of its runs: what comes before the number.
 pub fn seat_of(run: &str) -> &str {
@@ -61,11 +64,17 @@ impl Work {
         }
     }
 
-    /// The facts of a seat's stream, read now.
-    pub async fn facts(&self, seat: &str) -> Option<SeatFacts> {
-        let shop = self.handle.shop()?;
-        let events = events(&shop, &cover(seat)).await;
-        Some(SeatFacts::of(&events))
+    /// The facts of a seat's stream, read now; a record that cannot be read is no record of nothing.
+    pub async fn facts(&self, seat: &str) -> Result<SeatFacts, Unreadable> {
+        let shop = self.handle.shop().ok_or_else(|| Unreadable {
+            why: "the daemon has not started".to_owned(),
+        })?;
+        Ok(SeatFacts::of(&events(&shop, &cover(seat)).await?))
+    }
+
+    /// One line in the daemon's log, with what failed and why (a code, never the contents of a message).
+    pub fn log(&self, what: &str, why: impl std::fmt::Display) {
+        self.outside.log.line(&format!("{what}: {why}"));
     }
 
     /// Says that this run is being started by this process; false when it already was.
@@ -74,6 +83,14 @@ impl Work {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(run.to_owned())
+    }
+
+    /// Whether this process started the runner of this run.
+    pub fn started_here(&self, run: &str) -> bool {
+        self.started
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(run)
     }
 
     /// Says that this run's runner is being watched; false when it already was.
@@ -99,25 +116,42 @@ impl Work {
             .map_or(Duration::from_secs(10), |t| t.stop_wait)
     }
 
-    /// Tells the seat that its runner is gone and reported no end: an end like any other, as a loss. The seat decides what it
-    /// is, and ignores it when the run's end was recorded meanwhile.
+    /// Tells the seat that its runner is gone and reported no end: an end like any other, as a loss. The seat decides what it is,
+    /// and ignores it when the run's end was recorded meanwhile. Tried again, after a second of ctxloom's clock, until the seat has
+    /// it: or the seat would hang with a run that nobody lives.
     pub async fn runner_gone(&self, run: &str) {
-        let Some(shop) = self.handle.shop() else {
-            return;
-        };
-        let seat = seat_of(run);
-        let sent = SeatClient::new(shop)
-            .record_runner_gone(crate::shop::root(seat))
+        loop {
+            match self.try_gone(run).await {
+                Ok(()) => return,
+                Err(why) => {
+                    self.log("a runner's loss could not be told to its seat", &why);
+                    let clock = Arc::clone(&self.outside.clock);
+                    let now = clock.now();
+                    clock
+                        .sleep_until(now.checked_add(RETRY).unwrap_or(now))
+                        .await;
+                }
+            }
+        }
+    }
+
+    async fn try_gone(&self, run: &str) -> Result<(), String> {
+        let shop = self
+            .handle
+            .shop()
+            .ok_or_else(|| "the daemon has not started".to_owned())?;
+        SeatClient::new(shop)
+            .record_runner_gone(crate::shop::root(seat_of(run)))
             .run(run)
             .at(stamp(self.outside.clock.now()))
             .send(&format!("gone-{run}"), LIMIT)
-            .await;
-        // A fact that the application could not take is told again by whoever asks again; nothing here can do more.
-        drop(sent);
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
 
     /// The run's end, said as a fact: for a start that failed.
-    pub fn could_not_start(&self, run: &str) -> seat::domain::RecordRunEnded {
+    pub fn could_not_start(&self, run: &str, why: &str) -> seat::domain::RecordRunEnded {
         seat::domain::RecordRunEnded {
             run: run.to_owned(),
             ending: RunEnding::CouldNotStart,
@@ -125,6 +159,7 @@ impl Work {
             signal: 0,
             at: stamp(self.outside.clock.now()),
             limit_until: Timestamp::UNIX_EPOCH,
+            detail: why.to_owned(),
         }
     }
 

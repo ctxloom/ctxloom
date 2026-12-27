@@ -26,8 +26,10 @@ pub struct SeatFacts {
     pub again: BTreeMap<String, Vec<String>>,
     /// Every message the seat accepted, once, in the order it was.
     pub texts: Vec<Text>,
-    /// The ids of those given to an agent, and not given back.
+    /// The ids that wait for a run, as the seat's own mail says it, in its order.
     pub waiting: Vec<String>,
+    /// The runs whose stop was found overdue.
+    pub overdue: BTreeSet<String>,
     pub stopped: bool,
     /// When the stop that was wished last is ended by force.
     pub stop_by: Option<angzarr_embedded::Timestamp>,
@@ -41,6 +43,8 @@ impl SeatFacts {
         for event in events {
             facts.fold(event);
         }
+        // What waits is what the seat's own rules say: the same fold, not a second one.
+        facts.waiting = seat::default_seat::DefaultSeat::waiting_after(events);
         facts
     }
 
@@ -69,21 +73,15 @@ impl SeatFacts {
     /// answered first, each marked as a retry, then what never was given.
     pub fn texts_for(&self, run: &str) -> Vec<Text> {
         let again = self.again.get(run).cloned().unwrap_or_default();
-        let find = |id: &String| self.texts.iter().find(|t| &t.id == id).cloned();
-        let mut given: Vec<Text> = again
+        self.waiting
             .iter()
-            .filter_map(find)
-            .map(|mut t| {
-                t.retry = true;
-                t
+            .filter_map(|id| self.texts.iter().find(|t| &t.id == id))
+            .map(|text| {
+                let mut text = text.clone();
+                text.retry = again.contains(&text.id);
+                text
             })
-            .collect();
-        for id in &self.waiting {
-            if !again.contains(id) {
-                given.extend(find(id));
-            }
-        }
-        given
+            .collect()
     }
 
     fn fold(&mut self, event: &SeatEvent) {
@@ -99,29 +97,24 @@ impl SeatFacts {
             SeatEvent::MessageAccepted(e) => {
                 if !self.texts.iter().any(|t| t.id == e.text.id) {
                     self.texts.push(e.text.clone());
-                    self.waiting.push(e.text.id.clone());
                 }
             }
             SeatEvent::RunWished(e) => {
                 self.wished.push(e.run.clone());
                 self.resume.insert(e.run.clone(), e.resume.clone());
                 self.again.insert(e.run.clone(), e.again.clone());
-                // What was given and not answered waits again.
-                let back: Vec<String> = e
-                    .again
-                    .iter()
-                    .filter(|id| !self.waiting.contains(id))
-                    .cloned()
-                    .collect();
-                self.waiting.splice(0..0, back);
                 self.stopped = false;
+                // A stop that was asked of an earlier run is not asked of this one.
+                self.stop_by = None;
             }
             SeatEvent::RunnerConnected(e) => {
                 self.connected.insert(e.run.clone(), e.pid);
             }
-            SeatEvent::HandedOver(e) => self.waiting.retain(|id| id != &e.message),
             SeatEvent::RunEnded(e) => {
                 self.ended.insert(e.run.clone());
+            }
+            SeatEvent::StopOverdue(e) => {
+                self.overdue.insert(e.run.clone());
             }
             SeatEvent::StopWished(e) => self.stop_by = Some(e.stop_by),
             SeatEvent::SeatStopped(_) => self.stopped = true,

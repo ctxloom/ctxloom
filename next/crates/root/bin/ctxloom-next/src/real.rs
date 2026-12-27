@@ -98,7 +98,7 @@ impl Config for FileConfig {
 }
 
 /// Where things lie.
-pub struct RealLayout(pub Places);
+pub struct RealLayout(pub Places, pub Arc<dyn Fs>);
 
 impl Layout for RealLayout {
     fn trees_dir(&self) -> PathBuf {
@@ -109,6 +109,19 @@ impl Layout for RealLayout {
         self.0
             .seat_home(seat)
             .unwrap_or_else(|_| self.0.seats_dir().join("unnamed"))
+    }
+
+    fn tree_folders(&self) -> Vec<String> {
+        self.1
+            .read_dir(&self.0.trees_dir())
+            .map(|entries| {
+                entries
+                    .into_iter()
+                    .filter(|e| e.kind == file_system::Kind::Dir)
+                    .filter_map(|e| e.name.to_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 }
 
@@ -160,6 +173,16 @@ pub fn copy_of(env: &EnvSnapshot) -> EnvSnapshot {
     )
 }
 
+/// The daemon's log: its own standard error, which the supervisor keeps in a file. One line for a failure, with its code and never
+/// the contents of a message.
+pub struct StderrLog;
+
+impl daemon_app::ports::Log for StderrLog {
+    fn line(&self, text: &str) {
+        eprintln!("daemon: {text}");
+    }
+}
+
 /// Everything the daemon acts on outside, on this machine.
 pub fn outside(
     fs: &Arc<dyn Fs>,
@@ -189,7 +212,8 @@ pub fn outside(
         )),
         trees,
         config: Arc::new(FileConfig::new(Arc::clone(fs), places.root().to_owned())),
-        layout: Arc::new(RealLayout(places.clone())),
+        layout: Arc::new(RealLayout(places.clone(), Arc::clone(fs))),
+        log: Arc::new(StderrLog),
         ending: Arc::new(HostEnding::with_moments(
             Arc::clone(fs),
             Arc::clone(&seams.moments),

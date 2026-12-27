@@ -28,6 +28,7 @@ use daemon_app::core::Core;
 use daemon_app::default_watch_runner::watch;
 use daemon_app::keeper::Keeper;
 use daemon_app::ports::Outside;
+use daemon_app::recover::recover;
 use daemon_app::shop::{Handle, Shop, LIMIT};
 use daemon_app::work::Work;
 use daemon_app::{register_all, COMPONENTS};
@@ -149,7 +150,7 @@ impl Daemon {
         tasks.push(receive(&settings.nats, &app, &stopped).await?);
         ping(&settings.nats).await?;
 
-        catch_up(&app).await;
+        catch_up(&app, &work).await;
         for row in seat_list::list(&pool).await? {
             // A runner that was there when the daemon was killed: its lock is waited for again.
             if row.live && row.connected {
@@ -157,13 +158,16 @@ impl Daemon {
             }
         }
 
+        // What a kill lost of the work of the outside world is done again, before the runners are answered.
+        recover(&work, &pool).await;
+
         let core = Core::new(handle, pool.clone(), work.clone());
         let keeper = Arc::new(Keeper::new(core.clone()));
         let answerer = Arc::new(Answerer::new(core));
         let serving =
             runner_wire_nats::serve(settings.nats.clone(), Arc::clone(&answerer) as _).await?;
         runner_wire_nats::announce(&settings.nats).await?;
-        put_back_all(&app);
+        put_back_all(&app, &work);
         Ok(Daemon {
             app,
             pool,
@@ -212,31 +216,42 @@ async fn receive(
         .await?;
     let stopped = stopped.clone();
     Ok(tokio::spawn(async move {
-        let _ = commands.serve(async move { stopped.fired().await }).await;
+        commands.serve(async move { stopped.fired().await }).await;
     }))
 }
 
 /// Everything that was recorded and not handled when the daemon was killed is handled now: each component of its own, and the
 /// alarms' policy, polled to the end.
-async fn catch_up(app: &Arc<Shop>) {
+async fn catch_up(app: &Arc<Shop>, work: &Work) {
     for component in COMPONENTS {
         let behind = Scope::Behind(CatchUpBehind { aggregate: None });
-        if let Ok(mut caught) = app.catch_up(&(), component, behind).await {
-            while caught.next().await.is_some() {}
+        match app.catch_up(&(), component, behind).await {
+            Ok(mut caught) => {
+                while let Some(one) = caught.next().await {
+                    if let Err(why) = one {
+                        work.log(&format!("catching up {component} failed"), why);
+                    }
+                }
+            }
+            Err(why) => work.log(&format!("catching up {component} could not begin"), why),
         }
     }
 }
 
 /// What was set aside for a runner that was away is put back now, for every seat, and by the App itself from then on.
-fn put_back_all(app: &Arc<Shop>) {
+fn put_back_all(app: &Arc<Shop>, work: &Work) {
     for handler in ["policy-post-to-run", "policy-stop-to-run"] {
-        let app = Arc::clone(app);
+        let (app, work) = (Arc::clone(app), work.clone());
         tokio::spawn(async move {
-            if let Ok(mut back) = app
+            match app
                 .put_back(&(), Some(Which::Handler(handler.to_owned())))
                 .await
             {
-                while back.next().await.is_some() {}
+                Ok(mut back) => while back.next().await.is_some() {},
+                Err(why) => work.log(
+                    &format!("what was set aside for {handler} could not be put back"),
+                    why,
+                ),
             }
         });
     }

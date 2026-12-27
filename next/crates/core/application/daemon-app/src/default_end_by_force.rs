@@ -26,7 +26,7 @@ impl DefaultEndByForce {
 }
 
 /// Ends the runner of `run` if its lock says it lives, then the agent that it left, then says the run is gone if nobody else did.
-fn end(work: Work, run: String, pid: Option<u32>) {
+pub fn end(work: Work, run: String, pid: Option<u32>) {
     let grace = work.stop_wait();
     tokio::spawn(async move {
         let seat = Work::name(seat_of(&run));
@@ -37,12 +37,19 @@ fn end(work: Work, run: String, pid: Option<u32>) {
             // A lock that is free says that no runner is there to end, whatever number the record has.
             let lives = outside.locks.is_held(&name).unwrap_or(false);
             if let (true, Some(pid)) = (lives, pid) {
-                if let Ok(process) = outside.ending.identify(pid) {
-                    let _ = outside.ending.end(&process, grace);
+                match outside.ending.identify(pid) {
+                    Ok(process) => {
+                        if let Err(why) = outside.ending.end(&process, grace) {
+                            blocking.log("a runner could not be ended", why);
+                        }
+                    }
+                    Err(why) => blocking.log("a runner could not be identified", why),
                 }
             }
             let leftovers = Leftovers::new(outside.running.clone(), outside.ending.clone());
-            let _ = leftovers.end_all(&outside.layout.seat_home(&name), grace);
+            if let Err(why) = leftovers.end_all(&outside.layout.seat_home(&name), grace) {
+                blocking.log("an agent that a runner left could not be ended", why);
+            }
         })
         .await;
         work.runner_gone(&run).await;
@@ -56,10 +63,11 @@ impl EndByForce for DefaultEndByForce {
         _: &ReactorContext,
     ) -> Result<Verdict<Outputs<EndByForceSends>>, Bug> {
         let work = self.work()?;
-        let lives = work
+        let lives = !work
             .facts(seat_of(&event.run))
-            .await
-            .is_some_and(|facts| !facts.ended.contains(&event.run));
+            .await?
+            .ended
+            .contains(&event.run);
         Ok(match lives {
             true => Verdict::Deliver,
             false => Verdict::Skip(nothing()),
@@ -74,8 +82,10 @@ impl EndByForce for DefaultEndByForce {
         let work = self.work()?;
         let pid = work
             .facts(seat_of(&event.run))
-            .await
-            .and_then(|facts| facts.connected.get(&event.run).copied());
+            .await?
+            .connected
+            .get(&event.run)
+            .copied();
         end(work.clone(), event.run.clone(), pid);
         Ok(nothing())
     }

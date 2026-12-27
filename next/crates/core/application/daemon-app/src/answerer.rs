@@ -110,10 +110,10 @@ impl Answerer {
                 why: why.to_owned(),
             }))
         };
-        let facts = match self.core.facts(seat).await {
-            Some(facts) if facts.opened => facts,
-            _ => return Err(no_seat(seat)),
-        };
+        let facts = self.core.facts(seat).await.map_err(|u| unavailable(u))?;
+        if !facts.opened {
+            return Err(no_seat(seat));
+        }
         if facts.live() != Some(ask.run.as_str()) {
             return nothing("another run took its place, or this one has ended");
         }
@@ -191,6 +191,9 @@ impl Answerer {
         match answer {
             Answer::Accepted(_) => Ok(ChildStopped { seat: ask.seat }),
             Answer::Refused(StopSeatRefuses::NoSuchSeat(_)) => Err(no_seat(&ask.seat)),
+            Answer::Refused(StopSeatRefuses::IsClosed(_)) => {
+                Err(Refusal::SeatClosed { seat: ask.seat })
+            }
             Answer::Refused(StopSeatRefuses::NotYourChild(_)) => {
                 Err(Refusal::NotYourChild { seat: ask.seat })
             }
@@ -209,6 +212,9 @@ impl Answerer {
         match answer {
             Answer::Accepted(_) => Ok(ChildClosed { seat: ask.seat }),
             Answer::Refused(CloseSeatRefuses::NoSuchSeat(_)) => Err(no_seat(&ask.seat)),
+            Answer::Refused(CloseSeatRefuses::IsClosed(_)) => {
+                Err(Refusal::SeatClosed { seat: ask.seat })
+            }
             Answer::Refused(CloseSeatRefuses::NotYourChild(_)) => {
                 Err(Refusal::NotYourChild { seat: ask.seat })
             }

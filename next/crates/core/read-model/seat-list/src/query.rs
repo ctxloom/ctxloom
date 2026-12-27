@@ -152,6 +152,7 @@ pub struct RunRow {
     pub signal: i32,
     pub cause: i32,
     pub by: String,
+    pub detail: String,
 }
 
 impl RunRow {
@@ -173,7 +174,7 @@ impl RunRow {
                 seat: (!self.by.is_empty()).then(|| SeatName::from(self.by.as_str())),
             },
             COULD_NOT_START => End::CouldNotStart {
-                detail: String::new(),
+                detail: self.detail.clone(),
             },
             LIMIT => End::UsageLimit,
             LOST => End::RunnerLost,
@@ -231,6 +232,7 @@ pub async fn runs_of(pool: &SqlitePool, root: &[u8]) -> Result<Vec<RunRow>, sqlx
             signal: i32::try_from(row.get::<i64, _>("signal")).unwrap_or(0),
             cause: i32::try_from(row.get::<i64, _>("cause")).unwrap_or(0),
             by: row.get("by"),
+            detail: row.get("detail"),
         })
         .collect())
 }

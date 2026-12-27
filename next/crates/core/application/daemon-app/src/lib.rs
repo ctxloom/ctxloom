@@ -27,6 +27,7 @@ pub mod default_watch_runner;
 mod facts;
 pub mod keeper;
 pub mod ports;
+pub mod recover;
 pub mod shop;
 pub mod work;
 

@@ -65,6 +65,13 @@ pub trait Layout: Send + Sync {
     fn trees_dir(&self) -> PathBuf;
     /// The home of the program's files for a seat, where a leftover agent is looked for.
     fn seat_home(&self, seat: &SeatName) -> PathBuf;
+    /// The names of the folders that are in the trees directory, whose seats a start looks at again.
+    fn tree_folders(&self) -> Vec<String>;
+}
+
+/// The daemon's log: one line for each failure that nobody else is told of, with its code, and never the contents of a message.
+pub trait Log: Send + Sync {
+    fn line(&self, text: &str);
 }
 
 /// Everything the daemon's reactors and doors act on outside.
@@ -79,4 +86,5 @@ pub struct Outside {
     pub layout: Arc<dyn Layout>,
     pub ending: Arc<dyn Ending>,
     pub running: Arc<dyn RunningAgents>,
+    pub log: Arc<dyn Log>,
 }

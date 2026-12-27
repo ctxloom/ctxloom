@@ -116,6 +116,9 @@ pub struct FakeTrees {
     pub closed: Mutex<Vec<String>>,
     pub left_out: Mutex<Vec<String>>,
     pub unsaved: AtomicBool,
+    pub make_calls: AtomicU32,
+    /// The first `close` never returns: a daemon that is killed in the middle of giving a tree back.
+    pub hang_first_close: AtomicBool,
 }
 
 impl FakeTrees {
@@ -136,6 +139,7 @@ impl FakeTrees {
 
 impl SeatTrees for FakeTrees {
     fn make(&self, site: &SeatSite, placement: Placement) -> Result<TreeAnswer, TreeError> {
+        self.make_calls.fetch_add(1, Ordering::SeqCst);
         if placement == Placement::SameFolder {
             return Ok(TreeAnswer::NoTree(tree_ports::NoTree::RoleSaysSameFolder));
         }
@@ -157,6 +161,11 @@ impl SeatTrees for FakeTrees {
     }
 
     fn close(&self, site: &SeatSite) -> Result<Closed, TreeError> {
+        if self.hang_first_close.swap(false, Ordering::SeqCst) {
+            loop {
+                std::thread::park();
+            }
+        }
         self.closed
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -231,7 +240,7 @@ impl Config for FakeConfig {
     }
 }
 
-pub struct FakeLayout(pub PathBuf);
+pub struct FakeLayout(pub PathBuf, pub Arc<FakeTrees>);
 
 impl Layout for FakeLayout {
     fn trees_dir(&self) -> PathBuf {
@@ -241,11 +250,17 @@ impl Layout for FakeLayout {
     fn seat_home(&self, seat: &SeatName) -> PathBuf {
         self.0.join("seats").join(seat.as_str()).join("home")
     }
+
+    fn tree_folders(&self) -> Vec<String> {
+        self.1.made()
+    }
 }
 
 /// Ends processes that a test holds: ending a runner lets its lock go, as a process that is ended does.
 #[derive(Default)]
 pub struct FakeEnding {
+    /// The first `identify` never returns: a daemon that is killed in the middle of ending a runner.
+    pub hang_first_identify: AtomicBool,
     pub ended: Mutex<Vec<u32>>,
     held: Mutex<BTreeMap<u32, Held>>,
 }
@@ -269,6 +284,11 @@ impl FakeEnding {
 
 impl Ending for FakeEnding {
     fn identify(&self, pid: u32) -> Result<Process, CannotIdentify> {
+        if self.hang_first_identify.swap(false, Ordering::SeqCst) {
+            loop {
+                std::thread::park();
+            }
+        }
         Ok(Process {
             pid,
             started: "then".to_owned(),
@@ -289,6 +309,19 @@ impl Ending for FakeEnding {
                 .remove(&left.pid),
         );
         Ok(Ended::Ended)
+    }
+}
+
+/// The daemon's log, kept: what it said, for a test to read.
+#[derive(Default)]
+pub struct FakeLog(pub Mutex<Vec<String>>);
+
+impl daemon_app::ports::Log for FakeLog {
+    fn line(&self, text: &str) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(text.to_owned());
     }
 }
 
@@ -320,6 +353,7 @@ pub struct World {
     pub config: Arc<FakeConfig>,
     pub ending: Arc<FakeEnding>,
     pub running: Arc<FakeRunning>,
+    pub log: Arc<FakeLog>,
     pub places: Places,
 }
 
@@ -352,6 +386,7 @@ impl World {
             }),
             ending: Arc::default(),
             running: Arc::default(),
+            log: Arc::default(),
             places,
         }
     }
@@ -364,9 +399,10 @@ impl World {
             runners: self.runners.clone(),
             trees: self.trees.clone(),
             config: self.config.clone(),
-            layout: Arc::new(FakeLayout(self.dir.path().join("data"))),
+            layout: Arc::new(FakeLayout(self.dir.path().join("data"), self.trees.clone())),
             ending: self.ending.clone(),
             running: self.running.clone(),
+            log: self.log.clone(),
         }
     }
 
@@ -562,6 +598,7 @@ impl Runner {
             .run(run)
             .protocol(1)
             .pid(pid)
+            .at(angzarr_embedded::Timestamp::UNIX_EPOCH + Duration::from_secs(1_000_000))
             .send(&fact_id(&format!("connected-{run}")), LIMIT)
             .await;
         assert!(sent.is_ok(), "{sent:?}");
@@ -610,6 +647,7 @@ impl Runner {
             .signal(0)
             .at(angzarr_embedded::Timestamp::UNIX_EPOCH + Duration::from_secs(at))
             .limit_until(angzarr_embedded::Timestamp::UNIX_EPOCH)
+            .detail("")
             .send(&fact_id(&format!("ended-{run}")), LIMIT)
             .await;
         assert!(told.is_ok(), "{told:?}");
@@ -665,6 +703,7 @@ pub async fn seat_events(node: &Node, seat: &str) -> Vec<SeatEvent> {
     let cover = seat_cover(seat);
     node.on(async move { daemon_app::shop::events(&app, &cover).await })
         .await
+        .expect("a record that reads")
 }
 
 pub fn names(events: &[SeatEvent]) -> Vec<String> {
@@ -738,7 +777,9 @@ pub async fn wait_for_event(node: &Node, seat: &str, name: &str, count: usize) {
         // moves, so the loop ends in the number of moves that the test made.
         loop {
             app.quiet().await;
-            let events = daemon_app::shop::events(&app, &cover).await;
+            let events = daemon_app::shop::events(&app, &cover)
+                .await
+                .unwrap_or_default();
             let names: Vec<String> = events
                 .iter()
                 .map(|e| {

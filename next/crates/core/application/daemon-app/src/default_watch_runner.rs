@@ -41,10 +41,10 @@ pub fn watch(work: &Work, run: String) {
         if !matches!(waited, Ok(Ok(()))) {
             return;
         }
-        if let Some(facts) = work.facts(seat_of(&run)).await {
-            if !facts.ended.contains(&run) {
-                work.runner_gone(&run).await;
-            }
+        match work.facts(seat_of(&run)).await {
+            Ok(facts) if !facts.ended.contains(&run) => work.runner_gone(&run).await,
+            Ok(_) => {}
+            Err(why) => work.log("a runner whose lock was freed could not be judged", why),
         }
     });
 }
@@ -55,9 +55,11 @@ pub fn put_back(work: &Work, seat: &str) {
         return;
     };
     let cover = cover(seat);
+    let work = work.clone();
     tokio::spawn(async move {
-        if let Ok(mut back) = shop.put_back(&(), Some(Which::Stream(cover))).await {
-            while back.next().await.is_some() {}
+        match shop.put_back(&(), Some(Which::Stream(cover))).await {
+            Ok(mut back) => while back.next().await.is_some() {},
+            Err(e) => work.log("what was set aside for a seat could not be put back", e),
         }
     });
 }
@@ -71,8 +73,9 @@ impl WatchRunner for DefaultWatchRunner {
         let work = self.work()?;
         let ended = work
             .facts(seat_of(&event.run))
-            .await
-            .is_some_and(|facts| facts.ended.contains(&event.run));
+            .await?
+            .ended
+            .contains(&event.run);
         Ok(match ended {
             true => Verdict::Skip(nothing()),
             false => Verdict::Deliver,

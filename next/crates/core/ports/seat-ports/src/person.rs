@@ -86,6 +86,10 @@ pub enum Refusal {
     NotRunning {
         seat: String,
     },
+    /// The seat was closed for good: nothing is sent to it, it is not resumed, stopped or closed again.
+    IsClosed {
+        seat: String,
+    },
     /// The role's permission mode is one that this host does not support yet.
     ModeNotSupported {
         role: String,
@@ -119,7 +123,8 @@ pub struct TerminalOrder {
 pub struct Started {
     pub seat: SeatName,
     pub run: RunId,
-    pub order: TerminalOrder,
+    /// `None`: a child, which goes on in the background as a child (started by the daemon, not on this terminal). [inferred]
+    pub order: Option<TerminalOrder>,
     /// The role has its prompts off, and the setting allows that on the host.
     pub prompts_off: bool,
 }

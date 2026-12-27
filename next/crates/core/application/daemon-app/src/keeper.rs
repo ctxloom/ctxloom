@@ -35,6 +35,13 @@ fn unavailable(why: impl ToString) -> PersonFailure {
     PersonFailure::Unavailable(DoorError::new(why.to_string()))
 }
 
+fn is_closed(seat: &str) -> PersonFailure {
+    Refusal::IsClosed {
+        seat: seat.to_owned(),
+    }
+    .into()
+}
+
 fn no_seat(seat: &str) -> PersonFailure {
     Refusal::NoSuchSeat {
         seat: seat.to_owned(),
@@ -114,18 +121,16 @@ impl Keeper {
             seat: SeatName::from(opened.name.as_str()),
             run: opened.run.as_str().into(),
             prompts_off: opened.admitted.prompts_off,
-            order: self.order_of(&opened, "", asked.directory),
+            order: Some(self.order_of(&opened, "", asked.directory)),
         })
     }
 
     async fn do_resume(&self, call: CallId, asked: ResumeSeat) -> Reply<Started> {
         let seat = asked.seat.as_str();
-        let facts = self
-            .core
-            .facts(seat)
-            .await
-            .filter(|f| f.opened)
-            .ok_or_else(|| no_seat(seat))?;
+        let facts = self.core.facts(seat).await.map_err(unavailable)?;
+        if !facts.opened {
+            return Err(no_seat(seat));
+        }
         let config = &self.core.work.outside.config;
         let admitted = config.admit(&facts.loadout.role)?;
         let settings = config.times()?;
@@ -138,9 +143,8 @@ impl Keeper {
             .map_err(unavailable)?;
         let events = match answer {
             Answer::Accepted(accepted) => accepted.events().map_err(unavailable)?,
-            Answer::Refused(ResumeSeatRefuses::NoSuchSeat(_) | ResumeSeatRefuses::IsClosed(_)) => {
-                return Err(no_seat(seat))
-            }
+            Answer::Refused(ResumeSeatRefuses::NoSuchSeat(_)) => return Err(no_seat(seat)),
+            Answer::Refused(ResumeSeatRefuses::IsClosed(_)) => return Err(is_closed(seat)),
             Answer::Refused(ResumeSeatRefuses::SeatInUse(in_use)) => {
                 return Err(Refusal::SeatInUse {
                     seat: asked.seat,
@@ -165,11 +169,14 @@ impl Keeper {
             loadout: loadout_of(&admitted, &facts),
             notice: Vec::new(),
         };
+        // [inferred] A child goes on in the background, as a child: the daemon starts its runner on pipes, and no terminal is given
+        // an order. A seat of a person goes on in the terminal that asked.
+        let order = (!facts.child).then(|| self.order_of(&opened, &wished.resume, asked.directory));
         Ok(Started {
             seat: asked.seat,
             run: opened.run.as_str().into(),
             prompts_off: admitted.prompts_off,
-            order: self.order_of(&opened, &wished.resume, asked.directory),
+            order,
         })
     }
 
@@ -185,9 +192,8 @@ impl Keeper {
                 message: MessageId::from(call.as_str()),
                 resumed: crate::core::woke(&accepted.events().map_err(unavailable)?),
             }),
-            Answer::Refused(SendToSeatRefuses::NoSuchSeat(_) | SendToSeatRefuses::IsClosed(_)) => {
-                Err(no_seat(asked.seat.as_str()))
-            }
+            Answer::Refused(SendToSeatRefuses::NoSuchSeat(_)) => Err(no_seat(asked.seat.as_str())),
+            Answer::Refused(SendToSeatRefuses::IsClosed(_)) => Err(is_closed(asked.seat.as_str())),
         }
     }
 
@@ -216,6 +222,7 @@ impl Keeper {
         match answer {
             Answer::Accepted(_) => Ok(()),
             Answer::Refused(StopSeatRefuses::NoSuchSeat(_)) => Err(no_seat(seat.as_str())),
+            Answer::Refused(StopSeatRefuses::IsClosed(_)) => Err(is_closed(seat.as_str())),
             Answer::Refused(StopSeatRefuses::NotYourChild(_)) => {
                 Err(unavailable("a person may stop any seat"))
             }
@@ -227,12 +234,10 @@ impl Keeper {
     async fn wait_end(&self, seat: &str, bounded: bool) -> Reply<bool> {
         let mut ends = self.core.work.ends();
         loop {
-            let facts = self
-                .core
-                .facts(seat)
-                .await
-                .filter(|f| f.opened)
-                .ok_or_else(|| no_seat(seat))?;
+            let facts = self.core.facts(seat).await.map_err(unavailable)?;
+            if !facts.opened {
+                return Err(no_seat(seat));
+            }
             if facts.live().is_none() {
                 return Ok(true);
             }
@@ -266,6 +271,7 @@ impl Keeper {
         match answer {
             Answer::Accepted(_) => {}
             Answer::Refused(CloseSeatRefuses::NoSuchSeat(_)) => return Err(no_seat(seat.as_str())),
+            Answer::Refused(CloseSeatRefuses::IsClosed(_)) => return Err(is_closed(seat.as_str())),
             Answer::Refused(CloseSeatRefuses::NotYourChild(_)) => {
                 return Err(unavailable("a person may close any seat"))
             }
@@ -273,8 +279,8 @@ impl Keeper {
         // The seat is closed when its run is over; its worktree is given back by the reactor, and asked again here it says
         // what became of it, never both at once.
         self.wait_end(seat.as_str(), false).await?;
-        let facts = self.core.facts(seat.as_str()).await;
-        let kept_worktree = match facts.as_ref().and_then(|f| f.worktree.as_ref()) {
+        let facts = self.core.facts(seat.as_str()).await.map_err(unavailable)?;
+        let kept_worktree = match facts.worktree.as_ref() {
             Some(w) if matches!(w.record, seat::domain::WorktreeRecord::Made(_)) => {
                 let closed = self
                     .core

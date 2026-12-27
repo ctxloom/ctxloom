@@ -117,13 +117,23 @@ impl SeatList for DefaultSeatList {
         e: &RunnerConnected,
         ctx: &ProjectionContext,
     ) -> Result<(), Bug> {
-        self.row(
-            ctx,
-            vec![("connected", true.into())],
-            Vec::new(),
-            Some(("run", e.run.clone().into())),
-        )
-        .await
+        let epoch = angzarr_embedded::Timestamp::UNIX_EPOCH;
+        // From the moment its runner reported, by the runner's clock; a fact that names none leaves the wish's.
+        if e.at != epoch {
+            sqlx::query("UPDATE seat_runs SET since = ? WHERE root = ? AND run = ?")
+                .bind(e.at.as_second())
+                .bind(root_of(ctx))
+                .bind(&e.run)
+                .execute(pool_of(self.pool.as_ref())?)
+                .await
+                .map_err(|why| failed("seat-list-write", &why))?;
+        }
+        let mut sets = vec![("connected", true.into())];
+        if e.at != epoch {
+            sets.push(("since", e.at.as_second().into()));
+        }
+        self.row(ctx, sets, Vec::new(), Some(("run", e.run.clone().into())))
+            .await
     }
 
     async fn agent_started(
@@ -167,7 +177,7 @@ impl SeatList for DefaultSeatList {
     async fn run_ended(&mut self, e: &RunEnded, ctx: &ProjectionContext) -> Result<(), Bug> {
         let pool = pool_of(self.pool.as_ref())?;
         sqlx::query(
-            "UPDATE seat_runs SET until = ?, ended = 1, ending = ?, code = ?, signal = ?, cause = ?
+            "UPDATE seat_runs SET until = ?, ended = 1, ending = ?, code = ?, signal = ?, cause = ?, detail = ?
              WHERE root = ? AND run = ? AND ended = 0",
         )
         .bind(e.at.as_second())
@@ -175,6 +185,7 @@ impl SeatList for DefaultSeatList {
         .bind(i64::from(e.code))
         .bind(i64::from(e.signal))
         .bind(i64::from(i32::from(e.cause)))
+        .bind(&e.detail)
         .bind(root_of(ctx))
         .bind(&e.run)
         .execute(pool)

@@ -22,7 +22,7 @@ use tree_ports::{NoTree, Placement, TreeAnswer};
 use crate::default_close_tree::site_of;
 use crate::facts::SeatFacts;
 use crate::ports::{Admitted, Times as Settings};
-use crate::shop::{cover, events, root, Handle, Shop, LIMIT};
+use crate::shop::{cover, events, root, Handle, Shop, Unreadable, LIMIT};
 use crate::work::Work;
 
 /// Reached when the worktree of a child was made and the seat is not yet opened: a scenario holds or kills the daemon here.
@@ -51,6 +51,12 @@ pub enum Denied {
     NoWorktree(String),
     /// The daemon cannot say now: the call is repeated under the same id.
     Unavailable(String),
+}
+
+impl From<Unreadable> for Denied {
+    fn from(unreadable: Unreadable) -> Self {
+        Denied::Unavailable(unreadable.to_string())
+    }
 }
 
 impl From<Refusal> for Denied {
@@ -109,15 +115,17 @@ impl Core {
         self.handle.shop()
     }
 
-    pub async fn facts(&self, seat: &str) -> Option<SeatFacts> {
-        let shop = self.shop()?;
-        Some(SeatFacts::of(&events(&shop, &cover(seat)).await))
+    pub async fn facts(&self, seat: &str) -> Result<SeatFacts, Unreadable> {
+        let shop = self.shop().ok_or_else(|| Unreadable {
+            why: "the daemon has not started".to_owned(),
+        })?;
+        Ok(SeatFacts::of(&events(&shop, &cover(seat)).await?))
     }
 
     /// Makes the table of the calls, if there is none.
     pub async fn create(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         sqlx::query(
-            "CREATE TABLE IF NOT EXISTS calls (call TEXT PRIMARY KEY, seat TEXT NOT NULL, attempt INTEGER NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS calls (call TEXT PRIMARY KEY, seat TEXT NOT NULL, attempt INTEGER NOT NULL, opened INTEGER NOT NULL DEFAULT 0)",
         )
         .execute(pool)
         .await
@@ -165,8 +173,8 @@ impl Core {
             )
         });
         sqlx::query(
-            "INSERT INTO calls (call, seat, attempt) VALUES (?, ?, ?)
-             ON CONFLICT(call) DO UPDATE SET seat = excluded.seat, attempt = excluded.attempt",
+            "INSERT INTO calls (call, seat, attempt, opened) VALUES (?, ?, ?, 0)
+             ON CONFLICT(call) DO UPDATE SET seat = excluded.seat, attempt = excluded.attempt, opened = 0",
         )
         .bind(call)
         .bind(&name)
@@ -180,7 +188,18 @@ impl Core {
         Denied::Unavailable(why.to_string())
     }
 
-    /// Opens a seat under a call: once, however often the call is repeated.
+    /// Whether the seat of this call was opened by this call already: recorded once the command was accepted.
+    async fn opened_by(&self, call: &str) -> Result<bool, sqlx::Error> {
+        let opened: Option<i64> = sqlx::query_scalar("SELECT opened FROM calls WHERE call = ?")
+            .bind(call)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(opened.unwrap_or(0) != 0)
+    }
+
+    /// Opens a seat under a call: once, however often the call is repeated. A call whose seat is open (and perhaps closed since)
+    /// is answered from the seat's record: no tree is made and no command is sent. A tree is given back only if this call made it,
+    /// which is when the name was free: the folder of a name that is taken is its owner's.
     pub async fn open(
         &self,
         call: &str,
@@ -189,13 +208,27 @@ impl Core {
         task: Option<Text>,
     ) -> Result<Opened, Denied> {
         let settings = self.work.outside.config.times()?;
-        let admitted = self.work.outside.config.admit(role)?;
         let shop = self
             .handle
             .shop()
             .ok_or_else(|| Self::unavailable("the daemon has not started"))?;
         let (mut name, mut attempt) = self.name_of(call, None).await.map_err(Self::unavailable)?;
+        if self.opened_by(call).await.map_err(Self::unavailable)? {
+            let facts = self.facts(&name).await?;
+            if facts.opened {
+                return Ok(opened_from(&facts));
+            }
+        }
+        let admitted = self.work.outside.config.admit(role)?;
         loop {
+            // A name that a seat has is not this call's, whoever made it: another is made, and nothing of that seat is touched.
+            if self.facts(&name).await?.opened {
+                (name, attempt) = self
+                    .name_of(call, Some(attempt + 1))
+                    .await
+                    .map_err(Self::unavailable)?;
+                continue;
+            }
             let (worktree, folder, branch, notice) = self.place(&name, &opening, &admitted).await?;
             self.work.outside.moments.reached(TREE_MADE);
             let loadout = loadout_of(&admitted, &folder, &branch);
@@ -230,6 +263,11 @@ impl Core {
                 .map_err(Self::unavailable)?;
             match sent {
                 Answer::Accepted(_) => {
+                    sqlx::query("UPDATE calls SET opened = 1 WHERE call = ?")
+                        .bind(call)
+                        .execute(&self.pool)
+                        .await
+                        .map_err(Self::unavailable)?;
                     return Ok(Opened {
                         run: run_id(&name, 1),
                         name,
@@ -238,26 +276,27 @@ impl Core {
                         notice,
                     });
                 }
+                Answer::Refused(OpenSeatRefuses::NameTaken(_)) => {
+                    // Raced for the name: the tree of it is the other seat's, and stays.
+                    (name, attempt) = self
+                        .name_of(call, Some(attempt + 1))
+                        .await
+                        .map_err(Self::unavailable)?;
+                }
                 Answer::Refused(refused) => {
+                    // The seat was not opened, and the name was free: the tree is the one this call made.
                     self.give_back(&name).await;
-                    match refused {
-                        OpenSeatRefuses::NameTaken(_) => {
-                            (name, attempt) = self
-                                .name_of(call, Some(attempt + 1))
-                                .await
-                                .map_err(Self::unavailable)?;
-                        }
-                        OpenSeatRefuses::NoSuchRole(r) => return Err(Denied::NoSuchRole(r.role)),
-                        OpenSeatRefuses::NoContainer(r) => return Err(Denied::NoContainer(r.role)),
-                        OpenSeatRefuses::PromptsOff(r) => return Err(Denied::PromptsOff(r.role)),
-                        OpenSeatRefuses::NoOrchestrator(r) => {
-                            return Err(Denied::NoOrchestrator(r.name))
-                        }
-                        OpenSeatRefuses::NoWorktree(r) => return Err(Denied::NoWorktree(r.name)),
+                    return Err(match refused {
+                        OpenSeatRefuses::NameTaken(_) => unreachable!("answered above"),
+                        OpenSeatRefuses::NoSuchRole(r) => Denied::NoSuchRole(r.role),
+                        OpenSeatRefuses::NoContainer(r) => Denied::NoContainer(r.role),
+                        OpenSeatRefuses::PromptsOff(r) => Denied::PromptsOff(r.role),
+                        OpenSeatRefuses::NoOrchestrator(r) => Denied::NoOrchestrator(r.name),
+                        OpenSeatRefuses::NoWorktree(r) => Denied::NoWorktree(r.name),
                         OpenSeatRefuses::BadName(r) => {
-                            return Err(Self::unavailable(format!("bad name {}", r.name)))
+                            Self::unavailable(format!("bad name {}", r.name))
                         }
-                    }
+                    });
                 }
             }
         }
@@ -288,11 +327,10 @@ impl Core {
             };
             return Ok((record, folder, String::new(), Vec::new()));
         };
-        let chief = self
-            .facts(orchestrator)
-            .await
-            .filter(|f| f.opened)
-            .ok_or_else(|| Denied::NoOrchestrator(orchestrator.clone()))?;
+        let chief = self.facts(orchestrator).await?;
+        if !chief.opened {
+            return Err(Denied::NoOrchestrator(orchestrator.clone()));
+        }
         let from = directory
             .clone()
             .unwrap_or_else(|| PathBuf::from(chief.folder()));
@@ -353,7 +391,12 @@ impl Core {
     /// A tree that was made for a seat that was not opened goes again; its branch stays. Nothing is lost: it has not been worked in.
     async fn give_back(&self, name: &str) {
         let site = site_of(&self.work, name);
-        let _ = self.work.close_tree(site).await;
+        if let Err(why) = self.work.close_tree(site).await {
+            self.work.log(
+                "the worktree of a seat that was not opened could not be given back",
+                why,
+            );
+        }
     }
 
     /// Tells the orchestrator of a child how it was opened, if there is anything to tell. A message of the daemon's, which wakes no
@@ -451,5 +494,30 @@ impl Core {
             .send(command_id(call, "send"), LIMIT)
             .await
             .map_err(|e| e.to_string())
+    }
+}
+
+/// An opened seat, as its record says it: what the role was, as it was recorded. For a call that is repeated.
+pub fn opened_from(facts: &SeatFacts) -> Opened {
+    let loadout = facts.loadout.clone();
+    let admitted = Admitted {
+        role: seat_ports::Role {
+            name: loadout.role.clone(),
+            program: loadout.program.clone(),
+            model: loadout.model.clone(),
+            effort: loadout.effort.clone(),
+            settings: (!loadout.settings.is_empty()).then(|| loadout.settings.clone()),
+            same_folder: false,
+            place: seat_ports::Place::Host,
+        },
+        guidance: loadout.guidance.clone(),
+        prompts_off: !loadout.prompts_on,
+    };
+    Opened {
+        name: facts.name.clone(),
+        run: run_id(&facts.name, 1),
+        admitted,
+        loadout,
+        notice: Vec::new(),
     }
 }

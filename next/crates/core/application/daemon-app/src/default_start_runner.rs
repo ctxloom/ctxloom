@@ -29,13 +29,8 @@ impl DefaultStartRunner {
     /// Why a run's runner is not started by the daemon, or `None` when it is.
     async fn reason(&self, work: &Work, run: &str) -> Result<Option<&'static str>, Bug> {
         let seat = seat_of(run);
-        let facts = match work.handle.need() {
-            Ok(_) => work.facts(seat).await,
-            Err(bug) => return Err(bug),
-        };
-        let Some(facts) = facts else {
-            return Ok(Some("not-started"));
-        };
+        // A record that cannot be read is no seat of a person's: the reaction is told again, not skipped.
+        let facts = work.facts(seat).await?;
         let held = work
             .outside
             .locks
@@ -91,17 +86,26 @@ impl StartRunner for DefaultStartRunner {
                 let (watch, run) = (work.clone(), event.run.clone());
                 tokio::spawn(async move {
                     exited.await;
-                    let Some(facts) = watch.facts(seat_of(&run)).await else {
-                        return;
-                    };
-                    if !facts.was_connected(&run) && !facts.ended.contains(&run) {
-                        watch.runner_gone(&run).await;
+                    // A second runner exits at once when the first holds the lock: whoever holds it is the runner of this run, and
+                    // its loss is seen by the lock. Only a lock that is free says that nobody lives.
+                    let seat = Work::name(seat_of(&run));
+                    let held = watch.outside.locks.is_held(&seat).unwrap_or(true);
+                    match watch.facts(seat_of(&run)).await {
+                        Ok(facts)
+                            if !held
+                                && !facts.was_connected(&run)
+                                && !facts.ended.contains(&run) =>
+                        {
+                            watch.runner_gone(&run).await;
+                        }
+                        Ok(_) => {}
+                        Err(why) => watch.log("a runner that exited could not be judged", why),
                     }
                 });
                 Ok(nothing())
             }
-            Err(_) => {
-                let fact: RecordRunEnded = work.could_not_start(&event.run);
+            Err(failed) => {
+                let fact: RecordRunEnded = work.could_not_start(&event.run, &failed.why);
                 Ok(Outputs::new().send_to(SeatRoot::of(ctx.source_root().clone()), fact))
             }
         }

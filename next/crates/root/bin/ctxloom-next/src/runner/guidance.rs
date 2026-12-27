@@ -12,6 +12,7 @@
 //!   `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=10`; trigger `auto`, seven times) left it the same.
 //! - `--resume` with the file CHANGED (rule 7's code word): the agent had the OLD text and held no other version; the new word is in no
 //!   line of the file, the old one is in the snapshots. A resumed conversation keeps the text it began with.
+//!
 //! So the file's guidance persists through compaction, clear and resume; what a changed library says reaches a resumed conversation
 //! only through a hook, and what is known to be held is what the conversation's own snapshot contains ([`held_in`]).
 

@@ -974,7 +974,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     A script that calls ctxloom has to tell "try later" from "broken". A
     one-off request has no seat, so nothing goes on for it later.
 
-    @pending
     Scenario Outline: A one-off request at the limit ends at once and says until when
       # new: with a time and without one.
       Given the agent's provider will answer that its usage limit is reached, <lifts>

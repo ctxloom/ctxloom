@@ -1,5 +1,4 @@
 use coded_diagnostic::catalog::{check, Problem};
-use coded_diagnostic::Diagnostic;
 
 use super::{diagnostic_samples, EN_US};
 

@@ -645,7 +645,11 @@ mod tests {
         term.send("alice");
         term.enter();
         term.expect("hi alice", 10 * SECOND);
+        // The program is still printing (its line's end may come at any moment), so the log is read between two readings of
+        // the output: it holds at least the first and at most the second.
+        let before = term.raw();
         let (_, log) = term.session();
+        let after = term.raw();
         let times: Vec<Duration> = log.iter().map(|(at, _)| *at).collect();
         assert!(times.windows(2).all(|w| w[0] <= w[1]), "{log:?}");
         let typed = log
@@ -672,7 +676,10 @@ mod tests {
             })
             .flatten()
             .collect();
-        assert_eq!(printed, term.raw(), "every chunk is logged as read");
+        assert!(
+            printed.starts_with(&before) && after.starts_with(&printed),
+            "every chunk is logged as read: {before:?}, {printed:?}, {after:?}"
+        );
         assert_eq!(term.size(), SIZE);
     }
 

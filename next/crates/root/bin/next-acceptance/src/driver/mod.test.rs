@@ -177,3 +177,28 @@ fn a_driver_ends_and_removes_the_homes_of_tests_that_are_gone_and_no_other() {
     kept.wait().expect("waited");
     std::fs::remove_dir_all(&living).expect("removed");
 }
+
+/// The moments of one seat that the scenarios name are the ones the program reaches: one spelling, in the program's `of_seat`.
+#[test]
+fn the_scenarios_name_the_moments_of_a_seat_as_the_program_does() {
+    use super::layout::moments;
+    use seat_ports::Moment;
+    let seat = "brisk-copper-moth";
+    for (named, what) in [
+        (moments::handover_recorded(seat), "handover-recorded"),
+        (moments::handover_made(seat), "handover-made"),
+        (
+            moments::agent_receives(seat, "guidance"),
+            "agent-receives-guidance",
+        ),
+        (
+            moments::agent_receives(seat, "message"),
+            "agent-receives-message",
+        ),
+        (moments::runner_busy(seat), "held"),
+        (moments::end_recorded(seat), "end-recorded"),
+        (moments::before_launch(seat), "before-launch"),
+    ] {
+        assert_eq!(named, Moment::of_seat(seat, what).name());
+    }
+}

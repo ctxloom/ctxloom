@@ -327,7 +327,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | its agent is killed by the signal SIGKILL   | as a failure, its agent killed by SIGKILL |
         | I run "ctxloom seat stop brisk-copper-moth" | because it was stopped                    |
 
-    @pending
     Scenario Outline: When a stop and an exit cross, what was recorded first stands
       # new: both orders, so that neither can be the fixed answer.
       Given a child "brisk-copper-moth" whose agent is held in a turn on "check the tests"

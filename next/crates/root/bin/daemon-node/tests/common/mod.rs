@@ -119,9 +119,26 @@ pub struct FakeTrees {
     pub make_calls: AtomicU32,
     /// The first `close` never returns: a daemon that is killed in the middle of giving a tree back.
     pub hang_first_close: AtomicBool,
+    pub parked_close: (Mutex<bool>, std::sync::Condvar),
 }
 
 impl FakeTrees {
+    /// Blocks until the first `close` has begun, and so will never end.
+    pub fn wait_parked(&self) {
+        let mut parked = self
+            .parked_close
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        while !*parked {
+            parked = self
+                .parked_close
+                .1
+                .wait(parked)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
     pub fn made(&self) -> Vec<String> {
         self.made
             .lock()
@@ -162,6 +179,12 @@ impl SeatTrees for FakeTrees {
 
     fn close(&self, site: &SeatSite) -> Result<Closed, TreeError> {
         if self.hang_first_close.swap(false, Ordering::SeqCst) {
+            *self
+                .parked_close
+                .0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = true;
+            self.parked_close.1.notify_all();
             loop {
                 std::thread::park();
             }
@@ -261,11 +284,28 @@ impl Layout for FakeLayout {
 pub struct FakeEnding {
     /// The first `identify` never returns: a daemon that is killed in the middle of ending a runner.
     pub hang_first_identify: AtomicBool,
+    pub parked_identify: (Mutex<bool>, std::sync::Condvar),
     pub ended: Mutex<Vec<u32>>,
     held: Mutex<BTreeMap<u32, Held>>,
 }
 
 impl FakeEnding {
+    /// Blocks until the first `identify` has begun, and so will never end.
+    pub fn wait_parked(&self) {
+        let mut parked = self
+            .parked_identify
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        while !*parked {
+            parked = self
+                .parked_identify
+                .1
+                .wait(parked)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
     pub fn ended(&self) -> Vec<u32> {
         self.ended
             .lock()
@@ -285,6 +325,12 @@ impl FakeEnding {
 impl Ending for FakeEnding {
     fn identify(&self, pid: u32) -> Result<Process, CannotIdentify> {
         if self.hang_first_identify.swap(false, Ordering::SeqCst) {
+            *self
+                .parked_identify
+                .0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = true;
+            self.parked_identify.1.notify_all();
             loop {
                 std::thread::park();
             }

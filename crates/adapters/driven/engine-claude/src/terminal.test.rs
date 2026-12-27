@@ -47,12 +47,15 @@ fn a_hook_that_claude_takes_context_from_prints_it_and_another_prints_nothing() 
 }
 
 #[test]
-fn a_clear_and_a_compaction_lose_what_hooks_gave_and_a_plain_start_loses_nothing() {
+fn a_clear_loses_what_hooks_gave_and_a_compaction_and_a_plain_start_lose_nothing() {
     let start = |source: &str| {
         format!(r#"{{"hook_event_name":"SessionStart","session_id":"s","source":"{source}"}}"#)
     };
     assert!(context_lost("SessionStart", &start("clear")));
-    assert!(context_lost("SessionStart", &start("compact")));
+    assert!(
+        !context_lost("SessionStart", &start("compact")),
+        "measured: Claude Code 2.1.358 keeps what a hook gave through /compact"
+    );
     assert!(!context_lost("SessionStart", &start("startup")));
     assert!(!context_lost(
         "Stop",

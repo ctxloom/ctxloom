@@ -68,14 +68,23 @@ pub fn terminal_observation(
 }
 
 /// Whether this hook says that the conversation lost what hooks had given it: a session that starts again after a clear that the person
-/// typed, or after a compaction. Claude Code keeps its own system prompt through both, and summarises or drops what hooks added.
+/// typed. Claude Code keeps its own system prompt through a clear; what hooks added goes with the conversation.
+///
+/// Measured with the real program, Claude Code 2.1.358 on Linux, model claude-haiku-5-5, in a terminal (a pty), a throwaway home, hooks
+/// that log their input (four short runs, one of them spent on the first-start dialogs):
+/// - `/clear`: the hooks come in the order `SessionEnd` (old session id), `SessionStart` with `source` `clear` and a NEW session id; no
+///   `PreCompact`. What that `SessionStart` answered with `additionalContext` was in the next conversation; the user's code word of
+///   the conversation before was gone ("NONE"); a code word in `--append-system-prompt` was still there.
+/// - `/compact`: `PreCompact`, then `SessionStart` with `source` `compact` and the SAME session id. A code word that a hook had given
+///   at a prompt, and the user's own, were still known afterwards (summarised), and so was the one in the system prompt. So a compaction
+///   loses no guidance of a hook for such a short text, and nothing is given again after it.
 pub fn context_lost(event: &str, payload: &str) -> bool {
     let Ok(doc) = Json::parse(payload) else {
         return false;
     };
     let named = text(&doc, "hook_event_name");
     let native = if named.is_empty() { event } else { &named };
-    native == "SessionStart" && matches!(text(&doc, "source").as_str(), "clear" | "compact")
+    native == "SessionStart" && text(&doc, "source") == "clear"
 }
 
 /// What a hook prints to give the conversation a text, as Claude Code reads it: `additionalContext` of the hook's own output. Only the

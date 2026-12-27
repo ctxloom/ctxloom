@@ -138,12 +138,11 @@ message OpenSeat {
   string run = 6;
   string title = 7;
   Worktree worktree = 8;
-  // The role as its file says: that it exists, and that its permission prompts are off.
+  // Whether the role's file was found; what it says is the loadout (a role with its prompts off has `prompts_on` false).
   bool role_found = 9;
-  bool prompts_off = 10;
   // The setting `allow_prompts_off_on_host`.
-  bool prompts_off_allowed = 11;
-  Times times = 12;
+  bool prompts_off_allowed = 10;
+  Times times = 11;
 }
 
 message ResumeSeat {

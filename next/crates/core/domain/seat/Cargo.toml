@@ -13,6 +13,7 @@ angzarr-scheduler.workspace = true
 prost.workspace = true
 prost-types.workspace = true
 seat-rules.workspace = true
+words.workspace = true
 
 [build-dependencies]
 angzarr-build.workspace = true

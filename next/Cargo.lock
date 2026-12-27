@@ -3031,6 +3031,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "seat"
+version = "0.1.0"
+dependencies = [
+ "angzarr-build",
+ "angzarr-embedded",
+ "angzarr-scheduler",
+ "prost",
+ "prost-types",
+ "seat-rules",
+ "words",
+]
+
+[[package]]
 name = "seat-bus"
 version = "0.1.0"
 dependencies = [

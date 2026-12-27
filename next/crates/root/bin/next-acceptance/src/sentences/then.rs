@@ -232,14 +232,6 @@ fn expected_receipts(wording: &str) -> Vec<(String, usize)> {
 /// `"five", "four" ... in that order, each once` / `"a" once, and nothing else`: every text counted, the order where the words
 /// say one, and nothing more where they say so.
 fn words_received(world: &mut World, run: &Run, wording: &str) -> Check {
-    if wording.contains("marked as a retry")
-        || wording.contains("<marked>")
-        || wording.ends_with("a retry")
-    {
-        return Err(crate::reasons::undecided(
-            "how a message that is given again is marked, in what the agent receives",
-        ));
-    }
     let wanted = expected_receipts(wording);
     world.expected_messages = wanted.iter().map(|(_, n)| n).sum();
     for (text, n) in &wanted {
@@ -250,6 +242,28 @@ fn words_received(world: &mut World, run: &Run, wording: &str) -> Check {
                 run.received
             )
         })?;
+    }
+    // A message given again after a crash says so in its tag; one given for the first time does not.
+    if wording.contains("marked as a retry") {
+        let again = !wording.contains("not marked as a retry");
+        for (text, _) in &wanted {
+            let marks: Vec<bool> = run
+                .messages
+                .iter()
+                .filter(|m| m.body == *text)
+                .map(|m| m.again)
+                .collect();
+            expect(
+                !marks.is_empty() && marks.iter().all(|m| *m == again),
+                || {
+                    format!(
+                        "{text:?} was given {} as a retry: {:?}",
+                        if again { "not" } else { "marked" },
+                        run.messages
+                    )
+                },
+            )?;
+        }
     }
     let ordered = wording.contains("in that order")
         || wording.contains(" after them")

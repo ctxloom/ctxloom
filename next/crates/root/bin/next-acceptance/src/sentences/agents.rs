@@ -10,7 +10,10 @@ use crate::world::World;
 pub enum Action {
     Write(String),
     End,
-    Answer { to: String, with: String },
+    Answer {
+        to: String,
+        with: String,
+    },
     Exit(i32),
     Signal(String),
     FinishCommand,
@@ -18,8 +21,15 @@ pub enum Action {
     IgnoreHangup,
     Linger,
     TakesMessages,
+    /// A usage limit is reached in the turn; the provider names the time at which it lifts, or none.
+    Limit {
+        named: bool,
+    },
     Nothing,
 }
+
+/// How long after the limit is reached the provider says that it lifts.
+pub const LIMIT_LIFTS_IN: u64 = 3600;
 
 type Pattern = (Regex, fn(&[String]) -> Action);
 type Row = (String, fn(&[String]) -> Action);
@@ -70,6 +80,13 @@ fn patterns() -> &'static [Pattern] {
             (r"takes messages again".to_string(), |_| {
                 Action::TakesMessages
             }),
+            (
+                r"reaches a usage limit, and its provider names (the time at which it lifts|no time)"
+                    .to_string(),
+                |g| Action::Limit {
+                    named: g[1].starts_with("the time"),
+                },
+            ),
             (r"is let go".to_string(), |_| Action::Nothing),
             (r"goes on by itself".to_string(), |_| Action::Nothing),
         ];
@@ -200,6 +217,14 @@ pub fn run(world: &mut World, seat: &str, actions: &[Action]) -> Check {
             }
             Action::Linger => order(json!({"op":"linger","on":true}))?,
             Action::TakesMessages => order(json!({"op":"refuse","on":false}))?,
+            Action::Limit { named } => {
+                world.wait_agent(seat, "be in a turn", |ev| turns(ev).0 > turns(ev).1)?;
+                let reached = agent.events_of("limit-reached").len();
+                let at = named.then(|| world.now_secs() + LIMIT_LIFTS_IN);
+                world.limit_lifts_at = at;
+                order(json!({"op":"limit","resets_at":at}))?;
+                world.wait_event(seat, "limit-reached", reached + 1)?;
+            }
             Action::Nothing => {}
         }
     }

@@ -2,8 +2,10 @@
 //! the first that matches runs. A sentence that none matches fails its scenario as `no step`, which no scenario may end with.
 
 mod agents;
+mod asks;
 mod facts;
 mod given;
+mod limits;
 mod more;
 mod shown;
 mod then;
@@ -77,6 +79,8 @@ fn table() -> &'static [Sentence] {
         let mut table = Vec::new();
         // The specific first: what looks at (then), what does (when), and last what sets up, whose "its agent ..." takes the rest.
         shown::add(&mut table);
+        asks::add(&mut table);
+        limits::add(&mut table);
         then::add(&mut table);
         more::add(&mut table);
         when::add(&mut table);

@@ -448,6 +448,10 @@ impl Agent {
             let answer = self.hook("UserPromptSubmit", None, &json!({"prompt": msg.text}));
             self.given_by_hook(&answer);
         }
+        if self.config.limited {
+            self.limit(self.config.limit_resets_at);
+            return;
+        }
         if self.config.crashes_in_turn {
             self.event(json!({"ev":"exiting","code":1,"why":"crash in turn"}));
             self.finish();
@@ -767,6 +771,10 @@ impl Agent {
                 self.config.lingers = order.get("on").and_then(Value::as_bool).unwrap_or(true)
             }
             "limit" => self.limit(order.get("resets_at").and_then(Value::as_u64)),
+            "limited" => {
+                self.config.limited = order.get("on").and_then(Value::as_bool).unwrap_or(true);
+                self.config.limit_resets_at = order.get("resets_at").and_then(Value::as_u64);
+            }
             "compact" => {
                 let _ = self.hook("PreCompact", None, &json!({"trigger":"manual"}));
                 self.event(json!({"ev":"compacted"}));

@@ -132,3 +132,110 @@ fn what_the_inbox_shows_is_looked_for_by_kind_and_by_seat() {
     passes(&mut world_that_hears(SEAT, &[], &[(args, "[]", 0)]), gone);
     fails_as_wrong(&mut world_that_hears(SEAT, &[], &[(args, &list, 0)]), gone);
 }
+
+const CLOCK_START: u64 = 1_798_761_600;
+
+#[test]
+fn a_seat_at_its_usage_limit_is_shown_with_the_time_the_provider_named() {
+    let list = |state: &str| {
+        json!([{"name": SEAT, "role": "developer", "state": state, "orchestrator": "-", "title": "-"}])
+            .to_string()
+    };
+    let sentence = r#"the seat list and the deck show "brisk-copper-moth" at its usage limit, and the time that the provider named"#;
+    let args = "seat list --json";
+    let hears = |state: &str| {
+        let mut world = world_that_hears(SEAT, &[], &[(args, &list(state), 0)]);
+        world.limit_lifts_at = Some(CLOCK_START + 3600);
+        world
+    };
+    passes(&mut hears("usage limit until 01:00"), sentence);
+    // Wrong: another time, no limit at all, and a seat that works.
+    fails_as_wrong(&mut hears("usage limit until 02:00"), sentence);
+    fails_as_wrong(&mut hears("working, 4 min"), sentence);
+    let gone =
+        r#"the seat list and the deck no longer show "brisk-copper-moth" at its usage limit"#;
+    passes(&mut hears("working, 4 min"), gone);
+    fails_as_wrong(&mut hears("usage limit until 01:00"), gone);
+}
+
+fn tagged(text: &str, again: bool) -> serde_json::Value {
+    let attribute = if again { r#" again="true""# } else { "" };
+    json!({"ev": "received", "text": format!(r#"<message id="m1" from="you" way="wake"{attribute}>{text}</message>"#)})
+}
+
+#[test]
+fn a_message_given_again_is_marked_so() {
+    let sentence = r#"its agent received "check the tests" once, marked as a retry"#;
+    let given = |again| {
+        world_with(
+            SEAT,
+            &[(10, start(0)), (10, tagged("check the tests", again))],
+        )
+    };
+    let mut right = given(true);
+    right.cur = SEAT.into();
+    passes(&mut right, sentence);
+    let mut unmarked = given(false);
+    unmarked.cur = SEAT.into();
+    fails_as_wrong(&mut unmarked, sentence);
+    let not = r#"its agent received "check the tests" once, not marked as a retry"#;
+    let mut first = given(false);
+    first.cur = SEAT.into();
+    passes(&mut first, not);
+    let mut marked = given(true);
+    marked.cur = SEAT.into();
+    fails_as_wrong(&mut marked, not);
+}
+
+#[test]
+fn an_ask_that_nobody_answered_is_declined_with_a_word_to_the_agent() {
+    let sentence =
+        "the child's agent was told once that nobody has answered and to go on with something else";
+    let denied =
+        |told: &str| json!({"ev": "tool-denied", "tool": "Bash", "input": {}, "told": told});
+    let asked = json!({"ev": "asking", "tool": "Bash"});
+    let said = "Nobody has answered. Go on with something else.";
+    let world = |events: Vec<serde_json::Value>| {
+        let events: Vec<(u32, serde_json::Value)> = std::iter::once((10, start(0)))
+            .chain(events.into_iter().map(|e| (10, e)))
+            .collect();
+        let mut world = world_with(SEAT, &events);
+        world.cur = SEAT.into();
+        world
+    };
+    passes(&mut world(vec![asked.clone(), denied(said)]), sentence);
+    // Wrong: told something else, told twice, the tool was run.
+    fails_as_wrong(&mut world(vec![asked.clone(), denied("Denied.")]), sentence);
+    fails_as_wrong(
+        &mut world(vec![asked.clone(), denied(said), denied(said)]),
+        sentence,
+    );
+    let ran = json!({"ev": "tool-ran", "tool": "Bash", "input": {}});
+    fails_as_wrong(&mut world(vec![asked, denied(said), ran]), sentence);
+}
+
+#[test]
+fn an_ask_that_waits_has_told_its_agent_nothing_and_its_turn_goes_on() {
+    let sentence = "the child's agent has been told nothing, and its turn has not ended";
+    let alive = std::process::id();
+    let waiting = [
+        (alive, start(0)),
+        (
+            alive,
+            json!({"ev": "turn-begun", "texts": ["check the tests"]}),
+        ),
+        (alive, json!({"ev": "asking", "tool": "Bash"})),
+    ];
+    let mut right = world_with(SEAT, &waiting);
+    right.cur = SEAT.into();
+    passes(&mut right, sentence);
+    let mut answered_events = waiting.to_vec();
+    answered_events.push((alive, json!({"ev": "tool-ran", "tool": "Bash"})));
+    let mut told = world_with(SEAT, &answered_events);
+    told.cur = SEAT.into();
+    fails_as_wrong(&mut told, sentence);
+    // Wrong: nothing asked at all, which a program that does nothing would show.
+    let mut never = world_with(SEAT, &waiting[..2]);
+    never.cur = SEAT.into();
+    fails_as_wrong(&mut never, sentence);
+}

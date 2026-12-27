@@ -278,16 +278,29 @@ fn time(t: &mut Vec<Sentence>) {
     sentence(t, r"that wait passes on ctxloom's clock", |w, _| {
         w.pass(secs(DEFAULT_LONGEST_WAIT + 1))
     });
-    sentence(t, r"that time comes", |w, _| {
-        w.undecided("the time at which a usage limit lifts, as the provider names it (group G5)")
-    });
+    sentence(t, r"that time comes", |w, _| lift_comes(w, 0));
     sentence(
         t,
         r"its agent, which does not wait out a usage limit, reaches one, and the time at which it lifts passes",
         |w, _| {
-            w.undecided("a usage limit with the time named, reached by an agent that does not wait (group G5)")
+            let name = w.cur.clone();
+            crate::sentences::agents::run(
+                w,
+                &name,
+                &[crate::sentences::agents::Action::Limit { named: true }],
+            )?;
+            lift_comes(w, 0)
         },
     );
+}
+
+/// The time that the provider named comes, `before` seconds short of it, on ctxloom's clock.
+pub fn lift_comes(world: &mut World, before: u64) -> Check {
+    let at = world
+        .limit_lifts_at
+        .ok_or_else(|| wrong("the provider named no time"))?;
+    let by = at.saturating_sub(world.now_secs()).saturating_sub(before);
+    world.pass(secs(by))
 }
 
 fn holds(t: &mut Vec<Sentence>) {
@@ -344,7 +357,28 @@ fn holds(t: &mut Vec<Sentence>) {
         t,
         r"the send has been made again over a new connection",
         |w, _| {
-            w.undecided("how a test makes a send be repeated over a new connection: the command or its client retries by itself, and a test sees only one")
+            // The cut happened where the scenario said, the command went on to succeed, and a daemon serves that was not killed.
+            let cut = [
+                moments::daemon_took_message(),
+                moments::runner_took_message(),
+            ]
+            .into_iter()
+            .any(|m| {
+                w.armed.iter().any(|a| a == m)
+                    && w.d
+                        .test
+                        .join("moments")
+                        .join(format!("{m}.killed"))
+                        .exists()
+            });
+            expect(cut, || {
+                "no process reached the moment at which the connection was to be cut".into()
+            })?;
+            let ran = w.last()?.clone();
+            expect(ran.succeeded(), || {
+                format!("`{}` did not go on to succeed: {}", ran.line, ran.said())
+            })?;
+            expect(w.d.daemon_serves(), || "no daemon serves again".into())
         },
     );
 }

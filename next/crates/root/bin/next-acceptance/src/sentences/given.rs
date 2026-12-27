@@ -22,6 +22,8 @@ fn its_agent(world: &mut World, a: &Args) -> Check {
     if text.starts_with("is held in a turn on")
         || text.starts_with("has answered")
         || text.starts_with("has asked to run")
+        || text.starts_with("has reached a usage limit")
+        || text.starts_with("reached a usage limit")
     {
         return seat(
             world,
@@ -47,6 +49,8 @@ fn its_agent_known(text: &str) -> Check {
     if text.starts_with("is held in a turn on")
         || text.starts_with("has answered")
         || text.starts_with("has asked to run")
+        || text.starts_with("has reached a usage limit")
+        || text.starts_with("reached a usage limit")
     {
         return facts::parse(&format!("a child \"x\" whose agent {text}")).map(|_| ());
     }

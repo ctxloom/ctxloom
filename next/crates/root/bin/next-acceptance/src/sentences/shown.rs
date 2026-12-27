@@ -423,13 +423,4 @@ fn lists(t: &mut Vec<Sentence>) {
             )
         },
     );
-    sentence(
-        t,
-        r#"the seat list and the deck say that the bus is (?:away|no longer away)"#,
-        |_, _| {
-            Err(undecided(
-                "how the seat list says that the bus is away: the proposal has the states of a seat, and none for the bus",
-            ))
-        },
-    );
 }

@@ -60,6 +60,10 @@ pub struct World {
     pub daemon_pids: Vec<u32>,
     /// The time on ctxloom's clock, in seconds, at which the provider said that a usage limit lifts.
     pub limit_lifts_at: Option<u64>,
+    /// How long, in seconds on ctxloom's clock, each wait before a new start was, and whether the list showed the seat at its usage
+    /// limit after each.
+    pub limit_waits: Vec<u64>,
+    pub limit_listed: Vec<bool>,
     /// The seat whose agent sent a message that claims another's name.
     pub forger: Option<String>,
 }
@@ -83,6 +87,8 @@ impl World {
             daemon_pids: Vec::new(),
             limit_lifts_at: None,
             forger: None,
+            limit_waits: Vec::new(),
+            limit_listed: Vec::new(),
         };
         world.role("developer").default = true;
         world
@@ -125,7 +131,7 @@ impl World {
         AgentHandle::new(&self.d.test, seat)
     }
 
-    fn flush_plan(&mut self, seat: &str) -> Check {
+    pub fn flush_plan(&mut self, seat: &str) -> Check {
         let plan = self.plan(seat).clone();
         self.agent(seat)
             .configure(&plan)
@@ -350,6 +356,12 @@ impl World {
             return Err(no_daemon(format!("no runner of {seat} runs: `ctxloom-next runner {seat} ...` is not in the process list")));
         }
         Ok(pids)
+    }
+
+    /// The time on ctxloom's clock, in whole seconds.
+    pub fn now_secs(&self) -> u64 {
+        use seat_ports::Clock;
+        self.d.clock.now().since_epoch().as_secs()
     }
 
     pub fn check_that(&self, holds: bool, what: impl FnOnce() -> String) -> Check {

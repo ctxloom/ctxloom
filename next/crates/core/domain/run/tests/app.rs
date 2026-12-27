@@ -89,6 +89,7 @@ fn names(events: &[RunEvent]) -> Vec<&'static str> {
             RunEvent::MessageRefused(_) => "MessageRefused",
             RunEvent::MessageMaybeGiven(_) => "MessageMaybeGiven",
             RunEvent::RunOver(_) => "RunOver",
+            RunEvent::TextWritten(_) => "TextWritten",
         })
         .collect()
 }

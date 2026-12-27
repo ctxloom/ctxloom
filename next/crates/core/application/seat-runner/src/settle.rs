@@ -13,8 +13,6 @@ pub enum TurnAfter {
     GoesOn,
     /// The conversation shows that the turn ended: what it took is answered.
     Over,
-    /// The turn was cut and nobody goes on with it (a person's seat): what it took is left behind, in the conversation.
-    Left,
 }
 
 /// The answer, message by message.
@@ -26,6 +24,8 @@ pub struct Settled {
     pub lacking: Vec<MessageId>,
     /// What came of the turn that took the held ones. Meaningless when none is held.
     pub turn: TurnAfter,
+    /// What that turn answered, when it is over and the conversation has it.
+    pub answer: Option<String>,
 }
 
 /// Asks the conversation at `at` which of `given_before` (the messages that a run before gave and did not see answered, by their
@@ -42,8 +42,11 @@ pub fn settle(
         held: Vec::new(),
         lacking: Vec::new(),
         turn: TurnAfter::GoesOn,
+        answer: None,
     };
-    if given_before.is_empty() {
+    // A person's seat is fed by a hook, and what it is given carries no id of ours: that a message is not in its conversation says
+    // nothing, so nothing is asked and nothing is said.
+    if given_before.is_empty() || seated == SeatedAt::Terminal {
         return settled;
     }
     let ids: Vec<String> = given_before.iter().map(|m| program_id(seat, m)).collect();
@@ -55,11 +58,10 @@ pub fn settle(
             Holding::CannotSay => {}
         }
     }
-    settled.turn = match (seated, looked.turn_over) {
-        (_, true) => TurnAfter::Over,
-        (SeatedAt::Pipes, false) => TurnAfter::GoesOn,
-        (SeatedAt::Terminal, false) => TurnAfter::Left,
-    };
+    if looked.turn_over {
+        settled.turn = TurnAfter::Over;
+        settled.answer = looked.answer;
+    }
     settled
 }
 

@@ -46,8 +46,8 @@ pub use drive::{
     MCP_TOOL_TIMEOUT_FLOOR, MCP_TOOL_TIMEOUT_MARGIN,
 };
 pub use held::{
-    conversation_holds, go_on_variables, transcript_file, Holds, Looked, Variables, MAX_LINE,
-    RESUME_CUT_TURN, RETRY_WATCHDOG,
+    conversation_holds, go_on_variables, transcript_file, Holds, Looked, Variables, MAX_ANSWER,
+    MAX_LINE, RESUME_CUT_TURN, RETRY_WATCHDOG,
 };
 pub use messaging::{TerminalWake, SOCKET_VARIABLE, TOKEN_VARIABLE};
 pub use prompts::prompts_off;

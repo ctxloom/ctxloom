@@ -535,6 +535,7 @@ struct Taking {
     texts: Vec<run::words::Text>,
     taken: Vec<String>,
     turn: TakenTurn,
+    answer: String,
 }
 
 fn taking(
@@ -553,6 +554,7 @@ fn taking(
         texts,
         taken: Vec::new(),
         turn: TakenTurn::GoesOn,
+        answer: String::new(),
     };
     if resume.is_empty() || given_before.is_empty() {
         return Ok(taking);
@@ -579,8 +581,8 @@ fn taking(
     taking.turn = match settled.turn {
         TurnAfter::GoesOn => TakenTurn::GoesOn,
         TurnAfter::Over => TakenTurn::Answered,
-        TurnAfter::Left => TakenTurn::Cut,
     };
+    taking.answer = settled.answer.unwrap_or_default();
     Ok(taking)
 }
 
@@ -603,6 +605,7 @@ async fn begin(
         .texts(taking.texts)
         .taken(taking.taken)
         .taken_turn(taking.turn)
+        .taken_answer(taking.answer)
         .protocol(PROTOCOL)
         .send(ids::command_id(&args.run, "begin"), WITHIN)
         .await

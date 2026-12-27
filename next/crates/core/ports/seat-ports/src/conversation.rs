@@ -20,6 +20,8 @@ pub struct Looked {
     pub holding: Vec<Holding>,
     /// The turn that took the messages that are held has ended: the agent has nothing to go on with. Meaningless when none is held.
     pub turn_over: bool,
+    /// What that turn answered, in the conversation's words, when it can be had.
+    pub answer: Option<String>,
 }
 
 impl Looked {
@@ -28,6 +30,7 @@ impl Looked {
         Looked {
             holding: vec![Holding::CannotSay; count],
             turn_over: false,
+            answer: None,
         }
     }
 }

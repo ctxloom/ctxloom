@@ -107,7 +107,8 @@ impl Transcript {
 
     pub fn ended_turn(&self, text: &str) {
         self.append(&json!({"type":"assistant","message":{
-            "role":"assistant","stop_reason":"end_turn","content":text}}));
+            "role":"assistant","stop_reason":"end_turn",
+            "content":[{"type":"text","text":text}]}}));
     }
 
     /// The turn was interrupted: the marker line that claude writes, a user line with no id.

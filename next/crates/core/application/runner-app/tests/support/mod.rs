@@ -242,6 +242,7 @@ impl Rig {
             .texts(texts)
             .taken(taken.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>())
             .taken_turn(turn)
+            .taken_answer("")
             .protocol(1)
             .send(command(1), LIMIT)
             .await

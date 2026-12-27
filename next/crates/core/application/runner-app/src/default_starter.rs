@@ -55,7 +55,7 @@ fn order(wiring: &Wiring, event: &RunBegun) -> StartOrder {
                 .iter()
                 .map(|m| MessageId::from(m.as_str()))
                 .collect(),
-            TakenTurn::Answered | TakenTurn::Cut => Vec::new(),
+            TakenTurn::Answered => Vec::new(),
         },
     }
 }

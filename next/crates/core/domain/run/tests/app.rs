@@ -114,6 +114,7 @@ async fn before_the_restart(file: &Path) -> Vec<RunEvent> {
         .resume("")
         .protocol(1)
         .taken_turn(TakenTurn::GoesOn)
+        .taken_answer("")
         .send(command(1), LIMIT)
         .await
         .expect("begins");

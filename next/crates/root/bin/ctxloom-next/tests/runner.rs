@@ -371,6 +371,25 @@ impl World {
             .unwrap_or_default()
     }
 
+    /// The texts of the turns that the seat was told were done, in order: what its orchestrator is given.
+    async fn seat_answers(&self) -> Vec<String> {
+        let cover = Cover {
+            aggregate: "seat".to_owned(),
+            root: Some(ids::seat_root(&SeatName::from(SEAT))),
+            edition: None,
+        };
+        let pages = self.seat_app.events(&cover).await.unwrap_or_default();
+        pages
+            .iter()
+            .filter_map(angzarr_embedded::angzarr_router::page_event)
+            .filter_map(|any| seat::domain::SeatEvent::from_any(any).ok())
+            .filter_map(|event| match event {
+                seat::domain::SeatEvent::TurnDone(done) => Some(done.text),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The names of the events of one stream of the seat's store, in order.
     async fn seat_events(&self) -> Vec<String> {
         let cover = Cover {
@@ -865,7 +884,8 @@ fn took(id: &str, text: &str) -> serde_json::Value {
 }
 
 fn ended() -> serde_json::Value {
-    json!({"type":"assistant","message":{"role":"assistant","stop_reason":"end_turn"}})
+    json!({"type":"assistant","message":{"role":"assistant","stop_reason":"end_turn",
+        "content":[{"type":"text","text":"the docs are done"}]}})
 }
 
 /// What a run that was given the message `t1` as one given before, in the conversation `OLD`, did and what it told its seat.
@@ -878,6 +898,7 @@ struct Taking {
     begun: Vec<(String, bool)>,
     taken: Vec<String>,
     seat: Vec<String>,
+    answers: Vec<String>,
 }
 
 async fn taking(name: &str, lines: Option<&[serde_json::Value]>, over_goes_on: bool) -> Taking {
@@ -937,6 +958,7 @@ async fn taking(name: &str, lines: Option<&[serde_json::Value]>, over_goes_on: b
         begun,
         taken,
         seat: world.seat_events().await,
+        answers: world.seat_answers().await,
     };
     world.end().await;
     found
@@ -985,6 +1007,11 @@ async fn a_message_that_the_conversation_holds_in_a_cut_turn_is_gone_on_with_and
         "{:?}",
         found.seat
     );
+    assert_eq!(
+        found.answers,
+        ["re: hello"],
+        "the orchestrator is told the answer once"
+    );
 }
 
 /// The conversation shows the turn over: the message is answered at the begin, the agent is not asked to go on with anything.
@@ -1014,6 +1041,25 @@ async fn a_message_that_the_conversation_holds_in_a_turn_that_is_over_is_answere
         "{:?}",
         found.seat
     );
+    assert_eq!(
+        found.answers,
+        ["the docs are done"],
+        "what the child answered just before the crash is what the seat is told, once"
+    );
+}
+
+/// A conversation that shows the turn over and holds no words for it: the seat is told so, not nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_that_is_over_and_has_no_words_in_its_conversation_says_so() {
+    let silent =
+        json!({"type":"assistant","message":{"role":"assistant","stop_reason":"end_turn"}});
+    let found = taking(
+        "feed-held-silent",
+        Some(&[took("t1", "hello"), silent]),
+        false,
+    )
+    .await;
+    assert_eq!(found.answers, [runner_app::NO_ANSWER]);
 }
 
 /// The conversation does not hold the message: the agent is given it, once, as new (no mark that it was given before), and is not

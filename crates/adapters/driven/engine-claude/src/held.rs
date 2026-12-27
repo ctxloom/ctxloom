@@ -29,6 +29,9 @@ pub const RETRY_WATCHDOG: &str = "CLAUDE_CODE_RETRY_WATCHDOG";
 /// makes the answer "cannot say", and the caller does what it does when claude's file is not to be read.
 pub const MAX_LINE: usize = 16 * 1024 * 1024;
 
+/// The most of an answer that is kept, in bytes; what is longer is cut at a character.
+pub const MAX_ANSWER: usize = 256 * 1024;
+
 /// What a conversation says of one message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Holds {
@@ -46,6 +49,9 @@ pub struct Looked {
     pub holds: Vec<Holds>,
     /// The turn that took the held messages has ended: nothing is left for claude to go on with. Meaningless when none is held.
     pub turn_over: bool,
+    /// The text that the turn which is over answered: the words of the assistant line that ended it. None when the turn is not
+    /// over, said nothing in words, or the line cannot be had.
+    pub answer: Option<String>,
 }
 
 impl Looked {
@@ -53,6 +59,7 @@ impl Looked {
         Looked {
             holds: vec![Holds::CannotSay; count],
             turn_over: false,
+            answer: None,
         }
     }
 }
@@ -97,6 +104,8 @@ struct Seen<'a> {
     /// The number and kind of the last line of the conversation itself (a user's or the assistant's), the rest being claude's
     /// bookkeeping.
     last_spoken: Option<(u64, bool)>,
+    /// The words of the last assistant line, when it ended a turn.
+    last_words: Option<String>,
 }
 
 impl Seen<'_> {
@@ -145,13 +154,17 @@ impl Seen<'_> {
             self.last_held = Some(number);
         }
         match kind {
-            Some("user") => self.last_spoken = Some((number, false)),
+            Some("user") => {
+                self.last_spoken = Some((number, false));
+                self.last_words = None;
+            }
             Some("assistant") => {
                 let ends = named("message")
                     .and_then(|m| m.get("stop_reason"))
                     .and_then(Json::as_str)
                     == Some("end_turn");
                 self.last_spoken = Some((number, ends));
+                self.last_words = ends.then(|| words_of(named("message"))).flatten();
             }
             _ => {}
         }
@@ -162,7 +175,9 @@ impl Seen<'_> {
             (Some((spoke, true)), Some(held)) => spoke > held,
             _ => false,
         };
+        let answer = if turn_over { self.last_words } else { None };
         Looked {
+            answer,
             holds: self
                 .held
                 .iter()
@@ -180,6 +195,7 @@ fn read(mut source: impl BufRead, ids: &[String]) -> Option<Looked> {
         held: vec![false; ids.len()],
         last_held: None,
         last_spoken: None,
+        last_words: None,
     };
     let mut line = Vec::new();
     let mut number = 0u64;
@@ -214,6 +230,29 @@ fn read(mut source: impl BufRead, ids: &[String]) -> Option<Looked> {
             return Some(seen.looked());
         }
     }
+}
+
+/// The words of an assistant message: the text blocks of its content joined by lines, or the content when it is a string.
+fn words_of(message: Option<&Json>) -> Option<String> {
+    let content = message?.get("content")?;
+    let text = match content.as_str() {
+        Some(plain) => plain.to_owned(),
+        None => content
+            .as_array()?
+            .iter()
+            .filter(|block| block.get("type").and_then(Json::as_str) == Some("text"))
+            .filter_map(|block| block.get("text").and_then(Json::as_str))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    };
+    if text.is_empty() {
+        return None;
+    }
+    let mut end = text.len().min(MAX_ANSWER);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    Some(text[..end].to_owned())
 }
 
 /// What a launch sets so that claude goes on with the turn that was cut.

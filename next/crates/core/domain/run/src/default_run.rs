@@ -129,7 +129,7 @@ impl DefaultRun {
                 self.unconfirmed = false;
                 self.in_turn.extend(ids);
             }
-            TakenTurn::Answered | TakenTurn::Cut => self.mail.answered(&ids),
+            TakenTurn::Answered => self.mail.answered(&ids),
         }
     }
 
@@ -217,6 +217,7 @@ impl DefaultRun {
             texts: cmd.texts.clone(),
             taken: taken_of(&cmd.texts, &cmd.taken),
             taken_turn: cmd.taken_turn,
+            taken_answer: cmd.taken_answer.clone(),
         }
         .into()]))
     }

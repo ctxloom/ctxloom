@@ -20,6 +20,7 @@ impl Conversations for Holds {
         Looked {
             holding: self.holding.clone(),
             turn_over: self.turn_over,
+            answer: self.turn_over.then(|| "the docs are done".to_owned()),
         }
     }
     fn launch_variables(&self, _: bool) -> LaunchVariables {
@@ -83,18 +84,39 @@ fn nothing_is_asked_when_nothing_was_given_before() {
     assert!(conversation.asked.lock().unwrap().is_empty());
 }
 
-/// A turn that the conversation shows over is over for a child and a person's seat alike; one that is cut is gone on with by a
-/// child, and left behind in a person's seat.
+/// A person's seat is fed through a hook, and the texts carry no id of ours: what its conversation lacks says nothing. It is never
+/// asked, and every message stays as the run before left it.
 #[test]
-fn the_turn_that_took_the_held_messages_goes_on_only_in_a_child() {
-    for (seated, over, turn) in [
-        (SeatedAt::Pipes, false, TurnAfter::GoesOn),
-        (SeatedAt::Pipes, true, TurnAfter::Over),
-        (SeatedAt::Terminal, false, TurnAfter::Left),
-        (SeatedAt::Terminal, true, TurnAfter::Over),
-    ] {
+fn a_terminal_is_never_asked_and_nothing_is_said_of_its_messages() {
+    let conversation = holds(&[Holding::Lacks, Holding::Holds], true);
+    let settled = settle(
+        &conversation,
+        &at(),
+        &seat(),
+        SeatedAt::Terminal,
+        &ids(&["m1", "m2"]),
+    );
+    assert!(settled.held.is_empty() && settled.lacking.is_empty());
+    assert!(conversation.asked.lock().unwrap().is_empty());
+}
+
+/// A turn that the conversation shows over is over, and one that is cut is gone on with by the child.
+#[test]
+fn the_turn_that_took_the_held_messages_is_over_or_goes_on() {
+    for (over, turn) in [(false, TurnAfter::GoesOn), (true, TurnAfter::Over)] {
         let conversation = holds(&[Holding::Holds], over);
-        let settled = settle(&conversation, &at(), &seat(), seated, &ids(&["m1"]));
-        assert_eq!(settled.turn, turn, "{seated:?}, over {over}");
+        let settled = settle(
+            &conversation,
+            &at(),
+            &seat(),
+            SeatedAt::Pipes,
+            &ids(&["m1"]),
+        );
+        assert_eq!(settled.turn, turn, "over {over}");
+        assert_eq!(
+            settled.answer.is_some(),
+            over,
+            "the answer comes with a turn that is over"
+        );
     }
 }

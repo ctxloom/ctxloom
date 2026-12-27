@@ -43,6 +43,11 @@ fn removed(id: &str) -> String {
         r#"{{"type":"queue-operation","operation":"remove","content":"x","commandUuid":"{id}"}}"#
     )
 }
+fn said(stop: &str, content: &str) -> String {
+    format!(
+        r#"{{"type":"assistant","message":{{"role":"assistant","stop_reason":{stop},"content":{content}}}}}"#
+    )
+}
 fn assistant(stop: &str) -> String {
     format!(
         r#"{{"type":"assistant","uuid":"bbbbbbbb-0000-4000-8000-000000000002","message":{{"role":"assistant","stop_reason":{stop}}}}}"#
@@ -207,4 +212,54 @@ fn what_is_launched_to_go_on_with_a_cut_turn_is_one_variable_and_never_after_a_c
         "taken away if the environment had it"
     );
     assert_eq!(off.defaults, on.defaults);
+}
+
+/// What the turn that is over answered is the text of the assistant line that ended it: the text blocks of its content, or the
+/// content itself when it is a string; a turn that is not over has none, and nor has one that said nothing in text.
+#[test]
+fn the_answer_of_a_turn_that_is_over_is_the_text_of_the_line_that_ended_it() {
+    let blocks = said(
+        END,
+        r#"[{"type":"text","text":"PELICAN"},{"type":"text","text":"and heron"}]"#,
+    );
+    assert_eq!(
+        look(
+            &[
+                user(A),
+                said(TOOL, r#"[{"type":"text","text":"working"}]"#),
+                blocks
+            ],
+            None
+        )
+        .answer,
+        Some("PELICAN\nand heron".to_owned())
+    );
+    assert_eq!(
+        look(&[user(A), said(END, r#""plain""#)], None).answer,
+        Some("plain".to_owned())
+    );
+    assert_eq!(
+        look(&[user(A), said(TOOL, r#""x""#)], None).answer,
+        None,
+        "not over"
+    );
+    assert_eq!(
+        look(&[user(A), assistant(END)], None).answer,
+        None,
+        "it said nothing"
+    );
+    // What it said before a message that was taken after it is not the answer to that one.
+    assert_eq!(
+        look(&[user(A), said(END, r#""old""#), queued(B)], None).answer,
+        None
+    );
+}
+
+#[test]
+fn an_answer_longer_than_the_bound_is_cut_at_a_character() {
+    let long = "\u{e9}".repeat(crate::held::MAX_ANSWER);
+    let looked = look(&[user(A), said(END, &format!("\"{long}\""))], None);
+    let answer = looked.answer.expect("an answer");
+    assert!(answer.len() <= crate::held::MAX_ANSWER);
+    assert!(answer.starts_with('\u{e9}'));
 }

@@ -52,6 +52,19 @@ pub struct DefaultToSeat {
 
 type Said = Result<Outputs<ToSeatSends>, Bug>;
 
+/// What the seat is told of the answer of a turn that was over when the run began: the conversation's words, and where it had none
+/// a line that says so, so that the orchestrator is not told of an empty answer.
+pub const NO_ANSWER: &str =
+    "[the answer of this turn could not be read from the agent's conversation]";
+
+fn taken_answer(answer: &str) -> String {
+    if answer.is_empty() {
+        NO_ANSWER.to_owned()
+    } else {
+        seat_copy(answer)
+    }
+}
+
 /// `text` as the seat's copy holds it.
 fn seat_copy(text: &str) -> String {
     if text.len() <= SEAT_TEXT_LIMIT {
@@ -131,12 +144,7 @@ impl ToSeat for DefaultToSeat {
                 },
             );
         }
-        let how = match event.taken_turn {
-            TakenTurn::GoesOn => return Ok(out),
-            TakenTurn::Answered => seat::words::TurnEnd::Answered,
-            TakenTurn::Cut => seat::words::TurnEnd::Cut,
-        };
-        if event.taken.is_empty() {
+        if event.taken_turn == TakenTurn::GoesOn || event.taken.is_empty() {
             return Ok(out);
         }
         Ok(out.send_to(
@@ -144,8 +152,8 @@ impl ToSeat for DefaultToSeat {
             RecordTurnDone {
                 run: run.to_string(),
                 messages: event.taken.clone(),
-                how,
-                text: String::new(),
+                how: seat::words::TurnEnd::Answered,
+                text: taken_answer(&event.taken_answer),
             },
         ))
     }

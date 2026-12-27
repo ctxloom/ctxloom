@@ -38,6 +38,7 @@ impl Conversations for ClaudeConversations {
                 })
                 .collect(),
             turn_over: looked.turn_over,
+            answer: looked.answer,
         }
     }
 

@@ -40,6 +40,7 @@ fn begin(texts: Vec<Text>, ways: &[Way]) -> BeginRun {
         protocol: 1,
         taken: Vec::new(),
         taken_turn: TakenTurn::GoesOn,
+        taken_answer: String::new(),
     }
 }
 fn post(t: Text) -> PostMessage {
@@ -904,7 +905,7 @@ fn a_taken_message_sent_again_is_known() {
 /// no turn runs; what is new goes to the agent as soon as it is up, and not before.
 #[test]
 fn a_turn_that_is_over_answers_the_messages_the_conversation_holds_at_the_begin() {
-    for turn in [TakenTurn::Answered, TakenTurn::Cut] {
+    for turn in [TakenTurn::Answered] {
         let mut s = Scene::new();
         let begun =
             s.0.begin(&begin_taken(

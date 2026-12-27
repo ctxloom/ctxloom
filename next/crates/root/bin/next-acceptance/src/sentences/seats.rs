@@ -196,14 +196,19 @@ fn told(t: &mut Vec<Sentence>) {
         })
     });
     sentence(t, r#"the agent of @Q is told so, and why"#, |w, a| {
-        let told = told_to(w, a.get(1)).to_lowercase();
         // The reason is the role's, where the project has version control, and the project's where it has none.
         let reason = if w.d.project.join(".git").exists() {
             "same folder"
         } else {
             "version control"
         };
-        expect(told.contains(reason), || {
+        // The notice is a message to the orchestrator, which its agent takes when it next takes a prompt: no moment is promised, and
+        // the answer to the launch (`{"launched":NAME}`) carries no reason. It is waited for.
+        let said = |ev: &[Value]| told_in(ev).to_lowercase().contains(reason);
+        let seat = a.get(1).to_string();
+        let heard = w.wait_agent(&seat, "be told why the child works in its folder", said);
+        let told = told_in(&heard.unwrap_or_else(|_| w.agent(&seat).events())).to_lowercase();
+        expect(said(&w.agent(&seat).events()), || {
             format!("it was not told why ({reason:?}): {told}")
         })
     });

@@ -18,8 +18,12 @@ use std::thread;
 use serde_json::{json, Value};
 
 use super::dir::{AgentDir, Config};
+use super::transcript::{Found, Transcript};
 use super::Bell;
 use super::{hooks, mcp, wire};
+
+/// With this set to `1` a resumed program goes on with a turn that was cut, by itself; without it, it waits for a message.
+const GO_ON_VARIABLE: &str = "CLAUDE_CODE_RESUME_INTERRUPTED_TURN";
 
 /// The first argument of the program when it is the long-lived command that an agent started, not an agent.
 pub const COMMAND_MODE: &str = "__command";
@@ -88,6 +92,7 @@ struct Agent {
     process_file: Option<PathBuf>,
     reply_seq: u64,
     started: std::time::Instant,
+    transcript: Transcript,
 }
 
 fn arg_after<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
@@ -182,7 +187,11 @@ pub fn main(args: Vec<String>, env: &dyn Fn(&str) -> Option<String>) -> i32 {
             str::to_string,
         );
     let socket = arg_after(&args, "--messaging-socket-path").map(str::to_string);
+    let real_cwd =
+        std::env::current_dir().map_or_else(|_| cwd.clone(), |d| d.display().to_string());
+    let transcript = Transcript::new(env("CLAUDE_CONFIG_DIR"), &real_cwd, &session);
     let mut agent = Agent {
+        transcript,
         dir,
         test_home,
         form,
@@ -265,6 +274,9 @@ impl Agent {
         self.write_process_file(env, "idle");
         self.spawn_orders();
         self.spawn_inputs();
+        if let Some(path) = self.transcript.path() {
+            self.event(json!({"ev":"conversation-file","path":path}));
+        }
         let source = if arg_after(args, "--resume").is_some() {
             "resume"
         } else {
@@ -280,6 +292,9 @@ impl Agent {
             self.emit(&wire::init(&self.session, &self.cwd));
             self.screen("stand-in agent ready");
             self.event(json!({"ev":"ready"}));
+        }
+        if source == "resume" && self.form == Form::Pipes {
+            self.find_cut_turn(env(GO_ON_VARIABLE).as_deref() == Some("1"));
         }
         let code = self.run(&rx);
         self.finish();
@@ -439,6 +454,7 @@ impl Agent {
     }
 
     fn join(&mut self, msg: Msg) {
+        self.transcript.joined(msg.id.as_deref(), &msg.text);
         self.emit(&wire::echo(&self.session, msg.id.as_deref(), &msg.text));
         self.event(json!({"ev":"joined","text":msg.text,"id":msg.id}));
         if let Some(turn) = &mut self.turn {
@@ -462,10 +478,16 @@ impl Agent {
         self.event(json!({"ev":"turn-begun","texts":texts}));
         self.update_process_file("busy");
         for msg in &msgs {
+            self.transcript.took(msg.id.as_deref(), &msg.text);
             self.emit(&wire::echo(&self.session, msg.id.as_deref(), &msg.text));
             let answer = self.hook("UserPromptSubmit", None, &json!({"prompt": msg.text}));
             self.given_by_hook(&answer);
         }
+        self.go_on_with_turn(msgs.last().map(|m| m.text.as_str()));
+    }
+
+    /// What a turn does once it has begun: reach a limit, crash, be held, or answer.
+    fn go_on_with_turn(&mut self, last: Option<&str>) {
         if self.config.limited {
             self.limit(self.config.limit_resets_at);
             return;
@@ -476,12 +498,33 @@ impl Agent {
             std::process::exit(1);
         }
         if !self.config.held {
-            let said = msgs
-                .last()
-                .map_or_else(String::new, |m| self.config.answer_to(&m.text));
+            let said = last.map_or_else(String::new, |text| self.config.answer_to(text));
             self.write_text(&said);
             self.end_turn(Ending::Done);
         }
+    }
+
+    /// A resumed agent that finds the turn it was in cut: it goes on with it, without a prompt and without an echo, when its launch
+    /// says so (`go_on`), and ends it with a result that names no message. Otherwise it says that it waits.
+    fn find_cut_turn(&mut self, go_on: bool) {
+        let Found::Cut(texts) = self.transcript.found() else {
+            return;
+        };
+        if !go_on {
+            self.event(json!({"ev":"cut-turn-left","texts":texts}));
+            return;
+        }
+        self.turn = Some(Turn {
+            ids: Vec::new(),
+            written: String::new(),
+            tool: None,
+            cut_after_tool: false,
+            joined: Vec::new(),
+            limit_waiting: false,
+        });
+        self.event(json!({"ev":"turn-continued","texts":texts}));
+        self.update_process_file("busy");
+        self.go_on_with_turn(texts.last().map(String::as_str));
     }
 
     fn write_text(&mut self, text: &str) {
@@ -497,6 +540,7 @@ impl Agent {
         let Some(turn) = self.turn.take() else { return };
         match how {
             Ending::Done => {
+                self.transcript.ended_turn(&turn.written);
                 self.emit(&wire::result_success(
                     &self.session,
                     &turn.written,
@@ -517,6 +561,7 @@ impl Agent {
                 );
             }
             Ending::Interrupted { in_tool } => {
+                self.transcript.interrupted();
                 for line in wire::interrupted(&self.session, in_tool) {
                     self.emit(&line);
                 }
@@ -556,6 +601,7 @@ impl Agent {
             "00000000-0000-4000-8000-{:012}",
             u64::from(self.pid) + 1000 * self.reply_seq
         );
+        self.transcript.begin_session(&self.session);
         for line in wire::cleared(&old, &self.session, &self.cwd) {
             self.emit(&line);
         }
@@ -627,6 +673,7 @@ impl Agent {
         let _ = std::fs::write(self.dir.pid_path(name), pid.to_string());
         self.event(json!({"ev":"command-started","name":name,"command_pid":pid,"tool":tool}));
         if tool {
+            self.transcript.called_a_tool();
             if let Some(turn) = &mut self.turn {
                 turn.tool = Some(name.to_string());
             }

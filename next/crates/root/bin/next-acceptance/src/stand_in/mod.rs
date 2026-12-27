@@ -36,6 +36,8 @@
 //! | The MCP client: `server/discover` probe, `initialize` (protocol 2025-11-25), `initialized`, `tools/call` | recorded by the old acceptance suite's client (claude 2.1.322) |
 //! | One MCP server process started for each call | assumed (the real program keeps one for its life) |
 //! | A permission asked through the permission prompt tool: `{tool_name, input, tool_use_id}`, answered `{behavior: allow|deny}` | as the old acceptance suite's client asks it ("as claude asks") |
+//! | Its conversation file `<config dir>/projects/<working directory as a folder name>/<session>.jsonl`: a `user` line with the message's `uuid` when a turn takes a message, a `queued_command` attachment with `source_uuid` for one sent into a running turn, an `assistant` line with `stop_reason` `end_turn` or `tool_use`, nothing for a message that waits; `mergedSendUuids` is not written | recorded (claude 2.1.358, real files, 2026-12-26) |
+//! | A resumed agent finds a turn cut: it goes on with it, without an echo, ended by a `result` that names no message, when `CLAUDE_CODE_RESUME_INTERRUPTED_TURN` is `1`; otherwise it waits for a message | recorded (claude 2.1.358: `resume.py`) |
 //! | Its process file `<config dir>/sessions/<pid>.json`: `pid`, `sessionId`, `cwd`, `startedAt`, `procStart` (field 22 of `/proc/<pid>/stat`), `version`, `kind`, `entrypoint`, `messagingSocketPath`, `status`, `updatedAt` | recorded (a real file, 2026-12-26) |
 //! | Its status words: `idle` seen; `busy` not | `idle` recorded, `busy` assumed; the file is left behind when the program is killed, removed when it ends by itself: assumed |
 //! | A message that it refuses: on stdin the line `system/message_refused`, on the socket an `error` line and the end of the connection | assumed (nothing records a refusal) |
@@ -48,6 +50,7 @@ mod agent;
 mod dir;
 mod hooks;
 mod mcp;
+mod transcript;
 mod wire;
 
 pub use agent::{main, proc_start, Form, COMMAND_MODE};

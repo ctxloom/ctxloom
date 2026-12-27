@@ -347,6 +347,15 @@ async fn report_itself(app: &Arc<Shop>, args: &Args, hearing: &mut Hearing) {
     }
 }
 
+/// Claude's adapter, its hooks and its tools calling this very program by its path: the name `ctxloom` is the installed one's, or
+/// none, and the agent finds the program that runs it wherever its PATH goes.
+fn claude_here() -> Claude {
+    match std::env::current_exe() {
+        Ok(path) => Claude::calling(&path.display().to_string()),
+        Err(_) => Claude::new(),
+    }
+}
+
 /// The body of this run's agent, on what the host has: Claude's adapter, the real launcher and ending, the door's record.
 fn make_body(
     host: &Host<'_>,
@@ -356,7 +365,7 @@ fn make_body(
 ) -> Arc<RunnerBody> {
     let user_home = host.env.home().map_or_else(PathBuf::new, PathBuf::from);
     let equipment = Equipment {
-        program: Arc::new(Claude::new()),
+        program: Arc::new(claude_here()),
         wake: Arc::new(engine_claude::TerminalWake),
         launcher: Arc::new(HostLauncher::default()),
         ending: Arc::new(HostEnding::with_moments(
@@ -367,7 +376,7 @@ fn make_body(
             places: host.places.clone(),
             fs: Arc::clone(&host.fs),
             homes: SeatHomes::new(host.places.clone(), Arc::clone(&host.fs)),
-            engine: Arc::new(Claude::new()),
+            engine: Arc::new(claude_here()),
             door: Arc::clone(door),
             user_home,
             more: host.agent_env.clone(),

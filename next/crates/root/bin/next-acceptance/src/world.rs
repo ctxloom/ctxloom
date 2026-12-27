@@ -294,7 +294,6 @@ impl World {
         task: &str,
         wait_ready: bool,
     ) -> Check {
-        self.name_seat(name);
         self.role(role);
         let orchestrator = match of {
             Some(o) if self.seats.contains_key(o) => o.to_string(),
@@ -304,6 +303,8 @@ impl World {
             }
             None => self.some_orchestrator()?,
         };
+        // After the orchestrator's: the program gives the names in the order the seats are made, and the orchestrator's came first.
+        self.name_seat(name);
         self.flush_plan(name)?;
         let before = self.runs_of(name).len();
         self.agent(&orchestrator)
@@ -333,9 +334,9 @@ impl World {
     /// As [`World::launch_child`], for a launch that may be refused: the tool's answer is kept in `last_launch`, and the child's
     /// agent is waited for only when the answer is no refusal.
     pub fn try_launch_child(&mut self, name: &str, role: &str, task: &str) -> Check {
-        self.name_seat(name);
         self.role(role);
         let orchestrator = self.some_orchestrator()?;
+        self.name_seat(name);
         self.flush_plan(name)?;
         let label = format!("launch-{name}");
         self.agent(&orchestrator)

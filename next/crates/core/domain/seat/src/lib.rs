@@ -13,6 +13,10 @@ pub mod words {
     clippy::large_enum_variant,
     reason = "the generated enums hold a Loadout by value in SeatOpened and OpenSeat; they are built once for each seat"
 )]
+#[allow(
+    clippy::too_many_lines,
+    reason = "the generated refusals of a seat with a score of commands"
+)]
 pub mod domain {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.next.seat.v1.domain.rs"));
 }

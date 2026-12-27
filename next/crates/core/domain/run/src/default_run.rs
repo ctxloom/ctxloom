@@ -316,8 +316,8 @@ impl DefaultRun {
             tool: cmd.tool.clone(),
             input: cmd.input.clone(),
             options: cmd.options.clone(),
-            at: cmd.at.clone(),
-            until: cmd.until.clone(),
+            at: cmd.at,
+            until: cmd.until,
         }
         .into()])
     }

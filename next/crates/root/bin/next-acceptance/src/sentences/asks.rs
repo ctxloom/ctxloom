@@ -313,6 +313,7 @@ fn ask_wait(w: &World) -> u64 {
 
 /// An ask that went unanswered, and one that was answered too late.
 fn declined(t: &mut Vec<Sentence>) {
+    waiting_under(t);
     sentence(
         t,
         r#"no ask of @Q waits, and its record shows this one as declined because nobody answered"#,
@@ -334,39 +335,6 @@ fn declined(t: &mut Vec<Sentence>) {
             })
         },
     );
-    sentence(t, r#"no ask is waiting under @Q"#, |w, a| {
-        let rows = w.seat_rows()?;
-        let children: Vec<String> = rows
-            .iter()
-            .filter(|r| r.orchestrator.as_deref() == Some(a.get(1)))
-            .map(|r| r.name.clone())
-            .collect();
-        expect(!children.is_empty(), || {
-            format!(
-                "{} has no child in the list, so no ask could be under it",
-                a.get(1)
-            )
-        })?;
-        // What the runner decided while no daemon served reaches the daemon that serves again by its own way (a dead letter put back):
-        // it is looked at again, for a bounded time, before an ask is said to wait.
-        let open = |w: &mut World| -> Result<Vec<Entry>, Failure> {
-            Ok(w.inbox()?
-                .into_iter()
-                .filter(|e| e.kind == KIND_ASK && children.contains(&e.from))
-                .collect())
-        };
-        let mut waiting = open(w)?;
-        for _ in 0..100 {
-            if waiting.is_empty() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            waiting = open(w)?;
-        }
-        expect(waiting.is_empty(), || {
-            format!("asks wait under {}: {waiting:?}", a.get(1))
-        })
-    });
     sentence(
         t,
         r#"its runner has declined the ask and is held before it tells the daemon"#,
@@ -417,6 +385,43 @@ fn declined(t: &mut Vec<Sentence>) {
     });
     sentence(t, r#"a new ask of @Q waits for an answer"#, |w, a| {
         the_ask(w, a.get(1)).map(|_| ())
+    });
+}
+
+/// What the daemon says of the asks under an orchestrator once its children have decided them.
+fn waiting_under(t: &mut Vec<Sentence>) {
+    sentence(t, r#"no ask is waiting under @Q"#, |w, a| {
+        let rows = w.seat_rows()?;
+        let children: Vec<String> = rows
+            .iter()
+            .filter(|r| r.orchestrator.as_deref() == Some(a.get(1)))
+            .map(|r| r.name.clone())
+            .collect();
+        expect(!children.is_empty(), || {
+            format!(
+                "{} has no child in the list, so no ask could be under it",
+                a.get(1)
+            )
+        })?;
+        // What the runner decided while no daemon served reaches the daemon that serves again by its own way (a dead letter put back):
+        // it is looked at again, for a bounded time, before an ask is said to wait.
+        let open = |w: &mut World| -> Result<Vec<Entry>, Failure> {
+            Ok(w.inbox()?
+                .into_iter()
+                .filter(|e| e.kind == KIND_ASK && children.contains(&e.from))
+                .collect())
+        };
+        let mut waiting = open(w)?;
+        for _ in 0..100 {
+            if waiting.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            waiting = open(w)?;
+        }
+        expect(waiting.is_empty(), || {
+            format!("asks wait under {}: {waiting:?}", a.get(1))
+        })
     });
 }
 

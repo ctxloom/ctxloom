@@ -603,6 +603,20 @@ async fn raised(runner: &Runner, seat: &str, run: &str, call: &str) {
     assert!(told.is_ok(), "{told:?}");
 }
 
+/// The one entry of the inbox, and what `show` says of it.
+async fn the_entry(node: &Node) -> (Vec<seat_ports::Entry>, seat_ports::EntryDetail) {
+    let keeper = node.daemon().keeper();
+    node.on(async move {
+        let list = keeper.list_inbox(false).await.expect("the inbox");
+        let shown = keeper
+            .show_entry(list[0].name.clone())
+            .await
+            .expect("shown");
+        (list, shown)
+    })
+    .await
+}
+
 /// RUN-ASK-001: the ask is an entry of the inbox with its options and its time; the answer is recorded in the seat and then passed to
 /// the run, which ends the ask with it; the same answer again is no second answer, and what ended the ask ends the entry once.
 #[tokio::test(flavor = "multi_thread")]
@@ -620,20 +634,7 @@ async fn an_ask_is_an_entry_that_the_person_answers_once() {
     raised(&runner, &seat, &run, "ask-1").await;
     quiet(&node).await;
     let keeper = node.daemon().keeper();
-    let shown = node
-        .on({
-            let keeper = keeper.clone();
-            async move {
-                let list = keeper.list_inbox(false).await.expect("the inbox");
-                let shown = keeper
-                    .show_entry(list[0].name.clone())
-                    .await
-                    .expect("shown");
-                (list, shown)
-            }
-        })
-        .await;
-    let (list, detail) = shown;
+    let (list, detail) = the_entry(&node).await;
     assert_eq!(list.len(), 1, "{list:?}");
     assert_eq!(list[0].kind, seat_ports::EntryKind::Permission);
     assert_eq!(list[0].from.as_str(), seat);

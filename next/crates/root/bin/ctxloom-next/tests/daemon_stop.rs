@@ -59,3 +59,38 @@ fn a_stop_with_agents_ends_every_agent_and_the_daemon_and_the_seats_stay_stopped
         world.d.live()
     );
 }
+
+/// Review 6. Closing the terminal of a seat is a cut on purpose: the run has the stop first, so that it ends as stopped, and not as
+/// a crash ("killed by signal 15") with its message "may be lost".
+#[test]
+fn closing_the_terminal_ends_the_run_as_stopped_and_not_as_a_crash() {
+    let mut world = World::new();
+    world
+        .start_own("amber-quiet-heron", "developer")
+        .expect("a seat of her own, with its agent");
+    let pid = world
+        .runs_of("amber-quiet-heron")
+        .last()
+        .map(|r| u32::try_from(r.pid).unwrap_or(0))
+        .expect("an agent");
+    world
+        .seats
+        .get_mut("amber-quiet-heron")
+        .and_then(|s| s.terminal.as_mut())
+        .expect("her terminal")
+        .hang_up();
+    assert!(
+        world.d.wait_gone(pid, std::time::Duration::from_secs(20)),
+        "the agent ended"
+    );
+    let mut how = String::new();
+    for _ in 0..200 {
+        let info = world.seat_info("amber-quiet-heron").expect("seat show");
+        how = info.runs.first().map(|r| r.how.clone()).unwrap_or_default();
+        if !how.is_empty() && !how.starts_with("working") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(how.starts_with("stopped"), "the run's end: {how:?}");
+}

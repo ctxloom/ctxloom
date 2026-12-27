@@ -2884,7 +2884,6 @@ dependencies = [
  "angzarr-embedded-host",
  "angzarr-store-sqlite",
  "prost",
- "prost-types",
  "seat-rules",
  "test-dir",
  "tokio",
@@ -4660,9 +4659,7 @@ name = "words"
 version = "0.1.0"
 dependencies = [
  "angzarr-build",
- "angzarr-embedded",
  "prost",
- "prost-types",
 ]
 
 [[package]]

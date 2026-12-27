@@ -501,13 +501,15 @@ async fn test_what_a_killed_receiver_left_unhandled_needs_its_own_catch_up_at_it
     );
     assert_eq!(runner.ask("list").await, "list: ");
 
-    assert_eq!(
-        runner.ask("catch-up feeder").await,
-        "catch-up feeder: CaughtUp"
-    );
+    // The projector first: what the feeder does on its catch-up is a new event of the stream, which brings the projector up
+    // to date by itself, before or after it is asked.
     assert_eq!(
         runner.ask("catch-up projector-run-list").await,
         "catch-up projector-run-list: CaughtUp"
+    );
+    assert_eq!(
+        runner.ask("catch-up feeder").await,
+        "catch-up feeder: CaughtUp"
     );
     runner.ask("quiet").await;
     assert_eq!(

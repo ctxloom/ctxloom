@@ -287,6 +287,40 @@ fn a_ready_runner_before_the_begin_hands_nothing_over() {
     assert_eq!(ids(&s.agent_started()), ["m1"]);
 }
 
+/// RUN-FEED-004, seen in the record: a program that takes each message in a turn of its own ends the first one's turn before it
+/// begins the next. What was given with it is still in a turn, so a wake is not handed over between the two.
+#[test]
+fn a_turn_goes_on_while_something_given_with_it_is_not_ended() {
+    let mut s = Scene::ready(ALL);
+    for (id, way) in [
+        ("one", Way::Wake),
+        ("three", Way::Steer),
+        ("five", Way::Interrupt),
+    ] {
+        s.post_only(text(id, way));
+    }
+    assert_eq!(ids(&s.ready_for_hand_over()), ["five", "three"]);
+    let events = s.turn_ended(&["five"], TurnEnd::Answered);
+    assert_eq!(ids(&events), [] as [&str; 0], "{events:?}");
+    assert_eq!(s.0.turn(), Turn::Running);
+    s.turn_started(&["three"]);
+    assert_eq!(ids(&s.turn_ended(&["three"], TurnEnd::Answered)), ["one"]);
+}
+
+/// A refusal that is recorded after a turn started or ended (it was told late) is offered again at once: nothing later would
+/// let it go, and an idle agent takes a prompt now.
+#[test]
+fn a_refusal_told_after_the_turn_moved_on_is_offered_again_at_once() {
+    let mut s = Scene::ready(ALL);
+    assert_eq!(ids(&s.post(text("m1", Way::Wake))), ["m1"]);
+    // The agent's own turn ends before the refusal of m1 is told.
+    s.turn_ended(&[], TurnEnd::Answered);
+    assert_eq!(ids(&s.refused("m1")), ["m1"]);
+    // A refusal told at once is held until a turn ends.
+    assert_eq!(ids(&s.refused("m1")), [] as [&str; 0]);
+    assert_eq!(ids(&s.turn_ended(&[], TurnEnd::Answered)), ["m1"]);
+}
+
 /// The runner that is ready with nothing waiting records nothing, and a second try finds nothing left to hand over.
 #[test]
 fn a_ready_runner_with_nothing_waiting_records_nothing_and_a_hand_over_is_decided_once() {

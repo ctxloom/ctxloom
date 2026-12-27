@@ -108,13 +108,21 @@ async fn a_one_off_request_is_opened_for_its_run_given_the_request_and_is_in_no_
     // The daemon starts no runner of its own for it, and tells it nothing of being a child.
     assert!(!order.loadout.expect("a loadout").guidance.contains("child"));
     // A seat of a person's that is opened after it is the only one in the list.
-    node.on(async move {
-        keeper
-            .open_seat(CallId::from("seat"), open("planner"))
-            .await
+    node.on({
+        let keeper = keeper.clone();
+        async move {
+            keeper
+                .open_seat(CallId::from("seat"), open("planner"))
+                .await
+        }
     })
     .await
     .expect("opened");
+    let rows = node
+        .on(async move { keeper.list_seats().await })
+        .await
+        .expect("listed");
+    assert_eq!(rows.len(), 1);
     node.shutdown().await;
 }
 

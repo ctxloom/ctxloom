@@ -446,6 +446,10 @@ impl Keeper {
                 });
             }
             cursor = next_cursor;
+            // A watch that has nothing to show waits: a test that must have a watcher in place before anything happens waits for this.
+            work.outside
+                .moments
+                .reached(seat_ports::Moment::of_seat(name, "watching"));
             tokio::select! {
                 changed = news.changed() => if changed.is_err() { return Err(unavailable("the daemon is ending")) },
                 changed = ends.changed() => if changed.is_err() { return Err(unavailable("the daemon is ending")) },

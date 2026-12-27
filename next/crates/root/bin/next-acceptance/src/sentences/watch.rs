@@ -51,7 +51,27 @@ fn follows(t: &mut Vec<Sentence>) {
     sentence(
         t,
         r#"Alice follows it( from another terminal)? with @Q"#,
-        |w, a| w.start_cmd(a.get(2)),
+        |w, a| {
+            // The watch is in place, waiting at the daemon, before the scenario goes on: what happens next is then shown to it.
+            let seat = a
+                .get(2)
+                .split_whitespace()
+                .last()
+                .unwrap_or_default()
+                .to_owned();
+            let moment = format!("runner-{seat}-watching");
+            w.d.moments
+                .hold(&moment)
+                .map_err(|e| wrong(e.to_string()))?;
+            w.start_cmd(a.get(2))?;
+            w.d.moments
+                .wait_held(&moment, 1)
+                .map_err(|e| wrong(e.to_string()))?;
+            w.d.moments
+                .release(&moment)
+                .map(drop)
+                .map_err(|e| wrong(e.to_string()))
+        },
     );
     sentence(t, r#"she is shown @Q"#, |w, a| {
         let text = a.get(1).to_owned();

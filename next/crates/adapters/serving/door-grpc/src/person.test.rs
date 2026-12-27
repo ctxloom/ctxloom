@@ -173,6 +173,7 @@ impl PersonKeeper for Keeper {
                     run: "r.1".into(),
                     turn: 2,
                     offset: 3,
+                    check: 0,
                 },
             })
         })
@@ -706,6 +707,7 @@ async fn a_watch_carries_the_cursor_and_brings_back_items_and_the_next_cursor() 
                 run: "r.1".into(),
                 turn: 2,
                 offset: 1,
+                check: 0,
             }),
         })
         .await
@@ -722,6 +724,7 @@ async fn a_watch_carries_the_cursor_and_brings_back_items_and_the_next_cursor() 
             Some(wire::watch_item::Item::Turn(t)) if t.shown => "turn shown",
             Some(wire::watch_item::Item::Turn(_)) => "turn",
             Some(wire::watch_item::Item::Closed(_)) => "closed",
+            Some(wire::watch_item::Item::Left(_)) => "left",
             None => "none",
         })
         .collect();

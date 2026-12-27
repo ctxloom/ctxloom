@@ -1169,6 +1169,7 @@ fn watched(
                     run: "x-y.1".into(),
                     turn,
                     offset,
+                    check: 0,
                 }),
             },
         )),

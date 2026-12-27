@@ -324,6 +324,9 @@ pub struct WatchCursor {
     pub run: String,
     pub turn: u32,
     pub offset: u64,
+    /// A fingerprint of the bytes of that turn that were shown, so that the rest of a turn whose text was let go is made up only from the
+    /// same words.
+    pub check: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -336,6 +339,9 @@ pub enum WatchItem {
         text: String,
         shown: bool,
     },
+    /// A part of the turn that ended could not be made up from what the daemon holds or the run's record: it was left out here, and the
+    /// transcript has it.
+    Left,
     /// The seat is closed: nothing more comes.
     Closed,
 }

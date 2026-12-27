@@ -606,3 +606,15 @@ pub fn watched_closed(at_line_start: bool, json: bool) -> String {
         "\n".to_owned()
     }
 }
+
+/// What is shown where a part of a turn could not be made up: that it was left out, and where it is.
+pub fn watched_left(seat: &str, at_line_start: bool, json: bool) -> String {
+    if json {
+        return format!("{}\n", json!({ "left": true }));
+    }
+    format!(
+        "{}[a part of this turn is not shown here: \"ctxloom seat transcript show {}\" has it]\n",
+        if at_line_start { "" } else { "\n" },
+        plain::line(seat)
+    )
+}

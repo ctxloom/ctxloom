@@ -28,6 +28,7 @@ fn known<'a>(ended: &'a [Ended], open: Option<&'a Open>, open_ended: bool) -> Kn
         open_ended,
         live: true,
         closed: false,
+        recorded: &[],
     }
 }
 
@@ -154,7 +155,7 @@ fn a_closed_seat_ends_the_watch_when_nothing_is_left() {
     assert_eq!(items, vec![WatchItem::Closed]);
 }
 
-/// A watcher that showed part of a turn is not shown the whole of it again when the daemon let the turn's text go with its run.
+/// A watcher that showed part of a turn is shown the rest of it, and not the whole again, when the daemon let the turn's text go with its run.
 #[test]
 fn a_turn_whose_text_was_let_go_is_not_shown_twice() {
     let (_, cursor) = next(
@@ -167,10 +168,127 @@ fn a_turn_whose_text_was_let_go_is_not_shown_twice() {
     let (items, _) = next(&cursor, &gone);
     assert_eq!(
         items,
-        vec![WatchItem::Turn {
-            how: TurnHow::Answered,
-            text: "two tests".into(),
-            shown: true
-        }]
+        vec![
+            WatchItem::Piece("tests".into()),
+            WatchItem::Turn {
+                how: TurnHow::Answered,
+                text: "two tests".into(),
+                shown: true
+            }
+        ]
     );
+}
+
+// --- what a watcher lacks of a turn that ended after the daemon let its text go (RUN-WATCH-001: nothing missing) -------------------------------------
+
+use crate::watching::Recorded;
+
+/// A watcher that showed `shown` of the open turn, and its cursor.
+fn watcher_of(shown: &str) -> WatchCursor {
+    let (_, begun) = next(
+        &WatchCursor::default(),
+        &known(&[], Some(&open(1, "")), false),
+    );
+    let o = open(1, shown);
+    next(&begun, &known(&[], Some(&o), false)).1
+}
+
+fn gone_known<'a>(done: &'a [Ended], recorded: &'a [Recorded]) -> Known<'a> {
+    let mut k = known(done, None, true);
+    k.live = false;
+    k.recorded = recorded;
+    k
+}
+
+fn turn_text(items: &[WatchItem]) -> Vec<String> {
+    items
+        .iter()
+        .map(|i| match i {
+            WatchItem::Piece(p) => format!("piece {p}"),
+            WatchItem::Turn { shown, .. } => format!("turn shown={shown}"),
+            WatchItem::Left => "left".to_owned(),
+            WatchItem::Closed => "closed".to_owned(),
+        })
+        .collect()
+}
+
+/// Disconnected in the turn, the turn ended, the daemon restarted (its text is gone) and the runner is gone: what the watcher lacks is
+/// the turn's text from its offset on, from the transcript, once.
+#[test]
+fn what_the_watcher_lacks_of_an_ended_turn_is_its_text_from_the_cursor_on() {
+    let cursor = watcher_of("two ");
+    let done = [ended(1, 1, 9, "two tests")];
+    let (items, after) = next(&cursor, &gone_known(&done, &[]));
+    assert_eq!(turn_text(&items), ["piece tests", "turn shown=true"]);
+    let (again, _) = next(&after, &gone_known(&done, &[]));
+    assert!(again.is_empty(), "nothing twice: {again:?}");
+}
+
+/// The same with the runner there: it will tell what the daemon lacks, so the turn is not shown ended before that, and then it is.
+#[test]
+fn with_the_runner_there_the_turn_waits_for_its_text_and_then_shows_the_rest_once() {
+    let cursor = watcher_of("two ");
+    let done = [ended(1, 1, 9, "two tests")];
+    let mut live = known(&done, None, true);
+    live.live = true;
+    let (items, cursor) = next(&cursor, &live);
+    assert!(items.is_empty(), "{items:?}");
+    let o = open(1, "two tests");
+    let (items, _) = next(&cursor, &known(&done, Some(&o), true));
+    assert_eq!(turn_text(&items), ["piece tests", "turn shown=true"]);
+}
+
+/// A seat's copy that was cut for length lacks what the watcher lacks: the run's record has it if its runner is gone, and if not the
+/// output says that a part was left out.
+#[test]
+fn a_cut_copy_is_made_up_from_the_record_or_said_to_be_left_out() {
+    let cut = "two \n[cut here: the seat's copy holds 4 of the 9 bytes; the run's record is whole]";
+    let cursor = watcher_of("tw");
+    let done = [ended(1, 1, 9, cut)];
+    let record = [Recorded {
+        run: "s.1".into(),
+        turn: 1,
+        text: "two tests".into(),
+    }];
+    let (items, _) = next(&cursor, &gone_known(&done, &record));
+    assert_eq!(
+        turn_text(&items),
+        ["piece o ", "piece tests", "turn shown=true"]
+    );
+    let (items, _) = next(&cursor, &gone_known(&done, &[]));
+    assert_eq!(turn_text(&items), ["piece o ", "left", "turn shown=true"]);
+}
+
+/// Words that are not those the watcher was shown (the fingerprint of what it showed is not that of the text's start) and an offset that
+/// is no character boundary are not made up with: the output says that a part was left out.
+#[test]
+fn another_text_or_no_character_boundary_is_said_to_be_left_out() {
+    let cursor = watcher_of("one ");
+    let done = [ended(1, 1, 9, "two tests")];
+    let (items, _) = next(&cursor, &gone_known(&done, &[]));
+    assert_eq!(turn_text(&items), ["left", "turn shown=true"]);
+    let cursor = watcher_of("caf");
+    let done = [ended(1, 1, 6, "caf\u{e9}s!")];
+    let (items, _) = next(&cursor, &gone_known(&done, &[]));
+    assert_eq!(turn_text(&items), ["piece \u{e9}s", "turn shown=true"]);
+    let mut middle = watcher_of("caf");
+    middle.offset = 4;
+    let (items, _) = next(&middle, &gone_known(&done, &[]));
+    assert_eq!(turn_text(&items), ["left", "turn shown=true"]);
+}
+
+/// A second watcher from the beginning of the running turn is shown all of it, and the first, which was ahead, is shown no word twice.
+#[test]
+fn a_second_watcher_from_the_beginning_and_the_first_ahead_are_each_shown_once() {
+    let o = open(1, "two tests");
+    let first = watcher_of("two ");
+    let (second_items, second) = next(&WatchCursor::default(), &known(&[], Some(&o), false));
+    assert_eq!(turn_text(&second_items), ["piece two tests"]);
+    let (first_items, first) = next(&first, &known(&[], Some(&o), false));
+    assert_eq!(turn_text(&first_items), ["piece tests"]);
+    let done = [ended(1, 1, 9, "two tests")];
+    let (a, _) = next(&first, &gone_known(&done, &[]));
+    let (b, _) = next(&second, &gone_known(&done, &[]));
+    assert_eq!(turn_text(&a), ["turn shown=true"]);
+    assert_eq!(turn_text(&b), ["turn shown=true"]);
 }

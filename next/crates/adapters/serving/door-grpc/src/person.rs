@@ -588,6 +588,7 @@ impl PersonDoor for PersonService {
             run: cursor.run,
             turn: cursor.turn,
             offset: cursor.offset,
+            check: cursor.check,
         };
         let reply = self.keeper.watch(seat(request.seat)?, cursor).await;
         let answer = answered(
@@ -612,6 +613,7 @@ impl PersonDoor for PersonService {
                                         shown,
                                     })
                                 }
+                                WatchItem::Left => wire::watch_item::Item::Left(true),
                                 WatchItem::Closed => wire::watch_item::Item::Closed(true),
                             }),
                         })
@@ -622,6 +624,7 @@ impl PersonDoor for PersonService {
                         run: watched.cursor.run,
                         turn: watched.cursor.turn,
                         offset: watched.cursor.offset,
+                        check: watched.cursor.check,
                     }),
                 })
             },

@@ -583,6 +583,14 @@ pub async fn watch_on(
                     out(&render::watched_turn(&turn, following.at_start, ctx.json));
                     following.at_start = true;
                 }
+                Some(wire::watch_item::Item::Left(_)) => {
+                    out(&render::watched_left(
+                        &following.seat,
+                        following.at_start,
+                        ctx.json,
+                    ));
+                    following.at_start = true;
+                }
                 Some(wire::watch_item::Item::Closed(_)) => {
                     out(&render::watched_closed(following.at_start, ctx.json));
                     return Ok(());

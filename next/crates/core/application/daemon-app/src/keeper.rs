@@ -27,7 +27,7 @@ use seat_rules::{seat_root, MessageId};
 use crate::core::{command_id, person_call, text_of, times_of, Core, Denied, Opened, Opening};
 use crate::default_close_tree::site_of;
 use crate::shop::{root, LIMIT};
-use crate::watching::{next, Known};
+use crate::watching::{next, Known, Recorded};
 use crate::work::stamp;
 
 /// How long a person's answer waits, on ctxloom's clock, to hear how the run took it, before the call says that it waits. [inferred]
@@ -424,6 +424,26 @@ impl Keeper {
                     .map_err(unavailable)?,
                 None => false,
             };
+            // The record's text of the turns whose text the daemon let go, where the runner of their run is gone: read only then.
+            let mut recorded = Vec::new();
+            if facts.live().is_none() {
+                for turn in ended.iter().filter(|e| {
+                    e.pieces > 0
+                        && open
+                            .as_ref()
+                            .is_none_or(|o| o.run != e.run || o.turn != e.turn)
+                }) {
+                    if let Some(read) = work.recorded(&turn.run).await {
+                        if let Some(done) = read.finished.iter().find(|f| f.turn == turn.turn) {
+                            recorded.push(Recorded {
+                                run: turn.run.clone(),
+                                turn: turn.turn,
+                                text: done.text.clone(),
+                            });
+                        }
+                    }
+                }
+            }
             let known = Known {
                 ended: if cursor.begun { &ended } else { &[] },
                 last,
@@ -431,6 +451,7 @@ impl Keeper {
                 open_ended,
                 live: facts.live().is_some(),
                 closed: facts.closed,
+                recorded: &recorded,
             };
             let (items, next_cursor) = next(&cursor, &known);
             if !items.is_empty() {

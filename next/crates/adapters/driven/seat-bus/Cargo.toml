@@ -20,5 +20,9 @@ fixture-program.workspace = true
 test-dir.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "io-util", "rt-multi-thread", "time"] }
 
+[features]
+# `diagnostic_samples`, for the program's catalog test.
+test-support = []
+
 [lints]
 workspace = true

@@ -28,8 +28,8 @@ pub const EN_US: (&str, &str) = (
 );
 
 /// One value of every error, for the catalog test.
-#[cfg(test)]
-fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
+#[cfg(any(test, feature = "test-support"))]
+pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     vec![
         Box::new(BusError::BinaryMissing { path: "/x".into() }),
         Box::new(BusError::BinaryUnusable {

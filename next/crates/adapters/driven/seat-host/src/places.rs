@@ -12,6 +12,17 @@ use crate::HostError;
 /// The data directory of the new program, under the home, while today's `~/.ctxloom` is another's.
 pub const DEFAULT_DIR: &str = ".ctxloom-next";
 
+/// The files of one program the supervisor keeps.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeptFiles {
+    /// Held by the program for its life (the supervisor hands it down as its standard input), free the moment it ends.
+    pub lock: PathBuf,
+    /// Its number and start time.
+    pub record: PathBuf,
+    /// Where its output goes.
+    pub log: PathBuf,
+}
+
 /// Every path under the data directory, and the only place one is built. A directory that this makes is
 /// `0700`; a file that holds a key is written `0600`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,6 +72,52 @@ impl Places {
     /// The message bus' files: its store and its key.
     pub fn bus_dir(&self) -> PathBuf {
         self.root.join("bus")
+    }
+
+    /// The key that the daemon and the runners show the bus.
+    pub fn bus_key(&self) -> PathBuf {
+        self.bus_dir().join("key")
+    }
+
+    /// Where the daemon says where it is, which certificate it shows and the key to show it: written when it serves,
+    /// for its owner alone, and the way every client of the daemon finds it.
+    pub fn daemon_record(&self) -> PathBuf {
+        self.daemon_dir().join("daemon.door")
+    }
+
+    /// The folder of the supervisor and of the programs it keeps.
+    pub fn supervisor_dir(&self) -> PathBuf {
+        self.root.join("supervisor")
+    }
+
+    /// Held by the supervisor for as long as it lives.
+    pub fn supervisor_lock(&self) -> PathBuf {
+        self.supervisor_dir().join("supervisor.lock")
+    }
+
+    /// The supervisor's number and start time.
+    pub fn supervisor_record(&self) -> PathBuf {
+        self.supervisor_dir().join("supervisor.proc")
+    }
+
+    /// What the supervisor says on its output and its error output.
+    pub fn supervisor_log(&self) -> PathBuf {
+        self.supervisor_dir().join("supervisor.log")
+    }
+
+    /// Exists from the moment a stop on purpose is asked until the next supervisor starts.
+    pub fn stop_mark(&self) -> PathBuf {
+        self.supervisor_dir().join("stop")
+    }
+
+    /// The files of one program the supervisor keeps.
+    pub fn kept(&self, name: &str) -> KeptFiles {
+        let dir = self.supervisor_dir();
+        KeptFiles {
+            lock: dir.join(format!("{name}.lock")),
+            record: dir.join(format!("{name}.proc")),
+            log: dir.join(format!("{name}.log")),
+        }
     }
 
     /// One JSON file for each role.

@@ -17,11 +17,11 @@ use std::time::Duration;
 use file_system::{Fs, Open};
 use futures::future::BoxFuture;
 use os::{LockKind, Mode};
+use seat_host::KeptFiles;
 use seat_ports::Process;
 use supervisor::{Program, Running};
 use tokio::sync::oneshot;
 
-use super::places::KeptFiles;
 use super::process::{identity_of, read_record, signal, write_record};
 
 /// The command to start, made ready each time (the bus's config is written then).

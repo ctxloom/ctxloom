@@ -1,7 +1,19 @@
 //! The one program: supervisor, daemon, runner, the agent's tools and the person's commands.
+//!
+//! Tonight's commands: `daemon status|stop`, `mcp serve`, `hook claude-code execute <event>`, and the two that the
+//! program starts itself, `supervise` and `daemon serve`. The data directory is the setting `--data`, else
+//! `CTXLOOM_DATA_DIR`, else `~/.ctxloom-next` (`seat_host::Places::resolve`).
 
+mod agent;
 mod daemon;
+mod error;
+mod health;
+mod messages;
+mod seams;
+mod start;
+mod status;
 mod supervise;
+mod wake;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -9,10 +21,18 @@ use std::sync::Arc;
 
 use clap::{Parser, Subcommand};
 use file_system::Fs;
+use process_env::EnvSnapshot;
+use seat_host::Places;
+
+use crate::error::{boxed, Failure, NextError};
+use crate::seams::Seams;
 
 #[derive(Parser)]
 #[command(name = "ctxloom-next")]
 struct Cli {
+    /// The data directory: this, else CTXLOOM_DATA_DIR, else ~/.ctxloom-next.
+    #[arg(long, global = true)]
+    data: Option<PathBuf>,
     #[command(subcommand)]
     command: Command,
 }
@@ -20,21 +40,19 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Keeps the bus and the daemon of a home running, until a stop.
+    #[command(hide = true)]
     Supervise {
-        /// The data directory of the home.
-        #[arg(long)]
-        data: PathBuf,
         /// The nats-server program; beside this program unless given.
         #[arg(long)]
         nats_server: Option<PathBuf>,
         /// [inferred] The first wait before a program that ended is started again, in milliseconds (5000 unless given).
-        #[arg(long, hide = true)]
+        #[arg(long)]
         first_wait_ms: Option<u64>,
         /// The longest wait, in milliseconds (300000 unless given).
-        #[arg(long, hide = true)]
+        #[arg(long)]
         longest_wait_ms: Option<u64>,
         /// How long a run must last to start the waits anew, in milliseconds (600000 unless given).
-        #[arg(long, hide = true)]
+        #[arg(long)]
         well_ms: Option<u64>,
     },
     /// The daemon.
@@ -42,46 +60,98 @@ enum Command {
         #[command(subcommand)]
         command: DaemonCommand,
     },
+    /// The agent's tools.
+    Mcp {
+        #[command(subcommand)]
+        command: McpCommand,
+    },
+    /// What the agent's program calls back.
+    Hook {
+        #[command(subcommand)]
+        engine: HookEngine,
+    },
 }
 
 #[derive(Subcommand)]
 enum DaemonCommand {
     /// Serves: started by the supervisor.
-    Serve {
+    #[command(hide = true)]
+    Serve,
+    /// Starts the supervisor if none keeps the home, and waits until the daemon serves. [inferred] Hidden: what a command
+    /// that needs the daemon does by itself, so far only for tests.
+    #[command(hide = true)]
+    Start {
+        /// How long to wait for the daemon, in seconds (30 unless given).
         #[arg(long)]
-        data: PathBuf,
+        wait_s: Option<u64>,
     },
+    /// Says what runs, since when and whether the bus is there. Starts nothing.
+    Status,
     /// Ends the supervisor, the daemon and the bus; agents go on.
     Stop {
-        #[arg(long)]
-        data: PathBuf,
         /// Ends the agents too. There are no agents yet: nothing more is ended.
         #[arg(long)]
         with_agents: bool,
     },
 }
 
-fn real_fs() -> Result<Arc<dyn Fs>, String> {
+#[derive(Subcommand)]
+enum McpCommand {
+    /// Serves ctxloom's tools to the agent over standard input and output.
+    Serve,
+}
+
+#[derive(Subcommand)]
+enum HookEngine {
+    /// Claude Code's hooks.
+    ClaudeCode {
+        #[command(subcommand)]
+        command: ClaudeHook,
+    },
+}
+
+#[derive(Subcommand)]
+enum ClaudeHook {
+    /// Passes Claude's JSON for the event to the runner and prints its answer.
+    Execute { event: String },
+}
+
+fn real_fs(env: &EnvSnapshot) -> Result<Arc<dyn Fs>, Failure> {
     // The one place that reads the working directory, for the paths that are not absolute (none are given here).
-    let env = process_env::EnvSnapshot::from_process();
-    let cwd = env
-        .cwd()
-        .map_err(|e| format!("the working directory: {e}"))?;
-    let fs = file_system::Os::new(os::host(), &cwd).map_err(|e| format!("the file system: {e}"))?;
+    let cwd = env.cwd().map_err(|e| {
+        boxed(NextError::WorkingDirectory {
+            ext_err_txt: e.to_string(),
+        })
+    })?;
+    let fs = file_system::Os::new(os::host(), &cwd).map_err(|e| {
+        boxed(NextError::WorkingDirectory {
+            ext_err_txt: e.to_string(),
+        })
+    })?;
     Ok(Arc::new(fs))
 }
 
 /// `nats-server` beside this program, as it is installed.
-fn nats_beside_this_program() -> Result<PathBuf, String> {
-    let me = std::env::current_exe().map_err(|e| format!("this program's place: {e}"))?;
+fn nats_beside_this_program() -> Result<PathBuf, Failure> {
+    let me = std::env::current_exe().map_err(|e| {
+        boxed(NextError::ThisProgram {
+            ext_err_txt: e.to_string(),
+        })
+    })?;
     Ok(me.with_file_name(format!("nats-server{}", std::env::consts::EXE_SUFFIX)))
 }
 
-async fn dispatch(cli: Cli) -> Result<(), String> {
-    let fs = real_fs()?;
+/// A string that failed in one of this program's parts, as the error that names it.
+fn because<T>(result: Result<T, String>, make: fn(String) -> NextError) -> Result<T, Failure> {
+    result.map_err(|why| boxed(make(why)))
+}
+
+/// The commands that the daemon and the supervisor are, which wait on a runtime of their own making.
+async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<(), Failure> {
+    let places = Places::resolve(cli.data.as_deref(), env).map_err(boxed)?;
+    let seams = Seams::of(env)?;
     match cli.command {
         Command::Supervise {
-            data,
             nats_server,
             first_wait_ms,
             longest_wait_ms,
@@ -92,7 +162,8 @@ async fn dispatch(cli: Cli) -> Result<(), String> {
                 Some(path) => path,
                 None => nats_beside_this_program()?,
             };
-            match supervise::run(fs, &data, &nats, settings).await? {
+            let kept = supervise::run(fs, &places, &nats, &seams, settings).await;
+            match because(kept, |why| NextError::SupervisorFailed { why })? {
                 supervise::Outcome::Kept => {}
                 supervise::Outcome::AnotherKeeps => {
                     eprintln!("supervisor: another supervisor keeps this home");
@@ -101,30 +172,85 @@ async fn dispatch(cli: Cli) -> Result<(), String> {
             Ok(())
         }
         Command::Daemon {
-            command: DaemonCommand::Serve { data },
-        } => daemon::serve(fs, &data).await,
+            command: DaemonCommand::Serve,
+        } => daemon::serve(fs, &places, &seams).await,
         Command::Daemon {
-            command:
-                DaemonCommand::Stop {
-                    data,
-                    with_agents: _,
-                },
+            command: DaemonCommand::Start { wait_s },
         } => {
-            match supervise::stop(fs.as_ref(), &data)? {
+            let wait = wait_s.map_or(start::LIMIT, std::time::Duration::from_secs);
+            let supervisor = start::own_supervisor(&places)?;
+            let daemon = start::ensure(fs.as_ref(), &places, supervisor, wait).await?;
+            println!("the daemon serves at {}", daemon.endpoint);
+            Ok(())
+        }
+        Command::Daemon {
+            command: DaemonCommand::Status,
+        } => {
+            for line in status::lines(&fs, &places).await? {
+                println!("{line}");
+            }
+            Ok(())
+        }
+        Command::Daemon {
+            command: DaemonCommand::Stop { with_agents: _ },
+        } => {
+            let stopped = supervise::stop(fs.as_ref(), &places);
+            match because(stopped, |why| NextError::StopFailed { why })? {
                 supervise::Stopped::Ended => println!("the daemon has ended"),
                 supervise::Stopped::NothingRunning => println!("no daemon is running"),
             }
             Ok(())
         }
+        Command::Mcp { .. } | Command::Hook { .. } => {
+            unreachable!("the agent's commands are run before the runtime")
+        }
     }
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
-    match dispatch(Cli::parse()).await {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(why) => {
-            eprintln!("ctxloom-next: {why}");
+fn run() -> Result<ExitCode, Failure> {
+    let cli = Cli::parse();
+    let env = EnvSnapshot::from_process();
+    let fs = real_fs(&env)?;
+    // The agent's tools make a runtime of their own, so they are not run inside this one.
+    match &cli.command {
+        Command::Mcp {
+            command: McpCommand::Serve,
+        } => {
+            agent::mcp_serve(&env, fs.as_ref())?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        Command::Hook {
+            engine:
+                HookEngine::ClaudeCode {
+                    command: ClaudeHook::Execute { event },
+                },
+        } => {
+            let code = agent::hook(&env, fs.as_ref(), event);
+            return Ok(ExitCode::from(u8::try_from(code).unwrap_or(1)));
+        }
+        _ => {}
+    }
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| {
+            boxed(NextError::HookFailed {
+                why: format!("the runtime: {e}"),
+            })
+        })?;
+    runtime.block_on(dispatch(cli, &env, fs))?;
+    Ok(ExitCode::SUCCESS)
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(code) => code,
+        Err(failure) => {
+            eprintln!(
+                "ctxloom-next: {} [{}]",
+                messages::say(&*failure),
+                failure.code()
+            );
             ExitCode::FAILURE
         }
     }

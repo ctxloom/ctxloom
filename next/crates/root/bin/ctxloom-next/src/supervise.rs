@@ -8,43 +8,24 @@
 //! signals after, so that a stop that crosses a crash is seen as a stop: nothing comes back.
 
 mod kept;
-mod places;
 mod process;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
+use crate::seams::Seams;
 use file_lock::lock_within;
 use file_system::{Fs, Perms};
 use futures::future::BoxFuture;
 use seat_bus::{Bus, BusError, KeyFile, Pings};
-use seat_ports::{At, Clock};
+use seat_host::Places;
 use supervisor::{Event, Report, Settings, StopAsked, Stopper, Supervisor};
 use tokio::signal::unix::{signal, SignalKind};
 
 pub use kept::Kept;
-pub use places::Places;
 pub use process::{identity_of, lives, read_record, signal as signal_process, write_record};
-
-/// The real clock.
-struct SystemClock;
-
-impl Clock for SystemClock {
-    fn now(&self) -> At {
-        At::from_unix(
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default(),
-        )
-    }
-
-    fn sleep_until(&self, at: At) -> BoxFuture<'_, ()> {
-        let wait = at.since_epoch().saturating_sub(self.now().since_epoch());
-        Box::pin(tokio::time::sleep(wait))
-    }
-}
 
 /// A stop is asked by a signal (`stopper`), or has been written as a mark that a signal may not have followed yet.
 struct Asked {
@@ -117,7 +98,7 @@ fn programs(
         command.args(&launch.args);
         Ok(command)
     });
-    let data = places.data().to_path_buf();
+    let data = places.root().to_path_buf();
     let prepare_daemon: kept::Prepare = Box::new(move || {
         let program = std::env::current_exe().map_err(|e| format!("its program: {e}"))?;
         let mut command = Command::new(program);
@@ -176,11 +157,11 @@ pub enum Outcome {
 /// Keeps the home at `data`: the bus run from `nats_server`, and the daemon. Returns after a stop on purpose.
 pub async fn run(
     fs: Arc<dyn Fs>,
-    data: &Path,
+    places: &Places,
     nats_server: &Path,
+    seams: &Seams,
     settings: Settings,
 ) -> Result<Outcome, String> {
-    let places = Places::new(data);
     // Only one supervisor keeps a home: the lock is held for as long as this process lives, and is free when it dies.
     let Ok(_lock) = lock_within(fs.as_ref(), &places.supervisor_lock(), Duration::ZERO) else {
         return Ok(Outcome::AnotherKeeps);
@@ -197,8 +178,8 @@ pub async fn run(
         mark: places.stop_mark(),
     });
     stop_on_signals(Arc::clone(&asked)).map_err(|e| format!("the signals: {e}"))?;
-    Supervisor::new(Arc::new(SystemClock), settings)
-        .run(programs(&fs, &places, nats_server), asked.as_ref(), &Lines)
+    Supervisor::new(Arc::clone(&seams.clock), settings)
+        .run(programs(&fs, places, nats_server), asked.as_ref(), &Lines)
         .await;
     let _ = fs.remove_file(&places.supervisor_record());
     Ok(Outcome::Kept)
@@ -218,8 +199,7 @@ const STOP_WAITS: Duration = Duration::from_secs(60);
 
 /// Stops the supervisor of the home at `data`, and with it the daemon and the bus: the mark first, the signal after, and a
 /// wait until its lock is free.
-pub fn stop(fs: &dyn Fs, data: &Path) -> Result<Stopped, String> {
-    let places = Places::new(data);
+pub fn stop(fs: &dyn Fs, places: &Places) -> Result<Stopped, String> {
     let Some(who) = read_record(fs, &places.supervisor_record()).filter(|who| lives(fs, who))
     else {
         return Ok(Stopped::NothingRunning);

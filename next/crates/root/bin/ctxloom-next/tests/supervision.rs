@@ -161,9 +161,13 @@ fn until(what: &str, mut holds: impl FnMut() -> bool) {
     }
 }
 
-/// Whether the health check of the daemon of `home` says it serves.
+/// Whether the health check of the daemon of `home` says it serves: dialed as every client of the daemon does, at the
+/// address of its record, trusting the certificate in it.
 fn serves(home: &Home) -> bool {
-    let Ok(addr) = fs().read_to_string(&home.data().join("daemon").join("health.addr")) else {
+    let Ok(bytes) = fs().read(&home.data().join("daemon").join("daemon.door")) else {
+        return false;
+    };
+    let Some(record) = local_record::Record::<()>::decode(&bytes) else {
         return false;
     };
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -171,11 +175,13 @@ fn serves(home: &Home) -> bool {
         .build()
         .unwrap();
     runtime.block_on(async {
-        let Ok(channel) = tonic::transport::Endpoint::from_shared(format!("http://{addr}"))
-            .unwrap()
-            .connect_timeout(Duration::from_secs(1))
-            .connect()
-            .await
+        let Ok(channel) = local_dial::pinned_channel(
+            &record.endpoint.url(),
+            &record.cert,
+            Duration::from_secs(1),
+            local_record::Keepalive::default(),
+        )
+        .await
         else {
             return false;
         };

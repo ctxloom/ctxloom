@@ -66,6 +66,11 @@ impl KeyFile {
         }
     }
 
+    /// The key as it is, none if there is none: a look that makes nothing.
+    pub fn existing(&self) -> Result<Option<Token>, BusError> {
+        self.read()
+    }
+
     fn read(&self) -> Result<Option<Token>, BusError> {
         let meta = match self.fs.metadata(&self.path) {
             Ok(meta) => meta,

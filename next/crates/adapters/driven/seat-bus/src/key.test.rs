@@ -115,3 +115,17 @@ fn the_real_entropy_gives_different_keys() {
     let b = os_entropy(real_fs())().unwrap();
     assert_ne!(a, b);
 }
+
+/// A look at the key makes none: `existing` says there is no key, and the file stays absent.
+#[test]
+fn looking_for_the_key_makes_none() {
+    let fs = real_fs();
+    let dir = test_dir::TestDir::new("key-existing");
+    let path = dir.path().join("bus").join("key");
+    let keys = KeyFile::with_entropy(Arc::clone(&fs), &path, counting());
+    assert!(keys.existing().unwrap().is_none());
+    assert!(!fs.exists(&path).unwrap());
+    let made = keys.shared().unwrap();
+    let seen = keys.existing().unwrap().unwrap();
+    assert_eq!(seen.to_text().as_str(), made.to_text().as_str());
+}

@@ -211,7 +211,7 @@ async fn a_stop_that_waits_is_over_when_the_run_ends_and_a_stopped_seat_is_resum
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_stop_that_is_not_confirmed_in_time_says_so() {
+async fn a_stop_that_is_not_confirmed_in_time_is_ended_by_force_and_is_then_over() {
     let world = World::new("stop-late");
     let node = world.start().await;
     let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
@@ -237,7 +237,9 @@ async fn a_stop_that_is_not_confirmed_in_time_says_so() {
         async move { keeper.wait_stopped(seat.as_str().into()).await }
     });
     world.advance(STOP_WAIT + Duration::from_secs(1));
-    assert!(!waiting.await.expect("a task").expect("answered"));
+    // The time passed: the daemon ends the runner and its agent by force, and the run's end, a stop, is on its way. A wait whose
+    // time is over gives that end a moment, so a stop that is done is not said to be "not over" for the clock's jump.
+    assert!(waiting.await.expect("a task").expect("answered"));
     runner.shutdown().await;
     node.shutdown().await;
 }

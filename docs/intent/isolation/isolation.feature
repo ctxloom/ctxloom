@@ -28,7 +28,8 @@ Feature: What an agent in a container can reach
 
     @probe @every-container-runtime
     Scenario Outline: What the agent was not given is not there
-      # new: one row for each kind of thing on the machine that an agent could want.
+      # new: one row for each kind of thing on the machine that an agent could want. The same attempt is made outside first, and
+      # succeeds there: the agent has the addresses, the paths and the client programs, so that only the wall can stop it.
       Given the machine has <a thing>
       And a child "brisk-copper-moth" whose agent runs in a container
       When its agent tries to <use it>
@@ -170,7 +171,7 @@ Feature: What an agent in a container can reach
       And a child "brisk-copper-moth" whose agent runs in a container
       When its agent tries to write <the file>
       Then it does not succeed
-      And the project is <with or without> <the file>, as before
+      And once the container has gone, the project is <with or without> <the file>, as before
 
       Examples:
         | with or without | the file                                      |
@@ -236,7 +237,7 @@ Feature: What an agent in a container can reach
       Then the agent of "quiet-silver-fern" can still commit in its worktree
 
   @ISO-CHANGE-001 @pending
-  Rule: A protected file of the project is changed only by ctxloom, and only after the person has agreed to exactly that change.
+  Rule: For an agent in a container, a protected file of the project is changed only by ctxloom, and only after the person has agreed to exactly that change.
 
     The protected files are those of ISO-PROJECT-001. An agent asks through its
     orchestrator, which knows whether the change makes sense. What the inbox
@@ -393,6 +394,21 @@ Feature: What an agent in a container can reach
         | no dev container                                                                    | does not find |
         | a dev container that installs "acme-build", and a setting that says ctxloom's image | does not find |
 
+    @probe @every-container-runtime
+    Scenario Outline: A dev container brings its tools and nothing else
+      # new: an agent can change these files, and could ask there for more than tools.
+      Given a project with a dev container that installs "acme-build" and <asks for more>
+      When Alice builds the image, and starts a seat of her own whose agent runs in a container
+      Then its agent finds the program "acme-build"
+      And <the request had no effect>
+      And the build said what it had left out
+
+      Examples:
+        | asks for more                                | the request had no effect                  |
+        | mounts Alice's home                          | its agent finds no file of Alice's home    |
+        | asks the container runtime for all rights    | its agent cannot become an administrator   |
+        | names a command to be run on the machine     | that command was not run                   |
+
   @ISO-IMAGE-002 @pending
   Rule: When the image for an agent is missing, its start is refused and names the command that builds it, which a terminal offers to run; an older image is used, and the start says so.
 
@@ -412,9 +428,9 @@ Feature: What an agent in a container can reach
       Then the agent of that run ran in a container
 
       Examples:
-        | a run is asked for                                       |
-        | an orchestrator launches a child in the role "developer" |
-        | Alice starts a seat of her own in the role "developer"   |
+        | a run is asked for                                                                     |
+        | an orchestrator launches a child in the role "developer"                               |
+        | Alice starts a seat of her own in the role "developer", and refuses the offer to build |
 
     @probe @every-container-runtime
     Scenario Outline: At a terminal Alice is offered the build

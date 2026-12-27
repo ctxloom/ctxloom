@@ -333,16 +333,19 @@ Feature: What guidance there is, and what a run is given of it
       Then "ctxloom bundle show ctxloom" shows her copy
 
     Scenario Outline: The companions' names are theirs
-      # new: written here, by command and by hand, and brought from elsewhere.
+      # new: written here, by command and by hand, and brought from elsewhere. A profile names it, so that a warning alone would not do.
+      Given a role "developer" whose profile names the bundles "house" and "bin-companion-acme"
       When Alice <gets> a bundle "bin-companion-acme" with a hook
-      Then the next command that reads the library says that the name is kept for companions
-      And no agent is given that hook
+      Then <at once>
+      When Alice starts a seat of her own in the role "developer" with "--degraded"
+      Then her terminal says that the name is kept for companions
+      And the agent was given the bundle "house", and not that hook
 
       Examples:
-        | gets                    |
-        | creates by command      |
-        | writes by hand          |
-        | pulls a repository with |
+        | gets                    | at once                                                                 |
+        | creates by command      | it is refused, and nothing was written                                  |
+        | writes by hand          | "ctxloom bundle list" says that the name is kept for companions         |
+        | pulls a repository with | it says that the name is kept for companions, and the other bundles are there |
 
   # ---- Two programs ----
 
@@ -359,3 +362,11 @@ Feature: What guidance there is, and what a run is given of it
       Then today's ctxloom shows the three as she changed them, without a warning
       When she changes each of the three with today's ctxloom
       Then the new ctxloom shows the three as she changed them, without a warning
+
+    Scenario: Both write at the same moment, and nothing is lost
+      # new: one after the other would never show a missing lock.
+      Given a project that was set up with today's ctxloom, with a profile "dev"
+      And today's ctxloom is held while it writes a change of "dev"
+      When Alice changes another line of "dev" with the new ctxloom, and today's ctxloom goes on
+      Then "dev" has today's change
+      And it has the new one's change as well, or that command said that the file had changed and nothing was written

@@ -73,10 +73,13 @@ Otherwise the agent could have ctxloom fetch a secret for it.
 A protected file that does not exist yet cannot be made either: an empty read-only stand-in lies in its place, which ctxloom clears away when no
 container uses it. The folder around protected files (`.git`, `.claude`) is mounted onto itself, because the system refuses to rename or remove a mount
 point. Otherwise an agent could move the folder aside and make a new one with a hook of its own. Tried with rootless podman on 2026-12-26, also from a new
-user namespace inside. Users and permissions do not help there: the agent runs as the user, and an owner may rename. Instruction files such as `CLAUDE.md` stay writable.
+user namespace inside. Users and permissions do not help there: the agent runs as the user, and an owner may rename. **This is not yet enough**: questions 1 to
+3 name ways around it that were tried and work. Instruction files such as `CLAUDE.md` stay writable.
 
 What follows from this:
-- Git commands that write its configuration fail inside, such as adding a remote or `git push -u`; so do `git init` and removing `.git`.
+- Git commands that write its configuration fail inside, such as adding a remote or `git push -u`; so do `git init` at the project's root and removing
+  `.git`. Renaming a branch (`git branch -m`) fails half done. Deleting a branch, or checking out a new one from a remote's, works but prints errors and
+  leaves the configuration as it was. An agent is told this at its launch.
 - Changing to a branch, or merging one, in which a protected file differs fails inside. The person does that outside.
 - An agent can still **commit** a changed protected file, because git can do that without touching the folder. Nothing outside uses it until it is in
   the folder that the person works in. Roles, profiles and settings are always read from there, never from a child's worktree `[inferred]`. Whoever
@@ -131,7 +134,8 @@ start in a container is refused, and the refusal says how to make one.
 
 ## The image
 The container is made from the project's dev container if there is one, else from an image that ctxloom brings; the project's settings can choose the
-latter. The agent's program is laid on top. `ctxloom container build` makes the image. A start never builds or fetches one: if it is missing, the
+latter. Only the image is taken from the dev container: mounts, options for the container runtime and commands that it would run on the machine are left
+out, and the build says so. An agent can change the dev container's files, and so the tools of later containers. The agent's program is laid on top. `ctxloom container build` makes the image. A start never builds or fetches one: if it is missing, the
 start is refused and names the command. At a terminal ctxloom offers to build it at once. An image that is older than ctxloom is used, and the start says so.
 
 Rootless podman comes first and is preferred; docker follows. Until a runtime is supported it is refused, and says so.
@@ -177,7 +181,40 @@ Rootless podman comes first and is preferred; docker follows. Until a runtime is
 | What an agent in a container may read of other seats | Its own record and its children's | All seats, as on the host | What other projects talk about is not its business |
 
 ## Open Questions & Future Decisions
-None at present.
+From the adversarial review of 2026-12-26. 1 to 3 are ways out of the container that were tried with podman and work.
+
+1. **Git reads more than its configuration and hooks.** With a file `.git/commondir`, git takes its configuration from another place, which an agent can
+   write; git outside then runs what stands there. The same holds for the files with which a worktree points to its repository. Recommended: these files
+   join the protected ones (for `commondir` with a stand-in that holds `.`, because git fails on an empty one). Cost: the list follows git's inner
+   workings and has to be kept up. Alternative: containers get a clone, which was decided against.
+2. **A change made outside opens a protected file inside.** `git config`, `git push -u` and many editors write a new file and put it in the old one's
+   place. Linux then drops the mount, and the running container can write the file. Recommended: the runner watches these files, and when one is replaced
+   it ends the run after the current turn and starts it again in a new container, in which the conversation goes on. Cost: a restart that the person
+   did not ask for, and a short time in which the file is open. Alternative: mount whole folders wherever possible; the files at the project's root and
+   `.git/config` cannot be done that way.
+3. **A repository inside the project.** An agent can make one in a subfolder, with a configuration of its own, and `git status` outside runs what stands
+   there. A child can do the same with its worktree. Recommended: ctxloom's own git calls run no hook, no file watcher and no filter from a project;
+   the worktree's `.git` file is protected; and for git that the person runs, this is an accepted cost, written down. Alternative: look for such
+   repositories after each turn and warn; this comes late, but it is seen.
+4. **Hooks that run the project's files.** A protected hook often calls a tool such as lefthook, which reads its commands from a file in the project, and
+   the agent can change that. Recommended: the known hook managers' files join the protected ones. Cost: changing them needs a yes. Alternative:
+   accepted, like makefiles; but those a person starts, and a hook starts by itself.
+5. **A child on the host starts in a worktree that a contained agent has filled.** Its program reads the assistant's settings, hooks included, from that
+   worktree. The person agreed to a child and not to those. Recommended: the ask names each protected file that differs from the person's folder.
+   Cost: a longer question. Alternative: such a child gets the person's versions of these files.
+6. **An added directory undoes other rules.** The whole home holds the program's login and the user's keys; a parent of the project gives a second,
+   writable way to the protected files. Recommended: login files stay hidden like ctxloom's own directory, and a directory that holds the project is
+   refused. Cost: "even the whole home" then has exceptions, and the user's own keys are still seen, which the start says.
+7. **Services on the machine that listen on every address.** They can be reached at the machine's address in the local network. Recommended: closed too, if
+   the container runtime can do it without administrator's rights, which has to be tried first; otherwise an accepted cost.
+8. **How long the yes for a child on the host lasts.** Such a child crashes at night, or is stopped and gets a message later: does the new run need a new
+   yes? Recommended: the yes is for the seat, so it goes on after a crash; a seat that somebody stopped needs a new one. Such a child may start others on
+   the host, as any agent there. Cost: one yes can last for days. Alternative: each run asks; at night the work then stops.
+9. **ctxloom's own requests to a model**, such as titles, read what a contained agent wrote. Recommended: they run without any tools. Cost: none known.
+10. **The agent's screen.** A program can send the terminal signs that set the clipboard. Recommended: transcripts are always shown without such signs;
+    the live screen is left as it is, since the programs use it for copying. Cost: a misled agent can put a command into the clipboard.
+11. **Stand-ins can be committed.** `git add -A` inside also takes the empty stand-in files. Recommended: ctxloom excludes them for git in that container.
+    Cost: a real new file of that name has to come by an ask, as decided anyway.
 
 Later: the daemon in a dev container, starting agents' containers beside its own; docker and other runtimes, and with the second one a rule for which
 is preferred; macOS and Windows, where containers run in a virtual machine and may reach more of the machine's services; sending the agent's network

@@ -73,6 +73,10 @@ in the record of the run that was given it.
   changed it; never the text. A change by hand is noticed at the next read `[inferred]`.
 
 ## While both programs exist
+Both take the same lock (`state/locks/write.lock`) before they write and compare the file's content id under it, as today's program does; otherwise one could
+overwrite the other's change. The new one never raises the files' format version, which today's would refuse. Each keeps its own record of changes, so a
+change by one is a change by somebody else to the other.
+
 The new program and today's use the same files, and both write them. So the new one writes nothing that today's cannot read. Today's program refuses a
 key that it does not know, so a new kind of entry has to wait. That holds for
 leaving something out in a role: until then it is left out in the profile, and the role only shows what is given. `deny_tools` also stays in the profile
@@ -103,4 +107,16 @@ until then, and moves to the role afterwards.
 | The user's own bundles in a project | Not seen there; whoever wants a bundle everywhere pulls it from a repository | A project's profiles can name them | A project stays complete in itself, for a colleague too |
 
 ## Open Questions & Future Decisions
-None at present.
+From the adversarial review of 2026-12-26, which compared this page with today's source. The page says how it should be; today it is otherwise:
+
+1. **Silence.** A companion that ends with an error, a single command or skill that does not exist, and a tag that nothing carries are today passed over
+   without a word. Recommended: all three are said, as the page has it, and a missing command or skill counts like a missing fragment. Cost: some
+   profiles that start today will be refused until they are corrected.
+2. **Two profiles in one role.** If one leaves out what the other gives, today a fragment still arrives and a server does not. Recommended: a profile leaves
+   out only what it and its parents bring; a role leaves out for all. Cost: a server that one profile leaves out today comes back if another gives it.
+   Alternative: what any profile leaves out is out; then adding a profile can take something away.
+3. **Single commands.** Naming one command in a profile today drops the commands of all other profiles' bundles in the role too. Recommended: it limits only
+   that profile. Cost: some roles get more commands than now.
+4. **Leaving out a companion's fragment.** Today no profile can do that, since companions are added afterwards. Recommended: it can. Cost: none known.
+5. **Order.** Today: by tag, then single fragments, then bundles, each by name; and with three or more the second one goes to the end, even when no
+   priority is set. Recommended: the profile's order, as the page has it. Cost: agents read the same guidance in another order than now.

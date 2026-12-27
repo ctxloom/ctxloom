@@ -263,14 +263,24 @@ fn row(value: &Value) -> SeatRow {
     }
 }
 
+/// The command printed nothing, or said only what a command line parser says of a word it does not know: the program has no such
+/// command yet.
+pub fn not_a_command(ran: &Ran) -> bool {
+    ran.said().trim().is_empty()
+        || ran.stderr.contains("unrecognized subcommand")
+        || ran.stderr.contains("unexpected argument")
+}
+
 /// The JSON a command printed, which must be there: nothing printed is a command the program does not have.
 pub fn json_of(ran: &Ran) -> Result<Value, Failure> {
-    if ran.said().trim().is_empty() {
+    if not_a_command(ran) {
         return Err(Failure::new(
             Why::NotBuilt,
             format!(
-                "`{}` printed nothing (code {:?}): the program has no such command yet",
-                ran.line, ran.code
+                "`{}` printed nothing that is its own (code {:?}): the program has no such command yet: {}",
+                ran.line,
+                ran.code,
+                ran.stderr.lines().next().unwrap_or_default()
             ),
         ));
     }

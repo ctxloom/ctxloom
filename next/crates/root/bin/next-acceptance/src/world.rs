@@ -346,12 +346,14 @@ impl World {
     /// The last command, which said something: a command that printed nothing at all is one the program does not have yet.
     pub fn said(&self) -> Result<&Ran, Failure> {
         let ran = self.last()?;
-        if ran.said().trim().is_empty() {
+        if crate::said::not_a_command(ran) {
             return Err(Failure::new(
                 Why::NotBuilt,
                 format!(
-                    "`{}` printed nothing (code {:?}): the program has no such command yet",
-                    ran.line, ran.code
+                    "`{}` printed nothing that is its own (code {:?}): the program has no such command yet: {}",
+                    ran.line,
+                    ran.code,
+                    ran.stderr.lines().next().unwrap_or_default()
                 ),
             ));
         }

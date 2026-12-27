@@ -239,3 +239,17 @@ fn an_ask_that_waits_has_told_its_agent_nothing_and_its_turn_goes_on() {
     never.cur = SEAT.into();
     fails_as_wrong(&mut never, sentence);
 }
+
+#[test]
+fn a_command_that_the_parser_does_not_know_is_a_command_the_program_does_not_have() {
+    let said = "error: unrecognized subcommand 'seat'\n\nUsage: ctxloom-next [OPTIONS] <COMMAND>";
+    let mut world = world_with(SEAT, &[(10, start(0))]);
+    world.last = Some(Ran {
+        line: "ctxloom config show".into(),
+        code: Some(2),
+        stderr: said.into(),
+        ..Ran::default()
+    });
+    let failure = dispatch(&mut world, r#"the output contains "5m""#).expect_err("not a command");
+    assert_eq!(failure.why, Why::NotBuilt, "{failure}");
+}

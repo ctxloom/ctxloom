@@ -5,6 +5,7 @@
 //! All files go through the file-system seam and the environment is read from a snapshot, as everywhere.
 
 mod clock;
+mod ending;
 mod error;
 mod home;
 mod lock;
@@ -12,6 +13,7 @@ mod places;
 mod spawn;
 
 pub use clock::SystemClock;
+pub use ending::{HostEnding, VERIFIED as ENDING_VERIFIED};
 pub use error::HostError;
 pub use home::{Login, Made, SeatHomes};
 pub use lock::FileLocks;

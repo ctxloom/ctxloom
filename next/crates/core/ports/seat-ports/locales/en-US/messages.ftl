@@ -3,8 +3,10 @@
 
 seat-ports-start-failed = the agent could not be started: { $why }
 seat-ports-not-taken = the message did not reach the agent and can be offered again: { $why }
+seat-ports-maybe-given = the message may have reached the agent, and it must not be given again as new: { $why }
 seat-ports-record-failed = what the agent did could not be put on record: { $why }
 seat-ports-door-failed = the door could not answer now: { $why }
 seat-ports-lock-taken = another runner holds the seat { $seat }
 seat-ports-lock-unreadable = the lock of the seat { $seat } could not be examined: { $ext_err_txt }
 seat-ports-cannot-end = the agent process { $pid } could not be ended: { $ext_err_txt }
+seat-ports-cannot-identify = the process { $pid } could not be identified by its start: { $ext_err_txt }

@@ -37,7 +37,7 @@ use runner_wire_nats::{hear, Hearing, NatsAsks};
 use seat::domain::SeatClient;
 use seat_bus::{client_options, endpoint_in, os_entropy, KeyFile, Keys as _};
 use seat_host::{FileLocks, HostEnding, Places, SeatHomes};
-use seat_ports::{DoorAddress, RunId, RunnerLock as _, SeatName, SeatedAt};
+use seat_ports::{AgentBody as _, DoorAddress, RunId, RunnerLock as _, SeatName, SeatedAt};
 use seat_runner::{ChildEnv, Equipment, Leftovers, RunnerBody, Trouble};
 
 use super::store::{self, Parts, Shop};
@@ -469,6 +469,18 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
     let body = make_body(&host, args.at, &facts, &door);
     // What the agent's hooks report is read by the program's adapter, and told to the body: a terminal's turns are known by it alone.
     let _ = hooks.set(Arc::new(BodyHooks(Arc::clone(&body))));
+    // The terminal of a seat that a person types into is gone: nobody could see its agent or write to it any more, so it is stopped.
+    // The seat stays, and can be resumed.
+    if args.at == SeatedAt::Terminal {
+        let mut hangup = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup())
+            .map_err(|e| failed("the signals", e))?;
+        let body = Arc::clone(&body);
+        drop(tokio::spawn(async move {
+            if hangup.recv().await.is_some() {
+                let _ = tokio::task::spawn_blocking(move || body.stop(GRACE)).await;
+            }
+        }));
+    }
     let mending_done = Arc::new(AtomicBool::new(false));
     let mending = mend(
         Arc::clone(&body),

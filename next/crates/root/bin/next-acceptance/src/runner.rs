@@ -216,6 +216,13 @@ fn run_file(file: &Path, selection: Selection, outcomes: &Arc<Mutex<Vec<Outcome>
             .filter_run(file, move |feature, rule, scenario| {
                 // [inferred] `NEXT_ACCEPTANCE_ONLY=RULE-TAG,...` (or a part of a scenario's name; a comma between several) runs those scenarios alone, so that one
                 // rule can be looked at without the whole run.
+                // [inferred] `NEXT_ACCEPTANCE_GROUPS=G1,G2` keeps the scenarios of those groups.
+                if let Ok(groups) = std::env::var("NEXT_ACCEPTANCE_GROUPS") {
+                    let group = group_of(&rule_tag(rule), &scenario.name);
+                    if !groups.split(',').any(|g| g == format!("{group:?}")) {
+                        return false;
+                    }
+                }
                 let wanted = std::env::var("NEXT_ACCEPTANCE_ONLY")
                     .ok()
                     .filter(|w| !w.is_empty());

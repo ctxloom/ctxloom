@@ -3,7 +3,7 @@
 
 use std::fs::File;
 use std::io::{Read, Write};
-use std::os::fd::{FromRawFd, OwnedFd};
+use std::os::fd::{AsRawFd as _, FromRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -20,6 +20,8 @@ struct Screen {
 /// One terminal with a program on it.
 pub struct Terminal {
     master: Option<File>,
+    /// Tells the reader of the screen to let go of its end of the terminal, when her window is closed.
+    wake: Option<File>,
     pub child: Child,
     /// The command line it was started with, as it is quoted when it fails.
     pub line: String,
@@ -57,6 +59,9 @@ impl Terminal {
                 OwnedFd::from_raw_fd(slave_fd),
             )
         };
+        // The master is Alice's window: the program and what it starts must not hold it, or closing the window hangs nothing up.
+        // SAFETY: a flag set on a descriptor that is ours.
+        unsafe { libc::fcntl(master.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
         let mut command = Command::new(program);
         command
             .args(args)
@@ -82,9 +87,43 @@ impl Terminal {
         });
         let (mut reader, shown, bells_dir) =
             (master.try_clone()?, Arc::clone(&screen), bells.to_owned());
+        let mut ends = [0; 2];
+        // SAFETY: `pipe` fills the two descriptors on success.
+        if unsafe { libc::pipe(ends.as_mut_ptr()) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // SAFETY: `pipe` made these descriptors and nothing else owns them.
+        let (wake_read, wake) = unsafe { (File::from_raw_fd(ends[0]), File::from_raw_fd(ends[1])) };
         std::thread::spawn(move || {
+            use std::os::fd::AsRawFd;
             let mut buffer = [0u8; 4096];
             loop {
+                // Waits for what the program shows, or for the window to be closed: whichever comes.
+                let mut watched = [
+                    libc::pollfd {
+                        fd: reader.as_raw_fd(),
+                        events: libc::POLLIN,
+                        revents: 0,
+                    },
+                    libc::pollfd {
+                        fd: wake_read.as_raw_fd(),
+                        events: libc::POLLIN,
+                        revents: 0,
+                    },
+                ];
+                // SAFETY: two valid pollfds, and a count of two.
+                let ready = unsafe { libc::poll(watched.as_mut_ptr(), 2, -1) };
+                if ready < 0
+                    && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted
+                {
+                    break;
+                }
+                if watched[1].revents != 0 {
+                    break;
+                }
+                if watched[0].revents == 0 {
+                    continue;
+                }
                 match reader.read(&mut buffer) {
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
@@ -102,6 +141,7 @@ impl Terminal {
         });
         Ok(Terminal {
             master: Some(master),
+            wake: Some(wake),
             child,
             line: String::new(),
             screen,
@@ -153,6 +193,10 @@ impl Terminal {
     /// Closes her window: the terminal's master goes, and the program's session is hung up.
     pub fn hang_up(&mut self) {
         self.master = None;
+        // The reader of the screen holds the terminal's other end: it lets go, and the program's session is hung up.
+        if let Some(mut wake) = self.wake.take() {
+            let _ = wake.write_all(b"x");
+        }
     }
 
     /// Blocks until `ready` holds of the screen, the terminal has closed, or `deadline` seconds have passed on a backstop.

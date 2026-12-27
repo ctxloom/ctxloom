@@ -138,7 +138,12 @@ enum DaemonCommand {
 #[derive(Subcommand)]
 enum McpCommand {
     /// Serves ctxloom's tools to the agent over standard input and output.
-    Serve,
+    Serve {
+        /// [inferred] The flag that the agent's adapter gives the server of a session the daemon hosts, as today's ctxloom has it.
+        /// The tools here add no notes to their answers, so there is nothing for it to turn off: accepted, and nothing more.
+        #[arg(long, hide = true)]
+        no_message_notes: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -342,7 +347,7 @@ fn run() -> Result<ExitCode, Failure> {
     // The agent's tools make a runtime of their own, so they are not run inside this one.
     match &cli.command {
         Command::Mcp {
-            command: McpCommand::Serve,
+            command: McpCommand::Serve { .. },
         } => {
             agent::mcp_serve(&env, fs.as_ref())?;
             return Ok(ExitCode::SUCCESS);

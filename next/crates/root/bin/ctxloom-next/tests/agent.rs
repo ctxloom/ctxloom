@@ -98,6 +98,10 @@ struct World {
 }
 
 async fn world(name: &str) -> World {
+    world_at(name, SeatedAt::Terminal).await
+}
+
+async fn world_at(name: &str, at: SeatedAt) -> World {
     let dir = TestDir::new(name);
     let keeper = Arc::new(Scripted::default());
     let door = open(keeper.clone(), DoorSetup::new([7u8; 32], SystemTime::now()))
@@ -121,7 +125,7 @@ async fn world(name: &str) -> World {
         guidance: "be good".into(),
         resume: None,
         directory: dir.path().to_path_buf(),
-        at: SeatedAt::Terminal,
+        at,
         door: DoorAddress::new("https://127.0.0.1:1".to_string(), "unused"),
     };
     let made = SeatHomes::new(places, fs())
@@ -361,6 +365,17 @@ async fn the_mcp_server_of_the_home_offers_the_tools_and_calls_the_runner() {
     );
     assert_eq!(world.keeper.asked.lock().unwrap().asks.len(), 1);
 
+    assert_eq!(mcp.end(), 0);
+}
+
+/// The home of a child that the daemon hosts names its MCP server with the flag of a hosted session; the server starts, answers
+/// and ends with its input all the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_mcp_server_of_a_hosted_childs_home_starts() {
+    let world = world_at("agent-mcp-hosted", SeatedAt::Pipes).await;
+    let mut mcp = Mcp::start(world.mcp_command());
+    let hello = mcp.open();
+    assert_eq!(hello["result"]["serverInfo"]["name"], "ctxloom", "{hello}");
     assert_eq!(mcp.end(), 0);
 }
 

@@ -15,6 +15,7 @@ held-projection.workspace = true
 projection-ports.workspace = true
 client-args.workspace = true
 coded-diagnostic.workspace = true
+broker-pin.workspace = true
 angzarr-embedded = { workspace = true, features = ["sqlite"] }
 presentation.workspace = true
 angzarr-yaml.workspace = true
@@ -95,6 +96,7 @@ runner-core.workspace = true
 tonic = { version = "0.14", default-features = false, features = ["channel", "codegen", "tls-ring"] }
 bearer-token.workspace = true
 run-ports.workspace = true
+engine-ports.workspace = true
 tidemark.workspace = true
 prost.workspace = true
 run-application.workspace = true
@@ -125,8 +127,6 @@ daemon-proto = { workspace = true, features = ["server"] }
 fact-spool.workspace = true
 # The test-only commands' sample list and the daemon's answers.
 serde.workspace = true
-sha2.workspace = true
-hex.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

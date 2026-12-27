@@ -1341,7 +1341,7 @@ cli-output-docs:
     @{{TOP}}/scripts/cli-output-docs.sh generate
 
 # The supervisor's broker (`daemon.broker: on`) is a pinned nats-server beside
-# ctxloom (crates/root/lib/ctxloom-wiring/nats-server.pin): fetched into
+# ctxloom (crates/adapters/driven/broker-pin/nats-server.pin): fetched into
 # target/nats-server/<version>/ once, its archive checked against the pin's
 # SHA-256 (scripts/nats-server.sh, its self-test in `just selftest`).
 [group('build')]

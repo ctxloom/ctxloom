@@ -1,39 +1,40 @@
 //! The pin and what a sibling is against it.
 
 use std::path::Path;
+use std::sync::Arc;
+
+use file_system::{Fs, Rooted};
 
 use sha2::{Digest, Sha256};
 
 use super::{inspect, pinned_binary_sha256, pinned_version, platform, sibling_of, Found};
-use crate::fixtures;
 
 const FAKE: &str = "#!/bin/sh\necho 'nats-server: v9.9.9'\n";
 
-/// The checksum of the file as it was installed (the installer may add to it).
-fn sha(path: &Path) -> String {
-    hex::encode(Sha256::digest(
-        fixtures::fs().read(path).expect("the installed file"),
-    ))
+/// The host's own filesystem, for real paths.
+fn fs() -> Arc<dyn Fs> {
+    let os = os::host();
+    let top = os.flavor().top();
+    Arc::new(file_system::Os::new(os, Path::new(top)).unwrap())
 }
 
-fn sibling() -> (file_system::Rooted, std::path::PathBuf) {
-    let root = fixtures::root();
-    let path =
-        fixture_program::install_program(&*fixtures::fs(), &root.root().join("nats-server"), FAKE)
-            .expect("a fake sibling");
+/// The checksum of the file as it was installed (the installer may add to it).
+fn sha(path: &Path) -> String {
+    hex::encode(Sha256::digest(fs().read(path).expect("the installed file")))
+}
+
+fn sibling() -> (Rooted, std::path::PathBuf) {
+    let root = Rooted::temp().unwrap();
+    let path = fixture_program::install_program(&*fs(), &root.root().join("nats-server"), FAKE)
+        .expect("a fake sibling");
     (root, path)
 }
 
 /// A sibling that is not there is missing.
 #[test]
 fn test_a_sibling_that_is_not_there_is_missing() {
-    let root = fixtures::root();
-    let found = inspect(
-        &*fixtures::fs(),
-        &root.root().join("nats-server"),
-        "v9.9.9",
-        None,
-    );
+    let root = Rooted::temp().unwrap();
+    let found = inspect(&*fs(), &root.root().join("nats-server"), "v9.9.9", None);
     assert_eq!(found, Found::Missing);
 }
 
@@ -42,7 +43,7 @@ fn test_a_sibling_that_is_not_there_is_missing() {
 fn test_a_sibling_of_another_version_says_which() {
     let (_root, path) = sibling();
     assert_eq!(
-        inspect(&*fixtures::fs(), &path, "v2.14.10", None),
+        inspect(&*fs(), &path, "v2.14.10", None),
         Found::Version {
             found: "v9.9.9".to_string()
         }
@@ -54,7 +55,7 @@ fn test_a_sibling_of_another_version_says_which() {
 #[test]
 fn test_a_sibling_of_the_pinned_version_with_other_bytes_is_altered() {
     let (_root, path) = sibling();
-    let found = inspect(&*fixtures::fs(), &path, "v9.9.9", Some(&"0".repeat(64)));
+    let found = inspect(&*fs(), &path, "v9.9.9", Some(&"0".repeat(64)));
     assert_eq!(
         found,
         Found::Altered {
@@ -70,13 +71,10 @@ fn test_a_sibling_of_the_pinned_version_with_other_bytes_is_altered() {
 fn test_a_sibling_of_the_pinned_version_and_bytes_is_sound() {
     let (_root, path) = sibling();
     assert_eq!(
-        inspect(&*fixtures::fs(), &path, "v9.9.9", Some(&sha(&path))),
+        inspect(&*fs(), &path, "v9.9.9", Some(&sha(&path))),
         Found::Sound
     );
-    assert_eq!(
-        inspect(&*fixtures::fs(), &path, "v9.9.9", None),
-        Found::Sound
-    );
+    assert_eq!(inspect(&*fs(), &path, "v9.9.9", None), Found::Sound);
 }
 
 /// The sibling is beside the executable, whatever PATH holds.

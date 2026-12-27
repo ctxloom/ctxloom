@@ -48,14 +48,33 @@ fn owner<'a>(code: &str, packages: &'a [Package]) -> Option<&'a Package> {
         .max_by_key(|p| p.name.len())
 }
 
-/// The `$variables` of `code`'s message in the crate's en-US catalogs: the
-/// message's own lines, up to the next message. None when no catalog has it.
+/// The crates whose catalog holds the messages of codes that begin with another crate's name: the
+/// holder, then that name. `engine-ports` was written inside `run-ports`, so its codes begin
+/// `run-ports-` (a code is stable, catalogs and clients spell it) and its messages lie in its own
+/// catalog.
+const HELD_FOR: [(&str, &str); 1] = [("engine-ports", "run-ports")];
+
+/// The directories whose en-US catalogs may hold the message of a code `owner`'s name begins: its
+/// own, and each holder's that [`HELD_FOR`] names for it.
+fn catalog_dirs(owner: &Package, packages: &[Package]) -> Vec<PathBuf> {
+    let held = HELD_FOR
+        .iter()
+        .filter(|(_, name)| *name == owner.name)
+        .filter_map(|(holder, _)| packages.iter().find(|p| p.name == *holder));
+    std::iter::once(owner)
+        .chain(held)
+        .map(|p| p.dir.join("locales/en-US"))
+        .collect()
+}
+
+/// The `$variables` of `code`'s message in the en-US catalogs of `dirs`, the code beginning with
+/// `name`: the message's own lines, up to the next message. None when no catalog has it.
 /// A crate whose build prefixes its catalog with its name (rust-support's, as
 /// taskloom's) writes the id without that prefix.
-fn message_vars(package: &Package, code: &str) -> Option<BTreeSet<String>> {
-    let bare = code.strip_prefix(&format!("{}-", package.name));
+fn message_vars(dirs: &[PathBuf], name: &str, code: &str) -> Option<BTreeSet<String>> {
+    let bare = code.strip_prefix(&format!("{name}-"));
     let wanted: Vec<&str> = std::iter::once(code).chain(bare).collect();
-    let catalogs = files::children(package.dir.join("locales/en-US"));
+    let catalogs = dirs.iter().flat_map(files::children);
     for entry in catalogs {
         if entry.extension().is_none_or(|e| e != "ftl") {
             continue;
@@ -155,7 +174,8 @@ fn test_every_en_us_message_uses_exactly_its_args() {
             .keys()
             .cloned()
             .collect();
-        let used = owner(code, &packages).and_then(|p| message_vars(p, code));
+        let used = owner(code, &packages)
+            .and_then(|p| message_vars(&catalog_dirs(p, &packages), &p.name, code));
         if used.as_ref() != Some(&args) {
             wrong.push(format!("{code}: args {args:?}, message uses {used:?}"));
         }
@@ -343,4 +363,86 @@ fn test_the_binary_reports_the_diagnostics_of_every_crate_composed_in() {
         owners.iter().map(String::as_str).collect::<Vec<_>>(),
         composed
     );
+}
+
+/// A catalog directory holding `text`, under a temporary root.
+fn catalog_with(text: &str) -> (file_system::Rooted, PathBuf) {
+    let root = files::root();
+    let dir = root.root().join("locales/en-US");
+    files::mkdirs(&dir);
+    files::put(dir.join("messages.ftl"), text);
+    (root, dir)
+}
+
+/// A message is found in the catalog of the crate whose name the code begins, with its fix's args.
+#[test]
+fn test_a_message_is_found_with_the_args_of_it_and_its_fix() {
+    let (_root, dir) = catalog_with("a-b-c = x { $one }\na-b-c-fix = y { $two }\n");
+    let found = message_vars(&[dir], "a-b", "a-b-c");
+    assert_eq!(
+        found,
+        Some(BTreeSet::from(["one".to_string(), "two".to_string()]))
+    );
+}
+
+/// A message that no catalog holds is not found, whichever crates hold messages for the name.
+#[test]
+fn test_a_missing_message_is_not_found() {
+    let (_root, dir) = catalog_with("a-b-c = x\n");
+    let (_other, held) = catalog_with("a-b-d = x\n");
+    assert_eq!(message_vars(&[dir, held], "a-b", "a-b-gone"), None);
+}
+
+/// A message in the catalog of a holder is found for the name it holds, and one that lies in a
+/// crate that holds nothing for that name is not.
+#[test]
+fn test_a_message_in_a_holders_catalog_is_found_and_in_a_stranger_s_is_not() {
+    let (_root, held) = catalog_with("a-b-c = x { $one }\n");
+    let package = |name: &str, dir: PathBuf| Package {
+        name: name.to_string(),
+        dir,
+    };
+    let packages = [
+        package("run-ports", PathBuf::from("/nowhere")),
+        package(
+            "engine-ports",
+            held.parent().unwrap().parent().unwrap().into(),
+        ),
+        package("stranger", PathBuf::from("/elsewhere")),
+    ];
+    let dirs = catalog_dirs(&packages[0], &packages);
+    assert_eq!(dirs.len(), 2);
+    assert!(dirs.contains(&held));
+    assert_eq!(catalog_dirs(&packages[2], &packages).len(), 1);
+}
+
+/// What [`HELD_FOR`] says is true of the real catalogs: every message a holder's catalog has begins with the name it holds
+/// for, and the name's own crate has none of the holder's messages left (a message in both would be said twice).
+#[test]
+fn test_a_holders_catalog_holds_only_messages_of_the_name_it_holds_for() {
+    let packages = packages();
+    let ids = |name: &str| -> BTreeSet<String> {
+        let package = packages.iter().find(|p| p.name == name).expect(name);
+        files::children(package.dir.join("locales/en-US"))
+            .iter()
+            .filter_map(|f| files::read(f).ok())
+            .flat_map(|text| {
+                text.lines()
+                    .filter_map(|l| l.split_once(" =").map(|(id, _)| id.to_string()))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    };
+    for (holder, name) in HELD_FOR {
+        let held = ids(holder);
+        assert!(!held.is_empty(), "{holder} holds no message");
+        let strangers: Vec<&String> = held
+            .iter()
+            .filter(|id| !id.starts_with(&format!("{name}-")))
+            .collect();
+        assert!(strangers.is_empty(), "{holder}: {strangers:?}");
+        let theirs = ids(name);
+        let twice: Vec<&String> = held.intersection(&theirs).collect();
+        assert!(twice.is_empty(), "said by {holder} and {name}: {twice:?}");
+    }
 }

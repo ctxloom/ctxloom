@@ -697,7 +697,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     and is told by its adapter. A clear is pinned by RUN-FEED-009, whose next
     conversation has the guidance.
 
-    @pending
     Scenario Outline: After a compaction the agent is given what the compaction removed, once
       # new: nothing removed, a part removed, everything removed. An agent given too much or too little fails a row.
       Given a child "brisk-copper-moth" that was launched with the guidance "be kind" and given the guidance "be brief" by a hook
@@ -710,6 +709,10 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | removed                               | given                                 |
         | no guidance                           | no guidance                           |
         | the guidance "be brief"               | the guidance "be brief"               |
+
+      @pending
+      Examples:
+        | removed                               | given                                 |
         | the guidance "be kind" and "be brief" | the guidance "be kind" and "be brief" |
 
     @pending

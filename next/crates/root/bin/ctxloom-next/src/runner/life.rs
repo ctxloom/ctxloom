@@ -404,6 +404,9 @@ struct Guidance {
     config: crate::real::FileConfig,
     role: String,
     state: std::sync::Mutex<super::guidance::Had>,
+    /// A compaction began and what hooks gave is not in the conversation any more: a child's home registers no `SessionStart` (it fires
+    /// at every process of `claude -p`), so its next prompt's hook gives it again.
+    compacted: std::sync::atomic::AtomicBool,
 }
 
 impl Guidance {
@@ -412,6 +415,7 @@ impl Guidance {
             config,
             role: role.to_owned(),
             state: std::sync::Mutex::new(super::guidance::Had::launched_with(launched)),
+            compacted: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -461,13 +465,19 @@ impl HookSink for BodyHooks {
                 let seen =
                     engine_claude::terminal_observation(&event, &payload, &runner_app::ids_in);
                 // A new conversation begins empty: what the library says now is given into it, if it differs from what the agent has.
+                if event == "PreCompact" || event == "PostCompact" {
+                    guidance.compacted.store(true, Ordering::SeqCst);
+                }
                 let cleared = engine_claude::context_lost(&event, &payload);
                 if let Some(seen) = seen {
                     body.observe(seen);
                 }
-                match cleared || event == "UserPromptSubmit" {
+                // The mark of a compaction is taken by the first hook that can give something, whichever it is.
+                let gives = cleared || event == "UserPromptSubmit";
+                let lost = gives && (guidance.compacted.swap(false, Ordering::SeqCst) || cleared);
+                match gives {
                     true => guidance
-                        .due(cleared)
+                        .due(lost)
                         .map(|text| engine_claude::hook_answer_with(&event, &text))
                         .unwrap_or_default(),
                     false => Vec::new(),

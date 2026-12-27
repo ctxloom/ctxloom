@@ -82,6 +82,8 @@ pub struct World {
     pub forger: Option<String>,
     /// The runners that stood when a moment was armed to kill at, for a scenario in which another runner follows the killed one.
     pub armed_runners: Vec<u32>,
+    /// A compaction in this scenario removes no guidance: the child is the one that has only what stands in its system prompt.
+    pub only_the_prompt: bool,
 }
 
 impl World {
@@ -107,6 +109,7 @@ impl World {
             start_held: false,
             forger: None,
             armed_runners: Vec::new(),
+            only_the_prompt: false,
             last_launch: None,
             folders: BTreeMap::new(),
             limit_waits: Vec::new(),
@@ -120,6 +123,9 @@ impl World {
     /// launched with, and the seat is launched by an earlier step.
     pub fn prime<'a>(&mut self, steps: impl Iterator<Item = &'a str>) {
         for step in steps {
+            if step.ends_with("which removes no guidance") {
+                self.only_the_prompt = true;
+            }
             let launched = step
                 .split_once(" was launched with the guidance \"")
                 .and_then(|(_, rest)| {

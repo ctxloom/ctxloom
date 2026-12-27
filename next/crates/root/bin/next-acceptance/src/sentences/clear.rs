@@ -84,6 +84,87 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
             w.wait_event(a.get(1), "turn-ended", 1).map(|_| ())
         },
     );
+    sentence(
+        t,
+        r#"a child @Q that was launched with the guidance @Q and given the guidance @Q by a hook"#,
+        |w, a| {
+            let seat = a.get(1).to_string();
+            w.role("developer").guidance = vec![a.get(2).to_string()];
+            w.d.write_files();
+            w.cur = seat.clone();
+            w.launch_child(&seat, None, "developer", "stand by")?;
+            w.wait_event(&seat, "turn-ended", 1)?;
+            // The library has one more item now, and the next prompt's hook gives it. A child of the row in which nothing is removed
+            // has only what stands in its system prompt: no hook gives it anything.
+            if !w.only_the_prompt {
+                w.role("developer").guidance.push(a.get(3).to_string());
+                w.d.write_files();
+                w.cmd(&format!("ctxloom seat send {seat} wake \"and the linter\""))?;
+                w.wait_event(&seat, "turn-ended", 2)?;
+                w.wait_event(&seat, "given", 1)?;
+            }
+            Ok(())
+        },
+    );
+    sentence(t, r#"its agent has answered @Q with @Q"#, |w, _| {
+        let seat = w.cur.clone();
+        w.wait_event(&seat, "turn-ended", 1).map(|_| ())
+    });
+    sentence(
+        t,
+        r#"since the compaction its agent was given (no guidance|the guidance .*), and the message @Q, each once, and nothing else"#,
+        |w, a| {
+            let seat = w.cur.clone();
+            let message = a.get(2).to_string();
+            let waited = message.clone();
+            w.wait_agent(
+                &seat,
+                "the turn of the message after the compaction to end",
+                move |ev| {
+                    let at = ev.iter().rposition(|e| e["ev"] == "compacted").unwrap_or(0);
+                    ev[at..]
+                        .iter()
+                        .position(|e| {
+                            e["ev"] == "received"
+                                && e["text"].as_str().is_some_and(|t| t.contains(&waited))
+                        })
+                        .is_some_and(|r| ev[at + r..].iter().any(|e| e["ev"] == "turn-ended"))
+                },
+            )?;
+            let events = w.agent(&seat).events();
+            let from = events
+                .iter()
+                .rposition(|e| e["ev"] == "compacted")
+                .unwrap_or(0);
+            let after = &events[from..];
+            let given: Vec<String> = after
+                .iter()
+                .filter(|e| e["ev"] == "given")
+                .filter_map(|e| e["text"].as_str().map(String::from))
+                .collect();
+            let wanted: Vec<String> = a
+                .get(1)
+                .split('"')
+                .enumerate()
+                .filter(|(i, _)| i % 2 == 1)
+                .map(|(_, s)| s.to_owned())
+                .collect();
+            let joined = given.join("\n");
+            expect(
+                wanted
+                    .iter()
+                    .all(|g| joined.matches(g.as_str()).count() == 1),
+                || format!("given since the compaction: {given:?}; wanted {wanted:?}, each once"),
+            )?;
+            expect(given.len() == wanted.len().min(1), || {
+                format!("it was given {} texts by hooks: {given:?}", given.len())
+            })?;
+            let received = after.iter().filter(|e| e["ev"] == "received").count();
+            expect(received == 1, || {
+                format!("it received {received} messages since the compaction")
+            })
+        },
+    );
     sentence(t, r#"the library changes @Q to @Q"#, |w, a| {
         let role = w.role("developer");
         let at = role
@@ -102,10 +183,15 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
             let seat = w.cur.clone();
             let (guidance, then) = (a.get(1).to_string(), a.get(2).to_string());
             let waited = then.clone();
-            w.wait_agent(&seat, "the message to arrive", move |ev| {
-                ev.iter().any(|e| {
-                    e["ev"] == "received" && e["text"].as_str().is_some_and(|t| t.contains(&waited))
-                })
+            // The message is received first, and its prompt's hook answers while its turn begins: what the hook gave is looked at once
+            // that turn has ended.
+            w.wait_agent(&seat, "the turn of the message to end", move |ev| {
+                ev.iter()
+                    .position(|e| {
+                        e["ev"] == "received"
+                            && e["text"].as_str().is_some_and(|t| t.contains(&waited))
+                    })
+                    .is_some_and(|at| ev[at..].iter().any(|e| e["ev"] == "turn-ended"))
             })?;
             let events = w.agent(&seat).events();
             let given: Vec<usize> = events

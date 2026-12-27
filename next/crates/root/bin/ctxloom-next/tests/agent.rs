@@ -123,6 +123,7 @@ async fn world(name: &str) -> World {
         directory: dir.path().to_path_buf(),
         at: SeatedAt::Terminal,
         door: DoorAddress::new("https://127.0.0.1:1".to_string(), "unused"),
+        continues: Vec::new(),
     };
     let made = SeatHomes::new(places, fs())
         .make(&Claude::calling(PROGRAM), &order, dir.path())

@@ -39,6 +39,7 @@ pub mod default_stopper;
 pub mod default_to_seat;
 
 pub use default_to_seat::Names;
+pub use default_to_seat::NO_ANSWER;
 pub use door::RunnerDoor;
 pub use facts::RunFacts;
 pub use handling::{Handling, Wiring};

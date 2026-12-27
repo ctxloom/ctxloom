@@ -1,0 +1,293 @@
+//! What a conversation file of claude says of the messages given to it, and what a launch says so that claude goes on with a
+//! turn that was cut.
+//!
+//! Claude keeps each conversation in `<config dir>/projects/<working directory, every character that is not an ASCII letter,
+//! digit or `-` made a `-`>/<session id>.jsonl`, a line of JSON for each thing it did. The place and the lines are claude's own
+//! and not documented; they are measured (2.1.358, `-p` with stream-json both ways, killed at different moments, then resumed):
+//! a message that was given with an id is **held** when a line of `"type":"user"` carries the id as `uuid`, or names it in
+//! `mergedSendUuids` (sends that claude joined into one line), or when a `queued_command` attachment has it as `source_uuid`
+//! (a message sent into a running turn and taken from claude's queue). The resumed claude knows exactly those. A message that
+//! is only in claude's queue (a `queue-operation` line, which names no id) or only removed from it is not held.
+//!
+//! Reading is bounded: a line is never held whole when it is longer than [`MAX_LINE`] (then the file cannot be read, and the
+//! answer is "cannot say"), and the last line of a file that a kill tore is passed over.
+
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
+
+use file_system::{Fs, Open};
+use surface_ports::Json;
+
+use crate::relocate::{transcripts_folder, TRANSCRIPTS_DIR};
+
+/// With this set to 1 a resumed claude finishes the turn that was cut, without a prompt; without it, it waits for one.
+pub const RESUME_CUT_TURN: &str = "CLAUDE_CODE_RESUME_INTERRUPTED_TURN";
+/// With this set to 1 a claude that reaches a usage limit waits for it to lift and goes on by itself.
+pub const RETRY_WATCHDOG: &str = "CLAUDE_CODE_RETRY_WATCHDOG";
+
+/// The longest line that is read, in bytes. A line that holds a whole file is longer than most; one that is longer than this
+/// makes the answer "cannot say", and the caller does what it does when claude's file is not to be read.
+pub const MAX_LINE: usize = 16 * 1024 * 1024;
+
+/// The most of an answer that is kept, in bytes; what is longer is cut at a character.
+pub const MAX_ANSWER: usize = 256 * 1024;
+
+/// What a conversation says of one message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Holds {
+    /// The resumed claude knows it.
+    Held,
+    /// The resumed claude does not know it.
+    NotHeld,
+    /// The file is not there, or not to be read.
+    CannotSay,
+}
+
+/// What a conversation says of a list of messages, in the order they were asked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Looked {
+    pub holds: Vec<Holds>,
+    /// The turn that took the held messages has ended: nothing is left for claude to go on with. Meaningless when none is held.
+    pub turn_over: bool,
+    /// The text that the turn which is over answered: the words of the assistant line that ended it. None when the turn is not
+    /// over, said nothing in words, or the line cannot be had.
+    pub answer: Option<String>,
+}
+
+impl Looked {
+    fn cannot_say(count: usize) -> Looked {
+        Looked {
+            holds: vec![Holds::CannotSay; count],
+            turn_over: false,
+            answer: None,
+        }
+    }
+}
+
+/// Where claude keeps the conversation `session` of the working directory `directory`, under its configuration folder `home`.
+/// None for a session id that is not a plain name: it cannot lead out of the folder.
+pub fn transcript_file(home: &Path, directory: &str, session: &str) -> Option<PathBuf> {
+    let plain = !session.is_empty()
+        && session
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    plain.then(|| {
+        home.join(TRANSCRIPTS_DIR)
+            .join(transcripts_folder(directory))
+            .join(format!("{session}.jsonl"))
+    })
+}
+
+/// Which of `ids` the conversation `session` holds, read through `fs`.
+pub fn conversation_holds(
+    fs: &dyn Fs,
+    home: &Path,
+    directory: &str,
+    session: &str,
+    ids: &[String],
+) -> Looked {
+    let Some(path) = transcript_file(home, directory, session) else {
+        return Looked::cannot_say(ids.len());
+    };
+    let Ok(file) = fs.open(&path, Open::Read) else {
+        return Looked::cannot_say(ids.len());
+    };
+    read(BufReader::new(file), ids).unwrap_or_else(|| Looked::cannot_say(ids.len()))
+}
+
+/// What the lines said so far.
+struct Seen<'a> {
+    ids: &'a [String],
+    held: Vec<bool>,
+    /// The number of the last line that held one of the ids.
+    last_held: Option<u64>,
+    /// The number and kind of the last line of the conversation itself (a user's or the assistant's), the rest being claude's
+    /// bookkeeping.
+    last_spoken: Option<(u64, bool)>,
+    /// The words of the last assistant line, when it ended a turn.
+    last_words: Option<String>,
+}
+
+impl Seen<'_> {
+    fn line(&mut self, number: u64, line: &Json) {
+        let named = |name: &str| line.get(name);
+        let kind = named("type").and_then(Json::as_str);
+        let mut taken = false;
+        let mut take = |id: &str| {
+            if let Some(at) = self.ids.iter().position(|i| i == id) {
+                self.held[at] = true;
+                taken = true;
+            }
+        };
+        match kind {
+            Some("user") => {
+                if let Some(id) = named("uuid").and_then(Json::as_str) {
+                    take(id);
+                }
+                for id in named("mergedSendUuids")
+                    .and_then(Json::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Json::as_str)
+                {
+                    take(id);
+                }
+            }
+            Some("attachment") => {
+                let attachment = named("attachment");
+                if attachment
+                    .and_then(|a| a.get("type"))
+                    .and_then(Json::as_str)
+                    == Some("queued_command")
+                {
+                    if let Some(id) = attachment
+                        .and_then(|a| a.get("source_uuid"))
+                        .and_then(Json::as_str)
+                    {
+                        take(id);
+                    }
+                }
+            }
+            _ => {}
+        }
+        if taken {
+            self.last_held = Some(number);
+        }
+        match kind {
+            Some("user") => {
+                self.last_spoken = Some((number, false));
+                self.last_words = None;
+            }
+            Some("assistant") => {
+                let ends = named("message")
+                    .and_then(|m| m.get("stop_reason"))
+                    .and_then(Json::as_str)
+                    == Some("end_turn");
+                self.last_spoken = Some((number, ends));
+                self.last_words = ends.then(|| words_of(named("message"))).flatten();
+            }
+            _ => {}
+        }
+    }
+
+    fn looked(self) -> Looked {
+        let turn_over = match (self.last_spoken, self.last_held) {
+            (Some((spoke, true)), Some(held)) => spoke > held,
+            _ => false,
+        };
+        let answer = if turn_over { self.last_words } else { None };
+        Looked {
+            answer,
+            holds: self
+                .held
+                .iter()
+                .map(|held| if *held { Holds::Held } else { Holds::NotHeld })
+                .collect(),
+            turn_over,
+        }
+    }
+}
+
+/// The lines of `source` one at a time, none held longer than [`MAX_LINE`]. None: a line was longer, or the file could not be read.
+fn read(mut source: impl BufRead, ids: &[String]) -> Option<Looked> {
+    let mut seen = Seen {
+        ids,
+        held: vec![false; ids.len()],
+        last_held: None,
+        last_spoken: None,
+        last_words: None,
+    };
+    let mut line = Vec::new();
+    let mut number = 0u64;
+    loop {
+        line.clear();
+        let bound = u64::try_from(MAX_LINE)
+            .unwrap_or(u64::MAX)
+            .saturating_add(1);
+        let read = (&mut source)
+            .take(bound)
+            .read_until(b'\n', &mut line)
+            .ok()?;
+        if read == 0 {
+            return Some(seen.looked());
+        }
+        let ended = line.last() == Some(&b'\n');
+        if !ended && line.len() > MAX_LINE {
+            return None;
+        }
+        if ended {
+            line.pop();
+        }
+        number += 1;
+        // A line that is not JSON (a kill tore it, or claude wrote something else) is passed over: no more is said of it.
+        if let Some(json) = std::str::from_utf8(&line)
+            .ok()
+            .and_then(|text| Json::parse(text).ok())
+        {
+            seen.line(number, &json);
+        }
+        if !ended {
+            return Some(seen.looked());
+        }
+    }
+}
+
+/// The words of an assistant message: the text blocks of its content joined by lines, or the content when it is a string.
+fn words_of(message: Option<&Json>) -> Option<String> {
+    let content = message?.get("content")?;
+    let text = match content.as_str() {
+        Some(plain) => plain.to_owned(),
+        None => content
+            .as_array()?
+            .iter()
+            .filter(|block| block.get("type").and_then(Json::as_str) == Some("text"))
+            .filter_map(|block| block.get("text").and_then(Json::as_str))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    };
+    if text.is_empty() {
+        return None;
+    }
+    let mut end = text.len().min(MAX_ANSWER);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    Some(text[..end].to_owned())
+}
+
+/// What a launch sets so that claude goes on with the turn that was cut.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Variables {
+    /// Set, whatever the environment says.
+    pub set: Vec<(&'static str, &'static str)>,
+    /// Taken out of the environment.
+    pub unset: Vec<&'static str>,
+    /// Set unless the environment has them already.
+    pub defaults: Vec<(&'static str, &'static str)>,
+}
+
+/// The variables of the launch of a child. `go_on`: the turn that was cut is gone on with, by claude itself. Never after a cut
+/// that was meant (a stop, a closed terminal): then the variable is taken out, and claude waits for a word.
+pub fn go_on_variables(go_on: bool) -> Variables {
+    Variables {
+        set: if go_on {
+            vec![(RESUME_CUT_TURN, "1")]
+        } else {
+            Vec::new()
+        },
+        unset: if go_on {
+            Vec::new()
+        } else {
+            vec![RESUME_CUT_TURN]
+        },
+        defaults: vec![(RETRY_WATCHDOG, "1")],
+    }
+}
+
+#[cfg(test)]
+#[path = "held.test.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "held.live.test.rs"]
+mod live;

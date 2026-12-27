@@ -40,6 +40,8 @@ type Ends = Box<dyn Fn(&Peer, &str)>;
 struct Counting {
     inner: Handing,
     launches: Arc<AtomicUsize>,
+    /// The environment of the command of each launch, by name.
+    envs: Arc<std::sync::Mutex<Vec<std::collections::BTreeMap<String, String>>>>,
 }
 
 impl RunnerLauncher for Counting {
@@ -51,6 +53,7 @@ impl RunnerLauncher for Counting {
     }
     fn launch_piped(&self, c: &TurnCommand) -> Result<PipedProcess, LaunchFailure> {
         self.launches.fetch_add(1, Ordering::SeqCst);
+        self.envs.lock().unwrap().push(c.env.clone());
         self.inner.launch_piped(c)
     }
 }
@@ -61,6 +64,7 @@ struct Rig {
     record: Arc<Recorder>,
     ending: Arc<Scripted>,
     launches: Arc<AtomicUsize>,
+    envs: Arc<std::sync::Mutex<Vec<std::collections::BTreeMap<String, String>>>>,
     wiring: Wiring,
     peer: Option<Peer>,
 }
@@ -79,6 +83,7 @@ impl Rig {
         let runtime = runtime();
         let (process, peer) = scripted_process();
         let launches = Arc::new(AtomicUsize::new(0));
+        let envs = Arc::new(std::sync::Mutex::new(Vec::new()));
         let record = Arc::new(Recorder::default());
         let ending = Scripted::named(SCRIPTED_PID, "start-1");
         let wiring = Wiring {
@@ -86,6 +91,7 @@ impl Rig {
             launcher: Arc::new(Counting {
                 inner: Handing::the(adapt(process)),
                 launches: launches.clone(),
+                envs: envs.clone(),
             }),
             ending: ending.clone(),
             surroundings: surroundings(home.path(), agent_env(home.path())),
@@ -99,6 +105,7 @@ impl Rig {
             record,
             ending,
             launches,
+            envs,
             wiring,
             peer: Some(peer),
         }
@@ -518,7 +525,7 @@ fn an_exit_is_told_once_from_the_process_as_it_was() {
 
 /// An exit in the middle of a turn ends that turn as cut, then the agent, and no message of it is told answered.
 #[test]
-fn an_exit_in_a_turn_ends_the_turn_and_then_the_agent() {
+fn an_exit_in_a_turn_that_nobody_asked_for_ends_no_turn_and_is_only_the_exit() {
     let mut rig = Rig::new();
     let body = rig.wiring.body(SeatedAt::Pipes);
     rig.start(&body);
@@ -537,14 +544,82 @@ fn an_exit_in_a_turn_ends_the_turn_and_then_the_agent() {
         .iter()
         .map(|s| match s {
             Seen::TurnStarted { .. } => "started",
-            Seen::TurnEnded {
-                how: TurnEnd::Cut, ..
-            } => "cut",
+            Seen::TurnEnded { .. } => "ended",
             Seen::AgentExited { .. } => "exit",
             _ => "other",
         })
         .collect();
-    assert_eq!(kinds, ["started", "cut", "exit"]);
+    // The agent died in the turn: that is no end of it. Its messages stay unanswered, for the run's loss to give back.
+    assert_eq!(kinds, ["started", "exit"]);
+}
+
+/// A cut that the runner asked for (an interrupt or an urgent message to a turn that runs) is a cut even when the agent then dies:
+/// the runner cannot tell the two apart, and what it asked for is what it says.
+#[test]
+fn an_exit_after_the_runner_asked_to_cut_the_turn_is_the_cut_it_asked_for() {
+    for way in [Way::Interrupt, Way::Urgent] {
+        let mut rig = Rig::new();
+        let body = rig.wiring.body(SeatedAt::Pipes);
+        rig.start(&body);
+        let mut peer = rig.peer.take().unwrap();
+        body.hand_over(wake("m1", "one")).unwrap();
+        heard(&mut peer);
+        echo(&peer, "m1");
+        rig.record.wait("the turn began", |s| !s.is_empty());
+        body.hand_over(hand("m2", "two", way)).unwrap();
+        heard(&mut peer);
+        peer.exit(Exit {
+            code: None,
+            signal: Some(9),
+        });
+        let seen = rig.record.wait("the exit", |s| {
+            s.iter().any(|x| matches!(x, Seen::AgentExited { .. }))
+        });
+        assert!(
+            seen.iter().any(|s| matches!(
+                s,
+                Seen::TurnEnded {
+                    how: TurnEnd::Cut,
+                    ..
+                }
+            )),
+            "{way:?}: {seen:?}"
+        );
+    }
+}
+
+/// A turn that was cut as asked has ended: a death after it, in the turn that follows, is the agent's own.
+#[test]
+fn a_death_in_the_turn_after_a_cut_that_was_asked_for_is_the_agents_own() {
+    let mut rig = Rig::new();
+    let body = rig.wiring.body(SeatedAt::Pipes);
+    rig.start(&body);
+    let mut peer = rig.peer.take().unwrap();
+    body.hand_over(wake("m1", "one")).unwrap();
+    heard(&mut peer);
+    echo(&peer, "m1");
+    rig.record.wait("the turn began", |s| !s.is_empty());
+    body.hand_over(hand("m2", "two", Way::Interrupt)).unwrap();
+    heard(&mut peer);
+    peer.say(
+        &json!({"type":"result","subtype":"error_during_execution","is_error":true,
+                "terminal_reason":"aborted_tools","session_id":"S1"})
+        .to_string(),
+    );
+    rig.record.wait("the cut turn ended", turns_ended(1));
+    echo(&peer, "m2");
+    peer.exit(Exit {
+        code: Some(1),
+        signal: None,
+    });
+    let seen = rig.record.wait("the exit", |s| {
+        s.iter().any(|x| matches!(x, Seen::AgentExited { .. }))
+    });
+    assert_eq!(
+        turn_ends(&seen).len(),
+        1,
+        "only the cut that was asked for: {seen:?}"
+    );
 }
 
 /// A stop that finds the start held before the agent is launched returns at once, and the start, let go, launches nothing.
@@ -784,4 +859,103 @@ fn a_roles_prompts_are_off_as_the_adapter_reads_its_settings() {
     assert!(!body.prompts_off(&role));
     role.settings = Some(r#"{"permissions":{"defaultMode":"bypassPermissions"}}"#.to_string());
     assert!(body.prompts_off(&role));
+}
+
+// ---- going on with a turn that was cut (RUN-FEED-001, SEAT-LOST) ----
+
+const GO_ON: &str = "CLAUDE_CODE_RESUME_INTERRUPTED_TURN";
+const WATCHDOG: &str = "CLAUDE_CODE_RETRY_WATCHDOG";
+
+/// A child whose agent holds a cut turn is launched to go on with it, and waits out a usage limit unattended; one that holds
+/// none is launched without the first, whatever its environment says, and with the second unless the environment set it.
+#[test]
+fn a_child_is_launched_to_go_on_only_with_a_turn_it_holds() {
+    for (held, env_has, goes_on) in [
+        (true, false, true),
+        (false, true, false),
+        (false, false, false),
+    ] {
+        let mut rig = Rig::new();
+        if env_has {
+            rig.wiring.env.insert(GO_ON.to_owned(), "1".to_owned());
+        }
+        let body = rig.wiring.body(SeatedAt::Pipes);
+        let mut order = order(rig.home.path(), SeatedAt::Pipes, "claude");
+        if held {
+            order.continues = vec![mid("m1")];
+        }
+        body.start(order).unwrap();
+        let env = rig.envs.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(
+            env.get(GO_ON).map(String::as_str),
+            goes_on.then_some("1"),
+            "held {held}, in env {env_has}"
+        );
+        assert_eq!(
+            env.get(WATCHDOG).map(String::as_str),
+            Some("1"),
+            "a child waits out a limit by itself"
+        );
+        drop(rig.peer.take());
+        body.stop(Duration::from_millis(300));
+    }
+}
+
+/// What the agent set itself stays: the watchdog is a default.
+#[test]
+fn a_watchdog_the_environment_set_is_left_as_it_is() {
+    let mut rig = Rig::new();
+    rig.wiring.env.insert(WATCHDOG.to_owned(), "0".to_owned());
+    let body = rig.wiring.body(SeatedAt::Pipes);
+    rig.start(&body);
+    let env = rig.envs.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(env.get(WATCHDOG).map(String::as_str), Some("0"));
+    body.stop(Duration::from_millis(300));
+}
+
+/// The agent goes on with the turn by itself: nothing is given to it for the message it holds, a wake waits for that turn like
+/// for any, and the end of the turn (a result that names no message) answers the message.
+#[test]
+fn the_turn_that_an_agent_goes_on_with_answers_the_messages_it_holds() {
+    let mut rig = Rig::new();
+    let body = rig.wiring.body(SeatedAt::Pipes);
+    let mut start = order(rig.home.path(), SeatedAt::Pipes, "claude");
+    start.continues = vec![mid("m1"), mid("m2")];
+    body.start(start).unwrap();
+    let mut peer = rig.peer.take().unwrap();
+    init(&peer);
+    // Handed over again, as a second try of the hand-over may: it is held, not written.
+    assert!(body.hand_over(wake("m1", "one")).is_ok());
+    // A wake for a message that is new waits for the turn that goes on.
+    assert!(matches!(
+        body.hand_over(wake("m3", "three")).unwrap_err(),
+        NotGiven::NotTaken(_)
+    ));
+    peer.say(
+        &json!({"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"S1"})
+            .to_string(),
+    );
+    let seen = rig
+        .record
+        .wait("the turn that went on ended", turns_ended(1));
+    let ends = turn_ends(&seen);
+    assert_eq!(
+        ends,
+        vec![(
+            vec![mid("m1"), mid("m2")],
+            TurnEnd::Answered,
+            "done".to_owned()
+        )]
+    );
+    body.hand_over(wake("m3", "three")).unwrap();
+    assert_eq!(heard(&mut peer)["uuid"], uuid("m3"));
+    echo(&peer, "m3");
+    result(&peer, &["m3"], "three done");
+    let seen = rig.record.wait("the next turn ended", turns_ended(2));
+    assert_eq!(
+        turn_ends(&seen)[1].0,
+        vec![mid("m3")],
+        "an ordinary turn again, and only its own message"
+    );
+    body.stop(Duration::from_millis(300));
 }

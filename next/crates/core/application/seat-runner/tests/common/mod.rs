@@ -17,8 +17,9 @@ use engine_claude::{Claude, TerminalWake};
 use engine_ports::RunnerLauncher;
 use futures::future::BoxFuture;
 use seat_ports::{
-    CannotEnd, CannotIdentify, DoorAddress, Ended, Ending, Moments, NoMoments, Place, Process,
-    RecordError, Role, RunId, RunRecord, SeatName, SeatedAt, Seen, StartError, StartOrder,
+    CannotEnd, CannotIdentify, ConversationAt, Conversations, DoorAddress, Ended, Ending,
+    LaunchVariables, Looked, Moments, NoMoments, Place, Process, RecordError, Role, RunId,
+    RunRecord, SeatName, SeatedAt, Seen, StartError, StartOrder,
 };
 use seat_runner::{ChildEnv, Equipment, RunnerBody, Surrounded, Surroundings};
 use seat_test_support::TEST_HOME_VARIABLE;
@@ -26,6 +27,30 @@ use test_dir::TestDir;
 
 /// How long a test waits for what it expects before it says it did not come. A backstop, never a wait by the clock.
 pub const BACKSTOP: Duration = Duration::from_secs(20);
+
+/// What a program's adapter knows of its conversations: Claude's variables, and a conversation that holds nothing and says so.
+pub struct Claudes;
+
+impl Conversations for Claudes {
+    fn holds(&self, _: &ConversationAt, ids: &[String]) -> Looked {
+        Looked::cannot_say(ids.len())
+    }
+
+    fn launch_variables(&self, go_on: bool) -> LaunchVariables {
+        let v = engine_claude::go_on_variables(go_on);
+        let own = |pairs: Vec<(&str, &str)>| {
+            pairs
+                .into_iter()
+                .map(|(a, b)| (a.to_owned(), b.to_owned()))
+                .collect()
+        };
+        LaunchVariables {
+            set: own(v.set),
+            unset: v.unset.into_iter().map(str::to_owned).collect(),
+            defaults: own(v.defaults),
+        }
+    }
+}
 
 /// The record: what the body told, in order, with a wait for what a test expects.
 #[derive(Default)]
@@ -153,6 +178,7 @@ impl Wiring {
             runtime: self.handle.clone(),
             env: ChildEnv::new(self.env.clone()),
             prompts_off: engine_claude::prompts_off,
+            conversations: Arc::new(Claudes),
         }
     }
 
@@ -183,6 +209,7 @@ pub fn order(dir: &Path, at: SeatedAt, program: &str) -> StartOrder {
         directory: dir.to_path_buf(),
         at,
         door: DoorAddress::new("http://127.0.0.1:1", "r.secret-key"),
+        continues: Vec::new(),
     }
 }
 

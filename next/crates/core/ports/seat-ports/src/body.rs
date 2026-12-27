@@ -51,6 +51,9 @@ pub struct StartOrder {
     pub directory: PathBuf,
     pub at: SeatedAt,
     pub door: DoorAddress,
+    /// The messages of a cut turn that the conversation holds and that its agent goes on with by itself, once started: not
+    /// given to it again, and the end of that turn answers them. Empty for every other start.
+    pub continues: Vec<MessageId>,
 }
 
 /// One message to give the agent. The caller has recorded it already; `retry` says it was offered before.

@@ -352,6 +352,20 @@ async fn report_itself(app: &Arc<Shop>, args: &Args, hearing: &mut Hearing) {
     }
 }
 
+/// The terminal of a seat that a person types into is gone: nobody could see its agent or write to it any more, so it is stopped.
+/// The seat stays, and can be resumed.
+fn stop_on_hangup(body: &Arc<RunnerBody>) -> Result<(), Failure> {
+    let mut hangup = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup())
+        .map_err(|e| failed("the signals", e))?;
+    let body = Arc::clone(body);
+    drop(tokio::spawn(async move {
+        if hangup.recv().await.is_some() {
+            let _ = tokio::task::spawn_blocking(move || body.stop(GRACE)).await;
+        }
+    }));
+    Ok(())
+}
+
 /// The hooks of the agent, as the body hears them: read by Claude's adapter into what the agent's stream would say.
 struct BodyHooks(Arc<RunnerBody>);
 
@@ -474,17 +488,8 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
     let body = make_body(&host, args.at, &facts, &door);
     // What the agent's hooks report is read by the program's adapter, and told to the body: a terminal's turns are known by it alone.
     let _ = hooks.set(Arc::new(BodyHooks(Arc::clone(&body))));
-    // The terminal of a seat that a person types into is gone: nobody could see its agent or write to it any more, so it is stopped.
-    // The seat stays, and can be resumed.
     if args.at == SeatedAt::Terminal {
-        let mut hangup = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup())
-            .map_err(|e| failed("the signals", e))?;
-        let body = Arc::clone(&body);
-        drop(tokio::spawn(async move {
-            if hangup.recv().await.is_some() {
-                let _ = tokio::task::spawn_blocking(move || body.stop(GRACE)).await;
-            }
-        }));
+        stop_on_hangup(&body)?;
     }
     let mending_done = Arc::new(AtomicBool::new(false));
     let mending = mend(

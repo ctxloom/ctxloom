@@ -16,8 +16,8 @@ fn every_pending_scenario_is_red_and_none_is_red_for_want_of_a_step() {
     let outcomes = run(&features_dir(), Selection::Pending);
     assert_eq!(
         outcomes.len(),
-        185,
-        "the rows of the scenarios of the two feature files, less the 5 rows of SET-TIMES, which `config show` now passes"
+        156,
+        "the rows of the scenarios of the two feature files that are still tagged @pending: the rows of the scenarios that the program passes with its agent have lost the tag"
     );
     let (text, problems) = report(&outcomes, Selection::Pending);
     assert!(problems.is_empty(), "{text}\n{}", problems.join("\n"));

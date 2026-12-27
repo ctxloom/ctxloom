@@ -154,7 +154,7 @@ fn received(t: &mut Vec<Sentence>) {
     sentence(t, r#"the agent of @Q received (.*)"#, |w, a| {
         w.cur = a.get(1).to_string();
         let run = which(w, a.get(1), "the new run")?;
-        words_received(w, &a.get(1).to_string(), &run, a.get(2))
+        words_received(w, a.get(1), &run, a.get(2))
     });
     sentence(t, r#"its agent received (.*)"#, |w, a| {
         let run = which(w, &w.cur.clone(), "the new run")?;

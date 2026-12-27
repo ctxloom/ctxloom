@@ -57,9 +57,12 @@ impl Switch {
     /// The daemon, waited for up to the switch's patience; `None` when it did not come.
     async fn daemon(&self) -> Option<Arc<dyn PersonKeeper>> {
         let mut seen = self.real.subscribe();
-        let waited = tokio::time::timeout(self.patience, seen.wait_for(Option::is_some)).await;
-        let came = waited.ok()?.ok()?.clone();
-        came
+        if let Ok(Ok(came)) =
+            tokio::time::timeout(self.patience, seen.wait_for(Option::is_some)).await
+        {
+            return (*came).clone();
+        }
+        None
     }
 }
 

@@ -32,12 +32,41 @@ Feature: What guidance there is, and what a run is given of it
       And it was not given "errors" or "unused"
       And the files of the bundle "house" are unchanged
 
+    Scenario Outline: A profile leaves out only what it and its parents bring, and a role leaves out for all
+      # new: from the owner's answer. The two profiles are in one role; one leaves something out that the other gives.
+      # The role's part is built when today's ctxloom has gone: it refuses a role with an entry that it does not know.
+      Given the bundle "house" with the fragment "errors" and the server "search"
+      And a profile "lean" that names the bundle "house" and leaves out its fragment "errors" and its server "search"
+      And a profile "full" that names the bundle "house"
+      And a role "developer" with the profiles "lean" and "full"
+      When Alice starts a seat of her own in the role "developer"
+      Then the agent was given "errors" and the server "search"
+      When Alice leaves <an item> out of the role "developer", and starts another seat in it
+      Then that agent was not given <an item>, although the profile "full" gives it
+
+      Examples:
+        | an item           |
+        | the fragment "errors" |
+        | the server "search"   |
+
+    Scenario: Naming single commands in one profile limits that profile only
+      # new: from the owner's answer. Today the pick drops the commands of every other profile's bundles in the role.
+      Given the bundle "house" with the commands "build" and "deploy"
+      And the bundle "extra" with the commands "lint" and "format"
+      And a profile "picky" that names the bundle "house" and, of it, the command "build" only
+      And a profile "plain" that names the bundle "extra"
+      And a role "developer" with the profiles "picky" and "plain"
+      When Alice starts a seat of her own in the role "developer"
+      Then the agent was given the commands "build", "lint" and "format"
+      And it was not given the command "deploy"
+
   @LIB-PROFILE-002 @pending
-  Rule: If a profile names something that is not there, or brings two servers of the same name, a new seat is refused, saying which; a seat that goes on starts without it, and says so.
+  Rule: If a profile names a fragment, a bundle or a parent that is not there, or brings two servers of the same name, a new seat is refused, saying which; a seat that goes on starts without it, and says so.
 
     An agent that lacks a rule does not know it, and nobody else would notice.
     But one wrong edit in the evening must not stop every child that crashes
-    that night.
+    that night. A single command or skill, a tag and a companion are not in
+    this rule: they are said and refuse nothing (LIB-PROFILE-003).
 
     Scenario Outline: A profile that cannot be put together as it is written
       # new: each kind of fault, and the way past it.
@@ -64,6 +93,25 @@ Feature: What guidance there is, and what a run is given of it
       And the wait before a new start, if there is one, passes
       Then a new run of "brisk-copper-moth" was started, whose agent was given "naming"
       And Alice's inbox says that "brisk-copper-moth" goes on without "testing"
+
+  @LIB-PROFILE-003 @pending
+  Rule: A single command or skill that a profile names and that is not there, a tag that nothing carries, and a companion that fails are said, and none of them refuses a start.
+
+    They are passed over without a word today. A missing fragment is another
+    matter, and refuses a first start (LIB-PROFILE-002).
+
+    Scenario Outline: Said, and the seat starts
+      # new: from the owner's answer. One row for each of the three; the start is not refused, and the person need not say "--degraded".
+      Given a role "developer" whose profile <has a gap>
+      When Alice starts a seat of her own in the role "developer"
+      Then the agent was started
+      And her terminal names <what is missing>, and says why
+
+      Examples:
+        | has a gap                                              | what is missing |
+        | names the command "gone" of a bundle that is there     | "gone"          |
+        | names the skill "gone" of a bundle that is there       | "gone"          |
+        | names the tag "nothing" which no fragment carries      | "nothing"       |
 
   @LIB-PREMISE-001 @pending
   Rule: A fragment with a premise is offered to the agent and not given, until the agent asks for it.
@@ -127,14 +175,48 @@ Feature: What guidance there is, and what a run is given of it
         | a server of the bundle "house"   |
         | a fragment of the bundle "house" |
 
+  # ---- The order ----
+
+  @LIB-ORDER-001 @pending
+  Rule: The order in which an agent is given its fragments is that of the strategy that the settings name, and the role's listing and the run's record say which one it was.
+
+    The order is a part that can be replaced, so that others can be tried and
+    compared. The first and default one is by tag, then single fragments, then
+    those of bundles, each group by name; with a priority set, the highest
+    goes first and the second-highest last, and without one nothing goes last.
+
+    Scenario Outline: The default order
+      # new: from the owner's answer. The groups, and the case that today goes wrong: three or more with no priority set.
+      Given the bundle "house" with the fragments "alpha", "delta" and "omega"
+      And the bundle "extra" with the fragments "speed", which has the tag "rust", and "zeta"
+      And a profile that names the bundle "house", the fragment "zeta" of the bundle "extra", and the tag "rust", <with priorities>
+      When Alice starts a seat of her own in a role with that profile
+      Then the agent was given the fragments in the order <order>
+
+      Examples:
+        | with priorities                                                       | order                                                 |
+        | with no priority                                                      | "speed", "zeta", "alpha", "delta", "omega"            |
+        | giving "omega" the highest priority and "alpha" the second-highest    | "omega", "speed", "zeta", "delta", "alpha"            |
+
+    Scenario: A strategy of its own is named in the settings, and said
+      # new: the part is replaceable. The strategy here is a stand-in of the test that lists the fragments by name, backwards.
+      Given the bundle "house" with the fragments "alpha", "delta" and "omega"
+      And Alice's settings name a strategy that lists them backwards
+      When Alice starts a seat of her own in a role with a profile that names "house"
+      Then the agent was given "omega", "delta", "alpha", in this order
+      And "ctxloom role show" for that role names the strategy
+      And the record of the run names the strategy
+
   # ---- Companions ----
 
   @LIB-COMPANION-001 @pending
-  Rule: Every run is given the bundles of all registered companions, asked of their programs each time; a program that is not registered is never run.
+  Rule: Every run is given the bundles of the registered companions that the user's own settings do not leave out for its role, asked of their programs each time; a program that is not registered is never run.
 
     So the bundle always fits the program that is installed. A companion that
-    Alice has turned off counts as not registered. This holds until today's
-    program goes; then profiles name these bundles.
+    Alice has turned off counts as not registered. No profile and no role of a
+    project names a companion: which roles get one is said in Alice's own
+    settings of this machine, where companions are registered, and none is left
+    out unless she says so.
 
     Scenario: A companion that was updated brings its new bundle to the next run
       # new: nothing is kept from the run before; the bundle's name is ctxloom's to make.
@@ -146,11 +228,30 @@ Feature: What guidance there is, and what a run is given of it
       And Alice starts another seat in the role "developer"
       Then that agent was given "tasks-2" and not "tasks"
 
+    Scenario: The user's settings say which roles get a companion
+      # new: from the owner's answer, which replaces the naming of companions in profiles. Built when today's ctxloom has gone: it refuses a setting that it does not know.
+      Given a registered companion "acme" that brings the fragment "tasks"
+      And roles "developer" and "reviewer", whose profiles do not name it
+      When Alice starts a seat of her own in each of the two roles
+      Then both agents were given "tasks"
+      When Alice's own settings leave "acme" out for the role "reviewer"
+      And she starts a seat of her own in each of the two roles again
+      Then the agent in "developer" was given "tasks", and the agent in "reviewer" was not
+      And "ctxloom role show reviewer" says that "acme" is left out, by her settings
+
+    Scenario: A project's files cannot say which roles get a companion
+      # new: the project's files are shared, and a companion is a matter of one machine.
+      Given a registered companion "acme" that brings the fragment "tasks"
+      And a trusted project whose file leaves "acme" out for its role "developer"
+      When Alice starts a seat of her own in the role "developer"
+      Then the agent was given "tasks"
+      And her terminal says that a project's files do not say this, and where it belongs
+
     Scenario Outline: Without a companion's answer, the run starts without its bundle
       # new: each way in which the program does not answer.
       Given a registered companion "acme" whose program <does not answer>
       When Alice starts a seat of her own
-      Then the agent was started
+      Then the agent was started, and it was not refused
       And her terminal says that the guidance of "acme" is missing, and why
 
       Examples:

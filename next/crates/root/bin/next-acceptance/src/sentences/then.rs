@@ -153,11 +153,12 @@ fn received(t: &mut Vec<Sentence>) {
     sentence(t, r#"the agent of @Q received (.*)"#, |w, a| {
         w.cur = a.get(1).to_string();
         let run = which(w, a.get(1), "the new run")?;
-        words_received(w, &run, a.get(2))
+        words_received(w, &a.get(1).to_string(), &run, a.get(2))
     });
     sentence(t, r#"its agent received (.*)"#, |w, a| {
         let run = which(w, &w.cur.clone(), "the new run")?;
-        words_received(w, &run, a.get(1))
+        let seat = w.cur.clone();
+        words_received(w, &seat, &run, a.get(1))
     });
     sentence(
         t,
@@ -171,7 +172,8 @@ fn received(t: &mut Vec<Sentence>) {
                     format!("it received {:?}", run.received)
                 });
             }
-            words_received(w, &run, a.get(2))
+            let seat = w.cur.clone();
+            words_received(w, &seat, &run, a.get(2))
         },
     );
     sentence(
@@ -231,8 +233,28 @@ fn expected_receipts(wording: &str) -> Vec<(String, usize)> {
 /// `"a" and "b", each exactly once` / `"a" once, and "b" once after it` / `"a" 2 times, and "b" once after them` /
 /// `"five", "four" ... in that order, each once` / `"a" once, and nothing else`: every text counted, the order where the words
 /// say one, and nothing more where they say so.
-fn words_received(world: &mut World, run: &Run, wording: &str) -> Check {
+fn words_received(world: &mut World, seat: &str, run: &Run, wording: &str) -> Check {
     let wanted = expected_receipts(wording);
+    // What is to arrive is waited for: the agent is given a message when its runner has handed it over, which a step that let the
+    // agent go does not wait for. What is to be absent is not waited for, and a message that never comes is the check's to say.
+    let expected: Vec<(String, usize)> = wanted.iter().filter(|(_, n)| *n > 0).cloned().collect();
+    let pid = run.pid;
+    let run = if expected.is_empty() {
+        run.clone()
+    } else {
+        let _ = world.wait_agent(seat, "be given the messages", |events| {
+            crate::world::runs_from(events)
+                .iter()
+                .find(|r| r.pid == pid)
+                .is_some_and(|r| expected.iter().all(|(t, n)| count(r, t) >= *n))
+        });
+        world
+            .runs_of(seat)
+            .into_iter()
+            .find(|r| r.pid == pid)
+            .unwrap_or_else(|| run.clone())
+    };
+    let run = &run;
     world.expected_messages = wanted.iter().map(|(_, n)| n).sum();
     for (text, n) in &wanted {
         expect(count(run, text) == *n, || {

@@ -500,7 +500,7 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
     catch_up(&app).await;
     report_itself(&app, &args, &mut hearing).await;
 
-    begin(&app, &handling, &args, order).await?;
+    begin(&app, &handling, &args, order, body.ways()).await?;
 
     // Until the agent has ended and the run says so.
     let mut told = facts.told();
@@ -572,8 +572,14 @@ async fn begin(
     handling: &Handling,
     args: &Args,
     order: Order,
+    ways: &[seat_ports::Way],
 ) -> Result<(), Failure> {
-    let (loadout, resume, texts) = order_parts(order)?;
+    let (mut loadout, resume, texts) = order_parts(order)?;
+    // What the program takes is known to the program's own body: the run lowers a message to what it takes.
+    loadout.ways = ways
+        .iter()
+        .filter_map(|way| run::words::Way::try_from(way.to_wire()).ok())
+        .collect();
     handling.began();
     let begun = RunClient::new(Arc::clone(app))
         .begin_run(RunRoot::of(ids::run_uuid(&args.run)))

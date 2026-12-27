@@ -6,7 +6,7 @@
 //! The sentences of the groups beyond the first set: crashes, stops, the daemon away, roles and what an agent holds.
 
 use cucumber::codegen::Regex;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::{sentence, sentence_checked, Sentence};
 use crate::driver::layout::{moments, parse_duration, time_key};
@@ -617,14 +617,24 @@ fn looks(t: &mut Vec<Sentence>) {
         r#"its turn on @Q (?:was not cut|ended by itself|was cut|was ended when the command had ended)"#,
         |w, a| {
             let name = w.cur.clone();
-            let ev = w.agent(&name).events_of("turn-ended");
-            let how = ev
-                .last()
-                .and_then(|e| e["how"].as_str().map(String::from))
-                .unwrap_or_default();
+            // The agent has one turn at a time: its Nth beginning is the Nth end. The turn on the task is the one whose beginning holds it.
+            let events = w.agent(&name).events();
+            let begun: Vec<&Value> = events.iter().filter(|e| e["ev"] == "turn-begun").collect();
+            let ended: Vec<&Value> = events.iter().filter(|e| e["ev"] == "turn-ended").collect();
+            let nth = begun.iter().position(|e| {
+                e["texts"].as_array().is_some_and(|t| {
+                    t.iter()
+                        .filter_map(Value::as_str)
+                        .any(|t| t.contains(a.get(1)))
+                })
+            });
+            let how = nth
+                .and_then(|n| ended.get(n))
+                .and_then(|e| e["how"].as_str().map(String::from));
             let wanted_cut = a.get(0).ends_with("was cut");
             expect(
-                (how == "interrupted") == wanted_cut && !ev.is_empty(),
+                how.as_deref()
+                    .is_some_and(|h| (h == "interrupted") == wanted_cut),
                 || format!("the turn on {} ended as {how:?}", a.get(1)),
             )
         },
@@ -634,10 +644,15 @@ fn looks(t: &mut Vec<Sentence>) {
         r#"the turn on @Q (goes on|has ended, cut off)"#,
         |w, a| {
             let name = w.cur.clone();
-            let ev = w.agent(&name).events();
-            let cut = ev
-                .iter()
-                .any(|e| e["ev"] == "turn-ended" && e["how"] == "interrupted");
+            let is_cut = |ev: &[Value]| {
+                ev.iter()
+                    .any(|e| e["ev"] == "turn-ended" && e["how"] == "interrupted")
+            };
+            // A cut is waited for, since it comes of a message that is on its way; that a turn goes on cannot be.
+            if a.get(2) == "has ended, cut off" {
+                let _ = w.wait_agent(&name, "have its turn cut", |ev| is_cut(ev));
+            }
+            let cut = is_cut(&w.agent(&name).events());
             expect(cut == (a.get(2) == "has ended, cut off"), || {
                 format!("the turn {}", if cut { "was cut" } else { "goes on" })
             })

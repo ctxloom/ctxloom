@@ -75,6 +75,7 @@ fn denied(denied: Denied) -> Refusal {
         Denied::PromptsOff(role) => Refusal::PromptsOff { role },
         Denied::NoOrchestrator(seat) => Refusal::NoOrchestrator { seat },
         Denied::NoWorktree(seat) => Refusal::NoWorktree { seat },
+        Denied::TooLarge { what, size, limit } => Refusal::TooLarge { what, size, limit },
         Denied::Unavailable(why) => unavailable(why),
     }
 }
@@ -160,6 +161,7 @@ impl Answerer {
         // [inferred] On the host an agent may write to any seat; what a contained one may reach (its orchestrator, its children and
         // whoever wrote to it first) is for the day containers can be had.
         let text = text_of(&who.call, &ask.text, way_of(ask.way), &who.seat);
+        self.core.fits(&ask.to, &text).await.map_err(denied)?;
         let answer = self
             .core
             .send(&who.call, &ask.to, text, agent(&who.seat))

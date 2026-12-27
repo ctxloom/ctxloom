@@ -90,6 +90,12 @@ pub enum Refusal {
     IsClosed {
         seat: String,
     },
+    /// A text that cannot arrive: `what` is the message, task, guidance or the messages that wait together; sizes are in bytes.
+    TooLarge {
+        what: String,
+        size: u64,
+        limit: u64,
+    },
     /// The role's permission mode is one that this host does not support yet.
     ModeNotSupported {
         role: String,

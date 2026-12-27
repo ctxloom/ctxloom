@@ -10,6 +10,7 @@ use angzarr_embedded::v1::Uuid;
 use angzarr_embedded::{Answer, SendOptions, SignedDuration};
 use angzarr_store_sqlite::sqlx::{self, SqlitePool};
 use harp_core::{name_for, HashSize, NameOptions};
+use runner_wire::limits;
 use seat::domain::{
     Caller, Kind, Made, OpenSeatRefuses, Origin, SeatEvent, SendToSeatRefuses, Times, Why, Without,
     Worktree, WorktreeRecord,
@@ -49,6 +50,12 @@ pub enum Denied {
     PromptsOff(String),
     NoOrchestrator(String),
     NoWorktree(String),
+    /// A text that cannot arrive (`runner_wire::limits`): what it is, its size and the limit, in bytes.
+    TooLarge {
+        what: String,
+        size: u64,
+        limit: u64,
+    },
     /// The daemon cannot say now: the call is repeated under the same id.
     Unavailable(String),
 }
@@ -56,6 +63,17 @@ pub enum Denied {
 impl From<Unreadable> for Denied {
     fn from(unreadable: Unreadable) -> Self {
         Denied::Unavailable(unreadable.to_string())
+    }
+}
+
+impl From<runner_wire::Refusal> for Denied {
+    fn from(refusal: runner_wire::Refusal) -> Self {
+        match refusal {
+            runner_wire::Refusal::TooLarge { what, size, limit } => {
+                Denied::TooLarge { what, size, limit }
+            }
+            other => Denied::Unavailable(other.to_string()),
+        }
     }
 }
 
@@ -219,6 +237,10 @@ impl Core {
             return Ok(opened_from(&facts));
         }
         let admitted = self.work.outside.config.admit(role)?;
+        limits::check(limits::GUIDANCE, admitted.guidance.len())?;
+        if let Some(task) = &task {
+            limits::check(limits::TASK, task.text.len())?;
+        }
         loop {
             let (worktree, folder, branch, notice) = self.place(&name, &opening, &admitted).await?;
             self.work.outside.moments.reached(TREE_MADE);
@@ -457,6 +479,19 @@ pub fn woke(events: &[SeatEvent]) -> bool {
 pub type Delivered = Answer<angzarr_embedded::Accepted<SeatEvent>, SendToSeatRefuses>;
 
 impl Core {
+    /// Whether a text may be sent to a seat: not over the limit of one text, and not making what waits for the seat more than the
+    /// limit of what waits together. Asked before anything is recorded. A text whose id the seat holds is a repeat of one it
+    /// accepted, and is not counted again. A race between two senders may let the sum go a little over, which the bus does not mind.
+    pub async fn fits(&self, to: &str, text: &Text) -> Result<(), Denied> {
+        limits::check(limits::MESSAGE, text.text.len())?;
+        let facts = self.facts(to).await?;
+        if !facts.opened || facts.texts.iter().any(|t| t.id == text.id) {
+            return Ok(());
+        }
+        limits::check_waiting(facts.waiting_bytes() + text.text.len())?;
+        Ok(())
+    }
+
     /// A message to a seat, from the person or from an agent: one command under the call's id, so that a repeat adds nothing.
     pub async fn send(
         &self,

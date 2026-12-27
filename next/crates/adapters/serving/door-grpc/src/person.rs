@@ -162,6 +162,12 @@ fn refused(refusal: Refusal) -> wire::Refused {
             reason(R::IsClosed);
             out.seat = seat;
         }
+        Refusal::TooLarge { what, size, limit } => {
+            reason(R::TooLarge);
+            out.what = what;
+            out.size = size;
+            out.limit = limit;
+        }
         Refusal::ModeNotSupported { role, mode } => {
             reason(R::ModeNotSupported);
             out.role = role;

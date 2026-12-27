@@ -20,8 +20,8 @@ use futures::StreamExt as _;
 use prost::Message as _;
 use runner_wire::wire::{self, request::Ask};
 use runner_wire::{
-    expect, frame, outcome_of, request, AskError, DaemonAnswers, Refusal, RunnerAsks, ToStart,
-    ANSWER_WITHIN, ASK_SUBJECT, NOTICE_SUBJECT, PROTOCOL,
+    expect, frame, limits, outcome_of, request, AskError, DaemonAnswers, Refusal, RunnerAsks,
+    ToStart, ANSWER_WITHIN, ASK_SUBJECT, NOTICE_SUBJECT, PROTOCOL,
 };
 use tokio::sync::OnceCell;
 use tokio::task::JoinHandle;
@@ -135,14 +135,20 @@ impl RunnerAsks for NatsAsks {
         call: String,
         ask: wire::OpenChild,
     ) -> BoxFuture<'_, Result<wire::ChildOpened, AskError>> {
-        Box::pin(async move { expect::child_opened(self.ask(call, Ask::OpenChild(ask)).await?) })
+        Box::pin(async move {
+            limits::check(limits::TASK, ask.task.len()).map_err(AskError::Refused)?;
+            expect::child_opened(self.ask(call, Ask::OpenChild(ask)).await?)
+        })
     }
     fn send_message(
         &self,
         call: String,
         ask: wire::SendMessage,
     ) -> BoxFuture<'_, Result<wire::Sent, AskError>> {
-        Box::pin(async move { expect::sent(self.ask(call, Ask::SendMessage(ask)).await?) })
+        Box::pin(async move {
+            limits::check(limits::MESSAGE, ask.text.len()).map_err(AskError::Refused)?;
+            expect::sent(self.ask(call, Ask::SendMessage(ask)).await?)
+        })
     }
     fn stop_child(
         &self,

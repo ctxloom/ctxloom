@@ -264,6 +264,23 @@ async fn a_request_above_the_limit_is_refused_at_the_asker_and_nothing_is_sent()
             },
         )
         .await;
+    // A text is held to the limit of a text first, which is under the bus's.
+    assert!(
+        matches!(
+            said,
+            Err(AskError::Refused(runner_wire::Refusal::TooLarge { .. }))
+        ),
+        "{said:?}"
+    );
+    // What has no limit of its own is held to the bus's.
+    let said = asks
+        .stop_child(
+            "call-4".into(),
+            wire::StopChild {
+                seat: "s".repeat(2 * 1024 * 1024),
+            },
+        )
+        .await;
     assert!(matches!(said, Err(AskError::TooLarge { .. })), "{said:?}");
     assert_eq!(daemon.served(), 0);
     serving.stop().await;

@@ -86,6 +86,7 @@ fn denied(denied: Denied) -> PersonFailure {
         Denied::NoContainer(role) => Refusal::NoContainer { role }.into(),
         Denied::PromptsOff(role) => Refusal::PromptsOff { role }.into(),
         Denied::NoOrchestrator(seat) | Denied::NoWorktree(seat) => no_seat(&seat),
+        Denied::TooLarge { what, size, limit } => Refusal::TooLarge { what, size, limit }.into(),
         Denied::Unavailable(why) => unavailable(why),
     }
 }
@@ -185,6 +186,10 @@ impl Keeper {
 
     async fn do_send(&self, call: CallId, asked: SendTo) -> Reply<Sent> {
         let text = text_of(call.as_str(), &asked.text, way_of(asked.way), "you");
+        self.core
+            .fits(asked.seat.as_str(), &text)
+            .await
+            .map_err(denied)?;
         let answer = self
             .core
             .send(call.as_str(), asked.seat.as_str(), text, person())

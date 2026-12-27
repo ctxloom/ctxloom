@@ -472,6 +472,12 @@ impl World {
             Some((first, rest)) if first == "ctxloom" => rest.to_vec(),
             _ => return Err(wrong(format!("not a command of ctxloom: {line}"))),
         };
+        // A stop of the daemon is what makes the daemon that serves now a daemon that was seen: what has exited is the one that did.
+        if args.starts_with(&["daemon".to_owned(), "stop".to_owned()])
+            && self.daemon_pids.is_empty()
+        {
+            self.daemon_pids = self.d.daemons().into_iter().map(|p| p.pid).collect();
+        }
         let ran = self.d.run(&with_text(args))?;
         self.last = Some(ran);
         self.last_read.set(false);

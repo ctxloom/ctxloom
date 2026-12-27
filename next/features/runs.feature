@@ -1460,22 +1460,20 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     An upgrade stops the daemon, and must not cost anyone a turn. Alice is
     told the number, because those agents work on unseen.
 
-    @pending
     Scenario: A plain stop ends the daemon alone and counts the agents
       # new: one agent busy and one idle, so that the number shows that both count.
-      Given a child "brisk-copper-moth" whose agent is held in a turn on "check the tests"
-      And Alice's own seat "amber-quiet-heron" that is idle
+      Given Alice's own seat "amber-quiet-heron" that is idle
+      And a child "brisk-copper-moth" of "amber-quiet-heron" whose agent is held in a turn on "check the tests"
       When I run "ctxloom daemon stop --format text"
       Then the command succeeds
       And the output says that 2 agents are still running
       And the daemon has exited, and nothing says it serves
       And the agents of "brisk-copper-moth" and "amber-quiet-heron" are running, and nothing asked them to end
 
-    @pending
     Scenario: With the option, a stop ends the agents too, and they stay stopped
       # new: an agent that came back with the next daemon would not have been stopped.
-      Given a child "brisk-copper-moth" whose agent is held in a turn on "check the tests"
-      And Alice's own seat "amber-quiet-heron" that is idle
+      Given Alice's own seat "amber-quiet-heron" that is idle
+      And a child "brisk-copper-moth" of "amber-quiet-heron" whose agent is held in a turn on "check the tests"
       When Alice runs "ctxloom daemon stop --with-agents"
       Then the command succeeds
       And the agents of "brisk-copper-moth" and "amber-quiet-heron" have exited

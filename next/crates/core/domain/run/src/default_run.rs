@@ -2,8 +2,6 @@
 //! input, returning the events it records; every `apply_*` only calls the one fold that the same events go through in a
 //! test. Which message goes next is `seat_rules::Mailbox`'s, never decided a second time here.
 
-use std::collections::BTreeMap;
-
 use seat_rules::{Accepted, Mailbox, MessageId, Turn};
 
 use crate::domain::*;
@@ -21,8 +19,6 @@ pub struct DefaultRun {
     /// The turn that runs began with a hand-over and no turn start was seen since.
     unconfirmed: bool,
     mail: Mailbox,
-    /// The texts that wait, by id.
-    texts: BTreeMap<String, Text>,
     stopping: bool,
     over: Option<Ending>,
 }
@@ -37,7 +33,6 @@ impl Default for DefaultRun {
             in_turn: Vec::new(),
             unconfirmed: false,
             mail: Mailbox::default(),
-            texts: BTreeMap::new(),
             stopping: false,
             over: None,
         }
@@ -72,7 +67,6 @@ impl DefaultRun {
             RunEvent::MessagePosted(e) => self.accept(&e.text),
             RunEvent::MessageHandedOver(e) => self.give(e),
             RunEvent::StopAsked(_) => self.stopping = true,
-            RunEvent::StopNotNeeded(_) => {}
             RunEvent::AgentStarted(_) => self.agent_ready = true,
             RunEvent::TurnStarted(e) => {
                 // A turn is evidence of an agent; and an agent that takes a prompt is offered what it refused.
@@ -122,14 +116,11 @@ impl DefaultRun {
 
     fn accept(&mut self, text: &Text) {
         let id = MessageId::from(text.id.as_str());
-        if self.mail.accept(
+        self.mail.accept(
             id,
             seat_rules::Way::from_wire(i32::from(text.way)),
             text.retry,
-        ) == Accepted::New
-        {
-            self.texts.insert(text.id.clone(), text.clone());
-        }
+        );
     }
 
     fn give(&mut self, handed: &MessageHandedOver) {
@@ -159,29 +150,36 @@ impl DefaultRun {
         }
     }
 
-    /// The hand-over that follows `events`, if one is due: decided on the state they leave, by the mailbox's order.
+    /// The hand-overs that follow `events`, decided on the state they leave: every message that may be given now, in the
+    /// mailbox's order, each decided on the state the one before left.
     fn then_hand_over(&self, mut events: Vec<RunEvent>) -> Vec<RunEvent> {
         let mut after = self.clone();
         for e in &events {
             after.fold(e);
         }
-        if let Some(next) = after.next_hand_over() {
-            events.push(next.into());
+        while let Some(next) = after.next_hand_over() {
+            let next = RunEvent::from(next);
+            after.fold(&next);
+            events.push(next);
         }
         events
     }
 
-    fn next_hand_over(&self) -> Option<MessageHandedOver> {
+    /// The message that may be given now, if any. Everything that may join the running turn may; an interrupt may not while
+    /// the turn that a hand-over began is not confirmed, so that a second interrupt never cuts the first before the agent has
+    /// seen it, and the messages behind it wait their turn.
+    pub(crate) fn next_hand_over(&self) -> Option<MessageHandedOver> {
         if !self.agent_ready || self.stopping || self.over.is_some() {
             return None;
         }
         let offer = self.mail.next(self.turn, &self.ways)?;
-        let text = self.texts.get(offer.id.as_str())?;
+        if offer.way == seat_rules::Way::Interrupt && self.turn == Turn::Running && self.unconfirmed
+        {
+            return None;
+        }
         Some(MessageHandedOver {
-            message: text.id.clone(),
+            message: offer.id.to_string(),
             way: Way::try_from(offer.way.to_wire()).unwrap_or(Way::Wake),
-            retry: offer.retry,
-            text: text.text.clone(),
         })
     }
 
@@ -189,21 +187,23 @@ impl DefaultRun {
         if self.begun {
             return Err(AlreadyBegun {});
         }
-        Ok(vec![RunBegun {
+        Ok(self.then_hand_over(vec![RunBegun {
             seat: cmd.seat.clone(),
             loadout: cmd.loadout.clone(),
             resume: cmd.resume.clone(),
             protocol: cmd.protocol,
             texts: cmd.texts.clone(),
         }
-        .into()])
+        .into()]))
     }
 
     pub fn post(&self, cmd: &PostMessage) -> Result<Vec<RunEvent>, RunIsOver> {
         if let Some(ending) = self.over {
             return Err(RunIsOver { ending });
         }
-        if self.texts.contains_key(&cmd.text.id) {
+        // The mailbox remembers every id it took in, so it knows a repeat; a copy of it is asked, so that this stays a question.
+        let id = MessageId::from(cmd.text.id.as_str());
+        if self.mail.clone().accept(id, seat_rules::Way::Wake, false) == Accepted::Known {
             return Ok(Vec::new());
         }
         Ok(self.then_hand_over(vec![MessagePosted {
@@ -213,10 +213,11 @@ impl DefaultRun {
     }
 
     pub fn stop(&self) -> Vec<RunEvent> {
-        match self.over {
-            Some(ending) => vec![StopNotNeeded { ending }.into()],
-            None if self.stopping => Vec::new(),
-            None => vec![StopAsked {}.into()],
+        // Accepted and recorded once: a run that ended, or is stopping, has nothing more to stop.
+        if self.over.is_some() || self.stopping {
+            Vec::new()
+        } else {
+            vec![StopAsked {}.into()]
         }
     }
 
@@ -229,7 +230,11 @@ impl DefaultRun {
         self.then_hand_over(vec![started.into()])
     }
 
+    /// After the end a turn's start tells nobody anything (the seat's busy mark is over with the run): nothing is recorded.
     pub fn turn_started(&self, fact: &RecordTurnStarted) -> Vec<RunEvent> {
+        if self.over.is_some() {
+            return Vec::new();
+        }
         self.then_hand_over(vec![TurnStarted {
             messages: fact.messages.clone(),
         }
@@ -246,19 +251,19 @@ impl DefaultRun {
     }
 
     pub fn message_refused(&self, fact: &RecordMessageRefused) -> Vec<RunEvent> {
-        vec![MessageRefused {
+        self.then_hand_over(vec![MessageRefused {
             message: fact.message.clone(),
             why: fact.why.clone(),
         }
-        .into()]
+        .into()])
     }
 
     pub fn message_maybe_given(&self, fact: &RecordMessageMaybeGiven) -> Vec<RunEvent> {
-        vec![MessageMaybeGiven {
+        self.then_hand_over(vec![MessageMaybeGiven {
             message: fact.message.clone(),
             why: fact.why.clone(),
         }
-        .into()]
+        .into()])
     }
 
     /// The end, once. After a stop was asked it is a stop, whatever the program did; what it did stays in the detail.
@@ -276,12 +281,6 @@ impl DefaultRun {
             code: fact.code,
             signal: fact.signal,
             detail: fact.detail.clone(),
-            unanswered: self
-                .mail
-                .unanswered()
-                .iter()
-                .map(ToString::to_string)
-                .collect(),
         }
         .into()]
     }
@@ -327,7 +326,7 @@ impl Run for DefaultRun {
         _ctx: &Context,
     ) -> Result<BeginRunEmits<Self>, Failed<AlreadyBegun>> {
         self.begin(cmd)
-            .map(emits!(BeginRunEmits, RunBegun))
+            .map(emits!(BeginRunEmits, RunBegun, MessageHandedOver))
             .map_err(Failed::from)
     }
 
@@ -346,7 +345,7 @@ impl Run for DefaultRun {
         _cmd: &StopRun,
         _ctx: &Context,
     ) -> Result<StopRunEmits<Self>, Failed<Unrefusable>> {
-        Ok(emits!(StopRunEmits, StopAsked, StopNotNeeded)(self.stop()))
+        Ok(emits!(StopRunEmits, StopAsked)(self.stop()))
     }
 
     fn record_agent_started(
@@ -388,9 +387,11 @@ impl Run for DefaultRun {
         fact: &RecordMessageRefused,
         _ctx: &Context,
     ) -> Result<RecordMessageRefusedEmits, Bug> {
-        Ok(emits!(RecordMessageRefusedEmits, MessageRefused)(
-            self.message_refused(fact),
-        ))
+        Ok(emits!(
+            RecordMessageRefusedEmits,
+            MessageRefused,
+            MessageHandedOver
+        )(self.message_refused(fact)))
     }
 
     fn record_message_maybe_given(
@@ -398,9 +399,11 @@ impl Run for DefaultRun {
         fact: &RecordMessageMaybeGiven,
         _ctx: &Context,
     ) -> Result<RecordMessageMaybeGivenEmits, Bug> {
-        Ok(emits!(RecordMessageMaybeGivenEmits, MessageMaybeGiven)(
-            self.message_maybe_given(fact),
-        ))
+        Ok(emits!(
+            RecordMessageMaybeGivenEmits,
+            MessageMaybeGiven,
+            MessageHandedOver
+        )(self.message_maybe_given(fact)))
     }
 
     fn record_run_over(
@@ -425,9 +428,6 @@ impl Run for DefaultRun {
         state.fold(&event.clone().into());
     }
     fn apply_stop_asked(state: &mut Self, event: &StopAsked, _page: &PageContext<'_>) {
-        state.fold(&event.clone().into());
-    }
-    fn apply_stop_not_needed(state: &mut Self, event: &StopNotNeeded, _page: &PageContext<'_>) {
         state.fold(&event.clone().into());
     }
     fn apply_agent_started(state: &mut Self, event: &AgentStarted, _page: &PageContext<'_>) {

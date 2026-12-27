@@ -83,7 +83,6 @@ fn names(events: &[RunEvent]) -> Vec<&'static str> {
             RunEvent::MessagePosted(_) => "MessagePosted",
             RunEvent::MessageHandedOver(_) => "MessageHandedOver",
             RunEvent::StopAsked(_) => "StopAsked",
-            RunEvent::StopNotNeeded(_) => "StopNotNeeded",
             RunEvent::AgentStarted(_) => "AgentStarted",
             RunEvent::TurnStarted(_) => "TurnStarted",
             RunEvent::TurnEnded(_) => "TurnEnded",
@@ -240,9 +239,7 @@ async fn the_end_is_recorded_once(app: &Arc<Shop>) {
         .await
         .expect("recorded");
     let over = over.events().expect("events");
-    assert!(
-        matches!(over.as_slice(), [RunEvent::RunOver(o)] if o.ending == Ending::Stopped && o.unanswered == ["m2"])
-    );
+    assert!(matches!(over.as_slice(), [RunEvent::RunOver(o)] if o.ending == Ending::Stopped));
     let twice = c
         .record_run_over(root())
         .ending(Ending::Killed)

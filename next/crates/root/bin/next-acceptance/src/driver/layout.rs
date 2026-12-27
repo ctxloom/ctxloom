@@ -32,6 +32,8 @@ pub struct RoleSpec {
     pub container: bool,
     pub same_folder: bool,
     pub prompts_off: bool,
+    /// The program's own permission words (`permissions` of its settings), when the role sets some.
+    pub permissions: Option<Value>,
     pub default: bool,
 }
 
@@ -45,7 +47,19 @@ impl RoleSpec {
             container: false,
             same_folder: false,
             prompts_off: false,
+            permissions: None,
             default: false,
+        }
+    }
+
+    /// What the role says of the program's own settings: the permissions it was given, or the mode that leaves its prompts off.
+    pub fn settings(&self) -> Value {
+        if self.prompts_off {
+            json!({"permissions": {"defaultMode": "bypassPermissions"}})
+        } else {
+            self.permissions
+                .as_ref()
+                .map_or(Value::Null, |p| json!({"permissions": p}))
         }
     }
 
@@ -67,7 +81,7 @@ impl RoleSpec {
             "name": self.name,
             "program": self.program.as_ref().map_or_else(|| "/nonexistent/stand-in-agent".to_string(), |p| p.display().to_string()),
             "model": self.model,
-            "settings": if self.prompts_off { json!({"permissions": {"defaultMode": "bypassPermissions"}}) } else { Value::Null },
+            "settings": self.settings(),
             "guidance": guidance,
             "place": if self.container { "container" } else { "host" },
             "same_folder": self.same_folder,

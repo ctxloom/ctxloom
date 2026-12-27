@@ -162,6 +162,12 @@ impl Driver {
         }
     }
 
+    /// Puts another program in place of the one under test: for the tests of the checks, which give a command a right and a wrong
+    /// answer to read.
+    pub fn set_program(&mut self, program: PathBuf) {
+        self.program = Some(program);
+    }
+
     pub fn root(&self) -> &Path {
         self.dir.path()
     }
@@ -220,6 +226,48 @@ impl Driver {
         };
         git(&["init", "-q", "-b", "main"]);
         git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+    }
+
+    /// Runs git in `dir` as a person would, in the home of the test, and says what it printed.
+    pub fn git(&self, dir: &Path, args: &[&str]) -> Result<String, Failure> {
+        let output = Command::new("git")
+            .args([
+                "-c",
+                "user.name=alice",
+                "-c",
+                "user.email=alice@example.invalid",
+            ])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(dir)
+            .env("HOME", &self.home)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .map_err(|e| crate::reasons::wrong(format!("git: {e}")))?;
+        if !output.status.success() {
+            return Err(crate::reasons::wrong(format!(
+                "git {} in {}: {}",
+                args.join(" "),
+                dir.display(),
+                String::from_utf8_lossy(&output.stderr)
+            )));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    }
+
+    /// The project has no version control: its `.git` is taken away.
+    pub fn without_version_control(&mut self) {
+        self.ensure_project();
+        let _ = std::fs::remove_dir_all(self.project.join(".git"));
+    }
+
+    /// The project has a change that is not committed: a tracked file is changed.
+    pub fn with_uncommitted_change(&mut self) {
+        self.ensure_project();
+        let _ = std::fs::write(
+            self.project.join("README.md"),
+            "a project\nchanged, not committed\n",
+        );
     }
 
     /// Writes the roles, the settings and the names the scenario has set, where the program reads them. Done before every run.
@@ -434,22 +482,35 @@ impl Driver {
         found
     }
 
-    /// Whether a process of this program runs as `subcommand` (`daemon`, `runner`): a person sees it in `ps`.
+    /// Whether `proc` is the program under test: the file it runs is that program, not another of the same name.
+    fn is_program(&self, proc: &Proc) -> bool {
+        let exe = std::fs::read_link(format!("/proc/{}/exe", proc.pid)).ok();
+        match (&self.program, exe) {
+            (Some(program), Some(exe)) => std::fs::canonicalize(program).is_ok_and(|p| p == exe),
+            _ => proc.argv.first().is_some_and(|a| a.ends_with(PROGRAM)),
+        }
+    }
+
+    /// The processes of this program that run as `subcommand` (`runner`): a person sees them in `ps`.
     pub fn runs(&self, subcommand: &str) -> Vec<Proc> {
         self.live()
             .into_iter()
-            .filter(|p| {
-                p.argv.first().is_some_and(|a| a.ends_with(PROGRAM))
-                    && p.argv.iter().skip(1).any(|a| a == subcommand)
-            })
+            .filter(|p| self.is_program(p) && p.argv.iter().skip(1).any(|a| a == subcommand))
             .collect()
     }
 
-    /// `[inferred]` A daemon serves when a process `ctxloom-next daemon ...` that is not a stop of one is alive.
+    /// `[inferred]` The daemons: the processes `ctxloom-next daemon serve` of the program under test in this home. Neither a
+    /// `daemon status` nor a `daemon stop` nor another program is one.
+    pub fn daemons(&self) -> Vec<Proc> {
+        self.live()
+            .into_iter()
+            .filter(|p| self.is_program(p) && serves(&p.argv))
+            .collect()
+    }
+
+    /// A daemon serves when `ctxloom-next daemon serve` of this program runs in the home.
     pub fn daemon_serves(&self) -> bool {
-        self.runs("daemon")
-            .iter()
-            .any(|p| !p.argv.iter().any(|a| a == "stop"))
+        !self.daemons().is_empty()
     }
 
     /// Nothing can happen in a test home where nothing runs: a wait for what a program does fails at once, saying so.
@@ -520,6 +581,12 @@ impl Drop for Driver {
     fn drop(&mut self) {
         self.kill_everything();
     }
+}
+
+/// Whether a command line is that of the daemon itself: `daemon serve`, not `daemon status` or `daemon stop`.
+fn serves(argv: &[String]) -> bool {
+    argv.windows(2)
+        .any(|pair| pair[0] == "daemon" && pair[1] == "serve")
 }
 
 fn is_zombie(pid: u32) -> bool {

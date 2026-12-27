@@ -76,6 +76,8 @@ pub enum Selection {
     Ready,
     /// Those tagged `@pending`: each must be red, for a reason that is no missing step.
     Pending,
+    /// Every scenario, pending or not: for a program that is no ctxloom-next at all, against which each must be red.
+    All,
 }
 
 /// What one scenario came to.
@@ -216,7 +218,7 @@ fn run_file(file: &Path, selection: Selection, outcomes: &Arc<Mutex<Vec<Outcome>
                     .into_iter()
                     .chain(rule.map(|r| &r.tags))
                     .any(|tags| tags.iter().any(|t| t == "pending"));
-                pending == (selection == Selection::Pending)
+                selection == Selection::All || pending == (selection == Selection::Pending)
             }),
     );
 }
@@ -268,6 +270,10 @@ pub fn report(outcomes: &[Outcome], selection: Selection) -> (String, Vec<String
         match (selection, outcome.passed, outcome.why) {
             (Selection::Pending, true, _) => problems.push(format!(
                 "PASSES while @pending, so lift the tag: {}",
+                outcome.id()
+            )),
+            (Selection::All, true, _) => problems.push(format!(
+                "PASSES against a program that is not ctxloom-next: {}",
                 outcome.id()
             )),
             (_, false, Some(Why::NoStep)) if selection == Selection::Pending => problems.push(

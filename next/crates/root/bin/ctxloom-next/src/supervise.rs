@@ -22,11 +22,11 @@ use futures::future::BoxFuture;
 use seat_bus::{Bus, BusError, KeyFile, Pings};
 use seat_host::Places;
 use seat_ports::{Moment, Moments};
-use supervisor::{Event, Report, Settings, StopAsked, Stopper, Supervisor};
+use supervisor::{Event, Program, Report, Settings, StopAsked, Stopper, Supervisor};
 use tokio::signal::unix::{signal, SignalKind};
 
 pub use kept::Kept;
-pub use process::{identity_of, lives, read_record, signal as signal_process, write_record};
+pub use process::{hold, identity_of, lives, read_record, write_record};
 
 /// Reached once the supervisor holds its lock, before anything else is done.
 pub const LOCKED: Moment = Moment::new("supervisor-locked");
@@ -176,19 +176,21 @@ pub async fn run(
         return Ok(Outcome::AnotherKeeps);
     };
     seams.moments.reached(LOCKED);
-    // A stop that was asked of an earlier supervisor is over: this one was started on purpose.
-    let _ = fs.remove_file(&places.stop_mark());
-    let me = identity_of(fs.as_ref(), std::process::id())
-        .ok_or("this process cannot be told apart from another")?;
-    write_record(fs.as_ref(), &places.supervisor_record(), &me)
-        .map_err(|e| format!("its record: {e}"))?;
-    seams.moments.reached(RECORDED);
+    // The handlers stand before the record does: a stop finds the supervisor only by its record, and a signal that came
+    // before a handler would end the supervisor by the signal's own default, leaving what it keeps behind.
     let asked = Arc::new(Asked {
         stopper: Stopper::new(),
         fs: Arc::clone(&fs),
         mark: places.stop_mark(),
     });
     stop_on_signals(Arc::clone(&asked)).map_err(|e| format!("the signals: {e}"))?;
+    // A stop that was asked of an earlier supervisor is over: this one was started on purpose.
+    let _ = fs.remove_file(&places.stop_mark());
+    let me = identity_of(&fs, std::process::id())
+        .ok_or("this process cannot be told apart from another")?;
+    write_record(fs.as_ref(), &places.supervisor_record(), &me)
+        .map_err(|e| format!("its record: {e}"))?;
+    seams.moments.reached(RECORDED);
     Supervisor::new(Arc::clone(&seams.clock), settings)
         .run(
             programs(&fs, places, nats_server, &seams.moments),
@@ -203,31 +205,56 @@ pub async fn run(
 /// What `daemon stop` came to.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Stopped {
-    /// A supervisor was asked and has ended, with what it kept.
+    /// A supervisor was asked and has ended, or what a supervisor that was gone had left was ended: nothing of the home runs.
     Ended,
-    /// Nothing kept this home.
+    /// Nothing kept this home and nothing of it was left.
     NothingRunning,
 }
 
 /// How long a stop waits for the supervisor to end what it keeps: past the time it gives each program.
 const STOP_WAITS: Duration = Duration::from_secs(60);
 
+/// How long a program that a stop finds with no supervisor over it is asked to end before it is made to.
+const LEFT_ASKED: Duration = Duration::from_secs(10);
+
 /// Stops the supervisor of the home at `data`, and with it the daemon and the bus: the mark first, the signal after, and a
-/// wait until its lock is free.
-pub fn stop(fs: &dyn Fs, places: &Places) -> Result<Stopped, String> {
-    let Some(who) = read_record(fs, &places.supervisor_record()).filter(|who| lives(fs, who))
-    else {
-        return Ok(Stopped::NothingRunning);
+/// wait until its lock is free. The lock then held, no supervisor can start and what a supervisor that ended by a crash
+/// left running (the daemon, the bus: the reverse of the order they started in) is ended here, so that "ended" is said
+/// of the home and not of a supervisor alone. With no supervisor and nothing left, nothing runs.
+pub async fn stop(fs: &Arc<dyn Fs>, places: &Places) -> Result<Stopped, String> {
+    let asked =
+        read_record(fs.as_ref(), &places.supervisor_record()).and_then(|who| hold(fs, &who));
+    let lock = places.supervisor_lock();
+    let held = match &asked {
+        Some(supervisor) => {
+            fs.write_atomic(
+                &places.stop_mark(),
+                b"stop\n",
+                Perms::Exact(os::Mode::PRIVATE_FILE),
+            )
+            .map_err(|e| format!("the mark of the stop: {e}"))?;
+            supervisor
+                .terminate()
+                .map_err(|e| format!("the signal: {e}"))?;
+            // The supervisor holds its lock until it is gone: taking it is the proof it is.
+            lock_within(fs.as_ref(), &lock, STOP_WAITS)
+                .map_err(|e| format!("the supervisor did not end: {e}"))?
+        }
+        // Held and no record: a supervisor that is starting (its record stands once its signals do). It is not a
+        // supervisor to stop yet, and not nothing: this stop says so rather than leave it to run on.
+        None => lock_within(fs.as_ref(), &lock, Duration::ZERO)
+            .map_err(|_| "a supervisor is starting; stop it once it has started".to_string())?,
     };
-    fs.write_atomic(
-        &places.stop_mark(),
-        b"stop\n",
-        Perms::Exact(os::Mode::PRIVATE_FILE),
-    )
-    .map_err(|e| format!("the mark of the stop: {e}"))?;
-    signal_process(fs, &who, libc::SIGTERM).map_err(|e| format!("the signal: {e}"))?;
-    // The supervisor holds its lock until it is gone: taking it is the proof it is.
-    lock_within(fs, &places.supervisor_lock(), STOP_WAITS)
-        .map(|_| Stopped::Ended)
-        .map_err(|e| format!("the supervisor did not end: {e}"))
+    let mut ended_any = asked.is_some();
+    for left in [places.kept("daemon"), places.kept("bus")] {
+        if let Some(mut running) = Kept::leftover(Arc::clone(fs), left).adopt() {
+            running.end(LEFT_ASKED).await;
+            ended_any = true;
+        }
+    }
+    drop(held);
+    Ok(match ended_any {
+        true => Stopped::Ended,
+        false => Stopped::NothingRunning,
+    })
 }

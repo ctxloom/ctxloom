@@ -43,18 +43,17 @@ pub fn utc(time: SystemTime) -> String {
 
 /// What runs at `places`, in words, a line each: the supervisor, the daemon, the bus.
 pub async fn lines(fs: &Arc<dyn Fs>, places: &Places) -> Result<Vec<String>, Failure> {
-    let supervisor = match read_record(fs.as_ref(), &places.supervisor_record())
-        .filter(|who| lives(fs.as_ref(), who))
-    {
-        Some(who) => {
-            let since = fs
-                .metadata(&places.supervisor_record())
-                .map(|meta| format!(" since {}", utc(meta.modified)))
-                .unwrap_or_default();
-            format!("supervisor: keeps this home (pid {}){since}", who.pid)
-        }
-        None => "supervisor: none runs".to_string(),
-    };
+    let supervisor =
+        match read_record(fs.as_ref(), &places.supervisor_record()).filter(|who| lives(fs, who)) {
+            Some(who) => {
+                let since = fs
+                    .metadata(&places.supervisor_record())
+                    .map(|meta| format!(" since {}", utc(meta.modified)))
+                    .unwrap_or_default();
+                format!("supervisor: keeps this home (pid {}){since}", who.pid)
+            }
+            None => "supervisor: none runs".to_string(),
+        };
     let daemon = match serving(fs.as_ref(), places).await {
         Some(daemon) => format!(
             "daemon: serving (pid {}) since {}",

@@ -288,8 +288,74 @@ fn a_supervisor_killed_at_any_step_of_a_start_leaves_no_program_nobody_finds() {
         let now = world.record("bus").unwrap();
         assert!(alive(now.0, &now.1), "{step}");
         let said = world.log("b.log");
+        // Let go before the kill: the program runs and its record stands, so it is taken over and not started again.
+        assert_eq!(
+            said.contains("bus: found running, taken over"),
+            step == "kept-released",
+            "{step}: {said}"
+        );
         assert!(!said.contains("bus: cannot be started"), "{step}: {said}");
         second.kill().unwrap();
         second.wait().unwrap();
     }
+}
+
+/// A stop that finds the supervisor gone (killed) and its programs running ends them: "ended" is said of the home. With
+/// nothing left it says nothing runs.
+#[test]
+fn a_stop_after_a_killed_supervisor_ends_what_it_left() {
+    let world = World::new("test-home-stop-left");
+    let nats = sleeping_nats(world.dir.path());
+    let mut supervisor = world.supervisor(&nats, "a.log");
+    until("both programs run", || {
+        world.record("bus").is_some() && world.record("daemon").is_some_and(|(p, s)| alive(p, &s))
+    });
+    let bus = world.record("bus").unwrap();
+    let daemon = world.record("daemon").unwrap();
+    supervisor.kill().unwrap();
+    supervisor.wait().unwrap();
+    assert!(
+        alive(bus.0, &bus.1) && alive(daemon.0, &daemon.1),
+        "both outlive the supervisor"
+    );
+    let stopped = world.command(&["daemon", "stop"]).output().unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&stopped.stdout),
+        "the daemon has ended\n"
+    );
+    assert!(
+        !alive(bus.0, &bus.1) && !alive(daemon.0, &daemon.1),
+        "nothing of the home runs"
+    );
+    let again = world.command(&["daemon", "stop"]).output().unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&again.stdout),
+        "no daemon is running\n"
+    );
+}
+
+/// A stop that comes while a supervisor holds its lock and has not yet written its record is refused with a word, and does
+/// nothing to it: it is neither a supervisor to stop nor nothing.
+#[test]
+fn a_stop_while_a_supervisor_is_starting_is_refused_and_leaves_it_be() {
+    let world = World::new("test-home-stop-starting");
+    let nats = sleeping_nats(world.dir.path());
+    let moments = TestMoments::open(&world.test_home()).unwrap();
+    moments.hold("supervisor-locked").unwrap();
+    let mut supervisor = world.supervisor(&nats, "a.log");
+    moments.wait_held("supervisor-locked", 1).unwrap();
+    let stopped = world.command(&["daemon", "stop"]).output().unwrap();
+    assert!(!stopped.status.success());
+    assert!(
+        String::from_utf8_lossy(&stopped.stderr).contains("starting"),
+        "{}",
+        String::from_utf8_lossy(&stopped.stderr)
+    );
+    moments.release("supervisor-locked").unwrap();
+    until("the supervisor runs", || {
+        world.record("supervisor").is_some()
+    });
+    assert!(supervisor.try_wait().unwrap().is_none());
+    supervisor.kill().unwrap();
+    supervisor.wait().unwrap();
 }

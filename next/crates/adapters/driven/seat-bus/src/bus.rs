@@ -1,8 +1,10 @@
 use std::ffi::OsString;
+use std::io::Read;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
+use std::time::Duration;
 
 use bearer_token::Token;
 use file_system::{Fs, Perms};
@@ -28,7 +30,11 @@ pub struct Bus {
     dir: PathBuf,
     pub(crate) keys: Arc<dyn Keys>,
     pings: Pings,
+    version_within: Duration,
 }
+
+/// How long the program is given to say its version: a nats-server answers at once, so this is only a bound.
+const VERSION_WITHIN: Duration = Duration::from_secs(10);
 
 fn files(what: &str, e: impl ToString) -> BusError {
     BusError::Files {
@@ -59,7 +65,14 @@ impl Bus {
             dir: dir.to_path_buf(),
             keys,
             pings,
+            version_within: VERSION_WITHIN,
         }
+    }
+
+    /// The same bus, giving the program `within` to say its version.
+    pub fn asking_version_within(mut self, within: Duration) -> Bus {
+        self.version_within = within;
+        self
     }
 
     fn conf(&self) -> PathBuf {
@@ -92,19 +105,53 @@ impl Bus {
         if meta.kind != file_system::Kind::File || !meta.executable {
             return Err(unusable("it is not an executable file"));
         }
-        let out = Command::new(&self.nats_server)
-            .arg("--version")
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
+        let (success, said) = self
+            .asked_its_version()
             .map_err(|e| unusable(&e.to_string()))?;
-        let said = String::from_utf8_lossy(&out.stdout);
-        if !out.status.success() || !said.trim_start().starts_with("nats-server:") {
+        if !success || !said.trim_start().starts_with("nats-server:") {
             return Err(unusable(
                 "it does not say it is a nats-server when asked its version",
             ));
         }
         Ok(())
+    }
+
+    /// What the program says to `--version`, and whether it ended well; given `version_within`, after which it is killed.
+    fn asked_its_version(&self) -> std::io::Result<(bool, String)> {
+        let mut child = Command::new(&self.nats_server)
+            .arg("--version")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let mut stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| std::io::Error::other("no output"))?;
+        let (told, heard) = std::sync::mpsc::channel();
+        // A program that says nothing and does not end never reaches the end of its output: the wait is on the channel.
+        std::thread::spawn(move || {
+            let mut said = Vec::new();
+            let _ = std::io::Read::take(&mut stdout, 4096).read_to_end(&mut said);
+            let _ = told.send(said);
+        });
+        match heard.recv_timeout(self.version_within) {
+            Ok(said) => Ok((
+                child.wait()?.success(),
+                String::from_utf8_lossy(&said).into_owned(),
+            )),
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    format!(
+                        "it did not answer --version within {} s",
+                        self.version_within.as_secs_f32()
+                    ),
+                ))
+            }
+        }
     }
 
     /// The port: the one the last start had, when it is free, else one the system gives.

@@ -20,7 +20,7 @@ use angzarr_embedded::{Payload as _, Registry};
 use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
 use angzarr_store_sqlite::{connect, SqliteStore};
 use run::default_run::DefaultRun;
-use run::domain::{RunClient, RunEvent, RunRoot};
+use run::domain::{RunClient, RunEvent, RunRoot, TakenTurn};
 use run::words::{Loadout, Text, Way};
 use runner_app::default_feeder::DefaultFeeder;
 use runner_app::default_starter::DefaultStarter;
@@ -228,13 +228,20 @@ impl Rig {
 
     /// The process's own `BeginRun`, accepted, as the life of the process does it.
     pub async fn begin(&self, texts: Vec<Text>) {
+        self.begin_taking(texts, &[], TakenTurn::GoesOn).await;
+    }
+
+    /// As [`Rig::begin`], with `taken` of the texts held by the conversation that the agent resumes.
+    pub async fn begin_taking(&self, texts: Vec<Text>, taken: &[&str], turn: TakenTurn) {
         let begun = self
             .client()
             .begin_run(root())
             .seat("amber-quiet-heron")
             .loadout(loadout())
-            .resume("")
+            .resume(if taken.is_empty() { "" } else { "c0" })
             .texts(texts)
+            .taken(taken.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>())
+            .taken_turn(turn)
             .protocol(1)
             .send(command(1), LIMIT)
             .await

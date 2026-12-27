@@ -6,6 +6,7 @@
 
 mod support;
 
+use run::domain::TakenTurn;
 use run::words::{Ending, Way};
 use runner_app::RunFacts;
 use seat_ports::{MaybeGiven, NotGiven, NotTaken, Process, RunRecord as _, Seen};
@@ -270,4 +271,96 @@ async fn an_end_told_twice_is_recorded_once() {
         .count();
     assert_eq!(overs, 1);
     let _ = std::marker::PhantomData::<RunFacts>;
+}
+
+fn retried(id: &str) -> run::words::Text {
+    run::words::Text {
+        retry: true,
+        ..text(id, Way::Wake)
+    }
+}
+
+/// The agent holds the cut turn's messages and goes on with it: it is started to go on, given nothing for them, and given what is
+/// new when that turn has ended, once.
+#[tokio::test]
+async fn an_agent_that_goes_on_with_a_cut_turn_is_not_given_what_it_holds() {
+    let dir = TestDir::new("runner-app");
+    let rig = open(&dir.path().join("run.db"), true).await;
+    rig.begin_taking(
+        vec![retried("m1"), retried("m2"), text("m3", Way::Wake)],
+        &["m1", "m2"],
+        TakenTurn::GoesOn,
+    )
+    .await;
+    rig.quiet().await;
+    rig.body
+        .wait("the start", |b| !b.started.lock().unwrap().is_empty());
+    let order = rig.body.started.lock().unwrap()[0].clone();
+    assert_eq!(
+        order
+            .continues
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>(),
+        ["m1", "m2"]
+    );
+    assert_eq!(
+        order.resume.as_ref().map(ToString::to_string).as_deref(),
+        Some("c0")
+    );
+    ready(&rig).await;
+    assert!(
+        rig.body.handed.lock().unwrap().is_empty(),
+        "nothing is given while the turn that goes on runs: {:?}",
+        rig.body.handed.lock().unwrap()
+    );
+    // The turn that went on has ended: now the new message goes, and only it.
+    rig.facts
+        .tell(Seen::TurnEnded {
+            messages: vec!["m1".into(), "m2".into()],
+            how: seat_ports::TurnEnd::Answered,
+            text: "done".into(),
+        })
+        .await
+        .expect("recorded");
+    rig.quiet().await;
+    rig.body
+        .wait("the hand-over", |b| !b.handed.lock().unwrap().is_empty());
+    let handed = rig.body.handed.lock().unwrap().clone();
+    assert_eq!(
+        handed
+            .iter()
+            .map(|h| h.message.to_string())
+            .collect::<Vec<_>>(),
+        ["m3"]
+    );
+}
+
+/// The conversation shows the cut turn over: the messages it holds are answered, the agent is started to go on with nothing, and
+/// what is new is given as soon as it is up.
+#[tokio::test]
+async fn an_agent_whose_cut_turn_is_over_is_given_only_what_is_new() {
+    let dir = TestDir::new("runner-app");
+    let rig = open(&dir.path().join("run.db"), true).await;
+    rig.begin_taking(
+        vec![retried("m1"), text("m2", Way::Wake)],
+        &["m1"],
+        TakenTurn::Answered,
+    )
+    .await;
+    rig.quiet().await;
+    rig.body
+        .wait("the start", |b| !b.started.lock().unwrap().is_empty());
+    ready(&rig).await;
+    rig.body
+        .wait("the hand-over", |b| !b.handed.lock().unwrap().is_empty());
+    let handed = rig.body.handed.lock().unwrap().clone();
+    assert_eq!(
+        handed
+            .iter()
+            .map(|h| h.message.to_string())
+            .collect::<Vec<_>>(),
+        ["m2"]
+    );
+    assert!(!handed[0].retry);
 }

@@ -38,6 +38,8 @@ fn begin(texts: Vec<Text>, ways: &[Way]) -> BeginRun {
         resume: String::new(),
         texts,
         protocol: 1,
+        taken: Vec::new(),
+        taken_turn: TakenTurn::GoesOn,
     }
 }
 fn post(t: Text) -> PostMessage {
@@ -812,4 +814,173 @@ fn a_message_posted_to_a_run_that_has_not_begun_reaches_the_agent_once_in_any_or
         wanted.dedup();
         assert_eq!(given, wanted, "each message once: {all:?}");
     }
+}
+
+// ---- RUN-FEED-001: what the agent's own conversation holds is not given again ----
+
+fn retried(id: &str) -> Text {
+    Text {
+        retry: true,
+        ..text(id, Way::Wake)
+    }
+}
+
+fn begin_taken(texts: Vec<Text>, taken: &[&str], turn: TakenTurn) -> BeginRun {
+    BeginRun {
+        taken: taken.iter().map(|t| (*t).to_owned()).collect(),
+        taken_turn: turn,
+        ..begin(texts, ALL)
+    }
+}
+
+fn handed_over(events: &[RunEvent]) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            RunEvent::MessageHandedOver(h) => Some(h.message.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The agent holds the cut turn's messages and goes on with the turn by itself: they are given and the turn is running from
+/// the begin, nothing is handed over to the agent for them, and the end of that turn answers them.
+#[test]
+fn a_cut_turn_that_the_agent_goes_on_with_holds_its_messages_and_is_answered_by_its_end() {
+    let mut s = Scene::new();
+    let begun =
+        s.0.begin(&begin_taken(
+            vec![retried("m1"), retried("m2"), text("m3", Way::Wake)],
+            &["m1", "m2"],
+            TakenTurn::GoesOn,
+        ))
+        .unwrap();
+    assert!(matches!(begun.as_slice(), [RunEvent::RunBegun(e)] if e.taken == ["m1", "m2"]));
+    s.take(begun);
+    assert_eq!(s.0.turn(), Turn::Running);
+    assert_eq!(
+        s.0.unanswered(),
+        vec![MessageId::from("m1"), MessageId::from("m2")]
+    );
+    // The agent is up: the new message waits for the turn that goes on, and the held ones are not offered.
+    let up = s.agent_started();
+    assert!(handed_over(&up).is_empty(), "{up:?}");
+    assert_eq!(s.0.waiting(), vec![MessageId::from("m3")]);
+    // The turn ends, naming no message, as a turn that the agent took up by itself does: the new one is given then, once.
+    let ended = s.turn_ended(&[], TurnEnd::Answered);
+    assert_eq!(handed_over(&ended), ["m3"]);
+    // What the body says of it names the messages it answers, and those are answered.
+    let mut s2 = Scene::new();
+    let begun =
+        s2.0.begin(&begin_taken(
+            vec![retried("m1")],
+            &["m1"],
+            TakenTurn::GoesOn,
+        ))
+        .unwrap();
+    s2.take(begun);
+    s2.agent_started();
+    s2.turn_ended(&["m1"], TurnEnd::Answered);
+    assert!(s2.0.unanswered().is_empty());
+    assert_eq!(s2.0.turn(), Turn::None);
+}
+
+/// A message that the conversation holds is known: the same id sent again is no new message.
+#[test]
+fn a_taken_message_sent_again_is_known() {
+    let mut s = Scene::new();
+    let begun =
+        s.0.begin(&begin_taken(
+            vec![retried("m1")],
+            &["m1"],
+            TakenTurn::GoesOn,
+        ))
+        .unwrap();
+    s.take(begun);
+    assert!(s.0.post(&post(text("m1", Way::Wake))).unwrap().is_empty());
+}
+
+/// The conversation shows the turn over, or a person's seat leaves it behind: the messages are answered by the begin itself, and
+/// no turn runs; what is new goes to the agent as soon as it is up, and not before.
+#[test]
+fn a_turn_that_is_over_answers_the_messages_the_conversation_holds_at_the_begin() {
+    for turn in [TakenTurn::Answered, TakenTurn::Cut] {
+        let mut s = Scene::new();
+        let begun =
+            s.0.begin(&begin_taken(
+                vec![retried("m1"), text("m2", Way::Wake)],
+                &["m1"],
+                turn,
+            ))
+            .unwrap();
+        assert!(handed_over(&begun).is_empty(), "no agent is up: {begun:?}");
+        s.take(begun);
+        assert_eq!(s.0.turn(), Turn::None, "{turn:?}");
+        assert!(s.0.unanswered().is_empty());
+        let up = s.agent_started();
+        assert_eq!(handed_over(&up), ["m2"]);
+    }
+}
+
+/// A message that the conversation does not hold is given as new, in its order, with no mark that it was given before; one that
+/// it cannot say anything of keeps its mark. Nothing is taken for them.
+#[test]
+fn what_the_conversation_does_not_hold_is_given_when_the_agent_is_up() {
+    let mut s = Scene::new();
+    let mut unmarked = text("m1", Way::Wake);
+    unmarked.retry = false;
+    let begun =
+        s.0.begin(&begin_taken(
+            vec![unmarked, retried("m2")],
+            &[],
+            TakenTurn::GoesOn,
+        ))
+        .unwrap();
+    assert_eq!(
+        handed_over(&begun),
+        Vec::<String>::new(),
+        "the agent is not up"
+    );
+    s.take(begun);
+    assert_eq!(s.0.turn(), Turn::None);
+    let up = s.agent_started();
+    assert_eq!(
+        handed_over(&up),
+        ["m1"],
+        "a wake at a time, the oldest first"
+    );
+}
+
+/// A name that is no text of the order takes nothing.
+#[test]
+fn a_taken_name_that_is_no_text_of_the_order_is_no_message() {
+    let s = Scene::new();
+    let begun =
+        s.0.begin(&begin_taken(
+            vec![retried("m1")],
+            &["nope"],
+            TakenTurn::GoesOn,
+        ))
+        .unwrap();
+    assert!(matches!(begun.as_slice(), [RunEvent::RunBegun(e)] if e.taken.is_empty()));
+}
+
+/// Every order of the same events folds to the same run, whether the store replays them or the decision folds as it goes.
+#[test]
+fn the_events_of_a_begin_that_took_messages_fold_the_same_way_replayed() {
+    let s = Scene::new();
+    let begun =
+        s.0.begin(&begin_taken(
+            vec![retried("m1")],
+            &["m1"],
+            TakenTurn::GoesOn,
+        ))
+        .unwrap();
+    let mut replayed = Scene::new();
+    replayed.take(begun.clone());
+    let mut folded = DefaultRun::default();
+    for e in &begun {
+        folded.fold(e);
+    }
+    assert_eq!(replayed.0, folded);
 }

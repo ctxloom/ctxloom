@@ -118,6 +118,7 @@ fn order(at: SeatedAt, directory: &Path) -> StartOrder {
         directory: directory.to_path_buf(),
         at,
         door: DoorAddress::new("http://127.0.0.1:1", "r.key"),
+        continues: Vec::new(),
     }
 }
 

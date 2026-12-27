@@ -63,6 +63,7 @@ impl DefaultRun {
                 for text in &e.texts {
                     self.accept(text);
                 }
+                self.take(&e.taken, e.taken_turn);
             }
             RunEvent::MessagePosted(e) => self.accept(&e.text),
             RunEvent::MessageHandedOver(e) => self.give(e),
@@ -111,6 +112,24 @@ impl DefaultRun {
                 self.not_in_turn(&MessageId::from(e.message.as_str()))
             }
             RunEvent::RunOver(e) => self.over = Some(e.ending),
+        }
+    }
+
+    /// What the agent's conversation held at the start: given, in the turn that goes on with them or answered by the turn that
+    /// is over. The run has no agent yet, and none is assumed by this.
+    fn take(&mut self, taken: &[String], turn: TakenTurn) {
+        let ids: Vec<MessageId> = taken.iter().map(|m| MessageId::from(m.as_str())).collect();
+        let ids: Vec<MessageId> = ids.into_iter().filter(|id| self.mail.given(id)).collect();
+        if ids.is_empty() {
+            return;
+        }
+        match turn {
+            TakenTurn::GoesOn => {
+                self.turn = Turn::Running;
+                self.unconfirmed = false;
+                self.in_turn.extend(ids);
+            }
+            TakenTurn::Answered | TakenTurn::Cut => self.mail.answered(&ids),
         }
     }
 
@@ -183,6 +202,9 @@ impl DefaultRun {
         })
     }
 
+    /// The run begins. A message that the agent's conversation holds (`taken`, among the texts) is given already: nothing gives
+    /// it again, and the turn that took it either goes on (the agent says when it ends) or is over, and answered them. A name
+    /// that is no text of the order is no message.
     pub fn begin(&self, cmd: &BeginRun) -> Result<Vec<RunEvent>, AlreadyBegun> {
         if self.begun {
             return Err(AlreadyBegun {});
@@ -193,6 +215,8 @@ impl DefaultRun {
             resume: cmd.resume.clone(),
             protocol: cmd.protocol,
             texts: cmd.texts.clone(),
+            taken: taken_of(&cmd.texts, &cmd.taken),
+            taken_turn: cmd.taken_turn,
         }
         .into()]))
     }
@@ -300,6 +324,17 @@ impl DefaultRun {
     pub fn turn(&self) -> Turn {
         self.turn
     }
+}
+
+/// The ids among `taken` that are texts of the order, in the order named, once each.
+pub fn taken_of(texts: &[Text], taken: &[String]) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for id in taken {
+        if texts.iter().any(|t| t.id == *id) && !found.contains(id) {
+            found.push(id.clone());
+        }
+    }
+    found
 }
 
 /// The generated `Emits` of a handler, from the events that the decision recorded, in order.

@@ -322,6 +322,7 @@ impl Shared {
         };
         let mut launch = launch;
         launch.env.extend(made.agent_env.clone());
+        self.apply_go_on(&mut launch, order);
         // The program as the launcher finds it, on the command's own PATH.
         launch.program = self
             .eq
@@ -334,6 +335,29 @@ impl Shared {
             made,
             seat: order.seat.clone(),
         })
+    }
+
+    /// What the program's adapter says to its launch: go on with the turn that was cut (by itself), or not; and, for a child,
+    /// wait out a usage limit unattended. Never after a cut on purpose: then the variable is taken out.
+    fn apply_go_on(&self, launch: &mut Launch, order: &StartOrder) {
+        let go_on = order.at == SeatedAt::Pipes && !order.continues.is_empty();
+        let variables = self.eq.conversations.launch_variables(go_on);
+        for name in variables.unset {
+            launch.env.remove(&name);
+        }
+        for (name, value) in variables.set {
+            launch.env.insert(name, value);
+        }
+        if order.at == SeatedAt::Pipes {
+            for (name, value) in variables.defaults {
+                // What the runner's own environment says of it stays (the adapter passes on only the names it allows).
+                let own = self.eq.env.vars().get(&name).cloned();
+                launch
+                    .env
+                    .entry(name)
+                    .or_insert_with(|| own.unwrap_or(value));
+            }
+        }
     }
 
     /// Launches, with the state locked from before the spawn to after the agent is in it.
@@ -587,6 +611,15 @@ impl AgentBody for RunnerBody {
                 ));
             }
             let plan = shared.plan(&order)?;
+            {
+                // What the agent holds is noted before it is launched: whatever it says of those messages finds them.
+                let mut state = shared.state();
+                for message in &order.continues {
+                    state
+                        .ledger
+                        .took(&program_id(&order.seat, message), message);
+                }
+            }
             shared.launch(plan)
         })();
         if let Err(error) = &result {

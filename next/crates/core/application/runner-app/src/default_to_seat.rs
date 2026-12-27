@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use angzarr_embedded::v1::Uuid;
-use run::domain::{AgentStarted, MessageHandedOver, RunOver, TurnEnded};
+use run::domain::{AgentStarted, MessageHandedOver, RunBegun, RunOver, TakenTurn, TurnEnded};
 use seat::domain::{
     RecordAgentStarted, RecordHandedOver, RecordRunEnded, RecordTurnDone, SeatRoot,
 };
@@ -110,6 +110,42 @@ impl ToSeat for DefaultToSeat {
             RecordAgentStarted {
                 run: run.to_string(),
                 conversation: event.conversation.clone(),
+            },
+        ))
+    }
+
+    /// What the agent's conversation held at the start was given in the run before, and the seat knows it so: it is told that it
+    /// is handed over in this run (so that nothing offers it again), and, when the turn that took it is over, answered.
+    fn run_begun(&self, event: &RunBegun, ctx: &PolicyContext) -> Said {
+        let Some((seat, run)) = self.names.of(ctx.source_root()) else {
+            return Ok(Outputs::new());
+        };
+        let root = || SeatRoot::of(ids::seat_root(&seat));
+        let mut out = Outputs::new();
+        for message in &event.taken {
+            out = out.send_to(
+                root(),
+                RecordHandedOver {
+                    run: run.to_string(),
+                    message: message.clone(),
+                },
+            );
+        }
+        let how = match event.taken_turn {
+            TakenTurn::GoesOn => return Ok(out),
+            TakenTurn::Answered => seat::words::TurnEnd::Answered,
+            TakenTurn::Cut => seat::words::TurnEnd::Cut,
+        };
+        if event.taken.is_empty() {
+            return Ok(out);
+        }
+        Ok(out.send_to(
+            root(),
+            RecordTurnDone {
+                run: run.to_string(),
+                messages: event.taken.clone(),
+                how,
+                text: String::new(),
             },
         ))
     }

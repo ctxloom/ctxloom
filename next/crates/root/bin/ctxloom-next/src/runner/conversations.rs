@@ -1,0 +1,58 @@
+//! What Claude's adapter knows of its conversations, as the runner's port for it: the adapter says where the file is and what is
+//! in it, and which variables a launch sets; nothing else of Claude is here.
+
+use std::sync::Arc;
+
+use engine_claude::{conversation_holds, go_on_variables, Holds};
+use file_system::Fs;
+use seat_ports::{ConversationAt, Conversations, Holding, LaunchVariables, Looked};
+
+/// Claude's conversations, read through the host's file system.
+pub struct ClaudeConversations {
+    fs: Arc<dyn Fs>,
+}
+
+impl ClaudeConversations {
+    pub fn new(fs: Arc<dyn Fs>) -> ClaudeConversations {
+        ClaudeConversations { fs }
+    }
+}
+
+impl Conversations for ClaudeConversations {
+    fn holds(&self, at: &ConversationAt, ids: &[String]) -> Looked {
+        let looked = conversation_holds(
+            &*self.fs,
+            &at.home,
+            &at.directory.display().to_string(),
+            at.conversation.as_str(),
+            ids,
+        );
+        Looked {
+            holding: looked
+                .holds
+                .into_iter()
+                .map(|h| match h {
+                    Holds::Held => Holding::Holds,
+                    Holds::NotHeld => Holding::Lacks,
+                    Holds::CannotSay => Holding::CannotSay,
+                })
+                .collect(),
+            turn_over: looked.turn_over,
+        }
+    }
+
+    fn launch_variables(&self, go_on: bool) -> LaunchVariables {
+        let own = |pairs: Vec<(&str, &str)>| {
+            pairs
+                .into_iter()
+                .map(|(name, value)| (name.to_owned(), value.to_owned()))
+                .collect()
+        };
+        let variables = go_on_variables(go_on);
+        LaunchVariables {
+            set: own(variables.set),
+            unset: variables.unset.into_iter().map(str::to_owned).collect(),
+            defaults: own(variables.defaults),
+        }
+    }
+}

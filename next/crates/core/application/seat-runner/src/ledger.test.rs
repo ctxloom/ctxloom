@@ -197,3 +197,36 @@ fn a_message_handed_over_again_is_answered_and_not_new() {
     ));
     assert!(!ledger.turn_runs());
 }
+
+/// What the agent took up before it was started is written and unanswered: a turn runs, a message of that id is not written again,
+/// and the first turn that ends answers it, whether it names a message (a steer joined it) or none.
+#[test]
+fn messages_taken_up_at_the_start_are_answered_by_the_first_turn_that_ends() {
+    for named in [Vec::new(), vec![uuid(9)]] {
+        let mut ledger = Ledger::default();
+        ledger.took("held-1", &MessageId::from("m1"));
+        ledger.took("held-2", &MessageId::from("m2"));
+        ledger.begin(&uuid(9), &MessageId::from("m9"));
+        ledger.written(&uuid(9));
+        assert!(ledger.turn_runs());
+        assert!(
+            matches!(ledger.answer("held-1"), Some(Ok(()))),
+            "a message that is held is never written again"
+        );
+        let answered = ledger.turn_ended(&named);
+        let mut names: Vec<String> = answered.iter().map(ToString::to_string).collect();
+        names.sort();
+        let mut want = vec!["m1".to_owned(), "m2".to_owned()];
+        if !named.is_empty() {
+            want.push("m9".to_owned());
+        }
+        assert_eq!(names, want);
+        ledger.written(&uuid(9));
+        assert!(
+            !ledger.turn_runs() || named.is_empty(),
+            "nothing is left that a turn runs for, unless a message was written and not named"
+        );
+        // Only the first turn answers them.
+        assert!(ledger.turn_ended(&[]).is_empty());
+    }
+}

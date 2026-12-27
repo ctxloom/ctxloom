@@ -38,6 +38,19 @@ message BeginRun {
   string resume = 3;
   repeated ctxloom.next.words.v1.Text texts = 4;
   uint32 protocol = 5;
+  // The ids among `texts` that the agent's own conversation holds: it took them in the run before, and is not given them again.
+  repeated string taken = 6;
+  // What came of the turn that took them: the agent goes on with it by itself (and says when it ends), or it is over or left
+  // behind (the conversation shows its end, or a person types into the seat) and they are answered by it. Ignored when none
+  // is taken.
+  TakenTurn taken_turn = 7;
+}
+
+enum TakenTurn {
+  TAKEN_TURN_UNSPECIFIED = 0;
+  TAKEN_TURN_GOES_ON = 1;
+  TAKEN_TURN_ANSWERED = 2;
+  TAKEN_TURN_CUT = 3;
 }
 
 message PostMessage {
@@ -127,6 +140,8 @@ message RunBegun {
   string resume = 3;
   uint32 protocol = 4;
   repeated ctxloom.next.words.v1.Text texts = 5;
+  repeated string taken = 6;
+  TakenTurn taken_turn = 7;
 }
 message MessagePosted { ctxloom.next.words.v1.Text text = 1; }
 // Recorded first, and only then the agent is given the text. It names the message and the way it is given in, which is the

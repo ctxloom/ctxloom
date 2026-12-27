@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use engine_ports::{ChildEngine, Engine, RedactedEnv, RunnerLauncher, TerminalWake};
-use seat_ports::{Ending, Moments, RunRecord, StartError, StartOrder};
+use seat_ports::{Conversations, Ending, Moments, RunRecord, StartError, StartOrder};
 
 /// The environment the runner was given for its agent: where the agent's credentials come from. The program's adapter passes
 /// on the names it allows (for a child, `CHILD_CREDENTIAL_ENV` of Claude's adapter) and nothing else of it.
@@ -87,6 +87,8 @@ pub struct Equipment {
     pub runtime: tokio::runtime::Handle,
     pub env: ChildEnv,
     pub prompts_off: PromptsOff,
+    /// What the program's adapter knows of its conversations: how a launch goes on with a turn that was cut.
+    pub conversations: Arc<dyn Conversations>,
 }
 
 impl fmt::Debug for Equipment {

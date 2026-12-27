@@ -79,6 +79,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "angzarr-bus-nats"
+version = "0.1.0"
+source = "git+https://github.com/angzarr-io/angzarr?rev=aee34fbce146497c90142f655a6105da5eafe942#aee34fbce146497c90142f655a6105da5eafe942"
+dependencies = [
+ "angzarr-bus",
+ "angzarr-coordinator-base",
+ "angzarr-proto",
+ "angzarr-proto-status",
+ "angzarr-proto-transport-distributed",
+ "async-nats",
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=b0581c82042d8f7442bb191257454423dc3fc94f)",
+ "futures-util",
+ "prost",
+ "tokio",
+ "tonic",
+ "tracing",
+]
+
+[[package]]
 name = "angzarr-codegen"
 version = "0.1.0"
 source = "git+https://github.com/angzarr-io/angzarr?rev=aee34fbce146497c90142f655a6105da5eafe942#aee34fbce146497c90142f655a6105da5eafe942"
@@ -94,6 +113,17 @@ dependencies = [
  "serde",
  "syn 3.0.9",
  "toml",
+]
+
+[[package]]
+name = "angzarr-coordinator"
+version = "0.1.0"
+source = "git+https://github.com/angzarr-io/angzarr?rev=aee34fbce146497c90142f655a6105da5eafe942#aee34fbce146497c90142f655a6105da5eafe942"
+dependencies = [
+ "angzarr-coordinator-base",
+ "angzarr-ports",
+ "angzarr-proto",
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=b0581c82042d8f7442bb191257454423dc3fc94f)",
 ]
 
 [[package]]
@@ -128,6 +158,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "angzarr-embedded-host"
+version = "0.1.0"
+source = "git+https://github.com/angzarr-io/angzarr?rev=aee34fbce146497c90142f655a6105da5eafe942#aee34fbce146497c90142f655a6105da5eafe942"
+dependencies = [
+ "angzarr-coordinator",
+ "angzarr-embedded",
+ "angzarr-embedded-host-config",
+ "angzarr-proto",
+ "angzarr-proto-component",
+ "angzarr-proto-status",
+ "angzarr-proto-transport-distributed",
+ "angzarr-proto-transport-embedded",
+ "angzarr-router",
+ "angzarr-store-sqlite",
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=b0581c82042d8f7442bb191257454423dc3fc94f)",
+ "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=b0581c82042d8f7442bb191257454423dc3fc94f)",
+ "hyper",
+ "hyper-util",
+ "libc",
+ "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=b0581c82042d8f7442bb191257454423dc3fc94f)",
+ "prost",
+ "prost-types",
+ "tokio",
+ "tonic",
+ "tonic-health",
+ "tonic-prost",
+ "tower",
+]
+
+[[package]]
 name = "angzarr-embedded-host-config"
 version = "0.1.0"
 source = "git+https://github.com/angzarr-io/angzarr?rev=aee34fbce146497c90142f655a6105da5eafe942#aee34fbce146497c90142f655a6105da5eafe942"
@@ -143,6 +203,7 @@ source = "git+https://github.com/angzarr-io/angzarr?rev=aee34fbce146497c90142f65
 dependencies = [
  "angzarr-proto",
  "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=b0581c82042d8f7442bb191257454423dc3fc94f)",
+ "opentelemetry",
  "prost",
  "prost-types",
 ]
@@ -176,10 +237,13 @@ source = "git+https://github.com/angzarr-io/angzarr?rev=aee34fbce146497c90142f65
 dependencies = [
  "angzarr-project",
  "angzarr-proto",
+ "angzarr-proto-status",
  "bytes",
  "prost",
  "prost-build",
  "prost-types",
+ "tonic",
+ "tonic-prost",
  "tonic-prost-build",
 ]
 
@@ -211,6 +275,18 @@ dependencies = [
  "tonic",
  "tonic-prost",
  "tonic-prost-build",
+]
+
+[[package]]
+name = "angzarr-proto-transport-embedded"
+version = "0.1.0"
+source = "git+https://github.com/angzarr-io/angzarr?rev=aee34fbce146497c90142f655a6105da5eafe942#aee34fbce146497c90142f655a6105da5eafe942"
+dependencies = [
+ "angzarr-project",
+ "angzarr-proto",
+ "angzarr-proto-component",
+ "prost",
+ "prost-build",
 ]
 
 [[package]]
@@ -1067,7 +1143,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1947,7 +2023,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cde48f36530cbd91b65f050101e6c056d6eb743cea2a8f0f19beef69c6742ff8"
 dependencies = [
  "scopeguard",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2240,6 +2316,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
+name = "opentelemetry"
+version = "0.33.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8c1f1a6ac9c875a4941e4c7c085b61e8f4daa326de03b4701768c3491a6ad9ee"
+dependencies = [
+ "js-sys",
+]
+
+[[package]]
 name = "os"
 version = "0.1.0"
 source = "git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00#044a56b15a12aaa6a98244fb82430a8fe0bbaf00"
@@ -2355,6 +2440,29 @@ dependencies = [
  "fixedbitset",
  "hashbrown 0.15.5",
  "indexmap",
+]
+
+[[package]]
+name = "pin-node"
+version = "0.1.0"
+dependencies = [
+ "angzarr-bus-nats",
+ "angzarr-embedded",
+ "angzarr-embedded-host",
+ "angzarr-scheduler",
+ "angzarr-store-sqlite",
+ "async-nats",
+ "bearer-token",
+ "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "futures",
+ "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "pin-proof",
+ "pin-proof-alarm",
+ "seat-bus",
+ "seat-ports",
+ "seat-test-support",
+ "test-dir",
+ "tokio",
 ]
 
 [[package]]
@@ -2746,7 +2854,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3541,7 +3649,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3551,7 +3659,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "230a1b821ccbd75b185820a1f1ff7b14d21da1e442e22c0863ea5f08771a8874"
 dependencies = [
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4197,7 +4305,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

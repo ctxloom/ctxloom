@@ -486,6 +486,14 @@ impl World {
         Ok(())
     }
 
+    /// Until the command that was started last has ended, or `within` has passed.
+    pub fn wait_last_started_ended(&self, within: Duration) {
+        let began = Instant::now();
+        while began.elapsed() < within && self.started.last().is_some_and(|s| s.peek().is_none()) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
     pub fn last(&self) -> Result<&Ran, Failure> {
         self.last_read.set(true);
         self.last

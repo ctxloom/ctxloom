@@ -1348,7 +1348,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     The daemon may be replaced at any moment, and nobody would notice what it
     forgot. When a daemon starts again is not said here.
 
-    @pending
     @every-bus
     Scenario Outline: What was due when the daemon was killed is done by the next one
       # new: one row for each kind of thing a daemon still has to do. Nothing but the next daemon can do it.
@@ -1360,10 +1359,14 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
 
       Examples:
         | what is due                                                                                                                                           | its moment comes                    | it is done                                                                    |
-        | a child "brisk-copper-moth", not waiting by itself, whose provider named the time at which its usage limit lifts                                      | that time comes                     | a new run of "brisk-copper-moth" was started in the same conversation, once   |
         | a child "brisk-copper-moth" whose agent crashed and which is due to be started again after a wait                                                     | that wait passes on ctxloom's clock | a new run of "brisk-copper-moth" was started in the same conversation, once   |
         | a child "brisk-copper-moth" whose agent is held in a turn, and a stop of it that its runner, now frozen, has not received; it has 20 seconds to react | 20 seconds pass on ctxloom's clock  | its agent has exited, and its run is shown ended once, because it was stopped |
         | a child "brisk-copper-moth" that is idle, and a message "now the docs" that its runner, now frozen, has not received                                  | its runner is let go                | the agent of "brisk-copper-moth" received "now the docs" exactly once         |
+
+      @pending
+      Examples: a usage limit that ends the run (RUN-LIMIT: the runner does not yet end an agent that cannot wait it out)
+        | what is due                                                                                                                                           | its moment comes                    | it is done                                                                    |
+        | a child "brisk-copper-moth", not waiting by itself, whose provider named the time at which its usage limit lifts                                      | that time comes                     | a new run of "brisk-copper-moth" was started in the same conversation, once   |
 
     Scenario: A daemon that has nothing to do goes on serving
       # new: so nothing that is due can be forgotten by a wrong guess that nothing is.

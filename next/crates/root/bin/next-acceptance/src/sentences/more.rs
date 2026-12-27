@@ -706,6 +706,12 @@ fn looks(t: &mut Vec<Sentence>) {
         t,
         r#"a new run of @Q was started in the same conversation, once"#,
         |w, a| {
+            // The new run follows the time that was to pass, and its agent starts a moment later: it is waited for, and then a second
+            // one that would be a repeat is given the time it takes to come ("once" is a claim about the end of it).
+            let _ = w.agent(a.get(1)).wait("a new run's start", |events| {
+                crate::world::runs_from(events).len() >= 2
+            });
+            w.settle();
             let runs = w.runs_of(a.get(1));
             expect(
                 runs.len() == 2 && runs[1].args.iter().any(|x| x == "--resume"),

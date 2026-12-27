@@ -407,29 +407,55 @@ impl Keeper {
 
     async fn do_stop_daemon(&self, call: CallId, with_agents: bool) -> Reply<DaemonStopped> {
         let rows = list(self.pool()).await.map_err(unavailable)?;
-        let living: Vec<String> = rows
-            .iter()
-            .filter(|r| r.live)
-            .map(|r| r.name.clone())
-            .collect();
         if !with_agents {
-            let running = u32::try_from(living.len()).unwrap_or(u32::MAX);
-            return Ok(DaemonStopped { ended: 0, running });
+            let running = rows.iter().filter(|r| r.live).count();
+            return Ok(DaemonStopped {
+                ended: 0,
+                running: u32::try_from(running).unwrap_or(u32::MAX),
+            });
         }
+        // A seat is to be stopped when its agent lives, or when its restart is due (it would run again at the next start of the daemon). A
+        // seat that is closed meanwhile, or one that is not there any more, is no reason to leave the others; a seat that was opened after
+        // the list was read is found by reading it again, until a pass finds none that was not stopped.
         let (mut ended, mut running) = (0_u32, 0_u32);
-        for seat in &living {
-            let id = CallId::from(format!("{}/{seat}", call.as_str()));
-            self.do_stop(id, SeatName::from(seat.as_str())).await?;
-        }
-        for seat in &living {
-            match self.wait_end(seat, true).await {
-                Ok(true) => ended += 1,
-                _ => running += 1,
+        let mut asked: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        let mut rows = rows;
+        for _ in 0..MOST_PASSES {
+            let to_stop: Vec<(String, bool)> = rows
+                .iter()
+                .filter(|r| !r.closed && !r.stopped && (r.live || r.due_at > 0))
+                .filter(|r| !asked.contains(&r.name))
+                .map(|r| (r.name.clone(), r.live))
+                .collect();
+            if to_stop.is_empty() {
+                break;
             }
+            let mut waiting = Vec::new();
+            for (seat, live) in &to_stop {
+                asked.insert(seat.clone());
+                let id = CallId::from(format!("{}/{seat}", call.as_str()));
+                match self.do_stop(id, SeatName::from(seat.as_str())).await {
+                    Ok(_) => waiting.push((seat, *live)),
+                    // Closed or gone meanwhile: nothing is left of it to stop.
+                    Err(PersonFailure::Refused(_)) => {}
+                    Err(other) => return Err(other),
+                }
+            }
+            for (seat, live) in waiting {
+                match (live, self.wait_end(seat, true).await) {
+                    (true, Ok(true)) => ended += 1,
+                    (true, _) => running += 1,
+                    (false, _) => {}
+                }
+            }
+            rows = list(self.pool()).await.map_err(unavailable)?;
         }
         Ok(DaemonStopped { ended, running })
     }
 }
+
+/// How many times the list is read again for seats that were opened while the daemon was stopping the others.
+const MOST_PASSES: usize = 8;
 
 fn loadout_of(
     admitted: &crate::ports::Admitted,

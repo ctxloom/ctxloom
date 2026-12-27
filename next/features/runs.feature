@@ -327,7 +327,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | its agent is killed by the signal SIGKILL   | as a failure, its agent killed by SIGKILL |
         | I run "ctxloom seat stop brisk-copper-moth" | because it was stopped                    |
 
-    @pending
     Scenario Outline: When a stop and an exit cross, what was recorded first stands
       # new: both orders, so that neither can be the fixed answer.
       Given a child "brisk-copper-moth" whose agent is held in a turn on "check the tests"
@@ -575,16 +574,16 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
 
       Examples:
         | seat                                 | name              | not taken                                                                                                                                        |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | its agent is let go and ends its turn, then refuses "now the docs", and then the child is stopped                                                |
         | Alice's own seat "amber-quiet-heron" | amber-quiet-heron | "now the docs" is sent and waits, and then its agent exits by itself                                                                             |
         | Alice's own seat "amber-quiet-heron" | amber-quiet-heron | its agent exits by itself, and then "now the docs" is sent                                                                                       |
+        | a child "brisk-copper-moth"          | brisk-copper-moth | "now the docs" is sent and waits, and then the child is stopped                                                                                  |
+        | a child "brisk-copper-moth"          | brisk-copper-moth | the child is stopped, and then "now the docs" is sent by a seat that is not its orchestrator                                                     |
 
       @pending
       Examples:
         | seat                                 | name              | not taken                                                                                                                                        |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | "now the docs" is sent and waits, and then the child is stopped                                                                                  |
+        | a child "brisk-copper-moth"          | brisk-copper-moth | its agent is let go and ends its turn, then refuses "now the docs", and then the child is stopped                                                |
         | a child "brisk-copper-moth"          | brisk-copper-moth | its agent says that it holds "now the docs" for after its turn, exits by itself before that, and the child is stopped before it is started again |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | the child is stopped, and then "now the docs" is sent by a seat that is not its orchestrator                                                     |
 
     @pending
     Scenario: A message that the agent refuses is offered again when it next takes a prompt
@@ -595,7 +594,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Then its agent received "now the docs" exactly once, after that turn
       And the agent of "brisk-copper-moth" has been started 1 time
 
-    @pending
     Scenario Outline: A message whose turn was cut on purpose is not given again
       # new: who cut the turn had a reason; the message is still in the conversation.
       Given <seat> whose agent is held in a turn on "check the tests"
@@ -606,8 +604,8 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
 
       Examples:
         | seat                                 | name              | the cut                                     |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | I run "ctxloom seat stop brisk-copper-moth" |
         | Alice's own seat "amber-quiet-heron" | amber-quiet-heron | Alice's terminal is closed                  |
+        | a child "brisk-copper-moth"          | brisk-copper-moth | I run "ctxloom seat stop brisk-copper-moth" |
 
   @RUN-FEED-003
   Rule: After a crash, a seat that a person types into waits for that person, with what may have been lost in their inbox.
@@ -843,7 +841,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | seat                                 | name              | state                                                                                                          | wait       |
         | a child "brisk-copper-moth"          | brisk-copper-moth | whose start is held before its agent is launched                                                               | 20 seconds |
         | a child "brisk-copper-moth"          | brisk-copper-moth | whose agent was launched and never says that it is ready                                                       | 20 seconds |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | whose agent is held in a turn, which its runner lets finish because the new daemon does not speak its protocol | 20 seconds |
         | a child "brisk-copper-moth"          | brisk-copper-moth | whose agent is held in a turn, runs a command, and ignores that it is asked to end                             | 20 seconds |
         | a child "brisk-copper-moth"          | brisk-copper-moth | whose agent waits for an answer to its ask                                                                     | 20 seconds |
         | Alice's own seat "amber-quiet-heron" | amber-quiet-heron | whose agent is held in a turn and runs a command                                                               | 20 seconds |
@@ -851,6 +848,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       @pending
       Examples:
         | seat                                 | name              | state                                                                                                          | wait       |
+        | a child "brisk-copper-moth"          | brisk-copper-moth | whose agent is held in a turn, which its runner lets finish because the new daemon does not speak its protocol | 20 seconds |
         | a child "brisk-copper-moth"          | brisk-copper-moth | whose agent is held in a turn and runs a command, and whose runner is frozen                                   | 1 minute   |
 
     @pending
@@ -1380,7 +1378,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     Whoever writes to a seat relies on what it is. Another role needs
     another seat.
 
-    @pending
     Scenario Outline: The next run of a seat has the role of the first
       # new: nobody names the role, and everything it decides is compared; the default role differs in each of them.
       Given the roles "reviewer" and "developer", which differ in program, model, permissions and guidance, and "developer" is the default

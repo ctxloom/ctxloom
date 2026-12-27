@@ -259,6 +259,12 @@ impl Config for FakeConfig {
                 guidance: format!("be the {role}"),
                 prompts_off: false,
             }),
+            // A role whose guidance is one byte more than a text may be.
+            "windy" => Ok(Admitted {
+                role: Self::role(role),
+                guidance: "g".repeat(runner_wire::limits::TEXT_LIMIT + 1),
+                prompts_off: false,
+            }),
             "bold" => Ok(Admitted {
                 role: Self::role(role),
                 guidance: "be bold".to_owned(),
@@ -293,6 +299,8 @@ impl Layout for FakeLayout {
 pub struct FakeEnding {
     /// The first `identify` never returns: a daemon that is killed in the middle of ending a runner.
     pub hang_first_identify: AtomicBool,
+    /// `end` fails: a process that cannot be ended.
+    pub fail_end: AtomicBool,
     pub parked_identify: (Mutex<bool>, std::sync::Condvar),
     pub ended: Mutex<Vec<u32>>,
     held: Mutex<BTreeMap<u32, Held>>,
@@ -352,6 +360,12 @@ impl Ending for FakeEnding {
     }
 
     fn end(&self, left: &Process, _: Duration) -> Result<Ended, CannotEnd> {
+        if self.fail_end.load(Ordering::SeqCst) {
+            return Err(CannotEnd {
+                pid: left.pid,
+                ext_err_txt: "refused".to_owned(),
+            });
+        }
         self.ended
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

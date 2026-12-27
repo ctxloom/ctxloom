@@ -86,6 +86,9 @@ impl Ending for HostEnding {
     fn end(&self, left: &Process, grace: Duration) -> Result<Ended, CannotEnd> {
         self.0.end(left, grace)
     }
+    fn end_started(&self, pid: u32) -> Result<Ended, CannotEnd> {
+        self.0.end_started(pid)
+    }
 }
 
 /// The ending over one system.
@@ -257,6 +260,25 @@ impl<K: Kernel> Ending for Machine<K> {
             Ok(None) => Err(cannot("no such process".to_string())),
             Err(e) => Err(cannot(e.to_string())),
         }
+    }
+
+    fn end_started(&self, pid: u32) -> Result<Ended, CannotEnd> {
+        let Some(handle) = self.kernel.open(pid).map_err(|e| cannot(pid, e))? else {
+            return Ok(Ended::Gone);
+        };
+        // Its start time is what it has now, if it can be read: the tree goes with it. If it cannot, the process itself is killed.
+        if let Ok(Some(stat)) = self.kernel.stat(pid) {
+            let process = Process {
+                pid,
+                started: stat.started,
+                place: String::new(),
+            };
+            return self.end(&process, Duration::ZERO);
+        }
+        self.kernel
+            .signal(&handle, Signal::Kill)
+            .map_err(|e| cannot(pid, e))?;
+        Ok(Ended::Ended)
     }
 
     fn end(&self, left: &Process, grace: Duration) -> Result<Ended, CannotEnd> {

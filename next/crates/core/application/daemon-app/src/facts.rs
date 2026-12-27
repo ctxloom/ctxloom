@@ -84,6 +84,15 @@ impl SeatFacts {
             .collect()
     }
 
+    /// The bytes of the texts that wait for the agent, all together.
+    pub fn waiting_bytes(&self) -> usize {
+        self.waiting
+            .iter()
+            .filter_map(|id| self.texts.iter().find(|t| &t.id == id))
+            .map(|t| t.text.len())
+            .sum()
+    }
+
     fn fold(&mut self, event: &SeatEvent) {
         match event {
             SeatEvent::SeatOpened(e) => {

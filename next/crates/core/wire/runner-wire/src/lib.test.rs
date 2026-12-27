@@ -8,6 +8,33 @@ fn the_catalog_has_a_message_for_every_error_and_no_other() {
     assert_eq!(problems, vec![]);
 }
 
+mod limits {
+    use crate::limits::{check, check_waiting, GUIDANCE, TEXT_LIMIT, WAITING_LIMIT};
+    use crate::Refusal;
+
+    /// At the limit a text passes; one byte over, it is refused with what it is, its size and the limit.
+    #[test]
+    fn a_text_of_the_limit_passes_and_one_byte_more_is_refused_with_both_sizes() {
+        assert_eq!(check(GUIDANCE, TEXT_LIMIT), Ok(()));
+        assert_eq!(
+            check(GUIDANCE, TEXT_LIMIT + 1),
+            Err(Refusal::TooLarge {
+                what: "guidance".into(),
+                size: TEXT_LIMIT as u64 + 1,
+                limit: TEXT_LIMIT as u64
+            })
+        );
+        assert_eq!(check_waiting(WAITING_LIMIT), Ok(()));
+        assert!(check_waiting(WAITING_LIMIT + 1).is_err());
+    }
+
+    /// A text of the limit fits a message of the bus, with its envelope.
+    #[test]
+    fn a_text_of_the_limit_and_its_envelope_fit_one_message_of_the_bus() {
+        assert!(TEXT_LIMIT + 4096 <= crate::frame::chunk_size(crate::DEFAULT_MAX_PAYLOAD));
+    }
+}
+
 mod pure {
     use std::collections::BTreeMap;
     use std::sync::atomic::{AtomicUsize, Ordering};

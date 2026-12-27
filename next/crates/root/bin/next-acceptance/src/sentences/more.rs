@@ -217,12 +217,22 @@ fn runs_as_role(world: &World, name: &str) -> Check {
         || format!("the model was not {}: {:?}", role.model, run.args),
     )?;
     if let Some(permissions) = &role.permissions {
-        expect(start["settings"]["permissions"] == *permissions, || {
-            format!(
-                "the permissions were not those of {}: {}",
-                role.name, start["settings"]["permissions"]
-            )
-        })?;
+        // The role's permissions are in the settings of the program's own home (its configuration folder), where the adapter puts them; the
+        // file named on the command line is ctxloom's hooks.
+        let given = &start["home_settings"]["permissions"];
+        let holds = |key: &str| {
+            permissions[key]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .all(|p| given[key].as_array().is_some_and(|g| g.contains(p)))
+        };
+        expect(
+            ["allow", "deny", "ask"].into_iter().all(holds)
+                && (permissions["defaultMode"].is_null()
+                    || given["defaultMode"] == permissions["defaultMode"]),
+            || format!("the permissions were not those of {}: {given}", role.name),
+        )?;
     }
     expect(!role.guidance.is_empty(), || {
         format!(
@@ -426,7 +436,9 @@ fn stops(t: &mut Vec<Sentence>) {
         w.cmd(&format!("ctxloom seat stop {}", a.get(1)))
     });
     sentence(t, r#"Alice stops @Q, and its runner is let go"#, |w, a| {
-        w.cmd(&format!("ctxloom seat stop {}", a.get(1)))?;
+        // The stop is started and not waited for: the runner that is held has recorded an end that the seat does not know, and the stop
+        // ends when the runner is let go.
+        w.start_cmd(&format!("ctxloom seat stop {}", a.get(1)))?;
         release_everything(w)
     });
     sentence(
@@ -456,7 +468,7 @@ fn stops(t: &mut Vec<Sentence>) {
         r#"Alice was refused a resume of it from another terminal"#,
         |w, _| {
             let name = w.cur.clone();
-            w.cmd(&format!("ctxloom seat resume {name}"))?;
+            w.resume_from_another_terminal(&name)?;
             let ran = w.last()?.clone();
             expect(!ran.succeeded(), || {
                 "the resume of a seat in use was not refused".into()

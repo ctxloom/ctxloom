@@ -120,3 +120,38 @@ async fn a_runner_that_lives_through_the_death_of_the_daemon_is_watched_again_an
     runner.shutdown().await;
     node.shutdown().await;
 }
+
+/// A run that ended while its runner still held the seat's lock (the runner has a moment more to end): the run wished after it
+/// waits for the lock and is started when it is free. The wish is never dropped for a lock that is held.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_wished_while_the_lock_of_the_run_before_is_held_is_started_when_the_lock_is_free() {
+    let world = World::new("wish-lock-held");
+    let node = world.start().await;
+    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let child = open_child(&world, &planner, "c1", "dev").await;
+    let run = format!("{child}.1");
+    let runner = Runner::start(&world, "runner.db").await;
+    let lock = world.take(&child);
+    runner.connected(&child, &run, pid()).await;
+    runner
+        .ends(&child, &run, seat::words::Ending::Killed, 1_000_001)
+        .await;
+    wait_for_event(&node, &child, "RunEnded", 1).await;
+    quiet(&node).await;
+    world.advance(FIRST_WAIT + Duration::from_secs(1));
+    wait_for_event(&node, &child, "RunWished", 2).await;
+    quiet(&node).await;
+    assert_eq!(world.runners.count(&format!("{child}.2")), 0, "held");
+    drop(lock);
+    let second = format!("{child}.2");
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while world.runners.count(&second) == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the run is started once the lock is free");
+    assert_eq!(world.runners.count(&second), 1);
+    runner.shutdown().await;
+    node.shutdown().await;
+}

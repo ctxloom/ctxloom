@@ -20,8 +20,8 @@ use futures::StreamExt as _;
 use prost::Message as _;
 use runner_wire::wire::{self, request::Ask};
 use runner_wire::{
-    expect, frame, outcome_of, request, AskError, DaemonAnswers, Refusal, RunnerAsks, ToStart,
-    ANSWER_WITHIN, ASK_SUBJECT, NOTICE_SUBJECT, PROTOCOL,
+    expect, frame, limits, outcome_of, request, AskError, DaemonAnswers, Refusal, RunnerAsks,
+    ToStart, ANSWER_WITHIN, ASK_SUBJECT, NOTICE_SUBJECT, PROTOCOL,
 };
 use tokio::sync::OnceCell;
 use tokio::task::JoinHandle;
@@ -135,14 +135,20 @@ impl RunnerAsks for NatsAsks {
         call: String,
         ask: wire::OpenChild,
     ) -> BoxFuture<'_, Result<wire::ChildOpened, AskError>> {
-        Box::pin(async move { expect::child_opened(self.ask(call, Ask::OpenChild(ask)).await?) })
+        Box::pin(async move {
+            limits::check(limits::TASK, ask.task.len()).map_err(AskError::Refused)?;
+            expect::child_opened(self.ask(call, Ask::OpenChild(ask)).await?)
+        })
     }
     fn send_message(
         &self,
         call: String,
         ask: wire::SendMessage,
     ) -> BoxFuture<'_, Result<wire::Sent, AskError>> {
-        Box::pin(async move { expect::sent(self.ask(call, Ask::SendMessage(ask)).await?) })
+        Box::pin(async move {
+            limits::check(limits::MESSAGE, ask.text.len()).map_err(AskError::Refused)?;
+            expect::sent(self.ask(call, Ask::SendMessage(ask)).await?)
+        })
     }
     fn stop_child(
         &self,
@@ -168,7 +174,18 @@ impl RunnerAsks for NatsAsks {
     }
 }
 
-type Key = (String, String);
+/// A request that changes something: its seat, its call id and a digest of all its words, so that the same call with other words
+/// is another request, which the daemon then answers (and may refuse for the id). [inferred] The digest is std's SipHash with its
+/// fixed keys: no request is kept whole (a text is up to half a megabyte, and 4096 are remembered), and a clash needs a sender to
+/// craft one against its own id only, since the seat is part of the key.
+type Key = (String, String, u64);
+
+fn digest(bytes: &[u8]) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
+}
 
 /// What the daemon's end made of the changes it answered: shared by those that wait for the same one.
 #[derive(Default)]
@@ -247,7 +264,11 @@ async fn answer_one(
             args: BTreeMap::new(),
         }),
         Ok(request) => {
-            let key = (request.seat.clone(), request.call.clone());
+            let key = (
+                request.seat.clone(),
+                request.call.clone(),
+                digest(message.payload.as_ref()),
+            );
             // Only a request that changes something is remembered, and only an equal protocol is served at all.
             if request.call.is_empty() || request.protocol != PROTOCOL {
                 runner_wire::answer(daemon.as_ref(), request).await

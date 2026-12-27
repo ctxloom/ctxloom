@@ -23,6 +23,7 @@
 //! **A record that refuses or hangs.** What the record refuses is kept whole in [`Trouble::Record`]. The agent's exit is
 //! noted and the stop told of it before the record is, so a record that hangs does not hold a stop.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -183,13 +184,27 @@ impl RunnerBody {
     /// [`RunnerBody::trouble`], waiting up to `within` for there to be some: a fact that the record refused is noted by the
     /// thread that told it, which may be later than the call that caused it returned (a stop does not wait for the record).
     pub fn await_trouble(&self, within: Duration) -> Vec<Trouble> {
+        self.await_trouble_until(within, &AtomicBool::new(false))
+    }
+
+    /// [`RunnerBody::await_trouble`], which also ends as soon as `done` is set and [`RunnerBody::wake_trouble`] is called.
+    pub fn await_trouble_until(&self, within: Duration, done: &AtomicBool) -> Vec<Trouble> {
         let held = lock_of(&self.shared.trouble);
         let (mut held, _) = self
             .shared
             .troubled
-            .wait_timeout_while(held, within, |t| t.is_empty())
+            .wait_timeout_while(held, within, |t| {
+                t.is_empty() && !done.load(Ordering::SeqCst)
+            })
             .unwrap_or_else(PoisonError::into_inner);
         std::mem::take(&mut *held)
+    }
+
+    /// Wakes whoever waits for troubles, to look at its flag. The lock is taken first: a waiter is either already waiting, and is
+    /// woken, or has not yet looked at its flag, and sees it.
+    pub fn wake_trouble(&self) {
+        let _held = lock_of(&self.shared.trouble);
+        self.shared.troubled.notify_all();
     }
 }
 
@@ -205,6 +220,16 @@ pub fn program_id(seat: &SeatName, message: &MessageId) -> String {
         format!("ctxloom-next:{seat}:{message}").as_bytes(),
     )
     .to_string()
+}
+
+/// Whether a turn runs, for the one question of whether a message that cuts it cuts something. On a pipe the body knows: the agent's own
+/// turn, or a message given and not answered. On a terminal only the hooks say: a steer that Claude read inside a running tool may have
+/// no hook, and its message stays written for good, so a written message is no turn there; an urgent on an idle terminal asks no cut.
+fn a_turn_runs(at: SeatedAt, ledger: &Ledger) -> bool {
+    match at {
+        SeatedAt::Pipes => ledger.turn_runs(),
+        SeatedAt::Terminal => ledger.agent_turn(),
+    }
 }
 
 fn delivery_of(way: Way) -> MessageDelivery {
@@ -481,8 +506,15 @@ impl Shared {
         let process = match self.eq.ending.identify(running.pid()) {
             Ok(process) => process,
             Err(error) => {
-                // It runs and is not known: the best that can be done is to say so, and let the caller stop the run.
-                return Err(StartError::new(error.to_string()));
+                // Launched and not known: it must not run on, unseen (review 10). It is ended by its number, which this runner holds as
+                // its parent, and reaped on a thread of its own; the start says why it failed, and a process that could not be ended
+                // is said too.
+                let mut why = error.to_string();
+                if let Err(cannot) = self.eq.ending.end_started(running.pid()) {
+                    why = format!("{why}; and it could not be ended: {cannot}");
+                }
+                let _ = spawn_thread("seat-runner-reap", move || drop(running.finish()));
+                return Err(StartError::new(why));
             }
         };
         state.live = Some(Live {
@@ -667,6 +699,13 @@ impl AgentBody for RunnerBody {
         let result = (|| {
             shared.check(&order)?;
             shared.eq.moments.reached(START_BEFORE_LAUNCH);
+            // The moments of this seat's own: the agent is about to be given its guidance with its launch.
+            for what in ["agent-receives-guidance", "before-launch"] {
+                shared
+                    .eq
+                    .moments
+                    .reached(Moment::of_seat(order.seat.as_str(), what));
+            }
             if shared.state().stopping {
                 return Err(StartError::new(
                     "the run was stopped before its agent was launched",
@@ -696,6 +735,16 @@ impl AgentBody for RunnerBody {
     fn hand_over(&self, given: HandOver) -> Result<(), NotGiven> {
         let shared = &self.shared;
         let not_taken = |why: &str| NotGiven::NotTaken(NotTaken::new(why));
+        // A runner that is held here lets nothing be handed over.
+        let seat = shared
+            .state()
+            .seat
+            .clone()
+            .unwrap_or_else(|| SeatName::from(""));
+        shared
+            .eq
+            .moments
+            .reached(Moment::of_seat(seat.as_str(), "held"));
         let (live, uuid) = {
             let mut state = shared.state();
             let Some(live) = state.live.clone() else {
@@ -719,13 +768,21 @@ impl AgentBody for RunnerBody {
                     "a turn runs: a wake is handed over when it has ended",
                 ));
             }
-            if matches!(given.way, Way::Interrupt | Way::Urgent) && state.ledger.turn_runs() {
+            if matches!(given.way, Way::Interrupt | Way::Urgent)
+                && a_turn_runs(shared.at, &state.ledger)
+            {
                 state.cut_asked = true;
             }
             state.ledger.begin(&uuid, &given.message);
             (live, uuid)
         };
         shared.eq.moments.reached(HAND_OVER_BEFORE_WRITE);
+        for what in ["handover-recorded", "agent-receives-message"] {
+            shared
+                .eq
+                .moments
+                .reached(Moment::of_seat(seat.as_str(), what));
+        }
         if shared.state().stopping {
             self.forget(&uuid);
             return Err(not_taken(
@@ -734,6 +791,10 @@ impl AgentBody for RunnerBody {
         }
         let answer = shared.write(&live, &uuid, &given);
         shared.eq.moments.reached(HAND_OVER_AFTER_WRITE);
+        shared
+            .eq
+            .moments
+            .reached(Moment::of_seat(seat.as_str(), "handover-made"));
         self.settle(&uuid, &given, answer)
     }
 
@@ -879,3 +940,7 @@ fn stop_terminal(shared: &Arc<Shared>, live: &Live, grace: Duration) {
     }
     shared.wait_exit(KILL_WAIT);
 }
+
+#[cfg(test)]
+#[path = "body.test.rs"]
+mod tests;

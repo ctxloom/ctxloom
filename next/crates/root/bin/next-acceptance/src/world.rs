@@ -72,6 +72,8 @@ pub struct World {
     pub last_launch: Option<Value>,
     /// The folder and the branch of a child, as they were when the scenario looked first.
     pub folders: BTreeMap<String, (std::path::PathBuf, String)>,
+    /// The next child's start is held before its agent is launched: what is waited for is the start reaching the moment, not the agent.
+    pub start_held: bool,
     /// The seat whose agent sent a message that claims another's name.
     pub forger: Option<String>,
 }
@@ -95,6 +97,7 @@ impl World {
             exit_wait: Duration::from_secs(20),
             daemon_pids: Vec::new(),
             limit_lifts_at: None,
+            start_held: false,
             forger: None,
             last_launch: None,
             folders: BTreeMap::new(),
@@ -305,6 +308,43 @@ impl World {
         }
     }
 
+    /// Alice resumes a seat in a terminal of her own that is not the seat's: the command is waited for to its end, and what it said and
+    /// how it ended is the last command's, as a refusal is read. A resume that was not refused does not end: its agent runs on the
+    /// terminal, which is kept, and the last command says it had not ended.
+    pub fn resume_from_another_terminal(&mut self, name: &str) -> Check {
+        self.cur = name.to_string();
+        let terminal = self
+            .d
+            .terminal(&["seat".into(), "resume".into(), name.into()])?;
+        let pid = terminal.child.id();
+        let ended = self.d.wait_gone(pid, crate::agent_handle::deadline());
+        let ran = terminal.peek().unwrap_or_else(|| crate::driver::Ran {
+            line: terminal.line.clone(),
+            code: None,
+            signal: None,
+            stdout: terminal.screen(),
+            stderr: String::new(),
+        });
+        if !ended {
+            self.extra_terminals.push(terminal);
+        }
+        // A terminal shows what a command prints on both streams on one screen: a refusal is read where a refusal is printed.
+        self.last = Some(crate::driver::Ran {
+            stderr: ran.stdout,
+            stdout: String::new(),
+            ..ran
+        });
+        self.last_read.set(false);
+        Ok(())
+    }
+
+    /// T4. A check that something happened once, and not twice, cannot see a repeat that is still on its way: this gives one the time that
+    /// a retry of the program takes to come (its first wait after a lost report is a second). `[inferred]` There is no event to wait
+    /// for the absence of one: this is the one wait of the harness that is a time.
+    pub fn settle(&self) {
+        std::thread::sleep(Duration::from_millis(1500));
+    }
+
     /// The seat that stands for "an orchestrator" when a scenario names none.
     pub fn some_orchestrator(&mut self) -> Result<String, Failure> {
         if let Some((name, _)) = self.seats.iter().find(|(_, s)| s.own) {
@@ -350,7 +390,10 @@ impl World {
             ev.iter()
                 .any(|e| e["ev"] == "mcp-answered" && e["label"] == format!("launch-{name}"))
         })?;
-        if wait_ready {
+        if std::mem::take(&mut self.start_held) {
+            self.d
+                .wait_held(&crate::driver::layout::moments::before_launch(name), 1)?;
+        } else if wait_ready {
             self.wait_event(name, "ready", before + 1)?;
         } else {
             self.wait_event(name, "start", before + 1)?;

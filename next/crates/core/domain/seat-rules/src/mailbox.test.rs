@@ -162,6 +162,20 @@ fn a_turn_cut_on_purpose_leaves_nothing_to_give_again() {
     assert_eq!(mail.accept(id("tests"), Way::Wake, false), Accepted::Known);
 }
 
+/// A turn cut on purpose settles the messages of that turn only: an interrupt that was given before the cut turn's end was told is
+/// not in the conversation yet, and is given again if its agent dies.
+#[test]
+fn a_cut_turn_settles_only_its_own_messages() {
+    let mut mail = Mailbox::default();
+    mail.accept(id("work"), Way::Wake, false);
+    mail.accept(id("stop-it"), Way::Interrupt, false);
+    assert!(mail.given(&id("work")));
+    assert!(mail.given(&id("stop-it")));
+    mail.turn_cut_of(&[id("work")]);
+    assert_eq!(mail.unanswered(), ids(&["stop-it"]));
+    assert_eq!(mail.crashed(), ids(&["stop-it"]));
+}
+
 /// Giving what is not waiting is refused: nothing is given twice in one run, nothing unknown or answered is given.
 #[test]
 fn only_a_waiting_message_can_be_given() {

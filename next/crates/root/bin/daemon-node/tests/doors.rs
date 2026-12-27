@@ -279,6 +279,61 @@ async fn a_stop_says_whether_the_seat_had_a_run_by_what_the_seat_holds() {
     node.shutdown().await;
 }
 
+/// Review 4. `daemon stop --with-agents` stops a child whose restart is due as well as one that lives: it would run again at the daemon's
+/// next start otherwise. A seat that is closed meanwhile does not end the loop, and a child opened after the list was read is stopped.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_with_agents_stops_a_child_whose_restart_is_due_and_goes_on_past_a_closed_seat() {
+    let world = World::new("stop-due");
+    world
+        .runners
+        .fail
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let node = world.start().await;
+    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let due = open_child(&world, &planner, "c1", "dev").await;
+    let closed = open_child(&world, &planner, "c2", "dev").await;
+    quiet(&node).await;
+    assert!(
+        names(&seat_events(&node, &due).await).contains(&"RestartDue".to_owned()),
+        "the child's restart is due"
+    );
+    let keeper = node.daemon().keeper();
+    // One seat is closed before the stop of the daemon looks at it.
+    node.on({
+        let (keeper, seat) = (keeper.clone(), closed.clone());
+        async move {
+            keeper
+                .close_seat(CallId::from("close"), seat.as_str().into())
+                .await
+        }
+    })
+    .await
+    .expect("closed");
+    // The seat of the orchestrator has a run that nobody will end: its stop is overdue when the clock has passed the time for it.
+    let stopping = tokio::spawn({
+        let keeper = keeper.clone();
+        async move { keeper.stop_daemon(CallId::from("daemon"), true).await }
+    });
+    quiet(&node).await;
+    world.advance(STOP_WAIT + Duration::from_secs(1));
+    let _stopped = stopping
+        .await
+        .expect("a task")
+        .expect("answered, though a seat is closed");
+    quiet(&node).await;
+    let events = names(&seat_events(&node, &due).await);
+    assert!(events.contains(&"SeatStopped".to_owned()), "{events:?}");
+    // Its restart is void: when the time comes nothing is wished again.
+    world.advance(Duration::from_secs(3600));
+    quiet(&node).await;
+    let wished = names(&seat_events(&node, &due).await)
+        .iter()
+        .filter(|n| *n == "RunWished")
+        .count();
+    assert_eq!(wished, 1, "no second run is wished for a stopped child");
+    node.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_transcript_the_inbox_and_the_resend_of_what_may_have_been_lost() {
     let world = World::new("inbox");
@@ -306,7 +361,7 @@ async fn the_transcript_the_inbox_and_the_resend_of_what_may_have_been_lost() {
         .seat()
         .record_handed_over(daemon_app::shop::root(&person_seat))
         .run(&run)
-        .message("m1")
+        .message(daemon_app::core::agent_call(&boss, "m1"))
         .send("handed", LIMIT)
         .await;
     assert!(told.is_ok(), "{told:?}");
@@ -360,7 +415,8 @@ async fn a_finished_turn_is_in_the_transcript_with_the_messages_it_answered() {
     let _lock = world.take(&child);
     runner.connected(&child, &run, pid()).await;
     quiet(&node).await;
-    let task_id = "c1";
+    let task_id = daemon_app::core::agent_call(&boss, "c1");
+    let task_id = task_id.as_str();
     let told = runner
         .seat()
         .record_handed_over(daemon_app::shop::root(&child))
@@ -412,7 +468,11 @@ async fn the_runner_is_given_the_loadout_the_conversation_and_the_texts_and_whic
         panic!("nothing to start")
     };
     let loadout = order.loadout.expect("a loadout");
-    assert_eq!(loadout.guidance, "be the dev");
+    assert!(
+        loadout.guidance.ends_with("be the dev"),
+        "{}",
+        loadout.guidance
+    );
     assert!(loadout.prompts_on);
     assert_eq!(order.texts.len(), 1);
     assert_eq!(order.texts[0].text, "check the tests");
@@ -425,7 +485,7 @@ async fn the_runner_is_given_the_loadout_the_conversation_and_the_texts_and_whic
         .seat()
         .record_handed_over(daemon_app::shop::root(&child))
         .run(&run)
-        .message("c1")
+        .message(daemon_app::core::agent_call(&boss, "c1"))
         .send("h", LIMIT)
         .await;
     assert!(told.is_ok());

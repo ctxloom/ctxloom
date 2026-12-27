@@ -291,6 +291,8 @@ pub struct SeatDetail {
     pub branch: String,
     pub program: String,
     pub model: String,
+    /// The seats whose orchestrator it is, in the order they were opened.
+    pub children: Vec<SeatName>,
     /// Newest first.
     pub runs: Vec<RunLine>,
 }

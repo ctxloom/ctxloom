@@ -115,13 +115,27 @@ fn the_end_of_a_cleared_run_wishes_the_next_one_empty() {
 }
 
 #[test]
-fn a_run_cleared_while_it_crashes_goes_on_in_an_empty_conversation() {
+fn a_run_lost_on_its_way_to_the_clear_has_the_clear_done_all_the_same_at_once() {
     let mut w = World::working();
     w.cmd(clear(person())).expect("cleared");
+    let events = w.fact(gone(RUN1, 100));
+    assert_eq!(
+        names(&events),
+        ["RunEnded", "RunWished"],
+        "no wait: a clear is asked for"
+    );
+    let next = wished(&events).expect("wished");
+    assert_eq!((next.resume.as_str(), next.why), ("", Wish::Cleared));
+}
+
+#[test]
+fn what_a_run_lost_on_its_way_to_the_clear_was_given_goes_again_into_the_new_conversation() {
+    let mut w = World::working();
+    w.cmd(send("m2", Way::Wake, person())).expect("accepted");
+    w.fact(handed(RUN1, "m2"));
+    w.cmd(clear(person())).expect("cleared");
     let events = w.fact(ended(RUN1, Ending::Killed, 100));
-    assert_eq!(names(&events), ["RunEnded", "RestartDue"]);
-    let events = w.fact(alarm("restart", 105));
-    assert_eq!(wished(&events).expect("wished").resume, "");
+    assert_eq!(wished(&events).expect("wished").again, ["t1", "m2"]);
 }
 
 #[test]

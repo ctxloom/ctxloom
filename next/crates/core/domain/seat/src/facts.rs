@@ -187,7 +187,8 @@ impl DefaultSeat {
         let (Some(kind), true) = (self.kind, self.lives(end.run)) else {
             return Vec::new();
         };
-        let cleared = end.ending == Ending::Cleared && self.clearing.as_deref() == Some(end.run);
+        let clearing = self.clearing.as_deref() == Some(end.run);
+        let cleared = clearing && end.ending == Ending::Cleared;
         let cause = match (self.stopped || end.ending == Ending::Stopped, end.ending) {
             (true, _) => Cause::OnPurpose,
             (false, _) if cleared => Cause::Cleared,
@@ -235,13 +236,17 @@ impl DefaultSeat {
         } else {
             SeatKind::Person
         };
-        match (cleared, self.closing) {
-            // The next conversation begins at once, empty; what waited goes into it.
+        match (clearing && cause != Cause::OnPurpose, self.closing) {
+            // The next conversation begins at once, empty; what waited goes into it. A run that was lost on its way to the clear
+            // (its end is no clear) has the clear done all the same: what it was given and did not answer goes again, as a retry.
             (true, false) => said.push(Said::Wished(RunWished {
                 run: self.next_run(),
                 why: Wish::Cleared,
                 resume: String::new(),
-                again: Vec::new(),
+                again: match (cleared, child) {
+                    (false, true) => ids(&self.mail.clone().crashed()),
+                    _ => Vec::new(),
+                },
                 since: end.at,
             })),
             _ => said.extend(self.after(follows(seat_kind, cut, busy), end.at)),

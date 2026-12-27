@@ -277,6 +277,8 @@ message ShowSeatAnswer {
     string model = 5;
     // Newest first.
     repeated RunLine runs = 6;
+    // The seats whose orchestrator it is, in the order they were opened.
+    repeated string children = 40;
   }
 }
 

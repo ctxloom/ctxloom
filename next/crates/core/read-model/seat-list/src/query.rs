@@ -253,6 +253,7 @@ impl ListRow {
             branch: self.branch.clone(),
             program: self.program.clone(),
             model: self.model.clone(),
+            children: Vec::new(),
             runs: runs.iter().map(RunRow::line).collect(),
         }
     }

@@ -537,6 +537,7 @@ impl PersonDoor for PersonService {
                     branch: d.branch,
                     program: d.program,
                     model: d.model,
+                    children: d.children.iter().map(ToString::to_string).collect(),
                     runs: d
                         .runs
                         .into_iter()

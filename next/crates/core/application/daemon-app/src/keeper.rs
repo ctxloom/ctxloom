@@ -676,7 +676,15 @@ impl PersonKeeper for Keeper {
                 .map_err(unavailable)?
                 .ok_or_else(|| no_seat(seat.as_str()))?;
             let runs = runs_of(self.pool(), &row.root).await.map_err(unavailable)?;
-            Ok(row.detail(&runs))
+            let mut detail = row.detail(&runs);
+            detail.children = list(self.pool())
+                .await
+                .map_err(unavailable)?
+                .iter()
+                .filter(|other| other.orchestrator == seat.as_str())
+                .map(|other| SeatName::from(other.name.as_str()))
+                .collect();
+            Ok(detail)
         }
         .boxed()
     }

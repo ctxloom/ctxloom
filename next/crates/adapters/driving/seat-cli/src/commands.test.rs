@@ -377,6 +377,7 @@ fn shown() -> wire::show_seat_answer::Shown {
         branch: "brisk-copper-moth".into(),
         program: "claude".into(),
         model: "opus".into(),
+        children: vec![],
         runs: vec![
             wire::RunLine {
                 number: 3,

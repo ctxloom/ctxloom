@@ -192,6 +192,8 @@ fn run_file(
             .max_concurrent_scenarios(4)
             .before(|_, rule, scenario, cw| {
                 cw.world.group = Some(group_of(&rule_tag(rule), &scenario.name));
+                cw.world
+                    .prime(scenario.steps.iter().map(|s| s.value.as_str()));
                 cw.began = std::time::Instant::now();
                 async {}.boxed_local()
             })

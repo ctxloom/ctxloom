@@ -78,6 +78,8 @@ pub struct World {
     pub start_held: bool,
     /// The seat whose agent sent a message that claims another's name.
     pub forger: Option<String>,
+    /// The runners that stood when a moment was armed to kill at, for a scenario in which another runner follows the killed one.
+    pub armed_runners: Vec<u32>,
 }
 
 impl World {
@@ -102,6 +104,7 @@ impl World {
             limit_lifts_at: None,
             start_held: false,
             forger: None,
+            armed_runners: Vec::new(),
             last_launch: None,
             folders: BTreeMap::new(),
             limit_waits: Vec::new(),
@@ -109,6 +112,21 @@ impl World {
         };
         world.role("developer").default = true;
         world
+    }
+
+    /// What the steps ahead need set before the first of them runs: a guidance that the library changes later is what the seat is
+    /// launched with, and the seat is launched by an earlier step.
+    pub fn prime<'a>(&mut self, steps: impl Iterator<Item = &'a str>) {
+        for step in steps {
+            let launched = step
+                .split_once(" was launched with the guidance \"")
+                .and_then(|(_, rest)| {
+                    rest.split_once("\", which the library has since changed to")
+                });
+            if let Some((guidance, _)) = launched {
+                self.role("developer").guidance = vec![guidance.to_string()];
+            }
+        }
     }
 
     // --- what the scenario sets ----------------------------------------------------------------------------------

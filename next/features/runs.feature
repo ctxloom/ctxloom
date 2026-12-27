@@ -655,7 +655,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       And its runner is let go
       Then its agent received "five", "four", "three", "one" and "two", in that order, each once
 
-    @pending
     Scenario: An interrupt does not pass the clear that was sent before it
       # new: what Alice says after a clear is meant for the new conversation.
       Given a child "brisk-copper-moth" that has answered "check the tests" and is idle
@@ -734,7 +733,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     A clear is for a fresh start in the same place. The conversation before it
     stays readable (RUN-PLACE-002).
 
-    @pending
     Scenario: A child that its orchestrator clears begins anew, and has its waiting message and its family
       # new: the guidance changed since the launch, so an old copy would show.
       Given a child "brisk-copper-moth" of "amber-quiet-heron" that has a child "quiet-silver-fern" of its own
@@ -764,7 +762,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       When I run "ctxloom seat show amber-quiet-heron"
       Then the output names "brisk-copper-moth" as its child
 
-    @pending
     Scenario: A runner that dies between the two conversations does not bring the old one back
       # new: the way back after a crash is to resume a conversation; here that must be the new, empty one.
       Given a child "brisk-copper-moth" that has answered "check the tests" and is idle

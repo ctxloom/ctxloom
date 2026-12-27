@@ -9,7 +9,9 @@ publish.workspace = true
 
 [dependencies]
 angzarr-store-sqlite.workspace = true
+file-system.workspace = true
 futures.workspace = true
+os.workspace = true
 seat-ports.workspace = true
 
 [dev-dependencies]

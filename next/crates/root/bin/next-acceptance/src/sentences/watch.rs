@@ -42,6 +42,12 @@ fn count(seen: &str, text: &str) -> usize {
 }
 
 pub fn add(t: &mut Vec<Sentence>) {
+    follows(t);
+    printed(t);
+    killed(t);
+}
+
+fn follows(t: &mut Vec<Sentence>) {
     sentence(
         t,
         r#"Alice follows it( from another terminal)? with @Q"#,
@@ -96,8 +102,10 @@ pub fn add(t: &mut Vec<Sentence>) {
             || format!("{text:?} was not shown after {before:?}: {seen:?}"),
         )
     });
+}
 
-    // What `transcript show` printed.
+/// What `transcript show` printed.
+fn printed(t: &mut Vec<Sentence>) {
     sentence(
         t,
         r#"the output holds @Q and then @Q, each once"#,
@@ -143,7 +151,10 @@ pub fn add(t: &mut Vec<Sentence>) {
             })
         },
     );
-    // A runner killed once what its agent wrote is in its record: the record's file holds the text, which is how this is seen.
+}
+
+/// A runner killed once what its agent wrote is in its record: the record's file holds the text, which is how this is seen.
+fn killed(t: &mut Vec<Sentence>) {
     sentence(
         t,
         r#"the runner of @Q is killed outright just after it recorded @Q"#,

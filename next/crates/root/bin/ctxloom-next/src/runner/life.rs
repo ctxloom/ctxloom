@@ -475,6 +475,15 @@ async fn take_the_lock(args: &Args, host: &Host<'_>) -> Result<seat_ports::Held,
         .map_err(boxed)
 }
 
+/// The names of the runs of this process, and the tail that keeps the text of its turn for the daemon.
+fn names_and_tail(host: &Host<'_>) -> (Arc<Names>, Arc<runner_app::Tail>) {
+    let tail = Arc::new(runner_app::Tail::default());
+    let names = Names::default()
+        .with_moments(Arc::clone(&host.seams.moments))
+        .with_tail(Arc::clone(&tail));
+    (Arc::new(names), tail)
+}
+
 /// The program's whole life, to its end code.
 pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
     // Held until this function ends; the agent does not inherit it.
@@ -482,12 +491,7 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
     let nats = connect(&host).await?;
     let mut hearing = hear(&nats).await.map_err(|e| failed("the bus", e))?;
     let asks: Arc<dyn RunnerAsks> = Arc::new(NatsAsks::new(nats.clone(), args.seat.to_string()));
-    let tail = Arc::new(runner_app::Tail::default());
-    let names = Arc::new(
-        Names::default()
-            .with_moments(Arc::clone(&host.seams.moments))
-            .with_tail(Arc::clone(&tail)),
-    );
+    let (names, tail) = names_and_tail(&host);
 
     settle_earlier(&host, &args, &nats, &names, &mut hearing).await?;
 

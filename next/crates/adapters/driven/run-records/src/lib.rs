@@ -3,9 +3,11 @@
 //! migration is run and no lock of the runner's is taken. Never called while a runner holds the record (the caller has seen it gone).
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use angzarr_store_sqlite::connect::{self, Settings};
 use angzarr_store_sqlite::sqlx::{self, Connection as _, Row as _};
+use file_system::Fs;
 use futures::future::BoxFuture;
 use seat_ports::{ReadFailure, RunRecords, SeatName};
 
@@ -14,12 +16,13 @@ pub type Where = Box<dyn Fn(&SeatName, &str) -> Option<PathBuf> + Send + Sync>;
 
 /// The records of the runs, as files.
 pub struct FileRunRecords {
+    fs: Arc<dyn Fs>,
     at: Where,
 }
 
 impl FileRunRecords {
-    pub fn new(at: Where) -> Self {
-        Self { at }
+    pub fn new(fs: Arc<dyn Fs>, at: Where) -> Self {
+        Self { fs, at }
     }
 }
 
@@ -33,9 +36,10 @@ impl RunRecords for FileRunRecords {
         seat: &SeatName,
         run: &str,
     ) -> BoxFuture<'_, Result<Option<Vec<Vec<u8>>>, ReadFailure>> {
+        let fs = Arc::clone(&self.fs);
         let file = (self.at)(seat, run);
         Box::pin(async move {
-            let Some(file) = file.filter(|f| f.exists()) else {
+            let Some(file) = file.filter(|f| fs.exists(f).unwrap_or(false)) else {
                 return Ok(None);
             };
             let mut conn = connect::reading(&file, &Settings::default())

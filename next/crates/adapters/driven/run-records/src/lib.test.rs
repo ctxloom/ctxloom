@@ -3,6 +3,13 @@ use test_dir::TestDir;
 
 use super::*;
 
+fn fs() -> Arc<dyn Fs> {
+    Arc::new(
+        file_system::Os::new(os::host(), std::path::Path::new(os::host().flavor().top()))
+            .expect("a file system"),
+    )
+}
+
 async fn made(file: &std::path::Path, pages: &[&[u8]]) {
     let options = SqliteConnectOptions::new()
         .filename(file)
@@ -31,9 +38,9 @@ async fn a_record_is_read_in_order_and_left_as_it_was() {
     let dir = TestDir::new("run-records");
     let file = dir.path().join("run.db");
     made(&file, &[b"first", b"second", b"third"]).await;
-    let before = std::fs::read(&file).expect("bytes");
+    let before = fs().read(&file).expect("bytes");
     let at = file.clone();
-    let records = FileRunRecords::new(Box::new(move |_, _| Some(at.clone())));
+    let records = FileRunRecords::new(fs(), Box::new(move |_, _| Some(at.clone())));
     let pages = records
         .pages(&SeatName::from("s"), "s.1")
         .await
@@ -43,14 +50,14 @@ async fn a_record_is_read_in_order_and_left_as_it_was() {
         pages,
         vec![b"first".to_vec(), b"second".to_vec(), b"third".to_vec()]
     );
-    assert_eq!(std::fs::read(&file).expect("bytes"), before);
+    assert_eq!(fs().read(&file).expect("bytes"), before);
 }
 
 /// A run with no record file has no record: not an error.
 #[tokio::test]
 async fn a_run_without_a_file_has_no_record() {
-    let records = FileRunRecords::new(Box::new(|_, _| None));
+    let records = FileRunRecords::new(fs(), Box::new(|_, _| None));
     assert_eq!(records.pages(&SeatName::from("s"), "s.1").await, Ok(None));
-    let records = FileRunRecords::new(Box::new(|_, _| Some("/nonexistent/run.db".into())));
+    let records = FileRunRecords::new(fs(), Box::new(|_, _| Some("/nonexistent/run.db".into())));
     assert_eq!(records.pages(&SeatName::from("s"), "s.1").await, Ok(None));
 }

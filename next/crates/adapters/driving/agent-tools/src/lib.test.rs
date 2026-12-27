@@ -10,6 +10,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use super::*;
 use crate::fake::{Fake, Seen};
+use crate::mcp::{options, rule_update};
 
 /// No waiting between tries, so that a test never sleeps; the bound on tries stays.
 fn quick(attempts: u32) -> Patience {
@@ -719,4 +720,82 @@ fn no_tool_of_the_agent_answers_an_ask_or_reads_the_inbox() {
         );
     }
     assert!(names.iter().any(|n| n == APPROVAL_PROMPT));
+}
+
+/// A rule that Claude keeps is written only where it matches exactly this call: a command with a `*`, a separator, a substitution or
+/// a newline, and a path that is not absolute and plain, are allowed once or denied, and nothing wider is offered. What the agent
+/// writes is the agent's choice, so it is judged character by character.
+#[test]
+fn a_rule_is_offered_only_where_it_matches_this_call_and_no_other() {
+    let wide = [
+        "rm build/*",
+        "rm build/ *",
+        "ls:*",
+        "ls; rm -rf x",
+        "ls && rm x",
+        "ls || rm x",
+        "ls | sh",
+        "ls & rm x",
+        "ls\nrm x",
+        "echo $(rm x)",
+        "echo `rm x`",
+        "cat < /etc/passwd",
+        "echo a > b",
+        "echo \\*",
+        " ls",
+        "ls ",
+        "",
+        "echo $HOME",
+    ];
+    for command in wide {
+        assert_eq!(
+            options("Bash", &json!({ "command": command })),
+            ["allow-once", "deny"],
+            "{command:?}"
+        );
+    }
+    for command in ["touch hi.txt", "git commit -m \"a b\"", "ls -la src/"] {
+        assert_eq!(
+            options("Bash", &json!({ "command": command })).len(),
+            4,
+            "{command}"
+        );
+    }
+    for path in [
+        "relative.txt",
+        "/work/../etc/x",
+        "/work/./x",
+        "/work//x",
+        "/work/*.rs",
+        "/work/a[1].txt",
+        "/work/dir/",
+        "/work/!x",
+        "/",
+    ] {
+        assert_eq!(
+            options("Write", &json!({ "file_path": path })),
+            ["allow-once", "deny"],
+            "{path}"
+        );
+    }
+    assert_eq!(
+        options("Write", &json!({ "file_path": "/work/a.txt" })).len(),
+        4
+    );
+    // The rule for a file is the `Edit` rule, with the absolute path written `//path`.
+    assert_eq!(
+        rule_update("Write", &json!({ "file_path": "/work/a.txt" }), "session"),
+        Some(
+            json!({"type": "addRules", "behavior": "allow", "destination": "session",
+                    "rules": [{"toolName": "Edit", "ruleContent": "//work/a.txt"}]})
+        )
+    );
+    // A tool that has no rule that is shown to match is allowed once or denied.
+    for tool in ["Read", "NotebookEdit", "WebFetch"] {
+        assert_eq!(
+            options(tool, &json!({ "file_path": "/work/a.txt" })),
+            ["allow-once", "deny"],
+            "{tool}"
+        );
+    }
 }

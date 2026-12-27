@@ -113,7 +113,7 @@ esac
 
 # --- the second workspace, next/ ---------------------------------------------
 # Judged in two places: what is committed (next/Cargo.lock holds no angzarr that
-# is a path or not a pushed commit, no old crate by path that old-crates.allow
+# is a path or not a full commit of the repository, no old crate by path that old-crates.allow
 # does not list) and what is in force when it builds (a cargo config that
 # patches). Hermetic: CARGO_HOME names a directory with no config.
 export CARGO_HOME="$work/no-cargo-home"
@@ -147,21 +147,30 @@ nexpect 0 "$(base next-clean)" "a clean next/"
 nexpect 1 "$(fixture next-absent Cargo.toml "$pkg")" "--next without a tracked next/ is a mistake, not a pass"
 expect 0 "$(fixture next-absent-default Cargo.toml "$pkg")" "no next/ at all, the default run"
 
-# A fake angzarr checkout: one commit on a remote branch, one on none.
-az="$work/angzarr"
-git init -q "$az"
-git -C "$az" -c user.email=a@b -c user.name=n commit -q --allow-empty -m pushed
-pushed=$(git -C "$az" rev-parse HEAD)
-git -C "$az" update-ref refs/remotes/origin/master "$pushed"
-git -C "$az" -c user.email=a@b -c user.name=n commit -q --allow-empty -m local
-local_only=$(git -C "$az" rev-parse HEAD)
+# No checkout of angzarr is looked at: a package cargo fetched from the repository by
+# full commit, with no [patch], paths or path source in force, can only be pushed.
+# The variable of the old check names a directory that does not exist, and is ignored.
+pushed=0123456789abcdef0123456789abcdef01234567
 lock_with() { # a lock holding one angzarr package with the given source line
   printf '%s\n\n[[package]]\nname = "angzarr-embedded"\nversion = "0.1.0"\n%s\n' "$nextlock_clean" "$1"
 }
 src() { echo "source = \"git+https://github.com/angzarr-io/angzarr?rev=$1#$1\""; }
-export NEXT_ANGZARR_CHECKOUT="$az"
-nexpect 0 "$(base lock-pushed next/Cargo.lock "$(lock_with "$(src "$pushed")")")" "an angzarr at a pushed commit"
-nexpect 1 "$(base lock-unpushed next/Cargo.lock "$(lock_with "$(src "$local_only")")")" "an angzarr at a commit on no origin branch"
+export NEXT_ANGZARR_CHECKOUT="$work/missing"
+nexpect 0 "$(base lock-pushed next/Cargo.lock "$(lock_with "$(src "$pushed")")")" "an angzarr by full commit, with no checkout anywhere"
+nexpect 1 "$(base lock-branch next/Cargo.lock "$(lock_with 'source = "git+https://github.com/angzarr-io/angzarr?branch=main#0123456789abcdef0123456789abcdef01234567"')")" "an angzarr by branch, not by commit"
+nexpect 1 "$(base lock-short next/Cargo.lock "$(lock_with 'source = "git+https://github.com/angzarr-io/angzarr?rev=0123456#0123456789abcdef0123456789abcdef01234567"')")" "an angzarr by a short rev"
+nexpect 0 "$(base lock-sibling next/Cargo.lock "$nextlock_clean
+
+[[package]]
+name = \"angzarr-project\"
+version = \"0.1.0\"
+source = \"git+https://github.com/angzarr-io/angzarr-project?rev=$pushed#$pushed\"")" "a repository of the same owner (angzarr-project) by full commit"
+nexpect 1 "$(base lock-sibling-branch next/Cargo.lock "$nextlock_clean
+
+[[package]]
+name = \"angzarr-project\"
+version = \"0.1.0\"
+source = \"git+https://github.com/angzarr-io/angzarr-project?branch=main#$pushed\"")" "a repository of the same owner by branch"
 nexpect 1 "$(base lock-path next/Cargo.lock "$(lock_with '')")" "an angzarr that is a path (no source)"
 nexpect 1 "$(base lock-file next/Cargo.lock "$(lock_with 'source = "git+file:///home/x/angzarr?rev=abc#abc"')")" "an angzarr from a local git url"
 nexpect 1 "$(base lock-registry next/Cargo.lock "$(lock_with 'source = "registry+https://github.com/rust-lang/crates.io-index"')")" "an angzarr from a registry"
@@ -170,8 +179,7 @@ nexpect 1 "$(base lock-other next/Cargo.lock "$nextlock_clean
 [[package]]
 name = \"sqlite-store-opener\"
 version = \"0.1.0\"
-$(src "$local_only")")" "a package of the angzarr repository under another name, unpushed"
-NEXT_ANGZARR_CHECKOUT="$work/missing" nexpect 1 "$(base lock-nocheckout next/Cargo.lock "$(lock_with "$(src "$pushed")")")" "an angzarr that cannot be shown pushed: no checkout"
+source = \"git+https://github.com/angzarr-io/angzarr?branch=main#$pushed\"")" "a package of the angzarr repository under another name, by branch"
 nexpect 1 "$(base lock-stray-path next/Cargo.lock "$nextlock_clean
 
 [[package]]
@@ -227,7 +235,7 @@ case $out in
   *) echo "selftest FAIL: the failure does not name the file and the way out: $out" >&2; exit 1 ;;
 esac
 # The default run judges what is committed of next/ too (the commit hook's), and not what is in force.
-got=0; "$check" "$(base default-unpushed next/Cargo.lock "$(lock_with "$(src "$local_only")")")" >/dev/null 2>&1 || got=$?
+got=0; "$check" "$(base default-path next/Cargo.lock "$(lock_with '')")" >/dev/null 2>&1 || got=$?
 [ "$got" = 1 ] || { echo "selftest FAIL: the default run does not judge next/Cargo.lock (exit $got, wanted 1)" >&2; exit 1; }
 d=$(base default-force); untracked "$d" .cargo/config.toml "$inc" .cargo/local-pins.toml "$pins"
 "$check" "$d" >/dev/null 2>&1 || { echo "selftest FAIL: the default run refuses a local-pins in force, which the old side uses" >&2; exit 1; }

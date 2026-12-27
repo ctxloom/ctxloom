@@ -1,0 +1,148 @@
+syntax = "proto3";
+
+// The spike's program: a seat (the daemon's side) and a run (the runner's side).
+// A seat that is opened sends the run its first message and sets an alarm; the run
+// hands a message over, and a list keeps what it saw.
+package pinproof.v1;
+
+import "google/protobuf/timestamp.proto";
+import "io/angzarr/scheduler/v1/scheduler.proto";
+import "io/angzarr/v1/options.proto";
+
+message Seat {
+  option (io.angzarr.v1.component) = {
+    component_name: "seat"
+    aggregate: {aggregate: "seat"}
+  };
+  message Takes {
+    Open open = 1;
+    Stop stop = 2;
+    io.angzarr.scheduler.v1.RecordAlarm record_alarm = 3;
+    RecordHeard record_heard = 4;
+  }
+}
+
+message Open {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    Opened opened = 1;
+  }
+  string name = 1;
+  google.protobuf.Timestamp stop_by = 2;
+}
+
+message Opened {
+  string name = 1;
+  google.protobuf.Timestamp stop_by = 2;
+}
+
+message Stop {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    StopDue stop_due = 1;
+  }
+}
+
+message StopDue {}
+
+// What the run told its seat, in another process.
+message RecordHeard {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    Heard heard = 1;
+  }
+  string text = 1;
+}
+
+message Heard {
+  string text = 1;
+}
+
+message Run {
+  option (io.angzarr.v1.component) = {
+    component_name: "run"
+    aggregate: {aggregate: "run"}
+  };
+  message Takes {
+    Post post = 1;
+    RecordHandedOver record_handed_over = 2;
+  }
+}
+
+message Post {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    Posted posted = 1;
+  }
+  string text = 1;
+}
+
+message Posted {
+  string text = 1;
+}
+
+message RecordHandedOver {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    HandedOver handed_over = 1;
+  }
+  string text = 1;
+}
+
+message HandedOver {
+  string text = 1;
+}
+
+// A seat that is opened posts its first message to the run, which is in another process.
+message ToRun {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-to-run"
+    policy: {}
+  };
+  message Follows {
+    Opened opened = 1;
+  }
+  message Sends {
+    Post post = 1;
+  }
+}
+
+// What the run posted is handed to the agent; what happened is told back as a fact.
+message Feeder {
+  option (io.angzarr.v1.component) = {
+    component_name: "feeder"
+    reactor: {}
+  };
+  message Follows {
+    Posted posted = 1;
+  }
+  message Sends {
+    RecordHandedOver record_handed_over = 1;
+  }
+}
+
+// The runner's list of what its run has seen, in a table of its own.
+message RunList {
+  option (io.angzarr.v1.component) = {
+    component_name: "projector-run-list"
+    projector: {}
+  };
+  message Follows {
+    Posted posted = 1;
+    HandedOver handed_over = 2;
+  }
+}
+
+// What the run posted is told to its seat, which is in another process, as a fact.
+message RunToSeat {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-run-to-seat"
+    policy: {}
+  };
+  message Follows {
+    Posted posted = 1;
+  }
+  message Sends {
+    RecordHeard record_heard = 1;
+  }
+}

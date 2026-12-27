@@ -96,6 +96,7 @@ runner-core.workspace = true
 tonic = { version = "0.14", default-features = false, features = ["channel", "codegen", "tls-ring"] }
 bearer-token.workspace = true
 run-ports.workspace = true
+engine-ports.workspace = true
 tidemark.workspace = true
 prost.workspace = true
 run-application.workspace = true

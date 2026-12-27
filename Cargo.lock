@@ -1319,6 +1319,7 @@ dependencies = [
  "engine-claude",
  "engine-mock",
  "engine-opencode",
+ "engine-ports",
  "env-template",
  "fact-spool",
  "file-lock",

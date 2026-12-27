@@ -345,6 +345,8 @@ pub struct EntryRow {
     pub entry: Entry,
     pub message: String,
     pub seat: String,
+    /// Who wrote what the entry is about, as the seat's own record has it; the seat's own name when the person wrote it.
+    pub sender: String,
     pub mark: Option<MarkAt>,
     /// For a permission: the options of the program, in its words, and the run whose agent asked.
     pub options: Vec<String>,
@@ -380,13 +382,15 @@ pub async fn entries(pool: &SqlitePool) -> Result<Vec<EntryRow>, sqlx::Error> {
                 entry: Entry {
                     name: row.get("name"),
                     kind: kind_of(row.get("kind")),
-                    from: SeatName::from(row.get::<String, _>("sender")),
+                    // An entry is for a seat, whoever wrote what it is about.
+                    from: SeatName::from(row.get::<String, _>("seat")),
                     until: until.map(at),
                     what: row.get("what"),
                     how: row.get::<Option<String>, _>("how"),
                 },
                 message: row.get("message"),
                 seat: row.get("seat"),
+                sender: row.get("sender"),
                 mark: how.map(|how| (mark_of(&how), at(marked.unwrap_or(0)))),
                 options: options
                     .filter(|o| !o.is_empty())

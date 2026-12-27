@@ -195,7 +195,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     on the host can still run ctxloom's commands as Alice; that is a matter
     of where it runs, not of this rule.
 
-    @pending
     Scenario Outline: What an agent holds to report with is refused for anything else
       # new: the agent has one key, for its hooks, its asks and ctxloom's tools.
       Given a child "brisk-copper-moth" whose agent waits for an answer to its ask
@@ -615,7 +614,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     without her. A child, which has nobody there, goes on by itself
     (SEAT-LOST).
 
-    @pending
     Scenario Outline: Nothing starts, the message is in her inbox, and she decides what becomes of it
       # new: a crash of either process, and both of her answers. Resuming alone decides nothing.
       Given Alice's own seat "amber-quiet-heron" that has answered "read the plan"
@@ -636,7 +634,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | the runner of "amber-quiet-heron" is killed outright | dismisses "check the tests"      | 0     |
         | its agent is killed by the signal SIGKILL            | has "check the tests" sent again | 1     |
 
-    @pending
     Scenario: An orchestrator that sent the message is told that it may have been lost
       # new: it must not go on as if its message had been read.
       Given an orchestrator "steady-lunar-pike"

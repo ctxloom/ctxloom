@@ -702,3 +702,21 @@ async fn a_permission_update_goes_back_as_claude_reads_it_and_the_options_say_wh
     );
     assert_eq!(offered[2], ["allow-once", "deny"]);
 }
+
+/// RUN-PLACE-004: what an agent is given to report with has no tool that answers an ask, its own or another's, nor one that reads
+/// the person's inbox: the permission tool is the only one that has to do with an ask, and it only puts one.
+#[test]
+fn no_tool_of_the_agent_answers_an_ask_or_reads_the_inbox() {
+    let names: Vec<String> = catalog::tools()
+        .iter()
+        .map(|t| t.name.to_string())
+        .collect();
+    assert!(!names.is_empty());
+    for name in &names {
+        assert!(
+            !name.contains("answer") && !name.contains("inbox") && !name.contains("dismiss"),
+            "{name} answers or reads what is the person's"
+        );
+    }
+    assert!(names.iter().any(|n| n == APPROVAL_PROMPT));
+}

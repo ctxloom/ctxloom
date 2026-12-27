@@ -110,5 +110,7 @@ message NoteEnd {
   }
   message Sends {
     ctxloom.next.seat.v1.RecordRunnerGone record_runner_gone = 1;
+    // To the orchestrator whose message may have been lost with the run.
+    ctxloom.next.seat.v1.SendToSeat send_to_seat = 2;
   }
 }

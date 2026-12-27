@@ -1,9 +1,14 @@
-//! DefaultNoteEnd: a run has ended; whoever waits for one is told. A reactor that does no outside work, only says so.
+//! DefaultNoteEnd: a run has ended; whoever waits for one is told. A reactor that does no outside work but to say so: to the one
+//! who waits, and to an orchestrator whose message may have been lost with the run (once: the notice has an id of its own).
 
-use seat::domain::RunEnded;
+use seat::domain::{Caller, Origin, RunEnded, SendToSeat};
+use seat::words::{Text, Way};
 
+use crate::core::times_of;
 use crate::domain::*;
-use crate::work::Work;
+use crate::facts::SeatFacts;
+use crate::shop::{cover_of, events, root};
+use crate::work::{seat_of, Work};
 
 #[derive(Clone, Default)]
 pub struct DefaultNoteEnd {
@@ -12,6 +17,59 @@ pub struct DefaultNoteEnd {
 
 fn nothing() -> Outputs<NoteEndSends> {
     Outputs::new()
+}
+
+/// What a message that an agent sent to a seat of a person, and that its run lost, is told to its sender: that it may have been lost,
+/// by whom, and what it said, so that it does not go on as if the message had been read. The person's own messages are the person's
+/// to know of, in the inbox. The notice has an id of its own, so that it is given once.
+async fn orchestrators_to_tell(
+    work: &Work,
+    ctx: &ReactorContext,
+    event: &RunEnded,
+) -> Result<Outputs<NoteEndSends>, Bug> {
+    let shop = work.handle.need()?;
+    let facts = SeatFacts::of(&events(&shop, &cover_of(ctx.source_root())).await?);
+    let lost_by = seat_of(&event.run);
+    let times = work
+        .outside
+        .config
+        .times()
+        .ok()
+        .as_ref()
+        .map_or_else(Default::default, times_of);
+    let mut out = Outputs::new();
+    for id in &event.maybe_lost {
+        let Some(text) = facts.texts.iter().find(|t| &t.id == id) else {
+            continue;
+        };
+        // Written by a seat that is not the person ("you") nor ctxloom itself: an agent, who can be told.
+        let by = text.from.as_str();
+        if by.is_empty() || by == "you" || by == "ctxloom" || by == lost_by {
+            continue;
+        }
+        let notice = Text {
+            id: format!("{}/lost/{id}", event.run),
+            text: format!(
+                "ctxloom: {lost_by} may have lost your message \"{}\": it was given to it, and no turn had answered it when its run ended",
+                text.text
+            ),
+            way: Way::Wake,
+            from: "ctxloom".to_owned(),
+            retry: false,
+        };
+        out = out.send_to(
+            root(by),
+            SendToSeat {
+                text: notice,
+                caller: Caller {
+                    origin: Origin::Agent,
+                    seat: String::new(),
+                },
+                times: times.clone(),
+            },
+        );
+    }
+    Ok(out)
 }
 
 impl NoteEnd for DefaultNoteEnd {
@@ -26,14 +84,36 @@ impl NoteEnd for DefaultNoteEnd {
     async fn run_ended(
         &self,
         event: &RunEnded,
-        _: &ReactorContext,
+        ctx: &ReactorContext,
     ) -> Result<Outputs<NoteEndSends>, Bug> {
         if let Some(work) = &self.work {
             work.note_end();
             // What was set aside for a run that is over is handled now, with nothing, and the stream of its seat goes on.
             crate::default_watch_runner::put_back(work, crate::work::seat_of(&event.run));
+            if !event.maybe_lost.is_empty() {
+                return orchestrators_to_tell(work, ctx, event).await;
+            }
         }
         Ok(nothing())
+    }
+
+    /// What the seat refuses of the notice (it is closed, or unknown) is of no consequence to the end of a run.
+    async fn refused_verdict(
+        &self,
+        _: NoteEndCommand,
+        _: NoteEndRefusal,
+        _: &ReactorContext,
+    ) -> Result<Verdict<Option<seat::domain::RecordRunnerGone>>, Bug> {
+        Ok(Verdict::Deliver)
+    }
+
+    async fn refused(
+        &self,
+        _: NoteEndCommand,
+        _: NoteEndRefusal,
+        _: &ReactorContext,
+    ) -> Result<Option<seat::domain::RecordRunnerGone>, Bug> {
+        Ok(None)
     }
 
     async fn stream_deleted_verdict(

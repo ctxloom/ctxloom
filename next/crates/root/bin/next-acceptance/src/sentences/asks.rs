@@ -258,6 +258,16 @@ fn person(t: &mut Vec<Sentence>) {
         r#"@Q is told once that @Q may have been lost by @Q"#,
         |w, a| {
             let (told, text, lost_by) = (a.get(1), a.get(2), a.get(3));
+            // The daemon finds out that the run is gone by its own way, and tells the orchestrator after: it is waited for.
+            let (needle, by) = (text.to_owned(), lost_by.to_owned());
+            w.wait_agent(told, "be told what may have been lost", move |events| {
+                events.iter().any(|e| {
+                    e["ev"] == "received"
+                        && e["text"].as_str().is_some_and(|t| {
+                            t.contains(&needle) && t.contains(&by) && t.contains("lost")
+                        })
+                })
+            })?;
             let messages: Vec<_> = w
                 .runs_of(told)
                 .into_iter()

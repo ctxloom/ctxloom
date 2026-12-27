@@ -582,6 +582,32 @@ async fn no_call_of_the_person_is_reachable_with_the_agents_key() {
             .show_settings(wire::ShowSettingsRequest {})
             .await
             .unwrap_err(),
+        // RUN-PLACE-004: nothing that answers an ask, or looks at the inbox, is open to the agent's key.
+        client
+            .answer_entry(wire::AnswerEntryRequest {
+                call_id: "c".into(),
+                name: "calm-amber-otter".into(),
+                answer: "allow-once".into(),
+            })
+            .await
+            .unwrap_err(),
+        client
+            .show_entry(wire::ShowEntryRequest {
+                name: "calm-amber-otter".into(),
+            })
+            .await
+            .unwrap_err(),
+        client
+            .list_inbox(wire::ListInboxRequest { ended: true })
+            .await
+            .unwrap_err(),
+        client
+            .dismiss_entry(wire::DismissEntryRequest {
+                call_id: "c".into(),
+                name: "calm-amber-otter".into(),
+            })
+            .await
+            .unwrap_err(),
     ];
     for status in refused {
         assert_eq!(status.code(), Code::Unauthenticated);

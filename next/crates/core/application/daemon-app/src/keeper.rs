@@ -463,8 +463,8 @@ impl Keeper {
             .into());
         }
         // The message is given to the seat again, as the person's wish: a message of its own, under this call's id.
-        let sender = row.entry.from.to_string();
-        let from = if sender == row.seat {
+        let sender = row.sender.clone();
+        let from = if sender == row.seat || sender == "you" {
             "you"
         } else {
             sender.as_str()

@@ -6,6 +6,7 @@
 
 mod at;
 mod follow;
+mod ids;
 mod mailbox;
 mod patience;
 mod way;
@@ -13,6 +14,7 @@ mod wire;
 
 pub use at::At;
 pub use follow::{follows, wakes_stopped, Cut, Follow, SeatKind, Sender};
+pub use ids::{check_name, run_id, run_number, run_root, seat_root, BadName};
 pub use mailbox::{Accepted, Mailbox, Offer, Turn};
 pub use patience::{Next, Patience};
 pub use way::{lowered, MessageId, Way};

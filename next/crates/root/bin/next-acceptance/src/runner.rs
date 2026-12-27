@@ -18,12 +18,14 @@ use crate::world::World;
 #[world(init = Cw::new)]
 pub struct Cw {
     world: Box<World>,
+    began: std::time::Instant,
 }
 
 impl Cw {
     fn new() -> Cw {
         Cw {
             world: Box::new(World::new()),
+            began: std::time::Instant::now(),
         }
     }
 }
@@ -147,6 +149,11 @@ impl cucumber::writer::Normalized for Silent {}
 
 /// Runs the scenarios of every feature file in `dir` that `selection` picks, and returns what each came to.
 pub fn run(dir: &Path, selection: Selection) -> Vec<Outcome> {
+    run_groups(dir, selection, &Group::ALL)
+}
+
+/// As [`run`], for the scenarios of `groups` alone.
+pub fn run_groups(dir: &Path, selection: Selection, groups: &[Group]) -> Vec<Outcome> {
     let outcomes: Arc<Mutex<Vec<Outcome>>> = Arc::default();
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
@@ -161,7 +168,7 @@ pub fn run(dir: &Path, selection: Selection) -> Vec<Outcome> {
         .unwrap_or_default();
     files.sort();
     for file in &files {
-        run_file(file, selection, &outcomes);
+        run_file(file, selection, groups, &outcomes);
     }
     std::panic::set_hook(previous);
     let mut outcomes = std::mem::take(&mut *outcomes.lock().expect("not poisoned"));
@@ -169,8 +176,14 @@ pub fn run(dir: &Path, selection: Selection) -> Vec<Outcome> {
     outcomes
 }
 
-fn run_file(file: &Path, selection: Selection, outcomes: &Arc<Mutex<Vec<Outcome>>>) {
+fn run_file(
+    file: &Path,
+    selection: Selection,
+    groups: &[Group],
+    outcomes: &Arc<Mutex<Vec<Outcome>>>,
+) {
     let sink = Arc::clone(outcomes);
+    let groups = groups.to_vec();
     futures::executor::block_on(
         Cw::cucumber::<&Path>()
             .with_writer(Silent)
@@ -179,9 +192,20 @@ fn run_file(file: &Path, selection: Selection, outcomes: &Arc<Mutex<Vec<Outcome>
             .max_concurrent_scenarios(4)
             .before(|_, rule, scenario, cw| {
                 cw.world.group = Some(group_of(&rule_tag(rule), &scenario.name));
+                cw.began = std::time::Instant::now();
                 async {}.boxed_local()
             })
-            .after(move |feature, rule, scenario, finished, _| {
+            .after(move |feature, rule, scenario, finished, world| {
+                if std::env::var_os("NEXT_ACCEPTANCE_TIMES").is_some() {
+                    if let Some(cw) = world {
+                        eprintln!(
+                            "{:>6.1}s {}:{}",
+                            cw.began.elapsed().as_secs_f32(),
+                            scenario.position.line,
+                            scenario.name
+                        );
+                    }
+                }
                 let (passed, why, message) = match finished {
                     ScenarioFinished::StepPassed => (true, None, String::new()),
                     ScenarioFinished::StepSkipped => {
@@ -214,6 +238,29 @@ fn run_file(file: &Path, selection: Selection, outcomes: &Arc<Mutex<Vec<Outcome>
                 async {}.boxed_local()
             })
             .filter_run(file, move |feature, rule, scenario| {
+                if !groups.contains(&group_of(&rule_tag(rule), &scenario.name)) {
+                    return false;
+                }
+                // [inferred] `NEXT_ACCEPTANCE_ONLY=RULE-TAG,...` (or a part of a scenario's name; a comma between several) runs those scenarios alone, so that one
+                // rule can be looked at without the whole run.
+                // [inferred] `NEXT_ACCEPTANCE_GROUPS=G1,G2` keeps the scenarios of those groups.
+                if let Ok(only) = std::env::var("NEXT_ACCEPTANCE_GROUPS") {
+                    let group = group_of(&rule_tag(rule), &scenario.name);
+                    if !only.split(',').any(|g| g == format!("{group:?}")) {
+                        return false;
+                    }
+                }
+                let wanted = std::env::var("NEXT_ACCEPTANCE_ONLY")
+                    .ok()
+                    .filter(|w| !w.is_empty());
+                if let Some(wanted) = wanted {
+                    let wanted: Vec<&str> = wanted.split(',').collect();
+                    let tagged =
+                        rule.is_some_and(|r| r.tags.iter().any(|t| wanted.contains(&t.as_str())));
+                    if !tagged && !wanted.iter().any(|w| scenario.name.contains(w)) {
+                        return false;
+                    }
+                }
                 let pending = [&feature.tags, &scenario.tags]
                     .into_iter()
                     .chain(rule.map(|r| &r.tags))

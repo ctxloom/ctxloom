@@ -24,6 +24,17 @@ impl seat_cli::Zone for SystemZone {
     }
 }
 
+/// The names of a test home, as the daemon asks for them.
+#[cfg(feature = "test-support")]
+struct TestHomeNames(seat_test_support::TestNames);
+
+#[cfg(feature = "test-support")]
+impl daemon_app::ports::SeatNames for TestHomeNames {
+    fn make(&self, _: &[u8], taken: &dyn Fn(&str) -> bool) -> Option<String> {
+        self.0.next(taken)
+    }
+}
+
 #[derive(Clone)]
 pub struct Seams {
     /// The zone of the person's times. A test gives one: the system's follows `TZ`, and the home of a test sets it.
@@ -32,6 +43,11 @@ pub struct Seams {
     pub moments: Arc<dyn Moments>,
     /// What the nats-server must be: the pin of the install.
     pub nats: Expected,
+    /// The nats-server a test home runs as the bus, in place of the one beside the program: `None` in the real program.
+    pub nats_server: Option<std::path::PathBuf>,
+    /// The names a test home gives its seats, in place of the daemon's own: `None` in the real program.
+    #[cfg(feature = "test-support")]
+    pub test_names: Option<seat_test_support::TestNames>,
     /// More for the environment of an agent that a runner starts: empty in the real program; a test home names itself here.
     pub agent_env: std::collections::BTreeMap<String, String>,
 }
@@ -44,8 +60,20 @@ impl Seams {
             clock: Arc::new(SystemClock),
             moments: Arc::new(NoMoments),
             nats: Expected::pinned(),
+            nats_server: None,
+            #[cfg(feature = "test-support")]
+            test_names: None,
             agent_env: std::collections::BTreeMap::new(),
         }
+    }
+
+    /// Where the daemon's seats get their names: its own, unless a test home gives them.
+    pub fn names(&self) -> Arc<dyn daemon_app::ports::SeatNames> {
+        #[cfg(feature = "test-support")]
+        if let Some(names) = &self.test_names {
+            return Arc::new(TestHomeNames(names.clone()));
+        }
+        Arc::new(daemon_app::ports::OwnNames)
     }
 
     /// The seams of the program started in `env`.
@@ -81,6 +109,10 @@ impl Seams {
                 sha256: None,
                 ..Expected::pinned()
             },
+            nats_server: env
+                .non_empty(seat_test_support::NATS_SERVER_VARIABLE)
+                .map(std::path::PathBuf::from),
+            test_names: Some(seat_test_support::TestNames::open(home)),
             agent_env: std::collections::BTreeMap::from([(
                 seat_test_support::TEST_HOME_VARIABLE.to_owned(),
                 home.display().to_string(),
@@ -88,3 +120,7 @@ impl Seams {
         })
     }
 }
+
+#[cfg(all(test, feature = "test-support"))]
+#[path = "seams.test.rs"]
+mod tests;

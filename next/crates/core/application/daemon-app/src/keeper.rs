@@ -16,7 +16,7 @@ use seat_list::{entries, list, mark_entry, row_named, runs_of, turns_of, Marks};
 use seat_ports::{
     At, CallId, Closed, DaemonStopped, DoorError, Entry, EntryDetail, EntryDone, EntryKind,
     OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, SeatDetail, SeatName,
-    SeatRow, SendTo, Sent, Setting, Started, TerminalOrder, Turn, Way,
+    SeatRow, SendTo, Sent, Setting, Started, Stopped, TerminalOrder, Turn, Way,
 };
 use seat_rules::{seat_root, MessageId};
 
@@ -24,6 +24,9 @@ use crate::core::{command_id, text_of, times_of, Core, Denied, Opened, Opening};
 use crate::default_close_tree::site_of;
 use crate::shop::{root, LIMIT};
 use crate::work::stamp;
+
+/// How long a stop whose time is over on the clock is given, in real time, for an end that is on its way.
+const END_ON_ITS_WAY: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// The person's door to the daemon.
 #[derive(Clone)]
@@ -210,7 +213,7 @@ impl Keeper {
         stamp(now.checked_add(wait).unwrap_or(now))
     }
 
-    async fn do_stop(&self, call: CallId, seat: SeatName) -> Reply<()> {
+    async fn do_stop(&self, call: CallId, seat: SeatName) -> Reply<Stopped> {
         let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
         let answer = SeatClient::new(shop)
             .stop_seat(root(seat.as_str()))
@@ -220,11 +223,43 @@ impl Keeper {
             .await
             .map_err(unavailable)?;
         match answer {
-            Answer::Accepted(_) => Ok(()),
+            // The seat decided: it asked a stop of a run that lives, or it had none. What the list shows is not looked at.
+            Answer::Accepted(accepted) => Ok(Stopped {
+                had_run: accepted
+                    .events()
+                    .map_err(unavailable)?
+                    .iter()
+                    .any(|e| matches!(e, seat::domain::SeatEvent::StopWished(_))),
+            }),
             Answer::Refused(StopSeatRefuses::NoSuchSeat(_)) => Err(no_seat(seat.as_str())),
             Answer::Refused(StopSeatRefuses::IsClosed(_)) => Err(is_closed(seat.as_str())),
             Answer::Refused(StopSeatRefuses::NotYourChild(_)) => {
                 Err(unavailable("a person may stop any seat"))
+            }
+        }
+    }
+
+    /// The time for a stop is over on ctxloom's clock: an end that was already on its way (the agent has gone, and its end is being
+    /// recorded) is given a moment of real time to be there, so that a clock that jumps past the time does not call a stop that
+    /// is done "not over". `[inferred]` The moment is [`END_ON_ITS_WAY`].
+    ///
+    /// When 3 seconds are not enough, the answer is "not over": the person's `seat stop` ends with a failure that says the stop
+    /// was asked and its time passed, that the seat is stopping still, and where to look again (`seat show`). The stop goes on
+    /// all the same: the daemon has ended the runner and its agent by force, and the run's end is recorded when it comes.
+    async fn ended_on_its_way(
+        &self,
+        seat: &str,
+        ends: &mut tokio::sync::watch::Receiver<u64>,
+    ) -> Reply<bool> {
+        let until = tokio::time::Instant::now() + END_ON_ITS_WAY;
+        loop {
+            let facts = self.core.facts(seat).await.map_err(unavailable)?;
+            if facts.live().is_none() {
+                return Ok(true);
+            }
+            match tokio::time::timeout_at(until, ends.changed()).await {
+                Ok(Ok(())) => {}
+                _ => return Ok(false),
             }
         }
     }
@@ -247,7 +282,7 @@ impl Keeper {
                     let clock = self.core.work.outside.clock.clone();
                     tokio::select! {
                         changed = ends.changed() => if changed.is_err() { return Ok(false) },
-                        () = clock.sleep_until(at) => return Ok(false),
+                        () = clock.sleep_until(at) => return self.ended_on_its_way(seat, &mut ends).await,
                     }
                 }
                 None => {
@@ -416,7 +451,7 @@ impl PersonKeeper for Keeper {
         self.do_send(call, asked).boxed()
     }
 
-    fn stop_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<()>> {
+    fn stop_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Stopped>> {
         self.do_stop(call, seat).boxed()
     }
 

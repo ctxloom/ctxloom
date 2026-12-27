@@ -138,7 +138,12 @@ enum DaemonCommand {
 #[derive(Subcommand)]
 enum McpCommand {
     /// Serves ctxloom's tools to the agent over standard input and output.
-    Serve,
+    Serve {
+        /// [inferred] The flag that the agent's adapter gives the server of a session the daemon hosts, as today's ctxloom has it.
+        /// The tools here add no notes to their answers, so there is nothing for it to turn off: accepted, and nothing more.
+        #[arg(long, hide = true)]
+        no_message_notes: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -342,7 +347,7 @@ fn run() -> Result<ExitCode, Failure> {
     // The agent's tools make a runtime of their own, so they are not run inside this one.
     match &cli.command {
         Command::Mcp {
-            command: McpCommand::Serve,
+            command: McpCommand::Serve { .. },
         } => {
             agent::mcp_serve(&env, fs.as_ref())?;
             return Ok(ExitCode::SUCCESS);
@@ -376,10 +381,7 @@ fn run() -> Result<ExitCode, Failure> {
         let seams = Seams::of(&env)?;
         let seat = seat_ports::SeatName::from(seat.as_str());
         // A test names its stand-in agent by the seat; the real program has nothing to add.
-        let mut agent_env = seams.agent_env.clone();
-        if !agent_env.is_empty() {
-            agent_env.insert("STAND_IN_ID".to_owned(), seat.to_string());
-        }
+        let agent_env = runner::agent_env(&seams, &seat);
         let args = runner::Args {
             seat,
             run: seat_ports::RunId::from(run.as_str()),
@@ -396,7 +398,9 @@ fn run() -> Result<ExitCode, Failure> {
             seams: &seams,
             agent_env,
         };
-        return runtime.block_on(runner::run(args, host));
+        return runtime
+            .block_on(runner::run(args, host))
+            .map(ExitCode::from);
     }
     let ended = runtime.block_on(dispatch(cli, &env, fs));
     // The daemon's runners are waited for by blocking threads: the program ends with them.

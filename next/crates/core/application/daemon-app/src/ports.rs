@@ -74,6 +74,22 @@ pub trait Log: Send + Sync {
     fn line(&self, text: &str);
 }
 
+/// Where the name of a new seat comes from.
+pub trait SeatNames: Send + Sync {
+    /// A name for the seat that `input` (the call and its attempt) opens, which `taken` does not say is in use. `None` leaves it to
+    /// the daemon's own: a harp name made from `input`. A test home gives the names its scenario names.
+    fn make(&self, input: &[u8], taken: &dyn Fn(&str) -> bool) -> Option<String>;
+}
+
+/// The daemon's own names: harp names made from the call.
+pub struct OwnNames;
+
+impl SeatNames for OwnNames {
+    fn make(&self, _: &[u8], _: &dyn Fn(&str) -> bool) -> Option<String> {
+        None
+    }
+}
+
 /// Everything the daemon's reactors and doors act on outside.
 #[derive(Clone)]
 pub struct Outside {
@@ -87,4 +103,5 @@ pub struct Outside {
     pub ending: Arc<dyn Ending>,
     pub running: Arc<dyn RunningAgents>,
     pub log: Arc<dyn Log>,
+    pub names: Arc<dyn SeatNames>,
 }

@@ -451,6 +451,70 @@ fn a_terminal_seat_is_fed_through_the_messaging_socket() {
     });
 }
 
+/// On a terminal the run learns of its agent only from the program's hooks, which the body is told of: the agent is up under its
+/// session, a prompt takes the oldest message that no turn has, and the stop that ends the turn answers it.
+#[test]
+fn what_a_terminals_hooks_say_is_what_the_run_learns_of_its_agent() {
+    use engine_ports::{ChildObservation, TurnOutcome};
+    use seat_ports::{ConversationId, TurnEnd};
+    let rig = Rig::new(&json!({}), SeatedAt::Terminal, &[]);
+    let body = rig.wiring.body(SeatedAt::Terminal);
+    rig.start(&body, SeatedAt::Terminal);
+    rig.agent.wait_for("ready", 1).unwrap();
+    body.observe(ChildObservation::Started {
+        native_id: "S1".to_string(),
+    });
+    // A session that starts again (a clear) is the same agent.
+    body.observe(ChildObservation::Started {
+        native_id: "S2".to_string(),
+    });
+    body.hand_over(wake("m1", "check the tests")).unwrap();
+    body.observe(ChildObservation::TurnStarted {
+        message_ids: vec!["m1".to_owned()],
+    });
+    body.observe(ChildObservation::TurnEnded {
+        message_ids: Vec::new(),
+        outcome: TurnOutcome::Answered {
+            answer: "all pass".to_string(),
+            native_id: None,
+        },
+    });
+    let seen = rig.record.all();
+    let started: Vec<&Seen> = seen
+        .iter()
+        .filter(|s| matches!(s, Seen::AgentStarted { .. }))
+        .collect();
+    assert_eq!(started.len(), 1, "{seen:?}");
+    assert!(
+        matches!(started[0], Seen::AgentStarted { conversation, .. } if *conversation == ConversationId::from("S1")),
+        "{seen:?}"
+    );
+    assert!(
+        seen.contains(&Seen::TurnStarted {
+            messages: vec![MessageId::from("m1")]
+        }),
+        "{seen:?}"
+    );
+    assert!(
+        seen.contains(&Seen::TurnEnded {
+            messages: vec![MessageId::from("m1")],
+            how: TurnEnd::Answered,
+            text: "all pass".to_string()
+        }),
+        "{seen:?}"
+    );
+    // A child's turns come from its stream: what its hooks say is no news.
+    let child = rig.wiring.body(SeatedAt::Pipes);
+    child.observe(ChildObservation::Started {
+        native_id: "S3".to_string(),
+    });
+    assert_eq!(rig.record.all().len(), seen.len());
+    body.stop(Duration::from_secs(5));
+    rig.record.wait("the exit", |s| {
+        s.iter().any(|x| matches!(x, Seen::AgentExited { .. }))
+    });
+}
+
 /// A terminal seat has a message refused when the program takes none now (nobody listens at its socket): the message is told as
 /// refused, and the answer is "certainly not given".
 #[test]

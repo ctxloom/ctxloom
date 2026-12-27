@@ -187,9 +187,14 @@ impl DefaultSeat {
             (Cause::OnPurpose, _) | (_, true) => Vec::new(),
             (_, false) => ids(&unanswered),
         };
+        // A runner that is ended because it did not confirm a stop has not lost its run: the run was stopped.
+        let ending = match (end.ending, self.stopped) {
+            (Ending::Lost, true) => Ending::Stopped,
+            (ending, _) => ending,
+        };
         let mut said = vec![Said::Ended(RunEnded {
             run: end.run.to_string(),
-            ending: end.ending,
+            ending,
             code: end.code,
             signal: end.signal,
             at: end.at,

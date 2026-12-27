@@ -85,7 +85,10 @@ async fn a_text_is_given_to_the_agent_after_it_is_on_record_as_handed_over_and_o
     let handed = rig.body.handed.lock().unwrap().clone();
     assert_eq!(handed.len(), 1);
     assert_eq!(handed[0].message.to_string(), "m1");
-    assert_eq!(handed[0].text, "words of m1");
+    assert_eq!(
+        handed[0].text,
+        r#"<message id="m1" from="alice" way="wake">words of m1</message>"#
+    );
     assert!(!handed[0].retry);
 }
 

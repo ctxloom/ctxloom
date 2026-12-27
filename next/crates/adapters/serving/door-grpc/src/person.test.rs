@@ -13,7 +13,7 @@ use local_tls::CertNames;
 use seat_ports::{
     At, Closed, DaemonStopped, DoorKeeper, Entry, EntryDetail, EntryDone, EntryKind, OpenSeat,
     Place, Role, RunId, SeatDetail, SeatRow, SendTo, Sent, Setting, Started, State, StateKind,
-    TerminalOrder, Turn,
+    Stopped, TerminalOrder, Turn,
 };
 use tonic::metadata::{Ascii, MetadataValue};
 use tonic::service::interceptor::InterceptedService;
@@ -119,9 +119,9 @@ impl PersonKeeper for Keeper {
             })
         })
     }
-    fn stop_seat(&self, call: CallId, seat: SeatName) -> Reply<()> {
+    fn stop_seat(&self, call: CallId, seat: SeatName) -> Reply<Stopped> {
         let noted = self.note(format!("stop {call} {seat}"));
-        Box::pin(async move { noted })
+        Box::pin(async move { noted.map(|()| Stopped { had_run: true }) })
     }
     fn close_seat(&self, call: CallId, seat: SeatName) -> Reply<Closed> {
         let noted = self.note(format!("close {call} {seat}"));

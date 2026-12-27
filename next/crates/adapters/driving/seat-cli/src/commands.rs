@@ -278,10 +278,26 @@ fn finished(result: Result<Outcome, CliError>) -> Outcome {
 /// The seat that a name's beginning is, among the seats there are: a name that begins none goes on as written, and the daemon
 /// says there is no such seat.
 async fn seat_named(ctx: &Context<'_>, given: &str) -> Result<String, CliError> {
+    seat_row(ctx, given).await.map(|(name, _)| name)
+}
+
+/// The seat that `given` names, and how the list shows its state, when it shows it.
+async fn seat_row(
+    ctx: &Context<'_>,
+    given: &str,
+) -> Result<(String, Option<wire::StateKind>), CliError> {
     let listed = ctx.desk.list_seats(wire::ListSeatsRequest {}).await?;
     match resolve(listed.seats.iter().map(|s| s.name.as_str()), given) {
-        Resolved::One(name) => Ok(name),
-        Resolved::None => Ok(given.to_owned()),
+        Resolved::One(name) => {
+            let state = listed
+                .seats
+                .iter()
+                .find(|s| s.name == name)
+                .and_then(|s| s.state.as_ref())
+                .and_then(|s| wire::StateKind::try_from(s.kind).ok());
+            Ok((name, state))
+        }
+        Resolved::None => Ok((given.to_owned(), None)),
         Resolved::Many(matches) => Err(CliError::AmbiguousSeat {
             given: given.to_owned(),
             matches: matches.join(", "),
@@ -507,7 +523,20 @@ async fn stop(ctx: &Context<'_>, name: &str) -> Result<Outcome, CliError> {
             seat: seat.clone(),
         })
         .await?;
-    unwrap_answer!(ctx.zone, answer, stop_seat_answer, Asked)?;
+    let asked = unwrap_answer!(ctx.zone, answer, stop_seat_answer, Asked)?;
+    // What was wanted is already so: the seat said it had no run to stop. What the list shows is a projection that may be behind,
+    // and is not what decides; this only says what the seat answered.
+    if !asked.had_run {
+        if ctx.json {
+            return Ok(Outcome::done(render::pretty(
+                &serde_json::json!({"seat": seat, "stopped": false, "run": "none"}),
+            )));
+        }
+        return Ok(Outcome::done(format!(
+            "{} has no run of it to stop\n",
+            plain::line(&seat)
+        )));
+    }
     let waited = ctx
         .desk
         .wait_stopped(wire::WaitStoppedRequest { seat: seat.clone() })

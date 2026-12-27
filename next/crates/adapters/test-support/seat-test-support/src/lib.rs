@@ -15,13 +15,19 @@
 
 mod clock;
 mod moments;
+mod names;
 pub mod pipes;
 
 pub use clock::SharedClock;
 pub use moments::TestMoments;
+pub use names::TestNames;
 
 /// The variable that tells a program of a test where its test home is, for `SharedClock::open` and `TestMoments::open`.
 pub const TEST_HOME_VARIABLE: &str = "CTXLOOM_NEXT_TEST_HOME";
+
+/// The variable that tells a program of a test home which nats-server to run as the bus: the one the test fetched, not one that
+/// sits beside the program.
+pub const NATS_SERVER_VARIABLE: &str = "CTXLOOM_NEXT_NATS_SERVER";
 
 #[cfg(test)]
 #[path = "lib.test.rs"]

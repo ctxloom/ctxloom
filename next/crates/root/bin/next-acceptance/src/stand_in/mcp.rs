@@ -65,7 +65,14 @@ impl McpClient {
             .envs(env.iter().cloned())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(match std::env::var_os("CTXLOOM_NEXT_TEST_HOME") {
+                Some(home) => std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(std::path::Path::new(&home).join("mcp-stderr.log"))
+                    .map_or_else(|_| Stdio::null(), Stdio::from),
+                None => Stdio::null(),
+            })
             .spawn()
             .map_err(|e| format!("cannot start {command}: {e}"))?;
         let stdin = child.stdin.take().ok_or("no stdin")?;

@@ -20,8 +20,12 @@ pub use terminal::Terminal;
 use crate::reasons::{no_daemon, Failure, Why};
 use layout::{RoleSpec, PROGRAM};
 
+const DEADLINE: Duration = Duration::from_secs(30);
+
 /// A backstop for a command that never returns; nothing is waited for by it.
-pub const DEADLINE: Duration = Duration::from_secs(30);
+pub fn deadline() -> Duration {
+    DEADLINE
+}
 
 /// What a command of the program said and how it ended.
 #[derive(Clone, Debug, Default)]
@@ -167,6 +171,19 @@ fn sibling(name: &str, variable: &str) -> Option<PathBuf> {
     path.exists().then_some(path)
 }
 
+/// The nats-server that `just nats-server` fetched, the newest of those under the repository's `target/nats-server`.
+fn nats_server() -> Option<PathBuf> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../../target/nats-server");
+    let mut found: Vec<PathBuf> = std::fs::read_dir(root)
+        .ok()?
+        .flatten()
+        .map(|e| e.path().join("nats-server"))
+        .filter(|p| p.is_file())
+        .collect();
+    found.sort();
+    found.pop()
+}
+
 impl Driver {
     pub fn new() -> Driver {
         sweep_dead_homes();
@@ -203,6 +220,25 @@ impl Driver {
             commands: 0,
             started_pids: Vec::new(),
             project_ready: false,
+        }
+    }
+
+    /// Waits until `count` processes are held at `moment`, for at most [`DEADLINE`]: a moment that no process of the program reaches
+    /// (its name is not one the program has) is said, and does not hold the run for ever.
+    pub fn wait_held(&self, moment: &str, count: usize) -> Result<(), Failure> {
+        let moments = self.moments.clone();
+        let name = moment.to_owned();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(moments.wait_held(&name, count));
+        });
+        match rx.recv_timeout(deadline()) {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(e)) => Err(crate::reasons::wrong(e.to_string())),
+            Err(_) => Err(crate::reasons::wrong(format!(
+                "no process of the program was held at the moment {moment:?} within {}s",
+                deadline().as_secs()
+            ))),
         }
     }
 
@@ -343,13 +379,19 @@ impl Driver {
             serde_json::Value::Object(settings).to_string(),
         )
         .expect("settings");
+        self.write_names();
+    }
+
+    /// The names the program is to give the seats it makes, where it reads them: written as soon as one is said, since a seat
+    /// that an agent's tool opens is made without a command of the person's, which would write them.
+    pub fn write_names(&self) {
         std::fs::write(self.test.join("names"), self.names.join("\n")).expect("names");
     }
 
     /// The environment of every program of the test: its own home, data directory and test home, and nothing of the machine's.
     pub fn env(&self) -> Vec<(String, String)> {
         let path = std::env::var("PATH").unwrap_or_default();
-        vec![
+        let mut env = vec![
             ("HOME".into(), self.home.display().to_string()),
             ("CTXLOOM_DATA_DIR".into(), self.data.display().to_string()),
             (
@@ -362,7 +404,14 @@ impl Driver {
             ("TZ".into(), "UTC".into()),
             ("LANG".into(), "C.UTF-8".into()),
             ("NO_COLOR".into(), "1".into()),
-        ]
+        ];
+        if let Some(nats) = nats_server() {
+            env.push((
+                seat_test_support::NATS_SERVER_VARIABLE.into(),
+                nats.display().to_string(),
+            ));
+        }
+        env
     }
 
     fn program_path(&self) -> Result<&Path, Failure> {
@@ -411,7 +460,7 @@ impl Driver {
             let status = child.wait();
             let _ = tx.send((status, stdout, stderr));
         });
-        match rx.recv_timeout(DEADLINE) {
+        match rx.recv_timeout(deadline()) {
             Ok((status, stdout, stderr)) => {
                 use std::os::unix::process::ExitStatusExt;
                 let status = status.map_err(|e| no_daemon(format!("{line}: {e}")))?;
@@ -427,7 +476,8 @@ impl Driver {
                 // SAFETY: a plain signal to the process this call started.
                 unsafe { libc::kill(i32::try_from(pid).unwrap_or(0), libc::SIGKILL) };
                 Err(crate::reasons::wrong(format!(
-                    "`{line}` did not end within {DEADLINE:?}"
+                    "`{line}` did not end within {:?}",
+                    deadline()
                 )))
             }
         }
@@ -698,6 +748,15 @@ impl Default for Driver {
 
 impl Drop for Driver {
     fn drop(&mut self) {
+        // [inferred] `NEXT_ACCEPTANCE_KEEP=FOLDER` keeps a copy of each home's data directory (the logs of the real processes) and its
+        // test home, before the processes are ended and the home goes: the way to read why a scenario failed.
+        if let Some(keep) = std::env::var_os("NEXT_ACCEPTANCE_KEEP").filter(|k| !k.is_empty()) {
+            let to = Path::new(&keep).join(self.root().file_name().unwrap_or_default());
+            let _ = std::fs::create_dir_all(&to);
+            for part in [&self.data, &self.test] {
+                let _ = Command::new("cp").arg("-r").arg(part).arg(&to).status();
+            }
+        }
         self.kill_everything();
     }
 }

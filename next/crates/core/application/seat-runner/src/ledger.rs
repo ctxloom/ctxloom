@@ -35,6 +35,8 @@ pub(crate) struct Ledger {
     names: BTreeMap<String, MessageId>,
     /// The agent said a turn began and has not said it ended; the watcher alone writes it.
     turn: bool,
+    /// The messages that the turn which runs has taken.
+    taken: Vec<String>,
     /// The messages that the agent held when it was started, and the turn that it goes on with by itself answers: the
     /// program's names for them, in the order they were given. The first turn that ends and names no message is that turn's.
     continued: Vec<String>,
@@ -119,6 +121,36 @@ impl Ledger {
             }
         }
         self.names_of(&uuids)
+    }
+
+    /// A terminal's hook said a prompt was submitted, and which messages stand in it (by the ids of their tags): those that were handed over
+    /// (or may have been) and no turn has answered are taken by the turn. A prompt that holds none, as one that the person typed,
+    /// takes none, and an id that no message has is ignored. A message that no prompt names stays "not known to be answered".
+    /// Whether this began the turn, and the names of the messages it took.
+    pub(crate) fn prompted(&mut self, ids: &[MessageId]) -> (bool, Vec<MessageId>) {
+        let first = !self.turn;
+        self.turn = true;
+        let mut names = Vec::new();
+        for id in ids {
+            let found = self.names.iter().find_map(|(uuid, name)| {
+                let live = matches!(
+                    self.handed.get(uuid),
+                    Some(Handed::Giving | Handed::Written | Handed::Maybe(_))
+                );
+                (name == id && live && !self.taken.contains(uuid)).then(|| uuid.clone())
+            });
+            if let Some(uuid) = found {
+                names.push(id.clone());
+                self.taken.push(uuid);
+            }
+        }
+        (first, names)
+    }
+
+    /// A terminal's hook said the turn is over: it answered every message it took.
+    pub(crate) fn stopped(&mut self) -> Vec<MessageId> {
+        let taken = std::mem::take(&mut self.taken);
+        self.turn_ended(&taken)
     }
 
     /// The agent is over: no turn runs.

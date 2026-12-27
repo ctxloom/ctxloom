@@ -80,7 +80,7 @@ impl Feeder for DefaultFeeder {
         };
         let given = HandOver {
             message: message.clone(),
-            text: text.text,
+            text: crate::tag::as_given(&text),
             way: Way::from_wire(i32::from(event.way)),
             retry: text.retry,
         };

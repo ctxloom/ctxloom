@@ -160,18 +160,26 @@ impl Core {
             )
             .collect();
         let input = format!("{call}/{next}");
-        let name = name_for(
-            input.as_bytes(),
-            &NameOptions::default(),
-            HashSize::Bits64,
-            |candidate| taken.contains(candidate),
-        )
-        .unwrap_or_else(|_| {
-            format!(
-                "seat-{}",
-                uuid::Uuid::new_v5(&IDS, input.as_bytes()).simple()
-            )
-        });
+        let name = self
+            .work
+            .outside
+            .names
+            .make(input.as_bytes(), &|candidate| taken.contains(candidate))
+            .or_else(|| {
+                name_for(
+                    input.as_bytes(),
+                    &NameOptions::default(),
+                    HashSize::Bits64,
+                    |candidate| taken.contains(candidate),
+                )
+                .ok()
+            })
+            .unwrap_or_else(|| {
+                format!(
+                    "seat-{}",
+                    uuid::Uuid::new_v5(&IDS, input.as_bytes()).simple()
+                )
+            });
         sqlx::query(
             "INSERT INTO calls (call, seat, attempt) VALUES (?, ?, ?)
              ON CONFLICT(call) DO UPDATE SET seat = excluded.seat, attempt = excluded.attempt",

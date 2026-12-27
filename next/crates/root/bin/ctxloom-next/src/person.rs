@@ -12,9 +12,11 @@ use seat_cli::{
     new_call_id, CliError, Context, GrpcDesk, Outcome, Patience, Runner, Stdin, TerminalOrder,
 };
 use seat_host::Places;
+use seat_ports::{RunId, SeatName, SeatedAt};
 
 use crate::error::{boxed, Failure, NextError};
 use crate::health::{record_of, serving};
+use crate::runner;
 use crate::seams::Seams;
 use crate::start;
 
@@ -26,15 +28,52 @@ pub enum Command {
     Config(seat_cli::ConfigCommand),
 }
 
-/// The runner's code, which is not here yet: `run` and `seat resume` stop at this seam, after the daemon has given its order.
-struct NoRunnerYet;
+/// The agent on the person's own terminal: the runner's code in this process, whose end code is the agent's. It is called from
+/// the command's task, so the runtime gives its thread up to it while it waits.
+struct TerminalRunner {
+    fs: Arc<dyn Fs>,
+    places: Places,
+    seams: Seams,
+    env: EnvSnapshot,
+    runtime: tokio::runtime::Handle,
+}
 
-impl Runner for NoRunnerYet {
+impl TerminalRunner {
+    /// The runner of the process that runs the command, which must be inside its runtime.
+    fn here(fs: &Arc<dyn Fs>, places: &Places, seams: &Seams, env: &EnvSnapshot) -> TerminalRunner {
+        TerminalRunner {
+            fs: Arc::clone(fs),
+            places: places.clone(),
+            seams: seams.clone(),
+            env: crate::real::copy_of(env),
+            runtime: tokio::runtime::Handle::current(),
+        }
+    }
+}
+
+impl Runner for TerminalRunner {
     fn run(&self, order: TerminalOrder) -> Result<i32, CliError> {
-        Err(CliError::RunnerFailed {
-            seat: order.seat,
-            ext_err_txt: "this program does not run an agent on a terminal yet".to_owned(),
-        })
+        let seat = SeatName::from(order.seat.as_str());
+        let args = runner::Args {
+            run: RunId::from(order.run.as_str()),
+            seat: seat.clone(),
+            at: SeatedAt::Terminal,
+        };
+        let host = runner::Host {
+            env: &self.env,
+            fs: Arc::clone(&self.fs),
+            places: &self.places,
+            seams: &self.seams,
+            agent_env: runner::agent_env(&self.seams, &seat),
+        };
+        let ended = tokio::task::block_in_place(|| self.runtime.block_on(runner::run(args, host)));
+        match ended {
+            Ok(code) => Ok(i32::from(code)),
+            Err(failure) => Err(CliError::RunnerFailed {
+                seat: order.seat,
+                ext_err_txt: format!("{} [{}]", crate::messages::say(&*failure), failure.code()),
+            }),
+        }
     }
 }
 
@@ -57,10 +96,11 @@ impl Stdin for RealStdin {
 async fn desk(
     fs: &Arc<dyn Fs>,
     places: &Places,
+    seams: &Seams,
     start_it: bool,
 ) -> Result<Option<GrpcDesk>, Failure> {
     if start_it {
-        let supervisor = start::own_supervisor(places, None)?;
+        let supervisor = start::own_supervisor(places, seams.nats_server.as_deref())?;
         start::ensure(fs.as_ref(), places, supervisor, start::LIMIT).await?;
     } else if serving(fs.as_ref(), places).await.is_none() {
         return Ok(None);
@@ -102,7 +142,7 @@ pub async fn execute(
         };
         return Ok(show(&Outcome::refused(&error)));
     }
-    let desk = desk(fs, places, true)
+    let desk = desk(fs, places, seams, true)
         .await?
         .expect("a desk of a daemon that was started");
     let directory = env.cwd().map_err(|e| {
@@ -110,9 +150,10 @@ pub async fn execute(
             ext_err_txt: e.to_string(),
         })
     })?;
+    let terminal_runner = TerminalRunner::here(fs, places, seams, env);
     let ctx = Context {
         desk: &desk,
-        runner: &NoRunnerYet,
+        runner: &terminal_runner,
         stdin: &RealStdin,
         now: std::time::UNIX_EPOCH + seams.clock.now().since_epoch(),
         zone: seams.zone.as_ref(),
@@ -139,13 +180,15 @@ pub async fn stop_agents(
     env: &EnvSnapshot,
     with_agents: bool,
 ) -> Result<Option<Outcome>, Failure> {
-    let Some(desk) = desk(fs, places, false).await? else {
+    let Some(desk) = desk(fs, places, seams, false).await? else {
         return Ok(None);
     };
     let directory = env.cwd().unwrap_or_default();
+    // A stop of the daemon runs no agent.
+    let terminal_runner = TerminalRunner::here(fs, places, seams, env);
     let ctx = Context {
         desk: &desk,
-        runner: &NoRunnerYet,
+        runner: &terminal_runner,
         stdin: &RealStdin,
         now: std::time::UNIX_EPOCH + seams.clock.now().since_epoch(),
         zone: seams.zone.as_ref(),

@@ -59,6 +59,31 @@ async fn a_seat_that_was_opened_is_in_the_list_at_once_and_a_repeat_of_the_call_
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_names_a_test_home_gives_are_the_seats_names_in_order_and_none_is_used_twice() {
+    let mut world = World::new("open-names");
+    world.names = std::sync::Arc::new(ScriptedNames(vec!["brisk-copper-moth", "calm-amber-wren"]));
+    let node = world.start().await;
+    let keeper = node.daemon().keeper();
+    let mut names = Vec::new();
+    for call in ["one", "two", "three"] {
+        let keeper = keeper.clone();
+        let started = node
+            .on(async move { keeper.open_seat(CallId::from(call), open("planner")).await })
+            .await
+            .expect("opened");
+        names.push(started.seat.to_string());
+    }
+    assert_eq!(names[0], "brisk-copper-moth");
+    assert_eq!(names[1], "calm-amber-wren");
+    assert!(
+        !names[2].is_empty() && !names[..2].contains(&names[2]),
+        "the names of the script are used up: the daemon makes one up, another than before: {}",
+        names[2]
+    );
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_role_that_cannot_be_opened_is_refused_with_its_name() {
     let world = World::new("open-refused");
     let node = world.start().await;
@@ -186,7 +211,7 @@ async fn a_stop_that_waits_is_over_when_the_run_ends_and_a_stopped_seat_is_resum
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_stop_that_is_not_confirmed_in_time_says_so() {
+async fn a_stop_that_is_not_confirmed_in_time_is_ended_by_force_and_is_then_over() {
     let world = World::new("stop-late");
     let node = world.start().await;
     let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
@@ -212,7 +237,44 @@ async fn a_stop_that_is_not_confirmed_in_time_says_so() {
         async move { keeper.wait_stopped(seat.as_str().into()).await }
     });
     world.advance(STOP_WAIT + Duration::from_secs(1));
-    assert!(!waiting.await.expect("a task").expect("answered"));
+    // The time passed: the daemon ends the runner and its agent by force, and the run's end, a stop, is on its way. A wait whose
+    // time is over gives that end a moment, so a stop that is done is not said to be "not over" for the clock's jump.
+    assert!(waiting.await.expect("a task").expect("answered"));
+    runner.shutdown().await;
+    node.shutdown().await;
+}
+
+/// The seat says whether there was a run to stop, from what it holds and not from the list: a stop of a seat with a run that lives
+/// is asked for and says so, and a second stop of the same seat finds none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_says_whether_the_seat_had_a_run_by_what_the_seat_holds() {
+    let world = World::new("stop-had-run");
+    let node = world.start().await;
+    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let child = open_child(&world, &planner, "c1", "dev").await;
+    let run = format!("{child}.1");
+    let runner = Runner::start(&world, "runner.db").await;
+    let _lock = world.take(&child);
+    runner.connected(&child, &run, pid()).await;
+    quiet(&node).await;
+    let keeper = node.daemon().keeper();
+    let mut said = Vec::new();
+    for call in ["first", "second"] {
+        said.push(
+            node.on({
+                let (keeper, seat) = (keeper.clone(), child.clone());
+                async move {
+                    keeper
+                        .stop_seat(CallId::from(call), seat.as_str().into())
+                        .await
+                }
+            })
+            .await
+            .expect("answered")
+            .had_run,
+        );
+    }
+    assert_eq!(said, [true, false]);
     runner.shutdown().await;
     node.shutdown().await;
 }

@@ -517,6 +517,22 @@ async fn a_runner_starts_feeds_and_reports_its_run_and_ends_when_stopped() {
         events.err(),
         world.log("brisk-copper-moth.1")
     );
+    // The agent's tools and hooks call this very program, not a `ctxloom` that the PATH may or may not have.
+    let home = world.data().join("seats/brisk-copper-moth/home");
+    let program = env!("CARGO_BIN_EXE_ctxloom-next");
+    for (file, at) in [
+        ("ctxloom-mcp.json", "command"),
+        ("ctxloom-hooks.json", "command"),
+    ] {
+        let text = std::fs::read_to_string(home.join(file)).expect("the agent's configuration");
+        let found: serde_json::Value = serde_json::from_str(&text).expect("json");
+        let commands = text.matches(&format!("\"{at}\": \"{program}\"")).count();
+        assert!(commands > 0, "{file} does not call {program}: {found}");
+        assert!(
+            !text.contains("\"command\": \"ctxloom\""),
+            "{file} calls a bare ctxloom"
+        );
+    }
     world.stop_run("brisk-copper-moth.1").await;
     let status = tokio::task::spawn_blocking(move || {
         let child = &mut world.children[runner];

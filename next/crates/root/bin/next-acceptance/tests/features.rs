@@ -1,27 +1,9 @@
-//! The feature files as a gate: what is expected to pass passes, every scenario still tagged `@pending` is red for a reason that is
-//! no missing step, and every sentence of the first groups has a step. `next-acceptance pending` shows the same by group.
+//! Every sentence of the first groups of the feature files has a step. That what is expected to pass passes, and that every scenario
+//! still tagged `@pending` is red for a reason that is no missing step, is `ctxloom-next`'s `scenarios`: the program with its test
+//! seam is what they run against. `next-acceptance pending` shows the same by group.
 
 use next_acceptance::groups::Group;
-use next_acceptance::runner::{features_dir, report, run, steps_without_a_step, Selection};
-
-#[test]
-fn what_is_not_pending_passes() {
-    let outcomes = run(&features_dir(), Selection::Ready);
-    let (text, problems) = report(&outcomes, Selection::Ready);
-    assert!(problems.is_empty(), "{text}\n{}", problems.join("\n"));
-}
-
-#[test]
-fn every_pending_scenario_is_red_and_none_is_red_for_want_of_a_step() {
-    let outcomes = run(&features_dir(), Selection::Pending);
-    assert_eq!(
-        outcomes.len(),
-        185,
-        "the rows of the scenarios of the two feature files, less the 5 rows of SET-TIMES, which `config show` now passes"
-    );
-    let (text, problems) = report(&outcomes, Selection::Pending);
-    assert!(problems.is_empty(), "{text}\n{}", problems.join("\n"));
-}
+use next_acceptance::runner::{features_dir, steps_without_a_step};
 
 #[test]
 fn every_sentence_of_the_first_groups_has_a_step() {

@@ -10,7 +10,6 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -27,10 +26,11 @@ use angzarr_embedded::Payload as _;
 use bearer_token::Token;
 use engine_claude::{Claude, Processes};
 use file_system::Fs;
+use futures::future::BoxFuture;
 use host_launcher::HostLauncher;
 use process_env::EnvSnapshot;
 use run::domain::{RunClient, RunEvent, RunOver, RunRoot};
-use runner_app::{ids, say, Handling, Names, RunFacts, RunnerDoor, Wiring};
+use runner_app::{ids, say, Handling, HookSink, Names, RunFacts, RunnerDoor, Wiring};
 use runner_wire::wire::{NothingToStart, Order, WhatToStart};
 use runner_wire::{AskError, RunnerAsks, ToStart, PROTOCOL};
 use runner_wire_nats::{hear, Hearing, NatsAsks};
@@ -38,8 +38,8 @@ use seat::domain::SeatClient;
 use seat_bus::{client_options, endpoint_in, os_entropy, KeyFile, Keys as _};
 use seat_host::{FileLocks, HostEnding, Places, SeatHomes};
 use seat_ports::{
-    ConversationAt, Conversations, DoorAddress, MessageId, RunId, RunnerLock as _, SeatName,
-    SeatedAt,
+    AgentBody as _, ConversationAt, Conversations, DoorAddress, MessageId, RunId, RunnerLock as _,
+    SeatName, SeatedAt,
 };
 use seat_runner::{settle, ChildEnv, Equipment, Leftovers, RunnerBody, Trouble, TurnAfter};
 
@@ -113,12 +113,12 @@ fn ended(events: &[RunEvent]) -> Option<RunOver> {
 }
 
 /// The end code of the program: the agent's own, as a shell tells it.
-fn code_of(over: &RunOver) -> ExitCode {
+fn code_of(over: &RunOver) -> u8 {
     let code = match over.signal {
         0 => over.code,
         signal => 128 + signal,
     };
-    ExitCode::from(u8::try_from(code).unwrap_or(1))
+    u8::try_from(code).unwrap_or(1)
 }
 
 async fn connect(host: &Host<'_>) -> Result<async_nats::Client, Failure> {
@@ -352,6 +352,50 @@ async fn report_itself(app: &Arc<Shop>, args: &Args, hearing: &mut Hearing) {
     }
 }
 
+/// The terminal of a seat that a person types into is gone: nobody could see its agent or write to it any more, so it is stopped.
+/// The seat stays, and can be resumed.
+fn stop_on_hangup(body: &Arc<RunnerBody>) -> Result<(), Failure> {
+    let mut hangup = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup())
+        .map_err(|e| failed("the signals", e))?;
+    let body = Arc::clone(body);
+    drop(tokio::spawn(async move {
+        if hangup.recv().await.is_some() {
+            let _ = tokio::task::spawn_blocking(move || body.stop(GRACE)).await;
+        }
+    }));
+    Ok(())
+}
+
+/// The hooks of the agent, as the body hears them: read by Claude's adapter into what the agent's stream would say.
+struct BodyHooks(Arc<RunnerBody>);
+
+impl HookSink for BodyHooks {
+    fn heard(&self, event: String, payload: Vec<u8>) -> BoxFuture<'static, ()> {
+        let body = Arc::clone(&self.0);
+        Box::pin(async move {
+            // The body tells the record from the thread it is on, which waits: not a thread of the runtime's.
+            let _ = tokio::task::spawn_blocking(move || {
+                let payload = String::from_utf8_lossy(&payload);
+                if let Some(seen) =
+                    engine_claude::terminal_observation(&event, &payload, &runner_app::ids_in)
+                {
+                    body.observe(seen);
+                }
+            })
+            .await;
+        })
+    }
+}
+
+/// Claude's adapter, its hooks and its tools calling this very program by its path: the name `ctxloom` is the installed one's, or
+/// none, and the agent finds the program that runs it wherever its PATH goes.
+fn claude_here() -> Claude {
+    match std::env::current_exe() {
+        Ok(path) => Claude::calling(&path.display().to_string()),
+        Err(_) => Claude::new(),
+    }
+}
+
 /// The body of this run's agent, on what the host has: Claude's adapter, the real launcher and ending, the door's record.
 fn make_body(
     host: &Host<'_>,
@@ -361,7 +405,7 @@ fn make_body(
 ) -> Arc<RunnerBody> {
     let user_home = host.env.home().map_or_else(PathBuf::new, PathBuf::from);
     let equipment = Equipment {
-        program: Arc::new(Claude::new()),
+        program: Arc::new(claude_here()),
         wake: Arc::new(engine_claude::TerminalWake),
         launcher: Arc::new(HostLauncher::default()),
         ending: Arc::new(HostEnding::with_moments(
@@ -372,7 +416,7 @@ fn make_body(
             places: host.places.clone(),
             fs: Arc::clone(&host.fs),
             homes: SeatHomes::new(host.places.clone(), Arc::clone(&host.fs)),
-            engine: Arc::new(Claude::new()),
+            engine: Arc::new(claude_here()),
             door: Arc::clone(door),
             user_home,
             more: host.agent_env.clone(),
@@ -388,7 +432,7 @@ fn make_body(
 }
 
 /// The program's whole life, to its end code.
-pub async fn run(args: Args, host: Host<'_>) -> Result<ExitCode, Failure> {
+pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
     let locks = FileLocks::new(host.places.clone(), Arc::clone(&host.fs))
         .with_moments(Arc::clone(&host.seams.moments));
     // Held until this function ends; the agent does not inherit it.
@@ -402,7 +446,7 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<ExitCode, Failure> {
 
     let order = match ask_what_to_start(asks.as_ref(), &mut hearing, &args.run).await? {
         ToStart::Order(order) => order,
-        ToStart::Nothing(NothingToStart { .. }) => return Ok(ExitCode::SUCCESS),
+        ToStart::Nothing(NothingToStart { .. }) => return Ok(0),
     };
 
     // This run's own store, with the reactors that act in it.
@@ -431,9 +475,11 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<ExitCode, Failure> {
 
     // The agent's door: its key is made here and given to the agent by the file the variable names.
     let entropy = os_entropy(Arc::clone(&host.fs))().map_err(|e| failed("the door's key", e))?;
+    let keeper = Arc::new(RunnerDoor::new(Arc::clone(&asks)));
+    let hooks = keeper.hooks();
     let door = Arc::new(
         door_grpc::open(
-            Arc::new(RunnerDoor::new(Arc::clone(&asks))),
+            keeper,
             door_grpc::DoorSetup::new(entropy, SystemTime::now()),
         )
         .await
@@ -442,6 +488,11 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<ExitCode, Failure> {
     let address: DoorAddress = door.address();
 
     let body = make_body(&host, args.at, &facts, &door);
+    // What the agent's hooks report is read by the program's adapter, and told to the body: a terminal's turns are known by it alone.
+    let _ = hooks.set(Arc::new(BodyHooks(Arc::clone(&body))));
+    if args.at == SeatedAt::Terminal {
+        stop_on_hangup(&body)?;
+    }
     let mending_done = Arc::new(AtomicBool::new(false));
     let mending = mend(
         Arc::clone(&body),
@@ -461,7 +512,7 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<ExitCode, Failure> {
     catch_up(&app).await;
     report_itself(&app, &args, &mut hearing).await;
 
-    begin(&app, &handling, &args, &host, order).await?;
+    begin(&app, &handling, &args, &host, order, body.ways()).await?;
 
     // Until the agent has ended and the run says so.
     let mut told = facts.told();
@@ -490,7 +541,7 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<ExitCode, Failure> {
     .await?;
     Ok(match args.at {
         SeatedAt::Terminal => code_of(&over),
-        SeatedAt::Pipes => ExitCode::SUCCESS,
+        SeatedAt::Pipes => 0,
     })
 }
 
@@ -592,8 +643,14 @@ async fn begin(
     args: &Args,
     host: &Host<'_>,
     order: Order,
+    ways: &[seat_ports::Way],
 ) -> Result<(), Failure> {
-    let (loadout, resume, texts) = order_parts(order)?;
+    let (mut loadout, resume, texts) = order_parts(order)?;
+    // What the program takes is known to the program's own body: the run lowers a message to what it takes.
+    loadout.ways = ways
+        .iter()
+        .filter_map(|way| run::words::Way::try_from(way.to_wire()).ok())
+        .collect();
     let taking = taking(host, args, &loadout, &resume, texts)?;
     handling.began();
     let begun = RunClient::new(Arc::clone(app))

@@ -160,6 +160,13 @@ pub struct Sent {
     pub resumed: bool,
 }
 
+/// What a stop came to, as the seat decided it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stopped {
+    /// The seat had a run that lives, and its stop was asked for: false when there was none, which is no failure.
+    pub had_run: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Closed {
     pub seat: SeatName,
@@ -361,7 +368,7 @@ pub trait PersonKeeper: Send + Sync {
     /// The message's id is `call`.
     fn send(&self, call: CallId, asked: SendTo) -> BoxFuture<'_, Reply<Sent>>;
     /// Asks for the stop; [`PersonKeeper::wait_stopped`] waits for it to be over.
-    fn stop_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<()>>;
+    fn stop_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Stopped>>;
     fn close_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Closed>>;
     fn list_seats(&self) -> BoxFuture<'_, Reply<Vec<SeatRow>>>;
     fn show_seat(&self, seat: SeatName) -> BoxFuture<'_, Reply<SeatDetail>>;

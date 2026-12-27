@@ -14,7 +14,12 @@ use serde_json::{json, Value};
 use crate::stand_in::{ring, AgentDir};
 
 /// How long a wait lasts before it gives up. A backstop: nothing is waited for by the clock.
-pub const DEADLINE: Duration = Duration::from_secs(20);
+const DEADLINE: Duration = Duration::from_secs(20);
+
+/// How long a step waits for what is on its way: a backstop, since what is waited for tells when it is there.
+pub fn deadline() -> Duration {
+    DEADLINE
+}
 
 #[derive(Clone, Debug)]
 pub struct AgentHandle {
@@ -66,7 +71,7 @@ impl AgentHandle {
         let over = Arc::new(AtomicBool::new(false));
         let (flag, path) = (Arc::clone(&over), bell.path().to_owned());
         std::thread::spawn(move || {
-            std::thread::sleep(DEADLINE);
+            std::thread::sleep(deadline());
             flag.store(true, Ordering::SeqCst);
             let _ = ring(&path);
         });
@@ -81,7 +86,7 @@ impl AgentHandle {
                 return Err(why);
             }
             if over.load(Ordering::SeqCst) {
-                return Err(format!("the agent did not {what} within {DEADLINE:?}"));
+                return Err(format!("the agent did not {what} within {:?}", deadline()));
             }
             bell.wait().map_err(|e| e.to_string())?;
         }

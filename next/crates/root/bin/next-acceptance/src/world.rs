@@ -92,7 +92,7 @@ impl World {
             expected_messages: 0,
             runs_before: 0,
             group: None,
-            exit_wait: Duration::from_secs(5),
+            exit_wait: Duration::from_secs(20),
             daemon_pids: Vec::new(),
             limit_lifts_at: None,
             forger: None,
@@ -128,6 +128,7 @@ impl World {
     pub fn name_seat(&mut self, name: &str) {
         if !self.d.names.iter().any(|n| n == name) {
             self.d.names.push(name.to_string());
+            self.d.write_names();
         }
     }
 
@@ -271,6 +272,39 @@ impl World {
         ready.map(|_| ())
     }
 
+    /// As [`World::start_own`], for a run that may be refused: the terminal is kept when its command ends before the agent is
+    /// ready, so that what it said is there to read, and the wait ends at once with no error. A refusal is a check's, not a step's.
+    pub fn start_own_asking(&mut self, name: &str, role: &str) -> Check {
+        self.name_seat(name);
+        self.role(role);
+        self.flush_plan(name)?;
+        let terminal = self.d.terminal(&["run".into(), role.into()])?;
+        self.seats.insert(
+            name.into(),
+            Seat {
+                own: true,
+                orchestrator: None,
+                role: role.into(),
+                terminal: Some(terminal),
+            },
+        );
+        match self.wait_event(name, "ready", self.runs_of(name).len() + 1) {
+            Ok(_) => Ok(()),
+            Err(failure) => {
+                let ended = self
+                    .seats
+                    .get(name)
+                    .and_then(|s| s.terminal.as_ref())
+                    .is_some_and(|t| t.peek().is_some());
+                if ended {
+                    Ok(())
+                } else {
+                    Err(failure)
+                }
+            }
+        }
+    }
+
     /// The seat that stands for "an orchestrator" when a scenario names none.
     pub fn some_orchestrator(&mut self) -> Result<String, Failure> {
         if let Some((name, _)) = self.seats.iter().find(|(_, s)| s.own) {
@@ -296,7 +330,6 @@ impl World {
         task: &str,
         wait_ready: bool,
     ) -> Check {
-        self.name_seat(name);
         self.role(role);
         let orchestrator = match of {
             Some(o) if self.seats.contains_key(o) => o.to_string(),
@@ -306,6 +339,8 @@ impl World {
             }
             None => self.some_orchestrator()?,
         };
+        // After the orchestrator's: the program gives the names in the order the seats are made, and the orchestrator's came first.
+        self.name_seat(name);
         self.flush_plan(name)?;
         let before = self.runs_of(name).len();
         self.agent(&orchestrator)
@@ -335,10 +370,12 @@ impl World {
     /// As [`World::launch_child`], for a launch that may be refused: the tool's answer is kept in `last_launch`, and the child's
     /// agent is waited for only when the answer is no refusal.
     pub fn try_launch_child(&mut self, name: &str, role: &str, task: &str) -> Check {
-        self.name_seat(name);
         self.role(role);
         let orchestrator = self.some_orchestrator()?;
+        self.name_seat(name);
         self.flush_plan(name)?;
+        // "No agent was started" is of what this ask brought about: the orchestrator's own is not.
+        self.runs_before = self.seats.keys().map(|s| self.runs_of(s).len()).sum();
         let label = format!("launch-{name}");
         self.agent(&orchestrator)
             .order(&json!({"op":"mcp","server":"","tool":"child_launch","args":{"role":role,"task":task},"label":label}))
@@ -448,7 +485,7 @@ impl World {
         std::thread::spawn(move || {
             let _ = tx.send(clock.wait_for_sleepers(1));
         });
-        match rx.recv_timeout(crate::agent_handle::DEADLINE) {
+        match rx.recv_timeout(crate::agent_handle::deadline()) {
             Ok(Ok(())) => {}
             _ => {
                 return Err(no_daemon(

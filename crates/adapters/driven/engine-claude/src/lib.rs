@@ -29,6 +29,7 @@ mod relocate;
 mod running;
 mod skills;
 mod stream;
+mod terminal;
 
 use surface_ports::{
     Claim, EngineSurfaces, HookCodec, Inputs, Json, JsonOp, Kind, McpServer, Planned, SurfaceError,
@@ -56,6 +57,7 @@ pub use relocate::{
     TRANSCRIPTS_DIR,
 };
 pub use running::{Processes, PROCESS_FILES};
+pub use terminal::terminal_observation;
 
 /// The engine's name.
 pub const NAME: &str = "claude-code";

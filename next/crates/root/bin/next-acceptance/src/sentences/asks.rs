@@ -312,9 +312,7 @@ fn declined(t: &mut Vec<Sentence>) {
             w.armed.push(moment.clone());
             let wait = ask_wait(w);
             w.pass(std::time::Duration::from_secs(wait + 1))?;
-            w.d.moments
-                .wait_held(&moment, 1)
-                .map_err(|e| wrong(e.to_string()))
+            w.d.wait_held(&moment, 1)
         },
     );
     sentence(
@@ -367,7 +365,7 @@ fn key(t: &mut Vec<Sentence>) {
             let target = if own { agent.clone() } else { other };
             // `[inferred]` The agent's tools are `child_stop`, and none answers: `inbox_answer` is what it would call.
             let (tool, args) = if act.starts_with("stop") {
-                ("child_stop", json!({"seat": target}))
+                ("child_stop", json!({"child": target}))
             } else {
                 (
                     "inbox_answer",

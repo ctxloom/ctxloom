@@ -52,6 +52,15 @@ pub const LIMIT: Duration = Duration::from_secs(10);
 pub const FIRST_WAIT: Duration = Duration::from_secs(5);
 pub const STOP_WAIT: Duration = Duration::from_secs(10);
 
+/// Names in a given order, passing over those in use.
+pub struct ScriptedNames(pub Vec<&'static str>);
+
+impl daemon_app::ports::SeatNames for ScriptedNames {
+    fn make(&self, _: &[u8], taken: &dyn Fn(&str) -> bool) -> Option<String> {
+        self.0.iter().find(|n| !taken(n)).map(|n| (*n).to_owned())
+    }
+}
+
 // --- the outside world, scripted ------------------------------------------------------------------------------------------
 
 /// Runners that were started, and the means to let one of them exit.
@@ -400,6 +409,7 @@ pub struct World {
     pub ending: Arc<FakeEnding>,
     pub running: Arc<FakeRunning>,
     pub log: Arc<FakeLog>,
+    pub names: Arc<dyn daemon_app::ports::SeatNames>,
     pub places: Places,
 }
 
@@ -433,6 +443,7 @@ impl World {
             ending: Arc::default(),
             running: Arc::default(),
             log: Arc::default(),
+            names: Arc::new(daemon_app::ports::OwnNames),
             places,
         }
     }
@@ -449,6 +460,7 @@ impl World {
             ending: self.ending.clone(),
             running: self.running.clone(),
             log: self.log.clone(),
+            names: self.names.clone(),
         }
     }
 

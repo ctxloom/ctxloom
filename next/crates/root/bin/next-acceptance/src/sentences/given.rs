@@ -288,9 +288,7 @@ fn add_moments(t: &mut Vec<Sentence>) {
                 }
                 stopping?;
             }
-            w.d.moments
-                .wait_held(&moment, 1)
-                .map_err(|e| wrong(e.to_string()))
+            w.d.wait_held(&moment, 1)
         },
     );
 }

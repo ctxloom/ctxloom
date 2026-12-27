@@ -419,9 +419,10 @@ impl PersonDoor for PersonService {
         let reply = self.keeper.stop_seat(call, name.clone()).await;
         let answer = answered(
             reply,
-            |()| {
+            |stopped| {
                 Answer::Asked(Asked {
                     seat: name.to_string(),
+                    had_run: stopped.had_run,
                 })
             },
             Answer::Refused,

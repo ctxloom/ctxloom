@@ -159,7 +159,7 @@ message SendAnswer {
 }
 
 message StopSeatRequest { string call_id = 1; string seat = 2; }
-message StopSeatAnswer { oneof answer { Asked asked = 1; Refused refused = 2; } message Asked { string seat = 1; } }
+message StopSeatAnswer { oneof answer { Asked asked = 1; Refused refused = 2; } message Asked { string seat = 1; /* The seat had a run that lives; false: there was none to stop. */ bool had_run = 2; } }
 
 message CloseSeatRequest { string call_id = 1; string seat = 2; }
 message CloseSeatAnswer {

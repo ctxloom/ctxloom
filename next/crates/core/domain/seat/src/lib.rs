@@ -22,3 +22,24 @@ include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
 include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 
 pub mod default_seat;
+
+#[cfg(test)]
+#[path = "alarm.test.rs"]
+mod alarm_tests;
+#[cfg(test)]
+#[path = "crash.test.rs"]
+mod crash_tests;
+#[cfg(test)]
+#[path = "mail.test.rs"]
+mod mail_tests;
+#[cfg(test)]
+#[path = "open.test.rs"]
+mod open_tests;
+#[cfg(test)]
+#[path = "order.test.rs"]
+mod order_tests;
+#[cfg(test)]
+#[path = "stop.test.rs"]
+mod stop_tests;
+#[cfg(test)]
+mod testing;

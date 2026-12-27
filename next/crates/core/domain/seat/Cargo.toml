@@ -15,6 +15,9 @@ prost-types.workspace = true
 seat-rules.workspace = true
 words.workspace = true
 
+[dev-dependencies]
+angzarr-embedded = { workspace = true, features = ["test-support"] }
+
 [build-dependencies]
 angzarr-build.workspace = true
 

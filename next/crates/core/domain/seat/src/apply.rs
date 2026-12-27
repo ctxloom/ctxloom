@@ -51,7 +51,7 @@ impl DefaultSeat {
     }
 
     pub(crate) fn fold_turn_done(&mut self, event: &TurnDone) {
-        if !self.live().is_some_and(|live| live.id == event.run) {
+        if self.live().is_none_or(|live| live.id != event.run) {
             return self.fold_late_turn(event);
         }
         match event.how {

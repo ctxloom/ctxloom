@@ -43,7 +43,7 @@ fn a_name_that_would_make_an_id_ambiguous_is_refused() {
         "-x",
         "x-",
         "a/b",
-        "é",
+        "\u{e9}",
     ] {
         assert_eq!(check_name(bad), Err(BadName), "{bad:?}");
     }

@@ -70,6 +70,8 @@ fn launches(t: &mut Vec<Sentence>) {
             let orchestrator = w.cur.clone();
             let role = if a.get(1).contains("same folder") {
                 w.role("worker").same_folder = true;
+                // The role is new since the daemon began: its file is written where the daemon reads the roles.
+                w.d.write_files();
                 "worker"
             } else {
                 "developer"

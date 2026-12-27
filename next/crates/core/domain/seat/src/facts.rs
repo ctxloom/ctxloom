@@ -1,0 +1,272 @@
+//! What the facts of a run decide. What a run reports counts only while it is the seat's present run, and only
+//! once: a report that is late, doubled or for another run records nothing, so the state stays what the first
+//! one made it. The moment of a fact is the sender's (`at`); the aggregate reads no clock.
+
+use angzarr_embedded::Timestamp;
+use seat_rules::{follows, Cut, Follow, MessageId, Next, SeatKind};
+
+use crate::convert::{at_of, ids, signed, stamp};
+use crate::default_seat::{DefaultSeat, Due};
+use crate::domain::*;
+use crate::words::Ending;
+
+/// The alarm that says a restart that was due has come.
+pub const RESTART: &str = "restart";
+/// The alarm that says the time of giving up has come.
+pub const GIVE_UP: &str = "give-up";
+/// The alarm that says a stop was not confirmed in time.
+pub const STOP: &str = "stop";
+
+/// What the end of a run records, in order.
+pub(crate) enum Said {
+    Ended(RunEnded),
+    Restart(RestartDue),
+    GiveUp(GiveUpDue),
+    GivenUp(SeatGivenUp),
+    Closed(SeatClosed),
+}
+
+/// The end of a run as its two facts say it: the same events, in the type of each fact.
+macro_rules! tally {
+    ($emits:ty) => {
+        impl From<Vec<Said>> for $emits {
+            fn from(said: Vec<Said>) -> Self {
+                said.into_iter()
+                    .fold(<$emits>::none(), |all, one| match one {
+                        Said::Ended(e) => all.and(e),
+                        Said::Restart(e) => all.and(e),
+                        Said::GiveUp(e) => all.and(e),
+                        Said::GivenUp(e) => all.and(e),
+                        Said::Closed(e) => all.and(e),
+                    })
+            }
+        }
+    };
+}
+tally!(RecordRunEndedEmits);
+tally!(RecordRunnerGoneEmits);
+
+/// How a run ended, as the one who saw it says.
+struct End<'a> {
+    run: &'a str,
+    ending: Ending,
+    code: i32,
+    signal: i32,
+    conversation: &'a str,
+    at: Timestamp,
+    limit_until: Option<Timestamp>,
+}
+
+impl DefaultSeat {
+    /// The record of the worktree that closing the seat leaves to its reactor.
+    pub(crate) fn worktree_record(&self) -> Worktree {
+        self.worktree.clone().unwrap_or_else(|| Worktree {
+            record: WorktreeRecord::Without(Without {
+                why: Why::Terminal,
+                folder: String::new(),
+            }),
+        })
+    }
+
+    /// The present run, whether or not its end was recorded: what reports late is still its.
+    fn present(&self, run: &str) -> bool {
+        self.run.as_ref().is_some_and(|present| present.id == run)
+    }
+
+    fn lives(&self, run: &str) -> bool {
+        self.live().is_some_and(|live| live.id == run)
+    }
+
+    pub(crate) fn decide_connected(
+        &self,
+        fact: &RecordRunnerConnected,
+    ) -> RecordRunnerConnectedEmits {
+        match self.live() {
+            Some(live) if live.id == fact.run && !live.connected => RunnerConnected {
+                run: fact.run.clone(),
+                protocol: fact.protocol,
+                pid: fact.pid,
+            }
+            .into(),
+            _ => RecordRunnerConnectedEmits::none(),
+        }
+    }
+
+    pub(crate) fn decide_handed_over(&self, fact: &RecordHandedOver) -> RecordHandedOverEmits {
+        let mut mail = self.mail.clone();
+        match self.lives(&fact.run) && mail.given(&MessageId::from(fact.message.as_str())) {
+            true => HandedOver {
+                run: fact.run.clone(),
+                message: fact.message.clone(),
+            }
+            .into(),
+            false => RecordHandedOverEmits::none(),
+        }
+    }
+
+    /// A turn that finished is the daemon's copy, also when its run's end came first; only what it does to the
+    /// mailbox is left to the messages that still are given.
+    pub(crate) fn decide_turn_done(&self, fact: &RecordTurnDone) -> RecordTurnDoneEmits {
+        match self.present(&fact.run) {
+            true => TurnDone {
+                run: fact.run.clone(),
+                messages: fact.messages.clone(),
+                how: fact.how,
+                text: fact.text.clone(),
+            }
+            .into(),
+            false => RecordTurnDoneEmits::none(),
+        }
+    }
+
+    pub(crate) fn decide_not_posted(&self, fact: &RecordNotPosted) -> RecordNotPostedEmits {
+        match self.present(&fact.run) {
+            true => NotPosted {
+                run: fact.run.clone(),
+                message: fact.message.clone(),
+            }
+            .into(),
+            false => RecordNotPostedEmits::none(),
+        }
+    }
+
+    pub(crate) fn decide_run_ended(&self, fact: &RecordRunEnded) -> Vec<Said> {
+        let epoch = Timestamp::UNIX_EPOCH;
+        self.ends(&End {
+            run: &fact.run,
+            ending: fact.ending,
+            code: fact.code,
+            signal: fact.signal,
+            conversation: &fact.conversation,
+            at: fact.at,
+            limit_until: (fact.limit_until != epoch).then_some(fact.limit_until),
+        })
+    }
+
+    /// A runner that is gone and reported no end is an end like any other, as a loss; its own end, if it ever
+    /// comes, is late.
+    pub(crate) fn decide_runner_gone(&self, fact: &RecordRunnerGone) -> Vec<Said> {
+        self.ends(&End {
+            run: &fact.run,
+            ending: Ending::Lost,
+            code: 0,
+            signal: 0,
+            conversation: "",
+            at: fact.at,
+            limit_until: None,
+        })
+    }
+
+    /// A crash is any end that nobody asked for, whatever its code. [inferred] A child that ended with a message still
+    /// waiting was cut off as much as one in a turn, so it is started again after the wait and not at once, which
+    /// keeps an agent that exits as it starts from being started without end.
+    fn ends(&self, end: &End<'_>) -> Vec<Said> {
+        let (Some(kind), true) = (self.kind, self.lives(end.run)) else {
+            return Vec::new();
+        };
+        let cause = match (self.stopped || end.ending == Ending::Stopped, end.ending) {
+            (true, _) => Cause::OnPurpose,
+            (false, Ending::Limit) => Cause::Limit,
+            (false, _) => Cause::Crash,
+        };
+        let unanswered = self.mail.unanswered();
+        let child = kind == Kind::Child;
+        // A child that ended with a message still waiting for it was cut off as much as one in a turn.
+        let busy = !unanswered.is_empty() || (child && !self.mail.waiting().is_empty());
+        let cut = match cause {
+            Cause::OnPurpose => Cut::OnPurpose,
+            Cause::Limit => Cut::Limit {
+                until: end.limit_until.map(at_of),
+            },
+            _ => Cut::Crash,
+        };
+        let (again, maybe_lost) = match (cause, child) {
+            (Cause::OnPurpose, _) => (Vec::new(), Vec::new()),
+            (_, true) => (ids(&unanswered), Vec::new()),
+            (_, false) => (Vec::new(), ids(&unanswered)),
+        };
+        let mut said = vec![Said::Ended(RunEnded {
+            run: end.run.to_string(),
+            ending: end.ending,
+            code: end.code,
+            signal: end.signal,
+            conversation: end.conversation.to_string(),
+            at: end.at,
+            cause,
+            again,
+            maybe_lost,
+        })];
+        let seat_kind = if child {
+            SeatKind::Child
+        } else {
+            SeatKind::Person
+        };
+        said.extend(self.after(follows(seat_kind, cut, busy), end.at));
+        if self.closing {
+            said.push(Said::Closed(SeatClosed {
+                worktree: self.worktree_record(),
+            }));
+        }
+        said
+    }
+
+    /// What is due after an end: the next try after its wait, or giving up.
+    fn after(&self, follow: Follow, now: Timestamp) -> Option<Said> {
+        match follow {
+            Follow::RestartAt(at) => Some(Said::Restart(RestartDue {
+                at: stamp(at),
+                tries: self.streak.tries,
+            })),
+            Follow::Restart => {
+                let tries = self.streak.tries + 1;
+                let first = at_of(self.streak.first.unwrap_or(now));
+                Some(match self.patience.after(first, tries, at_of(now)) {
+                    Next::TryAt(at) => Said::Restart(RestartDue {
+                        at: stamp(at),
+                        tries,
+                    }),
+                    Next::GiveUp { at } if at_of(now) >= at => Said::GivenUp(SeatGivenUp {
+                        after: signed(self.patience.give_up_after),
+                        tries,
+                    }),
+                    Next::GiveUp { at } => Said::GiveUp(GiveUpDue {
+                        at: stamp(at),
+                        tries,
+                    }),
+                })
+            }
+            Follow::WaitForMessage | Follow::AskPerson | Follow::Nothing => None,
+        }
+    }
+
+    /// An alarm says only that its time came. [inferred] The run that a restart wishes is named `auto-N`, N the number
+    /// of runs wished so far, since an alarm brings no id of its own. It counts when the seat still waits for exactly that, by name and
+    /// by instant: a stop, a resume or a later crash can have crossed it.
+    pub(crate) fn decide_alarm(&self, fact: &RecordAlarm, ctx: &Context) -> SeatRecordAlarmEmits {
+        let none = SeatRecordAlarmEmits::none;
+        match (fact.alarm_id.as_str(), &self.due, &self.stop_by) {
+            (RESTART, Some(Due::Restart { at }), _)
+                if *at == fact.at && !self.stopped && !self.shut() =>
+            {
+                let id = format!("auto-{}", self.runs + 1);
+                SeatRecordAlarmEmits::from(RunWished {
+                    run: id,
+                    why: Wish::Restart,
+                    resume: self.conversation.clone(),
+                    again: ids(&self.again),
+                    since: ctx.recorded_at(),
+                })
+            }
+            (GIVE_UP, Some(Due::GiveUp { at }), _) if *at == fact.at => {
+                SeatRecordAlarmEmits::from(SeatGivenUp {
+                    after: signed(self.patience.give_up_after),
+                    tries: self.streak.tries,
+                })
+            }
+            (STOP, _, Some((run, at))) if *at == fact.at && self.lives(run) => {
+                SeatRecordAlarmEmits::from(StopOverdue { run: run.clone() })
+            }
+            _ => none(),
+        }
+    }
+}

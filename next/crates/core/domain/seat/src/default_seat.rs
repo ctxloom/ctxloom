@@ -1,0 +1,204 @@
+//! DefaultSeat: the state of a seat and its generated interface, which only delegates. The decisions are in
+//! `commands.rs` and `facts.rs`, the folds in `apply.rs`.
+
+use angzarr_embedded::Timestamp;
+use seat_rules::{Mailbox, MessageId, Patience};
+
+use crate::domain::*;
+
+/// The run that the seat wished last: the only one whose reports count.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Live {
+    pub id: String,
+    pub since: Timestamp,
+    pub connected: bool,
+    /// Its end was recorded; what it still reports is late.
+    pub ended: bool,
+}
+
+/// What the seat waits for in order to do the next thing by itself.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Due {
+    /// A new run, at this moment.
+    Restart { at: Timestamp },
+    /// Giving up, at this moment: a try that would fall at or after it is no try.
+    GiveUp { at: Timestamp },
+}
+
+/// The crashes in a row, since the last turn that was answered.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Streak {
+    pub first: Option<Timestamp>,
+    pub tries: u32,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct DefaultSeat {
+    pub(crate) opened: bool,
+    pub(crate) name: String,
+    pub(crate) kind: Option<Kind>,
+    pub(crate) orchestrator: String,
+    pub(crate) worktree: Option<Worktree>,
+    pub(crate) conversation: String,
+    pub(crate) run: Option<Live>,
+    /// Runs wished so far: the alarm makes the id of the next one from it.
+    pub(crate) runs: u32,
+    pub(crate) mail: Mailbox,
+    /// Answered by a turn that was reported before its hand-over: answered, once that comes.
+    pub(crate) early: Vec<MessageId>,
+    /// What a crash gave back, until a run is wished that is given it.
+    pub(crate) again: Vec<MessageId>,
+    pub(crate) stopped: bool,
+    pub(crate) closing: bool,
+    pub(crate) closed: bool,
+    /// The stop that is waited for: its run and the moment it is ended by force.
+    pub(crate) stop_by: Option<(String, Timestamp)>,
+    pub(crate) streak: Streak,
+    /// When the last run ended, which is when a crash of it counts from.
+    pub(crate) ended_at: Option<Timestamp>,
+    pub(crate) due: Option<Due>,
+    pub(crate) given_up: bool,
+    pub(crate) patience: Patience,
+}
+
+impl Seat for DefaultSeat {
+    fn open_seat(
+        &self,
+        cmd: &OpenSeat,
+        ctx: &Context,
+    ) -> Result<OpenSeatEmits<Self>, Failed<OpenSeatRefuses>> {
+        self.decide_open(cmd, ctx)
+    }
+    fn resume_seat(
+        &self,
+        cmd: &ResumeSeat,
+        ctx: &Context,
+    ) -> Result<ResumeSeatEmits<Self>, Failed<ResumeSeatRefuses>> {
+        self.decide_resume(cmd, ctx)
+    }
+    fn send_to_seat(
+        &self,
+        cmd: &SendToSeat,
+        ctx: &Context,
+    ) -> Result<SendToSeatEmits<Self>, Failed<SendToSeatRefuses>> {
+        self.decide_send(cmd, ctx)
+    }
+    fn stop_seat(
+        &self,
+        cmd: &StopSeat,
+        _: &Context,
+    ) -> Result<StopSeatEmits<Self>, Failed<StopSeatRefuses>> {
+        self.decide_stop(cmd)
+    }
+    fn close_seat(
+        &self,
+        cmd: &CloseSeat,
+        _: &Context,
+    ) -> Result<CloseSeatEmits<Self>, Failed<CloseSeatRefuses>> {
+        self.decide_close(cmd)
+    }
+    fn record_runner_connected(
+        &self,
+        fact: &RecordRunnerConnected,
+        _: &Context,
+    ) -> Result<RecordRunnerConnectedEmits, Bug> {
+        Ok(self.decide_connected(fact))
+    }
+    fn record_handed_over(
+        &self,
+        fact: &RecordHandedOver,
+        _: &Context,
+    ) -> Result<RecordHandedOverEmits, Bug> {
+        Ok(self.decide_handed_over(fact))
+    }
+    fn record_turn_done(
+        &self,
+        fact: &RecordTurnDone,
+        _: &Context,
+    ) -> Result<RecordTurnDoneEmits, Bug> {
+        Ok(self.decide_turn_done(fact))
+    }
+    fn record_run_ended(
+        &self,
+        fact: &RecordRunEnded,
+        _: &Context,
+    ) -> Result<RecordRunEndedEmits, Bug> {
+        Ok(self.decide_run_ended(fact).into())
+    }
+    fn record_not_posted(
+        &self,
+        fact: &RecordNotPosted,
+        _: &Context,
+    ) -> Result<RecordNotPostedEmits, Bug> {
+        Ok(self.decide_not_posted(fact))
+    }
+    fn record_runner_gone(
+        &self,
+        fact: &RecordRunnerGone,
+        _: &Context,
+    ) -> Result<RecordRunnerGoneEmits, Bug> {
+        Ok(self.decide_runner_gone(fact).into())
+    }
+    fn record_alarm(&self, fact: &RecordAlarm, ctx: &Context) -> Result<SeatRecordAlarmEmits, Bug> {
+        Ok(self.decide_alarm(fact, ctx))
+    }
+
+    fn apply_seat_opened(state: &mut Self, event: &SeatOpened, _: &PageContext<'_>) {
+        state.fold_opened(event);
+    }
+    fn apply_message_accepted(state: &mut Self, event: &MessageAccepted, _: &PageContext<'_>) {
+        state.fold_accepted(event);
+    }
+    fn apply_run_wished(state: &mut Self, event: &RunWished, _: &PageContext<'_>) {
+        state.fold_wished(event);
+    }
+    fn apply_times_set(state: &mut Self, event: &TimesSet, _: &PageContext<'_>) {
+        state.fold_times(event);
+    }
+    fn apply_post_wished(_: &mut Self, _: &PostWished, _: &PageContext<'_>) {}
+    fn apply_stop_wished(state: &mut Self, event: &StopWished, _: &PageContext<'_>) {
+        state.stop_by = Some((event.run.clone(), event.stop_by));
+    }
+    fn apply_stop_overdue(state: &mut Self, _: &StopOverdue, _: &PageContext<'_>) {
+        state.stop_by = None;
+    }
+    fn apply_seat_stopped(state: &mut Self, _: &SeatStopped, _: &PageContext<'_>) {
+        state.stopped = true;
+        state.due = None;
+    }
+    fn apply_close_asked(state: &mut Self, _: &CloseAsked, _: &PageContext<'_>) {
+        state.closing = true;
+    }
+    fn apply_seat_closed(state: &mut Self, _: &SeatClosed, _: &PageContext<'_>) {
+        state.closed = true;
+        state.due = None;
+    }
+    fn apply_runner_connected(state: &mut Self, event: &RunnerConnected, _: &PageContext<'_>) {
+        if let Some(run) = state.run.as_mut().filter(|run| run.id == event.run) {
+            run.connected = true;
+        }
+    }
+    fn apply_handed_over(state: &mut Self, event: &HandedOver, _: &PageContext<'_>) {
+        state.fold_handed(event);
+    }
+    fn apply_turn_done(state: &mut Self, event: &TurnDone, _: &PageContext<'_>) {
+        state.fold_turn_done(event);
+    }
+    fn apply_run_ended(state: &mut Self, event: &RunEnded, _: &PageContext<'_>) {
+        state.fold_ended(event);
+    }
+    fn apply_restart_due(state: &mut Self, event: &RestartDue, _: &PageContext<'_>) {
+        state.due = Some(Due::Restart { at: event.at });
+        state.count_crashes(event.tries);
+    }
+    fn apply_give_up_due(state: &mut Self, event: &GiveUpDue, _: &PageContext<'_>) {
+        state.due = Some(Due::GiveUp { at: event.at });
+        state.count_crashes(event.tries);
+    }
+    fn apply_seat_given_up(state: &mut Self, event: &SeatGivenUp, _: &PageContext<'_>) {
+        state.given_up = true;
+        state.due = None;
+        state.count_crashes(event.tries);
+    }
+    fn apply_not_posted(_: &mut Self, _: &NotPosted, _: &PageContext<'_>) {}
+}

@@ -1,0 +1,449 @@
+syntax = "proto3";
+
+// The seat: the daemon's side of a name that outlives its runs. One stream for each seat, its root the v5 UUID of
+// the name, so that a taken name is refused by the aggregate itself.
+//
+// Whatever a decision needs beyond the stream's own state comes in the command or the fact: the times of the
+// settings (`Times`), what the role's file says (`role_found`, `prompts_off`, the setting), who sends (`Caller`,
+// which the daemon sets from the connection), and the moment of a fact (`at`, from the clock of the sender: the
+// aggregate reads no clock). No refusal holds a sentence, no event holds a secret.
+package ctxloom.next.seat.v1;
+
+import "ctxloom/next/words/v1/words.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+import "io/angzarr/scheduler/v1/scheduler.proto";
+import "io/angzarr/v1/options.proto";
+
+message Seat {
+  option (io.angzarr.v1.component) = {
+    component_name: "seat"
+    aggregate: {aggregate: "seat"}
+  };
+  message Takes {
+    OpenSeat open_seat = 1;
+    ResumeSeat resume_seat = 2;
+    SendToSeat send_to_seat = 3;
+    StopSeat stop_seat = 4;
+    CloseSeat close_seat = 5;
+    RecordRunnerConnected record_runner_connected = 6;
+    RecordHandedOver record_handed_over = 7;
+    RecordTurnDone record_turn_done = 8;
+    RecordRunEnded record_run_ended = 9;
+    RecordNotPosted record_not_posted = 10;
+    RecordRunnerGone record_runner_gone = 11;
+    io.angzarr.scheduler.v1.RecordAlarm record_alarm = 12;
+  }
+}
+
+enum Kind {
+  KIND_UNSPECIFIED = 0;
+  KIND_TERMINAL = 1;
+  KIND_CHILD = 2;
+}
+
+// Where a command comes from; the daemon sets it from the connection, never from the message.
+enum Origin {
+  ORIGIN_UNSPECIFIED = 0;
+  ORIGIN_PERSON = 1;
+  ORIGIN_AGENT = 2;
+}
+
+message Caller {
+  Origin origin = 1;
+  // For an agent: the seat whose agent it is. Compared with the orchestrator of the seat it writes to.
+  string seat = 2;
+}
+
+// The settings' times, as read by the daemon when it sent the command.
+message Times {
+  google.protobuf.Duration first_wait = 1;
+  google.protobuf.Duration longest_wait = 2;
+  google.protobuf.Duration give_up_after = 3;
+}
+
+// What a child's worktree is, or why it has none (SEAT-TREE-001).
+message Worktree {
+  oneof record {
+    Made made = 1;
+    Without without = 2;
+  }
+}
+
+message Made {
+  string folder = 1;
+  string branch = 2;
+  string first_commit = 3;
+  // What was not committed in the orchestrator's folder, and so is not in this one.
+  repeated string left_out = 4;
+}
+
+message Without {
+  Why why = 1;
+  // The folder the seat works in instead.
+  string folder = 2;
+}
+
+enum Why {
+  WHY_UNSPECIFIED = 0;
+  WHY_ROLE_SAYS_SAME_FOLDER = 1;
+  WHY_NO_VERSION_CONTROL = 2;
+  // A seat of a person works where the person started it.
+  WHY_TERMINAL = 3;
+}
+
+// Why a run is wished.
+enum Wish {
+  WISH_UNSPECIFIED = 0;
+  WISH_OPENED = 1;
+  WISH_RESUMED = 2;
+  // A message came for a seat with no run, and that seat starts for it.
+  WISH_MESSAGE = 3;
+  // The alarm of a restart that was due.
+  WISH_RESTART = 4;
+}
+
+// Why a run ended, as far as the seat is concerned.
+enum Cause {
+  CAUSE_UNSPECIFIED = 0;
+  // Somebody stopped it, or the terminal was closed: nothing is due, and what was given is not given again.
+  CAUSE_ON_PURPOSE = 1;
+  // An end that nobody asked for.
+  CAUSE_CRASH = 2;
+  // The agent reached a usage limit that it does not wait out.
+  CAUSE_LIMIT = 3;
+}
+
+message OpenSeat {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    SeatOpened seat_opened = 1;
+    MessageAccepted message_accepted = 2;
+    RunWished run_wished = 3;
+  }
+  message Refuses {
+    NameTaken name_taken = 1;
+    NoSuchRole no_such_role = 2;
+    NoContainer no_container = 3;
+    PromptsOff prompts_off = 4;
+    NoOrchestrator no_orchestrator = 5;
+    NoWorktree no_worktree = 6;
+  }
+  string name = 1;
+  Kind kind = 2;
+  string orchestrator = 3;
+  ctxloom.next.words.v1.Loadout loadout = 4;
+  // What the seat is first given; none for a seat that a person types into.
+  ctxloom.next.words.v1.Text task = 5;
+  string run = 6;
+  string title = 7;
+  Worktree worktree = 8;
+  // Whether the role's file was found; what it says is the loadout (a role with its prompts off has `prompts_on` false).
+  bool role_found = 9;
+  // The setting `allow_prompts_off_on_host`.
+  bool prompts_off_allowed = 10;
+  Times times = 11;
+}
+
+message ResumeSeat {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    RunWished run_wished = 1;
+    TimesSet times_set = 2;
+  }
+  message Refuses {
+    NoSuchSeat no_such_seat = 1;
+    SeatInUse seat_in_use = 2;
+    IsClosed is_closed = 3;
+  }
+  string run = 1;
+  Times times = 2;
+}
+
+message SendToSeat {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    MessageAccepted message_accepted = 1;
+    PostWished post_wished = 2;
+    RunWished run_wished = 3;
+    TimesSet times_set = 4;
+  }
+  message Refuses {
+    NoSuchSeat no_such_seat = 1;
+    IsClosed is_closed = 2;
+  }
+  ctxloom.next.words.v1.Text text = 1;
+  Caller caller = 2;
+  // The run that this message starts, if it does.
+  string run = 3;
+  Times times = 4;
+}
+
+message StopSeat {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    StopWished stop_wished = 1;
+    SeatStopped seat_stopped = 2;
+    // Decided from the alarm of the stop (`RecordAlarm`), which has no Emits of its own.
+    StopOverdue stop_overdue = 3;
+  }
+  message Refuses {
+    NoSuchSeat no_such_seat = 1;
+    NotYourChild not_your_child = 2;
+  }
+  Caller caller = 1;
+  // When a stop that is not confirmed is ended by force: the daemon's now plus the setting `stop.wait`.
+  google.protobuf.Timestamp stop_by = 2;
+}
+
+message CloseSeat {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    StopWished stop_wished = 1;
+    SeatStopped seat_stopped = 2;
+    CloseAsked close_asked = 3;
+    SeatClosed seat_closed = 4;
+  }
+  message Refuses {
+    NoSuchSeat no_such_seat = 1;
+    NotYourChild not_your_child = 2;
+  }
+  Caller caller = 1;
+  google.protobuf.Timestamp stop_by = 2;
+}
+
+message RecordRunnerConnected {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    RunnerConnected runner_connected = 1;
+  }
+  string run = 1;
+  uint32 protocol = 2;
+  uint32 pid = 3;
+}
+
+message RecordHandedOver {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    HandedOver handed_over = 1;
+  }
+  string run = 1;
+  string message = 2;
+}
+
+// The daemon's copy of a finished turn.
+message RecordTurnDone {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    TurnDone turn_done = 1;
+  }
+  string run = 1;
+  repeated string messages = 2;
+  ctxloom.next.words.v1.TurnEnd how = 3;
+  string text = 4;
+}
+
+message RecordRunEnded {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    RunEnded run_ended = 1;
+    RestartDue restart_due = 2;
+    GiveUpDue give_up_due = 3;
+    SeatGivenUp seat_given_up = 4;
+    SeatClosed seat_closed = 5;
+  }
+  string run = 1;
+  ctxloom.next.words.v1.Ending ending = 2;
+  int32 code = 3;
+  int32 signal = 4;
+  string conversation = 5;
+  // When it ended, by the clock of the one who saw it.
+  google.protobuf.Timestamp at = 6;
+  // When a usage limit lifts, if the provider said.
+  google.protobuf.Timestamp limit_until = 7;
+}
+
+// The run was over, and the message waits for the next one.
+message RecordNotPosted {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    NotPosted not_posted = 1;
+  }
+  string run = 1;
+  string message = 2;
+}
+
+// The runner's lock is free and no end was reported: an end like any other, as a loss. [inferred] The plan had an
+// event `RunnerGone` of its own; a loss is a `RunEnded` with the ending LOST, so that a crash is decided in one place.
+message RecordRunnerGone {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    RunEnded run_ended = 1;
+    RestartDue restart_due = 2;
+    GiveUpDue give_up_due = 3;
+    SeatGivenUp seat_given_up = 4;
+    SeatClosed seat_closed = 5;
+  }
+  string run = 1;
+  google.protobuf.Timestamp at = 2;
+}
+
+message SeatOpened {
+  string name = 1;
+  Kind kind = 2;
+  string orchestrator = 3;
+  ctxloom.next.words.v1.Loadout loadout = 4;
+  string title = 5;
+  Worktree worktree = 6;
+  // The role's prompts are off and the setting allowed it: the orchestrator is told.
+  bool prompts_off_on_host = 7;
+  Times times = 8;
+}
+
+// [inferred] The times of the settings, kept when a command of the daemon brings others than those that stand.
+message TimesSet {
+  Times times = 1;
+}
+
+message MessageAccepted {
+  ctxloom.next.words.v1.Text text = 1;
+}
+
+message RunWished {
+  string run = 1;
+  Wish why = 2;
+  // The conversation the run goes on in; empty for the first.
+  string resume = 3;
+  // What was given before and not answered, to be given again as a retry.
+  repeated string again = 4;
+  // When this run was wished, by the recording of the event [inferred]: a seat in use says since when.
+  google.protobuf.Timestamp since = 5;
+}
+
+// Written for the run that lives, which is told by the policy that follows it.
+message PostWished {
+  string run = 1;
+  ctxloom.next.words.v1.Text text = 2;
+}
+
+message StopWished {
+  string run = 1;
+  google.protobuf.Timestamp stop_by = 2;
+}
+
+// A stop that is not confirmed by `stop_by`: its runner, then its agent, is ended by force.
+message StopOverdue {
+  string run = 1;
+}
+
+// Cancels a restart that was due, and starts nothing.
+message SeatStopped {}
+
+// A close that waits for the run to end; `SeatClosed` follows when it has.
+message CloseAsked {}
+
+// No run lives and none will: the worktree goes if everything in it is committed.
+message SeatClosed {
+  Worktree worktree = 1;
+}
+
+message RunnerConnected {
+  string run = 1;
+  uint32 protocol = 2;
+  uint32 pid = 3;
+}
+
+message HandedOver {
+  string run = 1;
+  string message = 2;
+}
+
+message TurnDone {
+  string run = 1;
+  repeated string messages = 2;
+  ctxloom.next.words.v1.TurnEnd how = 3;
+  string text = 4;
+}
+
+message RunEnded {
+  string run = 1;
+  ctxloom.next.words.v1.Ending ending = 2;
+  int32 code = 3;
+  int32 signal = 4;
+  string conversation = 5;
+  google.protobuf.Timestamp at = 6;
+  Cause cause = 7;
+  // A child's: given before and not answered, given again by its next run.
+  repeated string again = 8;
+  // A person's seat: given before and not answered, perhaps lost; the person decides.
+  repeated string maybe_lost = 9;
+}
+
+message NotPosted {
+  string run = 1;
+  string message = 2;
+}
+
+message RestartDue {
+  google.protobuf.Timestamp at = 1;
+  uint32 tries = 2;
+}
+
+// Given up when the clock reaches `at`: a try that would fall at or after it is no try.
+message GiveUpDue {
+  google.protobuf.Timestamp at = 1;
+  uint32 tries = 2;
+}
+
+message SeatGivenUp {
+  google.protobuf.Duration after = 1;
+  uint32 tries = 2;
+}
+
+message NameTaken {
+  string name = 1;
+}
+
+message NoSuchRole {
+  string role = 1;
+}
+
+// The name is empty: a seat that was never opened does not know it; the daemon knows it from the root.
+message NoSuchSeat {
+  string seat = 1;
+}
+
+message NoContainer {
+  string role = 1;
+}
+
+message PromptsOff {
+  string role = 1;
+  // The setting that allows it.
+  string setting = 2;
+}
+
+message NoOrchestrator {
+  string name = 1;
+}
+
+message NoWorktree {
+  string name = 1;
+}
+
+message IsClosed {
+  string seat = 1;
+}
+
+message SeatInUse {
+  string seat = 1;
+  google.protobuf.Timestamp since = 2;
+  Kind kind = 3;
+  string orchestrator = 4;
+}
+
+message NotYourChild {
+  string seat = 1;
+  string orchestrator = 2;
+  string caller = 3;
+}

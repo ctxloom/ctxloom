@@ -1,0 +1,123 @@
+//! What the events do to the state: assignments, and one call into the mailbox each.
+
+use seat_rules::MessageId;
+
+use crate::convert::{message_ids, patience_of, rule_way};
+use crate::default_seat::{DefaultSeat, Live, Streak};
+use crate::domain::*;
+use crate::words::TurnEnd;
+
+impl DefaultSeat {
+    pub(crate) fn fold_opened(&mut self, event: &SeatOpened) {
+        self.opened = true;
+        self.name.clone_from(&event.name);
+        self.kind = Some(event.kind);
+        self.orchestrator.clone_from(&event.orchestrator);
+        self.worktree = Some(event.worktree.clone());
+        self.patience = patience_of(&event.times).unwrap_or_default();
+    }
+
+    pub(crate) fn fold_accepted(&mut self, event: &MessageAccepted) {
+        let text = &event.text;
+        self.mail
+            .accept(MessageId::from(text.id.as_str()), rule_way(text.way), false);
+    }
+
+    pub(crate) fn fold_times(&mut self, event: &TimesSet) {
+        self.patience = patience_of(&event.times).unwrap_or_default();
+    }
+
+    /// [inferred] The crashes in a row begin again at every wish but the alarm's, and at every answered turn.
+    /// A run is wished: the one that lives now, with nothing due and nothing stopped. Every wish but the
+    /// alarm's restart begins the crashes again, since somebody came back.
+    pub(crate) fn fold_wished(&mut self, event: &RunWished) {
+        self.run = Some(Live {
+            id: event.run.clone(),
+            since: event.since,
+            connected: false,
+            ended: false,
+        });
+        self.runs += 1;
+        self.stopped = false;
+        self.given_up = false;
+        self.due = None;
+        self.stop_by = None;
+        self.early.clear();
+        let gave = message_ids(&event.again);
+        self.again.retain(|id| !gave.contains(id));
+        if event.why != Wish::Restart {
+            self.streak = Streak::default();
+        }
+    }
+
+    pub(crate) fn fold_turn_done(&mut self, event: &TurnDone) {
+        match event.how {
+            TurnEnd::Answered | TurnEnd::Failed => self.answered(message_ids(&event.messages)),
+            TurnEnd::Cut => self.mail.turn_cut(),
+            // Not answered, and not failed: what it was given stays given, and is given again if the run is lost.
+            TurnEnd::Limit => {}
+        }
+        if event.how == TurnEnd::Answered {
+            self.streak = Streak::default();
+        }
+    }
+
+    /// The agent has it. If its turn was reported first, it is answered too.
+    pub(crate) fn fold_handed(&mut self, event: &HandedOver) {
+        let id = MessageId::from(event.message.as_str());
+        self.mail.given(&id);
+        if let Some(at) = self.early.iter().position(|early| *early == id) {
+            self.early.remove(at);
+            self.mail.answered(&[id]);
+        }
+    }
+
+    /// A turn answered these: what the agent has is answered now, what it has not been handed yet is answered when
+    /// that is known.
+    fn answered(&mut self, answered: Vec<MessageId>) {
+        let given = self.mail.unanswered();
+        let (now, later): (Vec<_>, Vec<_>) =
+            answered.into_iter().partition(|id| given.contains(id));
+        self.mail.answered(&now);
+        let waiting = self.mail.waiting();
+        for id in later {
+            if waiting.contains(&id) && !self.early.contains(&id) {
+                self.early.push(id);
+            }
+        }
+    }
+
+    /// A run ended. What it was given and did not answer is given back to a child that crashed, and left to the
+    /// person of a seat that a person types into; a cut on purpose is in the conversation and is not given again.
+    pub(crate) fn fold_ended(&mut self, event: &RunEnded) {
+        if let Some(run) = self.run.as_mut().filter(|run| run.id == event.run) {
+            run.ended = true;
+        }
+        self.stop_by = None;
+        // What a turn of this run answered and whose hand-over never came is answered all the same.
+        for id in std::mem::take(&mut self.early) {
+            self.mail.given(&id);
+            self.mail.answered(&[id]);
+        }
+        self.ended_at = Some(event.at);
+        if !event.conversation.is_empty() {
+            self.conversation.clone_from(&event.conversation);
+        }
+        let child = self.kind == Some(Kind::Child);
+        match event.cause {
+            Cause::Crash | Cause::Limit if child => {
+                let back = self.mail.crashed();
+                self.again.extend(back);
+            }
+            _ => self.mail.turn_cut(),
+        }
+    }
+
+    /// The crashes in a row are counted from the first one: the end of the run that the first try followed.
+    pub(crate) fn count_crashes(&mut self, tries: u32) {
+        if tries > 0 && self.streak.first.is_none() {
+            self.streak.first = self.ended_at;
+        }
+        self.streak.tries = tries;
+    }
+}

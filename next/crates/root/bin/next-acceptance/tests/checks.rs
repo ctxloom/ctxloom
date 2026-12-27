@@ -273,7 +273,7 @@ const AS_REVIEWER: &str =
 
 fn role_world(program: &str, model: &str, permissions: Value, guidance: &str) -> World {
     let begun = json!({"ev":"start","args":["-p","--model",model],"at":0,
-        "env":{"STAND_IN_PROGRAM":program},"settings":{"permissions":permissions}});
+        "env":{"STAND_IN_PROGRAM":program},"home_settings":{"permissions":permissions}});
     let mut world = world_with(
         SEAT,
         &[(10, begun), (10, json!({"ev":"guidance","text":guidance}))],

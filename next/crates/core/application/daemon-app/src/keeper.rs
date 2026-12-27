@@ -239,11 +239,13 @@ impl Keeper {
         }
     }
 
-    /// Waits until the seat has no run that lives, or until `by` (the moment its stop is ended by force) if there is one. True
-    /// when the run ended. Told when a run ends, never looking at an interval: it subscribes, then looks, then waits.
     /// The time for a stop is over on ctxloom's clock: an end that was already on its way (the agent has gone, and its end is being
     /// recorded) is given a moment of real time to be there, so that a clock that jumps past the time does not call a stop that
     /// is done "not over". `[inferred]` The moment is [`END_ON_ITS_WAY`].
+    ///
+    /// When 3 seconds are not enough, the answer is "not over": the person's `seat stop` ends with a failure that says the stop
+    /// was asked and its time passed, that the seat is stopping still, and where to look again (`seat show`). The stop goes on
+    /// all the same: the daemon has ended the runner and its agent by force, and the run's end is recorded when it comes.
     async fn ended_on_its_way(
         &self,
         seat: &str,
@@ -262,6 +264,8 @@ impl Keeper {
         }
     }
 
+    /// Waits until the seat has no run that lives, or until `by` (the moment its stop is ended by force) if there is one. True
+    /// when the run ended. Told when a run ends, never looking at an interval: it subscribes, then looks, then waits.
     async fn wait_end(&self, seat: &str, bounded: bool) -> Reply<bool> {
         let mut ends = self.core.work.ends();
         loop {

@@ -143,25 +143,67 @@ pub const DENY: &str = "deny";
 pub const FOR_SESSION: &str = "for this session";
 pub const ALWAYS: &str = "always";
 
-/// The rule that Claude keeps for a call like this one, if the call has one to name: its tool and its content, as Claude's own
-/// permission updates write it (`Bash(touch hi.txt)`). Verified on 2.1.358: the same call is not asked again.
-fn rule_update(tool: &str, input: &Value, destination: &str) -> Option<Value> {
-    let key = match tool {
-        "Bash" => "command",
-        "Edit" | "Write" | "Read" | "MultiEdit" | "NotebookEdit" => "file_path",
+/// Whether a command can be written as a rule that matches this command and no other. In Claude Code's rules (code.claude.com
+/// permissions) `*` is a wildcard, `:*` at the end too, and no escape of a literal one is documented; a command is split at `&&`
+/// `||` `;` `|` `|&` `&` and newlines, each part being judged alone; substitutions, redirections and escapes have meanings of their own.
+/// So only a plain command is kept as a rule: printable, none of those characters, no space at either end. Any other (an agent
+/// chooses the text, and would write what makes a wide rule) is allowed once or denied, never kept.
+fn exact_command(command: &str) -> bool {
+    const MEANS_SOMETHING: &[char] = &[
+        '*', '?', '(', ')', '$', '`', '\\', ';', '&', '|', '<', '>', '\n', '\r', '\t', '{', '}',
+        '[', ']', '!', '#', '~',
+    ];
+    !command.is_empty()
+        && command == command.trim()
+        && !command
+            .chars()
+            .any(|c| c.is_control() || MEANS_SOMETHING.contains(&c))
+}
+
+/// Whether a path can be written as a file rule that matches this file and no other: absolute, with no `.` or `..` part and no empty
+/// one, and no character that a gitignore pattern gives a meaning (`* ? [ ] \\ !`) or that ends one.
+fn exact_path(path: &str) -> bool {
+    path.starts_with('/')
+        && path.len() > 1
+        && path == path.trim()
+        && !path.ends_with('/')
+        && path[1..]
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..")
+        && !path
+            .chars()
+            .any(|c| c.is_control() || ['*', '?', '[', ']', '\\', '!'].contains(&c))
+}
+
+/// The rule that Claude keeps for a call like this one, when one can be written that matches exactly this call and nothing more.
+/// - `Bash`: the command itself, when [`exact_command`]. Verified on 2.1.358: a longer command, and a compound one, are asked.
+/// - `Write`, `Edit`, `MultiEdit`: `Edit` of the file, written `//absolute/path` (a single leading `/` is relative to the project).
+///   `Edit` rules apply to all the built-in tools that edit files; `Write(...)` rules match nothing. Verified: the file held, its
+///   neighbour was asked.
+/// - Every other tool (`Read`, which is not asked inside the project, `NotebookEdit`, whose rule is not covered by `Edit`, the rest):
+///   none, so only allow-once and deny are offered.
+pub(crate) fn rule_update(tool: &str, input: &Value, destination: &str) -> Option<Value> {
+    let (name, content) = match tool {
+        "Bash" => {
+            let command = input.get("command")?.as_str()?;
+            (tool, exact_command(command).then(|| command.to_owned())?)
+        }
+        "Write" | "Edit" | "MultiEdit" => {
+            let path = input.get("file_path")?.as_str()?;
+            ("Edit", exact_path(path).then(|| format!("/{path}"))?)
+        }
         _ => return None,
     };
-    let content = input.get(key)?.as_str().filter(|c| !c.is_empty())?;
     Some(json!({
         "type": "addRules",
-        "rules": [{"toolName": tool, "ruleContent": content}],
+        "rules": [{"toolName": name, "ruleContent": content}],
         "behavior": "allow",
         "destination": destination,
     }))
 }
 
 /// The options of an ask: allow it once, say no, and, where Claude can keep a rule for the call, "for this session" and "always".
-fn options(tool: &str, input: &Value) -> Vec<String> {
+pub(crate) fn options(tool: &str, input: &Value) -> Vec<String> {
     let mut options = vec![ALLOW_ONCE.to_owned()];
     if rule_update(tool, input, "session").is_some() {
         options.push(FOR_SESSION.to_owned());

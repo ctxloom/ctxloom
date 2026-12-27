@@ -21,6 +21,11 @@ use tokio::sync::watch;
 /// How long a call to the run's own App is given: the run's store is in this process.
 const WITHIN: Duration = Duration::from_secs(10);
 
+/// How long the record of a decline is tried before the call that waits is told, in real time. [inferred]
+const DECLINE_TRY: Duration = Duration::from_secs(2);
+/// How long, on ctxloom's clock, before a decline that could not be recorded is tried again. [inferred]
+const DECLINE_AGAIN: Duration = Duration::from_secs(1);
+
 /// How an ask ended, as the run recorded it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settled {
@@ -196,15 +201,37 @@ impl Desk {
             };
             tokio::select! {
                 () = ended => {}
-                () = desk.clock.sleep_until(until) => {
-                    let _ = desk
-                        .client
-                        .decline_permission(desk.root())
-                        .call(call.clone())
-                        .send(desk.command_id("decline", &call), WITHIN)
-                        .await;
-                }
+                () = desk.clock.sleep_until(until) => desk.decline(&call).await,
             }
         }));
+    }
+
+    /// The time is over. The call that waits is told that nobody answered whatever the record does: the run's record is tried for a
+    /// short time, and when it cannot be written now the call ends as declined all the same and the record follows, tried again each
+    /// [`DECLINE_AGAIN`] of the clock until the run has it. What the run recorded first (an answer) stands in the record; the call has
+    /// been told what it was told.
+    async fn decline(&self, call: &str) {
+        let mut first = true;
+        loop {
+            let tried = tokio::time::timeout(
+                DECLINE_TRY,
+                self.client
+                    .decline_permission(self.root())
+                    .call(call)
+                    .send(self.command_id("decline", call), WITHIN),
+            )
+            .await;
+            if matches!(tried, Ok(Ok(_))) {
+                return;
+            }
+            if first {
+                self.settle(call, AskEnd::Declined, "");
+                first = false;
+            }
+            let now = self.clock.now();
+            self.clock
+                .sleep_until(now.checked_add(DECLINE_AGAIN).unwrap_or(now))
+                .await;
+        }
     }
 }

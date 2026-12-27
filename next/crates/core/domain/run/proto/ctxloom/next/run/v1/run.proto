@@ -34,6 +34,7 @@ message BeginRun {
     RunBegun run_begun = 1;
     MessageHandedOver message_handed_over = 2;
     PermissionEnded permission_ended = 3;
+    RunOver run_over = 4;
   }
   message Refuses {
     AlreadyBegun already_begun = 1;
@@ -148,6 +149,8 @@ message RunBegun {
   repeated ctxloom.next.words.v1.Text texts = 5;
   repeated string taken = 6;
   repeated Answered answered = 7;
+  // A stop was recorded before this begin: no agent is started for the run, which is over as stopped in the same command.
+  bool stopped = 8;
 }
 message MessagePosted { ctxloom.next.words.v1.Text text = 1; }
 // Recorded first, and only then the agent is given the text. It names the message and the way it is given in, which is the

@@ -462,12 +462,25 @@ impl World {
     }
 
     /// What the daemon says to a runner's run: the stop.
+    ///
+    /// A runner that does not serve yet is "no responders", at once, and its caller sends again under the same id: this is what the
+    /// daemon does (where it sets the command aside and puts it back when the runner is there). The test sends again as soon as the
+    /// runner's own answer says it is not there, and never for a time; any other refusal is a failure.
     async fn stop_run(&self, run: &str) {
-        RunClient::new(Arc::clone(&self.seat_app))
-            .stop_run(ids::run_root(&RunId::from(run)))
-            .send(ids::command_id(&RunId::from(run), "stop"), WITHIN)
-            .await
-            .expect("the stop is sent");
+        for _ in 0..100_000 {
+            let sent = RunClient::new(Arc::clone(&self.seat_app))
+                .stop_run(ids::run_root(&RunId::from(run)))
+                .send(ids::command_id(&RunId::from(run), "stop"), WITHIN)
+                .await;
+            match sent {
+                Ok(_) => return,
+                Err(e) if e.to_string().contains("HANDLER_UNAVAILABLE") => {
+                    tokio::task::yield_now().await;
+                }
+                Err(e) => panic!("the stop is not sent: {e}"),
+            }
+        }
+        panic!("the runner of {run} never served");
     }
 }
 

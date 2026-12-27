@@ -1198,3 +1198,84 @@ fn an_interrupt_closes_the_ask_of_the_turn_it_cuts() {
     assert_eq!(names, ["posted", "closed", "handed"]);
     assert_eq!(s.0.asks(), [("c1".to_owned(), Some(AskEnd::Closed))]);
 }
+
+// ---- what the daemon sends before the run is begun ----
+//
+// The runner's store serves the daemon's commands from the moment the process listens, and the run is begun a moment later: a stop,
+// a message or an answer can be recorded first. What comes first is not lost, and does not start anything.
+
+/// A stop that is recorded before the run is begun is not lost: the run that is begun after it starts no agent and is over as stopped.
+#[test]
+fn a_run_begun_after_a_stop_starts_no_agent_and_is_over_as_stopped() {
+    let mut s = Scene::new();
+    s.take(s.0.stop());
+    let events =
+        s.0.begin(&begin(vec![text("m1", Way::Wake)], ALL))
+            .expect("begins");
+    let [RunEvent::RunBegun(begun), RunEvent::RunOver(over)] = events.as_slice() else {
+        panic!("a begin and an end, not {events:?}");
+    };
+    assert!(
+        begun.stopped,
+        "the begin says that a stop came first: no agent is started for it"
+    );
+    assert_eq!(over.ending, Ending::Stopped);
+    assert!(
+        handed(&events).is_empty(),
+        "nothing is given to an agent that is not started"
+    );
+    s.take(events);
+    assert_eq!(s.0.ending(), Some(Ending::Stopped));
+    // Asked again, it records nothing.
+    assert!(s.0.stop().is_empty());
+}
+
+/// A stop after the begin is what it was: the begin says nothing of one.
+#[test]
+fn a_run_begun_before_any_stop_is_not_stopped_by_its_begin() {
+    let events = DefaultRun::default()
+        .begin(&begin(vec![], ALL))
+        .expect("begins");
+    assert!(matches!(events.as_slice(), [RunEvent::RunBegun(b)] if !b.stopped));
+}
+
+/// A message that is posted before the run is begun is kept, and is handed over once: the order of the begin holds the same text.
+#[test]
+fn a_message_posted_before_the_begin_is_kept_and_handed_over_once() {
+    let mut s = Scene::new();
+    let posted = s.0.post(&post(text("m1", Way::Wake))).expect("kept");
+    assert!(
+        handed(&posted).is_empty(),
+        "no agent is ready to be given it"
+    );
+    s.take(posted);
+    s.take(
+        s.0.begin(&begin(
+            vec![text("m1", Way::Wake), text("m2", Way::Wake)],
+            ALL,
+        ))
+        .expect("begins"),
+    );
+    assert_eq!(
+        s.0.waiting(),
+        [id("m1"), id("m2")],
+        "kept once, in the order it came"
+    );
+    let given = s.agent_started();
+    assert_eq!(
+        ids(&given),
+        ["m1"],
+        "handed over once, and the other waits for the turn"
+    );
+    assert_eq!(s.0.unanswered(), [id("m1")]);
+}
+
+/// An answer to an ask that is not on record is refused as no ask: an ask is put by an agent, which starts after the begin.
+#[test]
+fn an_answer_before_the_begin_is_for_no_ask() {
+    let s = Scene::new();
+    assert_eq!(
+        s.0.answer(&answer("c1", "allow-once")).unwrap_err(),
+        NoSuchAsk { call: "c1".into() }.into()
+    );
+}

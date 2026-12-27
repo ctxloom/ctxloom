@@ -239,3 +239,20 @@ async fn a_run_that_is_over_holds_no_ask() {
     let settled = asking(&rig.desk, "c9").await.unwrap();
     assert_eq!(settled, Err(Unasked::RunOver));
 }
+
+/// The record cannot be written when the time is over: the call that waits is told that nobody answered all the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ask_is_declined_in_time_though_the_record_cannot_be_written() {
+    let dir = TestDir::new("runner-app-asks");
+    let rig = working(&dir).await;
+    let waiting = asking(&rig.desk, "c1");
+    recorded(&rig, "PermissionAsked", 1).await;
+    // The run's record is gone: nothing can be written to it now.
+    rig.app.shutdown(Duration::ZERO).await;
+    rig.clock.pass(ASK_WAIT);
+    let settled = tokio::time::timeout(BACKSTOP, waiting)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(settled.map(|s| s.how), Ok(AskEnd::Declined));
+}

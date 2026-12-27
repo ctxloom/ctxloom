@@ -267,7 +267,8 @@ impl DefaultRun {
         if self.begun {
             return Err(AlreadyBegun {});
         }
-        Ok(self.then_hand_over(vec![RunBegun {
+        let begun = RunBegun {
+            stopped: self.stopping,
             seat: cmd.seat.clone(),
             loadout: cmd.loadout.clone(),
             resume: cmd.resume.clone(),
@@ -283,8 +284,22 @@ impl DefaultRun {
                 })
                 .filter(|a| !a.messages.is_empty())
                 .collect(),
+        };
+        // A stop that was recorded first is not lost, and starts nothing: the run is begun and over as stopped, and nothing is given
+        // to an agent that is not there. The record is the same whichever came first.
+        if self.stopping && self.over.is_none() {
+            return Ok(vec![
+                begun.into(),
+                RunOver {
+                    ending: Ending::Stopped,
+                    code: 0,
+                    signal: 0,
+                    detail: String::new(),
+                }
+                .into(),
+            ]);
         }
-        .into()]))
+        Ok(self.then_hand_over(vec![begun.into()]))
     }
 
     pub fn post(&self, cmd: &PostMessage) -> Result<Vec<RunEvent>, RunIsOver> {
@@ -516,7 +531,8 @@ impl Run for DefaultRun {
                 BeginRunEmits,
                 RunBegun,
                 MessageHandedOver,
-                PermissionEnded
+                PermissionEnded,
+                RunOver
             ))
             .map_err(Failed::from)
     }

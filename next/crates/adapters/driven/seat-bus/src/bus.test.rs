@@ -1,4 +1,5 @@
 use std::net::TcpListener;
+use std::time::Duration;
 
 use test_dir::TestDir;
 
@@ -42,6 +43,26 @@ fn a_missing_nats_server_is_named_with_what_to_do() {
         .find(|l| l.starts_with("seat-bus-binary-missing"))
         .unwrap();
     assert!(message.contains("{ $path }") && message.contains("install ctxloom again"));
+}
+
+/// A program that does not answer `--version` at all (here for five seconds) is not waited for: the check ends at its
+/// bound, kills it, and names the bound, so that the supervisor goes on trying instead of hanging in its own start.
+#[test]
+fn a_nats_server_that_does_not_answer_its_version_is_not_waited_for() {
+    let dir = TestDir::new("seat-bus");
+    let silent = program(dir.path(), "silent", "exec sleep 5");
+    let bus = bus_with(dir.path(), &silent).asking_version_within(Duration::from_millis(200));
+    let began = std::time::Instant::now();
+    let err = bus.prepare().unwrap_err();
+    assert!(
+        began.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        began.elapsed()
+    );
+    assert!(
+        matches!(&err, BusError::BinaryUnusable { ext_err_txt, .. } if ext_err_txt.contains("did not answer")),
+        "{err:?}"
+    );
 }
 
 /// A file that cannot be run, and one that is not a nats-server, are named as unusable.

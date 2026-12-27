@@ -1,50 +1,29 @@
-//! A process, told by number and start time, never by number alone, and the file that says which one a program is.
+//! A process, told by number and start time, never by number alone (what seat-host's ending says, held by its descriptor),
+//! and the file that says which one a program is.
 
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
 
 use file_system::{Fs, Perms};
 use os::Mode;
-use seat_ports::Process;
+use seat_host::{HostEnding, Pinned};
+use seat_ports::{Ending, Process};
 
-/// The start time in a line of `/proc/<pid>/stat`: the 22nd field. The name in the second field is in brackets and may
-/// hold spaces and brackets, so the fields are counted from the last closing bracket.
-fn started_in(stat: &str) -> Option<String> {
-    let after_name = &stat[stat.rfind(')')? + 1..];
-    after_name.split_whitespace().nth(19).map(str::to_string)
+/// Who the process with this number is now, if there is one: told by seat-host's ending, the one place that reads it.
+pub fn identity_of(fs: &Arc<dyn Fs>, pid: u32) -> Option<Process> {
+    HostEnding::new(Arc::clone(fs)).identify(pid).ok()
 }
 
-/// Who the process with this number is now, if there is one.
-pub fn identity_of(fs: &dyn Fs, pid: u32) -> Option<Process> {
-    let stat = fs
-        .read_to_string(Path::new(&format!("/proc/{pid}/stat")))
-        .ok()?;
-    Some(Process {
-        pid,
-        started: started_in(&stat)?,
-        place: String::new(),
-    })
+/// The process `who` names, held fast, if it is there with the start time that was named. Every signal goes through the
+/// hold: it reaches that process or none, however the number is used meanwhile.
+pub fn hold(fs: &Arc<dyn Fs>, who: &Process) -> Option<Pinned> {
+    Pinned::open(Arc::clone(fs), who).ok().flatten()
 }
 
-/// Whether `who` still lives: the number is in use and its start time is the same.
-pub fn lives(fs: &dyn Fs, who: &Process) -> bool {
-    identity_of(fs, who.pid).is_some_and(|now| now.started == who.started)
-}
-
-/// Sends `signal` to `who`, only if the number is still that process. False if it is not (or is gone): nothing is sent.
-pub fn signal(fs: &dyn Fs, who: &Process, signal: i32) -> io::Result<bool> {
-    if !lives(fs, who) {
-        return Ok(false);
-    }
-    let pid = i32::try_from(who.pid).map_err(io::Error::other)?;
-    // SAFETY: kill takes two integers and touches no memory of ours.
-    match unsafe { libc::kill(pid, signal) } {
-        0 => Ok(true),
-        _ => match io::Error::last_os_error() {
-            e if e.raw_os_error() == Some(libc::ESRCH) => Ok(false),
-            e => Err(e),
-        },
-    }
+/// Whether `who` still lives: the number is in use by that process, not by another with the same number.
+pub fn lives(fs: &Arc<dyn Fs>, who: &Process) -> bool {
+    hold(fs, who).is_some()
 }
 
 /// The record of a process: its number and start time, in a file only its owner reads.

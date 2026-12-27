@@ -9,33 +9,23 @@ fn fs() -> Arc<dyn Fs> {
     Arc::new(file_system::Os::new(os::host(), Path::new("/")).unwrap())
 }
 
-/// The name of a process may hold spaces and brackets; the start time is still the 22nd field.
-#[test]
-fn the_start_time_is_found_after_a_name_with_brackets() {
-    let stat = "4242 (a) b (c d) S 1 4242 4242 0 -1 4194560 100 0 0 0 1 2 0 0 20 0 1 0 987654 1000 100 18446744073709551615";
-    assert_eq!(started_in(stat).as_deref(), Some("987654"));
-    assert_eq!(started_in("no brackets"), None);
-}
-
-/// Our own process is told by number and a start time; a number with another start time is another process.
+/// Our own process is told by number and a start time; a number with another start time is another process, and is not held.
 #[test]
 fn a_number_with_another_start_time_is_not_the_process() {
-    let me = identity_of(fs().as_ref(), std::process::id()).unwrap();
-    assert!(lives(fs().as_ref(), &me));
+    let me = identity_of(&fs(), std::process::id()).unwrap();
+    assert!(lives(&fs(), &me));
     let other = Process {
         started: format!("{}1", me.started),
         ..me.clone()
     };
-    assert!(!lives(fs().as_ref(), &other));
-    // Signal 0 sends nothing; to the one that is not ours it is not even tried.
-    assert!(signal(fs().as_ref(), &me, 0).unwrap());
-    assert!(!signal(fs().as_ref(), &other, 0).unwrap());
+    assert!(!lives(&fs(), &other));
+    assert!(hold(&fs(), &other).is_none());
 }
 
 /// A number that is not in use is no process.
 #[test]
 fn a_number_not_in_use_is_no_process() {
-    assert_eq!(identity_of(fs().as_ref(), u32::MAX - 1), None);
+    assert_eq!(identity_of(&fs(), u32::MAX - 1), None);
 }
 
 /// A record is read back whole, and a file that is not one reads as none.

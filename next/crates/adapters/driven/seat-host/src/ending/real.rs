@@ -52,7 +52,8 @@ mod linux {
             if raw < 0 {
                 let error = io::Error::last_os_error();
                 return match error.raw_os_error() {
-                    Some(libc::ESRCH) => Ok(None),
+                    // A number that is a thread's, not a process's, is refused as invalid: it is nobody's to hold.
+                    Some(libc::ESRCH | libc::EINVAL) => Ok(None),
                     _ => Err(error),
                 };
             }

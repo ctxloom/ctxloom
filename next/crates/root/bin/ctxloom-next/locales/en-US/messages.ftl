@@ -11,4 +11,5 @@ ctxloom-next-supervisor-ended = the supervisor ended with { $status } before the
 ctxloom-next-daemon-not-serving = the daemon did not serve within { $seconds } seconds; read the log of the supervisor, { $log }, and of the daemon beside it
 ctxloom-next-watch-failed = the wait for the daemon could not be set up: { $ext_err_txt }
 ctxloom-next-hook-failed = the hook could not be run: { $why }
+ctxloom-next-hook-input-cut = the hook's input was cut short ({ $why }); what was read of it is passed on
 ctxloom-next-test-home = the test home { $path } cannot be used: { $ext_err_txt }

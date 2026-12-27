@@ -403,35 +403,28 @@ struct BodyHooks(Arc<RunnerBody>, Arc<Guidance>);
 struct Guidance {
     config: crate::real::FileConfig,
     role: String,
-    given: std::sync::Mutex<String>,
+    state: std::sync::Mutex<super::guidance::Had>,
 }
 
 impl Guidance {
     fn new(config: crate::real::FileConfig, role: &str) -> Guidance {
-        let now = Self::now(&config, role).unwrap_or_default();
+        let launched = config.guidance_items(role).unwrap_or_default();
         Guidance {
             config,
             role: role.to_owned(),
-            given: std::sync::Mutex::new(now),
+            state: std::sync::Mutex::new(super::guidance::Had::launched_with(launched)),
         }
     }
 
-    fn now(config: &crate::real::FileConfig, role: &str) -> Option<String> {
-        use daemon_app::ports::Config as _;
-        config.admit(role).ok().map(|admitted| admitted.guidance)
-    }
-
-    /// The guidance that changed since the agent was given it, once for each change.
-    fn changed(&self) -> Option<String> {
-        let now = Self::now(&self.config, &self.role)?;
-        let mut given = self
-            .given
+    /// What is to be given now: see [`super::guidance::Had::due`].
+    fn due(&self, lost: bool) -> Option<String> {
+        let now = self.config.guidance_items(&self.role)?;
+        let due = self
+            .state
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        (*given != now).then(|| {
-            given.clone_from(&now);
-            now
-        })
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .due(&now, lost);
+        (!due.is_empty()).then(|| due.join("\n\n"))
     }
 }
 
@@ -452,13 +445,13 @@ impl HookSink for BodyHooks {
                 let seen =
                     engine_claude::terminal_observation(&event, &payload, &runner_app::ids_in);
                 // A new conversation begins empty: what the library says now is given into it, if it differs from what the agent has.
-                let cleared = matches!(seen, Some(engine_ports::ChildObservation::Cleared { .. }));
+                let cleared = engine_claude::context_lost(&event, &payload);
                 if let Some(seen) = seen {
                     body.observe(seen);
                 }
-                match cleared {
+                match cleared || event == "UserPromptSubmit" {
                     true => guidance
-                        .changed()
+                        .due(cleared)
                         .map(|text| engine_claude::hook_answer_with(&event, &text))
                         .unwrap_or_default(),
                     false => Vec::new(),

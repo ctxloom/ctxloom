@@ -67,6 +67,17 @@ pub fn terminal_observation(
     }
 }
 
+/// Whether this hook says that the conversation lost what hooks had given it: a session that starts again after a clear that the person
+/// typed, or after a compaction. Claude Code keeps its own system prompt through both, and summarises or drops what hooks added.
+pub fn context_lost(event: &str, payload: &str) -> bool {
+    let Ok(doc) = Json::parse(payload) else {
+        return false;
+    };
+    let named = text(&doc, "hook_event_name");
+    let native = if named.is_empty() { event } else { &named };
+    native == "SessionStart" && matches!(text(&doc, "source").as_str(), "clear" | "compact")
+}
+
 /// What a hook prints to give the conversation a text, as Claude Code reads it: `additionalContext` of the hook's own output. Only the
 /// hooks that Claude takes it from (a session's start, a prompt) carry it; for another the answer is empty.
 pub fn hook_answer_with(event: &str, context: &str) -> Vec<u8> {

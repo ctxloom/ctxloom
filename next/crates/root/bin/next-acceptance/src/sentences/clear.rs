@@ -72,6 +72,75 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
             Ok(())
         },
     );
+    sentence(
+        t,
+        r#"a child @Q that was launched with the guidance @Q and @Q, and is idle"#,
+        |w, a| {
+            w.role("developer").guidance = vec![a.get(2).to_string(), a.get(3).to_string()];
+            w.d.write_files();
+            w.cur = a.get(1).to_string();
+            w.launch_child(a.get(1), None, "developer", "stand by")
+        },
+    );
+    sentence(t, r#"the library changes @Q to @Q"#, |w, a| {
+        let role = w.role("developer");
+        let at = role
+            .guidance
+            .iter()
+            .position(|g| g == a.get(1))
+            .ok_or_else(|| wrong(format!("the library has no {:?}", a.get(1))))?;
+        role.guidance[at] = a.get(2).to_string();
+        w.d.write_files();
+        Ok(())
+    });
+    sentence(
+        t,
+        r#"its agent was given @Q once, no later than @Q"#,
+        |w, a| {
+            let seat = w.cur.clone();
+            let (guidance, then) = (a.get(1).to_string(), a.get(2).to_string());
+            let waited = then.clone();
+            w.wait_agent(&seat, "the message to arrive", move |ev| {
+                ev.iter().any(|e| {
+                    e["ev"] == "received" && e["text"].as_str().is_some_and(|t| t.contains(&waited))
+                })
+            })?;
+            let events = w.agent(&seat).events();
+            let given: Vec<usize> = events
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| {
+                    e["ev"] == "given" && e["text"].as_str().is_some_and(|t| t.contains(&guidance))
+                })
+                .map(|(i, _)| i)
+                .collect();
+            expect(given.len() == 1, || {
+                format!("{guidance:?} was given {} times", given.len())
+            })?;
+            let received = events.iter().position(|e| {
+                e["ev"] == "received" && e["text"].as_str().is_some_and(|t| t.contains(&then))
+            });
+            expect(received.is_some_and(|at| given[0] < at), || {
+                format!("{guidance:?} did not come before {then:?}")
+            })
+        },
+    );
+    sentence(
+        t,
+        r#"since its launch it was given no other guidance"#,
+        |w, _| {
+            let seat = w.cur.clone();
+            let given = w
+                .agent(&seat)
+                .events_of("given")
+                .iter()
+                .filter_map(|e| e["text"].as_str().map(String::from))
+                .collect::<Vec<_>>();
+            expect(given.len() == 1, || {
+                format!("it was given {given:?} by hooks, and only the changed item was to be")
+            })
+        },
+    );
     sentence(t, r#"@Q clears @Q"#, |w, a| {
         w.agent(a.get(1))
             .order(&json!({"op":"mcp","server":"","tool":"child_clear","args":{"child":a.get(2)},"label":"clear"}))

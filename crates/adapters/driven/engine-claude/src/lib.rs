@@ -57,7 +57,7 @@ pub use relocate::{
     TRANSCRIPTS_DIR,
 };
 pub use running::{Processes, PROCESS_FILES};
-pub use terminal::{hook_answer_with, terminal_observation};
+pub use terminal::{context_lost, hook_answer_with, terminal_observation};
 
 /// The engine's name.
 pub const NAME: &str = "claude-code";

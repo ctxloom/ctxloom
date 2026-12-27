@@ -799,7 +799,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     An agent that works all day should not follow a rule that was corrected
     in the morning. What did not change is not told again.
 
-    @pending
     Scenario: A corrected fragment reaches a running agent once, and the rest is not repeated
       # new: from the high-level design. Two messages show that the change is told by the first and not again by the second.
       Given a child "brisk-copper-moth" that was launched with the guidance "be kind" and "write tests", and is idle

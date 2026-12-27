@@ -136,6 +136,8 @@ fn a_turn_that_comes_after_the_message_was_given_again_leaves_it_so() {
     let mut w = crashed_with_m1();
     let wish = wished(&w.fact(alarm("restart", 105)));
     assert_eq!(wish.again, ["m1"]);
+    // The runner of the new run is there: the order of what it is given may have been made.
+    w.fact(connected(RUN2));
     let events = w.fact(turn_done(RUN1, &["m1"], TurnEnd::Answered));
     assert_eq!(names(&events), ["TurnDone"], "still the transcript's");
     w.fact(handed(RUN2, "m1"));

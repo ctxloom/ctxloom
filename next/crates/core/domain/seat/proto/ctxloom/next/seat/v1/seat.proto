@@ -46,6 +46,8 @@ enum Kind {
   KIND_UNSPECIFIED = 0;
   KIND_TERMINAL = 1;
   KIND_CHILD = 2;
+  // A one-off request: a run of a role with no seat of its own to the person (in no list), whose process is its runner.
+  KIND_ONE_OFF = 3;
 }
 
 // Where a command comes from; the daemon sets it from the connection, never from the message.
@@ -53,6 +55,8 @@ enum Origin {
   ORIGIN_UNSPECIFIED = 0;
   ORIGIN_PERSON = 1;
   ORIGIN_AGENT = 2;
+  // The daemon's own: what it does for all its agents (a stop of every agent), and so also for a one-off request that no person or agent may name.
+  ORIGIN_DAEMON = 3;
 }
 
 message Caller {

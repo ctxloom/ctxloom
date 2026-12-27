@@ -7,6 +7,7 @@ fn row() -> ListRow {
         root: Vec::new(),
         name: "brisk-copper-moth".to_owned(),
         child: true,
+        one_off: false,
         orchestrator: "amber-quiet-heron".to_owned(),
         role: "developer".to_owned(),
         program: "claude".to_owned(),

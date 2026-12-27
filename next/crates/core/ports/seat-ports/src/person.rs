@@ -152,6 +152,8 @@ pub struct OpenSeat {
     pub title: Option<String>,
     /// The folder the command ran in.
     pub directory: PathBuf,
+    /// A one-off request, with the text its agent is given: it has no seat in any list, and this process is its runner.
+    pub one_off: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

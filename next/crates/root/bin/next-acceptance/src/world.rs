@@ -78,6 +78,8 @@ pub struct World {
     pub start_held: bool,
     /// The seat whose agent sent a message that claims another's name.
     pub forger: Option<String>,
+    /// The request of the one-off request that was started last, as its command line gave it.
+    pub one_off_request: Option<String>,
 }
 
 impl World {
@@ -102,6 +104,7 @@ impl World {
             limit_lifts_at: None,
             start_held: false,
             forger: None,
+            one_off_request: None,
             last_launch: None,
             folders: BTreeMap::new(),
             limit_waits: Vec::new(),
@@ -186,8 +189,14 @@ impl World {
             .chain(terminals.filter_map(Terminal::peek))
             .chain(unread)
             .find(|ran| {
-                ran.code
-                    .is_some_and(|c| c != 0 && c != crate::said::CODE_UNANSWERED_ASK)
+                ran.code.is_some_and(|c| {
+                    ![
+                        0,
+                        crate::said::CODE_UNANSWERED_ASK,
+                        crate::said::CODE_USAGE_LIMIT,
+                    ]
+                    .contains(&c)
+                })
             })
     }
 

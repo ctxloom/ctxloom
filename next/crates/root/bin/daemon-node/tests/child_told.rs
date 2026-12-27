@@ -38,6 +38,7 @@ async fn a_child_is_told_that_it_is_one_and_the_person_s_seat_is_told_nothing_ne
                         role: "planner".to_owned(),
                         title: None,
                         directory: "/work/project".into(),
+                        one_off: None,
                     },
                 )
                 .await

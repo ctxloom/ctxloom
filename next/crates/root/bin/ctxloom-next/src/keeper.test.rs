@@ -24,6 +24,7 @@ fn asking(role: &str) -> OpenSeat {
         role: role.into(),
         title: None,
         directory: "/work".into(),
+        one_off: None,
     }
 }
 

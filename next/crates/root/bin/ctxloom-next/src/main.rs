@@ -253,10 +253,16 @@ async fn stop(
 /// The commands that the daemon and the supervisor are, which wait on a runtime of their own making.
 async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCode, Failure> {
     let places = Places::resolve(cli.data.as_deref(), env).map_err(boxed)?;
-    let json = seat_cli::Format::choose(
-        cli.format,
-        std::io::IsTerminal::is_terminal(&std::io::stdout()),
-    ) == seat_cli::Format::Json;
+    // A one-off request prints its answer alone, also to a pipe: json is only for whoever asks for it.
+    let one_shot = matches!(&cli.command, Command::Run(args) if args.one_shot.is_some());
+    let json = if one_shot {
+        cli.format == Some(seat_cli::Format::Json)
+    } else {
+        seat_cli::Format::choose(
+            cli.format,
+            std::io::IsTerminal::is_terminal(&std::io::stdout()),
+        ) == seat_cli::Format::Json
+    };
     let seams = Seams::of(env)?;
     match cli.command {
         Command::Supervise {
@@ -390,6 +396,7 @@ fn run() -> Result<ExitCode, Failure> {
             } else {
                 seat_ports::SeatedAt::Pipes
             },
+            one_off: false,
         };
         let host = runner::Host {
             env: &env,

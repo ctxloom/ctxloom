@@ -375,6 +375,7 @@ impl PersonDoor for PersonService {
             role: required(r.role, "role")?,
             title: Some(r.title).filter(|t| !t.is_empty()),
             directory: PathBuf::from(required(r.directory, "directory")?),
+            one_off: r.one_off.then_some(r.text),
         };
         let reply = self.keeper.open_seat(call, asked).await;
         let answer = answered(reply, |s| Answer::Started(started(s)), Answer::Refused)?;

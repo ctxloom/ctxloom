@@ -109,6 +109,8 @@ const LIMIT_GRACE: Duration = Duration::from_secs(5);
 struct Shared {
     eq: Equipment,
     at: SeatedAt,
+    /// The program is let wait out a usage limit by itself (a child). A one-off request is not: it ends at the limit.
+    waits_out_limit: bool,
     state: Mutex<State>,
     changed: Condvar,
     trouble: Mutex<Vec<Trouble>>,
@@ -123,10 +125,21 @@ pub struct RunnerBody {
 impl RunnerBody {
     /// A body for an agent that sits at `at`: a terminal, or pipes.
     pub fn new(equipment: Equipment, at: SeatedAt) -> RunnerBody {
+        Self::with_waiting(equipment, at, true)
+    }
+
+    /// A body for the agent of a one-off request: nothing is set that makes the program wait out a usage limit, so that the
+    /// limit ends its turn and the request says so.
+    pub fn one_off(equipment: Equipment) -> RunnerBody {
+        Self::with_waiting(equipment, SeatedAt::Pipes, false)
+    }
+
+    fn with_waiting(equipment: Equipment, at: SeatedAt, waits_out_limit: bool) -> RunnerBody {
         RunnerBody {
             shared: Arc::new(Shared {
                 eq: equipment,
                 at,
+                waits_out_limit,
                 state: Mutex::new(State::default()),
                 changed: Condvar::new(),
                 trouble: Mutex::new(Vec::new()),
@@ -434,6 +447,11 @@ impl Shared {
         }
         if order.at == SeatedAt::Pipes {
             for (name, value) in variables.defaults {
+                if !self.waits_out_limit {
+                    // Not even what the person's own environment says: a one-off request does not wait.
+                    launch.env.remove(&name);
+                    continue;
+                }
                 // What the runner's own environment says of it stays (the adapter passes on only the names it allows).
                 let own = self.eq.env.vars().get(&name).cloned();
                 launch

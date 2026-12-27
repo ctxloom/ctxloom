@@ -1,0 +1,175 @@
+//! A one-off request as a real process against a real daemon and bus, with the stand-in agent: what ends it from outside. Every
+//! process a test starts is ended by the test's world, also when it fails.
+#![cfg(feature = "test-support")]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a test crate: it signals the processes of its own home"
+)]
+
+use next_acceptance::world::World;
+use serde_json::json;
+
+const AGENT: &str = "one-off";
+
+/// A one-off request whose agent is held in its turn.
+fn held() -> World {
+    let mut world = World::new();
+    world.plan(AGENT)["held"] = json!(true);
+    world.flush_plan(AGENT).expect("planned");
+    world
+        .start_cmd(r#"ctxloom run --one-shot "check the tests""#)
+        .expect("started");
+    world.wait_event(AGENT, "turn-begun", 1).expect("in a turn");
+    world
+}
+
+fn ended_by(signal: i32) -> (Option<i32>, String, u32) {
+    let mut world = held();
+    let pid = world.started[0].pid();
+    let agent = world
+        .runs_of(AGENT)
+        .last()
+        .map(|r| u32::try_from(r.pid).expect("a pid"))
+        .expect("the agent started");
+    World::signal(&[pid], signal);
+    let ran = world.started[0].wait();
+    assert!(
+        world
+            .d
+            .wait_gone(agent, next_acceptance::agent_handle::deadline()),
+        "the agent of the request is left behind"
+    );
+    (ran.code, ran.said(), agent)
+}
+
+#[test]
+fn ctrl_c_ends_the_request_and_its_agent_with_the_code_of_the_signal() {
+    let (code, said, _) = ended_by(libc::SIGINT);
+    assert_eq!(code, Some(130), "{said}");
+    assert!(
+        said.contains("seat-cli-interrupted") || said.contains("signal 2"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_closed_terminal_ends_it_the_same_way_with_its_own_code() {
+    let (code, said, _) = ended_by(libc::SIGHUP);
+    assert_eq!(code, Some(129), "{said}");
+}
+
+#[test]
+fn a_terminate_ends_it_too() {
+    let (code, said, _) = ended_by(libc::SIGTERM);
+    assert_eq!(code, Some(143), "{said}");
+}
+
+/// The agent answers `text` and ends its turn, at the test's word.
+fn answers(world: &World, text: &str) {
+    let agent = world.agent(AGENT);
+    agent
+        .order(&json!({"op":"write","text":text}))
+        .expect("written");
+    world.wait_event(AGENT, "wrote", 1).expect("wrote");
+    agent.order(&json!({"op":"end"})).expect("ended");
+}
+
+fn kill(world: &World, pids: &[u32]) {
+    World::signal(pids, libc::SIGKILL);
+    for pid in pids {
+        assert!(
+            world
+                .d
+                .wait_gone(*pid, next_acceptance::agent_handle::deadline()),
+            "{pid} is still there"
+        );
+    }
+}
+
+#[test]
+fn a_daemon_killed_in_its_turn_and_back_before_its_end_gets_the_record_and_the_answer_is_printed() {
+    let mut world = held();
+    let daemons: Vec<u32> = world.d.daemons().iter().map(|p| p.pid).collect();
+    assert!(!daemons.is_empty());
+    kill(&world, &daemons);
+    // The supervisor starts it again after its wait, which is on ctxloom's clock; `daemon start` waits until it serves.
+    world
+        .pass(std::time::Duration::from_secs(600))
+        .expect("the supervisor waits on the clock");
+    world.cmd("ctxloom daemon start").expect("a daemon");
+    assert!(world.last().expect("ran").succeeded());
+    answers(&world, "the tests pass");
+    let ran = world.started[0].wait();
+    assert_eq!(ran.code, Some(0), "{}", ran.said());
+    assert_eq!(ran.stdout, "the tests pass\n");
+    assert!(
+        !ran.stderr.contains("daemon is away"),
+        "its record reached the daemon: {}",
+        ran.stderr
+    );
+}
+
+#[test]
+fn a_daemon_that_is_not_back_does_not_hold_the_request_and_it_says_that_the_record_was_not_told() {
+    let mut world = held();
+    // Neither the daemon nor its supervisor: nothing starts it again.
+    let mut gone: Vec<u32> = world.d.daemons().iter().map(|p| p.pid).collect();
+    gone.extend(world.d.runs("supervise").iter().map(|p| p.pid));
+    kill(&world, &gone);
+    answers(&world, "the tests pass");
+    let pid = world.started[0].pid();
+    assert!(
+        world.d.wait_gone(pid, std::time::Duration::from_secs(60)),
+        "the request hangs for a daemon that is away"
+    );
+    let ran = world.started[0].wait();
+    assert_eq!(ran.code, Some(0), "{}", ran.said());
+    assert_eq!(ran.stdout, "the tests pass\n");
+    assert!(ran.stderr.contains("the daemon is away"), "{}", ran.stderr);
+    assert!(
+        ran.stderr.contains("not told to the daemon"),
+        "{}",
+        ran.stderr
+    );
+}
+
+/// The request from standard input, as a real process reads it.
+fn with_stdin(world: &mut World, input: &[u8]) -> std::process::Output {
+    use std::io::Write as _;
+    use std::process::{Command, Stdio};
+    // A command of the home first: it lays out the project and the files of the home.
+    world.cmd("ctxloom config show").expect("ran");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ctxloom-next"))
+        .args(["run", "--one-shot", "-"])
+        .env_clear()
+        .envs(world.d.env())
+        .current_dir(&world.d.project)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("started");
+    let mut stdin = child.stdin.take().expect("piped");
+    let input = input.to_vec();
+    // A request larger than a pipe holds is written while the program reads: the writer is a thread of its own.
+    let writer = std::thread::spawn(move || {
+        let _ = stdin.write_all(&input);
+    });
+    let out = child.wait_with_output().expect("ended");
+    let _ = writer.join();
+    out
+}
+
+#[test]
+fn an_empty_standard_input_and_one_over_the_limit_are_refused_with_a_sentence_and_code_2() {
+    let mut world = World::new();
+    let empty = with_stdin(&mut world, b"\n");
+    assert_eq!(empty.status.code(), Some(2), "{empty:?}");
+    assert!(String::from_utf8_lossy(&empty.stderr).contains("seat-cli-no-request"));
+    let large = with_stdin(&mut world, &vec![b'x'; 2 * 1024 * 1024]);
+    let said = String::from_utf8_lossy(&large.stderr).into_owned();
+    assert_eq!(large.status.code(), Some(2), "{said}");
+    assert!(said.contains("seat-cli-too-large"), "{said}");
+    // Nothing was started: no agent of the request ever began.
+    assert!(world.agent(AGENT).events_of("start").is_empty());
+}

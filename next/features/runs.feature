@@ -972,7 +972,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     A script that calls ctxloom has to tell "try later" from "broken". A
     one-off request has no seat, so nothing goes on for it later.
 
-    @pending
     Scenario Outline: A one-off request at the limit ends at once and says until when
       # new: with a time and without one.
       Given the agent's provider will answer that its usage limit is reached, <lifts>
@@ -1073,7 +1072,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     There is no later turn in which a late answer could help, so it ends and
     says what it needed. The time is the one of RUN-ASK-002.
 
-    @pending
     Scenario Outline: A one-off request whose ask nobody answers says what it asked, and ends
       # new: the caller can tell this from a failure and from a usage limit.
       Given an ask waits <wait> for an answer
@@ -1089,7 +1087,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | wait      |
         | 2 minutes |
 
-    @pending
     Scenario: A one-off request whose ask is answered in time goes on
       # new: an ask alone ends nothing.
       When I start 'ctxloom run --one-shot "touch hi.txt"', whose agent asks to run "Bash" with "touch hi.txt"
@@ -1505,7 +1502,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
 
     Nobody returns to it, and the lists show the seats that matter.
 
-    @pending
     Scenario: A one-off request is on record and in no list of seats
       # new: from the design. Looked at while it runs and after it.
       When I start 'ctxloom run --one-shot "check the tests"', whose agent is held in its turn

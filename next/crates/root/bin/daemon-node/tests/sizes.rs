@@ -178,6 +178,7 @@ async fn a_role_whose_guidance_is_over_the_limit_opens_no_seat() {
                         role: "windy".to_owned(),
                         title: None,
                         directory: "/work/project".into(),
+                        one_off: None,
                     },
                 )
                 .await

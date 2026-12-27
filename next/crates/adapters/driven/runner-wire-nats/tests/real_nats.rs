@@ -72,6 +72,7 @@ impl DaemonAnswers for Scripted {
         Box::pin(async move {
             self.pass().await;
             Ok(ToStart::Order(wire::Order {
+                ask_wait_seconds: 300,
                 loadout: Some(words::wire::Loadout {
                     role: format!("{}:{}", who.seat, ask.run),
                     guidance: "g".repeat(self.guidance_bytes),

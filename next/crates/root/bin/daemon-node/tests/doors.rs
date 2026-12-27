@@ -320,7 +320,7 @@ async fn the_transcript_the_inbox_and_the_resend_of_what_may_have_been_lost() {
             let keeper = keeper.clone();
             async move {
                 let _ = keeper.transcript("own".into()).await;
-                let list = keeper.list_inbox().await.expect("the inbox");
+                let list = keeper.list_inbox(false).await.expect("the inbox");
                 (list.clone(), list)
             }
         })
@@ -337,7 +337,11 @@ async fn the_transcript_the_inbox_and_the_resend_of_what_may_have_been_lost() {
         .await
         .expect("resent");
     assert_eq!(done.name, name);
-    assert!(keeper.list_inbox().await.expect("the inbox").is_empty());
+    assert!(keeper
+        .list_inbox(false)
+        .await
+        .expect("the inbox")
+        .is_empty());
     let again = keeper.resend_entry(CallId::from("resend-2"), name).await;
     assert!(matches!(
         again,

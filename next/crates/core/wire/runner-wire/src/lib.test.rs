@@ -102,6 +102,7 @@ mod pure {
             self.served.fetch_add(1, Ordering::SeqCst);
             Box::pin(async move {
                 Ok(ToStart::Order(wire::Order {
+                    ask_wait_seconds: 300,
                     resume: format!("{}:{}", who.seat, ask.run),
                     ..wire::Order::default()
                 }))
@@ -153,6 +154,7 @@ mod pure {
         assert_eq!(
             order,
             ToStart::Order(wire::Order {
+                ask_wait_seconds: 300,
                 resume: "brave-otter:r1".into(),
                 ..wire::Order::default()
             })

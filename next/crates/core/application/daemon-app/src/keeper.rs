@@ -610,12 +610,12 @@ impl PersonKeeper for Keeper {
         async move { self.wait_end(seat.as_str(), true).await }.boxed()
     }
 
-    fn list_inbox(&self) -> BoxFuture<'_, Reply<Vec<Entry>>> {
+    fn list_inbox(&self, ended: bool) -> BoxFuture<'_, Reply<Vec<Entry>>> {
         async move {
             let rows = entries(self.pool()).await.map_err(unavailable)?;
             Ok(rows
                 .into_iter()
-                .filter(|r| r.mark.is_none())
+                .filter(|r| ended || r.mark.is_none())
                 .map(|r| r.entry)
                 .collect())
         }

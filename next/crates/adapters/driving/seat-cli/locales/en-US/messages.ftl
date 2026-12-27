@@ -11,7 +11,14 @@ seat-cli-no-container = the role { $role } runs in a container, and containers a
 seat-cli-prompts-off = the role { $role } has its permission prompts off, and that is not allowed outside a container. Set allow_prompts_off_on_host in config.json to allow it, or use a role that asks.
 seat-cli-mode-not-supported = the role { $role } has the permission mode { $mode }, which is not supported on the host yet. Use a role whose mode asks (default, acceptEdits or plan).
 seat-cli-no-such-entry = there is no entry { $entry } in the inbox. See what is there with "ctxloom inbox list".
-seat-cli-entry-ended = the entry { $entry } ended at { $since }: { $how }. Nothing more is to be done with it.
+seat-cli-entry-ended = the entry { $entry } ended at { $since }: { $how ->
+    [declined] declined because nobody had answered in time
+    [closed] closed with its turn
+    [answered] answered
+    [resent] sent again
+    [dismissed] dismissed
+   *[other] { $how }
+  }. Nothing more is to be done with it.
 seat-cli-not-an-option = the answers to { $entry } are: { $options }. Write one of them as it is; "ctxloom inbox show { $entry }" has them.
 seat-cli-wrong-kind = "{ $entry }" is not an entry that this command fits. The commands fit { $kinds }.
 seat-cli-role-invalid = the role { $role } cannot be read: the file { $file } has a fault at { $key } ({ $problem }); it may be { $allowed }. Mend the file and try again.

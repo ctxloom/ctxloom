@@ -170,8 +170,11 @@ pub enum SeatCommand {
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum InboxCommand {
-    /// What is open, oldest first.
-    List,
+    /// What is open, oldest first; with `--all` also what has ended, each with how.
+    List {
+        #[arg(long)]
+        all: bool,
+    },
     /// Everything about one entry.
     Show { name: String },
     /// Answers an entry with one of its options, or with a text.
@@ -311,7 +314,10 @@ async fn seat_row(
 }
 
 async fn entry_named(ctx: &Context<'_>, given: &str) -> Result<String, CliError> {
-    let listed = ctx.desk.list_inbox(wire::ListInboxRequest {}).await?;
+    let listed = ctx
+        .desk
+        .list_inbox(wire::ListInboxRequest { ended: false })
+        .await?;
     match resolve(listed.entries.iter().map(|e| e.name.as_str()), given) {
         Resolved::One(name) => Ok(name),
         Resolved::None => Ok(given.to_owned()),
@@ -579,13 +585,16 @@ fn closed_text(closed: &wire::close_seat_answer::Closed, json: bool) -> String {
 
 /// `ctxloom inbox ...`; no command is `list`.
 pub async fn inbox(ctx: &Context<'_>, command: Option<InboxCommand>) -> Outcome {
-    finished(inbox_inner(ctx, command.unwrap_or(InboxCommand::List)).await)
+    finished(inbox_inner(ctx, command.unwrap_or(InboxCommand::List { all: false })).await)
 }
 
 async fn inbox_inner(ctx: &Context<'_>, command: InboxCommand) -> Result<Outcome, CliError> {
     match command {
-        InboxCommand::List => {
-            let listed = ctx.desk.list_inbox(wire::ListInboxRequest {}).await?;
+        InboxCommand::List { all } => {
+            let listed = ctx
+                .desk
+                .list_inbox(wire::ListInboxRequest { ended: all })
+                .await?;
             Ok(Outcome::done(render::inbox_list(
                 &listed.entries,
                 ctx.zone,

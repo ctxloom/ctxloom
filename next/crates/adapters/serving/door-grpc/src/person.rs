@@ -302,6 +302,7 @@ fn entry(entry: Entry) -> wire::Entry {
         from: entry.from.to_string(),
         until: ts_opt(entry.until),
         what: entry.what,
+        how: entry.how.unwrap_or_default(),
     }
 }
 
@@ -580,9 +581,9 @@ impl PersonDoor for PersonService {
 
     async fn list_inbox(
         &self,
-        _: Request<wire::ListInboxRequest>,
+        request: Request<wire::ListInboxRequest>,
     ) -> Result<Response<wire::ListInboxAnswer>, Status> {
-        match self.keeper.list_inbox().await {
+        match self.keeper.list_inbox(request.into_inner().ended).await {
             Ok(entries) => Ok(Response::new(wire::ListInboxAnswer {
                 entries: entries.into_iter().map(entry).collect(),
             })),

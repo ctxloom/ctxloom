@@ -383,6 +383,7 @@ pub async fn entries(pool: &SqlitePool) -> Result<Vec<EntryRow>, sqlx::Error> {
                     from: SeatName::from(row.get::<String, _>("sender")),
                     until: until.map(at),
                     what: row.get("what"),
+                    how: row.get::<Option<String>, _>("how"),
                 },
                 message: row.get("message"),
                 seat: row.get("seat"),

@@ -115,8 +115,8 @@ impl PersonKeeper for Switch {
         of_daemon!(self, wait_stopped(seat))
     }
 
-    fn list_inbox(&self) -> BoxFuture<'_, Reply<Vec<Entry>>> {
-        of_daemon!(self, list_inbox())
+    fn list_inbox(&self, ended: bool) -> BoxFuture<'_, Reply<Vec<Entry>>> {
+        of_daemon!(self, list_inbox(ended))
     }
 
     fn show_entry(&self, name: String) -> BoxFuture<'_, Reply<EntryDetail>> {

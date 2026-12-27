@@ -310,8 +310,11 @@ message Entry {
   google.protobuf.Timestamp until = 4;
   // What it is about, in the words of the program or of the agent that wrote them.
   string what = 5;
+  // How it ended, in a word, for an entry that has (listed with `ended`): answered, declined, closed, resent, dismissed.
+  string how = 6;
 }
-message ListInboxRequest {}
+// `ended` also lists what has ended.
+message ListInboxRequest { bool ended = 1; }
 message ListInboxAnswer { repeated Entry entries = 1; }
 
 message ShowEntryRequest { string name = 1; }

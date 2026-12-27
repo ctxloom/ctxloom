@@ -154,7 +154,7 @@ impl PersonKeeper for Keeper {
         let noted = self.note(format!("wait {seat}"));
         Box::pin(async move { noted.map(|()| true) })
     }
-    fn list_inbox(&self) -> Reply<Vec<Entry>> {
+    fn list_inbox(&self, _: bool) -> Reply<Vec<Entry>> {
         let noted = self.note("inbox".into());
         Box::pin(async move { noted.map(|()| Vec::new()) })
     }

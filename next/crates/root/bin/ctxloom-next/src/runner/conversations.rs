@@ -42,6 +42,10 @@ impl Conversations for ClaudeConversations {
         }
     }
 
+    fn waits_out_limit(&self, env: &std::collections::BTreeMap<String, String>) -> bool {
+        env.get(engine_claude::RETRY_WATCHDOG).map(String::as_str) == Some("1")
+    }
+
     fn launch_variables(&self, go_on: bool) -> LaunchVariables {
         let own = |pairs: Vec<(&str, &str)>| {
             pairs

@@ -935,3 +935,32 @@ fn a_continued_turn_is_answered_with_the_messages_its_result_names() {
         }]
     );
 }
+
+/// A `rate_limit_event` whose status is `allowed` (the form that real claude printed in the fixtures, with the time at which the
+/// window resets) says nothing of a limit; one whose status is `rejected` (the form that claude's documentation gives for a refusal,
+/// not seen here) says that the usage limit is reached, and when it lifts where it names the time.
+#[test]
+fn only_a_rejected_rate_limit_event_is_a_limit_and_names_when_it_lifts() {
+    let mut conversation = Conversation::default();
+    let allowed = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1794783600,"rateLimitType":"seven_day"},"session_id":"n"}"#;
+    assert!(conversation.read(allowed).observations.is_empty());
+    let rejected = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1794783600,"rateLimitType":"seven_day"},"session_id":"n"}"#;
+    assert_eq!(
+        conversation.read(rejected).observations,
+        vec![ChildObservation::LimitReached {
+            resets_at: Some(1_794_783_600)
+        }]
+    );
+    let no_time =
+        r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected"},"session_id":"n"}"#;
+    assert_eq!(
+        conversation.read(no_time).observations,
+        vec![ChildObservation::LimitReached { resets_at: None }]
+    );
+    let odd_time = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":"soon"},"session_id":"n"}"#;
+    assert_eq!(
+        conversation.read(odd_time).observations,
+        vec![ChildObservation::LimitReached { resets_at: None }],
+        "a time that is not a number is no time"
+    );
+}

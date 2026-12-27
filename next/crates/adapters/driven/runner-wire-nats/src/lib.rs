@@ -183,6 +183,13 @@ impl RunnerAsks for NatsAsks {
             Ok(self.exchange(bytes).await?.protocol)
         })
     }
+    fn run_ended_unrecorded(
+        &self,
+        call: String,
+        ask: wire::RunEndedUnrecorded,
+    ) -> BoxFuture<'_, Result<wire::Told, AskError>> {
+        Box::pin(async move { expect::told(self.ask(call, Ask::RunEndedUnrecorded(ask)).await?) })
+    }
     fn record_damaged(
         &self,
         call: String,

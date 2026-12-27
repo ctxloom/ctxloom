@@ -11,6 +11,54 @@ pub fn add(t: &mut Vec<Sentence>) {
     records(t);
     set_aside(t);
     daemon(t);
+    disk(t);
+}
+
+/// What a file of a process of the seat's runner may grow to. A disk with no room is made for that process alone, by a limit on the
+/// size of a file (`RLIMIT_FSIZE`), since a small file system cannot be had without rights. It shows what a write that is refused
+/// does to the runner, and not what a real disk does besides (a medium that is full for everybody, a file that is cut short half
+/// way): a write that begins beyond the limit is refused whole, and ends with an error and no signal (the signal is ignored there).
+fn limit_files(pids: &[u32], to: libc::rlim_t) -> Check {
+    for pid in pids {
+        let limit = libc::rlimit {
+            rlim_cur: to,
+            rlim_max: libc::RLIM_INFINITY,
+        };
+        // SAFETY: `prlimit` reads the limit it is given and writes nothing back (the old one is not asked for); the process is
+        // one of this test home's own.
+        let done = unsafe {
+            libc::prlimit(
+                libc::pid_t::try_from(*pid).unwrap_or(0),
+                libc::RLIMIT_FSIZE,
+                &limit,
+                std::ptr::null_mut(),
+            )
+        };
+        expect(done == 0, || {
+            format!("the limit of the files of process {pid} could not be set")
+        })?;
+    }
+    Ok(())
+}
+
+/// The size, in bytes, from which a file cannot grow: smaller than any record of a run, so that nothing is added to one.
+const NO_ROOM: libc::rlim_t = 4096;
+
+fn disk(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"the disk has no room left for the run's record"#,
+        |w, _| {
+            let seat = w.cur.clone();
+            let pids = w.require_runner(&seat)?;
+            limit_files(&pids, NO_ROOM)
+        },
+    );
+    sentence(t, r#"the disk has room again"#, |w, _| {
+        let seat = w.cur.clone();
+        let pids = w.runner_of(&seat);
+        limit_files(&pids, libc::RLIM_INFINITY)
+    });
 }
 
 /// What a daemon of another protocol is, in a test home: the home names the version, a daemon is stopped and the next command starts

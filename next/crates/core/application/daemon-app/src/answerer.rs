@@ -7,7 +7,8 @@ use futures::future::BoxFuture;
 use futures::FutureExt as _;
 use runner_wire::wire::{
     ChildClosed, ChildOpened, ChildStopped, CloseChild, NothingToStart, OpenChild, Order,
-    RecordDamaged, SeatInfo, Seats, SendMessage, Sent, StopChild, Told, WhatToStart,
+    RecordDamaged, RunEndedUnrecorded, SeatInfo, Seats, SendMessage, Sent, StopChild, Told,
+    WhatToStart,
 };
 use runner_wire::{DaemonAnswers, Refusal, ToStart, Who};
 use seat::domain::{
@@ -179,6 +180,30 @@ impl Answerer {
         Ok(Told {})
     }
 
+    async fn run_ended_unrecorded(
+        &self,
+        who: Who,
+        ask: RunEndedUnrecorded,
+    ) -> Result<Told, Refusal> {
+        use seat::words::Ending;
+        if who.seat != seat_of(&ask.run) {
+            return Err(no_seat(&who.seat));
+        }
+        // What a run can end as when it cannot say so itself: only what an agent's exit and a stop are.
+        let ending = match ask.ending {
+            1 => Ending::Exited,
+            2 => Ending::Killed,
+            3 => Ending::Stopped,
+            _ => return Err(unavailable("an end that a run cannot tell by this")),
+        };
+        self.core
+            .work
+            .tell_run_ended_unrecorded(&ask.run, ending, ask.code, ask.signal)
+            .await
+            .map_err(unavailable)?;
+        Ok(Told {})
+    }
+
     async fn open_child(&self, who: Who, ask: OpenChild) -> Result<ChildOpened, Refusal> {
         let who = scoped(who);
         let opening = Opening::Child {
@@ -315,5 +340,13 @@ impl DaemonAnswers for Answerer {
 
     fn record_damaged(&self, who: Who, ask: RecordDamaged) -> BoxFuture<'_, Result<Told, Refusal>> {
         self.record_damaged(who, ask).boxed()
+    }
+
+    fn run_ended_unrecorded(
+        &self,
+        who: Who,
+        ask: RunEndedUnrecorded,
+    ) -> BoxFuture<'_, Result<Told, Refusal>> {
+        self.run_ended_unrecorded(who, ask).boxed()
     }
 }

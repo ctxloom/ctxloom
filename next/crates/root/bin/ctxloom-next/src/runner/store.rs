@@ -7,7 +7,11 @@ use std::time::Duration;
 
 use angzarr_bus_nats::{CommandReceiver, CommandSender};
 use angzarr_embedded::angzarr_bus::Stop;
-use angzarr_embedded::v1::Cover;
+use angzarr_embedded::angzarr_proto_transport_distributed::v1::{
+    Accepted, AcceptedSync, CommandResult, CommandSyncResult, HandleSyncRequest, RecordSyncRequest,
+};
+use angzarr_embedded::v1::{CommandBook, Cover, ReferenceBook};
+use angzarr_embedded::{BoxFuture, CodedError, CommandHandlerCoordinatorService, Deadline};
 use angzarr_embedded::{Registry, Remote};
 use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
 use angzarr_store_sqlite::sqlx::{self, Connection as _};
@@ -170,14 +174,82 @@ pub async fn open(seat: &SeatName, file: &Path, parts: &Parts<'_>) -> Result<Arc
     Ok(Arc::new(app))
 }
 
-/// Receives the daemon's commands for the run whose stream is `cover`, until `stop`.
+/// The type of the command that stops a run.
+const STOP_RUN: &str = "ctxloom.next.run.v1.StopRun";
+
+/// The run's own App as the command bus sees it, except that a stop is acted on before it is handed to the App: what a stop is to do
+/// to the agent does not wait for the record of the asking, which a disk with no room cannot make. The App then decides and records as
+/// it always did.
+struct ActsOnStop {
+    inner: Arc<Shop>,
+    act: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl ActsOnStop {
+    fn looks_at(&self, book: &CommandBook) {
+        let stops = book
+            .page
+            .as_ref()
+            .and_then(|page| page.payload.as_ref())
+            .is_some_and(|any| any.type_url.ends_with(STOP_RUN));
+        if stops {
+            (self.act)();
+        }
+    }
+}
+
+impl CommandHandlerCoordinatorService for ActsOnStop {
+    fn handle<'a>(
+        &'a self,
+        book: &'a CommandBook,
+        deadline: Deadline,
+    ) -> BoxFuture<'a, Result<CommandResult, CodedError>> {
+        self.looks_at(book);
+        CommandHandlerCoordinatorService::handle(&self.inner, book, deadline)
+    }
+
+    fn handle_sync<'a>(
+        &'a self,
+        request: &'a HandleSyncRequest,
+        deadline: Deadline,
+    ) -> BoxFuture<'a, Result<CommandSyncResult, CodedError>> {
+        if let Some(book) = &request.command {
+            self.looks_at(book);
+        }
+        CommandHandlerCoordinatorService::handle_sync(&self.inner, request, deadline)
+    }
+
+    fn record<'a>(
+        &'a self,
+        book: &'a ReferenceBook,
+        deadline: Deadline,
+    ) -> BoxFuture<'a, Result<Accepted, CodedError>> {
+        CommandHandlerCoordinatorService::record(&self.inner, book, deadline)
+    }
+
+    fn record_sync<'a>(
+        &'a self,
+        request: &'a RecordSyncRequest,
+        deadline: Deadline,
+    ) -> BoxFuture<'a, Result<AcceptedSync, CodedError>> {
+        CommandHandlerCoordinatorService::record_sync(&self.inner, request, deadline)
+    }
+}
+
+/// Receives the daemon's commands for the run whose stream is `cover`, until `stop`. `on_stop` is what is done the moment a stop
+/// comes, before it is recorded (and whether it can be).
 pub async fn receive(
     nats: &async_nats::Client,
     app: &Arc<Shop>,
     cover: &Cover,
     stopped: Stop,
+    on_stop: Arc<dyn Fn() + Send + Sync>,
 ) -> Result<JoinHandle<()>, Failure> {
-    let commands = CommandReceiver::new(nats.clone(), Arc::clone(app))
+    let acting = ActsOnStop {
+        inner: Arc::clone(app),
+        act: on_stop,
+    };
+    let commands = CommandReceiver::new(nats.clone(), acting)
         .stream(cover)
         .await
         .map_err(|e| failed("the daemon's commands", e))?;

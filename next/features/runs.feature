@@ -843,7 +843,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | seat                                 | name              | state                                                                                                          | wait       |
         | a child "brisk-copper-moth"          | brisk-copper-moth | whose agent is held in a turn and runs a command, and whose runner is frozen                                   | 1 minute   |
 
-    @pending
     Scenario: A stop that cannot be recorded for want of room on the disk ends the agent all the same
       # new: acting comes before recording here, and the record follows.
       Given a child "brisk-copper-moth" whose agent is held in a turn on "check the tests"

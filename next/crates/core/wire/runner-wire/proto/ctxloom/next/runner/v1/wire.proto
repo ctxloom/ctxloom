@@ -24,6 +24,7 @@ message Request {
     CloseChild close_child = 14;
     ListSeats list_seats = 15;
     RecordDamaged record_damaged = 60;
+    RunEndedUnrecorded run_ended_unrecorded = 61;
   }
 }
 
@@ -133,3 +134,12 @@ message RecordDamaged {
   string problem = 3;
 }
 message Told {}
+
+// The run's end could not be recorded in the run's own store (the disk has no room), and its runner tells its seat all the same, so that
+// nothing waits for a record that cannot be made: the run's own record follows when it can. `ending` is the words' `Ending`.
+message RunEndedUnrecorded {
+  string run = 1;
+  int32 ending = 2;
+  int32 code = 3;
+  int32 signal = 4;
+}

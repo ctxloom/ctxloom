@@ -7,8 +7,8 @@ use futures::future::BoxFuture;
 
 use crate::wire::{
     self, request::Ask, ChildClosed, ChildOpened, ChildStopped, CloseChild, ListSeats,
-    NothingToStart, OpenChild, Order, RecordDamaged, Seats, SendMessage, Sent, StopChild, Told,
-    WhatToStart,
+    NothingToStart, OpenChild, Order, RecordDamaged, RunEndedUnrecorded, Seats, SendMessage, Sent,
+    StopChild, Told, WhatToStart,
 };
 use crate::{compatible, spoken, AskError, Refusal};
 
@@ -43,6 +43,18 @@ pub trait DaemonAnswers: Send + Sync {
         -> BoxFuture<'_, Result<ChildClosed, Refusal>>;
     fn list_seats(&self, who: Who) -> BoxFuture<'_, Result<Seats, Refusal>>;
     /// A runner could not open its run's record: the run ends, never begun. A daemon that does not know it says so.
+    fn run_ended_unrecorded(
+        &self,
+        _: Who,
+        _: RunEndedUnrecorded,
+    ) -> BoxFuture<'_, Result<Told, Refusal>> {
+        Box::pin(async {
+            Err(Refusal::Unknown {
+                name: "run_ended_unrecorded".to_owned(),
+                args: std::collections::BTreeMap::new(),
+            })
+        })
+    }
     fn record_damaged(&self, _: Who, _: RecordDamaged) -> BoxFuture<'_, Result<Told, Refusal>> {
         Box::pin(async {
             Err(Refusal::Unknown {
@@ -81,6 +93,18 @@ pub trait RunnerAsks: Send + Sync {
         Box::pin(async {
             Err(AskError::Garbled {
                 why: "this side cannot ask the daemon's protocol".to_owned(),
+            })
+        })
+    }
+    /// Says that the run has ended and its record could not say so (no room for it): the seat records the end. Once for a call id.
+    fn run_ended_unrecorded(
+        &self,
+        _call: String,
+        _ask: RunEndedUnrecorded,
+    ) -> BoxFuture<'_, Result<Told, AskError>> {
+        Box::pin(async {
+            Err(AskError::Garbled {
+                why: "this side cannot tell an end that was not recorded".to_owned(),
             })
         })
     }
@@ -137,6 +161,9 @@ async fn serve(
         Some(Ask::CloseChild(ask)) => Outcome::ChildClosed(daemon.close_child(who, ask).await?),
         Some(Ask::ListSeats(ListSeats {})) => Outcome::Seats(daemon.list_seats(who).await?),
         Some(Ask::RecordDamaged(ask)) => Outcome::Told(daemon.record_damaged(who, ask).await?),
+        Some(Ask::RunEndedUnrecorded(ask)) => {
+            Outcome::Told(daemon.run_ended_unrecorded(who, ask).await?)
+        }
         None => {
             return Err(Refusal::Unknown {
                 name: "empty_request".to_owned(),
@@ -312,5 +339,12 @@ impl RunnerAsks for Direct {
         ask: RecordDamaged,
     ) -> BoxFuture<'_, Result<Told, AskError>> {
         Box::pin(async move { expect::told(self.ask(call, Ask::RecordDamaged(ask)).await?) })
+    }
+    fn run_ended_unrecorded(
+        &self,
+        call: String,
+        ask: RunEndedUnrecorded,
+    ) -> BoxFuture<'_, Result<Told, AskError>> {
+        Box::pin(async move { expect::told(self.ask(call, Ask::RunEndedUnrecorded(ask)).await?) })
     }
 }

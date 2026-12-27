@@ -94,6 +94,36 @@ impl RunFacts {
         self.state().hung_up = true;
     }
 
+    /// A stop was asked, and the agent is being ended whether or not the record of the asking could be made: an exit that is told
+    /// from now on is the stop's. The same as a hang-up of the terminal, which is a stop too.
+    pub fn stop_asked(&self) {
+        self.hung_up();
+    }
+
+    /// The end of the run that the record refused and has not taken since, as it is to be told to the seat by another way: how it ended
+    /// (the words' number), its code and its signal.
+    pub fn unrecorded_end(&self) -> Option<(i32, i32, i32)> {
+        let state = self.state();
+        state.refused.iter().find_map(|(told, _)| match told {
+            Told::Over {
+                ending,
+                code,
+                signal,
+                ..
+            } => Some((
+                match ending {
+                    Ending::Exited => 1,
+                    Ending::Killed => 2,
+                    Ending::Stopped => 3,
+                    _ => return None,
+                },
+                code.unwrap_or_default(),
+                signal.unwrap_or_default(),
+            )),
+            _ => None,
+        })
+    }
+
     /// The agent is ended now because the daemon speaks another protocol: an exit that is told from now on is the upgrade's, unless a
     /// stop was asked (the run itself makes that one a stop) or the program was at a usage limit.
     pub fn upgrading(&self) {

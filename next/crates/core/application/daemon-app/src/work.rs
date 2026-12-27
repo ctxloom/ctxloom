@@ -187,6 +187,31 @@ impl Work {
     /// A run whose record its runner could not open ended, never begun: told to its seat, once, as the runner tells it. The seat
     /// starts nothing by itself after it, and its person reads `why` in the inbox.
     pub async fn tell_record_damaged(&self, run: &str, why: &str) -> Result<(), String> {
+        self.tell_ended(run, RunEnding::RecordDamaged, (0, 0), why, "record-damaged")
+            .await
+    }
+
+    /// A run ended and its runner could not record that in the run's own store: told to its seat, once, as it ended. The run's own
+    /// record follows when it can, and what it tells the seat then is a repeat, which the seat ignores.
+    pub async fn tell_run_ended_unrecorded(
+        &self,
+        run: &str,
+        ending: RunEnding,
+        code: i32,
+        signal: i32,
+    ) -> Result<(), String> {
+        self.tell_ended(run, ending, (code, signal), "", "unrecorded")
+            .await
+    }
+
+    async fn tell_ended(
+        &self,
+        run: &str,
+        ending: RunEnding,
+        (code, signal): (i32, i32),
+        why: &str,
+        kind: &str,
+    ) -> Result<(), String> {
         let shop = self
             .handle
             .shop()
@@ -194,13 +219,13 @@ impl Work {
         SeatClient::new(shop)
             .record_run_ended(crate::shop::root(seat_of(run)))
             .run(run)
-            .ending(RunEnding::RecordDamaged)
-            .code(0)
-            .signal(0)
+            .ending(ending)
+            .code(code)
+            .signal(signal)
             .at(stamp(self.outside.clock.now()))
             .limit_until(Timestamp::UNIX_EPOCH)
             .detail(why)
-            .send(&format!("record-damaged-{run}"), LIMIT)
+            .send(&format!("{kind}-{run}"), LIMIT)
             .await
             .map(|_| ())
             .map_err(|e| e.to_string())

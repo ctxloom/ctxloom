@@ -341,8 +341,14 @@ async fn settle_earlier(
         };
         let app = store::open(&args.seat, &file, &parts).await?;
         let (fire, stopped) = stop();
-        let receiving =
-            store::receive(nats, &app, &cover(&ids::run_uuid(&earlier)), stopped).await?;
+        let receiving = store::receive(
+            nats,
+            &app,
+            &cover(&ids::run_uuid(&earlier)),
+            stopped,
+            Arc::new(|| {}),
+        )
+        .await?;
         if ended(&events(&app, &earlier).await).is_none() {
             // Its agent may still run: it is ended, with all it started, before anything else is done for this seat.
             let home = host.places.seat_home(&args.seat).map_err(boxed)?;
@@ -393,19 +399,38 @@ async fn settle_first(
 }
 
 /// The agent's own and the body's troubles that the record refused, told again: a run's end that was refused is sent again, so
-/// that it is recorded once it can be. A thread of its own, since the body's wait is a condition variable's.
+/// that it is recorded once it can be. A thread of its own, since the body's wait is a condition variable's. An end that the record
+/// cannot take (a disk with no room) is told to the seat another way, once, so that nothing waits for a record that cannot be
+/// made: the record follows when it can.
 fn mend(
     body: Arc<RunnerBody>,
     facts: Arc<RunFacts>,
     done: Arc<AtomicBool>,
+    asks: Arc<dyn RunnerAsks>,
+    run: RunId,
 ) -> std::thread::JoinHandle<()> {
     let runtime = tokio::runtime::Handle::current();
     std::thread::spawn(move || {
+        let mut told_seat = false;
         while !done.load(Ordering::SeqCst) {
             for trouble in body.await_trouble_until(Duration::from_secs(1), &done) {
                 match trouble {
                     Trouble::Record { seen, .. } => {
                         let _ = runtime.block_on(seat_ports::RunRecord::tell(facts.as_ref(), seen));
+                        if let (false, Some((ending, code, signal))) =
+                            (told_seat, facts.unrecorded_end())
+                        {
+                            let ask = runner_wire::wire::RunEndedUnrecorded {
+                                run: run.to_string(),
+                                ending,
+                                code,
+                                signal,
+                            };
+                            let call = format!("unrecorded-{run}");
+                            told_seat = runtime
+                                .block_on(asks.run_ended_unrecorded(call, ask))
+                                .is_ok();
+                        }
                     }
                     Trouble::CannotEnd(e) => eprintln!("runner: {e}"),
                 }
@@ -608,8 +633,72 @@ fn names_of(host: &Host<'_>) -> Arc<Names> {
     )
 }
 
+/// A test makes a disk with no room by a limit on the size of a file for this process alone, whose default answer is a signal that
+/// ends it; a full disk has none, and says no to the write. The real program is not told to ignore it.
+#[cfg(feature = "test-support")]
+fn ignore_the_file_size_signal() {
+    use tokio::signal::unix::{signal, SignalKind};
+    if let Ok(mut caught) = signal(SignalKind::from_raw(libc::SIGXFSZ)) {
+        drop(tokio::spawn(async move {
+            while caught.recv().await.is_some() {}
+        }));
+    }
+}
+
+/// What a run holds of its own: its store, the facts it tells, the end of its receiver and the receiver.
+struct Own {
+    app: Arc<Shop>,
+    facts: Arc<RunFacts>,
+    fire: angzarr_embedded::angzarr_bus::StopHandle,
+    receiving: tokio::task::JoinHandle<()>,
+}
+
+/// The run's own store, with the reactors that act in it, and the commands of the daemon for it received.
+async fn open_own(
+    host: &Host<'_>,
+    args: &Args,
+    nats: &async_nats::Client,
+    names: &Arc<Names>,
+    handling: &Arc<Handling>,
+) -> Result<Own, Failure> {
+    names.add(args.seat.clone(), args.run.clone());
+    let file = host
+        .places
+        .run_store(&args.seat, args.run.as_str())
+        .map_err(boxed)?;
+    if let Some(dir) = file.parent() {
+        host.places.make_dir(&*host.fs, dir).map_err(boxed)?;
+    }
+    let parts = Parts {
+        nats,
+        names: Arc::clone(names),
+        handling: Some(Arc::clone(handling)),
+    };
+    let app = store::open(&args.seat, &file, &parts).await?;
+    let run_cover = cover(&ids::run_uuid(&args.run));
+    let (fire, stopped) = stop();
+    let facts = Arc::new(RunFacts::new(
+        RunClient::new(Arc::clone(&app)),
+        ids::run_uuid(&args.run),
+    ));
+    // A stop is acted on the moment it comes, before it is recorded: a disk with no room never keeps an agent running.
+    let on_stop: Arc<dyn Fn() + Send + Sync> = {
+        let handling = Arc::clone(handling);
+        Arc::new(move || handling.act_on_stop())
+    };
+    let receiving = store::receive(nats, &app, &run_cover, stopped, on_stop).await?;
+    Ok(Own {
+        app,
+        facts,
+        fire,
+        receiving,
+    })
+}
+
 /// The program's whole life, to its end code.
 pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
+    #[cfg(feature = "test-support")]
+    ignore_the_file_size_signal();
     // Held until this function ends; the agent does not inherit it.
     let _lock = take_the_lock(&args, &host).await?;
     let nats = connect(&host).await?;
@@ -625,28 +714,9 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
     };
 
     // This run's own store, with the reactors that act in it.
-    names.add(args.seat.clone(), args.run.clone());
     let handling = Arc::new(Handling::default());
-    let file = host
-        .places
-        .run_store(&args.seat, args.run.as_str())
-        .map_err(boxed)?;
-    if let Some(dir) = file.parent() {
-        host.places.make_dir(&*host.fs, dir).map_err(boxed)?;
-    }
-    let parts = Parts {
-        nats: &nats,
-        names: Arc::clone(&names),
-        handling: Some(Arc::clone(&handling)),
-    };
-    let app = store::open(&args.seat, &file, &parts).await?;
-    let run_cover = cover(&ids::run_uuid(&args.run));
-    let (fire, stopped) = stop();
-    let receiving = store::receive(&nats, &app, &run_cover, stopped).await?;
-    let facts = Arc::new(RunFacts::new(
-        RunClient::new(Arc::clone(&app)),
-        ids::run_uuid(&args.run),
-    ));
+    let own = open_own(&host, &args, &nats, &names, &handling).await?;
+    let (app, facts, fire, receiving) = (own.app, own.facts, own.fire, own.receiving);
 
     // The agent's door: its key is made here and given to the agent by the file the variable names.
     let entropy = os_entropy(Arc::clone(&host.fs))().map_err(|e| failed("the door's key", e))?;
@@ -673,6 +743,8 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
         Arc::clone(&body),
         Arc::clone(&facts),
         Arc::clone(&mending_done),
+        Arc::clone(&asks),
+        args.run.clone(),
     );
     handling.wire(Wiring {
         body: body.clone(),

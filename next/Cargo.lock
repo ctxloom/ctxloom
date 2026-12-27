@@ -2211,6 +2211,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d87ecb2933e8aeadb3e3a02b828fed80a7528047e68b4f424523a0981a3a084"
 
 [[package]]
+name = "nats-test-support"
+version = "0.1.0"
+dependencies = [
+ "async-nats",
+ "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "tokio",
+]
+
+[[package]]
 name = "next-acceptance"
 version = "0.1.0"
 dependencies = [
@@ -2846,6 +2856,32 @@ source = "git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa
 dependencies = [
  "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
  "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+]
+
+[[package]]
+name = "runner-wire"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "futures",
+ "prost",
+ "tokio",
+ "tonic-prost-build",
+ "words",
+]
+
+[[package]]
+name = "runner-wire-nats"
+version = "0.1.0"
+dependencies = [
+ "async-nats",
+ "futures",
+ "nats-test-support",
+ "prost",
+ "runner-wire",
+ "test-dir",
+ "tokio",
+ "words",
 ]
 
 [[package]]

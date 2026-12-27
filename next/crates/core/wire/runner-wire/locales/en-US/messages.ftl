@@ -1,0 +1,27 @@
+# Messages for the crate's errors. Each id is an error's code, which begins with
+# the crate's name; the variables are its args.
+
+runner-wire-refused-protocol-unequal = the runner speaks version { $runner } of the protocol and the daemon version { $daemon }
+runner-wire-refused-no-such-seat = no seat is named { $seat }
+runner-wire-refused-not-your-child = the seat { $seat } is not a child of yours, and only your own children can be stopped or closed
+runner-wire-refused-no-such-role = no role is named { $role }
+runner-wire-refused-no-container = the role { $role } needs a container, and none can be had
+runner-wire-refused-prompts-off = the role { $role } has the program's own prompts off, and the setting that allows that on this machine is off
+runner-wire-refused-no-orchestrator = the seat { $seat } is not known as an orchestrator
+runner-wire-refused-no-worktree = the worktree of the seat { $seat } could not be made
+runner-wire-refused-seat-closed = the seat { $seat } is closed
+runner-wire-refused-unavailable = the daemon could not do it now: { $why }
+runner-wire-refused-unknown = the daemon refused with { $name }, which this version does not know
+
+runner-wire-advice-try-later = try again in a moment
+runner-wire-advice-own-children-only = name one of your own children (the list of seats shows whose each is)
+runner-wire-advice-name-another-seat = name a seat that is listed and not closed
+runner-wire-advice-name-another-role = name another role, or have the role changed
+runner-wire-advice-same-version = start the runner and the daemon from the same installed version
+runner-wire-advice-nothing-to-do = nothing; tell the person
+
+runner-wire-daemon-away = nobody answers: the daemon is away
+runner-wire-no-answer = no answer came within { $seconds } seconds
+runner-wire-too-large = the request is { $size } bytes, and the bus takes { $limit } at most
+runner-wire-garbled = the answer cannot be read: { $why }
+runner-wire-connection = the bus could not take the request: { $why }

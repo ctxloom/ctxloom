@@ -1,0 +1,27 @@
+[package]
+name = "runner-wire"
+version = "0.1.0"
+description = "What a runner asks its daemon and what the daemon answers, over NATS: requests, answers, typed refusals, the protocol version, the daemon's notice; two traits, one for each side."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+coded-diagnostic.workspace = true
+futures.workspace = true
+prost.workspace = true
+words.workspace = true
+
+[build-dependencies]
+tonic-prost-build.workspace = true
+
+[features]
+# One value of every error (`diagnostic_samples`), for the program's catalog test.
+test-support = []
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }

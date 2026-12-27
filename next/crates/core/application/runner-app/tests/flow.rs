@@ -277,6 +277,67 @@ async fn an_end_told_twice_is_recorded_once() {
     let _ = std::marker::PhantomData::<RunFacts>;
 }
 
+/// A program that waits out its limit stays in its run: the limit is recorded once for each time, and nothing ends.
+#[tokio::test]
+async fn a_limit_that_is_waited_out_is_recorded_and_ends_nothing() {
+    let dir = TestDir::new("runner-app");
+    let rig = open(&dir.path().join("run.db"), true).await;
+    rig.begin(vec![]).await;
+    ready(&rig).await;
+    let limit = |at: u64| Seen::LimitReached {
+        until: Some(seat_ports::At::from_unix(std::time::Duration::from_secs(
+            at,
+        ))),
+        waits_by_itself: true,
+    };
+    rig.facts.tell(limit(900)).await.expect("recorded");
+    rig.facts.tell(limit(900)).await.expect("told twice");
+    rig.quiet().await;
+    let names = rig.names().await;
+    assert_eq!(names.iter().filter(|n| **n == "LimitWaiting").count(), 1);
+    assert!(!names.contains(&"RunOver"), "{names:?}");
+}
+
+/// A limit that the program does not wait out is told twice (the stream's notice names the time, the turn's end none): the end
+/// of the run carries the time that was named, in the words that the seat reads it by.
+#[tokio::test]
+async fn a_limit_told_twice_ends_the_run_with_the_time_that_was_named() {
+    let dir = TestDir::new("runner-app");
+    let rig = open(&dir.path().join("run.db"), true).await;
+    rig.begin(vec![]).await;
+    ready(&rig).await;
+    let told = |until: Option<u64>| Seen::LimitReached {
+        until: until.map(|at| seat_ports::At::from_unix(std::time::Duration::from_secs(at))),
+        waits_by_itself: false,
+    };
+    rig.facts.tell(told(Some(900))).await.expect("noted");
+    rig.facts.tell(told(None)).await.expect("noted again");
+    rig.facts
+        .tell(Seen::AgentExited {
+            code: Some(0),
+            signal: None,
+            detail: "input ended".into(),
+        })
+        .await
+        .expect("recorded");
+    rig.quiet().await;
+    let over = rig
+        .recorded()
+        .await
+        .into_iter()
+        .find_map(|e| match e {
+            run::domain::RunEvent::RunOver(o) => Some(o),
+            _ => None,
+        })
+        .expect("the run is over");
+    assert_eq!(over.ending, Ending::Limit);
+    assert!(
+        over.detail.starts_with("limit-until:900 "),
+        "{}",
+        over.detail
+    );
+}
+
 fn retried(id: &str) -> run::words::Text {
     run::words::Text {
         retry: true,

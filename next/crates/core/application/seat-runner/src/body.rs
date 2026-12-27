@@ -36,7 +36,7 @@ use engine_ports::{
     ProcessControl, RunnerLauncher, Running, Stdio, TurnCommand, TurnOutcome, TurnRequest,
 };
 use seat_ports::{
-    AgentBody, CannotEnd, ConversationId, HandOver, MaybeGiven, MessageId, Moment, NotGiven,
+    AgentBody, At, CannotEnd, ConversationId, HandOver, MaybeGiven, MessageId, Moment, NotGiven,
     NotTaken, Place, Process, RecordError, Role, SeatName, SeatedAt, Seen, StartError, StartOrder,
     TurnEnd, Way,
 };
@@ -98,7 +98,13 @@ struct State {
     /// The runner asked to cut the turn that runs (an interrupt or an urgent message): until a turn ends, an exit is the cut that was
     /// asked for. [inferred] A death that falls between the ask and the agent's answer cannot be told from the cut, and is taken for it.
     cut_asked: bool,
+    /// The program of this agent waits out a usage limit by itself: its adapter's word, from the launch.
+    waits_out: bool,
 }
+
+/// How long an agent that reached a usage limit and does not wait it out has to end before its process tree is killed.
+/// [inferred] The turn is over and answered nothing, so the grace is short.
+const LIMIT_GRACE: Duration = Duration::from_secs(5);
 
 struct Shared {
     eq: Equipment,
@@ -179,12 +185,13 @@ impl RunnerBody {
             }
             ChildObservation::TurnEnded { outcome, .. } => {
                 let messages = shared.state().ledger.stopped();
-                for seen in turn_ended(messages, outcome) {
+                for seen in turn_ended(messages, outcome, false) {
                     shared.tell(seen);
                 }
             }
             ChildObservation::InterruptAnswered { .. }
             | ChildObservation::Cleared { .. }
+            | ChildObservation::LimitReached { .. }
             | ChildObservation::Exited { .. } => {}
         }
     }
@@ -464,6 +471,7 @@ impl Shared {
             ));
         }
         state.seat = Some(plan.seat.clone());
+        state.waits_out = self.eq.conversations.waits_out_limit(&plan.launch.env);
         match self.at {
             SeatedAt::Pipes => self.launch_pipes(&mut state, &plan),
             SeatedAt::Terminal => self.launch_terminal(&mut state, plan),
@@ -502,7 +510,7 @@ impl Shared {
         let shared = Arc::clone(self);
         let observations = started.observations;
         spawn_thread("seat-runner-watch", move || {
-            shared.watch(observations, &process);
+            shared.watch(&shared, observations, &process);
         })
     }
 
@@ -548,6 +556,7 @@ impl Shared {
     /// Reads what the program says, in order, until its process is over.
     fn watch(
         &self,
+        this: &Arc<Shared>,
         observations: Box<dyn Iterator<Item = ChildObservation> + Send>,
         process: &Process,
     ) {
@@ -580,9 +589,21 @@ impl Shared {
                         }
                         state.ledger.turn_ended(&message_ids)
                     };
-                    for seen in turn_ended(messages, outcome) {
+                    let seen = turn_ended(messages, outcome, true);
+                    let at_limit = seen.iter().any(|s| matches!(s, Seen::LimitReached { .. }));
+                    for seen in seen {
                         self.tell(seen);
                     }
+                    if at_limit {
+                        self.end_at_limit(this);
+                    }
+                }
+                ChildObservation::LimitReached { resets_at } => {
+                    let waits_by_itself = self.state().waits_out;
+                    self.tell(Seen::LimitReached {
+                        until: resets_at.map(|s| At::from_unix(Duration::from_secs(s))),
+                        waits_by_itself,
+                    });
                 }
                 ChildObservation::InterruptAnswered { .. } | ChildObservation::Cleared { .. } => {}
                 ChildObservation::Exited { exit, detail } => self.exited(exit, detail),
@@ -591,6 +612,24 @@ impl Shared {
         // The stream is over; whether the process told its exit is for `exited`, which says it once.
         self.state().exited = true;
         self.changed.notify_all();
+    }
+
+    /// A program that does not wait out its limit ended its turn at it: its run ends here, with the limit as the cause (the exit
+    /// that follows is told as it, since the limit was told before it). On a thread of its own, since this is the stream's.
+    fn end_at_limit(&self, this: &Arc<Shared>) {
+        let live = {
+            let state = self.state();
+            if state.stopping {
+                return;
+            }
+            state.live.clone()
+        };
+        let Some(live) = live else { return };
+        let shared = Arc::clone(this);
+        // Its failure to start is the kill's to make good: the exit is awaited by the watcher, whatever this does.
+        let _ = spawn_thread("seat-runner-limit", move || {
+            stop_pipes(&shared, &live, LIMIT_GRACE);
+        });
     }
 
     fn wait_terminal(&self, running: Box<dyn Running>) {
@@ -650,7 +689,10 @@ impl Shared {
 }
 
 /// What a turn's end says: Claude's answer, a cut that was meant, a failure, or the provider's limit.
-fn turn_ended(messages: Vec<MessageId>, outcome: TurnOutcome) -> Vec<Seen> {
+///
+/// `ends_run`: the agent is a child on pipes, whose limit is told at the turn's end when its stream did not tell it before. On a
+/// terminal the program is left to itself: the turn is told as the limit's, and nothing else.
+fn turn_ended(messages: Vec<MessageId>, outcome: TurnOutcome, ends_run: bool) -> Vec<Seen> {
     let (how, text, limit) = match outcome {
         TurnOutcome::Answered { answer, .. } => (TurnEnd::Answered, answer, false),
         TurnOutcome::Cut { output, .. } => (TurnEnd::Cut, output, false),
@@ -668,8 +710,8 @@ fn turn_ended(messages: Vec<MessageId>, outcome: TurnOutcome) -> Vec<Seen> {
         how,
         text,
     }];
-    if limit {
-        // When it lifts is not in what the program says of the turn; whether it waits by itself is the run's to learn.
+    if limit && ends_run {
+        // When it lifts is told by the stream's own notice before this, which the run keeps; here it is only known that it came.
         seen.push(Seen::LimitReached {
             until: None,
             waits_by_itself: false,

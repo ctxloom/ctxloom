@@ -31,6 +31,7 @@ message Seat {
     RecordHandedOver record_handed_over = 7;
     RecordTurnDone record_turn_done = 8;
     RecordRunEnded record_run_ended = 9;
+    RecordLimitWaiting record_limit_waiting = 17;
     RecordRunnerGone record_runner_gone = 11;
     // 10 was RecordNotPosted: a refused post is answered with nothing, the message waits for the next run by itself.
     reserved 10;
@@ -262,6 +263,16 @@ message RecordTurnDone {
   string text = 4;
 }
 
+// The run's program is at the provider's usage limit and waits it out. `until`: seconds since the epoch, 0 when unknown.
+message RecordLimitWaiting {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    LimitWaiting limit_waiting = 1;
+  }
+  string run = 1;
+  int64 until = 2;
+}
+
 message RecordRunEnded {
   option (io.angzarr.v1.fact) = {};
   message Emits {
@@ -380,6 +391,11 @@ message TurnDone {
   repeated string messages = 2;
   ctxloom.next.words.v1.TurnEnd how = 3;
   string text = 4;
+}
+
+message LimitWaiting {
+  string run = 1;
+  int64 until = 2;
 }
 
 message RunEnded {

@@ -9,7 +9,12 @@ use crate::reasons::{expect, wrong};
 use crate::said::clock_time;
 use crate::world::World;
 
+/// What the two scenarios "A real program ..." say of their provider: a real limit cannot be forced, and a test must not try to
+/// reach one, so they stay `@pending` with this reason.
+const REAL_LIMIT: &str = "a real program at a real usage limit: the provider's refusal cannot be forced from a test, and none is to be reached; what Claude prints at a limit is known from its documentation and from the stand-in's stream of it, not measured";
+
 pub fn add(t: &mut Vec<Sentence>) {
+    real(t);
     lists(t);
     time(t);
     retries(t);
@@ -18,9 +23,27 @@ pub fn add(t: &mut Vec<Sentence>) {
 /// `usage limit until 18:42`, or `usage limit` when no time is known.
 const LIMIT: &str = "usage limit";
 
+/// The state of `seat` as the list shows it, once it is (or is no longer) at its limit. The lists are read from projections, which
+/// may be behind the record by a moment: a change on its way is waited for, as a run's end is (the backstop is the deadline).
+fn at_limit_when(
+    w: &mut World,
+    seat: &str,
+    shown: bool,
+) -> Result<(bool, String), crate::reasons::Failure> {
+    let until = std::time::Instant::now() + w.list_wait;
+    loop {
+        let state = w.seat_row(seat)?.state;
+        let at = state.starts_with(LIMIT);
+        if at == shown || std::time::Instant::now() >= until {
+            return Ok((at, state));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 fn at_limit(w: &mut World, seat: &str) -> Result<Option<String>, crate::reasons::Failure> {
-    let state = w.seat_row(seat)?.state;
-    Ok(state.starts_with(LIMIT).then_some(state))
+    let (at, state) = at_limit_when(w, seat, true)?;
+    Ok(at.then_some(state))
 }
 
 fn lists(t: &mut Vec<Sentence>) {
@@ -49,7 +72,7 @@ fn lists(t: &mut Vec<Sentence>) {
         t,
         r#"the seat list and the deck no longer show @Q at its usage limit"#,
         |w, a| {
-            let state = w.seat_row(a.get(1))?.state;
+            let (_, state) = at_limit_when(w, a.get(1), false)?;
             expect(!state.starts_with(LIMIT), || {
                 format!("the seat list still shows {} at {state:?}", a.get(1))
             })
@@ -183,23 +206,54 @@ fn retries(t: &mut Vec<Sentence>) {
         r#"the agent of @Q received @Q and ended its turn"#,
         |w, a| {
             let seat = a.get(1).to_string();
+            // The newest agent has the message when it was given it, or when it took up the turn that held it by itself (the
+            // conversation held it, so nothing was given), and its turn ended after it started.
+            let text = a.get(2).to_string();
             w.wait_agent(&seat, "end its turn", |ev| {
-                ev.iter()
-                    .rev()
-                    .find(|e| e["ev"] == "start")
-                    .is_some_and(|_| {
-                        ev.iter()
-                            .any(|e| e["ev"] == "turn-ended" && e["how"] == "done")
-                    })
+                let last = ev.iter().rposition(|e| e["ev"] == "start").unwrap_or(0);
+                ev[last..]
+                    .iter()
+                    .any(|e| e["ev"] == "turn-ended" && e["how"] == "done")
             })?;
             let run = w
                 .runs_of(&seat)
                 .last()
                 .cloned()
                 .ok_or_else(|| wrong("no agent was started"))?;
-            expect(run.received.iter().any(|m| m == a.get(2)), || {
-                format!("the newest agent received {:?}", run.received)
-            })
+            expect(
+                run.received.contains(&text)
+                    || run.continued.iter().any(|turn| turn.contains(&text)),
+                || {
+                    format!(
+                        "the newest agent received {:?} and went on with {:?}",
+                        run.received, run.continued
+                    )
+                },
+            )
         },
+    );
+}
+
+fn real(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r"a child whose agent is a real program that waits out a usage limit by itself, and whose provider answers that its usage limit is reached, and names a time soon after at which it lifts",
+        |_, _| Err(crate::reasons::undecided(REAL_LIMIT)),
+    );
+    sentence(t, r#"the child is sent the wake @Q"#, |_, _| {
+        Err(crate::reasons::undecided(REAL_LIMIT))
+    });
+    sentence(
+        t,
+        r"the seat list shows it at its usage limit, and the time at which the provider said that it lifts",
+        |_, _| Err(crate::reasons::undecided(REAL_LIMIT)),
+    );
+    sentence(t, r"the provider's limit has lifted", |_, _| {
+        Err(crate::reasons::undecided(REAL_LIMIT))
+    });
+    sentence(
+        t,
+        r#"the child answers @Q, in the run in which it reached the limit"#,
+        |_, _| Err(crate::reasons::undecided(REAL_LIMIT)),
     );
 }

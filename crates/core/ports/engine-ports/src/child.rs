@@ -110,6 +110,10 @@ pub enum ChildObservation {
         message_ids: Vec<String>,
         outcome: TurnOutcome,
     },
+    /// The provider refused for its usage limit, and the program said so on its stream (claude: a `rate_limit_event` whose status
+    /// is `rejected`). `resets_at` is when it lifts, in seconds since the epoch, where the program named it. Whether the turn
+    /// goes on by itself or ends is told by what follows, not by this.
+    LimitReached { resets_at: Option<u64> },
     /// The engine answered an interrupt: whether it took it.
     InterruptAnswered { accepted: bool },
     /// A clear is done: the conversation starts over under `native_id`, the

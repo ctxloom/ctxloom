@@ -23,6 +23,8 @@ pub struct DefaultRun {
     mail: Mailbox,
     stopping: bool,
     over: Option<Ending>,
+    /// When the limit that the program waits out lifts, as it named it (0: none), until a turn ends: told once, not again.
+    limit_waiting: Option<i64>,
     /// The permission asks of this run by call: what the program may be answered, and how each ended, once.
     asks: BTreeMap<String, Ask>,
 }
@@ -46,6 +48,7 @@ impl Default for DefaultRun {
             mail: Mailbox::default(),
             stopping: false,
             over: None,
+            limit_waiting: None,
             asks: BTreeMap::new(),
         }
     }
@@ -114,6 +117,7 @@ impl DefaultRun {
                     TurnEnd::Limit => self.mail.answered(&[]),
                     _ => self.mail.answered(&ids),
                 }
+                self.limit_waiting = None;
             }
             RunEvent::MessageRefused(e) => {
                 let id = MessageId::from(e.message.as_str());
@@ -123,6 +127,7 @@ impl DefaultRun {
             RunEvent::MessageMaybeGiven(e) => {
                 self.not_in_turn(&MessageId::from(e.message.as_str()))
             }
+            RunEvent::LimitWaiting(e) => self.limit_waiting = Some(e.until),
             RunEvent::PermissionAsked(e) => {
                 self.asks.entry(e.call.clone()).or_insert_with(|| Ask {
                     options: e.options.clone(),
@@ -450,6 +455,15 @@ impl DefaultRun {
         .into()])
     }
 
+    /// A limit that the program waits out, once for each time it names: a run that is over, or that was told of it already, records
+    /// nothing. [inferred] A repeat with a different time is recorded, since the provider moved it.
+    pub fn limit_waiting(&self, fact: &RecordLimitWaiting) -> Vec<RunEvent> {
+        if self.over.is_some() || self.limit_waiting == Some(fact.until) {
+            return Vec::new();
+        }
+        vec![LimitWaiting { until: fact.until }.into()]
+    }
+
     /// The end, once. After a stop was asked it is a stop, whatever the program did; what it did stays in the detail.
     pub fn run_over(&self, fact: &RecordRunOver) -> Vec<RunEvent> {
         if self.over.is_some() {
@@ -625,6 +639,16 @@ impl Run for DefaultRun {
         )(self.message_maybe_given(fact)))
     }
 
+    fn record_limit_waiting(
+        &self,
+        fact: &RecordLimitWaiting,
+        _ctx: &Context,
+    ) -> Result<RecordLimitWaitingEmits, Bug> {
+        Ok(emits!(RecordLimitWaitingEmits, LimitWaiting)(
+            self.limit_waiting(fact),
+        ))
+    }
+
     fn record_run_over(
         &self,
         fact: &RecordRunOver,
@@ -698,6 +722,9 @@ impl Run for DefaultRun {
         event: &MessageMaybeGiven,
         _page: &PageContext<'_>,
     ) {
+        state.fold(&event.clone().into());
+    }
+    fn apply_limit_waiting(state: &mut Self, event: &LimitWaiting, _page: &PageContext<'_>) {
         state.fold(&event.clone().into());
     }
     fn apply_permission_asked(state: &mut Self, event: &PermissionAsked, _page: &PageContext<'_>) {

@@ -310,7 +310,7 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
                 self.engine_held.retain(|(_, id)| !message_ids.contains(id));
                 self.turn_ended(message_ids, outcome);
             }
-            ChildObservation::InterruptAnswered { .. } => {}
+            ChildObservation::InterruptAnswered { .. } | ChildObservation::LimitReached { .. } => {}
             ChildObservation::Exited { .. } if self.phase == Phase::Ended => {}
             ChildObservation::Exited { exit, detail } => {
                 self.exit_detail = detail;

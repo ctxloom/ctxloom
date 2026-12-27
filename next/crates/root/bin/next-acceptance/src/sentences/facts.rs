@@ -344,6 +344,14 @@ pub fn realize(world: &mut World, clause: &Clause) -> Check {
             })
             .unwrap_or_else(|| "developer".into());
         let answered = clause.facts.iter().any(|f| matches!(f, Fact::Answered(_)));
+        // What kind of program a child's agent is, said alone, is no start: the child is made when what it is held in is said, so
+        // that it is given nothing but that.
+        if !clause.own
+            && !clause.facts.is_empty()
+            && clause.facts.iter().all(|f| matches!(f, Fact::WaitsOut(_)))
+        {
+            return Ok(());
+        }
         if clause.own {
             world.start_own(&name, &role)?;
             if let Some(task) =
@@ -368,6 +376,13 @@ pub fn realize(world: &mut World, clause: &Clause) -> Check {
             world.launch_child_with(&name, clause.of.as_deref(), &role, &task, !quiet)?;
             if !quiet {
                 world.wait_event(&name, "turn-begun", 1)?;
+            }
+            if clause
+                .facts
+                .iter()
+                .any(|f| matches!(f, Fact::LimitInTurn { .. }))
+            {
+                world.wait_event(&name, "limit-reached", 1)?;
             }
         }
     }

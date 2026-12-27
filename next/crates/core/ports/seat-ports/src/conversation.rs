@@ -67,4 +67,8 @@ pub trait Conversations: Send + Sync {
     /// The variables of the launch of a child. `go_on`: its program goes on with the turn that was cut, by itself. Never after
     /// a turn that was cut on purpose.
     fn launch_variables(&self, go_on: bool) -> LaunchVariables;
+
+    /// Whether a program launched with `env` (its whole environment) waits out a usage limit by itself and goes on. The program
+    /// decides this, and the adapter knows how it is told to: Claude waits when its retry watchdog is on.
+    fn waits_out_limit(&self, env: &std::collections::BTreeMap<String, String>) -> bool;
 }

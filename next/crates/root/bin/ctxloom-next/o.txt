@@ -1,0 +1,19 @@
+
+running 1 test
+
+thread 'what_is_not_pending_passes' (1706990) panicked at crates/root/bin/ctxloom-next/tests/scenarios.rs:13:5:
+group                           rows  reasons (a row is a scenario, or one example of an outline)
+G5 limits, bus                     1  1 wrong
+
+FAILS though it is not @pending: RUN-LIMIT-001:A program that does not wait goes on in a new run when the limit lifts, and not before (Runs: what an agent is given while it lives, and what is kept of it:892) ([wrong] the run 1 of brisk-copper-moth is not shown ended: RunLine { number: 1, since: "2027-01-01T00:00:00+00:00", until: None, how: "working" })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test what_is_not_pending_passes ... FAILED
+
+failures:
+
+failures:
+    what_is_not_pending_passes
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 31.03s
+
+exit 101

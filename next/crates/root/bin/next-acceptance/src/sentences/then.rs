@@ -266,8 +266,18 @@ fn went_on(t: &mut Vec<Sentence>) {
         t,
         r#"(?:the agent of the (new|next) run|its agent) goes on with the turn on @Q(?:, and (was given no message|is not given it again))?"#,
         |w, a| {
-            let run = which(w, &w.cur.clone(), "the new run")?;
             let text = a.get(2);
+            // The agent takes the turn up after it is started: waited for, with the deadline as a backstop.
+            let _ = w
+                .agent(&w.cur.clone())
+                .wait("a turn that is gone on with", |events| {
+                    crate::world::runs_from(events).last().is_some_and(|run| {
+                        run.continued
+                            .iter()
+                            .any(|turn| turn.iter().any(|t| t == text))
+                    })
+                });
+            let run = which(w, &w.cur.clone(), "the new run")?;
             expect(
                 run.continued
                     .iter()
@@ -414,6 +424,12 @@ fn lives(t: &mut Vec<Sentence>) {
         t,
         r#"(?:a|one) (?:new )?(?:agent|run) of @Q was started(?: in the same conversation)?(?:, without anyone asking)?"#,
         |w, a| {
+            // A run that is to follow is waited for: the step comes at once after the time that was to pass, and its agent starts a
+            // moment later. What is not there within the deadline is not started.
+            let wanted = if a.get(0).starts_with("one") { 1 } else { 2 };
+            let _ = w.agent(a.get(1)).wait("a new run's start", |events| {
+                crate::world::runs_from(events).len() >= wanted
+            });
             let n = w.runs_of(a.get(1)).len();
             expect(n >= 2 || (a.get(0).starts_with("one") && n == 1), || {
                 format!("{n} agents of {} were started", a.get(1))

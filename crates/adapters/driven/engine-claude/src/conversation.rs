@@ -241,6 +241,19 @@ impl Conversation {
                 step.observations
                     .push(ChildObservation::InterruptAnswered { accepted });
             }
+            Some("rate_limit_event") => {
+                // Only a refusal is a limit: `allowed` (and a warning) is the program saying how much of a window is used. The
+                // value `rejected` is read from claude's documentation, not seen in a stream; what is not it is nothing.
+                let info = event.get("rate_limit_info");
+                if info.and_then(|i| i.get("status")).and_then(Json::as_str) == Some("rejected") {
+                    let resets_at = match info.and_then(|i| i.get("resetsAt")) {
+                        Some(Json::Number(n)) => n.parse::<u64>().ok(),
+                        _ => None,
+                    };
+                    step.observations
+                        .push(ChildObservation::LimitReached { resets_at });
+                }
+            }
             Some("conversation_reset") => {
                 if let Some(InFlight::Clear { reset }) = &mut self.in_flight {
                     *reset = true;

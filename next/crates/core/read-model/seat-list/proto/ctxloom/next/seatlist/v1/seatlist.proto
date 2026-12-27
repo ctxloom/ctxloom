@@ -27,6 +27,7 @@ message SeatList {
     ctxloom.next.seat.v1.SeatStopped seat_stopped = 11;
     ctxloom.next.seat.v1.CloseAsked close_asked = 12;
     ctxloom.next.seat.v1.SeatClosed seat_closed = 13;
+    ctxloom.next.seat.v1.LimitWaiting limit_waiting = 14;
   }
 }
 

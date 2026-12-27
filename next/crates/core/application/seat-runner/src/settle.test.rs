@@ -26,6 +26,9 @@ impl Conversations for Holds {
     fn launch_variables(&self, _: bool) -> LaunchVariables {
         LaunchVariables::default()
     }
+    fn waits_out_limit(&self, _: &std::collections::BTreeMap<String, String>) -> bool {
+        false
+    }
 }
 
 fn holds(holding: &[Holding], turn_over: bool) -> Holds {

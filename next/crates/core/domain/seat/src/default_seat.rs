@@ -127,6 +127,13 @@ impl Seat for DefaultSeat {
     ) -> Result<RecordTurnDoneEmits, Bug> {
         Ok(self.decide_turn_done(fact))
     }
+    fn record_limit_waiting(
+        &self,
+        fact: &RecordLimitWaiting,
+        _: &Context,
+    ) -> Result<RecordLimitWaitingEmits, Bug> {
+        Ok(self.decide_limit_waiting(fact))
+    }
     fn record_run_ended(
         &self,
         fact: &RecordRunEnded,
@@ -200,6 +207,9 @@ impl Seat for DefaultSeat {
     }
     fn apply_turn_done(state: &mut Self, event: &TurnDone, _: &PageContext<'_>) {
         state.fold_turn_done(event);
+    }
+    fn apply_limit_waiting(_: &mut Self, _: &LimitWaiting, _: &PageContext<'_>) {
+        // What the seat is at is the list's to show: the seat decides nothing from it.
     }
     fn apply_run_ended(state: &mut Self, event: &RunEnded, _: &PageContext<'_>) {
         state.fold_ended(event);

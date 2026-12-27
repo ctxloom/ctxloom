@@ -102,6 +102,11 @@ impl ListRow {
                 state = State::of(StateKind::Stopping);
                 state.since = Some(at(self.since));
             }
+            // A program that waits out its limit by itself: live, and not working, until it goes on.
+            () if self.live && self.limit_hit => {
+                state = State::of(StateKind::UsageLimit);
+                state.until = (self.due_at > 0).then(|| at(self.due_at));
+            }
             () if self.live && !self.connected => {
                 state = State::of(StateKind::Starting);
                 state.since = Some(at(self.since));
@@ -443,3 +448,7 @@ pub async fn mark_entry(
         .await
         .map(|_| ())
 }
+
+#[cfg(test)]
+#[path = "query.test.rs"]
+mod tests;

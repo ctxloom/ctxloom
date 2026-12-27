@@ -21,6 +21,19 @@ pub fn agent_env(seams: &Seams, seat: &SeatName) -> BTreeMap<String, String> {
     let mut env = seams.agent_env.clone();
     if !env.is_empty() {
         env.insert("STAND_IN_ID".to_owned(), seat.to_string());
+        // The stand-in poses as Claude, whose adapter tells a program that waits out its limit by this variable: the test says which
+        // kind of program it is posing as.
+        #[cfg(feature = "test-support")]
+        if let Some(home) = env.get(seat_test_support::TEST_HOME_VARIABLE) {
+            let waits = seat_test_support::stand_in_waits_out_limit(
+                std::path::Path::new(home),
+                seat.as_str(),
+            );
+            env.insert(
+                engine_claude::RETRY_WATCHDOG.to_owned(),
+                if waits { "1" } else { "0" }.to_owned(),
+            );
+        }
     }
     env
 }

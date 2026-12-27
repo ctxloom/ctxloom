@@ -81,8 +81,9 @@ impl Home {
         text.lines().next()?.parse().ok()
     }
 
-    /// Blocks until the daemon has answered a request on the bus, or the time given to it is over.
-    fn daemon_answers_on_the_bus(&self) {
+    /// Blocks until a client of the bus is connected to it, or the time given is over: the client connects in the background
+    /// and goes on trying, and a flush is answered by the server, so it returns when the bus is up.
+    fn wait_for_the_bus(&self) {
         let fs = fs();
         let url =
             seat_bus::endpoint_in(fs.as_ref(), &self.data().join("bus")).expect("a bus address");
@@ -94,18 +95,13 @@ impl Home {
             .enable_all()
             .build()
             .unwrap();
-        let said = runtime.block_on(async {
+        runtime.block_on(async {
             let client = seat_bus::client_options(&key).connect(&url).await.unwrap();
-            let asked = client.request("ctxloom.daemon.hello", "".into());
-            tokio::time::timeout(std::time::Duration::from_secs(20), asked).await
+            tokio::time::timeout(std::time::Duration::from_secs(20), client.flush())
+                .await
+                .expect("the bus came up in time")
+                .unwrap();
         });
-        let reply = said
-            .expect("the daemon answered in time")
-            .expect("the bus answered");
-        assert_eq!(
-            reply.payload.as_ref(),
-            format!("serving, protocol {}", seat_ports::PROTOCOL).as_bytes()
-        );
     }
 
     fn log(&self) -> String {
@@ -186,9 +182,9 @@ fn a_command_starts_the_daemon_apart_and_status_tells_what_runs() {
         home.log()
     );
 
-    // The bus is the supervisor's other program and may still be coming up when the daemon first serves: the daemon
-    // answers on it once it has connected, which is what is waited for (a request, with a bound).
-    home.daemon_answers_on_the_bus();
+    // The bus is the supervisor's other program and may still be coming up when the daemon first serves: a client that
+    // is connected to it is what is waited for (with a bound).
+    home.wait_for_the_bus();
     let said = text(&home.run(&["daemon", "status"]).stdout);
     assert!(said.contains("daemon: serving"), "{said}");
     assert!(

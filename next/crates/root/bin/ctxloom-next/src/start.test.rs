@@ -4,7 +4,6 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use coded_diagnostic::Diagnostic as _;
 use file_system::Fs;
 use seat_host::Places;
 use test_dir::TestDir;

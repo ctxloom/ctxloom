@@ -29,6 +29,9 @@ use crate::seams::Seams;
 /// The subject on which the daemon answers that it serves.
 pub const HELLO: &str = "ctxloom.daemon.hello";
 
+/// The moment at which the daemon is bound and has not yet said where: a scenario holds it here to keep a daemon from serving.
+pub const STARTING: Moment = Moment::new("daemon-starting");
+
 /// The moment at which the daemon has written its record: it serves.
 pub const SERVING: Moment = Moment::new("daemon-serving");
 
@@ -74,7 +77,11 @@ async fn answer_hello(client: async_nats::Client) -> Result<(), Failure> {
 
 /// Serves the daemon's calls on a loopback port of the system's choosing, and writes where, which certificate and which
 /// key to the daemon's record, for its owner alone.
-async fn serve_local(fs: &Arc<dyn Fs>, places: &Places) -> Result<LocalServer, Failure> {
+async fn serve_local(
+    fs: &Arc<dyn Fs>,
+    places: &Places,
+    seams: &Seams,
+) -> Result<LocalServer, Failure> {
     let failed = |why: String| boxed(NextError::DaemonFailed { why });
     // A certificate's window is the real time's: whoever dials checks it against the clock of the machine, whatever clock
     // the program runs on.
@@ -97,6 +104,7 @@ async fn serve_local(fs: &Arc<dyn Fs>, places: &Places) -> Result<LocalServer, F
     .serve()
     .await
     .map_err(|e| failed(e.to_string()))?;
+    seams.moments.reached(STARTING);
     let endpoint = local_record::parse_endpoint(&format!("https://{}", server.local_addr()))
         .map_err(|e| failed(e.to_string()))?;
     let record = Record {
@@ -123,7 +131,7 @@ pub async fn serve(fs: Arc<dyn Fs>, places: &Places, seams: &Seams) -> Result<()
     };
     let mut term = signal(SignalKind::terminate()).map_err(signals)?;
     let mut int = signal(SignalKind::interrupt()).map_err(signals)?;
-    let server = serve_local(&fs, places).await?;
+    let server = serve_local(&fs, places, seams).await?;
     seams.moments.reached(SERVING);
     let keys = KeyFile::new(Arc::clone(&fs), &places.bus_key());
     let work = async {

@@ -19,7 +19,7 @@
 #
 # The second workspace, next/ (when next/Cargo.toml is tracked), is judged too,
 # from the index: its Cargo.lock holds no angzarr that is a path, from anywhere
-# but github.com/angzarr-io/angzarr by full commit (a package cargo fetched from
+# but github.com/angzarr-io (angzarr, angzarr-project) by full commit (a package cargo fetched from
 # there by commit, with nothing patched, can only be pushed: no checkout of angzarr
 # is looked at); holds no package
 # by path that is neither a member of next/ nor named in next/old-crates.allow;
@@ -182,7 +182,7 @@ def check_next():
         return
     for p in lock.get("package", []):
         name, source = p.get("name", "?"), p.get("source")
-        is_az = name.startswith("angzarr") or (source is not None and "angzarr-io/angzarr" in source)
+        is_az = name.startswith("angzarr") or (source is not None and "github.com/angzarr-io/" in source)
         if source is None:
             if is_az:
                 findings.append("next/Cargo.lock: %s is an angzarr by path, not a pushed commit" % name)
@@ -191,9 +191,9 @@ def check_next():
             continue
         if not is_az:
             continue
-        m = re.fullmatch(r"git\+https://github\.com/angzarr-io/angzarr(?:\.git)?\?rev=([0-9a-f]{40})#([0-9a-f]{40})", source)
+        m = re.fullmatch(r"git\+https://github\.com/angzarr-io/[A-Za-z0-9_.-]+?(?:\.git)?\?rev=([0-9a-f]{40})#([0-9a-f]{40})", source)
         if not m or m.group(1) != m.group(2):
-            findings.append("next/Cargo.lock: %s comes from %s, not a full commit of github.com/angzarr-io/angzarr" % (name, source))
+            findings.append("next/Cargo.lock: %s comes from %s, not a full commit of a repository of github.com/angzarr-io" % (name, source))
             continue
 
 def config_files(start):

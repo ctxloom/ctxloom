@@ -159,6 +159,18 @@ export NEXT_ANGZARR_CHECKOUT="$work/missing"
 nexpect 0 "$(base lock-pushed next/Cargo.lock "$(lock_with "$(src "$pushed")")")" "an angzarr by full commit, with no checkout anywhere"
 nexpect 1 "$(base lock-branch next/Cargo.lock "$(lock_with 'source = "git+https://github.com/angzarr-io/angzarr?branch=main#0123456789abcdef0123456789abcdef01234567"')")" "an angzarr by branch, not by commit"
 nexpect 1 "$(base lock-short next/Cargo.lock "$(lock_with 'source = "git+https://github.com/angzarr-io/angzarr?rev=0123456#0123456789abcdef0123456789abcdef01234567"')")" "an angzarr by a short rev"
+nexpect 0 "$(base lock-sibling next/Cargo.lock "$nextlock_clean
+
+[[package]]
+name = \"angzarr-project\"
+version = \"0.1.0\"
+source = \"git+https://github.com/angzarr-io/angzarr-project?rev=$pushed#$pushed\"")" "a repository of the same owner (angzarr-project) by full commit"
+nexpect 1 "$(base lock-sibling-branch next/Cargo.lock "$nextlock_clean
+
+[[package]]
+name = \"angzarr-project\"
+version = \"0.1.0\"
+source = \"git+https://github.com/angzarr-io/angzarr-project?branch=main#$pushed\"")" "a repository of the same owner by branch"
 nexpect 1 "$(base lock-path next/Cargo.lock "$(lock_with '')")" "an angzarr that is a path (no source)"
 nexpect 1 "$(base lock-file next/Cargo.lock "$(lock_with 'source = "git+file:///home/x/angzarr?rev=abc#abc"')")" "an angzarr from a local git url"
 nexpect 1 "$(base lock-registry next/Cargo.lock "$(lock_with 'source = "registry+https://github.com/rust-lang/crates.io-index"')")" "an angzarr from a registry"

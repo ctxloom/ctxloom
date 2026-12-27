@@ -9,15 +9,10 @@ publish.workspace = true
 
 [dependencies]
 angzarr-embedded.workspace = true
-angzarr-embedded-host.workspace = true
 angzarr-store-sqlite.workspace = true
-angzarr-bus-nats.workspace = true
 angzarr-scheduler.workspace = true
-angzarr-proto.workspace = true
-angzarr-ports.workspace = true
 prost.workspace = true
 prost-types.workspace = true
-tokio.workspace = true
 
 [build-dependencies]
 angzarr-build.workspace = true

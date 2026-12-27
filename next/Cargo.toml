@@ -19,6 +19,7 @@ publish = false
 [workspace.dependencies]
 # This workspace's crates.
 pin-proof = { path = "crates/core/domain/pin-proof" }
+pin-proof-alarm = { path = "crates/core/domain/pin-proof-alarm" }
 seat-rules = { path = "crates/core/domain/seat-rules" }
 door-proto = { path = "crates/core/wire/door-proto" }
 seat-ports = { path = "crates/core/ports/seat-ports" }

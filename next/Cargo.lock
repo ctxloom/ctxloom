@@ -79,25 +79,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "angzarr-bus-nats"
-version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=aee34fbce146497c90142f655a6105da5eafe942#aee34fbce146497c90142f655a6105da5eafe942"
-dependencies = [
- "angzarr-bus",
- "angzarr-coordinator-base",
- "angzarr-proto",
- "angzarr-proto-status",
- "angzarr-proto-transport-distributed",
- "async-nats",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=b0581c82042d8f7442bb191257454423dc3fc94f)",
- "futures-util",
- "prost",
- "tokio",
- "tonic",
- "tracing",
-]
-
-[[package]]
 name = "angzarr-codegen"
 version = "0.1.0"
 source = "git+https://github.com/angzarr-io/angzarr?rev=aee34fbce146497c90142f655a6105da5eafe942#aee34fbce146497c90142f655a6105da5eafe942"
@@ -113,17 +94,6 @@ dependencies = [
  "serde",
  "syn 3.0.9",
  "toml",
-]
-
-[[package]]
-name = "angzarr-coordinator"
-version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=aee34fbce146497c90142f655a6105da5eafe942#aee34fbce146497c90142f655a6105da5eafe942"
-dependencies = [
- "angzarr-coordinator-base",
- "angzarr-ports",
- "angzarr-proto",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=b0581c82042d8f7442bb191257454423dc3fc94f)",
 ]
 
 [[package]]
@@ -158,36 +128,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "angzarr-embedded-host"
-version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=aee34fbce146497c90142f655a6105da5eafe942#aee34fbce146497c90142f655a6105da5eafe942"
-dependencies = [
- "angzarr-coordinator",
- "angzarr-embedded",
- "angzarr-embedded-host-config",
- "angzarr-proto",
- "angzarr-proto-component",
- "angzarr-proto-status",
- "angzarr-proto-transport-distributed",
- "angzarr-proto-transport-embedded",
- "angzarr-router",
- "angzarr-store-sqlite",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=b0581c82042d8f7442bb191257454423dc3fc94f)",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=b0581c82042d8f7442bb191257454423dc3fc94f)",
- "hyper",
- "hyper-util",
- "libc",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=b0581c82042d8f7442bb191257454423dc3fc94f)",
- "prost",
- "prost-types",
- "tokio",
- "tonic",
- "tonic-health",
- "tonic-prost",
- "tower",
-]
-
-[[package]]
 name = "angzarr-embedded-host-config"
 version = "0.1.0"
 source = "git+https://github.com/angzarr-io/angzarr?rev=aee34fbce146497c90142f655a6105da5eafe942#aee34fbce146497c90142f655a6105da5eafe942"
@@ -203,7 +143,6 @@ source = "git+https://github.com/angzarr-io/angzarr?rev=aee34fbce146497c90142f65
 dependencies = [
  "angzarr-proto",
  "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=b0581c82042d8f7442bb191257454423dc3fc94f)",
- "opentelemetry",
  "prost",
  "prost-types",
 ]
@@ -237,13 +176,10 @@ source = "git+https://github.com/angzarr-io/angzarr?rev=aee34fbce146497c90142f65
 dependencies = [
  "angzarr-project",
  "angzarr-proto",
- "angzarr-proto-status",
  "bytes",
  "prost",
  "prost-build",
  "prost-types",
- "tonic",
- "tonic-prost",
  "tonic-prost-build",
 ]
 
@@ -275,18 +211,6 @@ dependencies = [
  "tonic",
  "tonic-prost",
  "tonic-prost-build",
-]
-
-[[package]]
-name = "angzarr-proto-transport-embedded"
-version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=aee34fbce146497c90142f655a6105da5eafe942#aee34fbce146497c90142f655a6105da5eafe942"
-dependencies = [
- "angzarr-project",
- "angzarr-proto",
- "angzarr-proto-component",
- "prost",
- "prost-build",
 ]
 
 [[package]]
@@ -2316,15 +2240,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
-name = "opentelemetry"
-version = "0.33.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8c1f1a6ac9c875a4941e4c7c085b61e8f4daa326de03b4701768c3491a6ad9ee"
-dependencies = [
- "js-sys",
-]
-
-[[package]]
 name = "os"
 version = "0.1.0"
 source = "git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00#044a56b15a12aaa6a98244fb82430a8fe0bbaf00"
@@ -2473,16 +2388,21 @@ name = "pin-proof"
 version = "0.1.0"
 dependencies = [
  "angzarr-build",
- "angzarr-bus-nats",
  "angzarr-embedded",
- "angzarr-embedded-host",
- "angzarr-ports",
- "angzarr-proto",
  "angzarr-scheduler",
  "angzarr-store-sqlite",
  "prost",
  "prost-types",
- "tokio",
+]
+
+[[package]]
+name = "pin-proof-alarm"
+version = "0.1.0"
+dependencies = [
+ "angzarr-build",
+ "angzarr-embedded",
+ "angzarr-scheduler",
+ "pin-proof",
 ]
 
 [[package]]

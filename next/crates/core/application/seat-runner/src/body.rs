@@ -98,6 +98,7 @@ struct Shared {
     state: Mutex<State>,
     changed: Condvar,
     trouble: Mutex<Vec<Trouble>>,
+    troubled: Condvar,
 }
 
 /// One agent of one run, on this machine.
@@ -115,6 +116,7 @@ impl RunnerBody {
                 state: Mutex::new(State::default()),
                 changed: Condvar::new(),
                 trouble: Mutex::new(Vec::new()),
+                troubled: Condvar::new(),
             }),
         }
     }
@@ -122,6 +124,18 @@ impl RunnerBody {
     /// What could not be said through an answer, taken: a record that refused a fact, an agent that would not end.
     pub fn trouble(&self) -> Vec<Trouble> {
         std::mem::take(&mut *lock_of(&self.shared.trouble))
+    }
+
+    /// [`RunnerBody::trouble`], waiting up to `within` for there to be some: a fact that the record refused is noted by the
+    /// thread that told it, which may be later than the call that caused it returned (a stop does not wait for the record).
+    pub fn await_trouble(&self, within: Duration) -> Vec<Trouble> {
+        let held = lock_of(&self.shared.trouble);
+        let (mut held, _) = self
+            .shared
+            .troubled
+            .wait_timeout_while(held, within, |t| t.is_empty())
+            .unwrap_or_else(PoisonError::into_inner);
+        std::mem::take(&mut *held)
     }
 }
 
@@ -203,7 +217,7 @@ impl Shared {
     /// Tells the record, from this thread. A refusal by the record is kept for [`RunnerBody::trouble`].
     fn tell(&self, seen: Seen) {
         if let Err(error) = self.eq.runtime.block_on(self.eq.record.tell(seen.clone())) {
-            lock_of(&self.trouble).push(Trouble::Record { seen, error });
+            self.note(Trouble::Record { seen, error });
         }
     }
 
@@ -222,6 +236,11 @@ impl Shared {
         }
         state.starting = true;
         Ok(())
+    }
+
+    fn note(&self, trouble: Trouble) {
+        lock_of(&self.trouble).push(trouble);
+        self.troubled.notify_all();
     }
 
     fn check(&self, order: &StartOrder) -> Result<(), StartError> {
@@ -721,14 +740,14 @@ fn stop_pipes(shared: &Arc<Shared>, live: &Live, grace: Duration) {
         // The tree goes all the same: what the agent started does not end with it. Idempotent.
         let killed = tree.kill();
         if let Err(error) = killed {
-            lock_of(&shared.trouble).push(Trouble::CannotEnd(CannotEnd {
+            shared.note(Trouble::CannotEnd(CannotEnd {
                 pid: live.process.pid,
                 ext_err_txt: error.to_string(),
             }));
         }
     }
     if !over && !shared.wait_exit(KILL_WAIT) {
-        lock_of(&shared.trouble).push(Trouble::CannotEnd(CannotEnd {
+        shared.note(Trouble::CannotEnd(CannotEnd {
             pid: live.process.pid,
             ext_err_txt: "the process did not exit after it was killed".to_string(),
         }));
@@ -738,7 +757,7 @@ fn stop_pipes(shared: &Arc<Shared>, live: &Live, grace: Duration) {
 /// Ends an agent on a terminal: through the host, by number and start, with what it started.
 fn stop_terminal(shared: &Arc<Shared>, live: &Live, grace: Duration) {
     if let Err(error) = shared.eq.ending.end(&live.process, grace) {
-        lock_of(&shared.trouble).push(Trouble::CannotEnd(error));
+        shared.note(Trouble::CannotEnd(error));
         return;
     }
     shared.wait_exit(KILL_WAIT);

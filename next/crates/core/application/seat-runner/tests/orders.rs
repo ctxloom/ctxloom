@@ -300,7 +300,7 @@ fn an_exit_the_record_refused_is_kept_for_the_caller() {
     ender.join().unwrap();
     let exit = heard.recv_timeout(common::BACKSTOP).unwrap();
     assert!(matches!(exit, Seen::AgentExited { code: Some(0), .. }));
-    match body.trouble().as_slice() {
+    match body.await_trouble(common::BACKSTOP).as_slice() {
         [Trouble::Record { seen, .. }] => assert_eq!(*seen, exit),
         other => panic!("the exit was lost: {other:?}"),
     }

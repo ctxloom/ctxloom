@@ -1231,7 +1231,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Then the agent of the new run received "check the tests" and then "and the docs", each once and marked as a retry
       And the agent of the new run was given no other message
 
-    @pending
     Scenario: A child that was idle starts again with its next message, and not before
       # new: from the owner's answer. Nothing was cut off, so nothing is started for nothing.
       Given a child "brisk-copper-moth" whose agent has answered "check the tests" and is idle

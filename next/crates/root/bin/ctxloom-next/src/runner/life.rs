@@ -69,6 +69,9 @@ pub struct Host<'a> {
 }
 
 /// How long a call to the run's own App is given.
+/// How long a terminal waits, at its end, for the daemon to take the last reports.
+const TELL_WITHIN: Duration = Duration::from_secs(10);
+
 /// How long a terminal waits for the lock of the seat's run before it.
 const LOCK_WAIT: Duration = Duration::from_secs(15);
 
@@ -188,8 +191,9 @@ async fn catch_up(app: &Shop) {
 }
 
 /// Reports are through when no dead letter is left and what was recorded is handled; until then each notice of the daemon puts
-/// back what was set aside.
-async fn reported(app: &Shop, hearing: &mut Hearing) {
+/// back what was set aside, and the handler is caught up. Past `bound` (none: for ever) it gives up and says so: false.
+async fn reported(app: &Shop, hearing: &mut Hearing, bound: Option<Duration>) -> bool {
+    let began = std::time::Instant::now();
     loop {
         app.quiet().await;
         let waiting = app
@@ -197,7 +201,10 @@ async fn reported(app: &Shop, hearing: &mut Hearing) {
             .await
             .map_or(0, |l| l.dead_letters.len());
         if waiting == 0 {
-            return;
+            return true;
+        }
+        if bound.is_some_and(|bound| began.elapsed() >= bound) {
+            return false;
         }
         until_daemon(hearing).await;
         let back = Which::Handler("policy-to-seat".into());
@@ -273,7 +280,7 @@ async fn settle_earlier(
                 .map_err(|e| failed("the end of the run before", e))?;
         }
         catch_up(&app).await;
-        reported(&app, hearing).await;
+        reported(&app, hearing, None).await;
         let marked = host
             .places
             .run_reported(&args.seat, earlier.as_str())
@@ -583,14 +590,23 @@ struct Ending {
 
 /// All reported, then the order of the ending: the thread that mends, the receiver, the door, the application.
 async fn finish(host: &Host<'_>, args: &Args, mut end: Ending) -> Result<(), Failure> {
-    reported(&end.app, &mut end.hearing).await;
-    let marked = host
-        .places
-        .run_reported(&args.seat, args.run.as_str())
-        .map_err(boxed)?;
-    host.places
-        .write_private(&*host.fs, &marked, b"")
-        .map_err(boxed)?;
+    // A person's terminal does not wait for ever for a daemon that is away: what is left to tell stays in the run's store, and the
+    // next run of the seat tells it (`settle_earlier`).
+    let bound = (args.at == SeatedAt::Terminal).then_some(TELL_WITHIN);
+    if reported(&end.app, &mut end.hearing, bound).await {
+        let marked = host
+            .places
+            .run_reported(&args.seat, args.run.as_str())
+            .map_err(boxed)?;
+        host.places
+            .write_private(&*host.fs, &marked, b"")
+            .map_err(boxed)?;
+    } else {
+        eprintln!(
+            "the daemon is away: what this run has still to tell {} is told by the next run of the seat",
+            args.seat
+        );
+    }
     end.mending_done.store(true, Ordering::SeqCst);
     end.body.wake_trouble();
     let mending = end.mending;

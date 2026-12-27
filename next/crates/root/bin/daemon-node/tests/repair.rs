@@ -177,15 +177,15 @@ async fn a_worktree_that_was_being_given_back_when_the_daemon_was_killed_is_give
     quiet(&node).await;
     let keeper = node.daemon().keeper();
     let seat = child.clone();
-    let _closing = node
-        .on(async move {
-            tokio::spawn(async move {
-                keeper
-                    .close_seat(CallId::from("close"), seat.as_str().into())
-                    .await
-            })
-        })
-        .await;
+    // The close waits for the run to end; it is in the daemon's runtime, which is killed with it.
+    node.on(async move {
+        drop(tokio::spawn(async move {
+            keeper
+                .close_seat(CallId::from("close"), seat.as_str().into())
+                .await
+        }));
+    })
+    .await;
     wait_for_event(&node, &child, "CloseAsked", 1).await;
     world.runners.exit(&format!("{child}.1"));
     wait_for_event(&node, &child, "SeatClosed", 1).await;
@@ -198,7 +198,7 @@ async fn a_worktree_that_was_being_given_back_when_the_daemon_was_killed_is_give
     let node = world.start().await;
     assert_eq!(
         world.trees.closed(),
-        [child.clone()],
+        std::slice::from_ref(&child),
         "given back by the start"
     );
     node.shutdown().await;

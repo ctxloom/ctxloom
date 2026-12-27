@@ -991,7 +991,6 @@ dependencies = [
  "angzarr-embedded-host",
  "angzarr-scheduler",
  "angzarr-store-sqlite",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
  "engine-ports",
  "futures",
  "harp-core",

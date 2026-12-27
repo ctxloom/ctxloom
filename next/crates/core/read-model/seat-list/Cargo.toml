@@ -28,3 +28,7 @@ angzarr-build.workspace = true
 
 [lints]
 workspace = true
+
+[package.metadata.cargo-machete]
+# Used by the generated code (prost, words, the scheduler's types), and by the build script (the scheduler's proto directory).
+ignored = ["angzarr-scheduler", "prost", "prost-types", "words"]

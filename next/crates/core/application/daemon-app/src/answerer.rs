@@ -110,7 +110,7 @@ impl Answerer {
                 why: why.to_owned(),
             }))
         };
-        let facts = self.core.facts(seat).await.map_err(|u| unavailable(u))?;
+        let facts = self.core.facts(seat).await.map_err(unavailable)?;
         if !facts.opened {
             return Err(no_seat(seat));
         }

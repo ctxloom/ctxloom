@@ -424,26 +424,11 @@ impl Keeper {
                     .map_err(unavailable)?,
                 None => false,
             };
-            // The record's text of the turns whose text the daemon let go, where the runner of their run is gone: read only then.
-            let mut recorded = Vec::new();
-            if facts.live().is_none() {
-                for turn in ended.iter().filter(|e| {
-                    e.pieces > 0
-                        && open
-                            .as_ref()
-                            .is_none_or(|o| o.run != e.run || o.turn != e.turn)
-                }) {
-                    if let Some(read) = work.recorded(&turn.run).await {
-                        if let Some(done) = read.finished.iter().find(|f| f.turn == turn.turn) {
-                            recorded.push(Recorded {
-                                run: turn.run.clone(),
-                                turn: turn.turn,
-                                text: done.text.clone(),
-                            });
-                        }
-                    }
-                }
-            }
+            let recorded = if facts.live().is_none() {
+                self.recorded_turns(&ended, open.as_ref()).await
+            } else {
+                Vec::new()
+            };
             let known = Known {
                 ended: if cursor.begun { &ended } else { &[] },
                 last,
@@ -466,6 +451,31 @@ impl Keeper {
                 changed = ends.changed() => if changed.is_err() { return Err(unavailable("the daemon is ending")) },
             }
         }
+    }
+
+    /// The record's text of the ended turns whose text the daemon let go, where the runner of their run is gone: read only then.
+    async fn recorded_turns(
+        &self,
+        ended: &[seat_list::Ended],
+        open: Option<&crate::open_text::Open>,
+    ) -> Vec<Recorded> {
+        let mut recorded = Vec::new();
+        for turn in ended
+            .iter()
+            .filter(|e| e.pieces > 0 && open.is_none_or(|o| o.run != e.run || o.turn != e.turn))
+        {
+            let Some(read) = self.core.work.recorded(&turn.run).await else {
+                continue;
+            };
+            if let Some(done) = read.finished.iter().find(|f| f.turn == turn.turn) {
+                recorded.push(Recorded {
+                    run: turn.run.clone(),
+                    turn: turn.turn,
+                    text: done.text.clone(),
+                });
+            }
+        }
+        recorded
     }
 
     async fn do_close(&self, call: CallId, seat: SeatName) -> Reply<Closed> {

@@ -92,8 +92,13 @@ impl Desk for Script {
         &self,
         request: wire::OpenSeatRequest,
     ) -> BoxFuture<'_, Result<wire::OpenSeatAnswer, CliError>> {
+        let one_off = if request.one_off {
+            format!(" one-off text={}", request.text)
+        } else {
+            String::new()
+        };
         self.note(format!(
-            "open_seat id={} role={} title={} dir={}",
+            "open_seat id={} role={} title={} dir={}{one_off}",
             request.call_id, request.role, request.title, request.directory
         ));
         let answer = self.open.lock().unwrap().clone().unwrap_or_else(|| {

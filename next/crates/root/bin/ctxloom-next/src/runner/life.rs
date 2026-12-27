@@ -582,9 +582,10 @@ fn reason_to_stop(
     if let Some(call) = declined.borrow().clone() {
         return Some(Some(call));
     }
+    // A turn that ended at the provider's usage limit is not the end of the request's answer: the run ends by the limit, with its time.
     events
         .iter()
-        .any(|e| matches!(e, RunEvent::TurnEnded(_)))
+        .any(|e| matches!(e, RunEvent::TurnEnded(t) if t.how != run::words::TurnEnd::Limit))
         .then_some(None)
 }
 
@@ -765,7 +766,8 @@ struct Ending {
 async fn finish(host: &Host<'_>, args: &Args, mut end: Ending) -> Result<(), Failure> {
     // A person's terminal does not wait for ever for a daemon that is away: what is left to tell stays in the run's store, and the
     // next run of the seat tells it (`settle_earlier`).
-    let bound = (args.at == SeatedAt::Terminal).then_some(TELL_WITHIN);
+    // A one-off request is a person's command as well: it does not wait for ever for a daemon that is away either.
+    let bound = (args.at == SeatedAt::Terminal || args.one_off).then_some(TELL_WITHIN);
     if reported(&end.app, &mut end.hearing, bound).await {
         let marked = host
             .places

@@ -60,6 +60,65 @@ async fn a_seat_that_was_opened_is_in_the_list_at_once_and_a_repeat_of_the_call_
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_one_off_request_is_opened_for_its_run_given_the_request_and_is_in_no_list() {
+    let world = World::new("one-off");
+    let node = world.start().await;
+    let keeper = node.daemon().keeper();
+    let started = node
+        .on({
+            let keeper = keeper.clone();
+            async move {
+                keeper
+                    .open_seat(
+                        CallId::from("req"),
+                        OpenSeat {
+                            one_off: Some("check the tests".to_owned()),
+                            title: None,
+                            ..open("planner")
+                        },
+                    )
+                    .await
+            }
+        })
+        .await
+        .expect("opened");
+    // Its order is for this process, which is its runner; nothing of it is in a list.
+    assert!(started.order.is_some());
+    let rows = node
+        .on({
+            let keeper = keeper.clone();
+            async move { keeper.list_seats().await }
+        })
+        .await
+        .expect("listed");
+    assert!(rows.is_empty(), "{rows:?}");
+    // The runner is given the request, as its first message, from the person.
+    let run = started.run.to_string();
+    let asks = NatsAsks::new(world.nats().client().await, started.seat.as_str());
+    let ToStart::Order(order) = asks
+        .what_to_start(WhatToStart { run })
+        .await
+        .expect("an order")
+    else {
+        panic!("nothing to start")
+    };
+    assert_eq!(order.texts.len(), 1);
+    assert_eq!(order.texts[0].text, "check the tests");
+    assert_eq!(order.texts[0].from, "you");
+    // The daemon starts no runner of its own for it, and tells it nothing of being a child.
+    assert!(!order.loadout.expect("a loadout").guidance.contains("child"));
+    // A seat of a person's that is opened after it is the only one in the list.
+    node.on(async move {
+        keeper
+            .open_seat(CallId::from("seat"), open("planner"))
+            .await
+    })
+    .await
+    .expect("opened");
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_names_a_test_home_gives_are_the_seats_names_in_order_and_none_is_used_twice() {
     let mut world = World::new("open-names");
     world.names = std::sync::Arc::new(ScriptedNames(vec!["brisk-copper-moth", "calm-amber-wren"]));

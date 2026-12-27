@@ -22,7 +22,9 @@ fn shown_until(
         .rev()
         .find(|s| s.line.contains("watch"))
         .ok_or_else(|| wrong("no watch was started"))?;
-    let until = Instant::now() + crate::agent_handle::deadline();
+    // A watch that follows across a daemon that is started again waits for the daemon, the supervisor and its own tries: a backstop of
+    // three times the usual one, which ends as soon as what is waited for is shown.
+    let until = Instant::now() + crate::agent_handle::deadline() * 3;
     loop {
         let seen = started.seen();
         if ready(&seen) {
@@ -190,7 +192,9 @@ fn killed(t: &mut Vec<Sentence>) {
         |w, a| {
             let (seat, text) = (a.get(1).to_owned(), a.get(2).to_owned());
             let runs = w.d.data.join("seats").join(&seat).join("runs");
-            let until = Instant::now() + crate::agent_handle::deadline();
+            // A watch that follows across a daemon that is started again waits for the daemon, the supervisor and its own tries: a backstop of
+            // three times the usual one, which ends as soon as what is waited for is shown.
+            let until = Instant::now() + crate::agent_handle::deadline() * 3;
             loop {
                 let recorded = std::fs::read_dir(&runs)
                     .into_iter()

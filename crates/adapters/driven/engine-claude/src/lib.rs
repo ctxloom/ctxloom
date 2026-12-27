@@ -23,6 +23,7 @@ mod conversation;
 mod drive;
 mod hooks;
 mod messaging;
+mod prompts;
 mod relocate;
 mod running;
 mod skills;
@@ -44,6 +45,7 @@ pub use drive::{
     MCP_TOOL_TIMEOUT_MARGIN,
 };
 pub use messaging::{TerminalWake, SOCKET_VARIABLE, TOKEN_VARIABLE};
+pub use prompts::prompts_off;
 pub use relocate::{
     relocated_folder, relocated_state, transcripts_folder, Relocation, RELOCATED_FILES,
     TRANSCRIPTS_DIR,

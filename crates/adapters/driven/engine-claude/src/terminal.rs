@@ -1,0 +1,61 @@
+//! What a terminal session's hooks say of its turns. On a terminal nobody reads a stream: the program calls ctxloom's hooks, and a
+//! run learns that its agent is up, that a turn began and that it ended from them alone. This reads one hook's payload into the
+//! observation a child's stream gives for the same thing, so the run has one vocabulary for both.
+//!
+//! A hook names no message: a turn on a terminal is a prompt, and which ctxloom message it was is for the run's body to tell
+//! (the oldest that no turn has taken).
+
+use engine_ports::{ChildObservation, FailureClass, TurnOutcome};
+use surface_ports::Json;
+
+fn text(doc: &Json, key: &str) -> String {
+    doc.get(key)
+        .and_then(Json::as_str)
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// The failure class of a turn that the program ended with a failure: `error` is the program's own word for it.
+fn class_of(error: &str) -> FailureClass {
+    match error {
+        "rate_limit" => FailureClass::RateLimited,
+        "authentication_failed" | "billing_error" => FailureClass::CredentialRefused,
+        _ => FailureClass::EngineError,
+    }
+}
+
+/// What the hook `event` (the program's own name for it: `SessionStart`, `UserPromptSubmit`, `Stop`, `StopFailure`) with `payload`
+/// says of the session, or none for a hook that says nothing of a session's life or turns.
+pub fn terminal_observation(event: &str, payload: &str) -> Option<ChildObservation> {
+    let doc = Json::parse(payload).ok()?;
+    let named = text(&doc, "hook_event_name");
+    let native = if named.is_empty() { event } else { &named };
+    let session = text(&doc, "session_id");
+    let native_id = Some(session.clone()).filter(|s| !s.is_empty());
+    match native {
+        "SessionStart" => Some(ChildObservation::Started { native_id: session }),
+        "UserPromptSubmit" => Some(ChildObservation::TurnStarted {
+            message_ids: Vec::new(),
+        }),
+        "Stop" => Some(ChildObservation::TurnEnded {
+            message_ids: Vec::new(),
+            outcome: TurnOutcome::Answered {
+                answer: text(&doc, "last_assistant_message"),
+                native_id,
+            },
+        }),
+        "StopFailure" => Some(ChildObservation::TurnEnded {
+            message_ids: Vec::new(),
+            outcome: TurnOutcome::Failed {
+                class: class_of(&text(&doc, "error")),
+                detail: text(&doc, "error_details"),
+                native_id,
+            },
+        }),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+#[path = "terminal.test.rs"]
+mod tests;

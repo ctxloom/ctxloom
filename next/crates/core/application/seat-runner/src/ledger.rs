@@ -12,7 +12,7 @@
 //!   the order the agent said it) and the messages that are given or written and not yet answered. An interrupt's message,
 //!   written while a turn runs, keeps a wake out from the cut turn's end to the end of its own turn, with no counter.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use seat_ports::{MaybeGiven, MessageId, NotGiven};
 
@@ -35,6 +35,11 @@ pub(crate) struct Ledger {
     names: BTreeMap<String, MessageId>,
     /// The agent said a turn began and has not said it ended; the watcher alone writes it.
     turn: bool,
+    /// The messages the program has (or may have) that no turn has taken, oldest first: a terminal's turns name none, so a prompt
+    /// takes the oldest.
+    untaken: VecDeque<String>,
+    /// The messages that the turn which runs has taken.
+    taken: Vec<String>,
 }
 
 impl Ledger {
@@ -78,6 +83,7 @@ impl Ledger {
         if let Some(at) = self.handed.get_mut(uuid) {
             if *at == Handed::Giving {
                 *at = to;
+                self.untaken.push_back(uuid.to_string());
             }
         }
     }
@@ -85,6 +91,7 @@ impl Ledger {
     /// The message was certainly not written: it is as if it was never handed over.
     pub(crate) fn forget(&mut self, uuid: &str) {
         if self.handed.get(uuid) == Some(&Handed::Giving) {
+            self.untaken.retain(|u| u != uuid);
             self.handed.remove(uuid);
             self.names.remove(uuid);
         }
@@ -104,6 +111,25 @@ impl Ledger {
             }
         }
         self.names_of(uuids)
+    }
+
+    /// A terminal's hook said a prompt was submitted: it takes the oldest message that no turn has (a prompt that the person typed
+    /// takes none). Whether this began the turn, and the name of the message it took.
+    pub(crate) fn prompted(&mut self) -> (bool, Vec<MessageId>) {
+        let first = !self.turn;
+        self.turn = true;
+        let Some(uuid) = self.untaken.pop_front() else {
+            return (first, Vec::new());
+        };
+        let names = self.names_of(std::slice::from_ref(&uuid));
+        self.taken.push(uuid);
+        (first, names)
+    }
+
+    /// A terminal's hook said the turn is over: it answered every message it took.
+    pub(crate) fn stopped(&mut self) -> Vec<MessageId> {
+        let taken = std::mem::take(&mut self.taken);
+        self.turn_ended(&taken)
     }
 
     /// The agent is over: no turn runs.

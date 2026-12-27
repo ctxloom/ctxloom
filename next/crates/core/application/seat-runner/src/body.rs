@@ -90,6 +90,8 @@ struct State {
     exit_told: bool,
     /// The record has answered the telling of the exit, whatever it said.
     exit_answered: bool,
+    /// A terminal agent's start was told: a session that starts again (a clear, a compaction) is not a new agent.
+    started_told: bool,
     /// The messages handed over and the agent's turns.
     ledger: Ledger,
 }
@@ -120,6 +122,51 @@ impl RunnerBody {
                 trouble: Mutex::new(Vec::new()),
                 troubled: Condvar::new(),
             }),
+        }
+    }
+
+    /// What a terminal agent's hooks said of it: that it is up, that a turn began, that it ended. On a terminal this is all the run
+    /// learns of its agent's turns (a child's come from its stream, and what its hooks say is no news). A hook names no message:
+    /// a prompt takes the oldest message that no turn has. A hook that comes while the agent is being launched waits for the
+    /// launch to be done, which holds the state.
+    pub fn observe(&self, observation: ChildObservation) {
+        let shared = &self.shared;
+        if shared.at != SeatedAt::Terminal {
+            return;
+        }
+        match observation {
+            ChildObservation::Started { native_id } => {
+                let process = {
+                    let mut state = shared.state();
+                    match (&state.live, state.started_told) {
+                        (Some(live), false) => {
+                            let process = live.process.clone();
+                            state.started_told = true;
+                            process
+                        }
+                        _ => return,
+                    }
+                };
+                shared.tell(Seen::AgentStarted {
+                    conversation: ConversationId::from(native_id),
+                    process,
+                });
+            }
+            ChildObservation::TurnStarted { .. } => {
+                let (first, messages) = shared.state().ledger.prompted();
+                if first {
+                    shared.tell(Seen::TurnStarted { messages });
+                }
+            }
+            ChildObservation::TurnEnded { outcome, .. } => {
+                let messages = shared.state().ledger.stopped();
+                for seen in turn_ended(messages, outcome) {
+                    shared.tell(seen);
+                }
+            }
+            ChildObservation::InterruptAnswered { .. }
+            | ChildObservation::Cleared { .. }
+            | ChildObservation::Exited { .. } => {}
         }
     }
 

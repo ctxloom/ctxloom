@@ -197,3 +197,40 @@ fn a_message_handed_over_again_is_answered_and_not_new() {
     ));
     assert!(!ledger.turn_runs());
 }
+
+/// A terminal's turns name no message: a prompt takes the oldest message that no turn has, and the stop that ends the turn answers
+/// every message the turn took.
+#[test]
+fn a_terminals_prompt_takes_the_oldest_message_no_turn_has_and_a_stop_answers_it() {
+    let mut ledger = Ledger::default();
+    for (uuid, name) in [("u1", "m1"), ("u2", "m2")] {
+        ledger.begin(uuid, &MessageId::from(name));
+        ledger.written(uuid);
+    }
+    let (first, taken) = ledger.prompted();
+    assert!(first, "the first prompt begins a turn");
+    assert_eq!(taken, vec![MessageId::from("m1")]);
+    assert!(ledger.turn_runs());
+    // Another prompt of the same turn takes the next message, and does not begin a turn again.
+    let (first, taken) = ledger.prompted();
+    assert!(!first);
+    assert_eq!(taken, vec![MessageId::from("m2")]);
+    assert_eq!(
+        ledger.stopped(),
+        vec![MessageId::from("m1"), MessageId::from("m2")]
+    );
+    assert!(!ledger.turn_runs(), "both are answered and no turn runs");
+    // A prompt that the person typed takes no message.
+    let (first, taken) = ledger.prompted();
+    assert!(first && taken.is_empty());
+    assert!(ledger.stopped().is_empty());
+}
+
+/// A message that was refused after it was begun is not taken by a prompt.
+#[test]
+fn a_refused_message_is_not_taken_by_a_terminals_prompt() {
+    let mut ledger = Ledger::default();
+    ledger.begin("u1", &MessageId::from("m1"));
+    ledger.forget("u1");
+    assert!(ledger.prompted().1.is_empty());
+}

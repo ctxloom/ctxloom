@@ -18,6 +18,7 @@ mod door;
 mod facts;
 mod handling;
 mod say;
+mod tag;
 
 pub mod domain {
     include!(concat!(env!("OUT_DIR"), "/angzarr-policies.domain.rs"));
@@ -43,6 +44,7 @@ pub use door::{HookCell, HookSink, RunnerDoor};
 pub use facts::RunFacts;
 pub use handling::{Handling, Wiring};
 pub use say::say;
+pub use tag::{as_given, AGAIN};
 
 /// The most of a finished turn's text that the seat's copy holds. The run's own record holds it whole.
 pub const SEAT_TEXT_LIMIT: usize = 512 * 1024;

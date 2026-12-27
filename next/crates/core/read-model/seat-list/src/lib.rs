@@ -31,8 +31,8 @@ mod query;
 mod table;
 
 pub use query::{
-    ended_after, entries, list, mark_entry, row_named, runs_of, turn_has_ended, turns_of, Ended,
-    EntryRow, ListRow, MarkAt, Marks, RunRow,
+    ended_after, entries, list, mark_entry, messages_of, row_named, runs_of, turn_has_ended,
+    turns_of, Ended, EntryRow, ListRow, MarkAt, Marks, RunRow,
 };
 pub use table::{create, entry_name};
 

@@ -123,8 +123,10 @@ impl Work {
     /// and ignores it when the run's end was recorded meanwhile. Tried again, after a second of ctxloom's clock, until the seat has
     /// it: or the seat would hang with a run that nobody lives.
     pub async fn runner_gone(&self, run: &str) {
+        // What its record says of its end, if the runner got so far: its agent's exit, which it was to tell and could not.
+        let over = self.recorded(run).await.and_then(|r| r.over);
         loop {
-            match self.try_gone(run).await {
+            match self.try_gone(run, over.as_ref()).await {
                 Ok(()) => return,
                 Err(why) => {
                     self.log("a runner's loss could not be told to its seat", &why);
@@ -138,11 +140,57 @@ impl Work {
         }
     }
 
-    async fn try_gone(&self, run: &str) -> Result<(), String> {
+    /// What the kept record of `run` says, read only: the caller has seen its runner gone.
+    pub async fn recorded(&self, run: &str) -> Option<crate::recorded::Recorded> {
+        let seat = Self::name(seat_of(run));
+        match self.outside.records.pages(&seat, run).await {
+            Ok(Some(pages)) => Some(crate::recorded::recorded(&crate::recorded::events_of(
+                &pages,
+            ))),
+            Ok(None) => None,
+            Err(why) => {
+                self.log(
+                    "the record of a run whose runner is gone could not be read",
+                    why,
+                );
+                None
+            }
+        }
+    }
+
+    async fn try_gone(&self, run: &str, over: Option<&run::domain::RunOver>) -> Result<(), String> {
         let shop = self
             .handle
             .shop()
             .ok_or_else(|| "the daemon has not started".to_owned())?;
+        // A run whose record holds its end by the agent's own exit, a stop or a start that failed ended so, and not by the loss of
+        // its runner. A usage limit is not taken from it (its time is not in the record's end): the loss stands.
+        if let Some(over) = over.filter(|o| !matches!(o.ending, run::words::Ending::Limit)) {
+            use run::words::Ending as Of;
+            let ending = match over.ending {
+                Of::Exited => RunEnding::Exited,
+                Of::Killed => RunEnding::Killed,
+                Of::Stopped => RunEnding::Stopped,
+                Of::CouldNotStart => RunEnding::CouldNotStart,
+                Of::Limit | Of::Lost => RunEnding::Lost,
+            };
+            return SeatClient::new(shop)
+                .record_run_ended(crate::shop::root(seat_of(run)))
+                .run(run)
+                .ending(ending)
+                .code(over.code)
+                .signal(over.signal)
+                .at(stamp(self.outside.clock.now()))
+                .limit_until(Timestamp::UNIX_EPOCH)
+                .detail(match over.ending {
+                    Of::CouldNotStart => over.detail.clone(),
+                    _ => String::new(),
+                })
+                .send(&format!("gone-{run}"), LIMIT)
+                .await
+                .map(|_| ())
+                .map_err(|e| e.to_string());
+        }
         SeatClient::new(shop)
             .record_runner_gone(crate::shop::root(seat_of(run)))
             .run(run)

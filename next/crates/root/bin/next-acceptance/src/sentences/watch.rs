@@ -96,4 +96,84 @@ pub fn add(t: &mut Vec<Sentence>) {
             || format!("{text:?} was not shown after {before:?}: {seen:?}"),
         )
     });
+
+    // What `transcript show` printed.
+    sentence(
+        t,
+        r#"the output holds @Q and then @Q, each once"#,
+        |w, a| {
+            let said = w.said()?.said();
+            let (first, second) = (a.get(1), a.get(2));
+            expect(
+                count(&said, first) == 1 && count(&said, second) == 1,
+                || format!("not each once: {said:?}"),
+            )?;
+            expect(
+                said.find(first)
+                    .zip(said.find(second))
+                    .is_some_and(|(f, s)| f < s),
+                || format!("not in that order: {said:?}"),
+            )
+        },
+    );
+    sentence(
+        t,
+        r#"the output holds @Q once(, in a turn shown as cut off)?"#,
+        |w, a| {
+            let said = w.said()?.said();
+            expect(count(&said, a.get(1)) == 1, || {
+                format!(
+                    "{:?} is in the output {} times: {said:?}",
+                    a.get(1),
+                    count(&said, a.get(1))
+                )
+            })?;
+            if a.get(2).is_empty() {
+                return Ok(());
+            }
+            let turn = said
+                .lines()
+                .rev()
+                .find(|line| line.starts_with("turn "))
+                .map(str::to_owned);
+            let at = said.find(a.get(1)).unwrap_or(0);
+            let head = said[..at].lines().rev().find(|l| l.starts_with("turn "));
+            expect(head.is_some_and(|h| h.contains("(cut)")), || {
+                format!("the turn that holds it is not shown as cut off ({head:?}, last {turn:?}): {said:?}")
+            })
+        },
+    );
+    // A runner killed once what its agent wrote is in its record: the record's file holds the text, which is how this is seen.
+    sentence(
+        t,
+        r#"the runner of @Q is killed outright just after it recorded @Q"#,
+        |w, a| {
+            let (seat, text) = (a.get(1).to_owned(), a.get(2).to_owned());
+            let runs = w.d.data.join("seats").join(&seat).join("runs");
+            let until = Instant::now() + crate::agent_handle::deadline();
+            loop {
+                let recorded = std::fs::read_dir(&runs)
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter(|e| e.file_name().to_string_lossy().contains(".db"))
+                    .any(|e| {
+                        std::fs::read(e.path()).is_ok_and(|bytes| {
+                            bytes.windows(text.len()).any(|w| w == text.as_bytes())
+                        })
+                    });
+                if recorded {
+                    break;
+                }
+                if Instant::now() >= until {
+                    return Err(wrong(format!("the run of {seat} never recorded {text:?}")));
+                }
+                std::thread::sleep(LOOK);
+            }
+            let pids = w.require_runner(&seat)?;
+            w.cur = seat;
+            World::signal(&pids, libc::SIGKILL);
+            Ok(())
+        },
+    );
 }

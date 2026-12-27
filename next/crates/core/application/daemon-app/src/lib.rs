@@ -29,6 +29,7 @@ mod facts;
 pub mod keeper;
 pub mod open_text;
 pub mod ports;
+pub mod recorded;
 pub mod recover;
 pub mod shop;
 pub mod watching;

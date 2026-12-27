@@ -280,25 +280,7 @@ pub async fn turns_of(pool: &SqlitePool, root: &[u8]) -> Result<Vec<Turn>, sqlx:
     for turn in &turns {
         let ids: Vec<String> =
             serde_json::from_str(&turn.get::<String, _>("messages")).unwrap_or_default();
-        let mut messages = Vec::new();
-        for id in ids {
-            let row = sqlx::query("SELECT * FROM tr_messages WHERE root = ? AND id = ?")
-                .bind(root)
-                .bind(&id)
-                .fetch_optional(pool)
-                .await?;
-            if let Some(row) = row {
-                let sender: String = row.get("sender");
-                messages.push(TurnMessage {
-                    id: MessageId::from(id),
-                    from: (sender != "you" && !sender.is_empty())
-                        .then(|| SeatName::from(sender.as_str())),
-                    way: way_of(row.get("way")),
-                    text: row.get("text"),
-                    again: flag(&row, "retry"),
-                });
-            }
-        }
+        let messages = messages_of(pool, root, &ids).await?;
         let how = how_of(turn.get("how"));
         told.push(Turn {
             messages,
@@ -390,6 +372,34 @@ pub async fn mark_entry(
         .execute(pool)
         .await
         .map(|_| ())
+}
+
+/// The messages with these ids, as the seat accepted them, in the order of `ids`; one that the seat never accepted is left out.
+pub async fn messages_of(
+    pool: &SqlitePool,
+    root: &[u8],
+    ids: &[String],
+) -> Result<Vec<TurnMessage>, sqlx::Error> {
+    let mut messages = Vec::new();
+    for id in ids {
+        let row = sqlx::query("SELECT * FROM tr_messages WHERE root = ? AND id = ?")
+            .bind(root)
+            .bind(id)
+            .fetch_optional(pool)
+            .await?;
+        if let Some(row) = row {
+            let sender: String = row.get("sender");
+            messages.push(TurnMessage {
+                id: MessageId::from(id.as_str()),
+                from: (sender != "you" && !sender.is_empty())
+                    .then(|| SeatName::from(sender.as_str())),
+                way: way_of(row.get("way")),
+                text: row.get("text"),
+                again: flag(&row, "retry"),
+            });
+        }
+    }
+    Ok(messages)
 }
 
 /// A turn that ended, as a watcher needs it: where it came in the seat's stream, which turn of which run it was, how many bytes of its

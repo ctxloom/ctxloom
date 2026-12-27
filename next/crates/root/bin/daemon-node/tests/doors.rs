@@ -704,6 +704,10 @@ fn unknown<T: std::fmt::Debug>(answer: Result<T, PersonFailure>) -> bool {
     )
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one test for each way to name a seat: every one of them is refused"
+)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_one_off_request_is_an_unknown_seat_to_every_command_and_agent_but_its_record_is_read_by_its_run(
 ) {

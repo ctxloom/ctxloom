@@ -137,6 +137,16 @@ pub fn state_words(state: &wire::State, zone: &dyn Zone) -> String {
 pub fn state_text(state: &wire::State, now: SystemTime, zone: &dyn Zone) -> String {
     use wire::StateKind as K;
     let words = state_words(state, zone);
+    // [inferred] A limit whose time has gone by is not coming: the command knows the time when it prints, the list does not.
+    if let (K::StateUsageLimit, Some(until)) = (kind_of(state), &state.until) {
+        let passed = u64::try_from(until.seconds).is_ok_and(|s| {
+            now.duration_since(std::time::UNIX_EPOCH)
+                .is_ok_and(|n| n.as_secs() >= s)
+        });
+        if passed {
+            return format!("usage limit, was to lift at {}", clock(until, zone));
+        }
+    }
     match (kind_of(state), &state.since) {
         (K::StateWorking | K::StateIdle | K::StateWaitsForYou, Some(since)) => {
             format!("{words}, {}", age(since, now))

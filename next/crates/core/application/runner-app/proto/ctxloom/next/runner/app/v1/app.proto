@@ -1,0 +1,76 @@
+syntax = "proto3";
+
+// The runner's own parts over the run's events, in a crate that depends on the run and the seat and is none of them.
+//
+// The reactors only START work and return: the spawn, the write to the agent, the kill. What came of it arrives as a fact
+// from the body's own reports, so a failed event never blocks the stream for what an agent does. The policy reports the
+// run to its seat, which is another process, as facts.
+package ctxloom.next.runner.app.v1;
+
+import "ctxloom/next/run/v1/run.proto";
+import "ctxloom/next/seat/v1/seat.proto";
+import "io/angzarr/v1/options.proto";
+
+// Starts the agent when the run begins, once, and only in the process that began it.
+message Starter {
+  option (io.angzarr.v1.component) = {
+    component_name: "reactor-starter"
+    reactor: {}
+  };
+  message Follows {
+    ctxloom.next.run.v1.RunBegun run_begun = 1;
+  }
+  message Sends {
+    ctxloom.next.run.v1.RecordMessageRefused record_message_refused = 1;
+  }
+}
+
+// Gives the agent a text, once, when the run records that it is handed over. It keeps the texts it has not yet given in its
+// own memory (they come with `RunBegun` and `MessagePosted`): an agent does not outlive its runner, so nothing is read back
+// from the record after a restart.
+message Feeder {
+  option (io.angzarr.v1.component) = {
+    component_name: "reactor-feeder"
+    reactor: {}
+  };
+  message Follows {
+    ctxloom.next.run.v1.RunBegun run_begun = 1;
+    ctxloom.next.run.v1.MessagePosted message_posted = 2;
+    ctxloom.next.run.v1.MessageHandedOver message_handed_over = 3;
+  }
+  message Sends {
+    ctxloom.next.run.v1.RecordMessageRefused record_message_refused = 1;
+  }
+}
+
+// Ends the agent and all it started when a stop was asked.
+message Stopper {
+  option (io.angzarr.v1.component) = {
+    component_name: "reactor-stopper"
+    reactor: {}
+  };
+  message Follows {
+    ctxloom.next.run.v1.StopAsked stop_asked = 1;
+  }
+  message Sends {
+    ctxloom.next.run.v1.RecordMessageRefused record_message_refused = 1;
+  }
+}
+
+// Reports the run to its seat: what was handed over, what a turn ended with, how the run ended.
+message ToSeat {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-to-seat"
+    policy: {}
+  };
+  message Follows {
+    ctxloom.next.run.v1.MessageHandedOver message_handed_over = 1;
+    ctxloom.next.run.v1.TurnEnded turn_ended = 2;
+    ctxloom.next.run.v1.RunOver run_over = 3;
+  }
+  message Sends {
+    ctxloom.next.seat.v1.RecordHandedOver record_handed_over = 1;
+    ctxloom.next.seat.v1.RecordTurnDone record_turn_done = 2;
+    ctxloom.next.seat.v1.RecordRunEnded record_run_ended = 3;
+  }
+}

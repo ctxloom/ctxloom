@@ -1,0 +1,38 @@
+[package]
+name = "runner-app"
+version = "0.1.0"
+description = "The runner over angzarr: the reactors that start, feed and stop the agent, the policy that reports the run to its seat, the facts that the body's reports become, the agent's door as a client of the daemon's request."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+angzarr-embedded.workspace = true
+angzarr-scheduler.workspace = true
+coded-diagnostic.workspace = true
+futures.workspace = true
+run.workspace = true
+runner-wire.workspace = true
+words.workspace = true
+seat.workspace = true
+seat-ports.workspace = true
+seat-runner.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+uuid.workspace = true
+
+[build-dependencies]
+angzarr-build.workspace = true
+
+[dev-dependencies]
+angzarr-embedded-host.workspace = true
+angzarr-store-sqlite.workspace = true
+test-dir.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+
+[features]
+# One value of every error (`diagnostic_samples`), for the program's catalog test.
+test-support = []
+
+[lints]
+workspace = true

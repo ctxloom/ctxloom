@@ -2859,6 +2859,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "runner-app"
+version = "0.1.0"
+dependencies = [
+ "angzarr-build",
+ "angzarr-embedded",
+ "angzarr-embedded-host",
+ "angzarr-scheduler",
+ "angzarr-store-sqlite",
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "futures",
+ "run",
+ "runner-wire",
+ "seat",
+ "seat-ports",
+ "seat-runner",
+ "test-dir",
+ "tokio",
+ "uuid",
+ "words",
+]
+
+[[package]]
 name = "runner-wire"
 version = "0.1.0"
 dependencies = [

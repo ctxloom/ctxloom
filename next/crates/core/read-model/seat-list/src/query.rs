@@ -319,8 +319,10 @@ pub enum Marks {
     Answered,
     /// An ask nobody answered in time.
     Declined,
-    /// An ask closed with its turn or its run.
+    /// An ask closed with its turn or its run, or a child that was given up and was then closed.
     Closed,
+    /// A child that was given up and has been resumed or written to: a run was wished for it.
+    Resumed,
 }
 
 impl Marks {
@@ -332,6 +334,7 @@ impl Marks {
             Marks::Answered => "answered",
             Marks::Declined => "declined",
             Marks::Closed => "closed",
+            Marks::Resumed => "resumed",
         }
     }
 }
@@ -407,6 +410,7 @@ fn mark_of(how: &str) -> Marks {
         "answered" => Marks::Answered,
         "declined" => Marks::Declined,
         "closed" => Marks::Closed,
+        "resumed" => Marks::Resumed,
         _ => Marks::Dismissed,
     }
 }

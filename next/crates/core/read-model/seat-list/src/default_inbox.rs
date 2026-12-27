@@ -4,7 +4,8 @@
 
 use angzarr_store_sqlite::sqlx::{self, Row as _, SqlitePool};
 use seat::domain::{
-    AskEnded, AskHow, AskRaised, MessageAccepted, RunEnded, SeatGivenUp, SeatOpened,
+    AskEnded, AskHow, AskRaised, MessageAccepted, RunEnded, RunWished, SeatClosed, SeatGivenUp,
+    SeatOpened,
 };
 
 use crate::domain::*;
@@ -87,6 +88,32 @@ impl DefaultInbox {
     }
 }
 
+/// What was said of a seat that was given up is over when a run is wished for it again (it was resumed, or written to) or when
+/// it is closed: the entry ends, once, as the first end stands.
+async fn end_given_up(pool: &SqlitePool, ctx: &ProjectionContext, how: &str) -> Result<(), Bug> {
+    sqlx::query(
+        "INSERT OR IGNORE INTO inbox_marks (name, how, at)
+         SELECT name, ?, 0 FROM inbox_entries WHERE root = ? AND kind = ?",
+    )
+    .bind(how)
+    .bind(root_of(ctx))
+    .bind(GIVEN_UP)
+    .execute(pool)
+    .await
+    .map(|_| ())
+    .map_err(|why| failed("seat-list-write", &why))
+}
+
+/// A span in the largest whole unit it fills (`2d`, `90m`, `45s`), as the settings are written.
+fn span(seconds: i64) -> String {
+    for (unit, name) in [(86_400, "d"), (3_600, "h"), (60, "m")] {
+        if seconds > 0 && seconds % unit == 0 {
+            return format!("{}{name}", seconds / unit);
+        }
+    }
+    format!("{seconds}s")
+}
+
 /// What an ask would do, in a line a person can read: `Bash: rm -rf build/`. A program that sent no command is shown its input whole.
 fn ask_text(tool: &str, input: &[u8]) -> String {
     let said = String::from_utf8_lossy(input);
@@ -148,7 +175,11 @@ impl Inbox for DefaultInbox {
     }
 
     async fn seat_given_up(&mut self, e: &SeatGivenUp, ctx: &ProjectionContext) -> Result<(), Bug> {
-        let what = format!("given up after {} tries", e.tries);
+        let what = format!(
+            "given up after {} ({} tries): it kept crashing; resume it, write to it or close it",
+            span(e.after.as_secs()),
+            e.tries
+        );
         self.entry(ctx, "", GIVEN_UP, None, what.clone(), what)
             .await
             .map(drop)
@@ -198,6 +229,14 @@ impl Inbox for DefaultInbox {
         .await
         .map(|_| ())
         .map_err(|why| failed("seat-list-write", &why))
+    }
+
+    async fn run_wished(&mut self, _: &RunWished, ctx: &ProjectionContext) -> Result<(), Bug> {
+        end_given_up(pool_of(self.pool.as_ref())?, ctx, "resumed").await
+    }
+
+    async fn seat_closed(&mut self, _: &SeatClosed, ctx: &ProjectionContext) -> Result<(), Bug> {
+        end_given_up(pool_of(self.pool.as_ref())?, ctx, "closed").await
     }
 
     async fn stream_deleted(&mut self, _: &ProjectionContext) -> Result<(), Bug> {

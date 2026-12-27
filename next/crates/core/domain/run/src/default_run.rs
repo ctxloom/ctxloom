@@ -2,6 +2,8 @@
 //! input, returning the events it records; every `apply_*` only calls the one fold that the same events go through in a
 //! test. Which message goes next is `seat_rules::Mailbox`'s, never decided a second time here.
 
+use std::collections::BTreeMap;
+
 use seat_rules::{Accepted, Mailbox, MessageId, Turn};
 
 use crate::domain::*;
@@ -21,6 +23,15 @@ pub struct DefaultRun {
     mail: Mailbox,
     stopping: bool,
     over: Option<Ending>,
+    /// The permission asks of this run by call: what the program may be answered, and how each ended, once.
+    asks: BTreeMap<String, Ask>,
+}
+
+/// One ask of the run. What the program sent is in the event; only what a decision needs is kept here.
+#[derive(Clone, Debug, PartialEq)]
+struct Ask {
+    options: Vec<String>,
+    ended: Option<(AskEnd, String)>,
 }
 
 impl Default for DefaultRun {
@@ -35,6 +46,7 @@ impl Default for DefaultRun {
             mail: Mailbox::default(),
             stopping: false,
             over: None,
+            asks: BTreeMap::new(),
         }
     }
 }
@@ -111,6 +123,17 @@ impl DefaultRun {
             RunEvent::MessageMaybeGiven(e) => {
                 self.not_in_turn(&MessageId::from(e.message.as_str()))
             }
+            RunEvent::PermissionAsked(e) => {
+                self.asks.entry(e.call.clone()).or_insert_with(|| Ask {
+                    options: e.options.clone(),
+                    ended: None,
+                });
+            }
+            RunEvent::PermissionEnded(e) => {
+                if let Some(ask) = self.asks.get_mut(&e.call) {
+                    ask.ended.get_or_insert((e.how, e.option.clone()));
+                }
+            }
             RunEvent::RunOver(e) => {
                 // An agent that died in its turn records no end of it: the run's end is the end of the turn.
                 self.over = Some(e.ending);
@@ -184,12 +207,39 @@ impl DefaultRun {
         for e in &events {
             after.fold(e);
         }
+        // The turn that an ask waited in is over: nobody is left to hear the answer.
+        if after.turn == Turn::None && events.iter().any(|e| matches!(e, RunEvent::TurnEnded(_))) {
+            after.close_asks(&mut events);
+        }
         while let Some(next) = after.next_hand_over() {
+            // A hand-over that interrupts cuts the turn, and with it the asks that waited in it.
+            if next.way == Way::Interrupt && after.turn == Turn::Running {
+                after.close_asks(&mut events);
+            }
             let next = RunEvent::from(next);
             after.fold(&next);
             events.push(next);
         }
         events
+    }
+
+    /// Ends every ask that is open, as closed with its turn: each is recorded once, in the order of its call.
+    fn close_asks(&mut self, events: &mut Vec<RunEvent>) {
+        let open: Vec<String> = self
+            .asks
+            .iter()
+            .filter(|(_, ask)| ask.ended.is_none())
+            .map(|(call, _)| call.clone())
+            .collect();
+        for call in open {
+            let ended = RunEvent::from(PermissionEnded {
+                call,
+                how: AskEnd::Closed,
+                option: String::new(),
+            });
+            self.fold(&ended);
+            events.push(ended);
+        }
     }
 
     /// The message that may be given now, if any. Everything that may join the running turn may; an interrupt may not while
@@ -217,7 +267,8 @@ impl DefaultRun {
         if self.begun {
             return Err(AlreadyBegun {});
         }
-        Ok(self.then_hand_over(vec![RunBegun {
+        let begun = RunBegun {
+            stopped: self.stopping,
             seat: cmd.seat.clone(),
             loadout: cmd.loadout.clone(),
             resume: cmd.resume.clone(),
@@ -233,8 +284,22 @@ impl DefaultRun {
                 })
                 .filter(|a| !a.messages.is_empty())
                 .collect(),
+        };
+        // A stop that was recorded first is not lost, and starts nothing: the run is begun and over as stopped, and nothing is given
+        // to an agent that is not there. The record is the same whichever came first.
+        if self.stopping && self.over.is_none() {
+            return Ok(vec![
+                begun.into(),
+                RunOver {
+                    ending: Ending::Stopped,
+                    code: 0,
+                    signal: 0,
+                    detail: String::new(),
+                }
+                .into(),
+            ]);
         }
-        .into()]))
+        Ok(self.then_hand_over(vec![begun.into()]))
     }
 
     pub fn post(&self, cmd: &PostMessage) -> Result<Vec<RunEvent>, RunIsOver> {
@@ -257,6 +322,85 @@ impl DefaultRun {
     /// The runner can take a hand-over: every message that may be given now, in the mailbox's order. Nothing when none may.
     pub fn ready_for_hand_over(&self) -> Vec<RunEvent> {
         self.then_hand_over(Vec::new())
+    }
+
+    /// A permission ask: kept once for each call. A repeat of a call is the same ask and records nothing. A run that is over holds
+    /// no turn that could wait for an answer.
+    pub fn ask(&self, cmd: &AskPermission) -> Result<Vec<RunEvent>, RunIsOver> {
+        if let Some(ending) = self.over {
+            return Err(RunIsOver { ending });
+        }
+        if self.asks.contains_key(&cmd.call) {
+            return Ok(Vec::new());
+        }
+        Ok(vec![PermissionAsked {
+            call: cmd.call.clone(),
+            tool: cmd.tool.clone(),
+            input: cmd.input.clone(),
+            options: cmd.options.clone(),
+            at: cmd.at,
+            until: cmd.until,
+        }
+        .into()])
+    }
+
+    /// The person's answer. The run holds the turn, so it decides: an ask that ended before is refused, and says how. The same
+    /// answer to an ask that was answered with it is no second answer.
+    pub fn answer(&self, cmd: &AnswerPermission) -> Result<Vec<RunEvent>, AnswerPermissionRefuses> {
+        let Some(ask) = self.asks.get(&cmd.call) else {
+            return Err(NoSuchAsk {
+                call: cmd.call.clone(),
+            }
+            .into());
+        };
+        match &ask.ended {
+            Some((AskEnd::Answered, option)) if *option == cmd.option => return Ok(Vec::new()),
+            Some((how, _)) => {
+                return Err(AskEnded {
+                    call: cmd.call.clone(),
+                    how: *how,
+                }
+                .into())
+            }
+            None => {}
+        }
+        if !ask.options.contains(&cmd.option) {
+            return Err(NotAnOption {
+                call: cmd.call.clone(),
+                option: cmd.option.clone(),
+            }
+            .into());
+        }
+        Ok(vec![PermissionEnded {
+            call: cmd.call.clone(),
+            how: AskEnd::Answered,
+            option: cmd.option.clone(),
+        }
+        .into()])
+    }
+
+    /// Nobody answered in time. An ask that ended already stays as it ended: the decline is no event then.
+    pub fn decline(&self, cmd: &DeclinePermission) -> Result<Vec<RunEvent>, NoSuchAsk> {
+        match self.asks.get(&cmd.call) {
+            None => Err(NoSuchAsk {
+                call: cmd.call.clone(),
+            }),
+            Some(Ask { ended: Some(_), .. }) => Ok(Vec::new()),
+            Some(_) => Ok(vec![PermissionEnded {
+                call: cmd.call.clone(),
+                how: AskEnd::Declined,
+                option: String::new(),
+            }
+            .into()]),
+        }
+    }
+
+    /// The calls of the asks that are open, and how each ended that ended.
+    pub fn asks(&self) -> Vec<(String, Option<AskEnd>)> {
+        self.asks
+            .iter()
+            .map(|(call, ask)| (call.clone(), ask.ended.as_ref().map(|(how, _)| *how)))
+            .collect()
     }
 
     pub fn stop(&self) -> Vec<RunEvent> {
@@ -323,13 +467,19 @@ impl DefaultRun {
         } else {
             fact.ending
         };
-        vec![RunOver {
+        let mut events = vec![RunOver {
             ending,
             code: fact.code,
             signal: fact.signal,
             detail: fact.detail.clone(),
         }
-        .into()]
+        .into()];
+        // The asks close before the end that closes them is recorded: a record of the end is the last of a run.
+        let mut closing = Vec::new();
+        let mut after = self.clone();
+        after.close_asks(&mut closing);
+        closing.append(&mut events);
+        closing
     }
 
     /// How the run ended, if it did.
@@ -384,7 +534,13 @@ impl Run for DefaultRun {
         _ctx: &Context,
     ) -> Result<BeginRunEmits<Self>, Failed<AlreadyBegun>> {
         self.begin(cmd)
-            .map(emits!(BeginRunEmits, RunBegun, MessageHandedOver))
+            .map(emits!(
+                BeginRunEmits,
+                RunBegun,
+                MessageHandedOver,
+                PermissionEnded,
+                RunOver
+            ))
             .map_err(Failed::from)
     }
 
@@ -414,7 +570,8 @@ impl Run for DefaultRun {
         Ok(emits!(
             RecordAgentStartedEmits,
             AgentStarted,
-            MessageHandedOver
+            MessageHandedOver,
+            PermissionEnded
         )(self.agent_started(fact)))
     }
 
@@ -426,7 +583,8 @@ impl Run for DefaultRun {
         Ok(emits!(
             RecordTurnStartedEmits,
             TurnStarted,
-            MessageHandedOver
+            MessageHandedOver,
+            PermissionEnded
         )(self.turn_started(fact)))
     }
 
@@ -435,9 +593,12 @@ impl Run for DefaultRun {
         fact: &RecordTurnEnded,
         _ctx: &Context,
     ) -> Result<RecordTurnEndedEmits, Bug> {
-        Ok(emits!(RecordTurnEndedEmits, TurnEnded, MessageHandedOver)(
-            self.turn_ended(fact),
-        ))
+        Ok(emits!(
+            RecordTurnEndedEmits,
+            TurnEnded,
+            MessageHandedOver,
+            PermissionEnded
+        )(self.turn_ended(fact)))
     }
 
     fn record_message_refused(
@@ -448,7 +609,8 @@ impl Run for DefaultRun {
         Ok(emits!(
             RecordMessageRefusedEmits,
             MessageRefused,
-            MessageHandedOver
+            MessageHandedOver,
+            PermissionEnded
         )(self.message_refused(fact)))
     }
 
@@ -460,7 +622,8 @@ impl Run for DefaultRun {
         Ok(emits!(
             RecordMessageMaybeGivenEmits,
             MessageMaybeGiven,
-            MessageHandedOver
+            MessageHandedOver,
+            PermissionEnded
         )(self.message_maybe_given(fact)))
     }
 
@@ -469,9 +632,11 @@ impl Run for DefaultRun {
         _fact: &RecordReadyForHandOver,
         _ctx: &Context,
     ) -> Result<RecordReadyForHandOverEmits, Bug> {
-        Ok(emits!(RecordReadyForHandOverEmits, MessageHandedOver)(
-            self.ready_for_hand_over(),
-        ))
+        Ok(emits!(
+            RecordReadyForHandOverEmits,
+            MessageHandedOver,
+            PermissionEnded
+        )(self.ready_for_hand_over()))
     }
 
     fn record_run_over(
@@ -479,7 +644,39 @@ impl Run for DefaultRun {
         fact: &RecordRunOver,
         _ctx: &Context,
     ) -> Result<RecordRunOverEmits, Bug> {
-        Ok(emits!(RecordRunOverEmits, RunOver)(self.run_over(fact)))
+        Ok(emits!(RecordRunOverEmits, PermissionEnded, RunOver)(
+            self.run_over(fact),
+        ))
+    }
+
+    fn ask_permission(
+        &self,
+        cmd: &AskPermission,
+        _ctx: &Context,
+    ) -> Result<AskPermissionEmits<Self>, Failed<RunIsOver>> {
+        self.ask(cmd)
+            .map(emits!(AskPermissionEmits, PermissionAsked))
+            .map_err(Failed::from)
+    }
+
+    fn answer_permission(
+        &self,
+        cmd: &AnswerPermission,
+        _ctx: &Context,
+    ) -> Result<AnswerPermissionEmits<Self>, Failed<AnswerPermissionRefuses>> {
+        self.answer(cmd)
+            .map(emits!(AnswerPermissionEmits, PermissionEnded))
+            .map_err(Failed::from)
+    }
+
+    fn decline_permission(
+        &self,
+        cmd: &DeclinePermission,
+        _ctx: &Context,
+    ) -> Result<DeclinePermissionEmits<Self>, Failed<NoSuchAsk>> {
+        self.decline(cmd)
+            .map(emits!(DeclinePermissionEmits, PermissionEnded))
+            .map_err(Failed::from)
     }
 
     fn apply_run_begun(state: &mut Self, event: &RunBegun, _page: &PageContext<'_>) {
@@ -515,6 +712,12 @@ impl Run for DefaultRun {
         event: &MessageMaybeGiven,
         _page: &PageContext<'_>,
     ) {
+        state.fold(&event.clone().into());
+    }
+    fn apply_permission_asked(state: &mut Self, event: &PermissionAsked, _page: &PageContext<'_>) {
+        state.fold(&event.clone().into());
+    }
+    fn apply_permission_ended(state: &mut Self, event: &PermissionEnded, _page: &PageContext<'_>) {
         state.fold(&event.clone().into());
     }
     fn apply_run_over(state: &mut Self, event: &RunOver, _page: &PageContext<'_>) {

@@ -61,11 +61,12 @@ impl Starter for DefaultStarter {
     /// Asked before every act: the agent is started once in a run, and by the process that began the run.
     async fn run_begun_verdict(
         &self,
-        _event: &RunBegun,
+        event: &RunBegun,
         _ctx: &ReactorContext,
     ) -> Result<Verdict<Outputs<StarterSends>>, Bug> {
+        // A stop that was recorded before the begin starts no agent: the run is over as stopped.
         Ok(match self.handling.active() {
-            Some(_) if !self.handling.started() => Verdict::Deliver,
+            Some(_) if !self.handling.started() && !event.stopped => Verdict::Deliver,
             _ => Verdict::Skip(Outputs::new()),
         })
     }

@@ -6,6 +6,7 @@
 use std::sync::{Arc, OnceLock};
 
 use futures::future::BoxFuture;
+use run::domain::AskEnd;
 use runner_wire::wire::{
     ChildClosed, ChildOpened, ChildStopped, CloseChild, OpenChild, Seats, SendMessage, Sent,
     StopChild,
@@ -15,7 +16,7 @@ use seat_ports::{
     AskAnswer, CallId, DoorError, DoorKeeper, MessageId, SeatInfo, SeatName, Tool, ToolAnswer, Way,
 };
 
-use crate::say;
+use crate::{say, Desk, Settled, Unasked};
 
 /// Where the runner takes what a hook reports. The program's adapter reads the report; what it says of the agent is the body's.
 pub trait HookSink: Send + Sync {
@@ -30,14 +31,35 @@ pub type HookCell = Arc<OnceLock<Arc<dyn HookSink>>>;
 pub struct RunnerDoor {
     asks: Arc<dyn RunnerAsks>,
     hooks: HookCell,
+    desk: Option<Arc<Desk>>,
 }
+
+/// What the agent is told when nobody answered its ask in time: the words of the design, which say what to do next.
+pub const NOBODY_ANSWERED: &str = "nobody has answered this ask in time: go on with something else";
+/// What the agent is told when the person said no.
+pub const SAID_NO: &str = "the person said no to this ask";
+/// What the agent is told when its turn ended while it waited.
+pub const TURN_ENDED: &str =
+    "the turn that asked has ended, so this ask was closed: go on with something else";
+/// What the agent is told when the run is over.
+pub const RUN_IS_OVER: &str = "this run is over, so nobody can answer: go on with something else";
+
+/// The one answer to an ask that the person denied: Claude's own word for it.
+const DENY: &str = "deny";
 
 impl RunnerDoor {
     pub fn new(asks: Arc<dyn RunnerAsks>) -> RunnerDoor {
         RunnerDoor {
             asks,
             hooks: HookCell::default(),
+            desk: None,
         }
+    }
+
+    /// A door whose asks are put to the run through `desk`: without one nobody can be asked, and every ask is denied.
+    pub fn asking(mut self, desk: Arc<Desk>) -> RunnerDoor {
+        self.desk = Some(desk);
+        self
     }
 
     /// Where the reports of the agent's hooks go once there is a sink; until then they are heard by nobody.
@@ -85,12 +107,47 @@ impl DoorKeeper for RunnerDoor {
         })
     }
 
-    /// [inferred] A permission is not asked of anybody yet (the asks are their own unit): it is denied, and says so.
-    fn ask(&self, _: CallId, _: String, _: Vec<u8>) -> BoxFuture<'_, Result<AskAnswer, DoorError>> {
-        Box::pin(async {
-            Ok(AskAnswer::Denied {
-                why: "no one can be asked for a permission yet".to_owned(),
-            })
+    /// A permission is put to the run, which holds the ask; this call waits until the run records how it ended. What the program
+    /// asked to do goes to the run as it was sent and to nothing else: no log, no error, not this door's answer.
+    fn ask(
+        &self,
+        call: CallId,
+        tool: String,
+        input: Vec<u8>,
+        options: Vec<String>,
+    ) -> BoxFuture<'_, Result<AskAnswer, DoorError>> {
+        Box::pin(async move {
+            let denied = |why: &str| {
+                Ok(AskAnswer::Denied {
+                    why: why.to_owned(),
+                })
+            };
+            let Some(desk) = &self.desk else {
+                return denied("no one can be asked for a permission here");
+            };
+            match desk.ask(call.as_str(), &tool, input, options).await {
+                Ok(Settled {
+                    how: AskEnd::Answered,
+                    option,
+                }) if option == DENY => denied(SAID_NO),
+                Ok(Settled {
+                    how: AskEnd::Answered,
+                    option,
+                }) => Ok(AskAnswer::Allowed {
+                    // What may run is what the program asked: nothing is changed on the way.
+                    input: Vec::new(),
+                    option,
+                }),
+                Ok(Settled {
+                    how: AskEnd::Declined,
+                    ..
+                }) => denied(NOBODY_ANSWERED),
+                Ok(Settled { .. }) => denied(TURN_ENDED),
+                Err(Unasked::RunOver) => denied(RUN_IS_OVER),
+                Err(Unasked::NotRecorded(_)) => Err(DoorError::new(
+                    "the ask could not be recorded now".to_owned(),
+                )),
+            }
         })
     }
 

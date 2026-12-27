@@ -237,7 +237,7 @@ async fn with_the_daemon_away_the_door_cannot_answer_now() {
     assert!(answer.is_err());
 }
 
-/// What a hook reports needs nothing of the daemon, and a permission is denied, in words, until the asks are built.
+/// What a hook reports needs nothing of the daemon, and a permission is denied, in words, by a door that has no desk to put it to.
 #[tokio::test]
 async fn a_hook_is_answered_by_the_runner_and_a_permission_is_denied() {
     let (door, daemon) = door();
@@ -247,7 +247,7 @@ async fn a_hook_is_answered_by_the_runner_and_a_permission_is_denied() {
         .expect("answered");
     assert!(printed.is_empty());
     let asked = door
-        .ask(CallId::from("a"), "Bash".into(), b"{}".to_vec())
+        .ask(CallId::from("a"), "Bash".into(), b"{}".to_vec(), vec![])
         .await
         .expect("answered");
     assert!(matches!(asked, seat_ports::AskAnswer::Denied { .. }));

@@ -59,6 +59,9 @@ message Order {
   string resume = 2;
   // What waits for the agent, in the order the seat wants it given.
   repeated ctxloom.next.words.v1.Text texts = 3;
+  // How long an ask of the agent waits for an answer before the run declines it: the setting `ask.wait`, as the daemon has it when it
+  // gives the order. The run's own process keeps the time, so that an ask is declined also while no daemon serves.
+  uint64 ask_wait_seconds = 4;
 }
 
 // The seat wants no run now (it was stopped, closed, or another run took its place): the runner ends.

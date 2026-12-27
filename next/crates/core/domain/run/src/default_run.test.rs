@@ -274,6 +274,19 @@ fn what_is_posted_while_the_runner_is_held_goes_by_urgency_when_it_is_ready() {
     assert_eq!(given, ["five", "four", "three", "one", "two"]);
 }
 
+/// A ready fact that comes before the begin (a message was posted to a run that is only wished) hands nothing over: the message is
+/// kept, and given once when the run has begun and its agent is up.
+#[test]
+fn a_ready_runner_before_the_begin_hands_nothing_over() {
+    let mut s = Scene::new();
+    s.post_only(text("m1", Way::Wake));
+    assert_eq!(s.ready_for_hand_over(), []);
+    let begun = s.0.begin(&begin(vec![], ALL)).expect("begins");
+    s.take(begun);
+    assert_eq!(s.ready_for_hand_over(), []);
+    assert_eq!(ids(&s.agent_started()), ["m1"]);
+}
+
 /// The runner that is ready with nothing waiting records nothing, and a second try finds nothing left to hand over.
 #[test]
 fn a_ready_runner_with_nothing_waiting_records_nothing_and_a_hand_over_is_decided_once() {
@@ -1049,4 +1062,296 @@ fn the_end_of_a_run_ends_the_turn_it_was_in_and_leaves_its_messages_unanswered()
     s.over(Ending::Killed);
     assert_eq!(s.0.turn(), Turn::None);
     assert_eq!(s.0.unanswered(), vec![MessageId::from("m1")]);
+}
+
+// ---- permission asks (RUN-ASK-001, -002) ----
+
+fn ask(call: &str) -> AskPermission {
+    AskPermission {
+        call: call.to_owned(),
+        tool: "Bash".to_owned(),
+        input: br#"{"command":"rm -rf build/"}"#.to_vec(),
+        options: vec!["allow-once".to_owned(), "deny".to_owned()],
+        at: angzarr_embedded::Timestamp::UNIX_EPOCH,
+        until: angzarr_embedded::Timestamp::UNIX_EPOCH,
+    }
+}
+fn answer(call: &str, option: &str) -> AnswerPermission {
+    AnswerPermission {
+        call: call.to_owned(),
+        option: option.to_owned(),
+    }
+}
+fn decline(call: &str) -> DeclinePermission {
+    DeclinePermission {
+        call: call.to_owned(),
+    }
+}
+fn ended_of(events: &[RunEvent]) -> Vec<(String, AskEnd, String)> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            RunEvent::PermissionEnded(e) => Some((e.call.clone(), e.how, e.option.clone())),
+            _ => None,
+        })
+        .collect()
+}
+impl Scene {
+    fn ask(&mut self, call: &str) -> Vec<RunEvent> {
+        let events = self.0.ask(&ask(call)).expect("asked");
+        self.take(events)
+    }
+    fn answer(
+        &mut self,
+        call: &str,
+        option: &str,
+    ) -> Result<Vec<RunEvent>, AnswerPermissionRefuses> {
+        let events = self.0.answer(&answer(call, option))?;
+        Ok(self.take(events))
+    }
+    fn decline(&mut self, call: &str) -> Vec<RunEvent> {
+        let events = self.0.decline(&decline(call)).expect("a known ask");
+        self.take(events)
+    }
+    /// A run whose agent works on `m1`, and has asked once under "c1".
+    fn asking() -> Self {
+        let mut s = Self::ready(ALL);
+        s.post(text("m1", Way::Wake));
+        s.turn_started(&["m1"]);
+        s.ask("c1");
+        s
+    }
+}
+
+/// RUN-ASK-001: an ask is recorded once for each call; the same call again is the same ask.
+#[test]
+fn an_ask_is_recorded_once_for_each_call() {
+    let mut s = Scene::ready(ALL);
+    let first = s.ask("c1");
+    assert!(
+        matches!(first.as_slice(), [RunEvent::PermissionAsked(a)] if a.call == "c1" && a.tool == "Bash")
+    );
+    assert!(s.ask("c1").is_empty(), "a repeated call records nothing");
+    assert_eq!(s.ask("c2").len(), 1, "another call is another ask");
+}
+
+/// RUN-ASK-001: the answer ends the ask, with the option that was given, and a repeat of that answer is no second answer.
+#[test]
+fn an_answer_ends_the_ask_once() {
+    let mut s = Scene::asking();
+    let ended = s.answer("c1", "allow-once").expect("answered");
+    assert_eq!(
+        ended_of(&ended),
+        [("c1".to_owned(), AskEnd::Answered, "allow-once".to_owned())]
+    );
+    assert!(s
+        .answer("c1", "allow-once")
+        .expect("the same answer")
+        .is_empty());
+    assert_eq!(
+        s.answer("c1", "deny").unwrap_err(),
+        AskEnded {
+            call: "c1".into(),
+            how: AskEnd::Answered
+        }
+        .into(),
+        "another answer to an ask that ended is refused, and says how it ended"
+    );
+}
+
+/// RUN-ASK-001: only an option that the program offered answers an ask, and a call the run does not know has no ask.
+#[test]
+fn only_an_offered_option_answers_a_known_ask() {
+    let mut s = Scene::asking();
+    assert_eq!(
+        s.answer("c1", "always").unwrap_err(),
+        NotAnOption {
+            call: "c1".into(),
+            option: "always".into()
+        }
+        .into()
+    );
+    assert_eq!(
+        s.answer("nope", "deny").unwrap_err(),
+        NoSuchAsk {
+            call: "nope".into()
+        }
+        .into()
+    );
+    assert_eq!(
+        s.0.asks(),
+        [("c1".to_owned(), None)],
+        "the ask is still open"
+    );
+}
+
+/// RUN-ASK-002: when its time is over an ask is declined; a decline that comes after the answer changes nothing, and an answer
+/// that comes after the decline is refused: the run decides which comes first.
+#[test]
+fn the_run_decides_which_comes_first_the_answer_or_the_decline() {
+    let mut s = Scene::asking();
+    let declined = s.decline("c1");
+    assert_eq!(
+        ended_of(&declined),
+        [("c1".to_owned(), AskEnd::Declined, String::new())]
+    );
+    assert!(s.decline("c1").is_empty(), "declined once");
+    assert_eq!(
+        s.answer("c1", "allow-once").unwrap_err(),
+        AskEnded {
+            call: "c1".into(),
+            how: AskEnd::Declined
+        }
+        .into(),
+        "a yes that comes too late allows nothing"
+    );
+    let mut t = Scene::asking();
+    t.answer("c1", "deny").expect("answered first");
+    assert!(
+        t.decline("c1").is_empty(),
+        "a decline after the answer changes nothing"
+    );
+}
+
+/// RUN-ASK-001: the ask closes with its turn, however the turn ends, and once.
+#[test]
+fn an_ask_is_closed_with_the_turn() {
+    let mut s = Scene::asking();
+    let events = s.turn_ended(&["m1"], TurnEnd::Cut);
+    assert_eq!(
+        ended_of(&events),
+        [("c1".to_owned(), AskEnd::Closed, String::new())]
+    );
+    assert!(s
+        .turn_ended(&["m1"], TurnEnd::Cut)
+        .iter()
+        .all(|e| !matches!(e, RunEvent::PermissionEnded(_))));
+    assert_eq!(
+        s.answer("c1", "deny").unwrap_err(),
+        AskEnded {
+            call: "c1".into(),
+            how: AskEnd::Closed
+        }
+        .into()
+    );
+}
+
+/// An ask that was answered is not closed again, and one that is open when the run ends is closed before the end.
+#[test]
+fn an_answered_ask_stays_answered_and_the_end_of_the_run_closes_an_open_one() {
+    let mut s = Scene::asking();
+    s.ask("c2");
+    s.answer("c1", "deny").expect("answered");
+    let over = s.over(Ending::Killed);
+    assert_eq!(
+        ended_of(&over),
+        [("c2".to_owned(), AskEnd::Closed, String::new())]
+    );
+    assert!(
+        matches!(over.last(), Some(RunEvent::RunOver(_))),
+        "the end of the run is the last record"
+    );
+    assert!(
+        s.0.ask(&ask("c3")).is_err(),
+        "a run that is over holds no ask"
+    );
+}
+
+/// An interrupt that cuts the turn closes the ask that waited in it, before the interrupting message is handed over.
+#[test]
+fn an_interrupt_closes_the_ask_of_the_turn_it_cuts() {
+    let mut s = Scene::asking();
+    let events = s.post(text("now", Way::Interrupt));
+    let names: Vec<_> = events
+        .iter()
+        .map(|e| match e {
+            RunEvent::MessagePosted(_) => "posted",
+            RunEvent::PermissionEnded(_) => "closed",
+            RunEvent::MessageHandedOver(_) => "handed",
+            _ => "other",
+        })
+        .collect();
+    assert_eq!(names, ["posted", "closed", "handed"]);
+    assert_eq!(s.0.asks(), [("c1".to_owned(), Some(AskEnd::Closed))]);
+}
+
+// ---- what the daemon sends before the run is begun ----
+//
+// The runner's store serves the daemon's commands from the moment the process listens, and the run is begun a moment later: a stop,
+// a message or an answer can be recorded first. What comes first is not lost, and does not start anything.
+
+/// A stop that is recorded before the run is begun is not lost: the run that is begun after it starts no agent and is over as stopped.
+#[test]
+fn a_run_begun_after_a_stop_starts_no_agent_and_is_over_as_stopped() {
+    let mut s = Scene::new();
+    s.take(s.0.stop());
+    let events =
+        s.0.begin(&begin(vec![text("m1", Way::Wake)], ALL))
+            .expect("begins");
+    let [RunEvent::RunBegun(begun), RunEvent::RunOver(over)] = events.as_slice() else {
+        panic!("a begin and an end, not {events:?}");
+    };
+    assert!(
+        begun.stopped,
+        "the begin says that a stop came first: no agent is started for it"
+    );
+    assert_eq!(over.ending, Ending::Stopped);
+    assert!(
+        handed(&events).is_empty(),
+        "nothing is given to an agent that is not started"
+    );
+    s.take(events);
+    assert_eq!(s.0.ending(), Some(Ending::Stopped));
+    // Asked again, it records nothing.
+    assert!(s.0.stop().is_empty());
+}
+
+/// A stop after the begin is what it was: the begin says nothing of one.
+#[test]
+fn a_run_begun_before_any_stop_is_not_stopped_by_its_begin() {
+    let events = DefaultRun::default()
+        .begin(&begin(vec![], ALL))
+        .expect("begins");
+    assert!(matches!(events.as_slice(), [RunEvent::RunBegun(b)] if !b.stopped));
+}
+
+/// A message that is posted before the run is begun is kept, and is handed over once: the order of the begin holds the same text.
+#[test]
+fn a_message_posted_before_the_begin_is_kept_and_handed_over_once() {
+    let mut s = Scene::new();
+    let posted = s.0.post(&post(text("m1", Way::Wake))).expect("kept");
+    assert!(
+        handed(&posted).is_empty(),
+        "no agent is ready to be given it"
+    );
+    s.take(posted);
+    s.take(
+        s.0.begin(&begin(
+            vec![text("m1", Way::Wake), text("m2", Way::Wake)],
+            ALL,
+        ))
+        .expect("begins"),
+    );
+    assert_eq!(
+        s.0.waiting(),
+        [id("m1"), id("m2")],
+        "kept once, in the order it came"
+    );
+    let given = s.agent_started();
+    assert_eq!(
+        ids(&given),
+        ["m1"],
+        "handed over once, and the other waits for the turn"
+    );
+    assert_eq!(s.0.unanswered(), [id("m1")]);
+}
+
+/// An answer to an ask that is not on record is refused as no ask: an ask is put by an agent, which starts after the begin.
+#[test]
+fn an_answer_before_the_begin_is_for_no_ask() {
+    let s = Scene::new();
+    assert_eq!(
+        s.0.answer(&answer("c1", "allow-once")).unwrap_err(),
+        NoSuchAsk { call: "c1".into() }.into()
+    );
 }

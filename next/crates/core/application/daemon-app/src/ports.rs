@@ -36,6 +36,8 @@ pub struct Times {
     pub give_up_after: Duration,
     /// What a runner has to react to a stop.
     pub stop_wait: Duration,
+    /// How long an ask of an agent waits for an answer before its run declines it.
+    pub ask_wait: Duration,
     pub allow_prompts_off_on_host: bool,
 }
 

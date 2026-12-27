@@ -10,9 +10,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use angzarr_embedded::v1::Uuid;
-use run::domain::{AgentStarted, MessageHandedOver, RunBegun, RunOver, TurnEnded};
+use run::domain::{
+    AgentStarted, AskEnd, MessageHandedOver, PermissionAsked, PermissionEnded, RunBegun, RunOver,
+    TurnEnded,
+};
 use seat::domain::{
-    RecordAgentStarted, RecordHandedOver, RecordRunEnded, RecordTurnDone, SeatRoot,
+    AskHow, RecordAgentStarted, RecordAskEnded, RecordAsked, RecordHandedOver, RecordRunEnded,
+    RecordTurnDone, SeatRoot,
 };
 use seat_ports::{RunId, SeatName};
 
@@ -133,6 +137,15 @@ fn ending(ending: run::words::Ending) -> seat::words::Ending {
     }
 }
 
+/// What an ask would do, as the seat's copy holds it: whole up to the limit of one text, and above it cut at a character with a line
+/// that says so, never refused (the run's own record is whole). The program sent it as it did; only its length is changed.
+pub(crate) fn ask_copy(input: &[u8]) -> Vec<u8> {
+    if input.len() <= SEAT_TEXT_LIMIT {
+        return input.to_vec();
+    }
+    seat_copy(&String::from_utf8_lossy(input)).into_bytes()
+}
+
 /// The seconds in `limit-until:N ...` at the head of an end's detail.
 fn limit_until(detail: &str) -> Option<angzarr_embedded::Timestamp> {
     let rest = detail.strip_prefix(LIMIT_UNTIL)?;
@@ -196,6 +209,51 @@ impl ToSeat for DefaultToSeat {
             RecordHandedOver {
                 run: run.to_string(),
                 message: event.message.clone(),
+            },
+        ))
+    }
+
+    /// An ask is the seat's to know: it makes the person's entry. The seat is told once for each call (a repeat records nothing there).
+    fn permission_asked(&self, event: &PermissionAsked, ctx: &PolicyContext) -> Said {
+        let Some((seat, run)) = self.names.of(ctx.source_root()) else {
+            return Ok(Outputs::new());
+        };
+        Ok(Outputs::new().send_to(
+            SeatRoot::of(ids::seat_root(&seat)),
+            RecordAsked {
+                run: run.to_string(),
+                call: event.call.clone(),
+                tool: event.tool.clone(),
+                input: ask_copy(&event.input),
+                options: event.options.clone(),
+                at: event.at,
+                until: event.until,
+            },
+        ))
+    }
+
+    /// How the run ended an ask. An ask that nobody answered is declined here, and a scenario may hold the runner before the seat is
+    /// told: the agent has been told by then, the person has not.
+    fn permission_ended(&self, event: &PermissionEnded, ctx: &PolicyContext) -> Said {
+        let Some((seat, run)) = self.names.of(ctx.source_root()) else {
+            return Ok(Outputs::new());
+        };
+        let how = match event.how {
+            AskEnd::Answered => AskHow::Answered,
+            AskEnd::Declined => AskHow::Declined,
+            AskEnd::Closed => AskHow::Closed,
+        };
+        if how == AskHow::Declined {
+            self.names.reached(&seat, "ask-declined");
+        }
+        Ok(Outputs::new().send_to(
+            SeatRoot::of(ids::seat_root(&seat)),
+            RecordAskEnded {
+                run: run.to_string(),
+                call: event.call.clone(),
+                how,
+                option: event.option.clone(),
+                at: ctx.recorded_at(),
             },
         ))
     }

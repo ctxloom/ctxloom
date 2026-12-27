@@ -136,8 +136,86 @@ fn rendered(answer: wire::tool_answer::Answer) -> Result<String, ToolsError> {
     .to_string())
 }
 
-/// Claude's answer to its permission prompt, in the verified shape.
-fn verdict(answer: wire::ask_answer::Answer, asked: &Value) -> Value {
+/// What the person may answer to an ask, in Claude's words, and what Claude is given for each: nothing more than the allowance of
+/// this one call, or its own permission update (a rule kept for the session, or in its settings file). ctxloom keeps none of it.
+pub const ALLOW_ONCE: &str = "allow-once";
+pub const DENY: &str = "deny";
+pub const FOR_SESSION: &str = "for this session";
+pub const ALWAYS: &str = "always";
+
+/// Whether a command can be written as a rule that matches this command and no other. In Claude Code's rules (code.claude.com
+/// permissions) `*` is a wildcard, `:*` at the end too, and no escape of a literal one is documented; a command is split at `&&`
+/// `||` `;` `|` `|&` `&` and newlines, each part being judged alone; substitutions, redirections and escapes have meanings of their own.
+/// So only a plain command is kept as a rule: printable, none of those characters, no space at either end. Any other (an agent
+/// chooses the text, and would write what makes a wide rule) is allowed once or denied, never kept.
+fn exact_command(command: &str) -> bool {
+    const MEANS_SOMETHING: &[char] = &[
+        '*', '?', '(', ')', '$', '`', '\\', ';', '&', '|', '<', '>', '\n', '\r', '\t', '{', '}',
+        '[', ']', '!', '#', '~',
+    ];
+    !command.is_empty()
+        && command == command.trim()
+        && !command
+            .chars()
+            .any(|c| c.is_control() || MEANS_SOMETHING.contains(&c))
+}
+
+/// Whether a path can be written as a file rule that matches this file and no other: absolute, with no `.` or `..` part and no empty
+/// one, and no character that a gitignore pattern gives a meaning (`* ? [ ] \\ !`) or that ends one.
+fn exact_path(path: &str) -> bool {
+    path.starts_with('/')
+        && path.len() > 1
+        && path == path.trim()
+        && !path.ends_with('/')
+        && path[1..]
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..")
+        && !path
+            .chars()
+            .any(|c| c.is_control() || ['*', '?', '[', ']', '\\', '!'].contains(&c))
+}
+
+/// The rule that Claude keeps for a call like this one, when one can be written that matches exactly this call and nothing more.
+/// - `Bash`: the command itself, when [`exact_command`]. Verified on 2.1.358: a longer command, and a compound one, are asked.
+/// - `Write`, `Edit`, `MultiEdit`: `Edit` of the file, written `//absolute/path` (a single leading `/` is relative to the project).
+///   `Edit` rules apply to all the built-in tools that edit files; `Write(...)` rules match nothing. Verified: the file held, its
+///   neighbour was asked.
+/// - Every other tool (`Read`, which is not asked inside the project, `NotebookEdit`, whose rule is not covered by `Edit`, the rest):
+///   none, so only allow-once and deny are offered.
+pub(crate) fn rule_update(tool: &str, input: &Value, destination: &str) -> Option<Value> {
+    let (name, content) = match tool {
+        "Bash" => {
+            let command = input.get("command")?.as_str()?;
+            (tool, exact_command(command).then(|| command.to_owned())?)
+        }
+        "Write" | "Edit" | "MultiEdit" => {
+            let path = input.get("file_path")?.as_str()?;
+            ("Edit", exact_path(path).then(|| format!("/{path}"))?)
+        }
+        _ => return None,
+    };
+    Some(json!({
+        "type": "addRules",
+        "rules": [{"toolName": name, "ruleContent": content}],
+        "behavior": "allow",
+        "destination": destination,
+    }))
+}
+
+/// The options of an ask: allow it once, say no, and, where Claude can keep a rule for the call, "for this session" and "always".
+pub(crate) fn options(tool: &str, input: &Value) -> Vec<String> {
+    let mut options = vec![ALLOW_ONCE.to_owned()];
+    if rule_update(tool, input, "session").is_some() {
+        options.push(FOR_SESSION.to_owned());
+        options.push(ALWAYS.to_owned());
+    }
+    options.push(DENY.to_owned());
+    options
+}
+
+/// Claude's answer to its permission prompt, in the verified shape. The option the person chose says whether it is a permission
+/// update that goes back with the allowance.
+fn verdict(answer: wire::ask_answer::Answer, tool: &str, asked: &Value) -> Value {
     use wire::ask_answer::Answer;
     match answer {
         Answer::Allowed(allowed) => {
@@ -147,7 +225,16 @@ fn verdict(answer: wire::ask_answer::Answer, asked: &Value) -> Value {
                 .ok()
                 .filter(Value::is_object)
                 .unwrap_or_else(|| asked.clone());
-            json!({"behavior": "allow", "updatedInput": input})
+            let mut shown = json!({"behavior": "allow", "updatedInput": input});
+            let update = match allowed.option.as_str() {
+                FOR_SESSION => rule_update(tool, asked, "session"),
+                ALWAYS => rule_update(tool, asked, "localSettings"),
+                _ => None,
+            };
+            if let Some(update) = update {
+                shown["updatedPermissions"] = json!([update]);
+            }
+            shown
         }
         Answer::Denied(denied) => json!({"behavior": "deny", "message": denied.why}),
     }
@@ -212,15 +299,18 @@ impl Server {
         let tool_use_id = string(args, "tool_use_id");
         let call_id = (!tool_use_id.is_empty()).then(|| format!("ask-{tool_use_id}"));
         let tool_name = string(args, "tool_name");
-        let asked = self
-            .asker
-            .ask(call_id, &tool_name, input.to_string().into_bytes());
+        let asked = self.asker.ask(
+            call_id,
+            &tool_name,
+            input.to_string().into_bytes(),
+            options(&tool_name, &input),
+        );
         let answer = tokio::select! {
             answer = asked => answer,
             () = context.ct.cancelled() => return Ok(None),
         };
         let shown = match answer {
-            Ok(answer) => verdict(answer, &input),
+            Ok(answer) => verdict(answer, &tool_name, &input),
             // An ask that could not be put is not an allowance.
             Err(error) => json!({"behavior": "deny", "message": self.said(&error)}),
         };

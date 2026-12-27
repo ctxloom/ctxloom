@@ -78,6 +78,7 @@ impl Config for FileConfig {
             longest_wait: settings.child_longest_wait,
             give_up_after: settings.child_give_up_after,
             stop_wait: settings.stop_wait,
+            ask_wait: settings.ask_wait,
             allow_prompts_off_on_host: settings.allow_prompts_off_on_host,
         })
     }
@@ -200,7 +201,12 @@ pub fn outside(
             ext_err_txt: e.to_string(),
         })
     })?;
-    let git = git_cli::Runner::new("git", GIT_LIMIT, Arc::new(copy_of(env)));
+    // Git runs with a cleaned environment: the daemon's own may hold logins, and the repository's configuration can name programs.
+    let git = git_cli::Runner::new(
+        "git",
+        GIT_LIMIT,
+        Arc::new(seat_tree::clean_environment(env)),
+    );
     let trees: Arc<dyn SeatTrees + Send + Sync> =
         Arc::new(seat_tree::GitSeatTrees::new(git, Arc::clone(fs)));
     Ok(Outside {

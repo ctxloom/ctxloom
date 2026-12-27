@@ -35,6 +35,9 @@ message Seat {
     // 10 was RecordNotPosted: a refused post is answered with nothing, the message waits for the next run by itself.
     reserved 10;
     io.angzarr.scheduler.v1.RecordAlarm record_alarm = 12;
+    RecordAsked record_asked = 14;
+    RecordAskEnded record_ask_ended = 15;
+    AnswerAsk answer_ask = 16;
   }
 }
 
@@ -263,6 +266,7 @@ message RecordRunEnded {
     GiveUpDue give_up_due = 3;
     SeatGivenUp seat_given_up = 4;
     SeatClosed seat_closed = 5;
+    AskEnded ask_ended = 6;
   }
   string run = 1;
   ctxloom.next.words.v1.Ending ending = 2;
@@ -286,6 +290,7 @@ message RecordRunnerGone {
     GiveUpDue give_up_due = 3;
     SeatGivenUp seat_given_up = 4;
     SeatClosed seat_closed = 5;
+    AskEnded ask_ended = 6;
   }
   string run = 1;
   google.protobuf.Timestamp at = 2;
@@ -400,6 +405,100 @@ message SeatGivenUp {
   google.protobuf.Duration after = 1;
   uint32 tries = 2;
 }
+
+// A child's agent asked for a permission and waits; its run has recorded the ask and tells the seat, keyed by the call that raised
+// it (a repeated call is the same ask). `input` is what the program asked to do, as it sent it: it may hold a secret and appears in
+// no log and no error. `options` are the answers the program offers, in its words.
+message RecordAsked {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    AskRaised ask_raised = 1;
+  }
+  string run = 1;
+  string call = 2;
+  string tool = 3;
+  bytes input = 4;
+  repeated string options = 5;
+  google.protobuf.Timestamp at = 6;
+  google.protobuf.Timestamp until = 7;
+}
+
+// The run ended the ask: answered (with the person's option), declined when its time was over, or closed with its turn.
+message RecordAskEnded {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    AskEnded ask_ended = 1;
+  }
+  string run = 1;
+  string call = 2;
+  AskHow how = 3;
+  string option = 4;
+  google.protobuf.Timestamp at = 5;
+}
+
+// The person's answer, recorded before it is passed on to the run. The run may still refuse it, as too late: the ask ends as the
+// run says. Answered twice with one option is no second answer.
+message AnswerAsk {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    AskAnswered ask_answered = 1;
+  }
+  message Refuses {
+    NoSuchAsk no_such_ask = 1;
+    AskOver ask_over = 2;
+    NotAnOption not_an_option = 3;
+    AskTaken ask_taken = 4;
+    NotThePerson not_the_person = 5;
+  }
+  string call = 1;
+  string option = 2;
+  Caller caller = 3;
+  google.protobuf.Timestamp at = 4;
+}
+
+enum AskHow {
+  ASK_HOW_UNSPECIFIED = 0;
+  ASK_HOW_ANSWERED = 1;
+  ASK_HOW_DECLINED = 2;
+  ASK_HOW_CLOSED = 3;
+}
+
+message AskRaised {
+  string run = 1;
+  string call = 2;
+  string tool = 3;
+  bytes input = 4;
+  repeated string options = 5;
+  google.protobuf.Timestamp at = 6;
+  google.protobuf.Timestamp until = 7;
+}
+message AskAnswered {
+  string call = 1;
+  string option = 2;
+  google.protobuf.Timestamp at = 3;
+  Caller caller = 4;
+  // The run whose agent asked: the answer is passed on to it by the daemon, from this record.
+  string run = 5;
+}
+// Once for each ask, however it ended.
+message AskEnded {
+  string run = 1;
+  string call = 2;
+  AskHow how = 3;
+  string option = 4;
+  google.protobuf.Timestamp at = 5;
+}
+message NoSuchAsk { string call = 1; }
+// Only the person answers an ask; whoever else asks to is refused here as well as at the door.
+message NotThePerson { string call = 1; }
+message AskOver {
+  string call = 1;
+  AskHow how = 2;
+  google.protobuf.Timestamp at = 3;
+}
+message NotAnOption { string call = 1; string option = 2; repeated string options = 3; }
+// Answered already, with another option, and the run has not yet said so.
+message AskTaken { string call = 1; string option = 2; }
 
 message NameTaken {
   string name = 1;

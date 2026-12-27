@@ -15,7 +15,14 @@ pub mod domain {
     use crate::words::Ending;
     include!(concat!(env!("OUT_DIR"), "/ctxloom.next.run.v1.domain.rs"));
 }
-include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
+#[allow(
+    clippy::too_many_lines,
+    reason = "the generated adapter of a component with a score of commands and facts"
+)]
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
+}
+pub use generated::adapters;
 include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 
 pub mod default_run;

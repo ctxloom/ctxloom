@@ -5,7 +5,7 @@ Feature: Where a child works, and what it may do there
   so that two of them never write the same file, and nothing that a child has
   not saved is lost. The rules come from the designs of Seats and Isolation.
 
-  @SEAT-TREE-001 @pending
+  @SEAT-TREE-001
   Rule: A child works in a worktree of its own, on a new branch from the commit its orchestrator is on, unless its role says "same folder" or the project has no version control.
 
     Scenario: Two children that write the same file do not meet
@@ -34,7 +34,7 @@ Feature: Where a child works, and what it may do there
         | a project under version control   | says "same folder"   |
         | a project without version control | says nothing of this |
 
-  @SEAT-TREE-002 @pending
+  @SEAT-TREE-002
   Rule: When a child is closed, its worktree goes only if everything in it is committed; its branch stays.
 
     Scenario: A child that has committed everything leaves its branch
@@ -50,7 +50,7 @@ Feature: Where a child works, and what it may do there
       Then the command succeeds, and says where the folder is and that it holds unsaved work
       And the folder and the change are still there
 
-  @ISO-PROMPTS @pending
+  @ISO-PROMPTS
   Rule: An agent whose permission prompts are off is refused outside a container, unless a setting allows it; then each such start says so.
 
     The setting is off by default, and goes when containers are built in.

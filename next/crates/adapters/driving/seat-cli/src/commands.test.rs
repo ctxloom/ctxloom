@@ -688,6 +688,7 @@ async fn control_characters_of_what_an_agent_wrote_never_reach_the_terminal() {
         from: "amber-quiet-heron".into(),
         until: None,
         what: evil.into(),
+        ..wire::Entry::default()
     }];
     for command in [
         SeatCommand::List,
@@ -713,6 +714,82 @@ async fn control_characters_of_what_an_agent_wrote_never_reach_the_terminal() {
     assert!(!out.stdout.chars().any(|c| c.is_control() && c != '\n'));
 }
 
+/// What an ask would do is an agent's text: `inbox show` makes it safe too, and a list that cuts it for length says so, in text and
+/// in JSON, while `inbox show` has the whole.
+#[tokio::test]
+async fn an_ask_is_shown_safe_and_what_is_cut_for_length_says_so() {
+    let evil = "rm -rf \u{1b}]0;owned\u{7}\u{1b}[2J\rgone";
+    let long = format!("Bash: {}END", "x".repeat(500));
+    let mut r = Run::new();
+    *r.desk.entries.lock().unwrap() = vec![
+        wire::Entry {
+            name: "calm-amber-otter".into(),
+            kind: wire::EntryKind::EntryPermission as i32,
+            from: "brisk-copper-moth".into(),
+            what: evil.into(),
+            ..wire::Entry::default()
+        },
+        wire::Entry {
+            name: "keen-violet-finch".into(),
+            kind: wire::EntryKind::EntryPermission as i32,
+            from: "brisk-copper-moth".into(),
+            what: long.clone(),
+            ..wire::Entry::default()
+        },
+    ];
+    let out = inbox(&r.context(), None).await;
+    assert!(
+        !out.stdout.chars().any(|c| c.is_control() && c != '\n'),
+        "{:?}",
+        out.stdout
+    );
+    assert!(
+        out.stdout.contains("[cut: 309 more characters"),
+        "{}",
+        out.stdout
+    );
+    assert!(
+        !out.stdout.contains("END"),
+        "the end of the text is not shown, and the cut is"
+    );
+    r.json = true;
+    let out = inbox(&r.context(), None).await;
+    assert!(
+        out.stdout.contains("[cut: 309 more characters"),
+        "{}",
+        out.stdout
+    );
+    assert!(
+        !out.stdout.chars().any(|c| c.is_control() && c != '\n'),
+        "{:?}",
+        out.stdout
+    );
+    // `show` has the whole text, and the whole of it is safe to print.
+    *r.desk.entry_shown.lock().unwrap() = Some(wire::show_entry_answer::Answer::Shown(
+        wire::show_entry_answer::Shown {
+            entry: Some(r.desk.entries.lock().unwrap()[1].clone()),
+            detail: format!("{long}\u{1b}[31m"),
+            options: vec!["allow-once".into(), "deny".into()],
+        },
+    ));
+    r.json = false;
+    let out = inbox(
+        &r.context(),
+        Some(InboxCommand::Show {
+            name: "keen".into(),
+        }),
+    )
+    .await;
+    assert!(out.stdout.contains("END"), "{}", out.stdout);
+    assert!(
+        !out.stdout
+            .chars()
+            .any(|c| c.is_control() && c != '\n' && c != '\t'),
+        "{:?}",
+        out.stdout
+    );
+}
+
 // --- the inbox -----------------------------------------------------------------------------------------------------------------------------
 
 fn entries(r: &Run) {
@@ -723,6 +800,7 @@ fn entries(r: &Run) {
             from: "brisk-copper-moth".into(),
             until: stamp(18 * 3600 + 47 * 60),
             what: "Bash: rm -rf build/".into(),
+            ..wire::Entry::default()
         },
         wire::Entry {
             name: "keen-violet-finch".into(),
@@ -730,6 +808,7 @@ fn entries(r: &Run) {
             from: "amber-quiet-heron".into(),
             until: None,
             what: "\"check the tests\"".into(),
+            ..wire::Entry::default()
         },
     ];
 }
@@ -766,7 +845,7 @@ async fn the_json_of_the_inbox_has_the_names_of_the_columns() {
     let mut r = Run::new();
     r.json = true;
     entries(&r);
-    let out = inbox(&r.context(), Some(InboxCommand::List)).await;
+    let out = inbox(&r.context(), Some(InboxCommand::List { all: false })).await;
     let value: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
     assert_eq!(value[0]["name"], "calm-amber-otter");
     assert_eq!(value[0]["kind"], "permission");
@@ -844,6 +923,7 @@ async fn an_entry_that_ended_and_a_command_that_does_not_fit_the_kind_are_refuse
     *r.desk.entry.lock().unwrap() = Some(wire::entry_answer::Answer::Refused(wire::Refused {
         entry: "c-a".into(),
         since: stamp(18 * 3600 + 47 * 60),
+        how: "declined".into(),
         ..refused(wire::Reason::EntryEnded)
     }));
     let out = inbox(
@@ -853,6 +933,12 @@ async fn an_entry_that_ended_and_a_command_that_does_not_fit_the_kind_are_refuse
     .await;
     assert_eq!(code_of(&out), "seat-cli-entry-ended");
     assert!(out.stderr.contains("c-a") && out.stderr.contains("18:47"));
+    assert!(
+        out.stderr
+            .contains("declined because nobody had answered in time"),
+        "{}",
+        out.stderr
+    );
     *r.desk.entry.lock().unwrap() = Some(wire::entry_answer::Answer::Refused(wire::Refused {
         entry: "c-a".into(),
         kinds: vec![wire::EntryKind::EntryMayBeLost as i32],

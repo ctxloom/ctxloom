@@ -111,7 +111,7 @@ impl PersonKeeper for InterimKeeper {
         ready(Err(no_seat(&seat)))
     }
 
-    fn list_inbox(&self) -> BoxFuture<'_, Reply<Vec<Entry>>> {
+    fn list_inbox(&self, _: bool) -> BoxFuture<'_, Reply<Vec<Entry>>> {
         ready(Ok(Vec::new()))
     }
 

@@ -29,32 +29,31 @@ fn what_another_run_reports_counts_for_nothing() {
 #[test]
 fn what_an_earlier_run_reports_late_counts_for_nothing_either() {
     let mut w = World::working();
-    w.fact(ended("run-1", Ending::Killed, 100));
+    w.fact(ended(RUN1, Ending::Killed, 100));
     w.fact(alarm("restart", 105));
-    w.fact(connected("auto-2"));
+    w.fact(connected(RUN2));
     // run-1 is not the present run any more.
-    assert!(w.fact(handed("run-1", "t1")).is_empty());
-    assert!(w
-        .fact(turn_done("run-1", &["t1"], TurnEnd::Answered))
-        .is_empty());
-    assert!(w.fact(ended("run-1", Ending::Killed, 110)).is_empty());
-    assert!(w.fact(gone("run-1", 110)).is_empty());
-    assert!(w.state().live().is_some_and(|live| live.id == "auto-2"));
+    assert!(w.fact(handed(RUN1, "t1")).is_empty());
+    assert_eq!(
+        names(&w.fact(turn_done(RUN1, &["t1"], TurnEnd::Answered))),
+        ["TurnDone"],
+        "a finished turn of any run of this seat is the transcript's"
+    );
+    assert!(w.fact(ended(RUN1, Ending::Killed, 110)).is_empty());
+    assert!(w.fact(gone(RUN1, 110)).is_empty());
+    assert!(w.state().live().is_some_and(|live| live.id == RUN2));
 }
 
 #[test]
 fn a_fact_that_is_told_twice_changes_nothing_the_second_time() {
     let mut w = World::working();
-    assert!(
-        w.fact(connected("run-1")).is_empty(),
-        "working() connected it"
-    );
-    assert!(w.fact(handed("run-1", "t1")).is_empty());
+    assert!(w.fact(connected(RUN1)).is_empty(), "working() connected it");
+    assert!(w.fact(handed(RUN1, "t1")).is_empty());
     assert_eq!(
-        names(&w.fact(turn_done("run-1", &["t1"], TurnEnd::Answered))),
+        names(&w.fact(turn_done(RUN1, &["t1"], TurnEnd::Answered))),
         ["TurnDone"]
     );
-    let again = w.fact(turn_done("run-1", &["t1"], TurnEnd::Answered));
+    let again = w.fact(turn_done(RUN1, &["t1"], TurnEnd::Answered));
     assert_eq!(names(&again), ["TurnDone"], "its copy, once more");
     assert_eq!(
         w.state().mail.unanswered().len(),
@@ -62,35 +61,34 @@ fn a_fact_that_is_told_twice_changes_nothing_the_second_time() {
         "answered once is answered"
     );
     assert_eq!(
-        names(&w.fact(ended("run-1", Ending::Killed, 100))),
+        names(&w.fact(ended(RUN1, Ending::Killed, 100))),
         ["RunEnded"]
     );
-    assert!(w.fact(ended("run-1", Ending::Killed, 100)).is_empty());
-    assert!(w.fact(gone("run-1", 100)).is_empty());
+    assert!(w.fact(ended(RUN1, Ending::Killed, 100)).is_empty());
+    assert!(w.fact(gone(RUN1, 100)).is_empty());
 }
 
 #[test]
 fn a_hand_over_after_the_end_is_late_and_gives_nothing() {
     let mut w = World::working();
-    w.cmd(send("m1", Way::Wake, person(), "x"))
-        .expect("accepted");
-    w.fact(ended("run-1", Ending::Killed, 100));
-    assert!(w.fact(handed("run-1", "m1")).is_empty());
-    assert!(w.fact(connected("run-1")).is_empty());
+    w.cmd(send("m1", Way::Wake, person())).expect("accepted");
+    w.fact(ended(RUN1, Ending::Killed, 100));
+    assert!(w.fact(handed(RUN1, "m1")).is_empty());
+    assert!(w.fact(connected(RUN1)).is_empty());
 }
 
 #[test]
 fn a_crash_and_a_stop_that_cross_each_way_leave_nothing_due() {
     // The crash is recorded first, then the stop finds no run.
     let mut w = World::working();
-    w.fact(ended("run-1", Ending::Killed, 100));
+    w.fact(ended(RUN1, Ending::Killed, 100));
     w.cmd(stop(person())).expect("stopped");
     assert!(w.state().due.is_none());
     assert!(w.fact(alarm("restart", 105)).is_empty());
     // The stop is recorded first, then the crash is reported.
     let mut w = World::working();
     w.cmd(stop(person())).expect("stopped");
-    let events = w.fact(ended("run-1", Ending::Killed, 100));
+    let events = w.fact(ended(RUN1, Ending::Killed, 100));
     assert_eq!(names(&events), ["RunEnded"]);
     assert!(w.state().due.is_none());
 }
@@ -99,7 +97,7 @@ fn a_crash_and_a_stop_that_cross_each_way_leave_nothing_due() {
 fn an_exit_that_comes_with_a_stop_is_the_stop() {
     let mut w = World::working();
     w.cmd(stop(person())).expect("stopped");
-    let events = w.fact(ended("run-1", Ending::Exited, 100));
+    let events = w.fact(ended(RUN1, Ending::Exited, 100));
     let SeatEvent::RunEnded(end) = &events[0] else {
         panic!()
     };
@@ -114,47 +112,31 @@ fn an_exit_that_comes_with_a_stop_is_the_stop() {
 fn a_resume_after_a_stop_that_was_never_confirmed_is_refused_while_the_run_lives() {
     let mut w = World::working();
     w.cmd(stop(person())).expect("stopped");
-    assert!(w
-        .cmd(ResumeSeat {
-            run: "run-2".to_string(),
-            times: times()
-        })
-        .is_err());
+    assert!(w.cmd(ResumeSeat { times: times() }).is_err());
     w.fact(alarm("stop", 1_000));
     assert!(
-        w.cmd(ResumeSeat {
-            run: "run-2".to_string(),
-            times: times()
-        })
-        .is_err(),
+        w.cmd(ResumeSeat { times: times() }).is_err(),
         "still in use until it ends"
     );
-    w.fact(ended("run-1", Ending::Lost, 1_001));
-    w.cmd(ResumeSeat {
-        run: "run-2".to_string(),
-        times: times(),
-    })
-    .expect("now it may");
+    w.fact(ended(RUN1, Ending::Lost, 1_001));
+    w.cmd(ResumeSeat { times: times() }).expect("now it may");
 }
 
 #[test]
 fn a_turn_reported_before_its_hand_over_is_still_answered_when_the_hand_over_comes() {
     let mut w = World::working();
-    w.cmd(send("m1", Way::Wake, person(), "x"))
-        .expect("accepted");
-    w.fact(turn_done("run-1", &["m1"], TurnEnd::Answered));
-    w.fact(handed("run-1", "m1"));
-    w.fact(turn_done("run-1", &["t1"], TurnEnd::Answered));
+    w.cmd(send("m1", Way::Wake, person())).expect("accepted");
+    w.fact(turn_done(RUN1, &["m1"], TurnEnd::Answered));
+    w.fact(handed(RUN1, "m1"));
+    w.fact(turn_done(RUN1, &["t1"], TurnEnd::Answered));
     assert!(
         w.state().mail.unanswered().is_empty(),
         "m1 was answered, whatever the order that the facts came in"
     );
-    let events = w.fact(ended("run-1", Ending::Killed, 100));
-    let SeatEvent::RunEnded(end) = &events[0] else {
-        panic!()
-    };
+    let events = w.fact(ended(RUN1, Ending::Killed, 100));
+    assert_eq!(names(&events), ["RunEnded"]);
     assert!(
-        end.again.is_empty(),
+        w.state().again.is_empty(),
         "nothing that was answered is given again"
     );
 }
@@ -249,10 +231,10 @@ impl Model {
                     self.live = None;
                     self.given.clear();
                 }
-                SeatEvent::PostWished(post) => {
+                SeatEvent::MessageAccepted(accepted) if !accepted.run.is_empty() => {
                     assert_eq!(
                         self.live.as_deref(),
-                        Some(post.run.as_str()),
+                        Some(accepted.run.as_str()),
                         "{ops}: posted to a run that is not there"
                     );
                     assert!(
@@ -311,12 +293,7 @@ impl Pick<'_> {
 }
 
 /// A command of a generated sequence, from a person, the orchestrator or another seat.
-fn command(
-    w: &mut World,
-    pick: &mut Pick<'_>,
-    n: u32,
-    next_run: String,
-) -> (String, Vec<SeatEvent>) {
+fn command(w: &mut World, pick: &mut Pick<'_>, n: u32) -> (String, Vec<SeatEvent>) {
     let caller = pick.of(&[0, 1, 2]);
     let caller = [person(), agent(BOSS), agent("other")][caller].clone();
     let by = at(pick.clock + 10);
@@ -325,8 +302,7 @@ fn command(
             let id = format!("m{n}");
             (
                 format!("send {id}"),
-                w.cmd(send(&id, Way::Wake, caller, &next_run))
-                    .unwrap_or_default(),
+                w.cmd(send(&id, Way::Wake, caller)).unwrap_or_default(),
             )
         }
         2 | 3 => ("stop".to_string(), w.cmd(stop(caller)).unwrap_or_default()),
@@ -340,11 +316,7 @@ fn command(
         ),
         _ => (
             "resume".to_string(),
-            w.cmd(ResumeSeat {
-                run: next_run,
-                times: times(),
-            })
-            .unwrap_or_default(),
+            w.cmd(ResumeSeat { times: times() }).unwrap_or_default(),
         ),
     }
 }
@@ -355,7 +327,7 @@ fn fact(w: &mut World, pick: &mut Pick<'_>) -> (String, Vec<SeatEvent>) {
         .state
         .run
         .as_ref()
-        .map_or_else(|| "run-1".to_string(), |run| run.id.clone());
+        .map_or_else(|| RUN1.to_string(), |run| run.id.clone());
     let run = if pick.rng.next(5) == 0 {
         "run-old".to_string()
     } else {
@@ -417,7 +389,7 @@ fn step(w: &mut World, rng: &mut Lcg, clock: &mut i64, n: u32) -> (String, Vec<S
         state: w.state(),
     };
     match pick.rng.next(16) {
-        0..=4 => command(w, &mut pick, n, format!("res-{n}")),
+        0..=4 => command(w, &mut pick, n),
         5..=12 => fact(w, &mut pick),
         _ => {
             let (name, when) = pick.alarm();
@@ -436,9 +408,9 @@ fn any_order_of_commands_and_facts_leaves_a_sound_seat() {
         let mut rng = Lcg(seed);
         let mut world = World::working();
         let mut model = Model {
-            live: Some("run-1".to_string()),
+            live: Some(RUN1.to_string()),
             given: vec!["t1".to_string()],
-            handed: vec![("run-1".to_string(), "t1".to_string())],
+            handed: vec![(RUN1.to_string(), "t1".to_string())],
             ..Model::default()
         };
         let mut clock = 100;

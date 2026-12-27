@@ -3108,6 +3108,7 @@ dependencies = [
 name = "seat-rules"
 version = "0.1.0"
 dependencies = [
+ "uuid",
  "words",
 ]
 

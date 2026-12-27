@@ -51,6 +51,9 @@ mod open_tests;
 #[path = "order.test.rs"]
 mod order_tests;
 #[cfg(test)]
+#[path = "runs.test.rs"]
+mod runs_tests;
+#[cfg(test)]
 #[path = "stop.test.rs"]
 mod stop_tests;
 #[cfg(test)]

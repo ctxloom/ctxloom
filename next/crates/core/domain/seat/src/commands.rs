@@ -2,7 +2,7 @@
 //! times, what the role's file says, and who sends, which the daemon sets from the connection.
 
 use angzarr_embedded::markup::Failed;
-use seat_rules::{wakes_stopped, Accepted, MessageId, Sender};
+use seat_rules::{check_name, run_id, wakes_stopped, Accepted, MessageId, Sender};
 
 use crate::convert::{ids, patience_of, rule_way, times_of};
 use crate::default_seat::{DefaultSeat, Live};
@@ -60,9 +60,14 @@ impl DefaultSeat {
         }
     }
 
-    fn run_wished(&self, ctx: &Context, run: &str, why: Wish) -> RunWished {
+    /// The id of the next run, which the seat names itself: its name and the number of the run, whoever wishes it.
+    pub(crate) fn next_run(&self) -> String {
+        run_id(&self.name, self.runs + 1)
+    }
+
+    fn run_wished(&self, ctx: &Context, why: Wish) -> RunWished {
         RunWished {
-            run: run.to_string(),
+            run: self.next_run(),
             why,
             resume: self.conversation.clone(),
             again: ids(&self.again),
@@ -89,6 +94,11 @@ impl DefaultSeat {
         let role = cmd.loadout.role.clone();
         if self.opened {
             return Err(refuse(NameTaken {
+                name: cmd.name.clone(),
+            }));
+        }
+        if check_name(&cmd.name).is_err() {
+            return Err(refuse(BadName {
                 name: cmd.name.clone(),
             }));
         }
@@ -129,10 +139,11 @@ impl DefaultSeat {
         if !cmd.task.id.is_empty() {
             emits = emits.and(MessageAccepted {
                 text: cmd.task.clone(),
+                run: String::new(),
             });
         }
         let wished = RunWished {
-            run: cmd.run.clone(),
+            run: run_id(&cmd.name, 1),
             why: Wish::Opened,
             resume: String::new(),
             again: Vec::new(),
@@ -164,7 +175,7 @@ impl DefaultSeat {
                 orchestrator: self.orchestrator.clone(),
             }));
         }
-        let wished = self.run_wished(ctx, &cmd.run, Wish::Resumed);
+        let wished = self.run_wished(ctx, Wish::Resumed);
         Ok(match self.times_changed(&cmd.times) {
             Some(set) => ResumeSeatEmits::from(set).and(wished),
             None => wished.into(),
@@ -210,22 +221,17 @@ impl DefaultSeat {
         if let Some(set) = self.times_changed(&cmd.times) {
             emits = emits.and(set);
         }
+        // Posted to the run that lives, unless it is being stopped: what it was sent then waits for the next run.
+        let posted = match self.live() {
+            Some(live) if !self.stopped => live.id.clone(),
+            _ => String::new(),
+        };
         emits = emits.and(MessageAccepted {
             text: cmd.text.clone(),
+            run: posted,
         });
-        match self.live() {
-            // A run that is being stopped is not given more: what it was sent waits for the next.
-            Some(live) if !self.stopped => {
-                emits = emits.and(PostWished {
-                    run: live.id.clone(),
-                    text: cmd.text.clone(),
-                })
-            }
-            Some(_) => {}
-            None if self.starts_for(self.sender(&cmd.caller)) => {
-                emits = emits.and(self.run_wished(ctx, &cmd.run, Wish::Message))
-            }
-            None => {}
+        if self.live().is_none() && self.starts_for(self.sender(&cmd.caller)) {
+            emits = emits.and(self.run_wished(ctx, Wish::Message));
         }
         Ok(emits)
     }

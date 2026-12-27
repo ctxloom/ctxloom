@@ -756,3 +756,60 @@ fn no_message_has_a_field_for_a_secret() {
         }
     }
 }
+
+// ---- a message accepted between the seat's wish and the run's start ----
+
+/// The seat posts a message to a run that is wished and has not begun; the runner began it with the texts it fetched, which
+/// may or may not hold that message, in whichever order the two reached the run: the agent has it once.
+#[test]
+fn a_message_posted_to_a_run_that_has_not_begun_reaches_the_agent_once_in_any_order() {
+    let m1 = || text("m1", Way::Wake);
+    let m2 = || text("m2", Way::Wake);
+    // (texts the run began with, posted before it began, posted after it began)
+    let cases: Vec<(Vec<Text>, Vec<Text>, Vec<Text>)> = vec![
+        (vec![], vec![m1()], vec![]),
+        (vec![m1()], vec![m1()], vec![]),
+        (vec![m1()], vec![], vec![m1()]),
+        (vec![m1(), m2()], vec![m2()], vec![m1()]),
+        (vec![m2()], vec![m1()], vec![m2()]),
+    ];
+    for (texts, before, after) in cases {
+        let mut s = Scene::new();
+        let mut all = Vec::new();
+        for t in before {
+            all.extend(s.post(t));
+        }
+        let begun = s.0.begin(&begin(texts, ALL)).expect("begins");
+        all.extend(s.take(begun));
+        all.extend(s.agent_started());
+        for t in after {
+            all.extend(s.post(t));
+        }
+        // Two wakes do not go together: the second waits for the end of the first one's turn, and is still there once.
+        let mut given = ids(&all);
+        let handed_once = given.len();
+        given.extend(s.0.waiting().iter().map(ToString::to_string));
+        given.sort();
+        given.dedup();
+        assert_eq!(
+            given.len(),
+            handed_once + s.0.waiting().len(),
+            "nothing is both handed over and waiting: {all:?}"
+        );
+        let mut wanted: Vec<String> = all
+            .iter()
+            .filter_map(|e| match e {
+                RunEvent::MessagePosted(p) => Some(p.text.id.clone()),
+                _ => None,
+            })
+            .collect();
+        for e in &all {
+            if let RunEvent::RunBegun(b) = e {
+                wanted.extend(b.texts.iter().map(|t| t.id.clone()));
+            }
+        }
+        wanted.sort();
+        wanted.dedup();
+        assert_eq!(given, wanted, "each message once: {all:?}");
+    }
+}

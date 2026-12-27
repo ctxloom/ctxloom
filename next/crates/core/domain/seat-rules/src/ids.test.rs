@@ -1,0 +1,71 @@
+use super::*;
+
+#[test]
+fn a_run_is_named_by_its_seat_and_its_number() {
+    assert_eq!(run_id("amber-quiet-heron", 2), "amber-quiet-heron.2");
+}
+
+#[test]
+fn a_run_id_is_read_back_and_nothing_else_is() {
+    assert_eq!(
+        run_number("amber-quiet-heron", "amber-quiet-heron.2"),
+        Some(2)
+    );
+    assert_eq!(
+        run_number("amber-quiet-heron", "brisk-copper-moth.2"),
+        None,
+        "another seat's run"
+    );
+    assert_eq!(
+        run_number("amber-quiet-heron", "amber-quiet-heron.0"),
+        None,
+        "runs count from 1"
+    );
+    assert_eq!(run_number("amber-quiet-heron", "amber-quiet-heron.x"), None);
+    assert_eq!(run_number("amber-quiet-heron", "amber-quiet-heron"), None);
+    assert_eq!(
+        run_number("amber", "amber-quiet-heron.2"),
+        None,
+        "a name that is the start of another"
+    );
+}
+
+#[test]
+fn a_name_that_would_make_an_id_ambiguous_is_refused() {
+    for good in ["amber-quiet-heron", "a", "seat-9"] {
+        assert_eq!(check_name(good), Ok(()), "{good}");
+    }
+    for bad in [
+        "",
+        "amber.2",
+        "amber quiet",
+        "Amber",
+        "-x",
+        "x-",
+        "a/b",
+        "é",
+    ] {
+        assert_eq!(check_name(bad), Err(BadName), "{bad:?}");
+    }
+}
+
+#[test]
+fn a_stream_root_is_one_function_of_the_name_and_of_the_run_id() {
+    assert_eq!(
+        seat_root("amber-quiet-heron"),
+        seat_root("amber-quiet-heron")
+    );
+    assert_ne!(
+        seat_root("amber-quiet-heron"),
+        seat_root("brisk-copper-moth")
+    );
+    assert_ne!(
+        run_root("amber-quiet-heron.1"),
+        run_root("brisk-copper-moth.1")
+    );
+    assert_ne!(
+        seat_root("amber-quiet-heron"),
+        run_root("amber-quiet-heron"),
+        "a seat and a run never share a root"
+    );
+}

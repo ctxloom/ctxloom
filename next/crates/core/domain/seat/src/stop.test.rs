@@ -19,7 +19,7 @@ fn a_person_stops_a_seat_that_lives() {
     let SeatEvent::StopWished(wished) = &events[0] else {
         panic!()
     };
-    assert_eq!((wished.run.as_str(), wished.stop_by), ("run-1", at(1_000)));
+    assert_eq!((wished.run.as_str(), wished.stop_by), (RUN1, at(1_000)));
 }
 
 #[test]
@@ -64,7 +64,7 @@ fn a_second_stop_records_nothing() {
 #[test]
 fn a_stop_that_finds_no_run_still_counts_and_makes_a_due_restart_void() {
     let mut w = World::working();
-    w.fact(ended("run-1", Ending::Killed, 100));
+    w.fact(ended(RUN1, Ending::Killed, 100));
     assert!(w.state().due.is_some());
     let events = w.cmd(stop(person())).expect("stopped");
     assert_eq!(names(&events), ["SeatStopped"], "no run to wish a stop to");
@@ -79,13 +79,13 @@ fn a_stop_that_finds_no_run_still_counts_and_makes_a_due_restart_void() {
 fn a_run_that_ends_after_a_stop_is_not_started_again() {
     let mut w = World::working();
     w.cmd(stop(person())).expect("stopped");
-    let events = w.fact(ended("run-1", Ending::Killed, 100));
+    let events = w.fact(ended(RUN1, Ending::Killed, 100));
     assert_eq!(names(&events), ["RunEnded"]);
     let SeatEvent::RunEnded(end) = &events[0] else {
         panic!()
     };
     assert_eq!(end.cause, Cause::OnPurpose);
-    assert!(end.again.is_empty());
+    assert!(w.state().again.is_empty());
 }
 
 #[test]
@@ -98,7 +98,7 @@ fn closing_a_run_that_lives_waits_for_its_end() {
         })
         .expect("closing");
     assert_eq!(names(&events), ["StopWished", "SeatStopped", "CloseAsked"]);
-    let events = w.fact(ended("run-1", Ending::Stopped, 100));
+    let events = w.fact(ended(RUN1, Ending::Stopped, 100));
     assert_eq!(names(&events), ["RunEnded", "SeatClosed"]);
     let SeatEvent::SeatClosed(closed) = &events[1] else {
         panic!()
@@ -113,7 +113,7 @@ fn closing_a_run_that_lives_waits_for_its_end() {
 #[test]
 fn closing_a_seat_without_a_run_closes_it_at_once() {
     let mut w = World::working();
-    w.fact(ended("run-1", Ending::Stopped, 100));
+    w.fact(ended(RUN1, Ending::Stopped, 100));
     let events = w
         .cmd(CloseSeat {
             caller: agent(BOSS),
@@ -136,7 +136,7 @@ fn closing_a_seat_without_a_run_closes_it_at_once() {
 fn a_stopped_seat_that_is_closed_needs_no_second_stop() {
     let mut w = World::working();
     w.cmd(stop(person())).expect("stopped");
-    w.fact(ended("run-1", Ending::Stopped, 100));
+    w.fact(ended(RUN1, Ending::Stopped, 100));
     let events = w
         .cmd(CloseSeat {
             caller: person(),

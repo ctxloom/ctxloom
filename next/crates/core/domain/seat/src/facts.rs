@@ -3,7 +3,7 @@
 //! one made it. The moment of a fact is the sender's (`at`); the aggregate reads no clock.
 
 use angzarr_embedded::Timestamp;
-use seat_rules::{follows, Cut, Follow, MessageId, Next, SeatKind};
+use seat_rules::{follows, run_number, Cut, Follow, MessageId, Next, SeatKind};
 
 use crate::convert::{at_of, ids, signed, stamp};
 use crate::default_seat::{DefaultSeat, Due};
@@ -52,7 +52,6 @@ struct End<'a> {
     ending: Ending,
     code: i32,
     signal: i32,
-    conversation: &'a str,
     at: Timestamp,
     limit_until: Option<Timestamp>,
 }
@@ -92,6 +91,24 @@ impl DefaultSeat {
         }
     }
 
+    /// The conversation of the present run, when it is another than the one that stands: the first, or one after a clear.
+    pub(crate) fn decide_agent_started(
+        &self,
+        fact: &RecordAgentStarted,
+    ) -> RecordAgentStartedEmits {
+        match self.lives(&fact.run)
+            && !fact.conversation.is_empty()
+            && fact.conversation != self.conversation
+        {
+            true => AgentStarted {
+                run: fact.run.clone(),
+                conversation: fact.conversation.clone(),
+            }
+            .into(),
+            false => RecordAgentStartedEmits::none(),
+        }
+    }
+
     pub(crate) fn decide_handed_over(&self, fact: &RecordHandedOver) -> RecordHandedOverEmits {
         let mut mail = self.mail.clone();
         match self.lives(&fact.run) && mail.given(&MessageId::from(fact.message.as_str())) {
@@ -104,10 +121,10 @@ impl DefaultSeat {
         }
     }
 
-    /// A turn that finished is the daemon's copy, also when its run's end came first; only what it does to the
-    /// mailbox is left to the messages that still are given.
+    /// A turn that finished is the daemon's copy, also when its run's end came first and when a later runner sends what
+    /// its dead predecessor could not: any run of this seat counts, the number in its id says so.
     pub(crate) fn decide_turn_done(&self, fact: &RecordTurnDone) -> RecordTurnDoneEmits {
-        match self.present(&fact.run) {
+        match run_number(&self.name, &fact.run).is_some_and(|n| n <= self.runs) {
             true => TurnDone {
                 run: fact.run.clone(),
                 messages: fact.messages.clone(),
@@ -137,7 +154,6 @@ impl DefaultSeat {
             ending: fact.ending,
             code: fact.code,
             signal: fact.signal,
-            conversation: &fact.conversation,
             at: fact.at,
             limit_until: (fact.limit_until != epoch).then_some(fact.limit_until),
         })
@@ -151,7 +167,6 @@ impl DefaultSeat {
             ending: Ending::Lost,
             code: 0,
             signal: 0,
-            conversation: "",
             at: fact.at,
             limit_until: None,
         })
@@ -180,20 +195,17 @@ impl DefaultSeat {
             },
             _ => Cut::Crash,
         };
-        let (again, maybe_lost) = match (cause, child) {
-            (Cause::OnPurpose, _) => (Vec::new(), Vec::new()),
-            (_, true) => (ids(&unanswered), Vec::new()),
-            (_, false) => (Vec::new(), ids(&unanswered)),
+        let maybe_lost = match (cause, child) {
+            (Cause::OnPurpose, _) | (_, true) => Vec::new(),
+            (_, false) => ids(&unanswered),
         };
         let mut said = vec![Said::Ended(RunEnded {
             run: end.run.to_string(),
             ending: end.ending,
             code: end.code,
             signal: end.signal,
-            conversation: end.conversation.to_string(),
             at: end.at,
             cause,
-            again,
             maybe_lost,
         })];
         let seat_kind = if child {
@@ -239,8 +251,8 @@ impl DefaultSeat {
         }
     }
 
-    /// An alarm says only that its time came. [inferred] The run that a restart wishes is named `auto-N`, N the number
-    /// of runs wished so far, since an alarm brings no id of its own. It counts when the seat still waits for exactly that, by name and
+    /// An alarm says only that its time came. [inferred] The run that a restart wishes is named by the seat as any other
+    /// is, since an alarm brings no id of its own. It counts when the seat still waits for exactly that, by name and
     /// by instant: a stop, a resume or a later crash can have crossed it.
     pub(crate) fn decide_alarm(&self, fact: &RecordAlarm, ctx: &Context) -> SeatRecordAlarmEmits {
         let none = SeatRecordAlarmEmits::none;
@@ -248,9 +260,8 @@ impl DefaultSeat {
             (RESTART, Some(Due::Restart { at }), _)
                 if *at == fact.at && !self.stopped && !self.shut() =>
             {
-                let id = format!("auto-{}", self.runs + 1);
                 SeatRecordAlarmEmits::from(RunWished {
-                    run: id,
+                    run: self.next_run(),
                     why: Wish::Restart,
                     resume: self.conversation.clone(),
                     again: ids(&self.again),

@@ -147,6 +147,20 @@ impl Mailbox {
         self.release();
     }
 
+    /// A turn was cut on purpose and told so: what it was given is in the conversation, and is done. What was given after it began
+    /// (an interrupt) is not, and stays given. An empty list is a cut that named nothing (older records): all that was given.
+    pub fn turn_cut_of(&mut self, ids: &[MessageId]) {
+        if ids.is_empty() {
+            return self.turn_cut();
+        }
+        for e in &mut self.entries {
+            if matches!(e.state, State::Given { .. }) && ids.contains(&e.id) {
+                e.state = State::Done;
+            }
+        }
+        self.release();
+    }
+
     /// The run was lost in a turn: what was given and not answered waits again, in the order it was given, marked as a retry.
     /// A new agent has no turn to join, so each is a wake [inferred]; its age is kept, so it goes before what came later.
     /// Returns what it gave back.

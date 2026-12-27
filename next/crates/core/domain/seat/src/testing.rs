@@ -2,7 +2,6 @@
 //! daemon tells them, and the builders of what they say. Test code only.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use angzarr_embedded::markup::DomainMessage;
 use angzarr_embedded::testing::{Attended, Harness, Ready as _};
@@ -267,6 +266,10 @@ impl World {
         );
         let mut registry = Registry::new();
         crate::register(&mut registry).expect("registered");
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a fact is told to the kernel as the daemon's policy tells it, as the scheduler's own tests do"
+        )]
         let kernel = Attended::new(Kernel::new(Settings::new(Arc::new(registry))));
         kernel
             .record::<Adapter<DefaultSeat>, _>(self.h.store(), book, at(1_000_000))
@@ -283,8 +286,4 @@ impl World {
     pub fn events(&self) -> Vec<SeatEvent> {
         self.since(0)
     }
-}
-
-pub fn secs_std(s: u64) -> Duration {
-    Duration::from_secs(s)
 }

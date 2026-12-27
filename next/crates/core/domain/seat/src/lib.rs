@@ -14,11 +14,16 @@ pub mod words {
     reason = "the generated enums hold a Loadout by value in SeatOpened and OpenSeat; they are built once for each seat"
 )]
 pub mod domain {
-    // Generated refusals and events name an enum of the words package bare, as their own package's.
-    use crate::words::*;
     include!(concat!(env!("OUT_DIR"), "/ctxloom.next.seat.v1.domain.rs"));
 }
-include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
+#[allow(
+    clippy::too_many_lines,
+    reason = "the generated adapter of a component with twelve commands and facts"
+)]
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
+}
+pub use generated::adapters;
 include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 
 mod apply;

@@ -12,7 +12,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use angzarr_embedded::angzarr_bus::{stop, Stop as _};
+use angzarr_embedded::angzarr_bus::stop;
 use angzarr_embedded::angzarr_ports::BoxFuture;
 use angzarr_embedded::angzarr_proto_transport_distributed::v1::catch_up_request::Scope;
 use angzarr_embedded::angzarr_proto_transport_distributed::v1::CatchUpBehind;

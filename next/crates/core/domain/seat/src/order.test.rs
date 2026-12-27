@@ -266,36 +266,61 @@ impl Model {
     }
 }
 
-/// One step of a generated sequence: what is told, chosen from what the seat is in.
-fn step(w: &mut World, rng: &mut Lcg, clock: &mut i64, n: u32) -> (String, Vec<SeatEvent>) {
-    *clock += 1 + i64::try_from(rng.next(30)).unwrap_or(0);
-    let state = w.state();
-    let present = state
-        .run
-        .as_ref()
-        .map_or_else(|| "run-1".to_string(), |run| run.id.clone());
-    let run = if rng.next(5) == 0 {
-        "run-old".to_string()
-    } else {
-        present
-    };
-    let next_run = format!("res-{n}");
-    let messages: Vec<String> = state
-        .mail
-        .waiting()
-        .iter()
-        .chain(state.mail.unanswered().iter())
-        .map(ToString::to_string)
-        .collect();
-    let pick = |rng: &mut Lcg| {
-        messages
-            .get(usize::try_from(rng.next(messages.len().max(1) as u64)).unwrap_or(0))
-            .cloned()
-            .unwrap_or_else(|| "t1".to_string())
-    };
-    let callers = [person(), agent(BOSS), agent("other")];
-    let caller = callers[usize::try_from(rng.next(3)).unwrap_or(0)].clone();
-    match rng.next(16) {
+/// The seat, a clock and a generator: what a step chooses from.
+struct Pick<'a> {
+    rng: &'a mut Lcg,
+    clock: i64,
+    state: crate::default_seat::DefaultSeat,
+}
+
+impl Pick<'_> {
+    fn of<T: Copy>(&mut self, among: &[T]) -> T {
+        among[usize::try_from(self.rng.next(among.len() as u64)).unwrap_or(0)]
+    }
+
+    /// A message that the seat knows, or one that it does not.
+    fn message(&mut self) -> String {
+        let known: Vec<String> = self
+            .state
+            .mail
+            .waiting()
+            .iter()
+            .chain(self.state.mail.unanswered().iter())
+            .map(ToString::to_string)
+            .collect();
+        match known.is_empty() {
+            true => "t1".to_string(),
+            false => known[usize::try_from(self.rng.next(known.len() as u64)).unwrap_or(0)].clone(),
+        }
+    }
+
+    /// An alarm: the one that is due, one that is moved a second, or the stop's.
+    fn alarm(&mut self) -> (&'static str, i64) {
+        let due = match &self.state.due {
+            Some(Due::Restart { at }) => Some((RESTART_ID, at.as_second())),
+            Some(Due::GiveUp { at }) => Some((GIVE_UP_ID, at.as_second())),
+            None => None,
+        };
+        match (self.rng.next(3), due, &self.state.stop_by) {
+            (0, Some(due), _) => due,
+            (1, _, Some((_, by))) => (STOP_ID, by.as_second()),
+            (_, Some((name, when)), _) => (name, when + 1),
+            _ => (RESTART_ID, self.clock),
+        }
+    }
+}
+
+/// A command of a generated sequence, from a person, the orchestrator or another seat.
+fn command(
+    w: &mut World,
+    pick: &mut Pick<'_>,
+    n: u32,
+    next_run: String,
+) -> (String, Vec<SeatEvent>) {
+    let caller = pick.of(&[0, 1, 2]);
+    let caller = [person(), agent(BOSS), agent("other")][caller].clone();
+    let by = at(pick.clock + 10);
+    match pick.rng.next(7) {
         0 | 1 => {
             let id = format!("m{n}");
             (
@@ -304,16 +329,16 @@ fn step(w: &mut World, rng: &mut Lcg, clock: &mut i64, n: u32) -> (String, Vec<S
                     .unwrap_or_default(),
             )
         }
-        2 => ("stop".to_string(), w.cmd(stop(caller)).unwrap_or_default()),
-        3 if rng.next(6) == 0 => (
+        2 | 3 => ("stop".to_string(), w.cmd(stop(caller)).unwrap_or_default()),
+        4 if pick.rng.next(6) == 0 => (
             "close".to_string(),
             w.cmd(CloseSeat {
                 caller,
-                stop_by: at(*clock + 10),
+                stop_by: by,
             })
             .unwrap_or_default(),
         ),
-        3 | 4 => (
+        _ => (
             "resume".to_string(),
             w.cmd(ResumeSeat {
                 run: next_run,
@@ -321,62 +346,81 @@ fn step(w: &mut World, rng: &mut Lcg, clock: &mut i64, n: u32) -> (String, Vec<S
             })
             .unwrap_or_default(),
         ),
-        5 => (format!("connected {run}"), w.fact(connected(&run))),
-        6 | 7 => {
-            let message = pick(rng);
+    }
+}
+
+/// A fact of a generated sequence, about the present run or an old one.
+fn fact(w: &mut World, pick: &mut Pick<'_>) -> (String, Vec<SeatEvent>) {
+    let present = pick
+        .state
+        .run
+        .as_ref()
+        .map_or_else(|| "run-1".to_string(), |run| run.id.clone());
+    let run = if pick.rng.next(5) == 0 {
+        "run-old".to_string()
+    } else {
+        present
+    };
+    match pick.rng.next(8) {
+        0 => (format!("connected {run}"), w.fact(connected(&run))),
+        1 | 2 => {
+            let message = pick.message();
             (
                 format!("handed {run} {message}"),
                 w.fact(handed(&run, &message)),
             )
         }
-        8 => {
-            let message = pick(rng);
-            let how = [
+        3 => {
+            let message = pick.message();
+            let how = pick.of(&[
                 TurnEnd::Answered,
                 TurnEnd::Failed,
                 TurnEnd::Cut,
                 TurnEnd::Limit,
-            ][usize::try_from(rng.next(4)).unwrap_or(0)];
+            ]);
             (
                 format!("turn {run} {message} {how:?}"),
                 w.fact(turn_done(&run, &[message.as_str()], how)),
             )
         }
-        9 | 10 => {
-            let ending = [
+        4 | 5 => {
+            let ending = pick.of(&[
                 Ending::Exited,
                 Ending::Killed,
                 Ending::Stopped,
                 Ending::CouldNotStart,
                 Ending::Limit,
                 Ending::Lost,
-            ][usize::try_from(rng.next(6)).unwrap_or(0)];
+            ]);
             (
                 format!("ended {run} {ending:?}"),
-                w.fact(ended(&run, ending, *clock)),
+                w.fact(ended(&run, ending, pick.clock)),
             )
         }
-        11 => (format!("gone {run}"), w.fact(gone(&run, *clock))),
-        12 => {
-            let message = pick(rng);
+        6 => (format!("gone {run}"), w.fact(gone(&run, pick.clock))),
+        _ => {
+            let message = pick.message();
             (
                 format!("not-posted {run}"),
                 w.fact(RecordNotPosted { run, message }),
             )
         }
+    }
+}
+
+/// One step of a generated sequence: what is told, chosen from what the seat is in.
+fn step(w: &mut World, rng: &mut Lcg, clock: &mut i64, n: u32) -> (String, Vec<SeatEvent>) {
+    *clock += 1 + i64::try_from(rng.next(30)).unwrap_or(0);
+    let mut pick = Pick {
+        rng,
+        clock: *clock,
+        state: w.state(),
+    };
+    match pick.rng.next(16) {
+        0..=4 => command(w, &mut pick, n, format!("res-{n}")),
+        5..=12 => fact(w, &mut pick),
         _ => {
-            // An alarm: the one that is due, one that is moved a second, or the stop's.
-            let due = match &state.due {
-                Some(Due::Restart { at }) => Some((RESTART_ID, at.as_second())),
-                Some(Due::GiveUp { at }) => Some((GIVE_UP_ID, at.as_second())),
-                None => None,
-            };
-            let (name, when) = match (rng.next(3), due, &state.stop_by) {
-                (0, Some(due), _) => due,
-                (1, _, Some((_, by))) => (STOP_ID, by.as_second()),
-                (_, Some((name, when)), _) => (name, when + 1),
-                _ => (RESTART_ID, *clock),
-            };
+            let (name, when) = pick.alarm();
             (format!("alarm {name} {when}"), w.fact(alarm(name, when)))
         }
     }

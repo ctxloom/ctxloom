@@ -935,3 +935,7 @@ async fn begin(
         )),
     }
 }
+
+#[cfg(test)]
+#[path = "life.test.rs"]
+mod tests;

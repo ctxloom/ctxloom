@@ -79,3 +79,7 @@ pub fn end_of(run: &str, ended: &Ended) -> OneOffEnd {
         answer,
     }
 }
+
+#[cfg(test)]
+#[path = "one_off.test.rs"]
+mod tests;

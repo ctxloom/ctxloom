@@ -24,6 +24,7 @@ pub(crate) enum Said {
     GiveUp(GiveUpDue),
     GivenUp(SeatGivenUp),
     Closed(SeatClosed),
+    AskClosed(AskEnded),
 }
 
 /// The end of a run as its two facts say it: the same events, in the type of each fact.
@@ -38,6 +39,7 @@ macro_rules! tally {
                         Said::GiveUp(e) => all.and(e),
                         Said::GivenUp(e) => all.and(e),
                         Said::Closed(e) => all.and(e),
+                        Said::AskClosed(e) => all.and(e),
                     })
             }
         }
@@ -204,6 +206,12 @@ impl DefaultSeat {
             maybe_lost,
             detail: end.detail.to_string(),
         })];
+        // The asks of a run that is over have nobody to hear an answer: their entries end with it.
+        said.extend(
+            self.close_asks_of(end.run, end.at)
+                .into_iter()
+                .map(Said::AskClosed),
+        );
         let seat_kind = if child {
             SeatKind::Child
         } else {

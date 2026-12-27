@@ -138,7 +138,7 @@ impl AgentDoor for Door {
         let tool = required(r.tool, "tool")?;
         let answered = self
             .keeper
-            .ask(call, tool, r.input)
+            .ask(call, tool, r.input, r.options)
             .await
             .map_err(|e| unavailable(&e))?;
         let answer = match answered {

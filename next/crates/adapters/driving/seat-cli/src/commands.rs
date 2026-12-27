@@ -185,8 +185,11 @@ pub enum TranscriptCommand {
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum InboxCommand {
-    /// What is open, oldest first.
-    List,
+    /// What is open, oldest first; with `--all` also what has ended, each with how.
+    List {
+        #[arg(long)]
+        all: bool,
+    },
     /// Everything about one entry.
     Show { name: String },
     /// Answers an entry with one of its options, or with a text.
@@ -204,6 +207,21 @@ pub enum ConfigCommand {
 }
 
 // --- the daemon's answers ---------------------------------------------------------------------------------------------------------
+
+/// How an entry ended, in the words that the message of a refusal says it with. [inferred] The catalog's messages hold variables
+/// and nothing else, so the words of each way are chosen here.
+fn ended_words(how: &str) -> String {
+    match how {
+        "declined" => "declined because nobody had answered in time",
+        "closed" => "closed with its turn",
+        "answered" => "answered",
+        "resent" => "sent again",
+        "dismissed" => "dismissed",
+        "resumed" => "the child was resumed",
+        other => other,
+    }
+    .to_owned()
+}
 
 fn time(stamp: Option<&prost_types::Timestamp>, zone: &dyn Zone) -> String {
     stamp.map(|t| render::clock(t, zone)).unwrap_or_default()
@@ -248,6 +266,7 @@ pub fn refusal(refused: wire::Refused, zone: &dyn Zone) -> CliError {
         R::EntryEnded => CliError::EntryEnded {
             entry: refused.entry,
             since: time(refused.since.as_ref(), zone),
+            how: ended_words(&refused.how),
         },
         R::WrongKind => CliError::WrongKind {
             entry: refused.entry,
@@ -259,6 +278,10 @@ pub fn refusal(refused: wire::Refused, zone: &dyn Zone) -> CliError {
             key: refused.key,
             allowed: refused.allowed.join(", "),
             problem: refused.problem,
+        },
+        R::NotAnOption => CliError::NotAnOption {
+            entry: refused.entry,
+            options: refused.allowed.join(", "),
         },
         R::NotRunning => CliError::NotRunning { seat: refused.seat },
         R::IsClosed => CliError::IsClosed { seat: refused.seat },
@@ -327,7 +350,10 @@ async fn seat_row(
 }
 
 async fn entry_named(ctx: &Context<'_>, given: &str) -> Result<String, CliError> {
-    let listed = ctx.desk.list_inbox(wire::ListInboxRequest {}).await?;
+    let listed = ctx
+        .desk
+        .list_inbox(wire::ListInboxRequest { ended: false })
+        .await?;
     match resolve(listed.entries.iter().map(|e| e.name.as_str()), given) {
         Resolved::One(name) => Ok(name),
         Resolved::None => Ok(given.to_owned()),
@@ -696,13 +722,16 @@ fn closed_text(closed: &wire::close_seat_answer::Closed, json: bool) -> String {
 
 /// `ctxloom inbox ...`; no command is `list`.
 pub async fn inbox(ctx: &Context<'_>, command: Option<InboxCommand>) -> Outcome {
-    finished(inbox_inner(ctx, command.unwrap_or(InboxCommand::List)).await)
+    finished(inbox_inner(ctx, command.unwrap_or(InboxCommand::List { all: false })).await)
 }
 
 async fn inbox_inner(ctx: &Context<'_>, command: InboxCommand) -> Result<Outcome, CliError> {
     match command {
-        InboxCommand::List => {
-            let listed = ctx.desk.list_inbox(wire::ListInboxRequest {}).await?;
+        InboxCommand::List { all } => {
+            let listed = ctx
+                .desk
+                .list_inbox(wire::ListInboxRequest { ended: all })
+                .await?;
             Ok(Outcome::done(render::inbox_list(
                 &listed.entries,
                 ctx.zone,

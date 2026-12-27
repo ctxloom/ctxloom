@@ -209,7 +209,9 @@ async fn a_text_that_may_have_been_given_is_recorded_so_and_not_given_again() {
 }
 
 /// A stop ends the agent once, and the run records it as a stop whatever the program did.
-#[tokio::test]
+// A runtime of several threads: the test waits on a condition variable (`wait`) while the body, on a thread of its own, tells the exit
+// back through this runtime. On one thread the wait blocks the very thread that the telling needs, whenever the body is late.
+#[tokio::test(flavor = "multi_thread")]
 async fn a_stop_ends_the_agent_once_and_the_run_is_over_as_stopped() {
     let dir = TestDir::new("runner-app");
     let rig = open(&dir.path().join("run.db"), true).await;
@@ -361,4 +363,61 @@ async fn an_agent_whose_cut_turn_is_over_is_given_only_what_is_new() {
         ["m2"]
     );
     assert!(!handed[0].retry);
+}
+
+/// The store serves the daemon's commands before the run is begun. A stop that was recorded first is not lost and starts nothing: the
+/// run that is begun after it starts no agent, and is over as stopped.
+#[tokio::test]
+async fn a_stop_recorded_before_the_begin_starts_no_agent_and_ends_the_run_as_stopped() {
+    let dir = TestDir::new("runner-app");
+    let rig = open(&dir.path().join("run.db"), true).await;
+    rig.client()
+        .stop_run(root())
+        .send(command(9), LIMIT)
+        .await
+        .expect("recorded");
+    rig.quiet().await;
+    rig.begin(vec![text("m1", Way::Wake)]).await;
+    rig.quiet().await;
+    assert!(
+        rig.body.started.lock().unwrap().is_empty(),
+        "an agent was started for a run that was stopped"
+    );
+    assert_eq!(
+        rig.body.stops.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "there was no agent to end"
+    );
+    let events = rig.recorded().await;
+    assert_eq!(names(&events), ["StopAsked", "RunBegun", "RunOver"]);
+    let over = events.iter().find_map(|e| match e {
+        run::domain::RunEvent::RunOver(o) => Some(o.clone()),
+        _ => None,
+    });
+    assert_eq!(over.expect("over").ending, Ending::Stopped);
+}
+
+/// A message that is posted before the run is begun is kept (its text is the feeder's), and the agent that is started is given it
+/// once, though the order of the begin holds it too.
+#[tokio::test]
+async fn a_message_posted_before_the_begin_is_given_to_the_agent_once() {
+    let dir = TestDir::new("runner-app");
+    let rig = open(&dir.path().join("run.db"), true).await;
+    rig.client()
+        .post_message(root())
+        .text(text("m1", Way::Wake))
+        .send(command(8), LIMIT)
+        .await
+        .expect("recorded");
+    rig.quiet().await;
+    rig.begin(vec![text("m1", Way::Wake)]).await;
+    rig.quiet().await;
+    rig.body
+        .wait("the start", |b| !b.started.lock().unwrap().is_empty());
+    ready(&rig).await;
+    rig.body
+        .wait("the hand-over", |b| !b.handed.lock().unwrap().is_empty());
+    rig.quiet().await;
+    let handed = rig.body.handed.lock().unwrap().clone();
+    assert_eq!(handed.len(), 1, "{handed:?}");
 }

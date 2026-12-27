@@ -3094,6 +3094,7 @@ dependencies = [
  "angzarr-embedded-host",
  "angzarr-store-sqlite",
  "prost",
+ "prost-types",
  "seat-rules",
  "test-dir",
  "tokio",

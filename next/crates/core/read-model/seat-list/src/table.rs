@@ -35,7 +35,10 @@ const TABLES: &[&str] = &[
         name TEXT PRIMARY KEY, root BLOB NOT NULL, sequence INTEGER NOT NULL, message TEXT NOT NULL, kind INTEGER NOT NULL,
         seat TEXT NOT NULL, sender TEXT NOT NULL, what TEXT NOT NULL, detail TEXT NOT NULL,
         UNIQUE (root, sequence, message))",
-    // Written by the person's commands, not projected: what was resent or dismissed.
+    // What a permission entry shows besides its text: until when it can be answered, the options of the program, in its words
+    // (one on each line), and the run whose agent asked. A table of its own, so that a daemon that has the older tables only grows one.
+    "CREATE TABLE IF NOT EXISTS inbox_asks (name TEXT PRIMARY KEY, until INTEGER NOT NULL, options TEXT NOT NULL, run TEXT NOT NULL)",
+    // Written by the person's commands, and by the end of an ask: what was resent, dismissed, answered, declined or closed.
     "CREATE TABLE IF NOT EXISTS inbox_marks (name TEXT PRIMARY KEY, how TEXT NOT NULL, at INTEGER NOT NULL DEFAULT 0)",
 ];
 

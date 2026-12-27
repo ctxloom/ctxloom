@@ -14,6 +14,7 @@
 
 pub mod ids;
 
+mod desk;
 mod door;
 mod facts;
 mod handling;
@@ -35,6 +36,7 @@ mod generated {
 pub use generated::adapters;
 include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 
+pub mod default_asker;
 pub mod default_feeder;
 pub mod default_starter;
 pub mod default_stopper;
@@ -42,6 +44,7 @@ pub mod default_to_seat;
 
 pub use default_to_seat::Names;
 pub use default_to_seat::NO_ANSWER;
+pub use desk::{Desk, Settled, Unasked};
 pub use door::{HookCell, HookSink, RunnerDoor};
 pub use facts::RunFacts;
 pub use handling::{Handling, Wiring};

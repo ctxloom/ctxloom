@@ -99,7 +99,7 @@ async fn there_are_no_seats_and_no_entries_and_no_agents_yet() {
     let dir = TestDir::new("keeper-none");
     let keeper = InterimKeeper::new(fs(), dir.path());
     assert!(keeper.list_seats().await.unwrap().is_empty());
-    assert!(keeper.list_inbox().await.unwrap().is_empty());
+    assert!(keeper.list_inbox(false).await.unwrap().is_empty());
     assert_eq!(
         keeper
             .stop_seat(CallId::from("c"), SeatName::from("x-y"))

@@ -58,6 +58,7 @@ impl DoorKeeper for Keeper {
         call: CallId,
         tool: String,
         input: Vec<u8>,
+        _options: Vec<String>,
     ) -> BoxFuture<'_, Result<AskAnswer, DoorError>> {
         let noted = self.note(format!("ask {call} {tool}"));
         Box::pin(async move {
@@ -159,6 +160,7 @@ async fn an_ask_is_answered_as_the_keeper_answered_it() {
     let mut client = dial(&door, Some(&bearer(&door))).await;
     let answered = client
         .ask_permission(wire::AskRequest {
+            options: vec![],
             call_id: "c-2".into(),
             tool: "Bash".into(),
             input: b"{}".to_vec(),
@@ -357,6 +359,7 @@ async fn every_key_but_the_runs_own_gets_the_same_answer_before_anything_is_read
             .unwrap_err();
         let ask = client
             .ask_permission(wire::AskRequest {
+                options: vec![],
                 call_id: "a".into(),
                 tool: "Bash".into(),
                 input: vec![],

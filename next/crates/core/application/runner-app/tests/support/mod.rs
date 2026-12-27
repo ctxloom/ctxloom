@@ -22,14 +22,53 @@ use angzarr_store_sqlite::{connect, SqliteStore};
 use run::default_run::DefaultRun;
 use run::domain::{RunClient, RunEvent, RunRoot};
 use run::words::{Loadout, Text, Way};
+use runner_app::default_asker::DefaultAsker;
 use runner_app::default_feeder::DefaultFeeder;
 use runner_app::default_starter::DefaultStarter;
 use runner_app::default_stopper::DefaultStopper;
-use runner_app::{Handling, RunFacts, Wiring};
+use runner_app::{Desk, Handling, RunFacts, Wiring};
 use seat_ports::{
-    AgentBody, DoorAddress, HandOver, NotGiven, RunId, RunRecord, SeatName, SeatedAt, StartError,
-    StartOrder,
+    AgentBody, Clock, DoorAddress, HandOver, NotGiven, RunId, RunRecord, SeatName, SeatedAt,
+    StartError, StartOrder,
 };
+
+/// A clock that only the test moves: `sleep_until` waits for the moment to come, with no real time in it.
+pub struct TestClock {
+    now: tokio::sync::watch::Sender<Duration>,
+}
+
+impl TestClock {
+    pub fn new() -> Arc<TestClock> {
+        Arc::new(TestClock {
+            now: tokio::sync::watch::channel(Duration::from_secs(1_000)).0,
+        })
+    }
+
+    /// Moves the clock on by `by`.
+    pub fn pass(&self, by: Duration) {
+        self.now.send_modify(|now| *now += by);
+    }
+}
+
+impl Clock for TestClock {
+    fn now(&self) -> seat_rules::At {
+        seat_rules::At::from_unix(*self.now.borrow())
+    }
+
+    fn sleep_until(&self, at: seat_rules::At) -> futures::future::BoxFuture<'_, ()> {
+        let mut now = self.now.subscribe();
+        Box::pin(async move {
+            while *now.borrow_and_update() < at.since_epoch() {
+                if now.changed().await.is_err() {
+                    return;
+                }
+            }
+        })
+    }
+}
+
+/// How long an ask waits for an answer in a test.
+pub const ASK_WAIT: Duration = Duration::from_secs(300);
 
 pub type Shop = App<Arc<SqliteStore>>;
 type Look<T> = Mutex<Option<Box<T>>>;
@@ -142,6 +181,8 @@ pub struct Rig {
     pub handling: Arc<Handling>,
     pub body: Arc<FakeBody>,
     pub facts: Arc<RunFacts>,
+    pub desk: Arc<Desk>,
+    pub clock: Arc<TestClock>,
 }
 
 #[expect(
@@ -179,6 +220,13 @@ pub async fn open(file: &Path, reactors: bool) -> Rig {
             },
         )
         .expect("stopper");
+        runner_app::register_asker(
+            &mut registry,
+            DefaultAsker {
+                handling: Arc::clone(&handling),
+            },
+        )
+        .expect("asker");
     }
     let app = Arc::new(
         App::builder(store, registry, TokioTime::new())
@@ -191,9 +239,18 @@ pub async fn open(file: &Path, reactors: bool) -> Rig {
     let facts = Arc::new(RunFacts::new(RunClient::new(Arc::clone(&app)), uuid()));
     let record: Arc<dyn RunRecord> = facts.clone();
     let _ = record;
+    let clock = TestClock::new();
+    let desk = Arc::new(Desk::new(
+        RunClient::new(Arc::clone(&app)),
+        uuid(),
+        clock.clone(),
+        ASK_WAIT,
+        tokio::runtime::Handle::current(),
+    ));
     handling.wire(Wiring {
         body: body.clone(),
         facts: Arc::clone(&facts),
+        desk: Arc::clone(&desk),
         seat: SeatName::from("amber-quiet-heron"),
         run: RunId::from("amber-quiet-heron.1"),
         at: SeatedAt::Pipes,
@@ -206,6 +263,8 @@ pub async fn open(file: &Path, reactors: bool) -> Rig {
         handling,
         body,
         facts,
+        desk,
+        clock,
     }
 }
 
@@ -301,6 +360,8 @@ pub fn names(events: &[RunEvent]) -> Vec<&'static str> {
             RunEvent::TurnEnded(_) => "TurnEnded",
             RunEvent::MessageRefused(_) => "MessageRefused",
             RunEvent::MessageMaybeGiven(_) => "MessageMaybeGiven",
+            RunEvent::PermissionAsked(_) => "PermissionAsked",
+            RunEvent::PermissionEnded(_) => "PermissionEnded",
             RunEvent::RunOver(_) => "RunOver",
             RunEvent::TextWritten(_) => "TextWritten",
         })

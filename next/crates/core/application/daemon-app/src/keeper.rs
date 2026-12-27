@@ -8,8 +8,8 @@ use angzarr_embedded::Answer;
 use futures::future::BoxFuture;
 use futures::FutureExt as _;
 use seat::domain::{
-    Caller, CloseSeatRefuses, Origin, ResumeSeatRefuses, SeatClient, SeatEvent, SendToSeatRefuses,
-    StopSeatRefuses,
+    AnswerAskRefuses, AskHow, Caller, CloseSeatRefuses, Origin, ResumeSeatRefuses, SeatClient,
+    SeatEvent, SendToSeatRefuses, StopSeatRefuses,
 };
 use seat::words::Way as WordsWay;
 use seat_list::{
@@ -29,6 +29,9 @@ use crate::default_close_tree::site_of;
 use crate::shop::{root, LIMIT};
 use crate::watching::{next, Known};
 use crate::work::stamp;
+
+/// How long a person's answer waits, on ctxloom's clock, to hear how the run took it, before the call says that it waits. [inferred]
+const ANSWER_WAIT: Duration = Duration::from_secs(5);
 
 /// How long a stop whose time is over on the clock is given, in real time, for an end that is on its way.
 const END_ON_ITS_WAY: std::time::Duration = std::time::Duration::from_secs(3);
@@ -63,6 +66,15 @@ fn way_of(way: Way) -> WordsWay {
         Way::Steer => WordsWay::Steer,
         Way::Urgent => WordsWay::Urgent,
         Way::Interrupt => WordsWay::Interrupt,
+    }
+}
+
+/// A word for how an ask ended, as the seat says it.
+fn ask_how(how: AskHow) -> &'static str {
+    match how {
+        AskHow::Answered => "answered",
+        AskHow::Declined => "declined",
+        AskHow::Closed => "closed",
     }
 }
 
@@ -493,10 +505,111 @@ impl Keeper {
         })
     }
 
+    /// The person answers an ask. The answer is recorded in the seat first, and only then passed on to the run, which holds the turn
+    /// and decides: it may refuse it as too late (the ask ended), and then the person is told so. A runner that cannot be reached
+    /// is told of too: the answer is recorded and waits, and the same answer given again is passed on again.
+    async fn do_answer(&self, call: CallId, name: String, option: String) -> Reply<EntryDone> {
+        let row = self.do_entry(&name).await?;
+        if let Some((how, since)) = row.mark {
+            return Err(Refusal::EntryEnded {
+                entry: name,
+                since,
+                how: how.word().to_owned(),
+            }
+            .into());
+        }
+        if row.entry.kind != EntryKind::Permission {
+            return Err(Refusal::WrongKind {
+                entry: name,
+                kinds: vec![EntryKind::Permission],
+            }
+            .into());
+        }
+        let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
+        // Subscribed before the record is made: an end that comes at once is not missed.
+        let mut ends = self.core.work.ends();
+        let now = self.core.work.outside.clock.now();
+        let until = now.checked_add(ANSWER_WAIT).unwrap_or(now);
+        let recorded = SeatClient::new(shop)
+            .answer_ask(root(&row.seat))
+            .call(row.message.clone())
+            .option(option.clone())
+            .caller(person())
+            .at(stamp(now))
+            .send(command_id(call.as_str(), "answer"), LIMIT)
+            .await
+            .map_err(unavailable)?;
+        match recorded {
+            Answer::Accepted(_) => {}
+            Answer::Refused(AnswerAskRefuses::AskOver(over)) => {
+                return Err(Refusal::EntryEnded {
+                    entry: name,
+                    since: at_of(over.at),
+                    how: ask_how(over.how).to_owned(),
+                }
+                .into())
+            }
+            Answer::Refused(AnswerAskRefuses::NotAnOption(not)) => {
+                return Err(Refusal::NotAnOption {
+                    entry: name,
+                    options: not.options,
+                }
+                .into())
+            }
+            Answer::Refused(_) => return Err(unavailable("the ask could not be answered")),
+        }
+        // The record is made; the daemon passes it on by itself (`reactor-answer-to-run`). The person's call waits for how it came out
+        // for a short time of ctxloom's clock, and otherwise says that the answer waits.
+        Ok(
+            match self
+                .await_end(&row.seat, &row.message, until, &mut ends)
+                .await?
+            {
+                None => EntryDone {
+                    name,
+                    waits: true,
+                    late: false,
+                },
+                Some(how) => EntryDone {
+                    name,
+                    waits: false,
+                    late: how != AskHow::Answered,
+                },
+            },
+        )
+    }
+
+    /// How the ask of `call` ended, once it has: told when an ask ends, never looking at an interval. `None` when the clock reaches
+    /// `until` (the moment the answer was made and [`ANSWER_WAIT`]) first.
+    async fn await_end(
+        &self,
+        seat: &str,
+        call: &str,
+        until: At,
+        ends: &mut tokio::sync::watch::Receiver<u64>,
+    ) -> Reply<Option<AskHow>> {
+        let clock = self.core.work.outside.clock.clone();
+        loop {
+            let facts = self.core.facts(seat).await.map_err(unavailable)?;
+            if let Some(how) = facts.ask_ends.get(call) {
+                return Ok(Some(*how));
+            }
+            tokio::select! {
+                changed = ends.changed() => if changed.is_err() { return Ok(None) },
+                () = clock.sleep_until(until) => return Ok(None),
+            }
+        }
+    }
+
     async fn do_resend(&self, call: CallId, name: String) -> Reply<EntryDone> {
         let row = self.do_entry(&name).await?;
-        if let Some((_, since)) = row.mark {
-            return Err(Refusal::EntryEnded { entry: name, since }.into());
+        if let Some((how, since)) = row.mark {
+            return Err(Refusal::EntryEnded {
+                entry: name,
+                since,
+                how: how.word().to_owned(),
+            }
+            .into());
         }
         if row.entry.kind != EntryKind::MayBeLost {
             return Err(Refusal::WrongKind {
@@ -506,8 +619,8 @@ impl Keeper {
             .into());
         }
         // The message is given to the seat again, as the person's wish: a message of its own, under this call's id.
-        let sender = row.entry.from.to_string();
-        let from = if sender == row.seat {
+        let sender = row.sender.clone();
+        let from = if sender == row.seat || sender == "you" {
             "you"
         } else {
             sender.as_str()
@@ -538,8 +651,21 @@ impl Keeper {
 
     async fn do_dismiss(&self, name: String) -> Reply<EntryDone> {
         let row = self.do_entry(&name).await?;
-        if let Some((_, since)) = row.mark {
-            return Err(Refusal::EntryEnded { entry: name, since }.into());
+        if let Some((how, since)) = row.mark {
+            return Err(Refusal::EntryEnded {
+                entry: name,
+                since,
+                how: how.word().to_owned(),
+            }
+            .into());
+        }
+        // An ask is waited for: it ends by its answer, its time or its turn, and the person cannot put it away.
+        if row.entry.kind == EntryKind::Permission {
+            return Err(Refusal::WrongKind {
+                entry: name,
+                kinds: vec![EntryKind::Permission],
+            }
+            .into());
         }
         self.mark(&name, Marks::Dismissed).await?;
         Ok(EntryDone {
@@ -666,12 +792,12 @@ impl PersonKeeper for Keeper {
         async move { self.wait_end(seat.as_str(), true).await }.boxed()
     }
 
-    fn list_inbox(&self) -> BoxFuture<'_, Reply<Vec<Entry>>> {
+    fn list_inbox(&self, ended: bool) -> BoxFuture<'_, Reply<Vec<Entry>>> {
         async move {
             let rows = entries(self.pool()).await.map_err(unavailable)?;
             Ok(rows
                 .into_iter()
-                .filter(|r| r.mark.is_none())
+                .filter(|r| ended || r.mark.is_none())
                 .map(|r| r.entry)
                 .collect())
         }
@@ -681,37 +807,30 @@ impl PersonKeeper for Keeper {
     fn show_entry(&self, name: String) -> BoxFuture<'_, Reply<EntryDetail>> {
         async move {
             let row = self.do_entry(&name).await?;
-            if let Some((_, since)) = row.mark {
-                return Err(Refusal::EntryEnded { entry: name, since }.into());
+            if let Some((how, since)) = row.mark {
+                return Err(Refusal::EntryEnded {
+                    entry: name,
+                    since,
+                    how: how.word().to_owned(),
+                }
+                .into());
             }
             Ok(EntryDetail {
                 detail: row.entry.what.clone(),
+                options: row.options.clone(),
                 entry: row.entry,
-                options: Vec::new(),
             })
         }
         .boxed()
     }
 
-    fn answer_entry(&self, _: CallId, name: String, _: String) -> BoxFuture<'_, Reply<EntryDone>> {
-        async move {
-            let row = self.do_entry(&name).await?;
-            if let Some((_, since)) = row.mark {
-                return Err(Refusal::EntryEnded { entry: name, since }.into());
-            }
-            // Nothing in this slice asks the person; what the inbox holds is resent or dismissed.
-            Err(Refusal::WrongKind {
-                entry: name,
-                kinds: vec![
-                    EntryKind::Permission,
-                    EntryKind::Question,
-                    EntryKind::Request,
-                    EntryKind::Agreement,
-                ],
-            }
-            .into())
-        }
-        .boxed()
+    fn answer_entry(
+        &self,
+        call: CallId,
+        name: String,
+        answer: String,
+    ) -> BoxFuture<'_, Reply<EntryDone>> {
+        self.do_answer(call, name, answer).boxed()
     }
 
     fn resend_entry(&self, call: CallId, name: String) -> BoxFuture<'_, Reply<EntryDone>> {

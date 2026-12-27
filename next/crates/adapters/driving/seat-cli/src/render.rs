@@ -411,13 +411,18 @@ pub fn transcript(turns: &[wire::Turn], json: bool) -> String {
 
 // --- the inbox ----------------------------------------------------------------------------------------------------------------
 
+/// How much of what an entry is about a list shows: an agent wrote it, and a line that runs on hides what the person must read. What
+/// is left out says so, and `inbox show` has the whole of it.
+pub const WHAT_SHOWN: usize = 200;
+
 pub fn entry_json(entry: &wire::Entry) -> Value {
     json!({
         "name": entry.name,
         "kind": kind_words(entry.kind),
         "from": plain::line(&entry.from),
         "until": entry.until.as_ref().map(rfc3339),
-        "what": plain::line(&entry.what),
+        "what": plain::cut(&plain::line(&entry.what), WHAT_SHOWN),
+        "how": (!entry.how.is_empty()).then(|| plain::line(&entry.how)),
     })
 }
 
@@ -428,20 +433,33 @@ pub fn inbox_list(entries: &[wire::Entry], zone: &dyn Zone, json: bool) -> Strin
     if entries.is_empty() {
         return "the inbox is empty\n".to_owned();
     }
+    // What has ended is told how, in a column that is there only when something in the list has ended.
+    let ended = entries.iter().any(|e| !e.how.is_empty());
     let cells: Vec<Vec<String>> = entries
         .iter()
         .map(|e| {
-            vec![
+            let mut row = vec![
                 plain::line(&e.name),
                 kind_words(e.kind).to_owned(),
                 plain::line(&e.from),
                 e.until
                     .as_ref()
                     .map_or_else(|| "-".to_owned(), |t| clock(t, zone)),
-                plain::line(&e.what),
-            ]
+            ];
+            if ended {
+                row.push(if e.how.is_empty() {
+                    "open".to_owned()
+                } else {
+                    plain::line(&e.how)
+                });
+            }
+            row.push(plain::cut(&plain::line(&e.what), WHAT_SHOWN));
+            row
         })
         .collect();
+    if ended {
+        return table(&["NAME", "KIND", "FROM", "UNTIL", "HOW", "WHAT"], &cells);
+    }
     table(&["NAME", "KIND", "FROM", "UNTIL", "WHAT"], &cells)
 }
 
@@ -466,7 +484,7 @@ pub fn inbox_show(shown: &wire::show_entry_answer::Shown, zone: &dyn Zone, json:
     }
     out.push_str(&format!(
         "  {}\n\n{}\n",
-        plain::line(&entry.what),
+        plain::cut(&plain::line(&entry.what), WHAT_SHOWN),
         plain::block(&shown.detail)
     ));
     if !shown.options.is_empty() {

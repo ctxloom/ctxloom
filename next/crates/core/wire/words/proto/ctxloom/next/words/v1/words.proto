@@ -1,0 +1,65 @@
+syntax = "proto3";
+
+// The words that a run and a seat both speak. Messages and enums only: no component, no command.
+// A secret has no field here: a login is passed by the environment and never recorded.
+package ctxloom.next.words.v1;
+
+// A message to an agent. The same id is the same message.
+message Text {
+  string id = 1;
+  string text = 2;
+  Way way = 3;
+  // The sender's name: a person, a seat, or the daemon.
+  string from = 4;
+  // Given before and not answered (a crash of the run): the agent is told so.
+  bool retry = 5;
+}
+
+// How a message is sent, from the gentlest to the most urgent.
+enum Way {
+  WAY_UNSPECIFIED = 0;
+  WAY_WAKE = 1;
+  WAY_STEER = 2;
+  WAY_URGENT = 3;
+  WAY_INTERRUPT = 4;
+}
+
+// Everything a run was launched with; on record before the launch.
+message Loadout {
+  string role = 1;
+  string program = 2;
+  string model = 3;
+  string effort = 4;
+  // The program's own settings, as text its adapter reads. Never a login or a key.
+  string settings = 5;
+  string guidance = 6;
+  string place = 7;
+  // The folder the agent works in, and the branch of its worktree ("" when it has none).
+  string folder = 8;
+  string branch = 9;
+  // Whether the program's own prompts are on. A role with them off is refused on the host unless a setting allows it.
+  bool prompts_on = 10;
+  // The ways the program takes a message.
+  repeated Way ways = 11;
+}
+
+// How a run ended.
+enum Ending {
+  ENDING_UNSPECIFIED = 0;
+  ENDING_EXITED = 1;
+  ENDING_KILLED = 2;
+  ENDING_STOPPED = 3;
+  ENDING_COULD_NOT_START = 4;
+  ENDING_LIMIT = 5;
+  ENDING_LOST = 6;
+}
+
+// How a turn ended.
+enum TurnEnd {
+  TURN_END_UNSPECIFIED = 0;
+  TURN_END_ANSWERED = 1;
+  TURN_END_FAILED = 2;
+  TURN_END_CUT = 3;
+  // The provider's usage limit ended it: not answered, and not a failure.
+  TURN_END_LIMIT = 4;
+}

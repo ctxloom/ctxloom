@@ -1,0 +1,758 @@
+//! What a run decides and how its events fold, on the state alone: no store, no bus. Each test names the rule it holds.
+
+use super::*;
+use crate::words::{Ending, Loadout, TurnEnd, Way};
+
+fn text(id: &str, way: Way) -> Text {
+    Text {
+        id: id.to_owned(),
+        text: format!("words of {id}"),
+        way,
+        from: "alice".to_owned(),
+        retry: false,
+    }
+}
+
+fn loadout(ways: &[Way]) -> Loadout {
+    Loadout {
+        role: "worker".to_owned(),
+        program: "claude".to_owned(),
+        model: "m".to_owned(),
+        effort: "e".to_owned(),
+        settings: "{}".to_owned(),
+        guidance: "be kind".to_owned(),
+        place: "host".to_owned(),
+        folder: "/work".to_owned(),
+        branch: "b".to_owned(),
+        prompts_on: true,
+        ways: ways.to_vec(),
+    }
+}
+
+const ALL: &[Way] = &[Way::Wake, Way::Steer, Way::Urgent, Way::Interrupt];
+
+fn begin(texts: Vec<Text>, ways: &[Way]) -> BeginRun {
+    BeginRun {
+        seat: "amber-quiet-heron".to_owned(),
+        loadout: loadout(ways),
+        resume: String::new(),
+        texts,
+        protocol: 1,
+    }
+}
+fn post(t: Text) -> PostMessage {
+    PostMessage { text: t }
+}
+fn started() -> RecordAgentStarted {
+    RecordAgentStarted {
+        conversation: "c1".to_owned(),
+        pid: 7,
+        process_started: "t".to_owned(),
+    }
+}
+fn turn_started(ids: &[&str]) -> RecordTurnStarted {
+    RecordTurnStarted {
+        messages: ids.iter().map(|s| (*s).to_owned()).collect(),
+    }
+}
+fn turn_ended(ids: &[&str], how: TurnEnd) -> RecordTurnEnded {
+    RecordTurnEnded {
+        messages: ids.iter().map(|s| (*s).to_owned()).collect(),
+        how,
+        text: "said".to_owned(),
+    }
+}
+fn refused(id: &str) -> RecordMessageRefused {
+    RecordMessageRefused {
+        message: id.to_owned(),
+        why: "busy".to_owned(),
+    }
+}
+fn maybe(id: &str) -> RecordMessageMaybeGiven {
+    RecordMessageMaybeGiven {
+        message: id.to_owned(),
+        why: "pipe broke".to_owned(),
+    }
+}
+fn over(ending: Ending) -> RecordRunOver {
+    RecordRunOver {
+        ending,
+        code: 0,
+        signal: 0,
+        detail: String::new(),
+    }
+}
+
+/// A run and what happened to it: every decision is folded as the store would fold it.
+struct Scene(DefaultRun);
+
+impl Scene {
+    fn new() -> Self {
+        Scene(DefaultRun::default())
+    }
+    /// A run begun with `ways` and nothing posted.
+    fn begun(ways: &[Way]) -> Self {
+        let mut s = Self::new();
+        s.take(s.0.begin(&begin(vec![], ways)).expect("begins"));
+        s
+    }
+    /// A run whose agent is ready.
+    fn ready(ways: &[Way]) -> Self {
+        let mut s = Self::begun(ways);
+        s.agent_started();
+        s
+    }
+    fn take(&mut self, events: Vec<RunEvent>) -> Vec<RunEvent> {
+        for e in &events {
+            self.0.fold(e);
+        }
+        events
+    }
+    fn post(&mut self, t: Text) -> Vec<RunEvent> {
+        let events = self.0.post(&post(t)).expect("accepted");
+        self.take(events)
+    }
+    fn agent_started(&mut self) -> Vec<RunEvent> {
+        let events = self.0.agent_started(&started());
+        self.take(events)
+    }
+    fn turn_started(&mut self, ids: &[&str]) -> Vec<RunEvent> {
+        let events = self.0.turn_started(&turn_started(ids));
+        self.take(events)
+    }
+    fn turn_ended(&mut self, ids: &[&str], how: TurnEnd) -> Vec<RunEvent> {
+        let events = self.0.turn_ended(&turn_ended(ids, how));
+        self.take(events)
+    }
+    fn refused(&mut self, id: &str) -> Vec<RunEvent> {
+        let events = self.0.message_refused(&refused(id));
+        self.take(events)
+    }
+    fn maybe(&mut self, id: &str) -> Vec<RunEvent> {
+        let events = self.0.message_maybe_given(&maybe(id));
+        self.take(events)
+    }
+    fn stop(&mut self) -> Vec<RunEvent> {
+        let events = self.0.stop();
+        self.take(events)
+    }
+    fn over(&mut self, ending: Ending) -> Vec<RunEvent> {
+        let events = self.0.run_over(&over(ending));
+        self.take(events)
+    }
+}
+
+fn handed(events: &[RunEvent]) -> Vec<MessageHandedOver> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            RunEvent::MessageHandedOver(h) => Some(h.clone()),
+            _ => None,
+        })
+        .collect()
+}
+fn ids(events: &[RunEvent]) -> Vec<String> {
+    handed(events).into_iter().map(|h| h.message).collect()
+}
+fn id(s: &str) -> MessageId {
+    MessageId::from(s)
+}
+
+// ---- what the run was launched with ----
+
+/// RUN-LIFE-001: what the run was launched with is the first thing on record, whole, before anything is started.
+#[test]
+fn a_run_records_what_it_was_launched_with_first() {
+    let cmd = begin(vec![], ALL);
+    let events = DefaultRun::default().begin(&cmd).expect("begins");
+    let [RunEvent::RunBegun(begun)] = events.as_slice() else {
+        panic!("one RunBegun, not {events:?}");
+    };
+    assert_eq!(begun.loadout, cmd.loadout);
+    assert_eq!(begun.seat, "amber-quiet-heron");
+    assert_eq!(begun.protocol, 1);
+}
+
+/// A run begins once: a second begin is refused and records nothing.
+#[test]
+fn a_run_begins_once() {
+    let s = Scene::begun(ALL);
+    assert_eq!(s.0.begin(&begin(vec![], ALL)), Err(AlreadyBegun {}));
+}
+
+/// Texts that a run begins with (a retry after a crash) wait, keep their mark, and go in the order they came.
+#[test]
+fn the_texts_a_run_begins_with_wait_for_the_agent_and_keep_their_retry_mark() {
+    let mut a = text("m1", Way::Wake);
+    a.retry = true;
+    let mut s = Scene::new();
+    let begun =
+        s.0.begin(&begin(vec![a, text("m2", Way::Wake)], ALL))
+            .expect("begins");
+    assert!(
+        matches!(&begun[..], [RunEvent::RunBegun(b)] if b.texts[0].retry),
+        "the mark is on record in the texts"
+    );
+    s.take(begun);
+    assert_eq!(s.0.waiting(), [id("m1"), id("m2")]);
+    let events = s.agent_started();
+    let given = handed(&events);
+    assert_eq!(
+        given.len(),
+        1,
+        "one at a time: the second waits for the turn"
+    );
+    assert_eq!(given[0].message, "m1");
+    assert_eq!(s.0.unanswered(), [id("m1")]);
+}
+
+// ---- handing over ----
+
+/// RUN-LIFE-004: a message is recorded as posted, and as handed over only when its turn has come; nothing is handed to
+/// an agent that is not ready.
+#[test]
+fn a_message_waits_until_the_agent_is_ready_and_is_then_handed_over_once() {
+    let mut s = Scene::begun(ALL);
+    let events = s.post(text("m1", Way::Wake));
+    assert!(
+        matches!(events.as_slice(), [RunEvent::MessagePosted(_)]),
+        "{events:?}"
+    );
+    let events = s.agent_started();
+    assert!(matches!(
+        events.as_slice(),
+        [RunEvent::AgentStarted(_), RunEvent::MessageHandedOver(_)]
+    ));
+    assert_eq!(ids(&events), ["m1"]);
+    assert!(s.0.waiting().is_empty());
+}
+
+/// The same id is the same message: sent twice, it is posted and handed over once.
+#[test]
+fn the_same_id_posted_again_records_nothing() {
+    let mut s = Scene::ready(ALL);
+    assert_eq!(ids(&s.post(text("m1", Way::Wake))), ["m1"]);
+    assert_eq!(s.post(text("m1", Way::Wake)), []);
+    s.turn_ended(&["m1"], TurnEnd::Answered);
+    assert_eq!(s.post(text("m1", Way::Wake)), [], "also once answered");
+}
+
+/// A wake does not join a running turn: it waits, and goes when the turn ends. The same words under another id are another
+/// message.
+#[test]
+fn a_wake_waits_for_the_end_of_the_running_turn() {
+    let mut s = Scene::ready(ALL);
+    assert_eq!(ids(&s.post(text("m1", Way::Wake))), ["m1"]);
+    let events = s.post(text("m2", Way::Wake));
+    assert!(matches!(events.as_slice(), [RunEvent::MessagePosted(_)]));
+    assert_eq!(s.0.waiting(), [id("m2")]);
+    let events = s.turn_ended(&["m1"], TurnEnd::Answered);
+    assert_eq!(ids(&events), ["m2"]);
+}
+
+/// The more urgent goes first, then the oldest: the order is the mailbox's.
+#[test]
+fn the_more_urgent_goes_first_then_the_oldest() {
+    let mut s = Scene::begun(ALL);
+    for (i, way) in [(1, Way::Wake), (2, Way::Steer), (3, Way::Wake)] {
+        s.post(text(&format!("m{i}"), way));
+    }
+    assert_eq!(ids(&s.agent_started()), ["m2"]);
+    assert_eq!(ids(&s.turn_ended(&["m2"], TurnEnd::Answered)), ["m1"]);
+    assert_eq!(ids(&s.turn_ended(&["m1"], TurnEnd::Answered)), ["m3"]);
+}
+
+/// A way that the agent does not have is lowered to the nearest it has, and the hand-over says the lowered way.
+#[test]
+fn the_way_handed_over_is_the_lowered_one() {
+    let mut s = Scene::ready(&[Way::Wake, Way::Steer]);
+    let events = s.post(text("m1", Way::Interrupt));
+    assert_eq!(handed(&events)[0].way, Way::Steer);
+}
+
+/// A steer joins the turn that runs and is handed over at once.
+#[test]
+fn a_steer_joins_the_running_turn() {
+    let mut s = Scene::ready(ALL);
+    s.post(text("m1", Way::Wake));
+    assert_eq!(ids(&s.post(text("m2", Way::Steer))), ["m2"]);
+}
+
+/// An interrupt cuts the turn: what that turn was given is not given again, and the end of the cut turn, which comes
+/// late, does not end the turn that the interrupt began.
+#[test]
+fn an_interrupt_cuts_the_turn_and_its_late_end_does_not_end_the_new_one() {
+    let mut s = Scene::ready(ALL);
+    s.post(text("m1", Way::Wake));
+    s.turn_started(&["m1"]);
+    assert_eq!(ids(&s.post(text("m2", Way::Interrupt))), ["m2"]);
+    assert_eq!(
+        s.0.unanswered(),
+        [id("m2")],
+        "the cut turn's message is done, not lost"
+    );
+    s.post(text("m3", Way::Wake));
+    let late = s.turn_ended(&["m1"], TurnEnd::Cut);
+    assert_eq!(
+        ids(&late),
+        [] as [&str; 0],
+        "the interrupt's turn still runs"
+    );
+    assert_eq!(s.0.turn(), Turn::Running);
+    assert_eq!(ids(&s.turn_ended(&["m2"], TurnEnd::Answered)), ["m3"]);
+}
+
+/// Nothing is handed over after a stop was asked: it waits, and goes to the seat's next run.
+#[test]
+fn nothing_is_handed_over_after_a_stop_was_asked() {
+    let mut s = Scene::begun(ALL);
+    s.post(text("m1", Way::Wake));
+    s.stop();
+    assert_eq!(ids(&s.agent_started()), [] as [&str; 0]);
+    assert_eq!(s.0.waiting(), [id("m1")]);
+}
+
+/// Every message that may join the running turn is handed over at once, in the mailbox's order: two steers that wait when
+/// the agent starts both go, and a wake behind them waits for the end of the turn.
+#[test]
+fn every_message_that_may_join_is_handed_over_when_the_agent_starts() {
+    let mut s = Scene::begun(ALL);
+    for (i, way) in [(1, Way::Steer), (2, Way::Steer), (3, Way::Wake)] {
+        s.post(text(&format!("m{i}"), way));
+    }
+    assert_eq!(ids(&s.agent_started()), ["m1", "m2"]);
+    assert_eq!(s.0.waiting(), [id("m3")]);
+}
+
+/// The same when a turn starts that the agent began itself: what was refused and waits as steers all joins it.
+#[test]
+fn every_message_that_may_join_is_handed_over_when_a_turn_starts() {
+    let mut s = Scene::ready(ALL);
+    s.post(text("s1", Way::Steer));
+    s.refused("s1");
+    s.post(text("s2", Way::Steer));
+    s.refused("s2");
+    assert_eq!(ids(&s.turn_started(&["typed"])), ["s1", "s2"]);
+}
+
+/// At most one message begins or cuts a turn before the agent has said that the turn began: a second interrupt would
+/// cut the first before the agent saw it. It goes when the turn is confirmed, and what may join goes with it.
+#[test]
+fn a_second_interrupt_does_not_cut_the_first_before_it_was_seen() {
+    let mut s = Scene::begun(ALL);
+    for (i, way) in [(1, Way::Interrupt), (2, Way::Interrupt), (3, Way::Steer)] {
+        s.post(text(&format!("m{i}"), way));
+    }
+    assert_eq!(ids(&s.agent_started()), ["m1"]);
+    assert_eq!(ids(&s.turn_started(&["m1"])), ["m2", "m3"]);
+}
+
+/// A refusal that leaves no turn lets the next message begin one.
+#[test]
+fn a_refusal_that_leaves_no_turn_lets_the_next_message_begin_one() {
+    let mut s = Scene::ready(ALL);
+    s.post(text("m1", Way::Interrupt));
+    s.post(text("m2", Way::Interrupt));
+    assert_eq!(s.0.waiting(), [id("m2")]);
+    assert_eq!(ids(&s.refused("m1")), ["m2"]);
+}
+
+/// After a run's end only what somebody still needs is recorded: a late turn end (its text is the transcript's), a late
+/// refusal or doubt (the seat must not take the message for lost), and a late start (it names the conversation). A late
+/// turn start tells nobody anything.
+#[test]
+fn after_the_end_only_what_is_still_needed_is_recorded() {
+    let mut s = Scene::ready(ALL);
+    s.post(text("m1", Way::Wake));
+    s.over(Ending::Exited);
+    assert_eq!(s.turn_started(&["m1"]), []);
+    assert_eq!(s.turn_ended(&["m1"], TurnEnd::Cut).len(), 1);
+    assert_eq!(s.refused("m1").len(), 1);
+    assert_eq!(s.maybe("m1").len(), 1);
+    assert_eq!(s.agent_started().len(), 1);
+}
+
+// ---- feeding that does not end in "given" ----
+
+/// RUN-FEED-002: a message that the agent certainly did not take is offered again when the agent next takes a prompt,
+/// which the end of a turn is.
+#[test]
+fn a_message_certainly_not_given_is_offered_again_when_a_turn_ends() {
+    let mut s = Scene::ready(ALL);
+    s.post(text("m1", Way::Wake));
+    s.refused("m1");
+    assert_eq!(s.0.waiting(), [id("m1")]);
+    assert_eq!(
+        s.0.turn(),
+        Turn::None,
+        "no turn began from a message that was not taken"
+    );
+    assert_eq!(s.0.unanswered(), []);
+    assert_eq!(
+        ids(&s.turn_started(&["x"])),
+        [] as [&str; 0],
+        "a wake does not join a turn"
+    );
+    let events = s.turn_ended(&["x"], TurnEnd::Answered);
+    assert_eq!(
+        ids(&events),
+        ["m1"],
+        "offered again, once, first by its age"
+    );
+}
+
+/// The same, when the agent takes a prompt of its own: a turn that starts releases what was refused.
+#[test]
+fn a_turn_that_starts_releases_what_was_refused() {
+    let mut s = Scene::ready(ALL);
+    s.post(text("m1", Way::Steer));
+    s.refused("m1");
+    let events = s.turn_started(&["typed"]);
+    assert_eq!(ids(&events), ["m1"], "a steer joins the turn that began");
+}
+
+/// RUN-FEED-003 and plan-b: a message that was perhaps given stays given and is not offered again in this run.
+#[test]
+fn a_message_perhaps_given_stays_given_and_is_not_offered_again() {
+    let mut s = Scene::ready(ALL);
+    s.post(text("m1", Way::Wake));
+    let events = s.maybe("m1");
+    assert!(matches!(
+        events.as_slice(),
+        [RunEvent::MessageMaybeGiven(_)]
+    ));
+    assert_eq!(s.0.unanswered(), [id("m1")]);
+    assert!(s.0.waiting().is_empty());
+    assert_eq!(s.0.turn(), Turn::None, "nothing says that a turn began");
+    s.turn_started(&["y"]);
+    let events = s.turn_ended(&["y"], TurnEnd::Answered);
+    assert_eq!(ids(&events), [] as [&str; 0]);
+    assert_eq!(
+        s.0.unanswered(),
+        [id("m1")],
+        "it may have been lost, and only a crash gives it again"
+    );
+}
+
+/// What a crash gives again: everything given and not answered, perhaps-given ones too, in the order given.
+#[test]
+fn the_end_of_a_run_says_what_was_given_and_not_answered() {
+    let mut s = Scene::ready(ALL);
+    s.post(text("m1", Way::Wake));
+    s.maybe("m1");
+    s.post(text("m2", Way::Steer));
+    s.post(text("m3", Way::Wake));
+    let events = s.over(Ending::Killed);
+    assert!(matches!(events.as_slice(), [RunEvent::RunOver(_)]));
+    assert_eq!(
+        s.0.unanswered(),
+        [id("m1"), id("m2")],
+        "the fold holds what a crash gives again"
+    );
+}
+
+/// A turn that a usage limit ended answers nothing: its messages stay unanswered.
+#[test]
+fn a_turn_ended_by_a_limit_answers_nothing() {
+    let mut s = Scene::ready(ALL);
+    s.post(text("m1", Way::Wake));
+    s.turn_ended(&["m1"], TurnEnd::Limit);
+    assert_eq!(s.0.unanswered(), [id("m1")]);
+    assert_eq!(s.0.turn(), Turn::None);
+}
+
+/// A failed turn and a cut one are over: the messages are not given again.
+#[test]
+fn a_failed_or_cut_turn_leaves_its_messages_done() {
+    for how in [TurnEnd::Failed, TurnEnd::Cut, TurnEnd::Answered] {
+        let mut s = Scene::ready(ALL);
+        s.post(text("m1", Way::Wake));
+        s.turn_ended(&["m1"], how);
+        assert_eq!(s.0.unanswered(), [], "{how:?}");
+    }
+}
+
+// ---- the end ----
+
+/// RUN-LIFE-002: the end is recorded once; a second records nothing, whatever it says.
+#[test]
+fn the_end_is_recorded_once() {
+    let mut s = Scene::ready(ALL);
+    let first = s.over(Ending::Exited);
+    assert!(matches!(first.as_slice(), [RunEvent::RunOver(o)] if o.ending == Ending::Exited));
+    assert_eq!(s.over(Ending::Killed), []);
+    assert_eq!(s.over(Ending::Exited), []);
+    assert_eq!(s.0.ending(), Some(Ending::Exited));
+}
+
+/// After a stop was asked, the end is a stop: an exit, a kill or a loss that follows is the stop's, and what the program
+/// said is kept as the detail of it.
+#[test]
+fn after_a_stop_was_asked_the_end_is_a_stop() {
+    for how in [
+        Ending::Exited,
+        Ending::Killed,
+        Ending::Lost,
+        Ending::CouldNotStart,
+        Ending::Limit,
+    ] {
+        let mut s = Scene::ready(ALL);
+        assert!(matches!(s.stop().as_slice(), [RunEvent::StopAsked(_)]));
+        let mut fact = over(how);
+        fact.signal = 9;
+        fact.detail = "killed".to_owned();
+        let events = s.0.run_over(&fact);
+        let [RunEvent::RunOver(o)] = events.as_slice() else {
+            panic!("{events:?}")
+        };
+        assert_eq!(
+            (o.ending, o.signal, o.detail.as_str()),
+            (Ending::Stopped, 9, "killed"),
+            "{how:?}"
+        );
+    }
+}
+
+/// When a stop and an exit cross, what was recorded first stands (both orders).
+#[test]
+fn what_was_recorded_first_stands_when_a_stop_and_an_exit_cross() {
+    let mut exit_first = Scene::ready(ALL);
+    exit_first.over(Ending::Exited);
+    assert_eq!(
+        exit_first.stop(),
+        [],
+        "a stop of an ended run records nothing"
+    );
+    assert_eq!(exit_first.0.ending(), Some(Ending::Exited));
+
+    let mut stop_first = Scene::ready(ALL);
+    stop_first.stop();
+    stop_first.over(Ending::Exited);
+    assert_eq!(stop_first.0.ending(), Some(Ending::Stopped));
+}
+
+/// A second stop of a run that is stopping records nothing, nor does a stop of an ended run: the seat has the end.
+#[test]
+fn a_stop_is_asked_once_and_one_of_an_ended_run_records_nothing() {
+    let mut s = Scene::ready(ALL);
+    assert!(matches!(s.stop().as_slice(), [RunEvent::StopAsked(_)]));
+    assert_eq!(s.stop(), []);
+    s.over(Ending::Exited);
+    assert_eq!(s.stop(), []);
+}
+
+/// A message to an ended run is refused and says how the run ended; before the end it is accepted, also after a stop.
+#[test]
+fn a_message_to_an_ended_run_is_refused() {
+    let mut s = Scene::ready(ALL);
+    s.over(Ending::Killed);
+    assert_eq!(
+        s.0.post(&post(text("m1", Way::Wake))),
+        Err(RunIsOver {
+            ending: Ending::Killed
+        })
+    );
+    let mut s = Scene::ready(ALL);
+    s.stop();
+    let events = s.post(text("m1", Way::Wake));
+    assert!(matches!(events.as_slice(), [RunEvent::MessagePosted(_)]));
+}
+
+/// A run that could not start ends before its agent was ready: no hand-over follows, and its texts wait for the next run.
+#[test]
+fn an_end_before_the_agent_was_ready_hands_nothing_over() {
+    let mut s = Scene::begun(ALL);
+    s.post(text("m1", Way::Wake));
+    s.over(Ending::CouldNotStart);
+    assert_eq!(
+        ids(&s.agent_started()),
+        [] as [&str; 0],
+        "a late start fact is recorded and hands nothing over"
+    );
+    assert_eq!(s.0.waiting(), [id("m1")]);
+}
+
+// ---- facts that come late, twice or out of order ----
+
+/// A fact is never refused: a turn's end without its start, twice, and before the agent was ready, each leaves a sound
+/// state in which the next message is still handed over once.
+#[test]
+fn late_twice_and_out_of_order_facts_leave_a_sound_state() {
+    let mut s = Scene::begun(ALL);
+    s.turn_ended(&["ghost"], TurnEnd::Answered);
+    s.turn_ended(&["ghost"], TurnEnd::Answered);
+    s.refused("ghost");
+    s.maybe("ghost");
+    assert_eq!(s.0.turn(), Turn::None);
+    s.agent_started();
+    s.agent_started();
+    assert_eq!(ids(&s.post(text("m1", Way::Wake))), ["m1"]);
+    assert_eq!(s.turn_ended(&["m1"], TurnEnd::Answered).len(), 1);
+    assert_eq!(
+        s.turn_ended(&["m1"], TurnEnd::Answered).len(),
+        1,
+        "told twice, recorded, nothing else changes"
+    );
+    assert_eq!(ids(&s.post(text("m2", Way::Wake))), ["m2"]);
+}
+
+/// Facts that arrive after the end are recorded and change no ending and hand nothing over.
+#[test]
+fn facts_after_the_end_leave_the_end_alone() {
+    let mut s = Scene::ready(ALL);
+    s.post(text("m1", Way::Wake));
+    s.over(Ending::Exited);
+    s.turn_started(&["m1"]);
+    s.turn_ended(&["m1"], TurnEnd::Cut);
+    s.refused("m1");
+    s.maybe("m1");
+    assert_eq!(s.0.ending(), Some(Ending::Exited));
+    assert_eq!(s.stop(), []);
+}
+
+// ---- generated orders ----
+
+/// A small deterministic generator: the same seed is the same sequence.
+struct Lcg(u64);
+impl Lcg {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (self.0 >> 33) % n
+    }
+}
+
+/// Whatever order commands and facts come in, the record keeps its rules: a message is handed over at most once and after
+/// it was posted, never before the agent was ready or after a stop or the end; the end is recorded once and is a stop when
+/// a stop was asked first; and the run a crash would give again is exactly what was given and not answered.
+#[test]
+fn any_order_of_commands_and_facts_keeps_the_rules_of_the_record() {
+    for seed in 0..400u64 {
+        let mut rng = Lcg(seed);
+        let mut s = Scene::new();
+        let mut record: Vec<RunEvent> = Vec::new();
+        for step in 0..40 {
+            let n = rng.below(6);
+            let m = format!("m{}", rng.below(5));
+            let way = [Way::Wake, Way::Steer, Way::Urgent, Way::Interrupt][rng.below(4) as usize];
+            let how = [
+                TurnEnd::Answered,
+                TurnEnd::Failed,
+                TurnEnd::Cut,
+                TurnEnd::Limit,
+            ][rng.below(4) as usize];
+            let ending = [
+                Ending::Exited,
+                Ending::Killed,
+                Ending::Lost,
+                Ending::CouldNotStart,
+                Ending::Limit,
+            ][rng.below(5) as usize];
+            let events = match rng.below(11) {
+                0 if step % 7 == 0 => {
+                    s.0.begin(&begin(
+                        vec![text("b1", Way::Wake)],
+                        &ALL[..1 + (n as usize % 4)],
+                    ))
+                    .unwrap_or_default()
+                }
+                1 | 2 => s.0.post(&post(text(&m, way))).unwrap_or_default(),
+                3 => s.0.agent_started(&started()),
+                4 => s.0.turn_started(&turn_started(&[&m])),
+                5 | 6 => s.0.turn_ended(&turn_ended(&[&m], how)),
+                7 => s.0.message_refused(&refused(&m)),
+                8 => s.0.message_maybe_given(&maybe(&m)),
+                9 if rng.below(3) == 0 => s.0.run_over(&over(ending)),
+                9 => s.0.stop(),
+                _ => s.0.stop(),
+            };
+            s.take(events.clone());
+            assert_eq!(
+                s.0.next_hand_over(),
+                None,
+                "seed {seed}: a message that may be given now waits"
+            );
+            record.extend(events);
+        }
+        check_record(&record, seed);
+        let refolded = DefaultRun::folded(record.clone());
+        assert_eq!(
+            refolded.unanswered(),
+            s.0.unanswered(),
+            "seed {seed}: a fold from the record is the live state"
+        );
+        assert_eq!(refolded.ending(), s.0.ending(), "seed {seed}");
+    }
+}
+
+fn check_record(record: &[RunEvent], seed: u64) {
+    let mut posted: Vec<String> = Vec::new();
+    let mut given: Vec<String> = Vec::new();
+    let (mut ready, mut stopping, mut ended) = (false, false, false);
+    for e in record {
+        match e {
+            RunEvent::RunBegun(b) => posted.extend(b.texts.iter().map(|t| t.id.clone())),
+            RunEvent::MessagePosted(p) => posted.push(p.text.id.clone()),
+            RunEvent::AgentStarted(_) | RunEvent::TurnStarted(_) | RunEvent::TurnEnded(_) => {
+                ready = true
+            }
+            RunEvent::StopAsked(_) => stopping = true,
+            RunEvent::MessageRefused(r) => given.retain(|m| *m != r.message),
+            RunEvent::MessageHandedOver(h) => {
+                assert!(ready, "seed {seed}: handed over before the agent was ready");
+                assert!(
+                    !stopping && !ended,
+                    "seed {seed}: handed over after a stop or the end"
+                );
+                assert!(
+                    posted.contains(&h.message),
+                    "seed {seed}: handed over before it was posted"
+                );
+                assert!(
+                    !given.contains(&h.message),
+                    "seed {seed}: {} handed over twice",
+                    h.message
+                );
+                given.push(h.message.clone());
+            }
+            RunEvent::RunOver(o) => {
+                assert!(!ended, "seed {seed}: two ends");
+                if stopping {
+                    assert_eq!(o.ending, Ending::Stopped, "seed {seed}");
+                }
+                ended = true;
+            }
+            _ => {}
+        }
+    }
+}
+
+// ---- what an event holds ----
+
+/// No secret has a field: no message of the run's proto or of the words has a field that could hold a login, a key or a
+/// password. A login is passed on by the environment and never recorded.
+#[test]
+fn no_message_has_a_field_for_a_secret() {
+    let protos = [
+        include_str!("../proto/ctxloom/next/run/v1/run.proto"),
+        include_str!("../../../wire/words/proto/ctxloom/next/words/v1/words.proto"),
+    ];
+    for proto in protos {
+        for line in proto.lines().filter(|l| !l.trim_start().starts_with("//")) {
+            let lower = line.to_lowercase();
+            for word in [
+                "secret",
+                "token",
+                "password",
+                "credential",
+                "api_key",
+                "login",
+                "bearer",
+            ] {
+                assert!(!lower.contains(word), "a field named for a secret: {line}");
+            }
+        }
+    }
+}

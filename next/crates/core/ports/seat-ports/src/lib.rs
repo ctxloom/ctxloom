@@ -26,6 +26,7 @@ pub use person::{
     Closed, DaemonStopped, End, Entry, EntryDetail, EntryDone, EntryKind, OpenSeat, PersonFailure,
     PersonKeeper, Refusal, Reply, ResumeSeat, RunLine, SeatDetail, SeatRow, SendTo, Sent, Setting,
     SettingValue, Started, State, StateKind, Stopped, TerminalOrder, Turn, TurnHow, TurnMessage,
+    WatchCursor, WatchItem, Watched,
 };
 pub use record::{RecordError, RunRecord, Seen, TurnEnd};
 pub use seat_rules::{At, MessageId, Way};

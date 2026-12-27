@@ -27,9 +27,11 @@ pub mod default_stop_to_run;
 pub mod default_watch_runner;
 mod facts;
 pub mod keeper;
+pub mod open_text;
 pub mod ports;
 pub mod recover;
 pub mod shop;
+pub mod watching;
 pub mod work;
 
 pub use facts::SeatFacts;

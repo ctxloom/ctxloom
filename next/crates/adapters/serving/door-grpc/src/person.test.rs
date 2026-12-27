@@ -1,0 +1,638 @@
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
+
+use bearer_token::Token;
+use door_proto::agent::v1::agent_door_client::AgentDoorClient;
+use door_proto::person::v1::person_door_client::PersonDoorClient;
+use futures::future::BoxFuture;
+use local_dial::pinned_channel;
+use local_record::{Keepalive, PublicCert};
+use local_serve::{DigestVerifier, LocalServer};
+use local_tls::CertNames;
+use seat_ports::{
+    At, Closed, DaemonStopped, DoorKeeper, Entry, EntryDetail, EntryDone, EntryKind, OpenSeat,
+    Place, Role, RunId, SeatDetail, SeatRow, SendTo, Sent, Setting, Started, State, StateKind,
+    TerminalOrder, Turn,
+};
+use tonic::metadata::{Ascii, MetadataValue};
+use tonic::service::interceptor::InterceptedService;
+use tonic::transport::Channel;
+use tonic::{Code, Request, Status};
+
+use super::*;
+
+/// What the keeper was asked, as `kind call-id detail`, and what it answers: a script of the daemon.
+#[derive(Default)]
+struct Keeper {
+    asked: Mutex<Vec<String>>,
+    /// How many of the next calls cannot be answered now.
+    fail: Mutex<usize>,
+    refuse_open: Mutex<Option<Refusal>>,
+}
+
+impl Keeper {
+    fn note(&self, line: String) -> Result<(), PersonFailure> {
+        self.asked.lock().unwrap().push(line);
+        let mut fail = self.fail.lock().unwrap();
+        if *fail > 0 {
+            *fail -= 1;
+            return Err(PersonFailure::Unavailable(DoorError::new("not yet")));
+        }
+        Ok(())
+    }
+
+    fn asked(&self) -> Vec<String> {
+        self.asked.lock().unwrap().clone()
+    }
+}
+
+fn role() -> Role {
+    Role {
+        name: "developer".into(),
+        program: "/bin/agent".into(),
+        model: "m".into(),
+        effort: "high".into(),
+        settings: Some("{}".into()),
+        same_folder: false,
+        place: Place::Host,
+    }
+}
+
+fn started() -> Started {
+    Started {
+        seat: "amber-quiet-heron".into(),
+        run: RunId::from("run-1"),
+        order: TerminalOrder {
+            seat: "amber-quiet-heron".into(),
+            run: RunId::from("run-1"),
+            role: role(),
+            guidance: "be brief".into(),
+            resume: None,
+            directory: "/work".into(),
+        },
+        prompts_off: true,
+    }
+}
+
+fn row() -> SeatRow {
+    SeatRow {
+        name: "amber-quiet-heron".into(),
+        role: "developer".into(),
+        state: State {
+            kind: StateKind::UsageLimit,
+            until: Some(At::from_unix(Duration::from_secs(65_520))),
+            ..State::of(StateKind::UsageLimit)
+        },
+        orchestrator: None,
+        title: Some("lid conversion".into()),
+    }
+}
+
+type Reply<T> = BoxFuture<'static, seat_ports::Reply<T>>;
+
+impl PersonKeeper for Keeper {
+    fn open_seat(&self, call: CallId, asked: OpenSeat) -> Reply<Started> {
+        let noted = self.note(format!(
+            "open {call} {} {:?} {:?}",
+            asked.role, asked.title, asked.directory
+        ));
+        let refusal = self.refuse_open.lock().unwrap().clone();
+        Box::pin(async move {
+            noted?;
+            refusal.map_or(Ok(started()), |r| Err(r.into()))
+        })
+    }
+    fn resume_seat(&self, call: CallId, asked: seat_ports::ResumeSeat) -> Reply<Started> {
+        let noted = self.note(format!("resume {call} {}", asked.seat));
+        Box::pin(async move { noted.map(|()| started()) })
+    }
+    fn send(&self, call: CallId, asked: SendTo) -> Reply<Sent> {
+        let noted = self.note(format!(
+            "send {call} {} {:?} {}",
+            asked.seat, asked.way, asked.text
+        ));
+        Box::pin(async move {
+            noted.map(|()| Sent {
+                message: seat_ports::MessageId::from("m1"),
+                resumed: true,
+            })
+        })
+    }
+    fn stop_seat(&self, call: CallId, seat: SeatName) -> Reply<()> {
+        let noted = self.note(format!("stop {call} {seat}"));
+        Box::pin(async move { noted })
+    }
+    fn close_seat(&self, call: CallId, seat: SeatName) -> Reply<Closed> {
+        let noted = self.note(format!("close {call} {seat}"));
+        Box::pin(async move {
+            noted.map(|()| Closed {
+                seat,
+                kept_worktree: Some("/trees/x".into()),
+            })
+        })
+    }
+    fn list_seats(&self) -> Reply<Vec<SeatRow>> {
+        let noted = self.note("list".into());
+        Box::pin(async move { noted.map(|()| vec![row()]) })
+    }
+    fn show_seat(&self, seat: SeatName) -> Reply<SeatDetail> {
+        let noted = self.note(format!("show {seat}"));
+        Box::pin(async move {
+            noted?;
+            Err(Refusal::NoSuchSeat {
+                seat: seat.to_string(),
+            }
+            .into())
+        })
+    }
+    fn transcript(&self, seat: SeatName) -> Reply<Vec<Turn>> {
+        let noted = self.note(format!("transcript {seat}"));
+        Box::pin(async move { noted.map(|()| Vec::new()) })
+    }
+    fn wait_stopped(&self, seat: SeatName) -> Reply<bool> {
+        let noted = self.note(format!("wait {seat}"));
+        Box::pin(async move { noted.map(|()| true) })
+    }
+    fn list_inbox(&self) -> Reply<Vec<Entry>> {
+        let noted = self.note("inbox".into());
+        Box::pin(async move { noted.map(|()| Vec::new()) })
+    }
+    fn show_entry(&self, name: String) -> Reply<EntryDetail> {
+        let noted = self.note(format!("entry {name}"));
+        Box::pin(async move {
+            noted?;
+            Err(Refusal::WrongKind {
+                entry: name,
+                kinds: vec![EntryKind::MayBeLost],
+            }
+            .into())
+        })
+    }
+    fn answer_entry(&self, call: CallId, name: String, answer: String) -> Reply<EntryDone> {
+        let noted = self.note(format!("answer {call} {name} {answer}"));
+        Box::pin(async move {
+            noted.map(|()| EntryDone {
+                name,
+                waits: true,
+                late: false,
+            })
+        })
+    }
+    fn resend_entry(&self, call: CallId, name: String) -> Reply<EntryDone> {
+        let noted = self.note(format!("resend {call} {name}"));
+        Box::pin(async move {
+            noted.map(|()| EntryDone {
+                name,
+                waits: false,
+                late: false,
+            })
+        })
+    }
+    fn dismiss_entry(&self, call: CallId, name: String) -> Reply<EntryDone> {
+        let noted = self.note(format!("dismiss {call} {name}"));
+        Box::pin(async move {
+            noted.map(|()| EntryDone {
+                name,
+                waits: false,
+                late: true,
+            })
+        })
+    }
+    fn stop_daemon(&self, call: CallId, with_agents: bool) -> Reply<DaemonStopped> {
+        let noted = self.note(format!("stop-daemon {call} {with_agents}"));
+        Box::pin(async move {
+            noted.map(|()| DaemonStopped {
+                ended: 2,
+                running: 1,
+            })
+        })
+    }
+    fn settings(&self) -> Reply<Vec<Setting>> {
+        let noted = self.note("settings".into());
+        Box::pin(async move {
+            noted.map(|()| {
+                vec![
+                    Setting {
+                        name: "ask.wait".into(),
+                        value: SettingValue::Time(Duration::from_secs(300)),
+                        file: None,
+                    },
+                    Setting {
+                        name: "allow_prompts_off_on_host".into(),
+                        value: SettingValue::Flag(true),
+                        file: Some("/data/config.json".into()),
+                    },
+                ]
+            })
+        })
+    }
+}
+
+/// The agent's keeper: it answers nothing, and the test asks that nothing reached it.
+struct Silent;
+impl DoorKeeper for Silent {
+    fn report(
+        &self,
+        _: CallId,
+        _: String,
+        _: Vec<u8>,
+    ) -> BoxFuture<'_, Result<Vec<u8>, DoorError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    fn ask(
+        &self,
+        _: CallId,
+        _: String,
+        _: Vec<u8>,
+    ) -> BoxFuture<'_, Result<seat_ports::AskAnswer, DoorError>> {
+        Box::pin(async { Err(DoorError::new("none")) })
+    }
+    fn tool(
+        &self,
+        _: CallId,
+        _: seat_ports::Tool,
+    ) -> BoxFuture<'_, Result<seat_ports::ToolAnswer, DoorError>> {
+        Box::pin(async { Err(DoorError::new("none")) })
+    }
+}
+
+struct Served {
+    server: LocalServer,
+    cert: PublicCert,
+}
+
+/// The daemon's local server with the person's service, under the key `key`.
+async fn serve(keeper: &Arc<Keeper>, key: &Token) -> Served {
+    let loopback = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    let identity = local_tls::mint(
+        &CertNames::dialing(loopback),
+        SystemTime::now(),
+        Duration::from_secs(3600),
+    )
+    .unwrap();
+    let cert = identity.public().clone();
+    let server = LocalServer::builder(
+        SocketAddr::new(loopback, 0),
+        identity,
+        DigestVerifier::new(key.digest()),
+    )
+    .add_service(person_door(Arc::clone(keeper) as Arc<dyn PersonKeeper>))
+    .serve()
+    .await
+    .unwrap();
+    Served { server, cert }
+}
+
+type Interceptor = Box<dyn FnMut(Request<()>) -> Result<Request<()>, Status> + Send>;
+
+fn interceptor(key: &Token) -> Interceptor {
+    let value: MetadataValue<Ascii> = format!("Bearer {}", key.to_text().as_str())
+        .parse()
+        .unwrap();
+    Box::new(move |mut r: Request<()>| {
+        r.metadata_mut().insert("authorization", value.clone());
+        Ok(r)
+    })
+}
+
+async fn channel(served: &Served) -> Channel {
+    pinned_channel(
+        &format!("https://{}", served.server.local_addr()),
+        &served.cert,
+        Duration::from_secs(5),
+        Keepalive::default(),
+    )
+    .await
+    .unwrap()
+}
+
+async fn person(
+    served: &Served,
+    key: &Token,
+) -> PersonDoorClient<InterceptedService<Channel, Interceptor>> {
+    PersonDoorClient::with_interceptor(channel(served).await, interceptor(key))
+}
+
+fn key(byte: u8) -> Token {
+    Token::from_bytes([byte; 32])
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_that_changes_something_reaches_the_keeper_with_the_id_the_client_made() {
+    let keeper = Arc::new(Keeper::default());
+    let served = serve(&keeper, &key(1)).await;
+    let mut client = person(&served, &key(1)).await;
+    client
+        .open_seat(wire::OpenSeatRequest {
+            call_id: "c-1".into(),
+            role: "developer".into(),
+            title: "lid conversion".into(),
+            directory: "/work".into(),
+        })
+        .await
+        .unwrap();
+    client
+        .send_to_seat(wire::SendRequest {
+            call_id: "m1".into(),
+            seat: "amber-quiet-heron".into(),
+            way: agent::Way::Steer as i32,
+            text: "check".into(),
+        })
+        .await
+        .unwrap();
+    client
+        .stop_seat(wire::StopSeatRequest {
+            call_id: "c-3".into(),
+            seat: "amber-quiet-heron".into(),
+        })
+        .await
+        .unwrap();
+    client
+        .answer_entry(wire::AnswerEntryRequest {
+            call_id: "c-4".into(),
+            name: "calm-amber-otter".into(),
+            answer: "allow-once".into(),
+        })
+        .await
+        .unwrap();
+    client
+        .stop_daemon(wire::StopDaemonRequest {
+            call_id: "c-5".into(),
+            with_agents: true,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        keeper.asked(),
+        vec![
+            "open c-1 developer Some(\"lid conversion\") \"/work\"",
+            "send m1 amber-quiet-heron Steer check",
+            "stop c-3 amber-quiet-heron",
+            "answer c-4 calm-amber-otter allow-once",
+            "stop-daemon c-5 true",
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_answer_to_an_opening_holds_all_the_runner_needs() {
+    let keeper = Arc::new(Keeper::default());
+    let served = serve(&keeper, &key(1)).await;
+    let mut client = person(&served, &key(1)).await;
+    let answer = client
+        .open_seat(wire::OpenSeatRequest {
+            call_id: "c-1".into(),
+            role: "developer".into(),
+            title: String::new(),
+            directory: "/work".into(),
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    let Some(wire::open_seat_answer::Answer::Started(started)) = answer.answer else {
+        panic!("no opening: {answer:?}");
+    };
+    assert!(started.prompts_off);
+    assert_eq!(
+        (started.seat.as_str(), started.run.as_str()),
+        ("amber-quiet-heron", "run-1")
+    );
+    let order = started.order.unwrap();
+    assert_eq!(order.guidance, "be brief");
+    assert_eq!(order.directory, "/work");
+    assert_eq!(order.conversation, "");
+    let loadout = order.loadout.unwrap();
+    assert_eq!(
+        (
+            loadout.role.as_str(),
+            loadout.program.as_str(),
+            loadout.model.as_str(),
+            loadout.effort.as_str()
+        ),
+        ("developer", "/bin/agent", "m", "high")
+    );
+    assert_eq!(loadout.place, wire::Place::Host as i32);
+    // No title was given: the keeper heard none.
+    assert_eq!(keeper.asked(), vec!["open c-1 developer None \"/work\""]);
+}
+
+/// A refusal goes out as its reason and the names, and is an answer, not a failure of the call.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refusal_is_a_typed_answer_with_the_names_a_sentence_needs() {
+    let keeper = Arc::new(Keeper::default());
+    *keeper.refuse_open.lock().unwrap() = Some(Refusal::NoSuchRole {
+        role: "plan".into(),
+        roles: vec!["developer".into(), "planner".into()],
+    });
+    let served = serve(&keeper, &key(1)).await;
+    let mut client = person(&served, &key(1)).await;
+    let answer = client
+        .open_seat(wire::OpenSeatRequest {
+            call_id: "c-1".into(),
+            role: "plan".into(),
+            title: String::new(),
+            directory: "/work".into(),
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    let Some(wire::open_seat_answer::Answer::Refused(refused)) = answer.answer else {
+        panic!("not refused: {answer:?}");
+    };
+    assert_eq!(refused.reason, wire::Reason::NoSuchRole as i32);
+    assert_eq!(refused.role, "plan");
+    assert_eq!(refused.roles, vec!["developer", "planner"]);
+
+    let shown = client
+        .show_seat(wire::ShowSeatRequest { seat: "x-y".into() })
+        .await
+        .unwrap()
+        .into_inner();
+    let Some(wire::show_seat_answer::Answer::Refused(refused)) = shown.answer else {
+        panic!("not refused");
+    };
+    assert_eq!(
+        (refused.reason, refused.seat.as_str()),
+        (wire::Reason::NoSuchSeat as i32, "x-y")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lists_settings_and_the_state_of_a_seat_are_typed_and_carry_times() {
+    let keeper = Arc::new(Keeper::default());
+    let served = serve(&keeper, &key(1)).await;
+    let mut client = person(&served, &key(1)).await;
+    let seats = client
+        .list_seats(wire::ListSeatsRequest {})
+        .await
+        .unwrap()
+        .into_inner()
+        .seats;
+    let state = seats[0].state.unwrap();
+    assert_eq!(state.kind, wire::StateKind::StateUsageLimit as i32);
+    assert_eq!(state.until.unwrap().seconds, 65_520);
+    assert_eq!(seats[0].title, "lid conversion");
+    assert_eq!(seats[0].orchestrator, "");
+
+    let settings = client
+        .show_settings(wire::ShowSettingsRequest {})
+        .await
+        .unwrap()
+        .into_inner();
+    let Some(wire::show_settings_answer::Answer::Settings(settings)) = settings.answer else {
+        panic!("no settings");
+    };
+    assert_eq!(settings.settings[0].file, "");
+    assert_eq!(
+        settings.settings[0].value,
+        Some(wire::setting::Value::Time(prost_types::Duration {
+            seconds: 300,
+            nanos: 0
+        }))
+    );
+    assert_eq!(
+        settings.settings[1].value,
+        Some(wire::setting::Value::Flag(true))
+    );
+    assert_eq!(settings.settings[1].file, "/data/config.json");
+}
+
+/// The keeper cannot answer now: the call fails as one that is repeated, and repeated under the same id it
+/// reaches the keeper under that id again, which the keeper holds to be one call.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_the_keeper_cannot_answer_now_is_unavailable_and_repeats_under_its_id() {
+    let keeper = Arc::new(Keeper::default());
+    *keeper.fail.lock().unwrap() = 1;
+    let served = serve(&keeper, &key(1)).await;
+    let mut client = person(&served, &key(1)).await;
+    let request = wire::CloseSeatRequest {
+        call_id: "c-9".into(),
+        seat: "amber-quiet-heron".into(),
+    };
+    let first = client.close_seat(request.clone()).await.unwrap_err();
+    assert_eq!(first.code(), Code::Unavailable);
+    let second = client.close_seat(request).await.unwrap().into_inner();
+    assert!(
+        matches!(second.answer, Some(wire::close_seat_answer::Answer::Closed(c)) if c.kept_worktree == "/trees/x")
+    );
+    assert_eq!(
+        keeper.asked(),
+        vec!["close c-9 amber-quiet-heron", "close c-9 amber-quiet-heron"]
+    );
+}
+
+/// A call that changes something with no call id is wrong, and nothing of it reaches the keeper.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_that_changes_something_without_an_id_is_refused_before_the_keeper() {
+    let keeper = Arc::new(Keeper::default());
+    let served = serve(&keeper, &key(1)).await;
+    let mut client = person(&served, &key(1)).await;
+    let status = client
+        .stop_seat(wire::StopSeatRequest {
+            call_id: String::new(),
+            seat: "a-b".into(),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(status.code(), Code::InvalidArgument);
+    let status = client
+        .send_to_seat(wire::SendRequest {
+            call_id: "m".into(),
+            seat: "a-b".into(),
+            way: 99,
+            text: "x".into(),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(status.code(), Code::InvalidArgument);
+    assert_eq!(keeper.asked(), Vec::<String>::new());
+}
+
+// --- two services, two keys ----------------------------------------------------------------------------------------------------
+
+/// The agent's key, shown to the person's service, reaches nothing: the same bare refusal as a key of nobody.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_call_of_the_person_is_reachable_with_the_agents_key() {
+    let keeper = Arc::new(Keeper::default());
+    let served = serve(&keeper, &key(1)).await;
+    let agents_key = key(2);
+    let mut client = person(&served, &agents_key).await;
+    let refused = [
+        client
+            .list_seats(wire::ListSeatsRequest {})
+            .await
+            .unwrap_err(),
+        client
+            .stop_seat(wire::StopSeatRequest {
+                call_id: "c".into(),
+                seat: "a-b".into(),
+            })
+            .await
+            .unwrap_err(),
+        client
+            .stop_daemon(wire::StopDaemonRequest {
+                call_id: "c".into(),
+                with_agents: true,
+            })
+            .await
+            .unwrap_err(),
+        client
+            .show_settings(wire::ShowSettingsRequest {})
+            .await
+            .unwrap_err(),
+    ];
+    for status in refused {
+        assert_eq!(status.code(), Code::Unauthenticated);
+    }
+    assert_eq!(keeper.asked(), Vec::<String>::new());
+}
+
+/// The person's key, shown to an agent's door, reaches nothing of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_call_of_the_agent_is_reachable_with_the_persons_key() {
+    let door = crate::open(
+        Arc::new(Silent),
+        crate::DoorSetup::new([2; 32], SystemTime::now()),
+    )
+    .await
+    .unwrap();
+    let record: local_record::Record = local_record::Record::decode(&door.record()).unwrap();
+    let channel = pinned_channel(
+        &record.endpoint.url(),
+        &record.cert,
+        Duration::from_secs(5),
+        Keepalive::default(),
+    )
+    .await
+    .unwrap();
+    let mut agent = AgentDoorClient::with_interceptor(channel, interceptor(&key(1)));
+    let status = agent
+        .report(agent::ReportRequest {
+            call_id: "c".into(),
+            event: "Stop".into(),
+            input: Vec::new(),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(status.code(), Code::Unauthenticated);
+}
+
+/// Even the right key of the person's service finds no call of the agent's there, nor the other way round: the services are
+/// two, and a method of the one is not a path of the other.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_persons_server_has_no_call_of_the_agent_even_under_its_own_key() {
+    let keeper = Arc::new(Keeper::default());
+    let served = serve(&keeper, &key(1)).await;
+    let mut agent = AgentDoorClient::with_interceptor(channel(&served).await, interceptor(&key(1)));
+    let status = agent
+        .report(agent::ReportRequest {
+            call_id: "c".into(),
+            event: "Stop".into(),
+            input: Vec::new(),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(status.code(), Code::Unimplemented);
+    assert_eq!(keeper.asked(), Vec::<String>::new());
+}

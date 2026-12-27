@@ -1,0 +1,142 @@
+//! `config.json`: the settings of the home. `[inferred]` shape: a flat object, each key the name `config show` gives the
+//! setting (`ask.wait`), a time written as today's ctxloom writes one (`5m`, `1h 30m`, `24h`), and the flag
+//! `allow_prompts_off_on_host`. A key that is not here is not set, and its value is ctxloom's own choice.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use file_system::Fs;
+use seat_ports::{Setting, SettingValue};
+use serde_json::Value;
+
+use crate::error::ConfigError;
+
+/// The setting that lets a role with its prompts off run on the host. Off unless set.
+pub const ALLOW_PROMPTS_OFF_ON_HOST: &str = "allow_prompts_off_on_host";
+
+const ASK_WAIT: &str = "ask.wait";
+const GIVE_UP_AFTER: &str = "child.give-up-after";
+const LONGEST_WAIT: &str = "child.longest-wait";
+const STOP_WAIT: &str = "stop.wait";
+const TURN_WAIT: &str = "upgrade.turn-wait";
+
+const TIMES: [&str; 5] = [ASK_WAIT, GIVE_UP_AFTER, LONGEST_WAIT, STOP_WAIT, TURN_WAIT];
+
+/// The settings in force, and which of them the file set.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Settings {
+    /// How long an ask waits for an answer.
+    pub ask_wait: Duration,
+    /// How long a child that keeps crashing goes on before it is given up.
+    pub child_give_up_after: Duration,
+    /// The longest wait before a new start.
+    pub child_longest_wait: Duration,
+    /// What an agent and its runner have to react to a stop.
+    pub stop_wait: Duration,
+    /// What a turn has to finish at an incompatible upgrade.
+    pub upgrade_turn_wait: Duration,
+    pub allow_prompts_off_on_host: bool,
+    file: PathBuf,
+    set: Vec<&'static str>,
+}
+
+impl Settings {
+    fn defaults(file: PathBuf) -> Self {
+        Self {
+            ask_wait: Duration::from_secs(5 * 60),
+            child_give_up_after: Duration::from_secs(24 * 3600),
+            child_longest_wait: Duration::from_secs(5 * 60),
+            stop_wait: Duration::from_secs(10),
+            upgrade_turn_wait: Duration::from_secs(10 * 60),
+            allow_prompts_off_on_host: false,
+            file,
+            set: Vec::new(),
+        }
+    }
+
+    /// Each setting with its value and where it comes from: the five times in the order of their names, then the flag.
+    pub fn listing(&self) -> Vec<Setting> {
+        let from = |name: &str| self.set.contains(&name).then(|| self.file.clone());
+        let time = |name: &'static str, value: Duration| Setting {
+            name: name.to_owned(),
+            value: SettingValue::Time(value),
+            file: from(name),
+        };
+        vec![
+            time(ASK_WAIT, self.ask_wait),
+            time(GIVE_UP_AFTER, self.child_give_up_after),
+            time(LONGEST_WAIT, self.child_longest_wait),
+            time(STOP_WAIT, self.stop_wait),
+            time(TURN_WAIT, self.upgrade_turn_wait),
+            Setting {
+                name: ALLOW_PROMPTS_OFF_ON_HOST.to_owned(),
+                value: SettingValue::Flag(self.allow_prompts_off_on_host),
+                file: from(ALLOW_PROMPTS_OFF_ON_HOST),
+            },
+        ]
+    }
+}
+
+/// The settings of `data`'s `config.json`; a home without the file has ctxloom's own choices.
+pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> {
+    let path = data.join("config.json");
+    let file = path.display().to_string();
+    let mut settings = Settings::defaults(path.clone());
+    let text = match fs.read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(settings),
+        Err(e) => {
+            return Err(ConfigError::Unreadable {
+                file,
+                ext_err_txt: e.to_string(),
+            })
+        }
+    };
+    let value: Value = serde_json::from_str(&text).map_err(|e| ConfigError::NotJson {
+        file: file.clone(),
+        ext_err_txt: e.to_string(),
+    })?;
+    let Value::Object(object) = value else {
+        return Err(ConfigError::NotJson {
+            file,
+            ext_err_txt: "it holds no object".into(),
+        });
+    };
+    let mut known: Vec<&'static str> = TIMES.to_vec();
+    known.push(ALLOW_PROMPTS_OFF_ON_HOST);
+    for (key, value) in &object {
+        let Some(name) = known.iter().copied().find(|k| k == key) else {
+            return Err(ConfigError::BadKey {
+                file,
+                key: key.clone(),
+                allowed: known.join(", "),
+            });
+        };
+        if name == ALLOW_PROMPTS_OFF_ON_HOST {
+            settings.allow_prompts_off_on_host =
+                value.as_bool().ok_or_else(|| ConfigError::BadValue {
+                    file: file.clone(),
+                    key: key.clone(),
+                    allowed: "true, false".into(),
+                })?;
+        } else {
+            let time = value
+                .as_str()
+                .and_then(|t| duration_text::parse(t).ok())
+                .ok_or_else(|| ConfigError::BadValue {
+                    file: file.clone(),
+                    key: key.clone(),
+                    allowed: "a time such as 10s, 5m, 1h 30m or 24h".into(),
+                })?;
+            match name {
+                ASK_WAIT => settings.ask_wait = time,
+                GIVE_UP_AFTER => settings.child_give_up_after = time,
+                LONGEST_WAIT => settings.child_longest_wait = time,
+                STOP_WAIT => settings.stop_wait = time,
+                _ => settings.upgrade_turn_wait = time,
+            }
+        }
+        settings.set.push(name);
+    }
+    Ok(settings)
+}

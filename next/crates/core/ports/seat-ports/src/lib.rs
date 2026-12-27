@@ -8,6 +8,7 @@ mod door;
 mod ending;
 mod ids;
 mod lock;
+mod person;
 mod record;
 mod time;
 
@@ -19,6 +20,11 @@ pub use door::{AskAnswer, DoorError, DoorKeeper, SeatInfo, Tool, ToolAnswer};
 pub use ending::{CannotEnd, CannotIdentify, Ended, Ending};
 pub use ids::{CallId, ConversationId, DoorAddress, Process, RunId, SeatName};
 pub use lock::{Held, RunnerLock, Taken};
+pub use person::{
+    Closed, DaemonStopped, End, Entry, EntryDetail, EntryDone, EntryKind, OpenSeat, PersonFailure,
+    PersonKeeper, Refusal, Reply, ResumeSeat, RunLine, SeatDetail, SeatRow, SendTo, Sent, Setting,
+    SettingValue, Started, State, StateKind, TerminalOrder, Turn, TurnHow, TurnMessage,
+};
 pub use record::{RecordError, RunRecord, Seen, TurnEnd};
 pub use seat_rules::{At, MessageId, Way};
 pub use time::{Clock, Moment, Moments, NoMoments};

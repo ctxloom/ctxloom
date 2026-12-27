@@ -1,0 +1,126 @@
+//! The person's commands: `run ROLE`, `seat list|show|resume|send|stop|close|transcript`, `inbox list|show|answer|resend|dismiss`,
+//! `config show`, and the daemon's side of `daemon stop`. A client of the person's door: it sees the wire types and nothing of
+//! the daemon.
+//!
+//! What they print, their exit codes and their refusals are the proposal's (`.plan/lid/commands.proposal.md`); every form is
+//! `[inferred]`. A refusal ends with its stable code in brackets, the code of this crate's error.
+//!
+//! `run` and `resume` stop at a seam: they get the order from the daemon and give it to a [`Runner`], whose code is not
+//! here yet.
+
+mod commands;
+mod desk;
+mod error;
+mod names;
+mod plain;
+mod render;
+#[cfg(test)]
+mod script;
+
+pub use commands::{
+    config, daemon_stop, inbox, run, seat, ConfigCommand, Context, InboxCommand, Outcome, RunArgs,
+    Runner, SeatCommand, Stdin, WayArg, REFUSED, WRITTEN_WRONGLY,
+};
+pub use desk::{new_call_id, Desk, GrpcDesk, Patience};
+pub use door_proto::person::v1::TerminalOrder;
+pub use error::CliError;
+pub use names::{resolve, Resolved};
+pub use plain::{block, line};
+
+/// This crate's en-US messages, its name first.
+pub const EN_US: (&str, &str) = (
+    env!("CARGO_PKG_NAME"),
+    include_str!("../locales/en-US/messages.ftl"),
+);
+
+/// One value of every error, for the catalog test.
+#[cfg(any(test, feature = "test-support"))]
+pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
+    let s = |text: &str| text.to_owned();
+    vec![
+        Box::new(CliError::NeedsTerminal { command: s("run") }),
+        Box::new(CliError::SeatInUse {
+            seat: s("brisk-copper-moth"),
+            since: s("17:02"),
+        }),
+        Box::new(CliError::SeatInUseByOrchestrator {
+            seat: s("brisk-copper-moth"),
+            since: s("17:02"),
+            orchestrator: s("amber-quiet-heron"),
+        }),
+        Box::new(CliError::NoSuchSeat {
+            seat: s("brisk-copper-moth"),
+        }),
+        Box::new(CliError::NoSuchRole {
+            role: s("plan"),
+            roles: s("developer, planner"),
+        }),
+        Box::new(CliError::NoRoles { role: s("plan") }),
+        Box::new(CliError::NoContainer { role: s("sandbox") }),
+        Box::new(CliError::PromptsOff { role: s("free") }),
+        Box::new(CliError::NoSuchEntry {
+            entry: s("calm-amber-otter"),
+        }),
+        Box::new(CliError::EntryEnded {
+            entry: s("calm-amber-otter"),
+            since: s("18:47"),
+        }),
+        Box::new(CliError::WrongKind {
+            entry: s("calm-amber-otter"),
+            kinds: s("may be lost"),
+        }),
+        Box::new(CliError::RoleInvalid {
+            role: s("dev"),
+            file: s("/d/roles/dev.json"),
+            key: s("place"),
+            allowed: s("host, container"),
+            problem: s("seat-config-bad-value"),
+        }),
+        Box::new(CliError::NotRunning {
+            seat: s("brisk-copper-moth"),
+        }),
+        Box::new(CliError::ConfigInvalid {
+            file: s("/d/config.json"),
+            key: s("ask.wait"),
+            allowed: s("a time such as 5m"),
+            problem: s("seat-config-bad-value"),
+        }),
+        Box::new(CliError::AmbiguousSeat {
+            given: s("b"),
+            matches: s("brisk-copper-moth, bold-otter"),
+        }),
+        Box::new(CliError::AmbiguousEntry {
+            given: s("c"),
+            matches: s("calm-amber-otter, calm-red-fox"),
+        }),
+        Box::new(CliError::StopNotOver {
+            seat: s("brisk-copper-moth"),
+        }),
+        Box::new(CliError::AnswerLate {
+            entry: s("calm-amber-otter"),
+        }),
+        Box::new(CliError::NoText),
+        Box::new(CliError::StdinUnreadable {
+            ext_err_txt: s("broken pipe"),
+        }),
+        Box::new(CliError::UnknownRefusal { reason: 99 }),
+        Box::new(CliError::RunnerFailed {
+            seat: s("brisk-copper-moth"),
+            ext_err_txt: s("no terminal"),
+        }),
+        Box::new(CliError::DaemonGone {
+            attempts: 4,
+            ext_err_txt: s("connection refused"),
+        }),
+        Box::new(CliError::KeyRefused),
+        Box::new(CliError::CallFailed {
+            status: s("Internal"),
+            ext_err_txt: s("boom"),
+        }),
+        Box::new(CliError::EmptyAnswer { call: s("c-1") }),
+    ]
+}
+
+#[cfg(test)]
+#[path = "lib.test.rs"]
+mod tests;

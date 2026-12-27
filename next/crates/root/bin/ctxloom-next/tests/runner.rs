@@ -1016,12 +1016,22 @@ struct Taking {
 }
 
 async fn taking(name: &str, lines: Option<&[serde_json::Value]>, over_goes_on: bool) -> Taking {
+    taking_marked(name, lines, over_goes_on, true).await
+}
+
+/// [`taking`], the texts of the order marked as a retry or not.
+async fn taking_marked(
+    name: &str,
+    lines: Option<&[serde_json::Value]>,
+    over_goes_on: bool,
+    retry: bool,
+) -> Taking {
     let mut world = World::start(name).await;
     world
         .agent()
         .configure(&json!({}))
         .expect("the stand-in's config");
-    *world.daemon.resume.lock().unwrap() = ("OLD".to_owned(), true);
+    *world.daemon.resume.lock().unwrap() = ("OLD".to_owned(), retry);
     world.texts("brisk-copper-moth.1", &[("t1", "hello")]);
     world.open_seat("brisk-copper-moth.1").await;
     if let Some(lines) = lines {
@@ -1197,6 +1207,22 @@ async fn a_message_that_the_conversation_lacks_is_given_as_new() {
     );
     assert!(found.continued.is_empty());
     assert!(found.start["env"].get(GO_ON).is_none());
+}
+
+/// The seat did not know that its message had been given (the daemon was away when the run told so), so the order does not mark it as
+/// a retry: the conversation still shows it answered, and it is not given a second time.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_that_the_conversation_answered_is_not_given_again_though_the_seat_never_heard_it_was_given(
+) {
+    let found = taking_marked(
+        "feed-held-unmarked",
+        Some(&[took("t1", "hello"), ended()]),
+        false,
+        false,
+    )
+    .await;
+    assert!(found.received.is_empty(), "{:?}", found.received);
+    assert_eq!(found.answers, ["the docs are done"], "answered once");
 }
 
 /// The conversation cannot be read: as before, the message is given again, marked as a retry.

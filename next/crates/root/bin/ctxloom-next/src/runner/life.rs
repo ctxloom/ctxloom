@@ -637,9 +637,10 @@ fn taking(
     resume: &str,
     texts: Vec<run::words::Text>,
 ) -> Result<Taking, Failure> {
+    // Every text is asked of the conversation, not only those marked as a retry: the seat may never have heard that the run before
+    // handed one over (the daemon was away), and the agent has it all the same.
     let given_before: Vec<MessageId> = texts
         .iter()
-        .filter(|t| t.retry)
         .map(|t| MessageId::from(t.id.as_str()))
         .collect();
     let mut taking = Taking {

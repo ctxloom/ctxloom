@@ -125,7 +125,7 @@ impl Core {
     /// Makes the table of the calls, if there is none.
     pub async fn create(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         sqlx::query(
-            "CREATE TABLE IF NOT EXISTS calls (call TEXT PRIMARY KEY, seat TEXT NOT NULL, attempt INTEGER NOT NULL, opened INTEGER NOT NULL DEFAULT 0)",
+            "CREATE TABLE IF NOT EXISTS calls (call TEXT PRIMARY KEY, seat TEXT NOT NULL UNIQUE, attempt INTEGER NOT NULL)",
         )
         .execute(pool)
         .await
@@ -173,8 +173,8 @@ impl Core {
             )
         });
         sqlx::query(
-            "INSERT INTO calls (call, seat, attempt, opened) VALUES (?, ?, ?, 0)
-             ON CONFLICT(call) DO UPDATE SET seat = excluded.seat, attempt = excluded.attempt, opened = 0",
+            "INSERT INTO calls (call, seat, attempt) VALUES (?, ?, ?)
+             ON CONFLICT(call) DO UPDATE SET seat = excluded.seat, attempt = excluded.attempt",
         )
         .bind(call)
         .bind(&name)
@@ -186,15 +186,6 @@ impl Core {
 
     fn unavailable(why: impl ToString) -> Denied {
         Denied::Unavailable(why.to_string())
-    }
-
-    /// Whether the seat of this call was opened by this call already: recorded once the command was accepted.
-    async fn opened_by(&self, call: &str) -> Result<bool, sqlx::Error> {
-        let opened: Option<i64> = sqlx::query_scalar("SELECT opened FROM calls WHERE call = ?")
-            .bind(call)
-            .fetch_optional(&self.pool)
-            .await?;
-        Ok(opened.unwrap_or(0) != 0)
     }
 
     /// Opens a seat under a call: once, however often the call is repeated. A call whose seat is open (and perhaps closed since)
@@ -213,22 +204,14 @@ impl Core {
             .shop()
             .ok_or_else(|| Self::unavailable("the daemon has not started"))?;
         let (mut name, mut attempt) = self.name_of(call, None).await.map_err(Self::unavailable)?;
-        if self.opened_by(call).await.map_err(Self::unavailable)? {
-            let facts = self.facts(&name).await?;
-            if facts.opened {
-                return Ok(opened_from(&facts));
-            }
+        // A name is written down for one call before its seat is asked for, and no other call gets it. So a seat of this name was
+        // opened by this call, also when the daemon was killed before it could say so.
+        let facts = self.facts(&name).await?;
+        if facts.opened {
+            return Ok(opened_from(&facts));
         }
         let admitted = self.work.outside.config.admit(role)?;
         loop {
-            // A name that a seat has is not this call's, whoever made it: another is made, and nothing of that seat is touched.
-            if self.facts(&name).await?.opened {
-                (name, attempt) = self
-                    .name_of(call, Some(attempt + 1))
-                    .await
-                    .map_err(Self::unavailable)?;
-                continue;
-            }
             let (worktree, folder, branch, notice) = self.place(&name, &opening, &admitted).await?;
             self.work.outside.moments.reached(TREE_MADE);
             let loadout = loadout_of(&admitted, &folder, &branch);
@@ -263,11 +246,6 @@ impl Core {
                 .map_err(Self::unavailable)?;
             match sent {
                 Answer::Accepted(_) => {
-                    sqlx::query("UPDATE calls SET opened = 1 WHERE call = ?")
-                        .bind(call)
-                        .execute(&self.pool)
-                        .await
-                        .map_err(Self::unavailable)?;
                     return Ok(Opened {
                         run: run_id(&name, 1),
                         name,

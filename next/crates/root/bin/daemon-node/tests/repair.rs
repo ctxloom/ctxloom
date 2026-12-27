@@ -236,25 +236,27 @@ async fn a_second_runner_that_exits_because_the_first_holds_the_lock_does_not_en
 
 // --- 4: opening hurts no other seat, and happens once ---------------------------------------------------------------------------
 
+/// The name is on record before the seat is asked for, so a daemon that was killed right after the seat was opened, and before
+/// its answer went out, knows the seat again: a second child for the same work would be the worst kind of repeat.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_name_that_a_seat_has_is_never_the_name_of_another_and_its_tree_is_not_given_back() {
-    let world = World::new("name-taken");
+async fn a_call_whose_answer_was_lost_in_a_crash_finds_its_seat_and_opens_no_second() {
+    let world = World::new("answer-lost");
     let node = world.start().await;
     let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
     let first = open_child(&world, &planner, "c1", "dev").await;
-    // The second call has the first seat's name on record, as a call that crashed before it chose another would.
-    sqlx::query("INSERT INTO calls (call, seat, attempt, opened) VALUES ('c2', ?, 0, 0)")
+    node.kill();
+    let node = world.start().await;
+    let makes = world.trees.make_calls.load(Ordering::SeqCst);
+    let again = open_child(&world, &planner, "c1", "dev").await;
+    assert_eq!(first, again);
+    assert_eq!(world.trees.make_calls.load(Ordering::SeqCst), makes);
+    let other = open_child(&world, &planner, "c2", "dev").await;
+    assert_ne!(first, other);
+    let taken = sqlx::query("UPDATE calls SET seat = ? WHERE call = 'c2'")
         .bind(&first)
         .execute(&node.daemon().pool)
-        .await
-        .expect("a row");
-    let second = open_child(&world, &planner, "c2", "dev").await;
-    assert_ne!(first, second);
-    assert!(
-        !world.trees.closed().contains(&first),
-        "the tree of the seat that owns the name was given back: {:?}",
-        world.trees.closed()
-    );
+        .await;
+    assert!(taken.is_err(), "no two calls have one name");
     node.shutdown().await;
 }
 

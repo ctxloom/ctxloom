@@ -849,6 +849,10 @@ name = "ctxloom-next"
 version = "0.1.0"
 dependencies = [
  "agent-tools",
+ "angzarr-bus-nats",
+ "angzarr-embedded",
+ "angzarr-embedded-host",
+ "angzarr-store-sqlite",
  "async-nats",
  "bearer-token",
  "clap",
@@ -861,26 +865,35 @@ dependencies = [
  "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
  "fixture-program",
  "futures",
+ "host-launcher",
  "jiff 0.2.42",
  "libc",
  "local-dial",
  "local-record",
  "local-serve",
  "local-tls",
+ "next-acceptance",
  "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
  "process-env",
+ "run",
+ "runner-app",
+ "runner-wire",
+ "runner-wire-nats",
  "scope-systemd",
+ "seat",
  "seat-bus",
  "seat-cli",
  "seat-config",
  "seat-host",
  "seat-ports",
+ "seat-runner",
  "seat-test-support",
  "serde_json",
  "supervisor",
  "test-dir",
  "tokio",
  "tonic-health",
+ "words",
 ]
 
 [[package]]
@@ -2260,6 +2273,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d87ecb2933e8aeadb3e3a02b828fed80a7528047e68b4f424523a0981a3a084"
 
 [[package]]
+name = "nats-test-support"
+version = "0.1.0"
+dependencies = [
+ "async-nats",
+ "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+]
+
+[[package]]
 name = "next-acceptance"
 version = "0.1.0"
 dependencies = [
@@ -2897,6 +2919,54 @@ source = "git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa
 dependencies = [
  "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
  "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+]
+
+[[package]]
+name = "runner-app"
+version = "0.1.0"
+dependencies = [
+ "angzarr-build",
+ "angzarr-embedded",
+ "angzarr-embedded-host",
+ "angzarr-scheduler",
+ "angzarr-store-sqlite",
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "futures",
+ "run",
+ "runner-wire",
+ "seat",
+ "seat-ports",
+ "seat-rules",
+ "test-dir",
+ "tokio",
+ "uuid",
+ "words",
+]
+
+[[package]]
+name = "runner-wire"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "futures",
+ "prost",
+ "tokio",
+ "tonic-prost-build",
+ "words",
+]
+
+[[package]]
+name = "runner-wire-nats"
+version = "0.1.0"
+dependencies = [
+ "async-nats",
+ "futures",
+ "nats-test-support",
+ "prost",
+ "runner-wire",
+ "test-dir",
+ "tokio",
+ "words",
 ]
 
 [[package]]

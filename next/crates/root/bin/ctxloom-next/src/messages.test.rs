@@ -18,6 +18,7 @@ fn every_error_that_can_reach_the_person_is_said_in_words() {
     samples.extend(seat_host::diagnostic_samples());
     samples.extend(seat_bus::diagnostic_samples());
     samples.extend(seat_ports::diagnostic_samples());
+    samples.extend(runner_wire::diagnostic_samples());
     samples.extend(door_grpc::diagnostic_samples());
     samples.extend(seat_cli::diagnostic_samples());
     samples.extend(seat_config::diagnostic_samples());

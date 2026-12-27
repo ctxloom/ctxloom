@@ -1,0 +1,48 @@
+//! The runner over angzarr: what the run's events cause in the process, and what the process tells its seat.
+//!
+//! - [`Handling`] is what the reactors share: the agent's body, the facts that its reports become, the texts the feeder
+//!   keeps, and what this process has already tried.
+//! - [`default_starter`], [`default_feeder`], [`default_stopper`]: reactors that only start work and return. What came of
+//!   the work comes back as a fact from the body's own report, so no reactor fails for what an agent does: a failed event
+//!   would block every later hand-over of its stream.
+//! - [`default_to_seat`]: the policy that reports the run to its seat, in the daemon's process, as facts.
+//! - [`RunFacts`]: the body's reports (`Seen`) as facts of the run, each under an id that a repeat reuses.
+//! - [`RunnerDoor`]: the agent's door, answered by the daemon through `runner-wire`.
+//!
+//! [inferred] One run id and one stream root: `ids` holds the only place that makes a root from a name, until the seat's
+//! shared function is there.
+
+pub mod ids;
+
+mod door;
+mod facts;
+mod handling;
+mod say;
+
+pub mod domain {
+    include!(concat!(env!("OUT_DIR"), "/angzarr-policies.domain.rs"));
+}
+#[allow(
+    clippy::too_many_lines,
+    clippy::excessive_nesting,
+    reason = "the generated adapters of reactors and a policy that follow several events"
+)]
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
+}
+pub use generated::adapters;
+include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
+
+pub mod default_feeder;
+pub mod default_starter;
+pub mod default_stopper;
+pub mod default_to_seat;
+
+pub use default_to_seat::Names;
+pub use door::RunnerDoor;
+pub use facts::RunFacts;
+pub use handling::{Handling, Wiring};
+pub use say::say;
+
+/// The most of a finished turn's text that the seat's copy holds. The run's own record holds it whole.
+pub const SEAT_TEXT_LIMIT: usize = 512 * 1024;

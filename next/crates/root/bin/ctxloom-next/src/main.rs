@@ -12,6 +12,7 @@ mod hook_input;
 mod keeper;
 mod messages;
 mod person;
+mod runner;
 mod seams;
 mod start;
 mod status;
@@ -83,6 +84,15 @@ enum Command {
     Config {
         #[command(subcommand)]
         command: seat_cli::ConfigCommand,
+    },
+    /// The runner of one run of a seat: started by the daemon, or by the person's own program for a terminal.
+    #[command(hide = true)]
+    Runner {
+        seat: String,
+        run: String,
+        /// The agent sits at the person's terminal, and this program's end code is its own.
+        #[arg(long)]
+        terminal: bool,
     },
     /// The agent's tools.
     Mcp {
@@ -316,7 +326,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
             )
             .await
         }
-        Command::Mcp { .. } | Command::Hook { .. } => {
+        Command::Mcp { .. } | Command::Hook { .. } | Command::Runner { .. } => {
             unreachable!("the agent's commands are run before the runtime")
         }
     }
@@ -353,6 +363,38 @@ fn run() -> Result<ExitCode, Failure> {
                 why: format!("the runtime: {e}"),
             })
         })?;
+    if let Command::Runner {
+        seat,
+        run,
+        terminal,
+    } = &cli.command
+    {
+        let places = Places::resolve(cli.data.as_deref(), &env).map_err(boxed)?;
+        let seams = Seams::of(&env)?;
+        let seat = seat_ports::SeatName::from(seat.as_str());
+        // A test names its stand-in agent by the seat; the real program has nothing to add.
+        let mut agent_env = seams.agent_env.clone();
+        if !agent_env.is_empty() {
+            agent_env.insert("STAND_IN_ID".to_owned(), seat.to_string());
+        }
+        let args = runner::Args {
+            seat,
+            run: seat_ports::RunId::from(run.as_str()),
+            at: if *terminal {
+                seat_ports::SeatedAt::Terminal
+            } else {
+                seat_ports::SeatedAt::Pipes
+            },
+        };
+        let host = runner::Host {
+            env: &env,
+            fs,
+            places: &places,
+            seams: &seams,
+            agent_env,
+        };
+        return runtime.block_on(runner::run(args, host));
+    }
     runtime.block_on(dispatch(cli, &env, fs))
 }
 

@@ -25,9 +25,13 @@ seat = { path = "crates/core/domain/seat" }
 seat-alarms = { path = "crates/core/domain/seat-alarms" }
 door-proto = { path = "crates/core/wire/door-proto" }
 words = { path = "crates/core/wire/words" }
+runner-app = { path = "crates/core/application/runner-app" }
+runner-wire = { path = "crates/core/wire/runner-wire" }
+runner-wire-nats = { path = "crates/adapters/driven/runner-wire-nats" }
 run = { path = "crates/core/domain/run" }
 seat-ports = { path = "crates/core/ports/seat-ports" }
 tree-ports = { path = "crates/core/ports/tree-ports" }
+nats-test-support = { path = "crates/adapters/test-support/nats-test-support" }
 seat-test-support = { path = "crates/adapters/test-support/seat-test-support" }
 seat-runner = { path = "crates/core/application/seat-runner" }
 supervisor = { path = "crates/core/application/supervisor" }

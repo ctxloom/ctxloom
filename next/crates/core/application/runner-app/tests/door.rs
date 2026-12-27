@@ -1,0 +1,255 @@
+//! The agent's door as the runner answers it: a tool is the daemon's request under the call's id; a refusal is the agent's
+//! answer, in words and with what to do; a daemon that does not answer is the door's failure, which the agent repeats.
+
+use std::sync::{Arc, Mutex};
+
+use futures::future::BoxFuture;
+use runner_app::RunnerDoor;
+use runner_wire::wire::{
+    ChildClosed, ChildOpened, ChildStopped, CloseChild, OpenChild, SeatInfo, Seats, SendMessage,
+    Sent, StopChild, WhatToStart,
+};
+use runner_wire::{AskError, Refusal, RunnerAsks, ToStart};
+use seat_ports::{CallId, DoorKeeper, SeatName, Tool, ToolAnswer, Way};
+
+#[derive(Default)]
+struct Daemon {
+    calls: Mutex<Vec<(String, String)>>,
+    refuses: Mutex<Option<AskError>>,
+}
+
+impl Daemon {
+    fn noted(&self, call: &str, what: &str) -> Result<(), AskError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push((call.to_owned(), what.to_owned()));
+        match self.refuses.lock().unwrap().clone() {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+}
+
+impl RunnerAsks for Daemon {
+    fn what_to_start(&self, _: WhatToStart) -> BoxFuture<'_, Result<ToStart, AskError>> {
+        Box::pin(async { Err(AskError::DaemonAway) })
+    }
+    fn open_child(
+        &self,
+        call: String,
+        ask: OpenChild,
+    ) -> BoxFuture<'_, Result<ChildOpened, AskError>> {
+        Box::pin(async move {
+            self.noted(
+                &call,
+                &format!("open {} {} {}", ask.role, ask.task, ask.directory),
+            )?;
+            Ok(ChildOpened {
+                seat: "quiet-fox".into(),
+            })
+        })
+    }
+    fn send_message(
+        &self,
+        call: String,
+        ask: SendMessage,
+    ) -> BoxFuture<'_, Result<Sent, AskError>> {
+        Box::pin(async move {
+            self.noted(&call, &format!("send {} {} {}", ask.to, ask.text, ask.way))?;
+            Ok(Sent {
+                message: "m1".into(),
+            })
+        })
+    }
+    fn stop_child(
+        &self,
+        call: String,
+        ask: StopChild,
+    ) -> BoxFuture<'_, Result<ChildStopped, AskError>> {
+        Box::pin(async move {
+            self.noted(&call, &format!("stop {}", ask.seat))?;
+            Ok(ChildStopped { seat: ask.seat })
+        })
+    }
+    fn close_child(
+        &self,
+        call: String,
+        ask: CloseChild,
+    ) -> BoxFuture<'_, Result<ChildClosed, AskError>> {
+        Box::pin(async move {
+            self.noted(&call, &format!("close {}", ask.seat))?;
+            Ok(ChildClosed { seat: ask.seat })
+        })
+    }
+    fn list_seats(&self) -> BoxFuture<'_, Result<Seats, AskError>> {
+        Box::pin(async move {
+            self.noted("", "list")?;
+            Ok(Seats {
+                seats: vec![SeatInfo {
+                    name: "quiet-fox".into(),
+                    role: "worker".into(),
+                    orchestrator: "amber-quiet-heron".into(),
+                    state: "idle".into(),
+                }],
+            })
+        })
+    }
+}
+
+fn door() -> (RunnerDoor, Arc<Daemon>) {
+    let daemon = Arc::new(Daemon::default());
+    (RunnerDoor::new(daemon.clone()), daemon)
+}
+
+/// Each of the five tools is the daemon's request, under the call's id, with what the agent said and nothing of who says it.
+#[tokio::test]
+async fn each_tool_is_a_request_to_the_daemon_under_the_calls_id() {
+    let (door, daemon) = door();
+    let launched = door
+        .tool(
+            CallId::from("c1"),
+            Tool::LaunchChild {
+                role: "worker".into(),
+                task: "look".into(),
+                directory: String::new(),
+            },
+        )
+        .await
+        .expect("answered");
+    assert_eq!(
+        launched,
+        ToolAnswer::Launched {
+            seat: SeatName::from("quiet-fox")
+        }
+    );
+    door.tool(
+        CallId::from("c2"),
+        Tool::SendMessage {
+            to: SeatName::from("quiet-fox"),
+            text: "hi".into(),
+            way: Way::Steer,
+        },
+    )
+    .await
+    .expect("answered");
+    door.tool(
+        CallId::from("c3"),
+        Tool::StopChild {
+            seat: SeatName::from("quiet-fox"),
+        },
+    )
+    .await
+    .expect("answered");
+    door.tool(
+        CallId::from("c4"),
+        Tool::CloseChild {
+            seat: SeatName::from("quiet-fox"),
+        },
+    )
+    .await
+    .expect("answered");
+    let seats = door
+        .tool(CallId::from("c5"), Tool::ListSeats)
+        .await
+        .expect("answered");
+    let ToolAnswer::Seats(seats) = seats else {
+        panic!("seats")
+    };
+    assert_eq!(seats[0].name.as_str(), "quiet-fox");
+    let calls = daemon.calls.lock().unwrap().clone();
+    assert_eq!(
+        calls,
+        [
+            ("c1".to_owned(), "open worker look ".to_owned()),
+            (
+                "c2".to_owned(),
+                format!("send quiet-fox hi {}", words::wire::Way::Steer as i32)
+            ),
+            ("c3".to_owned(), "stop quiet-fox".to_owned()),
+            ("c4".to_owned(), "close quiet-fox".to_owned()),
+            (String::new(), "list".to_owned()),
+        ]
+    );
+}
+
+/// The same call, repeated by the agent, reaches the daemon under the same id: the daemon's recognising it is what makes the repeat
+/// change nothing twice.
+#[tokio::test]
+async fn a_repeated_call_is_the_same_request() {
+    let (door, daemon) = door();
+    for _ in 0..2 {
+        door.tool(
+            CallId::from("same"),
+            Tool::StopChild {
+                seat: SeatName::from("quiet-fox"),
+            },
+        )
+        .await
+        .expect("answered");
+    }
+    let calls = daemon.calls.lock().unwrap().clone();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0], calls[1]);
+}
+
+/// A seat that is not the caller's child is a refusal that the agent reads, with what to do: not a failure of the door.
+#[tokio::test]
+async fn a_refusal_of_the_daemon_is_an_answer_with_the_reason_and_what_to_do() {
+    let (door, daemon) = door();
+    *daemon.refuses.lock().unwrap() = Some(AskError::Refused(Refusal::NotYourChild {
+        seat: "quiet-fox".into(),
+    }));
+    let answer = door
+        .tool(
+            CallId::from("c1"),
+            Tool::StopChild {
+                seat: SeatName::from("quiet-fox"),
+            },
+        )
+        .await
+        .expect("answered");
+    let ToolAnswer::Refused { why, what_to_do } = answer else {
+        panic!("a refusal")
+    };
+    assert!(
+        why.contains("quiet-fox") && why.contains("not a child of yours"),
+        "{why}"
+    );
+    assert!(what_to_do.contains("own children"), "{what_to_do}");
+}
+
+/// With the daemon away the door cannot answer now, and says so as its own failure: the agent's call is the same call when it repeats.
+#[tokio::test]
+async fn with_the_daemon_away_the_door_cannot_answer_now() {
+    let (door, daemon) = door();
+    *daemon.refuses.lock().unwrap() = Some(AskError::DaemonAway);
+    let answer = door
+        .tool(
+            CallId::from("c1"),
+            Tool::LaunchChild {
+                role: "worker".into(),
+                task: "t".into(),
+                directory: String::new(),
+            },
+        )
+        .await;
+    assert!(answer.is_err());
+}
+
+/// What a hook reports needs nothing of the daemon, and a permission is denied, in words, until the asks are built.
+#[tokio::test]
+async fn a_hook_is_answered_by_the_runner_and_a_permission_is_denied() {
+    let (door, daemon) = door();
+    let printed = door
+        .report(CallId::from("h"), "Stop".into(), b"{}".to_vec())
+        .await
+        .expect("answered");
+    assert!(printed.is_empty());
+    let asked = door
+        .ask(CallId::from("a"), "Bash".into(), b"{}".to_vec())
+        .await
+        .expect("answered");
+    assert!(matches!(asked, seat_ports::AskAnswer::Denied { .. }));
+    assert!(daemon.calls.lock().unwrap().is_empty());
+}

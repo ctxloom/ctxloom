@@ -153,6 +153,23 @@ impl Places {
         Ok(self.seat_dir(seat)?.join("runner.log"))
     }
 
+    /// The run stores of the seat: one file for each run, kept until the seat is removed.
+    pub fn runs_dir(&self, seat: &SeatName) -> Result<PathBuf, HostError> {
+        Ok(self.seat_dir(seat)?.join("runs"))
+    }
+
+    /// The store of one run of the seat: its stream alone, in a file of its own. The run's id is a name that can be a file's.
+    pub fn run_store(&self, seat: &SeatName, run: &str) -> Result<PathBuf, HostError> {
+        Ok(self.runs_dir(seat)?.join(format!("{}.db", run_name(run)?)))
+    }
+
+    /// Exists once everything that the run's runner was to tell its seat is told: the run's store is not opened again.
+    pub fn run_reported(&self, seat: &SeatName, run: &str) -> Result<PathBuf, HostError> {
+        Ok(self
+            .runs_dir(seat)?
+            .join(format!("{}.reported", run_name(run)?)))
+    }
+
     /// The configuration folder of the seat's agent program (Claude's `CLAUDE_CONFIG_DIR`).
     pub fn seat_home(&self, seat: &SeatName) -> Result<PathBuf, HostError> {
         Ok(self.seat_dir(seat)?.join("home"))
@@ -186,6 +203,16 @@ impl Places {
                 path: path.display().to_string(),
             }),
         }
+    }
+}
+
+/// A run's id (`NAME.N`) as a file name: the parts are names, and no part is empty, so it is never a way out of its folder.
+fn run_name(run: &str) -> Result<&str, HostError> {
+    match !run.is_empty() && run.split('.').all(valid_seat) {
+        true => Ok(run),
+        false => Err(HostError::BadName {
+            name: run.to_owned(),
+        }),
     }
 }
 

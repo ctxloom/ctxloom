@@ -32,6 +32,8 @@ pub struct Seams {
     pub moments: Arc<dyn Moments>,
     /// What the nats-server must be: the pin of the install.
     pub nats: Expected,
+    /// More for the environment of an agent that a runner starts: empty in the real program; a test home names itself here.
+    pub agent_env: std::collections::BTreeMap<String, String>,
 }
 
 impl Seams {
@@ -42,6 +44,7 @@ impl Seams {
             clock: Arc::new(SystemClock),
             moments: Arc::new(NoMoments),
             nats: Expected::pinned(),
+            agent_env: std::collections::BTreeMap::new(),
         }
     }
 
@@ -78,6 +81,10 @@ impl Seams {
                 sha256: None,
                 ..Expected::pinned()
             },
+            agent_env: std::collections::BTreeMap::from([(
+                seat_test_support::TEST_HOME_VARIABLE.to_owned(),
+                home.display().to_string(),
+            )]),
         })
     }
 }

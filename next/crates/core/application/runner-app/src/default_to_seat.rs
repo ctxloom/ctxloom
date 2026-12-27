@@ -1,0 +1,177 @@
+//! DefaultToSeat: reports the run to its seat, which is another process, as facts: what was handed over, what a turn ended
+//! with, how the run ended. The seat's copy of a finished turn's text is cut at [`SEAT_TEXT_LIMIT`] and says so; the run's
+//! own record is whole.
+//!
+//! A failed event of a policy blocks only its own stream (a run's), never another's: the runner holds one stream, or two while
+//! the run before it has reports to send, so no number of failed events can reach the 128 streams that suspend a handler.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use angzarr_embedded::v1::Uuid;
+use run::domain::{AgentStarted, MessageHandedOver, RunOver, TurnEnded};
+use seat::domain::{
+    RecordAgentStarted, RecordHandedOver, RecordRunEnded, RecordTurnDone, SeatRoot,
+};
+use seat_ports::{RunId, SeatName};
+
+use crate::domain::*;
+use crate::facts::LIMIT_UNTIL;
+use crate::{ids, SEAT_TEXT_LIMIT};
+
+/// Which seat and which run a stream of this process is: the events say neither. Built by the life of the process, for the run
+/// it began and for the run before it while that one's reports are not through.
+#[derive(Debug, Default)]
+pub struct Names {
+    named: Mutex<BTreeMap<Vec<u8>, (SeatName, RunId)>>,
+}
+
+impl Names {
+    pub fn add(&self, seat: SeatName, run: RunId) {
+        let root = ids::run_uuid(&run);
+        self.named
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(root.value.to_vec(), (seat, run));
+    }
+
+    fn of(&self, root: &Uuid) -> Option<(SeatName, RunId)> {
+        self.named
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(root.value.as_ref())
+            .cloned()
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct DefaultToSeat {
+    pub names: Arc<Names>,
+}
+
+type Said = Result<Outputs<ToSeatSends>, Bug>;
+
+/// `text` as the seat's copy holds it.
+fn seat_copy(text: &str) -> String {
+    if text.len() <= SEAT_TEXT_LIMIT {
+        return text.to_owned();
+    }
+    let mut end = SEAT_TEXT_LIMIT;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!(
+        "{}\n[cut here: the seat's copy holds {end} of the {} bytes; the run's record is whole]",
+        &text[..end],
+        text.len()
+    )
+}
+
+fn turn_end(how: run::words::TurnEnd) -> seat::words::TurnEnd {
+    use run::words::TurnEnd as Of;
+    use seat::words::TurnEnd as To;
+    match how {
+        Of::Answered => To::Answered,
+        Of::Failed => To::Failed,
+        Of::Cut => To::Cut,
+        Of::Limit => To::Limit,
+    }
+}
+
+fn ending(ending: run::words::Ending) -> seat::words::Ending {
+    use run::words::Ending as Of;
+    use seat::words::Ending as To;
+    match ending {
+        Of::Exited => To::Exited,
+        Of::Killed => To::Killed,
+        Of::Stopped => To::Stopped,
+        Of::CouldNotStart => To::CouldNotStart,
+        Of::Limit => To::Limit,
+        Of::Lost => To::Lost,
+    }
+}
+
+/// The seconds in `limit-until:N ...` at the head of an end's detail.
+fn limit_until(detail: &str) -> Option<angzarr_embedded::Timestamp> {
+    let rest = detail.strip_prefix(LIMIT_UNTIL)?;
+    let seconds: i64 = rest.split(' ').next()?.parse().ok()?;
+    Some(angzarr_embedded::Timestamp::constant(seconds, 0))
+}
+
+impl ToSeat for DefaultToSeat {
+    /// The agent has started in a conversation, which is the seat's to know even when this runner is killed in the first run.
+    fn agent_started(&self, event: &AgentStarted, ctx: &PolicyContext) -> Said {
+        let Some((seat, run)) = self.names.of(ctx.source_root()) else {
+            return Ok(Outputs::new());
+        };
+        Ok(Outputs::new().send_to(
+            SeatRoot::of(ids::seat_root(&seat)),
+            RecordAgentStarted {
+                run: run.to_string(),
+                conversation: event.conversation.clone(),
+            },
+        ))
+    }
+
+    fn message_handed_over(&self, event: &MessageHandedOver, ctx: &PolicyContext) -> Said {
+        let Some((seat, run)) = self.names.of(ctx.source_root()) else {
+            return Ok(Outputs::new());
+        };
+        Ok(Outputs::new().send_to(
+            SeatRoot::of(ids::seat_root(&seat)),
+            RecordHandedOver {
+                run: run.to_string(),
+                message: event.message.clone(),
+            },
+        ))
+    }
+
+    fn turn_ended(&self, event: &TurnEnded, ctx: &PolicyContext) -> Said {
+        let Some((seat, run)) = self.names.of(ctx.source_root()) else {
+            return Ok(Outputs::new());
+        };
+        Ok(Outputs::new().send_to(
+            SeatRoot::of(ids::seat_root(&seat)),
+            RecordTurnDone {
+                run: run.to_string(),
+                messages: event.messages.clone(),
+                how: turn_end(event.how),
+                text: seat_copy(&event.text),
+            },
+        ))
+    }
+
+    fn run_over(&self, event: &RunOver, ctx: &PolicyContext) -> Said {
+        let Some((seat, run)) = self.names.of(ctx.source_root()) else {
+            return Ok(Outputs::new());
+        };
+        Ok(Outputs::new().send_to(
+            SeatRoot::of(ids::seat_root(&seat)),
+            RecordRunEnded {
+                run: run.to_string(),
+                ending: ending(event.ending),
+                code: event.code,
+                signal: event.signal,
+                at: ctx.recorded_at(),
+                limit_until: limit_until(&event.detail)
+                    .unwrap_or(angzarr_embedded::Timestamp::UNIX_EPOCH),
+            },
+        ))
+    }
+
+    fn stream_deleted(&self, _: &PolicyContext) -> Said {
+        Ok(Outputs::new())
+    }
+
+    fn stream_ended(&self, _: &PolicyContext) -> Said {
+        Ok(Outputs::new())
+    }
+}
+
+/// How long a report waits for the seat's answer before it is a dead letter to put back. The runner's own limit, not angzarr's.
+pub const REPORT_WITHIN: Duration = Duration::from_secs(10);
+
+#[cfg(test)]
+#[path = "default_to_seat.test.rs"]
+mod tests;

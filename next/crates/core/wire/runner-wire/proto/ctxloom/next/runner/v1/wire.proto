@@ -1,0 +1,117 @@
+syntax = "proto3";
+
+// What a runner asks its daemon, and what the daemon answers, as ctxloom's own request and answer on the one NATS
+// connection. angzarr's commands and facts are the other way between them; nothing here is a command of a seat.
+//
+// A request names the seat that asks (its runner says it; behind the one shared key the daemon can only believe it)
+// and carries the protocol version. A request that changes something carries the call's id, which the daemon makes the
+// command's id, so that a repeat changes nothing twice. No message holds a login or a key.
+package ctxloom.next.runner.v1;
+
+import "ctxloom/next/words/v1/words.proto";
+
+message Request {
+  uint32 protocol = 1;
+  // The seat that asks.
+  string seat = 2;
+  // The call's id: made once by the asker and kept while it repeats. Empty for a question that changes nothing.
+  string call = 3;
+  oneof ask {
+    WhatToStart what_to_start = 10;
+    OpenChild open_child = 11;
+    SendMessage send_message = 12;
+    StopChild stop_child = 13;
+    CloseChild close_child = 14;
+    ListSeats list_seats = 15;
+  }
+}
+
+message Answer {
+  // The daemon's own protocol version.
+  uint32 protocol = 1;
+  oneof outcome {
+    Order order = 10;
+    NothingToStart nothing_to_start = 11;
+    ChildOpened child_opened = 12;
+    Sent sent = 13;
+    ChildStopped child_stopped = 14;
+    ChildClosed child_closed = 15;
+    Seats seats = 16;
+    Refusal refusal = 17;
+  }
+}
+
+// "I serve", published by the daemon when it starts, for every runner that is connected. A runner that connects later
+// asks.
+message Notice {
+  uint32 protocol = 1;
+}
+
+// What do I start for this run?
+message WhatToStart {
+  string run = 1;
+}
+
+// What a run begins with: the run's `BeginRun` takes it as it is. The loadout holds the guidance whole, however long.
+message Order {
+  ctxloom.next.words.v1.Loadout loadout = 1;
+  // The conversation to resume; empty for a new one.
+  string resume = 2;
+  // What waits for the agent, in the order the seat wants it given.
+  repeated ctxloom.next.words.v1.Text texts = 3;
+}
+
+// The seat wants no run now (it was stopped, closed, or another run took its place): the runner ends.
+message NothingToStart {
+  string why = 1;
+}
+
+message OpenChild {
+  string role = 1;
+  string task = 2;
+  // Empty: the caller's folder.
+  string directory = 3;
+}
+message ChildOpened {
+  string seat = 1;
+}
+
+message SendMessage {
+  string to = 1;
+  string text = 2;
+  ctxloom.next.words.v1.Way way = 3;
+}
+message Sent {
+  string message = 1;
+}
+
+message StopChild {
+  string seat = 1;
+}
+message ChildStopped {
+  string seat = 1;
+}
+
+message CloseChild {
+  string seat = 1;
+}
+message ChildClosed {
+  string seat = 1;
+}
+
+message ListSeats {}
+message Seats {
+  repeated SeatInfo seats = 1;
+}
+message SeatInfo {
+  string name = 1;
+  string role = 2;
+  string orchestrator = 3;
+  string state = 4;
+}
+
+// A refusal has a stable name and arguments, never a sentence: the asker says it in its own words.
+message Refusal {
+  string name = 1;
+  map<string, string> args = 2;
+}

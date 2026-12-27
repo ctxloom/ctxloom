@@ -266,7 +266,7 @@ fn a_child_is_given_the_credentials_of_the_map_and_none_is_in_a_debug() {
         &json!({}),
         SeatedAt::Pipes,
         &[
-            ("ANTHROPIC_API_KEY", "the-child-credential"),
+            ("ANTHROPIC_API_KEY", "test-child-credential"),
             ("ANTHROPIC_AUTH_TOKEN", "the-primary-credential"),
             ("UNRELATED_SECRET", "the-unrelated-value"),
         ],
@@ -275,7 +275,7 @@ fn a_child_is_given_the_credentials_of_the_map_and_none_is_in_a_debug() {
     rig.start(&body, SeatedAt::Pipes);
     rig.started();
     let env = rig.agent.events_of("start")[0]["env"].clone();
-    assert_eq!(env["ANTHROPIC_API_KEY"], "the-child-credential");
+    assert_eq!(env["ANTHROPIC_API_KEY"], "test-child-credential");
     assert!(
         env.get("ANTHROPIC_AUTH_TOKEN").is_none(),
         "the primary's token is not a child's"
@@ -288,7 +288,7 @@ fn a_child_is_given_the_credentials_of_the_map_and_none_is_in_a_debug() {
         rig.wiring.env.keys()
     );
     for secret in [
-        "the-child-credential",
+        "test-child-credential",
         "the-primary-credential",
         "the-unrelated-value",
     ] {

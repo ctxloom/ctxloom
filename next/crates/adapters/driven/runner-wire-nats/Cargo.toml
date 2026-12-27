@@ -1,0 +1,24 @@
+[package]
+name = "runner-wire-nats"
+version = "0.1.0"
+description = "The runner's request and the daemon's answer over NATS, on the connection that seat-bus makes: asking with a call id, serving with a shared answer for a doubled request, chunks for an answer above the bus' limit, the daemon's notice."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-nats.workspace = true
+futures.workspace = true
+prost.workspace = true
+runner-wire.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+
+[dev-dependencies]
+words.workspace = true
+nats-test-support.workspace = true
+test-dir.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+
+[lints]
+workspace = true

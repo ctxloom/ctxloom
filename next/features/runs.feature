@@ -546,7 +546,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       And the runner of "brisk-copper-moth" has been killed at that moment
       Then the agent of the next run goes on with the turn on "check the tests", and was given no message
 
-    @pending
     @every-agent
     Scenario: A seat that is resumed much later is not given again what it has answered
       # new: a program that reads its old conversation again must not be told it as news.
@@ -1183,7 +1182,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     ctxloom adds no words of its own to the conversation. A program
     that waits out its limit is not cut off (RUN-LIMIT-001).
 
-    @pending
     @every-agent
     Scenario Outline: A child that was cut off in a turn goes on with it, and is given nothing that it has
       # new: every way to be cut off comes to one way back; an exit that nobody asked for is a crash, whatever its code. A message that waited and was not taken must come.
@@ -1202,10 +1200,13 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | its agent exits with code 1                                                                                                               |
         | its agent exits with code 0                                                                                                               |
         | its agent is killed by the signal SIGKILL                                                                                                 |
+
+      @pending
+      Examples: a usage limit that ends the run (RUN-LIMIT: the runner does not yet end an agent that cannot wait it out), and the daemon's replacement (undecided: how a newer daemon is put in place of the running one)
+        | it is cut off                                                                                                                             |
         | its agent, which does not wait out a usage limit, reaches one, and the time at which it lifts passes                                      |
         | the daemon is replaced by a version that does not speak the protocol of the child's runner, and the time that a turn has to finish passes |
 
-    @pending
     Scenario: A child whose program cannot say what it took is given the cut turn's messages again, marked as a retry
       # new: the way out when the conversation cannot be read; the mark lets the agent look at what it has already done.
       Given a child "brisk-copper-moth" whose agent has answered "read the plan"
@@ -1216,7 +1217,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Then the agent of the new run received "check the tests" and then "and the docs", each once and marked as a retry
       And the agent of the new run was given no other message
 
-    @pending
     Scenario: A child that was idle starts again with its next message, and not before
       # new: from the owner's answer. Nothing was cut off, so nothing is started for nothing.
       Given a child "brisk-copper-moth" whose agent has answered "check the tests" and is idle
@@ -1226,7 +1226,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       When "brisk-copper-moth" is sent the wake "now the docs"
       Then the agent of a new run in the same conversation received "now the docs" once, and nothing else
 
-    @pending
     Scenario Outline: A child that crashes again and again is tried after growing waits, and given up in the end
       # new: both bounds: not at once each time, and not for ever.
       Given a child that keeps crashing is given up after <time>, and no wait before a new start is longer than <longest wait>
@@ -1244,9 +1243,12 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Examples:
         | time       | longest wait |
         | 90 minutes | 3 minutes    |
+
+      @pending
+      Examples: two days, which the scenario's own clock takes over twenty minutes to pass wait by wait
+        | time       | longest wait |
         | 2 days     | 10 minutes   |
 
-    @pending
     Scenario Outline: A child that was given up starts again as a stopped one does
       # new: from the owner's answer. The cause is repaired; a report from its own child is not enough.
       Given a child "brisk-copper-moth" of "amber-quiet-heron" that has a child "quiet-silver-fern" of its own
@@ -1280,7 +1282,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     Who stopped a seat must not find it at work again because something else
     came in. What came in is kept, not dropped.
 
-    @pending
     Scenario Outline: What comes in for a stopped child does not start it, and waits
       # new: everything that would start a child that was not stopped.
       Given a child "brisk-copper-moth" of "amber-quiet-heron" that has a child "quiet-silver-fern" of its own
@@ -1306,7 +1307,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       When 30 days pass on ctxloom's clock
       Then no new run of "brisk-copper-moth" was started
 
-    @pending
     Scenario Outline: A stopped child starts again for Alice and for its own orchestrator
       # new: the only ways back.
       Given a child "brisk-copper-moth" of "amber-quiet-heron" that has been stopped
@@ -1319,7 +1319,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | Alice sends "brisk-copper-moth" the wake "now the docs"               |
         | "amber-quiet-heron" sends "brisk-copper-moth" the wake "now the docs" |
 
-    @pending
     Scenario: A message does not start a seat that Alice types into; only a resume does
       # new: there is no terminal to start it on.
       Given Alice's own seat "amber-quiet-heron" that has been stopped

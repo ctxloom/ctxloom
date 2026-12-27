@@ -463,6 +463,23 @@ fn a_turn_ended_by_a_limit_answers_nothing() {
     assert_eq!(s.0.turn(), Turn::None);
 }
 
+/// An agent that does not wait out its usage limit is about to end: what comes in after the limit waits for the next run, and is not
+/// handed to an agent that cannot take it.
+#[test]
+fn nothing_is_given_to_an_agent_after_a_turn_that_met_a_limit() {
+    let mut s = Scene::ready(ALL);
+    s.post(text("m1", Way::Wake));
+    s.turn_started(&["m1"]);
+    s.turn_ended(&["m1"], TurnEnd::Limit);
+    let events = s.post(text("m2", Way::Wake));
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, RunEvent::MessageHandedOver(_))),
+        "{events:?}"
+    );
+}
+
 /// A failed turn and a cut one are over: the messages are not given again.
 #[test]
 fn a_failed_or_cut_turn_leaves_its_messages_done() {

@@ -247,3 +247,16 @@ impl Inbox for DefaultInbox {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::span;
+
+    #[test]
+    fn a_time_is_told_in_the_largest_unit_that_holds_it_exactly() {
+        assert_eq!(span(5400), "90m");
+        assert_eq!(span(172_800), "2d");
+        assert_eq!(span(7200), "2h");
+        assert_eq!(span(45), "45s");
+    }
+}

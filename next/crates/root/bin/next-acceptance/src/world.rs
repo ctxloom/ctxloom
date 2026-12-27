@@ -2,7 +2,7 @@
 //! person or an agent does or sees; the means (the commands of the program, the stand-in agent, the processes) are here.
 
 use std::collections::BTreeMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -544,6 +544,52 @@ impl World {
             .advance(by)
             .map(|_| ())
             .map_err(|e| wrong(e.to_string()))
+    }
+
+    /// Time passes on ctxloom's clock to each moment that something waits for, one after the other, until `total` has passed: the
+    /// waits of a program that is tried again are then its own, and not the size of a step of the scenario. After each, a restart that
+    /// it was the moment of is waited for (the agent is started again), and its crash and the next wait given a moment to be recorded.
+    pub fn pass_each_wait(&self, seat: &str, total: Duration) -> Check {
+        use seat_ports::Clock;
+        self.d
+            .assert_something_runs(&format!("a sleeper on the clock to pass {total:?}"))?;
+        let end = self
+            .d
+            .clock
+            .now()
+            .checked_add(total)
+            .ok_or_else(|| wrong("the time overflows"))?;
+        // The first crash and its wait are given a moment to be recorded: the clock does not move before the program has said when it will
+        // try again. [inferred] There is no event to wait for here; it is the one time of this step.
+        self.settle();
+        loop {
+            let now = self.d.clock.now();
+            if now >= end {
+                return Ok(());
+            }
+            let Some(due) = self.d.clock.next_due() else {
+                // Nothing waits for a moment yet: the program is between two waits. A look again, and then the time that is left.
+                std::thread::sleep(Duration::from_millis(100));
+                if self.d.clock.next_due().is_none() {
+                    return self.pass(end.since_epoch().saturating_sub(now.since_epoch()));
+                }
+                continue;
+            };
+            let to = if due < end { due } else { end };
+            let before = self.agent(seat).events_of("start").len();
+            self.d.clock.set(to).map_err(|e| wrong(e.to_string()))?;
+            if to == due {
+                // A moment that is not a restart's brings no start: the wait for one is short, and the program's crash and its
+                // next wait are given a moment to be recorded.
+                let started = Instant::now();
+                while self.agent(seat).events_of("start").len() <= before
+                    && started.elapsed() < Duration::from_millis(400)
+                {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                std::thread::sleep(Duration::from_millis(150));
+            }
+        }
     }
 
     /// The processes of the seat's runner: `ctxloom-next runner <seat> ...`.

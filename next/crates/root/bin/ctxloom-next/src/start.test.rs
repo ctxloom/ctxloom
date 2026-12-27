@@ -125,3 +125,57 @@ async fn the_supervisor_is_in_a_session_of_its_own_with_its_output_in_a_file() {
         "said-in-the-log\n"
     );
 }
+
+/// The supervisor is nobody's descendant: a stop of the command that started it (or of the agent whose command it was) ends the
+/// process tree of that command, and the daemon must not be in it.
+#[tokio::test]
+async fn a_supervisor_is_not_a_child_of_the_command_that_started_it() {
+    let (dir, places) = home("start-orphan");
+    let seen = dir.path().join("parent");
+    let _ = ensure(
+        fs().as_ref(),
+        &places,
+        script(&format!("echo $PPID > {}", seen.display())),
+        Duration::from_secs(1),
+    )
+    .await;
+    let parent: u32 = fs().read_to_string(&seen).unwrap().trim().parse().unwrap();
+    assert_ne!(parent, std::process::id(), "a child of the command");
+}
+
+/// Its end is heard all the same: the status of a supervisor that is not the command's child is told by the process between.
+#[tokio::test]
+async fn the_status_of_a_supervisor_that_is_not_a_child_is_heard() {
+    let (_dir, places) = home("start-orphan-status");
+    let err = ensure(
+        fs().as_ref(),
+        &places,
+        script("exit 7"),
+        Duration::from_secs(60),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.code(), "ctxloom-next-supervisor-ended", "{err}");
+    assert!(err.to_string().contains('7') || crate::messages::say(&*err).contains('7'));
+}
+
+/// A supervisor that lives is not waited for by the start itself: the limit ends the wait, not the supervisor's end.
+#[tokio::test]
+async fn a_supervisor_that_lives_does_not_hold_the_start() {
+    let (_dir, places) = home("start-lives");
+    let started = Instant::now();
+    let err = ensure(
+        fs().as_ref(),
+        &places,
+        script("exec sleep 8"),
+        Duration::from_secs(1),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.code(), "ctxloom-next-daemon-not-serving", "{err}");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+}

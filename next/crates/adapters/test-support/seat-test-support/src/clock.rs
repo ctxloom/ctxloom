@@ -28,6 +28,7 @@ impl SharedClock {
     pub fn open(home: &Path) -> io::Result<SharedClock> {
         let dir = home.join("clock");
         fs::create_dir_all(dir.join("sleepers"))?;
+        fs::create_dir_all(dir.join("due"))?;
         let clock = SharedClock { dir };
         let time = clock.dir.join("time");
         if !time.exists() {
@@ -83,6 +84,27 @@ impl SharedClock {
         Ok(to)
     }
 
+    /// The earliest moment that a sleeper of any process waits for, and that is still in the future: what a scenario moves the clock
+    /// to when it lets "each wait" pass. A sleeper whose process is gone is not counted.
+    pub fn next_due(&self) -> Option<At> {
+        let now = self.read().ok()?;
+        let mut earliest: Option<At> = None;
+        for entry in fs::read_dir(self.dir.join("due")).ok()?.flatten() {
+            let Some(at) = fs::read_to_string(entry.path())
+                .ok()
+                .and_then(|t| t.trim().parse::<u64>().ok())
+                .map(|ms| At::from_unix(Duration::from_millis(ms)))
+            else {
+                continue;
+            };
+            let pipe = self.dir.join("sleepers").join(entry.file_name());
+            if at > now && pipe.exists() && earliest.is_none_or(|e| at < e) {
+                earliest = Some(at);
+            }
+        }
+        earliest
+    }
+
     /// Blocks until `count` sleepers, of any process, wait on this clock: a scenario moves the clock when the thing it
     /// tests is asleep, not before.
     pub fn wait_for_sleepers(&self, count: usize) -> io::Result<()> {
@@ -119,6 +141,11 @@ impl Clock for SharedClock {
         // Listening before looking at the time: a move that comes between the two rings this pipe.
         let pipe =
             Pipe::create(&self.dir.join("sleepers")).expect("the test clock registers a sleeper");
+        let due = self
+            .dir
+            .join("due")
+            .join(pipe.path().file_name().unwrap_or_default());
+        let _ = fs::write(&due, at.since_epoch().as_millis().to_string());
         let guard = Cancel {
             cancelled: Arc::clone(&cancelled),
             wake: pipe.path().to_owned(),
@@ -126,6 +153,14 @@ impl Clock for SharedClock {
         let _ = ring_all(&self.dir.join("watchers"));
         let clock = self.clone();
         std::thread::spawn(move || {
+            // Its moment is not waited for any more, however the thread ends.
+            struct Due(PathBuf);
+            impl Drop for Due {
+                fn drop(&mut self) {
+                    let _ = fs::remove_file(&self.0);
+                }
+            }
+            let _due = Due(due);
             while !cancelled.load(Ordering::SeqCst) && clock.now() < at {
                 if pipe.wait().is_err() {
                     return;

@@ -11,7 +11,18 @@ use crate::world::{Run, World};
 
 /// Which life of an agent a sentence means.
 fn which(world: &World, seat: &str, wording: &str) -> Result<Run, Failure> {
-    let runs = world.runs_of(seat);
+    let mut runs = world.runs_of(seat);
+    // A new run follows the time that was to pass, and its agent starts a moment later: it is waited for, unless nothing runs in this home.
+    let new = matches!(
+        wording,
+        "the new run" | "a new run" | "the next run" | "the new one"
+    );
+    if new && runs.len() == 1 {
+        let _ = world.wait_agent(seat, "a new run's start", |events| {
+            crate::world::runs_from(events).len() >= 2
+        });
+        runs = world.runs_of(seat);
+    }
     let pick = match wording {
         "the new run" | "a new run" | "the next run" | "the new one" => runs.last(),
         "that run" | "the run before it" | "the old" => runs

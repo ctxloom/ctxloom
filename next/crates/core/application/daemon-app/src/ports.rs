@@ -1,0 +1,90 @@
+//! What the daemon asks of the outside world, as traits that its composition fills: starting a runner, the settings and roles,
+//! the places where things lie. The rest of the outside (the runner's lock, the worktrees, ending a process, the clock) are
+//! the ports that already exist.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use engine_ports::RunningAgents;
+use futures::future::BoxFuture;
+use seat_ports::{Clock, Ending, Moments, Refusal, Role, RunId, RunnerLock, SeatName, Setting};
+use tree_ports::SeatTrees;
+
+/// A runner that was started, as far as the daemon can tell: the moment it exits (its process is the daemon's child until then).
+pub type Exited = BoxFuture<'static, ()>;
+
+/// Why a runner could not be started.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CouldNotStart {
+    pub why: String,
+}
+
+/// Starts `ctxloom-next runner SEAT RUN`, a process that outlives the daemon. The login of a child comes from the daemon's own
+/// environment and goes into the runner's, by the names the program's adapter allows; no value is ever an argument, an event
+/// or a message.
+pub trait Runners: Send + Sync {
+    fn start(&self, seat: &SeatName, run: &RunId) -> Result<Exited, CouldNotStart>;
+}
+
+/// The times of the settings, and the flag that lets a role with its prompts off run on the host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Times {
+    /// The first wait before a new start, and the longest: the setting has the second; the first is ctxloom's own.
+    pub first_wait: Duration,
+    pub longest_wait: Duration,
+    pub give_up_after: Duration,
+    /// What a runner has to react to a stop.
+    pub stop_wait: Duration,
+    pub allow_prompts_off_on_host: bool,
+}
+
+/// A role that may be opened.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Admitted {
+    pub role: Role,
+    /// The text of the role's guidance files, in order.
+    pub guidance: String,
+    /// The program's own prompts are off, and the setting allowed that on the host.
+    pub prompts_off: bool,
+}
+
+/// The settings and the roles, as the files of the data directory say them. A fault in a file is a typed refusal that names it.
+pub trait Config: Send + Sync {
+    fn times(&self) -> Result<Times, Refusal>;
+    /// The settings in force, each with where it comes from.
+    fn listing(&self) -> Result<Vec<Setting>, Refusal>;
+    /// The role, if it may be opened here: refused when it is not there, when its file is wrong, when it says container and when its
+    /// prompts are off and the setting does not allow it.
+    fn admit(&self, role: &str) -> Result<Admitted, Refusal>;
+}
+
+/// Where things lie on this machine.
+pub trait Layout: Send + Sync {
+    /// The folder under which the worktrees of the seats are made.
+    fn trees_dir(&self) -> PathBuf;
+    /// The home of the program's files for a seat, where a leftover agent is looked for.
+    fn seat_home(&self, seat: &SeatName) -> PathBuf;
+    /// The names of the folders that are in the trees directory, whose seats a start looks at again.
+    fn tree_folders(&self) -> Vec<String>;
+}
+
+/// The daemon's log: one line for each failure that nobody else is told of, with its code, and never the contents of a message.
+pub trait Log: Send + Sync {
+    fn line(&self, text: &str);
+}
+
+/// Everything the daemon's reactors and doors act on outside.
+#[derive(Clone)]
+pub struct Outside {
+    pub clock: Arc<dyn Clock>,
+    pub moments: Arc<dyn Moments>,
+    pub locks: Arc<dyn RunnerLock>,
+    pub runners: Arc<dyn Runners>,
+    pub trees: Arc<dyn SeatTrees + Send + Sync>,
+    pub config: Arc<dyn Config>,
+    pub layout: Arc<dyn Layout>,
+    pub ending: Arc<dyn Ending>,
+    pub running: Arc<dyn RunningAgents>,
+    pub log: Arc<dyn Log>,
+}

@@ -63,6 +63,9 @@ pub enum CliError {
     NotRunning {
         seat: String,
     },
+    IsClosed {
+        seat: String,
+    },
     /// What is wrong in the settings file.
     ConfigInvalid {
         file: String,
@@ -141,6 +144,7 @@ impl Diagnostic for CliError {
             Self::WrongKind { .. } => code!("wrong-kind"),
             Self::RoleInvalid { .. } => code!("role-invalid"),
             Self::NotRunning { .. } => code!("not-running"),
+            Self::IsClosed { .. } => code!("is-closed"),
             Self::ConfigInvalid { .. } => code!("config-invalid"),
             Self::AmbiguousSeat { .. } => code!("ambiguous-seat"),
             Self::AmbiguousEntry { .. } => code!("ambiguous-entry"),
@@ -182,7 +186,10 @@ impl Diagnostic for CliError {
                 s("allowed", allowed),
                 s("problem", problem),
             ],
-            Self::NoSuchSeat { seat } | Self::NotRunning { seat } | Self::StopNotOver { seat } => {
+            Self::NoSuchSeat { seat }
+            | Self::NotRunning { seat }
+            | Self::IsClosed { seat }
+            | Self::StopNotOver { seat } => {
                 vec![s("seat", seat)]
             }
             Self::NoSuchRole { role, roles } => vec![s("role", role), s("roles", roles)],

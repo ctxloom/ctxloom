@@ -1,0 +1,227 @@
+//! What the daemon's parts are on this machine: the settings and roles from the files of the data directory, the places, the
+//! runner as a process, the worktrees by git, and the ending of processes. Each fills a port of `daemon-app`.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use coded_diagnostic::Diagnostic;
+use daemon_app::ports::{Admitted, Config, CouldNotStart, Exited, Layout, Outside, Runners, Times};
+use engine_claude::{Processes, CHILD_CREDENTIAL_ENV};
+use file_system::Fs;
+use process_env::EnvSnapshot;
+use scope_systemd::settings::Settings as ScopeSettings;
+use seat_config::{admit_role, read_settings, ConfigError};
+use seat_host::{FileLocks, HostEnding, Places, RunnerSpawner};
+use seat_ports::{Refusal, RunId, SeatName, Setting};
+use tree_ports::SeatTrees;
+
+use crate::seams::Seams;
+
+/// How long a git command may take.
+const GIT_LIMIT: Duration = Duration::from_secs(30);
+
+/// ctxloom's own first wait before a new start; the longest is the setting's.
+const FIRST_WAIT: Duration = Duration::from_secs(5);
+
+/// The settings and the roles, as `config.json` and `roles/` of the data directory say them.
+pub struct FileConfig {
+    fs: Arc<dyn Fs>,
+    data: PathBuf,
+}
+
+fn refused(e: &ConfigError) -> Refusal {
+    let (file, key, allowed) = e.parts();
+    Refusal::ConfigInvalid {
+        file: file.to_owned(),
+        key: key.to_owned(),
+        allowed,
+        problem: e.code().to_owned(),
+    }
+}
+
+impl FileConfig {
+    pub fn new(fs: Arc<dyn Fs>, data: PathBuf) -> FileConfig {
+        FileConfig { fs, data }
+    }
+
+    fn settings(&self) -> Result<seat_config::Settings, Refusal> {
+        read_settings(self.fs.as_ref(), &self.data).map_err(|e| refused(&e))
+    }
+
+    /// The text of the role's guidance files, in the order the role gives them; a path that is not absolute is the data directory's.
+    fn guidance(&self, role: &str, files: &[PathBuf]) -> Result<String, Refusal> {
+        let mut parts = Vec::new();
+        for file in files {
+            let path = self.data.join(file);
+            let text = self
+                .fs
+                .read_to_string(&path)
+                .map_err(|e| Refusal::RoleInvalid {
+                    role: role.to_owned(),
+                    file: path.display().to_string(),
+                    key: "guidance".to_owned(),
+                    allowed: vec!["a file that can be read".to_owned()],
+                    problem: format!("seat-config-unreadable: {e}"),
+                })?;
+            parts.push(text);
+        }
+        Ok(parts.join("\n\n"))
+    }
+}
+
+impl Config for FileConfig {
+    fn times(&self) -> Result<Times, Refusal> {
+        let settings = self.settings()?;
+        Ok(Times {
+            first_wait: FIRST_WAIT.min(settings.child_longest_wait),
+            longest_wait: settings.child_longest_wait,
+            give_up_after: settings.child_give_up_after,
+            stop_wait: settings.stop_wait,
+            allow_prompts_off_on_host: settings.allow_prompts_off_on_host,
+        })
+    }
+
+    fn listing(&self) -> Result<Vec<Setting>, Refusal> {
+        self.settings().map(|s| s.listing())
+    }
+
+    fn admit(&self, role: &str) -> Result<Admitted, Refusal> {
+        let settings = self.settings()?;
+        let admitted = admit_role(self.fs.as_ref(), &self.data, role, &settings)?;
+        Ok(Admitted {
+            guidance: self.guidance(role, &admitted.file.guidance)?,
+            role: admitted.file.role,
+            prompts_off: admitted.prompts_off,
+        })
+    }
+}
+
+/// Where things lie.
+pub struct RealLayout(pub Places, pub Arc<dyn Fs>);
+
+impl Layout for RealLayout {
+    fn trees_dir(&self) -> PathBuf {
+        self.0.trees_dir()
+    }
+
+    fn seat_home(&self, seat: &SeatName) -> PathBuf {
+        self.0
+            .seat_home(seat)
+            .unwrap_or_else(|_| self.0.seats_dir().join("unnamed"))
+    }
+
+    fn tree_folders(&self) -> Vec<String> {
+        self.1
+            .read_dir(&self.0.trees_dir())
+            .map(|entries| {
+                entries
+                    .into_iter()
+                    .filter(|e| e.kind == file_system::Kind::Dir)
+                    .filter_map(|e| e.name.to_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+}
+
+/// A runner is `ctxloom-next runner SEAT RUN` in a process of its own. The login of a child comes from the daemon's own environment,
+/// by the names that Claude's adapter allows (`CHILD_CREDENTIAL_ENV`), and goes into the runner's environment and nowhere else:
+/// no event, no message on the bus, no log line and no argument holds one.
+pub struct RealRunners {
+    spawner: RunnerSpawner,
+}
+
+/// The names of the variables a runner is given besides what finds a program and a home.
+pub fn credential_names() -> &'static [&'static str] {
+    CHILD_CREDENTIAL_ENV
+}
+
+impl RealRunners {
+    pub fn new(places: Places, fs: Arc<dyn Fs>, program: PathBuf, env: EnvSnapshot) -> RealRunners {
+        let mut spawner = RunnerSpawner::new(places, fs, program, ScopeSettings::default(), env);
+        for name in credential_names() {
+            spawner = spawner.pass(name);
+        }
+        RealRunners { spawner }
+    }
+}
+
+impl Runners for RealRunners {
+    fn start(&self, seat: &SeatName, run: &RunId) -> Result<Exited, CouldNotStart> {
+        let spawned = self
+            .spawner
+            .spawn(seat, run)
+            .map_err(|e| CouldNotStart { why: e.to_string() })?;
+        // The process is this one's child until it exits: a thread of the host waits for it, and this task waits for the thread.
+        let waiting = tokio::task::spawn_blocking(move || {
+            let _ = spawned.wait();
+        });
+        Ok(Box::pin(async move {
+            let _ = waiting.await;
+        }))
+    }
+}
+
+/// The same snapshot again: the daemon's parts each keep one, and the type has no clone.
+pub fn copy_of(env: &EnvSnapshot) -> EnvSnapshot {
+    EnvSnapshot::from_parts(
+        env.flavor(),
+        env.cwd(),
+        env.temp_dir().to_owned(),
+        env.vars().map(|(k, v)| (k.to_owned(), v.to_owned())),
+    )
+}
+
+/// The daemon's log: its own standard error, which the supervisor keeps in a file. One line for a failure, with its code and never
+/// the contents of a message.
+pub struct StderrLog;
+
+impl daemon_app::ports::Log for StderrLog {
+    fn line(&self, text: &str) {
+        eprintln!("daemon: {text}");
+    }
+}
+
+/// Everything the daemon acts on outside, on this machine.
+pub fn outside(
+    fs: &Arc<dyn Fs>,
+    places: &Places,
+    seams: &Seams,
+    env: &EnvSnapshot,
+) -> Result<Outside, crate::error::Failure> {
+    let program = std::env::current_exe().map_err(|e| {
+        crate::error::boxed(crate::error::NextError::ThisProgram {
+            ext_err_txt: e.to_string(),
+        })
+    })?;
+    let git = git_cli::Runner::new("git", GIT_LIMIT, Arc::new(copy_of(env)));
+    let trees: Arc<dyn SeatTrees + Send + Sync> =
+        Arc::new(seat_tree::GitSeatTrees::new(git, Arc::clone(fs)));
+    Ok(Outside {
+        clock: Arc::clone(&seams.clock),
+        moments: Arc::clone(&seams.moments),
+        locks: Arc::new(
+            FileLocks::new(places.clone(), Arc::clone(fs)).with_moments(Arc::clone(&seams.moments)),
+        ),
+        runners: Arc::new(RealRunners::new(
+            places.clone(),
+            Arc::clone(fs),
+            program,
+            copy_of(env),
+        )),
+        trees,
+        config: Arc::new(FileConfig::new(Arc::clone(fs), places.root().to_owned())),
+        layout: Arc::new(RealLayout(places.clone(), Arc::clone(fs))),
+        log: Arc::new(StderrLog),
+        ending: Arc::new(HostEnding::with_moments(
+            Arc::clone(fs),
+            Arc::clone(&seams.moments),
+        )),
+        running: Arc::new(Processes::new(Arc::clone(fs))),
+    })
+}
+
+#[cfg(test)]
+#[path = "real.test.rs"]
+mod tests;

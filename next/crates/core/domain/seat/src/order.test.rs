@@ -1,7 +1,7 @@
 //! What a run reports counts only while it is the seat's present run, and late, doubled and crossed facts leave
 //! a state that is sound: first by name, then over generated sequences.
 
-use crate::default_seat::Due;
+use crate::default_seat::{DefaultSeat, Due};
 use crate::domain::*;
 use crate::testing::*;
 use crate::words::{Ending, TurnEnd, Way};
@@ -13,12 +13,6 @@ fn what_another_run_reports_counts_for_nothing() {
     assert!(w.fact(handed("run-9", "t1")).is_empty());
     assert!(w
         .fact(turn_done("run-9", &["t1"], TurnEnd::Answered))
-        .is_empty());
-    assert!(w
-        .fact(RecordNotPosted {
-            run: "run-9".to_string(),
-            message: "t1".to_string()
-        })
         .is_empty());
     assert!(w.fact(ended("run-9", Ending::Killed, 100)).is_empty());
     assert!(w.fact(gone("run-9", 100)).is_empty());
@@ -369,14 +363,7 @@ fn fact(w: &mut World, pick: &mut Pick<'_>) -> (String, Vec<SeatEvent>) {
                 w.fact(ended(&run, ending, pick.clock)),
             )
         }
-        6 => (format!("gone {run}"), w.fact(gone(&run, pick.clock))),
-        _ => {
-            let message = pick.message();
-            (
-                format!("not-posted {run}"),
-                w.fact(RecordNotPosted { run, message }),
-            )
-        }
+        _ => (format!("gone {run}"), w.fact(gone(&run, pick.clock))),
     }
 }
 
@@ -419,6 +406,16 @@ fn any_order_of_commands_and_facts_leaves_a_sound_seat() {
             let (op, events) = step(&mut world, &mut rng, &mut clock, n);
             done.push_str(&format!(" | {op}"));
             model.check(&done, &events);
+            // What a reader of the whole stream works out of the mail is what the seat itself holds.
+            let all = world.events();
+            let own: Vec<String> = world
+                .state()
+                .mail
+                .waiting()
+                .iter()
+                .map(ToString::to_string)
+                .collect();
+            assert_eq!(DefaultSeat::waiting_after(&all), own, "{done}");
         }
     }
 }

@@ -65,6 +65,8 @@ enum Reason {
   REASON_CONFIG_INVALID = 11;
   // `role`, and `key` is the mode of its settings that the host does not support yet.
   REASON_MODE_NOT_SUPPORTED = 12;
+  // `seat`: it was closed for good.
+  REASON_IS_CLOSED = 13;
 }
 
 message Refused {

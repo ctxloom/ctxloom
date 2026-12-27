@@ -335,6 +335,14 @@ async fn report_itself(app: &Arc<Shop>, args: &Args, hearing: &mut Hearing) {
             .run(args.run.to_string())
             .protocol(PROTOCOL)
             .pid(std::process::id())
+            // The moment, by the runner's own clock, that the run has lived since.
+            .at(angzarr_embedded::Timestamp::UNIX_EPOCH
+                .checked_add(
+                    SystemTime::now()
+                        .duration_since(SystemTime::UNIX_EPOCH)
+                        .unwrap_or_default(),
+                )
+                .unwrap_or(angzarr_embedded::Timestamp::UNIX_EPOCH))
             .send(&format!("runner-connected-{}", args.run), WITHIN)
             .await;
         match sent {

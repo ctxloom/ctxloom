@@ -84,6 +84,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
         Box::new(CliError::NotRunning {
             seat: s("brisk-copper-moth"),
         }),
+        Box::new(CliError::IsClosed {
+            seat: s("brisk-copper-moth"),
+        }),
         Box::new(CliError::ConfigInvalid {
             file: s("/d/config.json"),
             key: s("ask.wait"),

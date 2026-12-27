@@ -261,6 +261,7 @@ async fn working(node: &Node) {
         .run(RUN1)
         .protocol(1)
         .pid(7)
+        .at(Timestamp::UNIX_EPOCH)
         .send("connected", LIMIT)
         .await
         .expect("told");
@@ -282,6 +283,7 @@ async fn crash(node: &Node, run: &str, fact: &str, at: Timestamp) {
         .signal(9)
         .at(at)
         .limit_until(Timestamp::UNIX_EPOCH)
+        .detail("")
         .send(fact, LIMIT)
         .await
         .expect("told");

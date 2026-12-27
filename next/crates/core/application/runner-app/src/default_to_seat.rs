@@ -192,6 +192,11 @@ impl ToSeat for DefaultToSeat {
                 at: ctx.recorded_at(),
                 limit_until: limit_until(&event.detail)
                     .unwrap_or(angzarr_embedded::Timestamp::UNIX_EPOCH),
+                // Why a run could not start is what the host said; for no other end is the detail the seat's to keep.
+                detail: match event.ending {
+                    run::words::Ending::CouldNotStart => event.detail.clone(),
+                    _ => String::new(),
+                },
             },
         ))
     }

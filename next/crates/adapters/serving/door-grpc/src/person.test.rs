@@ -63,14 +63,14 @@ fn started() -> Started {
     Started {
         seat: "amber-quiet-heron".into(),
         run: RunId::from("run-1"),
-        order: TerminalOrder {
+        order: Some(TerminalOrder {
             seat: "amber-quiet-heron".into(),
             run: RunId::from("run-1"),
             role: role(),
             guidance: "be brief".into(),
             resume: None,
             directory: "/work".into(),
-        },
+        }),
         prompts_off: true,
     }
 }

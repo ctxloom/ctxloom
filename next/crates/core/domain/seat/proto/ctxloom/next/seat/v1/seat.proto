@@ -31,8 +31,9 @@ message Seat {
     RecordHandedOver record_handed_over = 7;
     RecordTurnDone record_turn_done = 8;
     RecordRunEnded record_run_ended = 9;
-    RecordNotPosted record_not_posted = 10;
     RecordRunnerGone record_runner_gone = 11;
+    // 10 was RecordNotPosted: a refused post is answered with nothing, the message waits for the next run by itself.
+    reserved 10;
     io.angzarr.scheduler.v1.RecordAlarm record_alarm = 12;
   }
 }
@@ -187,6 +188,7 @@ message StopSeat {
   message Refuses {
     NoSuchSeat no_such_seat = 1;
     NotYourChild not_your_child = 2;
+    IsClosed is_closed = 3;
   }
   Caller caller = 1;
   // When a stop that is not confirmed is ended by force: the daemon's now plus the setting `stop.wait`.
@@ -204,6 +206,7 @@ message CloseSeat {
   message Refuses {
     NoSuchSeat no_such_seat = 1;
     NotYourChild not_your_child = 2;
+    IsClosed is_closed = 3;
   }
   Caller caller = 1;
   google.protobuf.Timestamp stop_by = 2;
@@ -217,6 +220,8 @@ message RecordRunnerConnected {
   string run = 1;
   uint32 protocol = 2;
   uint32 pid = 3;
+  // When the runner took its lock and reported, by the clock of the runner (as in its other facts); none: not said.
+  google.protobuf.Timestamp at = 4;
 }
 
 // The agent of a run has started in a conversation, or is in another one now (after a clear).
@@ -267,16 +272,8 @@ message RecordRunEnded {
   google.protobuf.Timestamp at = 6;
   // When a usage limit lifts, if the provider said.
   google.protobuf.Timestamp limit_until = 7;
-}
-
-// The run was over, and the message waits for the next one.
-message RecordNotPosted {
-  option (io.angzarr.v1.fact) = {};
-  message Emits {
-    NotPosted not_posted = 1;
-  }
-  string run = 1;
-  string message = 2;
+  // Why, where the end is that it could not start: what the host said, without a secret. [inferred]
+  string detail = 8;
 }
 
 // The runner's lock is free and no end was reported: an end like any other, as a loss. [inferred] The plan had an
@@ -337,6 +334,8 @@ message RunWished {
 message StopWished {
   string run = 1;
   google.protobuf.Timestamp stop_by = 2;
+  // Who asked: empty for the person, else the orchestrator's seat name.
+  string by = 3;
 }
 
 // A stop that is not confirmed by `stop_by`: its runner, then its agent, is ended by force.
@@ -359,6 +358,7 @@ message RunnerConnected {
   string run = 1;
   uint32 protocol = 2;
   uint32 pid = 3;
+  google.protobuf.Timestamp at = 4;
 }
 
 message HandedOver {
@@ -382,11 +382,7 @@ message RunEnded {
   Cause cause = 7;
   // A person's seat: given before and not answered, perhaps lost; the person decides.
   repeated string maybe_lost = 9;
-}
-
-message NotPosted {
-  string run = 1;
-  string message = 2;
+  string detail = 10;
 }
 
 message RestartDue {

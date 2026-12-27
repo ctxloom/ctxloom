@@ -158,7 +158,8 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
 
     The record is how Alice learns what an agent did, so a contained agent
     must not be able to change it. An agent on the host runs as Alice and is
-    not covered.
+    not covered, nor is one that she started with the flag that shows it
+    ctxloom's own directory, for developing ctxloom.
 
     @probe @every-container-runtime
     Scenario Outline: A contained agent finds no run's record, and cannot change one
@@ -238,7 +239,8 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
   Rule: A container is made for one run and ends with it.
 
     What an agent left behind in its container must not reach the next run
-    unseen. Its work is in the project, which stays.
+    unseen. Its work is in the project, which stays, and so do the program's
+    own conversation files, without which no conversation could go on.
 
     @probe @every-container-runtime
     Scenario: The next run of a seat has a container of its own

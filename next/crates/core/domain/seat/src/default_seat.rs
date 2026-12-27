@@ -51,6 +51,12 @@ pub struct DefaultSeat {
     pub(crate) stopped: bool,
     /// The run whose conversation is being cleared: it ends when its turn has, and what is sent meanwhile waits for the next one.
     pub(crate) clearing: Option<String>,
+    /// The conversations of the seat so far, counted from none: the number of the present one, which a title is made for.
+    pub(crate) cleared: u32,
+    /// The conversations whose title was asked for, and those whose call is over; the one that the person set by hand.
+    pub(crate) title_asked: std::collections::BTreeSet<u32>,
+    pub(crate) title_over: std::collections::BTreeSet<u32>,
+    pub(crate) title_by_hand: Option<u32>,
     pub(crate) closing: bool,
     pub(crate) closed: bool,
     /// The stop that is waited for: its run and the moment it is ended by force.
@@ -107,6 +113,23 @@ impl Seat for DefaultSeat {
         _: &Context,
     ) -> Result<ClearSeatEmits<Self>, Failed<ClearSeatRefuses>> {
         self.decide_clear(cmd)
+    }
+    fn record_title(&self, fact: &RecordTitle, _: &Context) -> Result<RecordTitleEmits, Bug> {
+        Ok(self.decide_title(fact))
+    }
+    fn record_title_failed(
+        &self,
+        fact: &RecordTitleFailed,
+        _: &Context,
+    ) -> Result<RecordTitleFailedEmits, Bug> {
+        Ok(self.decide_title_failed(fact))
+    }
+    fn retitle_seat(
+        &self,
+        cmd: &RetitleSeat,
+        _: &Context,
+    ) -> Result<RetitleSeatEmits<Self>, Failed<RetitleSeatRefuses>> {
+        self.decide_retitle(cmd)
     }
     fn record_runner_connected(
         &self,
@@ -196,6 +219,15 @@ impl Seat for DefaultSeat {
     fn apply_clear_wished(state: &mut Self, event: &ClearWished, _: &PageContext<'_>) {
         state.fold_clear_wished(event);
     }
+    fn apply_title_wanted(state: &mut Self, event: &TitleWanted, _: &PageContext<'_>) {
+        state.title_asked.insert(event.key);
+    }
+    fn apply_title_set(state: &mut Self, event: &TitleSet, _: &PageContext<'_>) {
+        state.fold_title_set(event);
+    }
+    fn apply_title_failed(state: &mut Self, event: &TitleFailed, _: &PageContext<'_>) {
+        state.title_over.insert(event.key);
+    }
     fn apply_stop_overdue(state: &mut Self, _: &StopOverdue, _: &PageContext<'_>) {
         state.stop_by = None;
     }
@@ -212,7 +244,7 @@ impl Seat for DefaultSeat {
         state.fold_connected(event);
     }
     fn apply_agent_started(state: &mut Self, event: &AgentStarted, _: &PageContext<'_>) {
-        state.conversation.clone_from(&event.conversation);
+        state.fold_agent_started(event);
     }
     fn apply_handed_over(state: &mut Self, event: &HandedOver, _: &PageContext<'_>) {
         state.fold_handed(event);

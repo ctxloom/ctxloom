@@ -9,6 +9,7 @@ mod follow;
 mod ids;
 mod mailbox;
 mod patience;
+mod title;
 mod way;
 mod wire;
 
@@ -17,4 +18,5 @@ pub use follow::{follows, wakes_stopped, Cut, Follow, SeatKind, Sender};
 pub use ids::{check_name, run_id, run_number, run_root, seat_root, BadName};
 pub use mailbox::{Accepted, Mailbox, Offer, Turn};
 pub use patience::{Next, Patience};
+pub use title::{made_of as title_made_of, request as title_request, TITLE_LIMIT};
 pub use way::{lowered, MessageId, Way};

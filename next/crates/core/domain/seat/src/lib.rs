@@ -69,3 +69,6 @@ mod runs_tests;
 mod stop_tests;
 #[cfg(test)]
 mod testing;
+#[cfg(test)]
+#[path = "title.test.rs"]
+mod title_tests;

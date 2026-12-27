@@ -40,6 +40,9 @@ message Seat {
     RecordAskEnded record_ask_ended = 15;
     AnswerAsk answer_ask = 16;
     ClearSeat clear_seat = 40;
+    RecordTitle record_title = 41;
+    RecordTitleFailed record_title_failed = 42;
+    RetitleSeat retitle_seat = 43;
   }
 }
 
@@ -131,6 +134,7 @@ message OpenSeat {
     SeatOpened seat_opened = 1;
     MessageAccepted message_accepted = 2;
     RunWished run_wished = 3;
+    TitleWanted title_wanted = 41;
   }
   message Refuses {
     NameTaken name_taken = 1;
@@ -176,6 +180,7 @@ message SendToSeat {
     MessageAccepted message_accepted = 1;
     RunWished run_wished = 3;
     TimesSet times_set = 4;
+    TitleWanted title_wanted = 41;
   }
   message Refuses {
     NoSuchSeat no_such_seat = 1;
@@ -602,3 +607,60 @@ message ClearWished {
 
 // A seat that a person types into is cleared in its terminal.
 message NotClearable { string seat = 1; }
+
+// --- titles -----------------------------------------------------------------------------------------------------------------
+// A title describes the conversation. Its number is `key`: the conversation's count in the seat (a clear begins the next). The call
+// that makes a title is a side effect of the daemon's, asked for by `TitleWanted` once for each key, and answered by a fact that is
+// taken once for each key, so that a restart or a replay never asks again.
+
+// The first message of a conversation was accepted: a title is wanted of it. `text` is what the message said, as it was sent.
+message TitleWanted {
+  uint32 key = 1;
+  string text = 2;
+}
+
+// The model made a title for the conversation `key`.
+message RecordTitle {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    TitleSet title_set = 1;
+  }
+  uint32 key = 1;
+  string title = 2;
+}
+
+// The call for the title of `key` did not come to a title (it failed, was switched off, or made nothing): the seat goes without one.
+message RecordTitleFailed {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    TitleFailed title_failed = 1;
+  }
+  uint32 key = 1;
+  string why = 2;
+}
+
+// A title that the person sets by hand; it stays until the next clear.
+message RetitleSeat {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    TitleSet title_set = 1;
+  }
+  message Refuses {
+    NoSuchSeat no_such_seat = 1;
+    IsClosed is_closed = 2;
+    NotThePerson not_the_person = 3;
+  }
+  string title = 1;
+  Caller caller = 2;
+}
+
+message TitleSet {
+  uint32 key = 1;
+  string title = 2;
+  bool by_hand = 3;
+}
+
+message TitleFailed {
+  uint32 key = 1;
+  string why = 2;
+}

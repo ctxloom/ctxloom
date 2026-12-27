@@ -11,8 +11,8 @@ use local_record::{Keepalive, PublicCert};
 use local_serve::{DigestVerifier, LocalServer};
 use local_tls::CertNames;
 use seat_ports::{
-    Closed, DaemonStopped, DoorKeeper, Entry, EntryDetail, EntryDone, EntryKind, OpenSeat, Place,
-    Role, RunId, SeatDetail, SeatRow, SendTo, Sent, Setting, Started, State, StateKind,
+    At, Closed, DaemonStopped, DoorKeeper, Entry, EntryDetail, EntryDone, EntryKind, OpenSeat,
+    Place, Role, RunId, SeatDetail, SeatRow, SendTo, Sent, Setting, Started, State, StateKind,
     TerminalOrder, Turn,
 };
 use tonic::metadata::{Ascii, MetadataValue};
@@ -81,7 +81,7 @@ fn row() -> SeatRow {
         role: "developer".into(),
         state: State {
             kind: StateKind::UsageLimit,
-            until: Some(SystemTime::UNIX_EPOCH + Duration::from_secs(65_520)),
+            until: Some(At::from_unix(Duration::from_secs(65_520))),
             ..State::of(StateKind::UsageLimit)
         },
         orchestrator: None,
@@ -469,7 +469,7 @@ async fn lists_settings_and_the_state_of_a_seat_are_typed_and_carry_times() {
         .unwrap()
         .into_inner()
         .seats;
-    let state = seats[0].state.clone().unwrap();
+    let state = seats[0].state.unwrap();
     assert_eq!(state.kind, wire::StateKind::StateUsageLimit as i32);
     assert_eq!(state.until.unwrap().seconds, 65_520);
     assert_eq!(seats[0].title, "lid conversion");

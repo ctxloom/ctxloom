@@ -181,7 +181,7 @@ pub fn table(header: &[&str], rows: &[Vec<String>]) -> String {
 // --- seats ------------------------------------------------------------------------------------------------------------------
 
 fn state_of(row: &wire::SeatRow) -> wire::State {
-    row.state.clone().unwrap_or_default()
+    row.state.unwrap_or_default()
 }
 
 pub fn seat_row_json(row: &wire::SeatRow) -> Value {

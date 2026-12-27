@@ -56,6 +56,10 @@ fn the_lives_of_an_agent_are_told_apart_by_its_starts_and_each_has_what_it_was_g
 #[test]
 fn a_scenario_whose_program_does_not_exist_ends_at_its_first_seat_for_want_of_a_daemon() {
     let mut world = World::new();
+    // The program is put out of reach: since `ctxloom-next` has its commands, `run` meets a daemon where it is found.
+    world
+        .d
+        .set_program(std::path::PathBuf::from("/nonexistent/ctxloom-next"));
     let failure = world.start_own("amber-quiet-heron", "developer");
     // Whether the program is built decides the first word; either way nothing runs, and that is said, quickly.
     let failure = failure.expect_err("no program, no seat");

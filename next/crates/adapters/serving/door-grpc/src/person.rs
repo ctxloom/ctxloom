@@ -7,14 +7,14 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use door_proto::agent::v1 as agent;
 use door_proto::person::v1 as wire;
 use door_proto::person::v1::person_door_server::{PersonDoor, PersonDoorServer};
 use prost_types::Timestamp;
 use seat_ports::{
-    CallId, DoorError, End, Entry, EntryDetail, EntryKind, PersonFailure, PersonKeeper, Place,
+    At, CallId, DoorError, End, Entry, EntryDetail, EntryKind, PersonFailure, PersonKeeper, Place,
     Refusal, Reply, Role, SeatName, SettingValue, StateKind, TurnHow, Way,
 };
 use tonic::{Request, Response, Status};
@@ -70,15 +70,15 @@ fn way_out(way: Way) -> agent::Way {
 
 // --- what goes out -------------------------------------------------------------------------------------------------------------
 
-fn ts(time: SystemTime) -> Timestamp {
-    let since = time.duration_since(UNIX_EPOCH).unwrap_or_default();
+fn ts(time: At) -> Timestamp {
+    let since = time.since_epoch();
     Timestamp {
         seconds: i64::try_from(since.as_secs()).unwrap_or(i64::MAX),
         nanos: i32::try_from(since.subsec_nanos()).unwrap_or(0),
     }
 }
 
-fn ts_opt(time: Option<SystemTime>) -> Option<Timestamp> {
+fn ts_opt(time: Option<At>) -> Option<Timestamp> {
     time.map(ts)
 }
 

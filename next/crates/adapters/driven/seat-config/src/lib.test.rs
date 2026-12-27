@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use coded_diagnostic::catalog::check;
 use coded_diagnostic::Diagnostic;
-use file_system::Fs;
+use file_system::{Fs, Perms};
 use seat_ports::{Place, SettingValue};
 use test_dir::TestDir;
 
@@ -15,8 +15,10 @@ fn fs() -> file_system::Os {
 
 fn write(dir: &TestDir, name: &str, text: &str) {
     let path = dir.path().join(name);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
+    fs().create_dir_all(path.parent().unwrap(), os::Mode::DIR)
+        .unwrap();
+    fs().write_atomic(&path, text.as_bytes(), Perms::Exact(os::Mode::FILE))
+        .unwrap();
 }
 
 #[test]
@@ -229,7 +231,8 @@ fn an_unknown_setting_and_a_wrong_value_are_errors_that_name_the_file_and_the_ke
 fn an_unreadable_file_is_said_and_a_missing_one_is_not_an_error() {
     let dir = TestDir::new("seat-config-unreadable");
     // A directory where the file should be cannot be read as a file.
-    std::fs::create_dir_all(dir.path().join("config.json")).unwrap();
+    fs().create_dir_all(&dir.path().join("config.json"), os::Mode::DIR)
+        .unwrap();
     assert_eq!(
         read_settings(&fs(), dir.path()).unwrap_err().code(),
         "seat-config-unreadable"

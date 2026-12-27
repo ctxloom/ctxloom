@@ -299,7 +299,7 @@ impl Desk for Script {
             "stop_daemon id={} with_agents={}",
             request.call_id, request.with_agents
         ));
-        let stopped = self.stopped.lock().unwrap().clone().unwrap_or_default();
+        let stopped = self.stopped.lock().unwrap().unwrap_or_default();
         Box::pin(async move {
             Ok(wire::StopDaemonAnswer {
                 answer: Some(wire::stop_daemon_answer::Answer::Stopped(stopped)),

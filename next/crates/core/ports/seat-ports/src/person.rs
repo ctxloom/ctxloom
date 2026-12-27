@@ -5,14 +5,14 @@
 //! and that is the keeper's to hold. A refusal is a typed [`Refusal`], never a sentence; the client words it.
 
 use std::path::PathBuf;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use futures::future::BoxFuture;
 
 use crate::body::Role;
 use crate::door::DoorError;
 use crate::ids::{CallId, ConversationId, RunId, SeatName};
-use seat_rules::{MessageId, Way};
+use seat_rules::{At, MessageId, Way};
 
 /// Why a call of the person's did not go through.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,7 +43,7 @@ pub type Reply<T> = Result<T, PersonFailure>;
 pub enum Refusal {
     SeatInUse {
         seat: SeatName,
-        since: SystemTime,
+        since: At,
         /// Set when the seat is a child of an orchestrator.
         orchestrator: Option<SeatName>,
     },
@@ -66,7 +66,7 @@ pub enum Refusal {
     },
     EntryEnded {
         entry: String,
-        since: SystemTime,
+        since: At,
     },
     /// `kinds` are the kinds that the command fits.
     WrongKind {
@@ -176,10 +176,10 @@ pub enum StateKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct State {
     pub kind: StateKind,
-    pub since: Option<SystemTime>,
-    pub at: Option<SystemTime>,
+    pub since: Option<At>,
+    pub at: Option<At>,
     pub tries: u32,
-    pub until: Option<SystemTime>,
+    pub until: Option<At>,
 }
 
 impl State {
@@ -232,8 +232,8 @@ pub enum End {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunLine {
     pub number: u32,
-    pub since: SystemTime,
-    pub until: Option<SystemTime>,
+    pub since: At,
+    pub until: Option<At>,
     pub end: End,
 }
 
@@ -293,7 +293,7 @@ pub struct Entry {
     pub name: String,
     pub kind: EntryKind,
     pub from: SeatName,
-    pub until: Option<SystemTime>,
+    pub until: Option<At>,
     pub what: String,
 }
 

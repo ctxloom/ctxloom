@@ -172,6 +172,65 @@ fn because<T>(result: Result<T, String>, make: fn(String) -> NextError) -> Resul
     result.map_err(|why| boxed(make(why)))
 }
 
+/// Keeps the bus and the daemon of `places` running, until a stop.
+async fn keep(
+    fs: Arc<dyn Fs>,
+    places: &Places,
+    nats_server: Option<PathBuf>,
+    seams: &Seams,
+    settings: supervisor::Settings,
+) -> Result<(), Failure> {
+    let nats = match nats_server {
+        Some(path) => path,
+        None => nats_beside_this_program()?,
+    };
+    let kept = supervise::run(fs, places, &nats, seams, settings).await;
+    match because(kept, |why| NextError::SupervisorFailed { why })? {
+        supervise::Outcome::Kept => {}
+        supervise::Outcome::AnotherKeeps => {
+            eprintln!("supervisor: another supervisor keeps this home");
+        }
+    }
+    Ok(())
+}
+
+/// A person's command, against the daemon of `places`.
+async fn person(
+    command: person::Command,
+    json: bool,
+    fs: &Arc<dyn Fs>,
+    places: &Places,
+    seams: &Seams,
+    env: &EnvSnapshot,
+) -> Result<ExitCode, Failure> {
+    person::execute(command, json, fs, places, seams, env).await
+}
+
+/// `daemon stop`: the daemon's side first, when one serves: its agents, if they are to end, and how many run still. A daemon
+/// that cannot end its agents when asked to is not stopped.
+async fn stop(
+    fs: &Arc<dyn Fs>,
+    places: &Places,
+    seams: &Seams,
+    env: &EnvSnapshot,
+    with_agents: bool,
+) -> Result<ExitCode, Failure> {
+    let agents = person::stop_agents(fs, places, seams, env, with_agents).await?;
+    if let Some(agents) = &agents {
+        if agents.code != 0 && with_agents {
+            eprint!("{}", agents.stderr);
+            return Ok(ExitCode::from(agents.code));
+        }
+        print!("{}", agents.stdout);
+    }
+    let stopped = supervise::stop(fs, places).await;
+    match because(stopped, |why| NextError::StopFailed { why })? {
+        supervise::Stopped::Ended => println!("the daemon has ended"),
+        supervise::Stopped::NothingRunning => println!("no daemon is running"),
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 /// The commands that the daemon and the supervisor are, which wait on a runtime of their own making.
 async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCode, Failure> {
     let places = Places::resolve(cli.data.as_deref(), env).map_err(boxed)?;
@@ -184,17 +243,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
             well_ms,
         } => {
             let settings = supervise::settings(first_wait_ms, longest_wait_ms, well_ms);
-            let nats = match nats_server {
-                Some(path) => path,
-                None => nats_beside_this_program()?,
-            };
-            let kept = supervise::run(fs, &places, &nats, &seams, settings).await;
-            match because(kept, |why| NextError::SupervisorFailed { why })? {
-                supervise::Outcome::Kept => {}
-                supervise::Outcome::AnotherKeeps => {
-                    eprintln!("supervisor: another supervisor keeps this home");
-                }
-            }
+            keep(fs, &places, nats_server, &seams, settings).await?;
             Ok(ExitCode::SUCCESS)
         }
         Command::Daemon {
@@ -225,26 +274,9 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
         }
         Command::Daemon {
             command: DaemonCommand::Stop { with_agents },
-        } => {
-            // The daemon's side first, when one serves: its agents, if they are to end, and how many run still. A daemon
-            // that cannot end its agents when asked to is not stopped.
-            let agents = person::stop_agents(&fs, &places, &seams, env, with_agents).await?;
-            if let Some(agents) = &agents {
-                if agents.code != 0 && with_agents {
-                    eprint!("{}", agents.stderr);
-                    return Ok(ExitCode::from(agents.code));
-                }
-                print!("{}", agents.stdout);
-            }
-            let stopped = supervise::stop(&fs, &places).await;
-            match because(stopped, |why| NextError::StopFailed { why })? {
-                supervise::Stopped::Ended => println!("the daemon has ended"),
-                supervise::Stopped::NothingRunning => println!("no daemon is running"),
-            }
-            Ok(ExitCode::SUCCESS)
-        }
+        } => stop(&fs, &places, &seams, env, with_agents).await,
         Command::Run(args) => {
-            person::execute(
+            person(
                 person::Command::Run(args),
                 cli.json,
                 &fs,
@@ -255,7 +287,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
             .await
         }
         Command::Seat { command } => {
-            person::execute(
+            person(
                 person::Command::Seat(command),
                 cli.json,
                 &fs,
@@ -266,7 +298,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
             .await
         }
         Command::Inbox { command } => {
-            person::execute(
+            person(
                 person::Command::Inbox(command),
                 cli.json,
                 &fs,
@@ -277,7 +309,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
             .await
         }
         Command::Config { command } => {
-            person::execute(
+            person(
                 person::Command::Config(command),
                 cli.json,
                 &fs,

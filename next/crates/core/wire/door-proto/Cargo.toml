@@ -1,0 +1,25 @@
+[package]
+name = "door-proto"
+version = "0.1.0"
+description = "ctxloom's own two gRPC services, the agent's (runner) and the person's (daemon), generated from proto/."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+prost.workspace = true
+prost-types.workspace = true
+tonic = { workspace = true, optional = true }
+tonic-prost = { workspace = true, optional = true }
+
+[build-dependencies]
+prost.workspace = true
+tonic-prost-build.workspace = true
+
+[features]
+server = ["dep:tonic", "dep:tonic-prost"]
+client = ["dep:tonic", "dep:tonic-prost"]
+
+[lints]
+workspace = true

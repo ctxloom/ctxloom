@@ -1,0 +1,60 @@
+//! What a test may replace in the program: its clock and its named moments. The real program has the machine's clock and
+//! moments that do nothing.
+//!
+//! Behind the program's `test-support` feature, and only when the environment names a test home, the clock is the one that
+//! every process of that home shares and the moments are those a scenario holds or kills at. A build without the feature
+//! does not hold the name of that variable at all.
+
+use std::sync::Arc;
+
+use process_env::EnvSnapshot;
+use seat_host::SystemClock;
+use seat_ports::{Clock, Moments, NoMoments};
+
+use crate::error::Failure;
+
+#[derive(Clone)]
+pub struct Seams {
+    pub clock: Arc<dyn Clock>,
+    pub moments: Arc<dyn Moments>,
+}
+
+impl Seams {
+    /// The machine's clock, and moments that do nothing.
+    pub fn real() -> Seams {
+        Seams {
+            clock: Arc::new(SystemClock),
+            moments: Arc::new(NoMoments),
+        }
+    }
+
+    /// The seams of the program started in `env`.
+    #[cfg(not(feature = "test-support"))]
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "one signature, with and without the feature"
+    )]
+    pub fn of(_env: &EnvSnapshot) -> Result<Seams, Failure> {
+        Ok(Seams::real())
+    }
+
+    /// The seams of the program started in `env`: those of the test home it names, when it names one.
+    #[cfg(feature = "test-support")]
+    pub fn of(env: &EnvSnapshot) -> Result<Seams, Failure> {
+        use crate::error::{boxed, NextError};
+        let Some(home) = env.non_empty(seat_test_support::TEST_HOME_VARIABLE) else {
+            return Ok(Seams::real());
+        };
+        let home = std::path::Path::new(home);
+        let failed = |e: std::io::Error| {
+            boxed(NextError::TestHome {
+                path: home.display().to_string(),
+                ext_err_txt: e.to_string(),
+            })
+        };
+        Ok(Seams {
+            clock: Arc::new(seat_test_support::SharedClock::open(home).map_err(failed)?),
+            moments: Arc::new(seat_test_support::TestMoments::open(home).map_err(failed)?),
+        })
+    }
+}

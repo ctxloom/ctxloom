@@ -1,0 +1,14 @@
+[package]
+name = "tree-ports"
+version = "0.1.0"
+description = "The port that gives a child seat a git worktree of its own, and takes it back at a close without losing unsaved work."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+coded-diagnostic.workspace = true
+
+[lints]
+workspace = true

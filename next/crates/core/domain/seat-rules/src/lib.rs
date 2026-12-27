@@ -1,0 +1,17 @@
+//! Pure rules of a seat: the queue of waiting messages, what a cut turn leaves unanswered, growing waits, give-up; no I/O, no clock.
+//!
+//! Every decision here is a function of what it is given, so the aggregates of the
+//! next step call it from their `apply_*` and their handlers, and a test calls it
+//! with a table. Nothing reads the time: a moment comes in as an argument.
+
+mod at;
+mod follow;
+mod mailbox;
+mod patience;
+mod way;
+
+pub use at::At;
+pub use follow::{follows, wakes_stopped, Cut, Follow, SeatKind, Sender};
+pub use mailbox::{Accepted, Mailbox, Offer, Turn};
+pub use patience::{Next, Patience};
+pub use way::{lowered, MessageId, Way};

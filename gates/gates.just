@@ -169,9 +169,14 @@ _fmt-files +files:
     root='{{gates_root}}'
     cd "$root"
     declare -A edition_of=()
-    while IFS=$'\t' read -r dir edition; do edition_of[$dir]=$edition; done < <(cargo metadata --format-version 1 \
-        --no-deps --offline --manifest-path "$root/Cargo.toml" | jq -r --arg root "$root/" \
-        '.packages[] | "\(.manifest_path | ltrimstr($root) | rtrimstr("/Cargo.toml"))\t\(.edition)"')
+    # The second workspace's packages too, when a checkout has one (next/).
+    manifests=("$root/Cargo.toml")
+    [ ! -f "$root/next/Cargo.toml" ] || manifests+=("$root/next/Cargo.toml")
+    for manifest in "${manifests[@]}"; do
+        while IFS=$'\t' read -r dir edition; do edition_of[$dir]=$edition; done < <(cargo metadata --format-version 1 \
+            --no-deps --offline --manifest-path "$manifest" | jq -r --arg root "$root/" \
+            '.packages[] | "\(.manifest_path | ltrimstr($root) | rtrimstr("/Cargo.toml"))\t\(.edition)"')
+    done
     lefthook_patch=$(git rev-parse --path-format=absolute --git-path info/lefthook-unstaged.patch)
     scratch=$(mktemp)
     trap 'rm -f "$scratch"' EXIT

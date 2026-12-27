@@ -1,4 +1,5 @@
 /target
+/next/target
 # `cargo local-pins`: its patch file (one developer's sibling checkouts, never
 # CI's or a fresh clone's) and the cargo config holding the include of it.
 /.cargo/local-pins.toml

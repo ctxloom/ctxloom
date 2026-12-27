@@ -1,0 +1,20 @@
+[package]
+name = "seat-ports"
+version = "0.1.0"
+description = "Traits and types between a seat's parts: the agent body, the run record, the door keeper, the runner lock, clock and named moments."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+coded-diagnostic.workspace = true
+futures.workspace = true
+seat-rules.workspace = true
+
+[features]
+# One value of every error (`diagnostic_samples`), for the program's catalog test.
+test-support = []
+
+[lints]
+workspace = true

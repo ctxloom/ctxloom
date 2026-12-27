@@ -1,0 +1,125 @@
+//! What the body knows of the messages it handed over and of the agent's turns, in a form in which the order of two threads
+//! cannot matter.
+//!
+//! Two threads write this: the hand-over's (a message is begun, then written, or refused) and the watcher's (the agent says a
+//! turn began, a turn ended). Each fact is kept where it cannot be undone by the other thread's late bookkeeping:
+//!
+//! - A message goes only forward: `Giving` (a call is writing it) to `Written` (the program has it) to `Done` (a turn of the
+//!   program's said it answered it). The hand-over's step from `Giving` to `Written` is made only if the message is still
+//!   `Giving`: a turn that ended before the hand-over noted the write has already made it `Done`, and stays so.
+//! - A message is noted before it is written, so that whatever the agent says of it finds it.
+//! - Whether a turn runs is not a flag the hand-over sets: it is what the agent said (`turn`, written by the watcher alone, in
+//!   the order the agent said it) and the messages that are given or written and not yet answered. An interrupt's message,
+//!   written while a turn runs, keeps a wake out from the cut turn's end to the end of its own turn, with no counter.
+
+use std::collections::BTreeMap;
+
+use seat_ports::{MaybeGiven, MessageId, NotGiven};
+
+/// How far one message has got.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Handed {
+    /// A call is writing it now.
+    Giving,
+    /// The program has it, and no turn has answered it.
+    Written,
+    /// It may have reached the program (a write that failed, a message the program holds in a queue of its own).
+    Maybe(String),
+    /// A turn of the program's answered it.
+    Done,
+}
+
+#[derive(Default)]
+pub(crate) struct Ledger {
+    handed: BTreeMap<String, Handed>,
+    names: BTreeMap<String, MessageId>,
+    /// The agent said a turn began and has not said it ended; the watcher alone writes it.
+    turn: bool,
+}
+
+impl Ledger {
+    /// What a message handed over before is answered, or none for a message that is new.
+    pub(crate) fn answer(&self, uuid: &str) -> Option<Result<(), NotGiven>> {
+        Some(match self.handed.get(uuid)? {
+            Handed::Written | Handed::Done => Ok(()),
+            Handed::Maybe(why) => Err(NotGiven::MaybeGiven(MaybeGiven::new(why.clone()))),
+            Handed::Giving => Err(NotGiven::MaybeGiven(MaybeGiven::new(
+                "the same message is being handed over now",
+            ))),
+        })
+    }
+
+    /// Whether a turn runs or is about to: the agent's own, or a message that is being written or is written and not answered.
+    pub(crate) fn turn_runs(&self) -> bool {
+        self.turn
+            || self
+                .handed
+                .values()
+                .any(|h| matches!(h, Handed::Giving | Handed::Written))
+    }
+
+    /// A message is about to be written.
+    pub(crate) fn begin(&mut self, uuid: &str, message: &MessageId) {
+        self.handed.insert(uuid.to_string(), Handed::Giving);
+        self.names.insert(uuid.to_string(), message.clone());
+    }
+
+    /// The program has the message, unless a turn already answered it.
+    pub(crate) fn written(&mut self, uuid: &str) {
+        self.settle(uuid, Handed::Written);
+    }
+
+    /// The message may have reached the program.
+    pub(crate) fn maybe(&mut self, uuid: &str, why: String) {
+        self.settle(uuid, Handed::Maybe(why));
+    }
+
+    fn settle(&mut self, uuid: &str, to: Handed) {
+        if let Some(at) = self.handed.get_mut(uuid) {
+            if *at == Handed::Giving {
+                *at = to;
+            }
+        }
+    }
+
+    /// The message was certainly not written: it is as if it was never handed over.
+    pub(crate) fn forget(&mut self, uuid: &str) {
+        if self.handed.get(uuid) == Some(&Handed::Giving) {
+            self.handed.remove(uuid);
+            self.names.remove(uuid);
+        }
+    }
+
+    /// The agent said a turn began.
+    pub(crate) fn turn_began(&mut self) {
+        self.turn = true;
+    }
+
+    /// The agent said a turn ended, answering `uuids`: the names of those that were handed over.
+    pub(crate) fn turn_ended(&mut self, uuids: &[String]) -> Vec<MessageId> {
+        self.turn = false;
+        for uuid in uuids {
+            if let Some(at) = self.handed.get_mut(uuid) {
+                *at = Handed::Done;
+            }
+        }
+        self.names_of(uuids)
+    }
+
+    /// The agent is over: no turn runs.
+    pub(crate) fn exited(&mut self) {
+        self.turn = false;
+    }
+
+    /// The names of the messages that were handed over under `uuids`.
+    pub(crate) fn names_of(&self, uuids: &[String]) -> Vec<MessageId> {
+        uuids
+            .iter()
+            .filter_map(|uuid| self.names.get(uuid).cloned())
+            .collect()
+    }
+}
+
+#[cfg(test)]
+#[path = "ledger.test.rs"]
+mod tests;

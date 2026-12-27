@@ -1,0 +1,4 @@
+# A test here waits for processes and pipes, never for a time. One that waits for
+# something that never comes is ended and named, instead of holding the run.
+[profile.default]
+slow-timeout = { period = "10s", terminate-after = 6 }

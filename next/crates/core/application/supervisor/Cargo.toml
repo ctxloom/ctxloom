@@ -1,0 +1,22 @@
+[package]
+name = "supervisor"
+version = "0.1.0"
+description = "Keeps a bus and a daemon running, with growing waits."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+coded-diagnostic.workspace = true
+futures.workspace = true
+seat-ports.workspace = true
+seat-rules.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+
+[dev-dependencies]
+seat-test-support.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "test-util"] }
+
+[lints]
+workspace = true

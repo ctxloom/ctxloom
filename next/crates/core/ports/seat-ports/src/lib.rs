@@ -1,0 +1,61 @@
+//! Traits and types between a seat's parts: the agent body, the run record, the door keeper, the runner lock, clock and named moments.
+//!
+//! Only traits and types: no clock is read, no thread started and no file touched here. The clock
+//! and the moments of the tests are in the crate `seat-test-support`.
+
+mod body;
+mod door;
+mod ending;
+mod ids;
+mod lock;
+mod record;
+mod time;
+
+pub use body::{
+    AgentBody, HandOver, MaybeGiven, NotGiven, NotTaken, Place, Role, SeatedAt, StartError,
+    StartOrder, PROTOCOL,
+};
+pub use door::{AskAnswer, DoorError, DoorKeeper, SeatInfo, Tool, ToolAnswer};
+pub use ending::{CannotEnd, CannotIdentify, Ended, Ending};
+pub use ids::{CallId, ConversationId, DoorAddress, Process, RunId, SeatName};
+pub use lock::{Held, RunnerLock, Taken};
+pub use record::{RecordError, RunRecord, Seen, TurnEnd};
+pub use seat_rules::{At, MessageId, Way};
+pub use time::{Clock, Moment, Moments, NoMoments};
+
+/// This crate's en-US messages, its name first.
+pub const EN_US: (&str, &str) = (
+    env!("CARGO_PKG_NAME"),
+    include_str!("../locales/en-US/messages.ftl"),
+);
+
+/// One value of every error, for the catalog test.
+#[cfg(any(test, feature = "test-support"))]
+pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
+    vec![
+        Box::new(StartError::new("no such program")),
+        Box::new(NotTaken::new("the agent had exited")),
+        Box::new(MaybeGiven::new("the write began and then failed")),
+        Box::new(RecordError::new("the store is closed")),
+        Box::new(DoorError::new("the run is not recorded")),
+        Box::new(Taken::ByAnother {
+            seat: "brave-otter".into(),
+        }),
+        Box::new(Taken::Unreadable {
+            seat: "brave-otter".into(),
+            ext_err_txt: "permission denied".into(),
+        }),
+        Box::new(CannotIdentify {
+            pid: 4242,
+            ext_err_txt: "no such process".into(),
+        }),
+        Box::new(CannotEnd {
+            pid: 4242,
+            ext_err_txt: "operation not permitted".into(),
+        }),
+    ]
+}
+
+#[cfg(test)]
+#[path = "lib.test.rs"]
+mod tests;

@@ -1,0 +1,14 @@
+# Messages for the program's own errors. Each id is an error's code, which begins with
+# the program's name; the variables are its args.
+
+ctxloom-next-working-directory = the working directory cannot be read: { $ext_err_txt }
+ctxloom-next-this-program = this program's own place cannot be found: { $ext_err_txt }
+ctxloom-next-supervisor-failed = the supervisor could not keep the home: { $why }
+ctxloom-next-stop-failed = the daemon could not be stopped: { $why }
+ctxloom-next-daemon-failed = the daemon could not serve: { $why }
+ctxloom-next-cannot-start-supervisor = the supervisor could not be started from { $program }: { $ext_err_txt }; its log is { $log }
+ctxloom-next-supervisor-ended = the supervisor ended with { $status } before the daemon served; read its log, { $log }
+ctxloom-next-daemon-not-serving = the daemon did not serve within { $seconds } seconds; read the log of the supervisor, { $log }, and of the daemon beside it
+ctxloom-next-watch-failed = the wait for the daemon could not be set up: { $ext_err_txt }
+ctxloom-next-hook-failed = the hook could not be run: { $why }
+ctxloom-next-test-home = the test home { $path } cannot be used: { $ext_err_txt }

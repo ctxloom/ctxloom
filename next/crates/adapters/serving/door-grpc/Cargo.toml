@@ -1,0 +1,36 @@
+[package]
+name = "door-grpc"
+version = "0.1.0"
+description = "Serves the agent's gRPC service on loopback, one key for each run."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bearer-token.workspace = true
+coded-diagnostic.workspace = true
+door-proto = { workspace = true, features = ["server"] }
+file-system.workspace = true
+local-record.workspace = true
+local-serve.workspace = true
+local-tls.workspace = true
+os.workspace = true
+seat-ports.workspace = true
+tokio = { workspace = true, features = ["rt"] }
+tonic = { workspace = true, features = ["router", "server"] }
+
+[dev-dependencies]
+os.workspace = true
+door-proto = { workspace = true, features = ["server", "client"] }
+local-dial.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+tonic = { workspace = true, features = ["channel", "router", "server"] }
+futures.workspace = true
+
+[features]
+# One value of every error (`diagnostic_samples`), for the program's catalog test.
+test-support = []
+
+[lints]
+workspace = true

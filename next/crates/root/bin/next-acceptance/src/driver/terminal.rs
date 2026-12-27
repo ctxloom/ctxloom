@@ -1,0 +1,170 @@
+//! A program run on a pseudo-terminal, as Alice runs `ctxloom run` in a window: what she sees is what it prints, what she types
+//! is written to it, and closing her window hangs it up. The terminal's own wait is a bell rung when output comes.
+
+use std::fs::File;
+use std::io::{Read, Write};
+use std::os::fd::{FromRawFd, OwnedFd};
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use crate::stand_in::{ring, Bell};
+
+struct Screen {
+    text: Mutex<String>,
+    closed: AtomicBool,
+}
+
+/// One terminal with a program on it.
+pub struct Terminal {
+    master: Option<File>,
+    pub child: Child,
+    screen: Arc<Screen>,
+    bells: std::path::PathBuf,
+}
+
+impl Terminal {
+    /// Runs `program args` in `cwd` with exactly `env`, on a new terminal. `bells` is a folder that holds this terminal's bells.
+    pub fn spawn(
+        program: &Path,
+        args: &[String],
+        env: &[(String, String)],
+        cwd: &Path,
+        bells: &Path,
+    ) -> std::io::Result<Terminal> {
+        let (mut master_fd, mut slave_fd) = (0, 0);
+        // SAFETY: both descriptors are out-parameters of `openpty`, which fills them on success.
+        let opened = unsafe {
+            libc::openpty(
+                &mut master_fd,
+                &mut slave_fd,
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                std::ptr::null(),
+            )
+        };
+        if opened != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // SAFETY: `openpty` made these descriptors and nothing else owns them.
+        let (master, slave) = unsafe {
+            (
+                OwnedFd::from_raw_fd(master_fd),
+                OwnedFd::from_raw_fd(slave_fd),
+            )
+        };
+        let mut command = Command::new(program);
+        command
+            .args(args)
+            .env_clear()
+            .envs(env.iter().cloned())
+            .current_dir(cwd);
+        command.stdin(Stdio::from(slave.try_clone()?));
+        command.stdout(Stdio::from(slave.try_clone()?));
+        command.stderr(Stdio::from(slave));
+        // SAFETY: only async-signal-safe calls between fork and exec: a new session, with the terminal as its own.
+        unsafe {
+            command.pre_exec(|| {
+                libc::setsid();
+                libc::ioctl(0, libc::TIOCSCTTY, 0);
+                Ok(())
+            });
+        }
+        let child = command.spawn()?;
+        let master = File::from(master);
+        let screen = Arc::new(Screen {
+            text: Mutex::new(String::new()),
+            closed: AtomicBool::new(false),
+        });
+        let (mut reader, shown, bells_dir) =
+            (master.try_clone()?, Arc::clone(&screen), bells.to_owned());
+        std::thread::spawn(move || {
+            let mut buffer = [0u8; 4096];
+            loop {
+                match reader.read(&mut buffer) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        shown
+                            .text
+                            .lock()
+                            .expect("not poisoned")
+                            .push_str(&String::from_utf8_lossy(&buffer[..n]));
+                        let _ = crate::stand_in::ring_all(&bells_dir);
+                    }
+                }
+            }
+            shown.closed.store(true, Ordering::SeqCst);
+            let _ = crate::stand_in::ring_all(&bells_dir);
+        });
+        Ok(Terminal {
+            master: Some(master),
+            child,
+            screen,
+            bells: bells.to_owned(),
+        })
+    }
+
+    /// What is on her screen so far, as text.
+    pub fn screen(&self) -> String {
+        self.screen.text.lock().expect("not poisoned").clone()
+    }
+
+    /// Whether the terminal has closed: the program and everything holding the terminal have ended.
+    pub fn closed(&self) -> bool {
+        self.screen.closed.load(Ordering::SeqCst)
+    }
+
+    /// Types a line, as keys, Enter included.
+    pub fn type_line(&mut self, line: &str) -> std::io::Result<()> {
+        let master = self
+            .master
+            .as_mut()
+            .ok_or_else(|| std::io::Error::other("the terminal is closed"))?;
+        master.write_all(format!("{line}\r").as_bytes())
+    }
+
+    /// Closes her window: the terminal's master goes, and the program's session is hung up.
+    pub fn hang_up(&mut self) {
+        self.master = None;
+    }
+
+    /// Blocks until `ready` holds of the screen, the terminal has closed, or `deadline` seconds have passed on a backstop.
+    pub fn wait(
+        &self,
+        deadline: std::time::Duration,
+        ready: impl Fn(&str) -> bool,
+    ) -> Result<String, String> {
+        let bell = Bell::create(&self.bells).map_err(|e| e.to_string())?;
+        let over = Arc::new(AtomicBool::new(false));
+        let (flag, path) = (Arc::clone(&over), bell.path().to_owned());
+        std::thread::spawn(move || {
+            std::thread::sleep(deadline);
+            flag.store(true, Ordering::SeqCst);
+            let _ = ring(&path);
+        });
+        loop {
+            let seen = self.screen();
+            if ready(&seen) {
+                over.store(true, Ordering::SeqCst);
+                return Ok(seen);
+            }
+            if self.closed() {
+                return Err(format!("the terminal closed first; it showed: {seen:?}"));
+            }
+            if over.load(Ordering::SeqCst) {
+                return Err(format!("not shown in time; the terminal showed: {seen:?}"));
+            }
+            bell.wait().map_err(|e| e.to_string())?;
+        }
+    }
+}
+
+impl Drop for Terminal {
+    fn drop(&mut self) {
+        self.master = None;
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}

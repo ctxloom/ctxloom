@@ -1,0 +1,27 @@
+[package]
+name = "next-acceptance"
+version = "0.1.0"
+description = "The scenarios of the new daemon and runner, and the stand-in agent program."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cucumber.workspace = true
+door-proto = { workspace = true, features = ["client"] }
+fixture-program.workspace = true
+futures.workspace = true
+libc.workspace = true
+seat-ports.workspace = true
+seat-test-support.workspace = true
+serde_json.workspace = true
+test-dir.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+tonic = { workspace = true, features = ["channel"] }
+engine-ports = { workspace = true, features = ["test-support"] }
+engine-claude.workspace = true
+host-launcher.workspace = true
+
+[lints]
+workspace = true

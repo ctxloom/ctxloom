@@ -186,6 +186,7 @@ fn without_a_file_every_setting_is_ctxlooms_own_choice() {
     );
     assert!(listed.iter().all(|s| s.file.is_none()));
     assert!(!settings.allow_prompts_off_on_host);
+    assert_eq!(settings.title_model, "haiku", "ctxloom's own choice");
     assert_eq!(listed.last().unwrap().value, SettingValue::Flag(false));
 }
 
@@ -424,4 +425,24 @@ fn dont_ask_is_refused_as_not_supported_and_not_as_prompts_off() {
             }
         );
     }
+}
+
+#[test]
+fn the_model_that_makes_titles_is_a_setting_and_an_empty_one_makes_none() {
+    let dir = TestDir::new("seat-config-title");
+    write(&dir, "config.json", r#"{"title.model":"sonnet"}"#);
+    assert_eq!(
+        read_settings(&fs(), dir.path()).expect("read").title_model,
+        "sonnet"
+    );
+    write(&dir, "config.json", r#"{"title.model":""}"#);
+    assert_eq!(
+        read_settings(&fs(), dir.path()).expect("read").title_model,
+        ""
+    );
+    write(&dir, "config.json", r#"{"title.model":7}"#);
+    assert_eq!(
+        read_settings(&fs(), dir.path()).expect_err("bad").parts().1,
+        "title.model"
+    );
 }

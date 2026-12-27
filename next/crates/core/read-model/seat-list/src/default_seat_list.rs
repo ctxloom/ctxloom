@@ -5,9 +5,9 @@ use angzarr_store_sqlite::sqlx::{self, SqlitePool};
 use seat_rules::run_number;
 
 use seat::domain::{
-    AgentStarted, CloseAsked, HandedOver, LimitWaiting, RestartDue, RunEnded, RunWished,
-    RunnerConnected, SeatClosed, SeatGivenUp, SeatOpened, SeatStopped, StopWished, TurnDone,
-    WorktreeRecord,
+    AgentStarted, ClearWished, CloseAsked, HandedOver, LimitWaiting, RestartDue, RunEnded,
+    RunWished, RunnerConnected, SeatClosed, SeatGivenUp, SeatOpened, SeatStopped, StopWished,
+    TitleSet, TurnDone, WorktreeRecord,
 };
 use seat::words::{Ending, TurnEnd};
 
@@ -227,6 +227,23 @@ impl SeatList for DefaultSeatList {
             Some(("run", e.run.clone().into())),
         )
         .await
+    }
+
+    /// The title of the conversation, whoever made it.
+    async fn title_set(&mut self, e: &TitleSet, ctx: &ProjectionContext) -> Result<(), Bug> {
+        self.row(
+            ctx,
+            vec![("title", e.title.clone().into())],
+            Vec::new(),
+            None,
+        )
+        .await
+    }
+
+    /// The conversation is over, and so is what described it: the next one is titled from its own first message.
+    async fn clear_wished(&mut self, _: &ClearWished, ctx: &ProjectionContext) -> Result<(), Bug> {
+        self.row(ctx, vec![("title", "".into())], Vec::new(), None)
+            .await
     }
 
     async fn restart_due(&mut self, e: &RestartDue, ctx: &ProjectionContext) -> Result<(), Bug> {

@@ -40,6 +40,8 @@ pub enum NextError {
     WatchFailed { ext_err_txt: String },
     /// The hook could not be run at all.
     HookFailed { why: String },
+    /// The hook's input was cut short; what was read was passed on.
+    HookInputCut { why: String },
     /// The test home that the environment names cannot be used. Made only by a build with `test-support`.
     #[cfg_attr(not(feature = "test-support"), allow(dead_code))]
     TestHome { path: String, ext_err_txt: String },
@@ -58,6 +60,7 @@ impl Diagnostic for NextError {
             Self::DaemonNotServing { .. } => code!("daemon-not-serving"),
             Self::WatchFailed { .. } => code!("watch-failed"),
             Self::HookFailed { .. } => code!("hook-failed"),
+            Self::HookInputCut { .. } => code!("hook-input-cut"),
             Self::TestHome { .. } => code!("test-home"),
         }
     }
@@ -72,7 +75,8 @@ impl Diagnostic for NextError {
             Self::SupervisorFailed { why }
             | Self::StopFailed { why }
             | Self::DaemonFailed { why }
-            | Self::HookFailed { why } => vec![("why", why.as_str().into())],
+            | Self::HookFailed { why }
+            | Self::HookInputCut { why } => vec![("why", why.as_str().into())],
             Self::CannotStartSupervisor {
                 program,
                 ext_err_txt,
@@ -144,6 +148,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(NextError::HookFailed {
             why: some("no runtime"),
+        }),
+        Box::new(NextError::HookInputCut {
+            why: some("it did not end within 5 s"),
         }),
         Box::new(NextError::TestHome {
             path: some("/t"),

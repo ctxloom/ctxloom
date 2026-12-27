@@ -8,6 +8,7 @@ mod agent;
 mod daemon;
 mod error;
 mod health;
+mod hook_input;
 mod messages;
 mod seams;
 mod start;

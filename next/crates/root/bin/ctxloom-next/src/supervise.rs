@@ -6,6 +6,22 @@
 //! A supervisor that is killed leaves both programs running. The next one finds them by their locks and their process
 //! identity (number and start time) and takes them over. A stop on purpose (`daemon stop`) writes the mark first and
 //! signals after, so that a stop that crosses a crash is seen as a stop: nothing comes back.
+//!
+//! What if the supervisor is killed here (K), what if a stop comes here (S), at each step. A program's own steps are in
+//! [`kept`]; "named" is a moment that a test kills or holds at.
+//!
+//! | step | K | S |
+//! |---|---|---|
+//! | the lock taken (`supervisor-locked`) | it is free again; nothing was started | refused: "a supervisor is starting" |
+//! | the signals stand, the old mark is removed | as above | as above: it has no record to be found by |
+//! | the record written (`supervisor-recorded`) | the record names a dead process; the programs, if any, are found by the next | the signal is held by the handler; the supervisor stops once it keeps |
+//! | a program is adopted | nothing changed | the stop is seen before the next program step |
+//! | a program is started (kept's steps) | none, or the program with its record | the supervisor ends it with the rest |
+//! | a program ended unasked, waits to start again | nothing runs of it; the next supervisor starts it | the wait ends at once |
+//! | the stop is asked, programs are ended in reverse order | the mark stands, the lock is free: `daemon stop` ends what is left | a second stop signals again; the first is not undone |
+//! | the record is removed, the lock let go | free | nothing to stop |
+//! | `daemon stop` after the mark, before the signal | the mark stands: the supervisor ends at its next step; `daemon stop` again signals at once | |
+//! | `daemon stop` finds no live supervisor | | it ends what the supervisor left, under the lock, so none can start meanwhile |
 
 mod kept;
 mod process;

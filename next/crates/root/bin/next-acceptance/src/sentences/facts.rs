@@ -36,6 +36,8 @@ pub enum Fact {
     RunnerFrozen,
     Silent,
     StartHeld,
+    /// The agent has written this in the turn that it is held in.
+    Wrote(String),
     /// T3. A runner that a newer daemon cannot speak to: no seam makes one.
     Protocol,
     Crashed,
@@ -95,6 +97,7 @@ fn patterns() -> &'static [Pattern] {
     P.get_or_init(|| {
         let q = r#""([^"]*)""#;
         let table: Vec<Row> = vec![
+            (format!(r", in which it has written {q}"), |g| Fact::Wrote(g[1].clone())),
             (format!(r"(?:whose agent )?(?:is )?held in a turn on {q}, which the steer {q} has joined"), |g| Fact::Held { task: g[1].clone(), joined: Some(g[2].clone()) }),
             (format!(r"(?:whose agent )?(?:is )?held in a turn on {q}"), |g| Fact::Held { task: g[1].clone(), joined: None }),
             (format!(r"whose agent exited with code (\d+) in a turn on {q}"), |g| Fact::ExitedWith { code: g[1].parse().unwrap_or(1), task: g[2].clone() }),
@@ -445,6 +448,11 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
                 world.wait_event(name, "joined", before + 1)?;
             }
         }
+        Fact::Wrote(text) => crate::sentences::agents::run(
+            world,
+            name,
+            &[crate::sentences::agents::Action::Write(text.clone())],
+        )?,
         Fact::Answered(task) if existed => send_and_wait_begun(world, name, task, true, None)?,
         Fact::Answered(_) => {
             world.wait_event(name, "turn-ended", 1)?;

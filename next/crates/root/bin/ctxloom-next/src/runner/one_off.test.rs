@@ -22,6 +22,8 @@ fn turn(how: TurnEnd) -> RunEvent {
         messages: vec!["m1".into()],
         how,
         text: String::new(),
+        turn: 0,
+        pieces: 0,
     }
     .into()
 }

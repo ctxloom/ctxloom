@@ -12,17 +12,22 @@ use seat::domain::{
     SeatEvent, SendToSeatRefuses, StopSeatRefuses,
 };
 use seat::words::Way as WordsWay;
-use seat_list::{entries, list, mark_entry, row_named, runs_of, turns_of, Marks};
+use seat_list::{
+    ended_after, entries, list, mark_entry, messages_of, row_named, runs_of, turn_has_ended,
+    turns_of, Marks,
+};
 use seat_ports::{
     At, CallId, Closed, DaemonStopped, DoorError, Entry, EntryDetail, EntryDone, EntryKind,
     OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, SeatDetail, SeatName,
-    SeatRow, SendTo, Sent, Setting, Started, Stopped, TerminalOrder, Turn, Way,
+    SeatRow, SendTo, Sent, Setting, Started, Stopped, TerminalOrder, Turn, WatchCursor, Watched,
+    Way,
 };
-use seat_rules::MessageId;
+use seat_rules::{seat_root, MessageId};
 
 use crate::core::{command_id, person_call, text_of, times_of, Core, Denied, Opened, Opening};
 use crate::default_close_tree::site_of;
 use crate::shop::{root, LIMIT};
+use crate::watching::{next, Known, Recorded};
 use crate::work::stamp;
 
 /// How long a person's answer waits, on ctxloom's clock, to hear how the run took it, before the call says that it waits. [inferred]
@@ -345,6 +350,178 @@ impl Keeper {
         }
     }
 
+    /// The turns the transcript holds, and those that only a kept record of a run whose runner is gone holds: a turn that was told to
+    /// no daemon, and the turn that the runner was cut off in. Read only then, and only what the transcript does not hold.
+    async fn do_transcript(&self, seat: SeatName) -> Reply<Vec<Turn>> {
+        let name = seat.as_str();
+        // A one-off request is no seat, and is named by its run: its record is on record, and is read by the run's name.
+        let of_run = crate::work::seat_of(name);
+        let row = match row_named(self.pool(), name).await.map_err(unavailable)? {
+            Some(row) if !row.one_off => Some(row),
+            _ if of_run != name => row_named(self.pool(), of_run)
+                .await
+                .map_err(unavailable)?
+                .filter(|r| r.one_off),
+            _ => None,
+        };
+        let row = row.ok_or_else(|| no_seat(name))?;
+        if row.one_off {
+            return turns_of(self.pool(), &row.root).await.map_err(unavailable);
+        }
+        let root = seat_root(name);
+        let turns = turns_of(self.pool(), &root).await.map_err(unavailable)?;
+        let (held, _) = ended_after(self.pool(), &root, 0)
+            .await
+            .map_err(unavailable)?;
+        let facts = self.core.facts(name).await.map_err(unavailable)?;
+        let lock_held = self.core.work.outside.locks.is_held(&seat).unwrap_or(true);
+        let number = |run: &str| {
+            run.rsplit_once('.')
+                .and_then(|(_, n)| n.parse::<u64>().ok())
+                .unwrap_or(0)
+        };
+        let mut all: Vec<(u64, u32, Turn)> = turns
+            .into_iter()
+            .zip(&held)
+            .map(|(turn, key)| (number(&key.run), key.turn, turn))
+            .collect();
+        let last = facts.wished.last().cloned();
+        for run in &facts.wished {
+            // The runner of a run that a later one followed is gone; that of the latest is gone when nobody holds the seat's lock.
+            if lock_held && Some(run) == last.as_ref() {
+                continue;
+            }
+            let Some(record) = self.core.work.recorded(run).await else {
+                continue;
+            };
+            let told = |turn: u32| held.iter().any(|k| &k.run == run && k.turn == turn);
+            for done in record.finished.iter().filter(|f| !told(f.turn)) {
+                let messages = messages_of(self.pool(), &root, &done.messages)
+                    .await
+                    .map_err(unavailable)?;
+                let how = match done.how {
+                    run::words::TurnEnd::Answered => seat_ports::TurnHow::Answered,
+                    run::words::TurnEnd::Failed => seat_ports::TurnHow::Failed,
+                    run::words::TurnEnd::Cut => seat_ports::TurnHow::Cut,
+                    run::words::TurnEnd::Limit => seat_ports::TurnHow::Limit,
+                };
+                all.push((
+                    number(run),
+                    done.turn,
+                    Turn {
+                        messages,
+                        text: done.text.clone(),
+                        how,
+                        cut: how == seat_ports::TurnHow::Cut,
+                    },
+                ));
+            }
+            if let Some(cut) = record
+                .cut
+                .filter(|c| !told(c.turn) && !record.finished.iter().any(|f| f.turn == c.turn))
+            {
+                let messages = messages_of(self.pool(), &root, &cut.messages)
+                    .await
+                    .map_err(unavailable)?;
+                all.push((
+                    number(run),
+                    cut.turn,
+                    Turn {
+                        messages,
+                        text: cut.text,
+                        how: seat_ports::TurnHow::Cut,
+                        cut: true,
+                    },
+                ));
+            }
+        }
+        all.sort_by_key(|(run, turn, _)| (*run, *turn));
+        Ok(all.into_iter().map(|(_, _, turn)| turn).collect())
+    }
+
+    /// What a watcher is shown next, waiting until there is something. Subscribed first, looked at second, waited for third: a turn
+    /// that ends or a piece that comes in between is not missed.
+    async fn do_watch(&self, seat: SeatName, mut cursor: WatchCursor) -> Reply<Watched> {
+        let name = seat.as_str();
+        let work = &self.core.work;
+        let mut news = work.texts.changes();
+        let mut ends = work.ends();
+        loop {
+            news.borrow_and_update();
+            ends.borrow_and_update();
+            let facts = self.core.facts(name).await.map_err(unavailable)?;
+            if !facts.opened {
+                return Err(no_seat(name));
+            }
+            let root = seat_root(name);
+            let (ended, last) = ended_after(self.pool(), &root, cursor.after)
+                .await
+                .map_err(unavailable)?;
+            let open = work.texts.of(name);
+            let open_ended = match &open {
+                Some(o) => turn_has_ended(self.pool(), &root, &o.run, o.turn)
+                    .await
+                    .map_err(unavailable)?,
+                None => false,
+            };
+            let recorded = if facts.live().is_none() {
+                self.recorded_turns(&ended, open.as_ref()).await
+            } else {
+                Vec::new()
+            };
+            let known = Known {
+                ended: if cursor.begun { &ended } else { &[] },
+                last,
+                open: open.as_ref(),
+                open_ended,
+                live: facts.live().is_some(),
+                closed: facts.closed,
+                recorded: &recorded,
+            };
+            let (items, next_cursor) = next(&cursor, &known);
+            if !items.is_empty() {
+                return Ok(Watched {
+                    items,
+                    cursor: next_cursor,
+                });
+            }
+            cursor = next_cursor;
+            // A watch that has nothing to show waits: a test that must have a watcher in place before anything happens waits for this.
+            work.outside
+                .moments
+                .reached(seat_ports::Moment::of_seat(name, "watching"));
+            tokio::select! {
+                changed = news.changed() => if changed.is_err() { return Err(unavailable("the daemon is ending")) },
+                changed = ends.changed() => if changed.is_err() { return Err(unavailable("the daemon is ending")) },
+            }
+        }
+    }
+
+    /// The record's text of the ended turns whose text the daemon let go, where the runner of their run is gone: read only then.
+    async fn recorded_turns(
+        &self,
+        ended: &[seat_list::Ended],
+        open: Option<&crate::open_text::Open>,
+    ) -> Vec<Recorded> {
+        let mut recorded = Vec::new();
+        for turn in ended
+            .iter()
+            .filter(|e| e.pieces > 0 && open.is_none_or(|o| o.run != e.run || o.turn != e.turn))
+        {
+            let Some(read) = self.core.work.recorded(&turn.run).await else {
+                continue;
+            };
+            if let Some(done) = read.finished.iter().find(|f| f.turn == turn.turn) {
+                recorded.push(Recorded {
+                    run: turn.run.clone(),
+                    turn: turn.turn,
+                    text: done.text.clone(),
+                });
+            }
+        }
+        recorded
+    }
+
     async fn do_close(&self, call: CallId, seat: SeatName) -> Reply<Closed> {
         let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
         let answer = SeatClient::new(shop)
@@ -365,6 +542,7 @@ impl Keeper {
                 return Err(unavailable("a person may close any seat"))
             }
         }
+        self.core.work.texts.forget(seat.as_str());
         // The seat is closed when its run is over; its worktree is given back by the reactor, and asked again here it says
         // what became of it, never both at once.
         self.wait_end(seat.as_str(), false).await?;
@@ -692,22 +870,11 @@ impl PersonKeeper for Keeper {
     }
 
     fn transcript(&self, seat: SeatName) -> BoxFuture<'_, Reply<Vec<Turn>>> {
-        async move {
-            // A one-off request is no seat, and is named by its run: the record is on record, and is read by the run's name.
-            let name = seat.as_str();
-            let of_run = crate::work::seat_of(name);
-            let row = match row_named(self.pool(), name).await.map_err(unavailable)? {
-                Some(row) if !row.one_off => Some(row),
-                _ if of_run != name => row_named(self.pool(), of_run)
-                    .await
-                    .map_err(unavailable)?
-                    .filter(|r| r.one_off),
-                _ => None,
-            };
-            let row = row.ok_or_else(|| no_seat(name))?;
-            turns_of(self.pool(), &row.root).await.map_err(unavailable)
-        }
-        .boxed()
+        self.do_transcript(seat).boxed()
+    }
+
+    fn watch(&self, seat: SeatName, cursor: WatchCursor) -> BoxFuture<'_, Reply<Watched>> {
+        self.do_watch(seat, cursor).boxed()
     }
 
     fn wait_stopped(&self, seat: SeatName) -> BoxFuture<'_, Reply<bool>> {

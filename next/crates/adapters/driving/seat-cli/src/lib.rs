@@ -19,9 +19,9 @@ mod render;
 mod script;
 
 pub use commands::{
-    config, daemon_stop, inbox, run, seat, ConfigCommand, Context, Format, InboxCommand, OneOffEnd,
-    OneOffHow, Outcome, RunArgs, Runner, SeatCommand, Stdin, WayArg, EXIT_CODES, REFUSED,
-    UNANSWERED_ASK, USAGE_LIMIT, WRITTEN_WRONGLY,
+    config, daemon_stop, inbox, run, seat, watch, watch_on, ConfigCommand, Context, Following,
+    Format, InboxCommand, OneOffEnd, OneOffHow, Outcome, RunArgs, Runner, SeatCommand, Stdin,
+    TranscriptCommand, WayArg, EXIT_CODES, REFUSED, UNANSWERED_ASK, USAGE_LIMIT, WRITTEN_WRONGLY,
 };
 pub use desk::{new_call_id, Desk, GrpcDesk, Patience};
 pub use door_proto::person::v1::TerminalOrder;
@@ -138,6 +138,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
             why: s("its agent ended with code 1"),
         }),
         Box::new(CliError::Interrupted { signal: 2 }),
+        Box::new(CliError::NoSeatGiven),
         Box::new(CliError::StdinUnreadable {
             ext_err_txt: s("broken pipe"),
         }),

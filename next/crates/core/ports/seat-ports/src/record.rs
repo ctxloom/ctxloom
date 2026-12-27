@@ -31,6 +31,10 @@ pub enum Seen {
     TurnStarted {
         messages: Vec<MessageId>,
     },
+    /// A piece of what the agent writes in the turn that runs, as far as its program shows it.
+    Wrote {
+        text: String,
+    },
     TurnEnded {
         messages: Vec<MessageId>,
         how: TurnEnd,

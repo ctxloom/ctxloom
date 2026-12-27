@@ -24,6 +24,9 @@ service PersonDoor {
   rpc ListSeats(ListSeatsRequest) returns (ListSeatsAnswer);
   rpc ShowSeat(ShowSeatRequest) returns (ShowSeatAnswer);
   rpc Transcript(TranscriptRequest) returns (TranscriptAnswer);
+  // What an agent wrote after the watcher's cursor, waiting until there is something: the pieces of the turn that runs and the turns that
+  // ended. The client asks again with the cursor of the answer, and with the same one when the answer was lost.
+  rpc WatchSeat(WatchRequest) returns (WatchAnswer);
   // Answers when a stop that was asked for is over, or when the time for it is.
   rpc WaitStopped(WaitStoppedRequest) returns (WaitStoppedAnswer);
   rpc ListInbox(ListInboxRequest) returns (ListInboxAnswer);
@@ -298,6 +301,39 @@ message Turn {
 message TranscriptAnswer {
   oneof answer { Transcribed transcribed = 1; Refused refused = 2; }
   message Transcribed { repeated Turn turns = 1; }
+}
+
+// --- watching --------------------------------------------------------------------------------------------------------------
+
+message WatchCursor {
+  // False for the first call: the watcher begins at the start of the turn that runs.
+  bool begun = 1;
+  int64 after = 2;
+  string run = 3;
+  uint32 turn = 4;
+  uint64 offset = 5;
+  uint64 check = 6;
+}
+message WatchRequest { string seat = 1; WatchCursor cursor = 2; }
+message WatchedTurn {
+  TurnHow how = 1;
+  // The turn's whole answer: shown by the watcher only when `shown` is false.
+  string text = 2;
+  bool shown = 3;
+}
+message WatchItem {
+  oneof item {
+    string piece = 1;
+    WatchedTurn turn = 2;
+    // The seat is closed: nothing more comes.
+    bool closed = 3;
+    // A part of a turn is left out here: the transcript has it.
+    bool left = 4;
+  }
+}
+message WatchAnswer {
+  oneof answer { Watched watched = 1; Refused refused = 2; }
+  message Watched { repeated WatchItem items = 1; WatchCursor cursor = 2; }
 }
 
 // --- the inbox --------------------------------------------------------------------------------------------------------

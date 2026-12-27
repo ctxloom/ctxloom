@@ -190,6 +190,7 @@ impl RunnerBody {
                 }
             }
             ChildObservation::InterruptAnswered { .. }
+            | ChildObservation::Said { .. }
             | ChildObservation::Cleared { .. }
             | ChildObservation::LimitReached { .. }
             | ChildObservation::Exited { .. } => {}
@@ -574,6 +575,7 @@ impl Shared {
                     };
                     self.tell(Seen::TurnStarted { messages });
                 }
+                ChildObservation::Said { text } => self.tell(Seen::Wrote { text }),
                 ChildObservation::TurnEnded {
                     message_ids,
                     outcome,

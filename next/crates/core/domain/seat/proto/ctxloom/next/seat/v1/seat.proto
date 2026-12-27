@@ -261,6 +261,10 @@ message RecordTurnDone {
   repeated string messages = 2;
   ctxloom.next.words.v1.TurnEnd how = 3;
   string text = 4;
+  // The turn's ordinal in its run, from 1 (none, 0, for a turn that was over before the run began), and how many bytes of its text
+  // the run recorded as pieces: what a watcher that followed it has been shown.
+  uint32 turn = 5;
+  uint64 pieces = 6;
 }
 
 // The run's program is at the provider's usage limit and waits it out. `until`: seconds since the epoch, 0 when unknown.
@@ -391,6 +395,8 @@ message TurnDone {
   repeated string messages = 2;
   ctxloom.next.words.v1.TurnEnd how = 3;
   string text = 4;
+  uint32 turn = 5;
+  uint64 pieces = 6;
 }
 
 message LimitWaiting {

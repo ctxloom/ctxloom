@@ -1143,6 +1143,95 @@ fn the_end_of_a_run_ends_the_turn_it_was_in_and_leaves_its_messages_unanswered()
     assert_eq!(s.0.unanswered(), vec![MessageId::from("m1")]);
 }
 
+// --- the text of a turn while it is written (RUN-WATCH-001, RUN-PLACE-002) ---------------------------------------------------
+
+fn wrote(s: &mut Scene, piece: &str) -> Vec<RunEvent> {
+    let events = s.0.text_written(&RecordText {
+        text: piece.to_owned(),
+    });
+    s.take(events)
+}
+
+/// Each piece is one event that says which turn it is in and where in that turn's text it begins, so that a reader that holds
+/// part of the text knows what it lacks and a repeat is seen to be one.
+#[test]
+fn a_piece_is_recorded_with_its_turn_and_its_offset() {
+    let mut s = Scene::ready(ALL);
+    s.post(text("m1", Way::Wake));
+    s.turn_started(&["m1"]);
+    let first = wrote(&mut s, "two of ");
+    let second = wrote(&mut s, "the tests");
+    assert_eq!(
+        first,
+        vec![TextWritten {
+            turn: 1,
+            offset: 0,
+            text: "two of ".into()
+        }
+        .into()]
+    );
+    assert_eq!(
+        second,
+        vec![TextWritten {
+            turn: 1,
+            offset: 7,
+            text: "the tests".into()
+        }
+        .into()]
+    );
+}
+
+/// The end of a turn says how many bytes of it were recorded as pieces, and the next turn's pieces begin again at nothing.
+#[test]
+fn a_turns_end_counts_its_pieces_and_the_next_turn_begins_at_zero() {
+    let mut s = Scene::ready(ALL);
+    s.post(text("m1", Way::Wake));
+    s.turn_started(&["m1"]);
+    wrote(&mut s, "abc");
+    let ended = s.turn_ended(&["m1"], TurnEnd::Answered);
+    let RunEvent::TurnEnded(ended) = &ended[0] else {
+        panic!("a turn end first, got {ended:?}");
+    };
+    assert_eq!((ended.turn, ended.pieces), (1, 3));
+    s.post(text("m2", Way::Wake));
+    s.turn_started(&["m2"]);
+    let next = wrote(&mut s, "d");
+    assert_eq!(
+        next,
+        vec![TextWritten {
+            turn: 2,
+            offset: 0,
+            text: "d".into()
+        }
+        .into()]
+    );
+}
+
+/// The record does not grow without need: the whole text of a turn comes with its end, so what a turn writes beyond the limit
+/// is no longer kept piece by piece, and the end says how much was.
+#[test]
+fn the_pieces_of_one_turn_stop_at_the_limit_and_the_end_says_how_much_was_kept() {
+    let mut s = Scene::ready(ALL);
+    s.post(text("m1", Way::Wake));
+    s.turn_started(&["m1"]);
+    let big = "x".repeat(PIECE_LIMIT);
+    assert_eq!(wrote(&mut s, &big).len(), 1);
+    assert!(wrote(&mut s, "one more").is_empty());
+    let ended = s.turn_ended(&["m1"], TurnEnd::Answered);
+    let RunEvent::TurnEnded(ended) = &ended[0] else {
+        panic!("a turn end first");
+    };
+    assert_eq!(ended.pieces, PIECE_LIMIT as u64);
+}
+
+/// A run that is over has no turn: a piece that comes after the end is not recorded.
+#[test]
+fn a_piece_after_the_end_of_the_run_is_not_recorded() {
+    let mut s = Scene::ready(ALL);
+    s.over(Ending::Exited);
+    assert!(wrote(&mut s, "late").is_empty());
+}
+
 // ---- permission asks (RUN-ASK-001, -002) ----
 
 fn ask(call: &str) -> AskPermission {

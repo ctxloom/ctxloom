@@ -364,6 +364,32 @@ pub fn names(events: &[RunEvent]) -> Vec<&'static str> {
             RunEvent::PermissionEnded(_) => "PermissionEnded",
             RunEvent::RunOver(_) => "RunOver",
             RunEvent::LimitWaiting(_) => "LimitWaiting",
+            RunEvent::TextWritten(_) => "TextWritten",
         })
         .collect()
+}
+
+/// What the body tells its record through: the facts of the run, or what gathers before them.
+pub fn recorder(rig: &Rig) -> Arc<dyn RunRecord> {
+    gathering(rig).1
+}
+
+/// The gatherer of the rig's run, with the record that goes through it and the tail it tells the daemon by.
+pub fn gathering(
+    rig: &Rig,
+) -> (
+    Arc<runner_app::Gathering>,
+    Arc<dyn RunRecord>,
+    Arc<runner_app::Tail>,
+) {
+    let tail = Arc::new(runner_app::Tail::default());
+    let gathering = runner_app::Gathering::new(
+        Arc::clone(&rig.facts),
+        rig.clock.clone(),
+        tokio::runtime::Handle::current(),
+        Arc::clone(&tail),
+        "amber-quiet-heron.1",
+    );
+    let record: Arc<dyn RunRecord> = Arc::new(runner_app::Recording(Arc::clone(&gathering)));
+    (gathering, record, tail)
 }

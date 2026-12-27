@@ -556,6 +556,8 @@ async fn a_finished_turn_is_in_the_transcript_with_the_messages_it_answered() {
         .messages(vec![task_id.to_owned()])
         .how(seat::words::TurnEnd::Answered)
         .text("all green")
+        .turn(1)
+        .pieces(0)
         .send("t", LIMIT)
         .await;
     assert!(told.is_ok(), "{told:?}");

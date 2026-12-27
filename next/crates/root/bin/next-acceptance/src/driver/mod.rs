@@ -89,6 +89,11 @@ impl Started {
         self.child.id()
     }
 
+    /// What it has printed so far.
+    pub fn seen(&self) -> String {
+        std::fs::read_to_string(&self.out).unwrap_or_default()
+    }
+
     /// What it was, if it has ended; it is not reaped, so it can be waited for after.
     pub fn peek(&self) -> Option<Ran> {
         let (code, signal) = ended_as(self.child.id())?;

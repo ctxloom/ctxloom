@@ -27,6 +27,10 @@ pub struct DefaultRun {
     over: Option<Ending>,
     /// When the limit that the program waits out lifts, as it named it (0: none), until a turn ends: told once, not again.
     limit_waiting: Option<i64>,
+    /// Turns that have ended in this run.
+    turns_ended: u32,
+    /// Bytes of the open turn's text recorded as pieces.
+    piece_bytes: u64,
     /// The permission asks of this run by call: what the program may be answered, and how each ended, once.
     asks: BTreeMap<String, Ask>,
 }
@@ -37,6 +41,11 @@ struct Ask {
     options: Vec<String>,
     ended: Option<(AskEnd, String)>,
 }
+
+/// The most bytes of one turn that are recorded as pieces. [inferred] The turn's end holds the whole text, so the pieces are only
+/// what lets the text be read before the end, or after a runner that was lost in the turn: a turn that writes more is read whole
+/// when it ends.
+pub const PIECE_LIMIT: usize = 256 * 1024;
 
 impl Default for DefaultRun {
     fn default() -> Self {
@@ -52,6 +61,8 @@ impl Default for DefaultRun {
             limited: false,
             over: None,
             limit_waiting: None,
+            turns_ended: 0,
+            piece_bytes: 0,
             asks: BTreeMap::new(),
         }
     }
@@ -99,8 +110,11 @@ impl DefaultRun {
                 }
                 self.mail.answered(&[]);
             }
+            RunEvent::TextWritten(e) => self.piece_bytes = e.offset + e.text.len() as u64,
             RunEvent::TurnEnded(e) => {
                 self.agent_ready = true;
+                self.turns_ended += 1;
+                self.piece_bytes = 0;
                 let ids: Vec<MessageId> = e
                     .messages
                     .iter()
@@ -451,8 +465,28 @@ impl DefaultRun {
             messages: fact.messages.clone(),
             how: fact.how,
             text: fact.text.clone(),
+            turn: self.turns_ended + 1,
+            pieces: self.piece_bytes,
         };
         self.then_hand_over(vec![ended.into()])
+    }
+
+    /// A piece of the text of the turn that runs: recorded with its turn and offset, unless the run is over or the turn's pieces
+    /// have reached [`PIECE_LIMIT`].
+    pub fn text_written(&self, fact: &RecordText) -> Vec<RunEvent> {
+        let kept = usize::try_from(self.piece_bytes).unwrap_or(usize::MAX);
+        if self.over.is_some()
+            || fact.text.is_empty()
+            || kept.saturating_add(fact.text.len()) > PIECE_LIMIT
+        {
+            return Vec::new();
+        }
+        vec![TextWritten {
+            turn: self.turns_ended + 1,
+            offset: self.piece_bytes,
+            text: fact.text.clone(),
+        }
+        .into()]
     }
 
     pub fn message_refused(&self, fact: &RecordMessageRefused) -> Vec<RunEvent> {
@@ -624,6 +658,12 @@ impl Run for DefaultRun {
         )(self.turn_ended(fact)))
     }
 
+    fn record_text(&self, fact: &RecordText, _ctx: &Context) -> Result<RecordTextEmits, Bug> {
+        Ok(emits!(RecordTextEmits, TextWritten)(
+            self.text_written(fact),
+        ))
+    }
+
     fn record_message_refused(
         &self,
         fact: &RecordMessageRefused,
@@ -735,6 +775,9 @@ impl Run for DefaultRun {
         state.fold(&event.clone().into());
     }
     fn apply_turn_ended(state: &mut Self, event: &TurnEnded, _page: &PageContext<'_>) {
+        state.fold(&event.clone().into());
+    }
+    fn apply_text_written(state: &mut Self, event: &TextWritten, _page: &PageContext<'_>) {
         state.fold(&event.clone().into());
     }
     fn apply_message_refused(state: &mut Self, event: &MessageRefused, _page: &PageContext<'_>) {

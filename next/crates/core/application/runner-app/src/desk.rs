@@ -55,6 +55,8 @@ pub struct Desk {
     waiting: Mutex<Waiting>,
     /// The call of the first ask whose time was over with nobody answering: a one-off request ends at it.
     declined: watch::Sender<Option<String>>,
+    /// What the agent wrote before the ask is put on record first, when its text is gathered.
+    before: Mutex<Option<Arc<dyn crate::Flushes>>>,
 }
 
 fn timestamp(at: seat_rules::At) -> angzarr_embedded::Timestamp {
@@ -80,12 +82,18 @@ impl Desk {
             runtime,
             waiting: Mutex::new(Waiting::new()),
             declined: watch::channel(None).0,
+            before: Mutex::new(None),
         }
     }
 
     /// Tells the call of the first ask that the run declined for want of an answer, once there is one.
     pub fn declined(&self) -> watch::Receiver<Option<String>> {
         self.declined.subscribe()
+    }
+
+    /// What must be on record before an ask is put to the run.
+    pub fn flush_before_asking(&self, before: Arc<dyn crate::Flushes>) {
+        *self.before.lock().unwrap_or_else(PoisonError::into_inner) = Some(before);
     }
 
     fn waiting(&self) -> MutexGuard<'_, Waiting> {
@@ -150,6 +158,14 @@ impl Desk {
         options: Vec<String>,
     ) -> Result<Settled, Unasked> {
         let mut told = self.channel(call);
+        let before = self
+            .before
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Some(before) = before {
+            before.flush().await;
+        }
         let now = self.clock.now();
         let until = now.checked_add(self.wait).unwrap_or(now);
         let recorded = self

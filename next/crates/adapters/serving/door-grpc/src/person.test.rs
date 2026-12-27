@@ -154,6 +154,34 @@ impl PersonKeeper for Keeper {
         let noted = self.note(format!("transcript {seat}"));
         Box::pin(async move { noted.map(|()| Vec::new()) })
     }
+    fn watch(&self, seat: SeatName, cursor: seat_ports::WatchCursor) -> Reply<seat_ports::Watched> {
+        let noted = self.note(format!(
+            "watch {seat} {} {} {} {}",
+            cursor.begun, cursor.after, cursor.turn, cursor.offset
+        ));
+        Box::pin(async move {
+            noted?;
+            Ok(seat_ports::Watched {
+                items: vec![
+                    seat_ports::WatchItem::Piece("one".into()),
+                    seat_ports::WatchItem::Turn {
+                        how: seat_ports::TurnHow::Cut,
+                        text: "one".into(),
+                        shown: true,
+                    },
+                    seat_ports::WatchItem::Closed,
+                ],
+                cursor: seat_ports::WatchCursor {
+                    begun: true,
+                    after: 4,
+                    run: "r.1".into(),
+                    turn: 2,
+                    offset: 3,
+                    check: 0,
+                },
+            })
+        })
+    }
     fn wait_stopped(&self, seat: SeatName) -> Reply<bool> {
         let noted = self.note(format!("wait {seat}"));
         Box::pin(async move { noted.map(|()| true) })
@@ -700,4 +728,50 @@ async fn the_persons_server_has_no_call_of_the_agent_even_under_its_own_key() {
         .unwrap_err();
     assert_eq!(status.code(), Code::Unimplemented);
     assert_eq!(keeper.asked(), Vec::<String>::new());
+}
+
+/// A watch is one call that carries the watcher's cursor to the keeper and brings back what came after it, with the cursor to go on from.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_watch_carries_the_cursor_and_brings_back_items_and_the_next_cursor() {
+    let keeper = Arc::new(Keeper::default());
+    let served = serve(&keeper, &key(1)).await;
+    let mut client = person(&served, &key(1)).await;
+    let answer = client
+        .watch_seat(wire::WatchRequest {
+            seat: "amber-quiet-heron".into(),
+            cursor: Some(wire::WatchCursor {
+                begun: true,
+                after: 1,
+                run: "r.1".into(),
+                turn: 2,
+                offset: 1,
+                check: 0,
+            }),
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    let Some(wire::watch_answer::Answer::Watched(watched)) = answer.answer else {
+        panic!("a watch is answered with what it brings: {answer:?}");
+    };
+    let kinds: Vec<&str> = watched
+        .items
+        .iter()
+        .map(|i| match &i.item {
+            Some(wire::watch_item::Item::Piece(_)) => "piece",
+            Some(wire::watch_item::Item::Turn(t)) if t.shown => "turn shown",
+            Some(wire::watch_item::Item::Turn(_)) => "turn",
+            Some(wire::watch_item::Item::Closed(_)) => "closed",
+            Some(wire::watch_item::Item::Left(_)) => "left",
+            None => "none",
+        })
+        .collect();
+    assert_eq!(kinds, ["piece", "turn shown", "closed"]);
+    let cursor = watched.cursor.unwrap();
+    assert_eq!((cursor.after, cursor.turn, cursor.offset), (4, 2, 3));
+    assert!(keeper
+        .asked
+        .lock()
+        .unwrap()
+        .contains(&"watch amber-quiet-heron true 1 2 1".to_owned()));
 }

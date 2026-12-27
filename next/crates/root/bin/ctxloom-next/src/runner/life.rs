@@ -361,6 +361,12 @@ fn mend(
         while !done.load(Ordering::SeqCst) {
             for trouble in body.await_trouble_until(Duration::from_secs(1), &done) {
                 match trouble {
+                    // A piece that the record refused is not told again: it would come after the pieces that followed it, out of order,
+                    // and the turn's end holds the whole text.
+                    Trouble::Record {
+                        seen: seat_ports::Seen::Wrote { .. },
+                        ..
+                    } => {}
                     Trouble::Record { seen, .. } => {
                         let _ = runtime.block_on(seat_ports::RunRecord::tell(facts.as_ref(), seen));
                     }
@@ -514,7 +520,7 @@ fn make_body(
     host: &Host<'_>,
     at: SeatedAt,
     one_off: bool,
-    facts: &Arc<RunFacts>,
+    record: Arc<dyn seat_ports::RunRecord>,
     door: &Arc<door_grpc::RunningDoor>,
 ) -> Arc<RunnerBody> {
     let user_home = host.env.home().map_or_else(PathBuf::new, PathBuf::from);
@@ -535,7 +541,7 @@ fn make_body(
             user_home,
             more: host.agent_env.clone(),
         }),
-        record: facts.clone(),
+        record,
         moments: Arc::clone(&host.seams.moments),
         runtime: tokio::runtime::Handle::current(),
         env: ChildEnv::new(host.env.vars_utf8().into_iter().collect()),
@@ -547,6 +553,48 @@ fn make_body(
     } else {
         RunnerBody::new(equipment, at)
     })
+}
+
+/// What the reactors of this run share: its body, its facts, its desk and where it runs.
+fn wire_handling(
+    handling: &Handling,
+    body: &Arc<RunnerBody>,
+    facts: &Arc<RunFacts>,
+    desk: Arc<Desk>,
+    args: &Args,
+    door: DoorAddress,
+) {
+    handling.wire(Wiring {
+        body: body.clone(),
+        facts: Arc::clone(facts),
+        desk,
+        seat: args.seat.clone(),
+        run: args.run.clone(),
+        at: args.at,
+        door,
+        grace: GRACE,
+        runtime: tokio::runtime::Handle::current(),
+    });
+}
+
+/// What the body tells goes through the gatherer, which records the agent's text in groups; the daemon is told each piece at once, and
+/// an ask is put to the run after everything gathered is on record.
+fn gathered(
+    host: &Host<'_>,
+    facts: &Arc<RunFacts>,
+    tail: &Arc<runner_app::Tail>,
+    desk: &Arc<Desk>,
+    run: &RunId,
+) -> Arc<dyn seat_ports::RunRecord> {
+    let gathering = runner_app::Gathering::new(
+        Arc::clone(facts),
+        Arc::clone(&host.seams.clock),
+        tokio::runtime::Handle::current(),
+        Arc::clone(tail),
+        run.as_str(),
+    );
+    desk.flush_before_asking(gathering.clone());
+    Arc::new(runner_app::Recording(gathering))
 }
 
 /// The agent's door with its desk: the asks of the agent are put to the run through the desk, which keeps their time on this
@@ -593,13 +641,14 @@ async fn take_the_lock(args: &Args, host: &Host<'_>) -> Result<seat_ports::Held,
         .map_err(boxed)
 }
 
-/// What names the seat's runs and stamps what this process tells the seat: ctxloom's moments and clock.
-fn names_of(host: &Host<'_>) -> Arc<Names> {
-    Arc::new(
-        Names::default()
-            .with_moments(Arc::clone(&host.seams.moments))
-            .with_clock(Arc::clone(&host.seams.clock)),
-    )
+/// The names of the runs of this process, and the tail that keeps the text of its turn for the daemon.
+fn names_and_tail(host: &Host<'_>) -> (Arc<Names>, Arc<runner_app::Tail>) {
+    let tail = Arc::new(runner_app::Tail::default());
+    let names = Names::default()
+        .with_moments(Arc::clone(&host.seams.moments))
+        .with_clock(Arc::clone(&host.seams.clock))
+        .with_tail(Arc::clone(&tail));
+    (Arc::new(names), tail)
 }
 
 /// The program's whole life, to its end code.
@@ -696,7 +745,7 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
     let nats = connect(&host).await?;
     let mut hearing = hear(&nats).await.map_err(|e| failed("the bus", e))?;
     let asks: Arc<dyn RunnerAsks> = Arc::new(NatsAsks::new(nats.clone(), args.seat.to_string()));
-    let names = names_of(&host);
+    let (names, tail) = names_and_tail(&host);
 
     settle_earlier(&host, &args, &nats, &names, &mut hearing).await?;
 
@@ -722,6 +771,7 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
     };
     let app = store::open(&file, &parts).await?;
     let run_cover = cover(&ids::run_uuid(&args.run));
+    let telling = super::text::Telling::start(&nats, args.seat.as_str(), Arc::clone(&tail)).await;
     let (fire, stopped) = stop();
     let receiving = store::receive(&nats, &app, &run_cover, stopped).await?;
     let facts = Arc::new(RunFacts::new(
@@ -743,7 +793,8 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
     );
     let address: DoorAddress = door.address();
 
-    let body = make_body(&host, args.at, args.one_off, &facts, &door);
+    let record = gathered(&host, &facts, &tail, &desk, &args.run);
+    let body = make_body(&host, args.at, args.one_off, record, &door);
     // What the agent's hooks report is read by the program's adapter, and told to the body: a terminal's turns are known by it alone.
     let _ = hooks.set(Arc::new(BodyHooks(Arc::clone(&body))));
     let signalled = Arc::new(std::sync::Mutex::new(None));
@@ -756,17 +807,7 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
         Arc::clone(&facts),
         Arc::clone(&mending_done),
     );
-    handling.wire(Wiring {
-        body: body.clone(),
-        facts: Arc::clone(&facts),
-        desk: Arc::clone(&desk),
-        seat: args.seat.clone(),
-        run: args.run.clone(),
-        at: args.at,
-        door: address,
-        grace: GRACE,
-        runtime: tokio::runtime::Handle::current(),
-    });
+    wire_handling(&handling, &body, &facts, Arc::clone(&desk), &args, address);
     catch_up(&app).await;
     report_itself(&app, &args, &host, &mut hearing).await;
 
@@ -787,6 +828,7 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
             fire,
             receiving,
             door,
+            telling,
         },
     )
     .await?;
@@ -806,6 +848,7 @@ struct Ending {
     fire: angzarr_embedded::angzarr_bus::StopHandle,
     receiving: tokio::task::JoinHandle<()>,
     door: Arc<door_grpc::RunningDoor>,
+    telling: Option<super::text::Telling>,
 }
 
 /// All reported, then the order of the ending: the thread that mends, the receiver, the door, the application.
@@ -834,6 +877,9 @@ async fn finish(host: &Host<'_>, args: &Args, mut end: Ending) -> Result<(), Fai
                 args.seat
             );
         }
+    }
+    if let Some(telling) = end.telling.take() {
+        telling.finish().await;
     }
     end.mending_done.store(true, Ordering::SeqCst);
     end.body.wake_trouble();

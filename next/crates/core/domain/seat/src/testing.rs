@@ -185,6 +185,8 @@ pub fn turn_done(run: &str, messages: &[&str], how: TurnEnd) -> RecordTurnDone {
         messages: messages.iter().map(|m| (*m).to_string()).collect(),
         how,
         text: "done".to_string(),
+        turn: 1,
+        pieces: 0,
     }
 }
 

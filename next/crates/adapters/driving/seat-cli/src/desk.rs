@@ -47,6 +47,7 @@ desk! {
     list_seats(ListSeatsRequest) -> ListSeatsAnswer;
     show_seat(ShowSeatRequest) -> ShowSeatAnswer;
     transcript(TranscriptRequest) -> TranscriptAnswer;
+    watch_seat(WatchRequest) -> WatchAnswer;
     wait_stopped(WaitStoppedRequest) -> WaitStoppedAnswer;
     list_inbox(ListInboxRequest) -> ListInboxAnswer;
     show_entry(ShowEntryRequest) -> ShowEntryAnswer;

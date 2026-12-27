@@ -30,6 +30,7 @@ seat-cli-usage-limit = the provider's usage limit is reached, and { $lifts }. No
 seat-cli-ask-unanswered = nobody answered the ask { $ask } in time, so the request ended. Its agent asked to run { $tool } with { $input }; the tool was not run.
 seat-cli-one-off-failed = the request ended without an answer: { $why }.
 seat-cli-interrupted = the request was ended by signal { $signal }, and its agent with it. The run is on record.
+seat-cli-no-seat-given = "ctxloom seat transcript" needs the name of a seat: "ctxloom seat transcript show NAME" prints what it did, "ctxloom seat transcript watch NAME" follows it.
 seat-cli-stdin-unreadable = standard input could not be read: { $ext_err_txt }
 seat-cli-unknown-refusal = the daemon refused for a reason this program does not know ({ $reason }). It may be newer than this program: install the same version of both.
 seat-cli-runner-failed = the agent of { $seat } could not be run on this terminal: { $ext_err_txt }. The seat is open; "ctxloom seat resume { $seat }" tries again.

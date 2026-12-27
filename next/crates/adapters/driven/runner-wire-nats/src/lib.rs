@@ -172,6 +172,9 @@ impl RunnerAsks for NatsAsks {
             )
         })
     }
+    fn text(&self, ask: wire::Text) -> BoxFuture<'_, Result<wire::TextHeld, AskError>> {
+        Box::pin(async move { expect::text_held(self.ask(String::new(), Ask::Text(ask)).await?) })
+    }
 }
 
 /// A request that changes something: its seat, its call id and a digest of all its words, so that the same call with other words

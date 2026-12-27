@@ -199,6 +199,59 @@ pub async fn execute(
         directory,
         new_id: &new_call_id,
     };
+    if let Command::Seat(seat_cli::SeatCommand::Transcript {
+        how: Some(seat_cli::TranscriptCommand::Watch { name }),
+        ..
+    }) = &command
+    {
+        // Followed as it comes: each thing is written and flushed when the daemon says it, and the command ends with the seat or with
+        // the person's Ctrl-C, which ends this program and nothing else. A daemon that was gone and serves again is another
+        // connection (its record is read again, and one is started if none serves), asked with the cursor that was kept.
+        let mut out = |text: &str| {
+            use std::io::Write as _;
+            let mut out = std::io::stdout().lock();
+            let _ = out.write_all(text.as_bytes());
+            let _ = out.flush();
+        };
+        let mut following = match seat_cli::Following::of(&ctx, name).await {
+            Ok(following) => following,
+            Err(error) => return Ok(show(&Outcome::refused(&error))),
+        };
+        let mut first = true;
+        loop {
+            // The desk of the daemon that serves now: the first is the one made above, the next are made when the daemon was gone.
+            let fresh = if first {
+                None
+            } else {
+                Some(
+                    self::desk(fs, places, seams, true)
+                        .await?
+                        .expect("a desk of a daemon that was started"),
+                )
+            };
+            let again = Context {
+                desk: fresh
+                    .as_ref()
+                    .map_or(ctx.desk, |d| d as &dyn seat_cli::Desk),
+                runner: ctx.runner,
+                stdin: ctx.stdin,
+                now: ctx.now,
+                zone: ctx.zone,
+                json: ctx.json,
+                terminal: ctx.terminal,
+                directory: ctx.directory.clone(),
+                new_id: ctx.new_id,
+            };
+            first = false;
+            match seat_cli::watch_on(&again, &mut following, &mut out).await {
+                Ok(()) => return Ok(ExitCode::SUCCESS),
+                Err(CliError::DaemonGone { .. }) => {
+                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                }
+                Err(error) => return Ok(show(&Outcome::refused(&error))),
+            }
+        }
+    }
     let outcome = match command {
         Command::Run(args) => seat_cli::run(&ctx, args).await,
         Command::Seat(command) => seat_cli::seat(&ctx, command).await,

@@ -10,6 +10,8 @@ fn turn(how: TurnEnd) -> RunEvent {
         messages: vec!["m1".into()],
         how,
         text: "the tests pass".into(),
+        turn: 0,
+        pieces: 0,
     }
     .into()
 }

@@ -107,6 +107,8 @@ pub enum CliError {
     },
     /// `seat send` was given no text, and none comes on standard input.
     NoText,
+    /// `seat transcript` was given no seat.
+    NoSeatGiven,
     StdinUnreadable {
         ext_err_txt: String,
     },
@@ -161,14 +163,14 @@ impl CliError {
     pub fn written_wrongly(&self) -> bool {
         matches!(
             self,
-            Self::NoText | Self::NoRequest | Self::StdinUnreadable { .. }
+            Self::NoText | Self::NoRequest | Self::NoSeatGiven | Self::StdinUnreadable { .. }
         )
     }
 
     /// The exit code of the command that ends in this error: the one table of the program's codes (see `EXIT_CODES`).
     pub fn exit_code(&self) -> u8 {
         match self {
-            Self::NoText | Self::NoRequest | Self::StdinUnreadable { .. } => {
+            Self::NoText | Self::NoRequest | Self::NoSeatGiven | Self::StdinUnreadable { .. } => {
                 crate::commands::WRITTEN_WRONGLY
             }
             Self::AskUnanswered { .. } => crate::commands::UNANSWERED_ASK,
@@ -214,6 +216,7 @@ impl Diagnostic for CliError {
             Self::AskUnanswered { .. } => code!("ask-unanswered"),
             Self::OneOffFailed { .. } => code!("one-off-failed"),
             Self::Interrupted { .. } => code!("interrupted"),
+            Self::NoSeatGiven => code!("no-seat-given"),
             Self::StdinUnreadable { .. } => code!("stdin-unreadable"),
             Self::UnknownRefusal { .. } => code!("unknown-refusal"),
             Self::RunnerFailed { .. } => code!("runner-failed"),
@@ -288,7 +291,7 @@ impl Diagnostic for CliError {
             Self::AmbiguousSeat { given, matches } | Self::AmbiguousEntry { given, matches } => {
                 vec![s("given", given), s("matches", matches)]
             }
-            Self::NoText | Self::NoRequest | Self::KeyRefused => Vec::new(),
+            Self::NoText | Self::NoRequest | Self::NoSeatGiven | Self::KeyRefused => Vec::new(),
             Self::UsageLimit { lifts } => vec![s("lifts", lifts)],
             Self::AskUnanswered { ask, tool, input } => {
                 vec![s("ask", ask), s("tool", tool), s("input", input)]

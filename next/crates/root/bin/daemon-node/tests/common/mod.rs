@@ -476,6 +476,7 @@ impl World {
             running: self.running.clone(),
             log: self.log.clone(),
             names: self.names.clone(),
+            records: Arc::new(seat_ports::NoRecords),
         }
     }
 

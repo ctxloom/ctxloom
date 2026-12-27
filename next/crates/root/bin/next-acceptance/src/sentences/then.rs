@@ -43,6 +43,35 @@ fn exited(world: &World, run: &Run) -> bool {
         .wait_gone(u32::try_from(run.pid).unwrap_or(0), world.exit_wait)
 }
 
+/// T2. The agent of `seat` and every command it started are gone: each `command_pid` its events name, and the agent's process. An agent that
+/// was never started has started nothing, which is so only when its start was held and stopped before the launch.
+fn agent_and_commands_exited(world: &World, seat: &str) -> Check {
+    let runs = world.runs_of(seat);
+    if runs.is_empty() {
+        let held = world
+            .armed
+            .iter()
+            .any(|m| *m == crate::driver::layout::moments::before_launch(seat));
+        return expect(held, || format!("no agent of {seat} was started"));
+    }
+    for run in &runs {
+        expect(exited(world, run), || {
+            format!("the agent of {seat} still runs (process {})", run.pid)
+        })?;
+    }
+    for event in world.agent(seat).events_of("command-started") {
+        if let Some(pid) = event["command_pid"].as_u64() {
+            expect(
+                world
+                    .d
+                    .wait_gone(u32::try_from(pid).unwrap_or(0), world.exit_wait),
+                || format!("a command that the agent of {seat} started still runs (process {pid})"),
+            )?;
+        }
+    }
+    Ok(())
+}
+
 fn alive(world: &World, seat: &str) -> bool {
     world
         .runs_of(seat)
@@ -380,16 +409,12 @@ fn lives(t: &mut Vec<Sentence>) {
             })
         },
     );
-    sentence(
-        t,
-        r#"the agent of @Q (?:and every command it started )?(?:has|have) exited"#,
-        |w, a| {
-            let run = which(w, a.get(1), "the new run")?;
-            expect(exited(w, &run), || {
-                format!("the agent of {} still runs", a.get(1))
-            })
-        },
-    );
+    sentence(t, r#"the agent of @Q (?:has|have) exited"#, |w, a| {
+        let run = which(w, a.get(1), "the new run")?;
+        expect(exited(w, &run), || {
+            format!("the agent of {} still runs", a.get(1))
+        })
+    });
     sentence(t, r#"(?:its|its old) agent has exited"#, |w, _| {
         let name = w.cur.clone();
         let run = which(w, &name, "the new run")?;
@@ -400,22 +425,12 @@ fn lives(t: &mut Vec<Sentence>) {
     sentence(
         t,
         r#"the agent of @Q and that command have exited"#,
-        |w, a| {
-            let run = which(w, a.get(1), "the new run")?;
-            expect(exited(w, &run), || {
-                format!("the agent of {} still runs", a.get(1))
-            })
-        },
+        |w, a| agent_and_commands_exited(w, a.get(1)),
     );
     sentence(
         t,
         r#"the agent of @Q and every command it started have exited"#,
-        |w, a| {
-            let run = which(w, a.get(1), "the new run")?;
-            expect(exited(w, &run), || {
-                format!("the agent of {} still runs", a.get(1))
-            })
-        },
+        |w, a| agent_and_commands_exited(w, a.get(1)),
     );
     sentence(t, "its agent is still in its turn", |w, _| {
         let name = w.cur.clone();

@@ -328,3 +328,35 @@ fn an_agent_that_never_started_is_not_one_that_is_not_running() {
         r#"no new agent of "brisk-copper-moth" was started"#,
     );
 }
+
+/// T2. "The agent and every command it started have exited" looks at the commands too: one that still runs is a wrong answer, and an
+/// agent that was never started is no answer at all, unless its start was held and stopped before it.
+#[test]
+fn every_command_the_agent_started_is_looked_at_and_an_agent_never_started_is_not_one_that_exited()
+{
+    const SENTENCE: &str =
+        r#"the agent of "brisk-copper-moth" and every command it started have exited"#;
+    let gone = {
+        let mut child = std::process::Command::new("true")
+            .spawn()
+            .expect("a process");
+        let pid = child.id();
+        child.wait().expect("ended");
+        pid
+    };
+    let command =
+        |pid: u32| json!({"ev":"command-started","name":"command-1","command_pid":pid,"tool":true});
+    // The agent is gone and so is its command.
+    let mut right = world_with(SEAT, &[(gone, start(0)), (gone, command(gone))]);
+    passes(&mut right, SENTENCE);
+    // The agent is gone and its command runs (this very process stands for it).
+    let mut wrong = world_with(
+        SEAT,
+        &[(gone, start(0)), (gone, command(std::process::id()))],
+    );
+    wrong.exit_wait = std::time::Duration::from_millis(50);
+    fails_as_wrong(&mut wrong, SENTENCE);
+    // No agent was started, and nothing held its start.
+    let mut none = World::new();
+    fails_as_wrong(&mut none, SENTENCE);
+}

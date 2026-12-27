@@ -753,7 +753,17 @@ impl Agent {
                     .filter_map(Value::as_str)
                 {
                     ignore_signal(signal);
+                    if order
+                        .get("commands")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
+                    {
+                        self.tell_commands(if signal == "HUP" { b'h' } else { b't' });
+                    }
                 }
+            }
+            "linger" => {
+                self.config.lingers = order.get("on").and_then(Value::as_bool).unwrap_or(true)
             }
             "limit" => self.limit(order.get("resets_at").and_then(Value::as_u64)),
             "compact" => {

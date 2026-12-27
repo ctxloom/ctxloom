@@ -41,10 +41,9 @@ fn plural(text: &str) -> Vec<String> {
 
 fn exited(world: &World, run: &Run) -> bool {
     run.exited
-        || world.d.wait_gone(
-            u32::try_from(run.pid).unwrap_or(0),
-            std::time::Duration::from_secs(5),
-        )
+        || world
+            .d
+            .wait_gone(u32::try_from(run.pid).unwrap_or(0), world.exit_wait)
 }
 
 fn alive(world: &World, seat: &str) -> bool {
@@ -221,7 +220,22 @@ fn received(t: &mut Vec<Sentence>) {
     );
 }
 
-/// `"a" and "b", each exactly once` / `"a" once, and "b" once after it` / `"a" 2 times` / `"five", "four" ... in that order, each once`.
+/// What the words say the agent received: each quoted text with how many times (`"a" 2 times`, else once), in the order said.
+fn expected_receipts(wording: &str) -> Vec<(String, usize)> {
+    let counted = Regex::new(r#""([^"]*)"(?: (\d+) times)?"#).expect("regex");
+    counted
+        .captures_iter(wording)
+        .map(|c| {
+            let text = c.get(1).map_or(String::new(), |m| m.as_str().to_string());
+            let n = c.get(2).and_then(|m| m.as_str().parse().ok()).unwrap_or(1);
+            (text, n)
+        })
+        .collect()
+}
+
+/// `"a" and "b", each exactly once` / `"a" once, and "b" once after it` / `"a" 2 times, and "b" once after them` /
+/// `"five", "four" ... in that order, each once` / `"a" once, and nothing else`: every text counted, the order where the words
+/// say one, and nothing more where they say so.
 fn words_received(world: &mut World, run: &Run, wording: &str) -> Check {
     if wording.contains("marked as a retry")
         || wording.contains("<marked>")
@@ -231,55 +245,35 @@ fn words_received(world: &mut World, run: &Run, wording: &str) -> Check {
             "how a message that is given again is marked, in what the agent receives",
         ));
     }
-    let texts = plural(wording);
-    world.expected_messages = texts.len();
-    if wording.contains("in that order") {
-        let positions: Vec<Option<usize>> = texts
-            .iter()
-            .map(|t| run.received.iter().position(|r| r == t))
-            .collect();
-        let ordered =
-            positions.iter().all(Option::is_some) && positions.windows(2).all(|w| w[0] < w[1]);
-        return expect(ordered && texts.iter().all(|t| count(run, t) == 1), || {
-            format!("it received {:?}", run.received)
-        });
-    }
-    let twice = Regex::new(r#""([^"]*)" (\d+) times"#).expect("regex");
-    if let Some(found) = twice.captures(wording) {
-        let (text, n) = (
-            found.get(1).map_or("", |m| m.as_str()),
-            found.get(2).map_or(0, |m| m.as_str().parse().unwrap_or(0)),
-        );
-        return expect(count(run, text) == n, || {
+    let wanted = expected_receipts(wording);
+    world.expected_messages = wanted.iter().map(|(_, n)| n).sum();
+    for (text, n) in &wanted {
+        expect(count(run, text) == *n, || {
             format!(
-                "it received {text:?} {} times: {:?}",
-                count(run, text),
-                run.received
-            )
-        });
-    }
-    let nothing_else = wording.contains("nothing else");
-    for text in &texts {
-        expect(count(run, text) == 1, || {
-            format!(
-                "it received {text:?} {} times: {:?}",
+                "it received {text:?} {} times, not {n}: {:?}",
                 count(run, text),
                 run.received
             )
         })?;
     }
-    if wording.contains("after") && texts.len() == 2 && !wording.contains("after that turn") {
-        let first = run.received.iter().position(|r| *r == texts[0]);
-        let second = run.received.iter().position(|r| *r == texts[1]);
-        expect(first < second, || {
-            format!(
-                "{:?} did not come before {:?}: {:?}",
-                texts[0], texts[1], run.received
-            )
-        })?;
+    let ordered = wording.contains("in that order")
+        || wording.contains(" after them")
+        || wording.contains(" after it")
+        || wording.contains(" then ");
+    if ordered {
+        for pair in wanted.windows(2) {
+            let last_of_first = run.received.iter().rposition(|r| *r == pair[0].0);
+            let first_of_second = run.received.iter().position(|r| *r == pair[1].0);
+            expect(last_of_first < first_of_second, || {
+                format!(
+                    "{:?} did not come before {:?}: {:?}",
+                    pair[0].0, pair[1].0, run.received
+                )
+            })?;
+        }
     }
-    if nothing_else {
-        expect(run.received.len() == texts.len(), || {
+    if wording.contains("nothing else") {
+        expect(run.received.len() == world.expected_messages, || {
             format!("it received {:?}", run.received)
         })?;
     }

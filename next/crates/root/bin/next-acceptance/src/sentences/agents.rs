@@ -21,12 +21,15 @@ pub enum Action {
     Nothing,
 }
 
-fn patterns() -> &'static [(Regex, fn(&[String]) -> Action)] {
+type Pattern = (Regex, fn(&[String]) -> Action);
+type Row = (String, fn(&[String]) -> Action);
+
+fn patterns() -> &'static [Pattern] {
     use std::sync::OnceLock;
-    static P: OnceLock<Vec<(Regex, fn(&[String]) -> Action)>> = OnceLock::new();
+    static P: OnceLock<Vec<Pattern>> = OnceLock::new();
     P.get_or_init(|| {
         let q = r#""([^"]*)""#;
-        let table: Vec<(String, fn(&[String]) -> Action)> = vec![
+        let table: Vec<Row> = vec![
             (format!(r"answers {q} with {q}"), |g| Action::Answer {
                 to: g[1].clone(),
                 with: g[2].clone(),

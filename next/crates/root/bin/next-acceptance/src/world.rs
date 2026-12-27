@@ -51,6 +51,8 @@ pub struct World {
     pub runs_before: usize,
     /// The group of the scenario that runs, for a sentence that has no step yet: where it is not written it is said so.
     pub group: Option<crate::groups::Group>,
+    /// How long "has exited" waits for a process that still runs; a backstop, since an exit is waited for by its process file.
+    pub exit_wait: Duration,
 }
 
 impl World {
@@ -68,6 +70,7 @@ impl World {
             expected_messages: 0,
             runs_before: 0,
             group: None,
+            exit_wait: Duration::from_secs(5),
         };
         world.role("developer").default = true;
         world

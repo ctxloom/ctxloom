@@ -10,7 +10,7 @@ use cucumber::{given, then, when, World as _};
 use futures::FutureExt;
 
 use crate::groups::{group_of, Group};
-use crate::reasons::Why;
+use crate::reasons::{Failure, Why};
 use crate::sentences;
 use crate::world::World;
 
@@ -36,6 +36,20 @@ impl std::fmt::Debug for World {
 
 fn run_step(cw: &mut Cw, step: &Step) {
     if let Err(failure) = sentences::dispatch(&mut cw.world, &step.value) {
+        // A sentence that no step has, in a part of the plan that is not written yet, says so: it is not a missing step of the first groups.
+        let later = matches!(
+            cw.world.group,
+            Some(Group::G4 | Group::G5 | Group::Out | Group::Seats)
+        );
+        if failure.why == Why::NoStep && later {
+            panic!(
+                "{}",
+                Failure::new(
+                    Why::OutOfSlice,
+                    format!("step not written yet: {}", failure.text)
+                )
+            );
+        }
         panic!("{failure}");
     }
 }

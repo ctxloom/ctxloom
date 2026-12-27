@@ -107,6 +107,7 @@ pub struct Driver {
     pub guidance_dir: PathBuf,
     commands: u32,
     started_pids: Vec<u32>,
+    project_ready: bool,
 }
 
 /// The built program that sits beside this one (`target/debug/<name>`, from `target/debug/deps/<test>` too).
@@ -140,7 +141,7 @@ impl Driver {
         let stand_in = sibling("stand-in-agent", "STAND_IN_AGENT");
         let clock = SharedClock::open(&test).expect("the test clock");
         let moments = TestMoments::open(&test).expect("the test moments");
-        let mut driver = Driver {
+        Driver {
             guidance_dir: data.join("guidance"),
             program: sibling(PROGRAM, "CTXLOOM_NEXT_BIN"),
             stand_in,
@@ -157,9 +158,8 @@ impl Driver {
             roles: Vec::new(),
             commands: 0,
             started_pids: Vec::new(),
-        };
-        driver.init_project();
-        driver
+            project_ready: false,
+        }
     }
 
     pub fn root(&self) -> &Path {
@@ -189,6 +189,14 @@ impl Driver {
     }
 
     /// `[inferred]` An initialized project: a folder with a `.ctxloom` folder, under version control with one commit.
+    fn ensure_project(&mut self) {
+        if self.project_ready {
+            return;
+        }
+        self.project_ready = true;
+        self.init_project();
+    }
+
     fn init_project(&mut self) {
         std::fs::create_dir_all(self.project.join(".ctxloom")).expect("the project's folder");
         std::fs::write(self.project.join("README.md"), "a project\n").expect("a file");
@@ -211,8 +219,7 @@ impl Driver {
                 .status();
         };
         git(&["init", "-q", "-b", "main"]);
-        git(&["add", "."]);
-        git(&["commit", "-q", "-m", "first"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "first"]);
     }
 
     /// Writes the roles, the settings and the names the scenario has set, where the program reads them. Done before every run.
@@ -278,8 +285,9 @@ impl Driver {
 
     /// Runs the program with `args` to its end, as a person runs a command. A command that outlives the backstop is killed, said.
     pub fn run(&mut self, args: &[String]) -> Result<Ran, Failure> {
-        self.write_files();
         let program = self.program_path()?.to_owned();
+        self.ensure_project();
+        self.write_files();
         let line = format!("{PROGRAM} {}", args.join(" "));
         let mut child = self
             .command_for(&program, args)
@@ -329,8 +337,9 @@ impl Driver {
 
     /// Starts the program with `args` and lets it go on: "I start ...".
     pub fn start(&mut self, args: &[String]) -> Result<Started, Failure> {
-        self.write_files();
         let program = self.program_path()?.to_owned();
+        self.ensure_project();
+        self.write_files();
         self.commands += 1;
         let (out, err) = (
             self.test.join(format!("command-{}.out", self.commands)),
@@ -355,8 +364,9 @@ impl Driver {
 
     /// Runs the program on a terminal of its own: Alice's window.
     pub fn terminal(&mut self, args: &[String]) -> Result<Terminal, Failure> {
-        self.write_files();
         let program = self.program_path()?.to_owned();
+        self.ensure_project();
+        self.write_files();
         let bells = self.test.join("watchers");
         let terminal = Terminal::spawn(&program, args, &self.env(), &self.project, &bells)
             .map_err(|e| no_daemon(format!("cannot start {PROGRAM} on a terminal: {e}")))?;
@@ -488,7 +498,6 @@ impl Driver {
         for _ in 0..20 {
             let mut pids: Vec<u32> = self.live().into_iter().map(|p| p.pid).collect();
             pids.extend(self.started_pids.iter().copied());
-            pids.extend(self.agent_pids());
             pids.retain(|p| self.is_alive(*p));
             if pids.is_empty() {
                 return;
@@ -498,29 +507,6 @@ impl Driver {
                 unsafe { libc::kill(i32::try_from(pid).unwrap_or(0), libc::SIGKILL) };
             }
         }
-    }
-
-    fn agent_pids(&self) -> Vec<u32> {
-        let mut pids = Vec::new();
-        let Ok(agents) = std::fs::read_dir(self.test.join("agents")) else {
-            return pids;
-        };
-        for agent in agents.flatten() {
-            let events =
-                std::fs::read_to_string(agent.path().join("events.jsonl")).unwrap_or_default();
-            for line in events.lines() {
-                let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
-                    continue;
-                };
-                pids.extend(event["pid"].as_u64().and_then(|p| u32::try_from(p).ok()));
-                pids.extend(
-                    event["command_pid"]
-                        .as_u64()
-                        .and_then(|p| u32::try_from(p).ok()),
-                );
-            }
-        }
-        pids
     }
 }
 

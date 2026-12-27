@@ -66,12 +66,15 @@ pub struct Clause {
 const CONNECTORS: [&str; 7] = ["that", "whose", "which", "and", "then", "agent", "its"];
 
 /// The patterns of the tail, each with how it builds its fact from its groups. Earlier is tried first at a place.
-fn patterns() -> &'static [(Regex, fn(&[String]) -> Fact)] {
+type Pattern = (Regex, fn(&[String]) -> Fact);
+type Row = (String, fn(&[String]) -> Fact);
+
+fn patterns() -> &'static [Pattern] {
     use std::sync::OnceLock;
-    static P: OnceLock<Vec<(Regex, fn(&[String]) -> Fact)>> = OnceLock::new();
+    static P: OnceLock<Vec<Pattern>> = OnceLock::new();
     P.get_or_init(|| {
         let q = r#""([^"]*)""#;
-        let table: Vec<(String, fn(&[String]) -> Fact)> = vec![
+        let table: Vec<Row> = vec![
             (format!(r"(?:whose agent )?(?:is )?held in a turn on {q}, which the steer {q} has joined"), |g| Fact::Held { task: g[1].clone(), joined: Some(g[2].clone()) }),
             (format!(r"(?:whose agent )?(?:is )?held in a turn on {q}"), |g| Fact::Held { task: g[1].clone(), joined: None }),
             (format!(r"whose agent exited with code (\d+) in a turn on {q}"), |g| Fact::ExitedWith { code: g[1].parse().unwrap_or(1), task: g[2].clone() }),
@@ -327,6 +330,10 @@ fn send_and_wait_begun(world: &mut World, name: &str, task: &str, answered: bool
     Ok(())
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one arm for each fact a seat can be said to have"
+)]
 fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
     match fact {
         Fact::Held { task, joined } => {

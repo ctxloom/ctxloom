@@ -1,3 +1,8 @@
+#![allow(
+    clippy::too_many_lines,
+    reason = "a table of sentences is a flat list, each a line or a few"
+)]
+
 //! The sentences of the groups beyond the first set: crashes, stops, the daemon away, roles and what an agent holds.
 
 use cucumber::codegen::Regex;
@@ -42,9 +47,12 @@ fn send_by_other(world: &mut World, to: &str, text: &str) -> Check {
 }
 
 /// What the last agent did not take, as the scenario says it in a chain: "x" is sent and waits, the child is stopped, ...
+/// One piece of a chain: its words, and what it does to the seat with the text it names.
+type Part = (&'static str, fn(&mut World, &str, &str) -> Check);
+
 fn not_taken(world: &mut World, text: &str) -> Check {
     let name = world.cur.clone();
-    let parts: [(&str, fn(&mut World, &str, &str) -> Check); 7] = [
+    let parts: [Part; 7] = [
         (r#"^"([^"]*)" is sent( and waits)?$"#, |w, n, t| {
             send(w, n, "wake", t)
         }),
@@ -76,22 +84,7 @@ fn not_taken(world: &mut World, text: &str) -> Check {
             },
         ),
     ];
-    let pieces: Vec<String> = text
-        .replace(", and then ", ", then ")
-        .replace(" and then ", ", then ")
-        .replace(", then ", "\u{1}")
-        .replace(", and ", "\u{1}")
-        .replace(", ", "\u{1}")
-        .split('\u{1}')
-        .map(|p| {
-            p.trim()
-                .trim_start_matches("then ")
-                .trim_start_matches("and ")
-                .trim()
-                .to_string()
-        })
-        .collect();
-    for piece in pieces {
+    for piece in chain_pieces(text) {
         let mut done = false;
         for (pattern, run) in &parts {
             let re = Regex::new(pattern).expect("regex");
@@ -110,6 +103,25 @@ fn not_taken(world: &mut World, text: &str) -> Check {
         }
     }
     Ok(())
+}
+
+fn chain_pieces(text: &str) -> Vec<String> {
+    let pieces: Vec<String> = text
+        .replace(", and then ", ", then ")
+        .replace(" and then ", ", then ")
+        .replace(", then ", "\u{1}")
+        .replace(", and ", "\u{1}")
+        .replace(", ", "\u{1}")
+        .split('\u{1}')
+        .map(|p| {
+            p.trim()
+                .trim_start_matches("then ")
+                .trim_start_matches("and ")
+                .trim()
+                .to_string()
+        })
+        .collect();
+    pieces
 }
 
 fn release_everything(world: &mut World) -> Check {
@@ -218,7 +230,7 @@ fn holds(t: &mut Vec<Sentence>) {
 fn chains(t: &mut Vec<Sentence>) {
     sentence_checked(
         t,
-        r#"(.*(?: is sent|refuses "|the child is stopped).*)"#,
+        r#"("[^"]*" is sent and waits.*|the child is stopped, and then .*|its agent is let go and ends its turn, then refuses .*|its agent says that it holds .*|its agent exits by itself, and then .*)"#,
         |w, a| not_taken(w, a.get(1)),
         |a| {
             let text = a.get(1);

@@ -8,6 +8,30 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+clap.workspace = true
+coded-diagnostic.workspace = true
+door-proto = { workspace = true, features = ["client"] }
+duration-text.workspace = true
+futures.workspace = true
+local-dial.workspace = true
+local-record.workspace = true
+prost-types.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["time"] }
+tonic = { workspace = true, features = ["channel"] }
+uuid.workspace = true
+
+[dev-dependencies]
+bearer-token.workspace = true
+door-proto = { workspace = true, features = ["server", "client"] }
+local-serve.workspace = true
+local-tls.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+tonic = { workspace = true, features = ["channel", "router", "server"] }
+
+[features]
+# One value of every error (`diagnostic_samples`), for the program's catalog test.
+test-support = []
 
 [lints]
 workspace = true

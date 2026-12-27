@@ -1,0 +1,643 @@
+//! The person's commands, over a [`Desk`]. Each returns an [`Outcome`]: what it prints, on which stream, and its exit code
+//! (0 done, also for "nothing to do"; 1 refused or failed, with the reason and what to do on the error output; 2 written
+//! wrongly). The command that needs the daemon is given one that serves: the program starts it first.
+
+use std::io;
+use std::path::PathBuf;
+use std::time::SystemTime;
+
+use clap::{Args, Subcommand, ValueEnum};
+use coded_diagnostic::Diagnostic;
+use door_proto::agent::v1::Way;
+use door_proto::person::v1 as wire;
+
+use crate::desk::Desk;
+use crate::error::CliError;
+use crate::names::{resolve, Resolved};
+use crate::{plain, render};
+
+/// The code of a refusal or a failure.
+pub const REFUSED: u8 = 1;
+/// The code of a command that was written wrongly.
+pub const WRITTEN_WRONGLY: u8 = 2;
+
+/// What a command did: its output, on the streams, and its exit code.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Outcome {
+    pub code: u8,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+impl Outcome {
+    fn done(stdout: String) -> Self {
+        Self {
+            code: 0,
+            stdout,
+            stderr: String::new(),
+        }
+    }
+
+    /// A refusal: the reason and what to do, ending in the stable code.
+    pub fn refused(error: &CliError) -> Self {
+        Self {
+            code: if error.written_wrongly() {
+                WRITTEN_WRONGLY
+            } else {
+                REFUSED
+            },
+            stdout: String::new(),
+            stderr: format!("{} ({})\n", plain::line(&say(error)), error.code()),
+        }
+    }
+}
+
+/// The error in words, from this crate's own catalog.
+fn say(error: &CliError) -> String {
+    struct Words<'a>(&'a CliError);
+    impl std::fmt::Display for Words<'_> {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            coded_diagnostic::catalog::render(crate::EN_US.1, self.0, f)
+        }
+    }
+    Words(error).to_string()
+}
+
+/// The agent's own program on the person's terminal: the runner's code, which this crate does not hold. The command gets its
+/// order from the daemon and ends here.
+pub trait Runner: Send + Sync {
+    /// Runs the agent on this terminal until it ends; the answer is the program's exit code.
+    fn run(&self, order: wire::TerminalOrder) -> Result<i32, CliError>;
+}
+
+/// Standard input, as a command reads it.
+pub trait Stdin: Send + Sync {
+    fn is_terminal(&self) -> bool;
+    fn read_all(&self) -> io::Result<String>;
+}
+
+/// Everything a command is given besides its arguments.
+pub struct Context<'a> {
+    pub desk: &'a dyn Desk,
+    pub runner: &'a dyn Runner,
+    pub stdin: &'a dyn Stdin,
+    pub now: SystemTime,
+    pub json: bool,
+    /// Whether standard input and output are a terminal: the one thing `run` and `resume` need.
+    pub terminal: bool,
+    /// The folder the command ran in.
+    pub directory: PathBuf,
+    /// Makes the id of a call: made once for a command, and kept while it repeats.
+    pub new_id: &'a (dyn Fn() -> String + Send + Sync),
+}
+
+// --- the arguments -------------------------------------------------------------------------------------------------------------
+
+#[derive(Args, Debug, Clone)]
+pub struct RunArgs {
+    /// The role of the seat. The first word is the role, and no longer the prompt.
+    pub role: String,
+    /// What the seat is called in lists.
+    #[arg(long)]
+    pub title: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+pub enum WayArg {
+    Wake,
+    Steer,
+    Urgent,
+    Interrupt,
+}
+
+impl From<WayArg> for Way {
+    fn from(way: WayArg) -> Self {
+        match way {
+            WayArg::Wake => Way::Wake,
+            WayArg::Steer => Way::Steer,
+            WayArg::Urgent => Way::Urgent,
+            WayArg::Interrupt => Way::Interrupt,
+        }
+    }
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum SeatCommand {
+    /// The seats, with their states.
+    List,
+    /// One seat: where it works, what it runs, and its runs.
+    Show { name: String },
+    /// Brings a stopped or ended seat back, in its conversation, on this terminal.
+    Resume { name: String },
+    /// Sends a message to a seat. The text is the last word, or standard input.
+    Send {
+        name: String,
+        /// How it is delivered: `wake` waits for the end of a turn, `interrupt` cuts it.
+        way: WayArg,
+        text: Option<String>,
+        /// The message's own id. Sent again under it, a message is sent once.
+        #[arg(long)]
+        id: Option<String>,
+    },
+    /// Stops a seat, and its agent with everything it started.
+    Stop { name: String },
+    /// Ends a seat for good. Its worktree goes if all in it is committed.
+    Close { name: String },
+    /// The finished turns of a seat, each with the messages it answered.
+    Transcript { name: String },
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum InboxCommand {
+    /// What is open, oldest first.
+    List,
+    /// Everything about one entry.
+    Show { name: String },
+    /// Answers an entry with one of its options, or with a text.
+    Answer { name: String, answer: String },
+    /// Sends a message that may be lost again.
+    Resend { name: String },
+    /// Puts an entry away.
+    Dismiss { name: String },
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum ConfigCommand {
+    /// The settings in force, each with its value and where it comes from.
+    Show,
+}
+
+// --- the daemon's answers ---------------------------------------------------------------------------------------------------------
+
+fn time(stamp: Option<&prost_types::Timestamp>) -> String {
+    stamp.map(render::clock).unwrap_or_default()
+}
+
+fn kinds(list: &[i32]) -> String {
+    let words: Vec<&str> = list.iter().map(|k| render::kind_words(*k)).collect();
+    words.join(", ")
+}
+
+/// A refusal of the daemon as the error that says it.
+pub fn refusal(refused: wire::Refused) -> CliError {
+    use wire::Reason as R;
+    match R::try_from(refused.reason).unwrap_or(R::Unspecified) {
+        R::Unspecified => CliError::UnknownRefusal {
+            reason: refused.reason,
+        },
+        R::SeatInUse if refused.orchestrator.is_empty() => CliError::SeatInUse {
+            seat: refused.seat,
+            since: time(refused.since.as_ref()),
+        },
+        R::SeatInUse => CliError::SeatInUseByOrchestrator {
+            seat: refused.seat,
+            since: time(refused.since.as_ref()),
+            orchestrator: refused.orchestrator,
+        },
+        R::NoSuchSeat => CliError::NoSuchSeat { seat: refused.seat },
+        R::NoSuchRole if refused.roles.is_empty() => CliError::NoRoles { role: refused.role },
+        R::NoSuchRole => CliError::NoSuchRole {
+            role: refused.role,
+            roles: refused.roles.join(", "),
+        },
+        R::NoContainer => CliError::NoContainer { role: refused.role },
+        R::PromptsOff => CliError::PromptsOff { role: refused.role },
+        R::NoSuchEntry => CliError::NoSuchEntry {
+            entry: refused.entry,
+        },
+        R::EntryEnded => CliError::EntryEnded {
+            entry: refused.entry,
+            since: time(refused.since.as_ref()),
+        },
+        R::WrongKind => CliError::WrongKind {
+            entry: refused.entry,
+            kinds: kinds(&refused.kinds),
+        },
+        R::RoleInvalid => CliError::RoleInvalid {
+            role: refused.role,
+            file: refused.file,
+            key: refused.key,
+            allowed: refused.allowed.join(", "),
+            problem: refused.problem,
+        },
+        R::NotRunning => CliError::NotRunning { seat: refused.seat },
+    }
+}
+
+/// An answer that is `oneof { done, refused }`, as a result.
+macro_rules! unwrap_answer {
+    ($answer:expr, $module:ident, $yes:ident) => {
+        match $answer.answer {
+            Some(wire::$module::Answer::$yes(done)) => Ok(done),
+            Some(wire::$module::Answer::Refused(refused)) => Err(refusal(refused)),
+            None => Err(CliError::EmptyAnswer {
+                call: stringify!($module).to_owned(),
+            }),
+        }
+    };
+}
+
+fn finished(result: Result<Outcome, CliError>) -> Outcome {
+    result.unwrap_or_else(|e| Outcome::refused(&e))
+}
+
+// --- naming ---------------------------------------------------------------------------------------------------------------------
+
+/// The seat that a name's beginning is, among the seats there are: a name that begins none goes on as written, and the daemon
+/// says there is no such seat.
+async fn seat_named(ctx: &Context<'_>, given: &str) -> Result<String, CliError> {
+    let listed = ctx.desk.list_seats(wire::ListSeatsRequest {}).await?;
+    match resolve(listed.seats.iter().map(|s| s.name.as_str()), given) {
+        Resolved::One(name) => Ok(name),
+        Resolved::None => Ok(given.to_owned()),
+        Resolved::Many(matches) => Err(CliError::AmbiguousSeat {
+            given: given.to_owned(),
+            matches: matches.join(", "),
+        }),
+    }
+}
+
+async fn entry_named(ctx: &Context<'_>, given: &str) -> Result<String, CliError> {
+    let listed = ctx.desk.list_inbox(wire::ListInboxRequest {}).await?;
+    match resolve(listed.entries.iter().map(|e| e.name.as_str()), given) {
+        Resolved::One(name) => Ok(name),
+        Resolved::None => Ok(given.to_owned()),
+        Resolved::Many(matches) => Err(CliError::AmbiguousEntry {
+            given: given.to_owned(),
+            matches: matches.join(", "),
+        }),
+    }
+}
+
+// --- run and resume -------------------------------------------------------------------------------------------------------------
+
+/// `ctxloom run ROLE [--title T]`: opens a seat for this terminal and hands over to the runner.
+pub async fn run(ctx: &Context<'_>, args: RunArgs) -> Outcome {
+    finished(run_inner(ctx, args).await)
+}
+
+async fn run_inner(ctx: &Context<'_>, args: RunArgs) -> Result<Outcome, CliError> {
+    needs_terminal(ctx, "run")?;
+    let answer = ctx
+        .desk
+        .open_seat(wire::OpenSeatRequest {
+            call_id: (ctx.new_id)(),
+            role: args.role,
+            title: args.title.unwrap_or_default(),
+            directory: ctx.directory.display().to_string(),
+        })
+        .await?;
+    hand_over(ctx, unwrap_answer!(answer, open_seat_answer, Started)?)
+}
+
+/// `ctxloom seat resume NAME`.
+async fn resume(ctx: &Context<'_>, name: &str) -> Result<Outcome, CliError> {
+    needs_terminal(ctx, "seat resume")?;
+    let seat = seat_named(ctx, name).await?;
+    let answer = ctx
+        .desk
+        .resume_seat(wire::ResumeSeatRequest {
+            call_id: (ctx.new_id)(),
+            seat,
+            directory: ctx.directory.display().to_string(),
+        })
+        .await?;
+    hand_over(ctx, unwrap_answer!(answer, resume_seat_answer, Started)?)
+}
+
+fn needs_terminal(ctx: &Context<'_>, command: &str) -> Result<(), CliError> {
+    if ctx.terminal {
+        Ok(())
+    } else {
+        Err(CliError::NeedsTerminal {
+            command: command.to_owned(),
+        })
+    }
+}
+
+/// The seam: the order is the daemon's, the agent is the runner's.
+fn hand_over(ctx: &Context<'_>, started: wire::Started) -> Result<Outcome, CliError> {
+    let mut stderr = String::new();
+    if started.prompts_off {
+        let role = started
+            .order
+            .as_ref()
+            .and_then(|o| o.loadout.as_ref())
+            .map(|l| l.role.as_str())
+            .unwrap_or_default();
+        stderr.push_str(&format!(
+            "note: the role {} has its permission prompts off, and the setting allows that on the host\n",
+            plain::line(role)
+        ));
+    }
+    let order = started.order.ok_or_else(|| CliError::EmptyAnswer {
+        call: "started".to_owned(),
+    })?;
+    let code = ctx.runner.run(order)?;
+    Ok(Outcome {
+        code: u8::try_from(code).unwrap_or(REFUSED),
+        stdout: String::new(),
+        stderr,
+    })
+}
+
+// --- seat ------------------------------------------------------------------------------------------------------------------------
+
+/// `ctxloom seat ...`
+pub async fn seat(ctx: &Context<'_>, command: SeatCommand) -> Outcome {
+    finished(seat_inner(ctx, command).await)
+}
+
+async fn seat_inner(ctx: &Context<'_>, command: SeatCommand) -> Result<Outcome, CliError> {
+    match command {
+        SeatCommand::List => {
+            let listed = ctx.desk.list_seats(wire::ListSeatsRequest {}).await?;
+            Ok(Outcome::done(render::seat_list(
+                &listed.seats,
+                ctx.now,
+                ctx.json,
+            )))
+        }
+        SeatCommand::Show { name } => {
+            let seat = seat_named(ctx, &name).await?;
+            let answer = ctx.desk.show_seat(wire::ShowSeatRequest { seat }).await?;
+            let shown = unwrap_answer!(answer, show_seat_answer, Shown)?;
+            Ok(Outcome::done(render::seat_show(&shown, ctx.now, ctx.json)))
+        }
+        SeatCommand::Resume { name } => resume(ctx, &name).await,
+        SeatCommand::Send {
+            name,
+            way,
+            text,
+            id,
+        } => send(ctx, &name, way.into(), text, id).await,
+        SeatCommand::Stop { name } => stop(ctx, &name).await,
+        SeatCommand::Close { name } => {
+            let seat = seat_named(ctx, &name).await?;
+            let answer = ctx
+                .desk
+                .close_seat(wire::CloseSeatRequest {
+                    call_id: (ctx.new_id)(),
+                    seat,
+                })
+                .await?;
+            let closed = unwrap_answer!(answer, close_seat_answer, Closed)?;
+            Ok(Outcome::done(closed_text(&closed, ctx.json)))
+        }
+        SeatCommand::Transcript { name } => {
+            let seat = seat_named(ctx, &name).await?;
+            let answer = ctx
+                .desk
+                .transcript(wire::TranscriptRequest { seat })
+                .await?;
+            let done = unwrap_answer!(answer, transcript_answer, Transcribed)?;
+            Ok(Outcome::done(render::transcript(&done.turns, ctx.json)))
+        }
+    }
+}
+
+async fn send(
+    ctx: &Context<'_>,
+    name: &str,
+    way: Way,
+    text: Option<String>,
+    id: Option<String>,
+) -> Result<Outcome, CliError> {
+    let text = match text {
+        Some(text) if text != "-" => text,
+        _ if ctx.stdin.is_terminal() => return Err(CliError::NoText),
+        _ => {
+            let read = ctx
+                .stdin
+                .read_all()
+                .map_err(|e| CliError::StdinUnreadable {
+                    ext_err_txt: e.to_string(),
+                })?;
+            // A text that ends a line does not carry the line's end.
+            let trimmed = read.strip_suffix('\n').unwrap_or(&read).to_owned();
+            if trimmed.is_empty() {
+                return Err(CliError::NoText);
+            }
+            trimmed
+        }
+    };
+    let seat = seat_named(ctx, name).await?;
+    let answer = ctx
+        .desk
+        .send_to_seat(wire::SendRequest {
+            call_id: id.unwrap_or_else(|| (ctx.new_id)()),
+            seat: seat.clone(),
+            way: way as i32,
+            text,
+        })
+        .await?;
+    let sent = unwrap_answer!(answer, send_answer, Sent)?;
+    if ctx.json {
+        return Ok(Outcome::done(render::pretty(&serde_json::json!({
+            "seat": seat, "message": sent.message_id, "resumed": sent.resumed,
+        }))));
+    }
+    let resumed = if sent.resumed {
+        "; it was stopped, and starts again"
+    } else {
+        ""
+    };
+    Ok(Outcome::done(format!(
+        "sent {} to {}{resumed}\n",
+        plain::line(&sent.message_id),
+        plain::line(&seat)
+    )))
+}
+
+async fn stop(ctx: &Context<'_>, name: &str) -> Result<Outcome, CliError> {
+    let seat = seat_named(ctx, name).await?;
+    let answer = ctx
+        .desk
+        .stop_seat(wire::StopSeatRequest {
+            call_id: (ctx.new_id)(),
+            seat: seat.clone(),
+        })
+        .await?;
+    unwrap_answer!(answer, stop_seat_answer, Asked)?;
+    let waited = ctx
+        .desk
+        .wait_stopped(wire::WaitStoppedRequest { seat: seat.clone() })
+        .await?;
+    let waited = unwrap_answer!(waited, wait_stopped_answer, Waited)?;
+    if !waited.over {
+        return Err(CliError::StopNotOver { seat });
+    }
+    if ctx.json {
+        return Ok(Outcome::done(render::pretty(
+            &serde_json::json!({"seat": seat, "stopped": true}),
+        )));
+    }
+    Ok(Outcome::done(format!("stopped {}\n", plain::line(&seat))))
+}
+
+fn closed_text(closed: &wire::close_seat_answer::Closed, json: bool) -> String {
+    if json {
+        return render::pretty(&serde_json::json!({
+            "seat": closed.seat,
+            "kept_worktree": (!closed.kept_worktree.is_empty()).then_some(&closed.kept_worktree),
+        }));
+    }
+    let mut out = format!("closed {}\n", plain::line(&closed.seat));
+    if !closed.kept_worktree.is_empty() {
+        out.push_str(&format!(
+            "its worktree {} is kept, because something in it is not committed\n",
+            plain::line(&closed.kept_worktree)
+        ));
+    }
+    out
+}
+
+// --- inbox ---------------------------------------------------------------------------------------------------------------------------
+
+/// `ctxloom inbox ...`; no command is `list`.
+pub async fn inbox(ctx: &Context<'_>, command: Option<InboxCommand>) -> Outcome {
+    finished(inbox_inner(ctx, command.unwrap_or(InboxCommand::List)).await)
+}
+
+async fn inbox_inner(ctx: &Context<'_>, command: InboxCommand) -> Result<Outcome, CliError> {
+    match command {
+        InboxCommand::List => {
+            let listed = ctx.desk.list_inbox(wire::ListInboxRequest {}).await?;
+            Ok(Outcome::done(render::inbox_list(&listed.entries, ctx.json)))
+        }
+        InboxCommand::Show { name } => {
+            let name = entry_named(ctx, &name).await?;
+            let answer = ctx.desk.show_entry(wire::ShowEntryRequest { name }).await?;
+            let shown = unwrap_answer!(answer, show_entry_answer, Shown)?;
+            Ok(Outcome::done(render::inbox_show(&shown, ctx.json)))
+        }
+        InboxCommand::Answer { name, answer } => {
+            let name = entry_named(ctx, &name).await?;
+            let done = ctx
+                .desk
+                .answer_entry(wire::AnswerEntryRequest {
+                    call_id: (ctx.new_id)(),
+                    name,
+                    answer,
+                })
+                .await?;
+            entry_done(ctx, done, "answered")
+        }
+        InboxCommand::Resend { name } => {
+            let name = entry_named(ctx, &name).await?;
+            let done = ctx
+                .desk
+                .resend_entry(wire::ResendEntryRequest {
+                    call_id: (ctx.new_id)(),
+                    name,
+                })
+                .await?;
+            entry_done(ctx, done, "sent again")
+        }
+        InboxCommand::Dismiss { name } => {
+            let name = entry_named(ctx, &name).await?;
+            let done = ctx
+                .desk
+                .dismiss_entry(wire::DismissEntryRequest {
+                    call_id: (ctx.new_id)(),
+                    name,
+                })
+                .await?;
+            entry_done(ctx, done, "dismissed")
+        }
+    }
+}
+
+fn entry_done(
+    ctx: &Context<'_>,
+    answer: wire::EntryAnswer,
+    said: &str,
+) -> Result<Outcome, CliError> {
+    let done = unwrap_answer!(answer, entry_answer, Done)?;
+    if done.late {
+        return Err(CliError::AnswerLate { entry: done.name });
+    }
+    if ctx.json {
+        return Ok(Outcome::done(render::pretty(&serde_json::json!({
+            "name": done.name, "done": said, "waits": done.waits,
+        }))));
+    }
+    let waits = if done.waits {
+        "; it is recorded, and passed on when the runner can be reached"
+    } else {
+        ""
+    };
+    Ok(Outcome::done(format!(
+        "{said} {}{waits}\n",
+        plain::line(&done.name)
+    )))
+}
+
+// --- config and the daemon ----------------------------------------------------------------------------------------------------------------
+
+/// `ctxloom config show`: asks the daemon, which reads the files.
+pub async fn config(ctx: &Context<'_>, command: ConfigCommand) -> Outcome {
+    let ConfigCommand::Show = command;
+    finished(
+        async {
+            let answer = ctx.desk.show_settings(wire::ShowSettingsRequest {}).await?;
+            let shown = unwrap_answer!(answer, show_settings_answer, Settings)?;
+            Ok(Outcome::done(render::settings(&shown.settings, ctx.json)))
+        }
+        .await,
+    )
+}
+
+/// The daemon's side of `daemon stop`, asked of a daemon that serves: ends its agents if asked, and says how many run still.
+/// The supervisor's stop, which ends the daemon itself, follows it.
+pub async fn daemon_stop(ctx: &Context<'_>, with_agents: bool) -> Outcome {
+    finished(
+        async {
+            let answer = ctx
+                .desk
+                .stop_daemon(wire::StopDaemonRequest {
+                    call_id: (ctx.new_id)(),
+                    with_agents,
+                })
+                .await?;
+            let stopped = unwrap_answer!(answer, stop_daemon_answer, Stopped)?;
+            Ok(Outcome::done(agents_text(&stopped, with_agents, ctx.json)))
+        }
+        .await,
+    )
+}
+
+fn agents_text(
+    stopped: &wire::stop_daemon_answer::Stopped,
+    with_agents: bool,
+    json: bool,
+) -> String {
+    if json {
+        return render::pretty(&serde_json::json!({
+            "agents_ended": stopped.ended, "agents_running": stopped.running,
+        }));
+    }
+    let many = |n: u32| if n == 1 { "agent" } else { "agents" };
+    match (with_agents, stopped.running) {
+        (true, 0) => format!(
+            "ended {} {}; none run still\n",
+            stopped.ended,
+            many(stopped.ended)
+        ),
+        (true, n) => format!(
+            "ended {} {}; {n} {} run still\n",
+            stopped.ended,
+            many(stopped.ended),
+            many(n)
+        ),
+        (false, 0) => "no agents run\n".to_owned(),
+        (false, n) => format!(
+            "{n} {} go on running; \"daemon stop --with-agents\" ends them too\n",
+            many(n)
+        ),
+    }
+}
+
+#[cfg(test)]
+#[path = "commands.test.rs"]
+mod tests;

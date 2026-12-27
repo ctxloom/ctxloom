@@ -1,0 +1,214 @@
+use std::fmt;
+
+use coded_diagnostic::{Arg, Diagnostic};
+
+/// Why a command did not do what was asked: a refusal of the daemon, or a failure. Its message says what to do, and its code
+/// is the stable word that ends what a refusal says on the error output.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CliError {
+    /// `run` and `resume` need a terminal, and this is none.
+    NeedsTerminal {
+        command: String,
+    },
+    SeatInUse {
+        seat: String,
+        since: String,
+    },
+    /// In use, and a child of an orchestrator.
+    SeatInUseByOrchestrator {
+        seat: String,
+        since: String,
+        orchestrator: String,
+    },
+    NoSuchSeat {
+        seat: String,
+    },
+    NoSuchRole {
+        role: String,
+        roles: String,
+    },
+    /// No role at all is written yet.
+    NoRoles {
+        role: String,
+    },
+    NoContainer {
+        role: String,
+    },
+    PromptsOff {
+        role: String,
+    },
+    NoSuchEntry {
+        entry: String,
+    },
+    EntryEnded {
+        entry: String,
+        since: String,
+    },
+    WrongKind {
+        entry: String,
+        kinds: String,
+    },
+    RoleInvalid {
+        role: String,
+        file: String,
+        key: String,
+        allowed: String,
+        problem: String,
+    },
+    NotRunning {
+        seat: String,
+    },
+    AmbiguousSeat {
+        given: String,
+        matches: String,
+    },
+    AmbiguousEntry {
+        given: String,
+        matches: String,
+    },
+    /// A stop was asked for, and the time for it passed with the seat not stopped.
+    StopNotOver {
+        seat: String,
+    },
+    /// The answer was recorded, and the run had declined the ask by then.
+    AnswerLate {
+        entry: String,
+    },
+    /// `seat send` was given no text, and none comes on standard input.
+    NoText,
+    StdinUnreadable {
+        ext_err_txt: String,
+    },
+    /// The daemon refused for a reason this program does not know: it is newer.
+    UnknownRefusal {
+        reason: i32,
+    },
+    /// The agent could not be run on this terminal.
+    RunnerFailed {
+        seat: String,
+        ext_err_txt: String,
+    },
+    /// The daemon could not be reached, or did not answer, within the tries given.
+    DaemonGone {
+        attempts: u32,
+        ext_err_txt: String,
+    },
+    /// The daemon refused the key: the daemon's record is not the one of the daemon that serves.
+    KeyRefused,
+    CallFailed {
+        status: String,
+        ext_err_txt: String,
+    },
+    EmptyAnswer {
+        call: String,
+    },
+}
+
+impl CliError {
+    /// A refusal or failure the daemon is not to be blamed for: the command was written wrongly. Exit code 2.
+    pub fn written_wrongly(&self) -> bool {
+        matches!(self, Self::NoText)
+    }
+}
+
+impl Diagnostic for CliError {
+    fn code(&self) -> &str {
+        use coded_diagnostic::code;
+        match self {
+            Self::NeedsTerminal { .. } => code!("needs-terminal"),
+            Self::SeatInUse { .. } => code!("seat-in-use"),
+            Self::SeatInUseByOrchestrator { .. } => code!("seat-in-use-by-orchestrator"),
+            Self::NoSuchSeat { .. } => code!("no-such-seat"),
+            Self::NoSuchRole { .. } => code!("no-such-role"),
+            Self::NoRoles { .. } => code!("no-roles"),
+            Self::NoContainer { .. } => code!("no-container"),
+            Self::PromptsOff { .. } => code!("prompts-off"),
+            Self::NoSuchEntry { .. } => code!("no-such-entry"),
+            Self::EntryEnded { .. } => code!("entry-ended"),
+            Self::WrongKind { .. } => code!("wrong-kind"),
+            Self::RoleInvalid { .. } => code!("role-invalid"),
+            Self::NotRunning { .. } => code!("not-running"),
+            Self::AmbiguousSeat { .. } => code!("ambiguous-seat"),
+            Self::AmbiguousEntry { .. } => code!("ambiguous-entry"),
+            Self::StopNotOver { .. } => code!("stop-not-over"),
+            Self::AnswerLate { .. } => code!("answer-late"),
+            Self::NoText => code!("no-text"),
+            Self::StdinUnreadable { .. } => code!("stdin-unreadable"),
+            Self::UnknownRefusal { .. } => code!("unknown-refusal"),
+            Self::RunnerFailed { .. } => code!("runner-failed"),
+            Self::DaemonGone { .. } => code!("daemon-gone"),
+            Self::KeyRefused => code!("key-refused"),
+            Self::CallFailed { .. } => code!("call-failed"),
+            Self::EmptyAnswer { .. } => code!("empty-answer"),
+        }
+    }
+
+    fn args(&self) -> Vec<(&str, Arg)> {
+        let s = |name, value: &str| -> (&str, Arg) { (name, value.into()) };
+        match self {
+            Self::NeedsTerminal { command } => vec![s("command", command)],
+            Self::SeatInUse { seat, since } => vec![s("seat", seat), s("since", since)],
+            Self::SeatInUseByOrchestrator {
+                seat,
+                since,
+                orchestrator,
+            } => vec![
+                s("seat", seat),
+                s("since", since),
+                s("orchestrator", orchestrator),
+            ],
+            Self::NoSuchSeat { seat } | Self::NotRunning { seat } | Self::StopNotOver { seat } => {
+                vec![s("seat", seat)]
+            }
+            Self::NoSuchRole { role, roles } => vec![s("role", role), s("roles", roles)],
+            Self::NoContainer { role } | Self::PromptsOff { role } | Self::NoRoles { role } => {
+                vec![s("role", role)]
+            }
+            Self::NoSuchEntry { entry } | Self::AnswerLate { entry } => vec![s("entry", entry)],
+            Self::EntryEnded { entry, since } => vec![s("entry", entry), s("since", since)],
+            Self::WrongKind { entry, kinds } => vec![s("entry", entry), s("kinds", kinds)],
+            Self::RoleInvalid {
+                role,
+                file,
+                key,
+                allowed,
+                problem,
+            } => vec![
+                s("role", role),
+                s("file", file),
+                s("key", key),
+                s("allowed", allowed),
+                s("problem", problem),
+            ],
+            Self::AmbiguousSeat { given, matches } | Self::AmbiguousEntry { given, matches } => {
+                vec![s("given", given), s("matches", matches)]
+            }
+            Self::NoText | Self::KeyRefused => Vec::new(),
+            Self::StdinUnreadable { ext_err_txt } => vec![s("ext_err_txt", ext_err_txt)],
+            Self::UnknownRefusal { reason } => vec![("reason", Arg::Int(i64::from(*reason)))],
+            Self::RunnerFailed { seat, ext_err_txt } => {
+                vec![s("seat", seat), s("ext_err_txt", ext_err_txt)]
+            }
+            Self::DaemonGone {
+                attempts,
+                ext_err_txt,
+            } => vec![
+                ("attempts", Arg::Uint(u64::from(*attempts))),
+                s("ext_err_txt", ext_err_txt),
+            ],
+            Self::CallFailed {
+                status,
+                ext_err_txt,
+            } => vec![s("status", status), s("ext_err_txt", ext_err_txt)],
+            Self::EmptyAnswer { call } => vec![s("call", call)],
+        }
+    }
+}
+
+impl fmt::Display for CliError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        coded_diagnostic::display(self, f)
+    }
+}
+
+impl std::error::Error for CliError {}

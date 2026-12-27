@@ -655,6 +655,7 @@ dependencies = [
  "local-serve",
  "local-tls",
  "os",
+ "prost-types",
  "seat-ports",
  "tokio",
  "tonic",
@@ -2315,6 +2316,23 @@ dependencies = [
 [[package]]
 name = "seat-cli"
 version = "0.1.0"
+dependencies = [
+ "bearer-token",
+ "clap",
+ "coded-diagnostic",
+ "door-proto",
+ "duration-text",
+ "futures",
+ "local-dial",
+ "local-record",
+ "local-serve",
+ "local-tls",
+ "prost-types",
+ "serde_json",
+ "tokio",
+ "tonic",
+ "uuid",
+]
 
 [[package]]
 name = "seat-config"

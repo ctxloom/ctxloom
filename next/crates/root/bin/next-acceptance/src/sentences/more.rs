@@ -426,7 +426,9 @@ fn stops(t: &mut Vec<Sentence>) {
         w.cmd(&format!("ctxloom seat stop {}", a.get(1)))
     });
     sentence(t, r#"Alice stops @Q, and its runner is let go"#, |w, a| {
-        w.cmd(&format!("ctxloom seat stop {}", a.get(1)))?;
+        // The stop is started and not waited for: the runner that is held has recorded an end that the seat does not know, and the stop
+        // ends when the runner is let go.
+        w.start_cmd(&format!("ctxloom seat stop {}", a.get(1)))?;
         release_everything(w)
     });
     sentence(

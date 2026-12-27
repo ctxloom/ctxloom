@@ -37,8 +37,10 @@ fn escaped(body: &str) -> String {
     while let Some(at) = rest.find('<') {
         out.push_str(&rest[..at]);
         let after = rest[at + 1..].trim_start_matches(['/', ' ', '\t', '\n', '\r']);
-        if after.len() >= "message".len()
-            && after[.."message".len()].eq_ignore_ascii_case("message")
+        // A cut that can fail: the seventh byte of a text that holds wide characters is not always a boundary.
+        if after
+            .get(.."message".len())
+            .is_some_and(|word| word.eq_ignore_ascii_case("message"))
         {
             out.push_str("&lt;");
         } else {

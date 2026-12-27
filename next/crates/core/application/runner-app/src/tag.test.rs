@@ -56,3 +56,14 @@ fn a_name_that_holds_a_quote_cannot_end_its_attribute() {
         "{given}"
     );
 }
+
+#[test]
+fn text_with_wide_characters_after_a_bracket_is_given_and_does_not_panic() {
+    let given = as_given(&text("see <日本語> here", false));
+    assert!(given.contains("see <日本語> here"), "{given}");
+    // The tag at the very end of the text, and a bracket that is the last character.
+    let end = as_given(&text("look </message", false));
+    assert!(end.contains("look &lt;/message"), "{end}");
+    assert!(as_given(&text("a <", false)).contains("a <"));
+    assert!(as_given(&text("é<é", false)).contains("é<é"));
+}

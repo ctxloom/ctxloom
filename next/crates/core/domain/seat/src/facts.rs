@@ -127,6 +127,8 @@ impl DefaultSeat {
                 messages: fact.messages.clone(),
                 how: fact.how,
                 text: fact.text.clone(),
+                turn: fact.turn,
+                pieces: fact.pieces,
             }
             .into(),
             false => RecordTurnDoneEmits::none(),

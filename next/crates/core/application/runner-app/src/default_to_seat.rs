@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use angzarr_embedded::v1::Uuid;
-use run::domain::{AgentStarted, MessageHandedOver, RunBegun, RunOver, TurnEnded};
+use run::domain::{AgentStarted, MessageHandedOver, RunBegun, RunOver, TextWritten, TurnEnded};
 use seat::domain::{
     RecordAgentStarted, RecordHandedOver, RecordRunEnded, RecordTurnDone, SeatRoot,
 };
@@ -36,6 +36,8 @@ impl std::fmt::Debug for Held {
 pub struct Names {
     named: Mutex<BTreeMap<Vec<u8>, (SeatName, RunId)>>,
     moments: Mutex<Option<Held>>,
+    /// Where the text of the turn that runs is kept for the daemon.
+    tail: Mutex<Option<Arc<crate::Tail>>>,
 }
 
 impl Names {
@@ -50,6 +52,12 @@ impl Names {
     /// The moments this process reaches where it tells the seat what it recorded: a scenario holds or kills it there.
     pub fn with_moments(self, moments: Arc<dyn seat_ports::Moments>) -> Names {
         *self.moments.lock().unwrap_or_else(PoisonError::into_inner) = Some(Held(moments));
+        self
+    }
+
+    /// The tail that this process keeps of its run's text, which the policy fills as the run records pieces.
+    pub fn with_tail(self, tail: Arc<crate::Tail>) -> Names {
+        *self.tail.lock().unwrap_or_else(PoisonError::into_inner) = Some(tail);
         self
     }
 
@@ -181,10 +189,29 @@ impl ToSeat for DefaultToSeat {
                     messages: answered.messages.clone(),
                     how: seat::words::TurnEnd::Answered,
                     text: taken_answer(&answered.text),
+                    turn: 0,
+                    pieces: 0,
                 },
             );
         }
         Ok(out)
+    }
+
+    /// A piece of the turn's text is the run's record, and the seat is told nothing of it: it is kept in this process's tail, and
+    /// the daemon is told it over the wire (`tail::tell`).
+    fn text_written(&self, event: &TextWritten, ctx: &PolicyContext) -> Said {
+        if let Some((_, run)) = self.names.of(ctx.source_root()) {
+            let tail = self
+                .names
+                .tail
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            if let Some(tail) = tail {
+                tail.put(run.as_str(), event.turn, event.offset, &event.text);
+            }
+        }
+        Ok(Outputs::new())
     }
 
     fn message_handed_over(&self, event: &MessageHandedOver, ctx: &PolicyContext) -> Said {
@@ -211,6 +238,8 @@ impl ToSeat for DefaultToSeat {
                 messages: event.messages.clone(),
                 how: turn_end(event.how),
                 text: seat_copy(&event.text),
+                turn: event.turn,
+                pieces: event.pieces,
             },
         ))
     }

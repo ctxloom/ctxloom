@@ -20,6 +20,8 @@ angzarr-build.workspace = true
 [dev-dependencies]
 angzarr-store-sqlite.workspace = true
 angzarr-embedded-host.workspace = true
+test-dir.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [lints]
 workspace = true

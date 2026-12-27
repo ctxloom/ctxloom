@@ -55,6 +55,7 @@ message StopRun {
   option (io.angzarr.v1.command) = {};
   message Emits {
     StopAsked stop_asked = 1;
+    StopNotNeeded stop_not_needed = 2;
   }
 }
 
@@ -138,6 +139,8 @@ message TurnEnded { repeated string messages = 1; ctxloom.next.words.v1.TurnEnd 
 message MessageRefused { string message = 1; string why = 2; }
 message MessageMaybeGiven { string message = 1; string why = 2; }
 message StopAsked {}
+// A stop that found the run ended: what was asked is so already, and the answer says how it ended.
+message StopNotNeeded { ctxloom.next.words.v1.Ending ending = 1; }
 message RunOver {
   ctxloom.next.words.v1.Ending ending = 1;
   int32 code = 2;

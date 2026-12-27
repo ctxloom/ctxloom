@@ -1,78 +1,459 @@
-//! DefaultRun: placeholder until the decisions are written.
+//! DefaultRun: the state of one run and what it decides. Every decision here is a pure function of the state and the
+//! input, returning the events it records; every `apply_*` only calls the one fold that the same events go through in a
+//! test. Which message goes next is `seat_rules::Mailbox`'s, never decided a second time here.
+
+use std::collections::BTreeMap;
+
+use seat_rules::{Accepted, Mailbox, MessageId, Turn};
 
 use crate::domain::*;
+use crate::words::{Ending, Text, TurnEnd, Way};
 
-#[derive(Clone, Debug, Default)]
-pub struct DefaultRun;
+/// One run: what it was launched with, where its messages are, whether a turn runs, and whether it ended.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DefaultRun {
+    begun: bool,
+    ways: Vec<seat_rules::Way>,
+    agent_ready: bool,
+    turn: Turn,
+    /// Given in the turn that runs, in the order given.
+    in_turn: Vec<MessageId>,
+    /// The turn that runs began with a hand-over and no turn start was seen since.
+    unconfirmed: bool,
+    mail: Mailbox,
+    /// The texts that wait, by id.
+    texts: BTreeMap<String, Text>,
+    stopping: bool,
+    over: Option<Ending>,
+}
+
+impl Default for DefaultRun {
+    fn default() -> Self {
+        Self {
+            begun: false,
+            ways: Vec::new(),
+            agent_ready: false,
+            turn: Turn::None,
+            in_turn: Vec::new(),
+            unconfirmed: false,
+            mail: Mailbox::default(),
+            texts: BTreeMap::new(),
+            stopping: false,
+            over: None,
+        }
+    }
+}
+
+impl DefaultRun {
+    /// The run's state after `events`, in order.
+    pub fn folded(events: impl IntoIterator<Item = RunEvent>) -> Self {
+        let mut run = Self::default();
+        for event in events {
+            run.fold(&event);
+        }
+        run
+    }
+
+    /// Folds one event. The only place where the state changes, so that a test and the store fold alike.
+    pub fn fold(&mut self, event: &RunEvent) {
+        match event {
+            RunEvent::RunBegun(e) => {
+                self.begun = true;
+                self.ways = e
+                    .loadout
+                    .ways
+                    .iter()
+                    .map(|w| seat_rules::Way::from_wire(i32::from(*w)))
+                    .collect();
+                for text in &e.texts {
+                    self.accept(text);
+                }
+            }
+            RunEvent::MessagePosted(e) => self.accept(&e.text),
+            RunEvent::MessageHandedOver(e) => self.give(e),
+            RunEvent::StopAsked(_) => self.stopping = true,
+            RunEvent::StopNotNeeded(_) => {}
+            RunEvent::AgentStarted(_) => self.agent_ready = true,
+            RunEvent::TurnStarted(e) => {
+                // A turn is evidence of an agent; and an agent that takes a prompt is offered what it refused.
+                self.agent_ready = true;
+                self.turn = Turn::Running;
+                self.unconfirmed = false;
+                for m in e.messages.iter().map(|m| MessageId::from(m.as_str())) {
+                    if !self.in_turn.contains(&m) {
+                        self.in_turn.push(m);
+                    }
+                }
+                self.mail.answered(&[]);
+            }
+            RunEvent::TurnEnded(e) => {
+                self.agent_ready = true;
+                let ids: Vec<MessageId> = e
+                    .messages
+                    .iter()
+                    .map(|m| MessageId::from(m.as_str()))
+                    .collect();
+                // The end of a turn that an interrupt cut comes late and names the cut turn's messages: it ends no other.
+                if ids.is_empty()
+                    || self.in_turn.is_empty()
+                    || ids.iter().any(|m| self.in_turn.contains(m))
+                {
+                    self.turn = Turn::None;
+                    self.in_turn.clear();
+                    self.unconfirmed = false;
+                }
+                match e.how {
+                    // A usage limit answers nothing and fails nothing: what was given stays given.
+                    TurnEnd::Limit => self.mail.answered(&[]),
+                    _ => self.mail.answered(&ids),
+                }
+            }
+            RunEvent::MessageRefused(e) => {
+                let id = MessageId::from(e.message.as_str());
+                self.mail.refused(&id);
+                self.not_in_turn(&id);
+            }
+            RunEvent::MessageMaybeGiven(e) => {
+                self.not_in_turn(&MessageId::from(e.message.as_str()))
+            }
+            RunEvent::RunOver(e) => self.over = Some(e.ending),
+        }
+    }
+
+    fn accept(&mut self, text: &Text) {
+        let id = MessageId::from(text.id.as_str());
+        if self.mail.accept(
+            id,
+            seat_rules::Way::from_wire(i32::from(text.way)),
+            text.retry,
+        ) == Accepted::New
+        {
+            self.texts.insert(text.id.clone(), text.clone());
+        }
+    }
+
+    fn give(&mut self, handed: &MessageHandedOver) {
+        let id = MessageId::from(handed.message.as_str());
+        let cuts = handed.way == Way::Interrupt && self.turn == Turn::Running;
+        if cuts {
+            self.mail.turn_cut();
+            self.in_turn.clear();
+        }
+        if self.mail.given(&id) {
+            if self.turn == Turn::None || cuts {
+                // The agent has not said that a turn began: until it does, a refusal of this message ends it again.
+                self.turn = Turn::Running;
+                self.unconfirmed = true;
+                self.in_turn.clear();
+            }
+            self.in_turn.push(id);
+        }
+    }
+
+    /// A message that was handed over began no turn, as far as is known: the turn it was thought to begin is not running.
+    fn not_in_turn(&mut self, id: &MessageId) {
+        self.in_turn.retain(|m| m != id);
+        if self.in_turn.is_empty() && self.unconfirmed {
+            self.turn = Turn::None;
+            self.unconfirmed = false;
+        }
+    }
+
+    /// The hand-over that follows `events`, if one is due: decided on the state they leave, by the mailbox's order.
+    fn then_hand_over(&self, mut events: Vec<RunEvent>) -> Vec<RunEvent> {
+        let mut after = self.clone();
+        for e in &events {
+            after.fold(e);
+        }
+        if let Some(next) = after.next_hand_over() {
+            events.push(next.into());
+        }
+        events
+    }
+
+    fn next_hand_over(&self) -> Option<MessageHandedOver> {
+        if !self.agent_ready || self.stopping || self.over.is_some() {
+            return None;
+        }
+        let offer = self.mail.next(self.turn, &self.ways)?;
+        let text = self.texts.get(offer.id.as_str())?;
+        Some(MessageHandedOver {
+            message: text.id.clone(),
+            way: Way::try_from(offer.way.to_wire()).unwrap_or(Way::Wake),
+            retry: offer.retry,
+            text: text.text.clone(),
+        })
+    }
+
+    pub fn begin(&self, cmd: &BeginRun) -> Result<Vec<RunEvent>, AlreadyBegun> {
+        if self.begun {
+            return Err(AlreadyBegun {});
+        }
+        Ok(vec![RunBegun {
+            seat: cmd.seat.clone(),
+            loadout: cmd.loadout.clone(),
+            resume: cmd.resume.clone(),
+            protocol: cmd.protocol,
+            texts: cmd.texts.clone(),
+        }
+        .into()])
+    }
+
+    pub fn post(&self, cmd: &PostMessage) -> Result<Vec<RunEvent>, RunIsOver> {
+        if let Some(ending) = self.over {
+            return Err(RunIsOver { ending });
+        }
+        if self.texts.contains_key(&cmd.text.id) {
+            return Ok(Vec::new());
+        }
+        Ok(self.then_hand_over(vec![MessagePosted {
+            text: cmd.text.clone(),
+        }
+        .into()]))
+    }
+
+    pub fn stop(&self) -> Vec<RunEvent> {
+        match self.over {
+            Some(ending) => vec![StopNotNeeded { ending }.into()],
+            None if self.stopping => Vec::new(),
+            None => vec![StopAsked {}.into()],
+        }
+    }
+
+    pub fn agent_started(&self, fact: &RecordAgentStarted) -> Vec<RunEvent> {
+        let started = AgentStarted {
+            conversation: fact.conversation.clone(),
+            pid: fact.pid,
+            process_started: fact.process_started.clone(),
+        };
+        self.then_hand_over(vec![started.into()])
+    }
+
+    pub fn turn_started(&self, fact: &RecordTurnStarted) -> Vec<RunEvent> {
+        self.then_hand_over(vec![TurnStarted {
+            messages: fact.messages.clone(),
+        }
+        .into()])
+    }
+
+    pub fn turn_ended(&self, fact: &RecordTurnEnded) -> Vec<RunEvent> {
+        let ended = TurnEnded {
+            messages: fact.messages.clone(),
+            how: fact.how,
+            text: fact.text.clone(),
+        };
+        self.then_hand_over(vec![ended.into()])
+    }
+
+    pub fn message_refused(&self, fact: &RecordMessageRefused) -> Vec<RunEvent> {
+        vec![MessageRefused {
+            message: fact.message.clone(),
+            why: fact.why.clone(),
+        }
+        .into()]
+    }
+
+    pub fn message_maybe_given(&self, fact: &RecordMessageMaybeGiven) -> Vec<RunEvent> {
+        vec![MessageMaybeGiven {
+            message: fact.message.clone(),
+            why: fact.why.clone(),
+        }
+        .into()]
+    }
+
+    /// The end, once. After a stop was asked it is a stop, whatever the program did; what it did stays in the detail.
+    pub fn run_over(&self, fact: &RecordRunOver) -> Vec<RunEvent> {
+        if self.over.is_some() {
+            return Vec::new();
+        }
+        let ending = if self.stopping {
+            Ending::Stopped
+        } else {
+            fact.ending
+        };
+        vec![RunOver {
+            ending,
+            code: fact.code,
+            signal: fact.signal,
+            detail: fact.detail.clone(),
+            unanswered: self
+                .mail
+                .unanswered()
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
+        }
+        .into()]
+    }
+
+    /// How the run ended, if it did.
+    pub fn ending(&self) -> Option<Ending> {
+        self.over
+    }
+    /// What was given and has no answer: what a crash gives again.
+    pub fn unanswered(&self) -> Vec<MessageId> {
+        self.mail.unanswered()
+    }
+    /// What waits, in the order it would go.
+    pub fn waiting(&self) -> Vec<MessageId> {
+        self.mail.waiting()
+    }
+    pub fn turn(&self) -> Turn {
+        self.turn
+    }
+}
+
+/// The generated `Emits` of a handler, from the events that the decision recorded, in order.
+macro_rules! emits {
+    ($emits:ident, $($event:ident),+) => {
+        |events: Vec<RunEvent>| {
+            $emits::Each(
+                events
+                    .into_iter()
+                    .filter_map(|event| match event {
+                        $(RunEvent::$event(inner) => Some($emits::from(inner)),)+
+                        _ => None,
+                    })
+                    .collect(),
+            )
+        }
+    };
+}
 
 impl Run for DefaultRun {
     fn begin_run(
         &self,
-        _: &BeginRun,
-        _: &Context,
+        cmd: &BeginRun,
+        _ctx: &Context,
     ) -> Result<BeginRunEmits<Self>, Failed<AlreadyBegun>> {
-        Ok(BeginRunEmits::none())
+        self.begin(cmd)
+            .map(emits!(BeginRunEmits, RunBegun))
+            .map_err(Failed::from)
     }
+
     fn post_message(
         &self,
-        _: &PostMessage,
-        _: &Context,
+        cmd: &PostMessage,
+        _ctx: &Context,
     ) -> Result<PostMessageEmits<Self>, Failed<RunIsOver>> {
-        Ok(PostMessageEmits::none())
+        self.post(cmd)
+            .map(emits!(PostMessageEmits, MessagePosted, MessageHandedOver))
+            .map_err(Failed::from)
     }
+
     fn stop_run(
         &self,
-        _: &StopRun,
-        _: &Context,
+        _cmd: &StopRun,
+        _ctx: &Context,
     ) -> Result<StopRunEmits<Self>, Failed<Unrefusable>> {
-        Ok(StopRunEmits::none())
+        Ok(emits!(StopRunEmits, StopAsked, StopNotNeeded)(self.stop()))
     }
+
     fn record_agent_started(
         &self,
-        _: &RecordAgentStarted,
-        _: &Context,
+        fact: &RecordAgentStarted,
+        _ctx: &Context,
     ) -> Result<RecordAgentStartedEmits, Bug> {
-        Ok(RecordAgentStartedEmits::none())
+        Ok(emits!(
+            RecordAgentStartedEmits,
+            AgentStarted,
+            MessageHandedOver
+        )(self.agent_started(fact)))
     }
+
     fn record_turn_started(
         &self,
-        _: &RecordTurnStarted,
-        _: &Context,
+        fact: &RecordTurnStarted,
+        _ctx: &Context,
     ) -> Result<RecordTurnStartedEmits, Bug> {
-        Ok(RecordTurnStartedEmits::none())
+        Ok(emits!(
+            RecordTurnStartedEmits,
+            TurnStarted,
+            MessageHandedOver
+        )(self.turn_started(fact)))
     }
+
     fn record_turn_ended(
         &self,
-        _: &RecordTurnEnded,
-        _: &Context,
+        fact: &RecordTurnEnded,
+        _ctx: &Context,
     ) -> Result<RecordTurnEndedEmits, Bug> {
-        Ok(RecordTurnEndedEmits::none())
+        Ok(emits!(RecordTurnEndedEmits, TurnEnded, MessageHandedOver)(
+            self.turn_ended(fact),
+        ))
     }
+
     fn record_message_refused(
         &self,
-        _: &RecordMessageRefused,
-        _: &Context,
+        fact: &RecordMessageRefused,
+        _ctx: &Context,
     ) -> Result<RecordMessageRefusedEmits, Bug> {
-        Ok(RecordMessageRefusedEmits::none())
+        Ok(emits!(RecordMessageRefusedEmits, MessageRefused)(
+            self.message_refused(fact),
+        ))
     }
+
     fn record_message_maybe_given(
         &self,
-        _: &RecordMessageMaybeGiven,
-        _: &Context,
+        fact: &RecordMessageMaybeGiven,
+        _ctx: &Context,
     ) -> Result<RecordMessageMaybeGivenEmits, Bug> {
-        Ok(RecordMessageMaybeGivenEmits::none())
+        Ok(emits!(RecordMessageMaybeGivenEmits, MessageMaybeGiven)(
+            self.message_maybe_given(fact),
+        ))
     }
-    fn record_run_over(&self, _: &RecordRunOver, _: &Context) -> Result<RecordRunOverEmits, Bug> {
-        Ok(RecordRunOverEmits::none())
+
+    fn record_run_over(
+        &self,
+        fact: &RecordRunOver,
+        _ctx: &Context,
+    ) -> Result<RecordRunOverEmits, Bug> {
+        Ok(emits!(RecordRunOverEmits, RunOver)(self.run_over(fact)))
     }
-    fn apply_run_begun(_: &mut Self, _: &RunBegun, _: &PageContext<'_>) {}
-    fn apply_message_posted(_: &mut Self, _: &MessagePosted, _: &PageContext<'_>) {}
-    fn apply_message_handed_over(_: &mut Self, _: &MessageHandedOver, _: &PageContext<'_>) {}
-    fn apply_stop_asked(_: &mut Self, _: &StopAsked, _: &PageContext<'_>) {}
-    fn apply_agent_started(_: &mut Self, _: &AgentStarted, _: &PageContext<'_>) {}
-    fn apply_turn_started(_: &mut Self, _: &TurnStarted, _: &PageContext<'_>) {}
-    fn apply_turn_ended(_: &mut Self, _: &TurnEnded, _: &PageContext<'_>) {}
-    fn apply_message_refused(_: &mut Self, _: &MessageRefused, _: &PageContext<'_>) {}
-    fn apply_message_maybe_given(_: &mut Self, _: &MessageMaybeGiven, _: &PageContext<'_>) {}
-    fn apply_run_over(_: &mut Self, _: &RunOver, _: &PageContext<'_>) {}
+
+    fn apply_run_begun(state: &mut Self, event: &RunBegun, _page: &PageContext<'_>) {
+        state.fold(&event.clone().into());
+    }
+    fn apply_message_posted(state: &mut Self, event: &MessagePosted, _page: &PageContext<'_>) {
+        state.fold(&event.clone().into());
+    }
+    fn apply_message_handed_over(
+        state: &mut Self,
+        event: &MessageHandedOver,
+        _page: &PageContext<'_>,
+    ) {
+        state.fold(&event.clone().into());
+    }
+    fn apply_stop_asked(state: &mut Self, event: &StopAsked, _page: &PageContext<'_>) {
+        state.fold(&event.clone().into());
+    }
+    fn apply_stop_not_needed(state: &mut Self, event: &StopNotNeeded, _page: &PageContext<'_>) {
+        state.fold(&event.clone().into());
+    }
+    fn apply_agent_started(state: &mut Self, event: &AgentStarted, _page: &PageContext<'_>) {
+        state.fold(&event.clone().into());
+    }
+    fn apply_turn_started(state: &mut Self, event: &TurnStarted, _page: &PageContext<'_>) {
+        state.fold(&event.clone().into());
+    }
+    fn apply_turn_ended(state: &mut Self, event: &TurnEnded, _page: &PageContext<'_>) {
+        state.fold(&event.clone().into());
+    }
+    fn apply_message_refused(state: &mut Self, event: &MessageRefused, _page: &PageContext<'_>) {
+        state.fold(&event.clone().into());
+    }
+    fn apply_message_maybe_given(
+        state: &mut Self,
+        event: &MessageMaybeGiven,
+        _page: &PageContext<'_>,
+    ) {
+        state.fold(&event.clone().into());
+    }
+    fn apply_run_over(state: &mut Self, event: &RunOver, _page: &PageContext<'_>) {
+        state.fold(&event.clone().into());
+    }
 }
+
+#[cfg(test)]
+#[path = "default_run.test.rs"]
+mod tests;

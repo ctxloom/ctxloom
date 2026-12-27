@@ -9,6 +9,7 @@ mod follow;
 mod mailbox;
 mod patience;
 mod way;
+mod wire;
 
 pub use at::At;
 pub use follow::{follows, wakes_stopped, Cut, Follow, SeatKind, Sender};

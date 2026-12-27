@@ -2834,6 +2834,8 @@ dependencies = [
  "prost",
  "prost-types",
  "seat-rules",
+ "test-dir",
+ "tokio",
  "words",
 ]
 
@@ -3077,6 +3079,9 @@ dependencies = [
 [[package]]
 name = "seat-rules"
 version = "0.1.0"
+dependencies = [
+ "words",
+]
 
 [[package]]
 name = "seat-runner"

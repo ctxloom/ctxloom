@@ -10,6 +10,7 @@ mod more;
 mod seats;
 mod shown;
 mod then;
+mod watch;
 mod when;
 
 use std::sync::OnceLock;
@@ -83,6 +84,7 @@ fn table() -> &'static [Sentence] {
         asks::add(&mut table);
         limits::add(&mut table);
         seats::add(&mut table);
+        watch::add(&mut table);
         then::add(&mut table);
         more::add(&mut table);
         when::add(&mut table);

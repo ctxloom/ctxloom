@@ -492,6 +492,26 @@ async fn seat_inner(ctx: &Context<'_>, command: SeatCommand) -> Result<Outcome, 
     }
 }
 
+/// What a watch holds between its calls: the seat, what was shown (the daemon's cursor) and whether the output is at the start of a
+/// line. Kept by whoever calls again, also with another desk: a daemon that came back is another connection.
+#[derive(Clone, Debug, Default)]
+pub struct Following {
+    seat: String,
+    cursor: wire::WatchCursor,
+    at_start: bool,
+}
+
+impl Following {
+    /// A watch of the seat that `name` names, from the start of the turn that runs.
+    pub async fn of(ctx: &Context<'_>, name: &str) -> Result<Following, CliError> {
+        Ok(Following {
+            seat: seat_named(ctx, name).await?,
+            cursor: wire::WatchCursor::default(),
+            at_start: true,
+        })
+    }
+}
+
 /// `ctxloom seat transcript watch NAME`, shown as it comes: each thing the daemon says follows is given to `out` and nothing is kept.
 /// It asks with the cursor of the last answer, and with the same one again when the daemon is gone; it ends when the seat is closed.
 pub async fn watch(
@@ -499,45 +519,54 @@ pub async fn watch(
     name: &str,
     out: &mut (dyn FnMut(&str) + Send),
 ) -> Result<(), CliError> {
-    let seat = seat_named(ctx, name).await?;
-    let mut cursor = wire::WatchCursor::default();
-    let mut at_start = true;
+    let mut following = Following::of(ctx, name).await?;
     loop {
-        let answer = match ctx
-            .desk
-            .watch_seat(wire::WatchRequest {
-                seat: seat.clone(),
-                cursor: Some(cursor.clone()),
-            })
-            .await
-        {
-            Ok(answer) => answer,
+        match watch_on(ctx, &mut following, out).await {
             Err(CliError::DaemonGone { .. }) => {
                 // The daemon may be starting again: what was shown stays shown, and the same cursor is asked with.
                 tokio::time::sleep(WATCH_PAUSE).await;
-                continue;
             }
-            Err(other) => return Err(other),
-        };
+            done => return done,
+        }
+    }
+}
+
+/// Follows on `ctx`'s desk until the seat is closed. When the desk gives up on a daemon that is gone it says so and leaves `following`
+/// where it was, so that the caller asks again, on a desk of the daemon that serves then.
+pub async fn watch_on(
+    ctx: &Context<'_>,
+    following: &mut Following,
+    out: &mut (dyn FnMut(&str) + Send),
+) -> Result<(), CliError> {
+    loop {
+        let answer = ctx
+            .desk
+            .watch_seat(wire::WatchRequest {
+                seat: following.seat.clone(),
+                cursor: Some(following.cursor.clone()),
+            })
+            .await?;
         let watched = unwrap_answer!(ctx.zone, answer, watch_answer, Watched)?;
         for item in watched.items {
             match item.item {
                 Some(wire::watch_item::Item::Piece(text)) => {
                     out(&render::watched_piece(&text, ctx.json));
-                    at_start = text.ends_with('\n');
+                    following.at_start = text.ends_with('\n');
                 }
                 Some(wire::watch_item::Item::Turn(turn)) => {
-                    out(&render::watched_turn(&turn, at_start, ctx.json));
-                    at_start = true;
+                    out(&render::watched_turn(&turn, following.at_start, ctx.json));
+                    following.at_start = true;
                 }
                 Some(wire::watch_item::Item::Closed(_)) => {
-                    out(&render::watched_closed(at_start, ctx.json));
+                    out(&render::watched_closed(following.at_start, ctx.json));
                     return Ok(());
                 }
                 None => {}
             }
         }
-        cursor = watched.cursor.unwrap_or(cursor);
+        if let Some(cursor) = watched.cursor {
+            following.cursor = cursor;
+        }
     }
 }
 

@@ -1154,7 +1154,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     Alice wants to see where a child is going before it gets there. How fine
     the pieces are is the program's matter.
 
-    @pending
     @every-agent @every-bus
     Scenario: A child is followed piece by piece, across a restart of the daemon, from the beginning of its turn
       # new: the turn is still open at the end, so what is shown was shown live.
@@ -1167,7 +1166,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       And its agent writes "three" and stays held in its turn
       Then she has been shown "one", "two" and "three", in that order, each once
 
-    @pending
     Scenario: A seat that Alice types into is followed turn by turn
       # new: its program shows ctxloom a turn when it has ended.
       Given Alice's own seat "amber-quiet-heron" whose agent is held in a turn on "check the tests"

@@ -18,9 +18,9 @@ mod render;
 mod script;
 
 pub use commands::{
-    config, daemon_stop, inbox, run, seat, watch, ConfigCommand, Context, Format, InboxCommand,
-    Outcome, RunArgs, Runner, SeatCommand, Stdin, TranscriptCommand, WayArg, REFUSED,
-    WRITTEN_WRONGLY,
+    config, daemon_stop, inbox, run, seat, watch, watch_on, ConfigCommand, Context, Following,
+    Format, InboxCommand, Outcome, RunArgs, Runner, SeatCommand, Stdin, TranscriptCommand, WayArg,
+    REFUSED, WRITTEN_WRONGLY,
 };
 pub use desk::{new_call_id, Desk, GrpcDesk, Patience};
 pub use door_proto::person::v1::TerminalOrder;

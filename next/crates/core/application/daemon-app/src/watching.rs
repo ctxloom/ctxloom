@@ -7,7 +7,7 @@
 //!   the turn is shown with its whole text and as not shown, which the watcher prints.
 //! - A watcher that comes late begins at the start of the turn that runs: what ended before is not shown.
 
-use seat_ports::{TurnHow, WatchCursor, WatchItem};
+use seat_ports::{WatchCursor, WatchItem};
 
 use crate::open_text::Open;
 

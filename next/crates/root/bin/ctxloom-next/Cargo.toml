@@ -20,6 +20,7 @@ angzarr-embedded-host.workspace = true
 angzarr-store-sqlite.workspace = true
 host-launcher.workspace = true
 run.workspace = true
+put-back.workspace = true
 runner-app.workspace = true
 runner-wire.workspace = true
 runner-wire-nats.workspace = true

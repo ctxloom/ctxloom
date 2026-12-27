@@ -49,19 +49,23 @@ pub fn watch(work: &Work, run: String) {
     });
 }
 
-/// Puts back what was set aside for this seat: a message or a stop that found its runner away.
-pub fn put_back(work: &Work, seat: &str) {
+/// The reactors that send to a seat's run: a message or a stop that found its runner away is set aside for one of these.
+pub const TO_RUN: [&str; 2] = ["reactor-post-to-run", "reactor-stop-to-run"];
+
+/// Puts back what was set aside for this seat, and has the handlers of its stream caught up (see `put_back::put_back`).
+pub async fn put_back_seat(work: &Work, seat: &str) {
     let Some(shop) = work.handle.shop() else {
         return;
     };
-    let cover = cover(seat);
-    let work = work.clone();
-    tokio::spawn(async move {
-        match shop.put_back(&(), Some(Which::Stream(cover))).await {
-            Ok(mut back) => while back.next().await.is_some() {},
-            Err(e) => work.log("what was set aside for a seat could not be put back", e),
-        }
-    });
+    for line in put_back::put_back(&shop, Which::Stream(cover(seat)), &TO_RUN).await {
+        work.log("a seat's put-back", line);
+    }
+}
+
+/// [`put_back_seat`], on a task.
+pub fn put_back(work: &Work, seat: &str) {
+    let (work, seat) = (work.clone(), seat.to_owned());
+    tokio::spawn(async move { put_back_seat(&work, &seat).await });
 }
 
 impl WatchRunner for DefaultWatchRunner {

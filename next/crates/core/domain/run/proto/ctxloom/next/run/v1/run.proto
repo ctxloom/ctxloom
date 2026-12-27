@@ -1,0 +1,149 @@
+syntax = "proto3";
+
+// A run: one life of an agent within a conversation, in the runner's store, one stream for each run.
+package ctxloom.next.run.v1;
+
+import "ctxloom/next/words/v1/words.proto";
+import "io/angzarr/v1/options.proto";
+
+message Run {
+  option (io.angzarr.v1.component) = {
+    component_name: "run"
+    aggregate: {aggregate: "run"}
+  };
+  message Takes {
+    BeginRun begin_run = 1;
+    PostMessage post_message = 2;
+    StopRun stop_run = 3;
+    RecordAgentStarted record_agent_started = 4;
+    RecordTurnStarted record_turn_started = 5;
+    RecordTurnEnded record_turn_ended = 6;
+    RecordMessageRefused record_message_refused = 7;
+    RecordMessageMaybeGiven record_message_maybe_given = 8;
+    RecordRunOver record_run_over = 9;
+  }
+}
+
+message BeginRun {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    RunBegun run_begun = 1;
+  }
+  message Refuses {
+    AlreadyBegun already_begun = 1;
+  }
+  string seat = 1;
+  ctxloom.next.words.v1.Loadout loadout = 2;
+  string resume = 3;
+  repeated ctxloom.next.words.v1.Text texts = 4;
+  uint32 protocol = 5;
+}
+
+message PostMessage {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    MessagePosted message_posted = 1;
+    MessageHandedOver message_handed_over = 2;
+  }
+  message Refuses {
+    RunIsOver run_is_over = 1;
+  }
+  ctxloom.next.words.v1.Text text = 1;
+}
+
+message StopRun {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    StopAsked stop_asked = 1;
+  }
+}
+
+message RecordAgentStarted {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    AgentStarted agent_started = 1;
+    MessageHandedOver message_handed_over = 2;
+  }
+  string conversation = 1;
+  uint32 pid = 2;
+  string process_started = 3;
+}
+
+message RecordTurnStarted {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    TurnStarted turn_started = 1;
+    MessageHandedOver message_handed_over = 2;
+  }
+  repeated string messages = 1;
+}
+
+message RecordTurnEnded {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    TurnEnded turn_ended = 1;
+    MessageHandedOver message_handed_over = 2;
+  }
+  repeated string messages = 1;
+  ctxloom.next.words.v1.TurnEnd how = 2;
+  string text = 3;
+}
+
+message RecordMessageRefused {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    MessageRefused message_refused = 1;
+  }
+  string message = 1;
+  string why = 2;
+}
+
+message RecordMessageMaybeGiven {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    MessageMaybeGiven message_maybe_given = 1;
+  }
+  string message = 1;
+  string why = 2;
+}
+
+message RecordRunOver {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    RunOver run_over = 1;
+  }
+  ctxloom.next.words.v1.Ending ending = 1;
+  int32 code = 2;
+  int32 signal = 3;
+  string detail = 4;
+}
+
+message RunBegun {
+  string seat = 1;
+  ctxloom.next.words.v1.Loadout loadout = 2;
+  string resume = 3;
+  uint32 protocol = 4;
+  repeated ctxloom.next.words.v1.Text texts = 5;
+}
+message MessagePosted { ctxloom.next.words.v1.Text text = 1; }
+message MessageHandedOver {
+  string message = 1;
+  ctxloom.next.words.v1.Way way = 2;
+  bool retry = 3;
+  string text = 4;
+}
+message AgentStarted { string conversation = 1; uint32 pid = 2; string process_started = 3; }
+message TurnStarted { repeated string messages = 1; }
+message TurnEnded { repeated string messages = 1; ctxloom.next.words.v1.TurnEnd how = 2; string text = 3; }
+message MessageRefused { string message = 1; string why = 2; }
+message MessageMaybeGiven { string message = 1; string why = 2; }
+message StopAsked {}
+message RunOver {
+  ctxloom.next.words.v1.Ending ending = 1;
+  int32 code = 2;
+  int32 signal = 3;
+  string detail = 4;
+  repeated string unanswered = 5;
+}
+message AlreadyBegun {}
+message RunIsOver { ctxloom.next.words.v1.Ending ending = 1; }

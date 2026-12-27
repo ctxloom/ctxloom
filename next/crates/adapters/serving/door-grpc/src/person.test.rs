@@ -93,8 +93,12 @@ type Reply<T> = BoxFuture<'static, seat_ports::Reply<T>>;
 
 impl PersonKeeper for Keeper {
     fn open_seat(&self, call: CallId, asked: OpenSeat) -> Reply<Started> {
+        let one_off = asked
+            .one_off
+            .as_ref()
+            .map_or_else(String::new, |text| format!(" one-off {text:?}"));
         let noted = self.note(format!(
-            "open {call} {} {:?} {:?}",
+            "open {call} {} {:?} {:?}{one_off}",
             asked.role, asked.title, asked.directory
         ));
         let refusal = self.refuse_open.lock().unwrap().clone();
@@ -320,6 +324,37 @@ fn key(byte: u8) -> Token {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_one_off_request_reaches_the_keeper_with_its_text_and_a_seat_that_is_no_one_off_has_none()
+{
+    let keeper = Arc::new(Keeper::default());
+    let served = serve(&keeper, &key(1)).await;
+    let mut client = person(&served, &key(1)).await;
+    for (one_off, text) in [
+        (true, "check the tests"),
+        (false, "ignored without the flag"),
+    ] {
+        client
+            .open_seat(wire::OpenSeatRequest {
+                call_id: "c-1".into(),
+                role: "developer".into(),
+                directory: "/work".into(),
+                one_off,
+                text: text.into(),
+                ..wire::OpenSeatRequest::default()
+            })
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        keeper.asked(),
+        vec![
+            "open c-1 developer None \"/work\" one-off \"check the tests\"",
+            "open c-1 developer None \"/work\"",
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_call_that_changes_something_reaches_the_keeper_with_the_id_the_client_made() {
     let keeper = Arc::new(Keeper::default());
     let served = serve(&keeper, &key(1)).await;
@@ -330,6 +365,7 @@ async fn a_call_that_changes_something_reaches_the_keeper_with_the_id_the_client
             role: "developer".into(),
             title: "lid conversion".into(),
             directory: "/work".into(),
+            ..wire::OpenSeatRequest::default()
         })
         .await
         .unwrap();
@@ -387,6 +423,7 @@ async fn the_answer_to_an_opening_holds_all_the_runner_needs() {
             role: "developer".into(),
             title: String::new(),
             directory: "/work".into(),
+            ..wire::OpenSeatRequest::default()
         })
         .await
         .unwrap()
@@ -434,6 +471,7 @@ async fn a_refusal_is_a_typed_answer_with_the_names_a_sentence_needs() {
             role: "plan".into(),
             title: String::new(),
             directory: "/work".into(),
+            ..wire::OpenSeatRequest::default()
         })
         .await
         .unwrap()

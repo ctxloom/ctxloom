@@ -61,6 +61,44 @@ pub struct Args {
     pub one_off: bool,
 }
 
+impl Ended {
+    /// The run that had nothing to start: it ended at once, with nothing to say.
+    fn nothing() -> Ended {
+        Ended {
+            code: 0,
+            over: RunOver {
+                ending: run::words::Ending::Exited,
+                code: 0,
+                signal: 0,
+                detail: String::new(),
+            },
+            events: Vec::new(),
+            unanswered: None,
+            signalled: None,
+        }
+    }
+
+    fn of(
+        args: &Args,
+        over: RunOver,
+        events: Vec<RunEvent>,
+        unanswered: Option<String>,
+        signalled: Option<i32>,
+    ) -> Ended {
+        let code = match args.at {
+            SeatedAt::Terminal => code_of(&over),
+            SeatedAt::Pipes => 0,
+        };
+        Ended {
+            code,
+            over,
+            events,
+            unanswered,
+            signalled,
+        }
+    }
+}
+
 /// How a run came to its end, as the process that ran it knows it.
 pub struct Ended {
     /// The agent's own code as a shell tells it, for a terminal.
@@ -589,6 +627,51 @@ fn reason_to_stop(
         .then_some(None)
 }
 
+/// Waits until the run says that it is over; a one-off request is stopped when its first turn has ended, or its ask was declined.
+/// What it returns: the end, every event, and the call of the ask that nobody answered.
+async fn until_over(
+    app: &Arc<Shop>,
+    args: &Args,
+    facts: &Arc<RunFacts>,
+    desk: &Arc<Desk>,
+) -> Result<(RunOver, Vec<RunEvent>, Option<String>), Failure> {
+    let mut told = facts.told();
+    let mut declined = desk.declined();
+    let mut unanswered = None;
+    let mut stopped = false;
+    loop {
+        let all = events(app, &args.run).await;
+        if let Some(over) = ended(&all) {
+            return Ok((over, all, unanswered));
+        }
+        if args.one_off && !stopped {
+            if let Some(why) = reason_to_stop(&all, &declined) {
+                stopped = true;
+                unanswered.clone_from(&why);
+                stop_it(
+                    app,
+                    &args.run,
+                    if why.is_some() {
+                        "unanswered"
+                    } else {
+                        "turn-over"
+                    },
+                )
+                .await;
+                continue;
+            }
+        }
+        tokio::select! {
+            changed = told.changed() => {
+                if changed.is_err() {
+                    return Err(failed("the run", "nothing more can be told"));
+                }
+            }
+            _ = declined.changed(), if args.one_off => {}
+        }
+    }
+}
+
 async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
     // Held until this function ends; the agent does not inherit it.
     let _lock = take_the_lock(&args, &host).await?;
@@ -601,18 +684,7 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
 
     let ToStart::Order(order) = ask_what_to_start(asks.as_ref(), &mut hearing, &args.run).await?
     else {
-        return Ok(Ended {
-            code: 0,
-            over: RunOver {
-                ending: run::words::Ending::Exited,
-                code: 0,
-                signal: 0,
-                detail: String::new(),
-            },
-            events: Vec::new(),
-            unanswered: None,
-            signalled: None,
-        });
+        return Ok(Ended::nothing());
     };
 
     // This run's own store, with the reactors that act in it.
@@ -683,41 +755,7 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
     begin(&app, &handling, &args, &host, order, body.ways()).await?;
 
     // Until the agent has ended and the run says so.
-    let mut told = facts.told();
-    let mut declined = desk.declined();
-    let mut unanswered = None;
-    let mut stopped = false;
-    let (over, all) = loop {
-        let all = events(&app, &args.run).await;
-        if let Some(over) = ended(&all) {
-            break (over, all);
-        }
-        if args.one_off && !stopped {
-            if let Some(why) = reason_to_stop(&all, &declined) {
-                stopped = true;
-                unanswered = why.clone();
-                stop_it(
-                    &app,
-                    &args.run,
-                    if why.is_some() {
-                        "unanswered"
-                    } else {
-                        "turn-over"
-                    },
-                )
-                .await;
-                continue;
-            }
-        }
-        tokio::select! {
-            changed = told.changed() => {
-                if changed.is_err() {
-                    return Err(failed("the run", "nothing more can be told"));
-                }
-            }
-            _ = declined.changed(), if args.one_off => {}
-        }
-    };
+    let (over, all, unanswered) = until_over(&app, &args, &facts, &desk).await?;
 
     finish(
         &host,
@@ -734,20 +772,10 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
         },
     )
     .await?;
-    let code = match args.at {
-        SeatedAt::Terminal => code_of(&over),
-        SeatedAt::Pipes => 0,
-    };
     let signalled = *signalled
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    Ok(Ended {
-        code,
-        over,
-        events: all,
-        unanswered,
-        signalled,
-    })
+    Ok(Ended::of(&args, over, all, unanswered, signalled))
 }
 
 /// What is held until the end.

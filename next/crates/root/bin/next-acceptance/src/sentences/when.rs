@@ -185,12 +185,8 @@ fn commands(t: &mut Vec<Sentence>) {
         t,
         "a ctxloom daemon starts serving for this home",
         |w, _| {
-            // A daemon that was killed is started again by its supervisor after a wait on ctxloom's clock: the wait passes first.
-            // A daemon that was stopped, with its supervisor, is started by the command that follows: nothing sleeps then.
-            if w.d.daemons().is_empty() && w.d.assert_something_runs("a supervisor to wait").is_ok()
-            {
-                w.pass(std::time::Duration::from_secs(10))?;
-            }
+            // A daemon that was killed is started again by its supervisor after a wait by the machine's time: the scenario's clock is
+            // not moved here, since what is due on it (a restart of an agent) is for the steps that follow to say.
             w.cmd("ctxloom seat list")?;
             expect_daemon(w)
         },

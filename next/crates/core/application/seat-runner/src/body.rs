@@ -207,6 +207,16 @@ pub fn program_id(seat: &SeatName, message: &MessageId) -> String {
     .to_string()
 }
 
+/// Whether a turn runs, for the one question of whether a message that cuts it cuts something. On a pipe the body knows: the agent's own
+/// turn, or a message given and not answered. On a terminal only the hooks say: a steer that Claude read inside a running tool may have
+/// no hook, and its message stays written for good, so a written message is no turn there; an urgent on an idle terminal asks no cut.
+fn a_turn_runs(at: SeatedAt, ledger: &Ledger) -> bool {
+    match at {
+        SeatedAt::Pipes => ledger.turn_runs(),
+        SeatedAt::Terminal => ledger.agent_turn(),
+    }
+}
+
 fn delivery_of(way: Way) -> MessageDelivery {
     match way {
         Way::Wake => MessageDelivery::Wake,
@@ -736,7 +746,9 @@ impl AgentBody for RunnerBody {
                     "a turn runs: a wake is handed over when it has ended",
                 ));
             }
-            if matches!(given.way, Way::Interrupt | Way::Urgent) && state.ledger.turn_runs() {
+            if matches!(given.way, Way::Interrupt | Way::Urgent)
+                && a_turn_runs(shared.at, &state.ledger)
+            {
                 state.cut_asked = true;
             }
             state.ledger.begin(&uuid, &given.message);
@@ -906,3 +918,7 @@ fn stop_terminal(shared: &Arc<Shared>, live: &Live, grace: Duration) {
     }
     shared.wait_exit(KILL_WAIT);
 }
+
+#[cfg(test)]
+#[path = "body.test.rs"]
+mod tests;

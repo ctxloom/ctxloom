@@ -312,10 +312,10 @@ fn a_way_the_program_lacks_is_not_taken() {
     );
 }
 
-/// A message that the program holds in a queue of its own is not "certainly not given": it will be written after the turn.
-/// It is neither given again nor told as not taken, and it is written once, when the program is ready for it.
+/// A steer that the turn did not answer is carried into the turn the program starts on it by itself: until that turn ends,
+/// a wake is not taken (the program's own queue never holds it), and then it is, and it is written once.
 #[test]
-fn a_message_in_the_programs_own_queue_is_not_told_as_not_taken() {
+fn a_wake_waits_for_the_turn_the_program_starts_on_a_message_it_carried() {
     let mut rig = Rig::new();
     let body = rig.wiring.body(SeatedAt::Pipes);
     rig.start(&body);
@@ -326,16 +326,15 @@ fn a_message_in_the_programs_own_queue_is_not_told_as_not_taken() {
     rig.record.wait("the turn began", |s| !s.is_empty());
     body.hand_over(hand("m2", "two", Way::Steer)).unwrap();
     heard(&mut peer);
-    // The turn ends having answered only m1: the program goes on with m2 by itself, and the body sees no turn.
+    // The turn ends having answered only m1: the program goes on with m2 by itself, and that turn is a turn that runs.
     result(&peer, &["m1"], "done");
     rig.record.wait("the turn ended", turns_ended(1));
-    let held = body.hand_over(wake("m3", "three")).unwrap_err();
-    assert!(matches!(held, NotGiven::MaybeGiven(_)), "{held:?}");
-    // Handed over again, it is the same answer, and it is not written again.
-    let again = body.hand_over(wake("m3", "three")).unwrap_err();
-    assert_eq!(again, held);
+    let refused = body.hand_over(wake("m3", "three")).unwrap_err();
+    assert!(matches!(refused, NotGiven::NotTaken(_)), "{refused:?}");
     echo(&peer, "m2");
     result(&peer, &["m2"], "done");
+    rig.record.wait("the carried turn ended", turns_ended(2));
+    body.hand_over(wake("m3", "three")).unwrap();
     assert_eq!(heard(&mut peer)["uuid"], uuid("m3"));
 }
 

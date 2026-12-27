@@ -19,7 +19,7 @@ use engine_ports::{
 use engine_test_support::Spawning;
 use file_system::{Fs, Rooted};
 
-use crate::child::{child_command, detail_of};
+use crate::child::{child_command, detail_of, read_line, Line};
 use crate::Claude;
 
 /// Whether this host runs the tests' fake programs: unix, the one flavor
@@ -1035,5 +1035,73 @@ fn a_document_claude_cannot_read_is_left_for_the_launch_to_refuse() {
             .permissions_document(Some("{not json"), &BOTH)
             .as_deref(),
         Some("{not json")
+    );
+}
+
+/// What the engine says before its first good line: bytes that are not text, then what the peer says.
+struct Garbled<R>(Option<Vec<u8>>, R);
+
+impl<R: std::io::Read> std::io::Read for Garbled<R> {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        if let Some(bytes) = self.0.take() {
+            into[..bytes.len()].copy_from_slice(&bytes);
+            return Ok(bytes.len());
+        }
+        self.1.read(into)
+    }
+}
+
+/// A line that is not UTF-8 is an unknown line, as one that is not JSON is: the reader goes on, and what the engine says
+/// after it is seen. A good line with one bad byte in a text still says what it says.
+#[test]
+fn a_line_that_is_not_text_does_not_end_the_reader() {
+    let (mut process, peer) = scripted_process();
+    let original = std::mem::replace(&mut process.stdout, Box::new(std::io::empty()));
+    process.stdout = Box::new(Garbled(
+        Some(
+            b"\xff\xfe\n{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"S\xff\"}\n"
+                .to_vec(),
+        ),
+        original,
+    ));
+    let asked = spec("claude");
+    let command = Claude::new().command(&asked).unwrap();
+    let launch = Launch::new(LaunchKind::Child, "claude-code", Stdio::StreamJson, command);
+    let mut child = Claude::new()
+        .start(&asked, &launch, &Handing::the(process))
+        .unwrap();
+    // The first line is skipped; the second, with a bad byte in the id, is read.
+    assert_eq!(
+        child.observations.next(),
+        Some(ChildObservation::Started {
+            native_id: "S\u{fffd}".to_string()
+        })
+    );
+    peer.say(r#"{"type":"system","subtype":"init","session_id":"S2"}"#);
+    peer.exit(Exit {
+        code: Some(0),
+        signal: None,
+    });
+    assert!(matches!(
+        child.observations.last(),
+        Some(ChildObservation::Exited { .. })
+    ));
+}
+
+/// A line is read to its newline whatever it holds; one longer than the limit is dropped to its newline and the next is read.
+#[test]
+fn a_line_longer_than_the_limit_is_dropped_whole_and_the_next_is_read() {
+    let mut reader = std::io::BufReader::with_capacity(4, &b"abc\nabcdefghijkl\nxy\xff\nlast"[..]);
+    let mut kept = Vec::new();
+    let mut said = Vec::new();
+    while let Some(line) = read_line(&mut reader, &mut kept, 8).unwrap() {
+        said.push(match line {
+            Line::Text(text) => format!("text {text}"),
+            Line::TooLong => "too long".to_string(),
+        });
+    }
+    assert_eq!(
+        said,
+        ["text abc", "too long", "text xy\u{fffd}", "text last"]
     );
 }

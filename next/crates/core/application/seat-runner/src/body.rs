@@ -16,9 +16,13 @@
 //! **A hand-over** gives a message at most once in a run. Of the answers, `Ok` says the program has it; `NotTaken` says
 //! certainly not; `MaybeGiven` says the message may have reached it, and the caller must not give it as new. A message
 //! the program is known to hold in its own queue (`Queued::Held`) is `MaybeGiven`: it will be written later, which the
-//! body never decides. The body hands a wake over only when no turn runs, so the order is the run's and not Claude's.
+//! body never decides. The body hands a wake over only when no turn runs, so the order is the run's and not Claude's: a turn
+//! runs when the agent said one began and has not said it ended, or a message was handed over and no turn has answered it
+//! (see [`crate::ledger`]: what two threads write there cannot be undone by the other's late bookkeeping).
+//!
+//! **A record that refuses or hangs.** What the record refuses is kept whole in [`Trouble::Record`]. The agent's exit is
+//! noted and the stop told of it before the record is, so a record that hangs does not hold a stop.
 
-use std::collections::BTreeMap;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -26,9 +30,9 @@ use agent_feed_port::{
     AgentFeed, ChildMessage, Gate, MessageDelivery, Queued, Queueing, Recorded, Unsent,
 };
 use engine_ports::{
-    ChildControl, ChildError, ChildObservation, ChildPermissions, ChildSpec, EngineSettings, Exit,
-    FailureClass, Launch, LaunchFailure, LaunchKind, Limits, PipedProcess, ProcessControl,
-    RunnerLauncher, Running, Stdio, TurnCommand, TurnOutcome, TurnRequest,
+    ChildControl, ChildEngine, ChildError, ChildObservation, ChildPermissions, ChildSpec,
+    EngineSettings, Exit, FailureClass, Launch, LaunchFailure, LaunchKind, Limits, PipedProcess,
+    ProcessControl, RunnerLauncher, Running, Stdio, TurnCommand, TurnOutcome, TurnRequest,
 };
 use seat_ports::{
     AgentBody, CannotEnd, ConversationId, HandOver, MaybeGiven, MessageId, Moment, NotGiven,
@@ -36,7 +40,8 @@ use seat_ports::{
     TurnEnd, Way,
 };
 
-use crate::equipment::{Equipment, Made};
+use crate::equipment::{Equipment, Surrounded};
+use crate::ledger::Ledger;
 use crate::ways::ways_of;
 
 /// Reached before the agent is launched, after the start was begun: a test holds the start here.
@@ -51,9 +56,17 @@ const KILL_WAIT: Duration = Duration::from_secs(5);
 
 /// What the body could not do and could not say through a call's answer: a record that refused what it was told, and an agent
 /// that would not end. Drained by [`RunnerBody::trouble`].
+///
+/// [inferred] A fact the record refused is kept whole, so that the caller learns which one (an agent's exit among them) and
+/// can tell it again or note it as lost; the body does not retry it. A record that hangs is not heard of here: a stop does
+/// not wait for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Trouble {
-    Record(RecordError),
+    /// The record refused `seen`: it is not recorded.
+    Record {
+        seen: Seen,
+        error: RecordError,
+    },
     CannotEnd(CannotEnd),
 }
 
@@ -66,15 +79,6 @@ struct Live {
     tree: Option<Arc<dyn ProcessControl>>,
 }
 
-/// What became of one message that was handed over.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Handed {
-    /// A call is writing it now.
-    Giving,
-    Given,
-    Maybe(String),
-}
-
 #[derive(Default)]
 struct State {
     seat: Option<SeatName>,
@@ -84,12 +88,8 @@ struct State {
     /// The process is over, by what the program's process said.
     exited: bool,
     exit_told: bool,
-    /// A turn is, or is about to be, in the program.
-    turn_running: bool,
-    /// Messages written as an interrupt: their turns have not begun yet.
-    interrupts_pending: u32,
-    handed: BTreeMap<String, Handed>,
-    names: BTreeMap<String, MessageId>,
+    /// The messages handed over and the agent's turns.
+    ledger: Ledger,
 }
 
 struct Shared {
@@ -98,6 +98,7 @@ struct Shared {
     state: Mutex<State>,
     changed: Condvar,
     trouble: Mutex<Vec<Trouble>>,
+    troubled: Condvar,
 }
 
 /// One agent of one run, on this machine.
@@ -115,6 +116,7 @@ impl RunnerBody {
                 state: Mutex::new(State::default()),
                 changed: Condvar::new(),
                 trouble: Mutex::new(Vec::new()),
+                troubled: Condvar::new(),
             }),
         }
     }
@@ -122,6 +124,18 @@ impl RunnerBody {
     /// What could not be said through an answer, taken: a record that refused a fact, an agent that would not end.
     pub fn trouble(&self) -> Vec<Trouble> {
         std::mem::take(&mut *lock_of(&self.shared.trouble))
+    }
+
+    /// [`RunnerBody::trouble`], waiting up to `within` for there to be some: a fact that the record refused is noted by the
+    /// thread that told it, which may be later than the call that caused it returned (a stop does not wait for the record).
+    pub fn await_trouble(&self, within: Duration) -> Vec<Trouble> {
+        let held = lock_of(&self.shared.trouble);
+        let (mut held, _) = self
+            .shared
+            .troubled
+            .wait_timeout_while(held, within, |t| t.is_empty())
+            .unwrap_or_else(PoisonError::into_inner);
+        std::mem::take(&mut *held)
     }
 }
 
@@ -179,11 +193,19 @@ impl RunnerLauncher for Capturing<'_> {
     }
 }
 
+/// Why a start did not take the place for a start.
+enum Refused {
+    /// Another start is in flight or an agent runs: nothing is told.
+    Taken(StartError),
+    /// The run is being stopped, and no start runs: told as a start that did not happen.
+    Stopping(StartError),
+}
+
 /// What is needed to launch, made before the lock is taken.
 struct Plan {
     launch: Launch,
     spec: ChildSpec,
-    made: Made,
+    made: Surrounded,
     seat: SeatName,
 }
 
@@ -194,9 +216,31 @@ impl Shared {
 
     /// Tells the record, from this thread. A refusal by the record is kept for [`RunnerBody::trouble`].
     fn tell(&self, seen: Seen) {
-        if let Err(error) = self.eq.runtime.block_on(self.eq.record.tell(seen)) {
-            lock_of(&self.trouble).push(Trouble::Record(error));
+        if let Err(error) = self.eq.runtime.block_on(self.eq.record.tell(seen.clone())) {
+            self.note(Trouble::Record { seen, error });
         }
+    }
+
+    /// Takes the one place for a start: this call is the start that is in flight until it fails or its agent is live.
+    fn begin_start(&self) -> Result<(), Refused> {
+        let mut state = self.state();
+        if state.starting || state.live.is_some() {
+            return Err(Refused::Taken(StartError::new(
+                "this body started an agent already",
+            )));
+        }
+        if state.stopping {
+            return Err(Refused::Stopping(StartError::new(
+                "the run is being stopped",
+            )));
+        }
+        state.starting = true;
+        Ok(())
+    }
+
+    fn note(&self, trouble: Trouble) {
+        lock_of(&self.trouble).push(trouble);
+        self.troubled.notify_all();
     }
 
     fn check(&self, order: &StartOrder) -> Result<(), StartError> {
@@ -237,15 +281,20 @@ impl Shared {
             session_id: None,
             permissions: ChildPermissions::Refuse,
         };
-        let engine = self.eq.engine.name().to_string();
+        let engine = self.eq.program.name().to_string();
         let launch = match order.at {
             SeatedAt::Pipes => {
                 let command = self
                     .eq
-                    .child
+                    .program
                     .command(&spec)
                     .map_err(|e| StartError::new(e.to_string()))?;
-                Launch::new(LaunchKind::Child, &engine, self.eq.child.stdio(), command)
+                Launch::new(
+                    LaunchKind::Child,
+                    &engine,
+                    ChildEngine::stdio(&*self.eq.program),
+                    command,
+                )
             }
             SeatedAt::Terminal => {
                 let request = TurnRequest {
@@ -263,7 +312,7 @@ impl Shared {
                 };
                 let command = self
                     .eq
-                    .engine
+                    .program
                     .drive_interactive(&request)
                     .map_err(|e| StartError::new(e.to_string()))?;
                 Launch::new(LaunchKind::Terminal, &engine, Stdio::Inherit, command)
@@ -307,7 +356,7 @@ impl Shared {
         };
         let started = self
             .eq
-            .child
+            .program
             .start(&plan.spec, &plan.launch, &capturing)
             .map_err(|e: ChildError| StartError::new(e.to_string()))?;
         let tree = lock_of(&capturing.taken).take();
@@ -383,9 +432,8 @@ impl Shared {
                 ChildObservation::TurnStarted { message_ids } => {
                     let messages = {
                         let mut state = self.state();
-                        state.turn_running = true;
-                        state.interrupts_pending = state.interrupts_pending.saturating_sub(1);
-                        names_of(&state, &message_ids)
+                        state.ledger.turn_began();
+                        state.ledger.names_of(&message_ids)
                     };
                     self.tell(Seen::TurnStarted { messages });
                 }
@@ -393,11 +441,7 @@ impl Shared {
                     message_ids,
                     outcome,
                 } => {
-                    let messages = {
-                        let mut state = self.state();
-                        state.turn_running = false;
-                        names_of(&state, &message_ids)
-                    };
+                    let messages = self.state().ledger.turn_ended(&message_ids);
                     for seen in turn_ended(messages, outcome) {
                         self.tell(seen);
                     }
@@ -424,14 +468,16 @@ impl Shared {
         }
     }
 
-    /// The process is over: told once, from the process alone.
+    /// The process is over: told once, from the process alone. A stop that waits for the exit is told of it before the record
+    /// is, so that a record that hangs does not hold the stop.
     fn exited(&self, exit: Exit, detail: String) {
         let first = {
             let mut state = self.state();
             state.exited = true;
-            state.turn_running = false;
+            state.ledger.exited();
             !std::mem::replace(&mut state.exit_told, true)
         };
+        self.changed.notify_all();
         if first {
             self.tell(Seen::AgentExited {
                 code: exit.code,
@@ -439,7 +485,6 @@ impl Shared {
                 detail,
             });
         }
-        self.changed.notify_all();
     }
 
     /// Waits until the process is over, or `within` has passed.
@@ -451,13 +496,6 @@ impl Shared {
             .unwrap_or_else(PoisonError::into_inner);
         state.exited
     }
-}
-
-fn names_of(state: &State, uuids: &[String]) -> Vec<MessageId> {
-    uuids
-        .iter()
-        .filter_map(|uuid| state.names.get(uuid).cloned())
-        .collect()
 }
 
 /// What a turn's end says: Claude's answer, a cut that was meant, a failure, or the provider's limit.
@@ -501,7 +539,7 @@ fn spawn_thread(name: &str, work: impl FnOnce() + Send + 'static) -> Result<(), 
 impl AgentBody for RunnerBody {
     fn ways(&self) -> &'static [Way] {
         match self.shared.at {
-            SeatedAt::Pipes => ways_of(self.shared.eq.child.deliveries()),
+            SeatedAt::Pipes => ways_of(ChildEngine::deliveries(&*self.shared.eq.program)),
             SeatedAt::Terminal => ways_of(self.shared.eq.wake.deliveries()),
         }
     }
@@ -512,18 +550,21 @@ impl AgentBody for RunnerBody {
 
     fn start(&self, order: StartOrder) -> Result<(), StartError> {
         let shared = &self.shared;
+        // A start that finds another's agent, or another start in flight, is refused and changes nothing: it does not let a
+        // third start in, and it tells nothing of a run that did start.
+        if let Err(refused) = shared.begin_start() {
+            return match refused {
+                Refused::Taken(error) => Err(error),
+                Refused::Stopping(error) => {
+                    shared.tell(Seen::CouldNotStart {
+                        why: error.why.clone(),
+                    });
+                    Err(error)
+                }
+            };
+        }
         let result = (|| {
             shared.check(&order)?;
-            {
-                let mut state = shared.state();
-                if state.stopping {
-                    return Err(StartError::new("the run is being stopped"));
-                }
-                if state.starting || state.live.is_some() {
-                    return Err(StartError::new("this body started an agent already"));
-                }
-                state.starting = true;
-            }
             shared.eq.moments.reached(START_BEFORE_LAUNCH);
             if shared.state().stopping {
                 return Err(StartError::new(
@@ -555,33 +596,20 @@ impl AgentBody for RunnerBody {
             }
             let seat = state.seat.clone().unwrap_or_else(|| SeatName::from(""));
             let uuid = program_id(&seat, &given.message);
-            match state.handed.get(&uuid) {
-                Some(Handed::Given) => return Ok(()),
-                Some(Handed::Maybe(why)) => {
-                    return Err(NotGiven::MaybeGiven(MaybeGiven::new(why.clone())))
-                }
-                Some(Handed::Giving) => {
-                    return Err(NotGiven::MaybeGiven(MaybeGiven::new(
-                        "the same message is being handed over now",
-                    )))
-                }
-                None => {}
+            if let Some(answer) = state.ledger.answer(&uuid) {
+                return answer;
             }
             if !self.ways().contains(&given.way) {
                 return Err(not_taken(
                     "the program does not take the message in that way",
                 ));
             }
-            if shared.at == SeatedAt::Pipes
-                && given.way == Way::Wake
-                && (state.turn_running || state.interrupts_pending > 0)
-            {
+            if shared.at == SeatedAt::Pipes && given.way == Way::Wake && state.ledger.turn_runs() {
                 return Err(not_taken(
                     "a turn runs: a wake is handed over when it has ended",
                 ));
             }
-            state.handed.insert(uuid.clone(), Handed::Giving);
-            state.names.insert(uuid.clone(), given.message.clone());
+            state.ledger.begin(&uuid, &given.message);
             (live, uuid)
         };
         shared.eq.moments.reached(HAND_OVER_BEFORE_WRITE);
@@ -626,8 +654,7 @@ impl Shared {
                     message,
                     delivery_of(given.way),
                 ) {
-                    Ok(Queued::Written | Queued::Already) => Written::Given { turn_began: true },
-                    Ok(Queued::Interrupting) => Written::Interrupting,
+                    Ok(Queued::Written | Queued::Already | Queued::Interrupting) => Written::Given,
                     Ok(Queued::Held) => Written::Maybe(
                         "the program holds it in a queue of its own and writes it after its turn".to_string(),
                     ),
@@ -645,7 +672,7 @@ impl Shared {
                     .post_wake(recorded, delivery_of(given.way), &given.text)
                 {
                     Ok(()) => match live.feed.unconfirmed().first() {
-                        None => Written::Given { turn_began: false },
+                        None => Written::Given,
                         Some(post) => Written::Maybe(post.to_string()),
                     },
                     Err(refused) => Written::Refused(refused),
@@ -657,11 +684,8 @@ impl Shared {
 
 /// What the write said, before it is told to anyone.
 enum Written {
-    /// The program has it. `turn_began`: it started a turn if none ran.
-    Given {
-        turn_began: bool,
-    },
-    Interrupting,
+    /// The program has it (an interrupt's too: its turn begins after the cut one's end).
+    Given,
     Maybe(String),
     NotTaken(String),
     /// Nothing was written because the program takes nothing now.
@@ -670,33 +694,18 @@ enum Written {
 
 impl RunnerBody {
     fn forget(&self, uuid: &str) {
-        let mut state = self.shared.state();
-        state.handed.remove(uuid);
-        state.names.remove(uuid);
+        self.shared.state().ledger.forget(uuid);
     }
 
     fn settle(&self, uuid: &str, given: &HandOver, answer: Written) -> Result<(), NotGiven> {
         let shared = &self.shared;
         match answer {
-            Written::Given { turn_began } => {
-                let mut state = shared.state();
-                state.handed.insert(uuid.to_string(), Handed::Given);
-                if turn_began && !state.turn_running {
-                    state.turn_running = true;
-                }
-                Ok(())
-            }
-            Written::Interrupting => {
-                let mut state = shared.state();
-                state.handed.insert(uuid.to_string(), Handed::Given);
-                state.interrupts_pending += 1;
+            Written::Given => {
+                shared.state().ledger.written(uuid);
                 Ok(())
             }
             Written::Maybe(why) => {
-                shared
-                    .state()
-                    .handed
-                    .insert(uuid.to_string(), Handed::Maybe(why.clone()));
+                shared.state().ledger.maybe(uuid, why.clone());
                 Err(NotGiven::MaybeGiven(MaybeGiven::new(why)))
             }
             Written::NotTaken(why) => {
@@ -731,14 +740,14 @@ fn stop_pipes(shared: &Arc<Shared>, live: &Live, grace: Duration) {
         // The tree goes all the same: what the agent started does not end with it. Idempotent.
         let killed = tree.kill();
         if let Err(error) = killed {
-            lock_of(&shared.trouble).push(Trouble::CannotEnd(CannotEnd {
+            shared.note(Trouble::CannotEnd(CannotEnd {
                 pid: live.process.pid,
                 ext_err_txt: error.to_string(),
             }));
         }
     }
     if !over && !shared.wait_exit(KILL_WAIT) {
-        lock_of(&shared.trouble).push(Trouble::CannotEnd(CannotEnd {
+        shared.note(Trouble::CannotEnd(CannotEnd {
             pid: live.process.pid,
             ext_err_txt: "the process did not exit after it was killed".to_string(),
         }));
@@ -748,7 +757,7 @@ fn stop_pipes(shared: &Arc<Shared>, live: &Live, grace: Duration) {
 /// Ends an agent on a terminal: through the host, by number and start, with what it started.
 fn stop_terminal(shared: &Arc<Shared>, live: &Live, grace: Duration) {
     if let Err(error) = shared.eq.ending.end(&live.process, grace) {
-        lock_of(&shared.trouble).push(Trouble::CannotEnd(error));
+        shared.note(Trouble::CannotEnd(error));
         return;
     }
     shared.wait_exit(KILL_WAIT);

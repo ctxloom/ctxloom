@@ -20,7 +20,7 @@ use seat_ports::{
     CannotEnd, CannotIdentify, DoorAddress, Ended, Ending, Moments, NoMoments, Place, Process,
     RecordError, Role, RunId, RunRecord, SeatName, SeatedAt, Seen, StartError, StartOrder,
 };
-use seat_runner::{ChildEnv, Equipment, Made, RunnerBody, Surroundings};
+use seat_runner::{ChildEnv, Equipment, RunnerBody, Surrounded, Surroundings};
 use seat_test_support::TEST_HOME_VARIABLE;
 use test_dir::TestDir;
 
@@ -102,20 +102,22 @@ impl Ending for Scripted {
 /// The host's making of a home: folders in the test's own directory.
 pub fn surroundings(dir: &Path, agent_env: BTreeMap<String, String>) -> Arc<dyn Surroundings> {
     let dir = dir.to_path_buf();
-    Arc::new(move |order: &StartOrder| -> Result<Made, StartError> {
-        let seat = dir.join("seat").join(order.seat.as_str());
-        let home = seat.join("home");
-        std::fs::create_dir_all(&home).map_err(|e| StartError::new(e.to_string()))?;
-        let context_path = home.join("CTXLOOM.md");
-        std::fs::write(&context_path, &order.guidance)
-            .map_err(|e| StartError::new(e.to_string()))?;
-        Ok(Made {
-            home,
-            context_path,
-            rendezvous: seat.join("messaging.sock"),
-            agent_env: agent_env.clone(),
-        })
-    })
+    Arc::new(
+        move |order: &StartOrder| -> Result<Surrounded, StartError> {
+            let seat = dir.join("seat").join(order.seat.as_str());
+            let home = seat.join("home");
+            std::fs::create_dir_all(&home).map_err(|e| StartError::new(e.to_string()))?;
+            let context_path = home.join("CTXLOOM.md");
+            std::fs::write(&context_path, &order.guidance)
+                .map_err(|e| StartError::new(e.to_string()))?;
+            Ok(Surrounded {
+                home,
+                context_path,
+                rendezvous: seat.join("messaging.sock"),
+                agent_env: agent_env.clone(),
+            })
+        },
+    )
 }
 
 pub fn runtime() -> tokio::runtime::Runtime {
@@ -141,8 +143,7 @@ impl Wiring {
     pub fn equipment(&self) -> Equipment {
         let claude = Arc::new(Claude::new());
         Equipment {
-            engine: claude.clone(),
-            child: claude,
+            program: claude,
             wake: Arc::new(TerminalWake),
             launcher: Arc::clone(&self.launcher),
             ending: Arc::clone(&self.ending),

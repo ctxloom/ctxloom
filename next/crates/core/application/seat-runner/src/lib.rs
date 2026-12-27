@@ -6,6 +6,7 @@
 
 mod body;
 mod equipment;
+mod ledger;
 mod leftover;
 mod ways;
 
@@ -13,5 +14,5 @@ pub use body::{
     program_id, RunnerBody, Trouble, HAND_OVER_AFTER_WRITE, HAND_OVER_BEFORE_WRITE,
     START_BEFORE_LAUNCH,
 };
-pub use equipment::{ChildEnv, Equipment, Made, PromptsOff, Surroundings};
+pub use equipment::{ChildEnv, Equipment, Program, PromptsOff, Surrounded, Surroundings};
 pub use leftover::{Left, Leftover, Leftovers};

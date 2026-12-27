@@ -49,6 +49,64 @@ const POLL: Duration = Duration::from_millis(10);
 /// The most of stderr kept for the exit's detail.
 const STDERR_KEPT: usize = 4096;
 
+/// The longest line of the engine's stdout that is read: far above what claude writes in one (a tool's whole result, an
+/// image). A longer line is dropped to its end like a line that is no JSON, and the next is read.
+const MAX_LINE: usize = 64 * 1024 * 1024;
+
+/// One line of the engine's stdout.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Line {
+    /// Its text, a byte that is not UTF-8 made U+FFFD: one that does not parse is an unknown line to the conversation.
+    Text(String),
+    /// Longer than the limit, and dropped to its end.
+    TooLong,
+}
+
+/// The next line of `reader` (`kept` is the buffer that holds it), bytes and not text so that one bad byte does not end the
+/// reading, and no more than `limit` of it held. `None` at the end of the stream.
+pub(crate) fn read_line(
+    reader: &mut impl BufRead,
+    kept: &mut Vec<u8>,
+    limit: usize,
+) -> std::io::Result<Option<Line>> {
+    kept.clear();
+    let mut too_long = false;
+    let mut any = false;
+    loop {
+        let chunk = reader.fill_buf()?;
+        if chunk.is_empty() {
+            break;
+        }
+        any = true;
+        let (take, found) = match chunk.iter().position(|b| *b == b'\n') {
+            Some(at) => (at + 1, true),
+            None => (chunk.len(), false),
+        };
+        if !too_long {
+            kept.extend_from_slice(&chunk[..take]);
+            too_long = kept.len() > limit + usize::from(found);
+        }
+        reader.consume(take);
+        if found {
+            break;
+        }
+    }
+    if !any {
+        return Ok(None);
+    }
+    if too_long {
+        kept.clear();
+        return Ok(Some(Line::TooLong));
+    }
+    if kept.last() == Some(&b'\n') {
+        kept.pop();
+    }
+    if kept.last() == Some(&b'\r') {
+        kept.pop();
+    }
+    Ok(Some(Line::Text(String::from_utf8_lossy(kept).into_owned())))
+}
+
 /// The claude tool a grant's `denied` native tool names (owner ruling
 /// 2026-12-02), by bare name, which drops it from the child's tools in every
 /// mode, `bypassPermissions` too (claude's permissions docs, "Manage
@@ -243,8 +301,11 @@ fn start(process: PipedProcess) -> StartedChild {
     let (exited, status) = watch(Arc::clone(&process));
     let reader_shared = Arc::clone(&shared);
     thread::spawn(move || {
-        for line in BufReader::new(stdout).lines() {
-            let Ok(line) = line else { break };
+        let mut stdout = BufReader::new(stdout);
+        let mut kept = Vec::new();
+        // An error of the pipe itself ends the reader; a line that is not text, or too long, is an unknown line.
+        while let Ok(Some(line)) = read_line(&mut stdout, &mut kept, MAX_LINE) {
+            let Line::Text(line) = line else { continue };
             let observations = {
                 let mut shared = lock(&reader_shared);
                 let step = shared.conversation.read(&line);

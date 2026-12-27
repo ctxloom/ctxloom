@@ -34,6 +34,25 @@ impl Drop for Running {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+        // The commands it started live on without it: end each, by the number it wrote.
+        let pattern = self.home.join("agents");
+        for agent in std::fs::read_dir(pattern).into_iter().flatten().flatten() {
+            for file in std::fs::read_dir(agent.path().join("commands"))
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
+                if file.path().extension().is_some_and(|e| e == "pid") {
+                    if let Some(pid) = std::fs::read_to_string(file.path())
+                        .ok()
+                        .and_then(|t| t.trim().parse::<i32>().ok())
+                    {
+                        // SAFETY: a plain signal to a command this test's agent started.
+                        unsafe { libc::kill(pid, libc::SIGKILL) };
+                    }
+                }
+            }
+        }
     }
 }
 

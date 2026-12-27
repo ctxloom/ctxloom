@@ -209,7 +209,9 @@ async fn a_text_that_may_have_been_given_is_recorded_so_and_not_given_again() {
 }
 
 /// A stop ends the agent once, and the run records it as a stop whatever the program did.
-#[tokio::test]
+// A runtime of several threads: the test waits on a condition variable (`wait`) while the body, on a thread of its own, tells the exit
+// back through this runtime. On one thread the wait blocks the very thread that the telling needs, whenever the body is late.
+#[tokio::test(flavor = "multi_thread")]
 async fn a_stop_ends_the_agent_once_and_the_run_is_over_as_stopped() {
     let dir = TestDir::new("runner-app");
     let rig = open(&dir.path().join("run.db"), true).await;

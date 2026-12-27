@@ -88,6 +88,8 @@ struct State {
     /// The process is over, by what the program's process said.
     exited: bool,
     exit_told: bool,
+    /// The record has answered the telling of the exit, whatever it said.
+    exit_answered: bool,
     /// The messages handed over and the agent's turns.
     ledger: Ledger,
 }
@@ -484,7 +486,20 @@ impl Shared {
                 signal: exit.signal,
                 detail,
             });
+            self.state().exit_answered = true;
+            self.changed.notify_all();
         }
+    }
+
+    /// Waits until the record has answered that the process is over, or `within` has passed: whoever stopped the agent may
+    /// end this program next, and an end that is not on record then is lost. A record that hangs holds nobody longer.
+    fn wait_answered(&self, within: Duration) {
+        let state = self.state();
+        drop(
+            self.changed
+                .wait_timeout_while(state, within, |s| s.exited && !s.exit_answered)
+                .unwrap_or_else(PoisonError::into_inner),
+        );
     }
 
     /// Waits until the process is over, or `within` has passed.
@@ -636,6 +651,7 @@ impl AgentBody for RunnerBody {
             SeatedAt::Pipes => stop_pipes(shared, &live, grace),
             SeatedAt::Terminal => stop_terminal(shared, &live, grace),
         }
+        shared.wait_answered(grace.min(KILL_WAIT));
     }
 }
 

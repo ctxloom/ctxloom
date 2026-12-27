@@ -335,3 +335,31 @@ fn a_record_that_hangs_on_the_exit_does_not_hold_a_stop() {
         Seen::AgentExited { .. }
     ));
 }
+
+/// A stop comes back with the end on record: whoever stopped the agent may end this program next.
+#[test]
+fn a_stop_comes_back_after_the_record_has_the_exit() {
+    let (told, heard) = std::sync::mpsc::channel();
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let (_keep, body, ender) = body_telling(ExitRecord {
+        told: std::sync::Mutex::new(told),
+        hangs: Some(Arc::clone(&gate)),
+    });
+    let (done, stopped) = std::sync::mpsc::channel();
+    let stopper = std::thread::spawn(move || {
+        body.stop(std::time::Duration::from_secs(600));
+        let _ = done.send(());
+    });
+    // The process is over and joined, and the record has not answered yet.
+    ender.join().unwrap();
+    assert!(stopped.try_recv().is_err(), "the end is not on record yet");
+    gate.notify_one();
+    stopped
+        .recv_timeout(common::BACKSTOP)
+        .expect("the stop came back once the record had the end");
+    stopper.join().unwrap();
+    assert!(matches!(
+        heard.try_recv().unwrap(),
+        Seen::AgentExited { .. }
+    ));
+}

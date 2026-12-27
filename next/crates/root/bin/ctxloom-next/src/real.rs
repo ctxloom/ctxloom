@@ -197,3 +197,7 @@ pub fn outside(
         running: Arc::new(Processes::new(Arc::clone(fs))),
     })
 }
+
+#[cfg(test)]
+#[path = "real.test.rs"]
+mod tests;

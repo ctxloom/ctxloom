@@ -25,6 +25,7 @@ fn ended(turn: u32, text: &str) -> RunEvent {
         text: text.to_owned(),
         turn,
         pieces: 0,
+        goes_on: false,
     }
     .into()
 }

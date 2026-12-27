@@ -12,6 +12,7 @@ fn turn(how: TurnEnd) -> RunEvent {
         text: "the tests pass".into(),
         turn: 0,
         pieces: 0,
+        goes_on: false,
     }
     .into()
 }

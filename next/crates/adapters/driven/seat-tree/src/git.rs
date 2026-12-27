@@ -5,6 +5,14 @@ use std::path::{Path, PathBuf};
 use git_cli::{Failure, Invocation, Ran, Runner};
 use tree_ports::TreeError;
 
+/// What is put before every command: no hooks, no monitor.
+const SAFE: [&str; 4] = [
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "core.fsmonitor=false",
+];
+
 /// A git that is run in `dir`.
 pub(crate) struct Git<'a> {
     pub runner: &'a Runner,
@@ -33,8 +41,13 @@ pub(crate) fn fail(operation: &str, failure: Failure) -> TreeError {
 }
 
 impl Git<'_> {
+    /// Every command runs with the repository's hooks and its file-system monitor off: both are commands that the repository's own
+    /// configuration names, and an agent that works in the repository can write them. A `-c` outranks the repository's configuration.
     pub fn run(&self, dir: &Path, args: &[&str]) -> Result<Ran, Failure> {
-        self.runner.run(&Invocation::new(Some(dir), args))
+        let mut all = Vec::with_capacity(args.len() + SAFE.len());
+        all.extend_from_slice(&SAFE);
+        all.extend_from_slice(args);
+        self.runner.run(&Invocation::new(Some(dir), &all))
     }
 
     /// `args`' first line of output, or the failure as a [`TreeError`].

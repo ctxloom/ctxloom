@@ -22,6 +22,8 @@ pub(super) struct Had {
     pub launched: Vec<String>,
     /// The items that a hook gave into the conversation.
     pub hooked: Vec<String>,
+    /// Parts of items that are being given, in the order they go: `(item, the text of the part, whether it is the item's last)`.
+    queue: std::collections::VecDeque<(String, String, bool)>,
 }
 
 /// The items that the system prompt of a conversation that is resumed holds: Claude Code keeps the text the conversation began with,
@@ -39,6 +41,7 @@ impl Had {
         Had {
             launched: items,
             hooked: Vec::new(),
+            queue: std::collections::VecDeque::new(),
         }
     }
 
@@ -73,49 +76,66 @@ pub(super) const HOOK_LIMIT: usize = 10_000;
 const NOTE_ROOM: usize = 200;
 
 impl Had {
-    /// What one hook gives now: the items that are due, whole, as many as fit within `limit` characters, and a line that says what
-    /// follows or what was cut. An item that does not fit is not marked as given: it is due again at the next hook. An item that is
-    /// larger than all the room is cut at the room, said so, and counts as given (it can never be given whole).
+    /// What one hook gives now, within `limit` characters: items that are due, whole, as many as fit. An item that is larger than the
+    /// room of one answer is given in parts that say so ("part 1 of 3"), one or more to a hook, until all of it is given: nothing is cut
+    /// away. What does not fit is due at the next hook, and a line says that more follows. An item counts as given when its last part
+    /// is.
     pub fn give(&mut self, now: &[String], lost: bool, limit: usize) -> Option<String> {
-        let due = self.due_unmarked(now, lost);
-        if due.is_empty() {
-            return None;
+        if lost {
+            self.queue.clear();
         }
         let room = limit.saturating_sub(NOTE_ROOM);
-        let (mut text, mut used, mut given) = (String::new(), 0, 0);
-        let mut cut_note = String::new();
-        for item in &due {
-            let size = item.chars().count() + 2;
-            if used + size > room {
-                if given == 0 {
-                    let kept: String = item.chars().take(room).collect();
-                    cut_note = format!(
-                        "\n[ctxloom: this guidance item is {} characters long and was cut after {}]",
-                        item.chars().count(),
-                        room
-                    );
-                    text.push_str(&kept);
-                    self.hooked.push(item.clone());
-                    given = 1;
-                }
+        for item in self.due_unmarked(now, lost) {
+            self.queue_up(item, room);
+        }
+        // What the library no longer has is not given.
+        self.queue.retain(|(item, _, _)| now.contains(item));
+        let (mut text, mut used, mut first) = (String::new(), 0, true);
+        while let Some((item, piece, last)) = self.queue.front() {
+            let size = piece.chars().count() + 2;
+            if used + size > room && !first {
                 break;
             }
-            if given > 0 {
+            if !first {
                 text.push_str("\n\n");
             }
-            text.push_str(item);
+            text.push_str(piece);
             used += size;
-            self.hooked.push(item.clone());
-            given += 1;
+            first = false;
+            if *last {
+                self.hooked.push(item.clone());
+            }
+            self.queue.pop_front();
         }
-        let rest = due.len() - given;
-        if rest > 0 {
-            cut_note.push_str(&format!(
-                "\n[ctxloom: {rest} more guidance item(s) did not fit in this message and follow in the next]"
-            ));
+        if first {
+            return None;
         }
-        text.push_str(&cut_note);
+        if !self.queue.is_empty() {
+            text.push_str("\n[ctxloom: more guidance follows in the next message]");
+        }
         Some(text)
+    }
+
+    /// Puts `item` in the queue, whole when it fits one answer, else in marked parts.
+    fn queue_up(&mut self, item: String, room: usize) {
+        if self.queue.iter().any(|(queued, _, _)| *queued == item) {
+            return;
+        }
+        let chars: Vec<char> = item.chars().collect();
+        if chars.len() < room {
+            self.queue.push_back((item, chars.iter().collect(), true));
+            return;
+        }
+        // The mark of a part is "[ctxloom: part N of M of a guidance item]\n" (under 50 characters, with the two digits of N and M).
+        let per = room.saturating_sub(60).max(1);
+        let parts = chars.chunks(per).count();
+        for (n, part) in chars.chunks(per).enumerate() {
+            let mark = format!("[ctxloom: part {} of {parts} of a guidance item]\n", n + 1);
+            let text: String = std::iter::once(mark.as_str())
+                .chain(std::iter::once(part.iter().collect::<String>().as_str()))
+                .collect();
+            self.queue.push_back((item.clone(), text, n + 1 == parts));
+        }
     }
 
     /// As [`Had::due`], without marking what is due as given: the caller marks what it gave.
@@ -124,7 +144,11 @@ impl Had {
             self.hooked.clear();
         }
         now.iter()
-            .filter(|item| !self.launched.contains(item) && !self.hooked.contains(item))
+            .filter(|item| {
+                !self.launched.contains(item)
+                    && !self.hooked.contains(item)
+                    && !self.queue.iter().any(|(queued, _, _)| queued == *item)
+            })
             .cloned()
             .collect()
     }
@@ -158,7 +182,7 @@ mod tests {
             first.chars().count()
         );
         assert!(
-            first.contains("more guidance item(s) did not fit"),
+            first.contains("more guidance follows in the next message"),
             "{first}"
         );
         assert!(first.contains("1:") && first.contains("2:") && !first.contains("\n\n3:"));
@@ -182,19 +206,61 @@ mod tests {
     }
 
     #[test]
-    fn an_item_larger_than_a_hook_may_carry_is_cut_and_says_what_was_cut() {
-        let now = vec!["z".repeat(30_000)];
+    fn an_item_larger_than_a_hook_may_carry_is_given_in_marked_parts_until_all_is_given() {
+        let item: String = (0..30_000)
+            .map(|i| char::from(b'a' + u8::try_from(i % 26).unwrap()))
+            .collect();
+        let now = vec![item.clone()];
         let mut had = Had::launched_with(Vec::new());
-        let text = had.give(&now, false, HOOK_LIMIT).expect("due");
-        assert!(text.chars().count() <= HOOK_LIMIT);
+        let mut texts = Vec::new();
+        while let Some(text) = had.give(&now, false, HOOK_LIMIT) {
+            assert!(
+                text.chars().count() <= HOOK_LIMIT,
+                "{}",
+                text.chars().count()
+            );
+            texts.push(text);
+            assert!(texts.len() < 10, "it ends");
+        }
+        assert_eq!(texts.len(), 4, "30,000 characters in parts of under 10,000");
+        for (n, text) in texts.iter().enumerate() {
+            assert!(
+                text.starts_with(&format!(
+                    "[ctxloom: part {} of 4 of a guidance item]\n",
+                    n + 1
+                )),
+                "{}",
+                &text[..60]
+            );
+        }
+        let body: String = texts
+            .iter()
+            .map(|t| {
+                t.split_once("]\n")
+                    .unwrap()
+                    .1
+                    .split("\n[ctxloom: more")
+                    .next()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect();
+        assert_eq!(body, item, "nothing is cut away");
+    }
+
+    #[test]
+    fn what_was_not_given_when_a_run_ends_is_due_again_in_the_next() {
+        let item = "q".repeat(25_000);
+        let now = vec![item];
+        let mut had = Had::launched_with(Vec::new());
+        assert!(had.give(&now, false, HOOK_LIMIT).is_some());
+        // The run ends between the parts: the next run's state is made anew, and holds nothing of what was given.
+        let mut next = Had::launched_with(Vec::new());
+        let again = next.give(&now, false, HOOK_LIMIT).expect("due again");
         assert!(
-            text.contains("30000 characters long and was cut"),
+            again.starts_with("[ctxloom: part 1 of 3"),
             "{}",
-            &text[text.len() - 120..]
-        );
-        assert!(
-            had.give(&now, false, HOOK_LIMIT).is_none(),
-            "it can never be given whole"
+            &again[..40]
         );
     }
 

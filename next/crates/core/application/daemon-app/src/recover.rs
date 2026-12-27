@@ -1,0 +1,73 @@
+//! What the work of the outside world lost with a daemon that was killed after it had handled an event and before the work was
+//! done: at every start, before the runner's door serves, each thing is looked for again and done again. Each is safe to repeat.
+
+use std::time::Duration;
+
+use angzarr_store_sqlite::sqlx::SqlitePool;
+use seat::domain::WorktreeRecord;
+use seat_ports::At;
+
+use crate::default_close_tree::site_of;
+use crate::default_end_by_force::end;
+use crate::work::{seat_of, Work};
+
+fn at_of(moment: angzarr_embedded::Timestamp) -> At {
+    At::from_unix(Duration::from_secs(
+        u64::try_from(moment.as_second()).unwrap_or(0),
+    ))
+}
+
+/// Looks at every seat that has a run that lives, and every folder of the trees directory, and does again what a kill may have
+/// lost: a stop that is overdue ends its runner by force (by the clock of ctxloom, or because the record says it was found
+/// overdue); a child's runner that this process did not start, that never reported itself and whose lock is free is gone; a
+/// folder of a seat that is closed is given back (it answers the same when repeated).
+pub async fn recover(work: &Work, pool: &SqlitePool) {
+    let now = work.outside.clock.now();
+    let rows = match seat_list::list(pool).await {
+        Ok(rows) => rows,
+        Err(why) => {
+            work.log("the seats could not be read at the start", why);
+            return;
+        }
+    };
+    for row in rows.iter().filter(|row| row.live) {
+        let facts = match work.facts(&row.name).await {
+            Ok(facts) => facts,
+            Err(why) => {
+                work.log("a seat could not be read at the start", why);
+                continue;
+            }
+        };
+        let run = row.run.clone();
+        let due = facts.stop_by.is_some_and(|by| at_of(by) <= now) || facts.overdue.contains(&run);
+        if due && facts.live() == Some(run.as_str()) {
+            end(work.clone(), run, facts.connected.get(&row.run).copied());
+            continue;
+        }
+        let free = !work
+            .outside
+            .locks
+            .is_held(&Work::name(seat_of(&run)))
+            .unwrap_or(true);
+        if facts.child && !facts.was_connected(&run) && !work.started_here(&run) && free {
+            work.runner_gone(&run).await;
+        }
+    }
+    for name in work.outside.layout.tree_folders() {
+        match work.facts(&name).await {
+            Ok(facts)
+                if facts.closed
+                    && matches!(
+                        facts.worktree.as_ref().map(|w| &w.record),
+                        Some(WorktreeRecord::Made(_))
+                    ) =>
+            {
+                if let Err(why) = work.close_tree(site_of(work, &name)).await {
+                    work.log("a closed seat's worktree could not be given back", why);
+                }
+            }
+            Ok(_) => {}
+            Err(why) => work.log("a folder of the trees could not be judged", why),
+        }
+    }
+}

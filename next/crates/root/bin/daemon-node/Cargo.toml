@@ -1,0 +1,47 @@
+[package]
+name = "daemon-node"
+version = "0.1.0"
+description = "The daemon's composition: its one store, its application on angzarr over the bus, the alarm clock on ctxloom's clock, the receiver of the runners' facts, the answers to their requests, and start-up and shutdown in their order. A library, so that the program and the tests start the same daemon."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+angzarr-bus-nats.workspace = true
+angzarr-embedded.workspace = true
+angzarr-embedded-host.workspace = true
+angzarr-scheduler.workspace = true
+angzarr-store-sqlite.workspace = true
+async-nats.workspace = true
+daemon-app.workspace = true
+futures.workspace = true
+runner-wire-nats.workspace = true
+seat-list.workspace = true
+seat-ports.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+
+[dev-dependencies]
+angzarr-store-sqlite.workspace = true
+file-system.workspace = true
+os.workspace = true
+seat-host.workspace = true
+runner-wire-nats.workspace = true
+angzarr-bus-nats.workspace = true
+angzarr-embedded-host.workspace = true
+async-nats.workspace = true
+nats-test-support.workspace = true
+run.workspace = true
+runner-wire.workspace = true
+seat.workspace = true
+seat-rules.workspace = true
+seat-ports = { workspace = true, features = ["test-support"] }
+seat-test-support.workspace = true
+test-dir.workspace = true
+tree-ports.workspace = true
+words.workspace = true
+engine-ports.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

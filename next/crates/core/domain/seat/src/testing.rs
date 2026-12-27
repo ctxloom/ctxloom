@@ -151,6 +151,7 @@ pub fn ended(run: &str, ending: Ending, when: i64) -> RecordRunEnded {
         signal: 0,
         at: at(when),
         limit_until: Timestamp::UNIX_EPOCH,
+        detail: String::new(),
     }
 }
 
@@ -182,6 +183,7 @@ pub fn connected(run: &str) -> RecordRunnerConnected {
         run: run.to_string(),
         protocol: 1,
         pid: 42,
+        at: Timestamp::UNIX_EPOCH,
     }
 }
 

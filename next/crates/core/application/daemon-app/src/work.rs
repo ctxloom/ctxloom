@@ -1,0 +1,196 @@
+//! The work that the reactors start and the facts that come of it. A reactor only starts: it hands the work to a task and
+//! returns, so that a call that angzarr gives up after thirty seconds is never held by a slow lock, a slow kill or a slow git.
+//! What came of the work arrives as a fact of the seat.
+
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use angzarr_embedded::v1::Uuid;
+use angzarr_embedded::Timestamp;
+use seat::domain::SeatClient;
+use seat::words::Ending as RunEnding;
+use seat_ports::{At, SeatName};
+use seat_rules::run_root;
+
+use crate::facts::SeatFacts;
+use crate::ports::Outside;
+use crate::shop::{cover, events, Handle, Unreadable, LIMIT};
+
+/// How long a fact that could not be told waits before it is told again, by ctxloom's clock.
+const RETRY: Duration = Duration::from_secs(1);
+
+/// The seat's name, from the id of one of its runs: what comes before the number.
+pub fn seat_of(run: &str) -> &str {
+    run.rsplit_once('.').map_or(run, |(seat, _)| seat)
+}
+
+/// The moment that a fact says, as the application's own type.
+pub fn stamp(at: At) -> Timestamp {
+    Timestamp::UNIX_EPOCH
+        .checked_add(at.since_epoch())
+        .unwrap_or(Timestamp::MAX)
+}
+
+/// The root of a run's stream.
+pub fn run_uuid(run: &str) -> Uuid {
+    Uuid::from_bytes(run_root(run))
+}
+
+/// What the reactors share: the application (once it has started), the outside world, and which runs this process already
+/// started or watches, so that a second delivery of the same event does the work once.
+#[derive(Clone)]
+pub struct Work {
+    pub handle: Handle,
+    pub outside: Outside,
+    started: Arc<Mutex<BTreeSet<String>>>,
+    /// Only one worktree is made or given back at a time: the reactor that gives it back and the command that asks what became
+    /// of it never run git on one folder together.
+    trees: Arc<tokio::sync::Mutex<()>>,
+    /// Counts the runs that ended, so that a wait for one is told.
+    ended: Arc<tokio::sync::watch::Sender<u64>>,
+    watched: Arc<Mutex<BTreeSet<String>>>,
+}
+
+impl Work {
+    pub fn new(handle: Handle, outside: Outside) -> Work {
+        Work {
+            handle,
+            outside,
+            started: Arc::default(),
+            trees: Arc::default(),
+            ended: Arc::new(tokio::sync::watch::channel(0).0),
+            watched: Arc::default(),
+        }
+    }
+
+    /// The facts of a seat's stream, read now; a record that cannot be read is no record of nothing.
+    pub async fn facts(&self, seat: &str) -> Result<SeatFacts, Unreadable> {
+        let shop = self.handle.shop().ok_or_else(|| Unreadable {
+            why: "the daemon has not started".to_owned(),
+        })?;
+        Ok(SeatFacts::of(&events(&shop, &cover(seat)).await?))
+    }
+
+    /// One line in the daemon's log, with what failed and why (a code, never the contents of a message).
+    pub fn log(&self, what: &str, why: impl std::fmt::Display) {
+        self.outside.log.line(&format!("{what}: {why}"));
+    }
+
+    /// Says that this run is being started by this process; false when it already was.
+    pub fn first_start(&self, run: &str) -> bool {
+        self.started
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(run.to_owned())
+    }
+
+    /// Whether this process started the runner of this run.
+    pub fn started_here(&self, run: &str) -> bool {
+        self.started
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(run)
+    }
+
+    /// Says that this run's runner is being watched; false when it already was.
+    pub fn first_watch(&self, run: &str) -> bool {
+        self.watched
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(run.to_owned())
+    }
+
+    pub fn unwatch(&self, run: &str) {
+        self.watched
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(run);
+    }
+
+    /// What a stop is given to be confirmed in: the setting, or ten seconds when the settings cannot be read.
+    pub fn stop_wait(&self) -> Duration {
+        self.outside
+            .config
+            .times()
+            .map_or(Duration::from_secs(10), |t| t.stop_wait)
+    }
+
+    /// Tells the seat that its runner is gone and reported no end: an end like any other, as a loss. The seat decides what it is,
+    /// and ignores it when the run's end was recorded meanwhile. Tried again, after a second of ctxloom's clock, until the seat has
+    /// it: or the seat would hang with a run that nobody lives.
+    pub async fn runner_gone(&self, run: &str) {
+        loop {
+            match self.try_gone(run).await {
+                Ok(()) => return,
+                Err(why) => {
+                    self.log("a runner's loss could not be told to its seat", &why);
+                    let clock = Arc::clone(&self.outside.clock);
+                    let now = clock.now();
+                    clock
+                        .sleep_until(now.checked_add(RETRY).unwrap_or(now))
+                        .await;
+                }
+            }
+        }
+    }
+
+    async fn try_gone(&self, run: &str) -> Result<(), String> {
+        let shop = self
+            .handle
+            .shop()
+            .ok_or_else(|| "the daemon has not started".to_owned())?;
+        SeatClient::new(shop)
+            .record_runner_gone(crate::shop::root(seat_of(run)))
+            .run(run)
+            .at(stamp(self.outside.clock.now()))
+            .send(&format!("gone-{run}"), LIMIT)
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// The run's end, said as a fact: for a start that failed.
+    pub fn could_not_start(&self, run: &str, why: &str) -> seat::domain::RecordRunEnded {
+        seat::domain::RecordRunEnded {
+            run: run.to_owned(),
+            ending: RunEnding::CouldNotStart,
+            code: 0,
+            signal: 0,
+            at: stamp(self.outside.clock.now()),
+            limit_until: Timestamp::UNIX_EPOCH,
+            detail: why.to_owned(),
+        }
+    }
+
+    /// A run ended: whoever waits for one is told.
+    pub fn note_end(&self) {
+        self.ended.send_modify(|n| *n += 1);
+    }
+
+    /// Tells when a run ends. Subscribe first, look at the state second, and wait third: an end in between is not missed.
+    pub fn ends(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.ended.subscribe()
+    }
+
+    /// Gives a seat's worktree back, or keeps it; asked again, it answers the same.
+    pub async fn close_tree(
+        &self,
+        site: tree_ports::SeatSite,
+    ) -> Result<tree_ports::Closed, tree_ports::TreeError> {
+        let _one = self.trees.lock().await;
+        let trees = self.outside.trees.clone();
+        tokio::task::spawn_blocking(move || trees.close(&site))
+            .await
+            .unwrap_or_else(|e| {
+                Err(tree_ports::TreeError::Git {
+                    operation: "close".to_owned(),
+                    why: e.to_string(),
+                })
+            })
+    }
+
+    pub fn name(seat: &str) -> SeatName {
+        SeatName::from(seat)
+    }
+}

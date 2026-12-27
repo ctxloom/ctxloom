@@ -1,0 +1,122 @@
+//! A daemon killed with something due: what was due while it was dead happens once, after it is back.
+
+mod common;
+
+use std::time::Duration;
+
+use common::*;
+use seat_ports::{CallId, PersonKeeper as _};
+
+async fn quiet(node: &Node) {
+    let app = std::sync::Arc::clone(&node.daemon().app);
+    node.on(async move { app.quiet().await }).await;
+}
+
+fn count(events: &[seat::domain::SeatEvent], name: &str) -> usize {
+    names(events).iter().filter(|n| *n == name).count()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_that_fell_due_while_the_daemon_was_dead_is_wished_once_when_it_is_back() {
+    let world = World::new("crash-restart");
+    let node = world.start().await;
+    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let child = open_child(&world, &planner, "c1", "dev").await;
+    let run = format!("{child}.1");
+    let runner = Runner::start(&world, "runner.db").await;
+    let lock = world.take(&child);
+    runner.connected(&child, &run, pid()).await;
+    drop(lock);
+    wait_for_event(&node, &child, "RunEnded", 1).await;
+    quiet(&node).await;
+    node.kill();
+    world.advance(FIRST_WAIT + Duration::from_secs(1));
+    let node = world.start().await;
+    wait_for_event(&node, &child, "RunWished", 2).await;
+    quiet(&node).await;
+    let events = seat_events(&node, &child).await;
+    assert_eq!(count(&events, "RunWished"), 2, "{:?}", names(&events));
+    assert_eq!(world.runners.count(&format!("{child}.2")), 1);
+    runner.shutdown().await;
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_that_fell_overdue_while_the_daemon_was_dead_is_ended_by_force_once() {
+    let world = World::new("crash-stop");
+    let node = world.start().await;
+    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let child = open_child(&world, &planner, "c1", "dev").await;
+    let run = format!("{child}.1");
+    let mut runner = Runner::start(&world, "runner.db").await;
+    runner.listen(&run).await;
+    let runner_pid = pid();
+    world.ending.holds(runner_pid, world.take(&child));
+    runner.connected(&child, &run, runner_pid).await;
+    runner.begin(&child, &run).await;
+    quiet(&node).await;
+    let keeper = node.daemon().keeper();
+    let seat = child.clone();
+    node.on(async move {
+        keeper
+            .stop_seat(CallId::from("stop"), seat.as_str().into())
+            .await
+    })
+    .await
+    .expect("asked");
+    quiet(&node).await;
+    node.kill();
+    world.advance(STOP_WAIT + Duration::from_secs(1));
+    let node = world.start().await;
+    wait_for_event(&node, &child, "StopOverdue", 1).await;
+    wait_for_event(&node, &child, "RunEnded", 1).await;
+    quiet(&node).await;
+    assert_eq!(world.ending.ended(), [runner_pid], "ended once");
+    let events = seat_events(&node, &child).await;
+    assert_eq!(count(&events, "StopOverdue"), 1);
+    assert_eq!(count(&events, "RunEnded"), 1);
+    runner.shutdown().await;
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_that_ended_while_the_daemon_was_dead_is_seen_by_its_lock_when_it_is_back() {
+    let world = World::new("crash-lock");
+    let node = world.start().await;
+    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let child = open_child(&world, &planner, "c1", "dev").await;
+    let run = format!("{child}.1");
+    let runner = Runner::start(&world, "runner.db").await;
+    let lock = world.take(&child);
+    runner.connected(&child, &run, pid()).await;
+    quiet(&node).await;
+    node.kill();
+    drop(lock);
+    let node = world.start().await;
+    wait_for_event(&node, &child, "RunEnded", 1).await;
+    runner.shutdown().await;
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_that_lives_through_the_death_of_the_daemon_is_watched_again_and_not_called_gone()
+{
+    let world = World::new("crash-alive");
+    let node = world.start().await;
+    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let child = open_child(&world, &planner, "c1", "dev").await;
+    let run = format!("{child}.1");
+    let runner = Runner::start(&world, "runner.db").await;
+    let lock = world.take(&child);
+    runner.connected(&child, &run, pid()).await;
+    quiet(&node).await;
+    node.kill();
+    let node = world.start().await;
+    quiet(&node).await;
+    let events = seat_events(&node, &child).await;
+    assert_eq!(count(&events, "RunEnded"), 0, "{:?}", names(&events));
+    drop(lock);
+    wait_for_event(&node, &child, "RunEnded", 1).await;
+    runner.shutdown().await;
+    node.shutdown().await;
+}

@@ -12,11 +12,14 @@ mod hook_input;
 mod keeper;
 mod messages;
 mod person;
+mod real;
 mod runner;
+mod runtime_end;
 mod seams;
 mod start;
 mod status;
 mod supervise;
+mod switch;
 mod wake;
 
 use std::path::PathBuf;
@@ -263,7 +266,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
         }
         Command::Daemon {
             command: DaemonCommand::Serve,
-        } => daemon::serve(fs, &places, &seams)
+        } => daemon::serve(fs, &places, &seams, env)
             .await
             .map(|()| ExitCode::SUCCESS),
         Command::Daemon {
@@ -395,7 +398,10 @@ fn run() -> Result<ExitCode, Failure> {
         };
         return runtime.block_on(runner::run(args, host));
     }
-    runtime.block_on(dispatch(cli, &env, fs))
+    let ended = runtime.block_on(dispatch(cli, &env, fs));
+    // The daemon's runners are waited for by blocking threads: the program ends with them.
+    runtime_end::end(runtime, runtime_end::GRACE);
+    ended
 }
 
 fn main() -> ExitCode {

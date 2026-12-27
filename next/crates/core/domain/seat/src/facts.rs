@@ -54,6 +54,7 @@ struct End<'a> {
     signal: i32,
     at: Timestamp,
     limit_until: Option<Timestamp>,
+    detail: &'a str,
 }
 
 impl DefaultSeat {
@@ -65,11 +66,6 @@ impl DefaultSeat {
                 folder: String::new(),
             }),
         })
-    }
-
-    /// The present run, whether or not its end was recorded: what reports late is still its.
-    fn present(&self, run: &str) -> bool {
-        self.run.as_ref().is_some_and(|present| present.id == run)
     }
 
     fn lives(&self, run: &str) -> bool {
@@ -85,6 +81,7 @@ impl DefaultSeat {
                 run: fact.run.clone(),
                 protocol: fact.protocol,
                 pid: fact.pid,
+                at: fact.at,
             }
             .into(),
             _ => RecordRunnerConnectedEmits::none(),
@@ -136,17 +133,6 @@ impl DefaultSeat {
         }
     }
 
-    pub(crate) fn decide_not_posted(&self, fact: &RecordNotPosted) -> RecordNotPostedEmits {
-        match self.present(&fact.run) {
-            true => NotPosted {
-                run: fact.run.clone(),
-                message: fact.message.clone(),
-            }
-            .into(),
-            false => RecordNotPostedEmits::none(),
-        }
-    }
-
     pub(crate) fn decide_run_ended(&self, fact: &RecordRunEnded) -> Vec<Said> {
         let epoch = Timestamp::UNIX_EPOCH;
         self.ends(&End {
@@ -156,6 +142,7 @@ impl DefaultSeat {
             signal: fact.signal,
             at: fact.at,
             limit_until: (fact.limit_until != epoch).then_some(fact.limit_until),
+            detail: &fact.detail,
         })
     }
 
@@ -169,6 +156,7 @@ impl DefaultSeat {
             signal: 0,
             at: fact.at,
             limit_until: None,
+            detail: "",
         })
     }
 
@@ -207,6 +195,7 @@ impl DefaultSeat {
             at: end.at,
             cause,
             maybe_lost,
+            detail: end.detail.to_string(),
         })];
         let seat_kind = if child {
             SeatKind::Child

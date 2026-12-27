@@ -158,6 +158,10 @@ fn refused(refusal: Refusal) -> wire::Refused {
             reason(R::NotRunning);
             out.seat = seat;
         }
+        Refusal::IsClosed { seat } => {
+            reason(R::IsClosed);
+            out.seat = seat;
+        }
         Refusal::ModeNotSupported { role, mode } => {
             reason(R::ModeNotSupported);
             out.role = role;
@@ -199,12 +203,11 @@ fn loadout(role: Role) -> wire::Loadout {
 }
 
 fn started(done: seat_ports::Started) -> wire::Started {
-    let order = done.order;
     wire::Started {
         seat: done.seat.to_string(),
         run: done.run.to_string(),
         prompts_off: done.prompts_off,
-        order: Some(wire::TerminalOrder {
+        order: done.order.map(|order| wire::TerminalOrder {
             seat: order.seat.to_string(),
             run: order.run.to_string(),
             loadout: Some(loadout(order.role)),

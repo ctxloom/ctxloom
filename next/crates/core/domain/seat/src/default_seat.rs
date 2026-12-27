@@ -132,13 +132,6 @@ impl Seat for DefaultSeat {
     ) -> Result<RecordRunEndedEmits, Bug> {
         Ok(self.decide_run_ended(fact).into())
     }
-    fn record_not_posted(
-        &self,
-        fact: &RecordNotPosted,
-        _: &Context,
-    ) -> Result<RecordNotPostedEmits, Bug> {
-        Ok(self.decide_not_posted(fact))
-    }
     fn record_runner_gone(
         &self,
         fact: &RecordRunnerGone,
@@ -163,26 +156,22 @@ impl Seat for DefaultSeat {
         state.fold_times(event);
     }
     fn apply_stop_wished(state: &mut Self, event: &StopWished, _: &PageContext<'_>) {
-        state.stop_by = Some((event.run.clone(), event.stop_by));
+        state.fold_stop_wished(event);
     }
     fn apply_stop_overdue(state: &mut Self, _: &StopOverdue, _: &PageContext<'_>) {
         state.stop_by = None;
     }
     fn apply_seat_stopped(state: &mut Self, _: &SeatStopped, _: &PageContext<'_>) {
-        state.stopped = true;
-        state.due = None;
+        state.fold_stopped();
     }
     fn apply_close_asked(state: &mut Self, _: &CloseAsked, _: &PageContext<'_>) {
         state.closing = true;
     }
     fn apply_seat_closed(state: &mut Self, _: &SeatClosed, _: &PageContext<'_>) {
-        state.closed = true;
-        state.due = None;
+        state.fold_closed();
     }
     fn apply_runner_connected(state: &mut Self, event: &RunnerConnected, _: &PageContext<'_>) {
-        if let Some(run) = state.run.as_mut().filter(|run| run.id == event.run) {
-            run.connected = true;
-        }
+        state.fold_connected(event);
     }
     fn apply_agent_started(state: &mut Self, event: &AgentStarted, _: &PageContext<'_>) {
         state.conversation.clone_from(&event.conversation);
@@ -197,17 +186,12 @@ impl Seat for DefaultSeat {
         state.fold_ended(event);
     }
     fn apply_restart_due(state: &mut Self, event: &RestartDue, _: &PageContext<'_>) {
-        state.due = Some(Due::Restart { at: event.at });
-        state.count_crashes(event.tries);
+        state.fold_restart_due(event);
     }
     fn apply_give_up_due(state: &mut Self, event: &GiveUpDue, _: &PageContext<'_>) {
-        state.due = Some(Due::GiveUp { at: event.at });
-        state.count_crashes(event.tries);
+        state.fold_give_up_due(event);
     }
     fn apply_seat_given_up(state: &mut Self, event: &SeatGivenUp, _: &PageContext<'_>) {
-        state.given_up = true;
-        state.due = None;
-        state.count_crashes(event.tries);
+        state.fold_given_up(event);
     }
-    fn apply_not_posted(_: &mut Self, _: &NotPosted, _: &PageContext<'_>) {}
 }

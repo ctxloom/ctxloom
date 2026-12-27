@@ -121,15 +121,49 @@ fn closing_a_seat_without_a_run_closes_it_at_once() {
         })
         .expect("closed");
     assert_eq!(names(&events), ["SeatStopped", "SeatClosed"]);
-    assert!(
-        w.cmd(CloseSeat {
+    let again = w
+        .cmd(CloseSeat {
             caller: person(),
-            stop_by: at(1_000)
+            stop_by: at(1_000),
         })
-        .expect("closed")
-        .is_empty(),
-        "closed for good"
-    );
+        .expect_err("a closed seat is closed");
+    assert!(again.rejection::<IsClosed>().is_some());
+    let stop_again = w
+        .cmd(stop(person()))
+        .expect_err("a closed seat is not stopped");
+    assert!(stop_again.rejection::<IsClosed>().is_some());
+}
+
+#[test]
+fn the_moment_a_run_has_lived_since_is_the_moment_its_runner_reported() {
+    let mut w = World::new();
+    w.cmd(open_child()).expect("opened");
+    let wished = w.state().live().expect("a run").since;
+    w.fact(RecordRunnerConnected {
+        at: at(500),
+        ..connected(RUN1)
+    });
+    let live = w.state().live().expect("a run").since;
+    assert_eq!(live, at(500));
+    assert_ne!(live, wished);
+    // A runner that names no moment leaves the wish's.
+    let mut w = World::new();
+    w.cmd(open_child()).expect("opened");
+    let wished = w.state().live().expect("a run").since;
+    w.fact(connected(RUN1));
+    assert_eq!(w.state().live().expect("a run").since, wished);
+}
+
+#[test]
+fn a_seat_that_is_in_use_says_since_when_its_runner_reported() {
+    let mut w = World::new();
+    w.cmd(open_child()).expect("opened");
+    w.fact(RecordRunnerConnected {
+        at: at(700),
+        ..connected(RUN1)
+    });
+    let in_use: SeatInUse = refusal(w.cmd(ResumeSeat { times: times() }));
+    assert_eq!(in_use.since, at(700));
 }
 
 #[test]

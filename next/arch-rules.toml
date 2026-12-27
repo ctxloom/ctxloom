@@ -17,12 +17,16 @@ rule = "the core depends on the core only"
 allow = ["core/domain", "core/wire"]
 rule = "the core depends on the core only"
 
+[roles."core/read-model"]
+allow = ["core/read-model", "core/domain", "core/wire", "core/ports"]
+rule = "the core depends on the core only"
+
 [roles."core/ports"]
 allow = ["core/ports", "core/domain", "core/wire"]
 rule = "the core depends on the core only"
 
 [roles."core/application"]
-allow = ["core/wire", "core/domain", "core/ports", "core/application"]
+allow = ["core/wire", "core/domain", "core/read-model", "core/ports", "core/application"]
 rule = "the core depends on the core only"
 
 [roles."adapters/driven"]

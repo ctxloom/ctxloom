@@ -452,6 +452,11 @@ fn split_answered(ids: Vec<String>, result: &Json) -> (Vec<String>, Vec<String>)
         return (ids, Vec::new());
     };
     let named: Vec<&str> = named.iter().filter_map(Json::as_str).collect();
+    if ids.is_empty() {
+        // A turn that claude took up by itself when it was resumed (measured on 2.1.358): its result names the messages that were
+        // cut with it, which are its own and are not in flight here.
+        return (named.into_iter().map(str::to_owned).collect(), Vec::new());
+    }
     let (answered, left): (Vec<String>, Vec<String>) =
         ids.into_iter().partition(|id| named.contains(&id.as_str()));
     if answered.is_empty() {

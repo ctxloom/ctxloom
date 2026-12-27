@@ -507,15 +507,16 @@ impl Agent {
     /// A resumed agent that finds the turn it was in cut: it goes on with it, without a prompt and without an echo, when its launch
     /// says so (`go_on`), and ends it with a result that names no message. Otherwise it says that it waits.
     fn find_cut_turn(&mut self, go_on: bool) {
-        let Found::Cut(texts) = self.transcript.found() else {
+        let Found::Cut { texts, ids } = self.transcript.found() else {
             return;
         };
         if !go_on {
             self.event(json!({"ev":"cut-turn-left","texts":texts}));
             return;
         }
+        // As the real program does (measured): the result of the turn it took up names the messages that were cut with it.
         self.turn = Some(Turn {
-            ids: Vec::new(),
+            ids,
             written: String::new(),
             tool: None,
             cut_after_tool: false,

@@ -26,8 +26,11 @@ pub enum Found {
     Nothing,
     /// The last turn ended.
     Ended,
-    /// The last turn was cut, with these texts (the messages it took, in order).
-    Cut(Vec<String>),
+    /// The last turn was cut: the texts of the messages it took, in order, and the ids of those that had one.
+    Cut {
+        texts: Vec<String>,
+        ids: Vec<String>,
+    },
 }
 
 /// claude's name for the folder of a working directory.
@@ -119,6 +122,7 @@ impl Transcript {
             return Found::Nothing;
         };
         let mut texts: Vec<String> = Vec::new();
+        let mut ids: Vec<String> = Vec::new();
         let mut last_spoken_ended = None;
         for line in text.lines() {
             let Ok(line) = serde_json::from_str::<Value>(line) else {
@@ -128,8 +132,10 @@ impl Transcript {
                 Some("user") if line["interrupt"] != true => {
                     if last_spoken_ended != Some(false) {
                         texts.clear();
+                        ids.clear();
                     }
                     texts.push(content_of(&line["message"]["content"]));
+                    ids.extend(line["uuid"].as_str().map(str::to_owned));
                     last_spoken_ended = Some(false);
                 }
                 Some("user") => last_spoken_ended = Some(false),
@@ -138,6 +144,11 @@ impl Transcript {
                 }
                 Some("attachment") if line["attachment"]["type"] == "queued_command" => {
                     texts.push(content_of(&line["attachment"]["prompt"]));
+                    ids.extend(
+                        line["attachment"]["source_uuid"]
+                            .as_str()
+                            .map(str::to_owned),
+                    );
                 }
                 _ => {}
             }
@@ -145,7 +156,7 @@ impl Transcript {
         match last_spoken_ended {
             None => Found::Nothing,
             Some(true) => Found::Ended,
-            Some(false) => Found::Cut(texts),
+            Some(false) => Found::Cut { texts, ids },
         }
     }
 }

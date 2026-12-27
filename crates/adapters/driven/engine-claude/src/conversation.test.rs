@@ -919,3 +919,19 @@ fn a_continued_turn_that_the_engine_exits_in_ends_cut_and_names_no_message() {
         ] if message_ids.is_empty()
     ));
 }
+
+/// The result of a turn that claude took up by itself names the messages that were cut with it: they are what the turn answered.
+#[test]
+fn a_continued_turn_is_answered_with_the_messages_its_result_names() {
+    let mut conversation = Conversation::continuing();
+    let step = conversation.read(
+        r#"{"type":"result","subtype":"success","is_error":false,"result":"hi","user_message_uuids":["m-1","m-2"],"session_id":"n"}"#,
+    );
+    assert_eq!(
+        step.observations,
+        vec![ChildObservation::TurnEnded {
+            message_ids: vec!["m-1".to_string(), "m-2".to_string()],
+            outcome: answered("hi", "n"),
+        }]
+    );
+}

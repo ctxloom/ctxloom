@@ -1054,3 +1054,61 @@ async fn a_message_whose_conversation_cannot_be_read_is_given_again_marked_as_a_
     );
     assert!(found.continued.is_empty());
 }
+
+/// A crash loop: the run goes on with the cut turn, is killed in it, and the next run asks the same conversation again. Each start
+/// asks anew and comes to the same answer, so the message is never given, in any run, and each run's agent goes on with the turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_killed_in_the_turn_it_went_on_with_has_the_next_run_go_on_with_it_again_and_give_nothing(
+) {
+    use std::os::unix::process::ExitStatusExt as _;
+    let mut world = World::start("feed-crash-loop").await;
+    // The agent holds the turn it goes on with, so the run is cut again in it.
+    world
+        .agent()
+        .configure(&json!({"held": true}))
+        .expect("the stand-in's config");
+    *world.daemon.resume.lock().unwrap() = ("OLD".to_owned(), true);
+    world.texts("brisk-copper-moth.1", &[("t1", "hello")]);
+    world.texts("brisk-copper-moth.2", &[("t1", "hello")]);
+    world.open_seat("brisk-copper-moth.1").await;
+    conversation(&world, &[took("t1", "hello")]);
+    let first = world.runner("brisk-copper-moth.1");
+    world
+        .agent()
+        .wait_for("turn-continued", 1)
+        .expect("the first agent goes on with the turn");
+    world.children[first]
+        .kill()
+        .expect("the first runner is killed");
+    let status = tokio::task::spawn_blocking(move || {
+        let status = world.children[first]
+            .wait()
+            .expect("the first runner is over");
+        (world, status)
+    })
+    .await
+    .expect("joined");
+    let (mut world, status) = status;
+    assert_eq!(status.signal(), Some(9));
+    let second = world.runner("brisk-copper-moth.2");
+    world
+        .agent()
+        .wait_for("turn-continued", 2)
+        .expect("the second agent goes on with the turn as well");
+    assert!(
+        world.agent().events_of("received").is_empty(),
+        "nothing was given to either agent: {:?}",
+        world.agent().events_of("received")
+    );
+    world.stop_run("brisk-copper-moth.2").await;
+    let (world, status) = tokio::task::spawn_blocking(move || {
+        let status = world.children[second]
+            .wait()
+            .expect("the second runner ends");
+        (world, status)
+    })
+    .await
+    .expect("joined");
+    assert!(status.success(), "{}", world.log("brisk-copper-moth.2"));
+    world.end().await;
+}

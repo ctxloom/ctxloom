@@ -248,3 +248,7 @@ pub fn go_on_variables(go_on: bool) -> Variables {
 #[cfg(test)]
 #[path = "held.test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "held.live.test.rs"]
+mod live;

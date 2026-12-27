@@ -746,11 +746,10 @@ fn a_resumed_agent_goes_on_with_a_cut_turn_when_told_by_its_environment_and_not_
         if goes_on {
             let result = second.result();
             assert_eq!(result["result"], "re: check the tests");
-            assert!(
-                result["user_message_uuids"]
-                    .as_array()
-                    .is_none_or(Vec::is_empty),
-                "a turn it took up by itself names no message of ctxloom's: {result}"
+            assert_eq!(
+                result["user_message_uuids"],
+                json!(["m1"]),
+                "the result of a turn it took up names the messages that were cut with it"
             );
             let went = second.handle.events_of("turn-continued");
             assert_eq!(went[0]["texts"], json!(["check the tests"]));

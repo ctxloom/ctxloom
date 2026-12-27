@@ -295,7 +295,10 @@ impl<K: Kernel> Ending for Machine<K> {
     }
 }
 
+mod pinned;
 mod real;
+
+pub use pinned::Pinned;
 
 #[cfg(test)]
 #[path = "ending.test.rs"]

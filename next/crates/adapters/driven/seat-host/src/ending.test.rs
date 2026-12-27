@@ -449,4 +449,43 @@ mod linux {
         moments.release(VERIFIED.name()).unwrap();
         assert!(ender.join().unwrap().is_ok());
     }
+
+    /// A kept program is held by number and start, signalled through the hold, and a number with another start (or a
+    /// number nobody has) is not held at all, so it is never signalled.
+    #[test]
+    fn a_pinned_process_is_signalled_through_its_hold_and_a_stranger_is_not_held() {
+        let mut tree = Tree::start("");
+        let ending = HostEnding::new(real_fs());
+        let who = ending.identify(tree.shell.id()).unwrap();
+        let other = Process {
+            started: format!("{}0", who.started),
+            ..who.clone()
+        };
+        assert!(Pinned::open(real_fs(), &other).unwrap().is_none());
+        let pinned = Pinned::open(real_fs(), &who).unwrap().unwrap();
+        assert_eq!(pinned.pid(), who.pid);
+        assert!(pinned.terminate().unwrap());
+        assert_eq!(tree.shell.wait().unwrap().signal(), Some(libc::SIGTERM));
+        // Gone and reaped: the hold is of a process that is no more, and nothing is sent to whatever has the number.
+        assert!(!pinned.kill().unwrap());
+        assert!(Pinned::open(real_fs(), &who).unwrap().is_none());
+    }
+
+    /// The number of a thread is no process that can be held (the system refuses to hold it): it is nobody's, the way a
+    /// number that was taken again by a thread of some other program is.
+    #[test]
+    fn the_number_of_a_thread_is_no_process() {
+        let (told, heard) = std::sync::mpsc::channel();
+        let (let_go, wait) = std::sync::mpsc::channel::<()>();
+        let thread = std::thread::spawn(move || {
+            // SAFETY: gettid takes nothing and gives a number.
+            told.send(unsafe { libc::syscall(libc::SYS_gettid) } as u32)
+                .unwrap();
+            let _ = wait.recv();
+        });
+        let tid = heard.recv().unwrap();
+        assert!(real::Linux::new(real_fs()).open(tid).unwrap().is_none());
+        let_go.send(()).unwrap();
+        thread.join().unwrap();
+    }
 }

@@ -13,7 +13,7 @@ mod places;
 mod spawn;
 
 pub use clock::SystemClock;
-pub use ending::{HostEnding, VERIFIED as ENDING_VERIFIED};
+pub use ending::{HostEnding, Pinned, VERIFIED as ENDING_VERIFIED};
 pub use error::HostError;
 pub use home::{Login, Made, SeatHomes};
 pub use lock::FileLocks;

@@ -1,0 +1,268 @@
+//! What the daemon says no to: a stable name and arguments on the wire, a typed value here, a code and words for the person.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use coded_diagnostic::{code, Arg, Diagnostic};
+
+use crate::wire;
+
+/// A refusal of the daemon, which the asker passes on in its own words. The wire holds the [`name`](Refusal::name) and the
+/// arguments, never a sentence; a name that this version does not know is [`Refusal::Unknown`], kept whole.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// The two sides speak another version. The daemon did not serve the request.
+    ProtocolUnequal { runner: u32, daemon: u32 },
+    /// No seat has this name.
+    NoSuchSeat { seat: String },
+    /// The seat is not a child of the one that asks: only an orchestrator's own children may be stopped or closed.
+    NotYourChild { seat: String },
+    /// No role of this name is in the data directory.
+    NoSuchRole { role: String },
+    /// The role says container, and none can be had in this slice.
+    NoContainer { role: String },
+    /// The role has the program's own prompts off, and the setting that allows that on the host is off.
+    PromptsOff { role: String },
+    /// The seat that asks is not known as an orchestrator.
+    NoOrchestrator { seat: String },
+    /// The seat's worktree could not be made, and its role does not say "same folder".
+    NoWorktree { seat: String },
+    /// The seat was closed: nothing is sent to it, and nothing of it starts.
+    SeatClosed { seat: String },
+    /// The daemon could not do it now (its store, its bus): the same request, repeated later, may.
+    Unavailable { why: String },
+    /// A refusal by a newer daemon.
+    Unknown {
+        name: String,
+        args: BTreeMap<String, String>,
+    },
+}
+
+/// What to do about a refusal, as a message of its own, so that a tool's answer can say both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Advice {
+    TryLater,
+    OwnChildrenOnly,
+    NameAnotherSeat,
+    NameAnotherRole,
+    SameVersion,
+    NothingToDo,
+}
+
+fn arg<'a>(args: &'a BTreeMap<String, String>, key: &str) -> &'a str {
+    args.get(key).map_or("", String::as_str)
+}
+
+impl Refusal {
+    /// The name on the wire. Stable: a name is never reused for another refusal.
+    pub fn name(&self) -> &str {
+        match self {
+            Self::ProtocolUnequal { .. } => "protocol_unequal",
+            Self::NoSuchSeat { .. } => "no_such_seat",
+            Self::NotYourChild { .. } => "not_your_child",
+            Self::NoSuchRole { .. } => "no_such_role",
+            Self::NoContainer { .. } => "no_container",
+            Self::PromptsOff { .. } => "prompts_off",
+            Self::NoOrchestrator { .. } => "no_orchestrator",
+            Self::NoWorktree { .. } => "no_worktree",
+            Self::SeatClosed { .. } => "seat_closed",
+            Self::Unavailable { .. } => "unavailable",
+            Self::Unknown { name, .. } => name,
+        }
+    }
+
+    /// What the asker should do: the answer to "what now?" that a tool's refusal carries.
+    pub fn advice(&self) -> Advice {
+        match self {
+            Self::ProtocolUnequal { .. } => Advice::SameVersion,
+            Self::NotYourChild { .. } => Advice::OwnChildrenOnly,
+            Self::NoSuchSeat { .. } | Self::NoOrchestrator { .. } | Self::SeatClosed { .. } => {
+                Advice::NameAnotherSeat
+            }
+            Self::NoSuchRole { .. }
+            | Self::NoContainer { .. }
+            | Self::PromptsOff { .. }
+            | Self::NoWorktree { .. } => Advice::NameAnotherRole,
+            Self::Unavailable { .. } => Advice::TryLater,
+            Self::Unknown { .. } => Advice::NothingToDo,
+        }
+    }
+
+    /// Whether the same request, repeated later, can be answered otherwise.
+    pub fn may_pass(&self) -> bool {
+        matches!(self, Self::Unavailable { .. })
+    }
+
+    /// The wire form.
+    pub fn to_wire(&self) -> wire::Refusal {
+        let args: BTreeMap<String, String> = match self {
+            Self::ProtocolUnequal { runner, daemon } => BTreeMap::from([
+                ("runner".to_owned(), runner.to_string()),
+                ("daemon".to_owned(), daemon.to_string()),
+            ]),
+            Self::NoSuchSeat { seat }
+            | Self::NotYourChild { seat }
+            | Self::NoOrchestrator { seat }
+            | Self::NoWorktree { seat }
+            | Self::SeatClosed { seat } => BTreeMap::from([("seat".to_owned(), seat.clone())]),
+            Self::NoSuchRole { role } | Self::NoContainer { role } | Self::PromptsOff { role } => {
+                BTreeMap::from([("role".to_owned(), role.clone())])
+            }
+            Self::Unavailable { why } => BTreeMap::from([("why".to_owned(), why.clone())]),
+            Self::Unknown { args, .. } => args.clone(),
+        };
+        wire::Refusal {
+            name: self.name().to_owned(),
+            args,
+        }
+    }
+
+    /// From the wire form: a name of this version is its variant, any other is kept as it came.
+    pub fn from_wire(wired: wire::Refusal) -> Self {
+        let wire::Refusal { name, args } = wired;
+        let seat = || arg(&args, "seat").to_owned();
+        let role = || arg(&args, "role").to_owned();
+        match name.as_str() {
+            "protocol_unequal" => Self::ProtocolUnequal {
+                runner: arg(&args, "runner").parse().unwrap_or(0),
+                daemon: arg(&args, "daemon").parse().unwrap_or(0),
+            },
+            "no_such_seat" => Self::NoSuchSeat { seat: seat() },
+            "not_your_child" => Self::NotYourChild { seat: seat() },
+            "no_such_role" => Self::NoSuchRole { role: role() },
+            "no_container" => Self::NoContainer { role: role() },
+            "prompts_off" => Self::PromptsOff { role: role() },
+            "no_orchestrator" => Self::NoOrchestrator { seat: seat() },
+            "no_worktree" => Self::NoWorktree { seat: seat() },
+            "seat_closed" => Self::SeatClosed { seat: seat() },
+            "unavailable" => Self::Unavailable {
+                why: arg(&args, "why").to_owned(),
+            },
+            _ => Self::Unknown { name, args },
+        }
+    }
+
+    /// One value of each, for the catalog test.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn samples() -> Vec<Refusal> {
+        vec![
+            Self::ProtocolUnequal {
+                runner: 1,
+                daemon: 2,
+            },
+            Self::NoSuchSeat {
+                seat: "brave-otter".into(),
+            },
+            Self::NotYourChild {
+                seat: "brave-otter".into(),
+            },
+            Self::NoSuchRole {
+                role: "reviewer".into(),
+            },
+            Self::NoContainer {
+                role: "reviewer".into(),
+            },
+            Self::PromptsOff {
+                role: "reviewer".into(),
+            },
+            Self::NoOrchestrator {
+                seat: "brave-otter".into(),
+            },
+            Self::NoWorktree {
+                seat: "brave-otter".into(),
+            },
+            Self::SeatClosed {
+                seat: "brave-otter".into(),
+            },
+            Self::Unavailable {
+                why: "the store is closed".into(),
+            },
+            Self::Unknown {
+                name: "from_the_future".into(),
+                args: BTreeMap::new(),
+            },
+        ]
+    }
+}
+
+impl Diagnostic for Refusal {
+    fn code(&self) -> &str {
+        match self {
+            Self::ProtocolUnequal { .. } => code!("refused-protocol-unequal"),
+            Self::NoSuchSeat { .. } => code!("refused-no-such-seat"),
+            Self::NotYourChild { .. } => code!("refused-not-your-child"),
+            Self::NoSuchRole { .. } => code!("refused-no-such-role"),
+            Self::NoContainer { .. } => code!("refused-no-container"),
+            Self::PromptsOff { .. } => code!("refused-prompts-off"),
+            Self::NoOrchestrator { .. } => code!("refused-no-orchestrator"),
+            Self::NoWorktree { .. } => code!("refused-no-worktree"),
+            Self::SeatClosed { .. } => code!("refused-seat-closed"),
+            Self::Unavailable { .. } => code!("refused-unavailable"),
+            Self::Unknown { .. } => code!("refused-unknown"),
+        }
+    }
+
+    fn args(&self) -> Vec<(&str, Arg)> {
+        match self {
+            Self::ProtocolUnequal { runner, daemon } => vec![
+                ("runner", Arg::Uint(u64::from(*runner))),
+                ("daemon", Arg::Uint(u64::from(*daemon))),
+            ],
+            Self::NoSuchSeat { seat }
+            | Self::NotYourChild { seat }
+            | Self::NoOrchestrator { seat }
+            | Self::NoWorktree { seat }
+            | Self::SeatClosed { seat } => vec![("seat", seat.as_str().into())],
+            Self::NoSuchRole { role } | Self::NoContainer { role } | Self::PromptsOff { role } => {
+                vec![("role", role.as_str().into())]
+            }
+            Self::Unavailable { why } => vec![("why", why.as_str().into())],
+            Self::Unknown { name, .. } => vec![("name", name.as_str().into())],
+        }
+    }
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        coded_diagnostic::display(self, f)
+    }
+}
+impl std::error::Error for Refusal {}
+
+impl Diagnostic for Advice {
+    fn code(&self) -> &str {
+        match self {
+            Self::TryLater => code!("advice-try-later"),
+            Self::OwnChildrenOnly => code!("advice-own-children-only"),
+            Self::NameAnotherSeat => code!("advice-name-another-seat"),
+            Self::NameAnotherRole => code!("advice-name-another-role"),
+            Self::SameVersion => code!("advice-same-version"),
+            Self::NothingToDo => code!("advice-nothing-to-do"),
+        }
+    }
+
+    fn args(&self) -> Vec<(&str, Arg)> {
+        Vec::new()
+    }
+}
+
+impl fmt::Display for Advice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        coded_diagnostic::display(self, f)
+    }
+}
+
+impl Advice {
+    /// One value of each, for the catalog test.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn samples() -> Vec<Advice> {
+        vec![
+            Self::TryLater,
+            Self::OwnChildrenOnly,
+            Self::NameAnotherSeat,
+            Self::NameAnotherRole,
+            Self::SameVersion,
+            Self::NothingToDo,
+        ]
+    }
+}

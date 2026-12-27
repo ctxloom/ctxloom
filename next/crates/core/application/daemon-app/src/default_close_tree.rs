@@ -61,10 +61,10 @@ impl CloseTree for DefaultCloseTree {
         let events = events(&shop, &cover_of(ctx.source_root())).await;
         let facts = SeatFacts::of(&events);
         let site = site_of(work, &facts.name);
-        let trees = work.outside.trees.clone();
         // git is slow and blocking: a task does it, and the answer is asked for when it is wanted (`close` again).
-        tokio::task::spawn_blocking(move || {
-            let _ = trees.close(&site);
+        let work = work.clone();
+        tokio::spawn(async move {
+            let _ = work.close_tree(site).await;
         });
         Ok(nothing())
     }

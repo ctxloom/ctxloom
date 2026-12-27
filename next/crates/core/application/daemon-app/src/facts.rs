@@ -29,6 +29,8 @@ pub struct SeatFacts {
     /// The ids of those given to an agent, and not given back.
     pub waiting: Vec<String>,
     pub stopped: bool,
+    /// When the stop that was wished last is ended by force.
+    pub stop_by: Option<angzarr_embedded::Timestamp>,
     pub closing: bool,
     pub closed: bool,
 }
@@ -121,6 +123,7 @@ impl SeatFacts {
             SeatEvent::RunEnded(e) => {
                 self.ended.insert(e.run.clone());
             }
+            SeatEvent::StopWished(e) => self.stop_by = Some(e.stop_by),
             SeatEvent::SeatStopped(_) => self.stopped = true,
             SeatEvent::CloseAsked(_) => self.closing = true,
             SeatEvent::SeatClosed(_) => self.closed = true,

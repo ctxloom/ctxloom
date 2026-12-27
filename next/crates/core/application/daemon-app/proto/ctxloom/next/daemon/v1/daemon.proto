@@ -95,3 +95,17 @@ message CloseTree {
     ctxloom.next.seat.v1.RecordRunnerGone record_runner_gone = 1;
   }
 }
+
+// A run has ended: whoever waits for it (a stop that waits, a close) is told. Nothing is done, and nothing is kept.
+message NoteEnd {
+  option (io.angzarr.v1.component) = {
+    component_name: "reactor-note-end"
+    reactor: {}
+  };
+  message Follows {
+    ctxloom.next.seat.v1.RunEnded run_ended = 1;
+  }
+  message Sends {
+    ctxloom.next.seat.v1.RecordRunnerGone record_runner_gone = 1;
+  }
+}

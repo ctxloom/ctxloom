@@ -41,6 +41,11 @@ pub struct Work {
     pub handle: Handle,
     pub outside: Outside,
     started: Arc<Mutex<BTreeSet<String>>>,
+    /// Only one worktree is made or given back at a time: the reactor that gives it back and the command that asks what became
+    /// of it never run git on one folder together.
+    trees: Arc<tokio::sync::Mutex<()>>,
+    /// Counts the runs that ended, so that a wait for one is told.
+    ended: Arc<tokio::sync::watch::Sender<u64>>,
     watched: Arc<Mutex<BTreeSet<String>>>,
 }
 
@@ -50,6 +55,8 @@ impl Work {
             handle,
             outside,
             started: Arc::default(),
+            trees: Arc::default(),
+            ended: Arc::new(tokio::sync::watch::channel(0).0),
             watched: Arc::default(),
         }
     }
@@ -119,6 +126,33 @@ impl Work {
             at: stamp(self.outside.clock.now()),
             limit_until: Timestamp::UNIX_EPOCH,
         }
+    }
+
+    /// A run ended: whoever waits for one is told.
+    pub fn note_end(&self) {
+        self.ended.send_modify(|n| *n += 1);
+    }
+
+    /// Tells when a run ends. Subscribe first, look at the state second, and wait third: an end in between is not missed.
+    pub fn ends(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.ended.subscribe()
+    }
+
+    /// Gives a seat's worktree back, or keeps it; asked again, it answers the same.
+    pub async fn close_tree(
+        &self,
+        site: tree_ports::SeatSite,
+    ) -> Result<tree_ports::Closed, tree_ports::TreeError> {
+        let _one = self.trees.lock().await;
+        let trees = self.outside.trees.clone();
+        tokio::task::spawn_blocking(move || trees.close(&site))
+            .await
+            .unwrap_or_else(|e| {
+                Err(tree_ports::TreeError::Git {
+                    operation: "close".to_owned(),
+                    why: e.to_string(),
+                })
+            })
     }
 
     pub fn name(seat: &str) -> SeatName {

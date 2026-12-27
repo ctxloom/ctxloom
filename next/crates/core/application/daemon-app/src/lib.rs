@@ -14,13 +14,17 @@ mod generated {
 pub use generated::adapters;
 include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 
+pub mod answerer;
+pub mod core;
 pub mod default_close_tree;
 pub mod default_end_by_force;
+pub mod default_note_end;
 pub mod default_post_to_run;
 pub mod default_start_runner;
 pub mod default_stop_to_run;
 pub mod default_watch_runner;
 mod facts;
+pub mod keeper;
 pub mod ports;
 pub mod shop;
 pub mod work;

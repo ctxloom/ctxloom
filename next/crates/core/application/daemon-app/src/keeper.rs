@@ -1,0 +1,532 @@
+//! The person's door: what `ctxloom run`, `seat`, `inbox` and `daemon stop` ask of the daemon, answered from the seat's commands and
+//! from the projections. A call that changes something is done once under the client's id. A refusal is typed; the client words it.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use angzarr_embedded::Answer;
+use futures::future::BoxFuture;
+use futures::FutureExt as _;
+use seat::domain::{
+    Caller, CloseSeatRefuses, Origin, ResumeSeatRefuses, SeatClient, SeatEvent, SendToSeatRefuses,
+    StopSeatRefuses,
+};
+use seat::words::Way as WordsWay;
+use seat_list::{entries, list, mark_entry, row_named, runs_of, turns_of, Marks};
+use seat_ports::{
+    At, CallId, Closed, DaemonStopped, DoorError, Entry, EntryDetail, EntryDone, EntryKind,
+    OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, SeatDetail, SeatName,
+    SeatRow, SendTo, Sent, Setting, Started, TerminalOrder, Turn, Way,
+};
+use seat_rules::{seat_root, MessageId};
+
+use crate::core::{command_id, text_of, times_of, Core, Denied, Opened, Opening};
+use crate::default_close_tree::site_of;
+use crate::shop::{root, LIMIT};
+use crate::work::stamp;
+
+/// The person's door to the daemon.
+#[derive(Clone)]
+pub struct Keeper {
+    core: Core,
+}
+
+fn unavailable(why: impl ToString) -> PersonFailure {
+    PersonFailure::Unavailable(DoorError::new(why.to_string()))
+}
+
+fn no_seat(seat: &str) -> PersonFailure {
+    Refusal::NoSuchSeat {
+        seat: seat.to_owned(),
+    }
+    .into()
+}
+
+fn way_of(way: Way) -> WordsWay {
+    match way {
+        Way::Wake => WordsWay::Wake,
+        Way::Steer => WordsWay::Steer,
+        Way::Urgent => WordsWay::Urgent,
+        Way::Interrupt => WordsWay::Interrupt,
+    }
+}
+
+fn person() -> Caller {
+    Caller {
+        origin: Origin::Person,
+        seat: String::new(),
+    }
+}
+
+fn at_of(moment: angzarr_embedded::Timestamp) -> At {
+    At::from_unix(Duration::from_secs(
+        u64::try_from(moment.as_second()).unwrap_or(0),
+    ))
+}
+
+/// What a refusal of opening says to the person.
+fn denied(denied: Denied) -> PersonFailure {
+    match denied {
+        Denied::Config(refusal) => refusal.into(),
+        Denied::NoSuchRole(role) => Refusal::NoSuchRole {
+            role,
+            roles: Vec::new(),
+        }
+        .into(),
+        Denied::NoContainer(role) => Refusal::NoContainer { role }.into(),
+        Denied::PromptsOff(role) => Refusal::PromptsOff { role }.into(),
+        Denied::NoOrchestrator(seat) | Denied::NoWorktree(seat) => no_seat(&seat),
+        Denied::Unavailable(why) => unavailable(why),
+    }
+}
+
+impl Keeper {
+    pub fn new(core: Core) -> Keeper {
+        Keeper { core }
+    }
+
+    fn pool(&self) -> &angzarr_store_sqlite::sqlx::SqlitePool {
+        &self.core.pool
+    }
+
+    fn order_of(&self, opened: &Opened, resume: &str, directory: PathBuf) -> TerminalOrder {
+        TerminalOrder {
+            seat: SeatName::from(opened.name.as_str()),
+            run: opened.run.as_str().into(),
+            role: opened.admitted.role.clone(),
+            guidance: opened.admitted.guidance.clone(),
+            resume: (!resume.is_empty()).then(|| resume.into()),
+            directory,
+        }
+    }
+
+    async fn do_open(&self, call: CallId, asked: OpenSeat) -> Reply<Started> {
+        let opening = Opening::Terminal {
+            directory: asked.directory.clone(),
+            title: asked.title.unwrap_or_default(),
+        };
+        let opened = self
+            .core
+            .open(call.as_str(), &asked.role, opening, None)
+            .await
+            .map_err(denied)?;
+        Ok(Started {
+            seat: SeatName::from(opened.name.as_str()),
+            run: opened.run.as_str().into(),
+            prompts_off: opened.admitted.prompts_off,
+            order: self.order_of(&opened, "", asked.directory),
+        })
+    }
+
+    async fn do_resume(&self, call: CallId, asked: ResumeSeat) -> Reply<Started> {
+        let seat = asked.seat.as_str();
+        let facts = self
+            .core
+            .facts(seat)
+            .await
+            .filter(|f| f.opened)
+            .ok_or_else(|| no_seat(seat))?;
+        let config = &self.core.work.outside.config;
+        let admitted = config.admit(&facts.loadout.role)?;
+        let settings = config.times()?;
+        let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
+        let answer = SeatClient::new(shop)
+            .resume_seat(root(seat))
+            .times(times_of(&settings))
+            .send(command_id(call.as_str(), "resume"), LIMIT)
+            .await
+            .map_err(unavailable)?;
+        let events = match answer {
+            Answer::Accepted(accepted) => accepted.events().map_err(unavailable)?,
+            Answer::Refused(ResumeSeatRefuses::NoSuchSeat(_) | ResumeSeatRefuses::IsClosed(_)) => {
+                return Err(no_seat(seat))
+            }
+            Answer::Refused(ResumeSeatRefuses::SeatInUse(in_use)) => {
+                return Err(Refusal::SeatInUse {
+                    seat: asked.seat,
+                    since: at_of(in_use.since),
+                    orchestrator: (!in_use.orchestrator.is_empty())
+                        .then(|| SeatName::from(in_use.orchestrator.as_str())),
+                }
+                .into())
+            }
+        };
+        let wished = events
+            .into_iter()
+            .find_map(|e| match e {
+                SeatEvent::RunWished(w) => Some(w),
+                _ => None,
+            })
+            .ok_or_else(|| unavailable("the seat wished no run"))?;
+        let opened = Opened {
+            name: seat.to_owned(),
+            run: wished.run,
+            admitted: admitted.clone(),
+            loadout: loadout_of(&admitted, &facts),
+            notice: Vec::new(),
+        };
+        Ok(Started {
+            seat: asked.seat,
+            run: opened.run.as_str().into(),
+            prompts_off: admitted.prompts_off,
+            order: self.order_of(&opened, &wished.resume, asked.directory),
+        })
+    }
+
+    async fn do_send(&self, call: CallId, asked: SendTo) -> Reply<Sent> {
+        let text = text_of(call.as_str(), &asked.text, way_of(asked.way), "you");
+        let answer = self
+            .core
+            .send(call.as_str(), asked.seat.as_str(), text, person())
+            .await
+            .map_err(unavailable)?;
+        match answer {
+            Answer::Accepted(accepted) => Ok(Sent {
+                message: MessageId::from(call.as_str()),
+                resumed: crate::core::woke(&accepted.events().map_err(unavailable)?),
+            }),
+            Answer::Refused(SendToSeatRefuses::NoSuchSeat(_) | SendToSeatRefuses::IsClosed(_)) => {
+                Err(no_seat(asked.seat.as_str()))
+            }
+        }
+    }
+
+    /// The moment a stop that is asked for now is ended by force.
+    fn stop_by(&self) -> angzarr_embedded::Timestamp {
+        let wait = self
+            .core
+            .work
+            .outside
+            .config
+            .times()
+            .map_or(Duration::from_secs(10), |t| t.stop_wait);
+        let now = self.core.work.outside.clock.now();
+        stamp(now.checked_add(wait).unwrap_or(now))
+    }
+
+    async fn do_stop(&self, call: CallId, seat: SeatName) -> Reply<()> {
+        let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
+        let answer = SeatClient::new(shop)
+            .stop_seat(root(seat.as_str()))
+            .caller(person())
+            .stop_by(self.stop_by())
+            .send(command_id(call.as_str(), "stop"), LIMIT)
+            .await
+            .map_err(unavailable)?;
+        match answer {
+            Answer::Accepted(_) => Ok(()),
+            Answer::Refused(StopSeatRefuses::NoSuchSeat(_)) => Err(no_seat(seat.as_str())),
+            Answer::Refused(StopSeatRefuses::NotYourChild(_)) => {
+                Err(unavailable("a person may stop any seat"))
+            }
+        }
+    }
+
+    /// Waits until the seat has no run that lives, or until `by` (the moment its stop is ended by force) if there is one. True
+    /// when the run ended. Told when a run ends, never looking at an interval: it subscribes, then looks, then waits.
+    async fn wait_end(&self, seat: &str, bounded: bool) -> Reply<bool> {
+        let mut ends = self.core.work.ends();
+        loop {
+            let facts = self
+                .core
+                .facts(seat)
+                .await
+                .filter(|f| f.opened)
+                .ok_or_else(|| no_seat(seat))?;
+            if facts.live().is_none() {
+                return Ok(true);
+            }
+            let deadline = facts
+                .stop_by
+                .filter(|_| bounded)
+                .map(|moment| at_of(moment));
+            match deadline {
+                Some(at) => {
+                    let clock = self.core.work.outside.clock.clone();
+                    tokio::select! {
+                        changed = ends.changed() => if changed.is_err() { return Ok(false) },
+                        () = clock.sleep_until(at) => return Ok(false),
+                    }
+                }
+                None => {
+                    if ends.changed().await.is_err() {
+                        return Ok(false);
+                    }
+                }
+            }
+        }
+    }
+
+    async fn do_close(&self, call: CallId, seat: SeatName) -> Reply<Closed> {
+        let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
+        let answer = SeatClient::new(shop)
+            .close_seat(root(seat.as_str()))
+            .caller(person())
+            .stop_by(self.stop_by())
+            .send(command_id(call.as_str(), "close"), LIMIT)
+            .await
+            .map_err(unavailable)?;
+        match answer {
+            Answer::Accepted(_) => {}
+            Answer::Refused(CloseSeatRefuses::NoSuchSeat(_)) => return Err(no_seat(seat.as_str())),
+            Answer::Refused(CloseSeatRefuses::NotYourChild(_)) => {
+                return Err(unavailable("a person may close any seat"))
+            }
+        }
+        // The seat is closed when its run is over; its worktree is given back by the reactor, and asked again here it says
+        // what became of it, never both at once.
+        self.wait_end(seat.as_str(), false).await?;
+        let facts = self.core.facts(seat.as_str()).await;
+        let kept_worktree = match facts.as_ref().and_then(|f| f.worktree.as_ref()) {
+            Some(w) if matches!(w.record, seat::domain::WorktreeRecord::Made(_)) => {
+                let closed = self
+                    .core
+                    .work
+                    .close_tree(site_of(&self.core.work, seat.as_str()))
+                    .await;
+                match closed {
+                    Ok(tree_ports::Closed::Kept { folder, .. }) => Some(folder),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        Ok(Closed {
+            seat,
+            kept_worktree,
+        })
+    }
+
+    async fn do_entry(&self, name: &str) -> Reply<seat_list::EntryRow> {
+        let found = entries(self.pool())
+            .await
+            .map_err(unavailable)?
+            .into_iter()
+            .find(|e| e.entry.name == name);
+        found.ok_or_else(|| {
+            Refusal::NoSuchEntry {
+                entry: name.to_owned(),
+            }
+            .into()
+        })
+    }
+
+    async fn do_resend(&self, call: CallId, name: String) -> Reply<EntryDone> {
+        let row = self.do_entry(&name).await?;
+        if let Some((_, since)) = row.mark {
+            return Err(Refusal::EntryEnded { entry: name, since }.into());
+        }
+        if row.entry.kind != EntryKind::MayBeLost {
+            return Err(Refusal::WrongKind {
+                entry: name,
+                kinds: vec![EntryKind::MayBeLost],
+            }
+            .into());
+        }
+        // The message is given to the seat again, as the person's wish: a message of its own, under this call's id.
+        let sender = row.entry.from.to_string();
+        let from = if sender == row.seat {
+            "you"
+        } else {
+            sender.as_str()
+        };
+        let text = text_of(call.as_str(), &row.entry.what, WordsWay::Wake, from);
+        let answer = self
+            .core
+            .send(call.as_str(), &row.seat, text, person())
+            .await
+            .map_err(unavailable)?;
+        if let Answer::Refused(_) = answer {
+            return Err(no_seat(&row.seat));
+        }
+        self.mark(&name, Marks::Resent).await?;
+        Ok(EntryDone {
+            name,
+            waits: false,
+            late: false,
+        })
+    }
+
+    async fn mark(&self, name: &str, how: Marks) -> Reply<()> {
+        let now = self.core.work.outside.clock.now();
+        mark_entry(self.pool(), name, how, now)
+            .await
+            .map_err(unavailable)
+    }
+
+    async fn do_dismiss(&self, name: String) -> Reply<EntryDone> {
+        let row = self.do_entry(&name).await?;
+        if let Some((_, since)) = row.mark {
+            return Err(Refusal::EntryEnded { entry: name, since }.into());
+        }
+        self.mark(&name, Marks::Dismissed).await?;
+        Ok(EntryDone {
+            name,
+            waits: false,
+            late: false,
+        })
+    }
+
+    async fn do_stop_daemon(&self, call: CallId, with_agents: bool) -> Reply<DaemonStopped> {
+        let rows = list(self.pool()).await.map_err(unavailable)?;
+        let living: Vec<String> = rows
+            .iter()
+            .filter(|r| r.live)
+            .map(|r| r.name.clone())
+            .collect();
+        if !with_agents {
+            let running = u32::try_from(living.len()).unwrap_or(u32::MAX);
+            return Ok(DaemonStopped { ended: 0, running });
+        }
+        let (mut ended, mut running) = (0_u32, 0_u32);
+        for seat in &living {
+            let id = CallId::from(format!("{}/{seat}", call.as_str()));
+            self.do_stop(id, SeatName::from(seat.as_str())).await?;
+        }
+        for seat in &living {
+            match self.wait_end(seat, true).await {
+                Ok(true) => ended += 1,
+                _ => running += 1,
+            }
+        }
+        Ok(DaemonStopped { ended, running })
+    }
+}
+
+fn loadout_of(
+    admitted: &crate::ports::Admitted,
+    facts: &crate::facts::SeatFacts,
+) -> seat::words::Loadout {
+    crate::core::loadout_of(admitted, &facts.folder(), &facts.loadout.branch)
+}
+
+impl PersonKeeper for Keeper {
+    fn open_seat(&self, call: CallId, asked: OpenSeat) -> BoxFuture<'_, Reply<Started>> {
+        self.do_open(call, asked).boxed()
+    }
+
+    fn resume_seat(&self, call: CallId, asked: ResumeSeat) -> BoxFuture<'_, Reply<Started>> {
+        self.do_resume(call, asked).boxed()
+    }
+
+    fn send(&self, call: CallId, asked: SendTo) -> BoxFuture<'_, Reply<Sent>> {
+        self.do_send(call, asked).boxed()
+    }
+
+    fn stop_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<()>> {
+        self.do_stop(call, seat).boxed()
+    }
+
+    fn close_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Closed>> {
+        self.do_close(call, seat).boxed()
+    }
+
+    fn list_seats(&self) -> BoxFuture<'_, Reply<Vec<SeatRow>>> {
+        async move {
+            let rows = list(self.pool()).await.map_err(unavailable)?;
+            Ok(rows.iter().map(seat_list::ListRow::row).collect())
+        }
+        .boxed()
+    }
+
+    fn show_seat(&self, seat: SeatName) -> BoxFuture<'_, Reply<SeatDetail>> {
+        async move {
+            let row = row_named(self.pool(), seat.as_str())
+                .await
+                .map_err(unavailable)?
+                .ok_or_else(|| no_seat(seat.as_str()))?;
+            let runs = runs_of(self.pool(), &row.root).await.map_err(unavailable)?;
+            Ok(row.detail(&runs))
+        }
+        .boxed()
+    }
+
+    fn transcript(&self, seat: SeatName) -> BoxFuture<'_, Reply<Vec<Turn>>> {
+        async move {
+            row_named(self.pool(), seat.as_str())
+                .await
+                .map_err(unavailable)?
+                .ok_or_else(|| no_seat(seat.as_str()))?;
+            turns_of(self.pool(), &seat_root(seat.as_str()))
+                .await
+                .map_err(unavailable)
+        }
+        .boxed()
+    }
+
+    fn wait_stopped(&self, seat: SeatName) -> BoxFuture<'_, Reply<bool>> {
+        async move { self.wait_end(seat.as_str(), true).await }.boxed()
+    }
+
+    fn list_inbox(&self) -> BoxFuture<'_, Reply<Vec<Entry>>> {
+        async move {
+            let rows = entries(self.pool()).await.map_err(unavailable)?;
+            Ok(rows
+                .into_iter()
+                .filter(|r| r.mark.is_none())
+                .map(|r| r.entry)
+                .collect())
+        }
+        .boxed()
+    }
+
+    fn show_entry(&self, name: String) -> BoxFuture<'_, Reply<EntryDetail>> {
+        async move {
+            let row = self.do_entry(&name).await?;
+            if let Some((_, since)) = row.mark {
+                return Err(Refusal::EntryEnded { entry: name, since }.into());
+            }
+            Ok(EntryDetail {
+                detail: row.entry.what.clone(),
+                entry: row.entry,
+                options: Vec::new(),
+            })
+        }
+        .boxed()
+    }
+
+    fn answer_entry(&self, _: CallId, name: String, _: String) -> BoxFuture<'_, Reply<EntryDone>> {
+        async move {
+            let row = self.do_entry(&name).await?;
+            if let Some((_, since)) = row.mark {
+                return Err(Refusal::EntryEnded { entry: name, since }.into());
+            }
+            // Nothing in this slice asks the person; what the inbox holds is resent or dismissed.
+            Err(Refusal::WrongKind {
+                entry: name,
+                kinds: vec![
+                    EntryKind::Permission,
+                    EntryKind::Question,
+                    EntryKind::Request,
+                    EntryKind::Agreement,
+                ],
+            }
+            .into())
+        }
+        .boxed()
+    }
+
+    fn resend_entry(&self, call: CallId, name: String) -> BoxFuture<'_, Reply<EntryDone>> {
+        self.do_resend(call, name).boxed()
+    }
+
+    fn dismiss_entry(&self, _: CallId, name: String) -> BoxFuture<'_, Reply<EntryDone>> {
+        self.do_dismiss(name).boxed()
+    }
+
+    fn stop_daemon(&self, call: CallId, with_agents: bool) -> BoxFuture<'_, Reply<DaemonStopped>> {
+        self.do_stop_daemon(call, with_agents).boxed()
+    }
+
+    fn settings(&self) -> BoxFuture<'_, Reply<Vec<Setting>>> {
+        async move {
+            self.core
+                .work
+                .outside
+                .config
+                .listing()
+                .map_err(PersonFailure::from)
+        }
+        .boxed()
+    }
+}

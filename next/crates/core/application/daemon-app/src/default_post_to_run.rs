@@ -20,6 +20,11 @@ pub fn run_text(text: &seat::words::Text) -> run::words::Text {
     }
 }
 
+/// The text on the wire, as the words crate spells it.
+pub fn wire_text(text: &seat::words::Text) -> words::wire::Text {
+    words::wire::Text::from(text.clone())
+}
+
 impl PostToRun for DefaultPostToRun {
     fn message_accepted(
         &self,

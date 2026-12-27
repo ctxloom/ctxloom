@@ -315,13 +315,16 @@ pub enum Marks {
     Dismissed,
 }
 
+/// A mark and when it was made.
+pub type MarkAt = (Marks, At);
+
 /// One entry of the inbox, whole.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EntryRow {
     pub entry: Entry,
     pub message: String,
     pub seat: String,
-    pub mark: Option<Marks>,
+    pub mark: Option<MarkAt>,
 }
 
 fn kind_of(kind: i64) -> EntryKind {
@@ -335,7 +338,7 @@ fn kind_of(kind: i64) -> EntryKind {
 /// Every entry that the person has not dealt with, oldest first.
 pub async fn entries(pool: &SqlitePool) -> Result<Vec<EntryRow>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT e.*, m.how AS how FROM inbox_entries e LEFT JOIN inbox_marks m ON m.name = e.name ORDER BY e.rowid",
+        "SELECT e.*, m.how AS how, m.at AS marked_at FROM inbox_entries e LEFT JOIN inbox_marks m ON m.name = e.name ORDER BY e.rowid",
     )
     .fetch_all(pool)
     .await?;
@@ -343,6 +346,7 @@ pub async fn entries(pool: &SqlitePool) -> Result<Vec<EntryRow>, sqlx::Error> {
         .iter()
         .map(|row| {
             let how: Option<String> = row.get("how");
+            let marked: Option<i64> = row.get("marked_at");
             EntryRow {
                 entry: Entry {
                     name: row.get("name"),
@@ -353,36 +357,34 @@ pub async fn entries(pool: &SqlitePool) -> Result<Vec<EntryRow>, sqlx::Error> {
                 },
                 message: row.get("message"),
                 seat: row.get("seat"),
-                mark: how.map(|how| match how.as_str() {
-                    "resent" => Marks::Resent,
-                    _ => Marks::Dismissed,
-                }),
+                mark: how.map(|how| (mark_of(&how), at(marked.unwrap_or(0)))),
             }
         })
         .collect())
 }
 
-/// The mark of an entry, if it has one.
-pub async fn entry_marks(pool: &SqlitePool, name: &str) -> Result<Option<Marks>, sqlx::Error> {
-    let how: Option<String> = sqlx::query_scalar("SELECT how FROM inbox_marks WHERE name = ?")
-        .bind(name)
-        .fetch_optional(pool)
-        .await?;
-    Ok(how.map(|how| match how.as_str() {
+fn mark_of(how: &str) -> Marks {
+    match how {
         "resent" => Marks::Resent,
         _ => Marks::Dismissed,
-    }))
+    }
 }
 
 /// Says that the person dealt with an entry. Once: the first mark stands.
-pub async fn mark_entry(pool: &SqlitePool, name: &str, how: Marks) -> Result<(), sqlx::Error> {
+pub async fn mark_entry(
+    pool: &SqlitePool,
+    name: &str,
+    how: Marks,
+    when: At,
+) -> Result<(), sqlx::Error> {
     let how = match how {
         Marks::Resent => "resent",
         Marks::Dismissed => "dismissed",
     };
-    sqlx::query("INSERT OR IGNORE INTO inbox_marks (name, how) VALUES (?, ?)")
+    sqlx::query("INSERT OR IGNORE INTO inbox_marks (name, how, at) VALUES (?, ?, ?)")
         .bind(name)
         .bind(how)
+        .bind(i64::try_from(when.since_epoch().as_secs()).unwrap_or(i64::MAX))
         .execute(pool)
         .await
         .map(|_| ())

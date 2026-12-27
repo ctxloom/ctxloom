@@ -1,0 +1,262 @@
+//! The runner's door: what a runner asks of its daemon over NATS (`runner-wire`), answered from the seat's events and its commands.
+//! Who asks is the seat that its runner names, set into the command by the daemon, never taken from the words of the request.
+//! A request that changes something is the command under the request's call id, so a repeat changes nothing twice.
+
+use angzarr_embedded::Answer;
+use futures::future::BoxFuture;
+use futures::FutureExt as _;
+use runner_wire::wire::{
+    ChildClosed, ChildOpened, ChildStopped, CloseChild, NothingToStart, OpenChild, Order, SeatInfo,
+    Seats, SendMessage, Sent, StopChild, WhatToStart,
+};
+use runner_wire::{DaemonAnswers, Refusal, ToStart, Who};
+use seat::domain::{
+    Caller, CloseSeatRefuses, Origin, SeatClient, SendToSeatRefuses, StopSeatRefuses,
+};
+use seat::words::Way as WordsWay;
+use seat_list::list;
+use seat_ports::StateKind;
+use words::wire::Way as WireWay;
+
+use crate::core::{command_id, text_of, Core, Denied, Opening};
+use crate::shop::{root, LIMIT};
+use crate::work::{seat_of, stamp};
+
+/// The runner's door to the daemon.
+#[derive(Clone)]
+pub struct Answerer {
+    core: Core,
+}
+
+fn agent(seat: &str) -> Caller {
+    Caller {
+        origin: Origin::Agent,
+        seat: seat.to_owned(),
+    }
+}
+
+fn unavailable(why: impl ToString) -> Refusal {
+    Refusal::Unavailable {
+        why: why.to_string(),
+    }
+}
+
+fn no_seat(seat: &str) -> Refusal {
+    Refusal::NoSuchSeat {
+        seat: seat.to_owned(),
+    }
+}
+
+fn way_of(way: i32) -> WordsWay {
+    match WireWay::try_from(way).unwrap_or(WireWay::Wake) {
+        WireWay::Steer => WordsWay::Steer,
+        WireWay::Urgent => WordsWay::Urgent,
+        WireWay::Interrupt => WordsWay::Interrupt,
+        WireWay::Unspecified | WireWay::Wake => WordsWay::Wake,
+    }
+}
+
+/// The first words of a task, as the title of the child that does it: no more than eight words and sixty characters.
+fn title_of(task: &str) -> String {
+    let words: Vec<&str> = task.split_whitespace().take(8).collect();
+    words.join(" ").chars().take(60).collect()
+}
+
+fn denied(denied: Denied) -> Refusal {
+    match denied {
+        Denied::Config(refusal) => match refusal {
+            seat_ports::Refusal::NoSuchRole { role, .. } => Refusal::NoSuchRole { role },
+            seat_ports::Refusal::NoContainer { role } => Refusal::NoContainer { role },
+            seat_ports::Refusal::PromptsOff { role } => Refusal::PromptsOff { role },
+            other => unavailable(format!("{other:?}")),
+        },
+        Denied::NoSuchRole(role) => Refusal::NoSuchRole { role },
+        Denied::NoContainer(role) => Refusal::NoContainer { role },
+        Denied::PromptsOff(role) => Refusal::PromptsOff { role },
+        Denied::NoOrchestrator(seat) => Refusal::NoOrchestrator { seat },
+        Denied::NoWorktree(seat) => Refusal::NoWorktree { seat },
+        Denied::Unavailable(why) => unavailable(why),
+    }
+}
+
+/// What the list says of a seat, in a word.
+fn said(kind: StateKind) -> &'static str {
+    match kind {
+        StateKind::Starting => "starting",
+        StateKind::Working => "working",
+        StateKind::Idle => "idle",
+        StateKind::WaitsForYou => "waits for you",
+        StateKind::StartsAgain => "starts again",
+        StateKind::UsageLimit => "usage limit",
+        StateKind::Stopping => "stopping",
+        StateKind::Stopped => "stopped",
+        StateKind::GivenUp => "given up",
+        StateKind::NotReachable => "not reachable",
+    }
+}
+
+impl Answerer {
+    pub fn new(core: Core) -> Answerer {
+        Answerer { core }
+    }
+
+    async fn start(&self, who: Who, ask: WhatToStart) -> Result<ToStart, Refusal> {
+        let seat = seat_of(&ask.run);
+        if who.seat != seat {
+            return Err(no_seat(&who.seat));
+        }
+        let nothing = |why: &str| {
+            Ok(ToStart::Nothing(NothingToStart {
+                why: why.to_owned(),
+            }))
+        };
+        let facts = match self.core.facts(seat).await {
+            Some(facts) if facts.opened => facts,
+            _ => return Err(no_seat(seat)),
+        };
+        if facts.live() != Some(ask.run.as_str()) {
+            return nothing("another run took its place, or this one has ended");
+        }
+        if facts.stopped || facts.closing || facts.closed {
+            return nothing("the seat was stopped");
+        }
+        // The guidance is the role's as it is now: a seat that is resumed goes on with what the role says today.
+        let mut loadout = facts.loadout.clone();
+        if let Ok(admitted) = self.core.work.outside.config.admit(&loadout.role) {
+            loadout.guidance = admitted.guidance;
+        }
+        let texts = facts
+            .texts_for(&ask.run)
+            .iter()
+            .map(crate::default_post_to_run::wire_text)
+            .collect();
+        Ok(ToStart::Order(Order {
+            loadout: Some(words::wire::Loadout::from(loadout)),
+            resume: facts.resume.get(&ask.run).cloned().unwrap_or_default(),
+            texts,
+        }))
+    }
+
+    async fn open_child(&self, who: Who, ask: OpenChild) -> Result<ChildOpened, Refusal> {
+        let opening = Opening::Child {
+            orchestrator: who.seat.clone(),
+            directory: (!ask.directory.is_empty()).then(|| ask.directory.clone().into()),
+            task: ask.task.clone(),
+            title: title_of(&ask.task),
+        };
+        let task = text_of(&who.call, &ask.task, WordsWay::Wake, &who.seat);
+        let opened = self
+            .core
+            .open(&who.call, &ask.role, opening, Some(task))
+            .await
+            .map_err(denied)?;
+        self.core
+            .tell(&who.call, &who.seat, &opened, !opened.loadout.prompts_on)
+            .await;
+        Ok(ChildOpened { seat: opened.name })
+    }
+
+    async fn send_message(&self, who: Who, ask: SendMessage) -> Result<Sent, Refusal> {
+        // [inferred] On the host an agent may write to any seat; what a contained one may reach (its orchestrator, its children and
+        // whoever wrote to it first) is for the day containers can be had.
+        let text = text_of(&who.call, &ask.text, way_of(ask.way), &who.seat);
+        let answer = self
+            .core
+            .send(&who.call, &ask.to, text, agent(&who.seat))
+            .await
+            .map_err(unavailable)?;
+        match answer {
+            Answer::Accepted(_) => Ok(Sent { message: who.call }),
+            Answer::Refused(SendToSeatRefuses::NoSuchSeat(_)) => Err(no_seat(&ask.to)),
+            Answer::Refused(SendToSeatRefuses::IsClosed(_)) => {
+                Err(Refusal::SeatClosed { seat: ask.to })
+            }
+        }
+    }
+
+    fn stop_by(&self) -> angzarr_embedded::Timestamp {
+        let now = self.core.work.outside.clock.now();
+        stamp(now.checked_add(self.core.work.stop_wait()).unwrap_or(now))
+    }
+
+    async fn stop_child(&self, who: Who, ask: StopChild) -> Result<ChildStopped, Refusal> {
+        let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
+        let answer = SeatClient::new(shop)
+            .stop_seat(root(&ask.seat))
+            .caller(agent(&who.seat))
+            .stop_by(self.stop_by())
+            .send(command_id(&who.call, "stop"), LIMIT)
+            .await
+            .map_err(unavailable)?;
+        match answer {
+            Answer::Accepted(_) => Ok(ChildStopped { seat: ask.seat }),
+            Answer::Refused(StopSeatRefuses::NoSuchSeat(_)) => Err(no_seat(&ask.seat)),
+            Answer::Refused(StopSeatRefuses::NotYourChild(_)) => {
+                Err(Refusal::NotYourChild { seat: ask.seat })
+            }
+        }
+    }
+
+    async fn close_child(&self, who: Who, ask: CloseChild) -> Result<ChildClosed, Refusal> {
+        let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
+        let answer = SeatClient::new(shop)
+            .close_seat(root(&ask.seat))
+            .caller(agent(&who.seat))
+            .stop_by(self.stop_by())
+            .send(command_id(&who.call, "close"), LIMIT)
+            .await
+            .map_err(unavailable)?;
+        match answer {
+            Answer::Accepted(_) => Ok(ChildClosed { seat: ask.seat }),
+            Answer::Refused(CloseSeatRefuses::NoSuchSeat(_)) => Err(no_seat(&ask.seat)),
+            Answer::Refused(CloseSeatRefuses::NotYourChild(_)) => {
+                Err(Refusal::NotYourChild { seat: ask.seat })
+            }
+        }
+    }
+
+    async fn seats(&self) -> Result<Seats, Refusal> {
+        let rows = list(&self.core.pool).await.map_err(unavailable)?;
+        Ok(Seats {
+            seats: rows
+                .iter()
+                .map(|r| SeatInfo {
+                    name: r.name.clone(),
+                    role: r.role.clone(),
+                    orchestrator: r.orchestrator.clone(),
+                    state: said(r.state().kind).to_owned(),
+                })
+                .collect(),
+        })
+    }
+}
+
+impl DaemonAnswers for Answerer {
+    fn what_to_start(&self, who: Who, ask: WhatToStart) -> BoxFuture<'_, Result<ToStart, Refusal>> {
+        self.start(who, ask).boxed()
+    }
+
+    fn open_child(&self, who: Who, ask: OpenChild) -> BoxFuture<'_, Result<ChildOpened, Refusal>> {
+        self.open_child(who, ask).boxed()
+    }
+
+    fn send_message(&self, who: Who, ask: SendMessage) -> BoxFuture<'_, Result<Sent, Refusal>> {
+        self.send_message(who, ask).boxed()
+    }
+
+    fn stop_child(&self, who: Who, ask: StopChild) -> BoxFuture<'_, Result<ChildStopped, Refusal>> {
+        self.stop_child(who, ask).boxed()
+    }
+
+    fn close_child(
+        &self,
+        who: Who,
+        ask: CloseChild,
+    ) -> BoxFuture<'_, Result<ChildClosed, Refusal>> {
+        self.close_child(who, ask).boxed()
+    }
+
+    fn list_seats(&self, _: Who) -> BoxFuture<'_, Result<Seats, Refusal>> {
+        self.seats().boxed()
+    }
+}

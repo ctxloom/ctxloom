@@ -1,0 +1,97 @@
+syntax = "proto3";
+
+// What the daemon does about what its seats record: the wishes it carries to a run (two policies, so that a stop is never behind
+// a message that cannot be delivered), and the work of the outside world that it starts (reactors, each only starting it: what
+// came of the work arrives as a fact). They stand in a crate of their own: they name the seat's and the run's messages, and
+// the two crates depend on neither.
+package ctxloom.next.daemon.v1;
+
+import "ctxloom/next/run/v1/run.proto";
+import "ctxloom/next/seat/v1/seat.proto";
+import "io/angzarr/v1/options.proto";
+
+// A message that the seat accepted for a run that lives is posted to that run. A post that the run refuses (it is over) is
+// answered with nothing: the message waits in the seat's mailbox and the next run is given it.
+message PostToRun {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-post-to-run"
+    policy: {}
+  };
+  message Follows {
+    ctxloom.next.seat.v1.MessageAccepted message_accepted = 1;
+  }
+  message Sends {
+    ctxloom.next.run.v1.PostMessage post_message = 1;
+  }
+}
+
+// A stop that the seat wished is asked of the run, apart from the messages.
+message StopToRun {
+  option (io.angzarr.v1.component) = {
+    component_name: "policy-stop-to-run"
+    policy: {}
+  };
+  message Follows {
+    ctxloom.next.seat.v1.StopWished stop_wished = 1;
+  }
+  message Sends {
+    ctxloom.next.run.v1.StopRun stop_run = 1;
+  }
+}
+
+// A child's run is wished: its runner is started. A terminal seat's run is started by the person's own process. A start that
+// fails at once is the run's end, said as a fact.
+message StartRunner {
+  option (io.angzarr.v1.component) = {
+    component_name: "reactor-start-runner"
+    reactor: {}
+  };
+  message Follows {
+    ctxloom.next.seat.v1.RunWished run_wished = 1;
+  }
+  message Sends {
+    ctxloom.next.seat.v1.RecordRunEnded record_run_ended = 1;
+  }
+}
+
+// A runner has reported itself: its lock is waited for, and what was set aside for its seat is put back.
+message WatchRunner {
+  option (io.angzarr.v1.component) = {
+    component_name: "reactor-watch-runner"
+    reactor: {}
+  };
+  message Follows {
+    ctxloom.next.seat.v1.RunnerConnected runner_connected = 1;
+  }
+  message Sends {
+    ctxloom.next.seat.v1.RecordRunnerGone record_runner_gone = 1;
+  }
+}
+
+// A stop that was not confirmed in time: the runner is ended, then the agent as a leftover.
+message EndByForce {
+  option (io.angzarr.v1.component) = {
+    component_name: "reactor-end-by-force"
+    reactor: {}
+  };
+  message Follows {
+    ctxloom.next.seat.v1.StopOverdue stop_overdue = 1;
+  }
+  message Sends {
+    ctxloom.next.seat.v1.RecordRunnerGone record_runner_gone = 1;
+  }
+}
+
+// A seat that is closed gives its worktree back, if everything in it is committed; otherwise it stays.
+message CloseTree {
+  option (io.angzarr.v1.component) = {
+    component_name: "reactor-close-tree"
+    reactor: {}
+  };
+  message Follows {
+    ctxloom.next.seat.v1.SeatClosed seat_closed = 1;
+  }
+  message Sends {
+    ctxloom.next.seat.v1.RecordRunnerGone record_runner_gone = 1;
+  }
+}

@@ -1,0 +1,38 @@
+[package]
+name = "daemon-app"
+version = "0.1.0"
+description = "The daemon on angzarr: the policies that carry the seat's wishes to its run, the reactors that start the work of the outside world, the questions it answers from its projections, and both doors to it (the person's and the runner's)."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+angzarr-embedded.workspace = true
+angzarr-embedded-host.workspace = true
+angzarr-scheduler.workspace = true
+angzarr-store-sqlite.workspace = true
+coded-diagnostic.workspace = true
+engine-ports.workspace = true
+futures.workspace = true
+harp-core.workspace = true
+run.workspace = true
+runner-wire.workspace = true
+seat.workspace = true
+seat-list.workspace = true
+seat-ports.workspace = true
+seat-rules.workspace = true
+seat-runner.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+tree-ports.workspace = true
+uuid.workspace = true
+words.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+
+[build-dependencies]
+angzarr-build.workspace = true
+
+[lints]
+workspace = true

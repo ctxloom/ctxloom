@@ -67,11 +67,6 @@ impl DefaultSeat {
         })
     }
 
-    /// The present run, whether or not its end was recorded: what reports late is still its.
-    fn present(&self, run: &str) -> bool {
-        self.run.as_ref().is_some_and(|present| present.id == run)
-    }
-
     fn lives(&self, run: &str) -> bool {
         self.live().is_some_and(|live| live.id == run)
     }

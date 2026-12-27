@@ -41,6 +41,7 @@ impl DefaultSeat {
         self.given_up = false;
         self.due = None;
         self.stop_by = None;
+        self.early.clear();
         let gave = message_ids(&event.again);
         self.again.retain(|id| !gave.contains(id));
         if event.why != Wish::Restart {
@@ -50,15 +51,38 @@ impl DefaultSeat {
 
     pub(crate) fn fold_turn_done(&mut self, event: &TurnDone) {
         match event.how {
-            TurnEnd::Answered | TurnEnd::Failed => {
-                self.mail.answered(&message_ids(&event.messages))
-            }
+            TurnEnd::Answered | TurnEnd::Failed => self.answered(message_ids(&event.messages)),
             TurnEnd::Cut => self.mail.turn_cut(),
             // Not answered, and not failed: what it was given stays given, and is given again if the run is lost.
             TurnEnd::Limit => {}
         }
         if event.how == TurnEnd::Answered {
             self.streak = Streak::default();
+        }
+    }
+
+    /// The agent has it. If its turn was reported first, it is answered too.
+    pub(crate) fn fold_handed(&mut self, event: &HandedOver) {
+        let id = MessageId::from(event.message.as_str());
+        self.mail.given(&id);
+        if let Some(at) = self.early.iter().position(|early| *early == id) {
+            self.early.remove(at);
+            self.mail.answered(&[id]);
+        }
+    }
+
+    /// A turn answered these: what the agent has is answered now, what it has not been handed yet is answered when
+    /// that is known.
+    fn answered(&mut self, answered: Vec<MessageId>) {
+        let given = self.mail.unanswered();
+        let (now, later): (Vec<_>, Vec<_>) =
+            answered.into_iter().partition(|id| given.contains(id));
+        self.mail.answered(&now);
+        let waiting = self.mail.waiting();
+        for id in later {
+            if waiting.contains(&id) && !self.early.contains(&id) {
+                self.early.push(id);
+            }
         }
     }
 
@@ -69,6 +93,11 @@ impl DefaultSeat {
             run.ended = true;
         }
         self.stop_by = None;
+        // What a turn of this run answered and whose hand-over never came is answered all the same.
+        for id in std::mem::take(&mut self.early) {
+            self.mail.given(&id);
+            self.mail.answered(&[id]);
+        }
         self.ended_at = Some(event.at);
         if !event.conversation.is_empty() {
             self.conversation.clone_from(&event.conversation);

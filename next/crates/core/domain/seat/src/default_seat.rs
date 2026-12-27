@@ -44,6 +44,8 @@ pub struct DefaultSeat {
     /// Runs wished so far: the alarm makes the id of the next one from it.
     pub(crate) runs: u32,
     pub(crate) mail: Mailbox,
+    /// Answered by a turn that was reported before its hand-over: answered, once that comes.
+    pub(crate) early: Vec<MessageId>,
     /// What a crash gave back, until a run is wished that is given it.
     pub(crate) again: Vec<MessageId>,
     pub(crate) stopped: bool,
@@ -177,7 +179,7 @@ impl Seat for DefaultSeat {
         }
     }
     fn apply_handed_over(state: &mut Self, event: &HandedOver, _: &PageContext<'_>) {
-        state.mail.given(&MessageId::from(event.message.as_str()));
+        state.fold_handed(event);
     }
     fn apply_turn_done(state: &mut Self, event: &TurnDone, _: &PageContext<'_>) {
         state.fold_turn_done(event);

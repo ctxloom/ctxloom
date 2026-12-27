@@ -1,2 +1,408 @@
-//! What a run reports counts only while it is the seat's present run, and late, doubled and crossed facts
-//! leave a state that is sound.
+//! What a run reports counts only while it is the seat's present run, and late, doubled and crossed facts leave
+//! a state that is sound: first by name, then over generated sequences.
+
+use crate::default_seat::Due;
+use crate::domain::*;
+use crate::testing::*;
+use crate::words::{Ending, TurnEnd, Way};
+
+#[test]
+fn what_another_run_reports_counts_for_nothing() {
+    let mut w = World::working();
+    assert!(w.fact(connected("run-9")).is_empty());
+    assert!(w.fact(handed("run-9", "t1")).is_empty());
+    assert!(w
+        .fact(turn_done("run-9", &["t1"], TurnEnd::Answered))
+        .is_empty());
+    assert!(w
+        .fact(RecordNotPosted {
+            run: "run-9".to_string(),
+            message: "t1".to_string()
+        })
+        .is_empty());
+    assert!(w.fact(ended("run-9", Ending::Killed, 100)).is_empty());
+    assert!(w.fact(gone("run-9", 100)).is_empty());
+    assert!(w.state().live().is_some(), "the present run lives on");
+    assert_eq!(w.state().mail.unanswered().len(), 1);
+}
+
+#[test]
+fn what_an_earlier_run_reports_late_counts_for_nothing_either() {
+    let mut w = World::working();
+    w.fact(ended("run-1", Ending::Killed, 100));
+    w.fact(alarm("restart", 105));
+    w.fact(connected("auto-2"));
+    // run-1 is not the present run any more.
+    assert!(w.fact(handed("run-1", "t1")).is_empty());
+    assert!(w
+        .fact(turn_done("run-1", &["t1"], TurnEnd::Answered))
+        .is_empty());
+    assert!(w.fact(ended("run-1", Ending::Killed, 110)).is_empty());
+    assert!(w.fact(gone("run-1", 110)).is_empty());
+    assert!(w.state().live().is_some_and(|live| live.id == "auto-2"));
+}
+
+#[test]
+fn a_fact_that_is_told_twice_changes_nothing_the_second_time() {
+    let mut w = World::working();
+    assert!(
+        w.fact(connected("run-1")).is_empty(),
+        "working() connected it"
+    );
+    assert!(w.fact(handed("run-1", "t1")).is_empty());
+    assert_eq!(
+        names(&w.fact(turn_done("run-1", &["t1"], TurnEnd::Answered))),
+        ["TurnDone"]
+    );
+    let again = w.fact(turn_done("run-1", &["t1"], TurnEnd::Answered));
+    assert_eq!(names(&again), ["TurnDone"], "its copy, once more");
+    assert_eq!(
+        w.state().mail.unanswered().len(),
+        0,
+        "answered once is answered"
+    );
+    assert_eq!(
+        names(&w.fact(ended("run-1", Ending::Killed, 100))),
+        ["RunEnded"]
+    );
+    assert!(w.fact(ended("run-1", Ending::Killed, 100)).is_empty());
+    assert!(w.fact(gone("run-1", 100)).is_empty());
+}
+
+#[test]
+fn a_hand_over_after_the_end_is_late_and_gives_nothing() {
+    let mut w = World::working();
+    w.cmd(send("m1", Way::Wake, person(), "x"))
+        .expect("accepted");
+    w.fact(ended("run-1", Ending::Killed, 100));
+    assert!(w.fact(handed("run-1", "m1")).is_empty());
+    assert!(w.fact(connected("run-1")).is_empty());
+}
+
+#[test]
+fn a_crash_and_a_stop_that_cross_each_way_leave_nothing_due() {
+    // The crash is recorded first, then the stop finds no run.
+    let mut w = World::working();
+    w.fact(ended("run-1", Ending::Killed, 100));
+    w.cmd(stop(person())).expect("stopped");
+    assert!(w.state().due.is_none());
+    assert!(w.fact(alarm("restart", 105)).is_empty());
+    // The stop is recorded first, then the crash is reported.
+    let mut w = World::working();
+    w.cmd(stop(person())).expect("stopped");
+    let events = w.fact(ended("run-1", Ending::Killed, 100));
+    assert_eq!(names(&events), ["RunEnded"]);
+    assert!(w.state().due.is_none());
+}
+
+#[test]
+fn an_exit_that_comes_with_a_stop_is_the_stop() {
+    let mut w = World::working();
+    w.cmd(stop(person())).expect("stopped");
+    let events = w.fact(ended("run-1", Ending::Exited, 100));
+    let SeatEvent::RunEnded(end) = &events[0] else {
+        panic!()
+    };
+    assert_eq!(
+        end.cause,
+        Cause::OnPurpose,
+        "an exit that the stop crossed is not a crash"
+    );
+}
+
+#[test]
+fn a_resume_after_a_stop_that_was_never_confirmed_is_refused_while_the_run_lives() {
+    let mut w = World::working();
+    w.cmd(stop(person())).expect("stopped");
+    assert!(w
+        .cmd(ResumeSeat {
+            run: "run-2".to_string(),
+            times: times()
+        })
+        .is_err());
+    w.fact(alarm("stop", 1_000));
+    assert!(
+        w.cmd(ResumeSeat {
+            run: "run-2".to_string(),
+            times: times()
+        })
+        .is_err(),
+        "still in use until it ends"
+    );
+    w.fact(ended("run-1", Ending::Lost, 1_001));
+    w.cmd(ResumeSeat {
+        run: "run-2".to_string(),
+        times: times(),
+    })
+    .expect("now it may");
+}
+
+#[test]
+fn a_turn_reported_before_its_hand_over_is_still_answered_when_the_hand_over_comes() {
+    let mut w = World::working();
+    w.cmd(send("m1", Way::Wake, person(), "x"))
+        .expect("accepted");
+    w.fact(turn_done("run-1", &["m1"], TurnEnd::Answered));
+    w.fact(handed("run-1", "m1"));
+    w.fact(turn_done("run-1", &["t1"], TurnEnd::Answered));
+    assert!(
+        w.state().mail.unanswered().is_empty(),
+        "m1 was answered, whatever the order that the facts came in"
+    );
+    let events = w.fact(ended("run-1", Ending::Killed, 100));
+    let SeatEvent::RunEnded(end) = &events[0] else {
+        panic!()
+    };
+    assert!(
+        end.again.is_empty(),
+        "nothing that was answered is given again"
+    );
+}
+
+// -- generated sequences -------------------------------------------------------------------------------------
+
+/// A small, fixed generator: no clock, no entropy, the same sequence for the same seed.
+struct Lcg(u64);
+
+impl Lcg {
+    fn next(&mut self, below: u64) -> u64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 33) % below
+    }
+}
+
+/// What the invariants remember of the stream so far.
+#[derive(Default)]
+struct Model {
+    live: Option<String>,
+    stopped: bool,
+    closed: bool,
+    handed: Vec<(String, String)>,
+    given: Vec<String>,
+    answered: Vec<String>,
+    cut: Vec<String>,
+}
+
+impl Model {
+    #[track_caller]
+    fn check(&mut self, ops: &str, events: &[SeatEvent]) {
+        for event in events {
+            match event {
+                SeatEvent::RunWished(wished) => {
+                    assert!(
+                        self.live.is_none(),
+                        "{ops}: a second run while {:?} lives",
+                        self.live
+                    );
+                    assert!(!self.closed, "{ops}: a run for a closed seat");
+                    assert!(
+                        wished.why != Wish::Restart || !self.stopped,
+                        "{ops}: a restart after a stop that nobody lifted"
+                    );
+                    for id in &wished.again {
+                        assert!(
+                            !self.answered.contains(id),
+                            "{ops}: {id} was answered and is given again"
+                        );
+                        assert!(
+                            !self.cut.contains(id),
+                            "{ops}: {id} was cut on purpose and is given again"
+                        );
+                    }
+                    self.live = Some(wished.run.clone());
+                    self.stopped = false;
+                    self.given.clear();
+                }
+                SeatEvent::SeatStopped(_) => self.stopped = true,
+                SeatEvent::SeatClosed(_) => self.closed = true,
+                SeatEvent::HandedOver(handed) => {
+                    let key = (handed.run.clone(), handed.message.clone());
+                    assert_eq!(
+                        self.live.as_deref(),
+                        Some(handed.run.as_str()),
+                        "{ops}: a hand-over to a run that is not there"
+                    );
+                    assert!(!self.handed.contains(&key), "{ops}: {key:?} handed twice");
+                    self.handed.push(key);
+                    self.given.push(handed.message.clone());
+                }
+                SeatEvent::TurnDone(done) => {
+                    if self.live.as_deref() == Some(done.run.as_str())
+                        && matches!(done.how, TurnEnd::Answered | TurnEnd::Failed)
+                    {
+                        self.answered.extend(done.messages.iter().cloned());
+                        self.given.retain(|g| !done.messages.contains(g));
+                    }
+                }
+                SeatEvent::RunEnded(end) => {
+                    assert_eq!(
+                        self.live.as_deref(),
+                        Some(end.run.as_str()),
+                        "{ops}: the end of a run that is not the present one"
+                    );
+                    if end.cause == Cause::OnPurpose {
+                        self.cut.extend(self.given.iter().cloned());
+                    }
+                    self.live = None;
+                    self.given.clear();
+                }
+                SeatEvent::PostWished(post) => {
+                    assert_eq!(
+                        self.live.as_deref(),
+                        Some(post.run.as_str()),
+                        "{ops}: posted to a run that is not there"
+                    );
+                    assert!(
+                        !self.stopped,
+                        "{ops}: posted to a run that is being stopped"
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// One step of a generated sequence: what is told, chosen from what the seat is in.
+fn step(w: &mut World, rng: &mut Lcg, clock: &mut i64, n: u32) -> (String, Vec<SeatEvent>) {
+    *clock += 1 + i64::try_from(rng.next(30)).unwrap_or(0);
+    let state = w.state();
+    let present = state
+        .run
+        .as_ref()
+        .map_or_else(|| "run-1".to_string(), |run| run.id.clone());
+    let run = if rng.next(5) == 0 {
+        "run-old".to_string()
+    } else {
+        present
+    };
+    let next_run = format!("res-{n}");
+    let messages: Vec<String> = state
+        .mail
+        .waiting()
+        .iter()
+        .chain(state.mail.unanswered().iter())
+        .map(ToString::to_string)
+        .collect();
+    let pick = |rng: &mut Lcg| {
+        messages
+            .get(usize::try_from(rng.next(messages.len().max(1) as u64)).unwrap_or(0))
+            .cloned()
+            .unwrap_or_else(|| "t1".to_string())
+    };
+    let callers = [person(), agent(BOSS), agent("other")];
+    let caller = callers[usize::try_from(rng.next(3)).unwrap_or(0)].clone();
+    match rng.next(16) {
+        0 | 1 => {
+            let id = format!("m{n}");
+            (
+                format!("send {id}"),
+                w.cmd(send(&id, Way::Wake, caller, &next_run))
+                    .unwrap_or_default(),
+            )
+        }
+        2 => ("stop".to_string(), w.cmd(stop(caller)).unwrap_or_default()),
+        3 if rng.next(6) == 0 => (
+            "close".to_string(),
+            w.cmd(CloseSeat {
+                caller,
+                stop_by: at(*clock + 10),
+            })
+            .unwrap_or_default(),
+        ),
+        3 | 4 => (
+            "resume".to_string(),
+            w.cmd(ResumeSeat {
+                run: next_run,
+                times: times(),
+            })
+            .unwrap_or_default(),
+        ),
+        5 => (format!("connected {run}"), w.fact(connected(&run))),
+        6 | 7 => {
+            let message = pick(rng);
+            (
+                format!("handed {run} {message}"),
+                w.fact(handed(&run, &message)),
+            )
+        }
+        8 => {
+            let message = pick(rng);
+            let how = [
+                TurnEnd::Answered,
+                TurnEnd::Failed,
+                TurnEnd::Cut,
+                TurnEnd::Limit,
+            ][usize::try_from(rng.next(4)).unwrap_or(0)];
+            (
+                format!("turn {run} {message} {how:?}"),
+                w.fact(turn_done(&run, &[message.as_str()], how)),
+            )
+        }
+        9 | 10 => {
+            let ending = [
+                Ending::Exited,
+                Ending::Killed,
+                Ending::Stopped,
+                Ending::CouldNotStart,
+                Ending::Limit,
+                Ending::Lost,
+            ][usize::try_from(rng.next(6)).unwrap_or(0)];
+            (
+                format!("ended {run} {ending:?}"),
+                w.fact(ended(&run, ending, *clock)),
+            )
+        }
+        11 => (format!("gone {run}"), w.fact(gone(&run, *clock))),
+        12 => {
+            let message = pick(rng);
+            (
+                format!("not-posted {run}"),
+                w.fact(RecordNotPosted { run, message }),
+            )
+        }
+        _ => {
+            // An alarm: the one that is due, one that is moved a second, or the stop's.
+            let due = match &state.due {
+                Some(Due::Restart { at }) => Some((RESTART_ID, at.as_second())),
+                Some(Due::GiveUp { at }) => Some((GIVE_UP_ID, at.as_second())),
+                None => None,
+            };
+            let (name, when) = match (rng.next(3), due, &state.stop_by) {
+                (0, Some(due), _) => due,
+                (1, _, Some((_, by))) => (STOP_ID, by.as_second()),
+                (_, Some((name, when)), _) => (name, when + 1),
+                _ => (RESTART_ID, *clock),
+            };
+            (format!("alarm {name} {when}"), w.fact(alarm(name, when)))
+        }
+    }
+}
+
+const RESTART_ID: &str = crate::RESTART;
+const GIVE_UP_ID: &str = crate::GIVE_UP;
+const STOP_ID: &str = crate::STOP;
+
+#[test]
+fn any_order_of_commands_and_facts_leaves_a_sound_seat() {
+    for seed in 0..300_u64 {
+        let mut rng = Lcg(seed);
+        let mut world = World::working();
+        let mut model = Model {
+            live: Some("run-1".to_string()),
+            given: vec!["t1".to_string()],
+            handed: vec![("run-1".to_string(), "t1".to_string())],
+            ..Model::default()
+        };
+        let mut clock = 100;
+        let mut done = format!("seed {seed}:");
+        for n in 0..60 {
+            let (op, events) = step(&mut world, &mut rng, &mut clock, n);
+            done.push_str(&format!(" | {op}"));
+            model.check(&done, &events);
+        }
+    }
+}

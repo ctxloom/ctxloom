@@ -176,6 +176,23 @@ impl RunnerBody {
                     shared.tell(seen);
                 }
             }
+            // A clear that the person typed: the same agent goes on in a new conversation, which the record has to know, since a resume
+            // after it must take that one.
+            ChildObservation::Cleared {
+                native_id: Some(native_id),
+            } => {
+                let process = shared
+                    .state()
+                    .live
+                    .as_ref()
+                    .map(|live| live.process.clone());
+                if let Some(process) = process {
+                    shared.tell(Seen::AgentStarted {
+                        conversation: ConversationId::from(native_id),
+                        process,
+                    });
+                }
+            }
             ChildObservation::InterruptAnswered { .. }
             | ChildObservation::Cleared { .. }
             | ChildObservation::LimitReached { .. }

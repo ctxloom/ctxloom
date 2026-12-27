@@ -34,6 +34,8 @@ pub struct Run {
     /// The messages of each turn that the agent took up by itself when it was resumed: a cut turn it went on with.
     pub continued: Vec<Vec<String>>,
     pub exited: bool,
+    /// The agent said that it is ready (a conversation that began by a clear typed to the same agent is ready as it begins).
+    pub ready: bool,
 }
 
 pub struct World {
@@ -692,6 +694,19 @@ pub fn runs_from(events: &[Value]) -> Vec<Run> {
             });
             continue;
         }
+        if event["ev"] == "cleared" {
+            // A clear that was typed: the same process goes on in a new conversation, which is a life of its own here.
+            if let Some(old) = runs.iter().rev().find(|r| r.pid == pid) {
+                let next = Run {
+                    pid,
+                    args: old.args.clone(),
+                    ready: true,
+                    ..Run::default()
+                };
+                runs.push(next);
+            }
+            continue;
+        }
         let Some(run) = runs.iter_mut().rev().find(|r| r.pid == pid) else {
             continue;
         };
@@ -732,6 +747,7 @@ pub fn runs_from(events: &[Value]) -> Vec<Run> {
                     .unwrap_or_default(),
             ),
             "exiting" => run.exited = true,
+            "ready" => run.ready = true,
             _ => {}
         }
     }

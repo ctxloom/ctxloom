@@ -37,6 +37,10 @@ pub fn terminal_observation(
     let session = text(&doc, "session_id");
     let native_id = Some(session.clone()).filter(|s| !s.is_empty());
     match native {
+        // A clear that the person types: the program goes on, in a new conversation under a new session.
+        "SessionStart" if text(&doc, "source") == "clear" => Some(ChildObservation::Cleared {
+            native_id: native_id.clone(),
+        }),
         "SessionStart" => Some(ChildObservation::Started { native_id: session }),
         // The hook carries the prompt's text, and so which messages stand in it: `ids_in` reads them (the one place that writes the
         // id in a message reads it). A prompt the person typed holds none. One hook for each message, also of messages that are joined
@@ -60,6 +64,23 @@ pub fn terminal_observation(
             },
         }),
         _ => None,
+    }
+}
+
+/// What a hook prints to give the conversation a text, as Claude Code reads it: `additionalContext` of the hook's own output. Only the
+/// hooks that Claude takes it from (a session's start, a prompt) carry it; for another the answer is empty.
+pub fn hook_answer_with(event: &str, context: &str) -> Vec<u8> {
+    match event {
+        "SessionStart" | "UserPromptSubmit" => Json::object([(
+            "hookSpecificOutput",
+            Json::object([
+                ("hookEventName", Json::text(event)),
+                ("additionalContext", Json::text(context)),
+            ]),
+        )])
+        .compact()
+        .into_bytes(),
+        _ => Vec::new(),
     }
 }
 

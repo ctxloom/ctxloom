@@ -17,7 +17,7 @@ use crate::world::{runs_from, Run, World};
 fn two_conversations(w: &World, seat: &str) -> Result<(Run, Run), crate::reasons::Failure> {
     w.wait_agent(seat, "the next conversation to begin", |events| {
         let runs = runs_from(events);
-        runs.len() >= 2 && events.iter().filter(|e| e["ev"] == "ready").count() >= runs.len()
+        runs.len() >= 2 && runs.last().is_some_and(|run| run.ready)
     })?;
     let mut runs = w.runs_of(seat);
     let new = runs.pop().ok_or_else(|| wrong("no agent was started"))?;
@@ -90,6 +90,65 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
             format!("the tool refused: {}", answer["text"])
         })
     });
+    sentence(
+        t,
+        r#"Alice types her program's own clear in her terminal"#,
+        |w, _| {
+            let seat = w.cur.clone();
+            let terminal = w
+                .seats
+                .get_mut(&seat)
+                .and_then(|s| s.terminal.as_mut())
+                .ok_or_else(|| wrong(format!("{seat} has no terminal of Alice's")))?;
+            terminal
+                .type_line("/clear")
+                .map_err(|e| wrong(e.to_string()))?;
+            w.wait_event(&seat, "cleared", 1).map(|_| ())
+        },
+    );
+    sentence(
+        t,
+        r#"the next conversation of @Q was given the guidance @Q once, before @Q"#,
+        |w, a| {
+            let seat = a.get(1).to_string();
+            w.cur = seat.clone();
+            let (guidance, then) = (a.get(2).to_string(), a.get(3).to_string());
+            let waited = then.clone();
+            w.wait_agent(&seat, "the message to arrive after the clear", move |ev| {
+                let cleared = ev.iter().rposition(|e| e["ev"] == "cleared").unwrap_or(0);
+                ev[cleared..].iter().any(|e| {
+                    e["ev"] == "received" && e["text"].as_str().is_some_and(|t| t.contains(&waited))
+                })
+            })?;
+            let events = w.agent(&seat).events();
+            let from = events
+                .iter()
+                .rposition(|e| e["ev"] == "cleared")
+                .unwrap_or(0);
+            let after = &events[from..];
+            let given: Vec<usize> = after
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| {
+                    (e["ev"] == "given" || e["ev"] == "guidance")
+                        && e["text"].as_str().is_some_and(|t| t.contains(&guidance))
+                })
+                .map(|(i, _)| i)
+                .collect();
+            expect(given.len() == 1, || {
+                format!(
+                    "{guidance:?} was given {} times since the clear",
+                    given.len()
+                )
+            })?;
+            let received = after.iter().position(|e| {
+                e["ev"] == "received" && e["text"].as_str().is_some_and(|t| t.contains(&then))
+            });
+            expect(received.is_some_and(|at| given[0] < at), || {
+                format!("{guidance:?} did not come before {then:?}")
+            })
+        },
+    );
     sentence(t, r#"its turn on @Q has not been cut"#, |w, a| {
         let seat = w.cur.clone();
         let events = w.agent(&seat).events();

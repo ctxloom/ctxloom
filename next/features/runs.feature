@@ -748,7 +748,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       When I run "ctxloom seat show brisk-copper-moth"
       Then the output names "amber-quiet-heron" as its orchestrator and "quiet-silver-fern" as its child
 
-    @pending
     Scenario: A clear that Alice types begins the next conversation in the same seat
       # new: here the program goes on, and ctxloom has to see the clear. Whether the old guidance is gone from it is the real program's matter (RUN-FEED-006).
       Given Alice's own seat "amber-quiet-heron" that has a child "brisk-copper-moth"

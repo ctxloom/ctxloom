@@ -274,9 +274,9 @@ async fn a_hooks_report_goes_to_the_sink_once_there_is_one() {
             &self,
             event: String,
             payload: Vec<u8>,
-        ) -> futures::future::BoxFuture<'static, ()> {
+        ) -> futures::future::BoxFuture<'static, Vec<u8>> {
             self.0.lock().unwrap().push((event, payload));
-            Box::pin(std::future::ready(()))
+            Box::pin(std::future::ready(Vec::new()))
         }
     }
     let (door, _) = door();

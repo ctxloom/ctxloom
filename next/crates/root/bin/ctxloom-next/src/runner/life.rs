@@ -395,22 +395,77 @@ fn stop_on_hangup(
 }
 
 /// The hooks of the agent, as the body hears them: read by Claude's adapter into what the agent's stream would say.
-struct BodyHooks(Arc<RunnerBody>);
+struct BodyHooks(Arc<RunnerBody>, Arc<Guidance>);
+
+/// What the role loads, as the agent has it: the text it was launched with, and what the library says now.
+/// [inferred] The runner reads the role's files itself (the daemon's own reader, in the same data folder), so that it needs no call of
+/// the daemon to know what changed.
+struct Guidance {
+    config: crate::real::FileConfig,
+    role: String,
+    given: std::sync::Mutex<String>,
+}
+
+impl Guidance {
+    fn new(config: crate::real::FileConfig, role: &str) -> Guidance {
+        let now = Self::now(&config, role).unwrap_or_default();
+        Guidance {
+            config,
+            role: role.to_owned(),
+            given: std::sync::Mutex::new(now),
+        }
+    }
+
+    fn now(config: &crate::real::FileConfig, role: &str) -> Option<String> {
+        use daemon_app::ports::Config as _;
+        config.admit(role).ok().map(|admitted| admitted.guidance)
+    }
+
+    /// The guidance that changed since the agent was given it, once for each change.
+    fn changed(&self) -> Option<String> {
+        let now = Self::now(&self.config, &self.role)?;
+        let mut given = self
+            .given
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (*given != now).then(|| {
+            given.clone_from(&now);
+            now
+        })
+    }
+}
+
+/// What the agent of this order was given, to compare with what the library says later.
+fn guidance_of(host: &Host<'_>, order: &Order) -> Arc<Guidance> {
+    let config = crate::real::FileConfig::new(Arc::clone(&host.fs), host.places.root().to_owned());
+    let role = order.loadout.as_ref().map_or("", |l| l.role.as_str());
+    Arc::new(Guidance::new(config, role))
+}
 
 impl HookSink for BodyHooks {
-    fn heard(&self, event: String, payload: Vec<u8>) -> BoxFuture<'static, ()> {
-        let body = Arc::clone(&self.0);
+    fn heard(&self, event: String, payload: Vec<u8>) -> BoxFuture<'static, Vec<u8>> {
+        let (body, guidance) = (Arc::clone(&self.0), Arc::clone(&self.1));
         Box::pin(async move {
             // The body tells the record from the thread it is on, which waits: not a thread of the runtime's.
-            let _ = tokio::task::spawn_blocking(move || {
+            tokio::task::spawn_blocking(move || {
                 let payload = String::from_utf8_lossy(&payload);
-                if let Some(seen) =
-                    engine_claude::terminal_observation(&event, &payload, &runner_app::ids_in)
-                {
+                let seen =
+                    engine_claude::terminal_observation(&event, &payload, &runner_app::ids_in);
+                // A new conversation begins empty: what the library says now is given into it, if it differs from what the agent has.
+                let cleared = matches!(seen, Some(engine_ports::ChildObservation::Cleared { .. }));
+                if let Some(seen) = seen {
                     body.observe(seen);
                 }
+                match cleared {
+                    true => guidance
+                        .changed()
+                        .map(|text| engine_claude::hook_answer_with(&event, &text))
+                        .unwrap_or_default(),
+                    false => Vec::new(),
+                }
             })
-            .await;
+            .await
+            .unwrap_or_default()
         })
     }
 }
@@ -568,7 +623,8 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
 
     let body = make_body(&host, args.at, &facts, &door);
     // What the agent's hooks report is read by the program's adapter, and told to the body: a terminal's turns are known by it alone.
-    let _ = hooks.set(Arc::new(BodyHooks(Arc::clone(&body))));
+    let guidance = guidance_of(&host, &order);
+    let _ = hooks.set(Arc::new(BodyHooks(Arc::clone(&body), guidance)));
     if args.at == SeatedAt::Terminal {
         stop_on_hangup(&body, &app, &facts, &args.run)?;
     }

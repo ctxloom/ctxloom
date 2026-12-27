@@ -76,8 +76,8 @@ flowchart LR
 **One way back to work.** A child's run may be cut off in a turn by a crash of its runner or its agent (any end in a turn that nobody asked for,
 whatever the exit code), by a usage limit, or by an
 incompatible upgrade. A program that waits out a usage limit and resumes by itself keeps its run; the adapter says which do. Otherwise Seats starts a new run that resumes the conversation. After a crash it waits a little longer each
-time, and gives up after a set time, which it puts in the person's inbox; after a limit, until the limit lifts. The new run is given again, marked as a retry, whatever the last one was given
-and no finished turn answered. So a crash, a limit and an upgrade need no states of their own in the run.
+time, and gives up after a set time, which it puts in the person's inbox; after a limit, until the limit lifts. In the new run the agent goes on
+with the turn that was cut, and is given only what its conversation does not hold (see "Handing something over"). So a crash, a limit and an upgrade need no states of their own in the run.
 
 A seat that a person types into waits for the person instead, and shows the same messages in their inbox. At a usage
 limit it is left to its program. The orchestrator that sent such a message is told that it may have been lost.
@@ -91,7 +91,19 @@ own short runs are tried again later.
 1. The daemon wishes a message posted. The run records it as waiting. The same send is recognised by its id.
 2. When its turn comes, the run records **handed over**, and only then the reactor gives it to the agent.
 
-There is no third step. A message is **answered** when a turn that it was given to has finished; until then it may have been lost.
+There is no third step. A message is **answered** when a turn that it was given to has finished. If the run ends before that, the seat's next runner asks the
+program's adapter which of the unanswered messages the conversation holds, before it gives the agent anything:
+
+| In the conversation | What happens |
+|---|---|
+| yes | It was taken. It is recorded so and not given again; a child goes on with the turn that was cut. |
+| no | The resumed agent does not know it. It is given now, as if for the first time. |
+| the adapter cannot say | A child is given it again, marked as a retry; for a seat that a person types into it is in their inbox. |
+
+For Claude Code the adapter looks for the message's id in the conversation's file, and starts the program with `CLAUDE_CODE_RESUME_INTERRUPTED_TURN`, so that it
+goes on by itself. That is left out when the turn was cut on purpose. Tried with version 2.1.358 on Linux, ended by force at different moments: the message
+was in the file exactly when the resumed agent knew it, and a turn that was cut in a tool call was finished without a word from ctxloom.
+
 Both are told to the daemon, so Seats knows what an ended run never took and what may have been lost.
 
 - **The more urgent goes first**, then the oldest. Nothing passes a clear that was sent before it.
@@ -100,7 +112,7 @@ Both are told to the daemon, so Seats knows what an ended run never took and wha
 - **What an agent refuses is offered again** when the agent next takes a prompt, and otherwise goes to the seat's next run. When that is, or
   whether it comes, is the agent's own affair; ctxloom promises no moment.
 - **What was cut on purpose is not given again.** A stop or a closed terminal cuts a turn; its message stays in the conversation,
-  and the next run waits for a word. Only a crash, a limit or an upgrade makes ctxloom give it again.
+  and the next run waits for a word.
 - **A clear ends the conversation, and with it the run.** It waits until the turn that is running has ended. The seat stays, with its name and its role. Its next conversation begins empty,
   with the current guidance, and gets the messages that waited. When ctxloom clears, it starts the program anew. When a person types
   a clear, the program goes on; the runner sees it, and records the end of the one and the start of the other.
@@ -187,6 +199,8 @@ log is no proof: a silent agent may be thinking or running a long command.
 | Unsent results | The next runner sends what is left | a helper process | No second kind of process |
 | Old run stores | Run stores are kept until the person removes the seat | deleted when the seat has ended | The end of a seat is no wish to lose its history. Accepted: disk use |
 | When a clear takes effect | When the running turn has ended | It cuts the turn | A clear should lose no work. Accepted: it can take long, and a turn that hangs must be stopped by hand |
+| How it is known after a crash whether a message arrived | The program's adapter looks in the program's own conversation | Never known: given again to a child as a retry, or put in the person's inbox | Only the conversation says what a resumed agent knows. Accepted: ctxloom depends on a file whose format is the program's; when it cannot be read, the alternative applies |
+| How a child goes on with a turn that was cut | By itself; the adapter starts the program so that it does | The messages again, as a retry; a short text of ctxloom's | Nothing is told twice, and ctxloom puts no words into the conversation |
 | A message whose turn was cut on purpose | Not given again | Given again, marked as a retry | Whoever stopped it had a reason, and the message is still in the conversation. Accepted: a resumed seat waits for a word |
 | A message that the agent refuses | Offered again when the agent next takes a prompt, at a moment that ctxloom does not promise | Kept for the next run | The agent is alive and could take it a minute later |
 | An ask that nobody answers in time | Declined and closed | Kept open for a late answer; waiting without end | ctxloom would have to remember answers, which is the program's business. Accepted: no yes in the morning; the agent asks again |
@@ -209,6 +223,8 @@ log is no proof: a silent agent may be thinking or running a long command.
    opencode's own server.
 
 To be tested with the real programs before it is built:
+- Whether a text that reaches a terminal seat through a hook can be found in Claude Code's conversation file. Until then such a seat keeps the inbox entry
+  "may be lost". And how opencode's plugin says what the conversation holds.
 - What compaction and a typed clear do with guidance given in the conversation. Claude Code's documentation says that a
   compaction keeps the system prompt and summarises what hooks added; it says nothing about a clear. opencode is unknown.
 - Whether a child Claude Code waits out a usage limit when it is started with `CLAUDE_CODE_RETRY_WATCHDOG`, as documented, and

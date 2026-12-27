@@ -43,6 +43,14 @@ pub struct World {
     pub tags: Vec<String>,
     /// The seat the last sentence spoke of: what "its agent" and "the child" mean.
     pub cur: String,
+    /// More terminals of Alice's than a seat has (two resumes at once).
+    pub extra_terminals: Vec<Terminal>,
+    /// How many messages the last check of what an agent received named: "and nothing else" counts against it.
+    pub expected_messages: usize,
+    /// How many agents had been started when the scenario last looked, for "no agent was started".
+    pub runs_before: usize,
+    /// The group of the scenario that runs, for a sentence that has no step yet: where it is not written it is said so.
+    pub group: Option<crate::groups::Group>,
 }
 
 impl World {
@@ -56,6 +64,10 @@ impl World {
             armed: Vec::new(),
             tags: Vec::new(),
             cur: String::new(),
+            extra_terminals: Vec::new(),
+            expected_messages: 0,
+            runs_before: 0,
+            group: None,
         };
         world.role("developer").default = true;
         world
@@ -66,7 +78,7 @@ impl World {
     /// The role of that name, made at the stand-in agent if the scenario has not said otherwise.
     pub fn role(&mut self, name: &str) -> &mut RoleSpec {
         if !self.d.roles.iter().any(|r| r.name == name) {
-            let role = RoleSpec::new(name, &self.d.agent_program());
+            let role = RoleSpec::new(name, &self.d.agent_program_for(name));
             self.d.roles.push(role);
         }
         self.d
@@ -176,6 +188,18 @@ impl World {
 
     /// An orchestrator's agent launches a child with its tool, and the child's agent comes up. `of` is the orchestrator.
     pub fn launch_child(&mut self, name: &str, of: Option<&str>, role: &str, task: &str) -> Check {
+        self.launch_child_with(name, of, role, task, true)
+    }
+
+    /// As [`World::launch_child`]; `wait_ready` is false for a child whose agent is meant never to say that it is ready.
+    pub fn launch_child_with(
+        &mut self,
+        name: &str,
+        of: Option<&str>,
+        role: &str,
+        task: &str,
+        wait_ready: bool,
+    ) -> Check {
         self.name_seat(name);
         self.role(role);
         let orchestrator = match of {
@@ -195,7 +219,11 @@ impl World {
             ev.iter()
                 .any(|e| e["ev"] == "mcp-answered" && e["label"] == format!("launch-{name}"))
         })?;
-        self.wait_event(name, "ready", before + 1)?;
+        if wait_ready {
+            self.wait_event(name, "ready", before + 1)?;
+        } else {
+            self.wait_event(name, "start", before + 1)?;
+        }
         self.seats.insert(
             name.into(),
             Seat {
@@ -234,6 +262,21 @@ impl World {
         self.last
             .as_ref()
             .ok_or_else(|| wrong("no command was run"))
+    }
+
+    /// The last command, which said something: a command that printed nothing at all is one the program does not have yet.
+    pub fn said(&self) -> Result<&Ran, Failure> {
+        let ran = self.last()?;
+        if ran.said().trim().is_empty() {
+            return Err(Failure::new(
+                Why::NotBuilt,
+                format!(
+                    "`{}` printed nothing (code {:?}): the program has no such command yet",
+                    ran.line, ran.code
+                ),
+            ));
+        }
+        Ok(ran)
     }
 
     // --- what an agent saw ---------------------------------------------------------------------------------------

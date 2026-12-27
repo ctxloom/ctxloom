@@ -27,6 +27,32 @@ pub enum Fact {
     NoRunningAgent,
     Refuses(String),
     Crashes(String),
+    Nothing,
+    Place {
+        container: bool,
+    },
+    RunsCommand,
+    IgnoresStop,
+    RunnerFrozen,
+    Silent,
+    StartHeld,
+    Crashed,
+    ExitedWith {
+        code: i32,
+        task: String,
+    },
+    RunnerKilledNoDaemon,
+    Way(String),
+    SteerNotUrgent,
+    EveryWay,
+    Ended,
+    AsksOnScreen {
+        tool: String,
+        input: String,
+    },
+    StopNotReceived,
+    MessageNotReceived(String),
+    LimitNamed,
 }
 
 #[derive(Clone, Debug)]
@@ -48,6 +74,28 @@ fn patterns() -> &'static [(Regex, fn(&[String]) -> Fact)] {
         let table: Vec<(String, fn(&[String]) -> Fact)> = vec![
             (format!(r"(?:whose agent )?(?:is )?held in a turn on {q}, which the steer {q} has joined"), |g| Fact::Held { task: g[1].clone(), joined: Some(g[2].clone()) }),
             (format!(r"(?:whose agent )?(?:is )?held in a turn on {q}"), |g| Fact::Held { task: g[1].clone(), joined: None }),
+            (format!(r"whose agent exited with code (\d+) in a turn on {q}"), |g| Fact::ExitedWith { code: g[1].parse().unwrap_or(1), task: g[2].clone() }),
+            (r"whose agent was launched and never says that it is ready".to_string(), |_| Fact::Silent),
+            (r"whose start is held before its agent is launched".to_string(), |_| Fact::StartHeld),
+            (r"whose agent crashed and which is due to be started again after a wait".to_string(), |_| Fact::Crashed),
+            (r"whose runner is killed outright in a turn, while no daemon serves".to_string(), |_| Fact::RunnerKilledNoDaemon),
+            (r"whose agent has steer but not urgent".to_string(), |_| Fact::SteerNotUrgent),
+            (r"whose agent has every way of delivery".to_string(), |_| Fact::EveryWay),
+            (r"whose agent has the way (\w+)(?:, and)?".to_string(), |g| Fact::Way(g[1].clone())),
+            (r"while a command runs".to_string(), |_| Fact::RunsCommand),
+            (r"(?:, )?(?:and )?(?:whose agent )?runs a command".to_string(), |_| Fact::RunsCommand),
+            (r"(?:, )?and ignores that it is asked to end".to_string(), |_| Fact::IgnoresStop),
+            (r"which its runner lets finish because the new daemon does not speak its protocol".to_string(), |_| Fact::Nothing),
+            (format!(r"whose agent asks on its screen to run {q} with {q}"), |g| Fact::AsksOnScreen { tool: g[1].clone(), input: g[2].clone() }),
+            (r"(?:, and )?whose runner is frozen".to_string(), |_| Fact::RunnerFrozen),
+            (r"(?:, and )?whose runner no longer reacts".to_string(), |_| Fact::RunnerFrozen),
+            (r"(?:, and )?whose runner reacts".to_string(), |_| Fact::Nothing),
+            (r"whose agent runs (on the host|in a container)".to_string(), |g| Fact::Place { container: g[1] == "in a container" }),
+            (r"and has ended".to_string(), |_| Fact::Ended),
+            (r", and a stop of it that its runner, now frozen, has not received; it has \d+ seconds to react".to_string(), |_| Fact::StopNotReceived),
+            (format!(r", and a message {q} that its runner, now frozen, has not received"), |g| Fact::MessageNotReceived(g[1].clone())),
+            (r", not waiting by itself, whose provider named the time at which its usage limit lifts".to_string(), |_| Fact::LimitNamed),
+            (r"(?:whose agent )?is held in a turn".to_string(), |_| Fact::Held { task: "check the tests".into(), joined: None }),
             (format!(r"whose agent refuses every message while it is held in a turn on {q}"), |g| Fact::Refuses(g[1].clone())),
             (format!(r"whose agent crashes in every turn on {q}"), |g| Fact::Crashes(g[1].clone())),
             (format!(r"(?:that |whose agent )?(?:has )?asked to run {q} with {q}"), |g| Fact::Asked { tool: g[1].clone(), input: g[2].clone() }),
@@ -122,18 +170,45 @@ pub fn parse(text: &str) -> Result<Clause, Failure> {
 /// The first task a fact asks the seat to be given.
 fn first_task(facts: &[Fact]) -> Option<String> {
     facts.iter().find_map(|f| match f {
-        Fact::Held { task, .. } | Fact::Answered(task) => Some(task.clone()),
-        Fact::Refuses(task) | Fact::Crashes(task) => Some(task.clone()),
+        Fact::Held { task, .. }
+        | Fact::Answered(task)
+        | Fact::Refuses(task)
+        | Fact::Crashes(task)
+        | Fact::ExitedWith { task, .. } => Some(task.clone()),
         _ => None,
     })
 }
 
-/// Makes the seat and brings it to the state the clause says. A seat that already exists is brought on from where it is.
-pub fn realize(world: &mut World, clause: &Clause) -> Check {
-    let name = clause.name.clone();
-    world.cur = name.clone();
-    let exists = world.seats.contains_key(&name);
-    let held_at_start = clause.facts.iter().any(|f| {
+fn order(world: &World, name: &str, order: serde_json::Value) -> Check {
+    world
+        .agent(name)
+        .order(&order)
+        .map_err(|e| wrong(e.to_string()))
+}
+
+/// What is said of a seat that makes the program refuse to be set up, or that no scenario of this slice can have.
+fn cannot_be_had(facts: &[Fact]) -> Check {
+    for fact in facts {
+        match fact {
+            Fact::Place { container: true } => {
+                return Err(crate::reasons::undecided("a seat whose agent runs in a container: needs a container runtime on this machine (the @probe rows)"))
+            }
+            Fact::SteerNotUrgent => {
+                return Err(crate::reasons::undecided(
+                    "an agent that has steer but not urgent: no agent program of ctxloom has that (Claude's adapter has all four ways, a terminal three), and the stand-in goes through Claude's adapter",
+                ))
+            }
+            Fact::LimitNamed => return Err(crate::reasons::undecided("what a provider names as the time at which a usage limit lifts, as the agent shows it (group G5)")),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// What the stand-in agent is told at its start, from what is said of the seat.
+fn plan_of(world: &mut World, name: &str, facts: &[Fact]) -> Check {
+    let has = |pred: fn(&Fact) -> bool| facts.iter().any(pred);
+    let held = facts.iter().any(|f| {
         matches!(
             f,
             Fact::Held { .. }
@@ -141,19 +216,64 @@ pub fn realize(world: &mut World, clause: &Clause) -> Check {
                 | Fact::WaitsForAnswer
                 | Fact::Asked { .. }
                 | Fact::Refuses(_)
+                | Fact::ExitedWith { .. }
+                | Fact::RunnerKilledNoDaemon
+                | Fact::AsksOnScreen { .. }
         )
     });
+    if held {
+        world.plan(name)["held"] = json!(true);
+    }
+    if has(|f| matches!(f, Fact::Refuses(_))) {
+        world.plan(name)["refuse"] = json!(true);
+    }
+    if has(|f| matches!(f, Fact::Crashes(_) | Fact::Crashed)) {
+        world.plan(name)["crashes_in_turn"] = json!(true);
+    }
+    if has(|f| matches!(f, Fact::Silent)) {
+        world.plan(name)["silent"] = json!(true);
+    }
+    if has(|f| matches!(f, Fact::IgnoresStop)) {
+        world.plan(name)["ignore"] = json!(["TERM"]);
+        world.plan(name)["deaf"] = json!(true);
+    }
+    if has(|f| matches!(f, Fact::StartHeld)) {
+        let moment = crate::driver::layout::moments::before_launch(name);
+        world
+            .d
+            .moments
+            .hold(&moment)
+            .map_err(|e| wrong(e.to_string()))?;
+        world.armed.push(moment);
+    }
+    Ok(())
+}
+
+/// Makes the seat and brings it to the state the clause says. A seat that already exists is brought on from where it is.
+pub fn realize(world: &mut World, clause: &Clause) -> Check {
+    let name = clause.name.clone();
+    world.cur = name.clone();
+    cannot_be_had(&clause.facts)?;
+    let exists = world.seats.contains_key(&name);
+    let held = clause.facts.iter().any(|f| {
+        matches!(
+            f,
+            Fact::Held { .. }
+                | Fact::Middle
+                | Fact::WaitsForAnswer
+                | Fact::Asked { .. }
+                | Fact::Refuses(_)
+                | Fact::ExitedWith { .. }
+                | Fact::RunnerKilledNoDaemon
+                | Fact::AsksOnScreen { .. }
+        )
+    });
+    let quiet = clause
+        .facts
+        .iter()
+        .any(|f| matches!(f, Fact::Silent | Fact::StartHeld));
     if !exists {
-        if held_at_start {
-            world.plan(&name)["held"] = json!(true);
-        }
-        if clause.facts.iter().any(|f| matches!(f, Fact::Refuses(_))) {
-            world.plan(&name)["refuse"] = json!(true);
-        }
-        if let Some(Fact::Crashes(_)) = clause.facts.iter().find(|f| matches!(f, Fact::Crashes(_)))
-        {
-            world.plan(&name)["crashes_in_turn"] = json!(true);
-        }
+        plan_of(world, &name, &clause.facts)?;
         let role = clause
             .facts
             .iter()
@@ -165,28 +285,26 @@ pub fn realize(world: &mut World, clause: &Clause) -> Check {
                 }
             })
             .unwrap_or_else(|| "developer".into());
+        let answered = clause.facts.iter().any(|f| matches!(f, Fact::Answered(_)));
         if clause.own {
             world.start_own(&name, &role)?;
-            if let Some(task) = first_task(&clause.facts)
-                .or_else(|| held_at_start.then(|| "check the tests".to_string()))
+            if let Some(task) =
+                first_task(&clause.facts).or_else(|| held.then(|| "check the tests".to_string()))
             {
-                send_and_wait_begun(
-                    world,
-                    &name,
-                    &task,
-                    clause.facts.iter().any(|f| matches!(f, Fact::Answered(_))),
-                )?;
+                send_and_wait_begun(world, &name, &task, answered)?;
             }
         } else {
             let task = first_task(&clause.facts).unwrap_or_else(|| {
-                if held_at_start {
+                if held {
                     "check the tests".into()
                 } else {
                     "stand by".into()
                 }
             });
-            world.launch_child(&name, clause.of.as_deref(), &role, &task)?;
-            world.wait_event(&name, "turn-begun", 1)?;
+            world.launch_child_with(&name, clause.of.as_deref(), &role, &task, !quiet)?;
+            if !quiet {
+                world.wait_event(&name, "turn-begun", 1)?;
+            }
         }
     }
     for fact in &clause.facts {
@@ -213,13 +331,8 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
     match fact {
         Fact::Held { task, joined } => {
             if existed {
-                world
-                    .agent(name)
-                    .order(&json!({"op":"hold","on":true}))
-                    .map_err(|e| wrong(e.to_string()))?;
+                order(world, name, json!({"op":"hold","on":true}))?;
                 send_and_wait_begun(world, name, task, false)?;
-            } else {
-                world.wait_event(name, "turn-begun", 1)?;
             }
             if let Some(steer) = joined {
                 let before = world.agent(name).events_of("joined").len();
@@ -233,33 +346,93 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
         Fact::Answered(_) => {
             world.wait_event(name, "turn-ended", 1)?;
         }
-        Fact::Stopped => {
-            world.cmd(&format!("ctxloom seat stop {name}"))?;
-        }
+        Fact::Stopped => world.cmd(&format!("ctxloom seat stop {name}"))?,
         Fact::HasChild(child) => {
             world.launch_child(child, Some(name), "developer", "stand by")?;
             world.cur = name.to_string();
         }
         Fact::Asked { tool, input } => {
-            world
-                .agent(name)
-                .order(&json!({"op":"ask","tool":tool,"input":{"command":input}}))
-                .map_err(|e| wrong(e.to_string()))?;
+            order(
+                world,
+                name,
+                json!({"op":"ask","tool":tool,"input":{"command":input}}),
+            )?;
             world.wait_event(name, "asking", 1)?;
         }
         Fact::WaitsForAnswer => {
-            world
-                .agent(name)
-                .order(&json!({"op":"ask","tool":"Bash","input":{"command":"rm -rf build/"}}))
-                .map_err(|e| wrong(e.to_string()))?;
+            order(
+                world,
+                name,
+                json!({"op":"ask","tool":"Bash","input":{"command":"rm -rf build/"}}),
+            )?;
             world.wait_event(name, "asking", 1)?;
         }
+        Fact::RunsCommand => {
+            order(
+                world,
+                name,
+                json!({"op":"command","name":"command-1","tool":true}),
+            )?;
+            world.wait_event(name, "command-started", 1)?;
+        }
+        Fact::IgnoresStop if existed => order(
+            world,
+            name,
+            json!({"op":"ignore","signals":["TERM"],"commands":true}),
+        )?,
+        Fact::RunnerFrozen => World::signal(&world.require_runner(name)?, libc::SIGSTOP),
+        Fact::Crashed => {
+            world.wait_event(name, "exiting", 1)?;
+        }
+        Fact::ExitedWith { code, .. } => {
+            order(world, name, json!({"op":"exit","code":code}))?;
+            world.wait_event(name, "exiting", 1)?;
+        }
+        Fact::RunnerKilledNoDaemon => {
+            let daemons: Vec<u32> = world.d.runs("daemon").into_iter().map(|p| p.pid).collect();
+            if daemons.is_empty() {
+                return Err(crate::reasons::no_daemon(
+                    "no `ctxloom-next daemon` runs, so there is none to kill",
+                ));
+            }
+            World::signal(&daemons, libc::SIGKILL);
+            World::signal(&world.require_runner(name)?, libc::SIGKILL);
+        }
+        Fact::AsksOnScreen { tool, input } => {
+            order(
+                world,
+                name,
+                json!({"op":"ask_on_screen","tool":tool,"input":{"command":input}}),
+            )?;
+            world.wait_event(name, "screen-ask", 1)?;
+        }
+        Fact::Ended => {
+            order(world, name, json!({"op":"exit","code":0}))?;
+            world.wait_event(name, "exiting", 1)?;
+        }
+        Fact::StopNotReceived => {
+            World::signal(&world.require_runner(name)?, libc::SIGSTOP);
+            world.start_cmd(&format!("ctxloom seat stop {name}"))?;
+        }
+        Fact::MessageNotReceived(text) => {
+            World::signal(&world.require_runner(name)?, libc::SIGSTOP);
+            world.start_cmd(&format!("ctxloom seat send --seat {name} wake \"{text}\""))?;
+        }
         Fact::Idle
+        | Fact::Nothing
+        | Fact::IgnoresStop
         | Fact::Middle
         | Fact::Role(_)
         | Fact::NoRunningAgent
         | Fact::Refuses(_)
-        | Fact::Crashes(_) => {}
+        | Fact::Crashes(_)
+        | Fact::Place { .. }
+        | Fact::StartHeld
+        | Fact::Silent
+        | Fact::Way(_)
+        | Fact::EveryWay
+        | Fact::SteerNotUrgent
+        | Fact::LimitNamed => {}
     }
     Ok(())
 }

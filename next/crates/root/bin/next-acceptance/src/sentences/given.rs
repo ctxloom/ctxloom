@@ -1,6 +1,6 @@
 //! What is so before the scenario acts: its settings, its roles, its seats and what their agents are doing.
 
-use super::{agents, facts, sentence, Args, Sentence};
+use super::{agents, facts, sentence, sentence_checked, Args, Sentence};
 use crate::driver::layout::{self, moments, parse_duration};
 use crate::reasons::{wrong, Check};
 use crate::world::World;
@@ -40,12 +40,23 @@ fn set_time(world: &mut World, words: &str, value: &str) -> Check {
     Ok(())
 }
 
+/// Whether "its agent <text>" is a sentence the grammar knows, as a fact of the seat or as what the agent does.
+fn its_agent_known(text: &str) -> Check {
+    if text.starts_with("is held in a turn on")
+        || text.starts_with("has answered")
+        || text.starts_with("has asked to run")
+    {
+        return facts::parse(&format!("a child \"x\" whose agent {text}")).map(|_| ());
+    }
+    agents::parse(text).map(|_| ())
+}
+
 pub fn add(t: &mut Vec<Sentence>) {
-    add_world(t);
-    add_settings(t);
-    add_roles(t);
     add_moments(t);
     add_daemon(t);
+    add_settings(t);
+    add_roles(t);
+    add_world(t);
 }
 
 fn add_world(t: &mut Vec<Sentence>) {
@@ -58,15 +69,21 @@ fn add_world(t: &mut Vec<Sentence>) {
             seat(w, &format!("another child \"{}\"", a.get(2)))
         },
     );
-    sentence(
+    sentence_checked(
         t,
         r#"((?:an open, idle |an? |another |the )?(?:child|orchestrator|Alice's own seat) "[^"]*".*)"#,
         |w, a| seat(w, a.get(1)),
+        |a| facts::parse(a.get(1)).map(|_| ()),
     );
-    sentence(t, r"its agent and that command (.*)", |w, a| {
-        its_agent(w, &Args::of(&format!("x {}", a.get(1)), 1))
+    sentence_checked(
+        t,
+        r"its agent and that command (.*)",
+        |w, a| its_agent(w, &Args::of(a.get(1), 1)),
+        |a| its_agent_known(a.get(1)),
+    );
+    sentence_checked(t, r"its agent (.*)", its_agent, |a| {
+        its_agent_known(a.get(1))
     });
-    sentence(t, r"its agent (.*)", its_agent);
     sentence(t, r#"the message @Q waits for @Q"#, |w, a| {
         // It waits for a seat that is stopped: sent, and not taken.
         w.cmd(&format!(

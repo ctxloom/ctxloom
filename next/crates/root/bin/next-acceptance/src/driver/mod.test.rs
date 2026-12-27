@@ -51,7 +51,7 @@ fn the_files_a_scenario_sets_are_where_the_program_reads_them() {
     driver
         .settings
         .insert("ask_wait_seconds".into(), "120".into());
-    let mut role = RoleSpec::new("reviewer", &driver.agent_program());
+    let mut role = RoleSpec::new("reviewer", &driver.agent_program_for("reviewer"));
     role.guidance = vec!["be kind".into()];
     driver.roles.push(role);
     driver.write_files();

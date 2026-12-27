@@ -158,7 +158,6 @@ impl Driver {
             commands: 0,
             started_pids: Vec::new(),
         };
-        driver.write_wrapper();
         driver.init_project();
         driver
     }
@@ -167,22 +166,22 @@ impl Driver {
         self.dir.path()
     }
 
-    /// The program the roles name as the agent: a script that runs the stand-in with this test home, since the environment of an
-    /// agent is whatever its launcher lets through.
-    pub fn agent_program(&self) -> PathBuf {
-        self.bin.join("claude")
+    /// The program a role names as its agent: a script that runs the stand-in with this test home, since the environment of an
+    /// agent is whatever its launcher lets through. One for each role, so a run shows which role's program it was.
+    pub fn agent_program_for(&self, role: &str) -> PathBuf {
+        self.bin.join(format!("claude-{role}"))
     }
 
-    fn write_wrapper(&mut self) {
+    fn write_wrapper(&self, role: &str) {
         let Some(stand_in) = &self.stand_in else {
             return;
         };
         let script = format!(
-            "#!/bin/sh\nCTXLOOM_NEXT_TEST_HOME='{}'\nexport CTXLOOM_NEXT_TEST_HOME\nexec '{}' \"$@\"\n",
+            "#!/bin/sh\nCTXLOOM_NEXT_TEST_HOME='{}'\nSTAND_IN_PROGRAM='{role}'\nexport CTXLOOM_NEXT_TEST_HOME STAND_IN_PROGRAM\nexec '{}' \"$@\"\n",
             self.test.display(),
             stand_in.display()
         );
-        let path = self.agent_program();
+        let path = self.agent_program_for(role);
         std::fs::write(&path, script).expect("the agent's program");
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
@@ -221,6 +220,7 @@ impl Driver {
         std::fs::create_dir_all(self.data.join("roles")).expect("roles folder");
         std::fs::create_dir_all(&self.guidance_dir).expect("guidance folder");
         for role in &self.roles {
+            self.write_wrapper(&role.name);
             for (i, text) in role.guidance.iter().enumerate() {
                 std::fs::write(
                     self.guidance_dir.join(format!("{}-{i}.md", role.name)),

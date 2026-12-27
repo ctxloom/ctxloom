@@ -161,6 +161,10 @@ fn run_file(file: &Path, selection: Selection, outcomes: &Arc<Mutex<Vec<Outcome>
             .with_parser(crate::parser::SpacedPlaceholders)
             .with_cli(cucumber::cli::Opts::<_, _, _, cucumber::cli::Empty>::default())
             .max_concurrent_scenarios(4)
+            .before(|_, rule, scenario, cw| {
+                cw.world.group = Some(group_of(&rule_tag(rule), &scenario.name));
+                async {}.boxed_local()
+            })
             .after(move |feature, rule, scenario, finished, _| {
                 let (passed, why, message) = match finished {
                     ScenarioFinished::StepPassed => (true, None, String::new()),
@@ -261,4 +265,68 @@ pub fn report(outcomes: &[Outcome], selection: Selection) -> (String, Vec<String
         }
     }
     (text, problems)
+}
+
+/// Every step of every scenario of the feature files in `dir`, outlines expanded, as `(scenario, step text)`.
+pub fn all_steps(dir: &Path) -> Vec<(String, String)> {
+    use cucumber::feature::Ext as _;
+    use cucumber::gherkin::{Feature, GherkinEnv};
+    let mut found = Vec::new();
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|e| e == "feature"))
+                .collect()
+        })
+        .unwrap_or_default();
+    files.sort();
+    for file in files {
+        let Ok(feature) = Feature::parse_path(&file, GherkinEnv::default()) else {
+            continue;
+        };
+        let Ok(feature) = crate::parser::join_spaced_placeholders(feature).expand_examples() else {
+            continue;
+        };
+        let background: Vec<String> = feature
+            .background
+            .iter()
+            .flat_map(|b| b.steps.iter().map(|s| s.value.clone()))
+            .collect();
+        let rules = feature.rules.iter().map(|r| (Some(r), &r.scenarios));
+        let loose = std::iter::once((None, &feature.scenarios));
+        for (rule, scenarios) in loose.chain(rules) {
+            for scenario in scenarios {
+                let group = group_of(&rule_tag(rule), &scenario.name);
+                let name = format!(
+                    "{}:{}",
+                    file.file_name()
+                        .map_or(String::new(), |n| n.to_string_lossy().into_owned()),
+                    scenario.position.line
+                );
+                for step in background
+                    .iter()
+                    .chain(scenario.steps.iter().map(|s| &s.value))
+                {
+                    found.push((format!("{group:?} {name} {}", scenario.name), step.clone()));
+                }
+            }
+        }
+    }
+    found
+}
+
+/// The steps that no sentence matches or whose words are not in its grammar, each once, with the scenarios that have it.
+pub fn steps_without_a_step(dir: &Path) -> BTreeMap<String, Vec<String>> {
+    let mut missing: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (scenario, text) in all_steps(dir) {
+        if let Err(failure) = sentences::validate(&text) {
+            missing
+                .entry(failure.to_string())
+                .or_default()
+                .push(scenario);
+        }
+    }
+    missing
 }

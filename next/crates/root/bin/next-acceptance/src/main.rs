@@ -11,6 +11,23 @@
 use next_acceptance::runner::{features_dir, report, run, Selection};
 
 fn main() {
+    if std::env::args().nth(1).is_some_and(|a| a == "steps") {
+        for (text, scenarios) in next_acceptance::runner::steps_without_a_step(&features_dir()) {
+            let mut groups: Vec<&str> = scenarios
+                .iter()
+                .filter_map(|s| s.split(' ').next())
+                .collect();
+            groups.sort_unstable();
+            groups.dedup();
+            println!(
+                "{text}\n    in {} scenarios of {}, e.g. {}",
+                scenarios.len(),
+                groups.join(" "),
+                scenarios[0]
+            );
+        }
+        return;
+    }
     let pending = std::env::args().nth(1).is_some_and(|a| a == "pending");
     let selection = if pending {
         Selection::Pending

@@ -65,6 +65,7 @@ fn launch_in_role(world: &mut World, role: &str, own: bool) -> Check {
 }
 
 pub fn add_all(t: &mut Vec<Sentence>) {
+    starts(t);
     commands(t);
     messages(t);
     deaths(t);
@@ -276,7 +277,7 @@ fn deaths(t: &mut Vec<Sentence>) {
 fn time(t: &mut Vec<Sentence>) {
     sentence(
         t,
-        r"(\d+ \w+) (?:passes?|has passed) on ctxloom's clock",
+        r"(\d+ \w+) (?:pass(?:es)?|has passed) on ctxloom's clock",
         |w, a| w.pass(duration(a.get(1))?),
     );
     sentence(t, r"another (\d+ \w+) passes on ctxloom's clock", |w, a| {
@@ -303,3 +304,83 @@ fn time(t: &mut Vec<Sentence>) {
 }
 
 fn agent_acts(_t: &mut Vec<Sentence>) {}
+
+/// The runner of `seat` has been killed at the moment the scenario named: a process reached it and was killed there.
+fn killed_at(world: &World, seat: &str) -> Check {
+    for pid in world.runner_of(seat) {
+        if !world.d.wait_gone(pid, crate::agent_handle::DEADLINE) {
+            return Err(wrong(format!(
+                "the runner of {seat} (process {pid}) was not killed"
+            )));
+        }
+    }
+    let was_killed = world.armed.iter().any(|m| {
+        world
+            .d
+            .test
+            .join("moments")
+            .join(format!("{m}.killed"))
+            .exists()
+    });
+    world
+        .d
+        .assert_something_runs("a runner that reaches the moment and is killed there")
+        .or_else(|f| if was_killed { Ok(()) } else { Err(f) })?;
+    crate::reasons::expect(was_killed, || {
+        "no process reached the moment at which the runner was to be killed".into()
+    })
+}
+
+fn starts(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"a child @Q is launched(?: with the guidance @Q)?"#,
+        |w, a| {
+            if !a.get(2).is_empty() {
+                w.role("developer").guidance.push(a.get(2).to_string());
+            }
+            w.cur = a.get(1).to_string();
+            w.launch_child_with(a.get(1), None, "developer", "stand by", false)
+        },
+    );
+    sentence(t, r#"@Q is started"#, |w, a| {
+        w.cur = a.get(1).to_string();
+        w.launch_child_with(a.get(1), None, "developer", "stand by", false)
+    });
+    sentence(
+        t,
+        "a child in the role @Q is started again after its runner was killed outright in a turn",
+        |w, _| {
+            w.undecided(
+                "a role that runs in a container, started again (container rows are @probe)",
+            )
+        },
+    );
+    sentence(
+        t,
+        "the calls that a runner offers to its agent are listed",
+        |_, _| {
+            Err(crate::reasons::Failure::new(crate::reasons::Why::NotBuilt, "door-proto has no service of the agent's door yet (A4): there are no calls to list"))
+        },
+    );
+    sentence(
+        t,
+        r#"the runner of @Q has been killed at that moment"#,
+        |w, a| killed_at(w, a.get(1)),
+    );
+    sentence(
+        t,
+        "its agent compacts its conversation, which removes (.*)",
+        |w, _| {
+            let name = w.cur.clone();
+            w.agent(&name)
+                .order(&json!({"op":"compact"}))
+                .map_err(|e| wrong(e.to_string()))?;
+            w.wait_event(&name, "compacted", 1).map(|_| ())
+        },
+    );
+    sentence(t, "a hook of its agent calls for an answer", |w, _| {
+        let name = w.cur.clone();
+        w.agent(&name).order(&json!({"op":"hook","event":"UserPromptSubmit","payload":{"prompt":"a hook calls"}})).map_err(|e| wrong(e.to_string()))
+    });
+}

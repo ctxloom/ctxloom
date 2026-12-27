@@ -188,6 +188,14 @@ pub fn main(args: Vec<String>, env: &dyn Fn(&str) -> Option<String>) -> i32 {
 }
 
 impl Agent {
+    /// The time of ctxloom's clock in the test home, in milliseconds: when a life of an agent began, as the scenarios measure waits.
+    fn clock_millis(&self) -> Option<u128> {
+        use seat_ports::Clock;
+        seat_test_support::SharedClock::open(&self.test_home)
+            .ok()
+            .map(|c| c.now().since_epoch().as_millis())
+    }
+
     fn event(&self, event: Value) {
         self.dir.event(self.pid, event);
     }
@@ -224,7 +232,8 @@ impl Agent {
             .collect();
         self.event(
             json!({"ev":"start","form": if self.form == Form::Pipes {"pipes"} else {"terminal"},
-                          "args": args, "env": env_all, "cwd": self.cwd, "session": self.session}),
+                          "args": args, "env": env_all, "cwd": self.cwd, "session": self.session,
+                          "at": self.clock_millis()}),
         );
         if let Some(code) = self.config.exits_at_start {
             self.event(json!({"ev":"exiting","code":code}));

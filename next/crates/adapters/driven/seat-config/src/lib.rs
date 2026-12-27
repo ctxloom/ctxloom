@@ -9,7 +9,7 @@ mod roles;
 mod settings;
 
 pub use error::ConfigError;
-pub use roles::{read_role, role_names, RoleFile};
+pub use roles::{admit_role, read_role, role_names, Admitted, RoleFile};
 pub use settings::{read_settings, Settings, ALLOW_PROMPTS_OFF_ON_HOST};
 
 /// This crate's en-US messages, its name first.

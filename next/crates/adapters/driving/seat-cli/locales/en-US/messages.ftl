@@ -14,6 +14,7 @@ seat-cli-entry-ended = the entry { $entry } ended at { $since } and is answered.
 seat-cli-wrong-kind = "{ $entry }" is not an entry that this command fits. The commands fit { $kinds }.
 seat-cli-role-invalid = the role { $role } cannot be read: the file { $file } has a fault at { $key } ({ $problem }); it may be { $allowed }. Mend the file and try again.
 seat-cli-not-running = { $seat } has no run to stop. Start it again with "ctxloom seat resume { $seat }" or write to it with "ctxloom seat send".
+seat-cli-config-invalid = the settings cannot be read: the file { $file } has a fault at { $key } ({ $problem }); it may be { $allowed }. Mend the file and try again.
 seat-cli-ambiguous-seat = { $given } begins more than one seat: { $matches }. Write more of the name.
 seat-cli-ambiguous-entry = { $given } begins more than one entry: { $matches }. Write more of the name.
 seat-cli-stop-not-over = { $seat } was asked to stop, and the time for that passed with it not stopped. It is stopping still: look again with "ctxloom seat show { $seat }".

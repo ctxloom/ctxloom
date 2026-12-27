@@ -221,6 +221,12 @@ pub fn refusal(refused: wire::Refused) -> CliError {
             problem: refused.problem,
         },
         R::NotRunning => CliError::NotRunning { seat: refused.seat },
+        R::ConfigInvalid => CliError::ConfigInvalid {
+            file: refused.file,
+            key: refused.key,
+            allowed: refused.allowed.join(", "),
+            problem: refused.problem,
+        },
     }
 }
 

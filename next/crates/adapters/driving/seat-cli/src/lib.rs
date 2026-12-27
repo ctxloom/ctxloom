@@ -78,6 +78,12 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
         Box::new(CliError::NotRunning {
             seat: s("brisk-copper-moth"),
         }),
+        Box::new(CliError::ConfigInvalid {
+            file: s("/d/config.json"),
+            key: s("ask.wait"),
+            allowed: s("a time such as 5m"),
+            problem: s("seat-config-bad-value"),
+        }),
         Box::new(CliError::AmbiguousSeat {
             given: s("b"),
             matches: s("brisk-copper-moth, bold-otter"),

@@ -4,11 +4,13 @@
 
 use std::path::{Path, PathBuf};
 
+use coded_diagnostic::Diagnostic;
 use file_system::{Fs, Kind};
-use seat_ports::{Place, Role};
+use seat_ports::{Place, Refusal, Role};
 use serde_json::{Map, Value};
 
 use crate::error::ConfigError;
+use crate::settings::Settings;
 
 const KEYS: [&str; 8] = [
     "name",
@@ -165,4 +167,48 @@ fn parse(file: &str, name: &str, object: &Map<String, Value>) -> Result<RoleFile
         },
         guidance,
     })
+}
+
+/// A role that may be opened, and whether its prompts are off (the setting allowed it on the host).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Admitted {
+    pub file: RoleFile,
+    /// The opening says that the role has its prompts off.
+    pub prompts_off: bool,
+}
+
+/// The role `name`, if it may be opened: one that is not there, one with a fault in its file, one that says container (not
+/// available in this slice) and one with its prompts off (unless the setting allows it on the host) are refused, typed.
+pub fn admit_role(
+    fs: &dyn Fs,
+    data: &Path,
+    name: &str,
+    settings: &Settings,
+) -> Result<Admitted, Refusal> {
+    let read = read_role(fs, data, name).map_err(|e| {
+        let (file, key, allowed) = e.parts();
+        Refusal::RoleInvalid {
+            role: name.to_owned(),
+            file: file.to_owned(),
+            key: key.to_owned(),
+            allowed,
+            problem: e.code().to_owned(),
+        }
+    })?;
+    let file = read.ok_or_else(|| Refusal::NoSuchRole {
+        role: name.to_owned(),
+        roles: role_names(fs, data),
+    })?;
+    if file.role.place == Place::Container {
+        return Err(Refusal::NoContainer {
+            role: name.to_owned(),
+        });
+    }
+    let prompts_off = file.prompts_off();
+    if prompts_off && !settings.allow_prompts_off_on_host {
+        return Err(Refusal::PromptsOff {
+            role: name.to_owned(),
+        });
+    }
+    Ok(Admitted { file, prompts_off })
 }

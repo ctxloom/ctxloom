@@ -23,6 +23,7 @@ pub struct Script {
     pub entry: Mutex<Option<wire::entry_answer::Answer>>,
     pub entry_shown: Mutex<Option<wire::show_entry_answer::Answer>>,
     pub settings: Mutex<Vec<wire::Setting>>,
+    pub settings_refused: Mutex<Option<wire::Refused>>,
     pub stopped: Mutex<Option<wire::stop_daemon_answer::Stopped>>,
 }
 
@@ -312,11 +313,15 @@ impl Desk for Script {
     ) -> BoxFuture<'_, Result<wire::ShowSettingsAnswer, CliError>> {
         self.note("show_settings".into());
         let settings = self.settings.lock().unwrap().clone();
+        let refused = self.settings_refused.lock().unwrap().clone();
         Box::pin(async move {
             Ok(wire::ShowSettingsAnswer {
-                answer: Some(wire::show_settings_answer::Answer::Settings(
-                    wire::show_settings_answer::Settings { settings },
-                )),
+                answer: Some(match refused {
+                    Some(refused) => wire::show_settings_answer::Answer::Refused(refused),
+                    None => wire::show_settings_answer::Answer::Settings(
+                        wire::show_settings_answer::Settings { settings },
+                    ),
+                }),
             })
         })
     }

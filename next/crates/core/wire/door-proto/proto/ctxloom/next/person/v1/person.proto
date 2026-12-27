@@ -61,6 +61,8 @@ enum Reason {
   REASON_ROLE_INVALID = 9;
   // `seat`: it has no run to stop, or one that does not end.
   REASON_NOT_RUNNING = 10;
+  // `file`, `key`, `allowed` and `problem` of what is wrong in the settings file.
+  REASON_CONFIG_INVALID = 11;
 }
 
 message Refused {

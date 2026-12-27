@@ -236,3 +236,93 @@ fn an_unreadable_file_is_said_and_a_missing_one_is_not_an_error() {
     );
     let _ = fs().exists(dir.path());
 }
+
+// --- what a role may be opened as -----------------------------------------------------------------------------------------------
+
+use seat_ports::Refusal;
+
+fn settings_with(dir: &TestDir, text: Option<&str>) -> Settings {
+    if let Some(text) = text {
+        write(dir, "config.json", text);
+    }
+    read_settings(&fs(), dir.path()).unwrap()
+}
+
+#[test]
+fn a_role_that_there_is_not_is_refused_and_the_roles_that_there_are_are_named() {
+    let dir = TestDir::new("seat-config-admit-none");
+    write(&dir, "roles/developer.json", r#"{"program":"p"}"#);
+    write(&dir, "roles/planner.json", r#"{"program":"p"}"#);
+    let settings = settings_with(&dir, None);
+    assert_eq!(
+        admit_role(&fs(), dir.path(), "fix", &settings).unwrap_err(),
+        Refusal::NoSuchRole {
+            role: "fix".into(),
+            roles: vec!["developer".into(), "planner".into()]
+        }
+    );
+}
+
+#[test]
+fn a_role_with_a_fault_in_its_file_is_refused_with_the_file_the_key_and_what_it_may_be() {
+    let dir = TestDir::new("seat-config-admit-invalid");
+    write(&dir, "roles/dev.json", r#"{"program":"p","place":"moon"}"#);
+    let settings = settings_with(&dir, None);
+    let Refusal::RoleInvalid {
+        role,
+        file,
+        key,
+        allowed,
+        problem,
+    } = admit_role(&fs(), dir.path(), "dev", &settings).unwrap_err()
+    else {
+        panic!("not a fault of the file");
+    };
+    assert_eq!((role.as_str(), key.as_str()), ("dev", "place"));
+    assert!(file.ends_with("roles/dev.json"));
+    assert_eq!(allowed, vec!["host", "container"]);
+    assert_eq!(problem, "seat-config-bad-value");
+}
+
+#[test]
+fn a_role_that_says_container_is_refused() {
+    let dir = TestDir::new("seat-config-admit-container");
+    write(
+        &dir,
+        "roles/box.json",
+        r#"{"program":"p","place":"container"}"#,
+    );
+    let settings = settings_with(&dir, None);
+    assert_eq!(
+        admit_role(&fs(), dir.path(), "box", &settings).unwrap_err(),
+        Refusal::NoContainer { role: "box".into() }
+    );
+}
+
+/// RUN-PLACE: prompts off is refused on the host unless the setting allows it, and then the opening says so.
+#[test]
+fn a_role_with_its_prompts_off_is_refused_unless_the_setting_allows_it_and_then_says_so() {
+    let dir = TestDir::new("seat-config-admit-off");
+    write(
+        &dir,
+        "roles/free.json",
+        r#"{"program":"p","settings":{"permissions":{"defaultMode":"bypassPermissions"}}}"#,
+    );
+    write(&dir, "roles/asks.json", r#"{"program":"p"}"#);
+    let off = settings_with(&dir, None);
+    assert_eq!(
+        admit_role(&fs(), dir.path(), "free", &off).unwrap_err(),
+        Refusal::PromptsOff {
+            role: "free".into()
+        }
+    );
+    assert!(
+        !admit_role(&fs(), dir.path(), "asks", &off)
+            .unwrap()
+            .prompts_off
+    );
+    let on = settings_with(&dir, Some(r#"{"allow_prompts_off_on_host":true}"#));
+    let admitted = admit_role(&fs(), dir.path(), "free", &on).unwrap();
+    assert!(admitted.prompts_off);
+    assert_eq!(admitted.file.role.name, "free");
+}

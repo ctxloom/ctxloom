@@ -960,3 +960,20 @@ fn a_refusal_of_a_reason_that_is_not_known_is_said_so() {
     });
     assert_eq!(error.code(), "seat-cli-unknown-refusal");
 }
+
+#[tokio::test]
+async fn a_fault_in_the_settings_file_is_said_with_the_file_the_key_and_what_it_may_be() {
+    // The daemon reads the file; the command shows what the daemon refused with.
+    let r = Run::new();
+    *r.desk.settings_refused.lock().unwrap() = Some(wire::Refused {
+        file: "/d/config.json".into(),
+        key: "ask.wait".into(),
+        allowed: vec!["a time such as 5m".into()],
+        problem: "seat-config-bad-value".into(),
+        ..refused(wire::Reason::ConfigInvalid)
+    });
+    let out = config(&r.context(), ConfigCommand::Show).await;
+    assert_eq!(out.code, REFUSED);
+    assert_eq!(code_of(&out), "seat-cli-config-invalid");
+    assert!(out.stderr.contains("/d/config.json") && out.stderr.contains("ask.wait"));
+}

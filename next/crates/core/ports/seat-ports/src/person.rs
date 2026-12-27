@@ -84,6 +84,13 @@ pub enum Refusal {
     NotRunning {
         seat: String,
     },
+    /// What is wrong in the settings file: the file, the key, what it may be, and the stable code of the problem.
+    ConfigInvalid {
+        file: String,
+        key: String,
+        allowed: Vec<String>,
+        problem: String,
+    },
 }
 
 // --- opening ----------------------------------------------------------------------------------------------------------

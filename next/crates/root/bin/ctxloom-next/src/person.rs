@@ -52,12 +52,17 @@ impl TerminalRunner {
 }
 
 impl Runner for TerminalRunner {
+    fn run_one_off(&self, order: TerminalOrder) -> Result<seat_cli::OneOffEnd, CliError> {
+        self.one_off(order)
+    }
+
     fn run(&self, order: TerminalOrder) -> Result<i32, CliError> {
         let seat = SeatName::from(order.seat.as_str());
         let args = runner::Args {
             run: RunId::from(order.run.as_str()),
             seat: seat.clone(),
             at: SeatedAt::Terminal,
+            one_off: false,
         };
         let host = runner::Host {
             env: &self.env,
@@ -69,6 +74,36 @@ impl Runner for TerminalRunner {
         let ended = tokio::task::block_in_place(|| self.runtime.block_on(runner::run(args, host)));
         match ended {
             Ok(code) => Ok(i32::from(code)),
+            Err(failure) => Err(CliError::RunnerFailed {
+                seat: order.seat,
+                ext_err_txt: format!("{} [{}]", crate::messages::say(&*failure), failure.code()),
+            }),
+        }
+    }
+}
+
+impl TerminalRunner {
+    /// The one-off request of `order`: this process is its runner, on pipes, until its first turn ends.
+    fn one_off(&self, order: TerminalOrder) -> Result<seat_cli::OneOffEnd, CliError> {
+        let seat = SeatName::from(order.seat.as_str());
+        let args = runner::Args {
+            run: RunId::from(order.run.as_str()),
+            seat: seat.clone(),
+            at: SeatedAt::Pipes,
+            one_off: true,
+        };
+        let host = runner::Host {
+            env: &self.env,
+            fs: Arc::clone(&self.fs),
+            places: &self.places,
+            seams: &self.seams,
+            // A test names its stand-in agent: a one-off request has no seat to name it by, so it is `one-off`.
+            agent_env: runner::agent_env(&self.seams, &SeatName::from("one-off")),
+        };
+        let ended =
+            tokio::task::block_in_place(|| self.runtime.block_on(runner::one_off(args, host)));
+        match ended {
+            Ok(ended) => Ok(runner::end_of(&order.run, &ended)),
             Err(failure) => Err(CliError::RunnerFailed {
                 seat: order.seat,
                 ext_err_txt: format!("{} [{}]", crate::messages::say(&*failure), failure.code()),
@@ -132,6 +167,8 @@ pub async fn execute(
     let terminal = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
     // Refused before a daemon is started for it: only `run` and `seat resume` need a terminal.
     let wants_terminal = match &command {
+        // A one-off request is a script's too: it needs no terminal.
+        Command::Run(args) if args.one_shot.is_some() => None,
         Command::Run(_) => Some("run"),
         Command::Seat(seat_cli::SeatCommand::Resume { .. }) => Some("seat resume"),
         _ => None,

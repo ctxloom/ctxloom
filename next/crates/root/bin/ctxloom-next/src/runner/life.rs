@@ -56,6 +56,22 @@ pub struct Args {
     pub run: RunId,
     /// A terminal: the person's own process, whose end code is the agent's.
     pub at: SeatedAt,
+    /// A one-off request: this process is the runner, on pipes; the run ends at its first turn's end, at an ask that nobody
+    /// answered, or at a signal that ends this process, and nothing waits for a usage limit.
+    pub one_off: bool,
+}
+
+/// How a run came to its end, as the process that ran it knows it.
+pub struct Ended {
+    /// The agent's own code as a shell tells it, for a terminal.
+    pub code: u8,
+    pub over: RunOver,
+    /// Every event of the run.
+    pub events: Vec<RunEvent>,
+    /// The call of the ask that nobody answered in time, which ended a one-off request.
+    pub unanswered: Option<String>,
+    /// The signal that ended this process, which ended a one-off request.
+    pub signalled: Option<i32>,
 }
 
 /// What the process is given by its program.
@@ -358,13 +374,49 @@ async fn report_itself(app: &Arc<Shop>, args: &Args, host: &Host<'_>, hearing: &
 
 /// The terminal of a seat that a person types into is gone: nobody could see its agent or write to it any more, so it is stopped.
 /// The seat stays, and can be resumed.
-fn stop_on_hangup(body: &Arc<RunnerBody>, app: &Arc<Shop>, run: &RunId) -> Result<(), Failure> {
-    let mut hangup = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup())
-        .map_err(|e| failed("the signals", e))?;
+///
+/// A one-off request is ended by Ctrl-C and a terminate as well, and says which signal it was (`signalled`): its program ends
+/// with the run, and its code is the signal's.
+fn stop_on_hangup(
+    body: &Arc<RunnerBody>,
+    app: &Arc<Shop>,
+    run: &RunId,
+    one_off: bool,
+    signalled: &Arc<std::sync::Mutex<Option<i32>>>,
+) -> Result<(), Failure> {
+    use tokio::signal::unix::{signal, SignalKind};
+    let kinds: &[SignalKind] = if one_off {
+        &[
+            SignalKind::hangup(),
+            SignalKind::interrupt(),
+            SignalKind::terminate(),
+        ]
+    } else {
+        &[SignalKind::hangup()]
+    };
+    let mut streams = Vec::new();
+    for kind in kinds {
+        streams.push((
+            kind.as_raw_value(),
+            signal(*kind).map_err(|e| failed("the signals", e))?,
+        ));
+    }
     let (body, app, run) = (Arc::clone(body), Arc::clone(app), run.clone());
+    let signalled = Arc::clone(signalled);
     drop(tokio::spawn(async move {
-        if hangup.recv().await.is_none() {
+        let heard = futures::future::select_all(streams.iter_mut().map(|(number, stream)| {
+            let number = *number;
+            Box::pin(async move { stream.recv().await.map(|()| number) })
+        }))
+        .await
+        .0;
+        let Some(number) = heard else {
             return;
+        };
+        if one_off {
+            *signalled
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(number);
         }
         // The run has the stop first (review 6): the closed terminal is a cut on purpose, and the run's end says "stopped", not a
         // crash of the agent that the hang-up killed. The run's own stopper then ends the agent; if the stop cannot be recorded, the
@@ -414,6 +466,7 @@ fn claude_here() -> Claude {
 fn make_body(
     host: &Host<'_>,
     at: SeatedAt,
+    one_off: bool,
     facts: &Arc<RunFacts>,
     door: &Arc<door_grpc::RunningDoor>,
 ) -> Arc<RunnerBody> {
@@ -442,7 +495,11 @@ fn make_body(
         prompts_off: engine_claude::prompts_off,
         conversations: Arc::new(ClaudeConversations::new(Arc::clone(&host.fs))),
     };
-    Arc::new(RunnerBody::new(equipment, at))
+    Arc::new(if one_off {
+        RunnerBody::one_off(equipment)
+    } else {
+        RunnerBody::new(equipment, at)
+    })
 }
 
 /// The agent's door with its desk: the asks of the agent are put to the run through the desk, which keeps their time on this
@@ -491,6 +548,47 @@ async fn take_the_lock(args: &Args, host: &Host<'_>) -> Result<seat_ports::Held,
 
 /// The program's whole life, to its end code.
 pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
+    go(args, host).await.map(|ended| ended.code)
+}
+
+/// The run of a one-off request: how it ended, with what its agent answered.
+pub async fn one_off(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
+    go(
+        Args {
+            one_off: true,
+            at: SeatedAt::Pipes,
+            ..args
+        },
+        host,
+    )
+    .await
+}
+
+/// Ends the run by a stop that this process asks of it, under `why`. A stop that cannot be recorded now is not given up: the run
+/// goes on, and the next change tries again.
+async fn stop_it(app: &Arc<Shop>, run: &RunId, why: &str) {
+    let _ = RunClient::new(Arc::clone(app))
+        .stop_run(RunRoot::of(ids::run_uuid(run)))
+        .send(ids::command_id(run, why), WITHIN)
+        .await;
+}
+
+/// What ends a one-off request before its agent does: the first turn's end, or the ask that nobody answered. The ask first: the
+/// agent is told that nobody answered, and its turn may end after that.
+fn reason_to_stop(
+    events: &[RunEvent],
+    declined: &tokio::sync::watch::Receiver<Option<String>>,
+) -> Option<Option<String>> {
+    if let Some(call) = declined.borrow().clone() {
+        return Some(Some(call));
+    }
+    events
+        .iter()
+        .any(|e| matches!(e, RunEvent::TurnEnded(_)))
+        .then_some(None)
+}
+
+async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
     // Held until this function ends; the agent does not inherit it.
     let _lock = take_the_lock(&args, &host).await?;
     let nats = connect(&host).await?;
@@ -502,7 +600,18 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
 
     let ToStart::Order(order) = ask_what_to_start(asks.as_ref(), &mut hearing, &args.run).await?
     else {
-        return Ok(0);
+        return Ok(Ended {
+            code: 0,
+            over: RunOver {
+                ending: run::words::Ending::Exited,
+                code: 0,
+                signal: 0,
+                detail: String::new(),
+            },
+            events: Vec::new(),
+            unanswered: None,
+            signalled: None,
+        });
     };
 
     // This run's own store, with the reactors that act in it.
@@ -543,11 +652,12 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
     );
     let address: DoorAddress = door.address();
 
-    let body = make_body(&host, args.at, &facts, &door);
+    let body = make_body(&host, args.at, args.one_off, &facts, &door);
     // What the agent's hooks report is read by the program's adapter, and told to the body: a terminal's turns are known by it alone.
     let _ = hooks.set(Arc::new(BodyHooks(Arc::clone(&body))));
-    if args.at == SeatedAt::Terminal {
-        stop_on_hangup(&body, &app, &args.run)?;
+    let signalled = Arc::new(std::sync::Mutex::new(None));
+    if args.at == SeatedAt::Terminal || args.one_off {
+        stop_on_hangup(&body, &app, &args.run, args.one_off, &signalled)?;
     }
     let mending_done = Arc::new(AtomicBool::new(false));
     let mending = mend(
@@ -558,7 +668,7 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
     handling.wire(Wiring {
         body: body.clone(),
         facts: Arc::clone(&facts),
-        desk,
+        desk: Arc::clone(&desk),
         seat: args.seat.clone(),
         run: args.run.clone(),
         at: args.at,
@@ -573,12 +683,38 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
 
     // Until the agent has ended and the run says so.
     let mut told = facts.told();
-    let over = loop {
-        if let Some(over) = ended(&events(&app, &args.run).await) {
-            break over;
+    let mut declined = desk.declined();
+    let mut unanswered = None;
+    let mut stopped = false;
+    let (over, all) = loop {
+        let all = events(&app, &args.run).await;
+        if let Some(over) = ended(&all) {
+            break (over, all);
         }
-        if told.changed().await.is_err() {
-            return Err(failed("the run", "nothing more can be told"));
+        if args.one_off && !stopped {
+            if let Some(why) = reason_to_stop(&all, &declined) {
+                stopped = true;
+                unanswered = why.clone();
+                stop_it(
+                    &app,
+                    &args.run,
+                    if why.is_some() {
+                        "unanswered"
+                    } else {
+                        "turn-over"
+                    },
+                )
+                .await;
+                continue;
+            }
+        }
+        tokio::select! {
+            changed = told.changed() => {
+                if changed.is_err() {
+                    return Err(failed("the run", "nothing more can be told"));
+                }
+            }
+            _ = declined.changed(), if args.one_off => {}
         }
     };
 
@@ -597,9 +733,19 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
         },
     )
     .await?;
-    Ok(match args.at {
+    let code = match args.at {
         SeatedAt::Terminal => code_of(&over),
         SeatedAt::Pipes => 0,
+    };
+    let signalled = *signalled
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    Ok(Ended {
+        code,
+        over,
+        events: all,
+        unanswered,
+        signalled,
     })
 }
 

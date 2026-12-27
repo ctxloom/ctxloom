@@ -48,6 +48,8 @@ pub struct Desk {
     wait: Duration,
     runtime: Handle,
     waiting: Mutex<Waiting>,
+    /// The call of the first ask whose time was over with nobody answering: a one-off request ends at it.
+    declined: watch::Sender<Option<String>>,
 }
 
 fn timestamp(at: seat_rules::At) -> angzarr_embedded::Timestamp {
@@ -72,7 +74,13 @@ impl Desk {
             wait,
             runtime,
             waiting: Mutex::new(Waiting::new()),
+            declined: watch::channel(None).0,
         }
+    }
+
+    /// Tells the call of the first ask that the run declined for want of an answer, once there is one.
+    pub fn declined(&self) -> watch::Receiver<Option<String>> {
+        self.declined.subscribe()
     }
 
     fn waiting(&self) -> MutexGuard<'_, Waiting> {
@@ -102,6 +110,14 @@ impl Desk {
 
     /// The run recorded that the ask of `call` ended. Told by the reactor, once for each ask; the first end stands.
     pub fn settle(&self, call: &str, how: AskEnd, option: &str) {
+        if how == AskEnd::Declined {
+            self.declined.send_if_modified(|first| {
+                first
+                    .is_none()
+                    .then(|| *first = Some(call.to_owned()))
+                    .is_some()
+            });
+        }
         let sender = self
             .waiting()
             .entry(call.to_owned())

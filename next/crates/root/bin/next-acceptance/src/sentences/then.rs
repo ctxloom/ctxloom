@@ -387,7 +387,12 @@ fn lives(t: &mut Vec<Sentence>) {
             let started = w.runs_of(seat).len();
             if is_running {
                 // An agent that never was started is not "not running": the check would pass for a program that does nothing.
-                expect(started > 0, || {
+                // Unless its start was held and stopped before the launch: then none was started, and none runs.
+                let held = w
+                    .armed
+                    .iter()
+                    .any(|m| *m == crate::driver::layout::moments::before_launch(seat));
+                expect(started > 0 || held, || {
                     format!("no agent of {seat} was ever started")
                 })?;
                 return expect(!alive(w, seat), || format!("an agent of {seat} runs"));

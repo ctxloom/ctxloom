@@ -5,7 +5,7 @@ use serde_json::json;
 
 use super::{sentence, Sentence};
 use crate::driver::layout::parse_duration;
-use crate::reasons::{no_daemon, wrong, Check};
+use crate::reasons::{expect, no_daemon, wrong, Check};
 use crate::world::World;
 
 /// A daemon serves for this home, and it is the one that is meant: a `ctxloom-next daemon serve` of the program under test in
@@ -53,20 +53,35 @@ fn sends(world: &mut World, to: &str, text: &str) -> Check {
     }
 }
 
-/// A seat of Alice's own is resumed in a terminal; a child, by a command.
+/// A seat is resumed in a terminal of Alice's, as the command needs one. A seat of her own goes on there; a child goes on in the
+/// background, and the command ends. T1: that a resume ended with a failure is a wrong answer, and not a "next run" that is the old one.
 fn resume(world: &mut World, name: &str) -> Check {
     world.cur = name.to_string();
     let own = world.seats.get(name).is_none_or(|s| s.own);
-    if !own {
-        return world.cmd(&format!("ctxloom seat resume {name}"));
-    }
     let runs = world.runs_of(name).len();
     let terminal = world
         .d
         .terminal(&["seat".into(), "resume".into(), name.into()])?;
-    if let Some(seat) = world.seats.get_mut(name) {
-        seat.terminal = Some(terminal);
+    if own {
+        if let Some(seat) = world.seats.get_mut(name) {
+            seat.terminal = Some(terminal);
+        }
+        return world.wait_event(name, "ready", runs + 1).map(|_| ());
     }
+    // The command of a child's resume ends by itself: it is waited for, and what it said is read.
+    let pid = terminal.child.id();
+    expect(
+        world.d.wait_gone(pid, crate::agent_handle::deadline()),
+        || format!("`ctxloom seat resume {name}` did not end"),
+    )?;
+    let ran = terminal.peek();
+    expect(ran.as_ref().is_some_and(|r| r.succeeded()), || {
+        format!(
+            "`ctxloom seat resume {name}` failed: {}",
+            ran.map_or_else(String::new, |r| r.said())
+        )
+    })?;
+    world.extra_terminals.push(terminal);
     world.wait_event(name, "ready", runs + 1).map(|_| ())
 }
 

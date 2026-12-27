@@ -26,6 +26,7 @@ message Run {
     AskPermission ask_permission = 10;
     AnswerPermission answer_permission = 11;
     DeclinePermission decline_permission = 12;
+    RecordReadyForHandOver record_ready_for_hand_over = 14;
   }
 }
 
@@ -58,8 +59,6 @@ message PostMessage {
   option (io.angzarr.v1.command) = {};
   message Emits {
     MessagePosted message_posted = 1;
-    MessageHandedOver message_handed_over = 2;
-    PermissionEnded permission_ended = 3;
   }
   message Refuses {
     RunIsOver run_is_over = 1;
@@ -128,6 +127,16 @@ message RecordMessageMaybeGiven {
   }
   string message = 1;
   string why = 2;
+}
+
+// The runner can take a hand-over now: what waits is decided on at this moment, the most urgent way first and the oldest within
+// a way, and not when each message was posted, so that a message that comes later and is more urgent passes one that waits.
+message RecordReadyForHandOver {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    MessageHandedOver message_handed_over = 1;
+    PermissionEnded permission_ended = 2;
+  }
 }
 
 message RecordRunOver {

@@ -210,6 +210,20 @@ fn is_over(fd: &OwnedFd) -> bool {
     unsafe { libc::poll(&mut poll, 1, 0) > 0 }
 }
 
+/// Waits for the exit of a process that was killed: the descriptor says when it is over, so nothing is slept for. A kill reaches
+/// the members of a process group one by one, and the leader's exit (which a stop waits for) comes before a member's own: under
+/// load a member that was killed is seen still dying for a moment (134 of 300 immediate looks, with the machine loaded). The
+/// backstop is for a process that is not going to die.
+fn is_over_soon(fd: &OwnedFd) -> bool {
+    let mut poll = libc::pollfd {
+        fd: fd.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: one valid entry, for the whole call, which waits at most the backstop.
+    unsafe { libc::poll(&mut poll, 1, 10_000) > 0 }
+}
+
 /// The exit of an agent is told once, as it was: its code, or its signal and no code.
 #[test]
 fn an_exit_is_told_as_it_was() {
@@ -323,7 +337,7 @@ fn a_stop_ends_an_agent_that_ignores_it_and_the_command_it_started() {
         begun.elapsed()
     );
     assert!(
-        is_over(&agent_fd) && is_over(&command_fd),
+        is_over(&agent_fd) && is_over_soon(&command_fd),
         "the agent and its command have exited"
     );
     let seen = rig.record.wait("the exit", |s| {
@@ -628,7 +642,7 @@ fn a_stop_of_a_terminal_seat_ends_the_agent_and_its_command() {
     let command = rig.agent.command_pid("build").unwrap();
     let (agent_fd, command_fd) = (watch(pid), watch(command));
     body.stop(Duration::from_millis(400));
-    assert!(is_over(&agent_fd) && is_over(&command_fd));
+    assert!(is_over(&agent_fd) && is_over_soon(&command_fd));
     let seen = rig.record.wait("the exit", |s| {
         s.iter().any(|x| matches!(x, Seen::AgentExited { .. }))
     });

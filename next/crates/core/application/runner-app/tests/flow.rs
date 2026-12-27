@@ -2,12 +2,16 @@
 //! returns, that handing over is on record before the agent is given anything, that a second try gives nothing, and that what
 //! an agent refuses comes back as a fact and never fails the stream.
 //!
+//! Each test runs on several threads: the body's own calls block a thread (a condition variable waits for what a thread of the body
+//! does) while the work that its calls wait for needs the runtime. On one thread a test passed only when that work was done
+//! before the test blocked, and failed under load.
+//!
 //! Rules: RUN-FEED (a hand-over is recorded and then given, once), RUN-STOP, RUN-LIFE-001.
 
 mod support;
 
 use run::words::{Ending, Way};
-use runner_app::RunFacts;
+use runner_app::{tried_until_recorded, RunFacts};
 use seat_ports::{MaybeGiven, NotGiven, NotTaken, Process, RunRecord as _, Seen};
 use support::{command, names, open, root, text, Rig, LIMIT};
 use test_dir::TestDir;
@@ -29,7 +33,7 @@ async fn ready(rig: &Rig) {
 }
 
 /// The run begins, and the agent is started, with what the run was launched with, once.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn the_run_that_begins_has_its_agent_started_with_what_it_was_launched_with() {
     let dir = TestDir::new("runner-app");
     let rig = open(&dir.path().join("run.db"), true).await;
@@ -47,7 +51,7 @@ async fn the_run_that_begins_has_its_agent_started_with_what_it_was_launched_wit
 
 /// A process that did not begin the run starts nothing in it, whatever the record holds: the agent of a run that was begun by
 /// a runner that died is never started by another.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_process_that_did_not_begin_the_run_starts_nothing() {
     let dir = TestDir::new("runner-app");
     let file = dir.path().join("run.db");
@@ -62,7 +66,7 @@ async fn a_process_that_did_not_begin_the_run_starts_nothing() {
 }
 
 /// The agent is given a text only after the run recorded that it is handed over, and once.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_text_is_given_to_the_agent_after_it_is_on_record_as_handed_over_and_once() {
     let dir = TestDir::new("runner-app");
     let rig = open(&dir.path().join("run.db"), true).await;
@@ -93,7 +97,7 @@ async fn a_text_is_given_to_the_agent_after_it_is_on_record_as_handed_over_and_o
 }
 
 /// A message that is posted later is given when its turn comes, and in the way it was handed over.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_message_posted_to_a_ready_agent_is_given_in_its_way() {
     let dir = TestDir::new("runner-app");
     let rig = open(&dir.path().join("run.db"), true).await;
@@ -114,7 +118,7 @@ async fn a_message_posted_to_a_ready_agent_is_given_in_its_way() {
 }
 
 /// The same hand-over offered a second time gives nothing: angzarr offers an event again after a crash or a slow call.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_second_try_of_a_hand_over_gives_nothing() {
     use run::domain::MessageHandedOver;
     use runner_app::default_feeder::DefaultFeeder;
@@ -152,7 +156,7 @@ async fn a_second_try_of_a_hand_over_gives_nothing() {
 }
 
 /// What the agent refuses is a fact and not a failure: the stream goes on, and the next hand-over is given.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn an_agent_that_refuses_a_text_does_not_fail_the_stream() {
     let dir = TestDir::new("runner-app");
     let rig = open(&dir.path().join("run.db"), true).await;
@@ -190,8 +194,49 @@ async fn an_agent_that_refuses_a_text_does_not_fail_the_stream() {
     assert!(ids.contains(&"m2".to_owned()), "{ids:?}");
 }
 
+/// A message that the agent did not take is offered again when the agent next takes a prompt, and is then given: the run's second
+/// hand-over of the same message is not the second try of the first one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_that_was_refused_is_given_again_when_the_run_offers_it_again() {
+    let dir = TestDir::new("runner-app");
+    let rig = open(&dir.path().join("run.db"), true).await;
+    rig.body
+        .answering(Err(NotGiven::NotTaken(NotTaken::new("the agent is busy"))));
+    rig.begin(vec![text("m1", Way::Wake)]).await;
+    ready(&rig).await;
+    rig.body
+        .wait("the first try", |b| !b.handed.lock().unwrap().is_empty());
+    rig.facts
+        .told()
+        .wait_for(|n| *n >= 2)
+        .await
+        .expect("the refusal is told");
+    rig.quiet().await;
+    // A turn of the agent's own ends: what it refused is offered again.
+    rig.facts
+        .tell(Seen::TurnEnded {
+            messages: vec![],
+            how: seat_ports::TurnEnd::Answered,
+            text: String::new(),
+        })
+        .await
+        .expect("recorded");
+    rig.quiet().await;
+    rig.body
+        .wait("the second try", |b| b.handed.lock().unwrap().len() >= 2);
+    let ids: Vec<String> = rig
+        .body
+        .handed
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|h| h.message.to_string())
+        .collect();
+    assert_eq!(ids, ["m1", "m1"]);
+}
+
 /// A message that perhaps reached the agent is recorded as such and not given again as new.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_text_that_may_have_been_given_is_recorded_so_and_not_given_again() {
     let dir = TestDir::new("runner-app");
     let rig = open(&dir.path().join("run.db"), true).await;
@@ -253,8 +298,113 @@ async fn a_stop_ends_the_agent_once_and_the_run_is_over_as_stopped() {
     assert_eq!(rig.body.stops.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
+/// A closed terminal hangs up the runner and its agent alike (review 6, the race): once the hang-up is seen, an exit that comes is
+/// the stop's, also when the exit is told before the stop is recorded.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_exit_told_after_the_hang_up_was_seen_is_a_stop_even_before_the_stop_is_recorded() {
+    let dir = TestDir::new("runner-app");
+    let rig = open(&dir.path().join("run.db"), true).await;
+    rig.begin(vec![]).await;
+    ready(&rig).await;
+    rig.facts.hung_up();
+    rig.facts
+        .tell(Seen::AgentExited {
+            code: None,
+            signal: Some(1),
+            detail: "hung up".into(),
+        })
+        .await
+        .expect("recorded");
+    let events = rig.recorded().await;
+    let over = events.iter().find_map(|e| match e {
+        run::domain::RunEvent::RunOver(o) => Some(o.clone()),
+        _ => None,
+    });
+    assert_eq!(over.expect("over").ending, Ending::Stopped);
+}
+
+/// The other order: an exit that was seen and told before the hang-up is the agent's own, and stands. The stop that follows finds
+/// the run over and records nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_exit_seen_before_the_hang_up_stands_and_the_stop_after_it_records_nothing() {
+    let dir = TestDir::new("runner-app");
+    let rig = open(&dir.path().join("run.db"), true).await;
+    rig.begin(vec![]).await;
+    ready(&rig).await;
+    rig.facts
+        .tell(Seen::AgentExited {
+            code: Some(3),
+            signal: None,
+            detail: String::new(),
+        })
+        .await
+        .expect("recorded");
+    rig.facts.hung_up();
+    rig.client()
+        .stop_run(root())
+        .send(command(11), LIMIT)
+        .await
+        .expect("stopped");
+    let events = rig.recorded().await;
+    let overs: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            run::domain::RunEvent::RunOver(o) => Some(o.ending),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(overs, [Ending::Exited]);
+    assert!(!rig.names().await.contains(&"StopAsked"));
+}
+
+/// A write that the record refuses once (a full disk for a moment, a timeout) is tried again until it is recorded: an idle agent
+/// that is not given a message because one write failed would wait for ever, since no next report comes. A run that is over ends
+/// the trying.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_that_is_refused_is_tried_until_it_is_recorded_or_the_run_is_over() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    let tries = AtomicUsize::new(0);
+    tried_until_recorded(
+        || {
+            let n = tries.fetch_add(1, Ordering::SeqCst);
+            async move {
+                if n < 2 {
+                    Err(seat_ports::RecordError::new("the disk is full"))
+                } else {
+                    Ok(())
+                }
+            }
+        },
+        || false,
+        std::time::Duration::from_millis(1),
+    )
+    .await;
+    assert_eq!(
+        tries.load(Ordering::SeqCst),
+        3,
+        "refused twice, then recorded"
+    );
+
+    let (tries, over) = (AtomicUsize::new(0), AtomicBool::new(false));
+    tried_until_recorded(
+        || {
+            tries.fetch_add(1, Ordering::SeqCst);
+            over.store(true, Ordering::SeqCst);
+            async { Err(seat_ports::RecordError::new("the store is gone")) }
+        },
+        || over.load(Ordering::SeqCst),
+        std::time::Duration::from_millis(1),
+    )
+    .await;
+    assert_eq!(
+        tries.load(Ordering::SeqCst),
+        1,
+        "no more tries once the run is over"
+    );
+}
+
 /// The end that the record refused is told again under the same id, and records once.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn an_end_told_twice_is_recorded_once() {
     let dir = TestDir::new("runner-app");
     let rig = open(&dir.path().join("run.db"), true).await;
@@ -347,7 +497,7 @@ fn retried(id: &str) -> run::words::Text {
 
 /// The agent holds the cut turn's messages and goes on with it: it is started to go on, given nothing for them, and given what is
 /// new when that turn has ended, once.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn an_agent_that_goes_on_with_a_cut_turn_is_not_given_what_it_holds() {
     let dir = TestDir::new("runner-app");
     let rig = open(&dir.path().join("run.db"), true).await;
@@ -403,7 +553,7 @@ async fn an_agent_that_goes_on_with_a_cut_turn_is_not_given_what_it_holds() {
 
 /// The conversation shows the cut turn over: the messages it holds are answered, the agent is started to go on with nothing, and
 /// what is new is given as soon as it is up.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn an_agent_whose_cut_turn_is_over_is_given_only_what_is_new() {
     let dir = TestDir::new("runner-app");
     let rig = open(&dir.path().join("run.db"), true).await;

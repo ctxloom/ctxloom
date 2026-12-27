@@ -149,7 +149,16 @@ async fn before_the_restart(file: &Path) -> Vec<RunEvent> {
         .expect("accepted")
         .events()
         .expect("events");
-    assert_eq!(names(&first), ["MessagePosted", "MessageHandedOver"]);
+    assert_eq!(names(&first), ["MessagePosted"], "a post decides nothing");
+    let handed = c
+        .record_ready_for_hand_over(root())
+        .send("ready-1", LIMIT)
+        .await
+        .expect("recorded");
+    assert_eq!(
+        names(&handed.events().expect("events")),
+        ["MessageHandedOver"]
+    );
     let second = c
         .post_message(root())
         .text(text("m2", Way::Wake))

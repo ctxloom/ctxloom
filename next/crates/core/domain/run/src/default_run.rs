@@ -322,10 +322,17 @@ impl DefaultRun {
         if self.mail.clone().accept(id, seat_rules::Way::Wake, false) == Accepted::Known {
             return Ok(Vec::new());
         }
-        Ok(self.then_hand_over(vec![MessagePosted {
+        // What waits is not decided on here: the runner says when it can take a hand-over (`ready_for_hand_over`), and the most
+        // urgent of everything that waits by then goes first. A message that came later and is more urgent passes one that waits.
+        Ok(vec![MessagePosted {
             text: cmd.text.clone(),
         }
-        .into()]))
+        .into()])
+    }
+
+    /// The runner can take a hand-over: every message that may be given now, in the mailbox's order. Nothing when none may.
+    pub fn ready_for_hand_over(&self) -> Vec<RunEvent> {
+        self.then_hand_over(Vec::new())
     }
 
     /// A permission ask: kept once for each call. A repeat of a call is the same ask and records nothing. A run that is over holds
@@ -563,12 +570,7 @@ impl Run for DefaultRun {
         _ctx: &Context,
     ) -> Result<PostMessageEmits<Self>, Failed<RunIsOver>> {
         self.post(cmd)
-            .map(emits!(
-                PostMessageEmits,
-                MessagePosted,
-                MessageHandedOver,
-                PermissionEnded
-            ))
+            .map(emits!(PostMessageEmits, MessagePosted))
             .map_err(Failed::from)
     }
 
@@ -653,6 +655,18 @@ impl Run for DefaultRun {
         Ok(emits!(RecordLimitWaitingEmits, LimitWaiting)(
             self.limit_waiting(fact),
         ))
+    }
+
+    fn record_ready_for_hand_over(
+        &self,
+        _fact: &RecordReadyForHandOver,
+        _ctx: &Context,
+    ) -> Result<RecordReadyForHandOverEmits, Bug> {
+        Ok(emits!(
+            RecordReadyForHandOverEmits,
+            MessageHandedOver,
+            PermissionEnded
+        )(self.ready_for_hand_over()))
     }
 
     fn record_run_over(

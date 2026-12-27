@@ -2,7 +2,7 @@
 # the crate's name; the variables are its args. A refusal says what to do.
 
 seat-cli-needs-terminal = "ctxloom { $command }" needs a terminal, because the agent talks to you there, and this is none. Run it in a terminal. To start an agent without one, have an agent launch it as a child.
-seat-cli-seat-in-use = { $seat } is in use since { $since }. Write to it with "ctxloom seat send", or stop it first with "ctxloom seat stop { $seat }".
+seat-cli-seat-in-use = { $seat } is in use since { $since }, started in a terminal. Write to it with "ctxloom seat send", or stop it first with "ctxloom seat stop { $seat }".
 seat-cli-seat-in-use-by-orchestrator = { $seat } is in use since { $since }, as a child of { $orchestrator }. Write to it with "ctxloom seat send", or stop it first with "ctxloom seat stop { $seat }".
 seat-cli-no-such-seat = there is no seat { $seat }. See the seats there are with "ctxloom seat list".
 seat-cli-no-such-role = there is no role { $role }; the roles are { $roles }. The first word of "ctxloom run" is the role now, and no longer the prompt: write the role first, and the prompt to the agent in its terminal.

@@ -24,8 +24,6 @@ use crate::domain::*;
 use crate::facts::LIMIT_UNTIL;
 use crate::{ids, SEAT_TEXT_LIMIT};
 
-/// Which seat and which run a stream of this process is: the events say neither. Built by the life of the process, for the run
-/// it began and for the run before it while that one's reports are not through.
 /// The moments of the process, which have no `Debug` of their own.
 #[derive(Clone)]
 struct Held(Arc<dyn seat_ports::Moments>);
@@ -36,6 +34,8 @@ impl std::fmt::Debug for Held {
     }
 }
 
+/// Which seat and which run a stream of this process is: the events say neither. Built by the life of the process, for the run
+/// it began and for the run before it while that one's reports are not through.
 #[derive(Default)]
 pub struct Names {
     named: Mutex<BTreeMap<Vec<u8>, (SeatName, RunId)>>,

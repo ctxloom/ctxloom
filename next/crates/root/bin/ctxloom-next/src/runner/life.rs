@@ -358,14 +358,27 @@ async fn report_itself(app: &Arc<Shop>, args: &Args, host: &Host<'_>, hearing: &
 
 /// The terminal of a seat that a person types into is gone: nobody could see its agent or write to it any more, so it is stopped.
 /// The seat stays, and can be resumed.
-fn stop_on_hangup(body: &Arc<RunnerBody>, app: &Arc<Shop>, run: &RunId) -> Result<(), Failure> {
+fn stop_on_hangup(
+    body: &Arc<RunnerBody>,
+    app: &Arc<Shop>,
+    facts: &Arc<RunFacts>,
+    run: &RunId,
+) -> Result<(), Failure> {
     let mut hangup = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup())
         .map_err(|e| failed("the signals", e))?;
-    let (body, app, run) = (Arc::clone(body), Arc::clone(app), run.clone());
+    let (body, app, facts, run) = (
+        Arc::clone(body),
+        Arc::clone(app),
+        Arc::clone(facts),
+        run.clone(),
+    );
     drop(tokio::spawn(async move {
         if hangup.recv().await.is_none() {
             return;
         }
+        // At once, before anything is awaited: the agent hangs on the same terminal and its exit may be told before the stop is
+        // recorded; from here on an exit that comes is the stop's.
+        facts.hung_up();
         // The run has the stop first (review 6): the closed terminal is a cut on purpose, and the run's end says "stopped", not a
         // crash of the agent that the hang-up killed. The run's own stopper then ends the agent; if the stop cannot be recorded, the
         // agent is ended all the same.
@@ -556,7 +569,7 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
     // What the agent's hooks report is read by the program's adapter, and told to the body: a terminal's turns are known by it alone.
     let _ = hooks.set(Arc::new(BodyHooks(Arc::clone(&body))));
     if args.at == SeatedAt::Terminal {
-        stop_on_hangup(&body, &app, &args.run)?;
+        stop_on_hangup(&body, &app, &facts, &args.run)?;
     }
     let mending_done = Arc::new(AtomicBool::new(false));
     let mending = mend(

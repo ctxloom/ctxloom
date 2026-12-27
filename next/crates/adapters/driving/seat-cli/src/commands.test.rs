@@ -666,7 +666,14 @@ fn turn(text: &str, cut: bool) -> wire::Turn {
 async fn the_transcript_shows_each_turn_with_the_messages_it_answered_and_says_a_cut_turn_is_cut() {
     let r = Run::new();
     *r.desk.turns.lock().unwrap() = vec![turn("all green", false), turn("half", true)];
-    let out = seat(&r.context(), SeatCommand::Transcript { name: "x-y".into() }).await;
+    let out = seat(
+        &r.context(),
+        SeatCommand::Transcript {
+            name: Some("x-y".into()),
+            how: None,
+        },
+    )
+    .await;
     assert!(out.stdout.contains("turn 1 (answered)"));
     assert!(out.stdout.contains("you -> m1 (wake): check the tests"));
     assert!(out.stdout.contains("answer: all green"));
@@ -692,7 +699,8 @@ async fn control_characters_of_what_an_agent_wrote_never_reach_the_terminal() {
     for command in [
         SeatCommand::List,
         SeatCommand::Transcript {
-            name: "amber-quiet-heron".into(),
+            name: Some("amber-quiet-heron".into()),
+            how: None,
         },
     ] {
         let out = seat(&r.context(), command).await;
@@ -1052,4 +1060,155 @@ async fn the_lists_tell_times_in_the_zone_handed_in_and_json_in_utc() {
     let value: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
     assert_eq!(value["runs"][1]["since"], "1970-01-01T17:02:00+00:00");
     assert_eq!(value["runs"][0]["until"], serde_json::Value::Null);
+}
+
+// --- following a seat: `seat transcript watch` ---------------------------------------------------------------------------------------
+
+fn watched(
+    items: Vec<wire::watch_item::Item>,
+    after: i64,
+    turn: u32,
+    offset: u64,
+) -> Result<wire::WatchAnswer, CliError> {
+    Ok(wire::WatchAnswer {
+        answer: Some(wire::watch_answer::Answer::Watched(
+            wire::watch_answer::Watched {
+                items: items
+                    .into_iter()
+                    .map(|item| wire::WatchItem { item: Some(item) })
+                    .collect(),
+                cursor: Some(wire::WatchCursor {
+                    begun: true,
+                    after,
+                    run: "x-y.1".into(),
+                    turn,
+                    offset,
+                }),
+            },
+        )),
+    })
+}
+
+fn piece(text: &str) -> wire::watch_item::Item {
+    wire::watch_item::Item::Piece(text.into())
+}
+
+fn gone() -> Result<wire::WatchAnswer, CliError> {
+    Err(CliError::DaemonGone {
+        attempts: 4,
+        ext_err_txt: "refused".into(),
+    })
+}
+
+async fn watch_x(r: &Run) -> Outcome {
+    seat(
+        &r.context(),
+        SeatCommand::Transcript {
+            name: None,
+            how: Some(TranscriptCommand::Watch { name: "x-y".into() }),
+        },
+    )
+    .await
+}
+
+/// RUN-WATCH-001: what was shown is what the daemon said came next, once, in order; each call is made with the cursor of the answer before,
+/// and a daemon that is gone is asked again with the same one, so that nothing is lost and nothing repeated.
+#[tokio::test]
+async fn a_watch_shows_the_pieces_in_order_and_asks_again_with_the_cursor_it_was_given() {
+    let r = Run::new();
+    {
+        let mut script = r.desk.watches.lock().unwrap();
+        script.push_back(watched(vec![piece("one")], 0, 1, 3));
+        script.push_back(gone());
+        script.push_back(watched(vec![piece("two"), piece("three")], 0, 1, 11));
+    }
+    let out = watch_x(&r).await;
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(out.stdout, "onetwothree\n");
+    let asked: Vec<String> = r
+        .desk
+        .logged()
+        .into_iter()
+        .filter(|l| l.starts_with("watch"))
+        .collect();
+    assert_eq!(asked.len(), 4, "{asked:?}");
+    assert!(asked[0].contains("begun=false"));
+    assert!(asked[1].contains("begun=true") && asked[1].contains("offset=3"));
+    assert_eq!(
+        asked[1], asked[2],
+        "the same cursor after the daemon was gone"
+    );
+    assert!(asked[3].contains("offset=11"));
+}
+
+/// A turn that ended after its pieces were shown is not shown again; one that was never shown as pieces is shown with its text.
+#[tokio::test]
+async fn a_turn_is_shown_with_its_text_only_when_its_pieces_were_not() {
+    let r = Run::new();
+    let turn = |text: &str, shown: bool| {
+        wire::watch_item::Item::Turn(wire::WatchedTurn {
+            how: wire::TurnHow::TurnAnswered as i32,
+            text: text.into(),
+            shown,
+        })
+    };
+    r.desk.watches.lock().unwrap().push_back(watched(
+        vec![
+            piece("the tests pass"),
+            turn("the tests pass", true),
+            turn("the docs are done", false),
+        ],
+        2,
+        0,
+        0,
+    ));
+    let out = watch_x(&r).await;
+    assert_eq!(out.stdout, "the tests pass\nthe docs are done\n");
+}
+
+/// What an agent writes in pieces cannot move the terminal, also when an escape sequence is cut between two pieces.
+#[tokio::test]
+async fn a_sequence_cut_between_two_pieces_reaches_the_terminal_as_nothing() {
+    let r = Run::new();
+    r.desk.watches.lock().unwrap().push_back(watched(
+        vec![
+            piece("red \u{1b}[3"),
+            piece("1mnot red \u{1b}]0;ti"),
+            piece("tle\u{7}\rdone"),
+        ],
+        0,
+        1,
+        0,
+    ));
+    let out = watch_x(&r).await;
+    assert!(
+        !out.stdout
+            .chars()
+            .any(|c| c.is_control() && c != '\n' && c != '\t'),
+        "{:?}",
+        out.stdout
+    );
+    assert!(out.stdout.contains("red "));
+}
+
+/// `--format json`: one object for each thing shown, a line each.
+#[tokio::test]
+async fn a_json_watch_is_one_object_to_a_line() {
+    let mut r = Run::new();
+    r.json = true;
+    r.desk
+        .watches
+        .lock()
+        .unwrap()
+        .push_back(watched(vec![piece("a\u{1b}b"), piece("c")], 0, 1, 4));
+    let out = watch_x(&r).await;
+    let lines: Vec<serde_json::Value> = out
+        .stdout
+        .lines()
+        .map(|l| serde_json::from_str(l).expect("a line is one object"))
+        .collect();
+    assert_eq!(lines[0]["piece"], "a\u{1b}b");
+    assert_eq!(lines[1]["piece"], "c");
+    assert_eq!(lines[2]["closed"], true);
+    assert_eq!(lines.len(), 3);
 }

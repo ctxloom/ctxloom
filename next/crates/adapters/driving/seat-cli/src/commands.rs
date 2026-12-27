@@ -164,8 +164,23 @@ pub enum SeatCommand {
     Stop { name: String },
     /// Ends a seat for good. Its worktree goes if all in it is committed.
     Close { name: String },
+    /// What a seat did: `transcript NAME` and `transcript show NAME` print its finished turns, each with the messages it answered;
+    /// `transcript watch NAME` follows it while it works.
+    #[command(args_conflicts_with_subcommands = true)]
+    Transcript {
+        name: Option<String>,
+        #[command(subcommand)]
+        how: Option<TranscriptCommand>,
+    },
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum TranscriptCommand {
     /// The finished turns of a seat, each with the messages it answered.
-    Transcript { name: String },
+    Show { name: String },
+    /// Follows a seat: what its agent writes, as it comes, from the start of the turn that runs, until the seat is closed or you end it
+    /// with Ctrl-C, which ends only the watch.
+    Watch { name: String },
 }
 
 #[derive(Subcommand, Debug, Clone)]
@@ -455,16 +470,88 @@ async fn seat_inner(ctx: &Context<'_>, command: SeatCommand) -> Result<Outcome, 
             let closed = unwrap_answer!(ctx.zone, answer, close_seat_answer, Closed)?;
             Ok(Outcome::done(closed_text(&closed, ctx.json)))
         }
-        SeatCommand::Transcript { name } => {
-            let seat = seat_named(ctx, &name).await?;
-            let answer = ctx
-                .desk
-                .transcript(wire::TranscriptRequest { seat })
-                .await?;
-            let done = unwrap_answer!(ctx.zone, answer, transcript_answer, Transcribed)?;
-            Ok(Outcome::done(render::transcript(&done.turns, ctx.json)))
+        SeatCommand::Transcript {
+            how: Some(TranscriptCommand::Watch { name }),
+            ..
+        } => {
+            let mut shown = String::new();
+            watch(ctx, &name, &mut |text| shown.push_str(text)).await?;
+            Ok(Outcome::done(shown))
         }
+        SeatCommand::Transcript {
+            name,
+            how: Some(TranscriptCommand::Show { name: shown }),
+        } => show_transcript(ctx, name.unwrap_or(shown)).await,
+        SeatCommand::Transcript {
+            name: Some(name), ..
+        } => show_transcript(ctx, name).await,
+        SeatCommand::Transcript {
+            name: None,
+            how: None,
+        } => Err(CliError::NoSeatGiven),
     }
+}
+
+/// `ctxloom seat transcript watch NAME`, shown as it comes: each thing the daemon says follows is given to `out` and nothing is kept.
+/// It asks with the cursor of the last answer, and with the same one again when the daemon is gone; it ends when the seat is closed.
+pub async fn watch(
+    ctx: &Context<'_>,
+    name: &str,
+    out: &mut (dyn FnMut(&str) + Send),
+) -> Result<(), CliError> {
+    let seat = seat_named(ctx, name).await?;
+    let mut cursor = wire::WatchCursor::default();
+    let mut at_start = true;
+    loop {
+        let answer = match ctx
+            .desk
+            .watch_seat(wire::WatchRequest {
+                seat: seat.clone(),
+                cursor: Some(cursor.clone()),
+            })
+            .await
+        {
+            Ok(answer) => answer,
+            Err(CliError::DaemonGone { .. }) => {
+                // The daemon may be starting again: what was shown stays shown, and the same cursor is asked with.
+                tokio::time::sleep(WATCH_PAUSE).await;
+                continue;
+            }
+            Err(other) => return Err(other),
+        };
+        let watched = unwrap_answer!(ctx.zone, answer, watch_answer, Watched)?;
+        for item in watched.items {
+            match item.item {
+                Some(wire::watch_item::Item::Piece(text)) => {
+                    out(&render::watched_piece(&text, ctx.json));
+                    at_start = text.ends_with('\n');
+                }
+                Some(wire::watch_item::Item::Turn(turn)) => {
+                    out(&render::watched_turn(&turn, at_start, ctx.json));
+                    at_start = true;
+                }
+                Some(wire::watch_item::Item::Closed(_)) => {
+                    out(&render::watched_closed(at_start, ctx.json));
+                    return Ok(());
+                }
+                None => {}
+            }
+        }
+        cursor = watched.cursor.unwrap_or(cursor);
+    }
+}
+
+/// How long a watch waits before it asks a daemon that was gone again.
+const WATCH_PAUSE: std::time::Duration = std::time::Duration::from_millis(200);
+
+async fn show_transcript(ctx: &Context<'_>, name: String) -> Result<Outcome, CliError> {
+    let seat = seat_named(ctx, &name).await?;
+    let answer = ctx
+        .desk
+        .transcript(wire::TranscriptRequest { seat })
+        .await?;
+    let done = unwrap_answer!(ctx.zone, answer, transcript_answer, Transcribed)?;
+    Ok(Outcome::done(render::transcript(&done.turns, ctx.json)))
 }
 
 async fn send(

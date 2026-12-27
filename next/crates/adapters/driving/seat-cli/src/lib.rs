@@ -18,8 +18,9 @@ mod render;
 mod script;
 
 pub use commands::{
-    config, daemon_stop, inbox, run, seat, ConfigCommand, Context, Format, InboxCommand, Outcome,
-    RunArgs, Runner, SeatCommand, Stdin, WayArg, REFUSED, WRITTEN_WRONGLY,
+    config, daemon_stop, inbox, run, seat, watch, ConfigCommand, Context, Format, InboxCommand,
+    Outcome, RunArgs, Runner, SeatCommand, Stdin, TranscriptCommand, WayArg, REFUSED,
+    WRITTEN_WRONGLY,
 };
 pub use desk::{new_call_id, Desk, GrpcDesk, Patience};
 pub use door_proto::person::v1::TerminalOrder;
@@ -114,6 +115,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
             entry: s("calm-amber-otter"),
         }),
         Box::new(CliError::NoText),
+        Box::new(CliError::NoSeatGiven),
         Box::new(CliError::StdinUnreadable {
             ext_err_txt: s("broken pipe"),
         }),

@@ -24,6 +24,7 @@ seat-cli-ambiguous-entry = { $given } begins more than one entry: { $matches }. 
 seat-cli-stop-not-over = { $seat } was asked to stop, and the time for that passed with it not stopped. It is stopping still: look again with "ctxloom seat show { $seat }".
 seat-cli-answer-late = your answer to { $entry } was recorded, but the run had declined the ask by then, so it came too late. The agent asks again if it still needs it.
 seat-cli-no-text = "ctxloom seat send" has no text to send. Write the text after the way, or give it on standard input.
+seat-cli-no-seat-given = "ctxloom seat transcript" needs the name of a seat: "ctxloom seat transcript show NAME" prints what it did, "ctxloom seat transcript watch NAME" follows it.
 seat-cli-stdin-unreadable = standard input could not be read: { $ext_err_txt }
 seat-cli-unknown-refusal = the daemon refused for a reason this program does not know ({ $reason }). It may be newer than this program: install the same version of both.
 seat-cli-runner-failed = the agent of { $seat } could not be run on this terminal: { $ext_err_txt }. The seat is open; "ctxloom seat resume { $seat }" tries again.

@@ -101,6 +101,8 @@ pub enum CliError {
     },
     /// `seat send` was given no text, and none comes on standard input.
     NoText,
+    /// `seat transcript` was given no seat.
+    NoSeatGiven,
     StdinUnreadable {
         ext_err_txt: String,
     },
@@ -132,7 +134,7 @@ pub enum CliError {
 impl CliError {
     /// A refusal or failure the daemon is not to be blamed for: the command was written wrongly. Exit code 2.
     pub fn written_wrongly(&self) -> bool {
-        matches!(self, Self::NoText)
+        matches!(self, Self::NoText | Self::NoSeatGiven)
     }
 }
 
@@ -163,6 +165,7 @@ impl Diagnostic for CliError {
             Self::StopNotOver { .. } => code!("stop-not-over"),
             Self::AnswerLate { .. } => code!("answer-late"),
             Self::NoText => code!("no-text"),
+            Self::NoSeatGiven => code!("no-seat-given"),
             Self::StdinUnreadable { .. } => code!("stdin-unreadable"),
             Self::UnknownRefusal { .. } => code!("unknown-refusal"),
             Self::RunnerFailed { .. } => code!("runner-failed"),
@@ -234,7 +237,7 @@ impl Diagnostic for CliError {
             Self::AmbiguousSeat { given, matches } | Self::AmbiguousEntry { given, matches } => {
                 vec![s("given", given), s("matches", matches)]
             }
-            Self::NoText | Self::KeyRefused => Vec::new(),
+            Self::NoText | Self::NoSeatGiven | Self::KeyRefused => Vec::new(),
             Self::StdinUnreadable { ext_err_txt } => vec![s("ext_err_txt", ext_err_txt)],
             Self::UnknownRefusal { reason } => vec![("reason", Arg::Int(i64::from(*reason)))],
             Self::RunnerFailed { seat, ext_err_txt } => {

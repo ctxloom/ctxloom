@@ -162,6 +162,25 @@ pub async fn execute(
         directory,
         new_id: &new_call_id,
     };
+    if let Command::Seat(seat_cli::SeatCommand::Transcript {
+        how: Some(seat_cli::TranscriptCommand::Watch { name }),
+        ..
+    }) = &command
+    {
+        // Followed as it comes: each thing is written and flushed when the daemon says it, and the command ends with the seat or with
+        // the person's Ctrl-C, which ends this program and nothing else.
+        let followed = seat_cli::watch(&ctx, name, &mut |text| {
+            use std::io::Write as _;
+            let mut out = std::io::stdout().lock();
+            let _ = out.write_all(text.as_bytes());
+            let _ = out.flush();
+        })
+        .await;
+        return Ok(match followed {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => show(&Outcome::refused(&error)),
+        });
+    }
     let outcome = match command {
         Command::Run(args) => seat_cli::run(&ctx, args).await,
         Command::Seat(command) => seat_cli::seat(&ctx, command).await,

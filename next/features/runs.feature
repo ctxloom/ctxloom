@@ -380,7 +380,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     messages. Which messages the next agent gets is told by SEAT-LOST and
     RUN-FEED-003.
 
-    @pending
     Scenario Outline: An agent whose runner is lost has exited before the next agent starts
       # new: the old agent does not end by itself, and neither does the command it started.
       Given <seat> whose agent runs <where> and is <state>
@@ -397,7 +396,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | a child "brisk-copper-moth"          | brisk-copper-moth | on the host | idle                                | "brisk-copper-moth" is sent the wake "now the docs"                     |
         | Alice's own seat "amber-quiet-heron" | amber-quiet-heron | on the host | held in a turn on "check the tests" | Alice resumes "amber-quiet-heron"                                       |
 
-      @probe @every-container-runtime
+      @pending
       Examples: a real container, which outlives the process that started it
         | seat                        | name              | where          | state                               | the seat goes on                                                        |
         | a child "brisk-copper-moth" | brisk-copper-moth | in a container | held in a turn on "check the tests" | the daemon has noticed the loss, and the wait before a new start passes |

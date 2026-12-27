@@ -599,12 +599,19 @@ impl World {
 
     /// The processes of the seat's runner: `ctxloom-next runner <seat> ...`.
     pub fn runner_of(&self, seat: &str) -> Vec<u32> {
-        self.d
+        let named: Vec<u32> = self
+            .d
             .runs("runner")
             .into_iter()
             .filter(|p| p.argv.iter().any(|a| a == seat))
             .map(|p| p.pid)
-            .collect()
+            .collect();
+        if named.is_empty() {
+            // A seat that Alice types into has its runner in the process of her terminal, which names no seat: it is the one that
+            // holds the seat's lock.
+            return lock_holders(&self.d.data.join("seats").join(seat).join("runner.lock"));
+        }
+        named
     }
 
     pub fn signal(pids: &[u32], signal: i32) {
@@ -757,4 +764,19 @@ fn with_text(mut args: Vec<String>) -> Vec<String> {
         args.extend(["--format".into(), "text".into()]);
     }
     args
+}
+
+/// The processes that hold a lock on `file`, by the system's own list of locks.
+fn lock_holders(file: &std::path::Path) -> Vec<u32> {
+    use std::os::unix::fs::MetadataExt as _;
+    let Ok(inode) = std::fs::metadata(file).map(|m| m.ino()) else {
+        return Vec::new();
+    };
+    let wanted = format!(":{inode} ");
+    std::fs::read_to_string("/proc/locks")
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| line.contains(&wanted))
+        .filter_map(|line| line.split_whitespace().nth(4)?.parse::<u32>().ok())
+        .collect()
 }

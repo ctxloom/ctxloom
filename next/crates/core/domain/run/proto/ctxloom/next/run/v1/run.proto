@@ -106,6 +106,9 @@ message RecordTurnEnded {
   repeated string messages = 1;
   ctxloom.next.words.v1.TurnEnd how = 2;
   string text = 3;
+  // A turn of the program's own goes on for what it did not name (a message that was given while the turn ran, which the program
+  // carries into its next turn): the run is still in a turn, and a wake waits for it.
+  bool goes_on = 4;
 }
 
 message RecordMessageRefused {
@@ -205,6 +208,8 @@ message TurnEnded {
   uint32 turn = 4;
   // How many bytes of the turn's text were recorded as pieces, which is all of them up to the record's limit.
   uint64 pieces = 5;
+  // The same as `RecordTurnEnded.goes_on`.
+  bool goes_on = 6;
 }
 // One piece of the text of the turn that runs: its turn's ordinal and the byte at which it begins in the turn's text.
 message TextWritten { uint32 turn = 1; uint64 offset = 2; string text = 3; }

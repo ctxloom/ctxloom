@@ -40,6 +40,8 @@ pub enum Seen {
         how: TurnEnd,
         text: String,
     },
+    /// Told just before the `TurnEnded` that it is of: a turn of the program's own goes on for the messages that the end did not name.
+    TurnGoesOn,
     MessageRefused {
         message: MessageId,
         why: String,

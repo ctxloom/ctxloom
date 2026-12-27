@@ -62,6 +62,7 @@ fn turn_ended(ids: &[&str], how: TurnEnd) -> RecordTurnEnded {
         messages: ids.iter().map(|s| (*s).to_owned()).collect(),
         how,
         text: "said".to_owned(),
+        goes_on: false,
     }
 }
 fn refused(id: &str) -> RecordMessageRefused {
@@ -135,6 +136,13 @@ impl Scene {
     }
     fn turn_ended(&mut self, ids: &[&str], how: TurnEnd) -> Vec<RunEvent> {
         let events = self.0.turn_ended(&turn_ended(ids, how));
+        self.take(events)
+    }
+    /// A turn that ends while the program goes on with a turn of its own for what it did not name.
+    fn turn_ended_going_on(&mut self, ids: &[&str]) -> Vec<RunEvent> {
+        let mut fact = turn_ended(ids, TurnEnd::Answered);
+        fact.goes_on = true;
+        let events = self.0.turn_ended(&fact);
         self.take(events)
     }
     fn refused(&mut self, id: &str) -> Vec<RunEvent> {
@@ -287,11 +295,32 @@ fn a_ready_runner_before_the_begin_hands_nothing_over() {
     assert_eq!(ids(&s.agent_started()), ["m1"]);
 }
 
-/// A turn that names some of what was given ends: a program that says it is idle (a result line, a Stop hook) is idle, whatever it
-/// did not name (a terminal's steer that was read inside a tool has no hook), and no turn is kept alive for ever by a message that
-/// nothing will name. The wake then waits only for the refusal's re-offer, not for a turn that never ends.
+/// RUN-FEED-004, seen in the record: a program that takes each message in a turn of its own ends the first one's turn before it
+/// begins the next, and says so (`goes_on`). What was given with it is still in a turn, so a wake is not handed over between the
+/// two, and the wakes go in the order of their age.
 #[test]
-fn a_turn_that_names_some_of_what_was_given_ends_whatever_it_did_not_name() {
+fn a_turn_goes_on_while_the_program_says_that_it_goes_on_for_what_was_given_with_it() {
+    let mut s = Scene::ready(ALL);
+    for (id, way) in [
+        ("one", Way::Wake),
+        ("three", Way::Steer),
+        ("five", Way::Interrupt),
+    ] {
+        s.post_only(text(id, way));
+    }
+    assert_eq!(ids(&s.ready_for_hand_over()), ["five", "three"]);
+    let events = s.turn_ended_going_on(&["five"]);
+    assert_eq!(ids(&events), [] as [&str; 0], "{events:?}");
+    assert_eq!(s.0.turn(), Turn::Running);
+    s.turn_started(&["three"]);
+    assert_eq!(ids(&s.turn_ended(&["three"], TurnEnd::Answered)), ["one"]);
+}
+
+/// A turn that names some of what was given and says nothing of going on ends: a program that is idle says so, and what it did not
+/// name is not known to be answered (a terminal's steer that was read inside a tool has no hook), which must not keep a turn alive for
+/// ever.
+#[test]
+fn a_turn_that_names_some_of_what_was_given_ends_when_the_program_does_not_go_on() {
     let mut s = Scene::ready(ALL);
     for (id, way) in [("three", Way::Steer), ("five", Way::Interrupt)] {
         s.post_only(text(id, way));

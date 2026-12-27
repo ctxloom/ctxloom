@@ -1062,6 +1062,37 @@ fn a_program_that_does_not_wait_is_ended_at_the_end_of_its_turn_at_the_limit() {
     ender.join().unwrap();
 }
 
+/// RUN-FEED-004: a steer was given while the turn ran, and the program's result names only the first message: the program goes on with
+/// a turn of its own for the steer, and the end tells so (`TurnGoesOn`, just before it). A result that names everything says nothing.
+#[test]
+fn a_turn_end_that_leaves_a_message_the_program_carried_says_that_a_turn_goes_on() {
+    let mut rig = Rig::new();
+    let body = rig.wiring.body(SeatedAt::Pipes);
+    rig.start(&body);
+    let mut peer = rig.peer.take().unwrap();
+    body.hand_over(wake("m1", "x")).unwrap();
+    heard(&mut peer);
+    echo(&peer, "m1");
+    body.hand_over(hand("m2", "y", Way::Steer)).unwrap();
+    heard(&mut peer);
+    result(&peer, &["m1"], "one");
+    rig.record.wait("the first end", turns_ended(1));
+    echo(&peer, "m2");
+    result(&peer, &["m2"], "two");
+    rig.record.wait("the second end", turns_ended(2));
+    let told: Vec<String> = rig
+        .record
+        .all()
+        .iter()
+        .filter_map(|s| match s {
+            Seen::TurnGoesOn => Some("goes on".to_owned()),
+            Seen::TurnEnded { messages, .. } => Some(format!("ended {}", messages.len())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(told, ["goes on", "ended 1", "ended 1"]);
+}
+
 /// What the program writes in a turn is told as it comes, in order, before the turn's end, and a turn that writes nothing tells none.
 #[test]
 fn the_pieces_a_turn_writes_are_told_in_order_before_its_end() {

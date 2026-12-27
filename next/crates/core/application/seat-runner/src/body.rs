@@ -589,8 +589,15 @@ impl Shared {
                             // unanswered, and the exit that follows is what the seat is told, so that they are given back.
                             continue;
                         }
-                        state.ledger.turn_ended(&message_ids)
+                        let named = state.ledger.turn_ended(&message_ids);
+                        // What the program carried into its next turn (written, and not named by this end) is in a turn that goes on:
+                        // the run is told so, since only the program knows.
+                        (named, state.ledger.turn_runs())
                     };
+                    let (messages, goes_on) = messages;
+                    if goes_on {
+                        self.tell(Seen::TurnGoesOn);
+                    }
                     let seen = turn_ended(messages, outcome, true);
                     let at_limit = seen.iter().any(|s| matches!(s, Seen::LimitReached { .. }));
                     for seen in seen {

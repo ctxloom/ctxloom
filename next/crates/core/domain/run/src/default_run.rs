@@ -128,9 +128,15 @@ impl DefaultRun {
                     || self.in_turn.is_empty()
                     || ids.iter().any(|m| self.in_turn.contains(m))
                 {
-                    self.turn = Turn::None;
-                    self.in_turn.clear();
-                    self.unconfirmed = false;
+                    self.in_turn.retain(|m| !ids.contains(m));
+                    // What the end did not name is in a turn that goes on only when the program says so (it carries a message that
+                    // was given while the turn ran into a next turn of its own): otherwise nothing will name it, and it keeps
+                    // no turn alive.
+                    if !(e.goes_on && !ids.is_empty() && !self.in_turn.is_empty()) {
+                        self.turn = Turn::None;
+                        self.in_turn.clear();
+                        self.unconfirmed = false;
+                    }
                 }
                 match e.how {
                     // A usage limit answers nothing and fails nothing: what was given stays given.
@@ -467,6 +473,7 @@ impl DefaultRun {
             text: fact.text.clone(),
             turn: self.turns_ended + 1,
             pieces: self.piece_bytes,
+            goes_on: fact.goes_on,
         };
         self.then_hand_over(vec![ended.into()])
     }

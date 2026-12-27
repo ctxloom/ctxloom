@@ -413,7 +413,11 @@ async fn the_runner_is_given_the_loadout_the_conversation_and_the_texts_and_whic
         panic!("nothing to start")
     };
     let loadout = order.loadout.expect("a loadout");
-    assert_eq!(loadout.guidance, "be the dev");
+    assert!(
+        loadout.guidance.ends_with("be the dev"),
+        "{}",
+        loadout.guidance
+    );
     assert!(loadout.prompts_on);
     assert_eq!(order.texts.len(), 1);
     assert_eq!(order.texts[0].text, "check the tests");

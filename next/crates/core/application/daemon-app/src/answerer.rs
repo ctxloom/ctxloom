@@ -18,6 +18,7 @@ use seat_list::list;
 use seat_ports::StateKind;
 use words::wire::Way as WireWay;
 
+use crate::child_told::{child_told, Works};
 use crate::core::{agent_call, command_id, text_of, Core, Denied, Opening};
 use crate::shop::{root, LIMIT};
 use crate::work::{seat_of, stamp};
@@ -134,6 +135,17 @@ impl Answerer {
         let mut loadout = facts.loadout.clone();
         if let Ok(admitted) = self.core.work.outside.config.admit(&loadout.role) {
             loadout.guidance = admitted.guidance;
+        }
+        if facts.child {
+            let (folder, branch) = (facts.folder(), loadout.branch.clone());
+            let works = match branch.is_empty() {
+                true => Works::SameFolder { folder: &folder },
+                false => Works::OwnTree {
+                    folder: &folder,
+                    branch: &branch,
+                },
+            };
+            loadout.guidance = child_told(seat, &facts.orchestrator, &works, &loadout.guidance);
         }
         let texts = facts
             .texts_for(&ask.run)

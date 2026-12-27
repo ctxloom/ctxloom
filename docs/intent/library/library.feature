@@ -213,10 +213,11 @@ Feature: What guidance there is, and what a run is given of it
   Rule: Every run is given the bundles of the registered companions that the user's own settings do not leave out for its role, asked of their programs each time; a program that is not registered is never run.
 
     So the bundle always fits the program that is installed. A companion that
-    Alice has turned off counts as not registered. No profile and no role of a
-    project names a companion: which roles get one is said in Alice's own
-    settings of this machine, where companions are registered, and none is left
-    out unless she says so.
+    Alice has turned off counts as not registered. A companion is input like any
+    other bundle: nothing downstream knows where a bundle came from. Which roles
+    get one is said in Alice's own settings of this machine, by role, and none
+    is left out unless she says so; a trusted project's shared settings may
+    register a companion and do not say that.
 
     Scenario: A companion that was updated brings its new bundle to the next run
       # new: nothing is kept from the run before; the bundle's name is ctxloom's to make.
@@ -229,7 +230,7 @@ Feature: What guidance there is, and what a run is given of it
       Then that agent was given "tasks-2" and not "tasks"
 
     Scenario: The user's settings say which roles get a companion
-      # new: from the owner's answer, which replaces the naming of companions in profiles. Built when today's ctxloom has gone: it refuses a setting that it does not know.
+      # new: from the owner's answer, which replaces the naming of companions in profiles. The setting is in ctxloom-next's own settings, which today's ctxloom never reads.
       Given a registered companion "acme" that brings the fragment "tasks"
       And roles "developer" and "reviewer", whose profiles do not name it
       When Alice starts a seat of her own in each of the two roles
@@ -240,12 +241,34 @@ Feature: What guidance there is, and what a run is given of it
       And "ctxloom role show reviewer" says that "acme" is left out, by her settings
 
     Scenario: A project's files cannot say which roles get a companion
-      # new: the project's files are shared, and a companion is a matter of one machine.
+      # new: the project's files are shared, and whom a companion is for is a matter of one machine.
       Given a registered companion "acme" that brings the fragment "tasks"
       And a trusted project whose file leaves "acme" out for its role "developer"
       When Alice starts a seat of her own in the role "developer"
       Then the agent was given "tasks"
       And her terminal says that a project's files do not say this, and where it belongs
+
+    Scenario: A trusted project registers a companion, and one whose program is missing is a warning
+      # new: from the owner's answer. The project's shared settings may register; they do not say which roles get it.
+      Given a trusted project whose settings register the companions "acme" and "blunt", and only "acme" is installed
+      When Alice starts a seat of her own
+      Then the agent was started, and was given the bundle of "acme"
+      And her terminal warns that "blunt" is registered and its program is missing
+
+    Scenario Outline: A companion's item is left out like any other item, and the order does not know where it came from
+      # new: from the owner's answer; one mechanism. Today the leaving out happens before companions are added, so it cannot reach them.
+      Given a registered companion "acme" that brings the fragments "tasks" and "notes"
+      And the bundle "house" with the fragment "errors"
+      And <an entry> that leaves out the fragment "tasks" of "bin-companion-acme", and one that leaves out "gone" of "house"
+      When Alice starts a seat of her own in a role with a profile that names "house"
+      Then the agent was given "errors" and "notes", and not "tasks"
+      And the entry that found nothing is no error, and the start is not refused
+      And "notes" is placed among the bundles' fragments, by name, as if "acme" were a bundle of the project
+
+      Examples:
+        | an entry                       |
+        | a profile of the project       |
+        | Alice's settings for this role |
 
     Scenario Outline: Without a companion's answer, the run starts without its bundle
       # new: each way in which the program does not answer.
@@ -435,7 +458,8 @@ Feature: What guidance there is, and what a run is given of it
 
     Scenario Outline: The companions' names are theirs
       # new: written here, by command and by hand, and brought from elsewhere. A profile names it, so that a warning alone would not do.
-      Given a role "developer" whose profile names the bundles "house" and "bin-companion-acme"
+      Given no companion "acme" is registered
+      And a role "developer" whose profile names the bundles "house" and "bin-companion-acme"
       When Alice <gets> a bundle "bin-companion-acme" with a hook
       Then <at once>
       When Alice starts a seat of her own in the role "developer" with "--degraded"

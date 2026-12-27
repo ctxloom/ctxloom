@@ -304,6 +304,19 @@ Feature: What an agent in a container can reach
     branch.
 
     @probe @every-container-runtime
+    Scenario Outline: Without a repository or a commit no container is started
+      # new: from the owner's answer. No worktree is possible, and the person's folder is not given instead.
+      Given a project <that has>
+      When Alice starts a seat of her own whose agent runs in a container
+      Then it is refused, naming the commands that make a repository and a first commit
+      And no agent was started
+
+      Examples:
+        | that has                         |
+        | without version control          |
+        | with a repository and no commit  |
+
+    @probe @every-container-runtime
     Scenario Outline: Each kind of agent has a worktree and a branch of its own
       # new: the person's own seat and an orchestrator were in the person's folder before.
       Given the project has a commit, and the folder that Alice works in has a change that is not committed
@@ -362,7 +375,8 @@ Feature: What an agent in a container can reach
       When its agent asks for the line "effort: high" to be added to ".ctxloom/config.yaml"
       Then the inbox has an entry that shows that line as the only difference, and the reason
       When Alice answers it with <answer>
-      Then ".ctxloom/config.yaml" <has or has not> that line, and is otherwise unchanged
+      Then ".ctxloom/config.yaml" in the worktree of "amber-quiet-heron" <has or has not> that line, and is otherwise unchanged
+      And Alice's own ".ctxloom/config.yaml" is as it was, until she merges the branch
       And the agent of "amber-quiet-heron" is told <answer>
 
       Examples:
@@ -373,9 +387,9 @@ Feature: What an agent in a container can reach
     Scenario: A file that has changed since the question is left alone
       # new: Alice agreed to a change of the file that she was shown.
       Given the agent of "amber-quiet-heron" has asked for a change of ".ctxloom/config.yaml"
-      And Alice has edited that file since
+      And that file in the worktree of "amber-quiet-heron" has been changed since
       When Alice answers the request with "yes"
-      Then ".ctxloom/config.yaml" is as Alice left it
+      Then ".ctxloom/config.yaml" in that worktree is as it was left
       And Alice and the agent of "amber-quiet-heron" are told that the file had changed
 
   # ---- Other seats ----

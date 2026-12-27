@@ -276,13 +276,15 @@ husky and pre-commit: not protected, which is accepted and documented. ctxloom's
 project brings; what the person runs in a repository that an agent made is an accepted cost, also documented.
 
 An agent on the host cannot be contained: a child started there reads the settings in its folder as they stand, and the ask for it says so. The person's yes
-holds for that seat until somebody stops it, and a stop needs a new one. ctxloom's own requests to a model run without tools, and a transcript is shown
+holds for that seat until somebody stops it, and a stop needs a new one. A project without version control or without a commit allows no worktree, so a
+start in a container is refused there, naming the commands that make a repository and a first commit. ctxloom's own requests to a model run without tools, and a transcript is shown
 without control signs.
 
 ### Which roles get a companion is the user's to say
-A companion belongs to one machine, and a project's profiles and roles are shared. Only the user's own settings of this machine say which roles get a
-companion, by role, and none is left out unless said. Naming companions in profiles was the alternative; it was decided in the belief that profiles are
-local.
+A companion is input like any other bundle: one more source behind the same interface, with no path of its own. It belongs to one machine, and a project's
+profiles and roles are shared. A trusted project's shared settings may register a companion, and a program that is missing is a warning. Only the user's own
+settings of this machine say which roles get it, by role, and none is left out unless said; they can leave out a single item of it by the same mechanism as for
+any bundle. Naming companions in profiles was the alternative; it was decided in the belief that profiles are local.
 
 ### The order of guidance can be replaced
 How the chosen fragments are put in order is one interface, named in a setting, so that others can be tried and compared; the role's listing and the run's
@@ -340,7 +342,7 @@ before anything ships. No secret is written to a log, a report, or anything an a
 Every `ctxloom` can remove a seat with its events, and make one secret unreadable by destroying its key. Two builds, an ordinary one
 without that code and `ctxloom-purge` with it, were the alternative; that is twice the work to build and test, for a program that nobody
 would use. Removing refuses a seat that is running, ended a short time ago, is marked to be kept or holds unsaved work, and does not
-ask who runs the command. Records go only on the person's word, by a command for closed seats, by name or age, that shows first what would go; it comes later. Accepted: an agent that runs directly on the machine can remove an older seat. Until the second build's removal
+ask who runs the command. ctxloom deletes no record by itself, only on the person's word, by a command for closed seats, by name or age, that shows first what would go; it comes later. An agent on the host can run it, which is the accepted cost of the host. Accepted: an agent that runs directly on the machine can remove an older seat. Until the second build's removal
 has been agreed in detail, both exist.
 
 ### The Agent Client Protocol's words and shapes come first

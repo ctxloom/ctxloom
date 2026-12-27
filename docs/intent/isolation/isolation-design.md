@@ -100,7 +100,7 @@ current.
 What follows from the protected files:
 - Changing to a branch, or merging one, in which a protected file differs fails inside. The person does that outside.
 - An agent can still **commit** a changed protected file, because git can do that without touching the folder. Nothing outside uses it until it is in
-  the folder that the person works in. Roles, profiles and settings are always read from there, never from a worktree `[inferred]`. Whoever merges an
+  the folder that the person works in. Roles, profiles and settings are always read from there, never from a worktree. Whoever merges an
   agent's branch looks at it first, as with any other code.
 - Other files that run something outside, such as a makefile, an editor's tasks or a dev container's start commands, stay writable. They are the
   project's code. So are the files of the hook managers (lefthook, husky, pre-commit): a protected hook often calls one of them, which reads its
@@ -123,8 +123,8 @@ an accepted cost, written down where users read about containers.
    reason.
 3. The person finds it in the inbox, with the difference between old and new. The agent does not wait; it is told the answer in a message
    `[inferred]`.
-4. On a yes, the seat's runner writes exactly that (where, see the open questions). If the file has changed since, nothing is written and the agent is
-   told to ask again.
+4. On a yes, the seat's runner writes exactly that into the seat's worktree, onto its branch, and it counts when the branch is merged. A changed role has
+   no effect before that. If the file has changed since, nothing is written and the agent is told to ask again.
 
 This goes through the inbox also when the person sits at that agent's terminal: a question on the agent's own screen could be answered by the program
 itself when its prompts are off.
@@ -174,7 +174,8 @@ control, and the agent can read it. Where a worktree starts and what becomes of 
 worktree fails inside.
 
 A role that says "same folder" gives a contained child its orchestrator's worktree, which the two then share. A project without version control, or
-without a commit, allows no worktree at all: see the open questions.
+without a commit, allows no worktree at all: the start in a container is refused, and the refusal names the commands that make a repository and a first
+commit.
 
 ## The login
 A child in a container gets a token from the daemon's environment. For Claude Code the person makes it with `claude setup-token`. The program's login
@@ -217,6 +218,8 @@ Rootless podman comes first and is preferred; docker follows. Until a runtime is
 | An image that is older than ctxloom | Used, and the start says so | Refused | An upgrade in the evening must not cost the night. Accepted: agents may run an older program for a while |
 | How the folders of protected files are kept in place | The assistants' folders mounted onto themselves; version control's folder mounted read-only as a whole, with `objects`, `refs` and `logs` writable, and for a worktree its own folder in it writable but for `commondir`, `gitdir`, `config.worktree`, and the worktree's `.git` file read-only | `.git` mounted onto itself; accepting that they can be renamed; other users and permissions | A read-only folder cannot be renamed, whatever is written to it outside, and no list of git's inner files has to be followed. Tried in rootless podman, also while `git config`, `git gc` and `git pack-refs` ran outside. Accepted: `git init` and removing `.git` fail inside, and empty stand-ins can show for a while |
 | The worktree's own configuration file, `config.worktree` | Protected like the rest, with an empty stand-in when there is none | Left writable, since git reads it only when `extensions.worktreeConfig` is on | A person's `git sparse-checkout init` turns the extension on, and git then runs a command that the file names. Accepted: commands that write it fail inside |
+| A project without version control, or without a commit | The start in a container is refused, naming the commands that make a repository and a first commit | The project's folder itself, writable; a start on the host | No worktree is possible, and the person's folder is not given to a contained agent. Accepted: one step before the first start |
+| Where an approved change to a protected file is written | Into the seat's worktree, onto its branch; it counts when the branch is merged | Into the folder that the person works in, where it counts at once | That folder may hold edits of the person's own. Accepted: a changed role has no effect before the merge |
 | Who has a worktree | Every agent in a container, orchestrators and the person's own seats too, on a branch of its own from the last commit; an orchestrator merges its children's branches there and the person takes the result | The person's own folder for the person's own seats | In that folder git could not even `add`, because the index lies in version control's folder. Accepted: the person's open editor shows no change, and unsaved work in it is not in the worktree |
 | A protected file at the worktree's root that somebody replaces outside while the agent runs | Not watched; an accepted cost `[inferred]` | The runner watches these files and restarts the run in a new container | It is rare now: nobody works in the agent's worktree, and version control's folder is mounted whole. Accepted: a short time in which the file is open |
 | Repositories inside the project | ctxloom's own calls of version control run no hook, no file watcher and no filter that comes from a project; for what the person runs there, an accepted cost, written down | Looking for such repositories after each turn and warning | Nothing of ctxloom's runs what the agent wrote. Accepted: `git status` that the person runs inside one runs what it holds |
@@ -239,12 +242,7 @@ Rootless podman comes first and is preferred; docker follows. Until a runtime is
 | What an agent in a container may read of other seats | Its own record and its children's | All seats, as on the host | What other projects talk about is not its business |
 
 ## Open Questions & Future Decisions
-1. **A project without version control, or without a commit.** No worktree is possible there, and the person's folder cannot be given to a contained agent
-   as it was before. No decision covers it. Recommended: the start is refused, saying to make a repository and a first commit. Alternative: the project's
-   folder itself is given, writable, with the protected files read-only, so that the agent then writes the person's files directly.
-2. **Where an approved change to a protected file is written.** The seat's own worktree holds a copy, and the roles and settings are read from the folder
-   that the person works in. Recommended: into the seat's worktree, and the person takes it with the branch, since the person's folder may hold edits of its
-   own. Cost: a changed role is seen by nobody else until the merge. Alternative: into the person's folder, where it counts at once.
+None at present.
 
 To be tried before it is built: whether rootless podman can close the services that listen on every address without administrator's rights.
 

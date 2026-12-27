@@ -261,6 +261,7 @@ impl Agent {
             json!({"ev":"start","form": if self.form == Form::Pipes {"pipes"} else {"terminal"},
                           "args": args, "env": env_all, "cwd": self.cwd, "session": self.session,
                           "settings": self.settings,
+                          "home_settings": read_json(env("CLAUDE_CONFIG_DIR").map(|d| format!("{d}/settings.json")).as_deref()),
                           "at": self.clock_millis()}),
         );
         if let Some(code) = self.config.exits_at_start {

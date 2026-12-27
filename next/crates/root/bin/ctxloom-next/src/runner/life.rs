@@ -328,20 +328,16 @@ fn order_parts(
 }
 
 /// Says to the seat that this runner lives, until the seat has it. Nothing is given up.
-async fn report_itself(app: &Arc<Shop>, args: &Args, hearing: &mut Hearing) {
+async fn report_itself(app: &Arc<Shop>, args: &Args, host: &Host<'_>, hearing: &mut Hearing) {
     loop {
         let sent = SeatClient::new(Arc::clone(app))
             .record_runner_connected(seat::domain::SeatRoot::of(ids::seat_root(&args.seat)))
             .run(args.run.to_string())
             .protocol(PROTOCOL)
             .pid(std::process::id())
-            // The moment, by the runner's own clock, that the run has lived since.
+            // The moment that the run has lived since, which people see: by ctxloom's clock, the one a scenario moves.
             .at(angzarr_embedded::Timestamp::UNIX_EPOCH
-                .checked_add(
-                    SystemTime::now()
-                        .duration_since(SystemTime::UNIX_EPOCH)
-                        .unwrap_or_default(),
-                )
+                .checked_add(host.seams.clock.now().since_epoch())
                 .unwrap_or(angzarr_embedded::Timestamp::UNIX_EPOCH))
             .send(&format!("runner-connected-{}", args.run), WITHIN)
             .await;
@@ -510,7 +506,7 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
         runtime: tokio::runtime::Handle::current(),
     });
     catch_up(&app).await;
-    report_itself(&app, &args, &mut hearing).await;
+    report_itself(&app, &args, &host, &mut hearing).await;
 
     begin(&app, &handling, &args, &host, order, body.ways()).await?;
 

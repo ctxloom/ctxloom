@@ -305,6 +305,36 @@ impl World {
         }
     }
 
+    /// Alice resumes a seat in a terminal of her own that is not the seat's: the command is waited for to its end, and what it said and
+    /// how it ended is the last command's, as a refusal is read. A resume that was not refused does not end: its agent runs on the
+    /// terminal, which is kept, and the last command says it had not ended.
+    pub fn resume_from_another_terminal(&mut self, name: &str) -> Check {
+        self.cur = name.to_string();
+        let terminal = self
+            .d
+            .terminal(&["seat".into(), "resume".into(), name.into()])?;
+        let pid = terminal.child.id();
+        let ended = self.d.wait_gone(pid, crate::agent_handle::deadline());
+        let ran = terminal.peek().unwrap_or_else(|| crate::driver::Ran {
+            line: terminal.line.clone(),
+            code: None,
+            signal: None,
+            stdout: terminal.screen(),
+            stderr: String::new(),
+        });
+        if !ended {
+            self.extra_terminals.push(terminal);
+        }
+        // A terminal shows what a command prints on both streams on one screen: a refusal is read where a refusal is printed.
+        self.last = Some(crate::driver::Ran {
+            stderr: ran.stdout,
+            stdout: String::new(),
+            ..ran
+        });
+        self.last_read.set(false);
+        Ok(())
+    }
+
     /// The seat that stands for "an orchestrator" when a scenario names none.
     pub fn some_orchestrator(&mut self) -> Result<String, Failure> {
         if let Some((name, _)) = self.seats.iter().find(|(_, s)| s.own) {

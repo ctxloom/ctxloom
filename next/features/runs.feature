@@ -1379,7 +1379,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     Whoever writes to a seat relies on what it is. Another role needs
     another seat.
 
-    @pending
     Scenario Outline: The next run of a seat has the role of the first
       # new: nobody names the role, and everything it decides is compared; the default role differs in each of them.
       Given the roles "reviewer" and "developer", which differ in program, model, permissions and guidance, and "developer" is the default

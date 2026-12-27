@@ -101,7 +101,11 @@ fn commands(t: &mut Vec<Sentence>) {
     sentence(t, r#"(?:I run|Alice runs) '(.*)'"#, |w, a| w.cmd(a.get(1)));
     sentence(t, r#"I start "(.*)""#, |w, a| w.start_cmd(a.get(1)));
     sentence(t, r#"Alice resumes @Q( from another terminal)?"#, |w, a| {
-        resume(w, a.get(1))
+        if a.get(2).is_empty() {
+            resume(w, a.get(1))
+        } else {
+            w.resume_from_another_terminal(a.get(1))
+        }
     });
     sentence(
         t,

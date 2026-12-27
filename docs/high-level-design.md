@@ -60,6 +60,7 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
    An agent whose prompts are off runs in one; started anywhere else, it is refused. Until containers are
    built into the new version, a setting that is off by default can allow it.
    In the long run nearly every agent runs in one, orchestrators too, and an agent that runs directly on the machine is the rare exception.
+   A role therefore says where its agent runs; one that does not say it is refused.
 8. **Nothing fails silently.** What was dropped, refused or not delivered is said, with its reason and what to do.
 
 ## Non-Goals

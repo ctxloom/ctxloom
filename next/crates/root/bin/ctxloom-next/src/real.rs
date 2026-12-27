@@ -143,6 +143,11 @@ impl RealRunners {
         for name in credential_names() {
             spawner = spawner.pass(name);
         }
+        // A runner of a test home runs on the home's clock and moments, as the daemon does: the variable that names the home is passed.
+        #[cfg(feature = "test-support")]
+        {
+            spawner = spawner.pass(seat_test_support::TEST_HOME_VARIABLE);
+        }
         RealRunners { spawner }
     }
 }

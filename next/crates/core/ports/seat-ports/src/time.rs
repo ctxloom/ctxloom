@@ -9,15 +9,21 @@ pub trait Clock: Send + Sync {
 }
 
 /// A named moment in the code. The name is the one a scenario holds or kills at.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Moment(&'static str);
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Moment(std::borrow::Cow<'static, str>);
 
 impl Moment {
     pub const fn new(name: &'static str) -> Moment {
-        Moment(name)
+        Moment(std::borrow::Cow::Borrowed(name))
     }
-    pub const fn name(&self) -> &'static str {
-        self.0
+
+    /// A moment of one seat's own: the name has the seat in it (`runner-SEAT-end-recorded`), so that two seats do not meet at one.
+    pub fn of_seat(seat: &str, what: &str) -> Moment {
+        Moment(std::borrow::Cow::Owned(format!("runner-{seat}-{what}")))
+    }
+
+    pub fn name(&self) -> &str {
+        &self.0
     }
 }
 

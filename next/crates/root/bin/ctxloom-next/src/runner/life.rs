@@ -438,7 +438,7 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
     let nats = connect(&host).await?;
     let mut hearing = hear(&nats).await.map_err(|e| failed("the bus", e))?;
     let asks: Arc<dyn RunnerAsks> = Arc::new(NatsAsks::new(nats.clone(), args.seat.to_string()));
-    let names = Arc::new(Names::default());
+    let names = Arc::new(Names::default().with_moments(Arc::clone(&host.seams.moments)));
 
     settle_earlier(&host, &args, &nats, &names, &mut hearing).await?;
 

@@ -22,9 +22,20 @@ use crate::{ids, SEAT_TEXT_LIMIT};
 
 /// Which seat and which run a stream of this process is: the events say neither. Built by the life of the process, for the run
 /// it began and for the run before it while that one's reports are not through.
+/// The moments of the process, which have no `Debug` of their own.
+#[derive(Clone)]
+struct Held(Arc<dyn seat_ports::Moments>);
+
+impl std::fmt::Debug for Held {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("moments")
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Names {
     named: Mutex<BTreeMap<Vec<u8>, (SeatName, RunId)>>,
+    moments: Mutex<Option<Held>>,
 }
 
 impl Names {
@@ -34,6 +45,23 @@ impl Names {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(root.value.to_vec(), (seat, run));
+    }
+
+    /// The moments this process reaches where it tells the seat what it recorded: a scenario holds or kills it there.
+    pub fn with_moments(self, moments: Arc<dyn seat_ports::Moments>) -> Names {
+        *self.moments.lock().unwrap_or_else(PoisonError::into_inner) = Some(Held(moments));
+        self
+    }
+
+    fn reached(&self, seat: &SeatName, what: &str) {
+        let held = self
+            .moments
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Some(Held(moments)) = held {
+            moments.reached(seat_ports::Moment::of_seat(seat.as_str(), what));
+        }
     }
 
     fn of(&self, root: &Uuid) -> Option<(SeatName, RunId)> {
@@ -191,6 +219,8 @@ impl ToSeat for DefaultToSeat {
         let Some((seat, run)) = self.names.of(ctx.source_root()) else {
             return Ok(Outputs::new());
         };
+        // The run's end is recorded here and the seat is not told yet.
+        self.names.reached(&seat, "end-recorded");
         Ok(Outputs::new().send_to(
             SeatRoot::of(ids::seat_root(&seat)),
             RecordRunEnded {

@@ -667,6 +667,13 @@ impl AgentBody for RunnerBody {
         let result = (|| {
             shared.check(&order)?;
             shared.eq.moments.reached(START_BEFORE_LAUNCH);
+            // The moments of this seat's own: the agent is about to be given its guidance with its launch.
+            for what in ["agent-receives-guidance", "before-launch"] {
+                shared
+                    .eq
+                    .moments
+                    .reached(Moment::of_seat(order.seat.as_str(), what));
+            }
             if shared.state().stopping {
                 return Err(StartError::new(
                     "the run was stopped before its agent was launched",
@@ -696,6 +703,16 @@ impl AgentBody for RunnerBody {
     fn hand_over(&self, given: HandOver) -> Result<(), NotGiven> {
         let shared = &self.shared;
         let not_taken = |why: &str| NotGiven::NotTaken(NotTaken::new(why));
+        // A runner that is held here lets nothing be handed over.
+        let seat = shared
+            .state()
+            .seat
+            .clone()
+            .unwrap_or_else(|| SeatName::from(""));
+        shared
+            .eq
+            .moments
+            .reached(Moment::of_seat(seat.as_str(), "held"));
         let (live, uuid) = {
             let mut state = shared.state();
             let Some(live) = state.live.clone() else {
@@ -726,6 +743,12 @@ impl AgentBody for RunnerBody {
             (live, uuid)
         };
         shared.eq.moments.reached(HAND_OVER_BEFORE_WRITE);
+        for what in ["handover-recorded", "agent-receives-message"] {
+            shared
+                .eq
+                .moments
+                .reached(Moment::of_seat(seat.as_str(), what));
+        }
         if shared.state().stopping {
             self.forget(&uuid);
             return Err(not_taken(
@@ -734,6 +757,10 @@ impl AgentBody for RunnerBody {
         }
         let answer = shared.write(&live, &uuid, &given);
         shared.eq.moments.reached(HAND_OVER_AFTER_WRITE);
+        shared
+            .eq
+            .moments
+            .reached(Moment::of_seat(seat.as_str(), "handover-made"));
         self.settle(&uuid, &given, answer)
     }
 

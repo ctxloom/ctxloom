@@ -18,7 +18,8 @@ use seat_list::list;
 use seat_ports::StateKind;
 use words::wire::Way as WireWay;
 
-use crate::core::{command_id, text_of, Core, Denied, Opening};
+use crate::child_told::{child_told, Works};
+use crate::core::{agent_call, command_id, text_of, Core, Denied, Opening};
 use crate::shop::{root, LIMIT};
 use crate::work::{seat_of, stamp};
 
@@ -75,6 +76,8 @@ fn denied(denied: Denied) -> Refusal {
         Denied::PromptsOff(role) => Refusal::PromptsOff { role },
         Denied::NoOrchestrator(seat) => Refusal::NoOrchestrator { seat },
         Denied::NoWorktree(seat) => Refusal::NoWorktree { seat },
+        Denied::TooLarge { what, size, limit } => Refusal::TooLarge { what, size, limit },
+        Denied::IdUsed(id) => Refusal::IdUsed { id },
         Denied::Unavailable(why) => unavailable(why),
     }
 }
@@ -92,6 +95,14 @@ fn said(kind: StateKind) -> &'static str {
         StateKind::Stopped => "stopped",
         StateKind::GivenUp => "given up",
         StateKind::NotReachable => "not reachable",
+    }
+}
+
+/// The agent's call as the daemon holds it: the seat's own, so that no other seat's id is this one's.
+fn scoped(who: Who) -> Who {
+    Who {
+        call: agent_call(&who.seat, &who.call),
+        seat: who.seat,
     }
 }
 
@@ -125,6 +136,17 @@ impl Answerer {
         if let Ok(admitted) = self.core.work.outside.config.admit(&loadout.role) {
             loadout.guidance = admitted.guidance;
         }
+        if facts.child {
+            let (folder, branch) = (facts.folder(), loadout.branch.clone());
+            let works = match branch.is_empty() {
+                true => Works::SameFolder { folder: &folder },
+                false => Works::OwnTree {
+                    folder: &folder,
+                    branch: &branch,
+                },
+            };
+            loadout.guidance = child_told(seat, &facts.orchestrator, &works, &loadout.guidance);
+        }
         let texts = facts
             .texts_for(&ask.run)
             .iter()
@@ -138,6 +160,7 @@ impl Answerer {
     }
 
     async fn open_child(&self, who: Who, ask: OpenChild) -> Result<ChildOpened, Refusal> {
+        let who = scoped(who);
         let opening = Opening::Child {
             orchestrator: who.seat.clone(),
             directory: (!ask.directory.is_empty()).then(|| ask.directory.clone().into()),
@@ -157,9 +180,11 @@ impl Answerer {
     }
 
     async fn send_message(&self, who: Who, ask: SendMessage) -> Result<Sent, Refusal> {
+        let who = scoped(who);
         // [inferred] On the host an agent may write to any seat; what a contained one may reach (its orchestrator, its children and
         // whoever wrote to it first) is for the day containers can be had.
         let text = text_of(&who.call, &ask.text, way_of(ask.way), &who.seat);
+        self.core.fits(&ask.to, &text).await.map_err(denied)?;
         let answer = self
             .core
             .send(&who.call, &ask.to, text, agent(&who.seat))
@@ -180,12 +205,13 @@ impl Answerer {
     }
 
     async fn stop_child(&self, who: Who, ask: StopChild) -> Result<ChildStopped, Refusal> {
+        let who = scoped(who);
         let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
         let answer = SeatClient::new(shop)
             .stop_seat(root(&ask.seat))
             .caller(agent(&who.seat))
             .stop_by(self.stop_by())
-            .send(command_id(&who.call, "stop"), LIMIT)
+            .send(command_id(&who.call, &format!("stop/{}", ask.seat)), LIMIT)
             .await
             .map_err(unavailable)?;
         match answer {
@@ -201,12 +227,13 @@ impl Answerer {
     }
 
     async fn close_child(&self, who: Who, ask: CloseChild) -> Result<ChildClosed, Refusal> {
+        let who = scoped(who);
         let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
         let answer = SeatClient::new(shop)
             .close_seat(root(&ask.seat))
             .caller(agent(&who.seat))
             .stop_by(self.stop_by())
-            .send(command_id(&who.call, "close"), LIMIT)
+            .send(command_id(&who.call, &format!("close/{}", ask.seat)), LIMIT)
             .await
             .map_err(unavailable)?;
         match answer {

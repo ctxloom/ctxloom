@@ -16,6 +16,7 @@ pub use generated::adapters;
 include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 
 pub mod answerer;
+pub mod child_told;
 pub mod core;
 pub mod default_close_tree;
 pub mod default_end_by_force;

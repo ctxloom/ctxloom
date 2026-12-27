@@ -66,6 +66,16 @@ pub enum CliError {
     IsClosed {
         seat: String,
     },
+    /// A text that cannot arrive: what it is, and its size and the limit in bytes.
+    TooLarge {
+        what: String,
+        size: u64,
+        limit: u64,
+    },
+    /// The id was used before, for other words.
+    IdUsed {
+        id: String,
+    },
     /// What is wrong in the settings file.
     ConfigInvalid {
         file: String,
@@ -145,6 +155,8 @@ impl Diagnostic for CliError {
             Self::RoleInvalid { .. } => code!("role-invalid"),
             Self::NotRunning { .. } => code!("not-running"),
             Self::IsClosed { .. } => code!("is-closed"),
+            Self::TooLarge { .. } => code!("too-large"),
+            Self::IdUsed { .. } => code!("id-used"),
             Self::ConfigInvalid { .. } => code!("config-invalid"),
             Self::AmbiguousSeat { .. } => code!("ambiguous-seat"),
             Self::AmbiguousEntry { .. } => code!("ambiguous-entry"),
@@ -186,12 +198,18 @@ impl Diagnostic for CliError {
                 s("allowed", allowed),
                 s("problem", problem),
             ],
+            Self::IdUsed { id } => vec![s("id", id)],
             Self::NoSuchSeat { seat }
             | Self::NotRunning { seat }
             | Self::IsClosed { seat }
             | Self::StopNotOver { seat } => {
                 vec![s("seat", seat)]
             }
+            Self::TooLarge { what, size, limit } => vec![
+                s("what", what),
+                ("size", Arg::Uint(*size)),
+                ("limit", Arg::Uint(*limit)),
+            ],
             Self::NoSuchRole { role, roles } => vec![s("role", role), s("roles", roles)],
             Self::NoContainer { role } | Self::PromptsOff { role } | Self::NoRoles { role } => {
                 vec![s("role", role)]

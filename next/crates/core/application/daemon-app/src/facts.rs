@@ -79,6 +79,11 @@ impl SeatFacts {
             .map(|text| {
                 let mut text = text.clone();
                 text.retry = again.contains(&text.id);
+                // What is given again is a wake, as the seat's mailbox gives it back: the run's own order is the order of giving, not of
+                // the urgency that each had the first time.
+                if text.retry {
+                    text.way = seat::words::Way::Wake;
+                }
                 text
             })
             .collect()
@@ -131,5 +136,53 @@ impl SeatFacts {
             SeatEvent::SeatClosed(_) => self.closed = true,
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use seat::words::Way;
+
+    fn text(id: &str, way: Way) -> Text {
+        Text {
+            id: id.into(),
+            text: id.into(),
+            way,
+            from: "you".into(),
+            retry: false,
+        }
+    }
+
+    /// What was given before is given again as wakes, in the order it was given: a steer that was joined to a turn does not pass the
+    /// wake that began it.
+    #[test]
+    fn what_is_given_again_is_given_as_wakes_in_the_order_it_was_given() {
+        let facts = SeatFacts {
+            texts: vec![
+                text("check", Way::Wake),
+                text("docs", Way::Steer),
+                text("new", Way::Steer),
+            ],
+            waiting: vec!["check".into(), "docs".into(), "new".into()],
+            again: BTreeMap::from([(
+                "run.2".to_owned(),
+                vec!["check".to_owned(), "docs".to_owned()],
+            )]),
+            ..SeatFacts::default()
+        };
+        let given = facts.texts_for("run.2");
+        let seen: Vec<_> = given
+            .iter()
+            .map(|t| (t.id.as_str(), t.retry, t.way))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("check", true, Way::Wake),
+                ("docs", true, Way::Wake),
+                ("new", false, Way::Steer)
+            ]
+        );
     }
 }

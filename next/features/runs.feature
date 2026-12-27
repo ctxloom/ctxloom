@@ -1221,7 +1221,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | its agent, which does not wait out a usage limit, reaches one, and the time at which it lifts passes                                      |
         | the daemon is replaced by a version that does not speak the protocol of the child's runner, and the time that a turn has to finish passes |
 
-    @pending
     Scenario: A child whose program cannot say what it took is given the cut turn's messages again, marked as a retry
       # new: the way out when the conversation cannot be read; the mark lets the agent look at what it has already done.
       Given a child "brisk-copper-moth" whose agent has answered "read the plan"

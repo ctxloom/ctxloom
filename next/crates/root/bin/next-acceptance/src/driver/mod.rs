@@ -51,7 +51,50 @@ pub struct Started {
     err: PathBuf,
 }
 
+/// How the process `pid` ended, if it has, without waiting for it and without reaping it (its owner still waits): the exit code
+/// or the signal, read from its `/proc` entry, where an ended process that nobody has waited for is a zombie that holds its wait
+/// status. `None` while it runs, and for one that its owner has already waited for.
+pub fn ended_as(pid: u32) -> Option<(Option<i32>, Option<i32>)> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // After the name, which may hold spaces and brackets: state is the first field, and the wait status the 50th (field 52).
+    let fields: Vec<&str> = stat[stat.rfind(')')? + 1..].split_whitespace().collect();
+    if fields.first() != Some(&"Z") {
+        return None;
+    }
+    let status: i32 = fields.get(49)?.parse().ok()?;
+    Some(if status & 0x7f == 0 {
+        (Some((status >> 8) & 0xff), None)
+    } else {
+        (None, Some(status & 0x7f))
+    })
+}
+
+/// Whether the process `pid` still runs: it is there and no zombie.
+pub fn is_running(pid: u32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+        stat.rfind(')')
+            .and_then(|i| stat[i + 1..].split_whitespace().next().map(|s| s != "Z"))
+            .unwrap_or(false)
+    })
+}
+
 impl Started {
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
+    /// What it was, if it has ended; it is not reaped, so it can be waited for after.
+    pub fn peek(&self) -> Option<Ran> {
+        let (code, signal) = ended_as(self.child.id())?;
+        Some(Ran {
+            line: self.line.clone(),
+            code,
+            signal,
+            stdout: std::fs::read_to_string(&self.out).unwrap_or_default(),
+            stderr: std::fs::read_to_string(&self.err).unwrap_or_default(),
+        })
+    }
+
     /// `None` while it runs.
     pub fn ended(&mut self) -> Option<Ran> {
         let status = self.child.try_wait().ok().flatten()?;
@@ -126,6 +169,7 @@ fn sibling(name: &str, variable: &str) -> Option<PathBuf> {
 
 impl Driver {
     pub fn new() -> Driver {
+        sweep_dead_homes();
         let dir = TestDir::new("next-acceptance");
         let root = dir.path().to_path_buf();
         let (home, data, project, test, bin) = (
@@ -289,12 +333,16 @@ impl Driver {
             )
             .expect("role");
         }
-        let settings: String = self
+        let settings: serde_json::Map<String, serde_json::Value> = self
             .settings
             .iter()
-            .map(|(k, v)| format!("{k}: {v}\n"))
+            .map(|(k, v)| (k.clone(), layout::setting_json(k, v)))
             .collect();
-        std::fs::write(layout::settings_file(&self.data), settings).expect("settings");
+        std::fs::write(
+            layout::settings_file(&self.data),
+            serde_json::Value::Object(settings).to_string(),
+        )
+        .expect("settings");
         std::fs::write(self.test.join("names"), self.names.join("\n")).expect("names");
     }
 
@@ -310,6 +358,8 @@ impl Driver {
             ),
             ("PATH".into(), path),
             ("TERM".into(), "xterm".into()),
+            // The person's times are in the machine's zone, which the program reads once; a test home's is UTC.
+            ("TZ".into(), "UTC".into()),
             ("LANG".into(), "C.UTF-8".into()),
             ("NO_COLOR".into(), "1".into()),
         ]
@@ -416,8 +466,9 @@ impl Driver {
         self.ensure_project();
         self.write_files();
         let bells = self.test.join("watchers");
-        let terminal = Terminal::spawn(&program, args, &self.env(), &self.project, &bells)
+        let mut terminal = Terminal::spawn(&program, args, &self.env(), &self.project, &bells)
             .map_err(|e| no_daemon(format!("cannot start {PROGRAM} on a terminal: {e}")))?;
+        terminal.line = format!("{PROGRAM} {}", args.join(" "));
         self.started_pids.push(terminal.child.id());
         self.watch_exit(terminal.child.id());
         Ok(terminal)
@@ -438,48 +489,7 @@ impl Driver {
 
     /// Every live process of the test home: what has its test-home variable, its home, or a working folder inside the test's.
     pub fn live(&self) -> Vec<Proc> {
-        let (marker, home) = (
-            format!(
-                "{}={}",
-                seat_test_support::TEST_HOME_VARIABLE,
-                self.test.display()
-            ),
-            format!("HOME={}", self.home.display()),
-        );
-        let root = self.root().to_path_buf();
-        let mut found = Vec::new();
-        let Ok(entries) = std::fs::read_dir("/proc") else {
-            return found;
-        };
-        for entry in entries.flatten() {
-            let Some(pid) = entry
-                .file_name()
-                .to_str()
-                .and_then(|n| n.parse::<u32>().ok())
-            else {
-                continue;
-            };
-            if pid == std::process::id() {
-                continue;
-            }
-            let environ = std::fs::read(entry.path().join("environ")).unwrap_or_default();
-            let mine = environ
-                .split(|b| *b == 0)
-                .any(|v| v == marker.as_bytes() || v == home.as_bytes())
-                || std::fs::read_link(entry.path().join("cwd"))
-                    .is_ok_and(|cwd| cwd.starts_with(&root));
-            if !mine || is_zombie(pid) {
-                continue;
-            }
-            let cmdline = std::fs::read(entry.path().join("cmdline")).unwrap_or_default();
-            let argv = cmdline
-                .split(|b| *b == 0)
-                .filter(|w| !w.is_empty())
-                .map(|w| String::from_utf8_lossy(w).into_owned())
-                .collect();
-            found.push(Proc { pid, argv });
-        }
-        found
+        processes_in(self.root())
     }
 
     /// Whether `proc` is the program under test: the file it runs is that program, not another of the same name.
@@ -568,6 +578,115 @@ impl Driver {
                 unsafe { libc::kill(i32::try_from(pid).unwrap_or(0), libc::SIGKILL) };
             }
         }
+    }
+}
+
+/// Every live process of the test home at `root`: what has its test-home variable, its home, or a working folder inside `root`.
+fn processes_in(root: &Path) -> Vec<Proc> {
+    let (marker, home) = (
+        format!(
+            "{}={}",
+            seat_test_support::TEST_HOME_VARIABLE,
+            root.join("test").display()
+        ),
+        format!("HOME={}", root.join("home").display()),
+    );
+    let mut found = Vec::new();
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return found;
+    };
+    for entry in entries.flatten() {
+        let Some(pid) = entry
+            .file_name()
+            .to_str()
+            .and_then(|n| n.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        if pid == std::process::id() {
+            continue;
+        }
+        let environ = std::fs::read(entry.path().join("environ")).unwrap_or_default();
+        let mine = environ
+            .split(|b| *b == 0)
+            .any(|v| v == marker.as_bytes() || v == home.as_bytes())
+            || std::fs::read_link(entry.path().join("cwd")).is_ok_and(|cwd| cwd.starts_with(root));
+        if !mine || is_zombie(pid) {
+            continue;
+        }
+        let cmdline = std::fs::read(entry.path().join("cmdline")).unwrap_or_default();
+        let argv = cmdline
+            .split(|b| *b == 0)
+            .filter(|w| !w.is_empty())
+            .map(|w| String::from_utf8_lossy(w).into_owned())
+            .collect();
+        found.push(Proc { pid, argv });
+    }
+    found
+}
+
+/// When the process `pid` began, if it lives (not a zombie): from its `/proc` entry and the machine's boot time.
+fn began_at(pid: u32) -> Option<std::time::SystemTime> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let fields: Vec<&str> = stat[stat.rfind(')')? + 1..].split_whitespace().collect();
+    if fields.first() == Some(&"Z") {
+        return None;
+    }
+    // Field 22, in clock ticks since boot; the state is field 3, so it is the 20th after the name.
+    let ticks: u64 = fields.get(19)?.parse().ok()?;
+    let boot: u64 = std::fs::read_to_string("/proc/stat")
+        .ok()?
+        .lines()
+        .find_map(|l| l.strip_prefix("btime "))?
+        .trim()
+        .parse()
+        .ok()?;
+    // SAFETY: `sysconf` takes a name and returns a number.
+    let per_second = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) })
+        .ok()?
+        .max(1);
+    Some(
+        std::time::UNIX_EPOCH
+            + Duration::from_secs(boot)
+            + Duration::from_millis(ticks * 1000 / per_second),
+    )
+}
+
+/// The homes of tests that are gone are ended and removed: a test killed at its time limit cannot clean up after itself. A home is
+/// `<temp>/next-acceptance-<number of the test process>-<n>`. Its test lives when that process lives and began before the home was last
+/// touched; a number that was given out again is a process that began after, and keeps no home. Never the home of a living test,
+/// for others run beside it.
+fn sweep_dead_homes() {
+    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let owner = name
+            .strip_prefix("next-acceptance-")
+            .and_then(|rest| rest.split_once('-'))
+            .and_then(|(pid, n)| Some((pid.parse::<u32>().ok()?, n.parse::<u32>().ok()?)))
+            .map(|(pid, _)| pid);
+        let Some(owner) = owner else { continue };
+        let touched = entry.metadata().and_then(|m| m.modified()).ok();
+        let lives = began_at(owner)
+            .zip(touched)
+            .is_none_or(|(began, touched)| began <= touched);
+        if lives && began_at(owner).is_some() {
+            continue;
+        }
+        let root = entry.path();
+        for _ in 0..20 {
+            let found = processes_in(&root);
+            if found.is_empty() {
+                break;
+            }
+            for proc in found {
+                // SAFETY: a signal to a process of a home whose test is gone, found by its environment or its folder.
+                unsafe { libc::kill(i32::try_from(proc.pid).unwrap_or(0), libc::SIGKILL) };
+            }
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
 

@@ -14,13 +14,14 @@ use crate::error::ConfigError;
 /// The setting that lets a role with its prompts off run on the host. Off unless set.
 pub const ALLOW_PROMPTS_OFF_ON_HOST: &str = "allow_prompts_off_on_host";
 
-const ASK_WAIT: &str = "ask.wait";
-const GIVE_UP_AFTER: &str = "child.give-up-after";
-const LONGEST_WAIT: &str = "child.longest-wait";
-const STOP_WAIT: &str = "stop.wait";
-const TURN_WAIT: &str = "upgrade.turn-wait";
+pub const ASK_WAIT: &str = "ask.wait";
+pub const GIVE_UP_AFTER: &str = "child.give-up-after";
+pub const LONGEST_WAIT: &str = "child.longest-wait";
+pub const STOP_WAIT: &str = "stop.wait";
+pub const TURN_WAIT: &str = "upgrade.turn-wait";
 
-const TIMES: [&str; 5] = [ASK_WAIT, GIVE_UP_AFTER, LONGEST_WAIT, STOP_WAIT, TURN_WAIT];
+/// The keys of the five times, in the order `config show` lists them.
+pub const TIMES: [&str; 5] = [ASK_WAIT, GIVE_UP_AFTER, LONGEST_WAIT, STOP_WAIT, TURN_WAIT];
 
 /// The settings in force, and which of them the file set.
 #[derive(Clone, Debug, PartialEq, Eq)]

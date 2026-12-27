@@ -37,6 +37,11 @@ pub enum CliError {
     PromptsOff {
         role: String,
     },
+    /// The role's permission mode is not supported on the host yet.
+    ModeNotSupported {
+        role: String,
+        mode: String,
+    },
     NoSuchEntry {
         entry: String,
     },
@@ -130,6 +135,7 @@ impl Diagnostic for CliError {
             Self::NoRoles { .. } => code!("no-roles"),
             Self::NoContainer { .. } => code!("no-container"),
             Self::PromptsOff { .. } => code!("prompts-off"),
+            Self::ModeNotSupported { .. } => code!("mode-not-supported"),
             Self::NoSuchEntry { .. } => code!("no-such-entry"),
             Self::EntryEnded { .. } => code!("entry-ended"),
             Self::WrongKind { .. } => code!("wrong-kind"),
@@ -183,6 +189,7 @@ impl Diagnostic for CliError {
             Self::NoContainer { role } | Self::PromptsOff { role } | Self::NoRoles { role } => {
                 vec![s("role", role)]
             }
+            Self::ModeNotSupported { role, mode } => vec![s("role", role), s("mode", mode)],
             Self::NoSuchEntry { entry } | Self::AnswerLate { entry } => vec![s("entry", entry)],
             Self::EntryEnded { entry, since } => vec![s("entry", entry), s("since", since)],
             Self::WrongKind { entry, kinds } => vec![s("entry", entry), s("kinds", kinds)],

@@ -23,3 +23,7 @@ angzarr-build.workspace = true
 
 [lints]
 workspace = true
+
+# The generated code and the build script name these; machete reads neither.
+[package.metadata.cargo-machete]
+ignored = ["angzarr-scheduler", "prost", "prost-types", "words"]

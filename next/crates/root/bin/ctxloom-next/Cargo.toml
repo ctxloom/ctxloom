@@ -14,6 +14,17 @@ daemon-node.workspace = true
 git-cli.workspace = true
 seat-tree.workspace = true
 tree-ports.workspace = true
+angzarr-bus-nats.workspace = true
+angzarr-embedded.workspace = true
+angzarr-embedded-host.workspace = true
+angzarr-store-sqlite.workspace = true
+host-launcher.workspace = true
+run.workspace = true
+runner-app.workspace = true
+runner-wire.workspace = true
+runner-wire-nats.workspace = true
+seat.workspace = true
+seat-runner.workspace = true
 async-nats.workspace = true
 bearer-token.workspace = true
 clap.workspace = true
@@ -24,6 +35,7 @@ file-system.workspace = true
 futures.workspace = true
 libc.workspace = true
 os.workspace = true
+jiff.workspace = true
 seat-bus.workspace = true
 seat-cli.workspace = true
 seat-config.workspace = true
@@ -43,6 +55,8 @@ engine-ports.workspace = true
 scope-systemd.workspace = true
 
 [dev-dependencies]
+next-acceptance = { path = "../next-acceptance" }
+words.workspace = true
 local-dial.workspace = true
 local-record.workspace = true
 door-proto = { workspace = true, features = ["client"] }
@@ -57,6 +71,7 @@ seat-cli = { workspace = true, features = ["test-support"] }
 seat-config = { workspace = true, features = ["test-support"] }
 seat-host = { workspace = true, features = ["test-support"] }
 seat-ports = { workspace = true, features = ["test-support"] }
+runner-wire = { workspace = true, features = ["test-support"] }
 
 [features]
 # Off by default, and a build without it does not know the variable that names a test home: with it, and with that

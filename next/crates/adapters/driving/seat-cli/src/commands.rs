@@ -14,7 +14,8 @@ use door_proto::person::v1 as wire;
 use crate::desk::Desk;
 use crate::error::CliError;
 use crate::names::{resolve, Resolved};
-use crate::{plain, render};
+use crate::plain;
+use crate::render::{self, Zone};
 
 /// The code of a refusal or a failure.
 pub const REFUSED: u8 = 1;
@@ -82,6 +83,8 @@ pub struct Context<'a> {
     pub runner: &'a dyn Runner,
     pub stdin: &'a dyn Stdin,
     pub now: SystemTime,
+    /// The machine's time zone, which the program read once.
+    pub zone: &'a dyn Zone,
     pub json: bool,
     /// Whether standard input and output are a terminal: the one thing `run` and `resume` need.
     pub terminal: bool,
@@ -92,6 +95,24 @@ pub struct Context<'a> {
 }
 
 // --- the arguments -------------------------------------------------------------------------------------------------------------
+
+/// The output format, as today's ctxloom has it: `--format text|json`; without it json when stdout is not a terminal, else text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum Format {
+    Text,
+    Json,
+}
+
+impl Format {
+    /// What was asked for, else json when standard output is no terminal, else text.
+    pub fn choose(asked: Option<Format>, stdout_is_terminal: bool) -> Format {
+        asked.unwrap_or(if stdout_is_terminal {
+            Format::Text
+        } else {
+            Format::Json
+        })
+    }
+}
 
 #[derive(Args, Debug, Clone)]
 pub struct RunArgs {
@@ -169,8 +190,8 @@ pub enum ConfigCommand {
 
 // --- the daemon's answers ---------------------------------------------------------------------------------------------------------
 
-fn time(stamp: Option<&prost_types::Timestamp>) -> String {
-    stamp.map(render::clock).unwrap_or_default()
+fn time(stamp: Option<&prost_types::Timestamp>, zone: &dyn Zone) -> String {
+    stamp.map(|t| render::clock(t, zone)).unwrap_or_default()
 }
 
 fn kinds(list: &[i32]) -> String {
@@ -179,7 +200,7 @@ fn kinds(list: &[i32]) -> String {
 }
 
 /// A refusal of the daemon as the error that says it.
-pub fn refusal(refused: wire::Refused) -> CliError {
+pub fn refusal(refused: wire::Refused, zone: &dyn Zone) -> CliError {
     use wire::Reason as R;
     match R::try_from(refused.reason).unwrap_or(R::Unspecified) {
         R::Unspecified => CliError::UnknownRefusal {
@@ -187,11 +208,11 @@ pub fn refusal(refused: wire::Refused) -> CliError {
         },
         R::SeatInUse if refused.orchestrator.is_empty() => CliError::SeatInUse {
             seat: refused.seat,
-            since: time(refused.since.as_ref()),
+            since: time(refused.since.as_ref(), zone),
         },
         R::SeatInUse => CliError::SeatInUseByOrchestrator {
             seat: refused.seat,
-            since: time(refused.since.as_ref()),
+            since: time(refused.since.as_ref(), zone),
             orchestrator: refused.orchestrator,
         },
         R::NoSuchSeat => CliError::NoSuchSeat { seat: refused.seat },
@@ -202,12 +223,16 @@ pub fn refusal(refused: wire::Refused) -> CliError {
         },
         R::NoContainer => CliError::NoContainer { role: refused.role },
         R::PromptsOff => CliError::PromptsOff { role: refused.role },
+        R::ModeNotSupported => CliError::ModeNotSupported {
+            role: refused.role,
+            mode: refused.key,
+        },
         R::NoSuchEntry => CliError::NoSuchEntry {
             entry: refused.entry,
         },
         R::EntryEnded => CliError::EntryEnded {
             entry: refused.entry,
-            since: time(refused.since.as_ref()),
+            since: time(refused.since.as_ref(), zone),
         },
         R::WrongKind => CliError::WrongKind {
             entry: refused.entry,
@@ -232,10 +257,10 @@ pub fn refusal(refused: wire::Refused) -> CliError {
 
 /// An answer that is `oneof { done, refused }`, as a result.
 macro_rules! unwrap_answer {
-    ($answer:expr, $module:ident, $yes:ident) => {
+    ($zone:expr, $answer:expr, $module:ident, $yes:ident) => {
         match $answer.answer {
             Some(wire::$module::Answer::$yes(done)) => Ok(done),
-            Some(wire::$module::Answer::Refused(refused)) => Err(refusal(refused)),
+            Some(wire::$module::Answer::Refused(refused)) => Err(refusal(refused, $zone)),
             None => Err(CliError::EmptyAnswer {
                 call: stringify!($module).to_owned(),
             }),
@@ -293,7 +318,10 @@ async fn run_inner(ctx: &Context<'_>, args: RunArgs) -> Result<Outcome, CliError
             directory: ctx.directory.display().to_string(),
         })
         .await?;
-    hand_over(ctx, unwrap_answer!(answer, open_seat_answer, Started)?)
+    hand_over(
+        ctx,
+        unwrap_answer!(ctx.zone, answer, open_seat_answer, Started)?,
+    )
 }
 
 /// `ctxloom seat resume NAME`.
@@ -308,7 +336,10 @@ async fn resume(ctx: &Context<'_>, name: &str) -> Result<Outcome, CliError> {
             directory: ctx.directory.display().to_string(),
         })
         .await?;
-    hand_over(ctx, unwrap_answer!(answer, resume_seat_answer, Started)?)
+    hand_over(
+        ctx,
+        unwrap_answer!(ctx.zone, answer, resume_seat_answer, Started)?,
+    )
 }
 
 fn needs_terminal(ctx: &Context<'_>, command: &str) -> Result<(), CliError> {
@@ -361,14 +392,17 @@ async fn seat_inner(ctx: &Context<'_>, command: SeatCommand) -> Result<Outcome, 
             Ok(Outcome::done(render::seat_list(
                 &listed.seats,
                 ctx.now,
+                ctx.zone,
                 ctx.json,
             )))
         }
         SeatCommand::Show { name } => {
             let seat = seat_named(ctx, &name).await?;
             let answer = ctx.desk.show_seat(wire::ShowSeatRequest { seat }).await?;
-            let shown = unwrap_answer!(answer, show_seat_answer, Shown)?;
-            Ok(Outcome::done(render::seat_show(&shown, ctx.now, ctx.json)))
+            let shown = unwrap_answer!(ctx.zone, answer, show_seat_answer, Shown)?;
+            Ok(Outcome::done(render::seat_show(
+                &shown, ctx.now, ctx.zone, ctx.json,
+            )))
         }
         SeatCommand::Resume { name } => resume(ctx, &name).await,
         SeatCommand::Send {
@@ -387,7 +421,7 @@ async fn seat_inner(ctx: &Context<'_>, command: SeatCommand) -> Result<Outcome, 
                     seat,
                 })
                 .await?;
-            let closed = unwrap_answer!(answer, close_seat_answer, Closed)?;
+            let closed = unwrap_answer!(ctx.zone, answer, close_seat_answer, Closed)?;
             Ok(Outcome::done(closed_text(&closed, ctx.json)))
         }
         SeatCommand::Transcript { name } => {
@@ -396,7 +430,7 @@ async fn seat_inner(ctx: &Context<'_>, command: SeatCommand) -> Result<Outcome, 
                 .desk
                 .transcript(wire::TranscriptRequest { seat })
                 .await?;
-            let done = unwrap_answer!(answer, transcript_answer, Transcribed)?;
+            let done = unwrap_answer!(ctx.zone, answer, transcript_answer, Transcribed)?;
             Ok(Outcome::done(render::transcript(&done.turns, ctx.json)))
         }
     }
@@ -437,7 +471,7 @@ async fn send(
             text,
         })
         .await?;
-    let sent = unwrap_answer!(answer, send_answer, Sent)?;
+    let sent = unwrap_answer!(ctx.zone, answer, send_answer, Sent)?;
     if ctx.json {
         return Ok(Outcome::done(render::pretty(&serde_json::json!({
             "seat": seat, "message": sent.message_id, "resumed": sent.resumed,
@@ -464,12 +498,12 @@ async fn stop(ctx: &Context<'_>, name: &str) -> Result<Outcome, CliError> {
             seat: seat.clone(),
         })
         .await?;
-    unwrap_answer!(answer, stop_seat_answer, Asked)?;
+    unwrap_answer!(ctx.zone, answer, stop_seat_answer, Asked)?;
     let waited = ctx
         .desk
         .wait_stopped(wire::WaitStoppedRequest { seat: seat.clone() })
         .await?;
-    let waited = unwrap_answer!(waited, wait_stopped_answer, Waited)?;
+    let waited = unwrap_answer!(ctx.zone, waited, wait_stopped_answer, Waited)?;
     if !waited.over {
         return Err(CliError::StopNotOver { seat });
     }
@@ -509,13 +543,19 @@ async fn inbox_inner(ctx: &Context<'_>, command: InboxCommand) -> Result<Outcome
     match command {
         InboxCommand::List => {
             let listed = ctx.desk.list_inbox(wire::ListInboxRequest {}).await?;
-            Ok(Outcome::done(render::inbox_list(&listed.entries, ctx.json)))
+            Ok(Outcome::done(render::inbox_list(
+                &listed.entries,
+                ctx.zone,
+                ctx.json,
+            )))
         }
         InboxCommand::Show { name } => {
             let name = entry_named(ctx, &name).await?;
             let answer = ctx.desk.show_entry(wire::ShowEntryRequest { name }).await?;
-            let shown = unwrap_answer!(answer, show_entry_answer, Shown)?;
-            Ok(Outcome::done(render::inbox_show(&shown, ctx.json)))
+            let shown = unwrap_answer!(ctx.zone, answer, show_entry_answer, Shown)?;
+            Ok(Outcome::done(render::inbox_show(
+                &shown, ctx.zone, ctx.json,
+            )))
         }
         InboxCommand::Answer { name, answer } => {
             let name = entry_named(ctx, &name).await?;
@@ -559,7 +599,7 @@ fn entry_done(
     answer: wire::EntryAnswer,
     said: &str,
 ) -> Result<Outcome, CliError> {
-    let done = unwrap_answer!(answer, entry_answer, Done)?;
+    let done = unwrap_answer!(ctx.zone, answer, entry_answer, Done)?;
     if done.late {
         return Err(CliError::AnswerLate { entry: done.name });
     }
@@ -587,7 +627,7 @@ pub async fn config(ctx: &Context<'_>, command: ConfigCommand) -> Outcome {
     finished(
         async {
             let answer = ctx.desk.show_settings(wire::ShowSettingsRequest {}).await?;
-            let shown = unwrap_answer!(answer, show_settings_answer, Settings)?;
+            let shown = unwrap_answer!(ctx.zone, answer, show_settings_answer, Settings)?;
             Ok(Outcome::done(render::settings(&shown.settings, ctx.json)))
         }
         .await,
@@ -606,7 +646,7 @@ pub async fn daemon_stop(ctx: &Context<'_>, with_agents: bool) -> Outcome {
                     with_agents,
                 })
                 .await?;
-            let stopped = unwrap_answer!(answer, stop_daemon_answer, Stopped)?;
+            let stopped = unwrap_answer!(ctx.zone, answer, stop_daemon_answer, Stopped)?;
             Ok(Outcome::done(agents_text(&stopped, with_agents, ctx.json)))
         }
         .await,

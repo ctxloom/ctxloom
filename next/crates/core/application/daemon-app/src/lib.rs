@@ -6,6 +6,7 @@ pub mod domain {
 }
 #[allow(
     clippy::too_many_lines,
+    clippy::excessive_nesting,
     reason = "the generated adapters of the daemon's policies and reactors"
 )]
 mod generated {

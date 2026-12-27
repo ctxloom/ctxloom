@@ -329,3 +329,66 @@ fn a_role_with_its_prompts_off_is_refused_unless_the_setting_allows_it_and_then_
     assert!(admitted.prompts_off);
     assert_eq!(admitted.file.role.name, "free");
 }
+
+// --- every mode that leaves the prompts off ----------------------------------------------------------------------------------------------
+
+fn with_mode(dir: &TestDir, mode: &str) -> Result<Option<RoleFile>, ConfigError> {
+    write(
+        dir,
+        "roles/m.json",
+        &format!(r#"{{"program":"p","settings":{{"permissions":{{"defaultMode":"{mode}"}}}}}}"#),
+    );
+    read_role(&fs(), dir.path(), "m")
+}
+
+/// `bypassPermissions` is not the only mode without prompts: `auto` (a classifier approves) and `dontAsk` (nothing is asked)
+/// are none either. The modes that ask are let through, and a mode that is not known is refused, not let through.
+#[test]
+fn every_mode_that_does_not_ask_is_prompts_off_and_a_mode_not_known_is_an_error() {
+    let dir = TestDir::new("seat-config-modes");
+    for off in ["bypassPermissions", "auto"] {
+        assert!(
+            with_mode(&dir, off).unwrap().unwrap().prompts_off(),
+            "{off}"
+        );
+    }
+    for asks in ["default", "manual", "acceptEdits", "plan", "dontAsk"] {
+        assert!(
+            !with_mode(&dir, asks).unwrap().unwrap().prompts_off(),
+            "{asks}"
+        );
+    }
+    let error = with_mode(&dir, "yolo").unwrap_err();
+    assert_eq!(error.code(), "seat-config-bad-value");
+    let (_, key, allowed) = error.parts();
+    assert_eq!(key, "settings.permissions.defaultMode");
+    assert!(allowed.iter().any(|a| a == "bypassPermissions"));
+    // A mode that is no text is not known either.
+    write(
+        &dir,
+        "roles/m.json",
+        r#"{"program":"p","settings":{"permissions":{"defaultMode":1}}}"#,
+    );
+    assert!(read_role(&fs(), dir.path(), "m").is_err());
+}
+
+/// `dontAsk` denies instead of asking: it is no prompts-off mode, and the host does not support it yet, whatever the setting.
+#[test]
+fn dont_ask_is_refused_as_not_supported_and_not_as_prompts_off() {
+    let dir = TestDir::new("seat-config-dontask");
+    write(
+        &dir,
+        "roles/d.json",
+        r#"{"program":"p","settings":{"permissions":{"defaultMode":"dontAsk"}}}"#,
+    );
+    for allow in [None, Some(r#"{"allow_prompts_off_on_host":true}"#)] {
+        let settings = settings_with(&dir, allow);
+        assert_eq!(
+            admit_role(&fs(), dir.path(), "d", &settings).unwrap_err(),
+            Refusal::ModeNotSupported {
+                role: "d".into(),
+                mode: "dontAsk".into()
+            }
+        );
+    }
+}

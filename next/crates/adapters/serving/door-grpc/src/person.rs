@@ -158,6 +158,11 @@ fn refused(refusal: Refusal) -> wire::Refused {
             reason(R::NotRunning);
             out.seat = seat;
         }
+        Refusal::ModeNotSupported { role, mode } => {
+            reason(R::ModeNotSupported);
+            out.role = role;
+            out.key = mode;
+        }
         Refusal::ConfigInvalid {
             file,
             key,
@@ -325,6 +330,7 @@ fn answered<T, A>(
         Ok(value) => Ok(yes(value)),
         Err(PersonFailure::Refused(r)) => Ok(no(refused(r))),
         Err(PersonFailure::Unavailable(e)) => Err(unavailable(&e)),
+        Err(PersonFailure::NotBuilt(e)) => Err(Status::unimplemented(e.to_string())),
     }
 }
 
@@ -456,6 +462,7 @@ impl PersonDoor for PersonService {
             // A list has no refusal: only a keeper that cannot answer now.
             Err(PersonFailure::Refused(_)) => Err(Status::internal("a list was refused")),
             Err(PersonFailure::Unavailable(e)) => Err(unavailable(&e)),
+            Err(PersonFailure::NotBuilt(e)) => Err(Status::unimplemented(e.to_string())),
         }
     }
 
@@ -571,6 +578,7 @@ impl PersonDoor for PersonService {
             })),
             Err(PersonFailure::Refused(_)) => Err(Status::internal("a list was refused")),
             Err(PersonFailure::Unavailable(e)) => Err(unavailable(&e)),
+            Err(PersonFailure::NotBuilt(e)) => Err(Status::unimplemented(e.to_string())),
         }
     }
 

@@ -27,6 +27,7 @@ daemon-app = { path = "crates/core/application/daemon-app" }
 seat-list = { path = "crates/core/read-model/seat-list" }
 door-proto = { path = "crates/core/wire/door-proto" }
 words = { path = "crates/core/wire/words" }
+runner-app = { path = "crates/core/application/runner-app" }
 runner-wire = { path = "crates/core/wire/runner-wire" }
 runner-wire-nats = { path = "crates/adapters/driven/runner-wire-nats" }
 run = { path = "crates/core/domain/run" }
@@ -77,6 +78,7 @@ local-record = { git = "https://github.com/benjaminabbitt/rust-support", rev = "
 local-serve = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
 local-dial = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
 local-tls = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
+jiff = { version = "=0.2.42", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 duration-text = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
 os = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
 file-system = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }

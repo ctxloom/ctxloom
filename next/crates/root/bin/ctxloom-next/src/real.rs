@@ -150,6 +150,16 @@ impl Runners for RealRunners {
     }
 }
 
+/// The same snapshot again: the daemon's parts each keep one, and the type has no clone.
+pub fn copy_of(env: &EnvSnapshot) -> EnvSnapshot {
+    EnvSnapshot::from_parts(
+        env.flavor(),
+        env.cwd(),
+        env.temp_dir().to_owned(),
+        env.vars().map(|(k, v)| (k.to_owned(), v.to_owned())),
+    )
+}
+
 /// Everything the daemon acts on outside, on this machine.
 pub fn outside(
     fs: &Arc<dyn Fs>,
@@ -162,7 +172,7 @@ pub fn outside(
             ext_err_txt: e.to_string(),
         })
     })?;
-    let git = git_cli::Runner::new("git", GIT_LIMIT, Arc::new(env.clone()));
+    let git = git_cli::Runner::new("git", GIT_LIMIT, Arc::new(copy_of(env)));
     let trees: Arc<dyn SeatTrees + Send + Sync> =
         Arc::new(seat_tree::GitSeatTrees::new(git, Arc::clone(fs)));
     Ok(Outside {
@@ -175,7 +185,7 @@ pub fn outside(
             places.clone(),
             Arc::clone(fs),
             program,
-            env.clone(),
+            copy_of(env),
         )),
         trees,
         config: Arc::new(FileConfig::new(Arc::clone(fs), places.root().to_owned())),

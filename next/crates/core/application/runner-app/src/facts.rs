@@ -1,0 +1,300 @@
+//! What the body saw, as facts of the run.
+//!
+//! Every fact is sent under an id (its sender's name for it), so that a fact told twice records once. The id is made when
+//! the report is first told and kept when the record refuses it, so that the telling again (the runner's, from the body's
+//! `Trouble`) is the same fact: a run's end that the record refused is not recorded twice when it is sent again.
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use angzarr_embedded::v1::Uuid;
+use futures::future::BoxFuture;
+use run::domain::{RunClient, RunRoot};
+use run::words::{Ending, TurnEnd};
+use seat_ports::{RecordError, RunRecord, Seen};
+
+/// How long a fact is given to be recorded: the run's own store is in this process.
+const WITHIN: Duration = Duration::from_secs(10);
+
+/// The prefix of the detail of a run's end by a usage limit that does not lift by itself, and the seconds since the epoch at
+/// which it lifts, when the provider said. [inferred] The run's end holds no field for it; the policy reads it from here.
+pub const LIMIT_UNTIL: &str = "limit-until:";
+
+#[derive(Default)]
+struct State {
+    next: u64,
+    /// What the record refused, with the id it was told under: a repeat of it is the same fact.
+    refused: Vec<(Told, String)>,
+    /// A limit that the program does not wait out, seen and not yet followed by the program's exit.
+    limit: Option<Option<Duration>>,
+}
+
+/// What can be told: the body's reports, and the one thing that is not a report of the agent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Told {
+    Seen(Seen),
+    MaybeGiven {
+        message: String,
+        why: String,
+    },
+    /// The run's end, as it was decided when it was first told (a limit seen before it is part of it).
+    Over {
+        ending: Ending,
+        code: Option<i32>,
+        signal: Option<i32>,
+        detail: String,
+    },
+}
+
+/// The facts of one run, sent to the run's own aggregate.
+pub struct RunFacts {
+    client: RunClient,
+    root: Uuid,
+    state: Mutex<State>,
+    /// How many tellings have come to an end, recorded or refused: what a wait for the record watches, so that nothing polls.
+    told: tokio::sync::watch::Sender<u64>,
+}
+
+impl RunFacts {
+    pub fn new(client: RunClient, root: Uuid) -> RunFacts {
+        RunFacts {
+            client,
+            root,
+            state: Mutex::new(State::default()),
+            told: tokio::sync::watch::channel(0).0,
+        }
+    }
+
+    /// The number of tellings that have come to an end. It only grows.
+    pub fn told(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.told.subscribe()
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn root(&self) -> RunRoot {
+        use angzarr_embedded::markup::AggregateRoot as _;
+        RunRoot::of(self.root.clone())
+    }
+
+    /// The id that `told` goes under: the one it went under when the record refused it, else a new one.
+    fn id_of(&self, told: &Told) -> String {
+        let mut state = self.state();
+        if let Some(at) = state.refused.iter().position(|(was, _)| was == told) {
+            return state.refused.remove(at).1;
+        }
+        state.next += 1;
+        format!("{}-{}", kind(told), state.next)
+    }
+
+    fn refused(&self, told: Told, id: String) {
+        self.state().refused.push((told, id));
+    }
+
+    /// A message that perhaps reached the agent: not offered again as new.
+    pub fn maybe_given(
+        &self,
+        message: String,
+        why: String,
+    ) -> BoxFuture<'_, Result<(), RecordError>> {
+        Box::pin(self.send(Told::MaybeGiven { message, why }))
+    }
+
+    async fn send(&self, told: Told) -> Result<(), RecordError> {
+        let id = self.id_of(&told);
+        let done = self.deliver(&told, &id).await;
+        if done.is_err() {
+            self.refused(told, id);
+        }
+        self.told.send_modify(|n| *n += 1);
+        done
+    }
+
+    async fn deliver(&self, told: &Told, id: &str) -> Result<(), RecordError> {
+        let failed = |e: angzarr_embedded::KernelError| RecordError::new(e.to_string());
+        let root = self.root();
+        match told {
+            Told::MaybeGiven { message, why } => self
+                .client
+                .record_message_maybe_given(root)
+                .message(message.clone())
+                .why(why.clone())
+                .send(id, WITHIN)
+                .await
+                .map(drop)
+                .map_err(failed),
+            Told::Over {
+                ending,
+                code,
+                signal,
+                detail,
+            } => self
+                .over(root, id, *ending, *code, *signal, detail.clone())
+                .await
+                .map_err(failed),
+            Told::Seen(seen) => self.deliver_seen(seen, root, id).await.map_err(failed),
+        }
+    }
+
+    async fn deliver_seen(
+        &self,
+        seen: &Seen,
+        root: RunRoot,
+        id: &str,
+    ) -> Result<(), angzarr_embedded::KernelError> {
+        match seen {
+            Seen::AgentStarted {
+                conversation,
+                process,
+            } => self
+                .client
+                .record_agent_started(root)
+                .conversation(conversation.as_str())
+                .pid(process.pid)
+                .process_started(process.started.clone())
+                .send(id, WITHIN)
+                .await
+                .map(drop),
+            Seen::TurnStarted { messages } => self
+                .client
+                .record_turn_started(root)
+                .messages(messages.iter().map(ToString::to_string).collect::<Vec<_>>())
+                .send(id, WITHIN)
+                .await
+                .map(drop),
+            Seen::TurnEnded {
+                messages,
+                how,
+                text,
+            } => {
+                let (how, text) = match how {
+                    seat_ports::TurnEnd::Answered => (TurnEnd::Answered, text.clone()),
+                    seat_ports::TurnEnd::Failed(why) if text.is_empty() => {
+                        (TurnEnd::Failed, why.clone())
+                    }
+                    seat_ports::TurnEnd::Failed(_) => (TurnEnd::Failed, text.clone()),
+                    seat_ports::TurnEnd::Cut => (TurnEnd::Cut, text.clone()),
+                    seat_ports::TurnEnd::Limit => (TurnEnd::Limit, text.clone()),
+                };
+                self.client
+                    .record_turn_ended(root)
+                    .messages(messages.iter().map(ToString::to_string).collect::<Vec<_>>())
+                    .how(how)
+                    .text(text)
+                    .send(id, WITHIN)
+                    .await
+                    .map(drop)
+            }
+            Seen::MessageRefused { message, why } => self
+                .client
+                .record_message_refused(root)
+                .message(message.to_string())
+                .why(why.clone())
+                .send(id, WITHIN)
+                .await
+                .map(drop),
+            // Not recorded by itself, and the end is told as `Told::Over`.
+            Seen::LimitReached { .. } | Seen::CouldNotStart { .. } | Seen::AgentExited { .. } => {
+                Ok(())
+            }
+        }
+    }
+
+    async fn over(
+        &self,
+        root: RunRoot,
+        id: &str,
+        ending: Ending,
+        code: Option<i32>,
+        signal: Option<i32>,
+        detail: String,
+    ) -> Result<(), angzarr_embedded::KernelError> {
+        self.client
+            .record_run_over(root)
+            .ending(ending)
+            .code(code.unwrap_or_default())
+            .signal(signal.unwrap_or_default())
+            .detail(detail)
+            .send(id, WITHIN)
+            .await
+            .map(drop)
+    }
+
+    /// The run ended without its agent's own say (the next runner's, of a run that was lost).
+    pub async fn lost(&self, detail: String) -> Result<(), RecordError> {
+        self.send(Told::Over {
+            ending: Ending::Lost,
+            code: None,
+            signal: None,
+            detail,
+        })
+        .await
+    }
+}
+
+fn limit_detail(until: Option<Duration>, detail: &str) -> String {
+    match until {
+        Some(at) => format!("{LIMIT_UNTIL}{} {detail}", at.as_secs()),
+        None => detail.to_owned(),
+    }
+}
+
+fn kind(told: &Told) -> &'static str {
+    match told {
+        Told::MaybeGiven { .. } => "maybe-given",
+        Told::Seen(Seen::AgentStarted { .. }) => "agent-started",
+        Told::Seen(Seen::TurnStarted { .. }) => "turn-started",
+        Told::Seen(Seen::TurnEnded { .. }) => "turn-ended",
+        Told::Seen(Seen::MessageRefused { .. }) => "message-refused",
+        Told::Seen(
+            Seen::LimitReached { .. } | Seen::CouldNotStart { .. } | Seen::AgentExited { .. },
+        )
+        | Told::Over { .. } => "run-over",
+    }
+}
+
+impl RunRecord for RunFacts {
+    fn tell(&self, seen: Seen) -> BoxFuture<'_, Result<(), RecordError>> {
+        Box::pin(async move {
+            let told = match seen {
+                Seen::LimitReached {
+                    until,
+                    waits_by_itself,
+                } => {
+                    if !waits_by_itself {
+                        self.state().limit = Some(until.map(seat_ports::At::since_epoch));
+                    }
+                    return Ok(());
+                }
+                Seen::CouldNotStart { why } => Told::Over {
+                    ending: Ending::CouldNotStart,
+                    code: None,
+                    signal: None,
+                    detail: why,
+                },
+                Seen::AgentExited {
+                    code,
+                    signal,
+                    detail,
+                } => {
+                    let limit = self.state().limit.take();
+                    let (ending, detail) = match (limit, signal) {
+                        (Some(until), _) => (Ending::Limit, limit_detail(until, &detail)),
+                        (None, Some(_)) => (Ending::Killed, detail),
+                        (None, None) => (Ending::Exited, detail),
+                    };
+                    Told::Over {
+                        ending,
+                        code,
+                        signal,
+                        detail,
+                    }
+                }
+                other => Told::Seen(other),
+            };
+            self.send(told).await
+        })
+    }
+}

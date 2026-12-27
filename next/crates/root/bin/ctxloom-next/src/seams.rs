@@ -15,21 +15,36 @@ use seat_ports::{Clock, Moments, NoMoments};
 
 use crate::error::Failure;
 
+/// The machine's own time zone, as the person's times are told in it. Read once, where the seams are made.
+struct SystemZone(jiff::tz::TimeZone);
+
+impl seat_cli::Zone for SystemZone {
+    fn offset_seconds(&self, unix_seconds: i64) -> i32 {
+        jiff::Timestamp::from_second(unix_seconds).map_or(0, |t| self.0.to_offset(t).seconds())
+    }
+}
+
 #[derive(Clone)]
 pub struct Seams {
+    /// The zone of the person's times. A test gives one: the system's follows `TZ`, and the home of a test sets it.
+    pub zone: Arc<dyn seat_cli::Zone>,
     pub clock: Arc<dyn Clock>,
     pub moments: Arc<dyn Moments>,
     /// What the nats-server must be: the pin of the install.
     pub nats: Expected,
+    /// More for the environment of an agent that a runner starts: empty in the real program; a test home names itself here.
+    pub agent_env: std::collections::BTreeMap<String, String>,
 }
 
 impl Seams {
     /// The machine's clock, and moments that do nothing.
     pub fn real() -> Seams {
         Seams {
+            zone: Arc::new(SystemZone(jiff::tz::TimeZone::system())),
             clock: Arc::new(SystemClock),
             moments: Arc::new(NoMoments),
             nats: Expected::pinned(),
+            agent_env: std::collections::BTreeMap::new(),
         }
     }
 
@@ -58,6 +73,7 @@ impl Seams {
             })
         };
         Ok(Seams {
+            zone: Seams::real().zone,
             clock: Arc::new(seat_test_support::SharedClock::open(home).map_err(failed)?),
             moments: Arc::new(seat_test_support::TestMoments::open(home).map_err(failed)?),
             // A test home runs a stand-in nats-server: the version the pin names is judged, its file's checksum is not.
@@ -65,6 +81,10 @@ impl Seams {
                 sha256: None,
                 ..Expected::pinned()
             },
+            agent_env: std::collections::BTreeMap::from([(
+                seat_test_support::TEST_HOME_VARIABLE.to_owned(),
+                home.display().to_string(),
+            )]),
         })
     }
 }

@@ -159,8 +159,12 @@ pub async fn serve(
     let keys = KeyFile::new(Arc::clone(&fs), &places.bus_key());
     let started: Arc<tokio::sync::Mutex<Option<Daemon>>> = Arc::default();
     let work = {
-        let (fs, places, seams, env) =
-            (Arc::clone(&fs), places.clone(), seams.clone(), env.clone());
+        let (fs, places, seams, env) = (
+            Arc::clone(&fs),
+            places.clone(),
+            seams.clone(),
+            real::copy_of(env),
+        );
         let (switch, started) = (switch.clone(), started.clone());
         async move {
             let url = bus_address(fs.as_ref(), &places).await;
@@ -171,7 +175,11 @@ pub async fn serve(
                     why: format!("the bus: {e}"),
                 })
             })?;
-            let hello = tokio::spawn(answer_hello(client.clone()));
+            let hello = {
+                let client = client.clone();
+                // Its error is a `Failure`, which is not `Send`: it leaves the task as its words.
+                tokio::spawn(async move { answer_hello(client).await.map_err(|e| e.to_string()) })
+            };
             wait_for_bus(&client).await;
             places
                 .make_dir(fs.as_ref(), &places.daemon_dir())
@@ -187,9 +195,10 @@ pub async fn serve(
                 .map_err(|e| boxed(NextError::DaemonFailed { why: e.to_string() }))?;
             switch.fill(daemon.keeper());
             *started.lock().await = Some(daemon);
-            hello
+            let ended = hello
                 .await
-                .map_err(|e| boxed(NextError::DaemonFailed { why: e.to_string() }))?
+                .map_err(|e| boxed(NextError::DaemonFailed { why: e.to_string() }))?;
+            ended.map_err(|why| boxed(NextError::DaemonFailed { why }))
         }
     };
     let outcome = tokio::select! {

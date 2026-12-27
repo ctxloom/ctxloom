@@ -4,7 +4,6 @@
 
 mod common;
 
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use angzarr_embedded::markup::AggregateRoot as _;
@@ -230,7 +229,6 @@ async fn refused_and_given_by_the_next(end_first: bool) {
     assert!(world.runners.count(&second) <= 1);
     runner.shutdown().await;
     node.shutdown().await;
-    assert!(world.config.allow_prompts_off.load(Ordering::SeqCst) || true);
 }
 
 #[tokio::test(flavor = "multi_thread")]

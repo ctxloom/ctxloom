@@ -270,3 +270,12 @@ async fn a_daemon_that_never_answers_is_gone_after_the_tries_and_a_wrong_key_is_
     drop(server);
     let _ = (Arc::new(()), Keepalive::default());
 }
+
+/// Today's rule: what was asked for, else json when stdout is not a terminal, else text.
+#[test]
+fn the_format_is_what_was_asked_else_json_off_a_terminal_and_text_on_one() {
+    assert_eq!(Format::choose(None, false), Format::Json);
+    assert_eq!(Format::choose(None, true), Format::Text);
+    assert_eq!(Format::choose(Some(Format::Text), false), Format::Text);
+    assert_eq!(Format::choose(Some(Format::Json), true), Format::Json);
+}

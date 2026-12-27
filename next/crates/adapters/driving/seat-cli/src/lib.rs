@@ -18,14 +18,15 @@ mod render;
 mod script;
 
 pub use commands::{
-    config, daemon_stop, inbox, run, seat, ConfigCommand, Context, InboxCommand, Outcome, RunArgs,
-    Runner, SeatCommand, Stdin, WayArg, REFUSED, WRITTEN_WRONGLY,
+    config, daemon_stop, inbox, run, seat, ConfigCommand, Context, Format, InboxCommand, Outcome,
+    RunArgs, Runner, SeatCommand, Stdin, WayArg, REFUSED, WRITTEN_WRONGLY,
 };
 pub use desk::{new_call_id, Desk, GrpcDesk, Patience};
 pub use door_proto::person::v1::TerminalOrder;
 pub use error::CliError;
 pub use names::{resolve, Resolved};
 pub use plain::{block, line};
+pub use render::{FixedZone, Zone};
 
 /// This crate's en-US messages, its name first.
 pub const EN_US: (&str, &str) = (
@@ -58,6 +59,10 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
         Box::new(CliError::NoRoles { role: s("plan") }),
         Box::new(CliError::NoContainer { role: s("sandbox") }),
         Box::new(CliError::PromptsOff { role: s("free") }),
+        Box::new(CliError::ModeNotSupported {
+            role: s("free"),
+            mode: s("dontAsk"),
+        }),
         Box::new(CliError::NoSuchEntry {
             entry: s("calm-amber-otter"),
         }),

@@ -38,6 +38,8 @@ pub enum NextError {
     DaemonNotServing { seconds: u64, log: String },
     /// The system's way to be told of a file could not be had.
     WatchFailed { ext_err_txt: String },
+    /// The runner could not do what it is for, and says what it was doing.
+    RunnerFailed { why: String },
     /// The hook could not be run at all.
     HookFailed { why: String },
     /// The hook's input was cut short; what was read was passed on.
@@ -59,6 +61,7 @@ impl Diagnostic for NextError {
             Self::SupervisorEnded { .. } => code!("supervisor-ended"),
             Self::DaemonNotServing { .. } => code!("daemon-not-serving"),
             Self::WatchFailed { .. } => code!("watch-failed"),
+            Self::RunnerFailed { .. } => code!("runner-failed"),
             Self::HookFailed { .. } => code!("hook-failed"),
             Self::HookInputCut { .. } => code!("hook-input-cut"),
             Self::TestHome { .. } => code!("test-home"),
@@ -76,6 +79,7 @@ impl Diagnostic for NextError {
             | Self::StopFailed { why }
             | Self::DaemonFailed { why }
             | Self::HookFailed { why }
+            | Self::RunnerFailed { why }
             | Self::HookInputCut { why } => vec![("why", why.as_str().into())],
             Self::CannotStartSupervisor {
                 program,
@@ -148,6 +152,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(NextError::HookFailed {
             why: some("no runtime"),
+        }),
+        Box::new(NextError::RunnerFailed {
+            why: some("the bus: it has not been started"),
         }),
         Box::new(NextError::HookInputCut {
             why: some("it did not end within 5 s"),

@@ -21,6 +21,8 @@ pub enum PersonFailure {
     Refused(Refusal),
     /// The keeper could not answer now: the client repeats the call under the same id.
     Unavailable(DoorError),
+    /// This daemon does not do what was asked yet: a placeholder keeper says so, and the client does not repeat the call.
+    NotBuilt(DoorError),
 }
 
 impl From<Refusal> for PersonFailure {
@@ -83,6 +85,11 @@ pub enum Refusal {
     },
     NotRunning {
         seat: String,
+    },
+    /// The role's permission mode is one that this host does not support yet.
+    ModeNotSupported {
+        role: String,
+        mode: String,
     },
     /// What is wrong in the settings file: the file, the key, what it may be, and the stable code of the problem.
     ConfigInvalid {

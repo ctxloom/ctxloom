@@ -39,6 +39,8 @@ pub struct World {
     pub seats: BTreeMap<String, Seat>,
     plans: BTreeMap<String, Value>,
     pub last: Option<Ran>,
+    /// Whether a step has read the last command's answer (`last`, `said`): a command read was a command meant to say it.
+    last_read: std::cell::Cell<bool>,
     pub started: Vec<Started>,
     /// Moments the scenario armed (held or to kill at), so "all that was held is let go" can let them go.
     pub armed: Vec<String>,
@@ -79,6 +81,7 @@ impl World {
             seats: BTreeMap::new(),
             plans: BTreeMap::new(),
             last: None,
+            last_read: std::cell::Cell::new(true),
             started: Vec::new(),
             armed: Vec::new(),
             tags: Vec::new(),
@@ -158,6 +161,60 @@ impl World {
         })
     }
 
+    /// A command of the scenario that has ended with an error, when what is waited for was to come of it: one started and gone on,
+    /// one on a terminal, or the last one run whose answer no step has read. The exit code of 3 is the answer of a one-off request
+    /// whose ask nobody answered, and no error. General: every wait for what a command brings about asks this, and ends at once.
+    pub fn failed_command(&self) -> Option<Ran> {
+        let terminals = self
+            .seats
+            .values()
+            .filter_map(|s| s.terminal.as_ref())
+            .chain(self.extra_terminals.iter());
+        let unread = self.last.clone().filter(|_| !self.last_read.get());
+        self.started
+            .iter()
+            .filter_map(Started::peek)
+            .chain(terminals.filter_map(Terminal::peek))
+            .chain(unread)
+            .find(|ran| {
+                ran.code
+                    .is_some_and(|c| c != 0 && c != crate::said::CODE_UNANSWERED_ASK)
+            })
+    }
+
+    /// Whether a command of the scenario that was started, or is on a terminal, still runs: while one does, "nothing runs" is not
+    /// so, whatever the lists of processes show of it in the middle of its start.
+    fn a_command_runs(&self) -> bool {
+        let terminals = self
+            .seats
+            .values()
+            .filter_map(|s| s.terminal.as_ref())
+            .chain(self.extra_terminals.iter());
+        self.started
+            .iter()
+            .any(|s| crate::driver::is_running(s.pid()))
+            || terminals.into_iter().any(Terminal::busy)
+    }
+
+    /// The failure that `ran` is for a wait that was for `what`: it quotes the command, its exit code and what it said.
+    pub fn failure_of(ran: &Ran, what: &str) -> Failure {
+        let text = format!(
+            "`{}` ended with exit code {} before {what} could come of it; it said: {}",
+            ran.line,
+            ran.code.unwrap_or(-1),
+            ran.said().trim_end()
+        );
+        // On a terminal both streams are one, so the words are looked for in what was said as a whole.
+        let said = ran.said();
+        let why =
+            if said.contains("unrecognized subcommand") || said.contains("unexpected argument") {
+                Why::NotBuilt
+            } else {
+                Why::Wrong
+            };
+        Failure::new(why, text)
+    }
+
     pub fn wait_agent(
         &self,
         seat: &str,
@@ -166,6 +223,14 @@ impl World {
     ) -> Result<Vec<Value>, Failure> {
         self.agent(seat)
             .wait_checked(what, ready, || {
+                // Looked at in this order: one that ends between the two looks was running at the first, and is seen ended at the second.
+                let running = self.a_command_runs();
+                if let Some(ran) = self.failed_command() {
+                    return Some(Self::failure_of(&ran, what).to_string());
+                }
+                if running {
+                    return None;
+                }
                 self.d
                     .assert_something_runs(what)
                     .err()
@@ -189,18 +254,19 @@ impl World {
         self.role(role);
         self.flush_plan(name)?;
         let terminal = self.d.terminal(&["run".into(), role.into()])?;
-        let mut seat = Seat {
+        let seat = Seat {
             own: true,
             orchestrator: None,
             role: role.into(),
             terminal: Some(terminal),
         };
-        self.wait_event(name, "ready", self.runs_of(name).len() + 1)
-            .inspect_err(|_| {
-                seat.terminal = None;
-            })?;
+        // The seat is in the world while its agent is waited for, so that the wait sees the terminal's command end.
         self.seats.insert(name.into(), seat);
-        Ok(())
+        let ready = self.wait_event(name, "ready", self.runs_of(name).len() + 1);
+        if ready.is_err() {
+            self.seats.remove(name);
+        }
+        ready.map(|_| ())
     }
 
     /// The seat that stands for "an orchestrator" when a scenario names none.
@@ -324,20 +390,22 @@ impl World {
             Some((first, rest)) if first == "ctxloom" => rest.to_vec(),
             _ => return Err(wrong(format!("not a command of ctxloom: {line}"))),
         };
-        let ran = self.d.run(&args)?;
+        let ran = self.d.run(&with_text(args))?;
         self.last = Some(ran);
+        self.last_read.set(false);
         Ok(())
     }
 
     pub fn start_cmd(&mut self, line: &str) -> Check {
         let words = split_words(line).ok_or_else(|| wrong(format!("not a command: {line}")))?;
         let args = words.get(1..).unwrap_or_default().to_vec();
-        let started = self.d.start(&args)?;
+        let started = self.d.start(&with_text(args))?;
         self.started.push(started);
         Ok(())
     }
 
     pub fn last(&self) -> Result<&Ran, Failure> {
+        self.last_read.set(true);
         self.last
             .as_ref()
             .ok_or_else(|| wrong("no command was run"))
@@ -526,3 +594,16 @@ pub fn split_words(line: &str) -> Option<Vec<String>> {
 #[cfg(test)]
 #[path = "world.test.rs"]
 mod tests;
+
+/// A command that a scenario runs is one whose words it reads (what it reads as data it asks for with `json`, which sets the
+/// format itself): where the scenario gave no `--format`, it is given `--format text`, since standard output is no terminal
+/// here, and json is what the program then prints.
+fn with_text(mut args: Vec<String>) -> Vec<String> {
+    if !args
+        .iter()
+        .any(|a| a == "--format" || a.starts_with("--format="))
+    {
+        args.extend(["--format".into(), "text".into()]);
+    }
+    args
+}

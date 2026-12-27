@@ -69,3 +69,18 @@ is `CARGO_BIN_EXE_pin-node` with `env_clear`, HOME and `--dir` in a `TestDir`, `
 - for-ctxloom 8: a process that has many streams of an aggregate listens with `.aggregate(name)`, not `.stream`.
 - Plan 3d/3e: facts need `Takes` on the taking aggregate, a string id from the sender (not a uuid), and a command id for commands; a fact crossing to another process is a policy's `send_to`, as a command is (proved, `RunToSeat`).
 - Plan 8 risk 3: the second clock is angzarr's, the REAL one; ctxloom's test clock goes to the alarm clock only. Risk 4: two rust-supports build in one lock; they meet only at `Fs` (seat-bus/broker-pin), so next/ stays old.
+
+**The runner uses it so** (code that runs, tested on the real `nats-server`; the spike above still proves what this code does not):
+- *One store for each run*, a SQLite file at `Places::run_store(seat, run)` (`seat-host`), one `App` for each, opened by `ctxloom-next/src/runner/store.rs`:
+  the run aggregate, the policy `policy-to-seat` with `registry.remote("seat", ..)`, and for the run this process began the reactors.
+  At a start `catch_up` is asked of every component of its own (`runner/life.rs`); a run before this one that has reports to send is opened the same way,
+  its agent ended, its end recorded as `LOST`, caught up and put back until the dead letters are none, and then marked (`Places::run_reported`).
+- *Reactors that only start* (`core/application/runner-app`): their verdict is `Skip` whenever this process did not begin the run (`Handling::began`, set BEFORE `BeginRun`
+  is sent, since the reactors run as soon as the event is recorded) or already tried the id; the work is `spawn_blocking`; what came of it is a fact from the body's report
+  (`RunFacts`, one id for each report, kept when the record refused it, so that it is sent again as the same fact).
+- *The policy generated with the reactors*: `angzarr_build::policies` generates reactors as it does policies, in one crate that depends on `run` and `seat`; a reactor's `Sends` may be a fact of its own aggregate.
+  The event's `recorded_at` is the clock of the fact `RecordRunEnded` (`PolicyContext::recorded_at`), so the policy reads no clock.
+- *Roots*: `seat_rules::seat_root` and `run_root`; the id of a run is the seat's (`NAME.N`) and the runner never makes one.
+- *Away and back*: a policy's failed send is a dead letter of the run's store; the daemon's notice (`runner-wire-nats::hear`) puts it back
+  (`put_back(&(), Some(Which::Handler("policy-to-seat")))`), and `put_back_after(30 s)` repeats it when the notice was missed. The end of the process waits until none is left.
+- *The two ways between runner and daemon*: angzarr's facts and commands as above; ctxloom's own request and answer in `core/wire/runner-wire` and `adapters/driven/runner-wire-nats`.

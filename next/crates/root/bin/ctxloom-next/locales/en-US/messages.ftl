@@ -13,3 +13,4 @@ ctxloom-next-watch-failed = the wait for the daemon could not be set up: { $ext_
 ctxloom-next-hook-failed = the hook could not be run: { $why }
 ctxloom-next-hook-input-cut = the hook's input was cut short ({ $why }); what was read of it is passed on
 ctxloom-next-test-home = the test home { $path } cannot be used: { $ext_err_txt }
+ctxloom-next-runner-failed = the runner could not go on: { $why }

@@ -9,6 +9,7 @@ seat-cli-no-such-role = there is no role { $role }; the roles are { $roles }. Th
 seat-cli-no-roles = there is no role { $role }, and there are no roles yet. The first word of "ctxloom run" is the role now, and no longer the prompt: write a role file first.
 seat-cli-no-container = the role { $role } runs in a container, and containers are not available yet. Give it a role that runs on the host.
 seat-cli-prompts-off = the role { $role } has its permission prompts off, and that is not allowed outside a container. Set allow_prompts_off_on_host in config.json to allow it, or use a role that asks.
+seat-cli-mode-not-supported = the role { $role } has the permission mode { $mode }, which is not supported on the host yet. Use a role whose mode asks (default, acceptEdits or plan).
 seat-cli-no-such-entry = there is no entry { $entry } in the inbox. See what is there with "ctxloom inbox list".
 seat-cli-entry-ended = the entry { $entry } ended at { $since } and is answered. Nothing more is to be done with it.
 seat-cli-wrong-kind = "{ $entry }" is not an entry that this command fits. The commands fit { $kinds }.

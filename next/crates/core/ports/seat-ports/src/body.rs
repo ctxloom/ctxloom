@@ -7,8 +7,8 @@ use crate::ids::{failure, ConversationId, DoorAddress, RunId, SeatName};
 use coded_diagnostic::{Arg, Diagnostic};
 use std::fmt;
 
-/// The version of what the runner says when it connects and the daemon answers.
-pub const PROTOCOL: u32 = 1;
+/// The version of what the runner says when it connects and the daemon answers: the one of `runner-wire`, kept in one place.
+pub use runner_wire::PROTOCOL;
 
 /// Where the person sits: in the terminal, or at pipes (a child).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

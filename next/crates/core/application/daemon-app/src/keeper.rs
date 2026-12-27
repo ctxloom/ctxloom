@@ -236,10 +236,7 @@ impl Keeper {
             if facts.live().is_none() {
                 return Ok(true);
             }
-            let deadline = facts
-                .stop_by
-                .filter(|_| bounded)
-                .map(|moment| at_of(moment));
+            let deadline = facts.stop_by.filter(|_| bounded).map(at_of);
             match deadline {
                 Some(at) => {
                     let clock = self.core.work.outside.clock.clone();

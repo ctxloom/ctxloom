@@ -191,7 +191,7 @@ async fn a_closed_seat_gives_its_worktree_back_only_when_everything_in_it_is_com
         quiet(&node).await;
         assert_eq!(
             world.trees.made(),
-            [child.clone()],
+            std::slice::from_ref(&child),
             "made by the request, before the seat was opened"
         );
         let keeper = node.daemon().keeper();

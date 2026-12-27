@@ -12,6 +12,15 @@ use serde_json::{Map, Value};
 use crate::error::ConfigError;
 use crate::settings::Settings;
 
+/// The modes of Claude's `permissions.defaultMode` that ask for what is not allowed.
+const ASKING_MODES: [&str; 4] = ["default", "manual", "acceptEdits", "plan"];
+
+/// The modes that never ask and act: `bypassPermissions` runs all, `auto` lets a classifier approve. `manual` is `default`.
+pub const NO_PROMPT_MODES: [&str; 2] = ["bypassPermissions", "auto"];
+
+/// The mode that never asks and denies instead: refused on the host, as not supported yet (it is no prompts-off mode).
+pub const UNSUPPORTED_MODES: [&str; 1] = ["dontAsk"];
+
 const KEYS: [&str; 8] = [
     "name",
     "program",
@@ -32,16 +41,29 @@ pub struct RoleFile {
 }
 
 impl RoleFile {
-    /// Whether the role leaves the program's permission prompts off. `[inferred]` The words are Claude's: its settings'
-    /// `permissions.defaultMode` is `bypassPermissions`; the program's own adapter should say this one day.
+    /// The `permissions.defaultMode` of the role's settings, if it has one.
+    pub fn mode(&self) -> Option<String> {
+        self.role
+            .settings
+            .as_deref()
+            .and_then(|text| serde_json::from_str::<Value>(text).ok())
+            .and_then(|s| s["permissions"]["defaultMode"].as_str().map(str::to_owned))
+    }
+
+    /// Whether the role leaves the program's permission prompts off: its `permissions.defaultMode` is one that never asks
+    /// ([`NO_PROMPT_MODES`]). `[inferred]` The words are Claude's; the program's own adapter should say this one day. A role
+    /// carries no launch flag: the adapter passes none, so the mode in the settings is the one way.
     pub fn prompts_off(&self) -> bool {
         self.role
             .settings
             .as_deref()
             .and_then(|text| serde_json::from_str::<Value>(text).ok())
-            .is_some_and(|settings| {
-                settings["permissions"]["defaultMode"].as_str() == Some("bypassPermissions")
+            .and_then(|settings| {
+                settings["permissions"]["defaultMode"]
+                    .as_str()
+                    .map(str::to_owned)
             })
+            .is_some_and(|mode| NO_PROMPT_MODES.contains(&mode.as_str()))
     }
 }
 
@@ -143,7 +165,26 @@ fn parse(file: &str, name: &str, object: &Map<String, Value>) -> Result<RoleFile
     };
     let settings = match object.get("settings") {
         None | Some(Value::Null) => None,
-        Some(settings @ Value::Object(_)) => Some(settings.to_string()),
+        Some(settings @ Value::Object(_)) => {
+            // A mode that is not known is refused, not let through.
+            let mode = &settings["permissions"]["defaultMode"];
+            if !mode.is_null()
+                && !mode.as_str().is_some_and(|m| {
+                    ASKING_MODES.contains(&m)
+                        || NO_PROMPT_MODES.contains(&m)
+                        || UNSUPPORTED_MODES.contains(&m)
+                })
+            {
+                let allowed: Vec<&str> = ASKING_MODES
+                    .iter()
+                    .chain(&NO_PROMPT_MODES)
+                    .chain(&UNSUPPORTED_MODES)
+                    .copied()
+                    .collect();
+                return Err(bad("settings.permissions.defaultMode", &allowed.join(", ")));
+            }
+            Some(settings.to_string())
+        }
         Some(_) => return Err(bad("settings", "an object of the program's own settings")),
     };
     let guidance = match object.get("guidance") {
@@ -202,6 +243,15 @@ pub fn admit_role(
     if file.role.place == Place::Container {
         return Err(Refusal::NoContainer {
             role: name.to_owned(),
+        });
+    }
+    if let Some(mode) = file
+        .mode()
+        .filter(|m| UNSUPPORTED_MODES.contains(&m.as_str()))
+    {
+        return Err(Refusal::ModeNotSupported {
+            role: name.to_owned(),
+            mode,
         });
     }
     let prompts_off = file.prompts_off();

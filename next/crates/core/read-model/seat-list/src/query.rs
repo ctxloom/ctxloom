@@ -187,7 +187,7 @@ impl RunRow {
 
     fn line(&self) -> RunLine {
         RunLine {
-            number: u32::try_from(self.number).unwrap_or(0),
+            number: self.number,
             since: at(self.since),
             until: self.ended.then(|| at(self.until)),
             end: self.end(),

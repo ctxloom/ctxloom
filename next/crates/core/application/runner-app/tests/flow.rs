@@ -1,0 +1,273 @@
+//! The reactors over a run on a real App and a real SQLite file, with a body that the test scripts: that each starts work and
+//! returns, that handing over is on record before the agent is given anything, that a second try gives nothing, and that what
+//! an agent refuses comes back as a fact and never fails the stream.
+//!
+//! Rules: RUN-FEED (a hand-over is recorded and then given, once), RUN-STOP, RUN-LIFE-001.
+
+mod support;
+
+use run::words::{Ending, Way};
+use runner_app::RunFacts;
+use seat_ports::{MaybeGiven, NotGiven, NotTaken, Process, RunRecord as _, Seen};
+use support::{command, names, open, root, text, Rig, LIMIT};
+use test_dir::TestDir;
+
+fn conversation() -> Seen {
+    Seen::AgentStarted {
+        conversation: "c1".into(),
+        process: Process {
+            pid: 7,
+            started: "t".into(),
+            place: String::new(),
+        },
+    }
+}
+
+async fn ready(rig: &Rig) {
+    rig.facts.tell(conversation()).await.expect("recorded");
+    rig.quiet().await;
+}
+
+/// The run begins, and the agent is started, with what the run was launched with, once.
+#[tokio::test]
+async fn the_run_that_begins_has_its_agent_started_with_what_it_was_launched_with() {
+    let dir = TestDir::new("runner-app");
+    let rig = open(&dir.path().join("run.db"), true).await;
+    rig.begin(vec![]).await;
+    rig.quiet().await;
+    rig.body
+        .wait("the start", |b| !b.started.lock().unwrap().is_empty());
+    let started = rig.body.started.lock().unwrap().clone();
+    assert_eq!(started.len(), 1);
+    assert_eq!(started[0].role.program, "claude");
+    assert_eq!(started[0].guidance, "be kind");
+    assert_eq!(started[0].directory, std::path::PathBuf::from("/work"));
+    assert_eq!(started[0].resume, None);
+}
+
+/// A process that did not begin the run starts nothing in it, whatever the record holds: the agent of a run that was begun by
+/// a runner that died is never started by another.
+#[tokio::test]
+async fn a_process_that_did_not_begin_the_run_starts_nothing() {
+    let dir = TestDir::new("runner-app");
+    let file = dir.path().join("run.db");
+    let first = open(&file, false).await;
+    first.begin(vec![]).await;
+    first.app.shutdown(LIMIT).await;
+    drop(first);
+    let second = open(&file, true).await;
+    second.quiet().await;
+    assert!(second.body.started.lock().unwrap().is_empty());
+    assert_eq!(second.names().await, ["RunBegun"]);
+}
+
+/// The agent is given a text only after the run recorded that it is handed over, and once.
+#[tokio::test]
+async fn a_text_is_given_to_the_agent_after_it_is_on_record_as_handed_over_and_once() {
+    let dir = TestDir::new("runner-app");
+    let rig = open(&dir.path().join("run.db"), true).await;
+    // The body looks at the record the moment it is given the text.
+    let app = std::sync::Arc::clone(&rig.app);
+    let runtime = tokio::runtime::Handle::current();
+    let seen_at_hand_over = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let note = std::sync::Arc::clone(&seen_at_hand_over);
+    rig.body.on_hand_over(move |_| {
+        *note.lock().unwrap() = names(&runtime.block_on(support::events(&app)));
+    });
+    rig.begin(vec![text("m1", Way::Wake)]).await;
+    ready(&rig).await;
+    rig.body
+        .wait("the hand-over", |b| !b.handed.lock().unwrap().is_empty());
+    assert!(seen_at_hand_over
+        .lock()
+        .unwrap()
+        .contains(&"MessageHandedOver"));
+    let handed = rig.body.handed.lock().unwrap().clone();
+    assert_eq!(handed.len(), 1);
+    assert_eq!(handed[0].message.to_string(), "m1");
+    assert_eq!(handed[0].text, "words of m1");
+    assert!(!handed[0].retry);
+}
+
+/// A message that is posted later is given when its turn comes, and in the way it was handed over.
+#[tokio::test]
+async fn a_message_posted_to_a_ready_agent_is_given_in_its_way() {
+    let dir = TestDir::new("runner-app");
+    let rig = open(&dir.path().join("run.db"), true).await;
+    rig.begin(vec![]).await;
+    ready(&rig).await;
+    rig.client()
+        .post_message(root())
+        .text(text("m2", Way::Steer))
+        .send(command(2), LIMIT)
+        .await
+        .expect("posted");
+    rig.quiet().await;
+    rig.body
+        .wait("the hand-over", |b| !b.handed.lock().unwrap().is_empty());
+    let handed = rig.body.handed.lock().unwrap().clone();
+    assert_eq!(handed[0].message.to_string(), "m2");
+    assert_eq!(handed[0].way, seat_ports::Way::Steer);
+}
+
+/// The same hand-over offered a second time gives nothing: angzarr offers an event again after a crash or a slow call.
+#[tokio::test]
+async fn a_second_try_of_a_hand_over_gives_nothing() {
+    use run::domain::MessageHandedOver;
+    use runner_app::default_feeder::DefaultFeeder;
+    use runner_app::domain::{Feeder as _, PolicyContext, ReactorContext, Verdict};
+    let dir = TestDir::new("runner-app");
+    let rig = open(&dir.path().join("run.db"), true).await;
+    rig.begin(vec![text("m1", Way::Wake)]).await;
+    ready(&rig).await;
+    rig.body
+        .wait("the hand-over", |b| !b.handed.lock().unwrap().is_empty());
+    let feeder = DefaultFeeder {
+        handling: std::sync::Arc::clone(&rig.handling),
+    };
+    let event = MessageHandedOver {
+        message: "m1".into(),
+        way: Way::Wake,
+    };
+    let ctx = ReactorContext::new(
+        PolicyContext::new(
+            angzarr_embedded::v1::EventRef::default(),
+            angzarr_embedded::v1::Uuid::from_bytes([1; 16]),
+            angzarr_embedded::Timestamp::UNIX_EPOCH,
+        ),
+        angzarr_embedded::v1::Uuid::from_bytes([2; 16]),
+    );
+    let verdict = feeder
+        .message_handed_over_verdict(&event, &ctx)
+        .await
+        .expect("a verdict");
+    assert!(
+        matches!(verdict, Verdict::Skip(_)),
+        "the second try is skipped"
+    );
+    assert_eq!(rig.body.handed.lock().unwrap().len(), 1);
+}
+
+/// What the agent refuses is a fact and not a failure: the stream goes on, and the next hand-over is given.
+#[tokio::test]
+async fn an_agent_that_refuses_a_text_does_not_fail_the_stream() {
+    let dir = TestDir::new("runner-app");
+    let rig = open(&dir.path().join("run.db"), true).await;
+    rig.body
+        .answering(Err(NotGiven::NotTaken(NotTaken::new("the agent is busy"))));
+    rig.begin(vec![text("m1", Way::Wake)]).await;
+    ready(&rig).await;
+    rig.body
+        .wait("the first try", |b| !b.handed.lock().unwrap().is_empty());
+    // The record is told the refusal, from the thread of the body: the start of the agent was told first, the refusal second.
+    rig.facts
+        .told()
+        .wait_for(|n| *n >= 2)
+        .await
+        .expect("the refusal is told");
+    rig.quiet().await;
+    rig.client()
+        .post_message(root())
+        .text(text("m2", Way::Steer))
+        .send(command(3), LIMIT)
+        .await
+        .expect("posted");
+    rig.quiet().await;
+    rig.body
+        .wait("the second text", |b| b.handed.lock().unwrap().len() >= 2);
+    assert!(rig.names().await.contains(&"MessageRefused"));
+    let ids: Vec<String> = rig
+        .body
+        .handed
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|h| h.message.to_string())
+        .collect();
+    assert!(ids.contains(&"m2".to_owned()), "{ids:?}");
+}
+
+/// A message that perhaps reached the agent is recorded as such and not given again as new.
+#[tokio::test]
+async fn a_text_that_may_have_been_given_is_recorded_so_and_not_given_again() {
+    let dir = TestDir::new("runner-app");
+    let rig = open(&dir.path().join("run.db"), true).await;
+    rig.body.answering(Err(NotGiven::MaybeGiven(MaybeGiven::new(
+        "the write began and failed",
+    ))));
+    rig.begin(vec![text("m1", Way::Wake)]).await;
+    ready(&rig).await;
+    rig.body
+        .wait("the try", |b| !b.handed.lock().unwrap().is_empty());
+    rig.facts.told().wait_for(|n| *n >= 2).await.expect("told");
+    rig.quiet().await;
+    assert!(rig.names().await.contains(&"MessageMaybeGiven"));
+    assert_eq!(rig.body.handed.lock().unwrap().len(), 1);
+}
+
+/// A stop ends the agent once, and the run records it as a stop whatever the program did.
+#[tokio::test]
+async fn a_stop_ends_the_agent_once_and_the_run_is_over_as_stopped() {
+    let dir = TestDir::new("runner-app");
+    let rig = open(&dir.path().join("run.db"), true).await;
+    rig.begin(vec![]).await;
+    ready(&rig).await;
+    let facts = std::sync::Arc::clone(&rig.facts);
+    let runtime = tokio::runtime::Handle::current();
+    rig.body.on_stop(move || {
+        // The body tells the exit it saw, from its own thread, as the real one does.
+        let _ = runtime.block_on(facts.tell(Seen::AgentExited {
+            code: None,
+            signal: Some(15),
+            detail: String::new(),
+        }));
+    });
+    rig.client()
+        .stop_run(root())
+        .send(command(9), LIMIT)
+        .await
+        .expect("stopped");
+    rig.quiet().await;
+    rig.body.wait("the stop", |b| {
+        b.stops.load(std::sync::atomic::Ordering::SeqCst) == 1
+    });
+    rig.quiet().await;
+    let events = rig.recorded().await;
+    let over = events.iter().find_map(|e| match e {
+        run::domain::RunEvent::RunOver(o) => Some(o.clone()),
+        _ => None,
+    });
+    assert_eq!(over.expect("over").ending, Ending::Stopped);
+    // Asking again records nothing and ends nothing.
+    rig.client()
+        .stop_run(root())
+        .send(command(10), LIMIT)
+        .await
+        .expect("stopped again");
+    rig.quiet().await;
+    assert_eq!(rig.body.stops.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+/// The end that the record refused is told again under the same id, and records once.
+#[tokio::test]
+async fn an_end_told_twice_is_recorded_once() {
+    let dir = TestDir::new("runner-app");
+    let rig = open(&dir.path().join("run.db"), true).await;
+    rig.begin(vec![]).await;
+    ready(&rig).await;
+    let exit = || Seen::AgentExited {
+        code: Some(0),
+        signal: None,
+        detail: String::new(),
+    };
+    rig.facts.tell(exit()).await.expect("recorded");
+    rig.facts.tell(exit()).await.expect("recorded again");
+    let overs = rig
+        .names()
+        .await
+        .into_iter()
+        .filter(|n| *n == "RunOver")
+        .count();
+    assert_eq!(overs, 1);
+    let _ = std::marker::PhantomData::<RunFacts>;
+}

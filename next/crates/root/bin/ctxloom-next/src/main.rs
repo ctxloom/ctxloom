@@ -13,6 +13,7 @@ mod keeper;
 mod messages;
 mod person;
 mod real;
+mod runner;
 mod seams;
 mod start;
 mod status;
@@ -38,9 +39,10 @@ struct Cli {
     /// The data directory: this, else CTXLOOM_DATA_DIR, else ~/.ctxloom-next.
     #[arg(long, global = true)]
     data: Option<PathBuf>,
-    /// Prints lists and shows as JSON, one object for each entry with the names of the columns.
-    #[arg(long, global = true)]
-    json: bool,
+    /// The output format: json or text (json when stdout is not a terminal). Under json a list or a show is one JSON value,
+    /// an object for each entry with the names of the columns.
+    #[arg(long, global = true, value_enum)]
+    format: Option<seat_cli::Format>,
     #[command(subcommand)]
     command: Command,
 }
@@ -84,6 +86,15 @@ enum Command {
     Config {
         #[command(subcommand)]
         command: seat_cli::ConfigCommand,
+    },
+    /// The runner of one run of a seat: started by the daemon, or by the person's own program for a terminal.
+    #[command(hide = true)]
+    Runner {
+        seat: String,
+        run: String,
+        /// The agent sits at the person's terminal, and this program's end code is its own.
+        #[arg(long)]
+        terminal: bool,
     },
     /// The agent's tools.
     Mcp {
@@ -236,6 +247,10 @@ async fn stop(
 /// The commands that the daemon and the supervisor are, which wait on a runtime of their own making.
 async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCode, Failure> {
     let places = Places::resolve(cli.data.as_deref(), env).map_err(boxed)?;
+    let json = seat_cli::Format::choose(
+        cli.format,
+        std::io::IsTerminal::is_terminal(&std::io::stdout()),
+    ) == seat_cli::Format::Json;
     let seams = Seams::of(env)?;
     match cli.command {
         Command::Supervise {
@@ -278,20 +293,12 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
             command: DaemonCommand::Stop { with_agents },
         } => stop(&fs, &places, &seams, env, with_agents).await,
         Command::Run(args) => {
-            person(
-                person::Command::Run(args),
-                cli.json,
-                &fs,
-                &places,
-                &seams,
-                env,
-            )
-            .await
+            person(person::Command::Run(args), json, &fs, &places, &seams, env).await
         }
         Command::Seat { command } => {
             person(
                 person::Command::Seat(command),
-                cli.json,
+                json,
                 &fs,
                 &places,
                 &seams,
@@ -302,7 +309,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
         Command::Inbox { command } => {
             person(
                 person::Command::Inbox(command),
-                cli.json,
+                json,
                 &fs,
                 &places,
                 &seams,
@@ -313,7 +320,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
         Command::Config { command } => {
             person(
                 person::Command::Config(command),
-                cli.json,
+                json,
                 &fs,
                 &places,
                 &seams,
@@ -321,7 +328,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCo
             )
             .await
         }
-        Command::Mcp { .. } | Command::Hook { .. } => {
+        Command::Mcp { .. } | Command::Hook { .. } | Command::Runner { .. } => {
             unreachable!("the agent's commands are run before the runtime")
         }
     }
@@ -358,6 +365,38 @@ fn run() -> Result<ExitCode, Failure> {
                 why: format!("the runtime: {e}"),
             })
         })?;
+    if let Command::Runner {
+        seat,
+        run,
+        terminal,
+    } = &cli.command
+    {
+        let places = Places::resolve(cli.data.as_deref(), &env).map_err(boxed)?;
+        let seams = Seams::of(&env)?;
+        let seat = seat_ports::SeatName::from(seat.as_str());
+        // A test names its stand-in agent by the seat; the real program has nothing to add.
+        let mut agent_env = seams.agent_env.clone();
+        if !agent_env.is_empty() {
+            agent_env.insert("STAND_IN_ID".to_owned(), seat.to_string());
+        }
+        let args = runner::Args {
+            seat,
+            run: seat_ports::RunId::from(run.as_str()),
+            at: if *terminal {
+                seat_ports::SeatedAt::Terminal
+            } else {
+                seat_ports::SeatedAt::Pipes
+            },
+        };
+        let host = runner::Host {
+            env: &env,
+            fs,
+            places: &places,
+            seams: &seams,
+            agent_env,
+        };
+        return runtime.block_on(runner::run(args, host));
+    }
     runtime.block_on(dispatch(cli, &env, fs))
 }
 

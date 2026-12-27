@@ -133,3 +133,22 @@ fn the_supervisor_and_what_it_keeps_have_their_places() {
     assert_eq!(places.bus_key(), Path::new("/d/bus/key"));
     assert_eq!(places.daemon_record(), Path::new("/d/daemon/daemon.door"));
 }
+
+/// One file for each run, in the seat's folder, named by the run's id, which has a dot in it; an id that could leave the
+/// folder is refused.
+#[test]
+fn a_run_has_a_store_of_its_own_in_the_seats_folder() {
+    let places = Places::at("/data").unwrap();
+    let seat = SeatName::from("amber-quiet-heron");
+    assert_eq!(
+        places.run_store(&seat, "amber-quiet-heron.2").unwrap(),
+        Path::new("/data/seats/amber-quiet-heron/runs/amber-quiet-heron.2.db")
+    );
+    assert_eq!(
+        places.run_reported(&seat, "amber-quiet-heron.2").unwrap(),
+        Path::new("/data/seats/amber-quiet-heron/runs/amber-quiet-heron.2.reported")
+    );
+    for bad in ["", "..", "a/b", "a..b", ".a", "a."] {
+        assert!(places.run_store(&seat, bad).is_err(), "{bad:?}");
+    }
+}

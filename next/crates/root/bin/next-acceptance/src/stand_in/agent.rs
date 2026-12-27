@@ -131,6 +131,26 @@ fn identity(
     "unnamed".to_string()
 }
 
+/// The environment as the record of a scenario keeps it: every name, and the value unless the name is that of a login or a key.
+/// A login that a test made up, so named by `test-` at its beginning, is written down: a test compares it.
+/// The record lies in a file and is printed when a scenario fails, and a real login may be in the environment of a test.
+fn written_env(
+    vars: impl Iterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+) -> serde_json::Map<String, Value> {
+    const SECRET: [&str; 6] = ["TOKEN", "KEY", "SECRET", "PASSWORD", "CREDENTIAL", "AUTH"];
+    vars.filter_map(|(name, value)| {
+        let (name, value) = (name.into_string().ok()?, value.into_string().ok()?);
+        let secret = SECRET.iter().any(|word| name.to_uppercase().contains(word));
+        let value = if secret && !value.starts_with("test-") {
+            "(set, not written down)".to_owned()
+        } else {
+            value
+        };
+        Some((name, Value::from(value)))
+    })
+    .collect()
+}
+
 /// The program's entry. `args` are the program's arguments, without its name.
 pub fn main(args: Vec<String>, env: &dyn Fn(&str) -> Option<String>) -> i32 {
     if args.first().map(String::as_str) == Some(COMMAND_MODE) {
@@ -227,9 +247,7 @@ impl Agent {
         for signal in self.config.ignore.clone() {
             ignore_signal(&signal);
         }
-        let env_all: serde_json::Map<String, Value> = std::env::vars_os()
-            .filter_map(|(k, v)| Some((k.into_string().ok()?, Value::from(v.into_string().ok()?))))
-            .collect();
+        let env_all = written_env(std::env::vars_os());
         self.event(
             json!({"ev":"start","form": if self.form == Form::Pipes {"pipes"} else {"terminal"},
                           "args": args, "env": env_all, "cwd": self.cwd, "session": self.session,
@@ -1146,3 +1164,7 @@ pub fn proc_start(pid: u32) -> String {
     let after = stat.rsplit_once(')').map_or("", |(_, rest)| rest);
     after.split_whitespace().nth(19).unwrap_or("0").to_string()
 }
+
+#[cfg(test)]
+#[path = "agent.test.rs"]
+mod tests;

@@ -96,6 +96,10 @@ pub enum Refusal {
         size: u64,
         limit: u64,
     },
+    /// The id was used before by the same sender for other words: nothing was sent or opened.
+    IdUsed {
+        id: String,
+    },
     /// The role's permission mode is one that this host does not support yet.
     ModeNotSupported {
         role: String,

@@ -69,6 +69,8 @@ enum Reason {
   REASON_IS_CLOSED = 13;
   // `what` is too large to arrive (a message, a task, guidance, or the messages that wait together): `size` and `limit` in bytes.
   REASON_TOO_LARGE = 14;
+  // `id`: the sender used it before for other words.
+  REASON_ID_USED = 15;
 }
 
 message Refused {
@@ -88,6 +90,7 @@ message Refused {
   string what = 13;
   uint64 size = 14;
   uint64 limit = 15;
+  string id = 16;
 }
 
 // --- opening, resuming -------------------------------------------------------------------------------------------------

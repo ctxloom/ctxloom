@@ -168,6 +168,10 @@ fn refused(refusal: Refusal) -> wire::Refused {
             out.size = size;
             out.limit = limit;
         }
+        Refusal::IdUsed { id } => {
+            reason(R::IdUsed);
+            out.id = id;
+        }
         Refusal::ModeNotSupported { role, mode } => {
             reason(R::ModeNotSupported);
             out.role = role;

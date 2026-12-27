@@ -20,7 +20,7 @@ use seat_ports::{
 };
 use seat_rules::{seat_root, MessageId};
 
-use crate::core::{command_id, text_of, times_of, Core, Denied, Opened, Opening};
+use crate::core::{command_id, person_call, text_of, times_of, Core, Denied, Opened, Opening};
 use crate::default_close_tree::site_of;
 use crate::shop::{root, LIMIT};
 use crate::work::stamp;
@@ -87,6 +87,7 @@ fn denied(denied: Denied) -> PersonFailure {
         Denied::PromptsOff(role) => Refusal::PromptsOff { role }.into(),
         Denied::NoOrchestrator(seat) | Denied::NoWorktree(seat) => no_seat(&seat),
         Denied::TooLarge { what, size, limit } => Refusal::TooLarge { what, size, limit }.into(),
+        Denied::IdUsed(id) => Refusal::IdUsed { id }.into(),
         Denied::Unavailable(why) => unavailable(why),
     }
 }
@@ -142,7 +143,7 @@ impl Keeper {
         let answer = SeatClient::new(shop)
             .resume_seat(root(seat))
             .times(times_of(&settings))
-            .send(command_id(call.as_str(), "resume"), LIMIT)
+            .send(command_id(call.as_str(), &format!("resume/{seat}")), LIMIT)
             .await
             .map_err(unavailable)?;
         let events = match answer {
@@ -224,7 +225,10 @@ impl Keeper {
             .stop_seat(root(seat.as_str()))
             .caller(person())
             .stop_by(self.stop_by())
-            .send(command_id(call.as_str(), "stop"), LIMIT)
+            .send(
+                command_id(call.as_str(), &format!("stop/{}", seat.as_str())),
+                LIMIT,
+            )
             .await
             .map_err(unavailable)?;
         match answer {
@@ -305,7 +309,10 @@ impl Keeper {
             .close_seat(root(seat.as_str()))
             .caller(person())
             .stop_by(self.stop_by())
-            .send(command_id(call.as_str(), "close"), LIMIT)
+            .send(
+                command_id(call.as_str(), &format!("close/{}", seat.as_str())),
+                LIMIT,
+            )
             .await
             .map_err(unavailable)?;
         match answer {
@@ -443,25 +450,30 @@ fn loadout_of(
     crate::core::loadout_of(admitted, &facts.folder(), &facts.loadout.branch)
 }
 
+/// The call as the daemon holds it, the person's own.
+fn scoped(call: CallId) -> CallId {
+    CallId::from(person_call(call.as_str()))
+}
+
 impl PersonKeeper for Keeper {
     fn open_seat(&self, call: CallId, asked: OpenSeat) -> BoxFuture<'_, Reply<Started>> {
-        self.do_open(call, asked).boxed()
+        self.do_open(scoped(call), asked).boxed()
     }
 
     fn resume_seat(&self, call: CallId, asked: ResumeSeat) -> BoxFuture<'_, Reply<Started>> {
-        self.do_resume(call, asked).boxed()
+        self.do_resume(scoped(call), asked).boxed()
     }
 
     fn send(&self, call: CallId, asked: SendTo) -> BoxFuture<'_, Reply<Sent>> {
-        self.do_send(call, asked).boxed()
+        self.do_send(scoped(call), asked).boxed()
     }
 
     fn stop_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Stopped>> {
-        self.do_stop(call, seat).boxed()
+        self.do_stop(scoped(call), seat).boxed()
     }
 
     fn close_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Closed>> {
-        self.do_close(call, seat).boxed()
+        self.do_close(scoped(call), seat).boxed()
     }
 
     fn list_seats(&self) -> BoxFuture<'_, Reply<Vec<SeatRow>>> {
@@ -550,7 +562,7 @@ impl PersonKeeper for Keeper {
     }
 
     fn resend_entry(&self, call: CallId, name: String) -> BoxFuture<'_, Reply<EntryDone>> {
-        self.do_resend(call, name).boxed()
+        self.do_resend(scoped(call), name).boxed()
     }
 
     fn dismiss_entry(&self, _: CallId, name: String) -> BoxFuture<'_, Reply<EntryDone>> {
@@ -558,7 +570,7 @@ impl PersonKeeper for Keeper {
     }
 
     fn stop_daemon(&self, call: CallId, with_agents: bool) -> BoxFuture<'_, Reply<DaemonStopped>> {
-        self.do_stop_daemon(call, with_agents).boxed()
+        self.do_stop_daemon(scoped(call), with_agents).boxed()
     }
 
     fn settings(&self) -> BoxFuture<'_, Reply<Vec<Setting>>> {

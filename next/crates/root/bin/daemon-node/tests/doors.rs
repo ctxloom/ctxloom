@@ -306,7 +306,7 @@ async fn the_transcript_the_inbox_and_the_resend_of_what_may_have_been_lost() {
         .seat()
         .record_handed_over(daemon_app::shop::root(&person_seat))
         .run(&run)
-        .message("m1")
+        .message(daemon_app::core::agent_call(&boss, "m1"))
         .send("handed", LIMIT)
         .await;
     assert!(told.is_ok(), "{told:?}");
@@ -360,7 +360,8 @@ async fn a_finished_turn_is_in_the_transcript_with_the_messages_it_answered() {
     let _lock = world.take(&child);
     runner.connected(&child, &run, pid()).await;
     quiet(&node).await;
-    let task_id = "c1";
+    let task_id = daemon_app::core::agent_call(&boss, "c1");
+    let task_id = task_id.as_str();
     let told = runner
         .seat()
         .record_handed_over(daemon_app::shop::root(&child))
@@ -425,7 +426,7 @@ async fn the_runner_is_given_the_loadout_the_conversation_and_the_texts_and_whic
         .seat()
         .record_handed_over(daemon_app::shop::root(&child))
         .run(&run)
-        .message("c1")
+        .message(daemon_app::core::agent_call(&boss, "c1"))
         .send("h", LIMIT)
         .await;
     assert!(told.is_ok());

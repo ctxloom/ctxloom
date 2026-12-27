@@ -252,6 +252,7 @@ pub fn refusal(refused: wire::Refused, zone: &dyn Zone) -> CliError {
             size: refused.size,
             limit: refused.limit,
         },
+        R::IdUsed => CliError::IdUsed { id: refused.id },
         R::ConfigInvalid => CliError::ConfigInvalid {
             file: refused.file,
             key: refused.key,

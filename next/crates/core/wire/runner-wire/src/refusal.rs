@@ -31,6 +31,8 @@ pub enum Refusal {
     SeatClosed { seat: String },
     /// A text that cannot arrive: `what` is the message, task, guidance or the messages that wait together; the sizes are bytes.
     TooLarge { what: String, size: u64, limit: u64 },
+    /// The sender used this id before, for other words: the same id with the same words is the same message, with others it is refused.
+    IdUsed { id: String },
     /// The daemon could not do it now (its store, its bus): the same request, repeated later, may.
     Unavailable { why: String },
     /// A refusal by a newer daemon.
@@ -50,6 +52,7 @@ pub enum Advice {
     SameVersion,
     NothingToDo,
     PutInAFile,
+    NewId,
 }
 
 fn arg<'a>(args: &'a BTreeMap<String, String>, key: &str) -> &'a str {
@@ -71,6 +74,7 @@ impl Refusal {
             Self::SeatClosed { .. } => "seat_closed",
             Self::Unavailable { .. } => "unavailable",
             Self::TooLarge { .. } => "too_large",
+            Self::IdUsed { .. } => "id_used",
             Self::Unknown { name, .. } => name,
         }
     }
@@ -89,6 +93,7 @@ impl Refusal {
             | Self::NoWorktree { .. } => Advice::NameAnotherRole,
             Self::Unavailable { .. } => Advice::TryLater,
             Self::TooLarge { .. } => Advice::PutInAFile,
+            Self::IdUsed { .. } => Advice::NewId,
             Self::Unknown { .. } => Advice::NothingToDo,
         }
     }
@@ -119,6 +124,7 @@ impl Refusal {
                 ("size".to_owned(), size.to_string()),
                 ("limit".to_owned(), limit.to_string()),
             ]),
+            Self::IdUsed { id } => BTreeMap::from([("id".to_owned(), id.clone())]),
             Self::Unknown { args, .. } => args.clone(),
         };
         wire::Refusal {
@@ -152,6 +158,9 @@ impl Refusal {
                 what: arg(&args, "what").to_owned(),
                 size: arg(&args, "size").parse().unwrap_or(0),
                 limit: arg(&args, "limit").parse().unwrap_or(0),
+            },
+            "id_used" => Self::IdUsed {
+                id: arg(&args, "id").to_owned(),
             },
             _ => Self::Unknown { name, args },
         }
@@ -197,6 +206,7 @@ impl Refusal {
                 size: 600_000,
                 limit: 524_288,
             },
+            Self::IdUsed { id: "m1".into() },
             Self::Unknown {
                 name: "from_the_future".into(),
                 args: BTreeMap::new(),
@@ -219,6 +229,7 @@ impl Diagnostic for Refusal {
             Self::SeatClosed { .. } => code!("refused-seat-closed"),
             Self::Unavailable { .. } => code!("refused-unavailable"),
             Self::TooLarge { .. } => code!("refused-too-large"),
+            Self::IdUsed { .. } => code!("refused-id-used"),
             Self::Unknown { .. } => code!("refused-unknown"),
         }
     }
@@ -243,6 +254,7 @@ impl Diagnostic for Refusal {
                 ("size", Arg::Uint(*size)),
                 ("limit", Arg::Uint(*limit)),
             ],
+            Self::IdUsed { id } => vec![("id", id.as_str().into())],
             Self::Unknown { name, .. } => vec![("name", name.as_str().into())],
         }
     }
@@ -265,6 +277,7 @@ impl Diagnostic for Advice {
             Self::SameVersion => code!("advice-same-version"),
             Self::NothingToDo => code!("advice-nothing-to-do"),
             Self::PutInAFile => code!("advice-put-in-a-file"),
+            Self::NewId => code!("advice-new-id"),
         }
     }
 
@@ -291,6 +304,7 @@ impl Advice {
             Self::SameVersion,
             Self::NothingToDo,
             Self::PutInAFile,
+            Self::NewId,
         ]
     }
 }

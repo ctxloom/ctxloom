@@ -44,7 +44,7 @@ fn required(value: String, field: &'static str) -> Result<String, BadCall> {
 }
 
 /// An unspecified way is a wake, the gentlest.
-fn way(value: i32) -> Result<Way, BadCall> {
+pub(crate) fn way(value: i32) -> Result<Way, BadCall> {
     match wire::Way::try_from(value) {
         Ok(wire::Way::Unspecified | wire::Way::Wake) => Ok(Way::Wake),
         Ok(wire::Way::Steer) => Ok(Way::Steer),

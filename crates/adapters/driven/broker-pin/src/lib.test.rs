@@ -7,7 +7,9 @@ use file_system::{Fs, Rooted};
 
 use sha2::{Digest, Sha256};
 
-use super::{inspect, pinned_binary_sha256, pinned_version, platform, sibling_of, Found};
+use super::{
+    inspect, pinned_binary_sha256, pinned_version, platform, sibling_of, version_within, Found,
+};
 
 const FAKE: &str = "#!/bin/sh\necho 'nats-server: v9.9.9'\n";
 
@@ -94,4 +96,18 @@ fn test_the_pin_names_a_version_and_a_checksum_for_this_platform() {
     assert!(pinned_version().starts_with('v'), "{}", pinned_version());
     assert!(platform().is_some(), "a pinned platform");
     assert_eq!(pinned_binary_sha256().map(str::len), Some(64));
+}
+
+/// A sibling that never answers is ended at the bound, and the bound is named.
+#[test]
+fn test_a_sibling_that_never_says_its_version_is_not_waited_for() {
+    let root = Rooted::temp().unwrap();
+    let silent = fixture_program::install_program(
+        &*fs(),
+        &root.root().join("nats-server"),
+        "#!/bin/sh\nexec sleep 600\n",
+    )
+    .expect("a silent sibling");
+    let why = version_within(&silent, std::time::Duration::from_millis(200)).unwrap_err();
+    assert!(why.contains("did not answer --version"), "{why}");
 }

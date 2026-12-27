@@ -666,6 +666,8 @@ dependencies = [
  "fixture-program",
  "hex",
  "os",
+ "process-env",
+ "run-within",
  "sha2 0.10.9",
 ]
 

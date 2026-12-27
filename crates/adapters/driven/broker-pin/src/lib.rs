@@ -4,9 +4,11 @@
 //! which of the three a sibling is off by.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use file_system::Fs;
+use process_env::EnvSnapshot;
+use run_within::{run_within, Spec, Within};
 use sha2::{Digest, Sha256};
 
 /// The pin file: the version, and per platform the archive's checksum and
@@ -52,14 +54,26 @@ pub fn sibling_of(executable: &Path) -> PathBuf {
     executable.with_file_name(sibling_name())
 }
 
+/// How long a sibling is given to say its version. A nats-server answers at once, so this only bounds one that never does:
+/// the supervisor and `doctor` go on instead of waiting for it.
+const VERSION_WITHIN: Duration = Duration::from_secs(10);
+
 /// What `<sibling> --version` says, as the version: `v2.14.10`.
 pub fn version_of(sibling: &Path) -> Result<String, String> {
-    let out = Command::new(sibling)
-        .arg("--version")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .map_err(|e| e.to_string())?;
+    version_within(sibling, VERSION_WITHIN)
+}
+
+fn version_within(sibling: &Path, within: Duration) -> Result<String, String> {
+    let spec = Spec::new(sibling)
+        .args(["--version"])
+        .envs(EnvSnapshot::from_process().vars());
+    let out = run_within(&spec, &Within::new(within)).map_err(|e| e.io().to_string())?;
+    if out.status.is_none() {
+        return Err(format!(
+            "it did not answer --version within {} s",
+            within.as_secs_f32()
+        ));
+    }
     String::from_utf8_lossy(&out.stdout)
         .trim()
         .rsplit(' ')

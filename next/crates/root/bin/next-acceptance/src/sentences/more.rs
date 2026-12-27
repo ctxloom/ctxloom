@@ -804,21 +804,34 @@ fn crashes(t: &mut Vec<Sentence>) {
         r#"@Q was given up while it crashed on @Q, and would not crash now"#,
         |w, a| {
             w.cur = a.get(1).to_string();
-            let give_up = setting_seconds(
-                w,
-                "the time after which a child that keeps crashing is given up",
-                DEFAULT_GIVE_UP,
-            );
-            let wait = setting_seconds(
-                w,
-                "the longest wait before a new start",
-                DEFAULT_LONGEST_WAIT,
-            );
-            let mut passed = 0;
-            while passed <= give_up {
-                w.pass(secs(wait))?;
-                passed += wait;
+            // The scenario names no times; short ones keep the passing of them short. [inferred]
+            let give_up = 1200;
+            for (words, seconds) in [
+                (
+                    "the time after which a child that keeps crashing is given up",
+                    give_up,
+                ),
+                ("the longest wait before a new start", 60),
+            ] {
+                let key =
+                    time_key(words).ok_or_else(|| wrong(format!("no setting for: {words}")))?;
+                w.set_setting(key, seconds);
             }
+            // It crashes in every turn on the task, is sent the task, and is tried after each of its waits until it is given up.
+            let (seat, task) = (a.get(1).to_string(), a.get(2).to_string());
+            w.plan(&seat)["crashes_in_turn"] = json!(true);
+            w.agent(&seat)
+                .configure(&w.plan(&seat).clone())
+                .map_err(|e| wrong(e.to_string()))?;
+            // The agent that runs was started before, with its plan as it was: it is ended, and the next run's agent is the one that
+            // crashes. An idle child is not started again by its end (SEAT-LOST), but by the message that follows.
+            if let Some(run) = w.runs_of(&seat).last() {
+                let pid = u32::try_from(run.pid).unwrap_or(0);
+                World::signal(&[run.pid.try_into().unwrap_or(0)], libc::SIGKILL);
+                let _ = w.d.wait_gone(pid, w.exit_wait);
+            }
+            w.cmd(&format!("ctxloom seat send {seat} wake \"{task}\""))?;
+            w.pass_each_wait(&seat, secs(give_up + 1))?;
             w.plan(a.get(1))["crashes_in_turn"] = json!(false);
             w.agent(a.get(1))
                 .configure(&w.plan(a.get(1)).clone())

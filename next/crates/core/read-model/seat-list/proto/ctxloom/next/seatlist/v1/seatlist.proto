@@ -53,5 +53,6 @@ message Inbox {
     ctxloom.next.seat.v1.MessageAccepted message_accepted = 2;
     ctxloom.next.seat.v1.RunEnded run_ended = 3;
     ctxloom.next.seat.v1.SeatGivenUp seat_given_up = 4;
+    ctxloom.next.seat.v1.RunWished run_wished = 5;
   }
 }

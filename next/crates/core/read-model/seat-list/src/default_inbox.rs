@@ -3,7 +3,7 @@
 //! that an event told again makes the same entry and no other.
 
 use angzarr_store_sqlite::sqlx::{self, Row as _, SqlitePool};
-use seat::domain::{MessageAccepted, RunEnded, SeatGivenUp, SeatOpened};
+use seat::domain::{MessageAccepted, RunEnded, RunWished, SeatGivenUp, SeatOpened};
 
 use crate::domain::*;
 use crate::table::{entry_name, failed, pool_of, root_of, sequence_of};
@@ -141,6 +141,17 @@ impl Inbox for DefaultInbox {
         );
         self.entry(ctx, "", GIVEN_UP, None, what.clone(), what)
             .await
+    }
+
+    /// A seat that was given up and is wished a run again (it was resumed, or something was sent to it) is no longer given up.
+    async fn run_wished(&mut self, _: &RunWished, ctx: &ProjectionContext) -> Result<(), Bug> {
+        sqlx::query("DELETE FROM inbox_entries WHERE root = ? AND kind = ?")
+            .bind(root_of(ctx))
+            .bind(GIVEN_UP)
+            .execute(pool_of(self.pool.as_ref())?)
+            .await
+            .map(|_| ())
+            .map_err(|why| failed("seat-list-write", &why))
     }
 
     async fn stream_deleted(&mut self, _: &ProjectionContext) -> Result<(), Bug> {

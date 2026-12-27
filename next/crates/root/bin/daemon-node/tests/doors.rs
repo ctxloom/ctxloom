@@ -752,3 +752,45 @@ async fn an_answer_after_the_run_declined_is_told_it_came_too_late() {
     assert!(done.late, "the run declined first, and says so");
     runner.shutdown().await;
 }
+
+/// An answer is recorded before it is passed on: when the runner cannot be reached (nobody listens for the run's commands), the
+/// person is told that it waits, and the same answer given again is passed on once the runner is there.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_that_the_runner_cannot_take_is_recorded_and_waits() {
+    let world = World::new("ask-waits");
+    let node = world.start().await;
+    let (seat, run) = open_terminal(&node, "own", "planner").await;
+    let mut runner = Runner::start(&world, "runner.db").await;
+    let _lock = world.take(&seat);
+    runner.connected(&seat, &run, pid()).await;
+    runner.begin(&seat, &run).await;
+    raised(&runner, &seat, &run, "ask-1").await;
+    quiet(&node).await;
+    let keeper = node.daemon().keeper();
+    let name = keeper.list_inbox(false).await.expect("the inbox")[0]
+        .name
+        .clone();
+    let done = keeper
+        .answer_entry(CallId::from("a1"), name.clone(), "allow-once".into())
+        .await
+        .expect("recorded");
+    assert!(done.waits && !done.late, "{done:?}");
+    assert!(!runner
+        .run_events(&run)
+        .await
+        .contains(&"PermissionEnded".to_owned()));
+    let events = seat_events(&node, &seat).await;
+    assert!(names(&events).contains(&"AskAnswered".to_owned()));
+    // The runner is there now: the same answer, given again, is passed on and ends the ask.
+    runner.listen(&run).await;
+    let again = keeper
+        .answer_entry(CallId::from("a2"), name, "allow-once".into())
+        .await
+        .expect("passed on");
+    assert!(!again.waits && !again.late, "{again:?}");
+    assert!(runner
+        .run_events(&run)
+        .await
+        .contains(&"PermissionEnded".to_owned()));
+    runner.shutdown().await;
+}

@@ -193,6 +193,21 @@ pub enum ConfigCommand {
 
 // --- the daemon's answers ---------------------------------------------------------------------------------------------------------
 
+/// How an entry ended, in the words that the message of a refusal says it with. [inferred] The catalog's messages hold variables
+/// and nothing else, so the words of each way are chosen here.
+fn ended_words(how: &str) -> String {
+    match how {
+        "declined" => "declined because nobody had answered in time",
+        "closed" => "closed with its turn",
+        "answered" => "answered",
+        "resent" => "sent again",
+        "dismissed" => "dismissed",
+        "resumed" => "the child was resumed",
+        other => other,
+    }
+    .to_owned()
+}
+
 fn time(stamp: Option<&prost_types::Timestamp>, zone: &dyn Zone) -> String {
     stamp.map(|t| render::clock(t, zone)).unwrap_or_default()
 }
@@ -236,7 +251,7 @@ pub fn refusal(refused: wire::Refused, zone: &dyn Zone) -> CliError {
         R::EntryEnded => CliError::EntryEnded {
             entry: refused.entry,
             since: time(refused.since.as_ref(), zone),
-            how: refused.how,
+            how: ended_words(&refused.how),
         },
         R::WrongKind => CliError::WrongKind {
             entry: refused.entry,

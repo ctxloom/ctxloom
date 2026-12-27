@@ -923,6 +923,7 @@ async fn an_entry_that_ended_and_a_command_that_does_not_fit_the_kind_are_refuse
     *r.desk.entry.lock().unwrap() = Some(wire::entry_answer::Answer::Refused(wire::Refused {
         entry: "c-a".into(),
         since: stamp(18 * 3600 + 47 * 60),
+        how: "declined".into(),
         ..refused(wire::Reason::EntryEnded)
     }));
     let out = inbox(
@@ -932,6 +933,12 @@ async fn an_entry_that_ended_and_a_command_that_does_not_fit_the_kind_are_refuse
     .await;
     assert_eq!(code_of(&out), "seat-cli-entry-ended");
     assert!(out.stderr.contains("c-a") && out.stderr.contains("18:47"));
+    assert!(
+        out.stderr
+            .contains("declined because nobody had answered in time"),
+        "{}",
+        out.stderr
+    );
     *r.desk.entry.lock().unwrap() = Some(wire::entry_answer::Answer::Refused(wire::Refused {
         entry: "c-a".into(),
         kinds: vec![wire::EntryKind::EntryMayBeLost as i32],

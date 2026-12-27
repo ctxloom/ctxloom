@@ -7,6 +7,7 @@
 //!   at once, well, and its command waits for the daemon of the first.
 //! - The wait has a limit. Past it, the error names the supervisor's log.
 
+use std::path::Path;
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -23,7 +24,7 @@ use crate::wake::{Wake, Woke};
 pub const LIMIT: Duration = Duration::from_secs(30);
 
 /// The command that runs this program's supervisor for the home of `places`.
-pub fn own_supervisor(places: &Places) -> Result<Command, Failure> {
+pub fn own_supervisor(places: &Places, nats_server: Option<&Path>) -> Result<Command, Failure> {
     let me = std::env::current_exe().map_err(|e| {
         boxed(NextError::ThisProgram {
             ext_err_txt: e.to_string(),
@@ -31,6 +32,9 @@ pub fn own_supervisor(places: &Places) -> Result<Command, Failure> {
     })?;
     let mut command = Command::new(me);
     command.args(["supervise", "--data"]).arg(places.root());
+    if let Some(nats) = nats_server {
+        command.arg("--nats-server").arg(nats);
+    }
     Ok(command)
 }
 
@@ -135,3 +139,7 @@ pub async fn ensure(
         })),
     }
 }
+
+#[cfg(test)]
+#[path = "start.test.rs"]
+mod tests;

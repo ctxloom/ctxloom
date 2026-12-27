@@ -84,6 +84,9 @@ enum DaemonCommand {
         /// How long to wait for the daemon, in seconds (30 unless given).
         #[arg(long)]
         wait_s: Option<u64>,
+        /// The nats-server program the supervisor runs; beside this program unless given.
+        #[arg(long)]
+        nats_server: Option<PathBuf>,
     },
     /// Says what runs, since when and whether the bus is there. Starts nothing.
     Status,
@@ -175,10 +178,14 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<(), Fa
             command: DaemonCommand::Serve,
         } => daemon::serve(fs, &places, &seams).await,
         Command::Daemon {
-            command: DaemonCommand::Start { wait_s },
+            command:
+                DaemonCommand::Start {
+                    wait_s,
+                    nats_server,
+                },
         } => {
             let wait = wait_s.map_or(start::LIMIT, std::time::Duration::from_secs);
-            let supervisor = start::own_supervisor(&places)?;
+            let supervisor = start::own_supervisor(&places, nats_server.as_deref())?;
             let daemon = start::ensure(fs.as_ref(), &places, supervisor, wait).await?;
             println!("the daemon serves at {}", daemon.endpoint);
             Ok(())

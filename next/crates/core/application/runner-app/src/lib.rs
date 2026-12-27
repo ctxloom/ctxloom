@@ -42,7 +42,7 @@ pub mod default_to_seat;
 pub use default_to_seat::Names;
 pub use default_to_seat::NO_ANSWER;
 pub use door::{HookCell, HookSink, RunnerDoor};
-pub use facts::RunFacts;
+pub use facts::{tried_until_recorded, RunFacts};
 pub use handling::{Handling, Wiring};
 pub use say::say;
 pub use tag::{as_given, ids_in, AGAIN};

@@ -20,6 +20,20 @@ const WITHIN: Duration = Duration::from_secs(10);
 /// which it lifts, when the provider said. [inferred] The run's end holds no field for it; the policy reads it from here.
 pub const LIMIT_UNTIL: &str = "limit-until:";
 
+/// How long before a write that the record refused is tried again. [inferred]
+const AGAIN: Duration = Duration::from_secs(1);
+
+/// Tries `attempt` until it is recorded, or `over` says the run is, with `pause` between the tries.
+pub async fn tried_until_recorded<F, Fut>(mut attempt: F, over: impl Fn() -> bool, pause: Duration)
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<(), RecordError>>,
+{
+    while attempt().await.is_err() && !over() {
+        tokio::time::sleep(pause).await;
+    }
+}
+
 #[derive(Default)]
 struct State {
     next: u64,
@@ -27,6 +41,8 @@ struct State {
     refused: Vec<(Told, String)>,
     /// The hang-up of a closed terminal was seen: the end that follows is the stop's, whether or not the stop is recorded yet.
     hung_up: bool,
+    /// The run's end was recorded: nothing is told again to be recorded.
+    over: bool,
     /// A limit that the program does not wait out, seen and not yet followed by the program's exit.
     limit: Option<Option<Duration>>,
 }
@@ -119,9 +135,18 @@ impl RunFacts {
         Box::pin(self.send(Told::Ready))
     }
 
+    /// The hand-over is asked for until the record has it, or the run is over: a refused write is no reason for an idle agent to
+    /// wait for ever for a message that no next report will bring.
+    pub async fn ready_until_recorded(&self) {
+        tried_until_recorded(|| self.ready_for_hand_over(), || self.state().over, AGAIN).await;
+    }
+
     async fn send(&self, told: Told) -> Result<(), RecordError> {
         let id = self.id_of(&told);
         let done = self.deliver(&told, &id).await;
+        if done.is_ok() && matches!(told, Told::Over { .. }) {
+            self.state().over = true;
+        }
         if done.is_err() {
             self.refused(told, id);
         }

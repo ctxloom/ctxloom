@@ -47,8 +47,7 @@ impl Feeder for DefaultFeeder {
             let runtime = wiring.runtime.clone();
             drop(wiring.runtime.spawn_blocking(move || {
                 body.ready_for_hand_over();
-                // A refusal of the record is the record's, which keeps it and offers it again with the next report.
-                drop(runtime.block_on(facts.ready_for_hand_over()));
+                runtime.block_on(facts.ready_until_recorded());
             }));
         }
         Ok(Outputs::new())

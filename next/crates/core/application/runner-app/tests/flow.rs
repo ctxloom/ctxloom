@@ -11,7 +11,7 @@
 mod support;
 
 use run::words::{Ending, Way};
-use runner_app::RunFacts;
+use runner_app::{tried_until_recorded, RunFacts};
 use seat_ports::{MaybeGiven, NotGiven, NotTaken, Process, RunRecord as _, Seen};
 use support::{command, names, open, root, text, Rig, LIMIT};
 use test_dir::TestDir;
@@ -353,6 +353,52 @@ async fn an_exit_seen_before_the_hang_up_stands_and_the_stop_after_it_records_no
         .collect();
     assert_eq!(overs, [Ending::Exited]);
     assert!(!rig.names().await.contains(&"StopAsked"));
+}
+
+/// A write that the record refuses once (a full disk for a moment, a timeout) is tried again until it is recorded: an idle agent
+/// that is not given a message because one write failed would wait for ever, since no next report comes. A run that is over ends
+/// the trying.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_that_is_refused_is_tried_until_it_is_recorded_or_the_run_is_over() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    let tries = AtomicUsize::new(0);
+    tried_until_recorded(
+        || {
+            let n = tries.fetch_add(1, Ordering::SeqCst);
+            async move {
+                if n < 2 {
+                    Err(seat_ports::RecordError::new("the disk is full"))
+                } else {
+                    Ok(())
+                }
+            }
+        },
+        || false,
+        std::time::Duration::from_millis(1),
+    )
+    .await;
+    assert_eq!(
+        tries.load(Ordering::SeqCst),
+        3,
+        "refused twice, then recorded"
+    );
+
+    let (tries, over) = (AtomicUsize::new(0), AtomicBool::new(false));
+    tried_until_recorded(
+        || {
+            tries.fetch_add(1, Ordering::SeqCst);
+            over.store(true, Ordering::SeqCst);
+            async { Err(seat_ports::RecordError::new("the store is gone")) }
+        },
+        || over.load(Ordering::SeqCst),
+        std::time::Duration::from_millis(1),
+    )
+    .await;
+    assert_eq!(
+        tries.load(Ordering::SeqCst),
+        1,
+        "no more tries once the run is over"
+    );
 }
 
 /// The end that the record refused is told again under the same id, and records once.

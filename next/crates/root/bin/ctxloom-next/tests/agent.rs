@@ -58,6 +58,7 @@ impl DoorKeeper for Scripted {
         _call: CallId,
         tool: String,
         input: Vec<u8>,
+        _options: Vec<String>,
     ) -> BoxFuture<'_, Result<AskAnswer, DoorError>> {
         self.asked.lock().unwrap().asks.push((tool, input.clone()));
         Box::pin(async move {

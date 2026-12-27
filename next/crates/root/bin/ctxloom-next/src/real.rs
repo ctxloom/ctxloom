@@ -78,6 +78,7 @@ impl Config for FileConfig {
             longest_wait: settings.child_longest_wait,
             give_up_after: settings.child_give_up_after,
             stop_wait: settings.stop_wait,
+            ask_wait: settings.ask_wait,
             allow_prompts_off_on_host: settings.allow_prompts_off_on_host,
         })
     }

@@ -136,8 +136,44 @@ fn rendered(answer: wire::tool_answer::Answer) -> Result<String, ToolsError> {
     .to_string())
 }
 
-/// Claude's answer to its permission prompt, in the verified shape.
-fn verdict(answer: wire::ask_answer::Answer, asked: &Value) -> Value {
+/// What the person may answer to an ask, in Claude's words, and what Claude is given for each: nothing more than the allowance of
+/// this one call, or its own permission update (a rule kept for the session, or in its settings file). ctxloom keeps none of it.
+pub const ALLOW_ONCE: &str = "allow-once";
+pub const DENY: &str = "deny";
+pub const FOR_SESSION: &str = "for this session";
+pub const ALWAYS: &str = "always";
+
+/// The rule that Claude keeps for a call like this one, if the call has one to name: its tool and its content, as Claude's own
+/// permission updates write it (`Bash(touch hi.txt)`). Verified on 2.1.358: the same call is not asked again.
+fn rule_update(tool: &str, input: &Value, destination: &str) -> Option<Value> {
+    let key = match tool {
+        "Bash" => "command",
+        "Edit" | "Write" | "Read" | "MultiEdit" | "NotebookEdit" => "file_path",
+        _ => return None,
+    };
+    let content = input.get(key)?.as_str().filter(|c| !c.is_empty())?;
+    Some(json!({
+        "type": "addRules",
+        "rules": [{"toolName": tool, "ruleContent": content}],
+        "behavior": "allow",
+        "destination": destination,
+    }))
+}
+
+/// The options of an ask: allow it once, say no, and, where Claude can keep a rule for the call, "for this session" and "always".
+fn options(tool: &str, input: &Value) -> Vec<String> {
+    let mut options = vec![ALLOW_ONCE.to_owned()];
+    if rule_update(tool, input, "session").is_some() {
+        options.push(FOR_SESSION.to_owned());
+        options.push(ALWAYS.to_owned());
+    }
+    options.push(DENY.to_owned());
+    options
+}
+
+/// Claude's answer to its permission prompt, in the verified shape. The option the person chose says whether it is a permission
+/// update that goes back with the allowance.
+fn verdict(answer: wire::ask_answer::Answer, tool: &str, asked: &Value) -> Value {
     use wire::ask_answer::Answer;
     match answer {
         Answer::Allowed(allowed) => {
@@ -147,7 +183,16 @@ fn verdict(answer: wire::ask_answer::Answer, asked: &Value) -> Value {
                 .ok()
                 .filter(Value::is_object)
                 .unwrap_or_else(|| asked.clone());
-            json!({"behavior": "allow", "updatedInput": input})
+            let mut shown = json!({"behavior": "allow", "updatedInput": input});
+            let update = match allowed.option.as_str() {
+                FOR_SESSION => rule_update(tool, asked, "session"),
+                ALWAYS => rule_update(tool, asked, "localSettings"),
+                _ => None,
+            };
+            if let Some(update) = update {
+                shown["updatedPermissions"] = json!([update]);
+            }
+            shown
         }
         Answer::Denied(denied) => json!({"behavior": "deny", "message": denied.why}),
     }
@@ -212,15 +257,18 @@ impl Server {
         let tool_use_id = string(args, "tool_use_id");
         let call_id = (!tool_use_id.is_empty()).then(|| format!("ask-{tool_use_id}"));
         let tool_name = string(args, "tool_name");
-        let asked = self
-            .asker
-            .ask(call_id, &tool_name, input.to_string().into_bytes());
+        let asked = self.asker.ask(
+            call_id,
+            &tool_name,
+            input.to_string().into_bytes(),
+            options(&tool_name, &input),
+        );
         let answer = tokio::select! {
             answer = asked => answer,
             () = context.ct.cancelled() => return Ok(None),
         };
         let shown = match answer {
-            Ok(answer) => verdict(answer, &input),
+            Ok(answer) => verdict(answer, &tool_name, &input),
             // An ask that could not be put is not an allowance.
             Err(error) => json!({"behavior": "deny", "message": self.said(&error)}),
         };

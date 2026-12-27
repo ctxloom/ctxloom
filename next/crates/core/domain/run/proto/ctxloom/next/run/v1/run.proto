@@ -4,6 +4,7 @@ syntax = "proto3";
 package ctxloom.next.run.v1;
 
 import "ctxloom/next/words/v1/words.proto";
+import "google/protobuf/timestamp.proto";
 import "io/angzarr/v1/options.proto";
 
 message Run {
@@ -21,6 +22,9 @@ message Run {
     RecordMessageRefused record_message_refused = 7;
     RecordMessageMaybeGiven record_message_maybe_given = 8;
     RecordRunOver record_run_over = 9;
+    AskPermission ask_permission = 10;
+    AnswerPermission answer_permission = 11;
+    DeclinePermission decline_permission = 12;
   }
 }
 
@@ -29,6 +33,7 @@ message BeginRun {
   message Emits {
     RunBegun run_begun = 1;
     MessageHandedOver message_handed_over = 2;
+    PermissionEnded permission_ended = 3;
   }
   message Refuses {
     AlreadyBegun already_begun = 1;
@@ -52,6 +57,7 @@ message PostMessage {
   message Emits {
     MessagePosted message_posted = 1;
     MessageHandedOver message_handed_over = 2;
+    PermissionEnded permission_ended = 3;
   }
   message Refuses {
     RunIsOver run_is_over = 1;
@@ -71,6 +77,7 @@ message RecordAgentStarted {
   message Emits {
     AgentStarted agent_started = 1;
     MessageHandedOver message_handed_over = 2;
+    PermissionEnded permission_ended = 3;
   }
   string conversation = 1;
   uint32 pid = 2;
@@ -82,6 +89,7 @@ message RecordTurnStarted {
   message Emits {
     TurnStarted turn_started = 1;
     MessageHandedOver message_handed_over = 2;
+    PermissionEnded permission_ended = 3;
   }
   repeated string messages = 1;
 }
@@ -91,6 +99,7 @@ message RecordTurnEnded {
   message Emits {
     TurnEnded turn_ended = 1;
     MessageHandedOver message_handed_over = 2;
+    PermissionEnded permission_ended = 3;
   }
   repeated string messages = 1;
   ctxloom.next.words.v1.TurnEnd how = 2;
@@ -102,6 +111,7 @@ message RecordMessageRefused {
   message Emits {
     MessageRefused message_refused = 1;
     MessageHandedOver message_handed_over = 2;
+    PermissionEnded permission_ended = 3;
   }
   string message = 1;
   string why = 2;
@@ -112,6 +122,7 @@ message RecordMessageMaybeGiven {
   message Emits {
     MessageMaybeGiven message_maybe_given = 1;
     MessageHandedOver message_handed_over = 2;
+    PermissionEnded permission_ended = 3;
   }
   string message = 1;
   string why = 2;
@@ -121,6 +132,7 @@ message RecordRunOver {
   option (io.angzarr.v1.fact) = {};
   message Emits {
     RunOver run_over = 1;
+    PermissionEnded permission_ended = 2;
   }
   ctxloom.next.words.v1.Ending ending = 1;
   int32 code = 2;
@@ -165,5 +177,81 @@ message RunOver {
   int32 signal = 3;
   string detail = 4;
 }
+// A permission ask: the agent's program asked to run `tool` with `input` and waits for an answer. Keyed by `call`, the call's own id: a
+// repeated call is the same ask. `input` is what the program sent, as it sent it; it is kept for the person who decides and appears in
+// no log and no error. `options` are the answers that the program's adapter offers, in the program's words. The run reads no
+// clock: `at` is when the ask was put and `until` when its time is over, both by ctxloom's clock as the runner has it.
+message AskPermission {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    PermissionAsked permission_asked = 1;
+  }
+  message Refuses {
+    RunIsOver run_is_over = 1;
+  }
+  string call = 1;
+  string tool = 2;
+  bytes input = 3;
+  repeated string options = 4;
+  google.protobuf.Timestamp at = 5;
+  google.protobuf.Timestamp until = 6;
+}
+
+// The person's answer, passed on by the daemon. The run decides which comes first, the answer or the end of the ask.
+message AnswerPermission {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    PermissionEnded permission_ended = 1;
+  }
+  message Refuses {
+    AskEnded ask_ended = 1;
+    NoSuchAsk no_such_ask = 2;
+    NotAnOption not_an_option = 3;
+  }
+  string call = 1;
+  string option = 2;
+}
+
+// Nobody answered in time: sent by the runner's own timer, so that it happens also while no daemon serves.
+message DeclinePermission {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    PermissionEnded permission_ended = 1;
+  }
+  message Refuses {
+    NoSuchAsk no_such_ask = 1;
+  }
+  string call = 1;
+}
+
+enum AskEnd {
+  ASK_END_UNSPECIFIED = 0;
+  ASK_END_ANSWERED = 1;
+  ASK_END_DECLINED = 2;
+  // The turn that waited ended, was cut, or the run ended.
+  ASK_END_CLOSED = 3;
+}
+
+message PermissionAsked {
+  string call = 1;
+  string tool = 2;
+  bytes input = 3;
+  repeated string options = 4;
+  google.protobuf.Timestamp at = 5;
+  google.protobuf.Timestamp until = 6;
+}
+// How an ask ended, once. `option` is the answer, when it was answered.
+message PermissionEnded {
+  string call = 1;
+  AskEnd how = 2;
+  string option = 3;
+}
+message AskEnded {
+  string call = 1;
+  AskEnd how = 2;
+}
+message NoSuchAsk { string call = 1; }
+message NotAnOption { string call = 1; string option = 2; }
+
 message AlreadyBegun {}
 message RunIsOver { ctxloom.next.words.v1.Ending ending = 1; }

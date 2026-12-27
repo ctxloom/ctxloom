@@ -42,7 +42,7 @@ message Transcript {
   }
 }
 
-// What needs the person: what may have been lost, a seat given up.
+// What needs the person: a permission ask that waits, what may have been lost, a seat given up.
 message Inbox {
   option (io.angzarr.v1.component) = {
     component_name: "projector-inbox"
@@ -53,5 +53,9 @@ message Inbox {
     ctxloom.next.seat.v1.MessageAccepted message_accepted = 2;
     ctxloom.next.seat.v1.RunEnded run_ended = 3;
     ctxloom.next.seat.v1.SeatGivenUp seat_given_up = 4;
+    ctxloom.next.seat.v1.AskRaised ask_raised = 5;
+    ctxloom.next.seat.v1.AskEnded ask_ended = 6;
+    ctxloom.next.seat.v1.RunWished run_wished = 7;
+    ctxloom.next.seat.v1.SeatClosed seat_closed = 8;
   }
 }

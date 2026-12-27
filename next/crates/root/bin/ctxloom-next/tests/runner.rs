@@ -186,9 +186,12 @@ struct World {
     url: String,
     daemon: Arc<Scripted>,
     seat_app: Arc<Shop>,
+    client: async_nats::Client,
     serving: Option<Serving>,
-    receiving: Option<tokio::task::JoinHandle<()>>,
-    fire: Option<angzarr_embedded::angzarr_bus::StopHandle>,
+    receiving: Option<(
+        angzarr_embedded::angzarr_bus::StopHandle,
+        tokio::task::JoinHandle<()>,
+    )>,
     children: Vec<Child>,
 }
 
@@ -204,6 +207,49 @@ impl World {
     }
 
     async fn start(name: &str) -> World {
+        let mut world = World::start_away(name).await;
+        world.serve().await;
+        world
+    }
+
+    /// The daemon's side up: the seat listens, the scripted daemon answers, and it says so.
+    async fn serve(&mut self) {
+        self.listen().await;
+        let serving = serve(self.client.clone(), self.daemon.clone())
+            .await
+            .expect("the daemon serves");
+        self.serving = Some(serving);
+        announce(&self.client).await.expect("announced");
+    }
+
+    async fn listen(&mut self) {
+        let (fire, stopped) = stop();
+        let commands = CommandReceiver::new(self.client.clone(), Arc::clone(&self.seat_app))
+            .aggregate("seat")
+            .await
+            .expect("the seat listens");
+        self.receiving = Some((
+            fire,
+            tokio::spawn(commands.serve(async move { stopped.fired().await })),
+        ));
+    }
+
+    /// The seat stops listening: what a runner sends it finds nobody, as when the daemon is away.
+    async fn pause_seat(&mut self) {
+        if let Some((fire, receiving)) = self.receiving.take() {
+            fire.fire();
+            let _ = receiving.await;
+        }
+    }
+
+    /// The seat listens again and the daemon says so.
+    async fn resume_seat(&mut self) {
+        self.listen().await;
+        announce(&self.client).await.expect("announced");
+    }
+
+    /// A world whose daemon is not up: nothing answers the runner's request, nobody listens for its facts.
+    async fn start_away(name: &str) -> World {
         let dir = TestDir::new(name);
         let data = dir.path().join("data");
         let keys = Arc::new(KeyFile::new(fs(), &data.join("bus").join("key")));
@@ -259,12 +305,6 @@ impl World {
                 .await
                 .expect("the seat's app"),
         );
-        let (fire, stopped) = stop();
-        let commands = CommandReceiver::new(client.clone(), Arc::clone(&seat_app))
-            .aggregate("seat")
-            .await
-            .expect("the seat listens");
-        let receiving = tokio::spawn(commands.serve(async move { stopped.fired().await }));
         let work = dir.path().join("work");
         fs().create_dir_all(&work, os::Mode::from_bits(0o700))
             .expect("a folder");
@@ -274,10 +314,6 @@ impl World {
             texts: Mutex::new(Vec::new()),
             asked: Mutex::new(Vec::new()),
         });
-        let serving = serve(client.clone(), daemon.clone())
-            .await
-            .expect("the daemon serves");
-        announce(&client).await.expect("announced");
         World {
             dir,
             nats,
@@ -285,9 +321,9 @@ impl World {
             url: launch.url,
             daemon,
             seat_app,
-            serving: Some(serving),
-            receiving: Some(receiving),
-            fire: Some(fire),
+            client,
+            serving: None,
+            receiving: None,
             children: Vec::new(),
         }
     }
@@ -398,7 +434,6 @@ impl World {
         assert!(sent.accepted().is_some(), "the seat refused to open");
     }
 
-    #[allow(dead_code)]
     fn moments(&self) -> TestMoments {
         TestMoments::open(&self.test_home()).expect("the moments of the test home")
     }
@@ -428,12 +463,7 @@ impl Drop for World {
 
 impl World {
     async fn end(mut self) {
-        if let Some(fire) = self.fire.take() {
-            fire.fire();
-        }
-        if let Some(receiving) = self.receiving.take() {
-            let _ = receiving.await;
-        }
+        self.pause_seat().await;
         if let Some(serving) = self.serving.take() {
             serving.stop().await;
         }
@@ -479,5 +509,298 @@ async fn a_runner_starts_feeds_and_reports_its_run_and_ends_when_stopped() {
     assert!(told.contains(&"RunnerConnected".to_owned()), "{told:?}");
     assert!(told.contains(&"HandedOver".to_owned()), "{told:?}");
     assert!(told.contains(&"RunEnded".to_owned()), "{told:?}");
+    world.end().await;
+}
+
+/// The events of a run's own store, in order, read by the test from the file once nobody writes it.
+async fn old_run_events(world: &World, run: &str) -> Vec<String> {
+    let file = world
+        .data()
+        .join("seats")
+        .join(SEAT)
+        .join("runs")
+        .join(format!("{run}.db"));
+    let store = Arc::new(SqliteStore::over(
+        connect::to_write(&file, &connect::Settings::default())
+            .await
+            .expect("the old store"),
+    ));
+    let mut registry = Registry::new();
+    run::register_run(&mut registry, run::default_run::DefaultRun::default).expect("the run");
+    let app = App::builder(store, registry, TokioTime::new())
+        .spawn_on(Arc::new(TokioSpawn::current()))
+        .start()
+        .await
+        .expect("the old app");
+    let cover = Cover {
+        aggregate: "run".to_owned(),
+        root: Some(ids::run_uuid(&RunId::from(run))),
+        edition: None,
+    };
+    let pages = app.events(&cover).await.unwrap_or_default();
+    let names = pages
+        .iter()
+        .filter_map(angzarr_embedded::angzarr_router::page_event)
+        .map(|any| {
+            let full = angzarr_embedded::type_name(&any.type_url);
+            full.rsplit('.').next().unwrap_or(full).to_string()
+        })
+        .collect();
+    app.shutdown(WITHIN).await;
+    names
+}
+
+/// A runner killed at `moment`, and the runner after it: what the first left, and what the second found and did.
+struct Killed {
+    /// The events of the first run's store after its kill, before the next runner opened it.
+    first_run: Vec<String>,
+    /// What the agent of the first run was given, by the stand-in's record.
+    received_by_first: usize,
+    /// The first run's store once the next runner has been through it.
+    first_run_after: Vec<String>,
+    /// What the seat was told in all.
+    seat: Vec<String>,
+}
+
+async fn killed_at(moment: &str, name: &str) -> Killed {
+    use std::os::unix::process::ExitStatusExt as _;
+    let mut world = World::start(name).await;
+    world
+        .agent()
+        .configure(&json!({}))
+        .expect("the stand-in's config");
+    world.texts("brisk-copper-moth.1", &[("t1", "hello")]);
+    world.texts("brisk-copper-moth.2", &[]);
+    world.open_seat("brisk-copper-moth.1").await;
+    world.moments().kill(moment).expect("a kill is set");
+    let first = world.runner("brisk-copper-moth.1");
+    let status = tokio::task::spawn_blocking(move || {
+        let status = world.children[first]
+            .wait()
+            .expect("the first runner is over");
+        (world, status)
+    })
+    .await
+    .expect("joined");
+    let (mut world, status) = status;
+    assert_eq!(
+        status.signal(),
+        Some(9),
+        "killed at {moment}: {}",
+        world.log("brisk-copper-moth.1")
+    );
+    let first_run = old_run_events(&world, "brisk-copper-moth.1").await;
+    let received_by_first = world.agent().events_of("received").len();
+    // The next run: it ends what the first left, records the end of the first run, and tells the seat.
+    let second = world.runner("brisk-copper-moth.2");
+    world.stop_run("brisk-copper-moth.2").await;
+    let (world, status) = tokio::task::spawn_blocking(move || {
+        let status = world.children[second]
+            .wait()
+            .expect("the second runner ends");
+        (world, status)
+    })
+    .await
+    .expect("joined");
+    assert!(status.success(), "{}", world.log("brisk-copper-moth.2"));
+    let first_run_after = old_run_events(&world, "brisk-copper-moth.1").await;
+    // The second runner ended only when every report was through: the seat has been told all of them.
+    let seat = world.seat_events().await;
+    let killed = Killed {
+        first_run,
+        received_by_first,
+        first_run_after,
+        seat,
+    };
+    world.end().await;
+    killed
+}
+
+/// Killed before the agent was launched: the run was begun and nothing was given; the next runner records the first run as lost.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_killed_before_it_launched_its_agent_leaves_a_begun_run_that_the_next_records_as_lost(
+) {
+    let found = killed_at("start-before-launch", "moment-start").await;
+    assert_eq!(found.first_run, ["RunBegun"]);
+    assert_eq!(found.received_by_first, 0);
+    assert_eq!(
+        found.first_run_after.last().map(String::as_str),
+        Some("RunOver")
+    );
+    assert!(
+        found.seat.contains(&"RunEnded".to_owned()),
+        "{:?}",
+        found.seat
+    );
+}
+
+/// Killed after the hand-over was recorded and before anything was written to the agent: the record says handed over, the agent
+/// was given nothing, and the next runner's report of the first run's end lets the seat give the message again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_killed_before_the_write_has_the_hand_over_on_record_and_the_agent_given_nothing()
+{
+    let found = killed_at("hand-over-before-write", "moment-before").await;
+    assert!(
+        found.first_run.contains(&"MessageHandedOver".to_owned()),
+        "{:?}",
+        found.first_run
+    );
+    assert_eq!(found.received_by_first, 0);
+    assert_eq!(
+        found.first_run_after.last().map(String::as_str),
+        Some("RunOver")
+    );
+    assert!(
+        found.seat.contains(&"HandedOver".to_owned()),
+        "{:?}",
+        found.seat
+    );
+    assert!(
+        found.seat.contains(&"RunEnded".to_owned()),
+        "{:?}",
+        found.seat
+    );
+}
+
+/// Killed after the write and before the answer: the agent has the message, the record says handed over and holds no turn, and
+/// the end is the next runner's, as a loss.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_killed_after_the_write_has_the_hand_over_on_record_and_the_agent_given_the_text()
+{
+    let found = killed_at("hand-over-after-write", "moment-after").await;
+    assert!(
+        found.first_run.contains(&"MessageHandedOver".to_owned()),
+        "{:?}",
+        found.first_run
+    );
+    assert_eq!(found.received_by_first, 1);
+    assert_eq!(
+        found.first_run_after.last().map(String::as_str),
+        Some("RunOver")
+    );
+    assert!(
+        found.seat.contains(&"RunEnded".to_owned()),
+        "{:?}",
+        found.seat
+    );
+}
+
+/// A runner started before its daemon is up asks again and goes on when the daemon serves: it is not given up, and nothing is lost.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_whose_daemon_is_away_goes_on_when_the_daemon_serves() {
+    let mut world = World::start_away("daemon-away-at-start").await;
+    world
+        .agent()
+        .configure(&json!({}))
+        .expect("the stand-in's config");
+    world.texts("brisk-copper-moth.1", &[("t1", "hello")]);
+    world.open_seat("brisk-copper-moth.1").await;
+    let runner = world.runner("brisk-copper-moth.1");
+    world.serve().await;
+    let started = world.agent().wait("the text of the order", |events| {
+        events.iter().any(|e| e["ev"] == "turn-ended")
+    });
+    assert!(
+        started.is_ok(),
+        "{:?}\n{}",
+        started.err(),
+        world.log("brisk-copper-moth.1")
+    );
+    world.stop_run("brisk-copper-moth.1").await;
+    let (world, status) = tokio::task::spawn_blocking(move || {
+        let status = world.children[runner].wait().expect("the runner ends");
+        (world, status)
+    })
+    .await
+    .expect("joined");
+    assert!(status.success(), "{}", world.log("brisk-copper-moth.1"));
+    assert!(world.seat_events().await.contains(&"RunEnded".to_owned()));
+    world.end().await;
+}
+
+/// The daemon is away while a message is handed over and its turn ends: the agent goes on, what is to be told is kept and sent
+/// when the daemon is back, in order and once.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_runner_could_not_tell_its_seat_is_kept_and_sent_in_order_and_once_when_the_daemon_is_back(
+) {
+    use angzarr_embedded::markup::AggregateRoot as _;
+    use seat::domain::{Caller, Origin, SeatClient, SeatRoot, Times};
+    let mut world = World::start("daemon-away-mid-run").await;
+    world
+        .agent()
+        .configure(&json!({}))
+        .expect("the stand-in's config");
+    world.texts("brisk-copper-moth.1", &[("t1", "hello")]);
+    world.open_seat("brisk-copper-moth.1").await;
+    // The seat knows the second message before its run is told of it.
+    let secs = angzarr_embedded::SignedDuration::from_secs;
+    SeatClient::new(Arc::clone(&world.seat_app))
+        .send_to_seat(SeatRoot::of(ids::seat_root(&SeatName::from(SEAT))))
+        .text(seat::words::Text {
+            id: "m2".into(),
+            text: "again".into(),
+            way: seat::words::Way::Wake,
+            from: "alice".into(),
+            retry: false,
+        })
+        .caller(Caller {
+            origin: Origin::Person,
+            seat: String::new(),
+        })
+        .run("")
+        .times(Times {
+            first_wait: secs(5),
+            longest_wait: secs(60),
+            give_up_after: secs(3600),
+        })
+        .send(
+            ids::command_id(&RunId::from("brisk-copper-moth.1"), "send-m2"),
+            WITHIN,
+        )
+        .await
+        .expect("the seat takes the message");
+    let runner = world.runner("brisk-copper-moth.1");
+    // The first turn is reported while the seat is there.
+    let first = world.agent().wait("the first turn", |events| {
+        events.iter().any(|e| e["ev"] == "turn-ended")
+    });
+    assert!(first.is_ok(), "{:?}", first.err());
+    world.pause_seat().await;
+    RunClient::new(Arc::clone(&world.seat_app))
+        .post_message(ids::run_root(&RunId::from("brisk-copper-moth.1")))
+        .text(run::words::Text {
+            id: "m2".into(),
+            text: "again".into(),
+            way: run::words::Way::Wake,
+            from: "alice".into(),
+            retry: false,
+        })
+        .send(
+            ids::command_id(&RunId::from("brisk-copper-moth.1"), "post-m2"),
+            WITHIN,
+        )
+        .await
+        .expect("the run takes the message");
+    let second = world.agent().wait("the second turn", |events| {
+        events.iter().filter(|e| e["ev"] == "turn-ended").count() >= 2
+    });
+    assert!(second.is_ok(), "{:?}", second.err());
+    world.resume_seat().await;
+    world.stop_run("brisk-copper-moth.1").await;
+    let (world, status) = tokio::task::spawn_blocking(move || {
+        let status = world.children[runner].wait().expect("the runner ends");
+        (world, status)
+    })
+    .await
+    .expect("joined");
+    assert!(status.success(), "{}", world.log("brisk-copper-moth.1"));
+    let told = world.seat_events().await;
+    let count = |name: &str| told.iter().filter(|e| *e == name).count();
+    assert_eq!(count("HandedOver"), 2, "{told:?}");
+    assert_eq!(count("TurnDone"), 2, "{told:?}");
+    assert_eq!(count("RunEnded"), 1, "{told:?}");
+    let last = |name: &str| told.iter().rposition(|e| e == name).expect("told");
+    assert!(last("HandedOver") < last("TurnDone"), "in order: {told:?}");
+    assert!(last("TurnDone") < last("RunEnded"), "in order: {told:?}");
     world.end().await;
 }

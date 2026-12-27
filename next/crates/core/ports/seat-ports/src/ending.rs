@@ -76,4 +76,13 @@ pub trait Ending: Send + Sync {
     /// by number and start time and holds between the check and each signal (a process that takes the number in between
     /// is not signalled). A process that cannot be ended is an error with its number, never a silent success.
     fn end(&self, left: &Process, grace: Duration) -> Result<Ended, CannotEnd>;
+
+    /// End a process that this runner started and could not identify (review 10): at once, with what it started. The runner is its
+    /// parent and has not waited for it, so its number is its own and no start time need be checked. The default cannot, and says so.
+    fn end_started(&self, pid: u32) -> Result<Ended, CannotEnd> {
+        Err(CannotEnd {
+            pid,
+            ext_err_txt: "this ending cannot end a process that it cannot identify".to_owned(),
+        })
+    }
 }

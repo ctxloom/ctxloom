@@ -515,6 +515,68 @@ fn what_a_terminals_hooks_say_is_what_the_run_learns_of_its_agent() {
     });
 }
 
+/// An ending that cannot say who a process is: it ends only what it is told to end by its number.
+struct Nobody(HostEnding);
+
+impl seat_ports::Ending for Nobody {
+    fn identify(&self, pid: u32) -> Result<Process, seat_ports::CannotIdentify> {
+        Err(seat_ports::CannotIdentify {
+            pid,
+            ext_err_txt: "no identity".to_owned(),
+        })
+    }
+
+    fn end(&self, _: &Process, _: Duration) -> Result<seat_ports::Ended, seat_ports::CannotEnd> {
+        Ok(seat_ports::Ended::Ended)
+    }
+
+    fn end_started(&self, pid: u32) -> Result<seat_ports::Ended, seat_ports::CannotEnd> {
+        self.0.end_started(pid)
+    }
+}
+
+/// Review 10. A launch that fails after the program was started, because the process cannot be identified, leaves no agent running: the
+/// program that was started is ended, and the start says why it failed.
+#[test]
+fn a_terminal_launch_that_cannot_identify_its_process_ends_the_process_it_started() {
+    let mut rig = Rig::new(&json!({}), SeatedAt::Terminal, &[]);
+    rig.wiring.ending = Arc::new(Nobody(HostEnding::new(real_fs())));
+    let body = rig.wiring.body(SeatedAt::Terminal);
+    let program = stand_in_exe();
+    let failed = body.start(order(
+        rig.home.path(),
+        SeatedAt::Terminal,
+        program.to_str().unwrap(),
+    ));
+    assert!(failed.is_err(), "the start says that it failed");
+    let started = rig
+        .agent
+        .wait_for("start", 1)
+        .expect("the program was started");
+    let pid = u32::try_from(started[0]["pid"].as_u64().unwrap()).unwrap();
+    let until = Instant::now() + Duration::from_secs(10);
+    // SAFETY: a signal of zero only asks whether the process is there.
+    while unsafe { libc::kill(i32::try_from(pid).unwrap(), 0) } == 0 && Instant::now() < until {
+        // A process that has ended and is not reaped is a zombie: its state says so.
+        let state = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+        if state
+            .rsplit_once(')')
+            .is_some_and(|(_, r)| r.trim_start().starts_with('Z'))
+        {
+            break;
+        }
+        std::thread::yield_now();
+    }
+    let state = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+    assert!(
+        state.is_empty()
+            || state
+                .rsplit_once(')')
+                .is_some_and(|(_, r)| r.trim_start().starts_with('Z')),
+        "the program that was started still runs: {state}"
+    );
+}
+
 /// A terminal seat has a message refused when the program takes none now (nobody listens at its socket): the message is told as
 /// refused, and the answer is "certainly not given".
 #[test]

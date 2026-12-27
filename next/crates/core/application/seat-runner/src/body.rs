@@ -491,8 +491,15 @@ impl Shared {
         let process = match self.eq.ending.identify(running.pid()) {
             Ok(process) => process,
             Err(error) => {
-                // It runs and is not known: the best that can be done is to say so, and let the caller stop the run.
-                return Err(StartError::new(error.to_string()));
+                // Launched and not known: it must not run on, unseen (review 10). It is ended by its number, which this runner holds as
+                // its parent, and reaped on a thread of its own; the start says why it failed, and a process that could not be ended
+                // is said too.
+                let mut why = error.to_string();
+                if let Err(cannot) = self.eq.ending.end_started(running.pid()) {
+                    why = format!("{why}; and it could not be ended: {cannot}");
+                }
+                let _ = spawn_thread("seat-runner-reap", move || drop(running.finish()));
+                return Err(StartError::new(why));
             }
         };
         state.live = Some(Live {

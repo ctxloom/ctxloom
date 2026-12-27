@@ -10,6 +10,8 @@ publish.workspace = true
 [dependencies]
 file-system.workspace = true
 hex.workspace = true
+process-env.workspace = true
+run-within.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]

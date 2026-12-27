@@ -15,7 +15,7 @@ pub use clock::SystemClock;
 pub use error::HostError;
 pub use home::{Login, Made, SeatHomes};
 pub use lock::FileLocks;
-pub use places::{Places, DEFAULT_DIR};
+pub use places::{KeptFiles, Places, DEFAULT_DIR};
 pub use spawn::{RunnerSpawner, Spawned};
 
 /// This crate's en-US messages, its name first.

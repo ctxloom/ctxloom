@@ -1,0 +1,153 @@
+//! The program's own errors, each with a code and its en-US text in `locales/en-US/messages.ftl`. What other crates fail
+//! with is boxed as it is (their own codes and texts, found by [`crate::messages`]).
+
+use std::fmt;
+
+use coded_diagnostic::{code, Arg, Diagnostic};
+
+/// What reaches the person, whoever made it.
+pub type Failure = Box<dyn Diagnostic>;
+
+/// A diagnostic of any crate, as a failure.
+pub fn boxed(d: impl Diagnostic + 'static) -> Failure {
+    Box::new(d)
+}
+
+/// What went wrong in the program's own parts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NextError {
+    /// The working directory, needed for a path that is not absolute, cannot be read.
+    WorkingDirectory { ext_err_txt: String },
+    /// The program's own place, needed to start it again or to find what lies beside it, is not known.
+    ThisProgram { ext_err_txt: String },
+    /// The supervisor ended in failure.
+    SupervisorFailed { why: String },
+    /// The stop did not come to an end.
+    StopFailed { why: String },
+    /// The daemon ended in failure.
+    DaemonFailed { why: String },
+    /// The supervisor could not be started.
+    CannotStartSupervisor {
+        program: String,
+        ext_err_txt: String,
+        log: String,
+    },
+    /// The supervisor started and ended, in failure, before the daemon served.
+    SupervisorEnded { status: String, log: String },
+    /// The daemon was not serving when the time given to it was over.
+    DaemonNotServing { seconds: u64, log: String },
+    /// The system's way to be told of a file could not be had.
+    WatchFailed { ext_err_txt: String },
+    /// The hook could not be run at all.
+    HookFailed { why: String },
+    /// The test home that the environment names cannot be used. Made only by a build with `test-support`.
+    #[cfg_attr(not(feature = "test-support"), allow(dead_code))]
+    TestHome { path: String, ext_err_txt: String },
+}
+
+impl Diagnostic for NextError {
+    fn code(&self) -> &str {
+        match self {
+            Self::WorkingDirectory { .. } => code!("working-directory"),
+            Self::ThisProgram { .. } => code!("this-program"),
+            Self::SupervisorFailed { .. } => code!("supervisor-failed"),
+            Self::StopFailed { .. } => code!("stop-failed"),
+            Self::DaemonFailed { .. } => code!("daemon-failed"),
+            Self::CannotStartSupervisor { .. } => code!("cannot-start-supervisor"),
+            Self::SupervisorEnded { .. } => code!("supervisor-ended"),
+            Self::DaemonNotServing { .. } => code!("daemon-not-serving"),
+            Self::WatchFailed { .. } => code!("watch-failed"),
+            Self::HookFailed { .. } => code!("hook-failed"),
+            Self::TestHome { .. } => code!("test-home"),
+        }
+    }
+
+    fn args(&self) -> Vec<(&str, Arg)> {
+        match self {
+            Self::WorkingDirectory { ext_err_txt }
+            | Self::ThisProgram { ext_err_txt }
+            | Self::WatchFailed { ext_err_txt } => {
+                vec![("ext_err_txt", ext_err_txt.as_str().into())]
+            }
+            Self::SupervisorFailed { why }
+            | Self::StopFailed { why }
+            | Self::DaemonFailed { why }
+            | Self::HookFailed { why } => vec![("why", why.as_str().into())],
+            Self::CannotStartSupervisor {
+                program,
+                ext_err_txt,
+                log,
+            } => vec![
+                ("program", program.as_str().into()),
+                ("ext_err_txt", ext_err_txt.as_str().into()),
+                ("log", log.as_str().into()),
+            ],
+            Self::SupervisorEnded { status, log } => vec![
+                ("status", status.as_str().into()),
+                ("log", log.as_str().into()),
+            ],
+            Self::DaemonNotServing { seconds, log } => vec![
+                ("seconds", Arg::Uint(*seconds)),
+                ("log", log.as_str().into()),
+            ],
+            Self::TestHome { path, ext_err_txt } => vec![
+                ("path", path.as_str().into()),
+                ("ext_err_txt", ext_err_txt.as_str().into()),
+            ],
+        }
+    }
+}
+
+impl fmt::Display for NextError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        coded_diagnostic::display(self, f)
+    }
+}
+
+impl std::error::Error for NextError {}
+
+/// One value of every error, for the catalog test.
+#[cfg(test)]
+pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
+    let some = |s: &str| s.to_string();
+    vec![
+        Box::new(NextError::WorkingDirectory {
+            ext_err_txt: some("gone"),
+        }),
+        Box::new(NextError::ThisProgram {
+            ext_err_txt: some("no /proc"),
+        }),
+        Box::new(NextError::SupervisorFailed {
+            why: some("its lock"),
+        }),
+        Box::new(NextError::StopFailed {
+            why: some("it stayed"),
+        }),
+        Box::new(NextError::DaemonFailed {
+            why: some("the bus"),
+        }),
+        Box::new(NextError::CannotStartSupervisor {
+            program: some("/bin/ctxloom-next"),
+            ext_err_txt: some("no such file"),
+            log: some("/d/supervisor/supervisor.log"),
+        }),
+        Box::new(NextError::SupervisorEnded {
+            status: some("exit status: 1"),
+            log: some("/d/supervisor/supervisor.log"),
+        }),
+        Box::new(NextError::DaemonNotServing {
+            seconds: 30,
+            log: some("/d/supervisor/supervisor.log"),
+        }),
+        Box::new(NextError::WatchFailed {
+            ext_err_txt: some("too many watches"),
+        }),
+        Box::new(NextError::HookFailed {
+            why: some("no runtime"),
+        }),
+        Box::new(NextError::TestHome {
+            path: some("/t"),
+            ext_err_txt: some("denied"),
+        }),
+    ]
+}

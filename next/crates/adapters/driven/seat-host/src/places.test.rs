@@ -107,3 +107,29 @@ fn nothing_is_made_outside_the_data_directory() {
     assert!(places.write_private(&*fs, &climbing, b"x").is_err());
     assert!(!fs.exists(&outside).unwrap());
 }
+
+/// The supervisor, the programs it keeps and the daemon's door all lie under the data directory, in the folders of
+/// their own: this is the one place that says where, and the program names no path.
+#[test]
+fn the_supervisor_and_what_it_keeps_have_their_places() {
+    let places = Places::at("/d").unwrap();
+    assert_eq!(
+        places.supervisor_lock(),
+        Path::new("/d/supervisor/supervisor.lock")
+    );
+    assert_eq!(
+        places.supervisor_record(),
+        Path::new("/d/supervisor/supervisor.proc")
+    );
+    assert_eq!(
+        places.supervisor_log(),
+        Path::new("/d/supervisor/supervisor.log")
+    );
+    assert_eq!(places.stop_mark(), Path::new("/d/supervisor/stop"));
+    let kept = places.kept("bus");
+    assert_eq!(kept.lock, Path::new("/d/supervisor/bus.lock"));
+    assert_eq!(kept.record, Path::new("/d/supervisor/bus.proc"));
+    assert_eq!(kept.log, Path::new("/d/supervisor/bus.log"));
+    assert_eq!(places.bus_key(), Path::new("/d/bus/key"));
+    assert_eq!(places.daemon_record(), Path::new("/d/daemon/daemon.door"));
+}

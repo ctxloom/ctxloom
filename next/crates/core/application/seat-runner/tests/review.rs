@@ -14,7 +14,7 @@ use std::sync::Arc;
 use common::{agent_env, order, runtime, surroundings, Recorder, Scripted, Wiring};
 use engine_ports::{scripted_process, Handing, SCRIPTED_PID};
 use seat_ports::{AgentBody, HandOver, MessageId, SeatName, SeatedAt, Seen, Way};
-use seat_runner::{program_id, HAND_OVER_AFTER_WRITE};
+use seat_runner::{program_id, HAND_OVER_AFTER_WRITE, START_BEFORE_LAUNCH};
 use seat_test_support::TestMoments;
 use serde_json::json;
 use test_dir::TestDir;
@@ -186,4 +186,54 @@ fn a_garbled_line_does_not_make_the_agent_deaf() {
         s.iter().any(|x| matches!(x, Seen::AgentStarted { .. }))
     });
     drop(peer);
+}
+
+/// A refused second start clears the first start's "starting" flag, so a third start is let in beside the first: two agents.
+/// (When the fault is fixed the second `wait_held` never returns: the third start is refused at the gate; delete this test then.)
+#[test]
+#[ignore = "review: body.rs start() error path sets starting=false even for a start that was refused because another is in flight"]
+fn a_refused_start_does_not_let_a_third_start_in_beside_the_first() {
+    let home = TestDir::new("seat-runner-review-s");
+    let moments = TestMoments::open(home.path()).unwrap();
+    moments.hold(START_BEFORE_LAUNCH.name()).unwrap();
+    let r = rig(Arc::new(moments.clone()));
+    let launches = r.wiring.launcher.clone();
+    let _ = launches;
+    let body = Arc::new(r.wiring.body(SeatedAt::Pipes));
+    let first = {
+        let (body, order) = (
+            Arc::clone(&body),
+            order(r.home.path(), SeatedAt::Pipes, "claude"),
+        );
+        std::thread::spawn(move || body.start(order))
+    };
+    moments.wait_held(START_BEFORE_LAUNCH.name(), 1).unwrap();
+    let second = body.start(order(r.home.path(), SeatedAt::Pipes, "claude"));
+    assert!(second.is_err(), "a start is in flight");
+    let third = {
+        let (body, order) = (
+            Arc::clone(&body),
+            order(r.home.path(), SeatedAt::Pipes, "claude"),
+        );
+        std::thread::spawn(move || body.start(order))
+    };
+    // Held beside the first: it got past the gate.
+    moments.wait_held(START_BEFORE_LAUNCH.name(), 2).unwrap();
+    moments.release(START_BEFORE_LAUNCH.name()).unwrap();
+    let results = [first.join().unwrap(), third.join().unwrap()];
+    assert_eq!(
+        results.iter().filter(|r| r.is_ok()).count(),
+        1,
+        "{results:?}"
+    );
+    assert_eq!(
+        r.record
+            .all()
+            .iter()
+            .filter(|s| matches!(s, Seen::CouldNotStart { .. }))
+            .count(),
+        1,
+        "only the refused second start is told as not started: {:?}",
+        r.record.all()
+    );
 }

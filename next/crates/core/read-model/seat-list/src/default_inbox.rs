@@ -134,7 +134,11 @@ impl Inbox for DefaultInbox {
     }
 
     async fn seat_given_up(&mut self, e: &SeatGivenUp, ctx: &ProjectionContext) -> Result<(), Bug> {
-        let what = format!("given up after {} tries", e.tries);
+        let what = format!(
+            "given up after {} ({} tries)",
+            time_words(e.after.as_secs()),
+            e.tries
+        );
         self.entry(ctx, "", GIVEN_UP, None, what.clone(), what)
             .await
     }
@@ -145,5 +149,29 @@ impl Inbox for DefaultInbox {
 
     async fn stream_ended(&mut self, _: &ProjectionContext) -> Result<(), Bug> {
         Ok(())
+    }
+}
+
+/// A time as a person sets it, in the largest unit that holds it exactly: "2d", "90m", "45s".
+fn time_words(seconds: i64) -> String {
+    [(86_400, "d"), (3_600, "h"), (60, "m")]
+        .into_iter()
+        .find(|(unit, _)| seconds > 0 && seconds % unit == 0)
+        .map_or_else(
+            || format!("{seconds}s"),
+            |(unit, name)| format!("{}{name}", seconds / unit),
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::time_words;
+
+    #[test]
+    fn a_time_is_told_in_the_largest_unit_that_holds_it_exactly() {
+        assert_eq!(time_words(5400), "90m");
+        assert_eq!(time_words(172_800), "2d");
+        assert_eq!(time_words(7200), "2h");
+        assert_eq!(time_words(45), "45s");
     }
 }

@@ -20,6 +20,8 @@ pub struct DefaultRun {
     unconfirmed: bool,
     mail: Mailbox,
     stopping: bool,
+    /// A turn met the provider's usage limit: the agent ends (or waits it out by itself and says so), and is given nothing more.
+    limited: bool,
     over: Option<Ending>,
 }
 
@@ -34,6 +36,7 @@ impl Default for DefaultRun {
             unconfirmed: false,
             mail: Mailbox::default(),
             stopping: false,
+            limited: false,
             over: None,
         }
     }
@@ -99,7 +102,10 @@ impl DefaultRun {
                 }
                 match e.how {
                     // A usage limit answers nothing and fails nothing: what was given stays given.
-                    TurnEnd::Limit => self.mail.answered(&[]),
+                    TurnEnd::Limit => {
+                        self.limited = true;
+                        self.mail.answered(&[]);
+                    }
                     _ => self.mail.answered(&ids),
                 }
             }
@@ -196,7 +202,7 @@ impl DefaultRun {
     /// the turn that a hand-over began is not confirmed, so that a second interrupt never cuts the first before the agent has
     /// seen it, and the messages behind it wait their turn.
     pub(crate) fn next_hand_over(&self) -> Option<MessageHandedOver> {
-        if !self.agent_ready || self.stopping || self.over.is_some() {
+        if !self.agent_ready || self.stopping || self.limited || self.over.is_some() {
             return None;
         }
         let offer = self.mail.next(self.turn, &self.ways)?;

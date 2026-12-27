@@ -1241,7 +1241,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       When "brisk-copper-moth" is sent the wake "now the docs"
       Then the agent of a new run in the same conversation received "now the docs" once, and nothing else
 
-    @pending
     Scenario Outline: A child that crashes again and again is tried after growing waits, and given up in the end
       # new: both bounds: not at once each time, and not for ever.
       Given a child that keeps crashing is given up after <time>, and no wait before a new start is longer than <longest wait>
@@ -1259,9 +1258,12 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Examples:
         | time       | longest wait |
         | 90 minutes | 3 minutes    |
+
+      @pending
+      Examples: two days, which the scenario's own clock takes over twenty minutes to pass wait by wait
+        | time       | longest wait |
         | 2 days     | 10 minutes   |
 
-    @pending
     Scenario Outline: A child that was given up starts again as a stopped one does
       # new: from the owner's answer. The cause is repaired; a report from its own child is not enough.
       Given a child "brisk-copper-moth" of "amber-quiet-heron" that has a child "quiet-silver-fern" of its own

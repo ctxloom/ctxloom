@@ -833,17 +833,8 @@ fn crashes(t: &mut Vec<Sentence>) {
                 .ok_or_else(|| wrong("not a time"))?
                 .as_secs()
                 .saturating_sub(1);
-            let wait = setting_seconds(
-                w,
-                "the longest wait before a new start",
-                DEFAULT_LONGEST_WAIT,
-            );
-            let mut passed = 0;
-            while passed < total {
-                let step = wait.min(total - passed);
-                w.pass(secs(step))?;
-                passed += step;
-            }
+            let name = w.cur.clone();
+            w.pass_each_wait(&name, secs(total))?;
             Ok(())
         },
     );

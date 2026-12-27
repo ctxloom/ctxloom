@@ -334,7 +334,18 @@ fn given_up(t: &mut Vec<Sentence>) {
         t,
         r#"Alice's inbox shows @Q as given up, once, and says @Q"#,
         |w, a| {
-            let entries = w.inbox()?;
+            // The entry follows the time that was passed: it is waited for (a short time, in which the daemon records and lists it).
+            let mut entries = w.inbox()?;
+            for _ in 0..100 {
+                if entries
+                    .iter()
+                    .any(|e| e.kind == KIND_GIVEN_UP && e.from == a.get(1))
+                {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                entries = w.inbox()?;
+            }
             let given_up: Vec<&Entry> = entries
                 .iter()
                 .filter(|e| e.kind == KIND_GIVEN_UP && e.from == a.get(1))

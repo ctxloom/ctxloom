@@ -129,30 +129,39 @@ impl Drop for World {
     }
 }
 
-/// The supervisor runs on the clock of the test home: a program that ended is started again at a time of that clock, which
-/// starts on 2027-01-01 and stands still, and not at a time of the machine's.
+/// The supervisor runs on the machine's time, not on the clock of the test home (which starts on 2027-01-01 and stands still): a
+/// program that ended is started again whatever a scenario's clock says, and no sleeper of it waits on that clock.
 #[test]
-fn the_supervisor_waits_on_the_clock_of_the_test_home() {
+fn the_supervisor_waits_by_the_machines_time_and_not_the_clock_of_the_test_home() {
     let world = World::new("test-home-clock");
     let nats = short_lived_nats(world.dir.path());
     let clock = SharedClock::open(&world.test_home()).unwrap();
     let log = world.dir.path().join("supervisor.out");
     let out = fs().open(&log, Open::Append(os::Mode::FILE)).unwrap();
     let mut supervisor = world
-        .command(&["supervise", "--first-wait-ms", "5000"])
+        .command(&["supervise", "--first-wait-ms", "100"])
         .arg("--nats-server")
         .arg(&nats)
         .stdout(Stdio::null())
         .stderr(out)
         .spawn()
         .unwrap();
-    // The bus ended at once and waits for the clock to reach the time it is to be started again: nothing moves it.
-    clock.wait_for_sleepers(1).unwrap();
-    let said = fs().read_to_string(&log).unwrap();
-    // 2027-01-01T00:00:00Z is 1798761600; the first wait is five seconds.
-    assert!(
-        said.contains("bus: ended, started again at 1798761605s"),
-        "{said}"
+    // The bus ended at once and is started again after the machine's wait. The log is looked at until it says so: a wait for an effect.
+    let backstop = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let said = loop {
+        let said = fs().read_to_string(&log).unwrap_or_default();
+        if said.contains("bus: ended, started again at") || std::time::Instant::now() > backstop {
+            break said;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    // 2027-01-01T00:00:00Z is 1798761600: the time of the test home's clock is not the time that was waited for.
+    assert!(said.contains("bus: ended, started again at"), "{said}");
+    assert!(!said.contains("started again at 17987616"), "{said}");
+    assert_eq!(
+        clock.next_due(),
+        None,
+        "nothing waits on the test home's clock"
     );
     supervisor.kill().unwrap();
     supervisor.wait().unwrap();

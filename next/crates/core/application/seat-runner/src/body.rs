@@ -16,7 +16,12 @@
 //! **A hand-over** gives a message at most once in a run. Of the answers, `Ok` says the program has it; `NotTaken` says
 //! certainly not; `MaybeGiven` says the message may have reached it, and the caller must not give it as new. A message
 //! the program is known to hold in its own queue (`Queued::Held`) is `MaybeGiven`: it will be written later, which the
-//! body never decides. The body hands a wake over only when no turn runs, so the order is the run's and not Claude's.
+//! body never decides. The body hands a wake over only when no turn runs, so the order is the run's and not Claude's: a turn
+//! runs when the agent said one began and has not said it ended, or a message was handed over and no turn has answered it
+//! (see [`crate::ledger`]: what two threads write there cannot be undone by the other's late bookkeeping).
+//!
+//! **A record that refuses or hangs.** What the record refuses is kept whole in [`Trouble::Record`]. The agent's exit is
+//! noted and the stop told of it before the record is, so a record that hangs does not hold a stop.
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;

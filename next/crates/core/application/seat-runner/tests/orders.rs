@@ -363,3 +363,30 @@ fn a_stop_comes_back_after_the_record_has_the_exit() {
         Seen::AgentExited { .. }
     ));
 }
+
+/// The thread that waits for troubles ends when told it is done, not when its wait is over.
+#[test]
+fn the_wait_for_troubles_ends_when_it_is_told_it_is_done() {
+    let (told, _heard) = std::sync::mpsc::channel();
+    let (_keep, body, _ender) = body_telling(ExitRecord {
+        told: std::sync::Mutex::new(told),
+        hangs: None,
+    });
+    let body = Arc::new(body);
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (ended, waited) = std::sync::mpsc::channel();
+    let waiting = {
+        let (body, done) = (Arc::clone(&body), Arc::clone(&done));
+        std::thread::spawn(move || {
+            let troubles = body.await_trouble_until(common::BACKSTOP, &done);
+            let _ = ended.send(troubles.len());
+        })
+    };
+    done.store(true, std::sync::atomic::Ordering::SeqCst);
+    body.wake_trouble();
+    assert_eq!(
+        waited.recv_timeout(std::time::Duration::from_secs(5)),
+        Ok(0)
+    );
+    waiting.join().unwrap();
+}

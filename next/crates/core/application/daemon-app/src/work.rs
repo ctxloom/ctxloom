@@ -163,6 +163,27 @@ impl Work {
         }
     }
 
+    /// The failed start of `run` told to its seat, once: a wish that waited for the lock has no reaction to carry the fact.
+    pub async fn tell_could_not_start(&self, run: &str, why: &str) {
+        let Some(shop) = self.handle.shop() else {
+            return;
+        };
+        let told = SeatClient::new(shop)
+            .record_run_ended(crate::shop::root(seat_of(run)))
+            .run(run)
+            .ending(RunEnding::CouldNotStart)
+            .code(0)
+            .signal(0)
+            .at(stamp(self.outside.clock.now()))
+            .limit_until(Timestamp::UNIX_EPOCH)
+            .detail(why)
+            .send(&format!("could-not-start-{run}"), LIMIT)
+            .await;
+        if let Err(e) = told {
+            self.log("a start that failed could not be told to its seat", e);
+        }
+    }
+
     /// A run ended: whoever waits for one is told.
     pub fn note_end(&self) {
         self.ended.send_modify(|n| *n += 1);

@@ -69,6 +69,9 @@ pub struct Host<'a> {
 }
 
 /// How long a call to the run's own App is given.
+/// How long a terminal waits for the lock of the seat's run before it.
+const LOCK_WAIT: Duration = Duration::from_secs(15);
+
 const WITHIN: Duration = Duration::from_secs(10);
 /// How often a runner that waits for its daemon asks again, if it heard no notice meanwhile. [inferred]
 const ASK_AGAIN: Duration = Duration::from_secs(2);
@@ -295,7 +298,7 @@ fn mend(
     let runtime = tokio::runtime::Handle::current();
     std::thread::spawn(move || {
         while !done.load(Ordering::SeqCst) {
-            for trouble in body.await_trouble(Duration::from_secs(1)) {
+            for trouble in body.await_trouble_until(Duration::from_secs(1), &done) {
                 match trouble {
                     Trouble::Record { seen, .. } => {
                         let _ = runtime.block_on(seat_ports::RunRecord::tell(facts.as_ref(), seen));
@@ -429,12 +432,34 @@ fn make_body(
     Arc::new(RunnerBody::new(equipment, at))
 }
 
+/// The runner of the run before may still hold the lock for a moment after its end was recorded: a terminal's is waited for, within
+/// a bound (another living runner of the seat is not waited for for ever, and is told as "in use").
+async fn wait_for_the_run_before(args: &Args, host: &Host<'_>) {
+    if args.at != SeatedAt::Terminal {
+        return;
+    }
+    let waiting = FileLocks::new(host.places.clone(), Arc::clone(&host.fs));
+    let seat = args.seat.clone();
+    let _ = tokio::time::timeout(
+        LOCK_WAIT,
+        tokio::task::spawn_blocking(move || waiting.wait_until_free(&seat)),
+    )
+    .await;
+}
+
+/// The seat's lock, taken once the runner before has let go of it (see [`wait_for_the_run_before`]).
+async fn take_the_lock(args: &Args, host: &Host<'_>) -> Result<seat_ports::Held, Failure> {
+    wait_for_the_run_before(args, host).await;
+    FileLocks::new(host.places.clone(), Arc::clone(&host.fs))
+        .with_moments(Arc::clone(&host.seams.moments))
+        .take(&args.seat)
+        .map_err(boxed)
+}
+
 /// The program's whole life, to its end code.
 pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
-    let locks = FileLocks::new(host.places.clone(), Arc::clone(&host.fs))
-        .with_moments(Arc::clone(&host.seams.moments));
     // Held until this function ends; the agent does not inherit it.
-    let _lock = locks.take(&args.seat).map_err(boxed)?;
+    let _lock = take_the_lock(&args, &host).await?;
     let nats = connect(&host).await?;
     let mut hearing = hear(&nats).await.map_err(|e| failed("the bus", e))?;
     let asks: Arc<dyn RunnerAsks> = Arc::new(NatsAsks::new(nats.clone(), args.seat.to_string()));
@@ -527,6 +552,7 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
         &host,
         &args,
         Ending {
+            body: Arc::clone(&body),
             app,
             hearing,
             mending,
@@ -545,6 +571,7 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
 
 /// What is held until the end.
 struct Ending {
+    body: Arc<RunnerBody>,
     app: Arc<Shop>,
     hearing: Hearing,
     mending: std::thread::JoinHandle<()>,
@@ -565,6 +592,7 @@ async fn finish(host: &Host<'_>, args: &Args, mut end: Ending) -> Result<(), Fai
         .write_private(&*host.fs, &marked, b"")
         .map_err(boxed)?;
     end.mending_done.store(true, Ordering::SeqCst);
+    end.body.wake_trouble();
     let mending = end.mending;
     let _ = tokio::task::spawn_blocking(move || mending.join()).await;
     end.fire.fire();

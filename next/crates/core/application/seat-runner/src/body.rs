@@ -23,6 +23,7 @@
 //! **A record that refuses or hangs.** What the record refuses is kept whole in [`Trouble::Record`]. The agent's exit is
 //! noted and the stop told of it before the record is, so a record that hangs does not hold a stop.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -183,13 +184,27 @@ impl RunnerBody {
     /// [`RunnerBody::trouble`], waiting up to `within` for there to be some: a fact that the record refused is noted by the
     /// thread that told it, which may be later than the call that caused it returned (a stop does not wait for the record).
     pub fn await_trouble(&self, within: Duration) -> Vec<Trouble> {
+        self.await_trouble_until(within, &AtomicBool::new(false))
+    }
+
+    /// [`RunnerBody::await_trouble`], which also ends as soon as `done` is set and [`RunnerBody::wake_trouble`] is called.
+    pub fn await_trouble_until(&self, within: Duration, done: &AtomicBool) -> Vec<Trouble> {
         let held = lock_of(&self.shared.trouble);
         let (mut held, _) = self
             .shared
             .troubled
-            .wait_timeout_while(held, within, |t| t.is_empty())
+            .wait_timeout_while(held, within, |t| {
+                t.is_empty() && !done.load(Ordering::SeqCst)
+            })
             .unwrap_or_else(PoisonError::into_inner);
         std::mem::take(&mut *held)
+    }
+
+    /// Wakes whoever waits for troubles, to look at its flag. The lock is taken first: a waiter is either already waiting, and is
+    /// woken, or has not yet looked at its flag, and sees it.
+    pub fn wake_trouble(&self) {
+        let _held = lock_of(&self.shared.trouble);
+        self.shared.troubled.notify_all();
     }
 }
 

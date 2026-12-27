@@ -59,6 +59,8 @@ pub struct DefaultSeat {
     pub(crate) due: Option<Due>,
     pub(crate) given_up: bool,
     pub(crate) patience: Patience,
+    /// The permission asks, by the call that raised each.
+    pub(crate) asks: std::collections::BTreeMap<String, crate::asks::SeatAsk>,
 }
 
 impl Seat for DefaultSeat {
@@ -149,6 +151,23 @@ impl Seat for DefaultSeat {
     fn record_alarm(&self, fact: &RecordAlarm, ctx: &Context) -> Result<SeatRecordAlarmEmits, Bug> {
         Ok(self.decide_alarm(fact, ctx))
     }
+    fn record_asked(&self, fact: &RecordAsked, _: &Context) -> Result<RecordAskedEmits, Bug> {
+        Ok(self.decide_asked(fact))
+    }
+    fn record_ask_ended(
+        &self,
+        fact: &RecordAskEnded,
+        _: &Context,
+    ) -> Result<RecordAskEndedEmits, Bug> {
+        Ok(self.decide_ask_ended(fact))
+    }
+    fn answer_ask(
+        &self,
+        cmd: &AnswerAsk,
+        _: &Context,
+    ) -> Result<AnswerAskEmits<Self>, Failed<AnswerAskRefuses>> {
+        self.decide_answer(cmd)
+    }
 
     fn apply_seat_opened(state: &mut Self, event: &SeatOpened, _: &PageContext<'_>) {
         state.fold_opened(event);
@@ -200,6 +219,15 @@ impl Seat for DefaultSeat {
     }
     fn apply_give_up_due(state: &mut Self, event: &GiveUpDue, _: &PageContext<'_>) {
         state.fold_give_up_due(event);
+    }
+    fn apply_ask_raised(state: &mut Self, event: &AskRaised, _: &PageContext<'_>) {
+        state.fold_ask_raised(event);
+    }
+    fn apply_ask_answered(state: &mut Self, event: &AskAnswered, _: &PageContext<'_>) {
+        state.fold_ask_answered(event);
+    }
+    fn apply_ask_ended(state: &mut Self, event: &AskEnded, _: &PageContext<'_>) {
+        state.fold_ask_ended(event);
     }
     fn apply_seat_given_up(state: &mut Self, event: &SeatGivenUp, _: &PageContext<'_>) {
         state.fold_given_up(event);

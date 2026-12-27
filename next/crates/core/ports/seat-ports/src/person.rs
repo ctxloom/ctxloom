@@ -69,6 +69,13 @@ pub enum Refusal {
     EntryEnded {
         entry: String,
         since: At,
+        /// How it ended, in a word: answered, declined, closed, resent or dismissed.
+        how: String,
+    },
+    /// The answer is no option of this ask; `options` are the ones that are.
+    NotAnOption {
+        entry: String,
+        options: Vec<String>,
     },
     /// `kinds` are the kinds that the command fits.
     WrongKind {
@@ -324,6 +331,8 @@ pub struct Entry {
     pub from: SeatName,
     pub until: Option<At>,
     pub what: String,
+    /// How it ended, when it has.
+    pub how: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -385,7 +394,8 @@ pub trait PersonKeeper: Send + Sync {
     fn transcript(&self, seat: SeatName) -> BoxFuture<'_, Reply<Vec<Turn>>>;
     /// `true` when the stop is over, `false` when the time for it passed first.
     fn wait_stopped(&self, seat: SeatName) -> BoxFuture<'_, Reply<bool>>;
-    fn list_inbox(&self) -> BoxFuture<'_, Reply<Vec<Entry>>>;
+    /// What is open, oldest first; with `ended` also what has ended, each with how.
+    fn list_inbox(&self, ended: bool) -> BoxFuture<'_, Reply<Vec<Entry>>>;
     fn show_entry(&self, name: String) -> BoxFuture<'_, Reply<EntryDetail>>;
     fn answer_entry(
         &self,

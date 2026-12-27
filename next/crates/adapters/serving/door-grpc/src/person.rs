@@ -94,6 +94,10 @@ fn kind_out(kind: EntryKind) -> wire::EntryKind {
     }
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one arm for each refusal of the port, each naming the fields that its sentence needs"
+)]
 fn refused(refusal: Refusal) -> wire::Refused {
     use wire::Reason as R;
     let mut out = wire::Refused::default();
@@ -130,10 +134,11 @@ fn refused(refusal: Refusal) -> wire::Refused {
             reason(R::NoSuchEntry);
             out.entry = entry;
         }
-        Refusal::EntryEnded { entry, since } => {
+        Refusal::EntryEnded { entry, since, how } => {
             reason(R::EntryEnded);
             out.entry = entry;
             out.since = Some(ts(since));
+            out.how = how;
         }
         Refusal::WrongKind { entry, kinds } => {
             reason(R::WrongKind);
@@ -153,6 +158,11 @@ fn refused(refusal: Refusal) -> wire::Refused {
             out.key = key;
             out.allowed = allowed;
             out.problem = problem;
+        }
+        Refusal::NotAnOption { entry, options } => {
+            reason(R::NotAnOption);
+            out.entry = entry;
+            out.allowed = options;
         }
         Refusal::NotRunning { seat } => {
             reason(R::NotRunning);
@@ -306,6 +316,7 @@ fn entry(entry: Entry) -> wire::Entry {
         from: entry.from.to_string(),
         until: ts_opt(entry.until),
         what: entry.what,
+        how: entry.how.unwrap_or_default(),
     }
 }
 
@@ -584,9 +595,9 @@ impl PersonDoor for PersonService {
 
     async fn list_inbox(
         &self,
-        _: Request<wire::ListInboxRequest>,
+        request: Request<wire::ListInboxRequest>,
     ) -> Result<Response<wire::ListInboxAnswer>, Status> {
-        match self.keeper.list_inbox().await {
+        match self.keeper.list_inbox(request.into_inner().ended).await {
             Ok(entries) => Ok(Response::new(wire::ListInboxAnswer {
                 entries: entries.into_iter().map(entry).collect(),
             })),

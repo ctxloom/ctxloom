@@ -10,13 +10,15 @@ use run::words::Text;
 use seat_ports::{AgentBody, DoorAddress, RunId, SeatName, SeatedAt};
 use tokio::runtime::Handle;
 
-use crate::RunFacts;
+use crate::{Desk, RunFacts};
 
 /// What this process has for the run it began: the body, the facts, who it is.
 #[derive(Clone)]
 pub struct Wiring {
     pub body: Arc<dyn AgentBody>,
     pub facts: Arc<RunFacts>,
+    /// The permission asks that the agent's calls wait on.
+    pub desk: Arc<Desk>,
     pub seat: SeatName,
     pub run: RunId,
     pub at: SeatedAt,

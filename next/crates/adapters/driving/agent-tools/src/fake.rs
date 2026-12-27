@@ -29,6 +29,7 @@ pub enum Seen {
         call: String,
         tool: String,
         input: Vec<u8>,
+        options: Vec<String>,
     },
     Tool {
         call: String,
@@ -115,6 +116,7 @@ impl AgentDoor for Door {
             call: r.call_id,
             tool: r.tool,
             input: r.input,
+            options: r.options,
         })?;
         self.0.maybe_hang().await;
         let answer = self.0.ask_answer.lock().unwrap().clone();

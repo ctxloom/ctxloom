@@ -3,12 +3,16 @@
 //! that an event told again makes the same entry and no other.
 
 use angzarr_store_sqlite::sqlx::{self, Row as _, SqlitePool};
-use seat::domain::{MessageAccepted, RunEnded, SeatGivenUp, SeatOpened};
+use seat::domain::{
+    AskEnded, AskHow, AskRaised, MessageAccepted, RunEnded, RunWished, SeatClosed, SeatGivenUp,
+    SeatOpened,
+};
 
 use crate::domain::*;
 use crate::table::{entry_name, failed, pool_of, root_of, sequence_of};
 
 /// The kinds of entry that this projector makes, as the column holds them.
+pub const PERMISSION: i64 = 1;
 pub const MAY_BE_LOST: i64 = 5;
 pub const GIVEN_UP: i64 = 6;
 
@@ -27,7 +31,7 @@ impl DefaultInbox {
         sender: Option<String>,
         what: String,
         detail: String,
-    ) -> Result<(), Bug> {
+    ) -> Result<Option<String>, Bug> {
         let pool = pool_of(self.pool.as_ref())?;
         let root = root_of(ctx);
         let sequence = sequence_of(ctx);
@@ -49,7 +53,7 @@ impl DefaultInbox {
         .map_err(|why| failed("seat-list-write", &why))?
         .is_some();
         if exists {
-            return Ok(());
+            return Ok(None);
         }
         let mut input = root.clone();
         input.extend_from_slice(&sequence.to_be_bytes());
@@ -68,7 +72,7 @@ impl DefaultInbox {
             "INSERT OR IGNORE INTO inbox_entries (name, root, sequence, message, kind, seat, sender, what, detail)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
-        .bind(name)
+        .bind(&name)
         .bind(root)
         .bind(sequence)
         .bind(message)
@@ -79,9 +83,45 @@ impl DefaultInbox {
         .bind(detail)
         .execute(pool)
         .await
-        .map(|_| ())
+        .map(|_| Some(name))
         .map_err(|why| failed("seat-list-write", &why))
     }
+}
+
+/// What was said of a seat that was given up is over when a run is wished for it again (it was resumed, or written to) or when
+/// it is closed: the entry ends, once, as the first end stands.
+async fn end_given_up(pool: &SqlitePool, ctx: &ProjectionContext, how: &str) -> Result<(), Bug> {
+    sqlx::query(
+        "INSERT OR IGNORE INTO inbox_marks (name, how, at)
+         SELECT name, ?, 0 FROM inbox_entries WHERE root = ? AND kind = ?",
+    )
+    .bind(how)
+    .bind(root_of(ctx))
+    .bind(GIVEN_UP)
+    .execute(pool)
+    .await
+    .map(|_| ())
+    .map_err(|why| failed("seat-list-write", &why))
+}
+
+/// A span in the largest whole unit it fills (`2d`, `90m`, `45s`), as the settings are written.
+fn span(seconds: i64) -> String {
+    for (unit, name) in [(86_400, "d"), (3_600, "h"), (60, "m")] {
+        if seconds > 0 && seconds % unit == 0 {
+            return format!("{}{name}", seconds / unit);
+        }
+    }
+    format!("{seconds}s")
+}
+
+/// What an ask would do, in a line a person can read: `Bash: rm -rf build/`. A program that sent no command is shown its input whole.
+fn ask_text(tool: &str, input: &[u8]) -> String {
+    let said = String::from_utf8_lossy(input);
+    let shown = serde_json::from_slice::<serde_json::Value>(input)
+        .ok()
+        .and_then(|v| v.get("command").and_then(|c| c.as_str()).map(str::to_owned))
+        .unwrap_or_else(|| said.into_owned());
+    format!("{tool}: {shown}")
 }
 
 impl Inbox for DefaultInbox {
@@ -128,15 +168,75 @@ impl Inbox for DefaultInbox {
             // The person's own messages are the person's to know of; the orchestrator's are told of.
             let sender = (!sender.is_empty()).then_some(sender);
             self.entry(ctx, id, MAY_BE_LOST, sender, text.clone(), text)
-                .await?;
+                .await
+                .map(drop)?;
         }
         Ok(())
     }
 
     async fn seat_given_up(&mut self, e: &SeatGivenUp, ctx: &ProjectionContext) -> Result<(), Bug> {
-        let what = format!("given up after {} tries", e.tries);
+        let what = format!(
+            "given up after {} ({} tries): it kept crashing; resume it, write to it or close it",
+            span(e.after.as_secs()),
+            e.tries
+        );
         self.entry(ctx, "", GIVEN_UP, None, what.clone(), what)
             .await
+            .map(drop)
+    }
+
+    /// An ask waits for the person. What is shown is the tool and what it would do, as the program sent it: the command when the input
+    /// has one, else the input whole. It appears here and nowhere else (no log), and what is cut for length is cut where it is shown.
+    async fn ask_raised(&mut self, e: &AskRaised, ctx: &ProjectionContext) -> Result<(), Bug> {
+        let what = ask_text(&e.tool, &e.input);
+        let named = self
+            .entry(ctx, &e.call, PERMISSION, None, what.clone(), what)
+            .await?;
+        let Some(name) = named else {
+            return Ok(());
+        };
+        let until = e.until.as_second();
+        sqlx::query(
+            "INSERT OR IGNORE INTO inbox_asks (name, until, options, run) VALUES (?, ?, ?, ?)",
+        )
+        .bind(name)
+        .bind(until)
+        .bind(e.options.join("\n"))
+        .bind(&e.run)
+        .execute(pool_of(self.pool.as_ref())?)
+        .await
+        .map(|_| ())
+        .map_err(|why| failed("seat-list-write", &why))
+    }
+
+    /// The ask ended once, as its run says: its entry is marked so, and is not open any more.
+    async fn ask_ended(&mut self, e: &AskEnded, ctx: &ProjectionContext) -> Result<(), Bug> {
+        let how = match e.how {
+            AskHow::Answered => "answered",
+            AskHow::Declined => "declined",
+            AskHow::Closed => "closed",
+        };
+        sqlx::query(
+            "INSERT OR IGNORE INTO inbox_marks (name, how, at)
+             SELECT name, ?, ? FROM inbox_entries WHERE root = ? AND message = ? AND kind = ?",
+        )
+        .bind(how)
+        .bind(e.at.as_second())
+        .bind(root_of(ctx))
+        .bind(&e.call)
+        .bind(PERMISSION)
+        .execute(pool_of(self.pool.as_ref())?)
+        .await
+        .map(|_| ())
+        .map_err(|why| failed("seat-list-write", &why))
+    }
+
+    async fn run_wished(&mut self, _: &RunWished, ctx: &ProjectionContext) -> Result<(), Bug> {
+        end_given_up(pool_of(self.pool.as_ref())?, ctx, "resumed").await
+    }
+
+    async fn seat_closed(&mut self, _: &SeatClosed, ctx: &ProjectionContext) -> Result<(), Bug> {
+        end_given_up(pool_of(self.pool.as_ref())?, ctx, "closed").await
     }
 
     async fn stream_deleted(&mut self, _: &ProjectionContext) -> Result<(), Bug> {

@@ -30,8 +30,8 @@ use futures::future::BoxFuture;
 use host_launcher::HostLauncher;
 use process_env::EnvSnapshot;
 use run::domain::{RunClient, RunEvent, RunOver, RunRoot};
-use runner_app::{ids, say, Handling, HookSink, Names, RunFacts, RunnerDoor, Wiring};
-use runner_wire::wire::{NothingToStart, Order, WhatToStart};
+use runner_app::{ids, say, Desk, Handling, HookSink, Names, RunFacts, RunnerDoor, Wiring};
+use runner_wire::wire::{Order, WhatToStart};
 use runner_wire::{AskError, RunnerAsks, ToStart, PROTOCOL};
 use runner_wire_nats::{hear, Hearing, NatsAsks};
 use seat::domain::SeatClient;
@@ -445,6 +445,26 @@ fn make_body(
     Arc::new(RunnerBody::new(equipment, at))
 }
 
+/// The agent's door with its desk: the asks of the agent are put to the run through the desk, which keeps their time on this
+/// process's own clock (`ask_wait` seconds, as the daemon's order said).
+fn asking_door(
+    asks: &Arc<dyn RunnerAsks>,
+    app: &Arc<Shop>,
+    run: &RunId,
+    host: &Host<'_>,
+    ask_wait: u64,
+) -> (Arc<Desk>, Arc<RunnerDoor>) {
+    let desk = Arc::new(Desk::new(
+        RunClient::new(Arc::clone(app)),
+        ids::run_uuid(run),
+        Arc::clone(&host.seams.clock),
+        Duration::from_secs(ask_wait),
+        tokio::runtime::Handle::current(),
+    ));
+    let door = RunnerDoor::new(Arc::clone(asks)).asking(Arc::clone(&desk));
+    (desk, Arc::new(door))
+}
+
 /// The runner of the run before may still hold the lock for a moment after its end was recorded: a terminal's is waited for, within
 /// a bound (another living runner of the seat is not waited for for ever, and is told as "in use").
 async fn wait_for_the_run_before(args: &Args, host: &Host<'_>) {
@@ -489,9 +509,9 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
 
     settle_earlier(&host, &args, &nats, &names, &mut hearing).await?;
 
-    let order = match ask_what_to_start(asks.as_ref(), &mut hearing, &args.run).await? {
-        ToStart::Order(order) => order,
-        ToStart::Nothing(NothingToStart { .. }) => return Ok(0),
+    let ToStart::Order(order) = ask_what_to_start(asks.as_ref(), &mut hearing, &args.run).await?
+    else {
+        return Ok(0);
     };
 
     // This run's own store, with the reactors that act in it.
@@ -520,7 +540,7 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
 
     // The agent's door: its key is made here and given to the agent by the file the variable names.
     let entropy = os_entropy(Arc::clone(&host.fs))().map_err(|e| failed("the door's key", e))?;
-    let keeper = Arc::new(RunnerDoor::new(Arc::clone(&asks)));
+    let (desk, keeper) = asking_door(&asks, &app, &args.run, &host, order.ask_wait_seconds);
     let hooks = keeper.hooks();
     let door = Arc::new(
         door_grpc::open(
@@ -547,6 +567,7 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
     handling.wire(Wiring {
         body: body.clone(),
         facts: Arc::clone(&facts),
+        desk,
         seat: args.seat.clone(),
         run: args.run.clone(),
         at: args.at,

@@ -83,6 +83,7 @@ pub trait DoorKeeper: Send + Sync {
         call: CallId,
         tool: String,
         input: Vec<u8>,
+        options: Vec<String>,
     ) -> BoxFuture<'_, Result<AskAnswer, DoorError>>;
     fn tool(&self, call: CallId, tool: Tool) -> BoxFuture<'_, Result<ToolAnswer, DoorError>>;
 }

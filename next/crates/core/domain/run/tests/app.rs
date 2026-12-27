@@ -88,6 +88,8 @@ fn names(events: &[RunEvent]) -> Vec<&'static str> {
             RunEvent::TurnEnded(_) => "TurnEnded",
             RunEvent::MessageRefused(_) => "MessageRefused",
             RunEvent::MessageMaybeGiven(_) => "MessageMaybeGiven",
+            RunEvent::PermissionAsked(_) => "PermissionAsked",
+            RunEvent::PermissionEnded(_) => "PermissionEnded",
             RunEvent::RunOver(_) => "RunOver",
             RunEvent::LimitWaiting(_) => "LimitWaiting",
         })

@@ -57,6 +57,21 @@ message Stopper {
   }
 }
 
+// Tells the call that waits for an answer that its ask has ended: the call is the door's, in this process, and the end is the
+// run's record (an answer, a decline when the time was over, a close with the turn). Acts only in the run this process began.
+message Asker {
+  option (io.angzarr.v1.component) = {
+    component_name: "reactor-asker"
+    reactor: {}
+  };
+  message Follows {
+    ctxloom.next.run.v1.PermissionEnded permission_ended = 1;
+  }
+  message Sends {
+    ctxloom.next.run.v1.RecordMessageRefused record_message_refused = 1;
+  }
+}
+
 // Reports the run to its seat: what was handed over, what a turn ended with, how the run ended.
 message ToSeat {
   option (io.angzarr.v1.component) = {
@@ -69,13 +84,17 @@ message ToSeat {
     ctxloom.next.run.v1.RunOver run_over = 3;
     ctxloom.next.run.v1.AgentStarted agent_started = 4;
     ctxloom.next.run.v1.RunBegun run_begun = 5;
-    ctxloom.next.run.v1.LimitWaiting limit_waiting = 6;
+    ctxloom.next.run.v1.LimitWaiting limit_waiting = 8;
+    ctxloom.next.run.v1.PermissionAsked permission_asked = 6;
+    ctxloom.next.run.v1.PermissionEnded permission_ended = 7;
   }
   message Sends {
-    ctxloom.next.seat.v1.RecordLimitWaiting record_limit_waiting = 5;
+    ctxloom.next.seat.v1.RecordLimitWaiting record_limit_waiting = 7;
     ctxloom.next.seat.v1.RecordHandedOver record_handed_over = 1;
     ctxloom.next.seat.v1.RecordTurnDone record_turn_done = 2;
     ctxloom.next.seat.v1.RecordRunEnded record_run_ended = 3;
     ctxloom.next.seat.v1.RecordAgentStarted record_agent_started = 4;
+    ctxloom.next.seat.v1.RecordAsked record_asked = 5;
+    ctxloom.next.seat.v1.RecordAskEnded record_ask_ended = 6;
   }
 }

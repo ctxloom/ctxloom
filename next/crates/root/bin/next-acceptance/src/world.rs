@@ -548,12 +548,21 @@ impl World {
 
     /// The processes of the seat's runner: `ctxloom-next runner <seat> ...`.
     pub fn runner_of(&self, seat: &str) -> Vec<u32> {
-        self.d
+        let mut pids: Vec<u32> = self
+            .d
             .runs("runner")
             .into_iter()
             .filter(|p| p.argv.iter().any(|a| a == seat))
             .map(|p| p.pid)
-            .collect()
+            .collect();
+        // The runner of a seat that a person types into is her own process on her terminal: `ctxloom run ROLE` is the runner.
+        if let Some(terminal) = self.seats.get(seat).and_then(|s| s.terminal.as_ref()) {
+            let own = terminal.child.id();
+            if crate::driver::is_running(own) && !pids.contains(&own) {
+                pids.push(own);
+            }
+        }
+        pids
     }
 
     pub fn signal(pids: &[u32], signal: i32) {

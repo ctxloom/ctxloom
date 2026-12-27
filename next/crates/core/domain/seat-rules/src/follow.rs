@@ -5,6 +5,8 @@ use crate::At;
 pub enum SeatKind {
     Child,
     Person,
+    /// A one-off request: it has no next run, and nothing is asked of the person; its own process says how it ended.
+    OneOff,
 }
 
 /// How a run came to be cut off.
@@ -47,7 +49,7 @@ pub enum Sender {
 /// has lost nothing, so nothing is asked.
 pub fn follows(kind: SeatKind, cut: Cut, was_busy: bool) -> Follow {
     match (kind, cut, was_busy) {
-        (_, Cut::OnPurpose, _) => Follow::Nothing,
+        (_, Cut::OnPurpose, _) | (SeatKind::OneOff, _, _) => Follow::Nothing,
         (SeatKind::Child, _, false) => Follow::WaitForMessage,
         (SeatKind::Child, Cut::Limit { until: Some(at) }, true) => Follow::RestartAt(at),
         (SeatKind::Child, _, true) => Follow::Restart,

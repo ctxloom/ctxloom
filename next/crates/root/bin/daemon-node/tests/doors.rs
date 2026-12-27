@@ -24,6 +24,7 @@ fn open(role: &str) -> OpenSeat {
         role: role.to_owned(),
         title: Some("lid".to_owned()),
         directory: PathBuf::from("/work/project"),
+        one_off: None,
     }
 }
 

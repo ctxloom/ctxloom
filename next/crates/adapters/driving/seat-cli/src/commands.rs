@@ -21,6 +21,23 @@ use crate::render::{self, Zone};
 pub const REFUSED: u8 = 1;
 /// The code of a command that was written wrongly.
 pub const WRITTEN_WRONGLY: u8 = 2;
+/// The code of a one-off request whose ask nobody answered in time.
+pub const UNANSWERED_ASK: u8 = 3;
+/// The code of a one-off request that met the provider's usage limit.
+pub const USAGE_LIMIT: u8 = 4;
+/// What a signal adds to its number for the code of the program it ended, as a shell tells it: Ctrl-C is 130, a closed
+/// terminal 129, a terminate 143. [inferred]
+pub const SIGNALLED: u8 = 128;
+
+/// The one table of the program's exit codes, as the help of `run` prints it. No number is used twice: the codes from 128 are a
+/// signal's, and the program of a terminal seat ends with its agent's own code, which is the agent's and not the program's.
+pub const EXIT_CODES: &str = "Exit codes:
+  0    done, also for \"nothing to do\"; for --one-shot, the request was answered
+  1    refused or failed, with the reason and what to do on standard error
+  2    the command was written wrongly
+  3    --one-shot: an ask was not answered in time; the request ended, and the ask is named
+  4    --one-shot: the provider's usage limit is reached; nothing waits for it, and the output says when it lifts
+  128+N  --one-shot: ended by signal N (Ctrl-C 130, a closed terminal 129, a terminate 143)";
 
 /// What a command did: its output, on the streams, and its exit code.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -42,11 +59,7 @@ impl Outcome {
     /// A refusal: the reason and what to do, ending in the stable code.
     pub fn refused(error: &CliError) -> Self {
         Self {
-            code: if error.written_wrongly() {
-                WRITTEN_WRONGLY
-            } else {
-                REFUSED
-            },
+            code: error.exit_code(),
             stdout: String::new(),
             stderr: format!("{} ({})\n", plain::line(&say(error)), error.code()),
         }
@@ -69,6 +82,39 @@ fn say(error: &CliError) -> String {
 pub trait Runner: Send + Sync {
     /// Runs the agent on this terminal until it ends; the answer is the program's exit code.
     fn run(&self, order: wire::TerminalOrder) -> Result<i32, CliError>;
+
+    /// Runs the agent of a one-off request, in this process, until its first turn ends or something ends it first: how it ended,
+    /// and what it answered. [inferred] A runner that cannot says so.
+    fn run_one_off(&self, order: wire::TerminalOrder) -> Result<OneOffEnd, CliError> {
+        Err(CliError::RunnerFailed {
+            seat: order.seat,
+            ext_err_txt: "this runner has no one-off requests".to_owned(),
+        })
+    }
+}
+
+/// How a one-off request ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OneOffHow {
+    /// Its first turn was answered.
+    Answered,
+    /// Its agent failed, or ended, without an answer.
+    Failed { why: String },
+    /// The provider's usage limit; `lifts_at` is when it lifts, when the provider said.
+    UsageLimit { lifts_at: Option<SystemTime> },
+    /// The ask `call` was not answered in time: what the agent asked to run, as it asked.
+    UnansweredAsk { tool: String, input: String },
+    /// Ended by a signal that this process got.
+    Signalled { signal: i32 },
+}
+
+/// A one-off request's end, as its runner knows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OneOffEnd {
+    pub run: String,
+    pub how: OneOffHow,
+    /// What the agent answered in its turn; empty if it did not.
+    pub answer: String,
 }
 
 /// Standard input, as a command reads it.
@@ -115,13 +161,24 @@ impl Format {
 }
 
 #[derive(Args, Debug, Clone)]
+#[command(after_help = EXIT_CODES)]
 pub struct RunArgs {
-    /// The role of the seat. The first word is the role, and no longer the prompt.
-    pub role: String,
+    /// The role of the seat. The first word is the role, and no longer the prompt. With --one-shot it may be left out: the
+    /// role is then `developer`.
+    #[arg(required_unless_present = "one_shot")]
+    pub role: Option<String>,
     /// What the seat is called in lists.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "one_shot")]
     pub title: Option<String>,
+    /// Runs the role once on this request, with no seat: only the run is recorded. The answer is printed alone on standard output
+    /// (with --format json, an object with the answer, how it ended and the exit code), everything else on standard error. `-`
+    /// reads the request from standard input. It does not wait for a usage limit to lift, and ends when an ask is not answered.
+    #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+    pub one_shot: Option<String>,
 }
+
+/// The role of a one-off request that names none. [inferred] The program has no default role of its own yet.
+pub const ONE_OFF_ROLE: &str = "developer";
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
 pub enum WayArg {
@@ -357,14 +414,20 @@ pub async fn run(ctx: &Context<'_>, args: RunArgs) -> Outcome {
 }
 
 async fn run_inner(ctx: &Context<'_>, args: RunArgs) -> Result<Outcome, CliError> {
+    if let Some(text) = args.one_shot {
+        let role = args.role.unwrap_or_else(|| ONE_OFF_ROLE.to_owned());
+        return crate::one_off::run(ctx, role, text).await;
+    }
     needs_terminal(ctx, "run")?;
     let answer = ctx
         .desk
         .open_seat(wire::OpenSeatRequest {
             call_id: (ctx.new_id)(),
-            role: args.role,
+            role: args.role.unwrap_or_default(),
             title: args.title.unwrap_or_default(),
             directory: ctx.directory.display().to_string(),
+            one_off: false,
+            text: String::new(),
         })
         .await?;
     hand_over(

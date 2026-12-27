@@ -142,6 +142,9 @@ message OpenSeatRequest {
   string title = 3;
   // The folder the command ran in.
   string directory = 4;
+  // A one-off request: no seat is shown, and `text` is what the agent is given. The answer holds the order for this process.
+  bool one_off = 5;
+  string text = 6;
 }
 message OpenSeatAnswer { oneof answer { Started started = 1; Refused refused = 2; } }
 

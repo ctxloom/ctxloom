@@ -23,8 +23,8 @@ fn worktree_fits(kind: Kind, worktree: &Worktree) -> bool {
     match (kind, &worktree.record) {
         (Kind::Child, WorktreeRecord::Made(_)) => true,
         (Kind::Child, WorktreeRecord::Without(w)) => w.why != Why::Terminal,
-        (Kind::Terminal, WorktreeRecord::Without(w)) => w.why == Why::Terminal,
-        (Kind::Terminal, WorktreeRecord::Made(_)) => false,
+        (Kind::Terminal | Kind::OneOff, WorktreeRecord::Without(w)) => w.why == Why::Terminal,
+        (Kind::Terminal | Kind::OneOff, WorktreeRecord::Made(_)) => false,
     }
 }
 

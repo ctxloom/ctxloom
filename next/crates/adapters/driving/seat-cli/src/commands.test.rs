@@ -96,8 +96,9 @@ async fn run_without_a_terminal_is_refused_and_says_what_to_do_before_the_daemon
     let out = run(
         &r.context(),
         RunArgs {
-            role: "developer".into(),
+            role: Some("developer".into()),
             title: None,
+            one_shot: None,
         },
     )
     .await;
@@ -118,8 +119,9 @@ async fn run_opens_a_seat_where_the_command_ran_and_hands_its_order_to_the_runne
     let out = run(
         &r.context(),
         RunArgs {
-            role: "developer".into(),
+            role: Some("developer".into()),
             title: Some("lid".into()),
+            one_shot: None,
         },
     )
     .await;
@@ -145,8 +147,9 @@ async fn run_says_when_the_role_has_its_prompts_off() {
     let out = run(
         &r.context(),
         RunArgs {
-            role: "free".into(),
+            role: Some("free".into()),
             title: None,
+            one_shot: None,
         },
     )
     .await;
@@ -166,8 +169,9 @@ async fn a_first_word_that_is_no_role_lists_the_roles_and_says_it_is_not_the_pro
     let out = run(
         &r.context(),
         RunArgs {
-            role: "fix".into(),
+            role: Some("fix".into()),
             title: None,
+            one_shot: None,
         },
     )
     .await;

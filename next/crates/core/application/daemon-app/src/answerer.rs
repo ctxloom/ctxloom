@@ -260,6 +260,7 @@ impl Answerer {
         Ok(Seats {
             seats: rows
                 .iter()
+                .filter(|r| !r.one_off)
                 .map(|r| SeatInfo {
                     name: r.name.clone(),
                     role: r.role.clone(),

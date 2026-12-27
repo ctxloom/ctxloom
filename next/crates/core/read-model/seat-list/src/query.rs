@@ -14,6 +14,7 @@ use seat_ports::{
 use crate::default_inbox::{GIVEN_UP, MAY_BE_LOST, PERMISSION};
 
 const CHILD: i64 = 2;
+const ONE_OFF: i64 = 3;
 
 /// One row of the list, whole.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,6 +22,8 @@ pub struct ListRow {
     pub root: Vec<u8>,
     pub name: String,
     pub child: bool,
+    /// A one-off request: its run is on record, and it is in no list of seats.
+    pub one_off: bool,
     pub orchestrator: String,
     pub role: String,
     pub program: String,
@@ -64,6 +67,7 @@ impl ListRow {
             root: row.get("root"),
             name: row.get("name"),
             child: row.get::<i64, _>("kind") == CHILD,
+            one_off: row.get::<i64, _>("kind") == ONE_OFF,
             orchestrator: row.get("orchestrator"),
             role: row.get("role"),
             program: row.get("program"),
@@ -368,7 +372,8 @@ fn kind_of(kind: i64) -> EntryKind {
 /// Every entry that the person has not dealt with, oldest first.
 pub async fn entries(pool: &SqlitePool) -> Result<Vec<EntryRow>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT e.*, m.how AS how, m.at AS marked_at, a.until AS until, a.options AS options, a.run AS run
+        "SELECT e.*, m.how AS how, m.at AS marked_at, a.until AS until, a.options AS options, a.run AS run,
+                (SELECT kind FROM seat_list s WHERE s.root = e.root) AS seat_kind
          FROM inbox_entries e LEFT JOIN inbox_marks m ON m.name = e.name LEFT JOIN inbox_asks a ON a.name = e.name
          ORDER BY e.rowid",
     )
@@ -381,12 +386,20 @@ pub async fn entries(pool: &SqlitePool) -> Result<Vec<EntryRow>, sqlx::Error> {
             let marked: Option<i64> = row.get("marked_at");
             let until: Option<i64> = row.get("until");
             let options: Option<String> = row.get("options");
+            let run: String = row.get::<Option<String>, _>("run").unwrap_or_default();
+            // An entry of a one-off request names its run: the request has no seat that a person knows.
+            let one_off =
+                row.get::<Option<i64>, _>("seat_kind") == Some(ONE_OFF) && !run.is_empty();
             EntryRow {
                 entry: Entry {
                     name: row.get("name"),
                     kind: kind_of(row.get("kind")),
                     // An entry is for a seat, whoever wrote what it is about.
-                    from: SeatName::from(row.get::<String, _>("seat")),
+                    from: SeatName::from(if one_off {
+                        run.clone()
+                    } else {
+                        row.get::<String, _>("seat")
+                    }),
                     until: until.map(at),
                     what: row.get("what"),
                     how: row.get::<Option<String>, _>("how"),
@@ -398,7 +411,7 @@ pub async fn entries(pool: &SqlitePool) -> Result<Vec<EntryRow>, sqlx::Error> {
                 options: options
                     .filter(|o| !o.is_empty())
                     .map_or_else(Vec::new, |o| o.split('\n').map(str::to_owned).collect()),
-                run: row.get::<Option<String>, _>("run").unwrap_or_default(),
+                run,
             }
         })
         .collect())

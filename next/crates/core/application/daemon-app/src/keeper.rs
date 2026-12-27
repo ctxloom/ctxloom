@@ -125,13 +125,24 @@ impl Keeper {
     }
 
     async fn do_open(&self, call: CallId, asked: OpenSeat) -> Reply<Started> {
-        let opening = Opening::Terminal {
-            directory: asked.directory.clone(),
-            title: asked.title.unwrap_or_default(),
+        let (opening, task) = match asked.one_off {
+            Some(text) => (
+                Opening::OneOff {
+                    directory: asked.directory.clone(),
+                },
+                Some(text_of(call.as_str(), &text, WordsWay::Wake, "you")),
+            ),
+            None => (
+                Opening::Terminal {
+                    directory: asked.directory.clone(),
+                    title: asked.title.unwrap_or_default(),
+                },
+                None,
+            ),
         };
         let opened = self
             .core
-            .open(call.as_str(), &asked.role, opening, None)
+            .open(call.as_str(), &asked.role, opening, task)
             .await
             .map_err(denied)?;
         Ok(Started {
@@ -631,7 +642,11 @@ impl PersonKeeper for Keeper {
     fn list_seats(&self) -> BoxFuture<'_, Reply<Vec<SeatRow>>> {
         async move {
             let rows = list(self.pool()).await.map_err(unavailable)?;
-            Ok(rows.iter().map(seat_list::ListRow::row).collect())
+            Ok(rows
+                .iter()
+                .filter(|r| !r.one_off)
+                .map(seat_list::ListRow::row)
+                .collect())
         }
         .boxed()
     }

@@ -175,7 +175,14 @@ fn a_command_starts_the_daemon_apart_and_status_tells_what_runs() {
 
     let supervisor = home.supervisor_pid().expect("a supervisor keeps the home");
     assert_ne!(session_of(supervisor), session_of(std::process::id()));
-    assert_eq!(session_of(supervisor), supervisor, "its own session");
+    // The session is the supervisor's and its waiter's alone: the process that made it ended at once, so it has no leader, and no
+    // terminal can become its own.
+    let leader = session_of(supervisor);
+    assert_ne!(leader, supervisor, "the supervisor leads no session");
+    assert!(
+        !fs().exists(Path::new(&format!("/proc/{leader}"))).unwrap(),
+        "the process between has ended"
+    );
     assert!(
         home.log().contains("supervisor: daemon: started"),
         "{}",

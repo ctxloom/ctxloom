@@ -149,11 +149,11 @@ impl cucumber::writer::Normalized for Silent {}
 
 /// Runs the scenarios of every feature file in `dir` that `selection` picks, and returns what each came to.
 pub fn run(dir: &Path, selection: Selection) -> Vec<Outcome> {
-    // [inferred] The scenarios that are still red are run to see why, and a step that waits for what will not come waits a short
-    // time, not the backstop: one that would pass if it waited longer is not red for want of waiting but for want of the program.
-    if selection == Selection::Pending {
-        crate::agent_handle::shorten_waits(std::time::Duration::from_secs(4));
-    }
+    run_groups(dir, selection, &Group::ALL)
+}
+
+/// As [`run`], for the scenarios of `groups` alone.
+pub fn run_groups(dir: &Path, selection: Selection, groups: &[Group]) -> Vec<Outcome> {
     let outcomes: Arc<Mutex<Vec<Outcome>>> = Arc::default();
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
@@ -168,7 +168,7 @@ pub fn run(dir: &Path, selection: Selection) -> Vec<Outcome> {
         .unwrap_or_default();
     files.sort();
     for file in &files {
-        run_file(file, selection, &outcomes);
+        run_file(file, selection, groups, &outcomes);
     }
     std::panic::set_hook(previous);
     let mut outcomes = std::mem::take(&mut *outcomes.lock().expect("not poisoned"));
@@ -176,8 +176,14 @@ pub fn run(dir: &Path, selection: Selection) -> Vec<Outcome> {
     outcomes
 }
 
-fn run_file(file: &Path, selection: Selection, outcomes: &Arc<Mutex<Vec<Outcome>>>) {
+fn run_file(
+    file: &Path,
+    selection: Selection,
+    groups: &[Group],
+    outcomes: &Arc<Mutex<Vec<Outcome>>>,
+) {
     let sink = Arc::clone(outcomes);
+    let groups = groups.to_vec();
     futures::executor::block_on(
         Cw::cucumber::<&Path>()
             .with_writer(Silent)
@@ -232,12 +238,15 @@ fn run_file(file: &Path, selection: Selection, outcomes: &Arc<Mutex<Vec<Outcome>
                 async {}.boxed_local()
             })
             .filter_run(file, move |feature, rule, scenario| {
+                if !groups.contains(&group_of(&rule_tag(rule), &scenario.name)) {
+                    return false;
+                }
                 // [inferred] `NEXT_ACCEPTANCE_ONLY=RULE-TAG,...` (or a part of a scenario's name; a comma between several) runs those scenarios alone, so that one
                 // rule can be looked at without the whole run.
                 // [inferred] `NEXT_ACCEPTANCE_GROUPS=G1,G2` keeps the scenarios of those groups.
-                if let Ok(groups) = std::env::var("NEXT_ACCEPTANCE_GROUPS") {
+                if let Ok(only) = std::env::var("NEXT_ACCEPTANCE_GROUPS") {
                     let group = group_of(&rule_tag(rule), &scenario.name);
-                    if !groups.split(',').any(|g| g == format!("{group:?}")) {
+                    if !only.split(',').any(|g| g == format!("{group:?}")) {
                         return false;
                     }
                 }

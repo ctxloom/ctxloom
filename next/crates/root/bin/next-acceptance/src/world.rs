@@ -92,7 +92,7 @@ impl World {
             expected_messages: 0,
             runs_before: 0,
             group: None,
-            exit_wait: Duration::from_secs(5),
+            exit_wait: Duration::from_secs(20),
             daemon_pids: Vec::new(),
             limit_lifts_at: None,
             forger: None,

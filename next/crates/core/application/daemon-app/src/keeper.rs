@@ -25,6 +25,9 @@ use crate::default_close_tree::site_of;
 use crate::shop::{root, LIMIT};
 use crate::work::stamp;
 
+/// How long a stop whose time is over on the clock is given, in real time, for an end that is on its way.
+const END_ON_ITS_WAY: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// The person's door to the daemon.
 #[derive(Clone)]
 pub struct Keeper {
@@ -231,6 +234,27 @@ impl Keeper {
 
     /// Waits until the seat has no run that lives, or until `by` (the moment its stop is ended by force) if there is one. True
     /// when the run ended. Told when a run ends, never looking at an interval: it subscribes, then looks, then waits.
+    /// The time for a stop is over on ctxloom's clock: an end that was already on its way (the agent has gone, and its end is being
+    /// recorded) is given a moment of real time to be there, so that a clock that jumps past the time does not call a stop that
+    /// is done "not over". `[inferred]` The moment is [`END_ON_ITS_WAY`].
+    async fn ended_on_its_way(
+        &self,
+        seat: &str,
+        ends: &mut tokio::sync::watch::Receiver<u64>,
+    ) -> Reply<bool> {
+        let until = tokio::time::Instant::now() + END_ON_ITS_WAY;
+        loop {
+            let facts = self.core.facts(seat).await.map_err(unavailable)?;
+            if facts.live().is_none() {
+                return Ok(true);
+            }
+            match tokio::time::timeout_at(until, ends.changed()).await {
+                Ok(Ok(())) => {}
+                _ => return Ok(false),
+            }
+        }
+    }
+
     async fn wait_end(&self, seat: &str, bounded: bool) -> Reply<bool> {
         let mut ends = self.core.work.ends();
         loop {
@@ -247,7 +271,7 @@ impl Keeper {
                     let clock = self.core.work.outside.clock.clone();
                     tokio::select! {
                         changed = ends.changed() => if changed.is_err() { return Ok(false) },
-                        () = clock.sleep_until(at) => return Ok(false),
+                        () = clock.sleep_until(at) => return self.ended_on_its_way(seat, &mut ends).await,
                     }
                 }
                 None => {

@@ -179,3 +179,16 @@ fn a_stopped_seat_that_is_closed_needs_no_second_stop() {
         .expect("closed");
     assert_eq!(names(&events), ["SeatClosed"]);
 }
+
+#[test]
+fn a_runner_that_is_ended_for_a_stop_it_did_not_confirm_ends_the_run_as_stopped() {
+    let mut w = World::working();
+    w.cmd(stop(person())).expect("stopped");
+    let events = w.fact(gone(RUN1, 100));
+    assert_eq!(names(&events), ["RunEnded"], "a stop is not started again");
+    let SeatEvent::RunEnded(end) = &events[0] else {
+        panic!()
+    };
+    assert_eq!(end.ending, Ending::Stopped);
+    assert_eq!(end.cause, Cause::OnPurpose);
+}

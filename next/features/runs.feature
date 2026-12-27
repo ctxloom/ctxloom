@@ -842,6 +842,8 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Examples:
         | seat                                 | name              | state                                                                                                          | wait       |
         | a child "brisk-copper-moth"          | brisk-copper-moth | whose start is held before its agent is launched                                                               | 20 seconds |
+        | a child "brisk-copper-moth"          | brisk-copper-moth | whose agent was launched and never says that it is ready                                                       | 20 seconds |
+        | a child "brisk-copper-moth"          | brisk-copper-moth | whose agent is held in a turn, which its runner lets finish because the new daemon does not speak its protocol | 20 seconds |
         | a child "brisk-copper-moth"          | brisk-copper-moth | whose agent is held in a turn, runs a command, and ignores that it is asked to end                             | 20 seconds |
         | a child "brisk-copper-moth"          | brisk-copper-moth | whose agent waits for an answer to its ask                                                                     | 20 seconds |
         | Alice's own seat "amber-quiet-heron" | amber-quiet-heron | whose agent is held in a turn and runs a command                                                               | 20 seconds |
@@ -849,8 +851,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       @pending
       Examples:
         | seat                                 | name              | state                                                                                                          | wait       |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | whose agent was launched and never says that it is ready                                                       | 20 seconds |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | whose agent is held in a turn, which its runner lets finish because the new daemon does not speak its protocol | 20 seconds |
         | a child "brisk-copper-moth"          | brisk-copper-moth | whose agent is held in a turn and runs a command, and whose runner is frozen                                   | 1 minute   |
 
     @pending

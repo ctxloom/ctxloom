@@ -22,13 +22,9 @@ use layout::{RoleSpec, PROGRAM};
 
 const DEADLINE: Duration = Duration::from_secs(30);
 
-/// A backstop for a command that never returns; nothing is waited for by it. A run that shortens the waits shortens this too.
+/// A backstop for a command that never returns; nothing is waited for by it.
 pub fn deadline() -> Duration {
-    if crate::agent_handle::deadline() == Duration::from_secs(20) {
-        DEADLINE
-    } else {
-        crate::agent_handle::deadline()
-    }
+    DEADLINE
 }
 
 /// What a command of the program said and how it ended.

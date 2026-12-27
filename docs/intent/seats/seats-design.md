@@ -10,7 +10,7 @@ The named, lasting places in which agents work. The design is still to be writte
 | Decision | Chosen | Alternatives Considered | Rationale |
 |---|---|---|---|
 | How long a role stays in a seat | For the seat's whole life | Replaced, with the conversation cleared or kept | Whoever writes to a seat relies on what it is. Accepted: another role needs another seat, and messages and children do not move along |
-| Whether a one-off request has a seat | No: a role runs once, and only the run is recorded | A seat like any other | Nobody returns to it, and the lists show the seats that matter |
+| Whether a one-off request has a seat | No: it is a run of its own, makes no seat and runs in none, and only the run is recorded. Without a role it runs the role `default`; if there is none, it is refused and the roles are listed | A seat like any other | Nobody returns to it, and the lists show the seats that matter. Accepted: a project without a role `default` must name one |
 | What a title describes | The conversation; one set by hand stays until the next clear | The seat, for ever | A title that is no longer true is worse than none |
 | What starts a stopped seat again | A resume, or a message from the person or its own orchestrator | Any message | Who stopped it must not find it at work again. Accepted: reports from its children wait |
 | Resuming a seat that is in use | Refused, saying since when, how it was started, and how to follow or stop it. The stop it names works though the old runner does not react, and a resume then goes on in the same conversation | Joining it | A second agent in one seat would undo the first one's work |
@@ -23,10 +23,31 @@ The named, lasting places in which agents work. The design is still to be writte
 | Who keeps the worktree | The seat | The run | Unfinished work must outlive a run. Accepted: it stays on disk until the seat is closed |
 | What guards removing a seat with its history | What it checks today: not running (an option of its own overrides that), ended at least 30 days ago unless set otherwise, not marked to be kept, no unsaved work in its worktrees; and it only reports unless told to go ahead | Refusing it from an agent; an ask to the person; a passphrase | None of them stops an agent on the host, which could delete the files. Accepted: such an agent can remove an older seat unseen |
 | What an orchestrator is | An agent in a seat, addressed by its seat | The seat itself | What it knows is in its conversation; what binds it to its children is in the seat |
-| How a child learns that it is one | It is told at its launch, with who its orchestrator is and how to report. After a clear, ctxloom asks the program's adapter to deliver the guidance | Told again after every clear | Claude Code has it in its system prompt, which a clear leaves alone; another program may need it again |
+| How a child learns that it is one | It is told at its launch, in the words below, with who its orchestrator is and how to report. After a clear, ctxloom asks the program's adapter to deliver the guidance | Told again after every clear | Claude Code has it in its system prompt, which a clear leaves alone; another program may need it again |
 | Whom an orchestrator may stop or close | Its own children, with a tool | Nobody; anyone | At night somebody must be able to end a child that went wrong |
-| Where a child works | In a git worktree of its own | In its orchestrator's folder | Two children must not write the same file |
+| Where a child works | In a worktree of its own, as every agent in a container does (Isolation) | In its orchestrator's folder | Two children must not write the same file |
+| From what a worktree starts | A new branch. A child's starts at the commit its orchestrator is on; that of an orchestrator or the person's own seat in a container, at the last commit. If uncommitted changes are left out, the orchestrator is told at once | With the uncommitted changes copied in | A change that exists twice clashes later. Accepted: the orchestrator commits first when the child needs them |
+| When a child has no worktree | When its role says "same folder": it then works in its orchestrator's folder, which for a contained orchestrator is its worktree, and the two share it. Or when the project has no version control, for an agent on the host; then its orchestrator is told. A contained agent in a project without version control or without a commit is an open question of Isolation | Always a worktree, else refused | A child that only reads needs none. Accepted: a role that says so and still writes can clash |
+| What becomes of the worktree at a close | With everything committed, and no small ignored file outside the usual build folders, the folder goes and the branch stays. Otherwise the folder stays too, and the answer names what keeps it and says where it is. The build folders and the size are settings | Both always kept; the close refused; ignored files not counted | Nothing unsaved is lost, a small file that version control ignores, such as a key, is not thrown away unseen, and the disk does not fill. Accepted: branches pile up, and a large ignored file, or one in a build folder, is lost |
+| Closing a seat that has open children | Refused, and the answer names them. With a flag, `--with-children` `[inferred]` (the tool has the same), it closes them all, the deepest first `[inferred]` | Closing them with it unasked; leaving them without an orchestrator | A child whose orchestrator is gone has nobody to report to, and a close should not lose their work unseen. Accepted: one more flag; a deep tree is closed at once |
+| Who learns that a child was given up | Its orchestrator, by one message that says so and why, beside the person's inbox entry | The inbox only | The orchestrator can go on without the child, or resume it, and need not wait for the person. Accepted: one message more |
+| When records are deleted | Only on the person's word: a command for closed seats, by name or age, which shows first what would go. Built later | By itself after a time | History is what the person may want in a year. Accepted: disk use until then |
 | Who names a seat | ctxloom, never using a name twice; a title says what the work is about | Whoever starts it | Names cannot clash, and a closed seat's history keeps its name. Accepted: the name alone does not tell the work |
+
+## What a child is told
+The approved text, at its launch. `{seat}` is the child's name, `{orchestrator}` the orchestrator's, `{folder}` where the child works and `{branch}` its
+branch:
+
+```
+You are {seat}, a child of {orchestrator}. Only message_send reaches {orchestrator}: send it your results, questions and blockers. Your plain answers reach nobody.
+You work in {folder}, your own git worktree, on branch {branch}.
+```
+
+A child that shares its orchestrator's folder is told instead of the second line:
+
+```
+You work in {folder}, which you share with {orchestrator}.
+```
 
 ## Open Questions & Future Decisions
 None at present.

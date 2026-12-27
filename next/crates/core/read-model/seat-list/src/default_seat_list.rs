@@ -5,8 +5,9 @@ use angzarr_store_sqlite::sqlx::{self, SqlitePool};
 use seat_rules::run_number;
 
 use seat::domain::{
-    AgentStarted, CloseAsked, HandedOver, RestartDue, RunEnded, RunWished, RunnerConnected,
-    SeatClosed, SeatGivenUp, SeatOpened, SeatStopped, StopWished, TurnDone, WorktreeRecord,
+    AgentStarted, CloseAsked, HandedOver, LimitWaiting, RestartDue, RunEnded, RunWished,
+    RunnerConnected, SeatClosed, SeatGivenUp, SeatOpened, SeatStopped, StopWished, TurnDone,
+    WorktreeRecord,
 };
 use seat::words::{Ending, TurnEnd};
 
@@ -168,7 +169,27 @@ impl SeatList for DefaultSeatList {
         self.row(
             ctx,
             vec![("tries", 0.into())],
-            vec![format!("unanswered = MAX(0, unanswered - {n})")],
+            vec![
+                format!("unanswered = MAX(0, unanswered - {n})"),
+                // A program that waited out its limit has gone on: a turn that ends in a live run says so.
+                "limit_hit = CASE WHEN live = 1 THEN 0 ELSE limit_hit END".to_owned(),
+                "due_at = CASE WHEN live = 1 THEN 0 ELSE due_at END".to_owned(),
+            ],
+            Some(("run", e.run.clone().into())),
+        )
+        .await
+    }
+
+    /// The program waits out its limit: shown as at it, until when it said (the restart's own columns, which a live seat has none of).
+    async fn limit_waiting(
+        &mut self,
+        e: &LimitWaiting,
+        ctx: &ProjectionContext,
+    ) -> Result<(), Bug> {
+        self.row(
+            ctx,
+            vec![("limit_hit", true.into()), ("due_at", e.until.into())],
+            Vec::new(),
             Some(("run", e.run.clone().into())),
         )
         .await
@@ -199,6 +220,8 @@ impl SeatList for DefaultSeatList {
                 ("unanswered", 0.into()),
                 ("stopping", false.into()),
                 ("limit_hit", (e.ending == Ending::Limit).into()),
+                // What a limit that was waited out left; a restart that follows sets its own.
+                ("due_at", 0.into()),
             ],
             Vec::new(),
             Some(("run", e.run.clone().into())),

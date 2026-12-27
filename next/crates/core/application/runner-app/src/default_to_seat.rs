@@ -10,9 +10,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use angzarr_embedded::v1::Uuid;
-use run::domain::{AgentStarted, MessageHandedOver, RunBegun, RunOver, TurnEnded};
+use run::domain::{AgentStarted, LimitWaiting, MessageHandedOver, RunBegun, RunOver, TurnEnded};
 use seat::domain::{
-    RecordAgentStarted, RecordHandedOver, RecordRunEnded, RecordTurnDone, SeatRoot,
+    RecordAgentStarted, RecordHandedOver, RecordLimitWaiting, RecordRunEnded, RecordTurnDone,
+    SeatRoot,
 };
 use seat_ports::{RunId, SeatName};
 
@@ -236,6 +237,20 @@ impl ToSeat for DefaultToSeat {
                     run::words::Ending::CouldNotStart => event.detail.clone(),
                     _ => String::new(),
                 },
+            },
+        ))
+    }
+
+    /// The run's program is at its usage limit and waits it out: the seat shows it, and ends nothing.
+    fn limit_waiting(&self, event: &LimitWaiting, ctx: &PolicyContext) -> Said {
+        let Some((seat, run)) = self.names.of(ctx.source_root()) else {
+            return Ok(Outputs::new());
+        };
+        Ok(Outputs::new().send_to(
+            SeatRoot::of(ids::seat_root(&seat)),
+            RecordLimitWaiting {
+                run: run.to_string(),
+                until: event.until,
             },
         ))
     }

@@ -18,9 +18,27 @@ pub fn add(t: &mut Vec<Sentence>) {
 /// `usage limit until 18:42`, or `usage limit` when no time is known.
 const LIMIT: &str = "usage limit";
 
+/// The state of `seat` as the list shows it, once it is (or is no longer) at its limit. The lists are read from projections, which
+/// may be behind the record by a moment: a change on its way is waited for, as a run's end is (the backstop is the deadline).
+fn at_limit_when(
+    w: &mut World,
+    seat: &str,
+    shown: bool,
+) -> Result<(bool, String), crate::reasons::Failure> {
+    let until = std::time::Instant::now() + crate::driver::deadline();
+    loop {
+        let state = w.seat_row(seat)?.state;
+        let at = state.starts_with(LIMIT);
+        if at == shown || std::time::Instant::now() >= until {
+            return Ok((at, state));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 fn at_limit(w: &mut World, seat: &str) -> Result<Option<String>, crate::reasons::Failure> {
-    let state = w.seat_row(seat)?.state;
-    Ok(state.starts_with(LIMIT).then_some(state))
+    let (at, state) = at_limit_when(w, seat, true)?;
+    Ok(at.then_some(state))
 }
 
 fn lists(t: &mut Vec<Sentence>) {
@@ -49,7 +67,7 @@ fn lists(t: &mut Vec<Sentence>) {
         t,
         r#"the seat list and the deck no longer show @Q at its usage limit"#,
         |w, a| {
-            let state = w.seat_row(a.get(1))?.state;
+            let (_, state) = at_limit_when(w, a.get(1), false)?;
             expect(!state.starts_with(LIMIT), || {
                 format!("the seat list still shows {} at {state:?}", a.get(1))
             })

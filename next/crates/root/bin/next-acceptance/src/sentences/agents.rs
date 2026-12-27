@@ -25,6 +25,8 @@ pub enum Action {
     Limit {
         named: bool,
     },
+    /// A program that waits out its limit goes on by itself when it lifts, and its turn ends.
+    GoesOnAndEnds,
     Nothing,
 }
 
@@ -54,6 +56,7 @@ fn patterns() -> &'static [Pattern] {
             }),
             (format!(r"writes {q}"), |g| Action::Write(g[1].clone())),
             (r"stays held in its turn".to_string(), |_| Action::Nothing),
+            (r"goes on by itself and ends its turn".to_string(), |_| Action::GoesOnAndEnds),
             (r"ends its turn".to_string(), |_| Action::End),
             (r"exits with code (\d+)".to_string(), |g| {
                 Action::Exit(g[1].parse().unwrap_or(0))
@@ -224,6 +227,11 @@ pub fn run(world: &mut World, seat: &str, actions: &[Action]) -> Check {
                 world.limit_lifts_at = at;
                 order(json!({"op":"limit","resets_at":at}))?;
                 world.wait_event(seat, "limit-reached", reached + 1)?;
+            }
+            Action::GoesOnAndEnds => {
+                world.wait_agent(seat, "go on after its limit and end its turn", |ev| {
+                    ev.iter().any(|e| e["ev"] == "limit-lifted") && turns(ev).0 <= turns(ev).1
+                })?;
             }
             Action::Nothing => {}
         }

@@ -195,6 +195,19 @@ impl RunFacts {
                 .send(id, WITHIN)
                 .await
                 .map(drop),
+            // A program that waits out its limit stays in its run: the run records that it waits, and until when it said.
+            Seen::LimitReached {
+                until,
+                waits_by_itself: true,
+            } => self
+                .client
+                .record_limit_waiting(root)
+                .until(until.map_or(0, |at| {
+                    i64::try_from(at.since_epoch().as_secs()).unwrap_or(0)
+                }))
+                .send(id, WITHIN)
+                .await
+                .map(drop),
             // Not recorded by itself, and the end is told as `Told::Over`.
             Seen::LimitReached { .. } | Seen::CouldNotStart { .. } | Seen::AgentExited { .. } => {
                 Ok(())
@@ -248,10 +261,10 @@ fn kind(told: &Told) -> &'static str {
         Told::Seen(Seen::TurnStarted { .. }) => "turn-started",
         Told::Seen(Seen::TurnEnded { .. }) => "turn-ended",
         Told::Seen(Seen::MessageRefused { .. }) => "message-refused",
-        Told::Seen(
-            Seen::LimitReached { .. } | Seen::CouldNotStart { .. } | Seen::AgentExited { .. },
-        )
-        | Told::Over { .. } => "run-over",
+        Told::Seen(Seen::LimitReached { .. }) => "limit-waiting",
+        Told::Seen(Seen::CouldNotStart { .. } | Seen::AgentExited { .. }) | Told::Over { .. } => {
+            "run-over"
+        }
     }
 }
 
@@ -263,10 +276,22 @@ impl RunRecord for RunFacts {
                     until,
                     waits_by_itself,
                 } => {
-                    if !waits_by_itself {
-                        self.state().limit = Some(until.map(seat_ports::At::since_epoch));
+                    if waits_by_itself {
+                        // Recorded as it is: a program that waits is at its limit, and its run goes on.
+                        Told::Seen(Seen::LimitReached {
+                            until,
+                            waits_by_itself,
+                        })
+                    } else {
+                        // Told twice (the stream's notice names the time, the turn's end names none): the time is kept.
+                        let mut state = self.state();
+                        let time = until.map(seat_ports::At::since_epoch);
+                        state.limit = Some(match (state.limit.flatten(), time) {
+                            (Some(known), None) => Some(known),
+                            (_, time) => time,
+                        });
+                        return Ok(());
                     }
-                    return Ok(());
                 }
                 Seen::CouldNotStart { why } => Told::Over {
                     ending: Ending::CouldNotStart,

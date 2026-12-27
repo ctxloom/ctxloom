@@ -68,6 +68,8 @@ impl DefaultSeat {
             SeatEvent::TurnDone(e) => self.fold_turn_done(e),
             SeatEvent::RunEnded(e) => self.fold_ended(e),
             SeatEvent::RestartDue(e) => self.fold_restart_due(e),
+            // The list shows it; the seat decides nothing from it.
+            SeatEvent::LimitWaiting(_) => {}
             SeatEvent::GiveUpDue(e) => self.fold_give_up_due(e),
             SeatEvent::SeatGivenUp(e) => self.fold_given_up(e),
         }

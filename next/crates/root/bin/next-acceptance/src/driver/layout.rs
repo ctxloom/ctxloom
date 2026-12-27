@@ -30,6 +30,8 @@ pub struct RoleSpec {
     /// Texts the role loads; each is a guidance fragment.
     pub guidance: Vec<String>,
     pub container: bool,
+    /// The role says nothing of where its agent runs.
+    pub no_place: bool,
     pub same_folder: bool,
     pub prompts_off: bool,
     /// The program's own permission words (`permissions` of its settings), when the role sets some.
@@ -45,6 +47,7 @@ impl RoleSpec {
             model: format!("model-of-{name}"),
             guidance: Vec::new(),
             container: false,
+            no_place: false,
             same_folder: false,
             prompts_off: false,
             permissions: None,
@@ -77,7 +80,7 @@ impl RoleSpec {
                     .to_string()
             })
             .collect();
-        json!({
+        let mut role = json!({
             "name": self.name,
             "program": self.program.as_ref().map_or_else(|| "/nonexistent/stand-in-agent".to_string(), |p| p.display().to_string()),
             "model": self.model,
@@ -85,7 +88,11 @@ impl RoleSpec {
             "guidance": guidance,
             "place": if self.container { "container" } else { "host" },
             "same_folder": self.same_folder,
-        })
+        });
+        if let (true, Some(role)) = (self.no_place, role.as_object_mut()) {
+            role.remove("place");
+        }
+        role
     }
 }
 

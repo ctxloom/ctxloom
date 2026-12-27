@@ -16,8 +16,8 @@ fn every_pending_scenario_is_red_and_none_is_red_for_want_of_a_step() {
     let outcomes = run(&features_dir(), Selection::Pending);
     assert_eq!(
         outcomes.len(),
-        183,
-        "the rows of the 94 + 6 scenarios of the two feature files, less the 5 rows of SET-TIMES, which `config show` now passes"
+        184,
+        "the rows of the scenarios of the two feature files, less the 5 rows of SET-TIMES, which `config show` now passes"
     );
     let (text, problems) = report(&outcomes, Selection::Pending);
     assert!(problems.is_empty(), "{text}\n{}", problems.join("\n"));

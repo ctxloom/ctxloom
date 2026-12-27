@@ -863,26 +863,44 @@ fn crashes(t: &mut Vec<Sentence>) {
     });
 }
 
+/// What was said to whoever asked for the run that was refused: on the terminal, or to the agent whose tool asked.
+fn said_at_refusal(w: &mut World) -> String {
+    if let Some(terminal) = w.seats.values().find_map(|s| s.terminal.as_ref()) {
+        terminal.screen()
+    } else {
+        let answered = w.agent(&w.cur.clone()).events_of("mcp-answered");
+        answered
+            .iter()
+            .filter_map(|e| {
+                e["text"]
+                    .as_str()
+                    .or_else(|| e["error"].as_str())
+                    .map(String::from)
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
 fn refusals(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"it is refused, saying that the role @Q has to name the host or a container"#,
+        |w, a| {
+            let said = said_at_refusal(w);
+            expect(
+                [a.get(1), "host", "container"]
+                    .iter()
+                    .all(|word| said.contains(word)),
+                || format!("the refusal did not name the role and both places: {said:?}"),
+            )
+        },
+    );
     sentence(
         t,
         r#"it is refused, saying that the role @Q needs a container and none can be had"#,
         |w, a| {
-            let said = if let Some(terminal) = w.seats.values().find_map(|s| s.terminal.as_ref()) {
-                terminal.screen()
-            } else {
-                let answered = w.agent(&w.cur.clone()).events_of("mcp-answered");
-                answered
-                    .iter()
-                    .filter_map(|e| {
-                        e["text"]
-                            .as_str()
-                            .or_else(|| e["error"].as_str())
-                            .map(String::from)
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            };
+            let said = said_at_refusal(w);
             expect(
                 said.contains(a.get(1)) && said.contains("container"),
                 || format!("the refusal did not name the role and the container: {said:?}"),

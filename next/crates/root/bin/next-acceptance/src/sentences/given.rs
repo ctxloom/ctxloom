@@ -171,6 +171,14 @@ fn add_roles(t: &mut Vec<Sentence>) {
     );
     sentence(
         t,
+        r#"a role @Q that does not say where its agent runs"#,
+        |w, a| {
+            w.role(a.get(1)).no_place = true;
+            Ok(())
+        },
+    );
+    sentence(
+        t,
         r#"a role @Q whose permission prompts are off and that runs on the host"#,
         |w, a| {
             w.role(a.get(1)).prompts_off = true;

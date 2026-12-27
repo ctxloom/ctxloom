@@ -558,6 +558,7 @@ impl Keeper {
         let (mut ended, mut running) = (0_u32, 0_u32);
         let mut asked: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
         let mut rows = rows;
+        self.core.work.outside.moments.reached(STOP_LISTED);
         for _ in 0..MOST_PASSES {
             let to_stop: Vec<(String, bool)> = rows
                 .iter()
@@ -573,7 +574,8 @@ impl Keeper {
                 asked.insert(seat.clone());
                 let id = CallId::from(format!("{}/{seat}", call.as_str()));
                 match self.do_stop(id, SeatName::from(seat.as_str())).await {
-                    Ok(_) => waiting.push((seat, *live)),
+                    // The list may be older than the seat: a restart that fell due since is a run that lives now, and the seat says so.
+                    Ok(stopped) => waiting.push((seat, *live || stopped.had_run)),
                     // Closed or gone meanwhile: nothing is left of it to stop.
                     Err(PersonFailure::Refused(_)) => {}
                     Err(other) => return Err(other),
@@ -591,6 +593,9 @@ impl Keeper {
         Ok(DaemonStopped { ended, running })
     }
 }
+
+/// The stop of the daemon has read the list and has stopped none of its seats yet: a test holds here to let a restart fall due.
+pub const STOP_LISTED: seat_ports::Moment = seat_ports::Moment::new("daemon-stop-listed");
 
 /// How many times the list is read again for seats that were opened while the daemon was stopping the others.
 const MOST_PASSES: usize = 8;

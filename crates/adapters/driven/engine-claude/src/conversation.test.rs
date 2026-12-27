@@ -864,3 +864,58 @@ fn an_urgent_to_a_busy_turn_is_written_at_once_with_priority_now_and_cuts_the_tu
         }]
     );
 }
+
+/// A child resumed to go on with the turn that was cut: claude takes that turn up without an echo and answers it with a `result`
+/// that names none of ours, so the turn it ends names no message.
+#[test]
+fn a_child_that_goes_on_with_a_cut_turn_ends_it_with_a_result_and_names_no_message() {
+    let mut conversation = Conversation::continuing();
+    // A message that comes while the cut turn is gone on with waits for its end, as it waits for any turn.
+    let (queued, writes) = conversation
+        .send(message("m-1", "next"), MessageDelivery::Wake)
+        .unwrap();
+    assert_eq!((queued, writes), (Queued::Held, Vec::new()));
+    let step = conversation.read(RESULT);
+    assert_eq!(
+        step.observations,
+        vec![ChildObservation::TurnEnded {
+            message_ids: Vec::new(),
+            outcome: answered("hi", "n"),
+        }]
+    );
+    assert_eq!(step.writes, vec![user_line("m-1", "next")]);
+    // The turn that follows is an ordinary one.
+    assert_eq!(
+        conversation.read(ECHO).observations,
+        vec![ChildObservation::TurnStarted {
+            message_ids: vec!["m-1".to_string()]
+        }]
+    );
+}
+
+/// The gone-on turn is only the first: a conversation that is not told to continue ends no turn that it did not write.
+#[test]
+fn a_conversation_that_is_not_continuing_ignores_a_result_it_did_not_ask_for() {
+    let mut conversation = Conversation::default();
+    assert_eq!(conversation.read(RESULT).observations, Vec::new());
+}
+
+/// A child that exits in the turn it went on with ends it, then exits.
+#[test]
+fn a_continued_turn_that_the_engine_exits_in_ends_cut_and_names_no_message() {
+    let mut conversation = Conversation::continuing();
+    let observed = conversation.exited(
+        Exit {
+            code: Some(1),
+            signal: None,
+        },
+        "gone".to_string(),
+    );
+    assert!(matches!(
+        observed.as_slice(),
+        [
+            ChildObservation::TurnEnded { message_ids, outcome: TurnOutcome::Cut { exited: true, .. } },
+            ChildObservation::Exited { .. }
+        ] if message_ids.is_empty()
+    ));
+}

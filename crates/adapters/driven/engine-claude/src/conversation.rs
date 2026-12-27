@@ -111,6 +111,18 @@ pub(crate) struct Conversation {
 }
 
 impl Conversation {
+    /// A conversation that goes on with a turn that was cut: the engine takes it up by itself when it is resumed (no echo, so
+    /// no turn start), and a `result` ends it, naming none of ours. What is sent meanwhile waits for it, as for any turn.
+    pub(crate) fn continuing() -> Conversation {
+        Conversation {
+            in_flight: Some(InFlight::Turn {
+                ids: Vec::new(),
+                echoed: true,
+            }),
+            ..Conversation::default()
+        }
+    }
+
     /// Send `message` with `delivery`.
     pub(crate) fn send(
         &mut self,

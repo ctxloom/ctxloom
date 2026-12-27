@@ -1105,3 +1105,54 @@ fn a_line_longer_than_the_limit_is_dropped_whole_and_the_next_is_read() {
         ["text abc", "too long", "text xy\u{fffd}", "text last"]
     );
 }
+
+/// A child launched with the variable that makes claude go on with the cut turn ends that turn by its `result`, naming no
+/// message; one launched without it ends nothing that it did not ask for.
+#[test]
+fn a_child_launched_to_go_on_with_the_cut_turn_expects_its_end() {
+    for (go_on, expected) in [(true, true), (false, false)] {
+        let (process, mut peer) = scripted_process();
+        let asked = spec("claude");
+        let command = Claude::new().command(&asked).unwrap();
+        let mut launch = Launch::new(LaunchKind::Child, "claude-code", Stdio::StreamJson, command);
+        if go_on {
+            launch
+                .env
+                .insert(crate::RESUME_CUT_TURN.to_string(), "1".to_string());
+        }
+        let mut child = Claude::new()
+            .start(&asked, &launch, &Handing::the(process))
+            .expect("the handed process starts the child");
+        peer.say(
+            r#"{"type":"system","subtype":"init","cwd":"/work","session_id":"S1","tools":[]}"#,
+        );
+        assert!(matches!(
+            child.observations.next(),
+            Some(ChildObservation::Started { .. })
+        ));
+        peer.say(r#"{"type":"result","subtype":"success","is_error":false,"result":"re","session_id":"S1"}"#);
+        peer.exit(Exit {
+            code: Some(0),
+            signal: None,
+        });
+        let next = child.observations.next();
+        if expected {
+            assert_eq!(next, Some(answered_nothing("re", "S1")), "go_on: {go_on}");
+        } else {
+            assert!(
+                matches!(next, Some(ChildObservation::Exited { .. })),
+                "{next:?}"
+            );
+        }
+    }
+}
+
+fn answered_nothing(text: &str, native: &str) -> ChildObservation {
+    ChildObservation::TurnEnded {
+        message_ids: Vec::new(),
+        outcome: TurnOutcome::Answered {
+            answer: text.to_string(),
+            native_id: Some(native.to_string()),
+        },
+    }
+}

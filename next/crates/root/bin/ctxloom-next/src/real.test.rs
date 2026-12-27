@@ -16,6 +16,10 @@ fn the_names_are_the_ones_claude_allows_for_a_child() {
 }
 
 #[tokio::test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a test writes a program to its own directory and reads what it wrote"
+)]
 async fn a_runner_is_given_the_login_by_its_allowed_names_and_nothing_else_of_the_environment() {
     let dir = TestDir::new("real-runners");
     let data = dir.path().join("data");

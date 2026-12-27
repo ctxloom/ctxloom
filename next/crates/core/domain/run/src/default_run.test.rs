@@ -287,24 +287,19 @@ fn a_ready_runner_before_the_begin_hands_nothing_over() {
     assert_eq!(ids(&s.agent_started()), ["m1"]);
 }
 
-/// RUN-FEED-004, seen in the record: a program that takes each message in a turn of its own ends the first one's turn before it
-/// begins the next. What was given with it is still in a turn, so a wake is not handed over between the two.
+/// A turn that names some of what was given ends: a program that says it is idle (a result line, a Stop hook) is idle, whatever it
+/// did not name (a terminal's steer that was read inside a tool has no hook), and no turn is kept alive for ever by a message that
+/// nothing will name. The wake then waits only for the refusal's re-offer, not for a turn that never ends.
 #[test]
-fn a_turn_goes_on_while_something_given_with_it_is_not_ended() {
+fn a_turn_that_names_some_of_what_was_given_ends_whatever_it_did_not_name() {
     let mut s = Scene::ready(ALL);
-    for (id, way) in [
-        ("one", Way::Wake),
-        ("three", Way::Steer),
-        ("five", Way::Interrupt),
-    ] {
+    for (id, way) in [("three", Way::Steer), ("five", Way::Interrupt)] {
         s.post_only(text(id, way));
     }
     assert_eq!(ids(&s.ready_for_hand_over()), ["five", "three"]);
-    let events = s.turn_ended(&["five"], TurnEnd::Answered);
-    assert_eq!(ids(&events), [] as [&str; 0], "{events:?}");
-    assert_eq!(s.0.turn(), Turn::Running);
-    s.turn_started(&["three"]);
-    assert_eq!(ids(&s.turn_ended(&["three"], TurnEnd::Answered)), ["one"]);
+    s.turn_ended(&["five"], TurnEnd::Answered);
+    assert_eq!(s.0.turn(), Turn::None);
+    assert_eq!(ids(&s.post(text("one", Way::Wake))), ["one"]);
 }
 
 /// A refusal that is recorded after a turn started or ended (it was told late) is offered again at once: nothing later would

@@ -107,18 +107,16 @@ impl DefaultRun {
                     .map(|m| MessageId::from(m.as_str()))
                     .collect();
                 // The end of a turn that an interrupt cut comes late and names the cut turn's messages: it ends no other.
-                // A turn that names some of what was given ends those; the turn goes on while something given is still in it (a
-                // program that takes each message in a turn of its own ends the first before it begins the next).
-                if ids.is_empty() || self.in_turn.is_empty() {
+                // A turn that names some of what was given ends: a program that is idle says so, and what it did not name is not
+                // known to be answered (a terminal's steer that was read inside a tool has no hook), which must not keep a turn
+                // alive for ever. The mailbox keeps what was not named as given, and a refusal that comes late is offered again.
+                if ids.is_empty()
+                    || self.in_turn.is_empty()
+                    || ids.iter().any(|m| self.in_turn.contains(m))
+                {
                     self.turn = Turn::None;
                     self.in_turn.clear();
                     self.unconfirmed = false;
-                } else if ids.iter().any(|m| self.in_turn.contains(m)) {
-                    self.in_turn.retain(|m| !ids.contains(m));
-                    if self.in_turn.is_empty() {
-                        self.turn = Turn::None;
-                        self.unconfirmed = false;
-                    }
                 }
                 match e.how {
                     // A usage limit answers nothing and fails nothing: what was given stays given.

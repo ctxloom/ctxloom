@@ -23,7 +23,7 @@ use seat_ports::{
 };
 use seat_rules::{seat_root, MessageId};
 
-use crate::core::{command_id, text_of, times_of, Core, Denied, Opened, Opening};
+use crate::core::{command_id, person_call, text_of, times_of, Core, Denied, Opened, Opening};
 use crate::default_close_tree::site_of;
 use crate::shop::{root, LIMIT};
 use crate::work::{run_uuid, stamp};
@@ -98,6 +98,8 @@ fn denied(denied: Denied) -> PersonFailure {
         Denied::NoContainer(role) => Refusal::NoContainer { role }.into(),
         Denied::PromptsOff(role) => Refusal::PromptsOff { role }.into(),
         Denied::NoOrchestrator(seat) | Denied::NoWorktree(seat) => no_seat(&seat),
+        Denied::TooLarge { what, size, limit } => Refusal::TooLarge { what, size, limit }.into(),
+        Denied::IdUsed(id) => Refusal::IdUsed { id }.into(),
         Denied::Unavailable(why) => unavailable(why),
     }
 }
@@ -153,7 +155,7 @@ impl Keeper {
         let answer = SeatClient::new(shop)
             .resume_seat(root(seat))
             .times(times_of(&settings))
-            .send(command_id(call.as_str(), "resume"), LIMIT)
+            .send(command_id(call.as_str(), &format!("resume/{seat}")), LIMIT)
             .await
             .map_err(unavailable)?;
         let events = match answer {
@@ -197,6 +199,10 @@ impl Keeper {
 
     async fn do_send(&self, call: CallId, asked: SendTo) -> Reply<Sent> {
         let text = text_of(call.as_str(), &asked.text, way_of(asked.way), "you");
+        self.core
+            .fits(asked.seat.as_str(), &text)
+            .await
+            .map_err(denied)?;
         let answer = self
             .core
             .send(call.as_str(), asked.seat.as_str(), text, person())
@@ -231,7 +237,10 @@ impl Keeper {
             .stop_seat(root(seat.as_str()))
             .caller(person())
             .stop_by(self.stop_by())
-            .send(command_id(call.as_str(), "stop"), LIMIT)
+            .send(
+                command_id(call.as_str(), &format!("stop/{}", seat.as_str())),
+                LIMIT,
+            )
             .await
             .map_err(unavailable)?;
         match answer {
@@ -312,7 +321,10 @@ impl Keeper {
             .close_seat(root(seat.as_str()))
             .caller(person())
             .stop_by(self.stop_by())
-            .send(command_id(call.as_str(), "close"), LIMIT)
+            .send(
+                command_id(call.as_str(), &format!("close/{}", seat.as_str())),
+                LIMIT,
+            )
             .await
             .map_err(unavailable)?;
         match answer {
@@ -521,29 +533,55 @@ impl Keeper {
 
     async fn do_stop_daemon(&self, call: CallId, with_agents: bool) -> Reply<DaemonStopped> {
         let rows = list(self.pool()).await.map_err(unavailable)?;
-        let living: Vec<String> = rows
-            .iter()
-            .filter(|r| r.live)
-            .map(|r| r.name.clone())
-            .collect();
         if !with_agents {
-            let running = u32::try_from(living.len()).unwrap_or(u32::MAX);
-            return Ok(DaemonStopped { ended: 0, running });
+            let running = rows.iter().filter(|r| r.live).count();
+            return Ok(DaemonStopped {
+                ended: 0,
+                running: u32::try_from(running).unwrap_or(u32::MAX),
+            });
         }
+        // A seat is to be stopped when its agent lives, or when its restart is due (it would run again at the next start of the daemon). A
+        // seat that is closed meanwhile, or one that is not there any more, is no reason to leave the others; a seat that was opened after
+        // the list was read is found by reading it again, until a pass finds none that was not stopped.
         let (mut ended, mut running) = (0_u32, 0_u32);
-        for seat in &living {
-            let id = CallId::from(format!("{}/{seat}", call.as_str()));
-            self.do_stop(id, SeatName::from(seat.as_str())).await?;
-        }
-        for seat in &living {
-            match self.wait_end(seat, true).await {
-                Ok(true) => ended += 1,
-                _ => running += 1,
+        let mut asked: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        let mut rows = rows;
+        for _ in 0..MOST_PASSES {
+            let to_stop: Vec<(String, bool)> = rows
+                .iter()
+                .filter(|r| !r.closed && !r.stopped && (r.live || r.due_at > 0))
+                .filter(|r| !asked.contains(&r.name))
+                .map(|r| (r.name.clone(), r.live))
+                .collect();
+            if to_stop.is_empty() {
+                break;
             }
+            let mut waiting = Vec::new();
+            for (seat, live) in &to_stop {
+                asked.insert(seat.clone());
+                let id = CallId::from(format!("{}/{seat}", call.as_str()));
+                match self.do_stop(id, SeatName::from(seat.as_str())).await {
+                    Ok(_) => waiting.push((seat, *live)),
+                    // Closed or gone meanwhile: nothing is left of it to stop.
+                    Err(PersonFailure::Refused(_)) => {}
+                    Err(other) => return Err(other),
+                }
+            }
+            for (seat, live) in waiting {
+                match (live, self.wait_end(seat, true).await) {
+                    (true, Ok(true)) => ended += 1,
+                    (true, _) => running += 1,
+                    (false, _) => {}
+                }
+            }
+            rows = list(self.pool()).await.map_err(unavailable)?;
         }
         Ok(DaemonStopped { ended, running })
     }
 }
+
+/// How many times the list is read again for seats that were opened while the daemon was stopping the others.
+const MOST_PASSES: usize = 8;
 
 fn loadout_of(
     admitted: &crate::ports::Admitted,
@@ -552,25 +590,30 @@ fn loadout_of(
     crate::core::loadout_of(admitted, &facts.folder(), &facts.loadout.branch)
 }
 
+/// The call as the daemon holds it, the person's own.
+fn scoped(call: CallId) -> CallId {
+    CallId::from(person_call(call.as_str()))
+}
+
 impl PersonKeeper for Keeper {
     fn open_seat(&self, call: CallId, asked: OpenSeat) -> BoxFuture<'_, Reply<Started>> {
-        self.do_open(call, asked).boxed()
+        self.do_open(scoped(call), asked).boxed()
     }
 
     fn resume_seat(&self, call: CallId, asked: ResumeSeat) -> BoxFuture<'_, Reply<Started>> {
-        self.do_resume(call, asked).boxed()
+        self.do_resume(scoped(call), asked).boxed()
     }
 
     fn send(&self, call: CallId, asked: SendTo) -> BoxFuture<'_, Reply<Sent>> {
-        self.do_send(call, asked).boxed()
+        self.do_send(scoped(call), asked).boxed()
     }
 
     fn stop_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Stopped>> {
-        self.do_stop(call, seat).boxed()
+        self.do_stop(scoped(call), seat).boxed()
     }
 
     fn close_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Closed>> {
-        self.do_close(call, seat).boxed()
+        self.do_close(scoped(call), seat).boxed()
     }
 
     fn list_seats(&self) -> BoxFuture<'_, Reply<Vec<SeatRow>>> {
@@ -652,7 +695,7 @@ impl PersonKeeper for Keeper {
     }
 
     fn resend_entry(&self, call: CallId, name: String) -> BoxFuture<'_, Reply<EntryDone>> {
-        self.do_resend(call, name).boxed()
+        self.do_resend(scoped(call), name).boxed()
     }
 
     fn dismiss_entry(&self, _: CallId, name: String) -> BoxFuture<'_, Reply<EntryDone>> {
@@ -660,7 +703,7 @@ impl PersonKeeper for Keeper {
     }
 
     fn stop_daemon(&self, call: CallId, with_agents: bool) -> BoxFuture<'_, Reply<DaemonStopped>> {
-        self.do_stop_daemon(call, with_agents).boxed()
+        self.do_stop_daemon(scoped(call), with_agents).boxed()
     }
 
     fn settings(&self) -> BoxFuture<'_, Reply<Vec<Setting>>> {

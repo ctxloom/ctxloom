@@ -54,6 +54,11 @@ impl Ledger {
         })
     }
 
+    /// Whether the agent said that a turn runs: what a terminal's hooks said, and nothing else.
+    pub(crate) fn agent_turn(&self) -> bool {
+        self.turn
+    }
+
     /// Whether a turn runs or is about to: the agent's own, or a message that is being written or is written and not answered.
     pub(crate) fn turn_runs(&self) -> bool {
         self.turn

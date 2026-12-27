@@ -166,6 +166,50 @@ async fn a_runner_that_was_being_ended_when_the_daemon_was_killed_is_ended_when_
     node.shutdown().await;
 }
 
+/// A forced stop that fails does not say the run is stopped: the run goes on being, and the end is tried again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_forced_stop_that_could_not_end_the_runner_does_not_say_the_run_is_over_and_tries_again()
+{
+    let world = World::new("force-fails");
+    world.ending.fail_end.store(true, Ordering::SeqCst);
+    let node = world.start().await;
+    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let child = open_child(&world, &planner, "c1", "dev").await;
+    let run = format!("{child}.1");
+    let mut runner = Runner::start(&world, "runner.db").await;
+    runner.listen(&run).await;
+    let runner_pid = pid();
+    world.ending.holds(runner_pid, world.take(&child));
+    runner.connected(&child, &run, runner_pid).await;
+    runner.begin(&child, &run).await;
+    quiet(&node).await;
+    let keeper = node.daemon().keeper();
+    let seat = child.clone();
+    node.on(async move {
+        keeper
+            .stop_seat(CallId::from("stop"), seat.as_str().into())
+            .await
+    })
+    .await
+    .expect("asked");
+    quiet(&node).await;
+    world.advance(STOP_WAIT + Duration::from_secs(1));
+    // The alarm clock sleeps, and so does the end that waits to try again: it failed, and said nothing of the run.
+    let clock = world.clock.clone();
+    tokio::task::spawn_blocking(move || clock.wait_for_sleepers(2))
+        .await
+        .expect("a task")
+        .expect("sleepers");
+    quiet(&node).await;
+    assert_eq!(count(&seat_events(&node, &child).await, "RunEnded"), 0);
+    world.ending.fail_end.store(false, Ordering::SeqCst);
+    world.advance(Duration::from_secs(2));
+    wait_for_event(&node, &child, "RunEnded", 1).await;
+    assert_eq!(world.ending.ended(), [runner_pid]);
+    runner.shutdown().await;
+    node.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worktree_that_was_being_given_back_when_the_daemon_was_killed_is_given_back_when_it_is_back(
 ) {
@@ -254,8 +298,9 @@ async fn a_call_whose_answer_was_lost_in_a_crash_finds_its_seat_and_opens_no_sec
     assert_eq!(world.trees.make_calls.load(Ordering::SeqCst), makes);
     let other = open_child(&world, &planner, "c2", "dev").await;
     assert_ne!(first, other);
-    let taken = sqlx::query("UPDATE calls SET seat = ? WHERE call = 'c2'")
+    let taken = sqlx::query("UPDATE calls SET seat = ? WHERE call = ?")
         .bind(&first)
+        .bind(daemon_app::core::agent_call(&planner, "c2"))
         .execute(&node.daemon().pool)
         .await;
     assert!(taken.is_err(), "no two calls have one name");

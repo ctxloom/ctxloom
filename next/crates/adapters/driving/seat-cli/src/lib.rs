@@ -88,6 +88,12 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
         Box::new(CliError::IsClosed {
             seat: s("brisk-copper-moth"),
         }),
+        Box::new(CliError::TooLarge {
+            what: s("message"),
+            size: 600_000,
+            limit: 524_288,
+        }),
+        Box::new(CliError::IdUsed { id: s("m1") }),
         Box::new(CliError::ConfigInvalid {
             file: s("/d/config.json"),
             key: s("ask.wait"),

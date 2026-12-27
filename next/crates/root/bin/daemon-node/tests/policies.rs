@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use angzarr_embedded::markup::AggregateRoot as _;
 use common::*;
+use daemon_app::work::Work;
 use seat_ports::{CallId, PersonKeeper as _, SendTo, Way};
 
 fn sending(seat: &str, text: &str) -> SendTo {
@@ -239,4 +240,73 @@ async fn a_post_refused_by_an_ended_run_is_given_by_the_next_when_the_end_was_re
 #[tokio::test(flavor = "multi_thread")]
 async fn a_post_refused_by_an_ended_run_is_given_by_the_next_when_the_post_was_made_first() {
     refused_and_given_by_the_next(false).await;
+}
+
+/// Two messages to a run that nobody serves: the first is set aside, the second is recorded behind it and waits there. Neither is
+/// handled again by itself; the stream stays quiet from here on.
+async fn two_set_aside(world: &World, node: &Node) -> (String, String, seat_ports::Held) {
+    let (planner, _) = open_terminal(node, "orchestrator", "planner").await;
+    let child = open_child(world, &planner, "c1", "dev").await;
+    let run = format!("{child}.1");
+    let mut gone = Runner::start(world, "gone.db").await;
+    gone.listen(&run).await;
+    let lock = world.take(&child);
+    gone.connected(&child, &run, pid()).await;
+    gone.begin(&child, &run).await;
+    quiet(node).await;
+    gone.shutdown().await;
+    let keeper = node.daemon().keeper();
+    for (call, text) in [("m1", "first"), ("m2", "second")] {
+        let (keeper, seat) = (keeper.clone(), child.clone());
+        node.on(async move {
+            keeper
+                .send(CallId::from(call), sending(&seat, text))
+                .await
+                .expect("accepted by the seat")
+        })
+        .await;
+        quiet(node).await;
+    }
+    (child, run, lock)
+}
+
+fn posted(events: &[String]) -> usize {
+    events.iter().filter(|e| *e == "MessagePosted").count()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_put_back_of_a_seat_leaves_no_message_waiting_behind_the_one_that_was_set_aside() {
+    let world = World::new("put-back-behind");
+    let node = world.start().await;
+    let (child, run, _lock) = two_set_aside(&world, &node).await;
+    let mut back = Runner::start(&world, "back.db").await;
+    back.listen(&run).await;
+    let work = Work::new(daemon_app::shop::Handle::default(), world.outside());
+    work.handle.fill(std::sync::Arc::clone(&node.daemon().app));
+    daemon_app::default_watch_runner::put_back_seat(&work, &child).await;
+    // No other event of the stream, and nothing waited for: both are posted, in order.
+    let events = back.run_events(&run).await;
+    assert_eq!(posted(&events), 2, "{events:?}");
+    back.shutdown().await;
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_that_starts_with_two_messages_set_aside_leaves_none_waiting_once_the_runner_listens(
+) {
+    let world = World::new("start-behind");
+    let node = world.start().await;
+    let (_, run, _lock) = two_set_aside(&world, &node).await;
+    node.kill();
+    let mut back = Runner::start(&world, "back.db").await;
+    back.listen(&run).await;
+    let node = world.start().await;
+    // The daemon's own put-back at its start runs on tasks: their end is the call's.
+    let app = std::sync::Arc::clone(&node.daemon().app);
+    node.on(async move { app.quiet().await }).await;
+    node.daemon().put_back_done().await;
+    let events = back.run_events(&run).await;
+    assert_eq!(posted(&events), 2, "{events:?}");
+    back.shutdown().await;
+    node.shutdown().await;
 }

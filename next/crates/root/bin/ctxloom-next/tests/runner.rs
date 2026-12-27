@@ -853,6 +853,104 @@ async fn what_a_runner_could_not_tell_its_seat_is_kept_and_sent_in_order_and_onc
     world.end().await;
 }
 
+/// The same, and then nothing more happens on the run's stream: the report that waited behind the one that was set aside is told
+/// when the daemon says it is back, with no event of the stream to bring it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_report_that_waited_behind_a_report_set_aside_is_told_when_the_daemon_is_back_and_the_run_stays_quiet(
+) {
+    use angzarr_embedded::markup::AggregateRoot as _;
+    use seat::domain::{Caller, Origin, SeatClient, SeatRoot, Times};
+    let mut world = World::start("daemon-away-quiet").await;
+    world
+        .agent()
+        .configure(&json!({}))
+        .expect("the stand-in's config");
+    world.texts("brisk-copper-moth.1", &[("t1", "hello")]);
+    world.open_seat("brisk-copper-moth.1").await;
+    // The seat knows the second message before its run is told of it.
+    let secs = angzarr_embedded::SignedDuration::from_secs;
+    SeatClient::new(Arc::clone(&world.seat_app))
+        .send_to_seat(SeatRoot::of(ids::seat_root(&SeatName::from(SEAT))))
+        .text(seat::words::Text {
+            id: "m2".into(),
+            text: "again".into(),
+            way: seat::words::Way::Wake,
+            from: "alice".into(),
+            retry: false,
+        })
+        .caller(Caller {
+            origin: Origin::Person,
+            seat: String::new(),
+        })
+        .times(Times {
+            first_wait: secs(5),
+            longest_wait: secs(60),
+            give_up_after: secs(3600),
+        })
+        .send(
+            ids::command_id(&RunId::from("brisk-copper-moth.1"), "send-m2"),
+            WITHIN,
+        )
+        .await
+        .expect("the seat takes the message");
+    let runner = world.runner("brisk-copper-moth.1");
+    let first = world.agent().wait("the first turn", |events| {
+        events.iter().any(|e| e["ev"] == "turn-ended")
+    });
+    assert!(first.is_ok(), "{:?}", first.err());
+    world.pause_seat().await;
+    RunClient::new(Arc::clone(&world.seat_app))
+        .post_message(ids::run_root(&RunId::from("brisk-copper-moth.1")))
+        .text(run::words::Text {
+            id: "m2".into(),
+            text: "again".into(),
+            way: run::words::Way::Wake,
+            from: "alice".into(),
+            retry: false,
+        })
+        .send(
+            ids::command_id(&RunId::from("brisk-copper-moth.1"), "post-m2"),
+            WITHIN,
+        )
+        .await
+        .expect("the run takes the message");
+    let second = world.agent().wait("the second turn", |events| {
+        events.iter().filter(|e| e["ev"] == "turn-ended").count() >= 2
+    });
+    assert!(second.is_ok(), "{:?}", second.err());
+    world.resume_seat().await;
+    // Nothing else is done to the run: the notice alone brings the reports, the one set aside and the one behind it. The runner
+    // may still be trying the first one when the notice comes (a failed send is tried a few times before it is set aside), so the
+    // daemon says it is back until the reports are told.
+    let told = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let told = world.seat_events().await;
+            let count = |name: &str| told.iter().filter(|e| *e == name).count();
+            if count("HandedOver") == 2 && count("TurnDone") == 2 {
+                return told;
+            }
+            announce(&world.client).await.expect("announced");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    let seen = world.seat_events().await;
+    world.stop_run("brisk-copper-moth.1").await;
+    let (world, _) = tokio::task::spawn_blocking(move || {
+        let status = world.children[runner].wait().expect("the runner ends");
+        (world, status)
+    })
+    .await
+    .expect("joined");
+    assert!(
+        told.is_ok(),
+        "{seen:?}\n{:?}\n{}",
+        world.seat_events().await,
+        world.log("brisk-copper-moth.1")
+    );
+    world.end().await;
+}
+
 // ---- RUN-FEED-001: what the agent's conversation says it took ----
 
 /// claude's name for the folder of a working directory.
@@ -919,12 +1017,22 @@ struct Taking {
 }
 
 async fn taking(name: &str, lines: Option<&[serde_json::Value]>, over_goes_on: bool) -> Taking {
+    taking_marked(name, lines, over_goes_on, true).await
+}
+
+/// [`taking`], the texts of the order marked as a retry or not.
+async fn taking_marked(
+    name: &str,
+    lines: Option<&[serde_json::Value]>,
+    over_goes_on: bool,
+    retry: bool,
+) -> Taking {
     let mut world = World::start(name).await;
     world
         .agent()
         .configure(&json!({}))
         .expect("the stand-in's config");
-    *world.daemon.resume.lock().unwrap() = ("OLD".to_owned(), true);
+    *world.daemon.resume.lock().unwrap() = ("OLD".to_owned(), retry);
     world.texts("brisk-copper-moth.1", &[("t1", "hello")]);
     world.open_seat("brisk-copper-moth.1").await;
     if let Some(lines) = lines {
@@ -1100,6 +1208,22 @@ async fn a_message_that_the_conversation_lacks_is_given_as_new() {
     );
     assert!(found.continued.is_empty());
     assert!(found.start["env"].get(GO_ON).is_none());
+}
+
+/// The seat did not know that its message had been given (the daemon was away when the run told so), so the order does not mark it as
+/// a retry: the conversation still shows it answered, and it is not given a second time.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_that_the_conversation_answered_is_not_given_again_though_the_seat_never_heard_it_was_given(
+) {
+    let found = taking_marked(
+        "feed-held-unmarked",
+        Some(&[took("t1", "hello"), ended()]),
+        false,
+        false,
+    )
+    .await;
+    assert!(found.received.is_empty(), "{:?}", found.received);
+    assert_eq!(found.answers, ["the docs are done"], "answered once");
 }
 
 /// The conversation cannot be read: as before, the message is given again, marked as a retry.

@@ -50,5 +50,6 @@ pub use handling::{Handling, Wiring};
 pub use say::say;
 pub use tag::{as_given, ids_in, AGAIN};
 
-/// The most of a finished turn's text that the seat's copy holds. The run's own record holds it whole.
-pub const SEAT_TEXT_LIMIT: usize = 512 * 1024;
+/// The most of a finished turn's text that the seat's copy holds, which is the limit of any text that crosses the bus
+/// (`runner_wire::limits`). The run's own record holds it whole.
+pub const SEAT_TEXT_LIMIT: usize = runner_wire::limits::TEXT_LIMIT;

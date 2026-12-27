@@ -261,6 +261,7 @@ impl Agent {
             json!({"ev":"start","form": if self.form == Form::Pipes {"pipes"} else {"terminal"},
                           "args": args, "env": env_all, "cwd": self.cwd, "session": self.session,
                           "settings": self.settings,
+                          "home_settings": read_json(env("CLAUDE_CONFIG_DIR").map(|d| format!("{d}/settings.json")).as_deref()),
                           "at": self.clock_millis()}),
         );
         if let Some(code) = self.config.exits_at_start {
@@ -475,10 +476,14 @@ impl Agent {
             joined: Vec::new(),
             limit_waiting: false,
         });
+        // The conversation has the turn's messages before the turn is told: whoever waits for the telling and then kills the agent
+        // leaves a cut turn, never an empty one.
+        for msg in &msgs {
+            self.transcript.took(msg.id.as_deref(), &msg.text);
+        }
         self.event(json!({"ev":"turn-begun","texts":texts}));
         self.update_process_file("busy");
         for msg in &msgs {
-            self.transcript.took(msg.id.as_deref(), &msg.text);
             self.emit(&wire::echo(&self.session, msg.id.as_deref(), &msg.text));
             let answer = self.hook("UserPromptSubmit", None, &json!({"prompt": msg.text}));
             self.given_by_hook(&answer);

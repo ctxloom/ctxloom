@@ -60,9 +60,10 @@ impl RoleSpec {
         if self.prompts_off {
             json!({"permissions": {"defaultMode": "bypassPermissions"}})
         } else {
-            self.permissions
-                .as_ref()
-                .map_or(Value::Null, |p| json!({"permissions": p}))
+            // `[inferred]` The permissions document as the adapter writes it into the home: the permissions themselves (`allow`, `deny`),
+            // not a settings file that holds them. (The adapter reads a prompts-off mode from `permissions.defaultMode` of the same
+            // text, which is a different shape: see the report.)
+            self.permissions.clone().unwrap_or(Value::Null)
         }
     }
 

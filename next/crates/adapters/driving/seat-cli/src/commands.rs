@@ -270,6 +270,12 @@ pub fn refusal(refused: wire::Refused, zone: &dyn Zone) -> CliError {
         },
         R::NotRunning => CliError::NotRunning { seat: refused.seat },
         R::IsClosed => CliError::IsClosed { seat: refused.seat },
+        R::TooLarge => CliError::TooLarge {
+            what: refused.what,
+            size: refused.size,
+            limit: refused.limit,
+        },
+        R::IdUsed => CliError::IdUsed { id: refused.id },
         R::ConfigInvalid => CliError::ConfigInvalid {
             file: refused.file,
             key: refused.key,

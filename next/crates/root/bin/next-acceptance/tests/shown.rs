@@ -21,7 +21,7 @@ fn show(how: &str, until: Option<&str>) -> String {
     .to_string()
 }
 
-const SHOW: &str = "seat show brisk-copper-moth --json";
+const SHOW: &str = "seat show brisk-copper-moth --format json";
 const ENDED: &str = r#"the run of "brisk-copper-moth" is shown ended once, because it was stopped"#;
 
 #[test]
@@ -117,7 +117,7 @@ fn what_the_inbox_shows_is_looked_for_by_kind_and_by_seat() {
         {"name": "keen-violet-finch", "kind": "may be lost", "from": "amber-quiet-heron", "until": "-", "what": "\"check the tests\""},
     ])
     .to_string();
-    let args = "inbox list --json";
+    let args = "inbox list --format json";
     let shows = r#"Alice's inbox shows "check the tests" for "amber-quiet-heron" as perhaps lost"#;
     passes(&mut world_that_hears(SEAT, &[], &[(args, &list, 0)]), shows);
     // Wrong: the entry is from another seat.
@@ -142,7 +142,7 @@ fn a_seat_at_its_usage_limit_is_shown_with_the_time_the_provider_named() {
             .to_string()
     };
     let sentence = r#"the seat list and the deck show "brisk-copper-moth" at its usage limit, and the time that the provider named"#;
-    let args = "seat list --json";
+    let args = "seat list --format json";
     let hears = |state: &str| {
         let mut world = world_that_hears(SEAT, &[], &[(args, &list(state), 0)]);
         world.limit_lifts_at = Some(CLOCK_START + 3600);

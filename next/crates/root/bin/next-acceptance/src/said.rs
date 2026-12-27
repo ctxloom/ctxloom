@@ -313,7 +313,7 @@ impl World {
         let words = crate::world::split_words(args)
             .ok_or_else(|| wrong(format!("not a command: {args}")))?;
         let mut words: Vec<String> = words;
-        words.push("--json".into());
+        words.extend(["--format".into(), "json".into()]);
         let ran = self.d.run(&words)?;
         json_of(&ran)
     }
@@ -322,7 +322,7 @@ impl World {
         let value = self.json("seat list")?;
         let rows = value
             .as_array()
-            .ok_or_else(|| wrong("`seat list --json` did not print an array"))?;
+            .ok_or_else(|| wrong("`seat list --format json` did not print an array"))?;
         Ok(rows.iter().map(row).collect())
     }
 
@@ -435,7 +435,7 @@ impl World {
         let value = self.json("inbox list")?;
         let rows = value
             .as_array()
-            .ok_or_else(|| wrong("`inbox list --json` did not print an array"))?;
+            .ok_or_else(|| wrong("`inbox list --format json` did not print an array"))?;
         Ok(rows
             .iter()
             .map(|r| Entry {

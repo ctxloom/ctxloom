@@ -133,7 +133,7 @@ fn a_wait_ends_at_once_for_a_started_command_and_for_a_command_not_looked_at() {
     assert!(
         failure
             .to_string()
-            .contains("`ctxloom-next seat send x-y wake hi` ended with exit code 1"),
+            .contains("`ctxloom-next seat send x-y wake hi --format text` ended with exit code 1"),
         "{failure}"
     );
 

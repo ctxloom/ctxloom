@@ -96,6 +96,24 @@ pub struct Context<'a> {
 
 // --- the arguments -------------------------------------------------------------------------------------------------------------
 
+/// The output format, as today's ctxloom has it: `--format text|json`; without it json when stdout is not a terminal, else text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum Format {
+    Text,
+    Json,
+}
+
+impl Format {
+    /// What was asked for, else json when standard output is no terminal, else text.
+    pub fn choose(asked: Option<Format>, stdout_is_terminal: bool) -> Format {
+        asked.unwrap_or(if stdout_is_terminal {
+            Format::Text
+        } else {
+            Format::Json
+        })
+    }
+}
+
 #[derive(Args, Debug, Clone)]
 pub struct RunArgs {
     /// The role of the seat. The first word is the role, and no longer the prompt.
@@ -205,6 +223,10 @@ pub fn refusal(refused: wire::Refused, zone: &dyn Zone) -> CliError {
         },
         R::NoContainer => CliError::NoContainer { role: refused.role },
         R::PromptsOff => CliError::PromptsOff { role: refused.role },
+        R::ModeNotSupported => CliError::ModeNotSupported {
+            role: refused.role,
+            mode: refused.key,
+        },
         R::NoSuchEntry => CliError::NoSuchEntry {
             entry: refused.entry,
         },

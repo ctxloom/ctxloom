@@ -111,7 +111,7 @@ fn words(out: &Output) -> Vec<Vec<String>> {
 #[test]
 fn config_show_names_value_and_source_of_each_setting() {
     let home = Home::serving("person-config");
-    let out = home.run(&["config", "show"]);
+    let out = home.run(&["config", "show", "--format", "text"]);
     assert!(out.status.success(), "{}", text(&out.stderr));
     let lines = words(&out);
     assert_eq!(lines[0], ["ask.wait", "5m", "default"]);
@@ -122,7 +122,7 @@ fn config_show_names_value_and_source_of_each_setting() {
     assert_eq!(lines[5], ["allow_prompts_off_on_host", "off", "default"]);
 
     home.put("config.json", r#"{"child.longest-wait":"1m"}"#);
-    let out = home.run(&["config", "show"]);
+    let out = home.run(&["config", "show", "--format", "text"]);
     let lines = words(&out);
     let file = home.data().join("config.json").display().to_string();
     assert_eq!(lines[2], ["child.longest-wait", "1m", file.as_str()]);
@@ -132,7 +132,7 @@ fn config_show_names_value_and_source_of_each_setting() {
 #[test]
 fn config_show_in_json_is_an_array_of_name_value_and_source() {
     let home = Home::serving("person-config-json");
-    let out = home.run(&["config", "show", "--json"]);
+    let out = home.run(&["config", "show", "--format", "json"]);
     let value: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(
         value[3],
@@ -145,7 +145,7 @@ fn config_show_in_json_is_an_array_of_name_value_and_source() {
 fn a_fault_in_the_settings_file_is_refused_naming_the_file_and_the_key() {
     let home = Home::serving("person-config-fault");
     home.put("config.json", r#"{"ask.wait":"soon"}"#);
-    let out = home.run(&["config", "show"]);
+    let out = home.run(&["config", "show", "--format", "text"]);
     assert_eq!(out.status.code(), Some(1));
     let said = text(&out.stderr);
     assert!(
@@ -164,15 +164,15 @@ fn a_fault_in_the_settings_file_is_refused_naming_the_file_and_the_key() {
 #[test]
 fn there_are_no_seats_yet_and_a_name_is_none() {
     let home = Home::serving("person-seats");
-    let list = home.run(&["seat", "list"]);
+    let list = home.run(&["seat", "list", "--format", "text"]);
     assert!(list.status.success());
     assert_eq!(text(&list.stdout), "no seats\n");
-    let json = home.run(&["seat", "list", "--json"]);
+    let json = home.run(&["seat", "list", "--format", "json"]);
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&json.stdout).unwrap(),
         serde_json::json!([])
     );
-    let inbox = home.run(&["inbox"]);
+    let inbox = home.run(&["inbox", "--format", "text"]);
     assert!(inbox.status.success());
     assert_eq!(text(&inbox.stdout), "the inbox is empty\n");
 
@@ -183,6 +183,20 @@ fn there_are_no_seats_yet_and_a_name_is_none() {
         said.contains("brisk-copper-moth") && said.trim_end().ends_with("(seat-cli-no-such-seat)"),
         "{said}"
     );
+}
+
+/// Off a terminal the format is json unless text is asked for, as today's ctxloom has it.
+#[test]
+fn off_a_terminal_the_format_is_json_unless_text_is_asked_for() {
+    let home = Home::serving("person-format");
+    let out = home.run(&["seat", "list"]);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap(),
+        serde_json::json!([])
+    );
+    let out = home.run(&["seat", "list", "--format", "text"]);
+    assert_eq!(text(&out.stdout), "no seats\n");
+    assert_eq!(home.run(&["seat", "list", "--json"]).status.code(), Some(2));
 }
 
 /// `list` starts the daemon too: a command that needs the daemon starts it.

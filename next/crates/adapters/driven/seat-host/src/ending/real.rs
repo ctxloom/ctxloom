@@ -137,12 +137,19 @@ mod linux {
         }
 
         fn pids(&self) -> io::Result<Vec<u32>> {
-            Ok(self
-                .fs
-                .read_dir(Path::new("/proc"))?
-                .iter()
-                .filter_map(|entry| entry.name.to_str()?.parse().ok())
-                .collect())
+            // The names only. `Fs::read_dir` also asks what each entry is, and a process that exits in between fails the whole
+            // listing: ending one agent would fail because another process of the machine ended.
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "a listing of names, which `Fs` does not have"
+            )]
+            let entries = std::fs::read_dir("/proc")?;
+            entries
+                .filter_map(|entry| match entry {
+                    Ok(entry) => Some(Ok(entry.file_name().to_str()?.parse().ok()?)),
+                    Err(e) => Some(Err(e)),
+                })
+                .collect()
         }
     }
 }

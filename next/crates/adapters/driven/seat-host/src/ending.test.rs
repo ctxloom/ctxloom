@@ -382,6 +382,28 @@ mod linux {
         assert_eq!(tree.shell.wait().unwrap().signal(), Some(libc::SIGTERM));
     }
 
+    /// The numbers in use are listed while processes come and go: one that exits during the listing is no error of it. The
+    /// crossing lies inside the system's own listing and cannot be forced from here, so this presses for it: about one
+    /// listing in fifty met it under this load when it still was an error. A pass alone proves little, a failure all.
+    #[test]
+    fn processes_that_exit_while_they_are_listed_are_no_error() {
+        let linux = real::Linux::new(real_fs());
+        let over = std::sync::atomic::AtomicBool::new(false);
+        let failed = std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    while !over.load(std::sync::atomic::Ordering::Relaxed) {
+                        Command::new("true").status().unwrap();
+                    }
+                });
+            }
+            let failed = (0..200).find_map(|_| linux.pids().err());
+            over.store(true, std::sync::atomic::Ordering::Relaxed);
+            failed
+        });
+        assert!(failed.is_none(), "{failed:?}");
+    }
+
     /// An agent and a command that ignore the stop are killed once the grace has passed.
     #[test]
     fn a_real_agent_that_ignores_the_stop_is_killed() {

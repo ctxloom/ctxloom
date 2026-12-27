@@ -314,7 +314,10 @@ async fn a_stop_with_agents_stops_a_child_whose_restart_is_due_and_goes_on_past_
         let keeper = keeper.clone();
         async move { keeper.stop_daemon(CallId::from("daemon"), true).await }
     });
-    quiet(&node).await;
+    // Both stops are recorded before the clock moves: the restart (5 s) is due before the overdue stop (10 s), and a clock moved
+    // while the spawned stop has not reached the child lets the restart run it again.
+    wait_for_event(&node, &due, "SeatStopped", 1).await;
+    wait_for_event(&node, &planner, "StopWished", 1).await;
     world.advance(STOP_WAIT + Duration::from_secs(1));
     let _stopped = stopping
         .await
@@ -331,6 +334,53 @@ async fn a_stop_with_agents_stops_a_child_whose_restart_is_due_and_goes_on_past_
         .filter(|n| *n == "RunWished")
         .count();
     assert_eq!(wished, 1, "no second run is wished for a stopped child");
+    node.shutdown().await;
+}
+
+/// A restart that falls due between the stop's reading of the list and its stop of the seat: the seat was not running when it was
+/// read, and runs when it is stopped. The stop of the daemon waits for that run as for any other; it does not leave it running.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_with_agents_waits_for_a_run_that_a_restart_wished_after_the_list_was_read() {
+    let world = World::new("stop-listed");
+    world
+        .runners
+        .fail
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let node = world.start().await;
+    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let due = open_child(&world, &planner, "c1", "dev").await;
+    quiet(&node).await;
+    assert!(
+        names(&seat_events(&node, &due).await).contains(&"RestartDue".to_owned()),
+        "the child's restart is due"
+    );
+    world
+        .runners
+        .fail
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    world.moments.hold("daemon-stop-listed").expect("held");
+    let keeper = node.daemon().keeper();
+    let stopping = tokio::spawn({
+        let keeper = keeper.clone();
+        async move { keeper.stop_daemon(CallId::from("daemon"), true).await }
+    });
+    // The list is read, and nothing is stopped yet: the restart falls due now.
+    world
+        .moments
+        .wait_held("daemon-stop-listed", 1)
+        .expect("reached");
+    world.advance(FIRST_WAIT + Duration::from_secs(1));
+    wait_for_event(&node, &due, "RunWished", 2).await;
+    world.moments.release("daemon-stop-listed").expect("let go");
+    wait_for_event(&node, &due, "StopWished", 1).await;
+    wait_for_event(&node, &planner, "StopWished", 1).await;
+    world.advance(STOP_WAIT + Duration::from_secs(1));
+    let stopped = stopping.await.expect("a task").expect("answered");
+    assert_eq!(
+        stopped.ended + stopped.running,
+        2,
+        "the child's new run and the orchestrator's were both waited for: {stopped:?}"
+    );
     node.shutdown().await;
 }
 

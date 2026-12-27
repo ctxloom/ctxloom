@@ -15,10 +15,20 @@ fn program(dir: &Path, name: &str, body: &str) -> PathBuf {
     fixture_program::install_program(real_fs().as_ref(), &dir.join(name), body).unwrap()
 }
 
-fn bus_with(dir: &Path, nats: &Path) -> Bus {
+const VERSION: &str = "v2.14.10";
+
+fn bus_expecting(dir: &Path, nats: &Path, sha256: Option<String>) -> Bus {
     let fs = real_fs();
     let keys = Arc::new(KeyFile::new(Arc::clone(&fs), &dir.join("bus").join("key")));
-    Bus::new(fs, nats, &dir.join("bus"), keys, Pings::default())
+    let expected = Expected {
+        version: VERSION.to_string(),
+        sha256,
+    };
+    Bus::new(fs, nats, &dir.join("bus"), keys, Pings::default(), expected)
+}
+
+fn bus_with(dir: &Path, nats: &Path) -> Bus {
+    bus_expecting(dir, nats, None)
 }
 
 const ANSWERS: &str = "echo 'nats-server: v2.14.10'";
@@ -44,9 +54,9 @@ fn a_missing_nats_server_is_named_with_what_to_do() {
     assert!(message.contains("{ $path }") && message.contains("install ctxloom again"));
 }
 
-/// A file that cannot be run, and one that is not a nats-server, are named as unusable.
+/// A file that cannot be run, and one that says no version, are named as unusable.
 #[test]
-fn a_nats_server_that_cannot_be_run_or_is_not_one_is_unusable() {
+fn a_nats_server_that_cannot_be_run_or_says_no_version_is_unusable() {
     let dir = TestDir::new("seat-bus");
     let plain = dir.path().join("plain");
     real_fs()
@@ -56,17 +66,84 @@ fn a_nats_server_that_cannot_be_run_or_is_not_one_is_unusable() {
             file_system::Perms::Exact(os::Mode::FILE),
         )
         .unwrap();
-    for nats in [
-        plain,
-        program(dir.path(), "other", "echo hello"),
-        program(dir.path(), "broken", "exit 3"),
-    ] {
+    for nats in [plain, program(dir.path(), "broken", "exit 3")] {
         let err = bus_with(dir.path(), &nats).prepare().unwrap_err();
         assert!(
             matches!(&err, BusError::BinaryUnusable { path, .. } if *path == nats.display().to_string()),
             "{err:?}"
         );
     }
+}
+
+/// A nats-server of another version is named with the version it says and the one wanted, and with what to do.
+#[test]
+fn a_nats_server_of_another_version_is_named_with_both_versions() {
+    let dir = TestDir::new("seat-bus");
+    let other = program(dir.path(), "other", "echo hello");
+    let err = bus_with(dir.path(), &other).prepare().unwrap_err();
+    assert_eq!(
+        err,
+        BusError::BinaryVersion {
+            path: other.display().to_string(),
+            found: "hello".to_string(),
+            expected: VERSION.to_string()
+        }
+    );
+    let message = EN_US
+        .1
+        .lines()
+        .find(|l| l.starts_with("seat-bus-binary-version"))
+        .unwrap();
+    assert!(message.contains("{ $found }") && message.contains("{ $expected }"));
+    assert!(message.contains("install ctxloom again"), "{message}");
+}
+
+/// A nats-server of the wanted version whose file is not the wanted one is named altered, with both checksums, and with
+/// what to do; the file that is the wanted one is let through.
+#[test]
+fn a_nats_server_that_is_not_the_wanted_file_is_altered() {
+    let dir = TestDir::new("seat-bus");
+    let nats = program(dir.path(), "nats-server", ANSWERS);
+    let wanted = "0".repeat(64);
+    let err = bus_expecting(dir.path(), &nats, Some(wanted.clone()))
+        .prepare()
+        .unwrap_err();
+    // The checksum of the file as it is: it names itself in the refusal.
+    let BusError::BinaryAltered {
+        path,
+        found: actual,
+        expected,
+    } = &err
+    else {
+        panic!("{err:?}")
+    };
+    assert_eq!((path, expected), (&nats.display().to_string(), &wanted));
+    assert_eq!(actual.len(), 64);
+    assert_ne!(actual, &wanted);
+    let message = EN_US
+        .1
+        .lines()
+        .find(|l| l.starts_with("seat-bus-binary-altered"))
+        .unwrap();
+    assert!(message.contains("{ $found }") && message.contains("install ctxloom again"));
+    bus_expecting(dir.path(), &nats, Some(actual.clone()))
+        .prepare()
+        .expect("the wanted file is let through");
+}
+
+/// What the program wants is the pin of the install: the version and the checksum of this machine.
+#[test]
+fn the_wanted_nats_server_is_the_pinned_one() {
+    let expected = Expected::pinned();
+    assert_eq!(expected.version, broker_pin::pinned_version());
+    assert_eq!(
+        expected.sha256.as_deref(),
+        broker_pin::pinned_binary_sha256()
+    );
+    assert!(
+        expected.sha256.is_some(),
+        "a checksum is pinned on this machine"
+    );
 }
 
 /// Prepared: the key is made, the config holds it and is 0600, the command line has no key and the url is the loopback's.

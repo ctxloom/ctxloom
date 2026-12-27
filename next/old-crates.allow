@@ -4,11 +4,13 @@
 pty-ports
 pty-unix
 git-cli
+# broker-pin     -> file-system, sha2, hex (the pin of nats-server, read from a file of its own)
 # The crates below, and what they bring by path (the whole tree is free of angzarr):
 # engine-ports   -> agent-feed-port, surface-ports, declared-engines, env-template
 # engine-claude  -> engine-ports, hook-relay, ctxloom-ports and what those bring
 # host-launcher  -> engine-ports, scope-systemd, pty-ports
 agent-feed-port
+broker-pin
 ctxloom-ports
 declared-engines
 engine-claude

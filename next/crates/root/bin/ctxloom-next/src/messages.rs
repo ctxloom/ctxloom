@@ -13,8 +13,7 @@ pub const EN_US: (&str, &str) = (
 
 /// Every catalog, each named by the crate whose codes it holds (a code is that name, a dash, then the rest).
 ///
-/// `run-ports` is not here: the codes that `engine-ports` makes begin with it, and their texts lie in the crate that
-/// reaches angzarr, which this workspace does not take. Those are said as their code and arguments ([`NOT_SAID`]).
+/// The codes that `engine-ports` makes begin `run-ports-`, and its catalog is named so.
 pub fn sources() -> Vec<(&'static str, &'static str)> {
     vec![
         EN_US,
@@ -23,6 +22,7 @@ pub fn sources() -> Vec<(&'static str, &'static str)> {
         seat_ports::EN_US,
         door_grpc::EN_US,
         agent_tools::EN_US,
+        engine_ports::EN_US,
         engine_claude::EN_US,
         scope_systemd::EN_US,
         file_system::EN_US,

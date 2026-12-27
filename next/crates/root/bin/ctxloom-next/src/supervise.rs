@@ -19,7 +19,7 @@ use crate::seams::Seams;
 use file_lock::lock_within;
 use file_system::{Fs, Perms};
 use futures::future::BoxFuture;
-use seat_bus::{Bus, BusError, KeyFile, Pings};
+use seat_bus::{Bus, BusError, Expected, KeyFile, Pings};
 use seat_host::Places;
 use supervisor::{Event, Report, Settings, StopAsked, Stopper, Supervisor};
 use tokio::signal::unix::{signal, SignalKind};
@@ -83,6 +83,7 @@ fn programs(
     fs: &Arc<dyn Fs>,
     places: &Places,
     nats_server: &Path,
+    expected: Expected,
 ) -> Vec<Box<dyn supervisor::Program>> {
     let keys = Arc::new(KeyFile::new(Arc::clone(fs), &places.bus_key()));
     let bus = Arc::new(Bus::new(
@@ -91,6 +92,7 @@ fn programs(
         &places.bus_dir(),
         keys,
         Pings::default(),
+        expected,
     ));
     let prepare_bus: kept::Prepare = Box::new(move || {
         let launch = bus.prepare().map_err(|e| Words(&e).to_string())?;
@@ -179,7 +181,11 @@ pub async fn run(
     });
     stop_on_signals(Arc::clone(&asked)).map_err(|e| format!("the signals: {e}"))?;
     Supervisor::new(Arc::clone(&seams.clock), settings)
-        .run(programs(&fs, places, nats_server), asked.as_ref(), &Lines)
+        .run(
+            programs(&fs, places, nats_server, seams.nats.clone()),
+            asked.as_ref(),
+            &Lines,
+        )
         .await;
     let _ = fs.remove_file(&places.supervisor_record());
     Ok(Outcome::Kept)

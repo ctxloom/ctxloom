@@ -25,6 +25,8 @@ struct State {
     next: u64,
     /// What the record refused, with the id it was told under: a repeat of it is the same fact.
     refused: Vec<(Told, String)>,
+    /// The hang-up of a closed terminal was seen: the end that follows is the stop's, whether or not the stop is recorded yet.
+    hung_up: bool,
     /// A limit that the program does not wait out, seen and not yet followed by the program's exit.
     limit: Option<Option<Duration>>,
 }
@@ -65,6 +67,13 @@ impl RunFacts {
             state: Mutex::new(State::default()),
             told: tokio::sync::watch::channel(0).0,
         }
+    }
+
+    /// The hang-up of the terminal was seen. An exit that is told from now on is a stop, since the agent hangs on the same
+    /// terminal and ends with it: the stop that is being recorded may not be there when the exit is. An exit that was told before
+    /// is the agent's own and stands (what is true then: the agent ended first).
+    pub fn hung_up(&self) {
+        self.state().hung_up = true;
     }
 
     /// The number of tellings that have come to an end. It only grows.
@@ -295,8 +304,12 @@ impl RunRecord for RunFacts {
                     signal,
                     detail,
                 } => {
-                    let limit = self.state().limit.take();
+                    let (limit, hung_up) = {
+                        let mut state = self.state();
+                        (state.limit.take(), state.hung_up)
+                    };
                     let (ending, detail) = match (limit, signal) {
+                        (None, _) if hung_up => (Ending::Stopped, detail),
                         (Some(until), _) => (Ending::Limit, limit_detail(until, &detail)),
                         (None, Some(_)) => (Ending::Killed, detail),
                         (None, None) => (Ending::Exited, detail),

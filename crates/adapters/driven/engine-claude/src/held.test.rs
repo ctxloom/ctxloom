@@ -79,6 +79,7 @@ fn look(lines: &[String], torn: Option<&str>) -> Looked {
     conversation_holds(&fs, Path::new(HOME), FOLDER, SESSION, &ids)
 }
 
+/// The file of a session is in the folder that claude names for the working directory, and a session id cannot lead out of it.
 #[test]
 fn the_file_is_the_sessions_in_the_folder_claude_names_for_the_working_directory() {
     let path = transcript_file(Path::new(HOME), "/work/a.b", SESSION).unwrap();
@@ -97,6 +98,7 @@ fn the_file_is_the_sessions_in_the_folder_claude_names_for_the_working_directory
     }
 }
 
+/// A message is held when a user line carries its id, and not when it was never written.
 #[test]
 fn a_message_is_held_exactly_when_a_user_line_carries_its_id() {
     let looked = look(&[user(A), assistant(END), noise(), user(B)], None);
@@ -107,12 +109,14 @@ fn a_message_is_held_exactly_when_a_user_line_carries_its_id() {
     );
 }
 
+/// A line that merges several sends holds every message it names.
 #[test]
 fn a_merged_line_holds_every_message_it_names() {
     let looked = look(&[merged(C, &[A, B]), assistant(END)], None);
     assert_eq!(looked.holds, [Holds::Held; 3]);
 }
 
+/// A message sent into a running turn is held once claude took it, not while it waited or when only a removal names it.
 #[test]
 fn a_message_that_joined_a_turn_is_held_when_claude_took_it_and_not_when_it_only_waited() {
     // Sent into a running tool: claude lists it in its queue at once (no id on that line), and takes it a turn later.
@@ -134,6 +138,7 @@ fn a_message_that_joined_a_turn_is_held_when_claude_took_it_and_not_when_it_only
     assert_eq!(dropped.holds, [Holds::Held, Holds::NotHeld, Holds::NotHeld]);
 }
 
+/// A last line that a kill tore is passed over; a whole last line without its newline is a line.
 #[test]
 fn a_torn_last_line_is_passed_over() {
     let torn = &user(B)[..60];
@@ -145,6 +150,7 @@ fn a_torn_last_line_is_passed_over() {
     assert_eq!(looked.holds, [Holds::Held, Holds::Held, Holds::NotHeld]);
 }
 
+/// A line that is no JSON is passed over wherever it is.
 #[test]
 fn a_line_that_is_no_json_is_passed_over_wherever_it_is() {
     let looked = look(
@@ -154,6 +160,7 @@ fn a_line_that_is_no_json_is_passed_over_wherever_it_is() {
     assert_eq!(looked.holds, [Holds::Held, Holds::Held, Holds::NotHeld]);
 }
 
+/// A missing file, one that is a folder, and a session id that is no name all cannot say.
 #[test]
 fn no_file_and_an_unreadable_one_cannot_say() {
     let fs = Rooted::temp().unwrap();
@@ -169,6 +176,7 @@ fn no_file_and_an_unreadable_one_cannot_say() {
     assert_eq!(looked.holds, [Holds::CannotSay]);
 }
 
+/// A line longer than the bound cannot be read, and the answer is cannot say.
 #[test]
 fn a_line_longer_than_the_bound_cannot_be_read_and_the_memory_stays_bounded() {
     let big = format!(
@@ -179,6 +187,7 @@ fn a_line_longer_than_the_bound_cannot_be_read_and_the_memory_stays_bounded() {
     assert_eq!(looked.holds, [Holds::CannotSay; 3]);
 }
 
+/// A turn is over when the last word is an end of turn that comes after the held messages.
 #[test]
 fn a_turn_is_over_when_the_last_word_is_an_end_of_turn_after_the_held_messages() {
     let over = look(
@@ -197,6 +206,7 @@ fn a_turn_is_over_when_the_last_word_is_an_end_of_turn_after_the_held_messages()
     assert!(taken_before.turn_over);
 }
 
+/// A launch to go on with a cut turn sets one variable; otherwise it takes that variable out.
 #[test]
 fn what_is_launched_to_go_on_with_a_cut_turn_is_one_variable_and_never_after_a_cut_on_purpose() {
     let on = go_on_variables(true);
@@ -255,6 +265,7 @@ fn the_answer_of_a_turn_that_is_over_is_the_text_of_the_line_that_ended_it() {
     );
 }
 
+/// An answer longer than the bound is cut at a character.
 #[test]
 fn an_answer_longer_than_the_bound_is_cut_at_a_character() {
     let long = "\u{e9}".repeat(crate::held::MAX_ANSWER);

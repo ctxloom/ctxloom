@@ -1111,7 +1111,7 @@ fn a_line_longer_than_the_limit_is_dropped_whole_and_the_next_is_read() {
 #[test]
 fn a_child_launched_to_go_on_with_the_cut_turn_expects_its_end() {
     for (go_on, expected) in [(true, true), (false, false)] {
-        let (process, mut peer) = scripted_process();
+        let (process, peer) = scripted_process();
         let asked = spec("claude");
         let command = Claude::new().command(&asked).unwrap();
         let mut launch = Launch::new(LaunchKind::Child, "claude-code", Stdio::StreamJson, command);

@@ -108,7 +108,7 @@ fn patterns() -> &'static [Pattern] {
             (r"while a command runs".to_string(), |_| Fact::RunsCommand),
             (r"(?:, )?(?:and )?(?:whose agent )?runs a command".to_string(), |_| Fact::RunsCommand),
             (r"(?:, )?and ignores that it is asked to end".to_string(), |_| Fact::IgnoresStop),
-            (r"which its runner lets finish because the new daemon does not speak its protocol".to_string(), |_| Fact::Nothing),
+            (r"which its runner lets finish because the new daemon does not speak its protocol".to_string(), |_| Fact::Protocol),
             (format!(r"whose agent asks on its screen to run {q} with {q}"), |g| Fact::AsksOnScreen { tool: g[1].clone(), input: g[2].clone() }),
             (r"(?:, and )?whose runner is frozen".to_string(), |_| Fact::RunnerFrozen),
             (r"(?:, and )?whose runner no longer reacts".to_string(), |_| Fact::RunnerFrozen),

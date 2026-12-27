@@ -316,7 +316,7 @@ async fn a_stop_with_agents_stops_a_child_whose_restart_is_due_and_goes_on_past_
     });
     quiet(&node).await;
     world.advance(STOP_WAIT + Duration::from_secs(1));
-    let stopped = stopping
+    let _stopped = stopping
         .await
         .expect("a task")
         .expect("answered, though a seat is closed");

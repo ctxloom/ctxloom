@@ -169,6 +169,7 @@ impl RunRow {
         const COULD_NOT_START: i32 = 4;
         const LIMIT: i32 = 5;
         const LOST: i32 = 6;
+        const CLEARED: i32 = 40;
         // Seat's `Cause::Crash`: an end that nobody asked for.
         const CRASH: i32 = 2;
         if !self.ended {
@@ -183,6 +184,7 @@ impl RunRow {
             },
             LIMIT => End::UsageLimit,
             LOST => End::RunnerLost,
+            CLEARED => End::Cleared,
             KILLED => End::CrashedSignal {
                 signal: self.signal,
             },

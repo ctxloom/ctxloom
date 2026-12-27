@@ -16,6 +16,7 @@ fn the_tools_are_those_of_the_tool_choice() {
     assert_eq!(
         tools,
         vec![
+            "clear_child",
             "close_child",
             "launch_child",
             "list_seats",
@@ -60,6 +61,7 @@ fn the_request_fields_include_those_of_every_tool_and_every_rpc() {
         "SendMessage.to",
         "StopChild.seat",
         "CloseChild.seat",
+        "ClearChild.seat",
         "LaunchChild.role",
     ] {
         assert!(
@@ -84,6 +86,7 @@ fn the_person_service_offers_these_calls() {
         methods,
         vec![
             "AnswerEntry",
+            "ClearSeat",
             "CloseSeat",
             "DismissEntry",
             "ListInbox",

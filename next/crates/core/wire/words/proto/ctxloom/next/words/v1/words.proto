@@ -52,6 +52,8 @@ enum Ending {
   ENDING_COULD_NOT_START = 4;
   ENDING_LIMIT = 5;
   ENDING_LOST = 6;
+  // The conversation was ended by a clear, and the seat goes on in a new one.
+  ENDING_CLEARED = 40;
 }
 
 // How a turn ended.

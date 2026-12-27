@@ -43,6 +43,7 @@ desk! {
     resume_seat(ResumeSeatRequest) -> ResumeSeatAnswer;
     send_to_seat(SendRequest) -> SendAnswer;
     stop_seat(StopSeatRequest) -> StopSeatAnswer;
+    clear_seat(ClearSeatRequest) -> ClearSeatAnswer;
     close_seat(CloseSeatRequest) -> CloseSeatAnswer;
     list_seats(ListSeatsRequest) -> ListSeatsAnswer;
     show_seat(ShowSeatRequest) -> ShowSeatAnswer;

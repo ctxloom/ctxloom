@@ -36,6 +36,7 @@ pub use generated::adapters;
 include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 
 pub mod default_asker;
+pub mod default_clearer;
 pub mod default_feeder;
 pub mod default_starter;
 pub mod default_stopper;

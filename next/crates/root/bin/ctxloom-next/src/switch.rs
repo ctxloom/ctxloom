@@ -6,8 +6,9 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 use seat_ports::{
-    CallId, Closed, DaemonStopped, Entry, EntryDetail, EntryDone, OpenSeat, PersonKeeper, Reply,
-    ResumeSeat, SeatDetail, SeatName, SeatRow, SendTo, Sent, Setting, Started, Stopped, Turn,
+    CallId, Cleared, Closed, DaemonStopped, Entry, EntryDetail, EntryDone, OpenSeat, PersonKeeper,
+    Reply, ResumeSeat, SeatDetail, SeatName, SeatRow, SendTo, Sent, Setting, Started, Stopped,
+    Turn,
 };
 use tokio::sync::watch;
 
@@ -93,6 +94,10 @@ impl PersonKeeper for Switch {
 
     fn stop_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Stopped>> {
         of_daemon!(self, stop_seat(call, seat))
+    }
+
+    fn clear_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Cleared>> {
+        of_daemon!(self, clear_seat(call, seat))
     }
 
     fn close_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Closed>> {

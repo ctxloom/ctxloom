@@ -12,6 +12,14 @@ impl DefaultSeat {
         self.stop_by = Some((event.run.clone(), event.stop_by));
     }
 
+    /// The conversation is over: a run that is lost now resumes nothing, and the run named ends as cleared.
+    pub(crate) fn fold_clear_wished(&mut self, event: &ClearWished) {
+        self.conversation.clear();
+        if !event.run.is_empty() {
+            self.clearing = Some(event.run.clone());
+        }
+    }
+
     pub(crate) fn fold_stopped(&mut self) {
         self.stopped = true;
         self.due = None;
@@ -58,6 +66,7 @@ impl DefaultSeat {
             SeatEvent::RunWished(e) => self.fold_wished(e),
             SeatEvent::TimesSet(e) => self.fold_times(e),
             SeatEvent::StopWished(e) => self.fold_stop_wished(e),
+            SeatEvent::ClearWished(e) => self.fold_clear_wished(e),
             SeatEvent::StopOverdue(_) => self.stop_by = None,
             SeatEvent::SeatStopped(_) => self.fold_stopped(),
             SeatEvent::CloseAsked(_) => self.closing = true,
@@ -124,6 +133,7 @@ impl DefaultSeat {
         self.given_up = false;
         self.due = None;
         self.stop_by = None;
+        self.clearing = None;
         self.early.clear();
         let gave = message_ids(&event.again);
         self.again.retain(|id| !gave.contains(id));
@@ -194,6 +204,9 @@ impl DefaultSeat {
             run.ended = true;
         }
         self.stop_by = None;
+        if self.clearing.as_deref() == Some(event.run.as_str()) {
+            self.clearing = None;
+        }
         // What a turn of this run answered and whose hand-over never came is answered all the same.
         for id in std::mem::take(&mut self.early) {
             self.mail.given(&id);

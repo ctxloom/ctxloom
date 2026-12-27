@@ -8,8 +8,8 @@ use std::sync::{Arc, OnceLock};
 use futures::future::BoxFuture;
 use run::domain::AskEnd;
 use runner_wire::wire::{
-    ChildClosed, ChildOpened, ChildStopped, CloseChild, OpenChild, Seats, SendMessage, Sent,
-    StopChild,
+    ChildCleared, ChildClosed, ChildOpened, ChildStopped, ClearChild, CloseChild, OpenChild, Seats,
+    SendMessage, Sent, StopChild,
 };
 use runner_wire::{AskError, RunnerAsks};
 use seat_ports::{
@@ -48,6 +48,27 @@ pub const RUN_IS_OVER: &str = "this run is over, so nobody can answer: go on wit
 const DENY: &str = "deny";
 
 impl RunnerDoor {
+    /// A child's conversation is cleared, if the daemon says it is the caller's own.
+    async fn cleared(&self, call: String, seat: SeatName) -> Result<ToolAnswer, DoorError> {
+        Ok(
+            match refused(
+                self.asks
+                    .clear_child(
+                        call,
+                        ClearChild {
+                            seat: seat.to_string(),
+                        },
+                    )
+                    .await,
+            )? {
+                Ok(ChildCleared { seat }) => ToolAnswer::Cleared {
+                    seat: SeatName::from(seat),
+                },
+                Err(refusal) => refusal,
+            },
+        )
+    }
+
     pub fn new(asks: Arc<dyn RunnerAsks>) -> RunnerDoor {
         RunnerDoor {
             asks,
@@ -222,6 +243,7 @@ impl DoorKeeper for RunnerDoor {
                     },
                     Err(refusal) => refusal,
                 },
+                Tool::ClearChild { seat } => self.cleared(call, seat).await?,
                 Tool::CloseChild { seat } => match refused(
                     self.asks
                         .close_child(

@@ -59,6 +59,20 @@ message StopToRun {
   }
 }
 
+// A clear that the seat wished is asked of the run that it names, apart from the messages, with the same verdict.
+message ClearToRun {
+  option (io.angzarr.v1.component) = {
+    component_name: "reactor-clear-to-run"
+    reactor: {}
+  };
+  message Follows {
+    ctxloom.next.seat.v1.ClearWished clear_wished = 1;
+  }
+  message Sends {
+    ctxloom.next.run.v1.ClearRun clear_run = 1;
+  }
+}
+
 // A child's run is wished: its runner is started. A terminal seat's run is started by the person's own process. A start that
 // fails at once is the run's end, said as a fact.
 message StartRunner {

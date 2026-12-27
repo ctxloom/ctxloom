@@ -97,6 +97,10 @@ pub enum Refusal {
     IsClosed {
         seat: String,
     },
+    /// A seat of a person's own program is cleared by typing the program's clear in its terminal, not by ctxloom.
+    NotClearable {
+        seat: String,
+    },
     /// A text that cannot arrive: `what` is the message, task, guidance or the messages that wait together; sizes are in bytes.
     TooLarge {
         what: String,
@@ -181,6 +185,13 @@ pub struct Sent {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stopped {
     /// The seat had a run that lives, and its stop was asked for: false when there was none, which is no failure.
+    pub had_run: bool,
+}
+
+/// What a clear came to, as the seat decided it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cleared {
+    /// The seat had a run that lives, which ends when its turn has: false when there was none, which is no failure.
     pub had_run: bool,
 }
 
@@ -388,6 +399,8 @@ pub trait PersonKeeper: Send + Sync {
     fn send(&self, call: CallId, asked: SendTo) -> BoxFuture<'_, Reply<Sent>>;
     /// Asks for the stop; [`PersonKeeper::wait_stopped`] waits for it to be over.
     fn stop_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Stopped>>;
+    /// Asks for the clear: the run ends when its turn has, and does not wait for it here.
+    fn clear_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Cleared>>;
     fn close_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Closed>>;
     fn list_seats(&self) -> BoxFuture<'_, Reply<Vec<SeatRow>>>;
     fn show_seat(&self, seat: SeatName) -> BoxFuture<'_, Reply<SeatDetail>>;

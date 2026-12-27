@@ -172,10 +172,11 @@ async fn ask_what_to_start(
     }
 }
 
-const COMPONENTS: [&str; 4] = [
+const COMPONENTS: [&str; 5] = [
     "reactor-starter",
     "reactor-feeder",
     "reactor-stopper",
+    "reactor-clearer",
     "policy-to-seat",
 ];
 

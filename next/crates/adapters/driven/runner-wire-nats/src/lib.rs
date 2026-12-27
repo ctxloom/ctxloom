@@ -157,6 +157,13 @@ impl RunnerAsks for NatsAsks {
     ) -> BoxFuture<'_, Result<wire::ChildStopped, AskError>> {
         Box::pin(async move { expect::child_stopped(self.ask(call, Ask::StopChild(ask)).await?) })
     }
+    fn clear_child(
+        &self,
+        call: String,
+        ask: wire::ClearChild,
+    ) -> BoxFuture<'_, Result<wire::ChildCleared, AskError>> {
+        Box::pin(async move { expect::child_cleared(self.ask(call, Ask::ClearChild(ask)).await?) })
+    }
     fn close_child(
         &self,
         call: String,

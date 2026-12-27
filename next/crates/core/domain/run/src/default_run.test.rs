@@ -149,6 +149,10 @@ impl Scene {
         let events = self.0.stop();
         self.take(events)
     }
+    fn clear(&mut self) -> Vec<RunEvent> {
+        let events = self.0.clear();
+        self.take(events)
+    }
     fn over(&mut self, ending: Ending) -> Vec<RunEvent> {
         let events = self.0.run_over(&over(ending));
         self.take(events)
@@ -1432,5 +1436,102 @@ fn an_ask_that_is_open_while_the_program_waits_out_its_limit_stays_open_and_is_d
     assert_eq!(
         ended_of(&declined),
         [("c1".to_owned(), AskEnd::Declined, String::new())]
+    );
+}
+
+// ---- a clear ----
+
+fn kinds(events: &[RunEvent]) -> Vec<&'static str> {
+    events
+        .iter()
+        .map(|e| match e {
+            RunEvent::ClearAsked(_) => "ClearAsked",
+            RunEvent::ClearDue(_) => "ClearDue",
+            RunEvent::MessageHandedOver(_) => "MessageHandedOver",
+            RunEvent::TurnEnded(_) => "TurnEnded",
+            RunEvent::RunOver(_) => "RunOver",
+            _ => "other",
+        })
+        .collect()
+}
+
+/// RUN-FEED-009: a clear of a run that has no turn is due at once, and its end is the clear.
+#[test]
+fn a_clear_of_an_idle_run_is_due_at_once_and_its_end_is_the_clear() {
+    let mut s = Scene::ready(ALL);
+    assert_eq!(kinds(&s.clear()), ["ClearAsked", "ClearDue"]);
+    let over = s.over(Ending::Killed);
+    assert!(matches!(&over[..], [RunEvent::RunOver(o)] if o.ending == Ending::Cleared));
+}
+
+/// RUN-FEED-009: a clear waits for the turn that runs, and cuts nothing.
+#[test]
+fn a_clear_waits_for_the_turn_that_runs() {
+    let mut s = Scene::ready(ALL);
+    s.post(text("m1", Way::Wake));
+    s.turn_started(&["m1"]);
+    assert_eq!(
+        kinds(&s.clear()),
+        ["ClearAsked"],
+        "not due while the turn runs"
+    );
+    assert_eq!(
+        kinds(&s.turn_ended(&["m1"], TurnEnd::Answered)),
+        ["TurnEnded", "ClearDue"]
+    );
+    assert_eq!(
+        kinds(&s.turn_ended(&["m1"], TurnEnd::Answered)),
+        ["TurnEnded"],
+        "due once"
+    );
+}
+
+/// RUN-FEED-004: nothing is handed over after a clear was asked, an interrupt included: it waits for the next conversation.
+#[test]
+fn nothing_is_handed_over_once_a_clear_is_asked() {
+    let mut s = Scene::ready(ALL);
+    s.clear();
+    for way in [Way::Wake, Way::Interrupt] {
+        let events = s.post(text("m", way));
+        assert!(ids(&events).is_empty(), "{way:?} was given: {events:?}");
+    }
+    assert_eq!(
+        s.0.waiting().len(),
+        1,
+        "it waits, to be told to the seat's next run"
+    );
+}
+
+/// A clear is asked once, and a run that is stopping or over has none to ask.
+#[test]
+fn a_clear_is_asked_once_and_not_of_a_run_that_stops_or_is_over() {
+    let mut s = Scene::ready(ALL);
+    s.clear();
+    assert!(s.clear().is_empty());
+    let mut stopping = Scene::ready(ALL);
+    stopping.stop();
+    assert!(stopping.clear().is_empty());
+    let mut done = Scene::ready(ALL);
+    done.over(Ending::Exited);
+    assert!(done.clear().is_empty());
+}
+
+/// A stop that crosses a clear is a stop, and an agent that ended before the clear was due did not end for it.
+#[test]
+fn a_stop_wins_over_a_clear_and_a_crash_before_it_is_due_is_a_crash() {
+    let mut s = Scene::ready(ALL);
+    s.post(text("m1", Way::Wake));
+    s.turn_started(&["m1"]);
+    s.clear();
+    s.stop();
+    assert!(
+        matches!(&s.over(Ending::Killed)[..], [RunEvent::RunOver(o)] if o.ending == Ending::Stopped)
+    );
+    let mut crashed = Scene::ready(ALL);
+    crashed.post(text("m1", Way::Wake));
+    crashed.turn_started(&["m1"]);
+    crashed.clear();
+    assert!(
+        matches!(&crashed.over(Ending::Killed)[..], [RunEvent::RunOver(o)] if o.ending == Ending::Killed)
     );
 }

@@ -6,12 +6,13 @@ use angzarr_embedded::Answer;
 use futures::future::BoxFuture;
 use futures::FutureExt as _;
 use runner_wire::wire::{
-    ChildClosed, ChildOpened, ChildStopped, CloseChild, NothingToStart, OpenChild, Order, SeatInfo,
-    Seats, SendMessage, Sent, StopChild, WhatToStart,
+    ChildCleared, ChildClosed, ChildOpened, ChildStopped, ClearChild, CloseChild, NothingToStart,
+    OpenChild, Order, SeatInfo, Seats, SendMessage, Sent, StopChild, WhatToStart,
 };
 use runner_wire::{DaemonAnswers, Refusal, ToStart, Who};
 use seat::domain::{
-    Caller, CloseSeatRefuses, Origin, SeatClient, SendToSeatRefuses, StopSeatRefuses,
+    Caller, ClearSeatRefuses, CloseSeatRefuses, Origin, SeatClient, SendToSeatRefuses,
+    StopSeatRefuses,
 };
 use seat::words::Way as WordsWay;
 use seat_list::list;
@@ -233,6 +234,28 @@ impl Answerer {
         }
     }
 
+    async fn clear_child(&self, who: Who, ask: ClearChild) -> Result<ChildCleared, Refusal> {
+        let who = scoped(who);
+        let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
+        let answer = SeatClient::new(shop)
+            .clear_seat(root(&ask.seat))
+            .caller(agent(&who.seat))
+            .send(command_id(&who.call, &format!("clear/{}", ask.seat)), LIMIT)
+            .await
+            .map_err(unavailable)?;
+        match answer {
+            Answer::Accepted(_) => Ok(ChildCleared { seat: ask.seat }),
+            Answer::Refused(ClearSeatRefuses::NoSuchSeat(_)) => Err(no_seat(&ask.seat)),
+            Answer::Refused(ClearSeatRefuses::IsClosed(_)) => {
+                Err(Refusal::SeatClosed { seat: ask.seat })
+            }
+            // A seat of a person has no orchestrator: no agent's child.
+            Answer::Refused(
+                ClearSeatRefuses::NotYourChild(_) | ClearSeatRefuses::NotClearable(_),
+            ) => Err(Refusal::NotYourChild { seat: ask.seat }),
+        }
+    }
+
     async fn close_child(&self, who: Who, ask: CloseChild) -> Result<ChildClosed, Refusal> {
         let who = scoped(who);
         let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
@@ -286,6 +309,14 @@ impl DaemonAnswers for Answerer {
 
     fn stop_child(&self, who: Who, ask: StopChild) -> BoxFuture<'_, Result<ChildStopped, Refusal>> {
         self.stop_child(who, ask).boxed()
+    }
+
+    fn clear_child(
+        &self,
+        who: Who,
+        ask: ClearChild,
+    ) -> BoxFuture<'_, Result<ChildCleared, Refusal>> {
+        self.clear_child(who, ask).boxed()
     }
 
     fn close_child(

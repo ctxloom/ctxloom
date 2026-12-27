@@ -23,6 +23,7 @@ message Request {
     StopChild stop_child = 13;
     CloseChild close_child = 14;
     ListSeats list_seats = 15;
+    ClearChild clear_child = 40;
   }
 }
 
@@ -38,6 +39,7 @@ message Answer {
     ChildClosed child_closed = 15;
     Seats seats = 16;
     Refusal refusal = 17;
+    ChildCleared child_cleared = 40;
   }
 }
 
@@ -99,6 +101,13 @@ message CloseChild {
   string seat = 1;
 }
 message ChildClosed {
+  string seat = 1;
+}
+
+message ClearChild {
+  string seat = 1;
+}
+message ChildCleared {
   string seat = 1;
 }
 

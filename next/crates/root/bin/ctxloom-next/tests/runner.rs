@@ -166,6 +166,13 @@ impl DaemonAnswers for Scripted {
             })
         })
     }
+    fn clear_child(
+        &self,
+        _: Who,
+        _: wire::ClearChild,
+    ) -> BoxFuture<'_, Result<wire::ChildCleared, Refusal>> {
+        Box::pin(async { Ok(wire::ChildCleared::default()) })
+    }
     fn close_child(
         &self,
         _: Who,

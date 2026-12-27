@@ -25,6 +25,7 @@ pub(crate) enum Said {
     GivenUp(SeatGivenUp),
     Closed(SeatClosed),
     AskClosed(AskEnded),
+    Wished(RunWished),
 }
 
 /// The end of a run as its two facts say it: the same events, in the type of each fact.
@@ -40,6 +41,7 @@ macro_rules! tally {
                         Said::GivenUp(e) => all.and(e),
                         Said::Closed(e) => all.and(e),
                         Said::AskClosed(e) => all.and(e),
+                        Said::Wished(e) => all.and(e),
                     })
             }
         }
@@ -96,6 +98,7 @@ impl DefaultSeat {
         fact: &RecordAgentStarted,
     ) -> RecordAgentStartedEmits {
         match self.lives(&fact.run)
+            && self.clearing.as_deref() != Some(fact.run.as_str())
             && !fact.conversation.is_empty()
             && fact.conversation != self.conversation
         {
@@ -184,8 +187,10 @@ impl DefaultSeat {
         let (Some(kind), true) = (self.kind, self.lives(end.run)) else {
             return Vec::new();
         };
+        let cleared = end.ending == Ending::Cleared && self.clearing.as_deref() == Some(end.run);
         let cause = match (self.stopped || end.ending == Ending::Stopped, end.ending) {
             (true, _) => Cause::OnPurpose,
+            (false, _) if cleared => Cause::Cleared,
             (false, Ending::Limit) => Cause::Limit,
             (false, _) => Cause::Crash,
         };
@@ -230,7 +235,17 @@ impl DefaultSeat {
         } else {
             SeatKind::Person
         };
-        said.extend(self.after(follows(seat_kind, cut, busy), end.at));
+        match (cleared, self.closing) {
+            // The next conversation begins at once, empty; what waited goes into it.
+            (true, false) => said.push(Said::Wished(RunWished {
+                run: self.next_run(),
+                why: Wish::Cleared,
+                resume: String::new(),
+                again: Vec::new(),
+                since: end.at,
+            })),
+            _ => said.extend(self.after(follows(seat_kind, cut, busy), end.at)),
+        }
         if self.closing {
             said.push(Said::Closed(SeatClosed {
                 worktree: self.worktree_record(),

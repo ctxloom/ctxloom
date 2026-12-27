@@ -162,6 +162,7 @@ fn ending(ending: run::words::Ending) -> seat::words::Ending {
         Of::CouldNotStart => To::CouldNotStart,
         Of::Limit => To::Limit,
         Of::Lost => To::Lost,
+        Of::Cleared => To::Cleared,
     }
 }
 

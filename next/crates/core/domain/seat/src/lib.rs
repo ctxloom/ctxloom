@@ -47,6 +47,9 @@ mod alarm_tests;
 #[path = "asks.test.rs"]
 mod asks_tests;
 #[cfg(test)]
+#[path = "clear.test.rs"]
+mod clear_tests;
+#[cfg(test)]
 #[path = "crash.test.rs"]
 mod crash_tests;
 #[cfg(test)]

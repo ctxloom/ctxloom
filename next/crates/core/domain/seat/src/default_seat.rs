@@ -49,6 +49,8 @@ pub struct DefaultSeat {
     /// What a crash gave back, until a run is wished that is given it.
     pub(crate) again: Vec<MessageId>,
     pub(crate) stopped: bool,
+    /// The run whose conversation is being cleared: it ends when its turn has, and what is sent meanwhile waits for the next one.
+    pub(crate) clearing: Option<String>,
     pub(crate) closing: bool,
     pub(crate) closed: bool,
     /// The stop that is waited for: its run and the moment it is ended by force.
@@ -98,6 +100,13 @@ impl Seat for DefaultSeat {
         _: &Context,
     ) -> Result<CloseSeatEmits<Self>, Failed<CloseSeatRefuses>> {
         self.decide_close(cmd)
+    }
+    fn clear_seat(
+        &self,
+        cmd: &ClearSeat,
+        _: &Context,
+    ) -> Result<ClearSeatEmits<Self>, Failed<ClearSeatRefuses>> {
+        self.decide_clear(cmd)
     }
     fn record_runner_connected(
         &self,
@@ -183,6 +192,9 @@ impl Seat for DefaultSeat {
     }
     fn apply_stop_wished(state: &mut Self, event: &StopWished, _: &PageContext<'_>) {
         state.fold_stop_wished(event);
+    }
+    fn apply_clear_wished(state: &mut Self, event: &ClearWished, _: &PageContext<'_>) {
+        state.fold_clear_wished(event);
     }
     fn apply_stop_overdue(state: &mut Self, _: &StopOverdue, _: &PageContext<'_>) {
         state.stop_by = None;

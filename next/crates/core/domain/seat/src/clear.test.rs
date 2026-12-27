@@ -1,0 +1,143 @@
+//! Clearing: who may, what the seat records, and what the next conversation begins with.
+
+use crate::domain::*;
+use crate::testing::*;
+use crate::words::{Ending, Way};
+
+fn clear(caller: Caller) -> ClearSeat {
+    ClearSeat { caller }
+}
+
+fn refusal<R: std::any::Any + Clone>(told: Told) -> R {
+    told.expect_err("refused")
+        .rejection::<R>()
+        .expect("its own typed refusal")
+        .clone()
+}
+
+fn wished(events: &[SeatEvent]) -> Option<RunWished> {
+    events.iter().find_map(|e| match e {
+        SeatEvent::RunWished(w) => Some(w.clone()),
+        _ => None,
+    })
+}
+
+#[test]
+fn a_person_and_the_orchestrator_clear_a_child_and_nobody_else() {
+    let mut w = World::working();
+    let not: NotYourChild = refusal(w.cmd(clear(agent("someone-else"))));
+    assert_eq!(not.caller, "someone-else");
+    let mut mine = World::working();
+    assert_eq!(
+        names(&mine.cmd(clear(agent(BOSS))).expect("its own child")),
+        ["ClearWished"]
+    );
+    assert_eq!(
+        names(&World::working().cmd(clear(person())).expect("the person")),
+        ["ClearWished"]
+    );
+}
+
+#[test]
+fn a_clear_names_the_run_it_ends_and_forgets_the_conversation_at_once() {
+    let mut w = World::working();
+    assert_eq!(w.state().conversation, "conv-1");
+    let events = w.cmd(clear(agent(BOSS))).expect("cleared");
+    let SeatEvent::ClearWished(c) = &events[0] else {
+        panic!()
+    };
+    assert_eq!((c.run.as_str(), c.by.as_str()), (RUN1, BOSS));
+    assert_eq!(
+        w.state().conversation,
+        "",
+        "a run that is lost now resumes nothing"
+    );
+    assert!(
+        w.cmd(clear(person())).expect("again").is_empty(),
+        "a second clear of the same run records nothing"
+    );
+}
+
+#[test]
+fn a_seat_of_a_person_is_cleared_by_typing() {
+    let mut w = World::new();
+    w.cmd(open_terminal()).expect("opened");
+    let not: NotClearable = refusal(w.cmd(clear(person())));
+    assert_eq!(not.seat, SEAT);
+}
+
+#[test]
+fn a_clear_of_a_seat_that_has_no_run_forgets_the_conversation_and_starts_nothing() {
+    let mut w = World::working();
+    w.fact(ended(RUN1, Ending::Stopped, 100));
+    w.cmd(stop(person())).expect("stopped");
+    let events = w.cmd(clear(person())).expect("cleared");
+    assert_eq!(names(&events), ["ClearWished"]);
+    assert!(wished(&events).is_none());
+    assert_eq!(w.state().conversation, "");
+    let again = w.cmd(clear(person())).expect("cleared");
+    assert!(again.is_empty(), "nothing left to forget");
+}
+
+#[test]
+fn what_is_sent_after_a_clear_waits_for_the_next_conversation() {
+    let mut w = World::working();
+    w.cmd(clear(person())).expect("cleared");
+    let events = w
+        .cmd(send("m2", Way::Interrupt, person()))
+        .expect("accepted");
+    let SeatEvent::MessageAccepted(a) = &events[0] else {
+        panic!()
+    };
+    assert_eq!(a.run, "", "not posted to the run that is being cleared");
+}
+
+#[test]
+fn the_end_of_a_cleared_run_wishes_the_next_one_empty() {
+    let mut w = World::working();
+    w.cmd(clear(person())).expect("cleared");
+    w.cmd(send("m2", Way::Wake, person())).expect("accepted");
+    let events = w.fact(ended(RUN1, Ending::Cleared, 100));
+    assert_eq!(names(&events), ["RunEnded", "RunWished"]);
+    let SeatEvent::RunEnded(e) = &events[0] else {
+        panic!()
+    };
+    assert_eq!(e.cause, Cause::Cleared);
+    let next = wished(&events).expect("wished");
+    assert_eq!((next.run.as_str(), next.why), (RUN2, Wish::Cleared));
+    assert_eq!(next.resume, "", "begins empty");
+    assert!(next.again.is_empty());
+    assert_eq!(
+        w.state().mail.waiting().len(),
+        1,
+        "m2 waits for the new run"
+    );
+}
+
+#[test]
+fn a_run_cleared_while_it_crashes_goes_on_in_an_empty_conversation() {
+    let mut w = World::working();
+    w.cmd(clear(person())).expect("cleared");
+    let events = w.fact(ended(RUN1, Ending::Killed, 100));
+    assert_eq!(names(&events), ["RunEnded", "RestartDue"]);
+    let events = w.fact(alarm("restart", 105));
+    assert_eq!(wished(&events).expect("wished").resume, "");
+}
+
+#[test]
+fn a_stop_that_crosses_a_clear_is_not_undone_by_it() {
+    let mut w = World::working();
+    w.cmd(clear(person())).expect("cleared");
+    w.cmd(stop(person())).expect("stopped");
+    let events = w.fact(ended(RUN1, Ending::Stopped, 100));
+    assert_eq!(names(&events), ["RunEnded"], "nothing is started");
+    assert_eq!(w.state().conversation, "");
+}
+
+#[test]
+fn a_late_report_of_the_conversation_of_a_cleared_run_is_ignored() {
+    let mut w = World::working();
+    w.cmd(clear(person())).expect("cleared");
+    assert!(w.fact(started(RUN1, "conv-1b")).is_empty());
+    assert_eq!(w.state().conversation, "");
+}

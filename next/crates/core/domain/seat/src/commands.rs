@@ -231,7 +231,7 @@ impl DefaultSeat {
         }
         // Posted to the run that lives, unless it is being stopped: what it was sent then waits for the next run.
         let posted = match self.live() {
-            Some(live) if !self.stopped => live.id.clone(),
+            Some(live) if !self.stopped && self.clearing.is_none() => live.id.clone(),
             _ => String::new(),
         };
         emits = emits.and(MessageAccepted {
@@ -242,6 +242,43 @@ impl DefaultSeat {
             emits = emits.and(self.run_wished(ctx, Wish::Message));
         }
         Ok(emits)
+    }
+
+    /// A clear: the conversation is forgotten at once, and the run that lives ends as cleared when its turn has ended. A stop
+    /// that is under way wins over the run's end, but not over the forgetting. [inferred] A seat of a person is cleared by typing.
+    pub(crate) fn decide_clear(
+        &self,
+        cmd: &ClearSeat,
+    ) -> Result<ClearSeatEmits<Self>, Failed<ClearSeatRefuses>> {
+        if !self.opened {
+            return Err(refuse(NoSuchSeat {
+                seat: self.name.clone(),
+            }));
+        }
+        if self.shut() {
+            return Err(refuse(IsClosed {
+                seat: self.name.clone(),
+            }));
+        }
+        self.may_end(&cmd.caller)
+            .map_err(refuse::<ClearSeatRefuses, _>)?;
+        if self.kind == Some(Kind::Terminal) {
+            return Err(refuse(NotClearable {
+                seat: self.name.clone(),
+            }));
+        }
+        let run = match self.live() {
+            Some(live) if !self.stopped && self.clearing.is_none() => live.id.clone(),
+            _ => String::new(),
+        };
+        if run.is_empty() && self.conversation.is_empty() {
+            return Ok(ClearSeatEmits::none());
+        }
+        Ok(ClearWished {
+            run,
+            by: self.who_stops(&cmd.caller),
+        }
+        .into())
     }
 
     fn already_stopped(&self) -> bool {

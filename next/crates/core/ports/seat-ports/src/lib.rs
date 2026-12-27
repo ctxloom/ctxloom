@@ -48,6 +48,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
         Box::new(NotTaken::new("the agent had exited")),
         Box::new(MaybeGiven::new("the write began and then failed")),
         Box::new(RecordError::new("the store is closed")),
+        Box::new(ReadFailure::new("the file is damaged")),
         Box::new(DoorError::new("the run is not recorded")),
         Box::new(Taken::ByAnother {
             seat: "brave-otter".into(),

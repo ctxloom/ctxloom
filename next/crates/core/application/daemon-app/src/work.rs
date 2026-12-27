@@ -50,6 +50,8 @@ pub struct Work {
     /// Counts the runs that ended, so that a wait for one is told.
     ended: Arc<tokio::sync::watch::Sender<u64>>,
     watched: Arc<Mutex<BTreeSet<String>>>,
+    /// What the runners told of the turns that run, which watchers are shown.
+    pub texts: Arc<crate::open_text::OpenTexts>,
 }
 
 impl Work {
@@ -61,6 +63,7 @@ impl Work {
             trees: Arc::default(),
             ended: Arc::new(tokio::sync::watch::channel(0).0),
             watched: Arc::default(),
+            texts: Arc::default(),
         }
     }
 

@@ -11,16 +11,7 @@ use seat_ports::{TurnHow, WatchCursor, WatchItem};
 
 use crate::open_text::Open;
 
-/// A turn that ended, as the transcript holds it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Ended {
-    pub sequence: i64,
-    pub run: String,
-    pub turn: u32,
-    pub pieces: u64,
-    pub how: TurnHow,
-    pub text: String,
-}
+pub use seat_list::Ended;
 
 /// What is known when the watcher asks.
 #[derive(Debug)]

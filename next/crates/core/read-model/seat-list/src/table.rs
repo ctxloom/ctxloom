@@ -27,7 +27,7 @@ const TABLES: &[&str] = &[
         text TEXT NOT NULL, retry INTEGER NOT NULL, PRIMARY KEY (root, id))",
     "CREATE TABLE IF NOT EXISTS tr_turns (
         root BLOB NOT NULL, sequence INTEGER NOT NULL, run TEXT NOT NULL, how INTEGER NOT NULL, text TEXT NOT NULL,
-        messages TEXT NOT NULL, PRIMARY KEY (root, sequence))",
+        messages TEXT NOT NULL, turn INTEGER NOT NULL DEFAULT 0, pieces INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (root, sequence))",
     "CREATE TABLE IF NOT EXISTS inbox_seats (root BLOB PRIMARY KEY, name TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS inbox_texts (
         root BLOB NOT NULL, id TEXT NOT NULL, sender TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY (root, id))",
@@ -39,10 +39,20 @@ const TABLES: &[&str] = &[
     "CREATE TABLE IF NOT EXISTS inbox_marks (name TEXT PRIMARY KEY, how TEXT NOT NULL, at INTEGER NOT NULL DEFAULT 0)",
 ];
 
+/// What came to a table after it was first made. Each fails, harmlessly, where the column is already there.
+const ADDED: &[&str] = &[
+    "ALTER TABLE tr_turns ADD COLUMN turn INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE tr_turns ADD COLUMN pieces INTEGER NOT NULL DEFAULT 0",
+];
+
 /// Makes the tables that the projectors and the questions use, if they are not there.
 pub async fn create(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     for table in TABLES {
         sqlx::query(*table).execute(pool).await?;
+    }
+    // Columns that a later version added to a table that an earlier one made: added once, and a table that has them says so.
+    for column in ADDED {
+        let _ = sqlx::query(*column).execute(pool).await;
     }
     Ok(())
 }

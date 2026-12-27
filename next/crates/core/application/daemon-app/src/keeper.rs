@@ -12,17 +12,21 @@ use seat::domain::{
     StopSeatRefuses,
 };
 use seat::words::Way as WordsWay;
-use seat_list::{entries, list, mark_entry, row_named, runs_of, turns_of, Marks};
+use seat_list::{
+    ended_after, entries, list, mark_entry, row_named, runs_of, turn_has_ended, turns_of, Marks,
+};
 use seat_ports::{
     At, CallId, Closed, DaemonStopped, DoorError, Entry, EntryDetail, EntryDone, EntryKind,
     OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, SeatDetail, SeatName,
-    SeatRow, SendTo, Sent, Setting, Started, Stopped, TerminalOrder, Turn, Way,
+    SeatRow, SendTo, Sent, Setting, Started, Stopped, TerminalOrder, Turn, WatchCursor, Watched,
+    Way,
 };
 use seat_rules::{seat_root, MessageId};
 
 use crate::core::{command_id, person_call, text_of, times_of, Core, Denied, Opened, Opening};
 use crate::default_close_tree::site_of;
 use crate::shop::{root, LIMIT};
+use crate::watching::{next, Known};
 use crate::work::stamp;
 
 /// How long a stop whose time is over on the clock is given, in real time, for an end that is on its way.
@@ -303,6 +307,54 @@ impl Keeper {
         }
     }
 
+    /// What a watcher is shown next, waiting until there is something. Subscribed first, looked at second, waited for third: a turn
+    /// that ends or a piece that comes in between is not missed.
+    async fn do_watch(&self, seat: SeatName, mut cursor: WatchCursor) -> Reply<Watched> {
+        let name = seat.as_str();
+        let work = &self.core.work;
+        let mut news = work.texts.changes();
+        let mut ends = work.ends();
+        loop {
+            news.borrow_and_update();
+            ends.borrow_and_update();
+            let facts = self.core.facts(name).await.map_err(unavailable)?;
+            if !facts.opened {
+                return Err(no_seat(name));
+            }
+            let root = seat_root(name);
+            let (ended, last) = ended_after(self.pool(), &root, cursor.after)
+                .await
+                .map_err(unavailable)?;
+            let open = work.texts.of(name);
+            let open_ended = match &open {
+                Some(o) => turn_has_ended(self.pool(), &root, &o.run, o.turn)
+                    .await
+                    .map_err(unavailable)?,
+                None => false,
+            };
+            let known = Known {
+                ended: if cursor.begun { &ended } else { &[] },
+                last,
+                open: open.as_ref(),
+                open_ended,
+                live: facts.live().is_some(),
+                closed: facts.closed,
+            };
+            let (items, next_cursor) = next(&cursor, &known);
+            if !items.is_empty() {
+                return Ok(Watched {
+                    items,
+                    cursor: next_cursor,
+                });
+            }
+            cursor = next_cursor;
+            tokio::select! {
+                changed = news.changed() => if changed.is_err() { return Err(unavailable("the daemon is ending")) },
+                changed = ends.changed() => if changed.is_err() { return Err(unavailable("the daemon is ending")) },
+            }
+        }
+    }
+
     async fn do_close(&self, call: CallId, seat: SeatName) -> Reply<Closed> {
         let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
         let answer = SeatClient::new(shop)
@@ -533,6 +585,10 @@ impl PersonKeeper for Keeper {
                 .map_err(unavailable)
         }
         .boxed()
+    }
+
+    fn watch(&self, seat: SeatName, cursor: WatchCursor) -> BoxFuture<'_, Reply<Watched>> {
+        self.do_watch(seat, cursor).boxed()
     }
 
     fn wait_stopped(&self, seat: SeatName) -> BoxFuture<'_, Reply<bool>> {

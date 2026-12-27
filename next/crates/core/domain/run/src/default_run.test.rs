@@ -908,22 +908,20 @@ fn a_taken_message_sent_again_is_known() {
 /// no turn runs; what is new goes to the agent as soon as it is up, and not before.
 #[test]
 fn a_turn_that_is_over_answers_the_messages_the_conversation_holds_at_the_begin() {
-    for over in [true] {
-        let mut s = Scene::new();
-        let begun =
-            s.0.begin(&begin_taken(
-                vec![retried("m1"), text("m2", Way::Wake)],
-                &["m1"],
-                over,
-            ))
-            .unwrap();
-        assert!(handed_over(&begun).is_empty(), "no agent is up: {begun:?}");
-        s.take(begun);
-        assert_eq!(s.0.turn(), Turn::None, "{over:?}");
-        assert!(s.0.unanswered().is_empty());
-        let up = s.agent_started();
-        assert_eq!(handed_over(&up), ["m2"]);
-    }
+    let mut s = Scene::new();
+    let begun =
+        s.0.begin(&begin_taken(
+            vec![retried("m1"), text("m2", Way::Wake)],
+            &["m1"],
+            true,
+        ))
+        .unwrap();
+    assert!(handed_over(&begun).is_empty(), "no agent is up: {begun:?}");
+    s.take(begun);
+    assert_eq!(s.0.turn(), Turn::None);
+    assert!(s.0.unanswered().is_empty());
+    let up = s.agent_started();
+    assert_eq!(handed_over(&up), ["m2"]);
 }
 
 /// A message that the conversation does not hold is given as new, in its order, with no mark that it was given before; one that

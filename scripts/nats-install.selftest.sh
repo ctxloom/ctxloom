@@ -12,15 +12,15 @@ fail() { echo "FAIL nats-install.selftest: $*" >&2; exit 1; }
 
 version=v9.9.9
 top=$tmp/top
-mkdir -p "$top/scripts" "$top/crates/root/compose/ctxloom-compose" "$tmp/lib"
-printf 'version=%s\n' "$version" > "$top/crates/root/compose/ctxloom-compose/nats-server.pin"
+mkdir -p "$top/scripts" "$top/crates/adapters/driven/broker-pin" "$tmp/lib"
+printf 'version=%s\n' "$version" > "$top/crates/adapters/driven/broker-pin/nats-server.pin"
 
 # A fake nats-server of $1's version; $2 the file.
 fake() { printf '#!/bin/sh\necho "nats-server: %s"\n' "$1" > "$2"; chmod +x "$2"; }
 
 # The licence and the notices are the repository's, checked in beside the pin.
-printf 'the licence\n' > "$top/crates/root/compose/ctxloom-compose/nats-server.LICENSE"
-printf 'the notices\n' > "$top/crates/root/compose/ctxloom-compose/nats-server.NOTICES"
+printf 'the licence\n' > "$top/crates/adapters/driven/broker-pin/nats-server.LICENSE"
+printf 'the notices\n' > "$top/crates/adapters/driven/broker-pin/nats-server.NOTICES"
 
 # The fetch stub puts a fake of the pinned version where the real one goes.
 cat > "$top/scripts/nats-server.sh" <<S

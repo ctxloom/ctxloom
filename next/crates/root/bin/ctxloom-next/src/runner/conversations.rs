@@ -61,3 +61,25 @@ impl Conversations for ClaudeConversations {
         }
     }
 }
+
+/// The folder of a run, as the program names its conversations by it: the working directory without a trailing separator. A folder
+/// that ends in one (the daemon's tree path does) is named by the program as the one without, and its conversation is not found.
+pub fn program_folder(folder: &str) -> std::path::PathBuf {
+    std::path::Path::new(folder).components().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_with_a_trailing_separator_is_the_folder_the_program_names() {
+        assert_eq!(
+            program_folder("/data/trees/brisk-copper-moth/")
+                .display()
+                .to_string(),
+            "/data/trees/brisk-copper-moth"
+        );
+        assert_eq!(program_folder("/work").display().to_string(), "/work");
+    }
+}

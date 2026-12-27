@@ -638,9 +638,13 @@ pub fn runs_from(events: &[Value]) -> Vec<Run> {
                 event["texts"]
                     .as_array()
                     .map(|a| {
+                        // What the agent was given is a message in a tag; what the scenario says is the words in it.
                         a.iter()
                             .filter_map(Value::as_str)
-                            .map(String::from)
+                            .flat_map(|t| match crate::said::given(t).as_slice() {
+                                [] => vec![t.to_owned()],
+                                found => found.iter().map(|m| m.body.clone()).collect(),
+                            })
                             .collect()
                     })
                     .unwrap_or_default(),

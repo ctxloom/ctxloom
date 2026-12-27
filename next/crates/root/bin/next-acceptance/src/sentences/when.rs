@@ -445,7 +445,7 @@ fn starts(t: &mut Vec<Sentence>) {
 
 /// Waits, bounded, until `seat show` says that the seat is stopping (or is stopped, when the stop was quick). The last command of the
 /// world is the one that was started and is not read.
-fn wait_until_stopping(world: &mut World, name: &str) -> Check {
+pub(super) fn wait_until_stopping(world: &mut World, name: &str) -> Check {
     let began = std::time::Instant::now();
     loop {
         let ran = world.d.run(&[

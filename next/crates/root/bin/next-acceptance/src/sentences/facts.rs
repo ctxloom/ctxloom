@@ -563,6 +563,9 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
         Fact::StopNotReceived => {
             World::signal(&world.require_runner(name)?, libc::SIGSTOP);
             world.start_cmd(&format!("ctxloom seat stop {name}"))?;
+            // The stop is the daemon's once the seat is stopping: a daemon that is killed before has recorded nothing that is due, and
+            // the stop (a command that stays, as its runner does not answer) is lost with it.
+            super::when::wait_until_stopping(world, name)?;
         }
         Fact::MessageNotReceived(text) => {
             World::signal(&world.require_runner(name)?, libc::SIGSTOP);

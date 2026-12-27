@@ -127,7 +127,14 @@ pub fn dispatch(world: &mut World, text: &str) -> Check {
                     })
                     .collect(),
             );
-            return (sentence.run)(world, &args);
+            let began = std::time::Instant::now();
+            let done = (sentence.run)(world, &args);
+            // [inferred] `NEXT_ACCEPTANCE_TIMES` also names each step that took two seconds or more, so that a slow group shows where.
+            if std::env::var_os("NEXT_ACCEPTANCE_TIMES").is_some() && began.elapsed().as_secs() >= 2
+            {
+                eprintln!("  {:>6.1}s step: {text}", began.elapsed().as_secs_f32());
+            }
+            return done;
         }
     }
     use crate::groups::Group;

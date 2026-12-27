@@ -668,7 +668,7 @@ fn taking(
     }
     let at = ConversationAt {
         home: host.places.seat_home(&args.seat).map_err(boxed)?,
-        directory: PathBuf::from(&loadout.folder),
+        directory: super::conversations::program_folder(&loadout.folder),
         conversation: resume.into(),
     };
     let conversations = ClaudeConversations::new(Arc::clone(&host.fs));

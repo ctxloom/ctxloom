@@ -1196,7 +1196,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     ctxloom adds no words of its own to the conversation. A program
     that waits out its limit is not cut off (RUN-LIMIT-001).
 
-    @pending
     @every-agent
     Scenario Outline: A child that was cut off in a turn goes on with it, and is given nothing that it has
       # new: every way to be cut off comes to one way back; an exit that nobody asked for is a crash, whatever its code. A message that waited and was not taken must come.
@@ -1215,6 +1214,10 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | its agent exits with code 1                                                                                                               |
         | its agent exits with code 0                                                                                                               |
         | its agent is killed by the signal SIGKILL                                                                                                 |
+
+      @pending
+      Examples: still cut off for want of the usage limit's end and of the daemon's replacement
+        | it is cut off                                                                                                                             |
         | its agent, which does not wait out a usage limit, reaches one, and the time at which it lifts passes                                      |
         | the daemon is replaced by a version that does not speak the protocol of the child's runner, and the time that a turn has to finish passes |
 

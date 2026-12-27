@@ -414,6 +414,12 @@ fn lives(t: &mut Vec<Sentence>) {
         t,
         r#"(?:a|one) (?:new )?(?:agent|run) of @Q was started(?: in the same conversation)?(?:, without anyone asking)?"#,
         |w, a| {
+            // A run that is to follow is waited for: the step comes at once after the time that was to pass, and its agent starts a
+            // moment later. What is not there within the deadline is not started.
+            let wanted = if a.get(0).starts_with("one") { 1 } else { 2 };
+            let _ = w.agent(a.get(1)).wait("a new run's start", |events| {
+                crate::world::runs_from(events).len() >= wanted
+            });
             let n = w.runs_of(a.get(1)).len();
             expect(n >= 2 || (a.get(0).starts_with("one") && n == 1), || {
                 format!("{n} agents of {} were started", a.get(1))

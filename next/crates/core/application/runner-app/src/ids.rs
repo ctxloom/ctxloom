@@ -26,3 +26,9 @@ pub fn run_root(run: &RunId) -> RunRoot {
     use angzarr_embedded::markup::AggregateRoot as _;
     RunRoot::of(run_uuid(run))
 }
+
+/// The id of a command or fact of a run, made by the process: the same what and run, the same id, so that a repeat after a crash
+/// decides once.
+pub fn command_id(run: &RunId, what: &str) -> Uuid {
+    of(&format!("{run}/{what}"))
+}

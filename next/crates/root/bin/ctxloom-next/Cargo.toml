@@ -9,6 +9,17 @@ publish.workspace = true
 
 [dependencies]
 agent-tools.workspace = true
+angzarr-bus-nats.workspace = true
+angzarr-embedded.workspace = true
+angzarr-embedded-host.workspace = true
+angzarr-store-sqlite.workspace = true
+host-launcher.workspace = true
+run.workspace = true
+runner-app.workspace = true
+runner-wire.workspace = true
+runner-wire-nats.workspace = true
+seat.workspace = true
+seat-runner.workspace = true
 async-nats.workspace = true
 bearer-token.workspace = true
 clap.workspace = true
@@ -36,6 +47,8 @@ engine-ports.workspace = true
 scope-systemd.workspace = true
 
 [dev-dependencies]
+next-acceptance = { path = "../next-acceptance" }
+words.workspace = true
 local-dial.workspace = true
 local-record.workspace = true
 door-proto = { workspace = true, features = ["client"] }

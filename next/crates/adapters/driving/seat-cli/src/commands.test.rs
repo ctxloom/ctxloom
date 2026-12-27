@@ -576,6 +576,39 @@ async fn stop_asks_then_waits_and_says_when_it_is_over() {
     assert_eq!((out.code, out.stdout.as_str()), (0, "stopped x-y\n"));
 }
 
+/// A seat that is stopped already has no run to stop: that is said, it is no failure, and the daemon is asked nothing.
+#[tokio::test]
+async fn a_stop_of_a_seat_that_is_stopped_already_says_there_is_no_run_to_stop() {
+    let r = Run::new();
+    r.desk
+        .seats
+        .lock()
+        .unwrap()
+        .push(row("x-y", "developer", wire::StateKind::StateStopped));
+    let out = seat(&r.context(), SeatCommand::Stop { name: "x-y".into() }).await;
+    assert_eq!(r.desk.logged(), vec!["list_seats"]);
+    assert_eq!(
+        (out.code, out.stdout.as_str()),
+        (0, "x-y has no run of it to stop\n")
+    );
+    let json = Run::new();
+    json.desk
+        .seats
+        .lock()
+        .unwrap()
+        .push(row("x-y", "developer", wire::StateKind::StateStopped));
+    let ctx = Context {
+        json: true,
+        ..json.context()
+    };
+    let out = seat(&ctx, SeatCommand::Stop { name: "x-y".into() }).await;
+    let value: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
+    assert_eq!(
+        value,
+        serde_json::json!({"seat": "x-y", "stopped": false, "run": "none"})
+    );
+}
+
 #[tokio::test]
 async fn a_stop_that_is_not_over_in_time_is_a_failure_and_says_it_is_stopping_still() {
     let r = Run::new();

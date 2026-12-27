@@ -270,6 +270,39 @@ impl World {
         ready.map(|_| ())
     }
 
+    /// As [`World::start_own`], for a run that may be refused: the terminal is kept when its command ends before the agent is
+    /// ready, so that what it said is there to read, and the wait ends at once with no error. A refusal is a check's, not a step's.
+    pub fn start_own_asking(&mut self, name: &str, role: &str) -> Check {
+        self.name_seat(name);
+        self.role(role);
+        self.flush_plan(name)?;
+        let terminal = self.d.terminal(&["run".into(), role.into()])?;
+        self.seats.insert(
+            name.into(),
+            Seat {
+                own: true,
+                orchestrator: None,
+                role: role.into(),
+                terminal: Some(terminal),
+            },
+        );
+        match self.wait_event(name, "ready", self.runs_of(name).len() + 1) {
+            Ok(_) => Ok(()),
+            Err(failure) => {
+                let ended = self
+                    .seats
+                    .get(name)
+                    .and_then(|s| s.terminal.as_ref())
+                    .is_some_and(|t| t.peek().is_some());
+                if ended {
+                    Ok(())
+                } else {
+                    Err(failure)
+                }
+            }
+        }
+    }
+
     /// The seat that stands for "an orchestrator" when a scenario names none.
     pub fn some_orchestrator(&mut self) -> Result<String, Failure> {
         if let Some((name, _)) = self.seats.iter().find(|(_, s)| s.own) {
@@ -339,6 +372,8 @@ impl World {
         let orchestrator = self.some_orchestrator()?;
         self.name_seat(name);
         self.flush_plan(name)?;
+        // "No agent was started" is of what this ask brought about: the orchestrator's own is not.
+        self.runs_before = self.seats.keys().map(|s| self.runs_of(s).len()).sum();
         let label = format!("launch-{name}");
         self.agent(&orchestrator)
             .order(&json!({"op":"mcp","server":"","tool":"child_launch","args":{"role":role,"task":task},"label":label}))

@@ -214,14 +214,16 @@ fn run_file(file: &Path, selection: Selection, outcomes: &Arc<Mutex<Vec<Outcome>
                 async {}.boxed_local()
             })
             .filter_run(file, move |feature, rule, scenario| {
-                // [inferred] `NEXT_ACCEPTANCE_ONLY=RULE-TAG` (or a part of a scenario's name) runs those scenarios alone, so that one
+                // [inferred] `NEXT_ACCEPTANCE_ONLY=RULE-TAG,...` (or a part of a scenario's name; a comma between several) runs those scenarios alone, so that one
                 // rule can be looked at without the whole run.
                 let wanted = std::env::var("NEXT_ACCEPTANCE_ONLY")
                     .ok()
                     .filter(|w| !w.is_empty());
                 if let Some(wanted) = wanted {
-                    let tagged = rule.is_some_and(|r| r.tags.iter().any(|t| *t == wanted));
-                    if !tagged && !scenario.name.contains(&wanted) {
+                    let wanted: Vec<&str> = wanted.split(',').collect();
+                    let tagged =
+                        rule.is_some_and(|r| r.tags.iter().any(|t| wanted.contains(&t.as_str())));
+                    if !tagged && !wanted.iter().any(|w| scenario.name.contains(w)) {
                         return false;
                     }
                 }

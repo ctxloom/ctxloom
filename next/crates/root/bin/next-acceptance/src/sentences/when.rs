@@ -72,7 +72,8 @@ fn resume(world: &mut World, name: &str) -> Check {
 
 fn launch_in_role(world: &mut World, role: &str, own: bool) -> Check {
     if own {
-        world.start_own("amber-quiet-heron", role)
+        world.cur = "amber-quiet-heron".to_string();
+        world.start_own_asking("amber-quiet-heron", role)
     } else {
         world.try_launch_child("brisk-copper-moth", role, "stand by")
     }

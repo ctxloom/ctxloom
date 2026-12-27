@@ -865,6 +865,14 @@ fn crashes(t: &mut Vec<Sentence>) {
 
 /// What was said to whoever asked for the run that was refused: on the terminal, or to the agent whose tool asked.
 fn said_at_refusal(w: &mut World) -> String {
+    // A launch by an agent's tool says its refusal in the tool's answer, whatever terminals the scenario has.
+    if let Some(answer) = &w.last_launch {
+        return [answer["text"].as_str(), answer["error"].as_str()]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
     if let Some(terminal) = w.seats.values().find_map(|s| s.terminal.as_ref()) {
         terminal.screen()
     } else {

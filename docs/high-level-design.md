@@ -84,7 +84,7 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 - **When it cannot be known, lose a message rather than repeat it.** An agent acts on what it is told, and a repeat costs tokens and may do the
   work twice.
 - **Refuse rather than weaken.** Isolation or trust that was asked for and is missing refuses the run. A missing login
-  refuses a child, which nobody could help; a person's own seat starts and says so.
+  refuses a child, which nobody could help, and every start in a container; a person's own seat on the machine starts and says so.
 - **The agent's own way first.** ctxloom uses what an agent offers before adding anything of its own.
 - **angzarr's way before ours.** Delivery, order, retry, positions and alarms are angzarr's; ctxloom hands it a clock.
   What it lacks is asked of it before it is built here.
@@ -100,7 +100,7 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 | **Bundle** | A package of items. |
 | **Profile** | A named choice of bundles and items: what an agent is told, and nothing else. |
 | **Role** | A named, reusable setup: an agent with its settings, its profiles, and where it runs. Written once in a file, used many times. |
-| **Library** | The bundles, profiles and roles a directory can use: the project's `.ctxloom` and the user's own. |
+| **Library** | The bundles, profiles and roles that a directory can use: in a project those of its `.ctxloom`, elsewhere the user's own. Roles are read from both. |
 | **Loadout** | Exactly what one run was given, each item with its version. |
 | **Project** | One body of work, whatever the number of clones and worktrees. Its id is committed with it. |
 | **Seat** | One use of a role, with a name of its own, kept until it is closed, through crashes and clears: its name, which ctxloom makes up, its waiting messages, its orchestrator and children, its worktree. It has one conversation at a time. "Session" is left to the programs and to ACP, where it means one conversation. |

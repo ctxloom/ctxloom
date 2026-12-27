@@ -22,7 +22,7 @@ of a change (Runs).
 | **Role** | an agent with its settings and its profiles | under `agents:` in the configuration, in the project's file or the user's |
 
 A bundle comes from one of four places: the project itself, a pull from elsewhere, a companion, or ctxloom, which brings one of its own called
-`ctxloom`. That one cannot be changed; a bundle of the same name in the project takes its place `[inferred]`. Fragments, commands, skills and servers
+`ctxloom`. A project sees its own bundles and those it pulled; the bundles in the user's home count only outside of projects. ctxloom's own bundle cannot be changed; a bundle of the same name in the project takes its place `[inferred]`. Fragments, commands, skills and servers
 can be listed, shown as they stand in their files, and found by name; fragments and skills also by tag `[inferred]`.
 
 ## From files to what a run is given
@@ -44,7 +44,7 @@ flowchart LR
 | **Shorten** | A fragment or command can have a distilled form, a shorter text made by a model. It is given as long as it was made from the present text; otherwise the original is given, and that is said `[inferred]`. |
 | **Hold back** | A fragment with a **premise**, such as "when cutting a release", is not given at the start. The agent sees its name and premise and asks for it when it applies. A setting gives them all at once `[inferred]`. |
 | **Fill in** | `{{name}}` in a fragment is replaced by the profile's variable. A name without a value stays as it is written, and that is said `[inferred]`. |
-| **Check** | A profile that names something which is not there, or that brings two servers of the same name, refuses the start and says which `[inferred]`; see question 2. |
+| **Check** | A profile that names something which is not there, or that brings two servers of the same name, refuses the first start of a seat and says which. A seat that goes on starts without what is missing, says so, and the person's inbox has it. |
 
 `ctxloom role show NAME` `[inferred: the command's name]` lists all this before anything is started: each item, where it comes from, and what is left
 out and why. Hooks and servers are listed by name with what they run, since they are what acts on the machine.
@@ -95,6 +95,8 @@ key that it does not know, so a new kind of entry has to wait; question 1 is abo
 | Where roles are kept | Under `agents:` in the configuration, where they are | Files of their own in the library | One place for both programs. Accepted: the old word stays until today's program goes |
 | How existing profiles get the companions' bundles | Until today's program goes, every run is given the bundles of all registered companions, and the role's listing shows them. Then profiles name them | Written into the profiles now; only what a profile names | No agent loses guidance silently, and today's program does not know the names. Accepted: the assignment to profiles comes later |
 | An MCP server that an ordinary bundle brings | Comes with it, is shown in the role, can be left out there, and is held back in a project that is not trusted | Only when the role names it | The same rule as for a companion's. Accepted: a new version of a bundle can add one, which is shown before the pin moves |
+| A profile that names something missing, when a seat goes on | Starts without it, says so, and tells the person's inbox; only a first start is refused | Always refused | One wrong edit in the evening must not stop every child that crashes that night. Accepted: an agent may work on without a rule that it had before |
+| The user's own bundles in a project | Not seen there; whoever wants a bundle everywhere pulls it from a repository | A project's profiles can name them | A project stays complete in itself, for a colleague too |
 
 ## Open Questions & Future Decisions
 1. **Leaving something out in the role, while today's program still runs.** Two decisions meet here: a role can leave out any hook or server, and no
@@ -102,15 +104,6 @@ key that it does not know, so a new kind of entry has to wait; question 1 is abo
    today's program refuse the whole configuration. Recommended: until today's program goes, leave out in the profile as now, and show in the role what
    is given; the role's own entry comes afterwards. Cost: until then a hook can only be left out with its bundle. Alternative: teach today's program
    to read the entry and act on it; it works at once, and costs work on a program that will be deleted.
-2. **A profile that names something missing.** Today the start is refused, and `--degraded` starts anyway without it. That is right when somebody is
-   there. A child that is started again at night after a crash would be refused too, if somebody broke a profile meanwhile. Recommended: refuse the
-   first start of a seat, and let a seat that goes on start without the item, saying so. Cost: an agent may work on without a rule that it had before.
-   Alternative: always refuse; no agent works with less than its profile says, and one wrong edit in the evening stops every child that crashes.
-3. **The user's own bundles in a project.** The high-level design counts them to the library that a directory can use. Today a project sees only its
-   own bundles and those it pulled; the bundles in the user's home are used only outside of projects. Roles are read from both. Recommended: let a
-   project's profiles name the user's bundles too; the project's own wins when names are the same, and the role shows which it is. Cost: a profile
-   that names one does not work for a colleague, which the start then says. Alternative: as today; whoever wants a bundle everywhere puts it into a
-   repository and pulls it.
-4. **Forbidding tools in a profile.** A profile can hold `deny_tools`, tools that the agent may not use. The high-level design says that a profile is
+2. **Forbidding tools in a profile.** A profile can hold `deny_tools`, tools that the agent may not use. The high-level design says that a profile is
    what an agent is told, and that permissions are the role's. Recommended: move it to the role when today's program goes. Cost: whoever uses it edits
    each role once. Alternative: keep it; a set of rules can then bring its own prohibition, and a role's permissions have to be read in two places.

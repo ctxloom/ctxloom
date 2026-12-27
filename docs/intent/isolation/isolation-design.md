@@ -46,6 +46,8 @@ never looks for a daemon, and never starts one.
 | **A login** | a token in its environment | see "The login" |
 | **Environment** | what ctxloom needs, and the variables that the role names | the rest of the person's environment may hold secrets |
 | **The network** | the internet and the local network; not the services on the machine itself, ctxloom's daemon and NATS included | the programs need the internet. A container is no network filter |
+| **Registered companions' programs** | read-only, whichever they are; a start says if one cannot run there | their hooks and tools run inside |
+| **A name for version control** | the user's name and e-mail address, and no keys | agents commit; pushing is the user's, or done by a role with a token of its own |
 | **ctxloom's program** | read-only, the same build as the daemon's | hooks and tools call it, and versions cannot differ |
 
 It has nothing else of the machine: not the user's home, other projects, ctxloom's records and keys, or the container runtime, which would be as good
@@ -63,10 +65,13 @@ Otherwise the agent could have ctxloom fetch a secret for it.
 | `.mcp.json`, `.claude/`, `opencode.json`, `.opencode/` `[inferred: the list]` | every assistant that has an adapter, whichever one runs in the container |
 | version control's configuration and hooks, those of submodules and worktrees too | git |
 
-A protected file that does not exist yet cannot be made either; how that is done is question 2. Instruction files such as `CLAUDE.md` stay writable.
+A protected file that does not exist yet cannot be made either: an empty read-only stand-in lies in its place, which ctxloom clears away when no
+container uses it. The folder around protected files (`.git`, `.claude`) is mounted onto itself, because the system refuses to rename or remove a mount
+point. Otherwise an agent could move the folder aside and make a new one with a hook of its own. Tried with rootless podman on 2026-12-26, also from a new
+user namespace inside. Users and permissions do not help there: the agent runs as the user, and an owner may rename. Instruction files such as `CLAUDE.md` stay writable.
 
 What follows from this:
-- Git commands that write its configuration fail inside, such as adding a remote or `git push -u`.
+- Git commands that write its configuration fail inside, such as adding a remote or `git push -u`; so do `git init` and removing `.git`.
 - Changing to a branch, or merging one, in which a protected file differs fails inside. The person does that outside.
 - An agent can still **commit** a changed protected file, because git can do that without touching the folder. Nothing outside uses it until it is in
   the folder that the person works in. Roles, profiles and settings are always read from there, never from a child's worktree `[inferred]`. Whoever
@@ -104,8 +109,8 @@ runner **outside**. The child gets a container of its own, beside its orchestrat
 
 - An orchestrator in a container sees the child's branch, because both share version control, but not the child's folder. It takes the work from the
   branch.
-- A child may not be less contained than its orchestrator without the person's yes. Less contained means: on the host. Whether it also means "reaches
-  a directory, a port or a project that its orchestrator does not" is question 3.
+- A child may not be less contained than its orchestrator without the person's yes. Less contained means for now: on the host. A
+  child in a container that reaches more than its orchestrator needs no yes.
 - A child's folder does not exist inside its orchestrator's container, so git there would take the child's worktree for a leftover and could clear
   away its registration (`git worktree prune`; tried on 2026-12-26). ctxloom therefore locks each worktree that it makes `[inferred]`.
 
@@ -116,12 +121,13 @@ read it. Where the worktree starts and what becomes of it is in SEAT-TREE-001 an
 
 ## The login
 A child in a container gets a token from the daemon's environment. For Claude Code the person makes it with `claude setup-token`. The program's login
-file never enters a container. A child without a token is refused, and the refusal says how to make one. A person's own seat without one: question 1.
+file never enters a container. For a person's own seat the token is taken from the terminal's environment, else from the daemon's. Without a token every
+start in a container is refused, and the refusal says how to make one.
 
 ## The image
 The container is made from the project's dev container if there is one, else from an image that ctxloom brings; the project's settings can choose the
 latter. The agent's program is laid on top. `ctxloom container build` makes the image. A start never builds or fetches one: if it is missing, the
-start is refused and names the command.
+start is refused and names the command. At a terminal ctxloom offers to build it at once. An image that is older than ctxloom is used, and the start says so.
 
 Rootless podman comes first and is preferred; docker follows. Until a runtime is supported it is refused, and says so.
 
@@ -150,7 +156,13 @@ Rootless podman comes first and is preferred; docker follows. Until a runtime is
 | What becomes of the worktree at a close | With everything committed the folder goes and the branch stays; otherwise the folder stays too, and the answer says where | Both always kept; the close refused | Nothing unsaved is lost, and the disk does not fill. Accepted: branches pile up |
 | When a child has no worktree | When its role says "same folder", or the project has no version control; then its orchestrator is told | Always a worktree, else refused | A child that only reads needs none. Accepted: a role that says so and still writes can clash |
 | Which image a container is made from | The project's dev container, else one that ctxloom brings; the project can choose the latter | Always ctxloom's | The project's tools are there already |
-| An image that is missing at a start | Refused, naming the command that builds it; never built or fetched at a start | Built at the start | A start would take minutes without a word. Accepted: one more step the first time |
+| An image that is missing at a start | Refused, naming the command that builds it; at a terminal ctxloom offers to run it. Never built or fetched unasked | Built at the start | A start would take minutes without a word. Accepted: one more step the first time |
+| An image that is older than ctxloom | Used, and the start says so | Refused | An upgrade in the evening must not cost the night. Accepted: agents may run an older program for a while |
+| How the folders of protected files are kept in place | Mounted onto themselves, so that they cannot be renamed or removed | Accepting that they can; other users and permissions | Otherwise the protection stops only accidents. Accepted: `git init` and `rm -rf .git` fail inside, and empty stand-ins can show for a while |
+| What "less contained" compares | Only the host with a container. **For now**; it may be reworked | Also the directories, ports and projects that are reached | Simple, and work across projects goes on at night. Accepted: an orchestrator can reach, through a child, every project that the user trusts |
+| Companions' programs in a container | Every registered one is mounted, read-only | Installed in the image; only certain ones | The same version inside and outside, and none is special. Accepted: a companion has to be built so that it runs in any image |
+| A login for a person's own seat in a container | As for a child: a token, or the start is refused | Starting, and logging in there | One rule, and the full login never lies inside. Accepted: one step before the first seat |
+| Git's name and keys | The name and e-mail address, no keys | The keys as well; neither | A misled agent could push wherever the user can. Accepted: nothing is pushed at night unless a role has a token for it |
 | Which container runtime | Podman before docker, without administrator's rights before with; never the weaker one in place of the stronger | A setting only | Rootless is the stronger wall |
 | How an added directory is mounted | Read-only, unless its entry says otherwise | Writable | The safe one is what one gets by saying nothing |
 | What of the network an agent in a container reaches | The internet and the local network, not the machine's own services | Closed, with exceptions | The programs need it. Accepted: it can send out what it can read |
@@ -158,38 +170,10 @@ Rootless podman comes first and is preferred; docker follows. Until a runtime is
 | What an agent in a container may read of other seats | Its own record and its children's | All seats, as on the host | What other projects talk about is not its business |
 
 ## Open Questions & Future Decisions
-1. **A person's own seat in a container without a token.** The row on the login above refuses every container; the high-level design says that a
-   person's own seat starts and says so. Recommended: refuse here too, and take the token from the terminal's environment, else the daemon's. It costs
-   one step, once. Alternative: start, and the person signs in on the screen; that login then lies in the seat's home, where the agent can read all of
-   it, and is asked for again in each new seat.
-2. **Can the protection be walked around?** A read-only file does not stop an agent from renaming the folder around it: `mv .git old`, then a new
-   `.git` with a hook of its own, which runs at the person's next git command. The same goes for `.claude`. Recommended: pin these folders in place,
-   so that they cannot be renamed or removed inside, and put an empty read-only stand-in where a protected file does not exist. Cost: `rm -rf .git`
-   and `git init` fail inside, and empty files can be left in the project, which ctxloom removes when no container uses them. Alternative: accept it,
-   as was ruled for `.git` on 2026-12-02, before its configuration was protected; it costs nothing, and the protection then stops accidents and not a
-   misled agent.
-3. **What does "less contained" compare?** Decided is the host against a container. Recommended: also ask when the child would reach a directory, a
-   port or another project that its orchestrator does not reach, since an orchestrator could otherwise read it through the child. Cost: such children
-   do not start at night. Alternative: compare only host and container; simpler, and any orchestrator can then send a child into every project that
-   the user trusts.
-4. **How do a companion's programs get into a container?** Its hooks run there and need, for example, `taskloom`. Earlier ruled: the programs of
-   taskloom, ltk and reprise are mounted read-only. Newer: no companion is special, and nothing else of the machine is inside. Recommended: mount
-   every registered companion's program read-only, and say at the start if it cannot run there. Cost: a companion must be built so that it runs in any
-   image, which two of the three are not yet. Alternative: install them in the image; that works with every program, but its version can differ from
-   the one that ctxloom asks for the guidance.
-5. **Git's name and keys.** Inside there is no user's git configuration, so a commit fails for want of a name, and nothing can be pushed. Recommended:
-   ctxloom gives the name and e-mail address and no keys; the person pushes. Cost: with orchestrators in containers too, nothing is pushed at night
-   unless a role names a token for it. Alternative: hand in the user's keys; a misled agent can then push anywhere that the user can.
-6. **A missing image at a terminal.** Decided is to refuse. Now that containers are the ordinary case, this is what a new user meets first.
-   Recommended: at a terminal, offer to build it at once, and show the progress; without a terminal, refuse as decided. Cost: one question more to
-   build and test. Alternative: leave it; the person copies one command.
-7. **An image that is older than ctxloom.** Its name says what went into it, so after an upgrade of ctxloom the old image counts as missing and every
-   child is refused until somebody builds. Recommended: use the old one, say so at each start, and refuse only when there is none. Cost: agents may
-   work with an older program for a while. Alternative: refuse, as today; always current, and an upgrade in the evening can cost the night.
-8. **Ports of the machine.** Today a role can name ports of services on the machine that its container may reach, such as a local model. A role may
+1. **Ports of the machine.** Today a role can name ports of services on the machine that its container may reach, such as a local model. A role may
    stand in the project's files. Recommended: count a port like a directory, so that only the user's own settings add one. Cost: one entry moves.
    Alternative: leave it to the role; an untrusted project's is held back, but a trusted project can open one later unseen.
-9. **Showing ctxloom's own directory inside.** Today a setting (`ctxloom_home: as-is`) can do that. It contradicts "not ctxloom's record or keys".
+2. **Showing ctxloom's own directory inside.** Today a setting (`ctxloom_home: as-is`) can do that. It contradicts "not ctxloom's record or keys".
    Recommended: the new program does not have it. Cost: whoever works on ctxloom's own data does so on the host. Alternative: keep it, and with it an
    exception to RUN-PLACE-003.
 

@@ -33,9 +33,11 @@ Feature: What guidance there is, and what a run is given of it
       And the files of the bundle "house" are unchanged
 
   @LIB-PROFILE-002 @pending
-  Rule: If a profile names something that is not there, or brings two servers of the same name, the start is refused and says which.
+  Rule: If a profile names something that is not there, or brings two servers of the same name, a new seat is refused, saying which; a seat that goes on starts without it, and says so.
 
     An agent that lacks a rule does not know it, and nobody else would notice.
+    But one wrong edit in the evening must not stop every child that crashes
+    that night.
 
     Scenario Outline: A profile that cannot be put together as it is written
       # new: each kind of fault, and the way past it.
@@ -52,6 +54,16 @@ Feature: What guidance there is, and what a run is given of it
         | names the fragment "gone" of a bundle that is there | "gone" and its bundle            |
         | has the parent "gone", which does not exist         | "gone"                           |
         | names two bundles that each bring a server "search" | "search" and both of the bundles |
+
+    Scenario: A child that crashed goes on although its profile was broken meanwhile
+      # new: from the owner's answer. The seat had started with a whole profile.
+      Given a child "brisk-copper-moth" in a role whose profile names the fragments "naming" and "testing"
+      And its agent is held in a turn on "check the tests"
+      And the fragment "testing" has been removed since
+      When its agent is killed by the signal SIGKILL
+      And the wait before a new start, if there is one, passes
+      Then a new run of "brisk-copper-moth" was started, whose agent was given "naming"
+      And Alice's inbox says that "brisk-copper-moth" goes on without "testing"
 
   @LIB-PREMISE-001 @pending
   Rule: A fragment with a premise is offered to the agent and not given, until the agent asks for it.

@@ -52,6 +52,23 @@ Feature: What an agent in a container can reach
       And its agent can connect to a server that is not on the machine
 
     @probe @every-container-runtime
+    Scenario: Commits carry the user's name, and none of the user's keys are there
+      # new: without a name a commit fails; with the keys the agent could push wherever Alice can.
+      Given Alice's name in version control is "Alice Ember", and she has a key for a server
+      And a child "brisk-copper-moth" whose agent runs in a container
+      When its agent makes a commit
+      Then the commit is by "Alice Ember"
+      And its agent finds no key
+
+    @probe @every-container-runtime
+    Scenario: A registered companion's program runs inside, in the version that the machine has
+      # new: whichever companion it is. Its hooks need it there.
+      Given a registered companion "acme" that runs in any container, and a companion "blunt" that does not
+      When an orchestrator launches a child whose agent runs in a container
+      Then its agent can run "acme", in the version that the machine has, and cannot change it
+      And the orchestrator is told that "blunt" cannot run there
+
+    @probe @every-container-runtime
     Scenario: The agent has no administrator's rights
       # new: with them it could undo the rest of the rule.
       Given a child "brisk-copper-moth" whose agent runs in a container
@@ -135,6 +152,20 @@ Feature: What an agent in a container can reach
         | without         | the settings of another assistant             |
         | with            | version control's configuration               |
         | without         | a hook of version control                     |
+
+    @probe @every-container-runtime
+    Scenario Outline: The folder around such files cannot be put aside
+      # new: otherwise an agent could move it away and make another, with a hook of its own.
+      Given a child "brisk-copper-moth" whose agent runs in a container
+      When its agent tries to <put it aside>
+      Then it does not succeed
+      And its agent can still make a commit
+
+      Examples:
+        | put it aside                                    |
+        | rename the folder of version control            |
+        | remove the folder of version control            |
+        | rename the folder with the assistant's settings |
 
     @probe @every-container-runtime
     Scenario: Everything else can be changed
@@ -269,6 +300,14 @@ Feature: What an agent in a container can reach
         | Alice refuses                  | no agent is started, and "amber-quiet-heron" is told that she refused     |
         | the time for an answer is over | no agent is started, and "amber-quiet-heron" is told that nobody answered |
 
+    @probe @every-container-runtime
+    Scenario: A child in a container that reaches more than its orchestrator starts without a yes
+      # new: from the owner's answer, for now: only the host counts as less contained.
+      Given Alice trusts another project "beta", and her own settings add the directory "~/notes" to it
+      And Alice's own seat "amber-quiet-heron" whose agent runs in a container
+      When its agent launches a child in "beta", in a role that says container
+      Then the child runs in a container, and the inbox has no entry
+
     Scenario: A yes counts once
       # new: "that one start".
       Given Alice has agreed that a child of "amber-quiet-heron" in the role "machinist" runs on the host
@@ -278,11 +317,12 @@ Feature: What an agent in a container can reach
   # ---- Starting in a container ----
 
   @ISO-LOGIN-001 @pending
-  Rule: A child in a container logs in with a token made for it; without one its start is refused, saying how to make it.
+  Rule: An agent in a container logs in with a token made for it; without one its start is refused, saying how to make it.
 
     The program's own login file stays outside: it holds more than a token, and
-    a copy that cannot be renewed ends a long run. A seat of the person's own is
-    not covered.
+    a copy that cannot be renewed ends a long run. A child's token comes from
+    the daemon's environment, that of a seat of the person's own from the
+    terminal's or else from the daemon's.
 
     @every-agent
     Scenario: The token goes in, and the login file does not
@@ -293,12 +333,17 @@ Feature: What an agent in a container can reach
       And its agent finds no copy of the login file
 
     @every-agent
-    Scenario: Without a token the child does not start
-      # new: at night it would otherwise start and be unable to do anything.
-      Given Alice is logged in on the machine, and the daemon's environment has no token
-      When an orchestrator launches a child whose agent runs in a container
-      Then it is refused, saying how to make a token and where the daemon looks for it
+    Scenario Outline: Without a token nothing starts
+      # new: a child could do nothing at night; a person would have to leave a full login inside.
+      Given Alice is logged in on the machine, and no environment has a token
+      When <a run is asked for>
+      Then it is refused, saying how to make a token and where ctxloom looks for it
       And no agent was started
+
+      Examples:
+        | a run is asked for                                              |
+        | an orchestrator launches a child whose agent runs in a container |
+        | Alice starts a seat of her own whose agent runs in a container  |
 
   @ISO-IMAGE-001 @pending
   Rule: An agent's container has the tools of the project's dev container if it has one, unless the project says otherwise; else those that ctxloom brings.
@@ -321,10 +366,11 @@ Feature: What an agent in a container can reach
         | a dev container that installs "acme-build", and a setting that says ctxloom's image | does not find |
 
   @ISO-IMAGE-002 @pending
-  Rule: When the image for an agent is missing, its start is refused and names the command that builds it; a start never builds or fetches one.
+  Rule: When the image for an agent is missing, its start is refused and names the command that builds it, which a terminal offers to run; an older image is used, and the start says so.
 
-    Building takes minutes and fetches from the internet, which a start would do
-    without anybody having asked.
+    Building takes minutes and fetches from the internet, so it happens only
+    when somebody asked for it. An upgrade of ctxloom in the evening must not
+    cost the night.
 
     @probe @every-container-runtime
     Scenario Outline: A start without an image
@@ -341,6 +387,26 @@ Feature: What an agent in a container can reach
         | a run is asked for                                       |
         | an orchestrator launches a child in the role "developer" |
         | Alice starts a seat of her own in the role "developer"   |
+
+    @probe @every-container-runtime
+    Scenario Outline: At a terminal Alice is offered the build
+      # new: the first thing that a new user meets.
+      Given a role "developer" that runs in a container, and no image for its agent
+      When Alice starts a seat of her own in the role "developer", and answers the offer to build the image with <answer>
+      Then <what follows>
+
+      Examples:
+        | answer | what follows                                          |
+        | "yes"  | the image is built, and the agent runs in a container |
+        | "no"   | no image was built, and no agent was started          |
+
+    @probe @every-container-runtime
+    Scenario: An image from before an upgrade of ctxloom is used
+      # new: refusing would stop every child until somebody builds.
+      Given a role "developer" that runs in a container, and an image that an older ctxloom built
+      When an orchestrator launches a child in the role "developer"
+      Then its agent runs in a container
+      And the orchestrator is told that the image is older than ctxloom, and which command builds a new one
 
   @ISO-TERM-001 @pending
   Rule: A person's own seat in a container is used at the terminal like one on the machine.

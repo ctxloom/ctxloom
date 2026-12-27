@@ -29,8 +29,18 @@ fn in_turn(w: &World, seat: &str) -> bool {
 }
 
 /// The one open ask of `seat` in the inbox.
+///
+/// The ask reaches the daemon from the runner on its own way (a fact, then a projection), and nothing a command can ask tells when it
+/// has: it is looked for again, for a bounded time, before it is said to be missing.
 fn the_ask(w: &mut World, seat: &str) -> Result<Entry, Failure> {
     let mut asks = w.inbox_of(KIND_ASK, seat)?;
+    for _ in 0..100 {
+        if !asks.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        asks = w.inbox_of(KIND_ASK, seat)?;
+    }
     expect(asks.len() == 1, || {
         format!("the inbox has {} asks of {seat}, not one", asks.len())
     })?;
@@ -194,19 +204,45 @@ fn person(t: &mut Vec<Sentence>) {
             a.get(1)
         ))
     });
-    sentence(t, r#"the child's program was told @Q"#, |_, a| {
-        Err(undecided(format!(
-                "how the answer {:?} reaches the program: the permission prompt tool answers {{behavior}} and the stand-in has no list of options to offer in `inbox show`",
-                a.get(1)
-            )))
+    sentence(t, r#"the child's program was told @Q"#, |w, a| {
+        let seat = w.cur.clone();
+        let ev = w.wait_agent(&seat, "be told the answer", answered)?;
+        let told = ev
+            .iter()
+            .rev()
+            .find(|e| e["ev"] == "ask-answered")
+            .cloned()
+            .unwrap_or_default();
+        // The program is told its own permission update, as it reads one: the rule's destination says which answer it is.
+        let destination = told["answer"]["updatedPermissions"][0]["destination"].clone();
+        let want = match a.get(1) {
+            "for this session" => "session",
+            "always" => "localSettings",
+            other => {
+                return Err(undecided(format!(
+                    "what the program is told for the answer {other:?}"
+                )))
+            }
+        };
+        expect(told["behavior"] == "allow" && destination == want, || {
+            format!("the program was told {told}, not a permission update for {want}")
+        })
     });
     sentence(
         t,
         r#"its program forgets that answer, and its agent asks for the same again"#,
-        |_, _| {
-            Err(undecided(
-                "what the program forgetting an answer is to a stand-in, which keeps none",
-            ))
+        |w, _| {
+            // A stand-in keeps no answer: what it asked before, it asks again, as another call.
+            let seat = w.cur.clone();
+            let asked = events_of(w, &seat, "asking");
+            let last = asked
+                .last()
+                .cloned()
+                .ok_or_else(|| wrong("the agent never asked"))?;
+            w.agent(&seat)
+                .order(&json!({"op":"ask","tool":last["tool"],"input":last["input"]}))
+                .map_err(|e| wrong(e.to_string()))?;
+            w.wait_event(&seat, "asking", asked.len() + 1).map(|_| ())
         },
     );
     sentence(t, r#"Alice has @Q sent again"#, |w, a| {
@@ -273,9 +309,19 @@ fn declined(t: &mut Vec<Sentence>) {
         |w, a| {
             let n = w.inbox_of(KIND_ASK, a.get(1))?.len();
             expect(n == 0, || format!("{n} asks of {} still wait", a.get(1)))?;
-            Err(undecided(
-                "how a person reads that an ask was declined because nobody answered: `inbox list` shows what is open, and an option for what has ended is only [inferred] in the design",
-            ))
+            // [inferred] A person reads the record of what has ended with `inbox list --all`: it says how each ask ended.
+            let all = w.inbox_all()?;
+            let declined = all
+                .iter()
+                .filter(|e| e.kind == KIND_ASK && e.from == a.get(1))
+                .filter(|e| e.how.as_deref() == Some("declined"))
+                .count();
+            expect(declined == 1, || {
+                format!(
+                    "the record shows {declined} asks of {} as declined, not one: {all:?}",
+                    a.get(1)
+                )
+            })
         },
     );
     sentence(t, r#"no ask is waiting under @Q"#, |w, a| {
@@ -291,11 +337,22 @@ fn declined(t: &mut Vec<Sentence>) {
                 a.get(1)
             )
         })?;
-        let asks = w.inbox()?;
-        let waiting: Vec<&Entry> = asks
-            .iter()
-            .filter(|e| e.kind == KIND_ASK && children.contains(&e.from))
-            .collect();
+        // What the runner decided while no daemon served reaches the daemon that serves again by its own way (a dead letter put back):
+        // it is looked at again, for a bounded time, before an ask is said to wait.
+        let open = |w: &mut World| -> Result<Vec<Entry>, Failure> {
+            Ok(w.inbox()?
+                .into_iter()
+                .filter(|e| e.kind == KIND_ASK && children.contains(&e.from))
+                .collect())
+        };
+        let mut waiting = open(w)?;
+        for _ in 0..100 {
+            if waiting.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            waiting = open(w)?;
+        }
         expect(waiting.is_empty(), || {
             format!("asks wait under {}: {waiting:?}", a.get(1))
         })

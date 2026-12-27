@@ -55,16 +55,16 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | seat                                 | name              | the daemon goes                                                         |
         | a child "brisk-copper-moth"          | brisk-copper-moth | the daemon is frozen, so that nothing can reach it                      |
         | Alice's own seat "amber-quiet-heron" | amber-quiet-heron | the daemon is frozen, so that nothing can reach it                      |
+        | a child "brisk-copper-moth"          | brisk-copper-moth | the daemon is killed outright, and none can start                       |
+        | a child "brisk-copper-moth"          | brisk-copper-moth | the bus is killed outright, and cannot start                            |
+        | Alice's own seat "amber-quiet-heron" | amber-quiet-heron | the daemon is killed outright, and none can start                       |
+        | Alice's own seat "amber-quiet-heron" | amber-quiet-heron | the bus is killed outright, and cannot start                            |
 
       @pending
       Examples:
         | seat                                 | name              | the daemon goes                                                         |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | the daemon is killed outright, and none can start                       |
         | a child "brisk-copper-moth"          | brisk-copper-moth | the daemon is replaced by a newer version that speaks the same protocol |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | the bus is killed outright, and cannot start                            |
-        | Alice's own seat "amber-quiet-heron" | amber-quiet-heron | the daemon is killed outright, and none can start                       |
         | Alice's own seat "amber-quiet-heron" | amber-quiet-heron | the daemon is replaced by a newer version that speaks the same protocol |
-        | Alice's own seat "amber-quiet-heron" | amber-quiet-heron | the bus is killed outright, and cannot start                            |
 
     Scenario: A runner that was silent for a long time, as when a computer sleeps, is not taken for lost
       # new: silence is no loss; a daemon that judged by silence would end this run.

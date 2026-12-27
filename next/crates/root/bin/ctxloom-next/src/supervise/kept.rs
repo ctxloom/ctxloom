@@ -18,7 +18,7 @@ use file_system::{Fs, Open};
 use futures::future::BoxFuture;
 use os::{LockKind, Mode};
 use seat_host::KeptFiles;
-use seat_ports::Process;
+use seat_ports::{Moment, Moments, Process};
 use supervisor::{Program, Running};
 use tokio::sync::oneshot;
 
@@ -27,20 +27,35 @@ use super::process::{identity_of, read_record, signal, write_record};
 /// The command to start, made ready each time (the bus's config is written then).
 pub type Prepare = Box<dyn Fn() -> Result<std::process::Command, String> + Send + Sync>;
 
+/// The steps of a start, each a moment where a scenario may kill the supervisor: the lock taken, the program running, its
+/// identity read, its record written.
+pub const LOCKED: Moment = Moment::new("kept-locked");
+pub const SPAWNED: Moment = Moment::new("kept-spawned");
+pub const IDENTIFIED: Moment = Moment::new("kept-identified");
+pub const RECORDED: Moment = Moment::new("kept-recorded");
+
 pub struct Kept {
     name: &'static str,
     fs: Arc<dyn Fs>,
     files: KeptFiles,
     prepare: Prepare,
+    moments: Arc<dyn Moments>,
 }
 
 impl Kept {
-    pub fn new(name: &'static str, fs: Arc<dyn Fs>, files: KeptFiles, prepare: Prepare) -> Kept {
+    pub fn new(
+        name: &'static str,
+        fs: Arc<dyn Fs>,
+        files: KeptFiles,
+        prepare: Prepare,
+        moments: Arc<dyn Moments>,
+    ) -> Kept {
         Kept {
             name,
             fs,
             files,
             prepare,
+            moments,
         }
     }
 
@@ -70,6 +85,7 @@ impl Kept {
         {
             return Err("the one before it still holds its lock".to_string());
         }
+        self.moments.reached(LOCKED);
         let log = self
             .fs
             .open(&self.files.log, Open::Append(Mode::PRIVATE_FILE))
@@ -84,10 +100,13 @@ impl Kept {
             .spawn()
             .map_err(|e| format!("its start: {e}"))?;
         // The command held the lock: it is dropped here, and only the program holds it now.
+        self.moments.reached(SPAWNED);
         let pid = child.id().ok_or("it ended as it started")?;
         let who = identity_of(self.fs.as_ref(), pid).ok_or("it ended as it started")?;
+        self.moments.reached(IDENTIFIED);
         write_record(self.fs.as_ref(), &self.files.record, &who)
             .map_err(|e| format!("its record: {e}"))?;
+        self.moments.reached(RECORDED);
         Ok(Box::new(Spawned {
             child,
             who,

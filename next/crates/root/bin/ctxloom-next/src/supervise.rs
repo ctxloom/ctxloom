@@ -21,11 +21,17 @@ use file_system::{Fs, Perms};
 use futures::future::BoxFuture;
 use seat_bus::{Bus, BusError, KeyFile, Pings};
 use seat_host::Places;
+use seat_ports::{Moment, Moments};
 use supervisor::{Event, Report, Settings, StopAsked, Stopper, Supervisor};
 use tokio::signal::unix::{signal, SignalKind};
 
 pub use kept::Kept;
 pub use process::{identity_of, lives, read_record, signal as signal_process, write_record};
+
+/// Reached once the supervisor holds its lock, before anything else is done.
+pub const LOCKED: Moment = Moment::new("supervisor-locked");
+/// Reached once the supervisor's record stands: from here a stop finds it.
+pub const RECORDED: Moment = Moment::new("supervisor-recorded");
 
 /// A stop is asked by a signal (`stopper`), or has been written as a mark that a signal may not have followed yet.
 struct Asked {
@@ -83,6 +89,7 @@ fn programs(
     fs: &Arc<dyn Fs>,
     places: &Places,
     nats_server: &Path,
+    moments: &Arc<dyn Moments>,
 ) -> Vec<Box<dyn supervisor::Program>> {
     let keys = Arc::new(KeyFile::new(Arc::clone(fs), &places.bus_key()));
     let bus = Arc::new(Bus::new(
@@ -111,12 +118,14 @@ fn programs(
             Arc::clone(fs),
             places.kept("bus"),
             prepare_bus,
+            Arc::clone(moments),
         )),
         Box::new(Kept::new(
             "daemon",
             Arc::clone(fs),
             places.kept("daemon"),
             prepare_daemon,
+            Arc::clone(moments),
         )),
     ]
 }
@@ -166,12 +175,14 @@ pub async fn run(
     let Ok(_lock) = lock_within(fs.as_ref(), &places.supervisor_lock(), Duration::ZERO) else {
         return Ok(Outcome::AnotherKeeps);
     };
+    seams.moments.reached(LOCKED);
     // A stop that was asked of an earlier supervisor is over: this one was started on purpose.
     let _ = fs.remove_file(&places.stop_mark());
     let me = identity_of(fs.as_ref(), std::process::id())
         .ok_or("this process cannot be told apart from another")?;
     write_record(fs.as_ref(), &places.supervisor_record(), &me)
         .map_err(|e| format!("its record: {e}"))?;
+    seams.moments.reached(RECORDED);
     let asked = Arc::new(Asked {
         stopper: Stopper::new(),
         fs: Arc::clone(&fs),
@@ -179,7 +190,11 @@ pub async fn run(
     });
     stop_on_signals(Arc::clone(&asked)).map_err(|e| format!("the signals: {e}"))?;
     Supervisor::new(Arc::clone(&seams.clock), settings)
-        .run(programs(&fs, places, nats_server), asked.as_ref(), &Lines)
+        .run(
+            programs(&fs, places, nats_server, &seams.moments),
+            asked.as_ref(),
+            &Lines,
+        )
         .await;
     let _ = fs.remove_file(&places.supervisor_record());
     Ok(Outcome::Kept)

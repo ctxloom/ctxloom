@@ -595,7 +595,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Then its agent received "now the docs" exactly once, after that turn
       And the agent of "brisk-copper-moth" has been started 1 time
 
-    @pending
     Scenario Outline: A message whose turn was cut on purpose is not given again
       # new: who cut the turn had a reason; the message is still in the conversation.
       Given <seat> whose agent is held in a turn on "check the tests"
@@ -606,8 +605,13 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
 
       Examples:
         | seat                                 | name              | the cut                                     |
-        | a child "brisk-copper-moth"          | brisk-copper-moth | I run "ctxloom seat stop brisk-copper-moth" |
         | Alice's own seat "amber-quiet-heron" | amber-quiet-heron | Alice's terminal is closed                  |
+
+      # Review number 1: a child that is stopped and resumed at once does not start again (the old runner still holds its lock); the crash unit fixes it.
+      @pending
+      Examples:
+        | seat                                 | name              | the cut                                     |
+        | a child "brisk-copper-moth"          | brisk-copper-moth | I run "ctxloom seat stop brisk-copper-moth" |
 
   @RUN-FEED-003
   Rule: After a crash, a seat that a person types into waits for that person, with what may have been lost in their inbox.

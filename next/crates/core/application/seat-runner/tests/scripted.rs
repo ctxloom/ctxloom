@@ -414,9 +414,9 @@ fn a_turns_end_is_told_apart() {
     let body = rig.wiring.body(SeatedAt::Pipes);
     rig.start(&body);
     let mut peer = rig.peer.take().unwrap();
+    // The limit is last: an agent that reaches one that it does not wait out is ended, and takes no turn after.
     let cases: [(&str, Ends); 4] = [
         ("m1", Box::new(|p, id| result(p, &[id], "done"))),
-        ("m2", Box::new(|p, _| failed(p, 429, "usage limit reached"))),
         ("m3", Box::new(|p, _| failed(p, 500, "overloaded"))),
         (
             "m4",
@@ -428,6 +428,7 @@ fn a_turns_end_is_told_apart() {
                 );
             }),
         ),
+        ("m2", Box::new(|p, _| failed(p, 429, "usage limit reached"))),
     ];
     for (n, (id, end)) in cases.iter().enumerate() {
         body.hand_over(wake(id, "x")).unwrap();
@@ -436,6 +437,8 @@ fn a_turns_end_is_told_apart() {
         end(&peer, id);
         rig.record.wait("the turn ended", turns_ended(n + 1));
     }
+    // The limit is told after the turn's end: waited for, not assumed.
+    rig.record.wait("the limit", |s| !limits_told(s).is_empty());
     let seen = rig.record.all();
     let ends = turn_ends(&seen);
     assert_eq!(
@@ -443,16 +446,16 @@ fn a_turns_end_is_told_apart() {
         [
             (vec![mid("m1")], TurnEnd::Answered, "done".to_string()),
             (
-                vec![mid("m2")],
-                TurnEnd::Limit,
-                "usage limit reached".to_string()
-            ),
-            (
                 vec![mid("m3")],
                 TurnEnd::Failed("engine_error".to_string()),
                 "overloaded".to_string()
             ),
             (vec![mid("m4")], TurnEnd::Cut, "cut".to_string()),
+            (
+                vec![mid("m2")],
+                TurnEnd::Limit,
+                "usage limit reached".to_string()
+            ),
         ]
     );
     let limits = seen
@@ -469,7 +472,7 @@ fn a_turns_end_is_told_apart() {
         .collect();
     assert_eq!(
         started,
-        [[mid("m1")], [mid("m2")], [mid("m3")], [mid("m4")]]
+        [[mid("m1")], [mid("m3")], [mid("m4")], [mid("m2")]]
     );
 }
 
@@ -958,4 +961,86 @@ fn the_turn_that_an_agent_goes_on_with_answers_the_messages_it_holds() {
         "an ordinary turn again, and only its own message"
     );
     body.stop(Duration::from_millis(300));
+}
+
+// ---- a usage limit (RUN-LIMIT-001) ----
+
+fn limit_notice(peer: &Peer, resets_at: Option<u64>) {
+    let mut info = json!({"status":"rejected","rateLimitType":"seven_day"});
+    if let Some(at) = resets_at {
+        info["resetsAt"] = json!(at);
+    }
+    peer.say(
+        &json!({"type":"rate_limit_event","rate_limit_info":info,"session_id":"S1"}).to_string(),
+    );
+}
+
+fn limits_told(seen: &[Seen]) -> Vec<(Option<u64>, bool)> {
+    seen.iter()
+        .filter_map(|s| match s {
+            Seen::LimitReached {
+                until,
+                waits_by_itself,
+            } => Some((until.map(|t| t.since_epoch().as_secs()), *waits_by_itself)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A program that waits out its limit (its adapter says so by the watchdog it was launched with) is told of the limit and
+/// the time the program named, as one that waits; its process is not ended, and the turn that goes on answers.
+#[test]
+fn a_program_that_waits_out_its_limit_is_not_ended_and_the_limit_is_told_as_waited_out() {
+    let mut rig = Rig::new();
+    let body = rig.wiring.body(SeatedAt::Pipes);
+    rig.start(&body);
+    let mut peer = rig.peer.take().unwrap();
+    body.hand_over(wake("m1", "x")).unwrap();
+    heard(&mut peer);
+    echo(&peer, "m1");
+    limit_notice(&peer, Some(1_800_000_000));
+    let seen = rig.record.wait("the limit", |s| !limits_told(s).is_empty());
+    assert_eq!(limits_told(&seen), [(Some(1_800_000_000), true)]);
+    result(&peer, &["m1"], "done");
+    let seen = rig.record.wait("the turn ends", turns_ended(1));
+    assert!(
+        !seen.iter().any(|s| matches!(s, Seen::AgentExited { .. })),
+        "it was left to go on: {seen:?}"
+    );
+    body.stop(Duration::from_millis(300));
+}
+
+/// A program that does not wait (the watchdog is off in its environment) is told of the limit as one that does not, with the
+/// time of the notice that came before the turn's end, and is ended at the end of its turn: its exit follows.
+#[test]
+fn a_program_that_does_not_wait_is_ended_at_the_end_of_its_turn_at_the_limit() {
+    let mut rig = Rig::new();
+    rig.wiring.env.insert(WATCHDOG.to_owned(), "0".to_owned());
+    let body = rig.wiring.body(SeatedAt::Pipes);
+    rig.start(&body);
+    let mut peer = rig.peer.take().unwrap();
+    body.hand_over(wake("m1", "x")).unwrap();
+    heard(&mut peer);
+    echo(&peer, "m1");
+    limit_notice(&peer, Some(1_800_000_000));
+    failed(&peer, 429, "usage limit reached");
+    let ender = leaves_when_input_ends(peer);
+    let seen = rig.record.wait("the exit", |s| {
+        s.iter().any(|x| matches!(x, Seen::AgentExited { .. }))
+    });
+    assert_eq!(
+        limits_told(&seen),
+        [(Some(1_800_000_000), false), (None, false)],
+        "the notice names the time; the turn's end tells the limit again, with none"
+    );
+    let order: Vec<&str> = seen
+        .iter()
+        .filter_map(|s| match s {
+            Seen::TurnEnded { .. } => Some("turn"),
+            Seen::AgentExited { .. } => Some("exit"),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(order, ["turn", "exit"]);
+    ender.join().unwrap();
 }

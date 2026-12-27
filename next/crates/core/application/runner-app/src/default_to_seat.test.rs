@@ -24,6 +24,33 @@ fn the_time_a_limit_lifts_is_read_from_the_detail() {
     assert!(limit_until("the program exited").is_none());
 }
 
+/// The run's end is stamped by the clock that the process was given (ctxloom's, which a scenario moves), not by the machine's: the
+/// restarts that follow are planned on it.
+#[test]
+fn the_time_of_a_runs_end_is_the_given_clocks() {
+    struct Fixed;
+    impl seat_ports::Clock for Fixed {
+        fn now(&self) -> seat_ports::At {
+            seat_ports::At::from_unix(std::time::Duration::from_secs(42))
+        }
+        fn sleep_until(&self, _: seat_ports::At) -> futures::future::BoxFuture<'_, ()> {
+            Box::pin(async {})
+        }
+    }
+    let names = Names::default().with_clock(Arc::new(Fixed));
+    let machine =
+        angzarr_embedded::Timestamp::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+    assert_eq!(
+        names.stamp(machine),
+        angzarr_embedded::Timestamp::UNIX_EPOCH + std::time::Duration::from_secs(42)
+    );
+    assert_eq!(
+        Names::default().stamp(machine),
+        machine,
+        "no clock given: the event's own"
+    );
+}
+
 /// What an ask would do is cut for the seat above the limit of a text, and says so; below it, it is the program's bytes.
 #[test]
 fn what_an_ask_would_do_is_cut_for_the_seat_and_says_so() {

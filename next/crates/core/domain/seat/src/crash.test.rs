@@ -241,3 +241,81 @@ fn a_runner_that_is_gone_is_a_loss_like_any_other_end() {
         "its own end comes late and counts for nothing"
     );
 }
+
+/// A limit that a program waits out is told for the run that lives and for no other, and a run that has ended is not at it.
+#[test]
+fn a_limit_that_is_waited_out_is_told_for_the_live_run_only() {
+    let waiting = |run: &str, until: i64| RecordLimitWaiting {
+        run: run.to_owned(),
+        until,
+    };
+    let mut w = World::working();
+    let events = w.fact(waiting(RUN1, 900));
+    assert_eq!(names(&events), ["LimitWaiting"]);
+    assert!(
+        w.fact(waiting(RUN2, 900)).is_empty(),
+        "a run that is not the live one is not at a limit"
+    );
+    w.fact(ended(RUN1, Ending::Killed, 100));
+    assert!(
+        w.fact(waiting(RUN1, 900)).is_empty(),
+        "a run that has ended is not at a limit"
+    );
+}
+
+/// A stop of a seat at its limit leaves nothing due: the restart that the limit planned is void when its time comes.
+#[test]
+fn a_stop_at_the_limit_voids_the_restart_that_it_planned() {
+    let mut w = World::working();
+    let mut fact = ended(RUN1, Ending::Limit, 100);
+    fact.limit_until = at(900);
+    w.fact(fact);
+    w.cmd(stop(person())).expect("stopped");
+    assert!(
+        w.fact(alarm("restart", 900)).is_empty(),
+        "what was planned does not outweigh a stop"
+    );
+}
+
+/// A resume of a seat at its limit starts at once, and the restart that the limit planned finds a run that lives.
+#[test]
+fn a_resume_at_the_limit_starts_at_once_and_the_planned_restart_starts_nothing_more() {
+    let mut w = World::working();
+    let mut fact = ended(RUN1, Ending::Limit, 100);
+    fact.limit_until = at(900);
+    w.fact(fact);
+    let events = w.cmd(ResumeSeat { times: times() }).expect("resumed");
+    assert_eq!(names(&events), ["RunWished"]);
+    assert!(
+        w.fact(alarm("restart", 900)).is_empty(),
+        "nothing is due any more, so the alarm brings no second run"
+    );
+}
+
+/// A limit told twice, or one that lifts in the past: the restart is due at the time told, and an alarm for a time that has gone by
+/// is the same alarm.
+#[test]
+fn a_limit_that_lifts_in_the_past_is_due_at_that_time_and_starts_one_run() {
+    let mut w = World::working();
+    let mut fact = ended(RUN1, Ending::Limit, 1_000);
+    fact.limit_until = at(500);
+    let events = w.fact(fact);
+    assert_eq!(restart_due(&events).at, at(500));
+    assert_eq!(names(&w.fact(alarm("restart", 500))), ["RunWished"]);
+    assert!(
+        w.fact(alarm("restart", 500)).is_empty(),
+        "an alarm told twice starts one run"
+    );
+}
+
+/// A message for a seat at its limit waits: it is accepted and starts nothing, since the restart is due at the time told.
+#[test]
+fn a_message_for_a_seat_at_its_limit_waits_for_the_restart() {
+    let mut w = World::working();
+    let mut fact = ended(RUN1, Ending::Limit, 100);
+    fact.limit_until = at(900);
+    w.fact(fact);
+    let events = w.cmd(send("later", Way::Wake, person())).expect("accepted");
+    assert_eq!(names(&events), ["MessageAccepted"], "no run is wished");
+    assert_eq!(names(&w.fact(alarm("restart", 900))), ["RunWished"]);
+}

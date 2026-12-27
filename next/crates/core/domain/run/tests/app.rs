@@ -91,6 +91,7 @@ fn names(events: &[RunEvent]) -> Vec<&'static str> {
             RunEvent::PermissionAsked(_) => "PermissionAsked",
             RunEvent::PermissionEnded(_) => "PermissionEnded",
             RunEvent::RunOver(_) => "RunOver",
+            RunEvent::LimitWaiting(_) => "LimitWaiting",
         })
         .collect()
 }

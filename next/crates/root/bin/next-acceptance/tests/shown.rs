@@ -146,6 +146,7 @@ fn a_seat_at_its_usage_limit_is_shown_with_the_time_the_provider_named() {
     let hears = |state: &str| {
         let mut world = world_that_hears(SEAT, &[], &[(args, &list(state), 0)]);
         world.limit_lifts_at = Some(CLOCK_START + 3600);
+        world.list_wait = std::time::Duration::from_millis(50);
         world
     };
     passes(&mut hears("usage limit until 01:00"), sentence);

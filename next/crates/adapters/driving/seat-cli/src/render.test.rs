@@ -109,3 +109,29 @@ fn every_state_has_its_words() {
     assert_eq!(words(K::StateNotReachable), "not reachable");
     assert_eq!(words(K::StateUsageLimit), "usage limit");
 }
+
+/// A limit whose time has gone by is not shown as coming: the list says when it was to lift.
+#[test]
+fn a_limit_whose_time_has_passed_is_not_shown_as_coming() {
+    let state = wire::State {
+        kind: wire::StateKind::StateUsageLimit as i32,
+        until: Some(at(18 * 3600 + 42 * 60)),
+        ..wire::State::default()
+    };
+    let zone = FixedZone(0);
+    let moment = |s: u64| std::time::UNIX_EPOCH + std::time::Duration::from_secs(s);
+    assert_eq!(
+        state_text(&state, moment(18 * 3600), &zone),
+        "usage limit until 18:42"
+    );
+    assert_eq!(
+        state_text(&state, moment(19 * 3600), &zone),
+        "usage limit, was to lift at 18:42",
+        "an hour late"
+    );
+    assert_eq!(
+        state_text(&state, moment(18 * 3600 + 42 * 60), &zone),
+        "usage limit, was to lift at 18:42",
+        "at the moment itself it is over"
+    );
+}

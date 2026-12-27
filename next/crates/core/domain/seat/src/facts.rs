@@ -120,6 +120,21 @@ impl DefaultSeat {
         }
     }
 
+    /// The run's program waits out a usage limit: told for the run that lives, and for no other.
+    pub(crate) fn decide_limit_waiting(
+        &self,
+        fact: &RecordLimitWaiting,
+    ) -> RecordLimitWaitingEmits {
+        match self.lives(&fact.run) {
+            true => LimitWaiting {
+                run: fact.run.clone(),
+                until: fact.until,
+            }
+            .into(),
+            false => RecordLimitWaitingEmits::none(),
+        }
+    }
+
     /// A turn that finished is the daemon's copy, also when its run's end came first and when a later runner sends what
     /// its dead predecessor could not: any run of this seat counts, the number in its id says so.
     pub(crate) fn decide_turn_done(&self, fact: &RecordTurnDone) -> RecordTurnDoneEmits {

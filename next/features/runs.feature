@@ -875,7 +875,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     The limit mostly comes at night, when nobody is there to resume a child.
     A seat that a person types into is left to its program.
 
-    @pending
     Scenario: A program that waits out its limit keeps its run, and is told nothing
       # new: a second start or a second telling would be ctxloom in the program's way.
       Given a child "brisk-copper-moth" whose agent waits out a usage limit by itself
@@ -887,7 +886,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Then the agent of "brisk-copper-moth" has been started 1 time, and received "check the tests" once and nothing else
       And the seat list and the deck no longer show "brisk-copper-moth" at its usage limit
 
-    @pending
     Scenario: A program that does not wait goes on in a new run when the limit lifts, and not before
       # new: the other kind of program.
       Given a child "brisk-copper-moth" whose agent does not wait out a usage limit
@@ -901,7 +899,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Then a new run of "brisk-copper-moth" was started in the same conversation
       And its agent goes on with the turn on "check the tests", and is not given it again
 
-    @pending
     Scenario: Without a known time ctxloom tries again after waits that grow, until the limit has lifted
       # new: neither giving up nor asking the provider over and over.
       Given a child "brisk-copper-moth" whose agent does not wait out a usage limit
@@ -912,7 +909,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       When the limit has lifted, and the next wait passes
       Then the agent of "brisk-copper-moth" received "check the tests" and ended its turn
 
-    @pending
     Scenario Outline: A child that is stopped at its limit stays stopped when the limit lifts
       # new: a stop outweighs what was planned, for both kinds of program.
       Given a child "brisk-copper-moth" whose agent <kind>
@@ -943,7 +939,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     The program tells the person itself, on its own screen, and goes on by
     itself or waits for them.
 
-    @pending
     Scenario Outline: ctxloom neither ends nor starts nor tells anything
       # new: from the design. Both kinds of program, since for a child they differ.
       Given Alice's own seat "amber-quiet-heron" whose agent <kind>

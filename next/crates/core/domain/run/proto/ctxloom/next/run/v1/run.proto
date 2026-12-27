@@ -22,6 +22,7 @@ message Run {
     RecordMessageRefused record_message_refused = 7;
     RecordMessageMaybeGiven record_message_maybe_given = 8;
     RecordRunOver record_run_over = 9;
+    RecordLimitWaiting record_limit_waiting = 13;
     AskPermission ask_permission = 10;
     AnswerPermission answer_permission = 11;
     DeclinePermission decline_permission = 12;
@@ -141,6 +142,16 @@ message RecordRunOver {
   string detail = 4;
 }
 
+// The provider's usage limit is reached, and the program waits it out and goes on by itself. `until` is when it lifts, in
+// seconds since the epoch, as the program named it; 0: it named none.
+message RecordLimitWaiting {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    LimitWaiting limit_waiting = 1;
+  }
+  int64 until = 1;
+}
+
 message RunBegun {
   string seat = 1;
   ctxloom.next.words.v1.Loadout loadout = 2;
@@ -180,6 +191,7 @@ message RunOver {
   int32 signal = 3;
   string detail = 4;
 }
+message LimitWaiting { int64 until = 1; }
 // A permission ask: the agent's program asked to run `tool` with `input` and waits for an answer. Keyed by `call`, the call's own id: a
 // repeated call is the same ask. `input` is what the program sent, as it sent it; it is kept for the person who decides and appears in
 // no log and no error. `options` are the answers that the program's adapter offers, in the program's words. The run reads no

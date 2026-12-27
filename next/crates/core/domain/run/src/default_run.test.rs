@@ -474,6 +474,39 @@ fn a_failed_or_cut_turn_leaves_its_messages_done() {
     }
 }
 
+/// A limit that the program waits out is recorded once for each time it names, leaves the turn running and the messages as they
+/// are, and is forgotten when the turn goes on to its end; a run that is over records none.
+#[test]
+fn a_limit_that_is_waited_out_is_recorded_once_for_each_time_and_changes_nothing_else() {
+    let waiting = |until: i64| RecordLimitWaiting { until };
+    let mut s = Scene::ready(ALL);
+    s.post(text("m1", Way::Wake));
+    s.turn_started(&["m1"]);
+    let first = s.0.limit_waiting(&waiting(900));
+    assert!(matches!(first.as_slice(), [RunEvent::LimitWaiting(e)] if e.until == 900));
+    s.take(first);
+    assert_eq!(s.0.turn(), Turn::Running, "the turn goes on by itself");
+    assert_eq!(s.0.unanswered(), [id("m1")]);
+    assert_eq!(
+        s.0.limit_waiting(&waiting(900)),
+        [],
+        "told twice, recorded once"
+    );
+    assert_eq!(
+        s.0.limit_waiting(&waiting(1_800)).len(),
+        1,
+        "the provider moved the time"
+    );
+    s.turn_ended(&["m1"], TurnEnd::Answered);
+    assert_eq!(
+        s.0.limit_waiting(&waiting(900)).len(),
+        1,
+        "a later limit is another"
+    );
+    s.over(Ending::Exited);
+    assert_eq!(s.0.limit_waiting(&waiting(2_700)), []);
+}
+
 // ---- the end ----
 
 /// RUN-LIFE-002: the end is recorded once; a second records nothing, whatever it says.
@@ -1277,5 +1310,34 @@ fn an_answer_before_the_begin_is_for_no_ask() {
     assert_eq!(
         s.0.answer(&answer("c1", "allow-once")).unwrap_err(),
         NoSuchAsk { call: "c1".into() }.into()
+    );
+}
+
+// ---- permission asks and a usage limit ----
+
+/// A turn that ends at the provider's limit closes the asks that waited in it, as any end of a turn does.
+#[test]
+fn a_turn_that_ends_at_a_limit_closes_its_open_asks() {
+    let mut s = Scene::asking();
+    let events = s.turn_ended(&["m1"], TurnEnd::Limit);
+    assert_eq!(
+        ended_of(&events),
+        [("c1".to_owned(), AskEnd::Closed, String::new())]
+    );
+}
+
+/// An ask that is open while the program waits out its limit stays open: the limit ends no turn. It is declined in its time, and
+/// the answer that comes first stands.
+#[test]
+fn an_ask_that_is_open_while_the_program_waits_out_its_limit_stays_open_and_is_declined_in_its_time(
+) {
+    let mut s = Scene::asking();
+    let events = s.take(s.0.limit_waiting(&RecordLimitWaiting { until: 900 }));
+    assert_eq!(ended_of(&events), [], "the limit closes no ask");
+    assert_eq!(s.0.asks(), [("c1".to_owned(), None)]);
+    let declined = s.decline("c1");
+    assert_eq!(
+        ended_of(&declined),
+        [("c1".to_owned(), AskEnd::Declined, String::new())]
     );
 }

@@ -489,6 +489,15 @@ async fn take_the_lock(args: &Args, host: &Host<'_>) -> Result<seat_ports::Held,
         .map_err(boxed)
 }
 
+/// What names the seat's runs and stamps what this process tells the seat: ctxloom's moments and clock.
+fn names_of(host: &Host<'_>) -> Arc<Names> {
+    Arc::new(
+        Names::default()
+            .with_moments(Arc::clone(&host.seams.moments))
+            .with_clock(Arc::clone(&host.seams.clock)),
+    )
+}
+
 /// The program's whole life, to its end code.
 pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
     // Held until this function ends; the agent does not inherit it.
@@ -496,7 +505,7 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
     let nats = connect(&host).await?;
     let mut hearing = hear(&nats).await.map_err(|e| failed("the bus", e))?;
     let asks: Arc<dyn RunnerAsks> = Arc::new(NatsAsks::new(nats.clone(), args.seat.to_string()));
-    let names = Arc::new(Names::default().with_moments(Arc::clone(&host.seams.moments)));
+    let names = names_of(&host);
 
     settle_earlier(&host, &args, &nats, &names, &mut hearing).await?;
 
@@ -680,7 +689,7 @@ fn taking(
     }
     let at = ConversationAt {
         home: host.places.seat_home(&args.seat).map_err(boxed)?,
-        directory: PathBuf::from(&loadout.folder),
+        directory: super::conversations::program_folder(&loadout.folder),
         conversation: resume.into(),
     };
     let conversations = ClaudeConversations::new(Arc::clone(&host.fs));

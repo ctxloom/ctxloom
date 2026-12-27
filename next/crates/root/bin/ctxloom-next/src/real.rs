@@ -214,6 +214,7 @@ pub fn outside(
         config: Arc::new(FileConfig::new(Arc::clone(fs), places.root().to_owned())),
         layout: Arc::new(RealLayout(places.clone(), Arc::clone(fs))),
         log: Arc::new(StderrLog),
+        names: seams.names(),
         ending: Arc::new(HostEnding::with_moments(
             Arc::clone(fs),
             Arc::clone(&seams.moments),

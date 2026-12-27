@@ -59,6 +59,31 @@ async fn a_seat_that_was_opened_is_in_the_list_at_once_and_a_repeat_of_the_call_
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_names_a_test_home_gives_are_the_seats_names_in_order_and_none_is_used_twice() {
+    let mut world = World::new("open-names");
+    world.names = std::sync::Arc::new(ScriptedNames(vec!["brisk-copper-moth", "calm-amber-wren"]));
+    let node = world.start().await;
+    let keeper = node.daemon().keeper();
+    let mut names = Vec::new();
+    for call in ["one", "two", "three"] {
+        let keeper = keeper.clone();
+        let started = node
+            .on(async move { keeper.open_seat(CallId::from(call), open("planner")).await })
+            .await
+            .expect("opened");
+        names.push(started.seat.to_string());
+    }
+    assert_eq!(names[0], "brisk-copper-moth");
+    assert_eq!(names[1], "calm-amber-wren");
+    assert!(
+        !names[2].is_empty() && !names[..2].contains(&names[2]),
+        "the names of the script are used up: the daemon makes one up, another than before: {}",
+        names[2]
+    );
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_role_that_cannot_be_opened_is_refused_with_its_name() {
     let world = World::new("open-refused");
     let node = world.start().await;

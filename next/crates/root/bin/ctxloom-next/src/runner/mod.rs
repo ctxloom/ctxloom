@@ -5,3 +5,19 @@ mod store;
 mod surroundings;
 
 pub use life::{run, Args, Host};
+
+use std::collections::BTreeMap;
+
+use seat_ports::SeatName;
+
+use crate::seams::Seams;
+
+/// More for the environment of the agent of `seat`: nothing in the real program; a test home names itself, and its stand-in agent
+/// is told which seat it is.
+pub fn agent_env(seams: &Seams, seat: &SeatName) -> BTreeMap<String, String> {
+    let mut env = seams.agent_env.clone();
+    if !env.is_empty() {
+        env.insert("STAND_IN_ID".to_owned(), seat.to_string());
+    }
+    env
+}

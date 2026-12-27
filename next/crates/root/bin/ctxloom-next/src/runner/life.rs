@@ -10,7 +10,6 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -109,12 +108,12 @@ fn ended(events: &[RunEvent]) -> Option<RunOver> {
 }
 
 /// The end code of the program: the agent's own, as a shell tells it.
-fn code_of(over: &RunOver) -> ExitCode {
+fn code_of(over: &RunOver) -> u8 {
     let code = match over.signal {
         0 => over.code,
         signal => 128 + signal,
     };
-    ExitCode::from(u8::try_from(code).unwrap_or(1))
+    u8::try_from(code).unwrap_or(1)
 }
 
 async fn connect(host: &Host<'_>) -> Result<async_nats::Client, Failure> {
@@ -383,7 +382,7 @@ fn make_body(
 }
 
 /// The program's whole life, to its end code.
-pub async fn run(args: Args, host: Host<'_>) -> Result<ExitCode, Failure> {
+pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
     let locks = FileLocks::new(host.places.clone(), Arc::clone(&host.fs))
         .with_moments(Arc::clone(&host.seams.moments));
     // Held until this function ends; the agent does not inherit it.
@@ -397,7 +396,7 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<ExitCode, Failure> {
 
     let order = match ask_what_to_start(asks.as_ref(), &mut hearing, &args.run).await? {
         ToStart::Order(order) => order,
-        ToStart::Nothing(NothingToStart { .. }) => return Ok(ExitCode::SUCCESS),
+        ToStart::Nothing(NothingToStart { .. }) => return Ok(0),
     };
 
     // This run's own store, with the reactors that act in it.
@@ -485,7 +484,7 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<ExitCode, Failure> {
     .await?;
     Ok(match args.at {
         SeatedAt::Terminal => code_of(&over),
-        SeatedAt::Pipes => ExitCode::SUCCESS,
+        SeatedAt::Pipes => 0,
     })
 }
 

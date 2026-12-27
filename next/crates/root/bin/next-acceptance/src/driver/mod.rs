@@ -167,6 +167,19 @@ fn sibling(name: &str, variable: &str) -> Option<PathBuf> {
     path.exists().then_some(path)
 }
 
+/// The nats-server that `just nats-server` fetched, the newest of those under the repository's `target/nats-server`.
+fn nats_server() -> Option<PathBuf> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../../target/nats-server");
+    let mut found: Vec<PathBuf> = std::fs::read_dir(root)
+        .ok()?
+        .flatten()
+        .map(|e| e.path().join("nats-server"))
+        .filter(|p| p.is_file())
+        .collect();
+    found.sort();
+    found.pop()
+}
+
 impl Driver {
     pub fn new() -> Driver {
         sweep_dead_homes();
@@ -349,7 +362,7 @@ impl Driver {
     /// The environment of every program of the test: its own home, data directory and test home, and nothing of the machine's.
     pub fn env(&self) -> Vec<(String, String)> {
         let path = std::env::var("PATH").unwrap_or_default();
-        vec![
+        let mut env = vec![
             ("HOME".into(), self.home.display().to_string()),
             ("CTXLOOM_DATA_DIR".into(), self.data.display().to_string()),
             (
@@ -362,7 +375,14 @@ impl Driver {
             ("TZ".into(), "UTC".into()),
             ("LANG".into(), "C.UTF-8".into()),
             ("NO_COLOR".into(), "1".into()),
-        ]
+        ];
+        if let Some(nats) = nats_server() {
+            env.push((
+                seat_test_support::NATS_SERVER_VARIABLE.into(),
+                nats.display().to_string(),
+            ));
+        }
+        env
     }
 
     fn program_path(&self) -> Result<&Path, Failure> {
@@ -698,6 +718,15 @@ impl Default for Driver {
 
 impl Drop for Driver {
     fn drop(&mut self) {
+        // [inferred] `NEXT_ACCEPTANCE_KEEP=FOLDER` keeps a copy of each home's data directory (the logs of the real processes) and its
+        // test home, before the processes are ended and the home goes: the way to read why a scenario failed.
+        if let Some(keep) = std::env::var_os("NEXT_ACCEPTANCE_KEEP").filter(|k| !k.is_empty()) {
+            let to = Path::new(&keep).join(self.root().file_name().unwrap_or_default());
+            let _ = std::fs::create_dir_all(&to);
+            for part in [&self.data, &self.test] {
+                let _ = Command::new("cp").arg("-r").arg(part).arg(&to).status();
+            }
+        }
         self.kill_everything();
     }
 }

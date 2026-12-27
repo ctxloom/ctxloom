@@ -376,10 +376,7 @@ fn run() -> Result<ExitCode, Failure> {
         let seams = Seams::of(&env)?;
         let seat = seat_ports::SeatName::from(seat.as_str());
         // A test names its stand-in agent by the seat; the real program has nothing to add.
-        let mut agent_env = seams.agent_env.clone();
-        if !agent_env.is_empty() {
-            agent_env.insert("STAND_IN_ID".to_owned(), seat.to_string());
-        }
+        let agent_env = runner::agent_env(&seams, &seat);
         let args = runner::Args {
             seat,
             run: seat_ports::RunId::from(run.as_str()),
@@ -396,7 +393,9 @@ fn run() -> Result<ExitCode, Failure> {
             seams: &seams,
             agent_env,
         };
-        return runtime.block_on(runner::run(args, host));
+        return runtime
+            .block_on(runner::run(args, host))
+            .map(ExitCode::from);
     }
     let ended = runtime.block_on(dispatch(cli, &env, fs));
     // The daemon's runners are waited for by blocking threads: the program ends with them.

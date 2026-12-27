@@ -29,6 +29,10 @@ pub enum Refusal {
     NoWorktree { seat: String },
     /// The seat was closed: nothing is sent to it, and nothing of it starts.
     SeatClosed { seat: String },
+    /// A text that cannot arrive: `what` is the message, task, guidance or the messages that wait together; the sizes are bytes.
+    TooLarge { what: String, size: u64, limit: u64 },
+    /// The sender used this id before, for other words: the same id with the same words is the same message, with others it is refused.
+    IdUsed { id: String },
     /// The daemon could not do it now (its store, its bus): the same request, repeated later, may.
     Unavailable { why: String },
     /// A refusal by a newer daemon.
@@ -47,6 +51,8 @@ pub enum Advice {
     NameAnotherRole,
     SameVersion,
     NothingToDo,
+    PutInAFile,
+    NewId,
 }
 
 fn arg<'a>(args: &'a BTreeMap<String, String>, key: &str) -> &'a str {
@@ -67,6 +73,8 @@ impl Refusal {
             Self::NoWorktree { .. } => "no_worktree",
             Self::SeatClosed { .. } => "seat_closed",
             Self::Unavailable { .. } => "unavailable",
+            Self::TooLarge { .. } => "too_large",
+            Self::IdUsed { .. } => "id_used",
             Self::Unknown { name, .. } => name,
         }
     }
@@ -84,6 +92,8 @@ impl Refusal {
             | Self::PromptsOff { .. }
             | Self::NoWorktree { .. } => Advice::NameAnotherRole,
             Self::Unavailable { .. } => Advice::TryLater,
+            Self::TooLarge { .. } => Advice::PutInAFile,
+            Self::IdUsed { .. } => Advice::NewId,
             Self::Unknown { .. } => Advice::NothingToDo,
         }
     }
@@ -109,6 +119,12 @@ impl Refusal {
                 BTreeMap::from([("role".to_owned(), role.clone())])
             }
             Self::Unavailable { why } => BTreeMap::from([("why".to_owned(), why.clone())]),
+            Self::TooLarge { what, size, limit } => BTreeMap::from([
+                ("what".to_owned(), what.clone()),
+                ("size".to_owned(), size.to_string()),
+                ("limit".to_owned(), limit.to_string()),
+            ]),
+            Self::IdUsed { id } => BTreeMap::from([("id".to_owned(), id.clone())]),
             Self::Unknown { args, .. } => args.clone(),
         };
         wire::Refusal {
@@ -137,6 +153,14 @@ impl Refusal {
             "seat_closed" => Self::SeatClosed { seat: seat() },
             "unavailable" => Self::Unavailable {
                 why: arg(&args, "why").to_owned(),
+            },
+            "too_large" => Self::TooLarge {
+                what: arg(&args, "what").to_owned(),
+                size: arg(&args, "size").parse().unwrap_or(0),
+                limit: arg(&args, "limit").parse().unwrap_or(0),
+            },
+            "id_used" => Self::IdUsed {
+                id: arg(&args, "id").to_owned(),
             },
             _ => Self::Unknown { name, args },
         }
@@ -177,6 +201,12 @@ impl Refusal {
             Self::Unavailable {
                 why: "the store is closed".into(),
             },
+            Self::TooLarge {
+                what: "message".into(),
+                size: 600_000,
+                limit: 524_288,
+            },
+            Self::IdUsed { id: "m1".into() },
             Self::Unknown {
                 name: "from_the_future".into(),
                 args: BTreeMap::new(),
@@ -198,6 +228,8 @@ impl Diagnostic for Refusal {
             Self::NoWorktree { .. } => code!("refused-no-worktree"),
             Self::SeatClosed { .. } => code!("refused-seat-closed"),
             Self::Unavailable { .. } => code!("refused-unavailable"),
+            Self::TooLarge { .. } => code!("refused-too-large"),
+            Self::IdUsed { .. } => code!("refused-id-used"),
             Self::Unknown { .. } => code!("refused-unknown"),
         }
     }
@@ -217,6 +249,12 @@ impl Diagnostic for Refusal {
                 vec![("role", role.as_str().into())]
             }
             Self::Unavailable { why } => vec![("why", why.as_str().into())],
+            Self::TooLarge { what, size, limit } => vec![
+                ("what", what.as_str().into()),
+                ("size", Arg::Uint(*size)),
+                ("limit", Arg::Uint(*limit)),
+            ],
+            Self::IdUsed { id } => vec![("id", id.as_str().into())],
             Self::Unknown { name, .. } => vec![("name", name.as_str().into())],
         }
     }
@@ -238,6 +276,8 @@ impl Diagnostic for Advice {
             Self::NameAnotherRole => code!("advice-name-another-role"),
             Self::SameVersion => code!("advice-same-version"),
             Self::NothingToDo => code!("advice-nothing-to-do"),
+            Self::PutInAFile => code!("advice-put-in-a-file"),
+            Self::NewId => code!("advice-new-id"),
         }
     }
 
@@ -263,6 +303,8 @@ impl Advice {
             Self::NameAnotherRole,
             Self::SameVersion,
             Self::NothingToDo,
+            Self::PutInAFile,
+            Self::NewId,
         ]
     }
 }

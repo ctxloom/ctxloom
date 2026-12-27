@@ -298,8 +298,9 @@ async fn a_call_whose_answer_was_lost_in_a_crash_finds_its_seat_and_opens_no_sec
     assert_eq!(world.trees.make_calls.load(Ordering::SeqCst), makes);
     let other = open_child(&world, &planner, "c2", "dev").await;
     assert_ne!(first, other);
-    let taken = sqlx::query("UPDATE calls SET seat = ? WHERE call = 'c2'")
+    let taken = sqlx::query("UPDATE calls SET seat = ? WHERE call = ?")
         .bind(&first)
+        .bind(daemon_app::core::agent_call(&planner, "c2"))
         .execute(&node.daemon().pool)
         .await;
     assert!(taken.is_err(), "no two calls have one name");

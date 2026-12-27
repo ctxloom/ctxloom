@@ -259,6 +259,12 @@ impl Config for FakeConfig {
                 guidance: format!("be the {role}"),
                 prompts_off: false,
             }),
+            // A role whose guidance is one byte more than a text may be.
+            "windy" => Ok(Admitted {
+                role: Self::role(role),
+                guidance: "g".repeat(runner_wire::limits::TEXT_LIMIT + 1),
+                prompts_off: false,
+            }),
             "bold" => Ok(Admitted {
                 role: Self::role(role),
                 guidance: "be bold".to_owned(),

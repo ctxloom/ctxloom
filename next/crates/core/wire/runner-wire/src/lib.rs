@@ -18,6 +18,7 @@
 
 mod error;
 pub mod frame;
+pub mod limits;
 mod refusal;
 mod side;
 

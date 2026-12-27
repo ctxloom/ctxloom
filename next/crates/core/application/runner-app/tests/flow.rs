@@ -293,7 +293,7 @@ async fn a_limit_that_is_waited_out_is_recorded_and_ends_nothing() {
     rig.quiet().await;
     let names = rig.names().await;
     assert_eq!(names.iter().filter(|n| **n == "LimitWaiting").count(), 1);
-    assert!(!names.iter().any(|n| *n == "RunOver"), "{names:?}");
+    assert!(!names.contains(&"RunOver"), "{names:?}");
 }
 
 /// A limit that the program does not wait out is told twice (the stream's notice names the time, the turn's end none): the end

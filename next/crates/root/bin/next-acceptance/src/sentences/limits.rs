@@ -221,11 +221,8 @@ fn retries(t: &mut Vec<Sentence>) {
                 .cloned()
                 .ok_or_else(|| wrong("no agent was started"))?;
             expect(
-                run.received.iter().any(|m| *m == text)
-                    || run
-                        .continued
-                        .iter()
-                        .any(|turn| turn.iter().any(|m| *m == text)),
+                run.received.contains(&text)
+                    || run.continued.iter().any(|turn| turn.contains(&text)),
                 || {
                     format!(
                         "the newest agent received {:?} and went on with {:?}",

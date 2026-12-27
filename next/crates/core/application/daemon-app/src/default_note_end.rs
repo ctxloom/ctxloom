@@ -1,7 +1,7 @@
 //! DefaultNoteEnd: a run has ended; whoever waits for one is told. A reactor that does no outside work but to say so: to the one
 //! who waits, and to an orchestrator whose message may have been lost with the run (once: the notice has an id of its own).
 
-use seat::domain::{Caller, Origin, RunEnded, SendToSeat};
+use seat::domain::{AskEnded, Caller, Origin, RunEnded, SendToSeat};
 use seat::words::{Text, Way};
 
 use crate::core::times_of;
@@ -114,6 +114,26 @@ impl NoteEnd for DefaultNoteEnd {
         _: &ReactorContext,
     ) -> Result<Option<seat::domain::RecordRunnerGone>, Bug> {
         Ok(None)
+    }
+
+    /// An ask ended: a person's answer that waits to hear how it came out is told.
+    async fn ask_ended_verdict(
+        &self,
+        _: &AskEnded,
+        _: &ReactorContext,
+    ) -> Result<Verdict<Outputs<NoteEndSends>>, Bug> {
+        Ok(Verdict::Deliver)
+    }
+
+    async fn ask_ended(
+        &self,
+        _: &AskEnded,
+        _: &ReactorContext,
+    ) -> Result<Outputs<NoteEndSends>, Bug> {
+        if let Some(work) = &self.work {
+            work.note_end();
+        }
+        Ok(nothing())
     }
 
     async fn stream_deleted_verdict(

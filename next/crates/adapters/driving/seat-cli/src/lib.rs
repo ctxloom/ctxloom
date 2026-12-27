@@ -36,6 +36,10 @@ pub const EN_US: (&str, &str) = (
 
 /// One value of every error, for the catalog test.
 #[cfg(any(test, feature = "test-support"))]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one value of each error of the crate, listed"
+)]
 pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     let s = |text: &str| text.to_owned();
     vec![

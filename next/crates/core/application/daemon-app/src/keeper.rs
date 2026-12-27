@@ -2,14 +2,11 @@
 //! from the projections. A call that changes something is done once under the client's id. A refusal is typed; the client words it.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::Duration;
 
-use angzarr_embedded::markup::AggregateRoot as _;
 use angzarr_embedded::Answer;
 use futures::future::BoxFuture;
 use futures::FutureExt as _;
-use run::domain::{AnswerPermissionRefuses, RunClient, RunRoot};
 use seat::domain::{
     AnswerAskRefuses, AskHow, Caller, CloseSeatRefuses, Origin, ResumeSeatRefuses, SeatClient,
     SeatEvent, SendToSeatRefuses, StopSeatRefuses,
@@ -26,7 +23,10 @@ use seat_rules::{seat_root, MessageId};
 use crate::core::{command_id, person_call, text_of, times_of, Core, Denied, Opened, Opening};
 use crate::default_close_tree::site_of;
 use crate::shop::{root, LIMIT};
-use crate::work::{run_uuid, stamp};
+use crate::work::stamp;
+
+/// How long a person's answer waits, on ctxloom's clock, to hear how the run took it, before the call says that it waits. [inferred]
+const ANSWER_WAIT: Duration = Duration::from_secs(5);
 
 /// How long a stop whose time is over on the clock is given, in real time, for an end that is on its way.
 const END_ON_ITS_WAY: std::time::Duration = std::time::Duration::from_secs(3);
@@ -394,8 +394,11 @@ impl Keeper {
             .into());
         }
         let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
+        // Subscribed before the record is made: an end that comes at once is not missed.
+        let mut ends = self.core.work.ends();
         let now = self.core.work.outside.clock.now();
-        let recorded = SeatClient::new(Arc::clone(&shop))
+        let until = now.checked_add(ANSWER_WAIT).unwrap_or(now);
+        let recorded = SeatClient::new(shop)
             .answer_ask(root(&row.seat))
             .call(row.message.clone())
             .option(option.clone())
@@ -423,37 +426,46 @@ impl Keeper {
             }
             Answer::Refused(_) => return Err(unavailable("the ask could not be answered")),
         }
-        let facts = self.core.facts(&row.seat).await.map_err(unavailable)?;
-        let run = facts
-            .asks
-            .get(&row.message)
-            .cloned()
-            .ok_or_else(|| unavailable("the ask has no run"))?;
-        let passed = RunClient::new(shop)
-            .answer_permission(RunRoot::of(run_uuid(&run)))
-            .call(row.message.clone())
-            .option(option)
-            .send(command_id(call.as_str(), "pass"), LIMIT)
-            .await;
-        match passed {
-            Ok(Answer::Accepted(_)) => Ok(EntryDone {
-                name,
-                waits: false,
-                late: false,
-            }),
-            // The run decided first: the ask ended before the answer came, and says it did.
-            Ok(Answer::Refused(AnswerPermissionRefuses::AskEnded(_))) => Ok(EntryDone {
-                name,
-                waits: false,
-                late: true,
-            }),
-            Ok(Answer::Refused(_)) => Err(unavailable("the run does not know the ask")),
-            // The runner cannot be reached now: the answer is recorded, and waits.
-            Err(_) => Ok(EntryDone {
-                name,
-                waits: true,
-                late: false,
-            }),
+        // The record is made; the daemon passes it on by itself (`reactor-answer-to-run`). The person's call waits for how it came out
+        // for a short time of ctxloom's clock, and otherwise says that the answer waits.
+        Ok(
+            match self
+                .await_end(&row.seat, &row.message, until, &mut ends)
+                .await?
+            {
+                None => EntryDone {
+                    name,
+                    waits: true,
+                    late: false,
+                },
+                Some(how) => EntryDone {
+                    name,
+                    waits: false,
+                    late: how != AskHow::Answered,
+                },
+            },
+        )
+    }
+
+    /// How the ask of `call` ended, once it has: told when an ask ends, never looking at an interval. `None` when the clock reaches
+    /// `until` (the moment the answer was made and [`ANSWER_WAIT`]) first.
+    async fn await_end(
+        &self,
+        seat: &str,
+        call: &str,
+        until: At,
+        ends: &mut tokio::sync::watch::Receiver<u64>,
+    ) -> Reply<Option<AskHow>> {
+        let clock = self.core.work.outside.clock.clone();
+        loop {
+            let facts = self.core.facts(seat).await.map_err(unavailable)?;
+            if let Some(how) = facts.ask_ends.get(call) {
+                return Ok(Some(*how));
+            }
+            tokio::select! {
+                changed = ends.changed() => if changed.is_err() { return Ok(None) },
+                () = clock.sleep_until(until) => return Ok(None),
+            }
         }
     }
 

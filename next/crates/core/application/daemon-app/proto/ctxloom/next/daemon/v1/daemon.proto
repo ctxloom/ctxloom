@@ -27,6 +27,23 @@ message PostToRun {
   }
 }
 
+// The person's answer to an ask, recorded by the seat, is passed on to the run that holds the ask: from the record, so that a
+// daemon that died between the two, or a runner that was away, loses nothing. A run that has ended, an ask that ended, or a seat
+// that is closed needs no answer. What the run refuses (the ask ended first: it was too late) is the ask's own end, which the run
+// tells the seat; nothing is answered for it here.
+message AnswerToRun {
+  option (io.angzarr.v1.component) = {
+    component_name: "reactor-answer-to-run"
+    reactor: {}
+  };
+  message Follows {
+    ctxloom.next.seat.v1.AskAnswered ask_answered = 1;
+  }
+  message Sends {
+    ctxloom.next.run.v1.AnswerPermission answer_permission = 1;
+  }
+}
+
 // A stop that the seat wished is asked of the run, apart from the messages, and with the same verdict: a run that has ended needs
 // no stop.
 message StopToRun {
@@ -107,6 +124,8 @@ message NoteEnd {
   };
   message Follows {
     ctxloom.next.seat.v1.RunEnded run_ended = 1;
+    // An ask ended: whoever waits for the answer to pass is told.
+    ctxloom.next.seat.v1.AskEnded ask_ended = 2;
   }
   message Sends {
     ctxloom.next.seat.v1.RecordRunnerGone record_runner_gone = 1;

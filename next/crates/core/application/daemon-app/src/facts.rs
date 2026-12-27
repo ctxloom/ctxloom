@@ -37,6 +37,8 @@ pub struct SeatFacts {
     pub closed: bool,
     /// The run whose agent raised each ask, by the call.
     pub asks: BTreeMap<String, String>,
+    /// How each ask that has ended ended, by the call.
+    pub ask_ends: BTreeMap<String, seat::domain::AskHow>,
 }
 
 impl SeatFacts {
@@ -131,6 +133,9 @@ impl SeatFacts {
             SeatEvent::SeatStopped(_) => self.stopped = true,
             SeatEvent::CloseAsked(_) => self.closing = true,
             SeatEvent::SeatClosed(_) => self.closed = true,
+            SeatEvent::AskEnded(e) => {
+                self.ask_ends.entry(e.call.clone()).or_insert(e.how);
+            }
             SeatEvent::AskRaised(e) => {
                 self.asks.insert(e.call.clone(), e.run.clone());
             }

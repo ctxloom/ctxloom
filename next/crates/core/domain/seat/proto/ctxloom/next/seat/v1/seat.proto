@@ -477,6 +477,8 @@ message AskAnswered {
   string option = 2;
   google.protobuf.Timestamp at = 3;
   Caller caller = 4;
+  // The run whose agent asked: the answer is passed on to it by the daemon, from this record.
+  string run = 5;
 }
 // Once for each ask, however it ended.
 message AskEnded {

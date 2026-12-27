@@ -94,6 +94,10 @@ fn kind_out(kind: EntryKind) -> wire::EntryKind {
     }
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one arm for each refusal of the port, each naming the fields that its sentence needs"
+)]
 fn refused(refusal: Refusal) -> wire::Refused {
     use wire::Reason as R;
     let mut out = wire::Refused::default();

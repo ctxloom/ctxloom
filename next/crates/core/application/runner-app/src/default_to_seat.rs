@@ -137,6 +137,15 @@ fn ending(ending: run::words::Ending) -> seat::words::Ending {
     }
 }
 
+/// What an ask would do, as the seat's copy holds it: whole up to the limit of one text, and above it cut at a character with a line
+/// that says so, never refused (the run's own record is whole). The program sent it as it did; only its length is changed.
+pub(crate) fn ask_copy(input: &[u8]) -> Vec<u8> {
+    if input.len() <= SEAT_TEXT_LIMIT {
+        return input.to_vec();
+    }
+    seat_copy(&String::from_utf8_lossy(input)).into_bytes()
+}
+
 /// The seconds in `limit-until:N ...` at the head of an end's detail.
 fn limit_until(detail: &str) -> Option<angzarr_embedded::Timestamp> {
     let rest = detail.strip_prefix(LIMIT_UNTIL)?;
@@ -215,7 +224,7 @@ impl ToSeat for DefaultToSeat {
                 run: run.to_string(),
                 call: event.call.clone(),
                 tool: event.tool.clone(),
-                input: event.input.clone(),
+                input: ask_copy(&event.input),
                 options: event.options.clone(),
                 at: event.at,
                 until: event.until,

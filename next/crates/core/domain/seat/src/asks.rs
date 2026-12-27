@@ -100,6 +100,7 @@ impl DefaultSeat {
                 option: cmd.option.clone(),
                 at: cmd.at,
                 caller: cmd.caller.clone(),
+                run: ask.run.clone(),
             }
             .into()),
         }

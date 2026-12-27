@@ -437,6 +437,8 @@ fn a_turns_end_is_told_apart() {
         end(&peer, id);
         rig.record.wait("the turn ended", turns_ended(n + 1));
     }
+    // The limit is told after the turn's end: waited for, not assumed.
+    rig.record.wait("the limit", |s| !limits_told(s).is_empty());
     let seen = rig.record.all();
     let ends = turn_ends(&seen);
     assert_eq!(

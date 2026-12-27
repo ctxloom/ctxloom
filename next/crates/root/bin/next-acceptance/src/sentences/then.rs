@@ -11,18 +11,7 @@ use crate::world::{Run, World};
 
 /// Which life of an agent a sentence means.
 fn which(world: &World, seat: &str, wording: &str) -> Result<Run, Failure> {
-    let mut runs = world.runs_of(seat);
-    // A new run follows the time that was to pass, and its agent starts a moment later: it is waited for (within the deadline).
-    let new = matches!(
-        wording,
-        "the new run" | "a new run" | "the next run" | "the new one"
-    );
-    if new && runs.len() == 1 {
-        let _ = world.agent(seat).wait("a new run's start", |events| {
-            crate::world::runs_from(events).len() >= 2
-        });
-        runs = world.runs_of(seat);
-    }
+    let runs = world.runs_of(seat);
     let pick = match wording {
         "the new run" | "a new run" | "the next run" | "the new one" => runs.last(),
         "that run" | "the run before it" | "the old" => runs
@@ -277,8 +266,18 @@ fn went_on(t: &mut Vec<Sentence>) {
         t,
         r#"(?:the agent of the (new|next) run|its agent) goes on with the turn on @Q(?:, and (was given no message|is not given it again))?"#,
         |w, a| {
-            let run = which(w, &w.cur.clone(), "the new run")?;
             let text = a.get(2);
+            // The agent takes the turn up after it is started: waited for, with the deadline as a backstop.
+            let _ = w
+                .agent(&w.cur.clone())
+                .wait("a turn that is gone on with", |events| {
+                    crate::world::runs_from(events).last().is_some_and(|run| {
+                        run.continued
+                            .iter()
+                            .any(|turn| turn.iter().any(|t| t == text))
+                    })
+                });
+            let run = which(w, &w.cur.clone(), "the new run")?;
             expect(
                 run.continued
                     .iter()

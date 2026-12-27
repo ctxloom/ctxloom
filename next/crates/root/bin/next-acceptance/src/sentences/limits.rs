@@ -30,7 +30,7 @@ fn at_limit_when(
     seat: &str,
     shown: bool,
 ) -> Result<(bool, String), crate::reasons::Failure> {
-    let until = std::time::Instant::now() + crate::driver::deadline();
+    let until = std::time::Instant::now() + w.list_wait;
     loop {
         let state = w.seat_row(seat)?.state;
         let at = state.starts_with(LIMIT);

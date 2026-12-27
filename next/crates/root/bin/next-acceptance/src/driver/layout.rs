@@ -15,9 +15,9 @@ pub fn role_file(data: &Path, name: &str) -> PathBuf {
     data.join("roles").join(format!("{name}.json"))
 }
 
-/// `[inferred]` The settings file of the home: `<data>/config.yaml`, one `key: value` a line.
+/// The settings file of the home: `<data>/config.json`, the keys and shapes of `seat-config`, which reads it.
 pub fn settings_file(data: &Path) -> PathBuf {
-    data.join("config.yaml")
+    data.join("config.json")
 }
 
 /// A role as the test writes it. Only what a scenario sets is a field.
@@ -85,38 +85,46 @@ impl RoleSpec {
             "guidance": guidance,
             "place": if self.container { "container" } else { "host" },
             "same_folder": self.same_folder,
-            "default": self.default,
         })
     }
 }
 
-/// The times a scenario names, each by the words of the scenario and the key it is set under.
-/// `[inferred]` keys: the words in snake case, in seconds.
+/// The times a scenario names, each by the words of the scenario and the key it is set under: the names are `seat-config`'s, which
+/// reads the file, and nowhere written again.
 pub const TIMES: [(&str, &str); 5] = [
     (
         "the time that an ask waits for an answer",
-        "ask_wait_seconds",
+        seat_config::ASK_WAIT,
     ),
     (
         "the time after which a child that keeps crashing is given up",
-        "crash_give_up_seconds",
+        seat_config::GIVE_UP_AFTER,
     ),
     (
         "the longest wait before a new start",
-        "longest_restart_wait_seconds",
+        seat_config::LONGEST_WAIT,
     ),
     (
         "the time that an agent and its runner have to react to a stop",
-        "stop_grace_seconds",
+        seat_config::STOP_WAIT,
     ),
     (
         "the time that a turn has to finish at an incompatible upgrade",
-        "upgrade_turn_seconds",
+        seat_config::TURN_WAIT,
     ),
 ];
 
-/// `[inferred]` The setting that lets a role with its prompts off run on the host.
-pub const PROMPTS_OFF_ON_HOST: &str = "allow_prompts_off_on_host";
+/// The setting that lets a role with its prompts off run on the host.
+pub const PROMPTS_OFF_ON_HOST: &str = seat_config::ALLOW_PROMPTS_OFF_ON_HOST;
+
+/// What the file holds for a setting the test set: a time (kept as seconds) as text in the way ctxloom writes one, the flag as a flag.
+pub fn setting_json(key: &str, value: &str) -> Value {
+    if key == PROMPTS_OFF_ON_HOST {
+        Value::Bool(value == "true")
+    } else {
+        Value::String(format!("{value}s"))
+    }
+}
 
 pub fn time_key(words: &str) -> Option<&'static str> {
     TIMES.iter().find(|(w, _)| *w == words).map(|(_, k)| *k)

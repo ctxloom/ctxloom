@@ -212,6 +212,10 @@ fn the_waits_of_a_crashing_child_must_grow_and_stay_under_the_longest() {
 #[test]
 fn nothing_running_in_the_home_is_a_missing_daemon_not_a_wrong_answer() {
     let mut world = World::new();
+    // The program is put out of reach: since `ctxloom-next` has its commands, `seat list` starts a daemon where it is found.
+    world
+        .d
+        .set_program(std::path::PathBuf::from("/nonexistent/ctxloom-next"));
     let failure = dispatch(&mut world, r#"a ctxloom daemon that serves"#).expect_err("no daemon");
     assert!(
         matches!(failure.why, Why::NoDaemon | Why::NotBuilt),

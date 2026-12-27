@@ -19,7 +19,10 @@ file-system.workspace = true
 futures.workspace = true
 libc.workspace = true
 os.workspace = true
+jiff.workspace = true
 seat-bus.workspace = true
+seat-cli.workspace = true
+seat-config.workspace = true
 seat-host.workspace = true
 seat-ports.workspace = true
 supervisor.workspace = true
@@ -46,6 +49,8 @@ agent-tools = { workspace = true, features = ["test-support"] }
 door-grpc = { workspace = true, features = ["test-support"] }
 engine-ports = { workspace = true, features = ["test-support"] }
 seat-bus = { workspace = true, features = ["test-support"] }
+seat-cli = { workspace = true, features = ["test-support"] }
+seat-config = { workspace = true, features = ["test-support"] }
 seat-host = { workspace = true, features = ["test-support"] }
 seat-ports = { workspace = true, features = ["test-support"] }
 

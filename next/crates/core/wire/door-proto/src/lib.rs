@@ -1,5 +1,6 @@
 //! ctxloom's own gRPC services, generated from `proto/`: the agent's, which the runner serves
-//! (`ctxloom.next.agent.v1`). The person's, which the daemon serves, is a second package here, built later.
+//! (`ctxloom.next.agent.v1`), and the person's, which the daemon serves (`ctxloom.next.person.v1`). Two
+//! services under two keys: no call of the one is in the other.
 //!
 //! The messages are always built; the server side is behind the feature `server` and the client side
 //! behind `client`.
@@ -17,8 +18,16 @@ pub mod agent {
     }
 }
 
+/// The person's service, `ctxloom.next.person.v1`.
+#[allow(clippy::all, clippy::pedantic, clippy::nursery)] // generated code
+pub mod person {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/ctxloom.next.person.v1.rs"));
+    }
+}
+
 /// The compiled descriptor set of every package of this crate.
-pub const DESCRIPTOR_SET: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/agent.descriptor.bin"));
+pub const DESCRIPTOR_SET: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/doors.descriptor.bin"));
 
 /// The largest message either side of the agent's service takes: a hook's payload can hold a long
 /// tool output, and the default of four megabytes would cut it.
@@ -26,6 +35,9 @@ pub const MAX_MESSAGE: usize = 64 * 1024 * 1024;
 
 /// The package of the agent's service.
 pub const AGENT_PACKAGE: &str = "ctxloom.next.agent.v1";
+
+/// The package of the person's service.
+pub const PERSON_PACKAGE: &str = "ctxloom.next.person.v1";
 
 /// One rpc of a service, as the descriptor has it.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -55,13 +67,22 @@ pub struct CallsOffered {
 /// This is the descriptor itself, decoded; the standard that lists what a server speaks over the wire
 /// is gRPC server reflection (see the crate `door-grpc`).
 pub fn calls_offered() -> CallsOffered {
+    offered_by(AGENT_PACKAGE)
+}
+
+/// Every rpc the person's service offers, from the compiled descriptor (it has no tools).
+pub fn person_calls_offered() -> CallsOffered {
+    offered_by(PERSON_PACKAGE)
+}
+
+fn offered_by(package: &str) -> CallsOffered {
     let set = prost_types::FileDescriptorSet::decode(DESCRIPTOR_SET)
         .expect("the descriptor set that the build wrote decodes");
     let short = |name: &str| name.rsplit('.').next().unwrap_or(name).to_owned();
     let mut rpcs = Vec::new();
     let mut tools = Vec::new();
     let mut request_fields = Vec::new();
-    for file in set.file.iter().filter(|f| f.package() == AGENT_PACKAGE) {
+    for file in set.file.iter().filter(|f| f.package() == package) {
         for service in &file.service {
             for method in &service.method {
                 rpcs.push(Rpc {

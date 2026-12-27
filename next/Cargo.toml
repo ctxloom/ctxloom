@@ -35,6 +35,8 @@ seat-host = { path = "crates/adapters/driven/seat-host" }
 seat-tree = { path = "crates/adapters/driven/seat-tree" }
 seat-bus = { path = "crates/adapters/driven/seat-bus" }
 door-grpc = { path = "crates/adapters/serving/door-grpc" }
+seat-config = { path = "crates/adapters/driven/seat-config" }
+seat-cli = { path = "crates/adapters/driving/seat-cli" }
 agent-tools = { path = "crates/adapters/driving/agent-tools" }
 
 # angzarr, one commit of its main (a package cargo fetched from there by commit, with
@@ -69,6 +71,8 @@ local-record = { git = "https://github.com/benjaminabbitt/rust-support", rev = "
 local-serve = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
 local-dial = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
 local-tls = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
+jiff = { version = "=0.2.42", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
+duration-text = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
 os = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
 file-system = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }
 file-lock = { git = "https://github.com/benjaminabbitt/rust-support", rev = "044a56b15a12aaa6a98244fb82430a8fe0bbaf00" }

@@ -1,0 +1,375 @@
+//! What the person's service of the daemon answers with: the port the daemon fills and `door-grpc` serves. The types
+//! are the port's own, in the domain's words; the wire's are in `door-proto`.
+//!
+//! Every call that changes something is given the client's [`CallId`]: a call repeated under one changes nothing twice,
+//! and that is the keeper's to hold. A refusal is a typed [`Refusal`], never a sentence; the client words it.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use futures::future::BoxFuture;
+
+use crate::body::Role;
+use crate::door::DoorError;
+use crate::ids::{CallId, ConversationId, RunId, SeatName};
+use seat_rules::{At, MessageId, Way};
+
+/// Why a call of the person's did not go through.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PersonFailure {
+    /// The keeper answered, and the answer is no.
+    Refused(Refusal),
+    /// The keeper could not answer now: the client repeats the call under the same id.
+    Unavailable(DoorError),
+    /// This daemon does not do what was asked yet: a placeholder keeper says so, and the client does not repeat the call.
+    NotBuilt(DoorError),
+}
+
+impl From<Refusal> for PersonFailure {
+    fn from(refusal: Refusal) -> Self {
+        Self::Refused(refusal)
+    }
+}
+
+impl From<DoorError> for PersonFailure {
+    fn from(error: DoorError) -> Self {
+        Self::Unavailable(error)
+    }
+}
+
+/// What a keeper answers.
+pub type Reply<T> = Result<T, PersonFailure>;
+
+/// A refusal: the reason and the names that a sentence of it needs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    SeatInUse {
+        seat: SeatName,
+        since: At,
+        /// Set when the seat is a child of an orchestrator.
+        orchestrator: Option<SeatName>,
+    },
+    NoSuchSeat {
+        seat: String,
+    },
+    /// `roles` are the roles there are.
+    NoSuchRole {
+        role: String,
+        roles: Vec<String>,
+    },
+    NoContainer {
+        role: String,
+    },
+    PromptsOff {
+        role: String,
+    },
+    NoSuchEntry {
+        entry: String,
+    },
+    EntryEnded {
+        entry: String,
+        since: At,
+    },
+    /// `kinds` are the kinds that the command fits.
+    WrongKind {
+        entry: String,
+        kinds: Vec<EntryKind>,
+    },
+    /// What is wrong in a role's file: the file, the key, what it may be, and the stable code of the problem.
+    RoleInvalid {
+        role: String,
+        file: String,
+        key: String,
+        allowed: Vec<String>,
+        problem: String,
+    },
+    NotRunning {
+        seat: String,
+    },
+    /// What is wrong in the settings file: the file, the key, what it may be, and the stable code of the problem.
+    ConfigInvalid {
+        file: String,
+        key: String,
+        allowed: Vec<String>,
+        problem: String,
+    },
+}
+
+// --- opening ----------------------------------------------------------------------------------------------------------
+
+/// All that the runner needs to start an agent on the person's terminal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TerminalOrder {
+    pub seat: SeatName,
+    pub run: RunId,
+    pub role: Role,
+    /// The role's guidance, as text.
+    pub guidance: String,
+    /// The conversation to take up; `None` for a first run.
+    pub resume: Option<ConversationId>,
+    pub directory: PathBuf,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Started {
+    pub seat: SeatName,
+    pub run: RunId,
+    pub order: TerminalOrder,
+    /// The role has its prompts off, and the setting allows that on the host.
+    pub prompts_off: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenSeat {
+    pub role: String,
+    pub title: Option<String>,
+    /// The folder the command ran in.
+    pub directory: PathBuf,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResumeSeat {
+    pub seat: SeatName,
+    pub directory: PathBuf,
+}
+
+// --- messages, stop, close ---------------------------------------------------------------------------------------------------
+
+/// The message's own id is the call's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SendTo {
+    pub seat: SeatName,
+    pub way: Way,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sent {
+    pub message: MessageId,
+    /// The seat was stopped, and this message has brought it back.
+    pub resumed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Closed {
+    pub seat: SeatName,
+    /// Its worktree, kept because something in it is not committed.
+    pub kept_worktree: Option<PathBuf>,
+}
+
+// --- the list -----------------------------------------------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StateKind {
+    Starting,
+    Working,
+    Idle,
+    WaitsForYou,
+    StartsAgain,
+    UsageLimit,
+    Stopping,
+    Stopped,
+    GivenUp,
+    NotReachable,
+}
+
+/// A seat's state, with the times that go with it: `since` for a state that lasts, `at` and `tries` for a start that is due,
+/// `until` for a limit whose end the provider named.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct State {
+    pub kind: StateKind,
+    pub since: Option<At>,
+    pub at: Option<At>,
+    pub tries: u32,
+    pub until: Option<At>,
+}
+
+impl State {
+    pub fn of(kind: StateKind) -> Self {
+        Self {
+            kind,
+            since: None,
+            at: None,
+            tries: 0,
+            until: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SeatRow {
+    pub name: SeatName,
+    pub role: String,
+    pub state: State,
+    pub orchestrator: Option<SeatName>,
+    pub title: Option<String>,
+}
+
+/// How a run ended, or that it has not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum End {
+    Running,
+    Exited {
+        code: i32,
+    },
+    CrashedSignal {
+        signal: i32,
+    },
+    CrashedExit {
+        code: i32,
+    },
+    /// `None`: the person.
+    StoppedBy {
+        seat: Option<SeatName>,
+    },
+    CouldNotStart {
+        detail: String,
+    },
+    UsageLimit,
+    Cleared,
+    Upgrade,
+    RunnerLost,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunLine {
+    pub number: u32,
+    pub since: At,
+    pub until: Option<At>,
+    pub end: End,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SeatDetail {
+    pub row: SeatRow,
+    pub folder: PathBuf,
+    pub branch: String,
+    pub program: String,
+    pub model: String,
+    /// Newest first.
+    pub runs: Vec<RunLine>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TurnMessage {
+    pub id: MessageId,
+    /// `None`: the person.
+    pub from: Option<SeatName>,
+    pub way: Way,
+    pub text: String,
+    pub again: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TurnHow {
+    Answered,
+    Failed,
+    Cut,
+    Limit,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Turn {
+    pub messages: Vec<TurnMessage>,
+    pub text: String,
+    pub how: TurnHow,
+    /// The seat's copy of the turn lacks what came after the cut.
+    pub cut: bool,
+}
+
+// --- the inbox ------------------------------------------------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntryKind {
+    Permission,
+    Question,
+    Request,
+    Agreement,
+    MayBeLost,
+    GivenUp,
+    Notice,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub name: String,
+    pub kind: EntryKind,
+    pub from: SeatName,
+    pub until: Option<At>,
+    pub what: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EntryDetail {
+    pub entry: Entry,
+    /// All of it, uncut.
+    pub detail: String,
+    /// The options that answer it, in the program's words.
+    pub options: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EntryDone {
+    pub name: String,
+    /// Recorded, and the runner could not be reached: it is passed on when it can.
+    pub waits: bool,
+    /// The run declined the ask meanwhile.
+    pub late: bool,
+}
+
+// --- the daemon ---------------------------------------------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DaemonStopped {
+    /// Agents ended by this call.
+    pub ended: u32,
+    /// Agents that run still.
+    pub running: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SettingValue {
+    Time(Duration),
+    Flag(bool),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Setting {
+    pub name: String,
+    pub value: SettingValue,
+    /// The file it was read from; `None`: ctxloom's own choice.
+    pub file: Option<PathBuf>,
+}
+
+/// The daemon's side of the person's commands, which `door-grpc` serves. In the daemon's real shape the answers come from
+/// the seat list's tables and the seat's commands; a test passes a scripted one.
+///
+/// Each call that changes something is given the client's [`CallId`], and a call repeated under one changes nothing twice.
+pub trait PersonKeeper: Send + Sync {
+    fn open_seat(&self, call: CallId, asked: OpenSeat) -> BoxFuture<'_, Reply<Started>>;
+    fn resume_seat(&self, call: CallId, asked: ResumeSeat) -> BoxFuture<'_, Reply<Started>>;
+    /// The message's id is `call`.
+    fn send(&self, call: CallId, asked: SendTo) -> BoxFuture<'_, Reply<Sent>>;
+    /// Asks for the stop; [`PersonKeeper::wait_stopped`] waits for it to be over.
+    fn stop_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<()>>;
+    fn close_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Closed>>;
+    fn list_seats(&self) -> BoxFuture<'_, Reply<Vec<SeatRow>>>;
+    fn show_seat(&self, seat: SeatName) -> BoxFuture<'_, Reply<SeatDetail>>;
+    fn transcript(&self, seat: SeatName) -> BoxFuture<'_, Reply<Vec<Turn>>>;
+    /// `true` when the stop is over, `false` when the time for it passed first.
+    fn wait_stopped(&self, seat: SeatName) -> BoxFuture<'_, Reply<bool>>;
+    fn list_inbox(&self) -> BoxFuture<'_, Reply<Vec<Entry>>>;
+    fn show_entry(&self, name: String) -> BoxFuture<'_, Reply<EntryDetail>>;
+    fn answer_entry(
+        &self,
+        call: CallId,
+        name: String,
+        answer: String,
+    ) -> BoxFuture<'_, Reply<EntryDone>>;
+    fn resend_entry(&self, call: CallId, name: String) -> BoxFuture<'_, Reply<EntryDone>>;
+    fn dismiss_entry(&self, call: CallId, name: String) -> BoxFuture<'_, Reply<EntryDone>>;
+    /// Ends the agents if `with_agents`, and says how many run still. The process ends by the supervisor's stop.
+    fn stop_daemon(&self, call: CallId, with_agents: bool) -> BoxFuture<'_, Reply<DaemonStopped>>;
+    /// The settings in force, each with where it comes from. The daemon reads the files, not the command.
+    fn settings(&self) -> BoxFuture<'_, Reply<Vec<Setting>>>;
+}

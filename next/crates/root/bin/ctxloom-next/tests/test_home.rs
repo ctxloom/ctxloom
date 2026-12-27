@@ -319,9 +319,10 @@ fn a_stop_after_a_killed_supervisor_ends_what_it_left() {
         "both outlive the supervisor"
     );
     let stopped = world.command(&["daemon", "stop"]).output().unwrap();
+    // The daemon that serves says first how many agents run; the stop is what ends the home.
     assert_eq!(
         String::from_utf8_lossy(&stopped.stdout),
-        "the daemon has ended\n"
+        "no agents run\nthe daemon has ended\n"
     );
     assert!(
         !alive(bus.0, &bus.1) && !alive(daemon.0, &daemon.1),

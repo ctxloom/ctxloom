@@ -50,7 +50,10 @@ fn the_files_a_scenario_sets_are_where_the_program_reads_them() {
     driver.names = vec!["brisk-copper-moth".into()];
     driver
         .settings
-        .insert("ask_wait_seconds".into(), "120".into());
+        .insert(seat_config::ASK_WAIT.into(), "120".into());
+    driver
+        .settings
+        .insert(layout::PROMPTS_OFF_ON_HOST.into(), "true".into());
     let mut role = RoleSpec::new("reviewer", &driver.agent_program_for("reviewer"));
     role.guidance = vec!["be kind".into()];
     driver.roles.push(role);
@@ -59,10 +62,16 @@ fn the_files_a_scenario_sets_are_where_the_program_reads_them() {
         std::fs::read_to_string(driver.test.join("names")).expect("names"),
         "brisk-copper-moth"
     );
-    assert_eq!(
-        std::fs::read_to_string(layout::settings_file(&driver.data)).expect("settings"),
-        "ask_wait_seconds: 120\n"
-    );
+    // The program's own reader reads what the harness wrote, strictly: the same keys, one definition.
+    let os = file_system_for_test();
+    let settings = seat_config::read_settings(&os, &driver.data)
+        .expect("the settings read as the program reads them");
+    assert_eq!(settings.ask_wait, Duration::from_secs(120));
+    assert!(settings.allow_prompts_off_on_host);
+    let read = seat_config::read_role(&os, &driver.data, "reviewer")
+        .expect("the role reads as the program reads it")
+        .expect("it is there");
+    assert_eq!(read.role.name, "reviewer");
     let role: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(layout::role_file(&driver.data, "reviewer")).expect("role"),
     )
@@ -93,4 +102,8 @@ fn only_a_daemon_serve_is_a_daemon() {
         "--with-agents"
     ])));
     assert!(!serves(&argv(&["/b/ctxloom-next", "supervise"])));
+}
+
+fn file_system_for_test() -> impl file_system::Fs {
+    file_system::Os::new(os::host(), std::path::Path::new("/")).expect("a file system")
 }

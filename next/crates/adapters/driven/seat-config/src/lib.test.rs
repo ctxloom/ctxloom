@@ -1,0 +1,373 @@
+use std::path::Path;
+use std::time::Duration;
+
+use coded_diagnostic::catalog::check;
+use coded_diagnostic::Diagnostic;
+use file_system::{Fs, Perms};
+use seat_ports::{Place, SettingValue};
+use test_dir::TestDir;
+
+use super::*;
+
+fn fs() -> file_system::Os {
+    file_system::Os::new(os::host(), Path::new("/")).unwrap()
+}
+
+fn write(dir: &TestDir, name: &str, text: &str) {
+    let path = dir.path().join(name);
+    fs().create_dir_all(path.parent().unwrap(), os::Mode::DIR)
+        .unwrap();
+    fs().write_atomic(&path, text.as_bytes(), Perms::Exact(os::Mode::FILE))
+        .unwrap();
+}
+
+#[test]
+fn the_catalog_has_a_message_for_every_error_and_no_other() {
+    assert_eq!(check(EN_US.0, EN_US.1, &diagnostic_samples()), vec![]);
+}
+
+// --- roles ------------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_role_is_read_with_every_key_of_the_plan() {
+    let dir = TestDir::new("seat-config-role");
+    write(
+        &dir,
+        "roles/developer.json",
+        r#"{"program":"/bin/agent","model":"m1","effort":"high","settings":{"permissions":{"allow":["Bash"]}},
+            "guidance":["/g/one.md","/g/two.md"],"place":"host","same_folder":true}"#,
+    );
+    let read = read_role(&fs(), dir.path(), "developer").unwrap().unwrap();
+    assert_eq!(read.role.name, "developer");
+    assert_eq!(read.role.program, "/bin/agent");
+    assert_eq!(read.role.model, "m1");
+    assert_eq!(read.role.effort, "high");
+    assert_eq!(read.role.place, Place::Host);
+    assert!(read.role.same_folder);
+    assert!(read.role.settings.as_deref().unwrap().contains("Bash"));
+    assert_eq!(read.guidance.len(), 2);
+    assert!(!read.prompts_off());
+}
+
+#[test]
+fn a_role_without_a_file_is_none_and_the_names_are_those_of_the_files() {
+    let dir = TestDir::new("seat-config-names");
+    assert_eq!(read_role(&fs(), dir.path(), "nobody").unwrap(), None);
+    assert_eq!(role_names(&fs(), dir.path()), Vec::<String>::new());
+    write(&dir, "roles/b.json", r#"{"program":"p"}"#);
+    write(&dir, "roles/a.json", r#"{"program":"p"}"#);
+    write(&dir, "roles/readme.txt", "no");
+    assert_eq!(role_names(&fs(), dir.path()), vec!["a", "b"]);
+}
+
+#[test]
+fn a_role_that_leaves_its_prompts_off_says_so() {
+    let dir = TestDir::new("seat-config-off");
+    write(
+        &dir,
+        "roles/free.json",
+        r#"{"program":"p","settings":{"permissions":{"defaultMode":"bypassPermissions"}}}"#,
+    );
+    assert!(read_role(&fs(), dir.path(), "free")
+        .unwrap()
+        .unwrap()
+        .prompts_off());
+}
+
+/// An unknown key is an error that names the file, the key and the keys it may have.
+#[test]
+fn an_unknown_key_names_the_file_the_key_and_the_keys_there_are() {
+    let dir = TestDir::new("seat-config-key");
+    write(&dir, "roles/dev.json", r#"{"program":"p","modle":"x"}"#);
+    let error = read_role(&fs(), dir.path(), "dev").unwrap_err();
+    assert_eq!(error.code(), "seat-config-bad-key");
+    let (file, key, allowed) = error.parts();
+    assert!(file.ends_with("roles/dev.json"));
+    assert_eq!(key, "modle");
+    assert!(allowed.iter().any(|a| a == "same_folder"));
+    assert!(error.to_string().contains("modle"));
+}
+
+#[test]
+fn a_wrong_value_names_the_file_the_key_and_what_it_may_be() {
+    let dir = TestDir::new("seat-config-value");
+    write(&dir, "roles/dev.json", r#"{"program":"p","place":"moon"}"#);
+    let error = read_role(&fs(), dir.path(), "dev").unwrap_err();
+    assert_eq!(error.code(), "seat-config-bad-value");
+    let (_, key, allowed) = error.parts();
+    assert_eq!(key, "place");
+    assert_eq!(allowed, vec!["host", "container"]);
+
+    write(
+        &dir,
+        "roles/dev.json",
+        r#"{"program":"p","same_folder":"yes"}"#,
+    );
+    let error = read_role(&fs(), dir.path(), "dev").unwrap_err();
+    assert_eq!(error.parts().1, "same_folder");
+    write(
+        &dir,
+        "roles/dev.json",
+        r#"{"program":"p","guidance":"one.md"}"#,
+    );
+    assert_eq!(
+        read_role(&fs(), dir.path(), "dev").unwrap_err().parts().1,
+        "guidance"
+    );
+}
+
+#[test]
+fn a_role_needs_a_program_and_is_json() {
+    let dir = TestDir::new("seat-config-program");
+    write(&dir, "roles/dev.json", r#"{"model":"m"}"#);
+    let error = read_role(&fs(), dir.path(), "dev").unwrap_err();
+    assert_eq!(error.code(), "seat-config-missing-key");
+    write(&dir, "roles/dev.json", "not json");
+    assert_eq!(
+        read_role(&fs(), dir.path(), "dev").unwrap_err().code(),
+        "seat-config-not-json"
+    );
+    write(&dir, "roles/dev.json", "[1]");
+    assert_eq!(
+        read_role(&fs(), dir.path(), "dev").unwrap_err().code(),
+        "seat-config-not-json"
+    );
+}
+
+#[test]
+fn a_name_in_the_file_must_be_the_name_of_the_file() {
+    let dir = TestDir::new("seat-config-name");
+    write(&dir, "roles/dev.json", r#"{"name":"dev","program":"p"}"#);
+    assert!(read_role(&fs(), dir.path(), "dev").unwrap().is_some());
+    write(&dir, "roles/dev.json", r#"{"name":"other","program":"p"}"#);
+    let error = read_role(&fs(), dir.path(), "dev").unwrap_err();
+    assert_eq!(error.code(), "seat-config-bad-value");
+    assert_eq!(error.parts().1, "name");
+}
+
+// --- settings ---------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn without_a_file_every_setting_is_ctxlooms_own_choice() {
+    let dir = TestDir::new("seat-config-defaults");
+    let settings = read_settings(&fs(), dir.path()).unwrap();
+    let listed = settings.listing();
+    let times: Vec<(String, Duration)> = listed
+        .iter()
+        .filter_map(|s| match s.value {
+            SettingValue::Time(t) => Some((s.name.clone(), t)),
+            SettingValue::Flag(_) => None,
+        })
+        .collect();
+    assert_eq!(
+        times,
+        vec![
+            ("ask.wait".to_owned(), Duration::from_secs(300)),
+            (
+                "child.give-up-after".to_owned(),
+                Duration::from_secs(24 * 3600)
+            ),
+            ("child.longest-wait".to_owned(), Duration::from_secs(300)),
+            ("stop.wait".to_owned(), Duration::from_secs(10)),
+            ("upgrade.turn-wait".to_owned(), Duration::from_secs(600)),
+        ]
+    );
+    assert!(listed.iter().all(|s| s.file.is_none()));
+    assert!(!settings.allow_prompts_off_on_host);
+    assert_eq!(listed.last().unwrap().value, SettingValue::Flag(false));
+}
+
+#[test]
+fn a_setting_in_the_file_is_read_as_ctxloom_writes_a_time_and_names_its_file() {
+    let dir = TestDir::new("seat-config-set");
+    write(
+        &dir,
+        "config.json",
+        r#"{"child.longest-wait":"1m","ask.wait":"1h 30m","allow_prompts_off_on_host":true}"#,
+    );
+    let settings = read_settings(&fs(), dir.path()).unwrap();
+    assert_eq!(settings.child_longest_wait, Duration::from_secs(60));
+    assert_eq!(settings.ask_wait, Duration::from_secs(5400));
+    assert!(settings.allow_prompts_off_on_host);
+    let listed = settings.listing();
+    let file = dir.path().join("config.json");
+    let longest = listed
+        .iter()
+        .find(|s| s.name == "child.longest-wait")
+        .unwrap();
+    assert_eq!(longest.file.as_deref(), Some(file.as_path()));
+    let stop = listed.iter().find(|s| s.name == "stop.wait").unwrap();
+    assert_eq!(stop.file, None);
+}
+
+#[test]
+fn an_unknown_setting_and_a_wrong_value_are_errors_that_name_the_file_and_the_key() {
+    let dir = TestDir::new("seat-config-bad");
+    write(&dir, "config.json", r#"{"ask.waitt":"1m"}"#);
+    let error = read_settings(&fs(), dir.path()).unwrap_err();
+    assert_eq!(error.code(), "seat-config-bad-key");
+    assert_eq!(error.parts().1, "ask.waitt");
+    assert!(error.parts().2.iter().any(|a| a == "ask.wait"));
+
+    write(&dir, "config.json", r#"{"ask.wait":"soon"}"#);
+    let error = read_settings(&fs(), dir.path()).unwrap_err();
+    assert_eq!(error.code(), "seat-config-bad-value");
+    assert_eq!(error.parts().1, "ask.wait");
+    assert!(error.parts().0.ends_with("config.json"));
+
+    write(&dir, "config.json", r#"{"ask.wait":300}"#);
+    assert_eq!(
+        read_settings(&fs(), dir.path()).unwrap_err().parts().1,
+        "ask.wait"
+    );
+    write(&dir, "config.json", r#"{"allow_prompts_off_on_host":"on"}"#);
+    assert_eq!(
+        read_settings(&fs(), dir.path()).unwrap_err().parts().1,
+        "allow_prompts_off_on_host"
+    );
+}
+
+#[test]
+fn an_unreadable_file_is_said_and_a_missing_one_is_not_an_error() {
+    let dir = TestDir::new("seat-config-unreadable");
+    // A directory where the file should be cannot be read as a file.
+    fs().create_dir_all(&dir.path().join("config.json"), os::Mode::DIR)
+        .unwrap();
+    assert_eq!(
+        read_settings(&fs(), dir.path()).unwrap_err().code(),
+        "seat-config-unreadable"
+    );
+    let _ = fs().exists(dir.path());
+}
+
+// --- what a role may be opened as -----------------------------------------------------------------------------------------------
+
+use seat_ports::Refusal;
+
+fn settings_with(dir: &TestDir, text: Option<&str>) -> Settings {
+    if let Some(text) = text {
+        write(dir, "config.json", text);
+    }
+    read_settings(&fs(), dir.path()).unwrap()
+}
+
+#[test]
+fn a_role_that_there_is_not_is_refused_and_the_roles_that_there_are_are_named() {
+    let dir = TestDir::new("seat-config-admit-none");
+    write(&dir, "roles/developer.json", r#"{"program":"p"}"#);
+    write(&dir, "roles/planner.json", r#"{"program":"p"}"#);
+    let settings = settings_with(&dir, None);
+    assert_eq!(
+        admit_role(&fs(), dir.path(), "fix", &settings).unwrap_err(),
+        Refusal::NoSuchRole {
+            role: "fix".into(),
+            roles: vec!["developer".into(), "planner".into()]
+        }
+    );
+}
+
+#[test]
+fn a_role_with_a_fault_in_its_file_is_refused_with_the_file_the_key_and_what_it_may_be() {
+    let dir = TestDir::new("seat-config-admit-invalid");
+    write(&dir, "roles/dev.json", r#"{"program":"p","place":"moon"}"#);
+    let settings = settings_with(&dir, None);
+    let Refusal::RoleInvalid {
+        role,
+        file,
+        key,
+        allowed,
+        problem,
+    } = admit_role(&fs(), dir.path(), "dev", &settings).unwrap_err()
+    else {
+        panic!("not a fault of the file");
+    };
+    assert_eq!((role.as_str(), key.as_str()), ("dev", "place"));
+    assert!(file.ends_with("roles/dev.json"));
+    assert_eq!(allowed, vec!["host", "container"]);
+    assert_eq!(problem, "seat-config-bad-value");
+}
+
+#[test]
+fn a_role_that_says_container_is_refused() {
+    let dir = TestDir::new("seat-config-admit-container");
+    write(
+        &dir,
+        "roles/box.json",
+        r#"{"program":"p","place":"container"}"#,
+    );
+    let settings = settings_with(&dir, None);
+    assert_eq!(
+        admit_role(&fs(), dir.path(), "box", &settings).unwrap_err(),
+        Refusal::NoContainer { role: "box".into() }
+    );
+}
+
+/// RUN-PLACE: prompts off is refused on the host unless the setting allows it, and then the opening says so.
+#[test]
+fn a_role_with_its_prompts_off_is_refused_unless_the_setting_allows_it_and_then_says_so() {
+    let dir = TestDir::new("seat-config-admit-off");
+    write(
+        &dir,
+        "roles/free.json",
+        r#"{"program":"p","settings":{"permissions":{"defaultMode":"bypassPermissions"}}}"#,
+    );
+    write(&dir, "roles/asks.json", r#"{"program":"p"}"#);
+    let off = settings_with(&dir, None);
+    assert_eq!(
+        admit_role(&fs(), dir.path(), "free", &off).unwrap_err(),
+        Refusal::PromptsOff {
+            role: "free".into()
+        }
+    );
+    assert!(
+        !admit_role(&fs(), dir.path(), "asks", &off)
+            .unwrap()
+            .prompts_off
+    );
+    let on = settings_with(&dir, Some(r#"{"allow_prompts_off_on_host":true}"#));
+    let admitted = admit_role(&fs(), dir.path(), "free", &on).unwrap();
+    assert!(admitted.prompts_off);
+    assert_eq!(admitted.file.role.name, "free");
+}
+
+// --- every mode that leaves the prompts off ----------------------------------------------------------------------------------------------
+
+fn with_mode(dir: &TestDir, mode: &str) -> Result<Option<RoleFile>, ConfigError> {
+    write(
+        dir,
+        "roles/m.json",
+        &format!(r#"{{"program":"p","settings":{{"permissions":{{"defaultMode":"{mode}"}}}}}}"#),
+    );
+    read_role(&fs(), dir.path(), "m")
+}
+
+/// `bypassPermissions` is not the only mode without prompts: `auto` (a classifier approves) and `dontAsk` (nothing is asked)
+/// are none either. The modes that ask are let through, and a mode that is not known is refused, not let through.
+#[test]
+fn every_mode_that_does_not_ask_is_prompts_off_and_a_mode_not_known_is_an_error() {
+    let dir = TestDir::new("seat-config-modes");
+    for off in ["bypassPermissions", "auto", "dontAsk"] {
+        assert!(
+            with_mode(&dir, off).unwrap().unwrap().prompts_off(),
+            "{off}"
+        );
+    }
+    for asks in ["default", "acceptEdits", "plan"] {
+        assert!(
+            !with_mode(&dir, asks).unwrap().unwrap().prompts_off(),
+            "{asks}"
+        );
+    }
+    let error = with_mode(&dir, "yolo").unwrap_err();
+    assert_eq!(error.code(), "seat-config-bad-value");
+    let (_, key, allowed) = error.parts();
+    assert_eq!(key, "settings.permissions.defaultMode");
+    assert!(allowed.iter().any(|a| a == "bypassPermissions"));
+    // A mode that is no text is not known either.
+    write(
+        &dir,
+        "roles/m.json",
+        r#"{"program":"p","settings":{"permissions":{"defaultMode":1}}}"#,
+    );
+    assert!(read_role(&fs(), dir.path(), "m").is_err());
+}

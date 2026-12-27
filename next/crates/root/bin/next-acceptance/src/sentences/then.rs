@@ -356,7 +356,17 @@ fn lives(t: &mut Vec<Sentence>) {
         })
     });
     sentence(t, r#"the same daemon still serves"#, |w, _| {
-        crate::sentences::when::expect_daemon(w)
+        crate::sentences::when::expect_daemon(w)?;
+        let now: Vec<u32> = w.d.runs("daemon").into_iter().map(|p| p.pid).collect();
+        expect(
+            !w.daemon_pids.is_empty() && w.daemon_pids.iter().all(|p| now.contains(p)),
+            || {
+                format!(
+                    "the daemon that served was {:?}, and the one that serves now is {now:?}",
+                    w.daemon_pids
+                )
+            },
+        )
     });
 }
 

@@ -280,6 +280,7 @@ fn add_daemon(t: &mut Vec<Sentence>) {
         w.cmd("ctxloom seat list")?;
         w.d.assert_something_runs("a daemon that serves")?;
         crate::sentences::when::expect_daemon(w)?;
+        w.daemon_pids = w.d.runs("daemon").into_iter().map(|p| p.pid).collect();
         match a.get(1) {
             "no seat with a running agent" | "" => Ok(()),
             rest => seat(w, rest),

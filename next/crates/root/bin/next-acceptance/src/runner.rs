@@ -244,7 +244,10 @@ pub fn report(outcomes: &[Outcome], selection: Selection) -> (String, Vec<String
     let table = tally(outcomes);
     let mut text = String::new();
     let mut problems = Vec::new();
-    text.push_str(&format!("{:<30} {:>5}  reasons\n", "group", "total"));
+    text.push_str(&format!(
+        "{:<30} {:>5}  reasons (a row is a scenario, or one example of an outline)\n",
+        "group", "rows"
+    ));
     for group in Group::ALL {
         let Some(reasons) = table.get(&group) else {
             continue;

@@ -492,8 +492,8 @@ impl Driver {
         std::path::Path::new(&format!("/proc/{pid}")).exists() && !is_zombie(pid)
     }
 
-    /// Ends everything of the test home, by number: those the driver started, those found by their environment or folder, and
-    /// every agent and command that a stand-in agent says it started.
+    /// Ends everything of the test home, by number: those the driver started and those found by their environment or folder (an
+    /// agent and its commands carry the test home in theirs, whatever else their launcher left out).
     pub fn kill_everything(&mut self) {
         for _ in 0..20 {
             let mut pids: Vec<u32> = self.live().into_iter().map(|p| p.pid).collect();

@@ -53,6 +53,8 @@ pub struct World {
     pub group: Option<crate::groups::Group>,
     /// How long "has exited" waits for a process that still runs; a backstop, since an exit is waited for by its process file.
     pub exit_wait: Duration,
+    /// The daemon processes that served when the scenario last said "a daemon that serves": "the same daemon" is these.
+    pub daemon_pids: Vec<u32>,
 }
 
 impl World {
@@ -71,6 +73,7 @@ impl World {
             runs_before: 0,
             group: None,
             exit_wait: Duration::from_secs(5),
+            daemon_pids: Vec::new(),
         };
         world.role("developer").default = true;
         world

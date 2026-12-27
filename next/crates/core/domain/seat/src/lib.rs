@@ -21,7 +21,14 @@ pub mod domain {
 include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
 include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 
+mod apply;
+mod commands;
+mod convert;
 pub mod default_seat;
+mod facts;
+
+pub use commands::PROMPTS_OFF_SETTING;
+pub use facts::{GIVE_UP, RESTART, STOP};
 
 #[cfg(test)]
 #[path = "alarm.test.rs"]

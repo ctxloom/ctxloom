@@ -1,0 +1,289 @@
+//! What the commands decide. Whatever a decision needs beyond the stream comes in the command: the settings'
+//! times, what the role's file says, and who sends, which the daemon sets from the connection.
+
+use angzarr_embedded::markup::Failed;
+use seat_rules::{wakes_stopped, Accepted, MessageId, Sender};
+
+use crate::convert::{ids, patience_of, rule_way, times_of};
+use crate::default_seat::{DefaultSeat, Live};
+use crate::domain::*;
+use crate::words::Text;
+
+/// The setting that lets a role with its prompts off run on the host; a refusal names it.
+pub const PROMPTS_OFF_SETTING: &str = "allow_prompts_off_on_host";
+
+const CONTAINER: &str = "container";
+
+fn refuse<R: From<E>, E>(refusal: E) -> Failed<R> {
+    Failed::from(R::from(refusal))
+}
+
+/// Whether a child's worktree record says something true of it, and a seat of a person's says where it works.
+fn worktree_fits(kind: Kind, worktree: &Worktree) -> bool {
+    match (kind, &worktree.record) {
+        (Kind::Child, WorktreeRecord::Made(_)) => true,
+        (Kind::Child, WorktreeRecord::Without(w)) => w.why != Why::Terminal,
+        (Kind::Terminal, WorktreeRecord::Without(w)) => w.why == Why::Terminal,
+        (Kind::Terminal, WorktreeRecord::Made(_)) => false,
+    }
+}
+
+impl DefaultSeat {
+    pub(crate) fn live(&self) -> Option<&Live> {
+        self.run.as_ref().filter(|run| !run.ended)
+    }
+
+    pub(crate) fn shut(&self) -> bool {
+        self.closed || self.closing
+    }
+
+    /// Who is writing, as this seat sees them: its person, its own orchestrator, or anybody else.
+    fn sender(&self, caller: &Caller) -> Sender {
+        match caller.origin {
+            Origin::Person => Sender::Person,
+            Origin::Agent if !caller.seat.is_empty() && caller.seat == self.orchestrator => {
+                Sender::Orchestrator
+            }
+            Origin::Agent => Sender::Other,
+        }
+    }
+
+    /// Whether this caller may stop and close the seat: a person, or the orchestrator of a child, never another.
+    fn may_end(&self, caller: &Caller) -> Result<(), NotYourChild> {
+        match self.sender(caller) {
+            Sender::Person | Sender::Orchestrator => Ok(()),
+            Sender::Other => Err(NotYourChild {
+                seat: self.name.clone(),
+                orchestrator: self.orchestrator.clone(),
+                caller: caller.seat.clone(),
+            }),
+        }
+    }
+
+    fn run_wished(&self, ctx: &Context, run: &str, why: Wish) -> RunWished {
+        RunWished {
+            run: run.to_string(),
+            why,
+            resume: self.conversation.clone(),
+            again: ids(&self.again),
+            since: ctx.recorded_at(),
+        }
+    }
+
+    /// The times of a command, when they are given and are not the ones that stand.
+    fn times_changed(&self, times: &Times) -> Option<TimesSet> {
+        patience_of(times)
+            .filter(|new| *new != self.patience)
+            .map(|new| TimesSet {
+                times: times_of(&new),
+            })
+    }
+
+    pub(crate) fn decide_open(
+        &self,
+        cmd: &OpenSeat,
+        ctx: &Context,
+    ) -> Result<OpenSeatEmits<Self>, Failed<OpenSeatRefuses>> {
+        let role = cmd.loadout.role.clone();
+        if self.opened {
+            return Err(refuse(NameTaken {
+                name: cmd.name.clone(),
+            }));
+        }
+        if !cmd.role_found {
+            return Err(refuse(NoSuchRole { role }));
+        }
+        if cmd.loadout.place == CONTAINER {
+            return Err(refuse(NoContainer { role }));
+        }
+        let prompts_off = !cmd.loadout.prompts_on;
+        if prompts_off && !cmd.prompts_off_allowed {
+            return Err(refuse(PromptsOff {
+                role,
+                setting: PROMPTS_OFF_SETTING.to_string(),
+            }));
+        }
+        if cmd.kind == Kind::Child && cmd.orchestrator.is_empty() {
+            return Err(refuse(NoOrchestrator {
+                name: cmd.name.clone(),
+            }));
+        }
+        if !worktree_fits(cmd.kind, &cmd.worktree) {
+            return Err(refuse(NoWorktree {
+                name: cmd.name.clone(),
+            }));
+        }
+        let opened = SeatOpened {
+            name: cmd.name.clone(),
+            kind: cmd.kind,
+            orchestrator: cmd.orchestrator.clone(),
+            loadout: cmd.loadout.clone(),
+            title: cmd.title.clone(),
+            worktree: cmd.worktree.clone(),
+            prompts_off_on_host: prompts_off,
+            times: cmd.times.clone(),
+        };
+        let mut emits = OpenSeatEmits::from(opened);
+        if !cmd.task.id.is_empty() {
+            emits = emits.and(MessageAccepted {
+                text: cmd.task.clone(),
+            });
+        }
+        let wished = RunWished {
+            run: cmd.run.clone(),
+            why: Wish::Opened,
+            resume: String::new(),
+            again: Vec::new(),
+            since: ctx.recorded_at(),
+        };
+        Ok(emits.and(wished))
+    }
+
+    pub(crate) fn decide_resume(
+        &self,
+        cmd: &ResumeSeat,
+        ctx: &Context,
+    ) -> Result<ResumeSeatEmits<Self>, Failed<ResumeSeatRefuses>> {
+        if !self.opened {
+            return Err(refuse(NoSuchSeat {
+                seat: self.name.clone(),
+            }));
+        }
+        if self.shut() {
+            return Err(refuse(IsClosed {
+                seat: self.name.clone(),
+            }));
+        }
+        if let (Some(live), Some(kind)) = (self.live(), self.kind) {
+            return Err(refuse(SeatInUse {
+                seat: self.name.clone(),
+                since: live.since,
+                kind,
+                orchestrator: self.orchestrator.clone(),
+            }));
+        }
+        let wished = self.run_wished(ctx, &cmd.run, Wish::Resumed);
+        Ok(match self.times_changed(&cmd.times) {
+            Some(set) => ResumeSeatEmits::from(set).and(wished),
+            None => wished.into(),
+        })
+    }
+
+    /// Whether a message that comes for a seat with no run starts one. A child that waits for its next message
+    /// does; a restart that is due, or a run that is being stopped, is not hurried; what was stopped or given up
+    /// starts for its person and its orchestrator only; a seat of a person has no terminal to start on.
+    fn starts_for(&self, sender: Sender) -> bool {
+        let Some(kind) = self.kind else { return false };
+        if kind != Kind::Child || self.due.is_some() {
+            return false;
+        }
+        match self.stopped || self.given_up {
+            true => wakes_stopped(seat_rules::SeatKind::Child, sender),
+            false => true,
+        }
+    }
+
+    pub(crate) fn decide_send(
+        &self,
+        cmd: &SendToSeat,
+        ctx: &Context,
+    ) -> Result<SendToSeatEmits<Self>, Failed<SendToSeatRefuses>> {
+        if !self.opened {
+            return Err(refuse(NoSuchSeat {
+                seat: self.name.clone(),
+            }));
+        }
+        if self.shut() {
+            return Err(refuse(IsClosed {
+                seat: self.name.clone(),
+            }));
+        }
+        let Text { id, way, .. } = &cmd.text;
+        let mut mail = self.mail.clone();
+        if mail.accept(MessageId::from(id.as_str()), rule_way(*way), false) == Accepted::Known {
+            return Ok(SendToSeatEmits::none());
+        }
+        let mut emits = SendToSeatEmits::none();
+        if let Some(set) = self.times_changed(&cmd.times) {
+            emits = emits.and(set);
+        }
+        emits = emits.and(MessageAccepted {
+            text: cmd.text.clone(),
+        });
+        match self.live() {
+            // A run that is being stopped is not given more: what it was sent waits for the next.
+            Some(live) if !self.stopped => {
+                emits = emits.and(PostWished {
+                    run: live.id.clone(),
+                    text: cmd.text.clone(),
+                })
+            }
+            Some(_) => {}
+            None if self.starts_for(self.sender(&cmd.caller)) => {
+                emits = emits.and(self.run_wished(ctx, &cmd.run, Wish::Message))
+            }
+            None => {}
+        }
+        Ok(emits)
+    }
+
+    fn already_stopped(&self) -> bool {
+        self.stopped && self.due.is_none()
+    }
+
+    pub(crate) fn decide_stop(
+        &self,
+        cmd: &StopSeat,
+    ) -> Result<StopSeatEmits<Self>, Failed<StopSeatRefuses>> {
+        if !self.opened {
+            return Err(refuse(NoSuchSeat {
+                seat: self.name.clone(),
+            }));
+        }
+        self.may_end(&cmd.caller)
+            .map_err(refuse::<StopSeatRefuses, _>)?;
+        let mut emits = StopSeatEmits::none();
+        if let (Some(live), false) = (self.live(), self.stopped) {
+            emits = emits.and(StopWished {
+                run: live.id.clone(),
+                stop_by: cmd.stop_by,
+            });
+        }
+        if !self.already_stopped() {
+            emits = emits.and(SeatStopped {});
+        }
+        Ok(emits)
+    }
+
+    pub(crate) fn decide_close(
+        &self,
+        cmd: &CloseSeat,
+    ) -> Result<CloseSeatEmits<Self>, Failed<CloseSeatRefuses>> {
+        if !self.opened {
+            return Err(refuse(NoSuchSeat {
+                seat: self.name.clone(),
+            }));
+        }
+        self.may_end(&cmd.caller)
+            .map_err(refuse::<CloseSeatRefuses, _>)?;
+        if self.shut() {
+            return Ok(CloseSeatEmits::none());
+        }
+        let mut emits = CloseSeatEmits::none();
+        if let (Some(live), false) = (self.live(), self.stopped) {
+            emits = emits.and(StopWished {
+                run: live.id.clone(),
+                stop_by: cmd.stop_by,
+            });
+        }
+        if !self.already_stopped() {
+            emits = emits.and(SeatStopped {});
+        }
+        Ok(match self.live() {
+            Some(_) => emits.and(CloseAsked {}),
+            None => emits.and(SeatClosed {
+                worktree: self.worktree_record(),
+            }),
+        })
+    }
+}

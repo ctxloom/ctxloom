@@ -1,4 +1,5 @@
-//! DefaultSeat: the state of a seat and its generated interface, which only delegates.
+//! DefaultSeat: the state of a seat and its generated interface, which only delegates. The decisions are in
+//! `commands.rs` and `facts.rs`, the folds in `apply.rs`.
 
 use angzarr_embedded::Timestamp;
 use seat_rules::{Mailbox, MessageId, Patience};
@@ -61,101 +62,141 @@ pub struct DefaultSeat {
 impl Seat for DefaultSeat {
     fn open_seat(
         &self,
-        _: &OpenSeat,
-        _: &Context,
+        cmd: &OpenSeat,
+        ctx: &Context,
     ) -> Result<OpenSeatEmits<Self>, Failed<OpenSeatRefuses>> {
-        Ok(OpenSeatEmits::none())
+        self.decide_open(cmd, ctx)
     }
     fn resume_seat(
         &self,
-        _: &ResumeSeat,
-        _: &Context,
+        cmd: &ResumeSeat,
+        ctx: &Context,
     ) -> Result<ResumeSeatEmits<Self>, Failed<ResumeSeatRefuses>> {
-        Ok(ResumeSeatEmits::none())
+        self.decide_resume(cmd, ctx)
     }
     fn send_to_seat(
         &self,
-        _: &SendToSeat,
-        _: &Context,
+        cmd: &SendToSeat,
+        ctx: &Context,
     ) -> Result<SendToSeatEmits<Self>, Failed<SendToSeatRefuses>> {
-        Ok(SendToSeatEmits::none())
+        self.decide_send(cmd, ctx)
     }
     fn stop_seat(
         &self,
-        _: &StopSeat,
+        cmd: &StopSeat,
         _: &Context,
     ) -> Result<StopSeatEmits<Self>, Failed<StopSeatRefuses>> {
-        Ok(StopSeatEmits::none())
+        self.decide_stop(cmd)
     }
     fn close_seat(
         &self,
-        _: &CloseSeat,
+        cmd: &CloseSeat,
         _: &Context,
     ) -> Result<CloseSeatEmits<Self>, Failed<CloseSeatRefuses>> {
-        Ok(CloseSeatEmits::none())
+        self.decide_close(cmd)
     }
     fn record_runner_connected(
         &self,
-        _: &RecordRunnerConnected,
+        fact: &RecordRunnerConnected,
         _: &Context,
     ) -> Result<RecordRunnerConnectedEmits, Bug> {
-        Ok(RecordRunnerConnectedEmits::none())
+        Ok(self.decide_connected(fact))
     }
     fn record_handed_over(
         &self,
-        _: &RecordHandedOver,
+        fact: &RecordHandedOver,
         _: &Context,
     ) -> Result<RecordHandedOverEmits, Bug> {
-        Ok(RecordHandedOverEmits::none())
+        Ok(self.decide_handed_over(fact))
     }
     fn record_turn_done(
         &self,
-        _: &RecordTurnDone,
+        fact: &RecordTurnDone,
         _: &Context,
     ) -> Result<RecordTurnDoneEmits, Bug> {
-        Ok(RecordTurnDoneEmits::none())
+        Ok(self.decide_turn_done(fact))
     }
     fn record_run_ended(
         &self,
-        _: &RecordRunEnded,
+        fact: &RecordRunEnded,
         _: &Context,
     ) -> Result<RecordRunEndedEmits, Bug> {
-        Ok(RecordRunEndedEmits::none())
+        Ok(self.decide_run_ended(fact).into())
     }
     fn record_not_posted(
         &self,
-        _: &RecordNotPosted,
+        fact: &RecordNotPosted,
         _: &Context,
     ) -> Result<RecordNotPostedEmits, Bug> {
-        Ok(RecordNotPostedEmits::none())
+        Ok(self.decide_not_posted(fact))
     }
     fn record_runner_gone(
         &self,
-        _: &RecordRunnerGone,
+        fact: &RecordRunnerGone,
         _: &Context,
     ) -> Result<RecordRunnerGoneEmits, Bug> {
-        Ok(RecordRunnerGoneEmits::none())
+        Ok(self.decide_runner_gone(fact).into())
     }
-    fn record_alarm(&self, _: &RecordAlarm, _: &Context) -> Result<SeatRecordAlarmEmits, Bug> {
-        Ok(SeatRecordAlarmEmits::none())
+    fn record_alarm(&self, fact: &RecordAlarm, ctx: &Context) -> Result<SeatRecordAlarmEmits, Bug> {
+        Ok(self.decide_alarm(fact, ctx))
     }
 
-    fn apply_seat_opened(_: &mut Self, _: &SeatOpened, _: &PageContext<'_>) {}
-    fn apply_message_accepted(_: &mut Self, _: &MessageAccepted, _: &PageContext<'_>) {}
-    fn apply_run_wished(_: &mut Self, _: &RunWished, _: &PageContext<'_>) {}
-    fn apply_times_set(_: &mut Self, _: &TimesSet, _: &PageContext<'_>) {}
+    fn apply_seat_opened(state: &mut Self, event: &SeatOpened, _: &PageContext<'_>) {
+        state.fold_opened(event);
+    }
+    fn apply_message_accepted(state: &mut Self, event: &MessageAccepted, _: &PageContext<'_>) {
+        state.fold_accepted(event);
+    }
+    fn apply_run_wished(state: &mut Self, event: &RunWished, _: &PageContext<'_>) {
+        state.fold_wished(event);
+    }
+    fn apply_times_set(state: &mut Self, event: &TimesSet, _: &PageContext<'_>) {
+        state.fold_times(event);
+    }
     fn apply_post_wished(_: &mut Self, _: &PostWished, _: &PageContext<'_>) {}
-    fn apply_stop_wished(_: &mut Self, _: &StopWished, _: &PageContext<'_>) {}
-    fn apply_stop_overdue(_: &mut Self, _: &StopOverdue, _: &PageContext<'_>) {}
-    fn apply_seat_stopped(_: &mut Self, _: &SeatStopped, _: &PageContext<'_>) {}
-    fn apply_close_asked(_: &mut Self, _: &CloseAsked, _: &PageContext<'_>) {}
-    fn apply_seat_closed(_: &mut Self, _: &SeatClosed, _: &PageContext<'_>) {}
-    fn apply_runner_connected(_: &mut Self, _: &RunnerConnected, _: &PageContext<'_>) {}
-    fn apply_handed_over(_: &mut Self, _: &HandedOver, _: &PageContext<'_>) {}
-    fn apply_turn_done(_: &mut Self, _: &TurnDone, _: &PageContext<'_>) {}
-    fn apply_run_ended(_: &mut Self, _: &RunEnded, _: &PageContext<'_>) {}
-    fn apply_restart_due(_: &mut Self, _: &RestartDue, _: &PageContext<'_>) {}
-    fn apply_give_up_due(_: &mut Self, _: &GiveUpDue, _: &PageContext<'_>) {}
-    fn apply_seat_given_up(_: &mut Self, _: &SeatGivenUp, _: &PageContext<'_>) {}
+    fn apply_stop_wished(state: &mut Self, event: &StopWished, _: &PageContext<'_>) {
+        state.stop_by = Some((event.run.clone(), event.stop_by));
+    }
+    fn apply_stop_overdue(state: &mut Self, _: &StopOverdue, _: &PageContext<'_>) {
+        state.stop_by = None;
+    }
+    fn apply_seat_stopped(state: &mut Self, _: &SeatStopped, _: &PageContext<'_>) {
+        state.stopped = true;
+        state.due = None;
+    }
+    fn apply_close_asked(state: &mut Self, _: &CloseAsked, _: &PageContext<'_>) {
+        state.closing = true;
+    }
+    fn apply_seat_closed(state: &mut Self, _: &SeatClosed, _: &PageContext<'_>) {
+        state.closed = true;
+        state.due = None;
+    }
+    fn apply_runner_connected(state: &mut Self, event: &RunnerConnected, _: &PageContext<'_>) {
+        if let Some(run) = state.run.as_mut().filter(|run| run.id == event.run) {
+            run.connected = true;
+        }
+    }
+    fn apply_handed_over(state: &mut Self, event: &HandedOver, _: &PageContext<'_>) {
+        state.mail.given(&MessageId::from(event.message.as_str()));
+    }
+    fn apply_turn_done(state: &mut Self, event: &TurnDone, _: &PageContext<'_>) {
+        state.fold_turn_done(event);
+    }
+    fn apply_run_ended(state: &mut Self, event: &RunEnded, _: &PageContext<'_>) {
+        state.fold_ended(event);
+    }
+    fn apply_restart_due(state: &mut Self, event: &RestartDue, _: &PageContext<'_>) {
+        state.due = Some(Due::Restart { at: event.at });
+        state.count_crashes(event.tries);
+    }
+    fn apply_give_up_due(state: &mut Self, event: &GiveUpDue, _: &PageContext<'_>) {
+        state.due = Some(Due::GiveUp { at: event.at });
+        state.count_crashes(event.tries);
+    }
+    fn apply_seat_given_up(state: &mut Self, event: &SeatGivenUp, _: &PageContext<'_>) {
+        state.given_up = true;
+        state.due = None;
+        state.count_crashes(event.tries);
+    }
     fn apply_not_posted(_: &mut Self, _: &NotPosted, _: &PageContext<'_>) {}
 }

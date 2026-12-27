@@ -1,0 +1,348 @@
+@library
+Feature: What guidance there is, and what a run is given of it
+
+  A library is files: bundles of items, and profiles that choose from them. A
+  role names an agent and its profiles. These rules say what an agent is given,
+  and how the files are read and changed. When a running agent is told of a
+  change is RUN-FEED-009's. Remotes and pins, and what is held back in a project
+  that is not trusted, have rules of their own.
+
+  Alice is the person. "What the agent was given" is read from the stand-in that
+  received it.
+
+  Background:
+    Given an initialized ctxloom project
+
+  # ---- What a run is given ----
+
+  @LIB-PROFILE-001 @pending
+  Rule: An agent is given what its profiles and their parents name, less what they leave out, each item once.
+
+    A profile is a choice and holds no text. Leaving an item out changes nothing
+    in its bundle, which may be somebody else's.
+
+    Scenario: Bundles, single items, tags and parents all count, and nothing comes twice
+      # new: one role that reaches items in each way, one of them in two ways.
+      Given the bundle "house" with the fragments "naming", "errors" and "testing", and the server "search"
+      And the bundle "extra" with the fragments "speed", which has the tag "rust", and "unused"
+      And a profile "base" that names the bundle "house" and leaves out its fragment "errors"
+      And a profile "dev" with the parent "base", which names the fragment "testing" of "house" and the tag "rust"
+      When Alice starts a seat of her own in a role with the profile "dev"
+      Then the agent was given "naming", "testing", "speed" and the server "search", each once
+      And it was not given "errors" or "unused"
+      And the files of the bundle "house" are unchanged
+
+  @LIB-PROFILE-002 @pending
+  Rule: If a profile names something that is not there, or brings two servers of the same name, the start is refused and says which.
+
+    An agent that lacks a rule does not know it, and nobody else would notice.
+
+    Scenario Outline: A profile that cannot be put together as it is written
+      # new: each kind of fault, and the way past it.
+      Given a role "developer" whose profile <has a fault>
+      When Alice starts a seat of her own in the role "developer"
+      Then it is refused, naming <what is wrong>
+      And no agent was started
+      When Alice starts it again with "--degraded"
+      Then the agent was started, and her terminal names <what is wrong>
+
+      Examples:
+        | has a fault                                         | what is wrong                    |
+        | names the bundle "gone", which does not exist       | "gone"                           |
+        | names the fragment "gone" of a bundle that is there | "gone" and its bundle            |
+        | has the parent "gone", which does not exist         | "gone"                           |
+        | names two bundles that each bring a server "search" | "search" and both of the bundles |
+
+  @LIB-PREMISE-001 @pending
+  Rule: A fragment with a premise is offered to the agent and not given, until the agent asks for it.
+
+    Guidance that applies now and then would otherwise fill every
+    conversation. A setting can have all of it given at once.
+
+    @every-agent
+    Scenario: The agent sees the premise and gets the text when it asks
+      # new: from the design.
+      Given a role "developer" with the fragment "release", whose premise is "when cutting a release"
+      When a child "brisk-copper-moth" is launched in the role "developer"
+      Then its agent was given the name "release" and its premise, and not its text
+      When its agent asks for "release"
+      Then its agent was given the text of "release" once
+
+  @LIB-DISTIL-001 @pending
+  Rule: A distilled form is given only while it was made from the text as it is now; otherwise the original is given, and that is said.
+
+    A distilled form is a shorter text that a model made. After the original
+    has been corrected, the short one still says what was wrong.
+
+    Scenario: An edit makes the distilled form out of date
+      # new: before and after the edit, and after distilling again.
+      Given a role "developer" with the fragment "rules", which has a distilled form
+      When Alice starts a seat of her own in the role "developer"
+      Then the agent was given the distilled form of "rules"
+      When Alice edits "rules" by hand, and starts another seat in the role "developer"
+      Then that agent was given the text of "rules" as she left it
+      And her terminal says that a distilled form is out of date
+      When Alice distils "rules" again, and starts a third seat in the role "developer"
+      Then that agent was given the new distilled form of "rules"
+
+  @LIB-ROLE-001 @pending
+  Rule: A role shows everything that a run of it would be given, where each item comes from and what is left out; the role can leave out any item.
+
+    Hooks and servers act on the machine, so nothing may bring one unseen,
+    neither a bundle nor a companion.
+
+    Scenario: The role's list is what the agent is given
+      # new: the list is compared with what really arrives, for each kind of source.
+      Given a registered companion "acme" that brings a fragment and a hook
+      And a role "developer" whose profile names a bundle that brings a command, a skill and a server
+      When I run "ctxloom role show developer"
+      Then the output lists these five items, each with the bundle it comes from
+      And it says what the hook and the server run
+      When Alice starts a seat of her own in the role "developer"
+      Then the agent was given what the output lists, and no more
+
+    Scenario Outline: The role leaves out one item, and only that
+      # new: the kinds that act on the machine, from both sources.
+      Given a role "developer" that is given <an item> and other items
+      When Alice leaves <an item> out of the role "developer"
+      Then "ctxloom role show developer" lists it as left out
+      And the agent of a new seat in the role "developer" is not given it, and is given the others
+
+      Examples:
+        | an item                          |
+        | a hook of the companion "acme"   |
+        | a server of the bundle "house"   |
+        | a fragment of the bundle "house" |
+
+  # ---- Companions ----
+
+  @LIB-COMPANION-001 @pending
+  Rule: Every run is given the bundles of all registered companions, asked of their programs each time; a program that is not registered is never run.
+
+    So the bundle always fits the program that is installed. A companion that
+    Alice has turned off counts as not registered. This holds until today's
+    program goes; then profiles name these bundles.
+
+    Scenario: A companion that was updated brings its new bundle to the next run
+      # new: nothing is kept from the run before; the bundle's name is ctxloom's to make.
+      Given a registered companion "acme" that brings the fragment "tasks"
+      And a role "developer" whose profile does not name it
+      When Alice starts a seat of her own in the role "developer"
+      Then the agent was given "tasks", from the bundle "bin-companion-acme"
+      When "acme" is replaced by a version that brings the fragment "tasks-2" instead
+      And Alice starts another seat in the role "developer"
+      Then that agent was given "tasks-2" and not "tasks"
+
+    Scenario Outline: Without a companion's answer, the run starts without its bundle
+      # new: each way in which the program does not answer.
+      Given a registered companion "acme" whose program <does not answer>
+      When Alice starts a seat of her own
+      Then the agent was started
+      And her terminal says that the guidance of "acme" is missing, and why
+
+      Examples:
+        | does not answer    |
+        | is not installed   |
+        | ends with an error |
+        | does not end       |
+
+    Scenario: A companion that is only installed is not run
+      # new: a dependency of some project could have put it there.
+      Given the program "ctxloom-companion-acme" is installed and not registered
+      When Alice starts a seat of her own
+      Then "ctxloom-companion-acme" was not run
+
+  # ---- The files ----
+
+  @LIB-FILES-001 @pending
+  Rule: The files are the library: what is edited by hand counts at the next use, in any directory, under version control or not.
+
+    Alice can use any editor, and leave ctxloom without converting anything.
+
+    Scenario Outline: An edit by hand is there at once
+      # new: each kind of directory; no command comes between the edit and its use.
+      Given <a project> with a role "developer" that has the fragment "rules"
+      When Alice edits "rules" by hand, and starts a seat of her own in the role "developer"
+      Then the agent was given "rules" as she left it
+
+      Examples:
+        | a project                                          |
+        | a project under version control                    |
+        | a project whose version control ignores ".ctxloom" |
+        | a project without version control                  |
+
+  @LIB-FILES-002 @pending
+  Rule: ctxloom commits only in the home library that it created itself; everywhere else the user commits.
+
+    What goes into a project's history is the user's decision, and so is a home
+    directory that is already under version control.
+
+    Scenario Outline: A change by command, and what is committed
+      # new: the one place with a commit, and those without.
+      Given <a library>
+      When Alice creates a role with a command that writes there
+      Then the role is in its files
+      And version control there has <commits>
+
+      Examples:
+        | a library                                      | commits                    |
+        | a home library that ctxloom created            | one new commit, by ctxloom |
+        | a home library in a repository of Alice's own  | no new commit              |
+        | the library of a project under version control | no new commit              |
+
+  @LIB-FILES-003 @pending
+  Rule: A command that changes the library changes what it was told to and nothing else; if a file has changed since the command read it, nothing is written.
+
+    Alice may have the same file open in an editor, and another agent may be at
+    work in the same project.
+
+    Scenario: A file that changed meanwhile keeps the other change
+      # new: an editor is open for long, so this is where it happens.
+      Given a fragment "rules"
+      When Alice opens "rules" with ctxloom's edit command
+      And somebody else changes the file of "rules" while her editor is open
+      And she saves and closes her editor
+      Then the command is refused, saying that "rules" has changed since
+      And the file has the other change, and not hers
+
+    Scenario: A command that is told to change nothing says so
+      # new: "done" would be taken for a change.
+      Given a bundle "house"
+      When Alice edits the bundle "house" by command, giving the description that it has
+      Then the command succeeds, and says that nothing was changed
+      And no file has changed
+
+  @LIB-CHANGE-001 @pending
+  Rule: Each change to a library is on record once, with the files that changed and whether ctxloom or somebody else changed them, and never their contents.
+
+    The record is there to say what an agent was given and when that changed.
+    Files can hold secrets, and version control keeps their older versions.
+
+    Scenario Outline: A change is recorded once, whoever made it
+      # new: by a command, by hand, and by version control.
+      Given a bundle "house" with the fragment "rules", which ctxloom has read
+      When <a change> puts "PLUM" into "rules"
+      And the library is read twice
+      Then the record has one new change, of the file of "rules", made by <whom>
+      And no record holds "PLUM"
+
+      Examples:
+        | a change                       | whom          |
+        | an edit with ctxloom's command | ctxloom       |
+        | an edit by hand                | somebody else |
+        | a change to another branch     | somebody else |
+
+  @LIB-SHOW-001 @pending
+  Rule: Fragments, commands, skills and servers can be listed, found by name or tag, and shown exactly as their files have them.
+
+    An agent is told what its guidance is called; Alice has to be able to read
+    the same text.
+
+    Scenario Outline: An item of each kind is listed, found and shown
+      # new: one row for each kind, so that none is forgotten.
+      Given a bundle "house" with <an item>
+      When Alice lists the items of that kind, and searches for "plum"
+      Then both answers name <an item> and the bundle "house"
+      And "show" of that item gives what its file has, byte for byte
+
+      Examples:
+        | an item             |
+        | the fragment "plum" |
+        | the command "plum"  |
+        | the skill "plum"    |
+        | the server "plum"   |
+
+    Scenario: A search for a tag finds what carries it
+      # new: a name that only looks like the tag is not meant.
+      Given a fragment "plum" that has the tag "rust", and a fragment "rust-colours" that has none
+      When Alice searches for the tag "rust"
+      Then the answer names "plum" and not "rust-colours"
+
+    Scenario: A search that finds nothing says so
+      # new: an empty answer could also be a fault.
+      When Alice searches for "no-such-thing"
+      Then the output says that nothing was found
+
+  @LIB-REMOVE-001 @pending
+  Rule: A command that removes or overwrites something says first what would be lost and who uses it, and does it only when told to.
+
+    A profile that names a bundle which is gone cannot start (LIB-PROFILE-002).
+    What a pull replaces or removes is not covered: it can be fetched again.
+
+    Scenario: Removing a bundle that is in use
+      # new: the question first, then the deed.
+      Given a bundle "house" with two items, and a profile "dev" that names it
+      When Alice removes "house" by command
+      Then the output names both items and the profile "dev", and how to go ahead
+      And "house" is still there
+      When Alice does as the output says
+      Then "house" is gone
+
+    Scenario: Importing a bundle does not overwrite one of the same name
+      # new: the other way of losing something.
+      Given a bundle "house" that Alice has edited, and an older copy of it that was exported
+      When Alice imports that copy
+      Then it is refused, naming "house" and how to overwrite it
+      And "house" is as she edited it
+
+  @LIB-TRAVEL-001 @pending
+  Rule: A bundle that is exported, imported, moved or pushed arrives whole, and is gone from its old place only after a move that has succeeded.
+
+    A bundle that arrives without its skill's script looks complete and does not
+    work.
+
+    Scenario Outline: The copy equals the original
+      # new: each way of travelling, with an item of each kind, a script among them.
+      Given a bundle "house" with an item of each kind, one of them a skill with a script that can be run
+      When Alice <sends> "house" to <a place>
+      Then every file of "house" is there, byte for byte, and the script can be run
+      And "house" is <still or no longer> in its old place
+
+      Examples:
+        | sends   | a place                               | still or no longer |
+        | exports | a directory, and imports it elsewhere | still              |
+        | pushes  | a registered remote                   | still              |
+        | moves   | another project                       | no longer          |
+
+  @LIB-NAME-001 @pending
+  Rule: A name leads to one bundle: the project's own hides ctxloom's of that name, and a name that begins with "bin-companion-" is refused.
+
+    ctxloom's own bundle cannot be changed, only hidden by a copy. The refused
+    names are the companions', and a bundle that took one could bring hooks
+    in a companion's name.
+
+    Scenario: The project's own copy of ctxloom's bundle is the one that counts
+      # new: from the design.
+      Given a trusted project without bundles of its own
+      When Alice changes the bundle "ctxloom" by command
+      Then it is refused, saying how to make a copy in the project
+      When she makes that copy and changes it
+      Then "ctxloom bundle show ctxloom" shows her copy
+
+    Scenario Outline: The companions' names are theirs
+      # new: written here, by command and by hand, and brought from elsewhere.
+      When Alice <gets> a bundle "bin-companion-acme" with a hook
+      Then the next command that reads the library says that the name is kept for companions
+      And no agent is given that hook
+
+      Examples:
+        | gets                    |
+        | creates by command      |
+        | writes by hand          |
+        | pulls a repository with |
+
+  # ---- Two programs ----
+
+  @LIB-BOTH-001 @pending
+  Rule: As long as today's ctxloom is in use, it and the new one work with the same files, and each reads what the other has written.
+
+    Moving over costs nothing, and nothing exists twice. The rule goes when
+    today's program does.
+
+    Scenario: Each program reads the other's changes
+      # new: both directions, with everything that the new one can write.
+      Given a project that was set up with today's ctxloom, with a bundle, a profile and a role
+      When Alice changes each of the three with the new ctxloom
+      Then today's ctxloom shows the three as she changed them, without a warning
+      When she changes each of the three with today's ctxloom
+      Then the new ctxloom shows the three as she changed them, without a warning

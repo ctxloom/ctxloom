@@ -495,10 +495,14 @@ impl World {
     }
 
     /// Takes the lock of a seat, as its runner does, and holds it until the value is dropped.
+    /// The one before may just have let go: a process that another test is starting at that moment has a copy of every open file
+    /// until its program runs, and the lock is held for as long as a copy is. So the system is asked first when it is free.
     pub fn take(&self, seat: &str) -> Held {
+        let seat = SeatName::from(seat);
         self.locks
-            .take(&SeatName::from(seat))
-            .expect("the lock is free")
+            .wait_until_free(&seat)
+            .expect("the lock can be looked at");
+        self.locks.take(&seat).expect("the lock is free")
     }
 }
 

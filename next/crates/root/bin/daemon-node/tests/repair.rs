@@ -196,10 +196,12 @@ async fn a_worktree_that_was_being_given_back_when_the_daemon_was_killed_is_give
     assert!(world.trees.closed().is_empty(), "not given back yet");
     node.kill();
     let node = world.start().await;
-    assert_eq!(
-        world.trees.closed(),
-        std::slice::from_ref(&child),
-        "given back by the start"
+    // By the start, and once more if the event was not yet marked as handled when the daemon was killed: asked again, the
+    // tree's port answers the same and changes nothing.
+    let closed = world.trees.closed();
+    assert!(
+        !closed.is_empty() && closed.iter().all(|seat| *seat == child),
+        "given back by the start, and no other seat's: {closed:?}"
     );
     node.shutdown().await;
 }

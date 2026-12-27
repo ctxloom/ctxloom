@@ -1,0 +1,199 @@
+use super::*;
+
+/// What can be recorded, by whichever thread. The hand-over thread records `Begin`, then `Written` or `Refused`; the watcher
+/// records `Began` and `Ended` in the order the agent said them, and `Exit`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ev {
+    Begin(u8),
+    Written(u8),
+    Refused(u8),
+    Began(u8),
+    Ended(u8),
+    Exit,
+}
+
+fn uuid(m: u8) -> String {
+    format!("u{m}")
+}
+
+fn apply(ledger: &mut Ledger, ev: Ev) {
+    match ev {
+        Ev::Begin(m) => ledger.begin(&uuid(m), &MessageId::from(format!("m{m}"))),
+        Ev::Written(m) => ledger.written(&uuid(m)),
+        Ev::Refused(m) => ledger.forget(&uuid(m)),
+        Ev::Began(_) => ledger.turn_began(),
+        Ev::Ended(m) => {
+            ledger.turn_ended(&[uuid(m)]);
+        }
+        Ev::Exit => ledger.exited(),
+    }
+}
+
+/// Every order of `events` that keeps each pair of `before` in its order.
+fn orders(events: &[Ev], before: &[(Ev, Ev)]) -> Vec<Vec<Ev>> {
+    fn go(left: &mut Vec<Ev>, before: &[(Ev, Ev)], done: &mut Vec<Ev>, into: &mut Vec<Vec<Ev>>) {
+        if left.is_empty() {
+            into.push(done.clone());
+            return;
+        }
+        for at in 0..left.len() {
+            let next = left[at];
+            if before.iter().any(|(a, b)| *b == next && left.contains(a)) {
+                continue;
+            }
+            left.remove(at);
+            done.push(next);
+            go(left, before, done, into);
+            done.pop();
+            left.insert(at, next);
+        }
+    }
+    let mut into = Vec::new();
+    go(&mut events.to_vec(), before, &mut Vec::new(), &mut into);
+    into
+}
+
+/// What is true of the run after `seen`, whatever order the threads recorded it in: a wake is taken when no message that was
+/// begun, and not refused, is unanswered, and the agent has not exited.
+fn takes_a_wake(seen: &[Ev]) -> bool {
+    let began = |m| seen.contains(&Ev::Begin(m)) && !seen.contains(&Ev::Refused(m));
+    let unanswered = |m| began(m) && !seen.contains(&Ev::Ended(m));
+    !seen.contains(&Ev::Exit) && !(0..4).any(unanswered)
+}
+
+/// Each order of the facts of a run: a later wake is taken exactly when no turn runs, a message once begun is never new
+/// again (so nothing is given twice), and one that was refused is new again.
+fn all_orders_agree(events: &[Ev], before: &[(Ev, Ev)]) -> usize {
+    let all = orders(events, before);
+    for order in &all {
+        let mut ledger = Ledger::default();
+        let mut exited = false;
+        for (n, ev) in order.iter().enumerate() {
+            apply(&mut ledger, *ev);
+            exited |= *ev == Ev::Exit;
+            let seen = &order[..=n];
+            assert_eq!(
+                !exited && !ledger.turn_runs(),
+                takes_a_wake(seen),
+                "after {seen:?}"
+            );
+            for m in 0..4u8 {
+                let begun = seen.contains(&Ev::Begin(m)) && !seen.contains(&Ev::Refused(m));
+                assert_eq!(
+                    ledger.answer(&uuid(m)).is_some(),
+                    begun,
+                    "message {m} after {seen:?}"
+                );
+            }
+        }
+    }
+    all.len()
+}
+
+/// A wake is written, its turn begins and ends; the order in which the hand-over's note of the write and the agent's two
+/// words are recorded is every order there is.
+#[test]
+fn a_wakes_turn_in_every_order_of_the_two_threads() {
+    use Ev::*;
+    let n = all_orders_agree(
+        &[Begin(1), Written(1), Began(1), Ended(1)],
+        &[
+            (Begin(1), Written(1)),
+            (Begin(1), Began(1)),
+            (Began(1), Ended(1)),
+        ],
+    );
+    assert_eq!(n, 3);
+}
+
+/// An interrupt is written while the first turn runs; its own turn begins after the cut turn ended. A wake waits for both, in
+/// every order of the four threads' facts.
+#[test]
+fn an_interrupts_turn_in_every_order_of_the_two_threads() {
+    use Ev::*;
+    let n = all_orders_agree(
+        &[
+            Begin(1),
+            Written(1),
+            Began(1),
+            Ended(1),
+            Begin(2),
+            Written(2),
+            Began(2),
+            Ended(2),
+        ],
+        &[
+            (Begin(1), Written(1)),
+            (Begin(1), Began(1)),
+            (Began(1), Ended(1)),
+            (Begin(2), Written(2)),
+            (Begin(2), Began(2)),
+            (Began(2), Ended(2)),
+            (Ended(1), Began(2)),
+            (Written(1), Begin(2)),
+        ],
+    );
+    assert!(n > 10, "{n}");
+}
+
+/// A message that was refused leaves nothing behind, and a message written after it is a turn of its own.
+#[test]
+fn a_refusal_changes_nothing_in_every_order() {
+    use Ev::*;
+    all_orders_agree(
+        &[
+            Begin(1),
+            Refused(1),
+            Begin(2),
+            Written(2),
+            Began(2),
+            Ended(2),
+        ],
+        &[
+            (Begin(1), Refused(1)),
+            (Begin(2), Written(2)),
+            (Begin(2), Began(2)),
+            (Began(2), Ended(2)),
+        ],
+    );
+}
+
+/// An exit at any moment leaves no turn that a wake would wait for.
+#[test]
+fn an_exit_in_every_order_ends_every_wait() {
+    use Ev::*;
+    all_orders_agree(
+        &[Begin(1), Written(1), Began(1), Ended(1), Exit],
+        &[
+            (Begin(1), Written(1)),
+            (Begin(1), Began(1)),
+            (Began(1), Ended(1)),
+            (Ended(1), Exit),
+        ],
+    );
+    all_orders_agree(&[Begin(1), Written(1), Exit], &[(Begin(1), Written(1))]);
+}
+
+/// A message that is given again, before, while and after it was written, is told what it is and never begun again.
+#[test]
+fn a_message_handed_over_again_is_answered_and_not_new() {
+    let mut ledger = Ledger::default();
+    assert!(ledger.answer("u").is_none());
+    ledger.begin("u", &MessageId::from("m"));
+    assert!(matches!(
+        ledger.answer("u"),
+        Some(Err(NotGiven::MaybeGiven(_)))
+    ));
+    ledger.written("u");
+    assert_eq!(ledger.answer("u"), Some(Ok(())));
+    ledger.turn_ended(&["u".to_string()]);
+    assert_eq!(ledger.answer("u"), Some(Ok(())));
+    // A message that may have reached the program stays maybe until a turn names it.
+    ledger.begin("v", &MessageId::from("n"));
+    ledger.maybe("v", "held".to_string());
+    assert!(matches!(
+        ledger.answer("v"),
+        Some(Err(NotGiven::MaybeGiven(_)))
+    ));
+    assert!(!ledger.turn_runs());
+}

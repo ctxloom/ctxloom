@@ -34,9 +34,10 @@ impl fmt::Debug for ChildEnv {
     }
 }
 
-/// What is made on this machine for one agent before it starts.
+/// What is made on this machine for one agent before it starts (the host's own record of a home is its adapter's; this is what the
+/// runner needs of it and of the rest).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Made {
+pub struct Surrounded {
     /// The seat's home: the folder the program takes as its configuration.
     pub home: PathBuf,
     /// Where the program was given its guidance.
@@ -50,14 +51,14 @@ pub struct Made {
 
 /// Done by the host: the seat's home (the adapter says its files), the record of the agent's door, the rendezvous.
 pub trait Surroundings: Send + Sync {
-    fn make(&self, order: &StartOrder) -> Result<Made, StartError>;
+    fn make(&self, order: &StartOrder) -> Result<Surrounded, StartError>;
 }
 
 impl<F> Surroundings for F
 where
-    F: Fn(&StartOrder) -> Result<Made, StartError> + Send + Sync,
+    F: Fn(&StartOrder) -> Result<Surrounded, StartError> + Send + Sync,
 {
-    fn make(&self, order: &StartOrder) -> Result<Made, StartError> {
+    fn make(&self, order: &StartOrder) -> Result<Surrounded, StartError> {
         self(order)
     }
 }
@@ -65,12 +66,17 @@ where
 /// Whether the settings of a role, as its program's adapter reads them, leave the program's own prompts off.
 pub type PromptsOff = fn(Option<&str>) -> bool;
 
-/// Everything one body stands on. The adapter objects are one program's: `engine`, `child` and `wake` are the same
-/// program (Claude's adapter is all three).
+/// One program's adapter, in the two ways the body drives it: a turn and its terminal (`Engine`) and a child on pipes
+/// (`ChildEngine`). Claude's adapter is both, and one object.
+pub trait Program: Engine + ChildEngine {}
+
+impl<T: Engine + ChildEngine + ?Sized> Program for T {}
+
+/// Everything one body stands on.
 #[derive(Clone)]
 pub struct Equipment {
-    pub engine: Arc<dyn Engine>,
-    pub child: Arc<dyn ChildEngine>,
+    pub program: Arc<dyn Program>,
+    /// How the program is fed in its terminal: a different object of the same program's adapter.
     pub wake: Arc<dyn TerminalWake>,
     pub launcher: Arc<dyn RunnerLauncher>,
     pub ending: Arc<dyn Ending>,
@@ -86,7 +92,7 @@ pub struct Equipment {
 impl fmt::Debug for Equipment {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Equipment")
-            .field("engine", &self.engine.name())
+            .field("program", &self.program.name())
             .field("env", &self.env)
             .finish_non_exhaustive()
     }

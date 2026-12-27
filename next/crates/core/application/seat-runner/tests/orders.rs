@@ -1,5 +1,6 @@
-//! Review proofs: each test forces an order that the other tests leave to luck. All are ignored: they are red today.
-//! Run: `just next-test -p seat-runner --test review --run-ignored all`
+//! Orders that the other tests leave to luck, each forced by a held moment or a scripted line: a turn that ends before the
+//! hand-over has noted its write, an agent's garbled line, a start that is refused while another is in flight, a record that
+//! refuses or hangs when it is told the agent's exit.
 
 #![allow(
     clippy::disallowed_methods,
@@ -13,8 +14,10 @@ use std::sync::Arc;
 
 use common::{agent_env, order, runtime, surroundings, Recorder, Scripted, Wiring};
 use engine_ports::{scripted_process, Handing, SCRIPTED_PID};
-use seat_ports::{AgentBody, HandOver, MessageId, SeatName, SeatedAt, Seen, Way};
-use seat_runner::{program_id, HAND_OVER_AFTER_WRITE, START_BEFORE_LAUNCH};
+use seat_ports::{
+    AgentBody, HandOver, MessageId, RecordError, RunRecord, SeatName, SeatedAt, Seen, Way,
+};
+use seat_runner::{program_id, RunnerBody, Trouble, HAND_OVER_AFTER_WRITE, START_BEFORE_LAUNCH};
 use seat_test_support::TestMoments;
 use serde_json::json;
 use test_dir::TestDir;
@@ -85,10 +88,8 @@ fn ended(n: usize) -> impl Fn(&[Seen]) -> bool {
     }
 }
 
-/// A turn that begins and ends between the write and the hand-over's own bookkeeping leaves `turn_running` set for good:
-/// the settle sets it after the watcher cleared it, and no later event clears it.
+/// A turn that begins and ends between the write and the hand-over's own note of it leaves nothing that blocks a wake.
 #[test]
-#[ignore = "review: body.rs settle() sets turn_running after the turn already ended; every later wake is refused 'a turn runs'"]
 fn a_turn_that_ends_before_the_hand_over_settles_does_not_block_wakes_for_ever() {
     let home = TestDir::new("seat-runner-review-m");
     let moments = TestMoments::open(home.path()).unwrap();
@@ -112,9 +113,8 @@ fn a_turn_that_ends_before_the_hand_over_settles_does_not_block_wakes_for_ever()
     assert!(again.is_ok(), "no turn runs, yet: {again:?}");
 }
 
-/// The same with an interrupt: its turn begins before the counter is raised, so the counter stays raised.
+/// The same with an interrupt: its turn begins and ends before the hand-over has noted the write.
 #[test]
-#[ignore = "review: body.rs settle() raises interrupts_pending after the watcher lowered it (saturating at 0); wakes are refused for good"]
 fn an_interrupts_turn_that_begins_before_the_hand_over_settles_does_not_block_wakes_for_ever() {
     let home = TestDir::new("seat-runner-review-i");
     let moments = TestMoments::open(home.path()).unwrap();
@@ -155,10 +155,8 @@ impl<R: std::io::Read> std::io::Read for Garbled<R> {
     }
 }
 
-/// One line that is not UTF-8 ends the reader of the agent's output (`child.rs` `lines()` then `break`): the agent runs on,
-/// nothing it says is seen again, and nothing drains its pipe.
+/// One line that is not UTF-8 is an unknown line: the agent's later lines are read.
 #[test]
-#[ignore = "review: engine-claude child.rs reader breaks on the first non-UTF-8 line; the agent's later lines are never read"]
 fn a_garbled_line_does_not_make_the_agent_deaf() {
     let home = TestDir::new("seat-runner-review-g");
     let rt = runtime();
@@ -188,17 +186,13 @@ fn a_garbled_line_does_not_make_the_agent_deaf() {
     drop(peer);
 }
 
-/// A refused second start clears the first start's "starting" flag, so a third start is let in beside the first: two agents.
-/// (When the fault is fixed the second `wait_held` never returns: the third start is refused at the gate; delete this test then.)
+/// A second start is refused while the first is in flight and changes nothing: a third is refused at the gate as well, and the record is told of no start that did not happen.
 #[test]
-#[ignore = "review: body.rs start() error path sets starting=false even for a start that was refused because another is in flight"]
-fn a_refused_start_does_not_let_a_third_start_in_beside_the_first() {
+fn a_refused_start_changes_nothing() {
     let home = TestDir::new("seat-runner-review-s");
     let moments = TestMoments::open(home.path()).unwrap();
     moments.hold(START_BEFORE_LAUNCH.name()).unwrap();
     let r = rig(Arc::new(moments.clone()));
-    let launches = r.wiring.launcher.clone();
-    let _ = launches;
     let body = Arc::new(r.wiring.body(SeatedAt::Pipes));
     let first = {
         let (body, order) = (
@@ -208,32 +202,136 @@ fn a_refused_start_does_not_let_a_third_start_in_beside_the_first() {
         std::thread::spawn(move || body.start(order))
     };
     moments.wait_held(START_BEFORE_LAUNCH.name(), 1).unwrap();
-    let second = body.start(order(r.home.path(), SeatedAt::Pipes, "claude"));
-    assert!(second.is_err(), "a start is in flight");
-    let third = {
-        let (body, order) = (
+    // Both come back at once; one that got past the gate would wait at the held moment, and the test says so.
+    let (done, answered) = std::sync::mpsc::channel();
+    for _ in 0..2 {
+        let (body, order, done) = (
             Arc::clone(&body),
             order(r.home.path(), SeatedAt::Pipes, "claude"),
+            done.clone(),
         );
-        std::thread::spawn(move || body.start(order))
-    };
-    // Held beside the first: it got past the gate.
-    moments.wait_held(START_BEFORE_LAUNCH.name(), 2).unwrap();
+        std::thread::spawn(move || done.send(body.start(order)));
+    }
+    for _ in 0..2 {
+        let refused = answered
+            .recv_timeout(common::BACKSTOP)
+            .expect("a refused start comes back while the first is in flight");
+        assert!(refused.is_err(), "a start is in flight");
+    }
     moments.release(START_BEFORE_LAUNCH.name()).unwrap();
-    let results = [first.join().unwrap(), third.join().unwrap()];
+    first.join().unwrap().unwrap();
+    // The agent runs, and a start after it is refused too, saying nothing.
+    assert!(body
+        .start(order(r.home.path(), SeatedAt::Pipes, "claude"))
+        .is_err());
     assert_eq!(
-        results.iter().filter(|r| r.is_ok()).count(),
-        1,
-        "{results:?}"
+        r.record.all(),
+        [],
+        "nothing is told of a start that did not happen"
     );
-    assert_eq!(
-        r.record
-            .all()
-            .iter()
-            .filter(|s| matches!(s, Seen::CouldNotStart { .. }))
-            .count(),
-        1,
-        "only the refused second start is told as not started: {:?}",
-        r.record.all()
-    );
+}
+
+/// A record that is told the agent's exit and says how it answers: it refuses, or it hangs until it is let go.
+struct ExitRecord {
+    told: std::sync::Mutex<std::sync::mpsc::Sender<Seen>>,
+    hangs: Option<Arc<tokio::sync::Notify>>,
+}
+
+impl RunRecord for ExitRecord {
+    fn tell(&self, seen: Seen) -> futures::future::BoxFuture<'_, Result<(), RecordError>> {
+        let _ = self.told.lock().unwrap().send(seen);
+        let hangs = self.hangs.clone();
+        Box::pin(async move {
+            match hangs {
+                Some(gate) => {
+                    gate.notified().await;
+                    Ok(())
+                }
+                None => Err(RecordError::new("the record is gone")),
+            }
+        })
+    }
+}
+
+/// A body whose record is `record`, and the far end of its agent's pipes, which leaves when its input ends.
+fn body_telling(
+    record: ExitRecord,
+) -> (
+    (TestDir, tokio::runtime::Runtime),
+    RunnerBody,
+    std::thread::JoinHandle<()>,
+) {
+    let home = TestDir::new("seat-runner-exit-record");
+    let rt = runtime();
+    let (process, mut peer) = scripted_process();
+    let wiring = Wiring {
+        record: Arc::new(Recorder::default()),
+        launcher: Arc::new(Handing::the(process)),
+        ending: Scripted::named(SCRIPTED_PID, "start-1"),
+        surroundings: surroundings(home.path(), agent_env(home.path())),
+        moments: common::no_moments(),
+        env: Default::default(),
+        handle: rt.handle().clone(),
+    };
+    let mut equipment = wiring.equipment();
+    equipment.record = Arc::new(record);
+    let body = RunnerBody::new(equipment, SeatedAt::Pipes);
+    body.start(order(home.path(), SeatedAt::Pipes, "claude"))
+        .unwrap();
+    let ender = std::thread::spawn(move || {
+        while peer.heard().is_some() {}
+        peer.exit(engine_ports::Exit {
+            code: Some(0),
+            signal: None,
+        });
+    });
+    ((home, rt), body, ender)
+}
+
+/// A record that refuses the agent's exit: the caller learns which fact it was, whole, and the stop is not held.
+#[test]
+fn an_exit_the_record_refused_is_kept_for_the_caller() {
+    let (told, heard) = std::sync::mpsc::channel();
+    let (_keep, body, ender) = body_telling(ExitRecord {
+        told: std::sync::Mutex::new(told),
+        hangs: None,
+    });
+    body.stop(std::time::Duration::from_secs(10));
+    ender.join().unwrap();
+    let exit = heard.recv_timeout(common::BACKSTOP).unwrap();
+    assert!(matches!(exit, Seen::AgentExited { code: Some(0), .. }));
+    match body.trouble().as_slice() {
+        [Trouble::Record { seen, .. }] => assert_eq!(*seen, exit),
+        other => panic!("the exit was lost: {other:?}"),
+    }
+}
+
+/// A record that hangs on the agent's exit does not hold a stop: the exit is the process's, and the stop waits for that.
+#[test]
+fn a_record_that_hangs_on_the_exit_does_not_hold_a_stop() {
+    let (told, heard) = std::sync::mpsc::channel();
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let (_keep, body, ender) = body_telling(ExitRecord {
+        told: std::sync::Mutex::new(told),
+        hangs: Some(Arc::clone(&gate)),
+    });
+    let body = Arc::new(body);
+    let (done, stopped) = std::sync::mpsc::channel();
+    {
+        let body = Arc::clone(&body);
+        std::thread::spawn(move || {
+            // A grace far longer than the test's backstop: a stop that waited the grace out would not come back in time.
+            body.stop(std::time::Duration::from_secs(600));
+            let _ = done.send(());
+        });
+    }
+    let result = stopped.recv_timeout(common::BACKSTOP);
+    // Let the record go, so that nothing of the test outlives it.
+    gate.notify_one();
+    result.expect("the stop came back while the record hung on the exit");
+    ender.join().unwrap();
+    assert!(matches!(
+        heard.recv_timeout(common::BACKSTOP).unwrap(),
+        Seen::AgentExited { .. }
+    ));
 }

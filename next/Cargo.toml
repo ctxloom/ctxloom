@@ -21,6 +21,7 @@ publish = false
 pin-proof = { path = "crates/core/domain/pin-proof" }
 pin-proof-alarm = { path = "crates/core/domain/pin-proof-alarm" }
 seat-rules = { path = "crates/core/domain/seat-rules" }
+seat = { path = "crates/core/domain/seat" }
 door-proto = { path = "crates/core/wire/door-proto" }
 seat-ports = { path = "crates/core/ports/seat-ports" }
 tree-ports = { path = "crates/core/ports/tree-ports" }

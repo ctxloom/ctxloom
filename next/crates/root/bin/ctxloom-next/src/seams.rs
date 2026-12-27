@@ -35,6 +35,45 @@ impl daemon_app::ports::SeatNames for TestHomeNames {
     }
 }
 
+/// An ending that cannot end the processes that a test home names: for a process that runs where ctxloom cannot reach it (another
+/// user's, a container whose runtime does not answer), which a test cannot make for real. A file named by the process's number in the
+/// folder `cannot-end` of the home says so.
+#[cfg(feature = "test-support")]
+struct CannotEndWhereTold {
+    inner: Arc<dyn seat_ports::Ending>,
+    home: std::path::PathBuf,
+}
+
+#[cfg(feature = "test-support")]
+impl seat_ports::Ending for CannotEndWhereTold {
+    fn identify(&self, pid: u32) -> Result<seat_ports::Process, seat_ports::CannotIdentify> {
+        self.inner.identify(pid)
+    }
+
+    fn end(
+        &self,
+        left: &seat_ports::Process,
+        grace: std::time::Duration,
+    ) -> Result<seat_ports::Ended, seat_ports::CannotEnd> {
+        if self
+            .home
+            .join("cannot-end")
+            .join(left.pid.to_string())
+            .exists()
+        {
+            return Err(seat_ports::CannotEnd {
+                pid: left.pid,
+                ext_err_txt: "it runs where ctxloom cannot reach it".to_owned(),
+            });
+        }
+        self.inner.end(left, grace)
+    }
+
+    fn end_started(&self, pid: u32) -> Result<seat_ports::Ended, seat_ports::CannotEnd> {
+        self.inner.end_started(pid)
+    }
+}
+
 #[derive(Clone)]
 pub struct Seams {
     /// The zone of the person's times. A test gives one: the system's follows `TZ`, and the home of a test sets it.
@@ -50,6 +89,9 @@ pub struct Seams {
     pub test_names: Option<seat_test_support::TestNames>,
     /// More for the environment of an agent that a runner starts: empty in the real program; a test home names itself here.
     pub agent_env: std::collections::BTreeMap<String, String>,
+    /// The test home, when the program runs in one: `None` in the real program.
+    #[cfg(feature = "test-support")]
+    test_home: Option<std::path::PathBuf>,
 }
 
 impl Seams {
@@ -64,7 +106,26 @@ impl Seams {
             #[cfg(feature = "test-support")]
             test_names: None,
             agent_env: std::collections::BTreeMap::new(),
+            #[cfg(feature = "test-support")]
+            test_home: None,
         }
+    }
+
+    /// What ends the agents that a run leaves: `ending` itself in the real program; in a test home, one that cannot end what the home
+    /// says is out of its reach.
+    #[allow(
+        clippy::unused_self,
+        reason = "one signature, with and without the test feature"
+    )]
+    pub fn ending(&self, ending: Arc<dyn seat_ports::Ending>) -> Arc<dyn seat_ports::Ending> {
+        #[cfg(feature = "test-support")]
+        if let Some(home) = &self.test_home {
+            return Arc::new(CannotEndWhereTold {
+                inner: ending,
+                home: home.clone(),
+            });
+        }
+        ending
     }
 
     /// Where the daemon's seats get their names: its own, unless a test home gives them.
@@ -121,6 +182,7 @@ impl Seams {
                 seat_test_support::TEST_HOME_VARIABLE.to_owned(),
                 home.display().to_string(),
             )]),
+            test_home: Some(home.to_path_buf()),
         })
     }
 }

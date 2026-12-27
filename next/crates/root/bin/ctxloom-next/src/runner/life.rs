@@ -53,6 +53,9 @@ use crate::seams::Seams;
 /// The code of the error that says a run's record cannot be opened.
 const RECORD_DAMAGED: &str = coded_diagnostic::code!("run-record-damaged");
 
+/// The code of the error that says an agent of an earlier run runs where ctxloom cannot end it.
+const OLD_AGENT_RUNS: &str = coded_diagnostic::code!("old-agent-runs");
+
 /// What the process is asked to be.
 #[derive(Clone, Debug)]
 pub struct Args {
@@ -294,10 +297,23 @@ async fn tell_damaged(
             _ => None,
         })
         .collect();
+    let (ending, place, problem) = match failure.code() {
+        OLD_AGENT_RUNS => (
+            62,
+            said.get("place").cloned().unwrap_or_default(),
+            said.get("why").cloned().unwrap_or_default(),
+        ),
+        _ => (
+            60,
+            said.get("file").cloned().unwrap_or_default(),
+            said.get("problem").cloned().unwrap_or_default(),
+        ),
+    };
     let ask = runner_wire::wire::RecordDamaged {
         run: args.run.to_string(),
-        file: said.get("file").cloned().unwrap_or_default(),
-        problem: said.get("problem").cloned().unwrap_or_default(),
+        file: place,
+        problem,
+        ending,
     };
     for _ in 0..TELL_TRIES {
         match asks
@@ -313,10 +329,10 @@ async fn tell_damaged(
 fn leftovers(host: &Host<'_>) -> Leftovers {
     Leftovers::new(
         Arc::new(Processes::new(Arc::clone(&host.fs))),
-        Arc::new(HostEnding::with_moments(
+        host.seams.ending(Arc::new(HostEnding::with_moments(
             Arc::clone(&host.fs),
             Arc::clone(&host.seams.moments),
-        )),
+        ))),
     )
 }
 
@@ -353,7 +369,15 @@ async fn settle_earlier(
             // Its agent may still run: it is ended, with all it started, before anything else is done for this seat.
             let home = host.places.seat_home(&args.seat).map_err(boxed)?;
             let done = leftovers(host).end_all(&home, LEFTOVER_GRACE);
-            done.map_err(|e| failed("the agent of the run before", e))?;
+            done.map_err(|e| match e {
+                // Where it runs is told as the host knows it: its number, here. It is waited for, and no other agent is started.
+                seat_runner::Leftover::CannotEnd(cannot) => boxed(NextError::OldAgentRuns {
+                    seat: args.seat.to_string(),
+                    place: format!("process {} on this machine", cannot.pid),
+                    why: cannot.ext_err_txt,
+                }),
+                other => failed("the agent of the run before", other),
+            })?;
             let facts = RunFacts::new(RunClient::new(Arc::clone(&app)), ids::run_uuid(&earlier));
             facts
                 .lost(String::new())
@@ -391,7 +415,7 @@ async fn settle_first(
         Err(failure) => Err(failure),
     };
     if let Err(failure) = &settled {
-        if failure.code() == RECORD_DAMAGED {
+        if matches!(failure.code(), RECORD_DAMAGED | OLD_AGENT_RUNS) {
             tell_damaged(asks, hearing, args, failure).await;
         }
     }

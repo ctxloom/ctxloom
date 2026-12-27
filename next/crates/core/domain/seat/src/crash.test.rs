@@ -366,3 +366,22 @@ fn a_run_ended_for_an_upgrade_is_restarted_at_once_and_counts_no_try() {
         ["t1"]
     );
 }
+
+/// An old agent that cannot be ended: the run never began, and is tried again a longest wait after, counting no try toward giving up.
+#[test]
+fn a_run_that_found_an_old_agent_it_cannot_end_is_tried_again_after_the_longest_wait() {
+    let mut w = World::working();
+    let events = w.fact(ended(RUN1, Ending::OldAgentRuns, 100));
+    assert_eq!(names(&events), ["RunEnded", "RestartDue"]);
+    let SeatEvent::RunEnded(end) = &events[0] else {
+        panic!()
+    };
+    assert_eq!(end.cause, Cause::OldAgentRuns);
+    let due = restart_due(&events);
+    assert_eq!(due.tries, 0, "no try counts toward giving up");
+    assert_eq!(
+        due.at,
+        at(100 + 60),
+        "the longest wait that the times of the seat say (60 seconds in these tests)"
+    );
+}

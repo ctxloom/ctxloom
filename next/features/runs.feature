@@ -407,7 +407,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Then a new agent of "brisk-copper-moth" was started
       And no process was asked to end
 
-    @pending
     Scenario Outline: An old agent that ctxloom cannot end is waited for, and Alice is told where it runs
       # new: silent for so long, it is still running; only its exit counts, not its log.
       Given <seat> whose runner was killed outright in a turn on "check the tests"

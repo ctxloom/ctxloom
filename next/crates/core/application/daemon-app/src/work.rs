@@ -184,10 +184,15 @@ impl Work {
         }
     }
 
-    /// A run whose record its runner could not open ended, never begun: told to its seat, once, as the runner tells it. The seat
-    /// starts nothing by itself after it, and its person reads `why` in the inbox.
-    pub async fn tell_record_damaged(&self, run: &str, why: &str) -> Result<(), String> {
-        self.tell_ended(run, RunEnding::RecordDamaged, (0, 0), why, "record-damaged")
+    /// A run that its runner could not begin (its record cannot be opened, or an agent of an earlier run cannot be ended) ended, never
+    /// begun: told to its seat, once, as the runner tells it. The person reads `why` in the inbox.
+    pub async fn tell_never_began(
+        &self,
+        run: &str,
+        ending: RunEnding,
+        why: &str,
+    ) -> Result<(), String> {
+        self.tell_ended(run, ending, (0, 0), why, "never-began")
             .await
     }
 

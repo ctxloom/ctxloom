@@ -22,6 +22,8 @@ pub enum Cut {
     /// The run was ended because its runner and the daemon speak versions that cannot talk. Nothing is wrong with the agent, and a
     /// new run, with the new version, goes on where this one was.
     Upgrade { at: At },
+    /// An agent of an earlier run runs where ctxloom cannot end it, so this run never began. `at` is when the next try is to come.
+    OldAgentRuns { at: At },
 }
 
 /// What follows a cut.
@@ -59,6 +61,10 @@ pub fn follows(kind: SeatKind, cut: Cut, was_busy: bool) -> Follow {
         // An upgrade is no crash: a child that was busy goes on at once (no wait that grows, and no giving up), an idle one with its
         // next message, and a person is told instead, since nothing can start an agent on her terminal for her.
         (SeatKind::Child, Cut::Upgrade { at }, true) => Follow::RestartAt(at),
+        // The old agent is waited for by its exit, which a try after a wait finds out: a child that has work goes on trying, and one that
+        // has none waits for its next message; a person starts it again by resuming.
+        (SeatKind::Child, Cut::OldAgentRuns { at }, true) => Follow::RestartAt(at),
+        (SeatKind::Person, Cut::OldAgentRuns { .. }, _) => Follow::Nothing,
         (SeatKind::Child, _, false) => Follow::WaitForMessage,
         (SeatKind::Child, Cut::Limit { until: Some(at) }, true) => Follow::RestartAt(at),
         (SeatKind::Child, _, true) => Follow::Restart,

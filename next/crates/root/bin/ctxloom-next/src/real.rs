@@ -227,10 +227,10 @@ pub fn outside(
         layout: Arc::new(RealLayout(places.clone(), Arc::clone(fs))),
         log: Arc::new(StderrLog),
         names: seams.names(),
-        ending: Arc::new(HostEnding::with_moments(
+        ending: seams.ending(Arc::new(HostEnding::with_moments(
             Arc::clone(fs),
             Arc::clone(&seams.moments),
-        )),
+        ))),
         running: Arc::new(Processes::new(Arc::clone(fs))),
     })
 }

@@ -57,7 +57,7 @@ fn sends(world: &mut World, to: &str, text: &str) -> Check {
 /// background, and the command ends. T1: that a resume ended with a failure is a wrong answer, and not a "next run" that is the old one.
 pub fn resume(world: &mut World, name: &str) -> Check {
     world.cur = name.to_string();
-    if world.damaged.contains_key(name) {
+    if world.damaged.contains_key(name) || world.old_agents.contains(name) {
         return resume_refused(world, name);
     }
     let own = world.seats.get(name).is_none_or(|s| s.own);

@@ -164,6 +164,7 @@ fn ending(ending: run::words::Ending) -> seat::words::Ending {
         Of::Lost => To::Lost,
         Of::RecordDamaged => To::RecordDamaged,
         Of::Upgrade => To::Upgrade,
+        Of::OldAgentRuns => To::OldAgentRuns,
     }
 }
 

@@ -47,6 +47,13 @@ pub enum NextError {
         file: String,
         problem: String,
     },
+    /// An agent of an earlier run of the seat still runs where ctxloom cannot end it: nothing is started beside it, and it is waited
+    /// for by its exit.
+    OldAgentRuns {
+        seat: String,
+        place: String,
+        why: String,
+    },
     /// A record could not be set aside.
     SetAsideFailed { seat: String, why: String },
     /// A record is not set aside while its seat has a runner: what is running holds it.
@@ -79,6 +86,7 @@ impl Diagnostic for NextError {
             Self::WatchFailed { .. } => code!("watch-failed"),
             Self::RunnerFailed { .. } => code!("runner-failed"),
             Self::RunRecordDamaged { .. } => code!("run-record-damaged"),
+            Self::OldAgentRuns { .. } => code!("old-agent-runs"),
             Self::SetAsideFailed { .. } => code!("set-aside-failed"),
             Self::SetAsideInUse { .. } => code!("set-aside-in-use"),
             Self::NothingDamaged { .. } => code!("nothing-damaged"),
@@ -127,6 +135,11 @@ impl Diagnostic for NextError {
                 ("seat", seat.as_str().into()),
                 ("file", file.as_str().into()),
                 ("problem", problem.as_str().into()),
+            ],
+            Self::OldAgentRuns { seat, place, why } => vec![
+                ("seat", seat.as_str().into()),
+                ("place", place.as_str().into()),
+                ("why", why.as_str().into()),
             ],
             Self::SetAsideFailed { seat, why } => {
                 vec![("seat", seat.as_str().into()), ("why", why.as_str().into())]
@@ -198,6 +211,11 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             seat: some("brisk-copper-moth"),
             file: some("/d/seats/brisk-copper-moth/runs/brisk-copper-moth.1.db"),
             problem: some("file is not a database"),
+        }),
+        Box::new(NextError::OldAgentRuns {
+            seat: some("brisk-copper-moth"),
+            place: some("process 4242 on this machine"),
+            why: some("it runs where ctxloom cannot reach it"),
         }),
         Box::new(NextError::SetAsideFailed {
             seat: some("brisk-copper-moth"),

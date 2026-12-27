@@ -46,6 +46,8 @@ pub enum Fact {
         task: String,
     },
     RunnerKilledNoDaemon,
+    /// The runner of the seat was killed outright in a turn on `task`; its daemon serves, and its agent goes on.
+    RunnerKilled(String),
     Way(String),
     SteerNotUrgent,
     EveryWay,
@@ -104,6 +106,7 @@ fn patterns() -> &'static [Pattern] {
             (r"whose start is held before its agent is launched".to_string(), |_| Fact::StartHeld),
             (r"whose agent crashed and which is due to be started again after a wait".to_string(), |_| Fact::Crashed),
             (r"whose runner is killed outright in a turn, while no daemon serves".to_string(), |_| Fact::RunnerKilledNoDaemon),
+            (format!(r"whose runner was killed outright in a turn on {q}"), |g| Fact::RunnerKilled(g[1].clone())),
             (r"whose agent has steer but not urgent".to_string(), |_| Fact::SteerNotUrgent),
             (r"whose agent has every way of delivery".to_string(), |_| Fact::EveryWay),
             (r"whose agent has the way (\w+)(?:, and)?".to_string(), |g| Fact::Way(g[1].clone())),
@@ -213,6 +216,7 @@ fn first_task(facts: &[Fact]) -> Option<String> {
         | Fact::Refuses(task)
         | Fact::Crashes(task)
         | Fact::ExitedWith { task, .. }
+        | Fact::RunnerKilled(task)
         | Fact::LimitInTurn { task, .. } => Some(task.clone()),
         _ => None,
     })
@@ -256,6 +260,7 @@ fn plan_of(world: &mut World, name: &str, facts: &[Fact]) -> Check {
                 | Fact::Refuses(_)
                 | Fact::ExitedWith { .. }
                 | Fact::RunnerKilledNoDaemon
+                | Fact::RunnerKilled(_)
                 | Fact::AsksOnScreen { .. }
         )
     });
@@ -321,6 +326,7 @@ pub fn realize(world: &mut World, clause: &Clause) -> Check {
                 | Fact::Refuses(_)
                 | Fact::ExitedWith { .. }
                 | Fact::RunnerKilledNoDaemon
+                | Fact::RunnerKilled(_)
                 | Fact::AsksOnScreen { .. }
         )
     });
@@ -543,6 +549,24 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
             }
             World::signal(&daemons, libc::SIGKILL);
             World::signal(&world.require_runner(name)?, libc::SIGKILL);
+        }
+        Fact::RunnerKilled(_) => {
+            // The agent goes on though its runner is lost: that is what makes it an old agent that something has to end.
+            order(world, name, json!({"op":"linger","on":true}))?;
+            order(
+                world,
+                name,
+                json!({"op":"ignore","signals":["HUP"],"commands":true}),
+            )?;
+            world.settle();
+            let pids = world.require_runner(name)?;
+            World::signal(&pids, libc::SIGKILL);
+            for pid in pids {
+                crate::reasons::expect(
+                    world.d.wait_gone(pid, crate::agent_handle::deadline()),
+                    || format!("the runner of {name} (process {pid}) was not killed"),
+                )?;
+            }
         }
         Fact::AsksOnScreen { tool, input } => {
             order(

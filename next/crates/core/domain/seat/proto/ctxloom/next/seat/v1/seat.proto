@@ -122,6 +122,8 @@ enum Cause {
   CAUSE_RECORD_DAMAGED = 60;
   // The daemon speaks another protocol than the run's runner: the run was ended for it, and goes on in a new one.
   CAUSE_UPGRADE = 61;
+  // An earlier agent of the seat runs where ctxloom cannot end it: nothing started, and the next try comes after a wait.
+  CAUSE_OLD_AGENT_RUNS = 62;
 }
 
 message OpenSeat {

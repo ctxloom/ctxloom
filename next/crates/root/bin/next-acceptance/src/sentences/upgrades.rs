@@ -12,6 +12,7 @@ pub fn add(t: &mut Vec<Sentence>) {
     set_aside(t);
     daemon(t);
     disk(t);
+    old_agent(t);
 }
 
 /// What a file of a process of the seat's runner may grow to. A disk with no room is made for that process alone, by a limit on the
@@ -385,4 +386,111 @@ fn damaged_of_aside<'a>(w: &'a World, seat: &str) -> Result<&'a Damaged, crate::
     w.damaged
         .get(&format!("{seat} (set aside)"))
         .ok_or_else(|| wrong(format!("no run record of {seat} was set aside")))
+}
+
+/// The agent of the seat's newest run, as a process: the one that its runner left behind.
+fn old_agent_pid(w: &World, seat: &str) -> Result<u32, crate::reasons::Failure> {
+    let run = w
+        .runs_of(seat)
+        .last()
+        .cloned()
+        .ok_or_else(|| wrong(format!("no agent of {seat} was started")))?;
+    u32::try_from(run.pid).map_err(|_| wrong("the agent's number is none"))
+}
+
+fn old_agent(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"its old agent runs where ctxloom cannot end it, and has written nothing for 3 hours"#,
+        |w, _| {
+            let seat = w.cur.clone();
+            let pid = old_agent_pid(w, &seat)?;
+            let dir = w.d.test.join("cannot-end");
+            std::fs::create_dir_all(&dir).map_err(|e| wrong(e.to_string()))?;
+            std::fs::write(dir.join(pid.to_string()), "").map_err(|e| wrong(e.to_string()))?;
+            w.old_agents.insert(seat.clone());
+            expect(w.d.is_alive(pid), || {
+                format!("the old agent of {seat} does not run")
+            })?;
+            // It is silent (held), and three hours go by on ctxloom's clock: what is waited for is its exit, and its silence says
+            // nothing. A seat of a person has nothing that sleeps on the clock, and no time can be waited out there.
+            if w.seats.get(&seat).is_some_and(|s| !s.own) {
+                w.pass(std::time::Duration::from_secs(3 * 3600))?;
+            }
+            Ok(())
+        },
+    );
+    sentence(t, r#"the daemon has noticed the loss"#, |w, _| {
+        // The run's end is on record: the loss was seen by the lock, and not by any silence.
+        let seat = w.cur.clone();
+        let until = std::time::Instant::now() + w.list_wait;
+        loop {
+            let ended = w
+                .seat_info(&seat)
+                .map(|i| i.runs.first().is_some_and(|r| r.ended()))
+                .unwrap_or(false);
+            if ended || std::time::Instant::now() >= until {
+                return expect(ended, || format!("the run of {seat} is not shown ended"));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    });
+    sentence(
+        t,
+        r#"Alice is told that the old agent of @Q is still running, and where"#,
+        |w, a| {
+            let seat = a.get(1);
+            let pid = old_agent_pid(w, seat)?;
+            let until = std::time::Instant::now() + w.list_wait;
+            let mut told;
+            loop {
+                told = w
+                    .inbox_of(KIND_NOTICE, seat)?
+                    .into_iter()
+                    .find(|e| e.what.contains("still runs"));
+                if told.is_some() || std::time::Instant::now() >= until {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            let told = told.ok_or_else(|| {
+                wrong(format!(
+                    "the inbox does not say that the old agent of {seat} still runs"
+                ))
+            })?;
+            let whole = w.json(&format!("inbox show {}", told.name))?;
+            let detail = whole["detail"].as_str().unwrap_or_default().to_owned();
+            expect(detail.contains(&format!("process {pid}")), || {
+                format!("the entry does not say where the old agent runs (process {pid}): {detail}")
+            })?;
+            if w.seats.get(seat).is_some_and(|s| s.own) {
+                let screen = w
+                    .seats
+                    .get(seat)
+                    .and_then(|s| s.terminal.as_ref())
+                    .map(crate::driver::Terminal::screen)
+                    .unwrap_or_default();
+                expect(screen.contains("still runs"), || {
+                    format!("her terminal does not say that the old agent still runs: {screen}")
+                })?;
+            }
+            Ok(())
+        },
+    );
+    sentence(t, r#"the old agent exits"#, |w, _| {
+        let seat = w.cur.clone();
+        let pid = old_agent_pid(w, &seat)?;
+        World::signal(&[pid], libc::SIGKILL);
+        expect(w.d.wait_gone(pid, crate::agent_handle::deadline()), || {
+            format!("the old agent of {seat} did not exit")
+        })?;
+        w.old_agents.remove(&seat);
+        // It is gone, and no longer out of anybody's reach.
+        let _ = std::fs::remove_file(w.d.test.join("cannot-end").join(pid.to_string()));
+        Ok(())
+    });
+    sentence(t, r#"the daemon has noticed the exit"#, |w, _| {
+        // It looks again after the wait that follows what it found: the time comes, and the new agent starts.
+        w.pass(std::time::Duration::from_secs(600))
+    });
 }

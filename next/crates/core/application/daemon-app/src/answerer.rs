@@ -164,17 +164,34 @@ impl Answerer {
     }
 
     async fn record_damaged(&self, who: Who, ask: RecordDamaged) -> Result<Told, Refusal> {
+        use seat::words::Ending;
         if who.seat != seat_of(&ask.run) {
             return Err(no_seat(&who.seat));
         }
-        // What the person reads: where the record lies, what the store said, and the command that sets it aside.
-        let why = format!(
-            "the run record of {} cannot be opened ({}): {}; it is left as it is, and nothing starts until it is set aside: ctxloom seat set-aside-record {}",
-            who.seat, ask.file, ask.problem, who.seat
-        );
+        // What the person reads: where it is, what was said of it, and what is to be done or waited for.
+        let (ending, why) = match ask.ending {
+            62 => (
+                Ending::OldAgentRuns,
+                format!(
+                    "an agent of an earlier run of {seat} still runs where ctxloom cannot end it ({place}: {problem}); {seat} goes on when it has exited, which is looked for again after a wait",
+                    seat = who.seat,
+                    place = ask.file,
+                    problem = ask.problem
+                ),
+            ),
+            _ => (
+                Ending::RecordDamaged,
+                format!(
+                    "the run record of {seat} cannot be opened ({file}): {problem}; it is left as it is, and nothing starts until it is set aside: ctxloom seat set-aside-record {seat}",
+                    seat = who.seat,
+                    file = ask.file,
+                    problem = ask.problem
+                ),
+            ),
+        };
         self.core
             .work
-            .tell_record_damaged(&ask.run, &why)
+            .tell_never_began(&ask.run, ending, &why)
             .await
             .map_err(unavailable)?;
         Ok(Told {})

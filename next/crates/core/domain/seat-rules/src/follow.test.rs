@@ -69,6 +69,31 @@ fn what_follows_a_cut_for_each_kind_of_seat() {
             AskPerson,
         ),
         (SeatKind::Person, Cut::Upgrade { at: later }, false, Nothing),
+        // An old agent that cannot be ended: waited for, and tried again after a wait; a person resumes.
+        (
+            SeatKind::Child,
+            Cut::OldAgentRuns { at: later },
+            true,
+            RestartAt(later),
+        ),
+        (
+            SeatKind::Child,
+            Cut::OldAgentRuns { at: later },
+            false,
+            WaitForMessage,
+        ),
+        (
+            SeatKind::Person,
+            Cut::OldAgentRuns { at: later },
+            true,
+            Nothing,
+        ),
+        (
+            SeatKind::Person,
+            Cut::OldAgentRuns { at: later },
+            false,
+            Nothing,
+        ),
     ];
     for (kind, cut, busy, want) in table {
         assert_eq!(

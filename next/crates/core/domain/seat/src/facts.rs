@@ -189,6 +189,7 @@ impl DefaultSeat {
             (false, Ending::Limit) => Cause::Limit,
             (false, Ending::RecordDamaged) => Cause::RecordDamaged,
             (false, Ending::Upgrade) => Cause::Upgrade,
+            (false, Ending::OldAgentRuns) => Cause::OldAgentRuns,
             (false, _) => Cause::Crash,
         };
         let unanswered = self.mail.unanswered();
@@ -202,10 +203,18 @@ impl DefaultSeat {
             },
             Cause::RecordDamaged => Cut::RecordDamaged,
             Cause::Upgrade => Cut::Upgrade { at: at_of(end.at) },
+            // The next try is a longest wait from now: the old agent is looked for again then, and not at each short wait.
+            Cause::OldAgentRuns => Cut::OldAgentRuns {
+                at: at_of(end.at)
+                    .checked_add(self.patience.longest)
+                    .unwrap_or_else(|| at_of(end.at)),
+            },
             _ => Cut::Crash,
         };
         let maybe_lost = match (cause, child) {
-            (Cause::OnPurpose | Cause::RecordDamaged, _) | (_, true) => Vec::new(),
+            (Cause::OnPurpose | Cause::RecordDamaged | Cause::OldAgentRuns, _) | (_, true) => {
+                Vec::new()
+            }
             (_, false) => ids(&unanswered),
         };
         // A runner that is ended because it did not confirm a stop has not lost its run: the run was stopped.

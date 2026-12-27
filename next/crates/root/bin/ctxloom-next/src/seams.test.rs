@@ -35,3 +35,38 @@ fn a_test_home_can_tell_a_process_another_protocol_and_the_default_is_the_progra
     assert!(!runner_wire::compatible(runner_wire::PROTOCOL, 7));
     runner_wire::speak(runner_wire::PROTOCOL);
 }
+
+/// An ending in a test home cannot end the process that the home names, and ends every other as the real one does.
+#[test]
+fn an_ending_in_a_test_home_cannot_end_what_the_home_names_and_ends_the_rest() {
+    struct Real;
+    impl seat_ports::Ending for Real {
+        fn identify(&self, pid: u32) -> Result<seat_ports::Process, seat_ports::CannotIdentify> {
+            Ok(process(pid))
+        }
+        fn end(
+            &self,
+            _: &seat_ports::Process,
+            _: std::time::Duration,
+        ) -> Result<seat_ports::Ended, seat_ports::CannotEnd> {
+            Ok(seat_ports::Ended::Gone)
+        }
+    }
+    fn process(pid: u32) -> seat_ports::Process {
+        seat_ports::Process {
+            pid,
+            started: "1".into(),
+            place: String::new(),
+        }
+    }
+    let dir = test_dir::TestDir::new("seams-cannot-end");
+    let home = dir.path().display().to_string();
+    let seams = Seams::of(&EnvSnapshot::of([(TEST_HOME_VARIABLE, home.as_str())])).expect("seams");
+    std::fs::create_dir_all(dir.path().join("cannot-end")).unwrap();
+    std::fs::write(dir.path().join("cannot-end").join("4242"), "").unwrap();
+    let ending = seams.ending(Arc::new(Real));
+    let grace = std::time::Duration::from_secs(1);
+    let refused = ending.end(&process(4242), grace).unwrap_err();
+    assert_eq!(refused.pid, 4242);
+    assert!(ending.end(&process(4243), grace).is_ok());
+}

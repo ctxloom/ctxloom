@@ -128,10 +128,13 @@ message Refusal {
 // The run's record cannot be opened, so the run never begins: the daemon records the run's end, which the person reads in their inbox.
 message RecordDamaged {
   string run = 1;
-  // Where the record lies, as the runner found it.
+  // Where the record lies, as the runner found it; or where the agent that cannot be ended runs.
   string file = 2;
-  // What the store said, in its own words.
+  // What the store said, in its own words; or why the agent cannot be ended.
   string problem = 3;
+  // How the run ended without beginning, as the words' `Ending`: the record damaged (60, and 0) or an agent of an earlier run that runs
+  // where ctxloom cannot end it (62).
+  int32 ending = 4;
 }
 message Told {}
 

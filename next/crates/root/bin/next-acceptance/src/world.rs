@@ -80,6 +80,8 @@ pub struct World {
     pub forger: Option<String>,
     /// The run records the scenario made unreadable, by seat: where each lay, and its bytes, which must come back as they were.
     pub damaged: BTreeMap<String, Damaged>,
+    /// The seats whose old agent runs where ctxloom cannot end it, until it exits.
+    pub old_agents: std::collections::BTreeSet<String>,
     /// What `seat set-aside-record` said, which is where Alice is told the record went.
     pub aside_said: String,
 }
@@ -114,6 +116,7 @@ impl World {
             start_held: false,
             forger: None,
             damaged: BTreeMap::new(),
+            old_agents: std::collections::BTreeSet::new(),
             aside_said: String::new(),
             last_launch: None,
             folders: BTreeMap::new(),

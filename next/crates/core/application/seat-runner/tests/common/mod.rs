@@ -151,7 +151,7 @@ impl Wiring {
             moments: Arc::clone(&self.moments),
             runtime: self.handle.clone(),
             env: ChildEnv::new(self.env.clone()),
-            prompts_off: |_| false,
+            prompts_off: engine_claude::prompts_off,
         }
     }
 

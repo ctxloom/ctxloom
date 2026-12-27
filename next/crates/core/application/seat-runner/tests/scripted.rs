@@ -775,3 +775,14 @@ fn a_stop_does_not_wait_for_a_write_that_hangs_and_the_hand_over_is_perhaps_give
     let answer = giver.join().unwrap();
     assert!(matches!(answer, Err(NotGiven::MaybeGiven(_))), "{answer:?}");
 }
+
+/// Whether a role's prompts are off is the program's adapter's reading of the role's settings.
+#[test]
+fn a_roles_prompts_are_off_as_the_adapter_reads_its_settings() {
+    let rig = Rig::new();
+    let body = rig.wiring.body(SeatedAt::Pipes);
+    let mut role = order(rig.home.path(), SeatedAt::Pipes, "claude").role;
+    assert!(!body.prompts_off(&role));
+    role.settings = Some(r#"{"permissions":{"defaultMode":"bypassPermissions"}}"#.to_string());
+    assert!(body.prompts_off(&role));
+}

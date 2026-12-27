@@ -79,7 +79,9 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
             w.role("developer").guidance = vec![a.get(2).to_string(), a.get(3).to_string()];
             w.d.write_files();
             w.cur = a.get(1).to_string();
-            w.launch_child(a.get(1), None, "developer", "stand by")
+            w.launch_child(a.get(1), None, "developer", "stand by")?;
+            // Idle: its first turn is over, so that what the library changes next is told to its next prompt, and not to this one.
+            w.wait_event(a.get(1), "turn-ended", 1).map(|_| ())
         },
     );
     sentence(t, r#"the library changes @Q to @Q"#, |w, a| {
@@ -117,12 +119,21 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
             expect(given.len() == 1, || {
                 format!("{guidance:?} was given {} times", given.len())
             })?;
+            // The agent takes the prompt up after its hook has answered: the guidance is in before the turn that holds the message ends.
             let received = events.iter().position(|e| {
                 e["ev"] == "received" && e["text"].as_str().is_some_and(|t| t.contains(&then))
             });
-            expect(received.is_some_and(|at| given[0] < at), || {
-                format!("{guidance:?} did not come before {then:?}")
-            })
+            let turn_ends = received.and_then(|at| {
+                events[at..]
+                    .iter()
+                    .position(|e| e["ev"] == "turn-ended")
+                    .map(|i| i + at)
+            });
+            expect(
+                received.is_some_and(|at| given[0] > at)
+                    && turn_ends.is_none_or(|end| given[0] < end),
+                || format!("{guidance:?} did not come with the prompt of {then:?}"),
+            )
         },
     );
     sentence(

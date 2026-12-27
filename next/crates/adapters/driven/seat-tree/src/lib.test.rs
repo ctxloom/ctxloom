@@ -24,6 +24,11 @@ struct World {
 }
 
 fn world() -> World {
+    world_with(&[])
+}
+
+/// A world whose git is run with `more` in its environment, as the daemon's is with its logins.
+fn world_with(more: &[(&str, &str)]) -> World {
     let root = TestDir::new("seat-tree");
     let os = os::host();
     let fs: Arc<dyn Fs> =
@@ -46,6 +51,8 @@ fn world() -> World {
         ("GIT_COMMITTER_NAME".into(), "t".into()),
         ("GIT_COMMITTER_EMAIL".into(), "t@example.invalid".into()),
     ];
+    let mut vars = vars;
+    vars.extend(more.iter().map(|(k, v)| ((*k).into(), (*v).into())));
     let env = Arc::new(EnvSnapshot::from_parts(
         os::Flavor::Unix,
         Ok(root.path().to_path_buf()),
@@ -560,4 +567,108 @@ fn a_seat_whose_tree_was_closed_gets_the_same_branch_again() {
     assert_eq!(again.branch, first.branch);
     assert_eq!(again.base, first.base);
     assert!(w.exists(&again.folder.join("kept.md")));
+}
+
+// What a repository's own hooks and configuration can make the daemon's git do.
+#[test]
+fn the_hooks_and_the_commands_of_a_repository_never_run() {
+    let w = world_with(&[("CTXLOOM_TEST_SECRET_LOGIN", "hunter2")]);
+    let proj = w.project();
+    let marks = w.dir("marks");
+    let hooks = proj.join(".git").join("hooks");
+    w.mkdir(&hooks);
+    // A program that writes the NAMES of its environment's variables to the mark of its name.
+    let script = |dir: &Path, name: &str| {
+        let path = dir.join(name);
+        let text = format!(
+            "#!/bin/sh\nenv | cut -d= -f1 | sort > '{}/{name}'\ncat >/dev/null 2>&1\nexit 0\n",
+            marks.display()
+        );
+        w.fs.write_atomic(&path, text.as_bytes(), Perms::Exact(Mode::DIR))
+            .unwrap();
+        path
+    };
+    for hook in [
+        "post-checkout",
+        "reference-transaction",
+        "pre-commit",
+        "post-index-change",
+    ] {
+        script(&hooks, hook);
+    }
+    let monitor = script(w.root.path(), "fsmonitor");
+    w.run(
+        &proj,
+        &["config", "core.fsmonitor", &monitor.to_string_lossy()],
+    );
+    w.run(
+        &proj,
+        &["config", "core.hooksPath", &hooks.to_string_lossy()],
+    );
+    let ran = || -> Vec<String> {
+        let names =
+            w.fs.read_dir(&marks)
+                .unwrap()
+                .into_iter()
+                .map(|e| e.name.to_string_lossy().into_owned())
+                .collect();
+        w.rmdir(&marks);
+        w.mkdir(&marks);
+        names
+    };
+    ran();
+    let site = w.site(AMBER, &proj);
+    let t = w.tree(&site);
+    let made = ran();
+    w.put(&t.folder.join("done.md"), "done\n");
+    assert!(matches!(w.trees.close(&site).unwrap(), Closed::Kept { .. }));
+    let kept = ran();
+    // The test's own commit goes without hooks: only the daemon's calls are looked at.
+    w.run(&t.folder, &["add", "-A"]);
+    w.run(
+        &t.folder,
+        &[
+            "-c",
+            "core.hooksPath=/dev/null",
+            "commit",
+            "-q",
+            "-m",
+            "work",
+        ],
+    );
+    ran();
+    assert!(matches!(
+        w.trees.close(&site).unwrap(),
+        Closed::Removed { .. }
+    ));
+    let removed = ran();
+    assert!(
+        made.is_empty() && kept.is_empty() && removed.is_empty(),
+        "these ran in the daemon's git: making {made:?}, a close that keeps {kept:?}, a close that removes {removed:?}"
+    );
+}
+
+#[test]
+fn the_daemons_environment_is_cut_down_to_what_git_needs() {
+    let env = EnvSnapshot::from_parts(
+        os::Flavor::Unix,
+        Ok(PathBuf::from("/")),
+        PathBuf::from("/tmp"),
+        [
+            ("PATH", "/usr/bin"),
+            ("HOME", "/home/x"),
+            ("LC_ALL", "C"),
+            ("GITHUB_TOKEN", "t"),
+            ("ANTHROPIC_API_KEY", "k"),
+            ("SSH_AUTH_SOCK", "/s"),
+            ("GIT_ASKPASS", "x"),
+        ]
+        .map(|(k, v)| (k.into(), v.into())),
+    );
+    let mut names: Vec<String> = super::clean_environment(&env)
+        .vars()
+        .map(|(k, _)| k.to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["HOME", "LC_ALL", "PATH"]);
 }

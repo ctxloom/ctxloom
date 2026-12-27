@@ -35,6 +35,37 @@ use tree_ports::{
 
 use git::{fail, registered, Git, Probe};
 
+/// The variables a git of the daemon is given: where to find programs and the person's own git configuration, and the language.
+/// Nothing else of the daemon's environment: it may hold logins, and a repository can name a program (a filter, a helper) that
+/// git then runs with what it was given `[inferred]`.
+const KEPT: [&str; 10] = [
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "LANG",
+    "LANGUAGE",
+    "TMPDIR",
+    "TZ",
+    "XDG_CONFIG_HOME",
+    "GIT_EXEC_PATH",
+];
+
+/// `env` cut down to what git needs for the trees ([`KEPT`] and the locale's `LC_` variables).
+pub fn clean_environment(env: &process_env::EnvSnapshot) -> process_env::EnvSnapshot {
+    process_env::EnvSnapshot::from_parts(
+        env.flavor(),
+        env.cwd(),
+        env.temp_dir().to_owned(),
+        env.vars()
+            .filter(|(k, _)| {
+                let k = k.to_string_lossy();
+                KEPT.contains(&k.as_ref()) || k.starts_with("LC_")
+            })
+            .map(|(k, v)| (k.to_owned(), v.to_owned())),
+    )
+}
+
 /// Makes and closes seat trees with the git command line.
 pub struct GitSeatTrees {
     git: Runner,

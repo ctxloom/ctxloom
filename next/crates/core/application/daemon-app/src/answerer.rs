@@ -134,6 +134,13 @@ impl Answerer {
             loadout: Some(words::wire::Loadout::from(loadout)),
             resume: facts.resume.get(&ask.run).cloned().unwrap_or_default(),
             texts,
+            ask_wait_seconds: self
+                .core
+                .work
+                .outside
+                .config
+                .times()
+                .map_or(300, |t| t.ask_wait.as_secs()),
         }))
     }
 

@@ -233,6 +233,7 @@ pub fn refusal(refused: wire::Refused, zone: &dyn Zone) -> CliError {
         R::EntryEnded => CliError::EntryEnded {
             entry: refused.entry,
             since: time(refused.since.as_ref(), zone),
+            how: refused.how,
         },
         R::WrongKind => CliError::WrongKind {
             entry: refused.entry,
@@ -244,6 +245,10 @@ pub fn refusal(refused: wire::Refused, zone: &dyn Zone) -> CliError {
             key: refused.key,
             allowed: refused.allowed.join(", "),
             problem: refused.problem,
+        },
+        R::NotAnOption => CliError::NotAnOption {
+            entry: refused.entry,
+            options: refused.allowed.join(", "),
         },
         R::NotRunning => CliError::NotRunning { seat: refused.seat },
         R::IsClosed => CliError::IsClosed { seat: refused.seat },

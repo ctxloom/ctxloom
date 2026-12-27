@@ -2,14 +2,17 @@
 //! from the projections. A call that changes something is done once under the client's id. A refusal is typed; the client words it.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
+use angzarr_embedded::markup::AggregateRoot as _;
 use angzarr_embedded::Answer;
 use futures::future::BoxFuture;
 use futures::FutureExt as _;
+use run::domain::{AnswerPermissionRefuses, RunClient, RunRoot};
 use seat::domain::{
-    Caller, CloseSeatRefuses, Origin, ResumeSeatRefuses, SeatClient, SeatEvent, SendToSeatRefuses,
-    StopSeatRefuses,
+    AnswerAskRefuses, AskHow, Caller, CloseSeatRefuses, Origin, ResumeSeatRefuses, SeatClient,
+    SeatEvent, SendToSeatRefuses, StopSeatRefuses,
 };
 use seat::words::Way as WordsWay;
 use seat_list::{entries, list, mark_entry, row_named, runs_of, turns_of, Marks};
@@ -23,7 +26,7 @@ use seat_rules::{seat_root, MessageId};
 use crate::core::{command_id, text_of, times_of, Core, Denied, Opened, Opening};
 use crate::default_close_tree::site_of;
 use crate::shop::{root, LIMIT};
-use crate::work::stamp;
+use crate::work::{run_uuid, stamp};
 
 /// How long a stop whose time is over on the clock is given, in real time, for an end that is on its way.
 const END_ON_ITS_WAY: std::time::Duration = std::time::Duration::from_secs(3);
@@ -58,6 +61,15 @@ fn way_of(way: Way) -> WordsWay {
         Way::Steer => WordsWay::Steer,
         Way::Urgent => WordsWay::Urgent,
         Way::Interrupt => WordsWay::Interrupt,
+    }
+}
+
+/// A word for how an ask ended, as the seat says it.
+fn ask_how(how: AskHow) -> &'static str {
+    match how {
+        AskHow::Answered => "answered",
+        AskHow::Declined => "declined",
+        AskHow::Closed => "closed",
     }
 }
 
@@ -349,10 +361,99 @@ impl Keeper {
         })
     }
 
+    /// The person answers an ask. The answer is recorded in the seat first, and only then passed on to the run, which holds the turn
+    /// and decides: it may refuse it as too late (the ask ended), and then the person is told so. A runner that cannot be reached
+    /// is told of too: the answer is recorded and waits, and the same answer given again is passed on again.
+    async fn do_answer(&self, call: CallId, name: String, option: String) -> Reply<EntryDone> {
+        let row = self.do_entry(&name).await?;
+        if let Some((how, since)) = row.mark {
+            return Err(Refusal::EntryEnded {
+                entry: name,
+                since,
+                how: how.word().to_owned(),
+            }
+            .into());
+        }
+        if row.entry.kind != EntryKind::Permission {
+            return Err(Refusal::WrongKind {
+                entry: name,
+                kinds: vec![EntryKind::Permission],
+            }
+            .into());
+        }
+        let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
+        let now = self.core.work.outside.clock.now();
+        let recorded = SeatClient::new(Arc::clone(&shop))
+            .answer_ask(root(&row.seat))
+            .call(row.message.clone())
+            .option(option.clone())
+            .caller(person())
+            .at(stamp(now))
+            .send(command_id(call.as_str(), "answer"), LIMIT)
+            .await
+            .map_err(unavailable)?;
+        match recorded {
+            Answer::Accepted(_) => {}
+            Answer::Refused(AnswerAskRefuses::AskOver(over)) => {
+                return Err(Refusal::EntryEnded {
+                    entry: name,
+                    since: at_of(over.at),
+                    how: ask_how(over.how).to_owned(),
+                }
+                .into())
+            }
+            Answer::Refused(AnswerAskRefuses::NotAnOption(not)) => {
+                return Err(Refusal::NotAnOption {
+                    entry: name,
+                    options: not.options,
+                }
+                .into())
+            }
+            Answer::Refused(_) => return Err(unavailable("the ask could not be answered")),
+        }
+        let facts = self.core.facts(&row.seat).await.map_err(unavailable)?;
+        let run = facts
+            .asks
+            .get(&row.message)
+            .cloned()
+            .ok_or_else(|| unavailable("the ask has no run"))?;
+        let passed = RunClient::new(shop)
+            .answer_permission(RunRoot::of(run_uuid(&run)))
+            .call(row.message.clone())
+            .option(option)
+            .send(command_id(call.as_str(), "pass"), LIMIT)
+            .await;
+        match passed {
+            Ok(Answer::Accepted(_)) => Ok(EntryDone {
+                name,
+                waits: false,
+                late: false,
+            }),
+            // The run decided first: the ask ended before the answer came, and says it did.
+            Ok(Answer::Refused(AnswerPermissionRefuses::AskEnded(_))) => Ok(EntryDone {
+                name,
+                waits: false,
+                late: true,
+            }),
+            Ok(Answer::Refused(_)) => Err(unavailable("the run does not know the ask")),
+            // The runner cannot be reached now: the answer is recorded, and waits.
+            Err(_) => Ok(EntryDone {
+                name,
+                waits: true,
+                late: false,
+            }),
+        }
+    }
+
     async fn do_resend(&self, call: CallId, name: String) -> Reply<EntryDone> {
         let row = self.do_entry(&name).await?;
-        if let Some((_, since)) = row.mark {
-            return Err(Refusal::EntryEnded { entry: name, since }.into());
+        if let Some((how, since)) = row.mark {
+            return Err(Refusal::EntryEnded {
+                entry: name,
+                since,
+                how: how.word().to_owned(),
+            }
+            .into());
         }
         if row.entry.kind != EntryKind::MayBeLost {
             return Err(Refusal::WrongKind {
@@ -394,8 +495,21 @@ impl Keeper {
 
     async fn do_dismiss(&self, name: String) -> Reply<EntryDone> {
         let row = self.do_entry(&name).await?;
-        if let Some((_, since)) = row.mark {
-            return Err(Refusal::EntryEnded { entry: name, since }.into());
+        if let Some((how, since)) = row.mark {
+            return Err(Refusal::EntryEnded {
+                entry: name,
+                since,
+                how: how.word().to_owned(),
+            }
+            .into());
+        }
+        // An ask is waited for: it ends by its answer, its time or its turn, and the person cannot put it away.
+        if row.entry.kind == EntryKind::Permission {
+            return Err(Refusal::WrongKind {
+                entry: name,
+                kinds: vec![EntryKind::Permission],
+            }
+            .into());
         }
         self.mark(&name, Marks::Dismissed).await?;
         Ok(EntryDone {
@@ -511,37 +625,30 @@ impl PersonKeeper for Keeper {
     fn show_entry(&self, name: String) -> BoxFuture<'_, Reply<EntryDetail>> {
         async move {
             let row = self.do_entry(&name).await?;
-            if let Some((_, since)) = row.mark {
-                return Err(Refusal::EntryEnded { entry: name, since }.into());
+            if let Some((how, since)) = row.mark {
+                return Err(Refusal::EntryEnded {
+                    entry: name,
+                    since,
+                    how: how.word().to_owned(),
+                }
+                .into());
             }
             Ok(EntryDetail {
                 detail: row.entry.what.clone(),
+                options: row.options.clone(),
                 entry: row.entry,
-                options: Vec::new(),
             })
         }
         .boxed()
     }
 
-    fn answer_entry(&self, _: CallId, name: String, _: String) -> BoxFuture<'_, Reply<EntryDone>> {
-        async move {
-            let row = self.do_entry(&name).await?;
-            if let Some((_, since)) = row.mark {
-                return Err(Refusal::EntryEnded { entry: name, since }.into());
-            }
-            // Nothing in this slice asks the person; what the inbox holds is resent or dismissed.
-            Err(Refusal::WrongKind {
-                entry: name,
-                kinds: vec![
-                    EntryKind::Permission,
-                    EntryKind::Question,
-                    EntryKind::Request,
-                    EntryKind::Agreement,
-                ],
-            }
-            .into())
-        }
-        .boxed()
+    fn answer_entry(
+        &self,
+        call: CallId,
+        name: String,
+        answer: String,
+    ) -> BoxFuture<'_, Reply<EntryDone>> {
+        self.do_answer(call, name, answer).boxed()
     }
 
     fn resend_entry(&self, call: CallId, name: String) -> BoxFuture<'_, Reply<EntryDone>> {

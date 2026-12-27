@@ -69,6 +69,13 @@ pub enum Refusal {
     EntryEnded {
         entry: String,
         since: At,
+        /// How it ended, in a word: answered, declined, closed, resent or dismissed.
+        how: String,
+    },
+    /// The answer is no option of this ask; `options` are the ones that are.
+    NotAnOption {
+        entry: String,
+        options: Vec<String>,
     },
     /// `kinds` are the kinds that the command fits.
     WrongKind {

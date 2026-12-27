@@ -130,10 +130,11 @@ fn refused(refusal: Refusal) -> wire::Refused {
             reason(R::NoSuchEntry);
             out.entry = entry;
         }
-        Refusal::EntryEnded { entry, since } => {
+        Refusal::EntryEnded { entry, since, how } => {
             reason(R::EntryEnded);
             out.entry = entry;
             out.since = Some(ts(since));
+            out.how = how;
         }
         Refusal::WrongKind { entry, kinds } => {
             reason(R::WrongKind);
@@ -153,6 +154,11 @@ fn refused(refusal: Refusal) -> wire::Refused {
             out.key = key;
             out.allowed = allowed;
             out.problem = problem;
+        }
+        Refusal::NotAnOption { entry, options } => {
+            reason(R::NotAnOption);
+            out.entry = entry;
+            out.allowed = options;
         }
         Refusal::NotRunning { seat } => {
             reason(R::NotRunning);

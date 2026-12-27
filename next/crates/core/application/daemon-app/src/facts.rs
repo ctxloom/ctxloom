@@ -35,6 +35,8 @@ pub struct SeatFacts {
     pub stop_by: Option<angzarr_embedded::Timestamp>,
     pub closing: bool,
     pub closed: bool,
+    /// The run whose agent raised each ask, by the call.
+    pub asks: BTreeMap<String, String>,
 }
 
 impl SeatFacts {
@@ -120,6 +122,9 @@ impl SeatFacts {
             SeatEvent::SeatStopped(_) => self.stopped = true,
             SeatEvent::CloseAsked(_) => self.closing = true,
             SeatEvent::SeatClosed(_) => self.closed = true,
+            SeatEvent::AskRaised(e) => {
+                self.asks.insert(e.call.clone(), e.run.clone());
+            }
             _ => {}
         }
     }

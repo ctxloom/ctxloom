@@ -11,7 +11,7 @@ use seat_ports::{
     Turn, TurnHow, TurnMessage, Way,
 };
 
-use crate::default_inbox::{GIVEN_UP, MAY_BE_LOST};
+use crate::default_inbox::{GIVEN_UP, MAY_BE_LOST, PERMISSION};
 
 const CHILD: i64 = 2;
 
@@ -315,6 +315,25 @@ pub async fn turns_of(pool: &SqlitePool, root: &[u8]) -> Result<Vec<Turn>, sqlx:
 pub enum Marks {
     Resent,
     Dismissed,
+    /// An ask the person answered and the run took.
+    Answered,
+    /// An ask nobody answered in time.
+    Declined,
+    /// An ask closed with its turn or its run.
+    Closed,
+}
+
+impl Marks {
+    /// The word that says how the entry ended.
+    pub fn word(self) -> &'static str {
+        match self {
+            Marks::Resent => "resent",
+            Marks::Dismissed => "dismissed",
+            Marks::Answered => "answered",
+            Marks::Declined => "declined",
+            Marks::Closed => "closed",
+        }
+    }
 }
 
 /// A mark and when it was made.
@@ -327,10 +346,14 @@ pub struct EntryRow {
     pub message: String,
     pub seat: String,
     pub mark: Option<MarkAt>,
+    /// For a permission: the options of the program, in its words, and the run whose agent asked.
+    pub options: Vec<String>,
+    pub run: String,
 }
 
 fn kind_of(kind: i64) -> EntryKind {
     match kind {
+        PERMISSION => EntryKind::Permission,
         GIVEN_UP => EntryKind::GivenUp,
         MAY_BE_LOST => EntryKind::MayBeLost,
         _ => EntryKind::Notice,
@@ -340,7 +363,9 @@ fn kind_of(kind: i64) -> EntryKind {
 /// Every entry that the person has not dealt with, oldest first.
 pub async fn entries(pool: &SqlitePool) -> Result<Vec<EntryRow>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT e.*, m.how AS how, m.at AS marked_at FROM inbox_entries e LEFT JOIN inbox_marks m ON m.name = e.name ORDER BY e.rowid",
+        "SELECT e.*, m.how AS how, m.at AS marked_at, a.until AS until, a.options AS options, a.run AS run
+         FROM inbox_entries e LEFT JOIN inbox_marks m ON m.name = e.name LEFT JOIN inbox_asks a ON a.name = e.name
+         ORDER BY e.rowid",
     )
     .fetch_all(pool)
     .await?;
@@ -349,17 +374,23 @@ pub async fn entries(pool: &SqlitePool) -> Result<Vec<EntryRow>, sqlx::Error> {
         .map(|row| {
             let how: Option<String> = row.get("how");
             let marked: Option<i64> = row.get("marked_at");
+            let until: Option<i64> = row.get("until");
+            let options: Option<String> = row.get("options");
             EntryRow {
                 entry: Entry {
                     name: row.get("name"),
                     kind: kind_of(row.get("kind")),
                     from: SeatName::from(row.get::<String, _>("sender")),
-                    until: None,
+                    until: until.map(at),
                     what: row.get("what"),
                 },
                 message: row.get("message"),
                 seat: row.get("seat"),
                 mark: how.map(|how| (mark_of(&how), at(marked.unwrap_or(0)))),
+                options: options
+                    .filter(|o| !o.is_empty())
+                    .map_or_else(Vec::new, |o| o.split('\n').map(str::to_owned).collect()),
+                run: row.get::<Option<String>, _>("run").unwrap_or_default(),
             }
         })
         .collect())
@@ -368,6 +399,9 @@ pub async fn entries(pool: &SqlitePool) -> Result<Vec<EntryRow>, sqlx::Error> {
 fn mark_of(how: &str) -> Marks {
     match how {
         "resent" => Marks::Resent,
+        "answered" => Marks::Answered,
+        "declined" => Marks::Declined,
+        "closed" => Marks::Closed,
         _ => Marks::Dismissed,
     }
 }
@@ -379,13 +413,9 @@ pub async fn mark_entry(
     how: Marks,
     when: At,
 ) -> Result<(), sqlx::Error> {
-    let how = match how {
-        Marks::Resent => "resent",
-        Marks::Dismissed => "dismissed",
-    };
     sqlx::query("INSERT OR IGNORE INTO inbox_marks (name, how, at) VALUES (?, ?, ?)")
         .bind(name)
-        .bind(how)
+        .bind(how.word())
         .bind(i64::try_from(when.since_epoch().as_secs()).unwrap_or(i64::MAX))
         .execute(pool)
         .await

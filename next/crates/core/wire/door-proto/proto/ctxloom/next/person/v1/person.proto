@@ -67,6 +67,8 @@ enum Reason {
   REASON_MODE_NOT_SUPPORTED = 12;
   // `seat`: it was closed for good.
   REASON_IS_CLOSED = 13;
+  // `entry`; `allowed` are the options that answer it.
+  REASON_NOT_AN_OPTION = 14;
 }
 
 message Refused {
@@ -83,6 +85,8 @@ message Refused {
   repeated string allowed = 11;
   // The stable code of what is wrong in a file (`seat-config-bad-key`, ...).
   string problem = 12;
+  // How an entry ended, in a word: answered, declined, closed, resent, dismissed.
+  string how = 13;
 }
 
 // --- opening, resuming -------------------------------------------------------------------------------------------------

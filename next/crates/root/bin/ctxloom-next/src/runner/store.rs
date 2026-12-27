@@ -12,6 +12,7 @@ use angzarr_embedded::{Registry, Remote};
 use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
 use angzarr_store_sqlite::{connect, SqliteStore};
 use run::default_run::DefaultRun;
+use runner_app::default_asker::DefaultAsker;
 use runner_app::default_feeder::DefaultFeeder;
 use runner_app::default_starter::DefaultStarter;
 use runner_app::default_stopper::DefaultStopper;
@@ -84,6 +85,13 @@ pub async fn open(file: &Path, parts: &Parts<'_>) -> Result<Arc<Shop>, Failure> 
         runner_app::register_stopper(
             &mut registry,
             DefaultStopper {
+                handling: Arc::clone(handling),
+            },
+        )
+        .map_err(fail)?;
+        runner_app::register_asker(
+            &mut registry,
+            DefaultAsker {
                 handling: Arc::clone(handling),
             },
         )

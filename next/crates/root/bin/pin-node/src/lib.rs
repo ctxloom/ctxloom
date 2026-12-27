@@ -33,6 +33,7 @@ use file_system::{Fs, Os};
 use pin_proof::default_feeder::{Agent, DefaultFeeder};
 use pin_proof::default_run::DefaultRun;
 use pin_proof::default_run_list::{DefaultRunList, CREATE};
+use pin_proof::default_run_to_seat::DefaultRunToSeat;
 use pin_proof::default_seat::DefaultSeat;
 use pin_proof::default_to_run::DefaultToRun;
 use pin_proof::domain::{RunClient, RunRoot, SeatClient, SeatRoot};
@@ -225,6 +226,10 @@ pub async fn run(s: Settings) -> Result<(), Box<dyn std::error::Error>> {
             sqlx::query(CREATE).execute(&pool).await?;
             pin_proof::register_run(&mut registry, DefaultRun::default)?;
             if !s.aggregates_only {
+                pin_proof::register_run_to_seat(&mut registry, DefaultRunToSeat)?;
+                let sender = CommandSender::new(nats.clone(), Arc::new(app_time.clone()));
+                let limit = Duration::from_millis(s.limit_ms);
+                registry.remote("seat", Remote::new(sender).limit(limit))?;
                 pin_proof::register_feeder(
                     &mut registry,
                     DefaultFeeder {
@@ -258,9 +263,14 @@ pub async fn run(s: Settings) -> Result<(), Box<dyn std::error::Error>> {
             clock.run(stopped, |e| eprintln!("alarm clock: {e}")),
         ));
     }
-    if s.role == Role::Runner {
+    // What each process has the streams of, it listens for.
+    let has = match s.role {
+        Role::Runner => "run",
+        Role::Daemon => "seat",
+    };
+    {
         let commands = CommandReceiver::new(nats.clone(), Arc::clone(&app))
-            .aggregate("run")
+            .aggregate(has)
             .await?;
         let stopped = stopped.clone();
         tasks.push(tokio::spawn(

@@ -306,6 +306,26 @@ async fn test_send_twice_under_one_id_crosses_and_is_recorded_once() {
     runner.quit().await;
 }
 
+/// A policy of the runner tells the seat in the daemon what its run posted, as a FACT, over the same bus: the
+/// fact is recorded once on the seat's stream, with the id of the event it came of.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_a_policy_sends_a_fact_across_to_an_aggregate_in_the_other_process() {
+    let dir = TestDir::new("pin-proof-fact");
+    let nats = Nats::start(dir.path()).await;
+    let (mut runner, mut daemon) = pair(&nats, dir.path(), vec![]).await;
+
+    assert_eq!(daemon.ask("post run1 c1 hello").await, "answer post c1: ok");
+    runner.ask("quiet").await;
+    daemon.until_events("seat", "run1", "Heard").await;
+    daemon.ask("quiet").await;
+    assert_eq!(
+        daemon.ask("events seat run1").await,
+        "events seat run1: Heard"
+    );
+    daemon.quit().await;
+    runner.quit().await;
+}
+
 /// A policy of the daemon sends its command to the run in the other process: the seat's event, the run's, the
 /// reactor's fact and the projector's rows follow, once each.
 #[tokio::test(flavor = "multi_thread")]

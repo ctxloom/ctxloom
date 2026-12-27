@@ -37,6 +37,15 @@ impl Seat for DefaultSeat {
         })
     }
 
+    fn record_heard(&self, fact: &RecordHeard, _ctx: &Context) -> Result<RecordHeardEmits, Bug> {
+        Ok(Heard {
+            text: fact.text.clone(),
+        }
+        .into())
+    }
+
+    fn apply_heard(_state: &mut Self, _event: &Heard, _page: &PageContext<'_>) {}
+
     fn apply_opened(state: &mut Self, event: &Opened, _page: &PageContext<'_>) {
         state.stop_by = Some(event.stop_by);
     }

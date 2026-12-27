@@ -12,6 +12,7 @@ include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
 pub mod default_feeder;
 pub mod default_run;
 pub mod default_run_list;
+pub mod default_run_to_seat;
 pub mod default_seat;
 pub mod default_to_run;
 

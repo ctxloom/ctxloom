@@ -655,3 +655,50 @@ fn oneshot_pair() -> (
 ) {
     tokio::sync::oneshot::channel()
 }
+
+/// RUN-ASK-006: "for this session" and "always" go back to Claude as Claude's own permission updates, for the call that was asked;
+/// the options offered are those that Claude can keep a rule for, and nothing about them is kept here.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permission_update_goes_back_as_claude_reads_it_and_the_options_say_what_can_be_kept() {
+    let fake = Fake::start(1).await;
+    let mut wire = Wire::start(&fake, quick(1)).await;
+    let asked = json!({"tool_name": "Bash", "input": {"command": "touch hi.txt"}, "tool_use_id": "toolu_2"});
+    let mut shown = Vec::new();
+    for (option, destination) in [("for this session", "session"), ("always", "localSettings")] {
+        *fake.state.ask_answer.lock().unwrap() = Some(wire::ask_answer::Answer::Allowed(
+            wire::ask_answer::Allowed {
+                input: br#"{"command":"touch hi.txt"}"#.to_vec(),
+                option: option.into(),
+            },
+        ));
+        let told: Value =
+            serde_json::from_str(&text_of(&wire.tool(APPROVAL_PROMPT, asked.clone()).await))
+                .unwrap();
+        assert_eq!(
+            told,
+            json!({"behavior": "allow", "updatedInput": {"command": "touch hi.txt"},
+                   "updatedPermissions": [{"type": "addRules", "behavior": "allow", "destination": destination,
+                       "rules": [{"toolName": "Bash", "ruleContent": "touch hi.txt"}]}]})
+        );
+        shown.push(told);
+    }
+    assert_eq!(shown.len(), 2);
+    // A tool that has no rule to keep offers a yes for this call and a no, and no more.
+    let other =
+        json!({"tool_name": "WebSearch", "input": {"query": "x"}, "tool_use_id": "toolu_3"});
+    let _ = wire.tool(APPROVAL_PROMPT, other).await;
+    let offered: Vec<Vec<String>> = fake
+        .state
+        .seen()
+        .into_iter()
+        .filter_map(|s| match s {
+            Seen::Ask { options, .. } => Some(options),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        offered[0],
+        ["allow-once", "for this session", "always", "deny"]
+    );
+    assert_eq!(offered[2], ["allow-once", "deny"]);
+}

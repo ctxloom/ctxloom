@@ -123,11 +123,13 @@ impl DoorClient {
         call_id: Option<String>,
         tool: &str,
         input: Vec<u8>,
+        options: Vec<String>,
     ) -> Result<wire::ask_answer::Answer, ToolsError> {
         let request = wire::AskRequest {
             call_id: call_id.unwrap_or_else(new_call_id),
             tool: tool.to_owned(),
             input,
+            options,
         };
         let call = request.call_id.clone();
         self.repeating(self.patience.call, |mut door| {

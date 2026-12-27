@@ -29,6 +29,9 @@ message AskRequest {
   string call_id = 1;
   string tool = 2;
   bytes input = 3;
+  // The answers that the agent's program takes, in its words: what the person is shown to choose from. The answer chosen comes back
+  // as `Allowed.option`; one that is no option of the call is refused.
+  repeated string options = 4;
 }
 message AskAnswer {
   oneof answer {

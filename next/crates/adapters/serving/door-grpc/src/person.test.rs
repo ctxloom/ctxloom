@@ -245,6 +245,7 @@ impl DoorKeeper for Silent {
         _: CallId,
         _: String,
         _: Vec<u8>,
+        _: Vec<String>,
     ) -> BoxFuture<'_, Result<seat_ports::AskAnswer, DoorError>> {
         Box::pin(async { Err(DoorError::new("none")) })
     }

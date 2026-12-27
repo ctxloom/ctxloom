@@ -1,0 +1,21 @@
+[package]
+name = "pin-proof"
+version = "0.1.0"
+description = "A spike that stays as a test until `run` exists: one tiny program on angzarr, to show that the pin carries what the next units need."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+angzarr-embedded.workspace = true
+angzarr-store-sqlite.workspace = true
+angzarr-scheduler.workspace = true
+prost.workspace = true
+prost-types.workspace = true
+
+[build-dependencies]
+angzarr-build.workspace = true
+
+[lints]
+workspace = true

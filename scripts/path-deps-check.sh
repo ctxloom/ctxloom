@@ -19,8 +19,9 @@
 #
 # The second workspace, next/ (when next/Cargo.toml is tracked), is judged too,
 # from the index: its Cargo.lock holds no angzarr that is a path, from anywhere
-# but github.com/angzarr-io/angzarr, or at a commit on no `origin` branch of the
-# checkout $NEXT_ANGZARR_CHECKOUT (default ~/workspace/angzarr); holds no package
+# but github.com/angzarr-io (angzarr, angzarr-project) by full commit (a package cargo fetched from
+# there by commit, with nothing patched, can only be pushed: no checkout of angzarr
+# is looked at); holds no package
 # by path that is neither a member of next/ nor named in next/old-crates.allow;
 # and no manifest of next/ depends by path outside next/ on a crate that file
 # does not name. With --next, what is IN FORCE when next/ builds is judged as
@@ -142,20 +143,8 @@ for path, blob in sorted(entries.items()):
             if outside(base, p):
                 report(path, text, "paths", "paths", p)
 
-NEXT_FIX = ("next/ pins angzarr by a pushed commit and takes old crates only by path, "
+NEXT_FIX = ("next/ pins angzarr by a full commit of github.com/angzarr-io/angzarr and takes old crates only by path, "
             "named in next/old-crates.allow")
-
-def pushed(sha):
-    checkout = os.environ.get("NEXT_ANGZARR_CHECKOUT") or os.path.expanduser("~/workspace/angzarr")
-    if not os.path.isdir(checkout):
-        return "no angzarr checkout at %s to show it pushed (NEXT_ANGZARR_CHECKOUT)" % checkout
-    r = subprocess.run(["git", "-C", checkout, "for-each-ref", "--contains", sha, "refs/remotes/origin"],
-                       capture_output=True)
-    if r.returncode != 0:
-        return "commit %s is not in the checkout %s" % (sha[:12], checkout)
-    if not r.stdout.strip():
-        return "commit %s is on no origin branch of %s" % (sha[:12], checkout)
-    return None
 
 def check_next():
     if "next/Cargo.toml" not in entries:
@@ -193,7 +182,7 @@ def check_next():
         return
     for p in lock.get("package", []):
         name, source = p.get("name", "?"), p.get("source")
-        is_az = name.startswith("angzarr") or (source is not None and "angzarr-io/angzarr" in source)
+        is_az = name.startswith("angzarr") or (source is not None and "github.com/angzarr-io/" in source)
         if source is None:
             if is_az:
                 findings.append("next/Cargo.lock: %s is an angzarr by path, not a pushed commit" % name)
@@ -202,13 +191,10 @@ def check_next():
             continue
         if not is_az:
             continue
-        m = re.fullmatch(r"git\+https://github\.com/angzarr-io/angzarr(?:\.git)?\?rev=([0-9a-f]{40})#([0-9a-f]{40})", source)
+        m = re.fullmatch(r"git\+https://github\.com/angzarr-io/[A-Za-z0-9_.-]+?(?:\.git)?\?rev=([0-9a-f]{40})#([0-9a-f]{40})", source)
         if not m or m.group(1) != m.group(2):
-            findings.append("next/Cargo.lock: %s comes from %s, not a full commit of github.com/angzarr-io/angzarr" % (name, source))
+            findings.append("next/Cargo.lock: %s comes from %s, not a full commit of a repository of github.com/angzarr-io" % (name, source))
             continue
-        why = pushed(m.group(1))
-        if why:
-            findings.append("next/Cargo.lock: %s: %s" % (name, why))
 
 def config_files(start):
     seen, out = set(), []

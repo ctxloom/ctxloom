@@ -1216,7 +1216,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | its agent is killed by the signal SIGKILL                                                                                                 |
 
       @pending
-      Examples: still cut off for want of the usage limit's end and of the daemon's replacement
+      Examples: a usage limit that ends the run (RUN-LIMIT: the runner does not yet end an agent that cannot wait it out), and the daemon's replacement (undecided: how a newer daemon is put in place of the running one)
         | it is cut off                                                                                                                             |
         | its agent, which does not wait out a usage limit, reaches one, and the time at which it lifts passes                                      |
         | the daemon is replaced by a version that does not speak the protocol of the child's runner, and the time that a turn has to finish passes |

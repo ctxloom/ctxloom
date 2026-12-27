@@ -379,7 +379,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     messages. Which messages the next agent gets is told by SEAT-LOST and
     RUN-FEED-003.
 
-    @pending
     Scenario Outline: An agent whose runner is lost has exited before the next agent starts
       # new: the old agent does not end by itself, and neither does the command it started.
       Given <seat> whose agent runs <where> and is <state>
@@ -396,7 +395,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | a child "brisk-copper-moth"          | brisk-copper-moth | on the host | idle                                | "brisk-copper-moth" is sent the wake "now the docs"                     |
         | Alice's own seat "amber-quiet-heron" | amber-quiet-heron | on the host | held in a turn on "check the tests" | Alice resumes "amber-quiet-heron"                                       |
 
-      @probe @every-container-runtime
+      @pending
       Examples: a real container, which outlives the process that started it
         | seat                        | name              | where          | state                               | the seat goes on                                                        |
         | a child "brisk-copper-moth" | brisk-copper-moth | in a container | held in a turn on "check the tests" | the daemon has noticed the loss, and the wait before a new start passes |
@@ -520,7 +519,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | the daemon will be killed outright after it has taken the next message, before it says so         |
         | the daemon will be killed outright after the runner has taken the next message, before it says so |
 
-    @pending
     @every-agent
     Scenario Outline: When the runner is killed before its agent has a message, the next run is given it, as new
       # new: the two moments at which the record and the agent may differ; in both the agent does not know the message.
@@ -534,6 +532,10 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Examples:
         | moment                                                          |
         | before it has recorded the hand-over of                         |
+
+      @pending
+      Examples: the run that was killed shows its agent as given the message (not yet examined: the moment may be reached after the hand-over)
+        | moment                                                          |
         | after it has recorded, and before it has made, the hand-over of |
 
     @pending
@@ -1330,7 +1332,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     The daemon may be replaced at any moment, and nobody would notice what it
     forgot. When a daemon starts again is not said here.
 
-    @pending
     @every-bus
     Scenario Outline: What was due when the daemon was killed is done by the next one
       # new: one row for each kind of thing a daemon still has to do. Nothing but the next daemon can do it.
@@ -1342,10 +1343,14 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
 
       Examples:
         | what is due                                                                                                                                           | its moment comes                    | it is done                                                                    |
-        | a child "brisk-copper-moth", not waiting by itself, whose provider named the time at which its usage limit lifts                                      | that time comes                     | a new run of "brisk-copper-moth" was started in the same conversation, once   |
         | a child "brisk-copper-moth" whose agent crashed and which is due to be started again after a wait                                                     | that wait passes on ctxloom's clock | a new run of "brisk-copper-moth" was started in the same conversation, once   |
         | a child "brisk-copper-moth" whose agent is held in a turn, and a stop of it that its runner, now frozen, has not received; it has 20 seconds to react | 20 seconds pass on ctxloom's clock  | its agent has exited, and its run is shown ended once, because it was stopped |
         | a child "brisk-copper-moth" that is idle, and a message "now the docs" that its runner, now frozen, has not received                                  | its runner is let go                | the agent of "brisk-copper-moth" received "now the docs" exactly once         |
+
+      @pending
+      Examples: a usage limit that ends the run (RUN-LIMIT: the runner does not yet end an agent that cannot wait it out)
+        | what is due                                                                                                                                           | its moment comes                    | it is done                                                                    |
+        | a child "brisk-copper-moth", not waiting by itself, whose provider named the time at which its usage limit lifts                                      | that time comes                     | a new run of "brisk-copper-moth" was started in the same conversation, once   |
 
     Scenario: A daemon that has nothing to do goes on serving
       # new: so nothing that is due can be forgotten by a wrong guess that nothing is.

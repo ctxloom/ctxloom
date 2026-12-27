@@ -28,6 +28,9 @@ use crate::work::stamp;
 /// How long a person's answer waits, on ctxloom's clock, to hear how the run took it, before the call says that it waits. [inferred]
 const ANSWER_WAIT: Duration = Duration::from_secs(5);
 
+/// Reached when the seat has taken a person's message and its sender has not been told: a scenario holds or kills the daemon here.
+pub const TOOK_MESSAGE: seat_ports::Moment = seat_ports::Moment::new("daemon-took-message");
+
 /// How long a stop whose time is over on the clock is given, in real time, for an end that is on its way.
 const END_ON_ITS_WAY: std::time::Duration = std::time::Duration::from_secs(3);
 
@@ -228,10 +231,14 @@ impl Keeper {
             .await
             .map_err(unavailable)?;
         match answer {
-            Answer::Accepted(accepted) => Ok(Sent {
-                message: MessageId::from(call.as_str()),
-                resumed: crate::core::woke(&accepted.events().map_err(unavailable)?),
-            }),
+            Answer::Accepted(accepted) => {
+                // The seat has the message, and the sender has not been told: a scenario holds or kills the daemon here.
+                self.core.work.outside.moments.reached(TOOK_MESSAGE);
+                Ok(Sent {
+                    message: MessageId::from(call.as_str()),
+                    resumed: crate::core::woke(&accepted.events().map_err(unavailable)?),
+                })
+            }
             Answer::Refused(SendToSeatRefuses::NoSuchSeat(_)) => Err(no_seat(asked.seat.as_str())),
             Answer::Refused(SendToSeatRefuses::IsClosed(_)) => Err(is_closed(asked.seat.as_str())),
         }

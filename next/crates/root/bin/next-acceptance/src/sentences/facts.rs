@@ -559,6 +559,9 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
         Fact::MessageNotReceived(text) => {
             World::signal(&world.require_runner(name)?, libc::SIGSTOP);
             world.start_cmd(&format!("ctxloom seat send {name} wake \"{text}\""))?;
+            // The seat has the message once the command that sends it has its answer: a daemon that is killed before it is not
+            // holding anything that is due. A command that stays (nothing answers it) is not waited for for ever.
+            world.wait_last_started_ended(std::time::Duration::from_secs(10));
         }
         Fact::Idle
         | Fact::Nothing

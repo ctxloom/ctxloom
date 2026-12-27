@@ -1,0 +1,25 @@
+[package]
+name = "run"
+version = "0.1.0"
+description = "The run aggregate: one life of an agent, from what it was launched with to its end; decisions and folds, no I/O."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+angzarr-embedded.workspace = true
+seat-rules.workspace = true
+words.workspace = true
+prost.workspace = true
+prost-types.workspace = true
+
+[build-dependencies]
+angzarr-build.workspace = true
+
+[dev-dependencies]
+angzarr-store-sqlite.workspace = true
+angzarr-embedded-host.workspace = true
+
+[lints]
+workspace = true

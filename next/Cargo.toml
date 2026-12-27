@@ -23,6 +23,8 @@ pin-proof-alarm = { path = "crates/core/domain/pin-proof-alarm" }
 seat-rules = { path = "crates/core/domain/seat-rules" }
 seat = { path = "crates/core/domain/seat" }
 door-proto = { path = "crates/core/wire/door-proto" }
+words = { path = "crates/core/wire/words" }
+run = { path = "crates/core/domain/run" }
 seat-ports = { path = "crates/core/ports/seat-ports" }
 tree-ports = { path = "crates/core/ports/tree-ports" }
 seat-test-support = { path = "crates/adapters/test-support/seat-test-support" }

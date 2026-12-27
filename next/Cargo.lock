@@ -3044,6 +3044,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "seat-alarms"
+version = "0.1.0"
+dependencies = [
+ "angzarr-build",
+ "angzarr-embedded",
+ "angzarr-embedded-host",
+ "angzarr-scheduler",
+ "angzarr-store-sqlite",
+ "seat",
+ "test-dir",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "seat-bus"
 version = "0.1.0"
 dependencies = [

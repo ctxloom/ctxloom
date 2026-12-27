@@ -70,7 +70,9 @@ impl DefaultSeat {
         }
     }
 
-    /// The times of a command, when they are given and are not the ones that stand.
+    /// The times of a command, when they are given and are not the ones that stand. [inferred] The seat has no setting to
+    /// read, and a fact from a runner cannot carry one, so each command of the daemon brings the times as they are set,
+    /// and the seat keeps the last; a zero time of giving up is "not given".
     fn times_changed(&self, times: &Times) -> Option<TimesSet> {
         patience_of(times)
             .filter(|new| *new != self.patience)
@@ -169,7 +171,8 @@ impl DefaultSeat {
         })
     }
 
-    /// Whether a message that comes for a seat with no run starts one. A child that waits for its next message
+    /// Whether a message that comes for a seat with no run starts one. [inferred] A message that comes while a run is
+    /// being stopped, and one that comes while a restart is due, only waits. A child that waits for its next message
     /// does; a restart that is due, or a run that is being stopped, is not hurried; what was stopped or given up
     /// starts for its person and its orchestrator only; a seat of a person has no terminal to start on.
     fn starts_for(&self, sender: Sender) -> bool {

@@ -27,6 +27,7 @@ impl DefaultSeat {
         self.patience = patience_of(&event.times).unwrap_or_default();
     }
 
+    /// [inferred] The crashes in a row begin again at every wish but the alarm's, and at every answered turn.
     /// A run is wished: the one that lives now, with nothing due and nothing stopped. Every wish but the
     /// alarm's restart begins the crashes again, since somebody came back.
     pub(crate) fn fold_wished(&mut self, event: &RunWished) {

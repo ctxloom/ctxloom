@@ -157,7 +157,9 @@ impl DefaultSeat {
         })
     }
 
-    /// A crash is any end that nobody asked for, whatever its code.
+    /// A crash is any end that nobody asked for, whatever its code. [inferred] A child that ended with a message still
+    /// waiting was cut off as much as one in a turn, so it is started again after the wait and not at once, which
+    /// keeps an agent that exits as it starts from being started without end.
     fn ends(&self, end: &End<'_>) -> Vec<Said> {
         let (Some(kind), true) = (self.kind, self.lives(end.run)) else {
             return Vec::new();
@@ -237,7 +239,8 @@ impl DefaultSeat {
         }
     }
 
-    /// An alarm says only that its time came. It counts when the seat still waits for exactly that, by name and
+    /// An alarm says only that its time came. [inferred] The run that a restart wishes is named `auto-N`, N the number
+    /// of runs wished so far, since an alarm brings no id of its own. It counts when the seat still waits for exactly that, by name and
     /// by instant: a stop, a resume or a later crash can have crossed it.
     pub(crate) fn decide_alarm(&self, fact: &RecordAlarm, ctx: &Context) -> SeatRecordAlarmEmits {
         let none = SeatRecordAlarmEmits::none;

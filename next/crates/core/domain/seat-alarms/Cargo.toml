@@ -1,0 +1,26 @@
+[package]
+name = "seat-alarms"
+version = "0.1.0"
+description = "The policy that sets and cancels the seat's alarms (a restart that is due, giving up, a stop that is not confirmed), generated in a crate of its own because it sends the scheduler's messages."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+angzarr-embedded.workspace = true
+angzarr-scheduler.workspace = true
+seat.workspace = true
+
+[dev-dependencies]
+angzarr-embedded-host.workspace = true
+angzarr-store-sqlite.workspace = true
+test-dir.workspace = true
+uuid.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+
+[build-dependencies]
+angzarr-build.workspace = true
+
+[lints]
+workspace = true

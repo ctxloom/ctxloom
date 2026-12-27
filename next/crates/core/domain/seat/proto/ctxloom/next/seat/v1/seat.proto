@@ -273,7 +273,8 @@ message RecordNotPosted {
   string message = 2;
 }
 
-// The runner's lock is free and no end was reported: an end like any other, as a loss.
+// The runner's lock is free and no end was reported: an end like any other, as a loss. [inferred] The plan had an
+// event `RunnerGone` of its own; a loss is a `RunEnded` with the ending LOST, so that a crash is decided in one place.
 message RecordRunnerGone {
   option (io.angzarr.v1.fact) = {};
   message Emits {
@@ -299,6 +300,7 @@ message SeatOpened {
   Times times = 8;
 }
 
+// [inferred] The times of the settings, kept when a command of the daemon brings others than those that stand.
 message TimesSet {
   Times times = 1;
 }
@@ -314,7 +316,7 @@ message RunWished {
   string resume = 3;
   // What was given before and not answered, to be given again as a retry.
   repeated string again = 4;
-  // When this run was wished, by the recording of the event.
+  // When this run was wished, by the recording of the event [inferred]: a seat in use says since when.
   google.protobuf.Timestamp since = 5;
 }
 
@@ -406,6 +408,7 @@ message NoSuchRole {
   string role = 1;
 }
 
+// The name is empty: a seat that was never opened does not know it; the daemon knows it from the root.
 message NoSuchSeat {
   string seat = 1;
 }

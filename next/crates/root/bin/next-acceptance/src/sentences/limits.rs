@@ -201,23 +201,33 @@ fn retries(t: &mut Vec<Sentence>) {
         r#"the agent of @Q received @Q and ended its turn"#,
         |w, a| {
             let seat = a.get(1).to_string();
+            // The newest agent has the message when it was given it, or when it took up the turn that held it by itself (the
+            // conversation held it, so nothing was given), and its turn ended after it started.
+            let text = a.get(2).to_string();
             w.wait_agent(&seat, "end its turn", |ev| {
-                ev.iter()
-                    .rev()
-                    .find(|e| e["ev"] == "start")
-                    .is_some_and(|_| {
-                        ev.iter()
-                            .any(|e| e["ev"] == "turn-ended" && e["how"] == "done")
-                    })
+                let last = ev.iter().rposition(|e| e["ev"] == "start").unwrap_or(0);
+                ev[last..]
+                    .iter()
+                    .any(|e| e["ev"] == "turn-ended" && e["how"] == "done")
             })?;
             let run = w
                 .runs_of(&seat)
                 .last()
                 .cloned()
                 .ok_or_else(|| wrong("no agent was started"))?;
-            expect(run.received.iter().any(|m| m == a.get(2)), || {
-                format!("the newest agent received {:?}", run.received)
-            })
+            expect(
+                run.received.iter().any(|m| *m == text)
+                    || run
+                        .continued
+                        .iter()
+                        .any(|turn| turn.iter().any(|m| *m == text)),
+                || {
+                    format!(
+                        "the newest agent received {:?} and went on with {:?}",
+                        run.received, run.continued
+                    )
+                },
+            )
         },
     );
 }

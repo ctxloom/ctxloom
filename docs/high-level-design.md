@@ -84,7 +84,7 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 - **When it cannot be known, lose a message rather than repeat it.** An agent acts on what it is told, and a repeat costs tokens and may do the
   work twice.
 - **Refuse rather than weaken.** Isolation or trust that was asked for and is missing refuses the run. A missing login
-  refuses a child, which nobody could help; a person's own seat starts and says so.
+  refuses a child, which nobody could help, and every start in a container; a person's own seat on the machine starts and says so.
 - **The agent's own way first.** ctxloom uses what an agent offers before adding anything of its own.
 - **angzarr's way before ours.** Delivery, order, retry, positions and alarms are angzarr's; ctxloom hands it a clock.
   What it lacks is asked of it before it is built here.
@@ -100,7 +100,7 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 | **Bundle** | A package of items. |
 | **Profile** | A named choice of bundles and items: what an agent is told, and nothing else. |
 | **Role** | A named, reusable setup: an agent with its settings, its profiles, and where it runs. Written once in a file, used many times. |
-| **Library** | The bundles, profiles and roles a directory can use: the project's `.ctxloom` and the user's own. |
+| **Library** | The bundles, profiles and roles that a directory can use: in a project those of its `.ctxloom`, elsewhere the user's own. Roles are read from both. |
 | **Loadout** | Exactly what one run was given, each item with its version. |
 | **Project** | One body of work, whatever the number of clones and worktrees. Its id is committed with it. |
 | **Seat** | One use of a role, with a name of its own, kept until it is closed, through crashes and clears: its name, which ctxloom makes up, its waiting messages, its orchestrator and children, its worktree. It has one conversation at a time. "Session" is left to the programs and to ACP, where it means one conversation. |
@@ -109,7 +109,7 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 | **Runner** | The process that starts one seat's agent, speaks to it, and reads and writes files for it. It decides for its run and keeps that run's record. |
 | **Daemon** | The one process per user that keeps the record of everything but a run's own decisions: seats, messages, permission answers. |
 | **Orchestrator** | The agent, in a seat of its own, that started a seat, and that the seat reports to. It is addressed by its seat, so the bond outlasts a clear, a crash and a new run. |
-| **Companion** | Another program on the machine that the user registered, and that brings content of its own. |
+| **Companion** | Another program on the machine that the user registered, and that brings content of its own. Which roles get it is said in the user's own settings of this machine, never in a shared file. |
 
 ### Where one word ends and the next begins
 
@@ -125,8 +125,8 @@ Each fact has one home. The home is the thing whose end is also the end of the f
 
 A seat is one use of a role: three developers at work are one role and three seats. The role is edited; the seat is written to, stopped,
 resumed and closed. The role stays for the seat's whole life; another role needs another seat. A command takes one kind of name, never both:
-`ctxloom run developer` starts a seat, and `ctxloom seat stop copper-moth` ends its agent. A one-off request has no seat: a role runs once, and only the
-run is recorded. A role and a profile are definitions: they can be used many times and know nothing of who uses them. A seat, a conversation and a run
+`ctxloom run developer` starts a seat, and `ctxloom seat stop copper-moth` ends its agent. A one-off request has no seat and runs in none: a role runs once, and only the
+run is recorded. Without a role it runs the role `default`, and if there is none it is refused and the roles are listed. A role and a profile are definitions: they can be used many times and know nothing of who uses them. A seat, a conversation and a run
 are particular: there is one of each at a time, one inside the other, and each keeps its record after its end. A definition that is
 edited changes no run by itself; the run's loadout says what it was really given.
 
@@ -247,10 +247,10 @@ its process is gone, not when it is only silent; then the run is ended and the r
 seat's files acts on a guess.
 
 ### A container is the wall
-An agent in a container has a fresh home, the project it works on, and the directories that the user's own settings add; nothing else of
-the machine, not ctxloom's record or keys either. A companion that keeps data outside the project gets no treatment of its own: its
+An agent in a container has a fresh home, a worktree of the project that it works on, and the directories and ports of the machine that the user's own settings add;
+nothing else of the machine, not ctxloom's record or keys either. Any directory may be added, the whole home too, and the start then warns, naming what it opens. The one exception is a flag for developing ctxloom itself, off unless the person gives it at that start. A companion that keeps data outside the project gets no treatment of its own: its
 documentation says which directory to add. If the container cannot be had, the run is refused, and the reason is named. The wall also holds
-for ctxloom's own part: a child it starts is contained at least as well, unless the person agrees to that one start, and the project's `.ctxloom` is mounted read-only,
+for ctxloom's own part: a child of a contained agent is in a container too, unless the person agrees to that child (it may reach another project that the user trusts), and the project's `.ctxloom` is mounted read-only,
 so it cannot leave a hook, server or setting there for a later seat outside to run. An edit there is refused, and the
 refusal says what to do: ask the orchestrator for the change, which asks the person before making it. Letting the agent
 write there and asking the user afterwards was the alternative; it needs tracking, and the mount needs none. Relying on the agent's permission
@@ -258,17 +258,38 @@ prompts was another; people turn those off, because nobody can work while approv
 
 The wall has gates. The agent can change its project, use the network and the agent login it was given, and send
 messages to its orchestrator, its children and whoever wrote to it first. What it leaves in the project is the user's to look at before running it.
-The project is what the agent is there for, so it may do nearly anything to it, its version control's history included. A child with a worktree of
-its own sees that worktree and the project's version control, not the folder that the user works in, where there may be secrets that were never
-committed. Giving it a separate clone was the alternative; it stands in the way of the work. Accepted: a misled agent can destroy branches,
-and what was never pushed anywhere else is then lost.
+Every agent in a container, orchestrators and the person's own seats too, works in a worktree of its own, on a branch of its own from the last commit. An
+orchestrator merges its children's branches there, and the person takes the result. The worktree is what the agent is there for, so it may do nearly
+anything to it. It sees that worktree and the project's version control, not the folder that the user works in, where there may be secrets that were never
+committed. Version control's own folder is read-only as a whole, but where commits go: inside, deleting a branch or a stash entry, a garbage
+collection and adding a worktree fail. Giving the agent a separate clone was the alternative; it stands in the way of the work. Accepted: the person's open
+editor shows no change until the merge, and unsaved work in it is not in the worktree; a misled agent can still move a branch or damage what version
+control keeps, and what was never pushed anywhere else is then lost.
 
 The login is a token made for this purpose. The program's own login file stays outside: it holds more, and a copy that cannot be renewed ends a
 long run. Accepted: one step to set up, and the agent can read the token.
 
-The same holds for the project's other files that make a program run something: the assistants' settings and git's own
-configuration are read-only too, and a change is asked for in the same way. So git commands that write its configuration
-fail inside. Instruction files such as `CLAUDE.md` stay writable; they are text, and show in the diff.
+The same holds for the project's other files that make a program run something: the assistants' settings and version control's own
+configuration and hooks are read-only too, and a change is asked for in the same way. So git commands that write its configuration
+fail inside. Instruction files such as `CLAUDE.md` stay writable; they are text, and show in the diff. So do the files of hook managers such as lefthook,
+husky and pre-commit: not protected, which is accepted and documented. ctxloom's own calls of version control run no hook, file watcher or filter that a
+project brings; what the person runs in a repository that an agent made is an accepted cost, also documented.
+
+An agent on the host cannot be contained: a child started there reads the settings in its folder as they stand, and the ask for it says so. The person's yes
+holds for that seat until somebody stops it, and a stop needs a new one. A project without version control or without a commit allows no worktree, so a
+start in a container is refused there, naming the commands that make a repository and a first commit. ctxloom's own requests to a model run without tools, and a transcript is shown
+without control signs.
+
+### Which roles get a companion is the user's to say
+A companion is input like any other bundle: one more source behind the same interface, with no path of its own. It belongs to one machine, and a project's
+profiles and roles are shared. A trusted project's shared settings may register a companion, and a program that is missing is a warning. Only the user's own
+settings of this machine say which roles get it, by role, and none is left out unless said; they can leave out a single item of it by the same mechanism as for
+any bundle. Naming companions in profiles was the alternative; it was decided in the belief that profiles are local.
+
+### The order of guidance can be replaced
+How the chosen fragments are put in order is one interface, named in a setting, so that others can be tried and compared; the role's listing and the run's
+record say which was used. The first, and the default, is by kind and name, with the highest priority first and the second-highest last only where a priority
+is set. Fixing the order in the code was the alternative. Accepted: no second one is built now.
 
 ### An ask waits for a person, and is declined if nobody answers
 What an agent may do is the agent's own permission system, written in the role's settings and passed on unchanged. When it asks, the ask appears at once and the agent waits. If nobody answers in time, the ask is
@@ -321,7 +342,7 @@ before anything ships. No secret is written to a log, a report, or anything an a
 Every `ctxloom` can remove a seat with its events, and make one secret unreadable by destroying its key. Two builds, an ordinary one
 without that code and `ctxloom-purge` with it, were the alternative; that is twice the work to build and test, for a program that nobody
 would use. Removing refuses a seat that is running, ended a short time ago, is marked to be kept or holds unsaved work, and does not
-ask who runs the command. Accepted: an agent that runs directly on the machine can remove an older seat. Until the second build's removal
+ask who runs the command. ctxloom deletes no record by itself, only on the person's word, by a command for closed seats, by name or age, that shows first what would go; it comes later. An agent on the host can run it, which is the accepted cost of the host. Accepted: an agent that runs directly on the machine can remove an older seat. Until the second build's removal
 has been agreed in detail, both exist.
 
 ### The Agent Client Protocol's words and shapes come first

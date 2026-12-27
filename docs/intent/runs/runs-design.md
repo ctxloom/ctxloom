@@ -8,8 +8,9 @@ prefix: RUN
 
 ## Purpose
 A run is one life of an agent within a conversation, from its launch to its end. A seat has one conversation at a time, and a
-conversation one run at a time. A one-off request, and each of ctxloom's own short runs, is a run without a seat: it is never
-resumed, and nothing waits for it. This part decides, while the agent lives, what
+conversation one run at a time. A one-off request, and each of ctxloom's own short runs, is a run without a seat, and it runs in none: it is never
+resumed, and nothing waits for it. Which role a one-off request runs is Seats'. ctxloom's own short runs, for a title or a distilled form, use no tools
+(Isolation). This part decides, while the agent lives, what
 it is given and when, and records what it did. It does **not** decide whether a run may start, or what follows its end
 (Seats), who may answer an ask (Asks), what the container lets through (Isolation), or how one program is spoken to
 (Agents). The words stand in the [high-level design](../../high-level-design.md).
@@ -76,7 +77,7 @@ flowchart LR
 **One way back to work.** A child's run may be cut off in a turn by a crash of its runner or its agent (any end in a turn that nobody asked for,
 whatever the exit code), by a usage limit, or by an
 incompatible upgrade. A program that waits out a usage limit and resumes by itself keeps its run; the adapter says which do. Otherwise Seats starts a new run that resumes the conversation. After a crash it waits a little longer each
-time, and gives up after a set time, which it puts in the person's inbox; after a limit, until the limit lifts. In the new run the agent goes on
+time, and gives up after a set time, which it puts in the person's inbox and tells its orchestrator in one message; after a limit, until the limit lifts. In the new run the agent goes on
 with the turn that was cut, and is given only what its conversation does not hold (see "Handing something over"). So a crash, a limit and an upgrade need no states of their own in the run.
 
 A seat that a person types into waits for the person instead, and shows the same messages in their inbox. At a usage
@@ -213,6 +214,7 @@ log is no proof: a silent agent may be thinking or running a long command.
 | How the list of calls open to an agent is held to | A scenario, though it speaks of internals | A unit test | It stays visible with the requirement. Accepted: it may need review or revision when the service changes |
 | An upgrade | The protocol's version decides: compatible runs go on, others are ended and started again | Always ending runs | An upgrade should not cost a turn where it need not |
 | A turn that is running at an incompatible upgrade | May finish, for a set time | Cut at once; finish, however long | Little work is lost, and a person's terminal does not close in mid-sentence. Accepted: until then messages wait |
+| What ctxloom's own short runs may use | No tools | The agent's tools | They read what a contained agent wrote, and a misled agent could have left an instruction there. Accepted: none known |
 | Times after which ctxloom acts by itself | Each is a setting: an ask 5 minutes, giving up 24 hours, the longest wait before a new start 5 minutes, reacting to a stop 10 seconds, finishing a turn at an incompatible upgrade 10 minutes | Fixed times | Nobody can know beforehand what is right for each person's work. Accepted: five settings to document and test |
 | A role that says container when none can be had | Refused, naming the reason | Asking whether the host will do | A yes given in a hurry would take the wall away. Accepted: such children wait until it is repaired |
 | A stop of a run that has ended | Succeeds, and says that there was nothing to stop | Refused | What was wanted is already so, and an agent can always end a moment earlier. Accepted: stopping the wrong seat looks like success |

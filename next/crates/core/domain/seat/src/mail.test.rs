@@ -212,3 +212,37 @@ fn the_times_of_a_command_are_kept_when_they_changed() {
         "unchanged times are no event"
     );
 }
+
+/// A message that was posted to a run that then ended is refused by that run (it is over), and the refusal is answered with
+/// nothing: the seat never hears of it. The message waits all the same, and the next run is given it, whichever of the two,
+/// the run's end and the refusal, the seat learns of first (the refusal leaves nothing to learn).
+#[test]
+fn a_message_posted_to_a_run_that_ended_waits_for_the_next_run() {
+    let mut w = World::working();
+    w.cmd(send("m2", Way::Wake, person())).expect("accepted");
+    w.fact(ended(RUN1, Ending::Killed, 100));
+    w.fact(alarm("restart", 105));
+    let state = w.state();
+    let waiting: Vec<String> = state
+        .mail
+        .waiting()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert!(waiting.contains(&"m2".to_string()), "{waiting:?}");
+    let wished = w
+        .events()
+        .into_iter()
+        .rev()
+        .find_map(|e| match e {
+            SeatEvent::RunWished(w) => Some(w),
+            _ => None,
+        })
+        .expect("a run was wished");
+    assert_eq!(wished.run, RUN2);
+    assert_eq!(
+        wished.again,
+        ["t1"],
+        "what was given and not answered is given again"
+    );
+}

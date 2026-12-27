@@ -136,17 +136,6 @@ impl DefaultSeat {
         }
     }
 
-    pub(crate) fn decide_not_posted(&self, fact: &RecordNotPosted) -> RecordNotPostedEmits {
-        match self.present(&fact.run) {
-            true => NotPosted {
-                run: fact.run.clone(),
-                message: fact.message.clone(),
-            }
-            .into(),
-            false => RecordNotPostedEmits::none(),
-        }
-    }
-
     pub(crate) fn decide_run_ended(&self, fact: &RecordRunEnded) -> Vec<Said> {
         let epoch = Timestamp::UNIX_EPOCH;
         self.ends(&End {

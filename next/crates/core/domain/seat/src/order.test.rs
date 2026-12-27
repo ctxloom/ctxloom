@@ -14,12 +14,6 @@ fn what_another_run_reports_counts_for_nothing() {
     assert!(w
         .fact(turn_done("run-9", &["t1"], TurnEnd::Answered))
         .is_empty());
-    assert!(w
-        .fact(RecordNotPosted {
-            run: "run-9".to_string(),
-            message: "t1".to_string()
-        })
-        .is_empty());
     assert!(w.fact(ended("run-9", Ending::Killed, 100)).is_empty());
     assert!(w.fact(gone("run-9", 100)).is_empty());
     assert!(w.state().live().is_some(), "the present run lives on");
@@ -369,14 +363,7 @@ fn fact(w: &mut World, pick: &mut Pick<'_>) -> (String, Vec<SeatEvent>) {
                 w.fact(ended(&run, ending, pick.clock)),
             )
         }
-        6 => (format!("gone {run}"), w.fact(gone(&run, pick.clock))),
-        _ => {
-            let message = pick.message();
-            (
-                format!("not-posted {run}"),
-                w.fact(RecordNotPosted { run, message }),
-            )
-        }
+        _ => (format!("gone {run}"), w.fact(gone(&run, pick.clock))),
     }
 }
 

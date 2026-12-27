@@ -132,13 +132,6 @@ impl Seat for DefaultSeat {
     ) -> Result<RecordRunEndedEmits, Bug> {
         Ok(self.decide_run_ended(fact).into())
     }
-    fn record_not_posted(
-        &self,
-        fact: &RecordNotPosted,
-        _: &Context,
-    ) -> Result<RecordNotPostedEmits, Bug> {
-        Ok(self.decide_not_posted(fact))
-    }
     fn record_runner_gone(
         &self,
         fact: &RecordRunnerGone,
@@ -209,5 +202,4 @@ impl Seat for DefaultSeat {
         state.due = None;
         state.count_crashes(event.tries);
     }
-    fn apply_not_posted(_: &mut Self, _: &NotPosted, _: &PageContext<'_>) {}
 }

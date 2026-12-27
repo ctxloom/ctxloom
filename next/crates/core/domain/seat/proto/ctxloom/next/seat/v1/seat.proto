@@ -31,8 +31,9 @@ message Seat {
     RecordHandedOver record_handed_over = 7;
     RecordTurnDone record_turn_done = 8;
     RecordRunEnded record_run_ended = 9;
-    RecordNotPosted record_not_posted = 10;
     RecordRunnerGone record_runner_gone = 11;
+    // 10 was RecordNotPosted: a refused post is answered with nothing, the message waits for the next run by itself.
+    reserved 10;
     io.angzarr.scheduler.v1.RecordAlarm record_alarm = 12;
   }
 }
@@ -269,16 +270,6 @@ message RecordRunEnded {
   google.protobuf.Timestamp limit_until = 7;
 }
 
-// The run was over, and the message waits for the next one.
-message RecordNotPosted {
-  option (io.angzarr.v1.fact) = {};
-  message Emits {
-    NotPosted not_posted = 1;
-  }
-  string run = 1;
-  string message = 2;
-}
-
 // The runner's lock is free and no end was reported: an end like any other, as a loss. [inferred] The plan had an
 // event `RunnerGone` of its own; a loss is a `RunEnded` with the ending LOST, so that a crash is decided in one place.
 message RecordRunnerGone {
@@ -337,6 +328,8 @@ message RunWished {
 message StopWished {
   string run = 1;
   google.protobuf.Timestamp stop_by = 2;
+  // Who asked: empty for the person, else the orchestrator's seat name.
+  string by = 3;
 }
 
 // A stop that is not confirmed by `stop_by`: its runner, then its agent, is ended by force.
@@ -382,11 +375,6 @@ message RunEnded {
   Cause cause = 7;
   // A person's seat: given before and not answered, perhaps lost; the person decides.
   repeated string maybe_lost = 9;
-}
-
-message NotPosted {
-  string run = 1;
-  string message = 2;
 }
 
 message RestartDue {

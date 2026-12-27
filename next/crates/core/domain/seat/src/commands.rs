@@ -60,6 +60,14 @@ impl DefaultSeat {
         }
     }
 
+    /// Who asked for a stop, as the record says it: empty for the person, the seat's name for its orchestrator.
+    fn who_stops(&self, caller: &Caller) -> String {
+        match caller.origin {
+            Origin::Person => String::new(),
+            Origin::Agent => caller.seat.clone(),
+        }
+    }
+
     /// The id of the next run, which the seat names itself: its name and the number of the run, whoever wishes it.
     pub(crate) fn next_run(&self) -> String {
         run_id(&self.name, self.runs + 1)
@@ -256,6 +264,7 @@ impl DefaultSeat {
             emits = emits.and(StopWished {
                 run: live.id.clone(),
                 stop_by: cmd.stop_by,
+                by: self.who_stops(&cmd.caller),
             });
         }
         if !self.already_stopped() {
@@ -283,6 +292,7 @@ impl DefaultSeat {
             emits = emits.and(StopWished {
                 run: live.id.clone(),
                 stop_by: cmd.stop_by,
+                by: self.who_stops(&cmd.caller),
             });
         }
         if !self.already_stopped() {

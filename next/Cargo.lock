@@ -698,6 +698,7 @@ dependencies = [
  "coded-diagnostic",
  "ctxloom-ports",
  "engine-ports",
+ "file-system",
  "os",
  "surface-ports",
 ]
@@ -2315,12 +2316,22 @@ dependencies = [
  "agent-feed-port",
  "coded-diagnostic",
  "door-proto",
+ "engine-claude",
  "engine-ports",
+ "file-system",
  "futures",
+ "host-launcher",
+ "libc",
+ "next-acceptance",
+ "os",
+ "seat-host",
  "seat-ports",
  "seat-rules",
  "seat-test-support",
+ "serde_json",
+ "test-dir",
  "tokio",
+ "uuid",
 ]
 
 [[package]]

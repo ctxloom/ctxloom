@@ -55,3 +55,4 @@ run-ports-sealing-key-file = the key file { $file } could not be used: { $ext_er
 run-ports-sealing-seal = could not seal { $field }: { $ext_err_txt }
 run-ports-sealing-open = could not open the sealed { $field }: { $ext_err_txt }
 run-ports-process-io = could not ask about or end the process: { $error }
+run-ports-cannot-tell-running = the program's file { $path } could not be read, so it cannot be told whether an agent of this seat still runs: { $ext_err_txt }

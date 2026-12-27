@@ -12,10 +12,11 @@ mod record;
 mod time;
 
 pub use body::{
-    AgentBody, HandOver, NotTaken, Place, Role, SeatedAt, StartError, StartOrder, PROTOCOL,
+    AgentBody, HandOver, MaybeGiven, NotGiven, NotTaken, Place, Role, SeatedAt, StartError,
+    StartOrder, PROTOCOL,
 };
 pub use door::{AskAnswer, DoorError, DoorKeeper, SeatInfo, Tool, ToolAnswer};
-pub use ending::{CannotEnd, Ending};
+pub use ending::{CannotEnd, CannotIdentify, Ended, Ending};
 pub use ids::{CallId, ConversationId, DoorAddress, Process, RunId, SeatName};
 pub use lock::{Held, RunnerLock, Taken};
 pub use record::{RecordError, RunRecord, Seen, TurnEnd};
@@ -34,6 +35,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     vec![
         Box::new(StartError::new("no such program")),
         Box::new(NotTaken::new("the agent had exited")),
+        Box::new(MaybeGiven::new("the write began and then failed")),
         Box::new(RecordError::new("the store is closed")),
         Box::new(DoorError::new("the run is not recorded")),
         Box::new(Taken::ByAnother {
@@ -42,6 +44,10 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
         Box::new(Taken::Unreadable {
             seat: "brave-otter".into(),
             ext_err_txt: "permission denied".into(),
+        }),
+        Box::new(CannotIdentify {
+            pid: 4242,
+            ext_err_txt: "no such process".into(),
         }),
         Box::new(CannotEnd {
             pid: 4242,

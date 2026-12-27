@@ -72,6 +72,54 @@ failure!(
     NotTaken,
     "not-taken"
 );
+failure!(
+    /// Not certain that nothing of the message left us: the agent may have it, now or later. The caller must neither
+    /// give it again as new (the agent might do it twice) nor take it for answered: it keeps the message recorded as
+    /// given, and what it does about one that may be lost is the seat's (marked as a retry for the next run, or put
+    /// in the person's inbox as perhaps lost).
+    MaybeGiven,
+    "maybe-given"
+);
+
+/// Why a message was not given, and what the caller learns from each answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotGiven {
+    /// Certainly not given.
+    NotTaken(NotTaken),
+    /// Perhaps given.
+    MaybeGiven(MaybeGiven),
+}
+
+impl Diagnostic for NotGiven {
+    fn code(&self) -> &str {
+        match self {
+            NotGiven::NotTaken(e) => e.code(),
+            NotGiven::MaybeGiven(e) => e.code(),
+        }
+    }
+    fn args(&self) -> Vec<(&str, Arg)> {
+        match self {
+            NotGiven::NotTaken(e) => e.args(),
+            NotGiven::MaybeGiven(e) => e.args(),
+        }
+    }
+}
+impl fmt::Display for NotGiven {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        coded_diagnostic::display(self, f)
+    }
+}
+impl std::error::Error for NotGiven {}
+impl From<NotTaken> for NotGiven {
+    fn from(e: NotTaken) -> Self {
+        NotGiven::NotTaken(e)
+    }
+}
+impl From<MaybeGiven> for NotGiven {
+    fn from(e: MaybeGiven) -> Self {
+        NotGiven::MaybeGiven(e)
+    }
+}
 
 /// One agent, driven by the runner. Each call may run beside the others: a stop never waits for a start or a hand-over.
 pub trait AgentBody: Send + Sync {
@@ -81,7 +129,9 @@ pub trait AgentBody: Send + Sync {
     fn prompts_off(&self, role: &Role) -> bool;
     /// Launched; that it is ready comes as a [`Seen`](crate::Seen).
     fn start(&self, order: StartOrder) -> Result<(), StartError>;
-    fn hand_over(&self, given: HandOver) -> Result<(), NotTaken>;
+    /// `Ok`: the agent has the message, once (the same message handed over again is `Ok` too and is not given again).
+    /// `Err(NotGiven::NotTaken)`: certainly not given. `Err(NotGiven::MaybeGiven)`: perhaps given, never offered as new.
+    fn hand_over(&self, given: HandOver) -> Result<(), NotGiven>;
     /// Returns when the agent and everything it started have exited.
     fn stop(&self, grace: Duration);
 }

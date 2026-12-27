@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use coded_diagnostic::catalog::check;
+use coded_diagnostic::Diagnostic;
 
 use super::*;
 
@@ -25,4 +26,30 @@ fn no_moments_does_nothing() {
     NoMoments.reached(Moment::new("after-record"));
     assert_eq!(Moment::new("a").name(), "a");
     let _ = Duration::ZERO;
+}
+
+/// A message that perhaps reached the agent is told apart from one that certainly did not, in the type and in its code.
+#[test]
+fn a_perhaps_given_message_is_not_a_not_taken_one() {
+    let sure: NotGiven = NotTaken::new("the agent had exited").into();
+    let unsure: NotGiven = MaybeGiven::new("the write began and then failed").into();
+    assert_ne!(sure, unsure);
+    assert_eq!(sure.code(), "seat-ports-not-taken");
+    assert_eq!(unsure.code(), "seat-ports-maybe-given");
+}
+
+/// A turn that a usage limit ended is not one that failed, and neither is one that was cut on purpose.
+#[test]
+fn a_turn_end_by_a_limit_is_its_own() {
+    let ends = [
+        TurnEnd::Answered,
+        TurnEnd::Failed("x".into()),
+        TurnEnd::Cut,
+        TurnEnd::Limit,
+    ];
+    for (i, a) in ends.iter().enumerate() {
+        for (j, b) in ends.iter().enumerate() {
+            assert_eq!(a == b, i == j);
+        }
+    }
 }

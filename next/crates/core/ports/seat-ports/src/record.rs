@@ -11,7 +11,11 @@ use crate::ids::{failure, ConversationId, Process};
 pub enum TurnEnd {
     Answered,
     Failed(String),
+    /// Cut on purpose (an interrupt or an urgent message, or a stop): not a failure of the program.
     Cut,
+    /// The provider's usage limit ended it; the messages of the turn are not answered and are not failed. When it lifts
+    /// is [`Seen::LimitReached`]'s.
+    Limit,
 }
 
 /// What the body saw. In the runner each becomes a fact on the run; a test reads them.

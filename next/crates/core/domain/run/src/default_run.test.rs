@@ -282,6 +282,38 @@ fn what_is_posted_while_the_runner_is_held_goes_by_urgency_when_it_is_ready() {
     assert_eq!(given, ["five", "four", "three", "one", "two"]);
 }
 
+/// RUN-FEED-004: a decision that hands several messages over says, with each, which of them follow, so that whoever acts on the
+/// first knows of the rest at once: the agent may end its turn for the first before the others have been looked at, and the turn
+/// that ends must then be known to go on for them.
+#[test]
+fn each_hand_over_of_one_decision_names_those_that_follow_it() {
+    let mut s = Scene::ready(ALL);
+    for (id, way) in [
+        ("one", Way::Wake),
+        ("three", Way::Steer),
+        ("four", Way::Urgent),
+        ("five", Way::Interrupt),
+    ] {
+        s.post_only(text(id, way));
+    }
+    let events = s.ready_for_hand_over();
+    let after: Vec<(String, Vec<String>)> = handed(&events)
+        .into_iter()
+        .map(|h| (h.message, h.following))
+        .collect();
+    assert_eq!(
+        after,
+        [
+            (
+                "five".to_owned(),
+                vec!["four".to_owned(), "three".to_owned()]
+            ),
+            ("four".to_owned(), vec!["three".to_owned()]),
+            ("three".to_owned(), Vec::new()),
+        ]
+    );
+}
+
 /// A ready fact that comes before the begin (a message was posted to a run that is only wished) hands nothing over: the message is
 /// kept, and given once when the run has begun and its agent is up.
 #[test]

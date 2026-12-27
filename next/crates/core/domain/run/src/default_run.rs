@@ -254,6 +254,21 @@ impl DefaultRun {
             after.fold(&next);
             events.push(next);
         }
+        // Each hand-over of this decision names the ones after it: the acting side knows of all of them from the first.
+        let decided: Vec<String> = events
+            .iter()
+            .filter_map(|e| match e {
+                RunEvent::MessageHandedOver(h) => Some(h.message.clone()),
+                _ => None,
+            })
+            .collect();
+        let mut at = 0;
+        for event in &mut events {
+            if let RunEvent::MessageHandedOver(h) = event {
+                at += 1;
+                h.following = decided[at..].to_vec();
+            }
+        }
         events
     }
 
@@ -291,6 +306,7 @@ impl DefaultRun {
         Some(MessageHandedOver {
             message: offer.id.to_string(),
             way: Way::try_from(offer.way.to_wire()).unwrap_or(Way::Wake),
+            following: Vec::new(),
         })
     }
 

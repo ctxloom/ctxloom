@@ -592,7 +592,7 @@ impl Shared {
                         let named = state.ledger.turn_ended(&message_ids);
                         // What the program carried into its next turn (written, and not named by this end) is in a turn that goes on:
                         // the run is told so, since only the program knows.
-                        (named, state.ledger.turn_runs())
+                        (named, state.ledger.turn_goes_on())
                     };
                     let (messages, goes_on) = messages;
                     if goes_on {
@@ -807,6 +807,14 @@ impl AgentBody for RunnerBody {
         self.reach_held();
     }
 
+    fn will_hand_over(&self, messages: &[MessageId]) {
+        let mut state = self.shared.state();
+        let seat = state.seat.clone().unwrap_or_else(|| SeatName::from(""));
+        for message in messages {
+            state.ledger.decide(&program_id(&seat, message), message);
+        }
+    }
+
     fn hand_over(&self, given: HandOver) -> Result<(), NotGiven> {
         let shared = &self.shared;
         let not_taken = |why: &str| NotGiven::NotTaken(NotTaken::new(why));
@@ -814,23 +822,29 @@ impl AgentBody for RunnerBody {
         let seat = self.reach_held();
         let (live, uuid) = {
             let mut state = shared.state();
+            let own = state.seat.clone().unwrap_or_else(|| SeatName::from(""));
+            let uuid = program_id(&own, &given.message);
+            // What the run decided on and this call does not begin is given up at once, whatever the reason: a turn that ends
+            // would go on for it for ever, and nothing else forgets it.
             let Some(live) = state.live.clone() else {
+                state.ledger.forget(&uuid);
                 return Err(not_taken("no agent runs"));
             };
             if state.stopping || state.exited {
+                state.ledger.forget(&uuid);
                 return Err(not_taken("the run is ending"));
             }
-            let seat = state.seat.clone().unwrap_or_else(|| SeatName::from(""));
-            let uuid = program_id(&seat, &given.message);
             if let Some(answer) = state.ledger.answer(&uuid) {
                 return answer;
             }
             if !self.ways().contains(&given.way) {
+                state.ledger.forget(&uuid);
                 return Err(not_taken(
                     "the program does not take the message in that way",
                 ));
             }
             if shared.at == SeatedAt::Pipes && given.way == Way::Wake && state.ledger.turn_runs() {
+                state.ledger.forget(&uuid);
                 return Err(not_taken(
                     "a turn runs: a wake is handed over when it has ended",
                 ));

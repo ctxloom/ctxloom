@@ -1093,6 +1093,67 @@ fn a_turn_end_that_leaves_a_message_the_program_carried_says_that_a_turn_goes_on
     assert_eq!(told, ["goes on", "ended 1", "ended 1"]);
 }
 
+/// RUN-FEED-004: the turn of the first message ends before the call that hands the second one over has begun: the run decided on both
+/// together, so the end says that a turn goes on for the second, which is then handed over and answered as any other.
+#[test]
+fn a_turn_that_ends_before_a_message_that_was_decided_with_it_is_begun_says_that_a_turn_goes_on() {
+    let mut rig = Rig::new();
+    let body = rig.wiring.body(SeatedAt::Pipes);
+    rig.start(&body);
+    let mut peer = rig.peer.take().unwrap();
+    body.will_hand_over(&[
+        seat_ports::MessageId::from("m1"),
+        seat_ports::MessageId::from("m2"),
+    ]);
+    body.hand_over(hand("m1", "x", Way::Steer)).unwrap();
+    heard(&mut peer);
+    echo(&peer, "m1");
+    result(&peer, &["m1"], "one");
+    rig.record.wait("the first end", turns_ended(1));
+    body.hand_over(hand("m2", "y", Way::Steer)).unwrap();
+    heard(&mut peer);
+    echo(&peer, "m2");
+    result(&peer, &["m2"], "two");
+    rig.record.wait("the second end", turns_ended(2));
+    let told: Vec<String> = rig
+        .record
+        .all()
+        .iter()
+        .filter_map(|s| match s {
+            Seen::TurnGoesOn => Some("goes on".to_owned()),
+            Seen::TurnEnded { messages, .. } => Some(format!("ended {}", messages.len())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(told, ["goes on", "ended 1", "ended 1"]);
+}
+
+/// What the run decided on and the call refuses is given up: no turn goes on for it.
+#[test]
+fn a_message_that_was_decided_on_and_refused_keeps_no_turn_going() {
+    let mut rig = Rig::new();
+    let body = rig.wiring.body(SeatedAt::Pipes);
+    rig.start(&body);
+    let mut peer = rig.peer.take().unwrap();
+    body.hand_over(wake("m1", "x")).unwrap();
+    heard(&mut peer);
+    echo(&peer, "m1");
+    body.will_hand_over(&[seat_ports::MessageId::from("m2")]);
+    assert!(
+        body.hand_over(wake("m2", "y")).is_err(),
+        "a turn runs: a wake is refused"
+    );
+    result(&peer, &["m1"], "one");
+    rig.record.wait("the end", turns_ended(1));
+    assert!(
+        !rig.record
+            .all()
+            .iter()
+            .any(|s| matches!(s, Seen::TurnGoesOn)),
+        "nothing is left to go on for"
+    );
+}
+
 /// What the program writes in a turn is told as it comes, in order, before the turn's end, and a turn that writes nothing tells none.
 #[test]
 fn the_pieces_a_turn_writes_are_told_in_order_before_its_end() {

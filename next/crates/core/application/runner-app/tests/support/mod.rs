@@ -82,6 +82,10 @@ pub const LIMIT: Duration = Duration::from_secs(10);
 pub struct FakeBody {
     pub started: Mutex<Vec<StartOrder>>,
     pub handed: Mutex<Vec<HandOver>>,
+    /// What the run said it will hand over (`will_hand_over`), in the order told.
+    pub decided: Mutex<Vec<String>>,
+    /// What had been said so far at each call of `hand_over`.
+    pub decided_at_hand_over: Mutex<Vec<Vec<String>>>,
     pub stops: AtomicUsize,
     answers: Mutex<VecDeque<Result<(), NotGiven>>>,
     on_hand_over: Look<dyn Fn(&HandOver) + Send>,
@@ -135,7 +139,15 @@ impl AgentBody for FakeBody {
         self.ring();
         Ok(())
     }
+    fn will_hand_over(&self, messages: &[seat_ports::MessageId]) {
+        self.decided
+            .lock()
+            .unwrap()
+            .extend(messages.iter().map(ToString::to_string));
+    }
     fn hand_over(&self, given: HandOver) -> Result<(), NotGiven> {
+        let said = self.decided.lock().unwrap().clone();
+        self.decided_at_hand_over.lock().unwrap().push(said);
         if let Some(look) = &*self.on_hand_over.lock().unwrap() {
             look(&given);
         }

@@ -197,6 +197,9 @@ message MessagePosted { ctxloom.next.words.v1.Text text = 1; }
 message MessageHandedOver {
   string message = 1;
   ctxloom.next.words.v1.Way way = 2;
+  // The messages that the same decision hands over after this one, in order: the one that acts on this hand-over knows of them
+  // before the agent can end its turn for it, whatever order the events are handled in. Empty in older records.
+  repeated string following = 3;
 }
 message AgentStarted { string conversation = 1; uint32 pid = 2; string process_started = 3; }
 message TurnStarted { repeated string messages = 1; }

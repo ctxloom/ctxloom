@@ -89,6 +89,13 @@ impl Feeder for DefaultFeeder {
             }));
             return Ok(Outputs::new());
         };
+        // The body knows of this hand-over and of those that the same decision makes after it before any is begun: the agent can end
+        // its turn for the first before the others' events have been looked at here.
+        let decided: Vec<MessageId> = std::iter::once(&event.message)
+            .chain(&event.following)
+            .map(|m| MessageId::from(m.as_str()))
+            .collect();
+        wiring.body.will_hand_over(&decided);
         let given = HandOver {
             message: message.clone(),
             text: crate::tag::as_given(&text),

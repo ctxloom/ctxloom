@@ -13,16 +13,6 @@ use crate::driver::layout::{moments, parse_duration, time_key};
 use crate::reasons::{expect, no_daemon, wrong, Check, Failure, Why};
 use crate::world::{Run, World};
 
-const DEFAULT_LONGEST_WAIT: u64 = 300;
-const DEFAULT_GIVE_UP: u64 = 86_400;
-
-fn setting_seconds(world: &World, words: &str, default: u64) -> u64 {
-    time_key(words)
-        .and_then(|k| world.d.settings.get(k))
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(default)
-}
-
 fn secs(n: u64) -> std::time::Duration {
     std::time::Duration::from_secs(n)
 }

@@ -9,7 +9,12 @@ use crate::reasons::{expect, wrong};
 use crate::said::clock_time;
 use crate::world::World;
 
+/// What the two scenarios "A real program ..." say of their provider: a real limit cannot be forced, and a test must not try to
+/// reach one, so they stay `@pending` with this reason.
+const REAL_LIMIT: &str = "a real program at a real usage limit: the provider's refusal cannot be forced from a test, and none is to be reached; what Claude prints at a limit is known from its documentation and from the stand-in's stream of it, not measured";
+
 pub fn add(t: &mut Vec<Sentence>) {
+    real(t);
     lists(t);
     time(t);
     retries(t);
@@ -229,5 +234,29 @@ fn retries(t: &mut Vec<Sentence>) {
                 },
             )
         },
+    );
+}
+
+fn real(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r"a child whose agent is a real program that waits out a usage limit by itself, and whose provider answers that its usage limit is reached, and names a time soon after at which it lifts",
+        |_, _| Err(crate::reasons::undecided(REAL_LIMIT)),
+    );
+    sentence(t, r#"the child is sent the wake @Q"#, |_, _| {
+        Err(crate::reasons::undecided(REAL_LIMIT))
+    });
+    sentence(
+        t,
+        r"the seat list shows it at its usage limit, and the time at which the provider said that it lifts",
+        |_, _| Err(crate::reasons::undecided(REAL_LIMIT)),
+    );
+    sentence(t, r"the provider's limit has lifted", |_, _| {
+        Err(crate::reasons::undecided(REAL_LIMIT))
+    });
+    sentence(
+        t,
+        r#"the child answers @Q, in the run in which it reached the limit"#,
+        |_, _| Err(crate::reasons::undecided(REAL_LIMIT)),
     );
 }

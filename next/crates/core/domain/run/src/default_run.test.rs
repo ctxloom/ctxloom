@@ -474,6 +474,39 @@ fn a_failed_or_cut_turn_leaves_its_messages_done() {
     }
 }
 
+/// A limit that the program waits out is recorded once for each time it names, leaves the turn running and the messages as they
+/// are, and is forgotten when the turn goes on to its end; a run that is over records none.
+#[test]
+fn a_limit_that_is_waited_out_is_recorded_once_for_each_time_and_changes_nothing_else() {
+    let waiting = |until: i64| RecordLimitWaiting { until };
+    let mut s = Scene::ready(ALL);
+    s.post(text("m1", Way::Wake));
+    s.turn_started(&["m1"]);
+    let first = s.0.limit_waiting(&waiting(900));
+    assert!(matches!(first.as_slice(), [RunEvent::LimitWaiting(e)] if e.until == 900));
+    s.take(first);
+    assert_eq!(s.0.turn(), Turn::Running, "the turn goes on by itself");
+    assert_eq!(s.0.unanswered(), [id("m1")]);
+    assert_eq!(
+        s.0.limit_waiting(&waiting(900)),
+        [],
+        "told twice, recorded once"
+    );
+    assert_eq!(
+        s.0.limit_waiting(&waiting(1_800)).len(),
+        1,
+        "the provider moved the time"
+    );
+    s.turn_ended(&["m1"], TurnEnd::Answered);
+    assert_eq!(
+        s.0.limit_waiting(&waiting(900)).len(),
+        1,
+        "a later limit is another"
+    );
+    s.over(Ending::Exited);
+    assert_eq!(s.0.limit_waiting(&waiting(2_700)), []);
+}
+
 // ---- the end ----
 
 /// RUN-LIFE-002: the end is recorded once; a second records nothing, whatever it says.

@@ -396,3 +396,7 @@ pub async fn mark_entry(
         .await
         .map(|_| ())
 }
+
+#[cfg(test)]
+#[path = "query.test.rs"]
+mod tests;

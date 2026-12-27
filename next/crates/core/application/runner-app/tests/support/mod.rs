@@ -302,6 +302,7 @@ pub fn names(events: &[RunEvent]) -> Vec<&'static str> {
             RunEvent::MessageRefused(_) => "MessageRefused",
             RunEvent::MessageMaybeGiven(_) => "MessageMaybeGiven",
             RunEvent::RunOver(_) => "RunOver",
+            RunEvent::LimitWaiting(_) => "LimitWaiting",
         })
         .collect()
 }

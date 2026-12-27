@@ -461,11 +461,12 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
   # ---- Handing over ----
 
   @RUN-FEED-001 @pending
-  Rule: A message reaches a run's agent once or, after a crash, not at all; never twice.
+  Rule: A message reaches the agent of a seat exactly once, also when a crash falls into the hand-over.
 
-    An agent that is told a thing twice may do it twice. This is about one
-    run: what the seat's next run is given again, marked as a retry, is
-    SEAT-LOST's.
+    An agent that is told a thing twice may do it twice, and one that is not
+    told waits for ever. After a crash the agent's own conversation says what
+    it took. What happens when its program cannot say it, is SEAT-LOST's and
+    RUN-FEED-003's.
 
     @every-agent
     Scenario: The same words sent twice are two messages, and each arrives once
@@ -491,20 +492,29 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | the daemon will be killed outright after it has taken the next message, before it says so         |
         | the daemon will be killed outright after the runner has taken the next message, before it says so |
 
-    Scenario Outline: When the runner is killed around a hand-over, its agent has the message at most once
-      # new: the three moments of a hand-over, by name; the next run shows that nothing vanished.
+    @every-agent
+    Scenario Outline: When the runner is killed before its agent has a message, the next run is given it, as new
+      # new: the two moments at which the record and the agent may differ; in both the agent does not know the message.
       Given a child "brisk-copper-moth" that is open and idle
       And its runner will be killed outright <moment> "check the tests"
       When I run 'ctxloom seat send brisk-copper-moth wake "check the tests"'
       And the runner of "brisk-copper-moth" has been killed at that moment
-      Then the agent of that run received "check the tests" <times> times
-      And the agent of the next run received "check the tests" once, <marked>
+      Then the agent of that run received "check the tests" 0 times
+      And the agent of the next run received "check the tests" once, not marked as a retry
 
       Examples:
-        | moment                                                          | times | marked                |
-        | before it has recorded the hand-over of                         | 0     | not marked as a retry |
-        | after it has recorded, and before it has made, the hand-over of | 0     | marked as a retry     |
-        | just after its agent received                                   | 1     | marked as a retry     |
+        | moment                                                          |
+        | before it has recorded the hand-over of                         |
+        | after it has recorded, and before it has made, the hand-over of |
+
+    @every-agent
+    Scenario: When the runner is killed just after its agent has a message, the message is not given again
+      # new: the other side of the same moment; the agent has it in its conversation and goes on with it.
+      Given a child "brisk-copper-moth" that is open and idle
+      And its runner will be killed outright just after its agent received "check the tests"
+      When I run 'ctxloom seat send brisk-copper-moth wake "check the tests"'
+      And the runner of "brisk-copper-moth" has been killed at that moment
+      Then the agent of the next run goes on with the turn on "check the tests", and was given no message
 
     @every-agent
     Scenario: A seat that is resumed much later is not given again what it has answered
@@ -834,7 +844,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Then no new agent of "brisk-copper-moth" was started
       When the time that the provider named has come
       Then a new run of "brisk-copper-moth" was started in the same conversation
-      And its agent received "check the tests" once, marked as a retry
+      And its agent goes on with the turn on "check the tests", and is not given it again
 
     Scenario: Without a known time ctxloom tries again after waits that grow, until the limit has lifted
       # new: neither giving up nor asking the provider over and over.
@@ -1105,22 +1115,24 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
   # ==== Rules that belong to other parts; to be moved there when that part is written ====
 
   @SEAT-LOST @pending
-  Rule: When a child's run is cut off in a turn by a crash of its runner or its agent, by a usage limit or by an incompatible upgrade, the seat goes on by itself in a new run, and what the agent was given and no finished turn answered is given again, marked as a retry.
+  Rule: When a child's run is cut off in a turn by a crash of its runner or its agent, by a usage limit or by an incompatible upgrade, the seat goes on by itself in a new run: its agent goes on with that turn, and is given only what it had not taken.
 
     A child has nobody beside it to resume it, and work must not stop for the
     night. An agent that ends in a turn without being told to has crashed.
-    The mark lets the agent look at what it has already done. A program
+    ctxloom adds no words of its own to the conversation. A program
     that waits out its limit is not cut off (RUN-LIMIT-001).
 
-    Scenario Outline: A child that was cut off in a turn is given that turn's messages again, and no others
-      # new: every way to be cut off comes to one way back; an exit that nobody asked for is a crash, whatever its code. The finished turn's message must stay away.
+    @every-agent
+    Scenario Outline: A child that was cut off in a turn goes on with it, and is given nothing that it has
+      # new: every way to be cut off comes to one way back; an exit that nobody asked for is a crash, whatever its code. A message that waited and was not taken must come.
       Given a child "brisk-copper-moth" whose agent has answered "read the plan"
       And its agent is held in a turn on "check the tests", which the steer "and the docs" has joined
+      And "brisk-copper-moth" is sent the wake "then the notes", which its agent has not taken
       When <it is cut off>
       And the wait before a new start, if there is one, passes
       Then a new run of "brisk-copper-moth" was started in the same conversation, without anyone asking
-      And the agent of the new run received "check the tests" and then "and the docs", each once and marked as a retry
-      And the agent of the new run was given no other message
+      And the agent of the new run goes on with the turn on "check the tests"
+      And the agent of the new run was given "then the notes" once, not marked as a retry, and nothing else
 
       Examples:
         | it is cut off                                                                                                                             |
@@ -1130,6 +1142,16 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | its agent is killed by the signal SIGKILL                                                                                                 |
         | its agent, which does not wait out a usage limit, reaches one, and the time at which it lifts passes                                      |
         | the daemon is replaced by a version that does not speak the protocol of the child's runner, and the time that a turn has to finish passes |
+
+    Scenario: A child whose program cannot say what it took is given the cut turn's messages again, marked as a retry
+      # new: the way out when the conversation cannot be read; the mark lets the agent look at what it has already done.
+      Given a child "brisk-copper-moth" whose agent has answered "read the plan"
+      And its agent is held in a turn on "check the tests", which the steer "and the docs" has joined
+      And its conversation cannot be read
+      When its agent is killed by the signal SIGKILL
+      And the wait before a new start, if there is one, passes
+      Then the agent of the new run received "check the tests" and then "and the docs", each once and marked as a retry
+      And the agent of the new run was given no other message
 
     Scenario: A child that was idle starts again with its next message, and not before
       # new: from the owner's answer. Nothing was cut off, so nothing is started for nothing.
@@ -1167,7 +1189,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Then no agent of "brisk-copper-moth" is running
       When <the way back>
       Then a new run of "brisk-copper-moth" was started in the same conversation
-      And its agent received "check the tests" once, marked as a retry
+      And its agent goes on with the turn on "check the tests", and is not given it again
       And Alice's inbox no longer shows "brisk-copper-moth" as given up
 
       Examples:
@@ -1183,7 +1205,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Then no ctxloom process and no agent is running
       When I run "ctxloom seat list"
       Then a new run of "brisk-copper-moth" was started in the same conversation, without anyone asking
-      And the agent of the new run received "check the tests" once, marked as a retry
+      And the agent of the new run goes on with the turn on "check the tests", and is not given it again
 
   @SEAT-STOP @pending
   Rule: A stopped seat starts again only when it is resumed, or when the person or its own orchestrator sends it a message.

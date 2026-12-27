@@ -475,10 +475,14 @@ impl Agent {
             joined: Vec::new(),
             limit_waiting: false,
         });
+        // The conversation has the turn's messages before the turn is told: whoever waits for the telling and then kills the agent
+        // leaves a cut turn, never an empty one.
+        for msg in &msgs {
+            self.transcript.took(msg.id.as_deref(), &msg.text);
+        }
         self.event(json!({"ev":"turn-begun","texts":texts}));
         self.update_process_file("busy");
         for msg in &msgs {
-            self.transcript.took(msg.id.as_deref(), &msg.text);
             self.emit(&wire::echo(&self.session, msg.id.as_deref(), &msg.text));
             let answer = self.hook("UserPromptSubmit", None, &json!({"prompt": msg.text}));
             self.given_by_hook(&answer);

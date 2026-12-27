@@ -740,6 +740,11 @@ fn a_resumed_agent_goes_on_with_a_cut_turn_when_told_by_its_environment_and_not_
         let mut first = start("c3", &json!({"held": true}), &[]);
         first.user("m1", "check the tests", None);
         first.handle.wait_for("turn-begun", 1).expect("begins");
+        // A turn that is said to have begun is in the conversation: whoever kills the agent then finds a cut turn.
+        assert!(
+            !first.conversation().is_empty(),
+            "the turn's message is written before the turn is told"
+        );
         let dir = first.crash();
         let mut second = start_in(dir, "c3", &json!({}), &["--resume", "S1"], env, &[]);
         second.line_where("init", |l| l["subtype"] == "init");

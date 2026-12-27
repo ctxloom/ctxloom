@@ -47,6 +47,7 @@ desk! {
     list_seats(ListSeatsRequest) -> ListSeatsAnswer;
     show_seat(ShowSeatRequest) -> ShowSeatAnswer;
     transcript(TranscriptRequest) -> TranscriptAnswer;
+    watch_seat(WatchRequest) -> WatchAnswer;
     wait_stopped(WaitStoppedRequest) -> WaitStoppedAnswer;
     list_inbox(ListInboxRequest) -> ListInboxAnswer;
     show_entry(ShowEntryRequest) -> ShowEntryAnswer;
@@ -75,11 +76,12 @@ pub struct Patience {
 }
 
 impl Patience {
-    /// `[inferred]` A command is a person's, and the daemon is on this machine: a few tries, and then it says so.
+    /// `[inferred]` A command is a person's, and the daemon is on this machine: tries for as long as the supervisor takes to start a
+    /// daemon that was killed (its first wait is five seconds), and then it says so.
     pub const fn commands() -> Self {
         Self {
-            attempts: 4,
-            pause: Duration::from_millis(300),
+            attempts: 10,
+            pause: Duration::from_millis(1000),
             connect: Duration::from_secs(5),
             call: Duration::from_secs(5 * 60),
         }

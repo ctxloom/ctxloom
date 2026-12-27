@@ -20,7 +20,9 @@ pub use terminal::Terminal;
 use crate::reasons::{no_daemon, Failure, Why};
 use layout::{RoleSpec, PROGRAM};
 
-const DEADLINE: Duration = Duration::from_secs(30);
+/// Longer than the 30 s that a command waits for a daemon to serve (`start::LIMIT`): a command that finds no daemon ends with the
+/// program's own answer at 30 s, which a backstop of the same length cut off as "did not end", hiding what the program said.
+const DEADLINE: Duration = Duration::from_secs(45);
 
 /// A backstop for a command that never returns; nothing is waited for by it.
 pub fn deadline() -> Duration {
@@ -85,6 +87,11 @@ pub fn is_running(pid: u32) -> bool {
 impl Started {
     pub fn pid(&self) -> u32 {
         self.child.id()
+    }
+
+    /// What it has printed so far.
+    pub fn seen(&self) -> String {
+        std::fs::read_to_string(&self.out).unwrap_or_default()
     }
 
     /// What it was, if it has ended; it is not reaped, so it can be waited for after.

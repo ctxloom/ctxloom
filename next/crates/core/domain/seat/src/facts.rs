@@ -144,6 +144,8 @@ impl DefaultSeat {
                 messages: fact.messages.clone(),
                 how: fact.how,
                 text: fact.text.clone(),
+                turn: fact.turn,
+                pieces: fact.pieces,
             }
             .into(),
             false => RecordTurnDoneEmits::none(),
@@ -211,7 +213,7 @@ impl DefaultSeat {
             },
             _ => Cut::Crash,
         };
-        let maybe_lost = match (cause, child) {
+        let maybe_lost = match (cause, child || kind == Kind::OneOff) {
             (Cause::OnPurpose | Cause::RecordDamaged | Cause::OldAgentRuns, _) | (_, true) => {
                 Vec::new()
             }
@@ -238,10 +240,10 @@ impl DefaultSeat {
                 .into_iter()
                 .map(Said::AskClosed),
         );
-        let seat_kind = if child {
-            SeatKind::Child
-        } else {
-            SeatKind::Person
+        let seat_kind = match kind {
+            Kind::Child => SeatKind::Child,
+            Kind::OneOff => SeatKind::OneOff,
+            _ => SeatKind::Person,
         };
         said.extend(self.after(follows(seat_kind, cut, busy), end.at));
         if self.closing {

@@ -117,6 +117,29 @@ async fn a_message_posted_to_a_ready_agent_is_given_in_its_way() {
     assert_eq!(handed[0].way, seat_ports::Way::Steer);
 }
 
+/// RUN-FEED-004: what one decision hands over is known to the body, all of it, before any of it is handed over: the agent can end its
+/// turn for the first before the events of the others are looked at, and the turn that ends must go on for them.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_body_knows_of_everything_one_decision_hands_over_before_it_is_handed_the_first() {
+    let dir = TestDir::new("runner-app");
+    let rig = open(&dir.path().join("run.db"), true).await;
+    rig.begin(vec![
+        text("five", Way::Interrupt),
+        text("four", Way::Urgent),
+        text("three", Way::Steer),
+    ])
+    .await;
+    ready(&rig).await;
+    rig.body
+        .wait("three hand-overs", |b| b.handed.lock().unwrap().len() >= 3);
+    let at = rig.body.decided_at_hand_over.lock().unwrap().clone();
+    assert_eq!(
+        at[0],
+        ["five", "four", "three"],
+        "told before the first hand-over: {at:?}"
+    );
+}
+
 /// The same hand-over offered a second time gives nothing: angzarr offers an event again after a crash or a slow call.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_second_try_of_a_hand_over_gives_nothing() {
@@ -135,6 +158,7 @@ async fn a_second_try_of_a_hand_over_gives_nothing() {
     let event = MessageHandedOver {
         message: "m1".into(),
         way: Way::Wake,
+        following: Vec::new(),
     };
     let ctx = ReactorContext::new(
         PolicyContext::new(

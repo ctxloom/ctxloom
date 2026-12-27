@@ -7,8 +7,8 @@ use futures::future::BoxFuture;
 use futures::FutureExt as _;
 use runner_wire::wire::{
     ChildClosed, ChildOpened, ChildStopped, CloseChild, NothingToStart, OpenChild, Order,
-    RecordDamaged, RunEndedUnrecorded, SeatInfo, Seats, SendMessage, Sent, StopChild, Told,
-    WhatToStart,
+    RecordDamaged, RunEndedUnrecorded, SeatInfo, Seats, SendMessage, Sent, StopChild, Text,
+    TextHeld, Told, WhatToStart,
 };
 use runner_wire::{DaemonAnswers, Refusal, ToStart, Who};
 use seat::domain::{
@@ -315,6 +315,7 @@ impl Answerer {
         Ok(Seats {
             seats: rows
                 .iter()
+                .filter(|r| !r.one_off)
                 .map(|r| SeatInfo {
                     name: r.name.clone(),
                     role: r.role.clone(),
@@ -365,5 +366,22 @@ impl DaemonAnswers for Answerer {
         ask: RunEndedUnrecorded,
     ) -> BoxFuture<'_, Result<Told, Refusal>> {
         self.run_ended_unrecorded(who, ask).boxed()
+    }
+
+    /// The text of the seat's turn, held in memory for watchers. The seat is the one the runner names, and it holds only its own.
+    fn text(&self, who: Who, ask: Text) -> BoxFuture<'_, Result<TextHeld, Refusal>> {
+        async move {
+            let held = self
+                .core
+                .work
+                .texts
+                .tell(&who.seat, &ask.run, ask.turn, ask.offset, &ask.text);
+            Ok(TextHeld {
+                run: held.run,
+                turn: held.turn,
+                have: held.text.len() as u64,
+            })
+        }
+        .boxed()
     }
 }

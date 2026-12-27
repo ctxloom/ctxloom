@@ -14,6 +14,7 @@ use seat_ports::{
 use crate::default_inbox::{GIVEN_UP, MAY_BE_LOST, PERMISSION};
 
 const CHILD: i64 = 2;
+const ONE_OFF: i64 = 3;
 
 /// One row of the list, whole.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,6 +22,8 @@ pub struct ListRow {
     pub root: Vec<u8>,
     pub name: String,
     pub child: bool,
+    /// A one-off request: its run is on record, and it is in no list of seats.
+    pub one_off: bool,
     pub orchestrator: String,
     pub role: String,
     pub program: String,
@@ -64,6 +67,7 @@ impl ListRow {
             root: row.get("root"),
             name: row.get("name"),
             child: row.get::<i64, _>("kind") == CHILD,
+            one_off: row.get::<i64, _>("kind") == ONE_OFF,
             orchestrator: row.get("orchestrator"),
             role: row.get("role"),
             program: row.get("program"),
@@ -289,25 +293,7 @@ pub async fn turns_of(pool: &SqlitePool, root: &[u8]) -> Result<Vec<Turn>, sqlx:
     for turn in &turns {
         let ids: Vec<String> =
             serde_json::from_str(&turn.get::<String, _>("messages")).unwrap_or_default();
-        let mut messages = Vec::new();
-        for id in ids {
-            let row = sqlx::query("SELECT * FROM tr_messages WHERE root = ? AND id = ?")
-                .bind(root)
-                .bind(&id)
-                .fetch_optional(pool)
-                .await?;
-            if let Some(row) = row {
-                let sender: String = row.get("sender");
-                messages.push(TurnMessage {
-                    id: MessageId::from(id),
-                    from: (sender != "you" && !sender.is_empty())
-                        .then(|| SeatName::from(sender.as_str())),
-                    way: way_of(row.get("way")),
-                    text: row.get("text"),
-                    again: flag(&row, "retry"),
-                });
-            }
-        }
+        let messages = messages_of(pool, root, &ids).await?;
         let how = how_of(turn.get("how"));
         told.push(Turn {
             messages,
@@ -377,7 +363,8 @@ fn kind_of(kind: i64) -> EntryKind {
 /// Every entry that the person has not dealt with, oldest first.
 pub async fn entries(pool: &SqlitePool) -> Result<Vec<EntryRow>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT e.*, m.how AS how, m.at AS marked_at, a.until AS until, a.options AS options, a.run AS run
+        "SELECT e.*, m.how AS how, m.at AS marked_at, a.until AS until, a.options AS options, a.run AS run,
+                (SELECT kind FROM seat_list s WHERE s.root = e.root) AS seat_kind
          FROM inbox_entries e LEFT JOIN inbox_marks m ON m.name = e.name LEFT JOIN inbox_asks a ON a.name = e.name
          ORDER BY e.rowid",
     )
@@ -390,12 +377,20 @@ pub async fn entries(pool: &SqlitePool) -> Result<Vec<EntryRow>, sqlx::Error> {
             let marked: Option<i64> = row.get("marked_at");
             let until: Option<i64> = row.get("until");
             let options: Option<String> = row.get("options");
+            let run: String = row.get::<Option<String>, _>("run").unwrap_or_default();
+            // An entry of a one-off request names its run: the request has no seat that a person knows.
+            let one_off =
+                row.get::<Option<i64>, _>("seat_kind") == Some(ONE_OFF) && !run.is_empty();
             EntryRow {
                 entry: Entry {
                     name: row.get("name"),
                     kind: kind_of(row.get("kind")),
                     // An entry is for a seat, whoever wrote what it is about.
-                    from: SeatName::from(row.get::<String, _>("seat")),
+                    from: SeatName::from(if one_off {
+                        run.clone()
+                    } else {
+                        row.get::<String, _>("seat")
+                    }),
                     until: until.map(at),
                     what: row.get("what"),
                     how: row.get::<Option<String>, _>("how"),
@@ -407,7 +402,7 @@ pub async fn entries(pool: &SqlitePool) -> Result<Vec<EntryRow>, sqlx::Error> {
                 options: options
                     .filter(|o| !o.is_empty())
                     .map_or_else(Vec::new, |o| o.split('\n').map(str::to_owned).collect()),
-                run: row.get::<Option<String>, _>("run").unwrap_or_default(),
+                run,
             }
         })
         .collect())
@@ -438,6 +433,93 @@ pub async fn mark_entry(
         .execute(pool)
         .await
         .map(|_| ())
+}
+
+/// The messages with these ids, as the seat accepted them, in the order of `ids`; one that the seat never accepted is left out.
+pub async fn messages_of(
+    pool: &SqlitePool,
+    root: &[u8],
+    ids: &[String],
+) -> Result<Vec<TurnMessage>, sqlx::Error> {
+    let mut messages = Vec::new();
+    for id in ids {
+        let row = sqlx::query("SELECT * FROM tr_messages WHERE root = ? AND id = ?")
+            .bind(root)
+            .bind(id)
+            .fetch_optional(pool)
+            .await?;
+        if let Some(row) = row {
+            let sender: String = row.get("sender");
+            messages.push(TurnMessage {
+                id: MessageId::from(id.as_str()),
+                from: (sender != "you" && !sender.is_empty())
+                    .then(|| SeatName::from(sender.as_str())),
+                way: way_of(row.get("way")),
+                text: row.get("text"),
+                again: flag(&row, "retry"),
+            });
+        }
+    }
+    Ok(messages)
+}
+
+/// A turn that ended, as a watcher needs it: where it came in the seat's stream, which turn of which run it was, how many bytes of its
+/// text were recorded as pieces, and the seat's copy of its whole text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ended {
+    pub sequence: i64,
+    pub run: String,
+    pub turn: u32,
+    pub pieces: u64,
+    pub how: TurnHow,
+    pub text: String,
+}
+
+/// The turns of a seat that ended after `after`, oldest first, and the sequence of the last turn that ended (none: 0).
+pub async fn ended_after(
+    pool: &SqlitePool,
+    root: &[u8],
+    after: i64,
+) -> Result<(Vec<Ended>, i64), sqlx::Error> {
+    let rows =
+        sqlx::query("SELECT * FROM tr_turns WHERE root = ? AND sequence > ? ORDER BY sequence")
+            .bind(root)
+            .bind(after)
+            .fetch_all(pool)
+            .await?;
+    let ended = rows
+        .iter()
+        .map(|row| Ended {
+            sequence: row.get("sequence"),
+            run: row.get("run"),
+            turn: u32::try_from(row.get::<i64, _>("turn")).unwrap_or(0),
+            pieces: u64::try_from(row.get::<i64, _>("pieces")).unwrap_or(0),
+            how: how_of(row.get("how")),
+            text: row.get("text"),
+        })
+        .collect();
+    let last: Option<i64> = sqlx::query_scalar("SELECT MAX(sequence) FROM tr_turns WHERE root = ?")
+        .bind(root)
+        .fetch_one(pool)
+        .await?;
+    Ok((ended, last.unwrap_or(0)))
+}
+
+/// Whether the turn `turn` of `run` has ended: the transcript holds it.
+pub async fn turn_has_ended(
+    pool: &SqlitePool,
+    root: &[u8],
+    run: &str,
+    turn: u32,
+) -> Result<bool, sqlx::Error> {
+    let count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM tr_turns WHERE root = ? AND run = ? AND turn = ?")
+            .bind(root)
+            .bind(run)
+            .bind(i64::from(turn))
+            .fetch_one(pool)
+            .await?;
+    Ok(count > 0)
 }
 
 #[cfg(test)]

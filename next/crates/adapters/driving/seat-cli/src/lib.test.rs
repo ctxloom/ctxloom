@@ -123,6 +123,12 @@ impl PersonDoor for Daemon {
     ) -> Result<Response<wire::TranscriptAnswer>, Status> {
         Err(Status::unimplemented("not in this test"))
     }
+    async fn watch_seat(
+        &self,
+        _: Request<wire::WatchRequest>,
+    ) -> Result<Response<wire::WatchAnswer>, Status> {
+        Err(Status::unimplemented("not in this test"))
+    }
     async fn wait_stopped(
         &self,
         _: Request<wire::WaitStoppedRequest>,

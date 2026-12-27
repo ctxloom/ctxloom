@@ -8,7 +8,7 @@ use futures::future::BoxFuture;
 use crate::wire::{
     self, request::Ask, ChildClosed, ChildOpened, ChildStopped, CloseChild, ListSeats,
     NothingToStart, OpenChild, Order, RecordDamaged, RunEndedUnrecorded, Seats, SendMessage, Sent,
-    StopChild, Told, WhatToStart,
+    StopChild, Text, TextHeld, Told, WhatToStart,
 };
 use crate::{compatible, spoken, AskError, Refusal};
 
@@ -60,6 +60,14 @@ pub trait DaemonAnswers: Send + Sync {
             Err(Refusal::Unknown {
                 name: "record_damaged".to_owned(),
                 args: std::collections::BTreeMap::new(),
+            })
+        })
+    }
+    /// The text of the seat's turn that runs, told by its runner. A daemon that holds none refuses.
+    fn text(&self, _who: Who, _ask: Text) -> BoxFuture<'_, Result<TextHeld, Refusal>> {
+        Box::pin(async {
+            Err(Refusal::Unavailable {
+                why: "this daemon holds no text of a turn".to_owned(),
             })
         })
     }
@@ -120,6 +128,14 @@ pub trait RunnerAsks: Send + Sync {
             })
         })
     }
+    /// Tells the daemon the text of the turn that runs, and learns what it holds.
+    fn text(&self, _ask: Text) -> BoxFuture<'_, Result<TextHeld, AskError>> {
+        Box::pin(async {
+            Err(AskError::Garbled {
+                why: "this end tells no text".to_owned(),
+            })
+        })
+    }
 }
 
 /// The daemon's answer to a request, whole: the rule of the protocol and the routing, with no I/O. An unequal protocol is
@@ -164,6 +180,7 @@ async fn serve(
         Some(Ask::RunEndedUnrecorded(ask)) => {
             Outcome::Told(daemon.run_ended_unrecorded(who, ask).await?)
         }
+        Some(Ask::Text(ask)) => Outcome::TextHeld(daemon.text(who, ask).await?),
         None => {
             return Err(Refusal::Unknown {
                 name: "empty_request".to_owned(),
@@ -283,6 +300,12 @@ pub mod expect {
             _ => Err(unexpected("close a child")),
         }
     }
+    pub fn text_held(outcome: Outcome) -> Result<crate::wire::TextHeld, AskError> {
+        match outcome {
+            Outcome::TextHeld(a) => Ok(a),
+            _ => Err(unexpected("tell a text")),
+        }
+    }
     pub fn seats(outcome: Outcome) -> Result<Seats, AskError> {
         match outcome {
             Outcome::Seats(a) => Ok(a),
@@ -346,5 +369,8 @@ impl RunnerAsks for Direct {
         ask: RunEndedUnrecorded,
     ) -> BoxFuture<'_, Result<Told, AskError>> {
         Box::pin(async move { expect::told(self.ask(call, Ask::RunEndedUnrecorded(ask)).await?) })
+    }
+    fn text(&self, ask: Text) -> BoxFuture<'_, Result<TextHeld, AskError>> {
+        Box::pin(async move { expect::text_held(self.ask(String::new(), Ask::Text(ask)).await?) })
     }
 }

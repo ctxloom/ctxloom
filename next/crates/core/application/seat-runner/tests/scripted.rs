@@ -904,6 +904,23 @@ fn a_child_is_launched_to_go_on_only_with_a_turn_it_holds() {
     }
 }
 
+/// The agent of a one-off request is launched without the variable that makes the program wait out a usage limit: not as a
+/// default, and not when the person's own environment has it. It ends at the limit, and the request says so.
+#[test]
+fn the_agent_of_a_one_off_request_is_never_launched_to_wait_out_a_limit() {
+    for env_has in [false, true] {
+        let mut rig = Rig::new();
+        if env_has {
+            rig.wiring.env.insert(WATCHDOG.to_owned(), "1".to_owned());
+        }
+        let body = RunnerBody::one_off(rig.wiring.equipment());
+        rig.start(&body);
+        let env = rig.envs.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(env.get(WATCHDOG), None, "in env {env_has}");
+        body.stop(Duration::from_millis(300));
+    }
+}
+
 /// What the agent set itself stays: the watchdog is a default.
 #[test]
 fn a_watchdog_the_environment_set_is_left_as_it_is() {
@@ -1071,5 +1088,133 @@ fn a_cut_kills_the_agent_and_asks_it_nothing() {
             }]
         ),
         "{seen:?}"
+    );
+}
+
+/// RUN-FEED-004: a steer was given while the turn ran, and the program's result names only the first message: the program goes on with
+/// a turn of its own for the steer, and the end tells so (`TurnGoesOn`, just before it). A result that names everything says nothing.
+#[test]
+fn a_turn_end_that_leaves_a_message_the_program_carried_says_that_a_turn_goes_on() {
+    let mut rig = Rig::new();
+    let body = rig.wiring.body(SeatedAt::Pipes);
+    rig.start(&body);
+    let mut peer = rig.peer.take().unwrap();
+    body.hand_over(wake("m1", "x")).unwrap();
+    heard(&mut peer);
+    echo(&peer, "m1");
+    body.hand_over(hand("m2", "y", Way::Steer)).unwrap();
+    heard(&mut peer);
+    result(&peer, &["m1"], "one");
+    rig.record.wait("the first end", turns_ended(1));
+    echo(&peer, "m2");
+    result(&peer, &["m2"], "two");
+    rig.record.wait("the second end", turns_ended(2));
+    let told: Vec<String> = rig
+        .record
+        .all()
+        .iter()
+        .filter_map(|s| match s {
+            Seen::TurnGoesOn => Some("goes on".to_owned()),
+            Seen::TurnEnded { messages, .. } => Some(format!("ended {}", messages.len())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(told, ["goes on", "ended 1", "ended 1"]);
+}
+
+/// RUN-FEED-004: the turn of the first message ends before the call that hands the second one over has begun: the run decided on both
+/// together, so the end says that a turn goes on for the second, which is then handed over and answered as any other.
+#[test]
+fn a_turn_that_ends_before_a_message_that_was_decided_with_it_is_begun_says_that_a_turn_goes_on() {
+    let mut rig = Rig::new();
+    let body = rig.wiring.body(SeatedAt::Pipes);
+    rig.start(&body);
+    let mut peer = rig.peer.take().unwrap();
+    body.will_hand_over(&[
+        seat_ports::MessageId::from("m1"),
+        seat_ports::MessageId::from("m2"),
+    ]);
+    body.hand_over(hand("m1", "x", Way::Steer)).unwrap();
+    heard(&mut peer);
+    echo(&peer, "m1");
+    result(&peer, &["m1"], "one");
+    rig.record.wait("the first end", turns_ended(1));
+    body.hand_over(hand("m2", "y", Way::Steer)).unwrap();
+    heard(&mut peer);
+    echo(&peer, "m2");
+    result(&peer, &["m2"], "two");
+    rig.record.wait("the second end", turns_ended(2));
+    let told: Vec<String> = rig
+        .record
+        .all()
+        .iter()
+        .filter_map(|s| match s {
+            Seen::TurnGoesOn => Some("goes on".to_owned()),
+            Seen::TurnEnded { messages, .. } => Some(format!("ended {}", messages.len())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(told, ["goes on", "ended 1", "ended 1"]);
+}
+
+/// What the run decided on and the call refuses is given up: no turn goes on for it.
+#[test]
+fn a_message_that_was_decided_on_and_refused_keeps_no_turn_going() {
+    let mut rig = Rig::new();
+    let body = rig.wiring.body(SeatedAt::Pipes);
+    rig.start(&body);
+    let mut peer = rig.peer.take().unwrap();
+    body.hand_over(wake("m1", "x")).unwrap();
+    heard(&mut peer);
+    echo(&peer, "m1");
+    body.will_hand_over(&[seat_ports::MessageId::from("m2")]);
+    assert!(
+        body.hand_over(wake("m2", "y")).is_err(),
+        "a turn runs: a wake is refused"
+    );
+    result(&peer, &["m1"], "one");
+    rig.record.wait("the end", turns_ended(1));
+    assert!(
+        !rig.record
+            .all()
+            .iter()
+            .any(|s| matches!(s, Seen::TurnGoesOn)),
+        "nothing is left to go on for"
+    );
+}
+
+/// What the program writes in a turn is told as it comes, in order, before the turn's end, and a turn that writes nothing tells none.
+#[test]
+fn the_pieces_a_turn_writes_are_told_in_order_before_its_end() {
+    let mut rig = Rig::new();
+    let body = rig.wiring.body(SeatedAt::Pipes);
+    rig.start(&body);
+    let mut peer = rig.peer.take().unwrap();
+    body.hand_over(wake("m1", "x")).unwrap();
+    heard(&mut peer);
+    echo(&peer, "m1");
+    for piece in ["two of ", "the tests"] {
+        peer.say(
+            &json!({"type":"stream_event","event":{"type":"content_block_delta","index":0,
+                    "delta":{"type":"text_delta","text":piece}},"session_id":"S1","parent_tool_use_id":null})
+            .to_string(),
+        );
+    }
+    result(&peer, &["m1"], "two of the tests");
+    rig.record.wait("the turn ended", turns_ended(1));
+    let told: Vec<String> = rig
+        .record
+        .all()
+        .iter()
+        .filter_map(|s| match s {
+            Seen::TurnStarted { .. } => Some("started".to_owned()),
+            Seen::Wrote { text } => Some(format!("wrote {text}")),
+            Seen::TurnEnded { .. } => Some("ended".to_owned()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        told,
+        ["started", "wrote two of ", "wrote the tests", "ended"]
     );
 }

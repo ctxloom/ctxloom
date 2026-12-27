@@ -18,6 +18,9 @@ fn which(world: &World, seat: &str, wording: &str) -> Result<Run, Failure> {
         "the new run" | "a new run" | "the next run" | "the new one"
     );
     if new && runs.len() == 1 {
+        // A scenario that names no wait still has one: the clock stands still, and a child's restart is due after its first wait.
+        // [inferred] What can pass does; where nothing sleeps there is nothing to pass.
+        let _ = world.pass(std::time::Duration::from_secs(600));
         let _ = world.wait_agent(seat, "a new run's start", |events| {
             crate::world::runs_from(events).len() >= 2
         });

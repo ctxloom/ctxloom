@@ -109,4 +109,6 @@ pub struct Outside {
     pub running: Arc<dyn RunningAgents>,
     pub log: Arc<dyn Log>,
     pub names: Arc<dyn SeatNames>,
+    /// The kept records of the runs, read when a run's runner is gone.
+    pub records: Arc<dyn seat_ports::RunRecords>,
 }

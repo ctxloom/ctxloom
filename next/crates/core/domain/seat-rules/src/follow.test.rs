@@ -5,6 +5,10 @@ const LIFTS: Option<At> = Some(At::EPOCH);
 
 /// What follows a cut, for every kind of seat, every cut and busy or idle.
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one table, a row for each kind of seat and each cut"
+)]
 fn what_follows_a_cut_for_each_kind_of_seat() {
     use Follow::*;
     let later = At::from_unix(Duration::from_secs(60));
@@ -94,6 +98,17 @@ fn what_follows_a_cut_for_each_kind_of_seat() {
             false,
             Nothing,
         ),
+        // A one-off request has no next run, and nothing is asked of the person.
+        (SeatKind::OneOff, Cut::Crash, true, Nothing),
+        (SeatKind::OneOff, Cut::Crash, false, Nothing),
+        (SeatKind::OneOff, Cut::OnPurpose, true, Nothing),
+        (SeatKind::OneOff, Cut::Limit { until: None }, true, Nothing),
+        (
+            SeatKind::OneOff,
+            Cut::Limit { until: Some(later) },
+            true,
+            Nothing,
+        ),
     ];
     for (kind, cut, busy, want) in table {
         assert_eq!(
@@ -107,7 +122,7 @@ fn what_follows_a_cut_for_each_kind_of_seat() {
 /// A stop on purpose does nothing, whatever the rest.
 #[test]
 fn a_stop_on_purpose_does_nothing() {
-    for kind in [SeatKind::Child, SeatKind::Person] {
+    for kind in [SeatKind::Child, SeatKind::Person, SeatKind::OneOff] {
         for busy in [true, false] {
             assert_eq!(follows(kind, Cut::OnPurpose, busy), Follow::Nothing);
         }

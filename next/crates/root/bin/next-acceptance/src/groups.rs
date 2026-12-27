@@ -100,7 +100,8 @@ pub fn group_of(rule: &str, scenario: &str) -> Group {
             () if by("A stop that cannot be recorded") => Group::Upgrades,
             _ => Group::Out,
         },
-        "RUN-LIFE-004" | "RUN-ASK-007" | "SET-TIMES" => Group::G1,
+        "RUN-LIFE-004" | "RUN-ASK-007" | "SET-TIMES" | "SEAT-ONE-OFF" | "RUN-LIMIT-002"
+        | "RUN-ASK-005" => Group::G1,
         "RUN-FEED-010" | "RUN-FEED-005" | "RUN-FEED-002" | "DAEMON-STOP" | "SEAT-ROLE"
         | "SEAT-BUSY" => Group::G2,
         "RUN-FEED-004" => match () {

@@ -38,6 +38,8 @@ pub enum Fact {
     RunnerFrozen,
     Silent,
     StartHeld,
+    /// The agent has written this in the turn that it is held in.
+    Wrote(String),
     /// A runner that a newer daemon cannot speak to: the test home names another protocol for the daemon that follows.
     Protocol,
     Crashed,
@@ -99,6 +101,7 @@ fn patterns() -> &'static [Pattern] {
     P.get_or_init(|| {
         let q = r#""([^"]*)""#;
         let table: Vec<Row> = vec![
+            (format!(r", in which it has written {q}"), |g| Fact::Wrote(g[1].clone())),
             (format!(r"(?:whose agent )?(?:is )?held in a turn on {q}, which the steer {q} has joined"), |g| Fact::Held { task: g[1].clone(), joined: Some(g[2].clone()) }),
             (format!(r"(?:whose agent )?(?:is )?held in a turn on {q}"), |g| Fact::Held { task: g[1].clone(), joined: None }),
             (format!(r"whose agent exited with code (\d+) in a turn on {q}"), |g| Fact::ExitedWith { code: g[1].parse().unwrap_or(1), task: g[2].clone() }),
@@ -449,6 +452,11 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
                 world.wait_event(name, "joined", before + 1)?;
             }
         }
+        Fact::Wrote(text) => crate::sentences::agents::run(
+            world,
+            name,
+            &[crate::sentences::agents::Action::Write(text.clone())],
+        )?,
         Fact::Answered(task) if existed => send_and_wait_begun(world, name, task, true, None)?,
         Fact::Answered(_) => {
             world.wait_event(name, "turn-ended", 1)?;
@@ -583,10 +591,16 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
         Fact::StopNotReceived => {
             World::signal(&world.require_runner(name)?, libc::SIGSTOP);
             world.start_cmd(&format!("ctxloom seat stop {name}"))?;
+            // The stop is the daemon's once the seat is stopping: a daemon that is killed before has recorded nothing that is due, and
+            // the stop (a command that stays, as its runner does not answer) is lost with it.
+            super::when::wait_until_stopping(world, name)?;
         }
         Fact::MessageNotReceived(text) => {
             World::signal(&world.require_runner(name)?, libc::SIGSTOP);
             world.start_cmd(&format!("ctxloom seat send {name} wake \"{text}\""))?;
+            // The seat has the message once the command that sends it has its answer: a daemon that is killed before it is not
+            // holding anything that is due. A command that stays (nothing answers it) is not waited for for ever.
+            world.wait_last_started_ended(std::time::Duration::from_secs(10));
         }
         Fact::Idle
         | Fact::Nothing

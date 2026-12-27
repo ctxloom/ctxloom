@@ -3,12 +3,15 @@
 mod aside;
 mod conversations;
 mod life;
+mod one_off;
 mod store;
 mod surroundings;
+mod text;
 mod upgrade;
 
 pub use aside::set_aside;
-pub use life::{run, Args, Host};
+pub use life::{one_off, run, Args, Host};
+pub use one_off::end_of;
 
 use std::collections::BTreeMap;
 

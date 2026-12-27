@@ -114,6 +114,16 @@ pub fn open_terminal() -> OpenSeat {
     }
 }
 
+/// A one-off request in the role "developer", given the task "t1": its first run `RUN1`, in no list, and no worktree.
+pub fn open_one_off() -> OpenSeat {
+    OpenSeat {
+        kind: Kind::OneOff,
+        orchestrator: String::new(),
+        worktree: without(Why::Terminal),
+        ..open_child()
+    }
+}
+
 pub fn person() -> Caller {
     Caller {
         origin: Origin::Person,
@@ -175,6 +185,8 @@ pub fn turn_done(run: &str, messages: &[&str], how: TurnEnd) -> RecordTurnDone {
         messages: messages.iter().map(|m| (*m).to_string()).collect(),
         how,
         text: "done".to_string(),
+        turn: 1,
+        pieces: 0,
     }
 }
 

@@ -419,3 +419,23 @@ fn any_order_of_commands_and_facts_leaves_a_sound_seat() {
         }
     }
 }
+
+/// A runner that was killed after its agent had answered reports the answer only when the next runner begins (it settles the run
+/// before): the restart may be wished by then, with the answered message given back. The answer, told late, takes it out of what
+/// the new run is given, and what the agent of the new run is given is only what is new.
+#[test]
+fn an_answer_reported_late_takes_a_message_out_of_what_the_new_run_is_given() {
+    let mut w = World::working();
+    w.fact(ended(RUN1, Ending::Lost, 100));
+    w.fact(alarm("restart", 105));
+    assert_eq!(
+        w.state().mail.waiting().len(),
+        1,
+        "given back to the new run for now"
+    );
+    w.fact(turn_done(RUN1, &["t1"], TurnEnd::Answered));
+    assert!(
+        w.state().mail.waiting().is_empty(),
+        "answered by the run before, and not given again"
+    );
+}

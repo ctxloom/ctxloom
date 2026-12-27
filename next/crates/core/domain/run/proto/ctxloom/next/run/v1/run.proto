@@ -27,6 +27,7 @@ message Run {
     AnswerPermission answer_permission = 11;
     DeclinePermission decline_permission = 12;
     RecordReadyForHandOver record_ready_for_hand_over = 14;
+    RecordText record_text = 15;
   }
 }
 
@@ -105,6 +106,9 @@ message RecordTurnEnded {
   repeated string messages = 1;
   ctxloom.next.words.v1.TurnEnd how = 2;
   string text = 3;
+  // A turn of the program's own goes on for what it did not name (a message that was given while the turn ran, which the program
+  // carries into its next turn): the run is still in a turn, and a wake waits for it.
+  bool goes_on = 4;
 }
 
 message RecordMessageRefused {
@@ -137,6 +141,16 @@ message RecordReadyForHandOver {
     MessageHandedOver message_handed_over = 1;
     PermissionEnded permission_ended = 2;
   }
+}
+
+// A piece of what the agent writes in the turn that runs, as far as its program shows it. Kept in the run's own record, which the
+// daemon reads when the runner is gone.
+message RecordText {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    TextWritten text_written = 1;
+  }
+  string text = 1;
 }
 
 message RecordRunOver {
@@ -183,10 +197,25 @@ message MessagePosted { ctxloom.next.words.v1.Text text = 1; }
 message MessageHandedOver {
   string message = 1;
   ctxloom.next.words.v1.Way way = 2;
+  // The messages that the same decision hands over after this one, in order: the one that acts on this hand-over knows of them
+  // before the agent can end its turn for it, whatever order the events are handled in. Empty in older records.
+  repeated string following = 3;
 }
 message AgentStarted { string conversation = 1; uint32 pid = 2; string process_started = 3; }
 message TurnStarted { repeated string messages = 1; }
-message TurnEnded { repeated string messages = 1; ctxloom.next.words.v1.TurnEnd how = 2; string text = 3; }
+message TurnEnded {
+  repeated string messages = 1;
+  ctxloom.next.words.v1.TurnEnd how = 2;
+  string text = 3;
+  // The ordinal of this turn in the run, from 1: the turn that its pieces (`TextWritten.turn`) are of.
+  uint32 turn = 4;
+  // How many bytes of the turn's text were recorded as pieces, which is all of them up to the record's limit.
+  uint64 pieces = 5;
+  // The same as `RecordTurnEnded.goes_on`.
+  bool goes_on = 6;
+}
+// One piece of the text of the turn that runs: its turn's ordinal and the byte at which it begins in the turn's text.
+message TextWritten { uint32 turn = 1; uint64 offset = 2; string text = 3; }
 message MessageRefused { string message = 1; string why = 2; }
 message MessageMaybeGiven { string message = 1; string why = 2; }
 message Answered {

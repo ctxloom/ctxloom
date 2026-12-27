@@ -160,6 +160,30 @@ fn a_person_whose_agent_crashed_in_a_turn_is_asked_and_nothing_is_started() {
     );
 }
 
+/// A one-off request has no next run, and nobody to ask: its own process says how it ended.
+#[test]
+fn a_one_off_request_whose_agent_crashed_in_its_turn_leaves_nothing_due_and_nothing_to_ask() {
+    let mut w = World::new();
+    let opened = w.cmd(open_one_off()).expect("opened");
+    assert_eq!(
+        names(&opened),
+        ["SeatOpened", "MessageAccepted", "RunWished"]
+    );
+    w.fact(connected(RUN1));
+    w.fact(handed(RUN1, "t1"));
+    let events = w.fact(ended(RUN1, Ending::Killed, 100));
+    assert_eq!(
+        names(&events),
+        ["RunEnded"],
+        "no restart, no entry for the person"
+    );
+    let SeatEvent::RunEnded(end) = &events[0] else {
+        panic!()
+    };
+    assert!(end.maybe_lost.is_empty());
+    assert_eq!(end.cause, Cause::Crash);
+}
+
 #[test]
 fn an_answered_turn_ends_a_run_of_crashes() {
     let mut w = World::working();

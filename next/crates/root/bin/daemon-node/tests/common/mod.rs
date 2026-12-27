@@ -477,6 +477,7 @@ impl World {
             running: self.running.clone(),
             log: self.log.clone(),
             names: self.names.clone(),
+            records: Arc::new(seat_ports::NoRecords),
         }
     }
 
@@ -811,6 +812,7 @@ pub async fn open_terminal(node: &Node, call: &str, role: &str) -> (String, Stri
                         role,
                         title: None,
                         directory: PathBuf::from("/work/project"),
+                        one_off: None,
                     },
                 )
                 .await

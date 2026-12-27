@@ -5,6 +5,8 @@ use crate::At;
 pub enum SeatKind {
     Child,
     Person,
+    /// A one-off request: it has no next run, and nothing is asked of the person; its own process says how it ended.
+    OneOff,
 }
 
 /// How a run came to be cut off.
@@ -55,7 +57,7 @@ pub enum Sender {
 /// has lost nothing, so nothing is asked.
 pub fn follows(kind: SeatKind, cut: Cut, was_busy: bool) -> Follow {
     match (kind, cut, was_busy) {
-        (_, Cut::OnPurpose, _) => Follow::Nothing,
+        (_, Cut::OnPurpose, _) | (SeatKind::OneOff, _, _) => Follow::Nothing,
         (SeatKind::Child, Cut::RecordDamaged, _) => Follow::WaitForMessage,
         (SeatKind::Person, Cut::RecordDamaged, _) => Follow::Nothing,
         // An upgrade is no crash: a child that was busy goes on at once (no wait that grows, and no giving up), an idle one with its

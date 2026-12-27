@@ -19,6 +19,8 @@ use crate::world::World;
 pub const CODE_REFUSED: i32 = 1;
 /// The code of a one-off request whose ask nobody answered.
 pub const CODE_UNANSWERED_ASK: i32 = 3;
+/// The code of a one-off request that met the provider's usage limit.
+pub const CODE_USAGE_LIMIT: i32 = 4;
 
 // --- how an agent is given a message ---------------------------------------------------------------------------------------
 

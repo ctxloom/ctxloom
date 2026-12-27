@@ -24,6 +24,7 @@ fn open(role: &str) -> OpenSeat {
         role: role.to_owned(),
         title: Some("lid".to_owned()),
         directory: PathBuf::from("/work/project"),
+        one_off: None,
     }
 }
 
@@ -55,6 +56,73 @@ async fn a_seat_that_was_opened_is_in_the_list_at_once_and_a_repeat_of_the_call_
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].title.as_deref(), Some("lid"));
     assert_eq!(rows[0].state.kind, StateKind::Starting);
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_one_off_request_is_opened_for_its_run_given_the_request_and_is_in_no_list() {
+    let world = World::new("one-off");
+    let node = world.start().await;
+    let keeper = node.daemon().keeper();
+    let started = node
+        .on({
+            let keeper = keeper.clone();
+            async move {
+                keeper
+                    .open_seat(
+                        CallId::from("req"),
+                        OpenSeat {
+                            one_off: Some("check the tests".to_owned()),
+                            title: None,
+                            ..open("planner")
+                        },
+                    )
+                    .await
+            }
+        })
+        .await
+        .expect("opened");
+    // Its order is for this process, which is its runner; nothing of it is in a list.
+    assert!(started.order.is_some());
+    let rows = node
+        .on({
+            let keeper = keeper.clone();
+            async move { keeper.list_seats().await }
+        })
+        .await
+        .expect("listed");
+    assert!(rows.is_empty(), "{rows:?}");
+    // The runner is given the request, as its first message, from the person.
+    let run = started.run.to_string();
+    let asks = NatsAsks::new(world.nats().client().await, started.seat.as_str());
+    let ToStart::Order(order) = asks
+        .what_to_start(WhatToStart { run })
+        .await
+        .expect("an order")
+    else {
+        panic!("nothing to start")
+    };
+    assert_eq!(order.texts.len(), 1);
+    assert_eq!(order.texts[0].text, "check the tests");
+    assert_eq!(order.texts[0].from, "you");
+    // The daemon starts no runner of its own for it, and tells it nothing of being a child.
+    assert!(!order.loadout.expect("a loadout").guidance.contains("child"));
+    // A seat of a person's that is opened after it is the only one in the list.
+    node.on({
+        let keeper = keeper.clone();
+        async move {
+            keeper
+                .open_seat(CallId::from("seat"), open("planner"))
+                .await
+        }
+    })
+    .await
+    .expect("opened");
+    let rows = node
+        .on(async move { keeper.list_seats().await })
+        .await
+        .expect("listed");
+    assert_eq!(rows.len(), 1);
     node.shutdown().await;
 }
 
@@ -314,7 +382,10 @@ async fn a_stop_with_agents_stops_a_child_whose_restart_is_due_and_goes_on_past_
         let keeper = keeper.clone();
         async move { keeper.stop_daemon(CallId::from("daemon"), true).await }
     });
-    quiet(&node).await;
+    // Both stops are recorded before the clock moves: the restart (5 s) is due before the overdue stop (10 s), and a clock moved
+    // while the spawned stop has not reached the child lets the restart run it again.
+    wait_for_event(&node, &due, "SeatStopped", 1).await;
+    wait_for_event(&node, &planner, "StopWished", 1).await;
     world.advance(STOP_WAIT + Duration::from_secs(1));
     let _stopped = stopping
         .await
@@ -331,6 +402,53 @@ async fn a_stop_with_agents_stops_a_child_whose_restart_is_due_and_goes_on_past_
         .filter(|n| *n == "RunWished")
         .count();
     assert_eq!(wished, 1, "no second run is wished for a stopped child");
+    node.shutdown().await;
+}
+
+/// A restart that falls due between the stop's reading of the list and its stop of the seat: the seat was not running when it was
+/// read, and runs when it is stopped. The stop of the daemon waits for that run as for any other; it does not leave it running.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_with_agents_waits_for_a_run_that_a_restart_wished_after_the_list_was_read() {
+    let world = World::new("stop-listed");
+    world
+        .runners
+        .fail
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let node = world.start().await;
+    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let due = open_child(&world, &planner, "c1", "dev").await;
+    quiet(&node).await;
+    assert!(
+        names(&seat_events(&node, &due).await).contains(&"RestartDue".to_owned()),
+        "the child's restart is due"
+    );
+    world
+        .runners
+        .fail
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    world.moments.hold("daemon-stop-listed").expect("held");
+    let keeper = node.daemon().keeper();
+    let stopping = tokio::spawn({
+        let keeper = keeper.clone();
+        async move { keeper.stop_daemon(CallId::from("daemon"), true).await }
+    });
+    // The list is read, and nothing is stopped yet: the restart falls due now.
+    world
+        .moments
+        .wait_held("daemon-stop-listed", 1)
+        .expect("reached");
+    world.advance(FIRST_WAIT + Duration::from_secs(1));
+    wait_for_event(&node, &due, "RunWished", 2).await;
+    world.moments.release("daemon-stop-listed").expect("let go");
+    wait_for_event(&node, &due, "StopWished", 1).await;
+    wait_for_event(&node, &planner, "StopWished", 1).await;
+    world.advance(STOP_WAIT + Duration::from_secs(1));
+    let stopped = stopping.await.expect("a task").expect("answered");
+    assert_eq!(
+        stopped.ended + stopped.running,
+        2,
+        "the child's new run and the orchestrator's were both waited for: {stopped:?}"
+    );
     node.shutdown().await;
 }
 
@@ -438,6 +556,8 @@ async fn a_finished_turn_is_in_the_transcript_with_the_messages_it_answered() {
         .messages(vec![task_id.to_owned()])
         .how(seat::words::TurnEnd::Answered)
         .text("all green")
+        .turn(1)
+        .pieces(0)
         .send("t", LIMIT)
         .await;
     assert!(told.is_ok(), "{told:?}");
@@ -624,5 +744,146 @@ async fn what_was_left_out_of_a_childs_tree_is_told_to_its_orchestrator() {
         _ => false,
     });
     assert!(told, "{:?}", names(&events));
+    node.shutdown().await;
+}
+
+fn unknown<T: std::fmt::Debug>(answer: Result<T, PersonFailure>) -> bool {
+    matches!(
+        answer,
+        Err(PersonFailure::Refused(
+            seat_ports::Refusal::NoSuchSeat { .. }
+        ))
+    )
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "one test for each way to name a seat: every one of them is refused"
+)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_one_off_request_is_an_unknown_seat_to_every_command_and_agent_but_its_record_is_read_by_its_run(
+) {
+    let world = World::new("one-off-hidden");
+    let node = world.start().await;
+    let keeper = node.daemon().keeper();
+    let (boss, _) = open_terminal(&node, "boss", "planner").await;
+    let started = node
+        .on({
+            let keeper = keeper.clone();
+            async move {
+                keeper
+                    .open_seat(
+                        CallId::from("req"),
+                        OpenSeat {
+                            one_off: Some("check the tests".to_owned()),
+                            title: None,
+                            ..open("planner")
+                        },
+                    )
+                    .await
+            }
+        })
+        .await
+        .expect("opened");
+    let hidden = started.seat.clone();
+    let run = started.run.to_string();
+    let mine = NatsAsks::new(world.nats().client().await, &boss);
+    let sent = mine
+        .send_message(
+            "m1".to_owned(),
+            SendMessage {
+                to: hidden.to_string(),
+                text: "hello".to_owned(),
+                way: 1,
+            },
+        )
+        .await;
+    assert!(
+        matches!(sent, Err(AskError::Refused(Refusal::NoSuchSeat { .. }))),
+        "{sent:?}"
+    );
+    for stop in [true, false] {
+        let answer = mine
+            .stop_child(
+                "s".to_owned(),
+                StopChild {
+                    seat: hidden.to_string(),
+                },
+            )
+            .await;
+        let closed = mine
+            .close_child(
+                "c".to_owned(),
+                CloseChild {
+                    seat: hidden.to_string(),
+                },
+            )
+            .await;
+        assert!(
+            matches!(answer, Err(AskError::Refused(Refusal::NoSuchSeat { .. }))),
+            "{stop} {answer:?}"
+        );
+        assert!(
+            matches!(closed, Err(AskError::Refused(Refusal::NoSuchSeat { .. }))),
+            "{closed:?}"
+        );
+    }
+    let listed = mine.list_seats().await.expect("listed");
+    assert!(
+        listed.seats.iter().all(|seat| seat.name != hidden.as_str()),
+        "{listed:?}"
+    );
+    let (k, h) = (keeper.clone(), hidden.clone());
+    let person = node
+        .on(async move {
+            (
+                k.send(
+                    CallId::from("p1"),
+                    SendTo {
+                        seat: h.clone(),
+                        way: Way::Wake,
+                        text: "hello".into(),
+                    },
+                )
+                .await
+                .map(|_| ()),
+                k.stop_seat(CallId::from("p2"), h.clone()).await.map(|_| ()),
+                k.close_seat(CallId::from("p3"), h.clone())
+                    .await
+                    .map(|_| ()),
+                k.resume_seat(
+                    CallId::from("p4"),
+                    ResumeSeat {
+                        seat: h.clone(),
+                        directory: PathBuf::from("/work"),
+                    },
+                )
+                .await
+                .map(|_| ()),
+                k.show_seat(h.clone()).await.map(|_| ()),
+                k.transcript(h.clone()).await.map(|_| ()),
+                k.wait_stopped(h).await.map(|_| ()),
+            )
+        })
+        .await;
+    assert!(unknown(person.0), "send");
+    assert!(unknown(person.1), "stop");
+    assert!(unknown(person.2), "close");
+    assert!(unknown(person.3), "resume");
+    assert!(unknown(person.4), "show");
+    assert!(unknown(person.5), "transcript by the hidden name");
+    assert!(unknown(person.6), "wait");
+    // The record is read by the run's name.
+    let by_run = node
+        .on({
+            let keeper = keeper.clone();
+            async move {
+                keeper
+                    .transcript(seat_ports::SeatName::from(run.as_str()))
+                    .await
+            }
+        })
+        .await;
+    assert!(by_run.is_ok(), "{by_run:?}");
     node.shutdown().await;
 }

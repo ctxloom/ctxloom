@@ -99,8 +99,11 @@ fn detach(fs: &dyn Fs, places: &Places, mut supervisor: Command) -> Result<Detac
                 -1 => Err(std::io::Error::last_os_error()),
                 0 => match libc::fork() {
                     -1 => libc::_exit(1),
-                    // The supervisor: goes on to exec.
-                    0 => Ok(()),
+                    // The supervisor: a session of its own (its leader), and then on to exec.
+                    0 => match libc::setsid() {
+                        -1 => Err(std::io::Error::last_os_error()),
+                        _ => Ok(()),
+                    },
                     supervisor => {
                         // The pipe on which spawn learns that the exec went well is held by this process too, and spawn would wait
                         // for it to close: every descriptor but the status pipe is let go.

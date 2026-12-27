@@ -45,8 +45,18 @@ fn around<'a>(lines: &[&'a str], marker: &str) -> (Vec<&'a str>, &'a str, Vec<&'
     (lines[..at].to_vec(), lines[at], lines[at + 1..].to_vec())
 }
 
-/// What reading `lines` said, and what it wrote.
+/// What reading `lines` said, but for the pieces of text (`Said`), which one test holds apart, and what it wrote.
 fn feed(conversation: &mut Conversation, lines: &[&str]) -> (Vec<ChildObservation>, Vec<String>) {
+    let (mut observations, writes) = feed_all(conversation, lines);
+    observations.retain(|o| !matches!(o, ChildObservation::Said { .. }));
+    (observations, writes)
+}
+
+/// What reading `lines` said, whole, and what it wrote.
+fn feed_all(
+    conversation: &mut Conversation,
+    lines: &[&str],
+) -> (Vec<ChildObservation>, Vec<String>) {
     let mut observations = Vec::new();
     let mut writes = Vec::new();
     for line in lines {
@@ -963,4 +973,45 @@ fn only_a_rejected_rate_limit_event_is_a_limit_and_names_when_it_lifts() {
         vec![ChildObservation::LimitReached { resets_at: None }],
         "a time that is not a number is no time"
     );
+}
+
+/// What claude writes while a turn runs is shown as it comes, piece by piece, in the order of the stream and before the turn's end;
+/// a piece of a subagent (a `parent_tool_use_id`) is not the turn's own text, and a thought is no text.
+#[test]
+fn the_text_a_turn_writes_is_observed_piece_by_piece_before_its_end() {
+    let mut conversation = Conversation::default();
+    conversation
+        .send(
+            message("m-1", "Reply only with the word ONE."),
+            MessageDelivery::Wake,
+        )
+        .unwrap();
+    let lines: Vec<&str> = TWO_TURNS.lines().collect();
+    let first_result = lines
+        .iter()
+        .position(|line| line.contains(r#""type":"result""#))
+        .expect("a result");
+    let (observations, _) = feed_all(&mut conversation, &lines[..=first_result]);
+    let said: Vec<&str> = observations
+        .iter()
+        .filter_map(|o| match o {
+            ChildObservation::Said { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(said, vec!["ONE"]);
+    let end = observations
+        .iter()
+        .position(|o| matches!(o, ChildObservation::TurnEnded { .. }))
+        .expect("the first turn ended");
+    let piece = observations
+        .iter()
+        .position(|o| matches!(o, ChildObservation::Said { .. }))
+        .expect("a piece");
+    assert!(piece < end, "the piece comes before the turn's end");
+
+    let sub = r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"inner"}},"session_id":"s","parent_tool_use_id":"toolu_1"}"#;
+    let thought = r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hm"}},"session_id":"s","parent_tool_use_id":null}"#;
+    let (observations, _) = feed_all(&mut conversation, &[sub, thought]);
+    assert!(observations.is_empty(), "{observations:?}");
 }

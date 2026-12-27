@@ -35,7 +35,8 @@
 //! a `result` of a prompt a hook blocked, which claude never submitted, ends
 //! nothing; a turn ended by `aborted_*` is [`TurnOutcome::Cut`];
 //! `control_response` answers an interrupt.
-//! Everything else (deltas, assistant and tool messages, hook and rate-limit
+//! A `text_delta` of the turn's own is [`ChildObservation::Said`]: how fine the pieces are is the program's.
+//! Everything else (other deltas, assistant and tool messages, hook and rate-limit
 //! notices) is skipped: a child's words are its hooks' (owner ruling 51).
 
 use agent_feed_port::FeedError;
@@ -230,6 +231,11 @@ impl Conversation {
             Some("user") => {
                 if matches!(event.get("isReplay"), Some(Json::Bool(true))) {
                     self.echoed(&mut step);
+                }
+            }
+            Some("stream_event") => {
+                if let Some(text) = own_text_piece(&event) {
+                    step.observations.push(ChildObservation::Said { text });
                 }
             }
             Some("control_response") => {
@@ -455,6 +461,27 @@ impl Conversation {
             native_id,
         }
     }
+}
+
+/// The text of a `text_delta` that the turn itself wrote: a piece of a subagent's (it names the tool call it runs under) is not the
+/// turn's, and a thought or a tool's input is no text.
+fn own_text_piece(event: &Json) -> Option<String> {
+    if !matches!(event.get("parent_tool_use_id"), None | Some(Json::Null)) {
+        return None;
+    }
+    let delta = event.get("event")?;
+    if delta.get("type").and_then(Json::as_str) != Some("content_block_delta") {
+        return None;
+    }
+    let delta = delta.get("delta")?;
+    if delta.get("type").and_then(Json::as_str) != Some("text_delta") {
+        return None;
+    }
+    delta
+        .get("text")
+        .and_then(Json::as_str)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
 }
 
 /// The ids a `result` answered, and those it left for claude's next turn:

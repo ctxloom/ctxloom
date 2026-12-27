@@ -25,6 +25,7 @@ message Request {
     ListSeats list_seats = 15;
     RecordDamaged record_damaged = 60;
     RunEndedUnrecorded run_ended_unrecorded = 61;
+    Text text = 16;
   }
 }
 
@@ -41,6 +42,7 @@ message Answer {
     Seats seats = 16;
     Refusal refusal = 17;
     Told told = 60;
+    TextHeld text_held = 18;
   }
 }
 
@@ -145,4 +147,24 @@ message RunEndedUnrecorded {
   int32 ending = 2;
   int32 code = 3;
   int32 signal = 4;
+}
+
+// The text of the turn that runs, as the run's record has it: `text` begins at byte `offset` of the turn's text. It is told
+// again from what the daemon says it holds, so that a piece that was missed, or a daemon that was away, leaves no gap and a repeat
+// no doubled text. An empty `text` asks only what the daemon holds. Changes nothing the daemon keeps but a copy in its memory: the
+// run's record is the text's own place.
+message Text {
+  string run = 1;
+  // The ordinal of the turn in the run, from 1.
+  uint32 turn = 2;
+  uint64 offset = 3;
+  string text = 4;
+}
+
+// What the daemon holds of the seat's latest turn: the run and turn, and how many bytes of its text. When the turn is another
+// than the one told, the runner begins the other from the start.
+message TextHeld {
+  string run = 1;
+  uint32 turn = 2;
+  uint64 have = 3;
 }

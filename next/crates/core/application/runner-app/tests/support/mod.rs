@@ -82,6 +82,10 @@ pub const LIMIT: Duration = Duration::from_secs(10);
 pub struct FakeBody {
     pub started: Mutex<Vec<StartOrder>>,
     pub handed: Mutex<Vec<HandOver>>,
+    /// What the run said it will hand over (`will_hand_over`), in the order told.
+    pub decided: Mutex<Vec<String>>,
+    /// What had been said so far at each call of `hand_over`.
+    pub decided_at_hand_over: Mutex<Vec<Vec<String>>>,
     pub stops: AtomicUsize,
     answers: Mutex<VecDeque<Result<(), NotGiven>>>,
     on_hand_over: Look<dyn Fn(&HandOver) + Send>,
@@ -135,7 +139,15 @@ impl AgentBody for FakeBody {
         self.ring();
         Ok(())
     }
+    fn will_hand_over(&self, messages: &[seat_ports::MessageId]) {
+        self.decided
+            .lock()
+            .unwrap()
+            .extend(messages.iter().map(ToString::to_string));
+    }
     fn hand_over(&self, given: HandOver) -> Result<(), NotGiven> {
+        let said = self.decided.lock().unwrap().clone();
+        self.decided_at_hand_over.lock().unwrap().push(said);
         if let Some(look) = &*self.on_hand_over.lock().unwrap() {
             look(&given);
         }
@@ -364,6 +376,32 @@ pub fn names(events: &[RunEvent]) -> Vec<&'static str> {
             RunEvent::PermissionEnded(_) => "PermissionEnded",
             RunEvent::RunOver(_) => "RunOver",
             RunEvent::LimitWaiting(_) => "LimitWaiting",
+            RunEvent::TextWritten(_) => "TextWritten",
         })
         .collect()
+}
+
+/// What the body tells its record through: the facts of the run, or what gathers before them.
+pub fn recorder(rig: &Rig) -> Arc<dyn RunRecord> {
+    gathering(rig).1
+}
+
+/// The gatherer of the rig's run, with the record that goes through it and the tail it tells the daemon by.
+pub fn gathering(
+    rig: &Rig,
+) -> (
+    Arc<runner_app::Gathering>,
+    Arc<dyn RunRecord>,
+    Arc<runner_app::Tail>,
+) {
+    let tail = Arc::new(runner_app::Tail::default());
+    let gathering = runner_app::Gathering::new(
+        Arc::clone(&rig.facts),
+        rig.clock.clone(),
+        tokio::runtime::Handle::current(),
+        Arc::clone(&tail),
+        "amber-quiet-heron.1",
+    );
+    let record: Arc<dyn RunRecord> = Arc::new(runner_app::Recording(Arc::clone(&gathering)));
+    (gathering, record, tail)
 }

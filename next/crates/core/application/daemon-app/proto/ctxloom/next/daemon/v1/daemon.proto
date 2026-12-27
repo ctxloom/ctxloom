@@ -10,12 +10,14 @@ import "ctxloom/next/run/v1/run.proto";
 import "ctxloom/next/seat/v1/seat.proto";
 import "io/angzarr/v1/options.proto";
 
-// A message that the seat accepted for a run that lives is posted to that run. A post that the run refuses (it is over) is
-// answered with nothing: the message waits in the seat's mailbox and the next run is given it.
+// A message that the seat accepted for a run that lives is posted to that run. A reactor and not a policy: its verdict reads the
+// seat's record before each try, so that a message for a run that has ended, or a seat that is closed, is handled with nothing and
+// never blocks the stream for ever; the message waits in the seat's mailbox and the next run is given it. A post that the run
+// refuses (it is over) is answered with nothing too.
 message PostToRun {
   option (io.angzarr.v1.component) = {
-    component_name: "policy-post-to-run"
-    policy: {}
+    component_name: "reactor-post-to-run"
+    reactor: {}
   };
   message Follows {
     ctxloom.next.seat.v1.MessageAccepted message_accepted = 1;
@@ -25,11 +27,12 @@ message PostToRun {
   }
 }
 
-// A stop that the seat wished is asked of the run, apart from the messages.
+// A stop that the seat wished is asked of the run, apart from the messages, and with the same verdict: a run that has ended needs
+// no stop.
 message StopToRun {
   option (io.angzarr.v1.component) = {
-    component_name: "policy-stop-to-run"
-    policy: {}
+    component_name: "reactor-stop-to-run"
+    reactor: {}
   };
   message Follows {
     ctxloom.next.seat.v1.StopWished stop_wished = 1;

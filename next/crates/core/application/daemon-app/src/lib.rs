@@ -48,8 +48,8 @@ use crate::work::Work;
 /// The names of every component that the daemon has events to catch up on after a start, which asks for each in turn: its own
 /// policies and reactors, the projectors, and the policy of the alarms.
 pub const COMPONENTS: &[&str] = &[
-    "policy-post-to-run",
-    "policy-stop-to-run",
+    "reactor-post-to-run",
+    "reactor-stop-to-run",
     "reactor-start-runner",
     "reactor-watch-runner",
     "reactor-end-by-force",
@@ -75,8 +75,8 @@ pub fn register_all(
         registry,
         seat_alarms::default_seat_alarms::DefaultSeatAlarms,
     )?;
-    register_post_to_run(registry, DefaultPostToRun)?;
-    register_stop_to_run(registry, DefaultStopToRun)?;
+    register_post_to_run(registry, DefaultPostToRun { work: work() })?;
+    register_stop_to_run(registry, DefaultStopToRun { work: work() })?;
     register_start_runner(registry, DefaultStartRunner { work: work() })?;
     register_watch_runner(registry, DefaultWatchRunner { work: work() })?;
     register_end_by_force(registry, DefaultEndByForce { work: work() })?;

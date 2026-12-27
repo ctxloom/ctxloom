@@ -240,7 +240,7 @@ async fn catch_up(app: &Arc<Shop>, work: &Work) {
 
 /// What was set aside for a runner that was away is put back now, for every seat, and by the App itself from then on.
 fn put_back_all(app: &Arc<Shop>, work: &Work) {
-    for handler in ["policy-post-to-run", "policy-stop-to-run"] {
+    for handler in ["reactor-post-to-run", "reactor-stop-to-run"] {
         let (app, work) = (Arc::clone(app), work.clone());
         tokio::spawn(async move {
             match app

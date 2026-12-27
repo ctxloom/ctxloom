@@ -25,11 +25,13 @@ impl NoteEnd for DefaultNoteEnd {
 
     async fn run_ended(
         &self,
-        _: &RunEnded,
+        event: &RunEnded,
         _: &ReactorContext,
     ) -> Result<Outputs<NoteEndSends>, Bug> {
         if let Some(work) = &self.work {
             work.note_end();
+            // What was set aside for a run that is over is handled now, with nothing, and the stream of its seat goes on.
+            crate::default_watch_runner::put_back(work, crate::work::seat_of(&event.run));
         }
         Ok(nothing())
     }

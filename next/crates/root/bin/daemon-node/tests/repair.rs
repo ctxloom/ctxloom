@@ -532,3 +532,60 @@ async fn a_closed_seat_is_refused_by_resume_send_stop_and_close_alike() {
         .await;
     node.shutdown().await;
 }
+
+// --- a stream that a run's end frees --------------------------------------------------------------------------------------------
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_was_set_aside_for_a_run_that_has_ended_is_handled_with_nothing_when_its_end_is_recorded(
+) {
+    let world = World::new("set-aside-ended");
+    let node = world.start().await;
+    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let child = open_child(&world, &planner, "c1", "dev").await;
+    let run = format!("{child}.1");
+    let runner = Runner::start(&world, "runner.db").await;
+    let _lock = world.take(&child);
+    runner.connected(&child, &run, pid()).await;
+    quiet(&node).await;
+    // Nobody serves the run's stream: the message finds nobody and is set aside, and the stream is blocked.
+    let keeper = node.daemon().keeper();
+    node.on({
+        let (keeper, seat) = (keeper.clone(), child.clone());
+        async move {
+            keeper
+                .send(
+                    CallId::from("lost"),
+                    SendTo {
+                        seat: seat.as_str().into(),
+                        way: Way::Wake,
+                        text: "hello".into(),
+                    },
+                )
+                .await
+        }
+    })
+    .await
+    .expect("accepted");
+    quiet(&node).await;
+    assert_eq!(letters(&node).await, 1);
+    // Its end is recorded: the stream is put back once, and the message is handled with nothing, because the run is over.
+    runner
+        .ends(&child, &run, seat::words::Ending::Killed, 1_000_001)
+        .await;
+    quiet(&node).await;
+    quiet(&node).await;
+    assert_eq!(letters(&node).await, 0, "the stream is free");
+    runner.shutdown().await;
+    node.shutdown().await;
+}
+
+async fn letters(node: &Node) -> usize {
+    let app = std::sync::Arc::clone(&node.daemon().app);
+    node.on(async move {
+        app.dead_letters(&(), &Default::default())
+            .await
+            .map(|l| l.dead_letters.len())
+            .unwrap_or(99)
+    })
+    .await
+}

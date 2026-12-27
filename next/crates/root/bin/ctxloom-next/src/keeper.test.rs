@@ -86,7 +86,7 @@ async fn a_role_is_judged_as_the_real_daemon_will_before_it_is_found_that_nothin
             .open_seat(call(), asking("developer"))
             .await
             .unwrap_err(),
-        PersonFailure::Unavailable(_)
+        PersonFailure::NotBuilt(_)
     ));
 }
 

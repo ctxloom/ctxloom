@@ -21,6 +21,8 @@ struct Screen {
 pub struct Terminal {
     master: Option<File>,
     pub child: Child,
+    /// The command line it was started with, as it is quoted when it fails.
+    pub line: String,
     screen: Arc<Screen>,
     bells: std::path::PathBuf,
 }
@@ -101,8 +103,31 @@ impl Terminal {
         Ok(Terminal {
             master: Some(master),
             child,
+            line: String::new(),
             screen,
             bells: bells.to_owned(),
+        })
+    }
+
+    /// Whether the command still runs, or has ended and what it printed has not all come yet.
+    pub fn busy(&self) -> bool {
+        super::is_running(self.child.id()) || (!self.closed() && self.screen().is_empty())
+    }
+
+    /// What the command was and showed, if it has ended; it is not reaped. What it printed arrives after it ends, so an end that has
+    /// shown nothing yet and whose terminal is still open is not yet seen: the screen rings its bell with what it shows, and with
+    /// its close.
+    pub fn peek(&self) -> Option<super::Ran> {
+        let (code, signal) = super::ended_as(self.child.id())?;
+        if !self.closed() && self.screen().is_empty() {
+            return None;
+        }
+        Some(super::Ran {
+            line: self.line.clone(),
+            code,
+            signal,
+            stdout: self.screen(),
+            stderr: String::new(),
         })
     }
 

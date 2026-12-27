@@ -1,6 +1,6 @@
 //! The daemon's side of the person's commands, as far as the daemon is built: the settings it reads, the roles it admits, and the
 //! answers that are true while no seat can exist yet. `[inferred]` It is the placeholder of the keeper that the daemon on angzarr
-//! fills (`seat_ports::PersonKeeper`); the one call that cannot be answered, the opening of a seat, is "unavailable".
+//! fills (`seat_ports::PersonKeeper`); the one call that cannot be answered, the opening of a seat, is "not built": the client does not repeat it.
 //!
 //! - `settings` reads `config.json` of the data directory, strictly (`seat-config`), and names value and source.
 //! - `open_seat` judges the role as the real one will: no such role (naming the roles there are), a fault in its file, a
@@ -72,7 +72,7 @@ impl PersonKeeper for InterimKeeper {
             .and_then(|settings| admit_role(self.fs.as_ref(), &self.data, &asked.role, &settings))
             .map_err(PersonFailure::from)
             .and_then(|_| {
-                Err(PersonFailure::Unavailable(DoorError::new(
+                Err(PersonFailure::NotBuilt(DoorError::new(
                     "the daemon cannot open seats yet",
                 )))
             });

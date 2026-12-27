@@ -1432,7 +1432,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | and whose title "Checking tests" was made from that        | Checking tests |
         | and whose title Alice has then set by hand to "Night work" | Night work     |
 
-  @SET-TIMES @pending
+  @SET-TIMES
   Rule: Every time after which ctxloom acts by itself is a setting, and a message that names it says it as it is set.
 
     Nobody can know beforehand how long is right for each person's work. That

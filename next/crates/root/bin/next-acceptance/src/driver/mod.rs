@@ -51,7 +51,50 @@ pub struct Started {
     err: PathBuf,
 }
 
+/// How the process `pid` ended, if it has, without waiting for it and without reaping it (its owner still waits): the exit code
+/// or the signal, read from its `/proc` entry, where an ended process that nobody has waited for is a zombie that holds its wait
+/// status. `None` while it runs, and for one that its owner has already waited for.
+pub fn ended_as(pid: u32) -> Option<(Option<i32>, Option<i32>)> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // After the name, which may hold spaces and brackets: state is the first field, and the wait status the 50th (field 52).
+    let fields: Vec<&str> = stat[stat.rfind(')')? + 1..].split_whitespace().collect();
+    if fields.first() != Some(&"Z") {
+        return None;
+    }
+    let status: i32 = fields.get(49)?.parse().ok()?;
+    Some(if status & 0x7f == 0 {
+        (Some((status >> 8) & 0xff), None)
+    } else {
+        (None, Some(status & 0x7f))
+    })
+}
+
+/// Whether the process `pid` still runs: it is there and no zombie.
+pub fn is_running(pid: u32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+        stat.rfind(')')
+            .and_then(|i| stat[i + 1..].split_whitespace().next().map(|s| s != "Z"))
+            .unwrap_or(false)
+    })
+}
+
 impl Started {
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
+    /// What it was, if it has ended; it is not reaped, so it can be waited for after.
+    pub fn peek(&self) -> Option<Ran> {
+        let (code, signal) = ended_as(self.child.id())?;
+        Some(Ran {
+            line: self.line.clone(),
+            code,
+            signal,
+            stdout: std::fs::read_to_string(&self.out).unwrap_or_default(),
+            stderr: std::fs::read_to_string(&self.err).unwrap_or_default(),
+        })
+    }
+
     /// `None` while it runs.
     pub fn ended(&mut self) -> Option<Ran> {
         let status = self.child.try_wait().ok().flatten()?;
@@ -289,12 +332,16 @@ impl Driver {
             )
             .expect("role");
         }
-        let settings: String = self
+        let settings: serde_json::Map<String, serde_json::Value> = self
             .settings
             .iter()
-            .map(|(k, v)| format!("{k}: {v}\n"))
+            .map(|(k, v)| (k.clone(), layout::setting_json(k, v)))
             .collect();
-        std::fs::write(layout::settings_file(&self.data), settings).expect("settings");
+        std::fs::write(
+            layout::settings_file(&self.data),
+            serde_json::Value::Object(settings).to_string(),
+        )
+        .expect("settings");
         std::fs::write(self.test.join("names"), self.names.join("\n")).expect("names");
     }
 
@@ -310,6 +357,8 @@ impl Driver {
             ),
             ("PATH".into(), path),
             ("TERM".into(), "xterm".into()),
+            // The person's times are in the machine's zone, which the program reads once; a test home's is UTC.
+            ("TZ".into(), "UTC".into()),
             ("LANG".into(), "C.UTF-8".into()),
             ("NO_COLOR".into(), "1".into()),
         ]
@@ -416,8 +465,9 @@ impl Driver {
         self.ensure_project();
         self.write_files();
         let bells = self.test.join("watchers");
-        let terminal = Terminal::spawn(&program, args, &self.env(), &self.project, &bells)
+        let mut terminal = Terminal::spawn(&program, args, &self.env(), &self.project, &bells)
             .map_err(|e| no_daemon(format!("cannot start {PROGRAM} on a terminal: {e}")))?;
+        terminal.line = format!("{PROGRAM} {}", args.join(" "));
         self.started_pids.push(terminal.child.id());
         self.watch_exit(terminal.child.id());
         Ok(terminal)

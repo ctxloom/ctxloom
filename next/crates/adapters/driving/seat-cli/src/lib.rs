@@ -26,6 +26,7 @@ pub use door_proto::person::v1::TerminalOrder;
 pub use error::CliError;
 pub use names::{resolve, Resolved};
 pub use plain::{block, line};
+pub use render::{FixedZone, Zone};
 
 /// This crate's en-US messages, its name first.
 pub const EN_US: (&str, &str) = (

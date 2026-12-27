@@ -69,6 +69,7 @@ impl Run {
             runner: &self.runner,
             stdin: &self.stdin,
             now: UNIX_EPOCH + Duration::from_secs(18 * 3600),
+            zone: &crate::FixedZone(0),
             json: self.json,
             terminal: self.terminal,
             directory: PathBuf::from("/work/project"),
@@ -447,8 +448,8 @@ async fn the_json_of_show_has_the_runs_with_their_numbers_times_and_ends() {
     let runs = value["runs"].as_array().unwrap();
     assert_eq!(runs[0]["number"], 3);
     assert_eq!(runs[0]["until"], serde_json::Value::Null);
-    assert_eq!(runs[1]["since"], "17:02");
-    assert_eq!(runs[1]["until"], "18:19");
+    assert_eq!(runs[1]["since"], "1970-01-01T17:02:00+00:00");
+    assert_eq!(runs[1]["until"], "1970-01-01T18:19:00+00:00");
     assert_eq!(runs[1]["how"], "crashed: killed by signal 9");
     assert_eq!(runs[2]["how"], "stopped by you");
 }
@@ -724,7 +725,7 @@ async fn the_json_of_the_inbox_has_the_names_of_the_columns() {
     assert_eq!(value[0]["name"], "calm-amber-otter");
     assert_eq!(value[0]["kind"], "permission");
     assert_eq!(value[0]["from"], "brisk-copper-moth");
-    assert_eq!(value[0]["until"], "18:47");
+    assert_eq!(value[0]["until"], "1970-01-01T18:47:00+00:00");
     assert_eq!(value[1]["kind"], "may be lost");
     assert_eq!(value[1]["until"], serde_json::Value::Null);
 }
@@ -954,10 +955,13 @@ async fn the_daemons_stop_says_how_many_agents_ended_and_how_many_run_still() {
 /// Every refusal word of the daemon is one this program knows, and one it does not is said so.
 #[test]
 fn a_refusal_of_a_reason_that_is_not_known_is_said_so() {
-    let error = refusal(wire::Refused {
-        reason: 99,
-        ..wire::Refused::default()
-    });
+    let error = refusal(
+        wire::Refused {
+            reason: 99,
+            ..wire::Refused::default()
+        },
+        &crate::FixedZone(0),
+    );
     assert_eq!(error.code(), "seat-cli-unknown-refusal");
 }
 
@@ -976,4 +980,30 @@ async fn a_fault_in_the_settings_file_is_said_with_the_file_the_key_and_what_it_
     assert_eq!(out.code, REFUSED);
     assert_eq!(code_of(&out), "seat-cli-config-invalid");
     assert!(out.stderr.contains("/d/config.json") && out.stderr.contains("ask.wait"));
+}
+
+#[tokio::test]
+async fn the_lists_tell_times_in_the_zone_handed_in_and_json_in_utc() {
+    let r = Run::new();
+    listed(&r);
+    let zone = crate::FixedZone(2 * 3600);
+    let ctx = Context {
+        zone: &zone,
+        ..r.context()
+    };
+    let out = seat(&ctx, SeatCommand::List).await;
+    assert!(
+        out.stdout.contains("starts again at 20:42 (3)"),
+        "{}",
+        out.stdout
+    );
+    assert!(out.stdout.contains("usage limit until 20:42"));
+    *r.desk.shown.lock().unwrap() = Some(shown());
+    let out = seat(&ctx, SeatCommand::Show { name: "x-y".into() }).await;
+    assert!(out.stdout.contains("since 20:20"), "{}", out.stdout);
+    let json = Context { json: true, ..ctx };
+    let out = seat(&json, SeatCommand::Show { name: "x-y".into() }).await;
+    let value: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
+    assert_eq!(value["runs"][1]["since"], "1970-01-01T17:02:00+00:00");
+    assert_eq!(value["runs"][0]["until"], serde_json::Value::Null);
 }

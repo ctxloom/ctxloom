@@ -114,19 +114,25 @@ pub fn refused(ran: &Ran, named: &[&str]) -> Check {
 
 /// The name that `config show` gives each time, by the words of a scenario.
 pub const SETTING_NAMES: [(&str, &str); 5] = [
-    ("the time that an ask waits for an answer", "ask.wait"),
+    (
+        "the time that an ask waits for an answer",
+        seat_config::ASK_WAIT,
+    ),
     (
         "the time after which a child that keeps crashing is given up",
-        "child.give-up-after",
+        seat_config::GIVE_UP_AFTER,
     ),
-    ("the longest wait before a new start", "child.longest-wait"),
+    (
+        "the longest wait before a new start",
+        seat_config::LONGEST_WAIT,
+    ),
     (
         "the time that an agent and its runner have to react to a stop",
-        "stop.wait",
+        seat_config::STOP_WAIT,
     ),
     (
         "the time that a turn has to finish at an incompatible upgrade",
-        "upgrade.turn-wait",
+        seat_config::TURN_WAIT,
     ),
 ];
 
@@ -158,7 +164,8 @@ pub fn short_time(text: &str) -> Option<u64> {
 pub fn settings(ran: &Ran) -> Result<Vec<Setting>, Failure> {
     ran.stdout
         .lines()
-        .filter(|l| !l.trim().is_empty())
+        // The flag that lets a role with its prompts off run on the host is a line too, `name on|off source`: no time.
+        .filter(|l| !l.trim().is_empty() && !l.starts_with(seat_config::ALLOW_PROMPTS_OFF_ON_HOST))
         .map(|line| {
             let words: Vec<&str> = line.split_whitespace().collect();
             match words.as_slice() {

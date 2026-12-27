@@ -21,6 +21,8 @@ pub enum PersonFailure {
     Refused(Refusal),
     /// The keeper could not answer now: the client repeats the call under the same id.
     Unavailable(DoorError),
+    /// This daemon does not do what was asked yet: a placeholder keeper says so, and the client does not repeat the call.
+    NotBuilt(DoorError),
 }
 
 impl From<Refusal> for PersonFailure {

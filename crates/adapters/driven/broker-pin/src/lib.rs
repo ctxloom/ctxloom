@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 
 /// The pin file: the version, and per platform the archive's checksum and
 /// the checksum of the nats-server file inside it.
-const PIN: &str = include_str!("../../nats-server.pin");
+const PIN: &str = include_str!("../nats-server.pin");
 
 /// The version the pin names, `v2.14.10`.
 pub fn pinned_version() -> &'static str {
@@ -110,5 +110,5 @@ pub fn inspect(fs: &dyn Fs, sibling: &Path, version: &str, sha256: Option<&str>)
 }
 
 #[cfg(test)]
-#[path = "broker_pin.test.rs"]
+#[path = "lib.test.rs"]
 mod tests;

@@ -11,7 +11,8 @@
 //! migrate).
 
 pub mod broker_files;
-pub mod broker_pin;
+/// The pin of the broker, a crate of its own (`broker-pin`), kept at this path for the callers.
+pub use broker_pin;
 pub mod drain;
 mod home_config;
 pub use home_config::{config_unreadable, home_config, scope_settings};

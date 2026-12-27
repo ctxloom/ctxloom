@@ -11,7 +11,12 @@
 //!
 //! Every error's code begins `run-ports-`, the crate these modules were
 //! written in: a code is a stable name that catalogs, clients and tests spell,
-//! and the messages stay in `run-ports`' catalog under it.
+//! and the messages are in this crate's catalog ([`EN_US`]) under it.
+
+/// This crate's en-US messages, named by the prefix its codes begin with
+/// (`run-ports`), not by the crate: a code is looked up in the catalog of the
+/// name it begins with.
+pub const EN_US: (&str, &str) = ("run-ports", include_str!("../locales/en-US/messages.ftl"));
 
 /// A code of an error in this crate: `run-ports-` and the suffix, as the
 /// error was named before it moved here. Not `coded_diagnostic::code!`, which
@@ -154,3 +159,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     }));
     samples
 }
+
+#[cfg(test)]
+#[path = "lib.test.rs"]
+mod tests;

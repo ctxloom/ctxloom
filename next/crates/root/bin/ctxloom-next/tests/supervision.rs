@@ -22,10 +22,10 @@ fn fs() -> Arc<dyn Fs> {
     Arc::new(file_system::Os::new(os::host(), Path::new("/")).unwrap())
 }
 
-/// A program that is a nats-server as far as the supervisor can tell, and does nothing for an hour.
-fn fake_nats(dir: &Path) -> PathBuf {
-    let body = "if [ \"$1\" = \"--version\" ]; then echo 'nats-server: v2.14.10'; exit 0; fi\nexec sleep 3600\n";
-    fixture_program::install_program(fs().as_ref(), &dir.join("nats-server"), body).unwrap()
+/// A program that says it is a nats-server of `version`, and does nothing for an hour: not the pinned file, whatever it says.
+fn fake_nats(dir: &Path, version: &str) -> PathBuf {
+    let body = format!("if [ \"$1\" = \"--version\" ]; then echo 'nats-server: {version}'; exit 0; fi\nexec sleep 3600\n");
+    fixture_program::install_program(fs().as_ref(), &dir.join("nats-server"), &body).unwrap()
 }
 
 /// The nats-server the claims about NATS are made of: the pinned one, fetched by `just nats-server`.
@@ -204,7 +204,7 @@ fn daemon_serves(home: &Home) -> Option<Who> {
 #[test]
 fn a_daemon_that_was_killed_is_followed_by_another() {
     let mut home = Home::new();
-    let nats = fake_nats(home.dir.path());
+    let nats = real_nats();
     home.start_supervisor(&nats, "a.log");
     until("a daemon serves", || daemon_serves(&home).is_some());
     let first = home.record("daemon").unwrap();
@@ -218,7 +218,7 @@ fn a_daemon_that_was_killed_is_followed_by_another() {
 #[test]
 fn a_killed_supervisor_leaves_both_and_the_next_one_takes_over() {
     let mut home = Home::new();
-    let nats = fake_nats(home.dir.path());
+    let nats = real_nats();
     let first = home.start_supervisor(&nats, "a.log");
     until("a daemon serves", || daemon_serves(&home).is_some());
     let (daemon, bus) = (home.record("daemon").unwrap(), home.record("bus").unwrap());
@@ -250,7 +250,7 @@ fn a_killed_supervisor_leaves_both_and_the_next_one_takes_over() {
 #[test]
 fn of_two_supervisors_at_once_one_wins() {
     let mut home = Home::new();
-    let nats = fake_nats(home.dir.path());
+    let nats = real_nats();
     let a = home.start_supervisor(&nats, "a.log");
     let b = home.start_supervisor(&nats, "b.log");
     let ended = |home: &mut Home, i: usize| home.children[i].try_wait().unwrap().is_some();
@@ -277,7 +277,7 @@ fn of_two_supervisors_at_once_one_wins() {
 #[test]
 fn a_stop_ends_the_supervisor_the_daemon_and_the_bus() {
     let mut home = Home::new();
-    let nats = fake_nats(home.dir.path());
+    let nats = real_nats();
     let sup = home.start_supervisor(&nats, "a.log");
     until("a daemon serves", || daemon_serves(&home).is_some());
     let (daemon, bus) = (home.record("daemon").unwrap(), home.record("bus").unwrap());
@@ -300,7 +300,7 @@ fn a_stop_ends_the_supervisor_the_daemon_and_the_bus() {
 #[test]
 fn a_stop_during_a_wait_after_a_crash_brings_nothing_back() {
     let mut home = Home::new();
-    let nats = fake_nats(home.dir.path());
+    let nats = real_nats();
     // A wait of an hour: the daemon that dies stays down until the stop comes.
     let child = home.supervisor(&nats, "a.log", AN_HOUR_MS).spawn().unwrap();
     home.children.push(child);
@@ -344,7 +344,14 @@ fn a_missing_nats_server_is_named_and_the_daemon_goes_on() {
         said.contains(&nats.display().to_string()) && said.contains("install ctxloom again"),
         "{said}"
     );
-    fake_nats(home.dir.path());
+    // The pinned program, put where it was missing.
+    let bytes = fs().read(&real_nats()).unwrap();
+    fs().write_atomic(
+        &nats,
+        &bytes,
+        file_system::Perms::Exact(os::Mode::from_bits(0o755)),
+    )
+    .unwrap();
     until("the bus starts", || {
         home.log("a.log").contains("bus: started")
     });
@@ -409,4 +416,36 @@ fn the_real_bus_is_kept_and_the_daemon_says_it_serves_on_it() {
     until("the daemon still says it serves", || {
         hello().as_deref() == Some("serving, protocol 1")
     });
+}
+
+/// A nats-server that is not the pinned one is not started, and the supervisor says why, with what to do: one that is not
+/// there, one of another version, and one of the pinned version that is not the pinned file.
+#[test]
+fn a_nats_server_that_is_missing_other_or_altered_is_named_with_what_to_do() {
+    let pinned = seat_bus::Expected::pinned().version;
+    for (kind, version, words) in [
+        ("missing", None, "nats-server is not at"),
+        ("other", Some("v1.0.0".to_string()), "says v1.0.0"),
+        (
+            "altered",
+            Some(pinned),
+            "is not the file that ctxloom ships",
+        ),
+    ] {
+        let mut home = Home::new();
+        let dir = home.dir.path().join(kind);
+        let nats = match version {
+            Some(version) => {
+                fs().create_dir_all(&dir, os::Mode::from_bits(0o755))
+                    .unwrap();
+                fake_nats(&dir, &version)
+            }
+            None => dir.join("nats-server"),
+        };
+        home.start_supervisor(&nats, "a.log");
+        until(words, || home.log("a.log").contains(words));
+        let said = home.log("a.log");
+        assert!(said.contains("bus: cannot be started"), "{kind}: {said}");
+        assert!(said.contains("install ctxloom again"), "{kind}: {said}");
+    }
 }

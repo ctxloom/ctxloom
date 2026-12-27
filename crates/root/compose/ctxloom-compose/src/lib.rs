@@ -189,6 +189,7 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
         runs::EN_US,
         runs_application::EN_US,
         run_ports::EN_US,
+        engine_ports::EN_US,
         bearer_token::EN_US,
         agent_feed_port::EN_US,
         station::EN_US,

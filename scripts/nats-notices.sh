@@ -17,7 +17,7 @@ work=
 trap '[ -z "$work" ] || { chmod -R u+w "$work" 2> /dev/null; rm -rf "$work"; }' EXIT
 fail() { echo "FAIL nats-notices: $*" >&2; exit 1; }
 sum() { if command -v sha256sum > /dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
-dir_of() { echo "$1/crates/root/compose/ctxloom-compose"; }
+dir_of() { echo "$1/crates/adapters/driven/broker-pin"; }
 
 generate() {
     local binary=$1 out=$2 top version sha lic mods

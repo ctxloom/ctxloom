@@ -35,7 +35,7 @@ use crate::seams::Seams;
 use file_lock::lock_within;
 use file_system::{Fs, Perms};
 use futures::future::BoxFuture;
-use seat_bus::{Bus, BusError, KeyFile, Pings};
+use seat_bus::{Bus, BusError, Expected, KeyFile, Pings};
 use seat_host::Places;
 use seat_ports::{Moment, Moments};
 use supervisor::{Event, Program, Report, Settings, StopAsked, Stopper, Supervisor};
@@ -105,6 +105,7 @@ fn programs(
     fs: &Arc<dyn Fs>,
     places: &Places,
     nats_server: &Path,
+    expected: Expected,
     moments: &Arc<dyn Moments>,
 ) -> Vec<Box<dyn supervisor::Program>> {
     let keys = Arc::new(KeyFile::new(Arc::clone(fs), &places.bus_key()));
@@ -114,6 +115,7 @@ fn programs(
         &places.bus_dir(),
         keys,
         Pings::default(),
+        expected,
     ));
     let prepare_bus: kept::Prepare = Box::new(move || {
         let launch = bus.prepare().map_err(|e| Words(&e).to_string())?;
@@ -209,7 +211,7 @@ pub async fn run(
     seams.moments.reached(RECORDED);
     Supervisor::new(Arc::clone(&seams.clock), settings)
         .run(
-            programs(&fs, places, nats_server, &seams.moments),
+            programs(&fs, places, nats_server, seams.nats.clone(), &seams.moments),
             asked.as_ref(),
             &Lines,
         )

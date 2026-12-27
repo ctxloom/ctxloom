@@ -705,12 +705,13 @@ fn test_annals_has_left_the_workspace() {
 
 /// The crates a daemon and runner built beside angzarr reuse. They stay free of angzarr with everything they pull in;
 /// `arch-lint` reads direct edges only, and `cargo deny` bans a crate for the whole workspace.
-const FREE: [&str; 5] = [
+const FREE: [&str; 6] = [
     "engine-ports",
     "agent-feed-port",
     "engine-claude",
     "host-launcher",
     "surface-ports",
+    "broker-pin",
 ];
 
 /// A crate is angzarr's when it is named so.

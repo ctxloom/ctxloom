@@ -659,6 +659,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "broker-pin"
+version = "0.1.0"
+dependencies = [
+ "file-system",
+ "fixture-program",
+ "hex",
+ "os",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "bs58"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1276,6 +1287,7 @@ dependencies = [
  "auth-application",
  "base64 0.22.1",
  "bearer-token",
+ "broker-pin",
  "cache-files",
  "clap",
  "cli-support",
@@ -1307,6 +1319,7 @@ dependencies = [
  "engine-claude",
  "engine-mock",
  "engine-opencode",
+ "engine-ports",
  "env-template",
  "fact-spool",
  "file-lock",
@@ -1316,7 +1329,6 @@ dependencies = [
  "harp-core",
  "harp-names",
  "held-projection",
- "hex",
  "hook-line",
  "hook-relay",
  "hook-sink-grpc",
@@ -1362,7 +1374,6 @@ dependencies = [
  "sessions",
  "sessions-application",
  "setup-application",
- "sha2 0.10.9",
  "site-station",
  "station",
  "surface-files",

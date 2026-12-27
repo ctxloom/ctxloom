@@ -6,7 +6,7 @@ use crate::diagnostic_samples;
 fn the_samples_hold_a_value_of_every_error() {
     let samples = diagnostic_samples();
     let codes: Vec<&str> = samples.iter().map(|s| s.code()).collect();
-    assert_eq!(samples.len(), 34, "{codes:?}");
+    assert_eq!(samples.len(), 35, "{codes:?}");
     for prefix in [
         "run-ports-endpoint-",
         "run-ports-sealing-",
@@ -41,6 +41,7 @@ fn the_codes_of_the_samples_are_stable() {
     let expected: Vec<&str> = vec![
         "run-ports-batch-arguments",
         "run-ports-bearer-malformed",
+        "run-ports-cannot-tell-running",
         "run-ports-cert-malformed",
         "run-ports-cert-missing",
         "run-ports-child-not-started",

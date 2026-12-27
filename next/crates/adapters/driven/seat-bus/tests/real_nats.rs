@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use bearer_token::Token;
 use file_system::Fs;
-use seat_bus::{answers, Bus, KeyFile, Keys, Launch, Pings};
+use seat_bus::{answers, Bus, Expected, KeyFile, Keys, Launch, Pings};
 use test_dir::TestDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -91,7 +91,14 @@ async fn up(server: &mut Started, url: &str, key: &Token) {
 fn bus(dir: &Path, pings: Pings) -> (Bus, Arc<KeyFile>) {
     let keys = Arc::new(KeyFile::new(fs(), &dir.join("bus").join("key")));
     (
-        Bus::new(fs(), &nats_server(), &dir.join("bus"), keys.clone(), pings),
+        Bus::new(
+            fs(),
+            &nats_server(),
+            &dir.join("bus"),
+            keys.clone(),
+            pings,
+            Expected::pinned(),
+        ),
         keys,
     )
 }

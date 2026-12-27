@@ -281,7 +281,7 @@ say whether NOT_SERVING means starting or leaving. `daemon status` shows it.
   before the server is spawned, stopped last (`broker.rs`, `broker_run.rs`;
   one set of docs for both builds, as it destroys no event-store history). The
   program is `nats-server` BESIDE the ctxloom executable, never found on PATH,
-  and its version must be the one `nats-server.pin` names, or the watch gives
+  and its version must be the one `nats-server.pin` of the `broker-pin` crate names, or the watch gives
   up with `ctxloom-wiring-broker-missing` or `-version`. It listens on
   127.0.0.1 on a port it picks, takes a token minted at every start (in
   `broker.conf`, 0600, never on the command line), and is READY when JetStream

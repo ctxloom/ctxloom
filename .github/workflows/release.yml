@@ -39,14 +39,14 @@ jobs:
     with:
       bin: ctxloom
       profile: release
-      nats-pin: crates/root/compose/ctxloom-compose/nats-server.pin
+      nats-pin: crates/adapters/driven/broker-pin/nats-server.pin
 
   binaries-purge:
     uses: ctxloom/ci/.github/workflows/binaries.yml@47a01d2b9e25b1c845534eb598274ed755cf1576 # main 2026-12-11
     with:
       bin: ctxloom-purge
       profile: release
-      nats-pin: crates/root/compose/ctxloom-compose/nats-server.pin
+      nats-pin: crates/adapters/driven/broker-pin/nats-server.pin
       build-recipe: release-binary-purge
       package-recipe: release-package-purge
 

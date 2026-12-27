@@ -1006,7 +1006,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     The agent can do nothing useful with the call until it knows. Who may
     answer is told with the rules about asks; an ask that nobody answers is RUN-ASK-002's.
 
-    @pending
     @every-agent @every-bus
     Scenario Outline: The turn waits, and the answer reaches the call that waits for it
       # new: yes and no, for each way in which an agent asks.
@@ -1022,7 +1021,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | allow-once | to run the tool |
         | deny       | not to run it   |
 
-    @pending
     Scenario: An ask whose turn is interrupted waits no longer
       # new: the turn ends, so nobody is left to hear the answer.
       Given a child "brisk-copper-moth" of "amber-quiet-heron" whose agent has asked to run "Bash" with "rm -rf build/"
@@ -1038,7 +1036,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     An ask at night must not hold up the work until morning. ctxloom keeps no
     answer for later: the agent asks again if it still needs the permission.
 
-    @pending
     @every-agent
     Scenario Outline: An ask is declined when its time is over, and not before
       # new: every agent, since each asks in its own way.
@@ -1056,7 +1053,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | 2 minutes |
         | 1 hour    |
 
-    @pending
     Scenario Outline: An ask is declined in time though no daemon serves
       # new: the agent must not wait for a daemon to come back.
       Given an ask waits <wait> for an answer
@@ -1071,7 +1067,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | wait      |
         | 2 minutes |
 
-    @pending
     Scenario: A yes that comes too late allows nothing, and Alice is told
       # new: she answered an ask that was still waiting as far as she could see.
       Given a child "brisk-copper-moth" whose agent has asked to run "Bash" with "rm -rf build/"
@@ -1118,7 +1113,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     What such an answer covers is the program's business. If ctxloom kept it
     too, the two could disagree.
 
-    @pending
     Scenario Outline: An answer for more than one call is passed on as it is
       # new: from the design. The program that forgets shows that ctxloom does not fill in for it.
       Given a child "brisk-copper-moth" that has asked to run "Bash" with "rm -rf build/", and whose program offers the answer "<answer>"

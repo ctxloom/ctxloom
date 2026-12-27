@@ -54,6 +54,7 @@ seat-test-support = { workspace = true, optional = true }
 engine-claude.workspace = true
 engine-ports.workspace = true
 scope-systemd.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 next-acceptance = { path = "../next-acceptance" }
@@ -62,7 +63,6 @@ local-dial.workspace = true
 local-record.workspace = true
 door-proto = { workspace = true, features = ["client"] }
 fixture-program.workspace = true
-serde_json.workspace = true
 test-dir.workspace = true
 agent-tools = { workspace = true, features = ["test-support"] }
 door-grpc = { workspace = true, features = ["test-support"] }

@@ -23,6 +23,7 @@ message Request {
     StopChild stop_child = 13;
     CloseChild close_child = 14;
     ListSeats list_seats = 15;
+    RecordDamaged record_damaged = 60;
   }
 }
 
@@ -38,6 +39,7 @@ message Answer {
     ChildClosed child_closed = 15;
     Seats seats = 16;
     Refusal refusal = 17;
+    Told told = 60;
   }
 }
 
@@ -118,3 +120,13 @@ message Refusal {
   string name = 1;
   map<string, string> args = 2;
 }
+
+// The run's record cannot be opened, so the run never begins: the daemon records the run's end, which the person reads in their inbox.
+message RecordDamaged {
+  string run = 1;
+  // Where the record lies, as the runner found it.
+  string file = 2;
+  // What the store said, in its own words.
+  string problem = 3;
+}
+message Told {}

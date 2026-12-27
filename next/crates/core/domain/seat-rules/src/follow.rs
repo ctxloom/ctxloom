@@ -16,6 +16,9 @@ pub enum Cut {
     OnPurpose,
     /// The agent reached a usage limit that it does not wait out; `until` is when the limit lifts, if told.
     Limit { until: Option<At> },
+    /// The run's record could not be opened, so it never began: nothing is wrong with the agent, and nothing is started by
+    /// itself again, since a start would meet the same record.
+    RecordDamaged,
 }
 
 /// What follows a cut.
@@ -48,6 +51,8 @@ pub enum Sender {
 pub fn follows(kind: SeatKind, cut: Cut, was_busy: bool) -> Follow {
     match (kind, cut, was_busy) {
         (_, Cut::OnPurpose, _) => Follow::Nothing,
+        (SeatKind::Child, Cut::RecordDamaged, _) => Follow::WaitForMessage,
+        (SeatKind::Person, Cut::RecordDamaged, _) => Follow::Nothing,
         (SeatKind::Child, _, false) => Follow::WaitForMessage,
         (SeatKind::Child, Cut::Limit { until: Some(at) }, true) => Follow::RestartAt(at),
         (SeatKind::Child, _, true) => Follow::Restart,

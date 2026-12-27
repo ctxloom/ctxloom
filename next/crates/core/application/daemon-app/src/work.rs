@@ -184,6 +184,28 @@ impl Work {
         }
     }
 
+    /// A run whose record its runner could not open ended, never begun: told to its seat, once, as the runner tells it. The seat
+    /// starts nothing by itself after it, and its person reads `why` in the inbox.
+    pub async fn tell_record_damaged(&self, run: &str, why: &str) -> Result<(), String> {
+        let shop = self
+            .handle
+            .shop()
+            .ok_or_else(|| "the daemon has not started".to_owned())?;
+        SeatClient::new(shop)
+            .record_run_ended(crate::shop::root(seat_of(run)))
+            .run(run)
+            .ending(RunEnding::RecordDamaged)
+            .code(0)
+            .signal(0)
+            .at(stamp(self.outside.clock.now()))
+            .limit_until(Timestamp::UNIX_EPOCH)
+            .detail(why)
+            .send(&format!("record-damaged-{run}"), LIMIT)
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
     /// A run ended: whoever waits for one is told.
     pub fn note_end(&self) {
         self.ended.send_modify(|n| *n += 1);

@@ -1,10 +1,12 @@
 //! The runner as a program: `ctxloom-next runner SEAT RUN`, and the same in the person's own process for a terminal.
 
+mod aside;
 mod conversations;
 mod life;
 mod store;
 mod surroundings;
 
+pub use aside::set_aside;
 pub use life::{run, Args, Host};
 
 use std::collections::BTreeMap;

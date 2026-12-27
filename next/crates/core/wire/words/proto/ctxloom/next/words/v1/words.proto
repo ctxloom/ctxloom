@@ -52,6 +52,8 @@ enum Ending {
   ENDING_COULD_NOT_START = 4;
   ENDING_LIMIT = 5;
   ENDING_LOST = 6;
+  // The run's record could not be opened, so the run never began: nothing starts until the person has it set aside.
+  ENDING_RECORD_DAMAGED = 60;
 }
 
 // How a turn ended.

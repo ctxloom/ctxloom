@@ -44,6 +44,11 @@ fn what_follows_a_cut_for_each_kind_of_seat() {
             AskPerson,
         ),
         (SeatKind::Person, Cut::Limit { until: None }, false, Nothing),
+        // A record that cannot be opened is no crash: nothing is due, whoever is at the seat and whatever it was doing.
+        (SeatKind::Child, Cut::RecordDamaged, true, WaitForMessage),
+        (SeatKind::Child, Cut::RecordDamaged, false, WaitForMessage),
+        (SeatKind::Person, Cut::RecordDamaged, true, Nothing),
+        (SeatKind::Person, Cut::RecordDamaged, false, Nothing),
     ];
     for (kind, cut, busy, want) in table {
         assert_eq!(

@@ -7,7 +7,8 @@ use futures::future::BoxFuture;
 
 use crate::wire::{
     self, request::Ask, ChildClosed, ChildOpened, ChildStopped, CloseChild, ListSeats,
-    NothingToStart, OpenChild, Order, Seats, SendMessage, Sent, StopChild, WhatToStart,
+    NothingToStart, OpenChild, Order, RecordDamaged, Seats, SendMessage, Sent, StopChild, Told,
+    WhatToStart,
 };
 use crate::{AskError, Refusal, PROTOCOL};
 
@@ -41,6 +42,15 @@ pub trait DaemonAnswers: Send + Sync {
     fn close_child(&self, who: Who, ask: CloseChild)
         -> BoxFuture<'_, Result<ChildClosed, Refusal>>;
     fn list_seats(&self, who: Who) -> BoxFuture<'_, Result<Seats, Refusal>>;
+    /// A runner could not open its run's record: the run ends, never begun. A daemon that does not know it says so.
+    fn record_damaged(&self, _: Who, _: RecordDamaged) -> BoxFuture<'_, Result<Told, Refusal>> {
+        Box::pin(async {
+            Err(Refusal::Unknown {
+                name: "record_damaged".to_owned(),
+                args: std::collections::BTreeMap::new(),
+            })
+        })
+    }
 }
 
 /// What the runner asks, as its seat's: the seat is named by the asker itself. A change carries the call's id, made once by
@@ -65,6 +75,18 @@ pub trait RunnerAsks: Send + Sync {
         ask: CloseChild,
     ) -> BoxFuture<'_, Result<ChildClosed, AskError>>;
     fn list_seats(&self) -> BoxFuture<'_, Result<Seats, AskError>>;
+    /// Says that the run's record cannot be opened, so that the seat records the run's end. Once for a call id.
+    fn record_damaged(
+        &self,
+        _call: String,
+        _ask: RecordDamaged,
+    ) -> BoxFuture<'_, Result<Told, AskError>> {
+        Box::pin(async {
+            Err(AskError::Garbled {
+                why: "this side cannot tell a damaged record".to_owned(),
+            })
+        })
+    }
 }
 
 /// The daemon's answer to a request, whole: the rule of the protocol and the routing, with no I/O. An unequal protocol is
@@ -105,6 +127,7 @@ async fn serve(
         Some(Ask::StopChild(ask)) => Outcome::ChildStopped(daemon.stop_child(who, ask).await?),
         Some(Ask::CloseChild(ask)) => Outcome::ChildClosed(daemon.close_child(who, ask).await?),
         Some(Ask::ListSeats(ListSeats {})) => Outcome::Seats(daemon.list_seats(who).await?),
+        Some(Ask::RecordDamaged(ask)) => Outcome::Told(daemon.record_damaged(who, ask).await?),
         None => {
             return Err(Refusal::Unknown {
                 name: "empty_request".to_owned(),
@@ -185,13 +208,19 @@ pub fn request(seat: &str, call: String, ask: Ask) -> wire::Request {
 /// The typed answer to each kind of request, from an outcome; the one that is not the kind asked for is garbled.
 pub mod expect {
     use super::{unexpected, AskError, ToStart};
-    use crate::wire::{answer::Outcome, ChildClosed, ChildOpened, ChildStopped, Seats, Sent};
+    use crate::wire::{answer::Outcome, ChildClosed, ChildOpened, ChildStopped, Seats, Sent, Told};
 
     pub fn to_start(outcome: Outcome) -> Result<ToStart, AskError> {
         match outcome {
             Outcome::Order(order) => Ok(ToStart::Order(order)),
             Outcome::NothingToStart(nothing) => Ok(ToStart::Nothing(nothing)),
             _ => Err(unexpected("what to start")),
+        }
+    }
+    pub fn told(outcome: Outcome) -> Result<Told, AskError> {
+        match outcome {
+            Outcome::Told(a) => Ok(a),
+            _ => Err(unexpected("tell a damaged record")),
         }
     }
     pub fn child_opened(outcome: Outcome) -> Result<ChildOpened, AskError> {
@@ -267,5 +296,12 @@ impl RunnerAsks for Direct {
                     .await?,
             )
         })
+    }
+    fn record_damaged(
+        &self,
+        call: String,
+        ask: RecordDamaged,
+    ) -> BoxFuture<'_, Result<Told, AskError>> {
+        Box::pin(async move { expect::told(self.ask(call, Ask::RecordDamaged(ask)).await?) })
     }
 }

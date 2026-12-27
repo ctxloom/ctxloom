@@ -6,8 +6,8 @@ use angzarr_embedded::Answer;
 use futures::future::BoxFuture;
 use futures::FutureExt as _;
 use runner_wire::wire::{
-    ChildClosed, ChildOpened, ChildStopped, CloseChild, NothingToStart, OpenChild, Order, SeatInfo,
-    Seats, SendMessage, Sent, StopChild, WhatToStart,
+    ChildClosed, ChildOpened, ChildStopped, CloseChild, NothingToStart, OpenChild, Order,
+    RecordDamaged, SeatInfo, Seats, SendMessage, Sent, StopChild, Told, WhatToStart,
 };
 use runner_wire::{DaemonAnswers, Refusal, ToStart, Who};
 use seat::domain::{
@@ -166,6 +166,23 @@ impl Answerer {
         }))
     }
 
+    async fn record_damaged(&self, who: Who, ask: RecordDamaged) -> Result<Told, Refusal> {
+        if who.seat != seat_of(&ask.run) {
+            return Err(no_seat(&who.seat));
+        }
+        // What the person reads: where the record lies, what the store said, and the command that sets it aside.
+        let why = format!(
+            "the run record of {} cannot be opened ({}): {}; it is left as it is, and nothing starts until it is set aside: ctxloom seat set-aside-record {}",
+            who.seat, ask.file, ask.problem, who.seat
+        );
+        self.core
+            .work
+            .tell_record_damaged(&ask.run, &why)
+            .await
+            .map_err(unavailable)?;
+        Ok(Told {})
+    }
+
     async fn open_child(&self, who: Who, ask: OpenChild) -> Result<ChildOpened, Refusal> {
         let who = scoped(who);
         let opening = Opening::Child {
@@ -298,5 +315,9 @@ impl DaemonAnswers for Answerer {
 
     fn list_seats(&self, _: Who) -> BoxFuture<'_, Result<Seats, Refusal>> {
         self.seats().boxed()
+    }
+
+    fn record_damaged(&self, who: Who, ask: RecordDamaged) -> BoxFuture<'_, Result<Told, Refusal>> {
+        self.record_damaged(who, ask).boxed()
     }
 }

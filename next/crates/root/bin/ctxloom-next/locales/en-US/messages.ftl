@@ -14,3 +14,7 @@ ctxloom-next-hook-failed = the hook could not be run: { $why }
 ctxloom-next-hook-input-cut = the hook's input was cut short ({ $why }); what was read of it is passed on
 ctxloom-next-test-home = the test home { $path } cannot be used: { $ext_err_txt }
 ctxloom-next-runner-failed = the runner could not go on: { $why }
+ctxloom-next-run-record-damaged = the run record of { $seat } cannot be opened ({ $problem }): { $file } is left as it is, and nothing starts until it is set aside with: ctxloom seat set-aside-record { $seat }
+ctxloom-next-set-aside-failed = the run record of { $seat } could not be set aside: { $why }
+ctxloom-next-set-aside-in-use = the run record of { $seat } is not set aside while its agent runs; stop the seat first
+ctxloom-next-nothing-damaged = { $seat } has no run record that cannot be opened

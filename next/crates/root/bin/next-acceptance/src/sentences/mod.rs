@@ -10,6 +10,7 @@ mod more;
 mod seats;
 mod shown;
 mod then;
+mod upgrades;
 mod when;
 
 use std::sync::OnceLock;
@@ -79,6 +80,7 @@ fn table() -> &'static [Sentence] {
     TABLE.get_or_init(|| {
         let mut table = Vec::new();
         // The specific first: what looks at (then), what does (when), and last what sets up, whose "its agent ..." takes the rest.
+        upgrades::add(&mut table);
         shown::add(&mut table);
         asks::add(&mut table);
         limits::add(&mut table);

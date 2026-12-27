@@ -162,6 +162,7 @@ fn ending(ending: run::words::Ending) -> seat::words::Ending {
         Of::CouldNotStart => To::CouldNotStart,
         Of::Limit => To::Limit,
         Of::Lost => To::Lost,
+        Of::RecordDamaged => To::RecordDamaged,
     }
 }
 
@@ -319,7 +320,9 @@ impl ToSeat for DefaultToSeat {
                     .unwrap_or(angzarr_embedded::Timestamp::UNIX_EPOCH),
                 // Why a run could not start is what the host said; for no other end is the detail the seat's to keep.
                 detail: match event.ending {
-                    run::words::Ending::CouldNotStart => event.detail.clone(),
+                    run::words::Ending::CouldNotStart | run::words::Ending::RecordDamaged => {
+                        event.detail.clone()
+                    }
                     _ => String::new(),
                 },
             },

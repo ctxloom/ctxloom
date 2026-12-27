@@ -78,6 +78,17 @@ pub struct World {
     pub start_held: bool,
     /// The seat whose agent sent a message that claims another's name.
     pub forger: Option<String>,
+    /// The run records the scenario made unreadable, by seat: where each lay, and its bytes, which must come back as they were.
+    pub damaged: BTreeMap<String, Damaged>,
+    /// What `seat set-aside-record` said, which is where Alice is told the record went.
+    pub aside_said: String,
+}
+
+/// A run record that the scenario spoilt.
+#[derive(Clone, Debug)]
+pub struct Damaged {
+    pub file: std::path::PathBuf,
+    pub bytes: Vec<u8>,
 }
 
 impl World {
@@ -102,6 +113,8 @@ impl World {
             limit_lifts_at: None,
             start_held: false,
             forger: None,
+            damaged: BTreeMap::new(),
+            aside_said: String::new(),
             last_launch: None,
             folders: BTreeMap::new(),
             limit_waits: Vec::new(),

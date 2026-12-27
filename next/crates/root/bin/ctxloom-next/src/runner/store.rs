@@ -10,7 +10,9 @@ use angzarr_embedded::angzarr_bus::Stop;
 use angzarr_embedded::v1::Cover;
 use angzarr_embedded::{Registry, Remote};
 use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
+use angzarr_store_sqlite::sqlx::{self, Connection as _};
 use angzarr_store_sqlite::{connect, SqliteStore};
+use file_system::Fs;
 use run::default_run::DefaultRun;
 use runner_app::default_asker::DefaultAsker;
 use runner_app::default_feeder::DefaultFeeder;
@@ -19,6 +21,7 @@ use runner_app::default_stopper::DefaultStopper;
 use runner_app::default_to_seat::DefaultToSeat;
 use runner_app::{Handling, Names};
 use runner_wire_nats::hear;
+use seat_ports::SeatName;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
@@ -39,6 +42,62 @@ fn failed(what: &str, e: impl std::fmt::Display) -> Failure {
     })
 }
 
+/// What a store that does not open is, for the person: damaged, which is the one thing that setting aside answers, or any other
+/// failure (a lock that is held, a right that is missing, a full disk), which passes or is mended where it is and is never
+/// answered by moving the record away. The store tells them apart itself (`StoreError::Damaged`).
+fn cannot_open(
+    seat: &SeatName,
+    file: &Path,
+    what: &str,
+    e: angzarr_embedded::StoreError,
+) -> Failure {
+    match e {
+        angzarr_embedded::StoreError::Damaged { .. } => boxed(NextError::RunRecordDamaged {
+            seat: seat.to_string(),
+            file: file.display().to_string(),
+            problem: e.to_string(),
+        }),
+        other => failed(what, other),
+    }
+}
+
+/// SQLite's primary result codes for a file that is malformed (`SQLITE_CORRUPT`) and one that is no database at all (`SQLITE_NOTADB`).
+const CORRUPT: u64 = 11;
+const NOT_A_DATABASE: u64 = 26;
+
+/// Whether the record at `file` can be opened, reading only: nothing is written to it, or moved. No file is no fault. The store's
+/// first read, of its schema, is where a file that is no database shows.
+pub async fn check(fs: &dyn Fs, seat: &SeatName, file: &Path) -> Result<(), Failure> {
+    if !fs.exists(file).unwrap_or(false) {
+        return Ok(());
+    }
+    let mut one = connect::reading(file, &connect::Settings::default())
+        .await
+        .map_err(|e| cannot_open(seat, file, "the run's record", e))?;
+    let read = sqlx::query("SELECT count(*) FROM sqlite_master")
+        .fetch_one(&mut one)
+        .await;
+    let _ = one.close().await;
+    match read {
+        Ok(_) => Ok(()),
+        Err(e) => {
+            let code = e
+                .as_database_error()
+                .and_then(|d| d.code())
+                .and_then(|c| c.parse::<u64>().ok())
+                .map(|c| c & 0xff);
+            match code {
+                Some(CORRUPT | NOT_A_DATABASE) => Err(boxed(NextError::RunRecordDamaged {
+                    seat: seat.to_string(),
+                    file: file.display().to_string(),
+                    problem: e.to_string(),
+                })),
+                _ => Err(failed("the run's record", e)),
+            }
+        }
+    }
+}
+
 /// What a run's App is made of.
 pub struct Parts<'a> {
     pub nats: &'a async_nats::Client,
@@ -52,11 +111,11 @@ pub struct Parts<'a> {
     clippy::disallowed_methods,
     reason = "the runner is the one writer of its run's own store"
 )]
-pub async fn open(file: &Path, parts: &Parts<'_>) -> Result<Arc<Shop>, Failure> {
+pub async fn open(seat: &SeatName, file: &Path, parts: &Parts<'_>) -> Result<Arc<Shop>, Failure> {
     let store = Arc::new(SqliteStore::over(
         connect::to_write(file, &connect::Settings::default())
             .await
-            .map_err(|e| failed("the run's store", e))?,
+            .map_err(|e| cannot_open(seat, file, "the run's store", e))?,
     ));
     let time = Arc::new(TokioTime::new());
     let mut registry = Registry::new();
@@ -155,3 +214,7 @@ pub async fn receive(
         );
     }))
 }
+
+#[cfg(test)]
+#[path = "store.test.rs"]
+mod tests;

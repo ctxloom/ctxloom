@@ -187,6 +187,7 @@ impl DefaultSeat {
         let cause = match (self.stopped || end.ending == Ending::Stopped, end.ending) {
             (true, _) => Cause::OnPurpose,
             (false, Ending::Limit) => Cause::Limit,
+            (false, Ending::RecordDamaged) => Cause::RecordDamaged,
             (false, _) => Cause::Crash,
         };
         let unanswered = self.mail.unanswered();
@@ -198,10 +199,11 @@ impl DefaultSeat {
             Cause::Limit => Cut::Limit {
                 until: end.limit_until.map(at_of),
             },
+            Cause::RecordDamaged => Cut::RecordDamaged,
             _ => Cut::Crash,
         };
         let maybe_lost = match (cause, child) {
-            (Cause::OnPurpose, _) | (_, true) => Vec::new(),
+            (Cause::OnPurpose | Cause::RecordDamaged, _) | (_, true) => Vec::new(),
             (_, false) => ids(&unanswered),
         };
         // A runner that is ended because it did not confirm a stop has not lost its run: the run was stopped.

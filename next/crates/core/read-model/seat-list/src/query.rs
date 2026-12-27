@@ -169,6 +169,7 @@ impl RunRow {
         const COULD_NOT_START: i32 = 4;
         const LIMIT: i32 = 5;
         const LOST: i32 = 6;
+        const RECORD_DAMAGED: i32 = 60;
         // Seat's `Cause::Crash`: an end that nobody asked for.
         const CRASH: i32 = 2;
         if !self.ended {
@@ -178,7 +179,7 @@ impl RunRow {
             STOPPED => End::StoppedBy {
                 seat: (!self.by.is_empty()).then(|| SeatName::from(self.by.as_str())),
             },
-            COULD_NOT_START => End::CouldNotStart {
+            COULD_NOT_START | RECORD_DAMAGED => End::CouldNotStart {
                 detail: self.detail.clone(),
             },
             LIMIT => End::UsageLimit,

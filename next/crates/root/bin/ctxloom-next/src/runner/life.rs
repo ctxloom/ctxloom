@@ -49,6 +49,9 @@ use super::surroundings::HostSurroundings;
 use crate::error::{boxed, Failure, NextError};
 use crate::seams::Seams;
 
+/// The code of the error that says a run's record cannot be opened.
+const RECORD_DAMAGED: &str = coded_diagnostic::code!("run-record-damaged");
+
 /// What the process is asked to be.
 #[derive(Clone, Debug)]
 pub struct Args {
@@ -76,6 +79,8 @@ const TELL_WITHIN: Duration = Duration::from_secs(10);
 const LOCK_WAIT: Duration = Duration::from_secs(15);
 
 const WITHIN: Duration = Duration::from_secs(10);
+/// How many times a runner that found its record damaged tries to tell its daemon.
+const TELL_TRIES: u32 = 5;
 /// How often a runner that waits for its daemon asks again, if it heard no notice meanwhile. [inferred]
 const ASK_AGAIN: Duration = Duration::from_secs(2);
 /// What a stop gives the agent to go before it is ended by force. [inferred] The setting of the stop (10 seconds), as the
@@ -235,6 +240,71 @@ fn earlier_runs(host: &Host<'_>, args: &Args) -> Result<Vec<RunId>, Failure> {
     Ok(runs.into_iter().collect())
 }
 
+/// The number a run's id ends with, which says which came after which.
+fn number_of(run: &str) -> u64 {
+    run.rsplit_once('.')
+        .and_then(|(_, n)| n.parse().ok())
+        .unwrap_or(0)
+}
+
+/// The record of the run just before this one is read before anything else is done: a record that cannot be opened keeps the seat
+/// from starting (the person has it set aside), also when its run was long over and reported, since it may be all that says what
+/// an agent was given. Only the latest is looked at; a run that was not reported is opened whole by [`settle_earlier`].
+/// [inferred] A record of an older run that is damaged does not stop the seat.
+async fn check_latest(host: &Host<'_>, args: &Args) -> Result<(), Failure> {
+    let dir = host.places.runs_dir(&args.seat).map_err(boxed)?;
+    let latest = host
+        .fs
+        .read_dir(&dir)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|e| {
+            e.name
+                .to_string_lossy()
+                .strip_suffix(".db")
+                .map(str::to_owned)
+        })
+        .filter(|run| run != args.run.as_str())
+        .max_by_key(|run| number_of(run));
+    let Some(latest) = latest else { return Ok(()) };
+    let file = host.places.run_store(&args.seat, &latest).map_err(boxed)?;
+    store::check(&*host.fs, &args.seat, &file).await
+}
+
+/// What the person is to read of a record that cannot be opened is told to the seat, which records the run's end, so that the
+/// inbox has it also when the runner is nobody's terminal. A few tries: a daemon that is away is not waited for for ever, since the
+/// runner ends with the failure on its own standard error either way.
+async fn tell_damaged(
+    asks: &dyn RunnerAsks,
+    hearing: &mut Hearing,
+    args: &Args,
+    failure: &Failure,
+) {
+    use std::collections::BTreeMap;
+    let said: BTreeMap<String, String> = failure
+        .args()
+        .into_iter()
+        .filter_map(|(name, value)| match value {
+            coded_diagnostic::Arg::Str(text) => Some((name.to_owned(), text)),
+            _ => None,
+        })
+        .collect();
+    let ask = runner_wire::wire::RecordDamaged {
+        run: args.run.to_string(),
+        file: said.get("file").cloned().unwrap_or_default(),
+        problem: said.get("problem").cloned().unwrap_or_default(),
+    };
+    for _ in 0..TELL_TRIES {
+        match asks
+            .record_damaged(format!("record-damaged-{}", args.run), ask.clone())
+            .await
+        {
+            Ok(_) | Err(AskError::Refused(_)) => return,
+            Err(_) => until_daemon(hearing).await,
+        }
+    }
+}
+
 fn leftovers(host: &Host<'_>) -> Leftovers {
     Leftovers::new(
         Arc::new(Processes::new(Arc::clone(&host.fs))),
@@ -264,7 +334,7 @@ async fn settle_earlier(
             names: Arc::clone(names),
             handling: None,
         };
-        let app = store::open(&file, &parts).await?;
+        let app = store::open(&args.seat, &file, &parts).await?;
         let (fire, stopped) = stop();
         let receiving =
             store::receive(nats, &app, &cover(&ids::run_uuid(&earlier)), stopped).await?;
@@ -293,6 +363,28 @@ async fn settle_earlier(
         app.shutdown(WITHIN).await;
     }
     Ok(())
+}
+
+/// What stands before this run: its record, and the runs before it. A record that cannot be opened is told to the seat, which
+/// records the run's end for its person to read; the failure then ends this process, which says it on its own output.
+async fn settle_first(
+    host: &Host<'_>,
+    args: &Args,
+    nats: &async_nats::Client,
+    names: &Arc<Names>,
+    hearing: &mut Hearing,
+    asks: &dyn RunnerAsks,
+) -> Result<(), Failure> {
+    let settled = match check_latest(host, args).await {
+        Ok(()) => settle_earlier(host, args, nats, names, hearing).await,
+        Err(failure) => Err(failure),
+    };
+    if let Err(failure) = &settled {
+        if failure.code() == RECORD_DAMAGED {
+            tell_damaged(asks, hearing, args, failure).await;
+        }
+    }
+    settled
 }
 
 /// The agent's own and the body's troubles that the record refused, told again: a run's end that was refused is sent again, so
@@ -520,7 +612,7 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
     let asks: Arc<dyn RunnerAsks> = Arc::new(NatsAsks::new(nats.clone(), args.seat.to_string()));
     let names = names_of(&host);
 
-    settle_earlier(&host, &args, &nats, &names, &mut hearing).await?;
+    settle_first(&host, &args, &nats, &names, &mut hearing, asks.as_ref()).await?;
 
     let ToStart::Order(order) = ask_what_to_start(asks.as_ref(), &mut hearing, &args.run).await?
     else {
@@ -542,7 +634,7 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
         names: Arc::clone(&names),
         handling: Some(Arc::clone(&handling)),
     };
-    let app = store::open(&file, &parts).await?;
+    let app = store::open(&args.seat, &file, &parts).await?;
     let run_cover = cover(&ids::run_uuid(&args.run));
     let (fire, stopped) = stop();
     let receiving = store::receive(&nats, &app, &run_cover, stopped).await?;

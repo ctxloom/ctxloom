@@ -1421,7 +1421,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     The record may be all that says what an agent was given, so ctxloom does
     not throw it away by itself.
 
-    @pending
     Scenario Outline: A damaged record keeps the seat from starting, until Alice has it set aside
       # new: both kinds of seat; the old record is kept as it was.
       Given <seat> that has no running agent, and whose run record is damaged

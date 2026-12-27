@@ -319,3 +319,21 @@ fn a_message_for_a_seat_at_its_limit_waits_for_the_restart() {
     assert_eq!(names(&events), ["MessageAccepted"], "no run is wished");
     assert_eq!(names(&w.fact(alarm("restart", 900))), ["RunWished"]);
 }
+
+#[test]
+fn a_run_whose_record_cannot_be_opened_is_no_crash_and_leaves_nothing_due() {
+    let mut w = World::working();
+    let mut fact = ended(RUN1, Ending::RecordDamaged, 100);
+    fact.detail = "run record cannot be opened".to_owned();
+    let events = w.fact(fact);
+    assert_eq!(names(&events), ["RunEnded"], "no restart, no giving up");
+    let SeatEvent::RunEnded(end) = &events[0] else {
+        panic!()
+    };
+    assert_eq!(end.cause, Cause::RecordDamaged);
+    assert_eq!(end.detail, "run record cannot be opened");
+    assert!(
+        w.state().again.is_empty(),
+        "nothing was given, so nothing is to be given again"
+    );
+}

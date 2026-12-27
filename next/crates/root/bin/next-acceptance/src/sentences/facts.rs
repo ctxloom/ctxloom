@@ -25,6 +25,8 @@ pub enum Fact {
     Middle,
     Role(String),
     NoRunningAgent,
+    /// The seat's newest run record is spoilt, so that it cannot be opened.
+    RecordDamaged,
     Refuses(String),
     Crashes(String),
     Nothing,
@@ -143,6 +145,7 @@ fn patterns() -> &'static [Pattern] {
             }),
             (format!(r"that was started in the role {q}"), |g| Fact::Role(g[1].clone())),
             (r"that has no running agent".to_string(), |_| Fact::NoRunningAgent),
+            (r"whose run record is damaged".to_string(), |_| Fact::RecordDamaged),
         ];
         table.into_iter().map(|(p, f)| (Regex::new(&p).unwrap_or_else(|e| panic!("{p}: {e}")), f)).collect()
     })
@@ -489,6 +492,7 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
             world.folders.insert(name.to_string(), (folder, branch));
         }
         Fact::Stopped => world.cmd(&format!("ctxloom seat stop {name}"))?,
+        Fact::RecordDamaged => super::upgrades::spoil(world, name)?,
         Fact::HasChild(child) => {
             world.launch_child(child, Some(name), "developer", "stand by")?;
             world.cur = name.to_string();

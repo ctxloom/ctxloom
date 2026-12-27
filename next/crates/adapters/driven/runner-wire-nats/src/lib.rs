@@ -164,6 +164,13 @@ impl RunnerAsks for NatsAsks {
     ) -> BoxFuture<'_, Result<wire::ChildClosed, AskError>> {
         Box::pin(async move { expect::child_closed(self.ask(call, Ask::CloseChild(ask)).await?) })
     }
+    fn record_damaged(
+        &self,
+        call: String,
+        ask: wire::RecordDamaged,
+    ) -> BoxFuture<'_, Result<wire::Told, AskError>> {
+        Box::pin(async move { expect::told(self.ask(call, Ask::RecordDamaged(ask)).await?) })
+    }
     fn list_seats(&self) -> BoxFuture<'_, Result<wire::Seats, AskError>> {
         Box::pin(async move {
             expect::seats(

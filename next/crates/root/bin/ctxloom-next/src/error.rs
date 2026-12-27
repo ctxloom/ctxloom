@@ -40,6 +40,19 @@ pub enum NextError {
     WatchFailed { ext_err_txt: String },
     /// The runner could not do what it is for, and says what it was doing.
     RunnerFailed { why: String },
+    /// A run's record cannot be opened, because it is damaged: a lock, a missing right or a full disk is told apart from it. Nothing
+    /// starts, and nothing is deleted; the person has the record set aside.
+    RunRecordDamaged {
+        seat: String,
+        file: String,
+        problem: String,
+    },
+    /// A record could not be set aside.
+    SetAsideFailed { seat: String, why: String },
+    /// A record is not set aside while its seat has a runner: what is running holds it.
+    SetAsideInUse { seat: String },
+    /// The seat has no damaged run record to set aside.
+    NothingDamaged { seat: String },
     /// The hook could not be run at all.
     HookFailed { why: String },
     /// The hook's input was cut short; what was read was passed on.
@@ -62,6 +75,10 @@ impl Diagnostic for NextError {
             Self::DaemonNotServing { .. } => code!("daemon-not-serving"),
             Self::WatchFailed { .. } => code!("watch-failed"),
             Self::RunnerFailed { .. } => code!("runner-failed"),
+            Self::RunRecordDamaged { .. } => code!("run-record-damaged"),
+            Self::SetAsideFailed { .. } => code!("set-aside-failed"),
+            Self::SetAsideInUse { .. } => code!("set-aside-in-use"),
+            Self::NothingDamaged { .. } => code!("nothing-damaged"),
             Self::HookFailed { .. } => code!("hook-failed"),
             Self::HookInputCut { .. } => code!("hook-input-cut"),
             Self::TestHome { .. } => code!("test-home"),
@@ -98,6 +115,21 @@ impl Diagnostic for NextError {
                 ("seconds", Arg::Uint(*seconds)),
                 ("log", log.as_str().into()),
             ],
+            Self::RunRecordDamaged {
+                seat,
+                file,
+                problem,
+            } => vec![
+                ("seat", seat.as_str().into()),
+                ("file", file.as_str().into()),
+                ("problem", problem.as_str().into()),
+            ],
+            Self::SetAsideFailed { seat, why } => {
+                vec![("seat", seat.as_str().into()), ("why", why.as_str().into())]
+            }
+            Self::SetAsideInUse { seat } | Self::NothingDamaged { seat } => {
+                vec![("seat", seat.as_str().into())]
+            }
             Self::TestHome { path, ext_err_txt } => vec![
                 ("path", path.as_str().into()),
                 ("ext_err_txt", ext_err_txt.as_str().into()),
@@ -155,6 +187,21 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(NextError::RunnerFailed {
             why: some("the bus: it has not been started"),
+        }),
+        Box::new(NextError::RunRecordDamaged {
+            seat: some("brisk-copper-moth"),
+            file: some("/d/seats/brisk-copper-moth/runs/brisk-copper-moth.1.db"),
+            problem: some("file is not a database"),
+        }),
+        Box::new(NextError::SetAsideFailed {
+            seat: some("brisk-copper-moth"),
+            why: some("permission denied"),
+        }),
+        Box::new(NextError::SetAsideInUse {
+            seat: some("brisk-copper-moth"),
+        }),
+        Box::new(NextError::NothingDamaged {
+            seat: some("brisk-copper-moth"),
         }),
         Box::new(NextError::HookInputCut {
             why: some("it did not end within 5 s"),

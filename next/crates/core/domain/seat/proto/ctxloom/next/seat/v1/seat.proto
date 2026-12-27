@@ -118,6 +118,8 @@ enum Cause {
   CAUSE_CRASH = 2;
   // The agent reached a usage limit that it does not wait out.
   CAUSE_LIMIT = 3;
+  // A run's record could not be opened: nothing is due, the person is told.
+  CAUSE_RECORD_DAMAGED = 60;
 }
 
 message OpenSeat {

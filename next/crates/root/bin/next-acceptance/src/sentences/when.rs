@@ -55,8 +55,11 @@ fn sends(world: &mut World, to: &str, text: &str) -> Check {
 
 /// A seat is resumed in a terminal of Alice's, as the command needs one. A seat of her own goes on there; a child goes on in the
 /// background, and the command ends. T1: that a resume ended with a failure is a wrong answer, and not a "next run" that is the old one.
-fn resume(world: &mut World, name: &str) -> Check {
+pub fn resume(world: &mut World, name: &str) -> Check {
     world.cur = name.to_string();
+    if world.damaged.contains_key(name) {
+        return resume_refused(world, name);
+    }
     let own = world.seats.get(name).is_none_or(|s| s.own);
     let runs = world.runs_of(name).len();
     let terminal = world
@@ -83,6 +86,28 @@ fn resume(world: &mut World, name: &str) -> Check {
     })?;
     world.extra_terminals.push(terminal);
     world.wait_event(name, "ready", runs + 1).map(|_| ())
+}
+
+/// A resume that meets a record that cannot be opened: the agent is never started, and the command (which is the runner itself, on
+/// Alice's terminal, for a seat of her own) ends with what it says.
+fn resume_refused(world: &mut World, name: &str) -> Check {
+    let own = world.seats.get(name).is_none_or(|s| s.own);
+    let terminal = world
+        .d
+        .terminal(&["seat".into(), "resume".into(), name.into()])?;
+    let pid = terminal.child.id();
+    expect(
+        world.d.wait_gone(pid, crate::agent_handle::deadline()),
+        || format!("`ctxloom seat resume {name}` did not end"),
+    )?;
+    if own {
+        if let Some(seat) = world.seats.get_mut(name) {
+            seat.terminal = Some(terminal);
+        }
+    } else {
+        world.extra_terminals.push(terminal);
+    }
+    Ok(())
 }
 
 fn launch_in_role(world: &mut World, role: &str, own: bool) -> Check {
@@ -122,15 +147,6 @@ fn commands(t: &mut Vec<Sentence>) {
             w.resume_from_another_terminal(a.get(1))
         }
     });
-    sentence(
-        t,
-        r#"Alice has the run record of @Q set aside, and resumes @Q"#,
-        |w, _| {
-            w.undecided(
-                "the command that sets a damaged run record aside (out of the slice: SEAT-STORE)",
-            )
-        },
-    );
     sentence(
         t,
         "an orchestrator launches a child in the role @Q",

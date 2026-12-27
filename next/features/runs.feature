@@ -126,7 +126,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     The record is what Alice reads the next morning. When it arrives is not
     said here; following it live is RUN-WATCH-001's.
 
-    @pending
     @every-bus
     Scenario: Two turns that ended while no daemon served are read afterwards, also once the seat is closed
       # new: what was recorded without a daemon arrives, whole and in order, and outlives the seat.
@@ -141,7 +140,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       And I run "ctxloom seat transcript show brisk-copper-moth"
       Then the output holds "the tests pass" and then "the docs are done", each once
 
-    @pending
     Scenario: The text of a turn that was cut off by the loss of its runner is read afterwards
       # new: the text never reached a daemon and its runner is gone, so only the kept record can supply it.
       Given a child "brisk-copper-moth" whose agent is held in a turn on "check the tests"
@@ -152,7 +150,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       And I run "ctxloom seat transcript show brisk-copper-moth"
       Then the output holds "two of the tests" once, in a turn shown as cut off
 
-    @pending
     Scenario: What Alice's seat did before it ended is read, though no daemon served and no runner is left
       # new: her runner exits with her agent, and nothing starts her seat again to send what is left.
       Given Alice's own seat "amber-quiet-heron" whose agent is held in a turn on "check the tests"

@@ -11,6 +11,7 @@ mod ids;
 mod lock;
 mod person;
 mod record;
+mod records;
 mod time;
 
 pub use body::{
@@ -29,6 +30,7 @@ pub use person::{
     WatchCursor, WatchItem, Watched,
 };
 pub use record::{RecordError, RunRecord, Seen, TurnEnd};
+pub use records::{NoRecords, ReadFailure, RunRecords};
 pub use seat_rules::{At, MessageId, Way};
 pub use time::{Clock, Moment, Moments, NoMoments};
 

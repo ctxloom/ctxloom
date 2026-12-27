@@ -3099,6 +3099,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "run-records"
+version = "0.1.0"
+dependencies = [
+ "angzarr-store-sqlite",
+ "futures",
+ "seat-ports",
+ "test-dir",
+ "tokio",
+]
+
+[[package]]
 name = "run-within"
 version = "0.1.0"
 source = "git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00#044a56b15a12aaa6a98244fb82430a8fe0bbaf00"

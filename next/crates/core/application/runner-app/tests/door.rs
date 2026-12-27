@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex};
 
 use futures::future::BoxFuture;
-use runner_app::RunnerDoor;
+use runner_app::{HookSink, RunnerDoor};
 use runner_wire::wire::{
     ChildClosed, ChildOpened, ChildStopped, CloseChild, OpenChild, SeatInfo, Seats, SendMessage,
     Sent, StopChild, WhatToStart,
@@ -252,4 +252,45 @@ async fn a_hook_is_answered_by_the_runner_and_a_permission_is_denied() {
         .expect("answered");
     assert!(matches!(asked, seat_ports::AskAnswer::Denied { .. }));
     assert!(daemon.calls.lock().unwrap().is_empty());
+}
+
+/// What a hook reports goes to the sink the runner fills once its agent's body is there, in the order it came; a report before
+/// there is a sink is heard by nobody, and is answered all the same.
+#[tokio::test]
+async fn a_hooks_report_goes_to_the_sink_once_there_is_one() {
+    struct Sink(std::sync::Mutex<Vec<(String, Vec<u8>)>>);
+    impl HookSink for Sink {
+        fn heard(
+            &self,
+            event: String,
+            payload: Vec<u8>,
+        ) -> futures::future::BoxFuture<'static, ()> {
+            self.0.lock().unwrap().push((event, payload));
+            Box::pin(std::future::ready(()))
+        }
+    }
+    let (door, _) = door();
+    assert_eq!(
+        door.report(CallId::from("h0"), "Stop".into(), b"{}".to_vec())
+            .await
+            .expect("answered"),
+        Vec::<u8>::new()
+    );
+    let sink = Arc::new(Sink(Default::default()));
+    assert!(door.hooks().set(sink.clone()).is_ok());
+    for (call, event) in [("h1", "SessionStart"), ("h2", "Stop")] {
+        let answer = door
+            .report(CallId::from(call), event.into(), event.as_bytes().to_vec())
+            .await
+            .expect("answered");
+        assert!(answer.is_empty());
+    }
+    let heard = sink.0.lock().unwrap().clone();
+    assert_eq!(
+        heard,
+        [
+            ("SessionStart".to_owned(), b"SessionStart".to_vec()),
+            ("Stop".to_owned(), b"Stop".to_vec())
+        ]
+    );
 }

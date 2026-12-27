@@ -3,7 +3,7 @@
 //!
 //! The runner reads no role and no setting, and writes no login or key: the daemon puts what it knows into the command.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use futures::future::BoxFuture;
 use runner_wire::wire::{
@@ -17,13 +17,32 @@ use seat_ports::{
 
 use crate::say;
 
+/// Where the runner takes what a hook reports. The program's adapter reads the report; what it says of the agent is the body's.
+pub trait HookSink: Send + Sync {
+    /// The hook `event` was called with `payload`. Done when the run has the news, so that hooks are told in the order they came.
+    fn heard(&self, event: String, payload: Vec<u8>) -> BoxFuture<'static, ()>;
+}
+
+/// The sink of a door, filled once the agent's body is there: the door is served before the agent starts (the agent is told where
+/// it is), and the body is made with the door's address.
+pub type HookCell = Arc<OnceLock<Arc<dyn HookSink>>>;
+
 pub struct RunnerDoor {
     asks: Arc<dyn RunnerAsks>,
+    hooks: HookCell,
 }
 
 impl RunnerDoor {
     pub fn new(asks: Arc<dyn RunnerAsks>) -> RunnerDoor {
-        RunnerDoor { asks }
+        RunnerDoor {
+            asks,
+            hooks: HookCell::default(),
+        }
+    }
+
+    /// Where the reports of the agent's hooks go once there is a sink; until then they are heard by nobody.
+    pub fn hooks(&self) -> HookCell {
+        Arc::clone(&self.hooks)
     }
 }
 
@@ -50,14 +69,20 @@ fn refused<T>(done: Result<T, AskError>) -> Result<Result<T, ToolAnswer>, DoorEr
 }
 
 impl DoorKeeper for RunnerDoor {
-    /// A hook's report. The runner has nothing to add to what the program printed itself.
+    /// A hook's report goes to the sink, if there is one. The runner has nothing to add to what the program printed itself: the
+    /// answer is empty.
     fn report(
         &self,
         _: CallId,
-        _: String,
-        _: Vec<u8>,
+        event: String,
+        payload: Vec<u8>,
     ) -> BoxFuture<'_, Result<Vec<u8>, DoorError>> {
-        Box::pin(async { Ok(Vec::new()) })
+        Box::pin(async move {
+            if let Some(sink) = self.hooks.get() {
+                sink.heard(event, payload).await;
+            }
+            Ok(Vec::new())
+        })
     }
 
     /// [inferred] A permission is not asked of anybody yet (the asks are their own unit): it is denied, and says so.

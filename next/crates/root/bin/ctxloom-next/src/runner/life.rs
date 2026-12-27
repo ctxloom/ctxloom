@@ -26,10 +26,11 @@ use angzarr_embedded::Payload as _;
 use bearer_token::Token;
 use engine_claude::{Claude, Processes};
 use file_system::Fs;
+use futures::future::BoxFuture;
 use host_launcher::HostLauncher;
 use process_env::EnvSnapshot;
 use run::domain::{RunClient, RunEvent, RunOver, RunRoot};
-use runner_app::{ids, say, Handling, Names, RunFacts, RunnerDoor, Wiring};
+use runner_app::{ids, say, Handling, HookSink, Names, RunFacts, RunnerDoor, Wiring};
 use runner_wire::wire::{NothingToStart, Order, WhatToStart};
 use runner_wire::{AskError, RunnerAsks, ToStart, PROTOCOL};
 use runner_wire_nats::{hear, Hearing, NatsAsks};
@@ -347,6 +348,25 @@ async fn report_itself(app: &Arc<Shop>, args: &Args, hearing: &mut Hearing) {
     }
 }
 
+/// The hooks of the agent, as the body hears them: read by Claude's adapter into what the agent's stream would say.
+struct BodyHooks(Arc<RunnerBody>);
+
+impl HookSink for BodyHooks {
+    fn heard(&self, event: String, payload: Vec<u8>) -> BoxFuture<'static, ()> {
+        let body = Arc::clone(&self.0);
+        Box::pin(async move {
+            // The body tells the record from the thread it is on, which waits: not a thread of the runtime's.
+            let _ = tokio::task::spawn_blocking(move || {
+                let payload = String::from_utf8_lossy(&payload);
+                if let Some(seen) = engine_claude::terminal_observation(&event, &payload) {
+                    body.observe(seen);
+                }
+            })
+            .await;
+        })
+    }
+}
+
 /// Claude's adapter, its hooks and its tools calling this very program by its path: the name `ctxloom` is the installed one's, or
 /// none, and the agent finds the program that runs it wherever its PATH goes.
 fn claude_here() -> Claude {
@@ -434,9 +454,11 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
 
     // The agent's door: its key is made here and given to the agent by the file the variable names.
     let entropy = os_entropy(Arc::clone(&host.fs))().map_err(|e| failed("the door's key", e))?;
+    let keeper = Arc::new(RunnerDoor::new(Arc::clone(&asks)));
+    let hooks = keeper.hooks();
     let door = Arc::new(
         door_grpc::open(
-            Arc::new(RunnerDoor::new(Arc::clone(&asks))),
+            keeper,
             door_grpc::DoorSetup::new(entropy, SystemTime::now()),
         )
         .await
@@ -445,6 +467,8 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
     let address: DoorAddress = door.address();
 
     let body = make_body(&host, args.at, &facts, &door);
+    // What the agent's hooks report is read by the program's adapter, and told to the body: a terminal's turns are known by it alone.
+    let _ = hooks.set(Arc::new(BodyHooks(Arc::clone(&body))));
     let mending_done = Arc::new(AtomicBool::new(false));
     let mending = mend(
         Arc::clone(&body),

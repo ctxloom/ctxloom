@@ -54,7 +54,10 @@ fn a_clear_and_a_compaction_lose_what_hooks_gave_and_a_plain_start_loses_nothing
     assert!(context_lost("SessionStart", &start("clear")));
     assert!(context_lost("SessionStart", &start("compact")));
     assert!(!context_lost("SessionStart", &start("startup")));
-    assert!(!context_lost("Stop", &start("clear")));
+    assert!(!context_lost(
+        "Stop",
+        r#"{"hook_event_name":"Stop","session_id":"s","source":"clear"}"#
+    ));
 }
 
 fn no_ids(_: &str) -> Vec<String> {

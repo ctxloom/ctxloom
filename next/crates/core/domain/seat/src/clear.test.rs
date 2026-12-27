@@ -155,3 +155,19 @@ fn a_late_report_of_the_conversation_of_a_cleared_run_is_ignored() {
     assert!(w.fact(started(RUN1, "conv-1b")).is_empty());
     assert_eq!(w.state().conversation, "");
 }
+
+#[test]
+fn a_clear_while_a_restart_is_due_makes_the_restart_begin_empty() {
+    let mut w = World::working();
+    w.fact(ended(RUN1, Ending::Killed, 100));
+    assert!(w.state().due.is_some());
+    let events = w.cmd(clear(person())).expect("cleared");
+    assert_eq!(names(&events), ["ClearWished"]);
+    assert!(wished(&events).is_none(), "the restart is not hurried");
+    assert_eq!(
+        wished(&w.fact(alarm("restart", 105)))
+            .expect("wished")
+            .resume,
+        ""
+    );
+}

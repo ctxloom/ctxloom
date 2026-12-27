@@ -70,6 +70,9 @@ impl DefaultSeat {
             SeatEvent::RestartDue(e) => self.fold_restart_due(e),
             SeatEvent::GiveUpDue(e) => self.fold_give_up_due(e),
             SeatEvent::SeatGivenUp(e) => self.fold_given_up(e),
+            SeatEvent::AskRaised(e) => self.fold_ask_raised(e),
+            SeatEvent::AskAnswered(e) => self.fold_ask_answered(e),
+            SeatEvent::AskEnded(e) => self.fold_ask_ended(e),
         }
     }
 

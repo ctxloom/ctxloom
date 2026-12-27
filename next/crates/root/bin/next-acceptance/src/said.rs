@@ -424,6 +424,8 @@ pub struct Entry {
     pub from: String,
     pub until: Option<String>,
     pub what: String,
+    /// How it ended, for an entry that has (`inbox list --all`).
+    pub how: Option<String>,
 }
 
 pub const KIND_ASK: &str = "permission";
@@ -432,7 +434,16 @@ pub const KIND_GIVEN_UP: &str = "given up";
 
 impl World {
     pub fn inbox(&mut self) -> Result<Vec<Entry>, Failure> {
-        let value = self.json("inbox list")?;
+        self.inbox_listed("inbox list")
+    }
+
+    /// What `inbox list --all` shows: what is open and what has ended, each with how.
+    pub fn inbox_all(&mut self) -> Result<Vec<Entry>, Failure> {
+        self.inbox_listed("inbox list --all")
+    }
+
+    fn inbox_listed(&mut self, command: &str) -> Result<Vec<Entry>, Failure> {
+        let value = self.json(command)?;
         let rows = value
             .as_array()
             .ok_or_else(|| wrong("`inbox list --format json` did not print an array"))?;
@@ -444,6 +455,7 @@ impl World {
                 from: text_of(r, "from"),
                 until: option_of(r, "until"),
                 what: text_of(r, "what"),
+                how: option_of(r, "how"),
             })
             .collect())
     }

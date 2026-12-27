@@ -48,6 +48,7 @@ pub enum CliError {
     EntryEnded {
         entry: String,
         since: String,
+        how: String,
     },
     WrongKind {
         entry: String,
@@ -59,6 +60,11 @@ pub enum CliError {
         key: String,
         allowed: String,
         problem: String,
+    },
+    /// The answer is no option of the ask.
+    NotAnOption {
+        entry: String,
+        options: String,
     },
     NotRunning {
         seat: String,
@@ -153,6 +159,7 @@ impl Diagnostic for CliError {
             Self::EntryEnded { .. } => code!("entry-ended"),
             Self::WrongKind { .. } => code!("wrong-kind"),
             Self::RoleInvalid { .. } => code!("role-invalid"),
+            Self::NotAnOption { .. } => code!("not-an-option"),
             Self::NotRunning { .. } => code!("not-running"),
             Self::IsClosed { .. } => code!("is-closed"),
             Self::TooLarge { .. } => code!("too-large"),
@@ -216,8 +223,11 @@ impl Diagnostic for CliError {
             }
             Self::ModeNotSupported { role, mode } => vec![s("role", role), s("mode", mode)],
             Self::NoSuchEntry { entry } | Self::AnswerLate { entry } => vec![s("entry", entry)],
-            Self::EntryEnded { entry, since } => vec![s("entry", entry), s("since", since)],
+            Self::EntryEnded { entry, since, how } => {
+                vec![s("entry", entry), s("since", since), s("how", how)]
+            }
             Self::WrongKind { entry, kinds } => vec![s("entry", entry), s("kinds", kinds)],
+            Self::NotAnOption { entry, options } => vec![s("entry", entry), s("options", options)],
             Self::RoleInvalid {
                 role,
                 file,

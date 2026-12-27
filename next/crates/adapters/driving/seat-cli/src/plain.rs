@@ -21,3 +21,15 @@ pub fn block(text: &str) -> String {
         })
         .collect()
 }
+
+/// `text` cut to `limit` characters, and when something was cut, saying so at the end, so that nobody reads a part as the whole.
+pub fn cut(text: &str, limit: usize) -> String {
+    if text.chars().count() <= limit {
+        return text.to_owned();
+    }
+    let kept: String = text.chars().take(limit).collect();
+    format!(
+        "{kept} [cut: {} more characters, `inbox show` has the whole]",
+        text.chars().count() - limit
+    )
+}

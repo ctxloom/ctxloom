@@ -50,7 +50,11 @@ pub fn watch(work: &Work, run: String) {
 }
 
 /// The reactors that send to a seat's run: a message or a stop that found its runner away is set aside for one of these.
-pub const TO_RUN: [&str; 2] = ["reactor-post-to-run", "reactor-stop-to-run"];
+pub const TO_RUN: [&str; 3] = [
+    "reactor-post-to-run",
+    "reactor-stop-to-run",
+    "reactor-answer-to-run",
+];
 
 /// Puts back what was set aside for this seat, and has the handlers of its stream caught up (see `put_back::put_back`).
 pub async fn put_back_seat(work: &Work, seat: &str) {

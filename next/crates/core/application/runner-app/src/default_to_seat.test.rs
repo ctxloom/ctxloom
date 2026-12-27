@@ -23,3 +23,14 @@ fn the_time_a_limit_lifts_is_read_from_the_detail() {
     assert!(limit_until("limit-until:1798761600 the program said").is_some());
     assert!(limit_until("the program exited").is_none());
 }
+
+/// What an ask would do is cut for the seat above the limit of a text, and says so; below it, it is the program's bytes.
+#[test]
+fn what_an_ask_would_do_is_cut_for_the_seat_and_says_so() {
+    let small = br#"{"command":"rm -rf build/"}"#;
+    assert_eq!(ask_copy(small), small);
+    let big = format!("{{\"command\":\"{}\"}}", "x".repeat(2 * SEAT_TEXT_LIMIT));
+    let copy = String::from_utf8(ask_copy(big.as_bytes())).expect("text");
+    assert!(copy.len() < big.len());
+    assert!(copy.contains("cut here"), "{}", &copy[copy.len() - 120..]);
+}

@@ -71,6 +71,8 @@ enum Reason {
   REASON_TOO_LARGE = 14;
   // `id`: the sender used it before for other words.
   REASON_ID_USED = 15;
+  // `entry`; `allowed` are the options that answer it.
+  REASON_NOT_AN_OPTION = 16;
 }
 
 message Refused {
@@ -91,6 +93,8 @@ message Refused {
   uint64 size = 14;
   uint64 limit = 15;
   string id = 16;
+  // How an entry ended, in a word: answered, declined, closed, resent, dismissed.
+  string how = 17;
 }
 
 // --- opening, resuming -------------------------------------------------------------------------------------------------
@@ -314,8 +318,11 @@ message Entry {
   google.protobuf.Timestamp until = 4;
   // What it is about, in the words of the program or of the agent that wrote them.
   string what = 5;
+  // How it ended, in a word, for an entry that has (listed with `ended`): answered, declined, closed, resent, dismissed.
+  string how = 6;
 }
-message ListInboxRequest {}
+// `ended` also lists what has ended.
+message ListInboxRequest { bool ended = 1; }
 message ListInboxAnswer { repeated Entry entries = 1; }
 
 message ShowEntryRequest { string name = 1; }

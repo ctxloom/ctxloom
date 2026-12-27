@@ -36,6 +36,10 @@ pub const EN_US: (&str, &str) = (
 
 /// One value of every error, for the catalog test.
 #[cfg(any(test, feature = "test-support"))]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one value of each error of the crate, listed"
+)]
 pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     let s = |text: &str| text.to_owned();
     vec![
@@ -69,6 +73,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
         Box::new(CliError::EntryEnded {
             entry: s("calm-amber-otter"),
             since: s("18:47"),
+            how: s("declined"),
         }),
         Box::new(CliError::WrongKind {
             entry: s("calm-amber-otter"),
@@ -109,6 +114,10 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
         }),
         Box::new(CliError::StopNotOver {
             seat: s("brisk-copper-moth"),
+        }),
+        Box::new(CliError::NotAnOption {
+            entry: s("calm-amber-otter"),
+            options: s("allow-once, deny"),
         }),
         Box::new(CliError::AnswerLate {
             entry: s("calm-amber-otter"),

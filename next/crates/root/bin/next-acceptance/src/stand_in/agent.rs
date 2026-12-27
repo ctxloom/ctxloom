@@ -961,8 +961,11 @@ impl Agent {
         };
         let (server, prompt_tool) = (server.to_string(), prompt_tool.to_string());
         let (dir, pid) = (self.dir.clone(), self.pid);
+        // Claude makes an id for each call of a tool: an ask made again is another call, with another id.
+        static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let arguments =
-            json!({"tool_name":tool,"input":input,"tool_use_id":format!("toolu_{pid}")});
+            json!({"tool_name":tool,"input":input,"tool_use_id":format!("toolu_{pid}_{call}")});
         self.event(json!({"ev":"asking","tool":tool,"input":input,"server":server}));
         thread::spawn(move || {
             let answered = mcp::McpClient::start(&command, &argv, &env)

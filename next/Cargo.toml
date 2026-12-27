@@ -39,6 +39,7 @@ supervisor = { path = "crates/core/application/supervisor" }
 seat-host = { path = "crates/adapters/driven/seat-host" }
 seat-tree = { path = "crates/adapters/driven/seat-tree" }
 seat-bus = { path = "crates/adapters/driven/seat-bus" }
+daemon-node = { path = "crates/root/bin/daemon-node" }
 door-grpc = { path = "crates/adapters/serving/door-grpc" }
 seat-config = { path = "crates/adapters/driven/seat-config" }
 seat-cli = { path = "crates/adapters/driving/seat-cli" }

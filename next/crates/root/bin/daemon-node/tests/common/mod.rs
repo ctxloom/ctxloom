@@ -1,0 +1,774 @@
+//! A daemon on the real `nats-server`, with a scripted runner on the other side: its own App on its own file, the real `run`
+//! aggregate, and the facts that a real runner would send the seat. Each race is forced by a named moment or a scripted process
+//! (a lock that a test holds and lets go, a runner that exits when told), never waited for. A daemon is killed by dropping its
+//! runtime, which is what a crash of a process does to everything in it; its file is as it was.
+
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    dead_code,
+    reason = "a test is files, a runtime, a bus and a clock"
+)]
+
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use angzarr_bus_nats::{CommandReceiver, CommandSender};
+use angzarr_embedded::angzarr_bus::{stop, StopHandle};
+use angzarr_embedded::angzarr_router::page_event;
+use angzarr_embedded::markup::AggregateRoot as _;
+use angzarr_embedded::v1::{Cover, Uuid};
+use angzarr_embedded::{Payload as _, Registry, Remote};
+use angzarr_embedded_host::{App, TokioSpawn, TokioTime};
+use angzarr_store_sqlite::{connect, SqliteStore};
+use daemon_app::ports::{Admitted, Config, CouldNotStart, Exited, Layout, Outside, Runners, Times};
+use daemon_node::{Daemon, Settings};
+use engine_ports::{CannotTell, Leftover, RunningAgents};
+use file_system::{Fs, Os};
+use futures::future::BoxFuture;
+use nats_test_support::NatsServer;
+use run::domain::{RunClient, RunEvent, RunRoot};
+use runner_wire::wire::{OpenChild, WhatToStart};
+use runner_wire::RunnerAsks as _;
+use runner_wire_nats::NatsAsks;
+use seat::domain::{SeatClient, SeatEvent};
+use seat_host::{FileLocks, Places};
+use seat_ports::{
+    CannotEnd, CannotIdentify, Ended, Ending, Held, Process, Refusal, Role, RunnerLock, SeatName,
+    Setting,
+};
+use seat_rules::{run_root, seat_root};
+use seat_test_support::{SharedClock, TestMoments};
+use test_dir::TestDir;
+use tree_ports::{
+    Closed, KeptBecause, Placement, SeatSite, SeatTree, SeatTrees, TreeAnswer, TreeError,
+};
+
+pub const LIMIT: Duration = Duration::from_secs(10);
+pub const FIRST_WAIT: Duration = Duration::from_secs(5);
+pub const STOP_WAIT: Duration = Duration::from_secs(10);
+
+// --- the outside world, scripted ------------------------------------------------------------------------------------------
+
+/// Runners that were started, and the means to let one of them exit.
+#[derive(Default)]
+pub struct FakeRunners {
+    pub started: Mutex<Vec<(String, String)>>,
+    pub fail: AtomicBool,
+    exits: Mutex<BTreeMap<String, tokio::sync::oneshot::Sender<()>>>,
+}
+
+impl FakeRunners {
+    pub fn started(&self) -> Vec<(String, String)> {
+        self.started
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    pub fn count(&self, run: &str) -> usize {
+        self.started().iter().filter(|(_, r)| r == run).count()
+    }
+
+    /// The process of this run's runner exits.
+    pub fn exit(&self, run: &str) {
+        let sender = self
+            .exits
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(run);
+        if let Some(sender) = sender {
+            let _ = sender.send(());
+        }
+    }
+}
+
+impl Runners for FakeRunners {
+    fn start(&self, seat: &SeatName, run: &seat_ports::RunId) -> Result<Exited, CouldNotStart> {
+        if self.fail.load(Ordering::SeqCst) {
+            return Err(CouldNotStart {
+                why: "no such program".to_owned(),
+            });
+        }
+        self.started
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((seat.to_string(), run.to_string()));
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.exits
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(run.to_string(), tx);
+        Ok(Box::pin(async move {
+            let _ = rx.await;
+        }))
+    }
+}
+
+/// Worktrees that are made and given back in memory: what was asked, and what the folder holds.
+#[derive(Default)]
+pub struct FakeTrees {
+    pub made: Mutex<Vec<String>>,
+    pub closed: Mutex<Vec<String>>,
+    pub left_out: Mutex<Vec<String>>,
+    pub unsaved: AtomicBool,
+}
+
+impl FakeTrees {
+    pub fn made(&self) -> Vec<String> {
+        self.made
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    pub fn closed(&self) -> Vec<String> {
+        self.closed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+impl SeatTrees for FakeTrees {
+    fn make(&self, site: &SeatSite, placement: Placement) -> Result<TreeAnswer, TreeError> {
+        if placement == Placement::SameFolder {
+            return Ok(TreeAnswer::NoTree(tree_ports::NoTree::RoleSaysSameFolder));
+        }
+        let mut made = self.made.lock().unwrap_or_else(PoisonError::into_inner);
+        if !made.contains(&site.seat) {
+            made.push(site.seat.clone());
+        }
+        Ok(TreeAnswer::Tree(SeatTree {
+            folder: site.folder(),
+            work_dir: site.folder(),
+            branch: site.branch(),
+            base: "0123abc".to_owned(),
+            left_out: self
+                .left_out
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
+        }))
+    }
+
+    fn close(&self, site: &SeatSite) -> Result<Closed, TreeError> {
+        self.closed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(site.seat.clone());
+        let (folder, branch) = (site.folder(), site.branch());
+        Ok(match self.unsaved.load(Ordering::SeqCst) {
+            true => Closed::Kept {
+                folder,
+                branch,
+                because: KeptBecause::Unsaved {
+                    files: vec!["notes.md".to_owned()],
+                },
+            },
+            false => Closed::Removed { folder, branch },
+        })
+    }
+}
+
+/// Settings and roles that a test writes: the role "dev" and the role "bold", whose prompts are off.
+pub struct FakeConfig {
+    pub allow_prompts_off: AtomicBool,
+    /// What a role that has its prompts off is told to be, whatever the setting: for a refusal that comes after the tree.
+    pub claim_prompts_on: AtomicBool,
+}
+
+impl FakeConfig {
+    fn role(name: &str) -> Role {
+        Role {
+            name: name.to_owned(),
+            program: "claude".to_owned(),
+            model: String::new(),
+            effort: String::new(),
+            settings: None,
+            same_folder: name == "shared",
+            place: seat_ports::Place::Host,
+        }
+    }
+}
+
+impl Config for FakeConfig {
+    fn times(&self) -> Result<Times, Refusal> {
+        Ok(Times {
+            first_wait: FIRST_WAIT,
+            longest_wait: Duration::from_secs(60),
+            give_up_after: Duration::from_secs(3600),
+            stop_wait: STOP_WAIT,
+            allow_prompts_off_on_host: self.allow_prompts_off.load(Ordering::SeqCst),
+        })
+    }
+
+    fn listing(&self) -> Result<Vec<Setting>, Refusal> {
+        Ok(Vec::new())
+    }
+
+    fn admit(&self, role: &str) -> Result<Admitted, Refusal> {
+        match role {
+            "dev" | "planner" | "shared" => Ok(Admitted {
+                role: Self::role(role),
+                guidance: format!("be the {role}"),
+                prompts_off: false,
+            }),
+            "bold" => Ok(Admitted {
+                role: Self::role(role),
+                guidance: "be bold".to_owned(),
+                prompts_off: !self.claim_prompts_on.load(Ordering::SeqCst),
+            }),
+            other => Err(Refusal::NoSuchRole {
+                role: other.to_owned(),
+                roles: vec!["dev".to_owned(), "planner".to_owned()],
+            }),
+        }
+    }
+}
+
+pub struct FakeLayout(pub PathBuf);
+
+impl Layout for FakeLayout {
+    fn trees_dir(&self) -> PathBuf {
+        self.0.join("trees")
+    }
+
+    fn seat_home(&self, seat: &SeatName) -> PathBuf {
+        self.0.join("seats").join(seat.as_str()).join("home")
+    }
+}
+
+/// Ends processes that a test holds: ending a runner lets its lock go, as a process that is ended does.
+#[derive(Default)]
+pub struct FakeEnding {
+    pub ended: Mutex<Vec<u32>>,
+    held: Mutex<BTreeMap<u32, Held>>,
+}
+
+impl FakeEnding {
+    pub fn ended(&self) -> Vec<u32> {
+        self.ended
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// The process with this number holds this lock until it is ended.
+    pub fn holds(&self, pid: u32, held: Held) {
+        self.held
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(pid, held);
+    }
+}
+
+impl Ending for FakeEnding {
+    fn identify(&self, pid: u32) -> Result<Process, CannotIdentify> {
+        Ok(Process {
+            pid,
+            started: "then".to_owned(),
+            place: String::new(),
+        })
+    }
+
+    fn end(&self, left: &Process, _: Duration) -> Result<Ended, CannotEnd> {
+        self.ended
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(left.pid);
+        // The lock of the process is let go: the system does it when a process ends.
+        drop(
+            self.held
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&left.pid),
+        );
+        Ok(Ended::Ended)
+    }
+}
+
+/// The agents that a seat's files claim.
+#[derive(Default)]
+pub struct FakeRunning(pub Mutex<Vec<Leftover>>);
+
+impl RunningAgents for FakeRunning {
+    fn running(&self, _: &Path) -> Result<Vec<Leftover>, CannotTell> {
+        Ok(self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone())
+    }
+}
+
+// --- the world --------------------------------------------------------------------------------------------------------------
+
+/// Everything of a test that survives a kill of the daemon: the bus, the clock, the lock files, the scripted outside.
+pub struct World {
+    pub dir: TestDir,
+    pub nats: Option<NatsServer>,
+    pub clock: SharedClock,
+    pub moments: Arc<TestMoments>,
+    pub locks: FileLocks,
+    pub runners: Arc<FakeRunners>,
+    pub trees: Arc<FakeTrees>,
+    pub config: Arc<FakeConfig>,
+    pub ending: Arc<FakeEnding>,
+    pub running: Arc<FakeRunning>,
+    pub places: Places,
+}
+
+impl World {
+    pub fn new(name: &str) -> World {
+        let dir = TestDir::new(name);
+        let nats = NatsServer::start(&dir.path().join("nats"));
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(&home).expect("a test home");
+        let clock = SharedClock::open(&home).expect("a clock");
+        clock
+            .set(seat_ports::At::from_unix(Duration::from_secs(1_000_000)))
+            .expect("a time");
+        let moments = Arc::new(TestMoments::open(&home).expect("moments"));
+        let places = Places::at(dir.path().join("data")).expect("a data directory");
+        let fs: Arc<dyn Fs> =
+            Arc::new(Os::new(os::host(), Path::new("/")).expect("the file system"));
+        let locks = FileLocks::new(places.clone(), fs);
+        World {
+            dir,
+            nats: Some(nats),
+            clock,
+            moments,
+            locks,
+            runners: Arc::default(),
+            trees: Arc::default(),
+            config: Arc::new(FakeConfig {
+                allow_prompts_off: AtomicBool::new(false),
+                claim_prompts_on: AtomicBool::new(false),
+            }),
+            ending: Arc::default(),
+            running: Arc::default(),
+            places,
+        }
+    }
+
+    pub fn outside(&self) -> Outside {
+        Outside {
+            clock: Arc::new(self.clock.clone()),
+            moments: self.moments.clone(),
+            locks: Arc::new(self.locks.clone()),
+            runners: self.runners.clone(),
+            trees: self.trees.clone(),
+            config: self.config.clone(),
+            layout: Arc::new(FakeLayout(self.dir.path().join("data"))),
+            ending: self.ending.clone(),
+            running: self.running.clone(),
+        }
+    }
+
+    pub fn nats(&self) -> &NatsServer {
+        self.nats.as_ref().expect("the bus")
+    }
+
+    pub fn db(&self) -> PathBuf {
+        self.dir.path().join("daemon.db")
+    }
+
+    pub fn advance(&self, by: Duration) {
+        self.clock.advance(by).expect("the clock moves");
+    }
+
+    /// A daemon, started: its own runtime, so that a kill is a runtime dropped.
+    pub async fn start(&self) -> Node {
+        let settings = Settings {
+            file: self.db(),
+            nats: self.nats().client().await,
+            outside: self.outside(),
+            put_back_after: Duration::from_secs(3600),
+        };
+        tokio::task::spawn_blocking(move || {
+            std::thread::spawn(move || {
+                let rt = tokio::runtime::Builder::new_multi_thread()
+                    .worker_threads(4)
+                    .enable_all()
+                    .build()
+                    .expect("a runtime");
+                let daemon = rt
+                    .block_on(Daemon::start(settings))
+                    .expect("the daemon starts");
+                Node {
+                    rt: Some(rt),
+                    daemon: Some(daemon),
+                }
+            })
+            .join()
+            .expect("a thread")
+        })
+        .await
+        .expect("a task")
+    }
+
+    /// Takes the lock of a seat, as its runner does, and holds it until the value is dropped.
+    pub fn take(&self, seat: &str) -> Held {
+        self.locks
+            .take(&SeatName::from(seat))
+            .expect("the lock is free")
+    }
+}
+
+/// A daemon, in a runtime of its own.
+pub struct Node {
+    rt: Option<tokio::runtime::Runtime>,
+    pub daemon: Option<Daemon>,
+}
+
+impl Node {
+    pub fn daemon(&self) -> &Daemon {
+        self.daemon.as_ref().expect("the daemon")
+    }
+
+    /// Runs `work` in the daemon's own runtime and answers when it is done.
+    pub async fn on<T: Send + 'static>(&self, work: impl Future<Output = T> + Send + 'static) -> T {
+        self.rt
+            .as_ref()
+            .expect("a runtime")
+            .handle()
+            .spawn(work)
+            .await
+            .expect("the work ended")
+    }
+
+    /// A crash: nothing is ended in order. Every task of the daemon stops where it is, its file is as it was.
+    pub fn kill(mut self) {
+        if let Some(daemon) = self.daemon.take() {
+            daemon.crash();
+        }
+        if let Some(rt) = self.rt.take() {
+            rt.shutdown_background();
+        }
+    }
+
+    /// An orderly end.
+    pub async fn shutdown(mut self) {
+        let daemon = self.daemon.take().expect("the daemon");
+        let rt = self.rt.take().expect("a runtime");
+        let ended = rt.spawn(async move { daemon.shutdown(Duration::ZERO).await });
+        ended.await.expect("it ends");
+        rt.shutdown_background();
+    }
+}
+
+impl Drop for Node {
+    fn drop(&mut self) {
+        if let Some(rt) = self.rt.take() {
+            rt.shutdown_background();
+        }
+    }
+}
+
+// --- the scripted runner ------------------------------------------------------------------------------------------------------
+
+/// The runners' side, as a test plays it: an App of its own with the real `run`, the bus, and the facts a runner sends its seat.
+pub struct Runner {
+    pub app: Arc<App<Arc<SqliteStore>>>,
+    pub nats: async_nats::Client,
+    stop: Option<StopHandle>,
+}
+
+type Shop = App<Arc<SqliteStore>>;
+
+pub fn run_cover(run: &str) -> Cover {
+    Cover {
+        aggregate: "run".to_owned(),
+        root: Some(Uuid::from_bytes(run_root(run))),
+        edition: None,
+    }
+}
+
+pub fn seat_cover(name: &str) -> Cover {
+    Cover {
+        aggregate: "seat".to_owned(),
+        root: Some(Uuid::from_bytes(seat_root(name))),
+        edition: None,
+    }
+}
+
+pub fn fact_id(text: &str) -> String {
+    text.to_owned()
+}
+
+impl Runner {
+    pub async fn start(world: &World, file: &str) -> Runner {
+        let nats = world.nats().client().await;
+        let store = Arc::new(SqliteStore::over(
+            connect::to_write(&world.dir.path().join(file), &connect::Settings::default())
+                .await
+                .expect("a store"),
+        ));
+        let mut registry = Registry::new();
+        run::register_run(&mut registry, run::default_run::DefaultRun::default).expect("the run");
+        let sender = CommandSender::new(nats.clone(), Arc::new(TokioTime::new()));
+        registry
+            .remote("seat", Remote::new(sender).limit(Duration::from_secs(30)))
+            .expect("the seat is remote");
+        let app = Arc::new(
+            App::builder(store, registry, TokioTime::new())
+                .spawn_on(Arc::new(TokioSpawn::current()))
+                .start()
+                .await
+                .expect("the runner's app"),
+        );
+        Runner {
+            app,
+            nats,
+            stop: None,
+        }
+    }
+
+    /// Listens for the commands of this run's stream only.
+    pub async fn listen(&mut self, run: &str) {
+        let (handle, stopped) = self.stop.take().map_or_else(stop, |s| {
+            let (_, stopped) = stop();
+            (s, stopped)
+        });
+        let commands = CommandReceiver::new(self.nats.clone(), Arc::clone(&self.app))
+            .stream(&run_cover(run))
+            .await
+            .expect("a receiver");
+        self.stop = Some(handle);
+        tokio::spawn(async move {
+            let _ = commands.serve(async move { stopped.fired().await }).await;
+        });
+        ping(&self.nats).await;
+    }
+
+    pub fn seat(&self) -> SeatClient {
+        SeatClient::new(Arc::clone(&self.app))
+    }
+
+    pub fn run(&self) -> RunClient {
+        RunClient::new(Arc::clone(&self.app))
+    }
+
+    /// The runner has taken its lock and says so.
+    pub async fn connected(&self, seat: &str, run: &str, pid: u32) {
+        let sent = self
+            .seat()
+            .record_runner_connected(daemon_app::shop::root(seat))
+            .run(run)
+            .protocol(1)
+            .pid(pid)
+            .send(&fact_id(&format!("connected-{run}")), LIMIT)
+            .await;
+        assert!(sent.is_ok(), "{sent:?}");
+    }
+
+    /// What the daemon says to start for this run, over the bus, and the run begun with it in this runner's own store.
+    pub async fn begin(&self, seat: &str, run: &str) {
+        let asks = NatsAsks::new(self.nats.clone(), seat);
+        let runner_wire::ToStart::Order(order) = asks
+            .what_to_start(WhatToStart {
+                run: run.to_owned(),
+            })
+            .await
+            .expect("an answer")
+        else {
+            panic!("nothing to start")
+        };
+        let loadout =
+            run::words::Loadout::try_from(order.loadout.expect("a loadout")).expect("words");
+        let texts: Vec<run::words::Text> = order
+            .texts
+            .into_iter()
+            .map(|t| run::words::Text::try_from(t).expect("a text"))
+            .collect();
+        let sent = self
+            .run()
+            .begin_run(RunRoot::of(Uuid::from_bytes(run_root(run))))
+            .seat(seat)
+            .loadout(loadout)
+            .resume(order.resume)
+            .texts(texts)
+            .protocol(1)
+            .send(Uuid::from_bytes(run_root(&format!("begin-{run}"))), LIMIT)
+            .await;
+        assert!(sent.is_ok(), "{sent:?}");
+    }
+
+    /// The run is over in this runner's store, and the seat is told it ended.
+    pub async fn ends(&self, seat: &str, run: &str, ending: seat::words::Ending, at: u64) {
+        let told = self
+            .seat()
+            .record_run_ended(daemon_app::shop::root(seat))
+            .run(run)
+            .ending(ending)
+            .code(0)
+            .signal(0)
+            .at(angzarr_embedded::Timestamp::UNIX_EPOCH + Duration::from_secs(at))
+            .limit_until(angzarr_embedded::Timestamp::UNIX_EPOCH)
+            .send(&fact_id(&format!("ended-{run}")), LIMIT)
+            .await;
+        assert!(told.is_ok(), "{told:?}");
+    }
+
+    /// The names of the events of a run, in order.
+    pub async fn run_events(&self, run: &str) -> Vec<String> {
+        let pages = self.app.events(&run_cover(run)).await.unwrap_or_default();
+        pages
+            .iter()
+            .filter_map(page_event)
+            .filter_map(|any| RunEvent::from_any(any).ok())
+            .map(|e| format!("{e:?}").split('(').next().unwrap_or("").to_owned())
+            .collect()
+    }
+
+    pub async fn shutdown(self) {
+        if let Some(handle) = self.stop {
+            handle.fire();
+        }
+        let _ = self.app.shutdown(Duration::ZERO).await;
+    }
+}
+
+/// One request and its answer on `nats`.
+pub async fn ping(nats: &async_nats::Client) {
+    use futures::StreamExt as _;
+    let subject = format!("test.ping.{}", std::process::id());
+    let mut asked = nats
+        .subscribe(subject.clone())
+        .await
+        .expect("a subscription");
+    let answering = nats.clone();
+    let answer = tokio::spawn(async move {
+        if let Some(message) = asked.next().await {
+            if let Some(reply) = message.reply {
+                let _ = answering.publish(reply, "".into()).await;
+            }
+        }
+    });
+    tokio::time::timeout(Duration::from_secs(5), nats.request(subject, "".into()))
+        .await
+        .expect("an answer in time")
+        .expect("an answer");
+    answer.await.expect("the answering ended");
+}
+
+// --- reading the daemon's own stream -----------------------------------------------------------------------------------------
+
+/// The names of the events of a seat's stream, in order, as the daemon recorded them.
+pub async fn seat_events(node: &Node, seat: &str) -> Vec<SeatEvent> {
+    let app = Arc::clone(&node.daemon().app);
+    let cover = seat_cover(seat);
+    node.on(async move { daemon_app::shop::events(&app, &cover).await })
+        .await
+}
+
+pub fn names(events: &[SeatEvent]) -> Vec<String> {
+    events
+        .iter()
+        .map(|e| {
+            format!("{e:?}")
+                .split(['(', ' '])
+                .next()
+                .unwrap_or("")
+                .to_owned()
+        })
+        .collect()
+}
+
+/// Opens a seat of a person for `role` and answers its name and first run.
+pub async fn open_terminal(node: &Node, call: &str, role: &str) -> (String, String) {
+    use seat_ports::{CallId, OpenSeat, PersonKeeper as _};
+    let keeper = node.daemon().keeper();
+    let (call, role) = (call.to_owned(), role.to_owned());
+    let started = node
+        .on(async move {
+            keeper
+                .open_seat(
+                    CallId::from(call),
+                    OpenSeat {
+                        role,
+                        title: None,
+                        directory: PathBuf::from("/work/project"),
+                    },
+                )
+                .await
+        })
+        .await
+        .expect("the seat opens");
+    (started.seat.to_string(), started.run.to_string())
+}
+
+/// A child that its orchestrator opens over the bus, as its runner asks for it.
+pub async fn open_child(world: &World, orchestrator: &str, call: &str, role: &str) -> String {
+    let asks = NatsAsks::new(world.nats().client().await, orchestrator);
+    asks.open_child(
+        call.to_owned(),
+        OpenChild {
+            role: role.to_owned(),
+            task: "check the tests".to_owned(),
+            directory: String::new(),
+        },
+    )
+    .await
+    .expect("the child opens")
+    .seat
+}
+
+pub static NEXT: AtomicU32 = AtomicU32::new(1);
+
+/// A pid for a scripted runner.
+pub fn pid() -> u32 {
+    4000 + NEXT.fetch_add(1, Ordering::SeqCst)
+}
+
+pub const _UNUSED: Option<BoxFuture<'static, ()>> = None;
+
+/// Until the seat's stream holds `count` events named `name`: the stream is told when it changes, not looked at on a timer.
+pub async fn wait_for_event(node: &Node, seat: &str, name: &str, count: usize) {
+    let app = Arc::clone(&node.daemon().app);
+    let cover = seat_cover(seat);
+    let name = name.to_owned();
+    node.on(async move {
+        // The application is quiet when no handler owes anything; the alarm clock's next look comes from the clock, which a test
+        // moves, so the loop ends in the number of moves that the test made.
+        loop {
+            app.quiet().await;
+            let events = daemon_app::shop::events(&app, &cover).await;
+            let names: Vec<String> = events
+                .iter()
+                .map(|e| {
+                    format!("{e:?}")
+                        .split(['(', ' '])
+                        .next()
+                        .unwrap_or("")
+                        .to_owned()
+                })
+                .collect();
+            if names.iter().filter(|n| **n == name).count() >= count {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+}
+
+/// The words of the texts that the daemon would have a run begin with.
+pub async fn ask_texts(world: &World, seat: &str, run: &str) -> Vec<String> {
+    let asks = NatsAsks::new(world.nats().client().await, seat);
+    match asks
+        .what_to_start(WhatToStart {
+            run: run.to_owned(),
+        })
+        .await
+        .expect("an answer")
+    {
+        runner_wire::ToStart::Order(order) => order.texts.into_iter().map(|t| t.text).collect(),
+        runner_wire::ToStart::Nothing(nothing) => panic!("nothing to start: {}", nothing.why),
+    }
+}

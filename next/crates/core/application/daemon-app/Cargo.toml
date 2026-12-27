@@ -19,6 +19,7 @@ harp-core.workspace = true
 run.workspace = true
 runner-wire.workspace = true
 seat.workspace = true
+seat-alarms.workspace = true
 seat-list.workspace = true
 seat-ports.workspace = true
 seat-rules.workspace = true

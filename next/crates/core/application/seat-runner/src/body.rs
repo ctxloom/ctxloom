@@ -732,19 +732,17 @@ impl AgentBody for RunnerBody {
         result
     }
 
+    fn ready_for_hand_over(&self) {
+        // A runner that is held here lets nothing be handed over: nothing is decided either, so what is posted meanwhile waits
+        // in the run and goes by urgency.
+        self.reach_held();
+    }
+
     fn hand_over(&self, given: HandOver) -> Result<(), NotGiven> {
         let shared = &self.shared;
         let not_taken = |why: &str| NotGiven::NotTaken(NotTaken::new(why));
         // A runner that is held here lets nothing be handed over.
-        let seat = shared
-            .state()
-            .seat
-            .clone()
-            .unwrap_or_else(|| SeatName::from(""));
-        shared
-            .eq
-            .moments
-            .reached(Moment::of_seat(seat.as_str(), "held"));
+        let seat = self.reach_held();
         let (live, uuid) = {
             let mut state = shared.state();
             let Some(live) = state.live.clone() else {
@@ -868,6 +866,21 @@ enum Written {
 }
 
 impl RunnerBody {
+    /// The moment of this seat's own where a held runner waits; the seat's name, for what follows.
+    fn reach_held(&self) -> SeatName {
+        let seat = self
+            .shared
+            .state()
+            .seat
+            .clone()
+            .unwrap_or_else(|| SeatName::from(""));
+        self.shared
+            .eq
+            .moments
+            .reached(Moment::of_seat(seat.as_str(), "held"));
+        seat
+    }
+
     fn forget(&self, uuid: &str) {
         let mut state = self.shared.state();
         // A cut that was asked for and certainly not written was not asked.

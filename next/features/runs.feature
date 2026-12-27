@@ -651,7 +651,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     then steer, then wake. What each way does to a turn that is running is
     not said here.
 
-    @pending
     Scenario: Five waiting messages go in the order of their urgency, and within one way the oldest first
       # new: sent in the opposite order; two wakes show the order of age. The agent has every way of delivery.
       Given an open, idle child "brisk-copper-moth" whose agent has every way of delivery

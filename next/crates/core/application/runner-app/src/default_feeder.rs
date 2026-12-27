@@ -37,8 +37,20 @@ impl Feeder for DefaultFeeder {
         Ok(Verdict::Deliver)
     }
 
+    /// The text is kept, and the run is told that the runner can take a hand-over, once the body can (a held body waits): what
+    /// goes next is the run's to decide then, of everything that waits by that time, so that the order is of urgency and age
+    /// and not of the order in which messages were posted. Nothing is handed over when none may be: the run records nothing.
     async fn message_posted(&self, event: &MessagePosted, _: &ReactorContext) -> Said {
         self.handling.keep(&event.text);
+        if let Some(wiring) = self.handling.active() {
+            let (body, facts) = (Arc::clone(&wiring.body), Arc::clone(&wiring.facts));
+            let runtime = wiring.runtime.clone();
+            drop(wiring.runtime.spawn_blocking(move || {
+                body.ready_for_hand_over();
+                // A refusal of the record is the record's, which keeps it and offers it again with the next report.
+                drop(runtime.block_on(facts.ready_for_hand_over()));
+            }));
+        }
         Ok(Outputs::new())
     }
 
@@ -85,17 +97,22 @@ impl Feeder for DefaultFeeder {
             retry: text.retry,
         };
         let (body, facts) = (Arc::clone(&wiring.body), Arc::clone(&wiring.facts));
-        let runtime = wiring.runtime.clone();
+        let (runtime, handling) = (wiring.runtime.clone(), Arc::clone(&self.handling));
         drop(wiring.runtime.spawn_blocking(move || {
             let told = match body.hand_over(given) {
                 Ok(()) => return,
-                Err(NotGiven::NotTaken(e)) => runtime.block_on(seat_ports::RunRecord::tell(
-                    facts.as_ref(),
-                    Seen::MessageRefused {
-                        message,
-                        why: e.why,
-                    },
-                )),
+                Err(NotGiven::NotTaken(e)) => {
+                    // Certainly not given, and the run offers it again: that offer is a hand-over of its own, not a second
+                    // try of this one.
+                    handling.untry(message.as_str());
+                    runtime.block_on(seat_ports::RunRecord::tell(
+                        facts.as_ref(),
+                        Seen::MessageRefused {
+                            message,
+                            why: e.why,
+                        },
+                    ))
+                }
                 Err(NotGiven::MaybeGiven(e)) => {
                     runtime.block_on(facts.maybe_given(message.to_string(), e.why))
                 }

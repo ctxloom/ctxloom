@@ -132,6 +132,9 @@ pub trait AgentBody: Send + Sync {
     fn prompts_off(&self, role: &Role) -> bool;
     /// Launched; that it is ready comes as a [`Seen`](crate::Seen).
     fn start(&self, order: StartOrder) -> Result<(), StartError>;
+    /// Returns when the body can take a hand-over; the runner asks the run for the next one only then, so that what is posted
+    /// while the body cannot take one is decided on together, by urgency, when it can. The default can always.
+    fn ready_for_hand_over(&self) {}
     /// `Ok`: the agent has the message, once (the same message handed over again is `Ok` too and is not given again).
     /// `Err(NotGiven::NotTaken)`: certainly not given. `Err(NotGiven::MaybeGiven)`: perhaps given, never offered as new.
     fn hand_over(&self, given: HandOver) -> Result<(), NotGiven>;

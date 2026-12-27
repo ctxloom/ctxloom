@@ -104,6 +104,12 @@ impl Handling {
         locked(&self.tried).contains(id)
     }
 
+    /// The id was certainly not given: it is not tried, so that the run's next hand-over of it (it offers a refused message again)
+    /// is acted on.
+    pub(crate) fn untry(&self, id: &str) {
+        locked(&self.tried).remove(id);
+    }
+
     /// Notes the id as tried; true when it was not.
     pub(crate) fn first_try(&self, id: &str) -> bool {
         locked(&self.tried).insert(id.to_owned())

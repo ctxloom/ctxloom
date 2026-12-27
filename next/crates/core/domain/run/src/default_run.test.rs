@@ -110,8 +110,19 @@ impl Scene {
         }
         events
     }
+    /// A message posted, and the runner ready for a hand-over at once, as it is when nothing holds it.
     fn post(&mut self, t: Text) -> Vec<RunEvent> {
+        let mut events = self.post_only(t);
+        events.extend(self.ready_for_hand_over());
+        events
+    }
+    /// A message posted and nothing more: the runner has not said that it can take a hand-over.
+    fn post_only(&mut self, t: Text) -> Vec<RunEvent> {
         let events = self.0.post(&post(t)).expect("accepted");
+        self.take(events)
+    }
+    fn ready_for_hand_over(&mut self) -> Vec<RunEvent> {
+        let events = self.0.ready_for_hand_over();
         self.take(events)
     }
     fn agent_started(&mut self) -> Vec<RunEvent> {
@@ -227,6 +238,50 @@ fn a_message_waits_until_the_agent_is_ready_and_is_then_handed_over_once() {
     ));
     assert_eq!(ids(&events), ["m1"]);
     assert!(s.0.waiting().is_empty());
+}
+
+/// RUN-FEED-004: what waits waits in the run, and what goes next is decided when the runner can take it: a later message of a more
+/// urgent way passes one that waits, and a way's own messages go oldest first. The runner held at "one", with "five" posted
+/// last, hands over five, four and three, and the wakes wait for the turn to end.
+#[test]
+fn what_is_posted_while_the_runner_is_held_goes_by_urgency_when_it_is_ready() {
+    let mut s = Scene::ready(ALL);
+    for (id, way) in [
+        ("one", Way::Wake),
+        ("two", Way::Wake),
+        ("three", Way::Steer),
+        ("four", Way::Urgent),
+        ("five", Way::Interrupt),
+    ] {
+        let events = s.post_only(text(id, way));
+        assert!(
+            matches!(events.as_slice(), [RunEvent::MessagePosted(_)]),
+            "a post alone hands nothing over: {events:?}"
+        );
+    }
+    assert_eq!(
+        s.0.waiting(),
+        [id("five"), id("four"), id("three"), id("one"), id("two")]
+    );
+    let events = s.ready_for_hand_over();
+    // The interrupt goes first; what joins its turn follows at once, and the wakes wait for the turn to end.
+    assert_eq!(ids(&events), ["five", "four", "three"], "{events:?}");
+    let mut given = ids(&events);
+    given.extend(ids(
+        &s.turn_ended(&["five", "four", "three"], TurnEnd::Answered)
+    ));
+    given.extend(ids(&s.turn_ended(&["one"], TurnEnd::Answered)));
+    assert_eq!(given, ["five", "four", "three", "one", "two"]);
+}
+
+/// The runner that is ready with nothing waiting records nothing, and a second try finds nothing left to hand over.
+#[test]
+fn a_ready_runner_with_nothing_waiting_records_nothing_and_a_hand_over_is_decided_once() {
+    let mut s = Scene::ready(ALL);
+    assert_eq!(s.ready_for_hand_over(), []);
+    s.post_only(text("m1", Way::Wake));
+    assert_eq!(ids(&s.ready_for_hand_over()), ["m1"]);
+    assert_eq!(s.ready_for_hand_over(), []);
 }
 
 /// The same id is the same message: sent twice, it is posted and handed over once.
@@ -652,7 +707,8 @@ fn any_order_of_commands_and_facts_keeps_the_rules_of_the_record() {
                 Ending::CouldNotStart,
                 Ending::Limit,
             ][rng.below(5) as usize];
-            let events = match rng.below(11) {
+            let mut posted = false;
+            let events = match rng.below(12) {
                 0 if step % 7 == 0 => {
                     s.0.begin(&begin(
                         vec![text("b1", Way::Wake)],
@@ -660,7 +716,11 @@ fn any_order_of_commands_and_facts_keeps_the_rules_of_the_record() {
                     ))
                     .unwrap_or_default()
                 }
-                1 | 2 => s.0.post(&post(text(&m, way))).unwrap_or_default(),
+                1 | 2 => {
+                    posted = true;
+                    s.0.post(&post(text(&m, way))).unwrap_or_default()
+                }
+                10 => s.0.ready_for_hand_over(),
                 3 => s.0.agent_started(&started()),
                 4 => s.0.turn_started(&turn_started(&[&m])),
                 5 | 6 => s.0.turn_ended(&turn_ended(&[&m], how)),
@@ -671,11 +731,14 @@ fn any_order_of_commands_and_facts_keeps_the_rules_of_the_record() {
                 _ => s.0.stop(),
             };
             s.take(events.clone());
-            assert_eq!(
-                s.0.next_hand_over(),
-                None,
-                "seed {seed}: a message that may be given now waits"
-            );
+            // A post alone decides nothing: what may be given waits until the runner is ready, and then all of it goes.
+            if !posted {
+                assert_eq!(
+                    s.0.next_hand_over(),
+                    None,
+                    "seed {seed}: a message that may be given now waits"
+                );
+            }
             record.extend(events);
         }
         check_record(&record, seed);

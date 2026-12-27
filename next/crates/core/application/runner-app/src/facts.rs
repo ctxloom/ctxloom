@@ -37,6 +37,8 @@ enum Told {
         message: String,
         why: String,
     },
+    /// The runner can take a hand-over: the run decides which of what waits goes now.
+    Ready,
     /// The run's end, as it was decided when it was first told (a limit seen before it is part of it).
     Over {
         ending: Ending,
@@ -102,6 +104,12 @@ impl RunFacts {
         Box::pin(self.send(Told::MaybeGiven { message, why }))
     }
 
+    /// The runner can take a hand-over now: the run hands over what may go, the most urgent first. Said when a message was posted
+    /// (and once the runner is not held), not decided when it was posted, so that a more urgent message passes one that waits.
+    pub fn ready_for_hand_over(&self) -> BoxFuture<'_, Result<(), RecordError>> {
+        Box::pin(self.send(Told::Ready))
+    }
+
     async fn send(&self, told: Told) -> Result<(), RecordError> {
         let id = self.id_of(&told);
         let done = self.deliver(&told, &id).await;
@@ -121,6 +129,13 @@ impl RunFacts {
                 .record_message_maybe_given(root)
                 .message(message.clone())
                 .why(why.clone())
+                .send(id, WITHIN)
+                .await
+                .map(drop)
+                .map_err(failed),
+            Told::Ready => self
+                .client
+                .record_ready_for_hand_over(root)
                 .send(id, WITHIN)
                 .await
                 .map(drop)
@@ -244,6 +259,7 @@ fn limit_detail(until: Option<Duration>, detail: &str) -> String {
 fn kind(told: &Told) -> &'static str {
     match told {
         Told::MaybeGiven { .. } => "maybe-given",
+        Told::Ready => "ready",
         Told::Seen(Seen::AgentStarted { .. }) => "agent-started",
         Told::Seen(Seen::TurnStarted { .. }) => "turn-started",
         Told::Seen(Seen::TurnEnded { .. }) => "turn-ended",

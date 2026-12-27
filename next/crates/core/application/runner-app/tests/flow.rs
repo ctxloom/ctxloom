@@ -190,6 +190,47 @@ async fn an_agent_that_refuses_a_text_does_not_fail_the_stream() {
     assert!(ids.contains(&"m2".to_owned()), "{ids:?}");
 }
 
+/// A message that the agent did not take is offered again when the agent next takes a prompt, and is then given: the run's second
+/// hand-over of the same message is not the second try of the first one.
+#[tokio::test]
+async fn a_message_that_was_refused_is_given_again_when_the_run_offers_it_again() {
+    let dir = TestDir::new("runner-app");
+    let rig = open(&dir.path().join("run.db"), true).await;
+    rig.body
+        .answering(Err(NotGiven::NotTaken(NotTaken::new("the agent is busy"))));
+    rig.begin(vec![text("m1", Way::Wake)]).await;
+    ready(&rig).await;
+    rig.body
+        .wait("the first try", |b| !b.handed.lock().unwrap().is_empty());
+    rig.facts
+        .told()
+        .wait_for(|n| *n >= 2)
+        .await
+        .expect("the refusal is told");
+    rig.quiet().await;
+    // A turn of the agent's own ends: what it refused is offered again.
+    rig.facts
+        .tell(Seen::TurnEnded {
+            messages: vec![],
+            how: seat_ports::TurnEnd::Answered,
+            text: String::new(),
+        })
+        .await
+        .expect("recorded");
+    rig.quiet().await;
+    rig.body
+        .wait("the second try", |b| b.handed.lock().unwrap().len() >= 2);
+    let ids: Vec<String> = rig
+        .body
+        .handed
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|h| h.message.to_string())
+        .collect();
+    assert_eq!(ids, ["m1", "m1"]);
+}
+
 /// A message that perhaps reached the agent is recorded as such and not given again as new.
 #[tokio::test]
 async fn a_text_that_may_have_been_given_is_recorded_so_and_not_given_again() {

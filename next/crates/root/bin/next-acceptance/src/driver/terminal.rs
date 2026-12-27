@@ -91,12 +91,12 @@ impl Terminal {
                             .lock()
                             .expect("not poisoned")
                             .push_str(&String::from_utf8_lossy(&buffer[..n]));
-                        let _ = crate::stand_in::ring_all_in(&bells_dir);
+                        let _ = crate::stand_in::ring_all(&bells_dir);
                     }
                 }
             }
             shown.closed.store(true, Ordering::SeqCst);
-            let _ = crate::stand_in::ring_all_in(&bells_dir);
+            let _ = crate::stand_in::ring_all(&bells_dir);
         });
         Ok(Terminal {
             master: Some(master),

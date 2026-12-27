@@ -15,7 +15,7 @@
 
 mod clock;
 mod moments;
-mod pipes;
+pub mod pipes;
 
 pub use clock::SharedClock;
 pub use moments::TestMoments;

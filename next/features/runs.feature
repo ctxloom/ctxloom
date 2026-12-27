@@ -46,7 +46,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       When <the daemon goes>
       And its agent is let go, writes "the tests pass" and ends its turn
       And the bus and a daemon that speaks the same protocol can be reached again
-      And I run 'ctxloom seat send --seat <name> wake "now the docs"'
+      And I run 'ctxloom seat send <name> wake "now the docs"'
       Then the command succeeds
       And the agent of "<name>" received "check the tests" and "now the docs", each exactly once
       And the agent of "<name>" has been started 1 time
@@ -84,7 +84,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       When the daemon is replaced by a version that does not speak the protocol of the child's runner
       Then the run of "brisk-copper-moth" is shown ended, because of an upgrade
       And its agent has exited
-      When I run 'ctxloom seat send --seat brisk-copper-moth wake "now the docs"'
+      When I run 'ctxloom seat send brisk-copper-moth wake "now the docs"'
       Then the agent of a new run in the same conversation received "now the docs" exactly once
 
     Scenario Outline: A turn that is running at an incompatible upgrade may finish first
@@ -459,9 +459,9 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     Scenario: The same words sent twice are two messages, and each arrives once
       # new: the ordinary delivery too; fewer than two is a loss, more is a repeat. Each program is given messages in its own way.
       Given an open, idle child "brisk-copper-moth"
-      When I run 'ctxloom seat send --seat brisk-copper-moth wake "check the tests" --id m1'
-      And I run 'ctxloom seat send --seat brisk-copper-moth wake "check the tests" --id m2'
-      And I run 'ctxloom seat send --seat brisk-copper-moth wake "now the docs" --id m3'
+      When I run 'ctxloom seat send brisk-copper-moth wake "check the tests" --id m1'
+      And I run 'ctxloom seat send brisk-copper-moth wake "check the tests" --id m2'
+      And I run 'ctxloom seat send brisk-copper-moth wake "now the docs" --id m3'
       Then the agent of "brisk-copper-moth" received "check the tests" 2 times, and "now the docs" once after them
 
     @every-bus
@@ -469,9 +469,9 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       # new: the two connections a send crosses, each cut after the send was taken and before that was said.
       Given a child "brisk-copper-moth" that is open and idle
       And <the cut>
-      When I run 'ctxloom seat send --seat brisk-copper-moth wake "check the tests"'
+      When I run 'ctxloom seat send brisk-copper-moth wake "check the tests"'
       And the send has been made again over a new connection
-      And I run 'ctxloom seat send --seat brisk-copper-moth wake "now the docs"'
+      And I run 'ctxloom seat send brisk-copper-moth wake "now the docs"'
       Then the agent of "brisk-copper-moth" received "check the tests" once, and "now the docs" once after it
 
       Examples:
@@ -483,7 +483,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       # new: the three moments of a hand-over, by name; the next run shows that nothing vanished.
       Given a child "brisk-copper-moth" that is open and idle
       And its runner will be killed outright <moment> "check the tests"
-      When I run 'ctxloom seat send --seat brisk-copper-moth wake "check the tests"'
+      When I run 'ctxloom seat send brisk-copper-moth wake "check the tests"'
       And the runner of "brisk-copper-moth" has been killed at that moment
       Then the agent of that run received "check the tests" <times> times
       And the agent of the next run received "check the tests" once, <marked>
@@ -500,7 +500,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Given a child "brisk-copper-moth" that answered "check the tests" and was then stopped
       When 30 days pass on ctxloom's clock
       And Alice resumes "brisk-copper-moth"
-      And I run 'ctxloom seat send --seat brisk-copper-moth wake "now the docs"'
+      And I run 'ctxloom seat send brisk-copper-moth wake "now the docs"'
       Then the agent of the new run received "now the docs" once, and nothing else
 
   @RUN-FEED-002 @pending
@@ -603,7 +603,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Given a child "brisk-copper-moth" that has answered "check the tests" and is idle
       And its runner is held, so that nothing is handed over
       When I run "ctxloom seat clear brisk-copper-moth"
-      And I run 'ctxloom seat send --seat brisk-copper-moth interrupt "now the docs"'
+      And I run 'ctxloom seat send brisk-copper-moth interrupt "now the docs"'
       And its runner is let go
       Then "now the docs" was received once, in the conversation that began after the clear
       And "now the docs" was not received in the conversation before it
@@ -617,7 +617,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     Scenario Outline: A message sent in a way that the agent does not have arrives in the next gentler way
       # new: one step down, and step by step all the way down to a wake, which every agent takes; never a cut, never a refusal.
       Given <seat> whose agent is held in a turn on "check the tests"
-      When I run 'ctxloom seat send --seat <name> <way> "now the docs"'
+      When I run 'ctxloom seat send <name> <way> "now the docs"'
       Then the command succeeds
       When its agent is let go, finishes a command and then ends its turn
       Then its turn on "check the tests" was not cut
@@ -641,7 +641,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Given a child "brisk-copper-moth" that was launched with the guidance "be kind" and given the guidance "be brief" by a hook
       And its agent has answered "check the tests" with "the tests pass"
       When its agent compacts its conversation, which removes <removed>
-      And I run 'ctxloom seat send --seat brisk-copper-moth wake "now the docs"'
+      And I run 'ctxloom seat send brisk-copper-moth wake "now the docs"'
       Then since the compaction its agent was given <given>, and the message "now the docs", each once, and nothing else
 
       Examples:
@@ -703,7 +703,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Given a child "brisk-copper-moth" that has answered "check the tests" and is idle
       And its runner will be killed outright after it has ended the conversation, before the next one begins
       When I run "ctxloom seat clear brisk-copper-moth"
-      And I run 'ctxloom seat send --seat brisk-copper-moth wake "now the docs"'
+      And I run 'ctxloom seat send brisk-copper-moth wake "now the docs"'
       And the runner of "brisk-copper-moth" has been killed at that moment
       Then "now the docs" was received once, in a conversation that holds nothing of the one before it
 
@@ -717,7 +717,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     Scenario Outline: What each way of sending does to a turn that is running
       # new: from the design. The command it runs separates "at once" from "at its next point".
       Given a child "brisk-copper-moth" whose agent has the way <way>, and is held in a turn on "check the tests" while a command runs
-      When I run 'ctxloom seat send --seat brisk-copper-moth <way> "now the docs"'
+      When I run 'ctxloom seat send brisk-copper-moth <way> "now the docs"'
       Then the turn on "check the tests" <at once>
       When that command is let finish, if it still runs, and the agent is let go
       Then its agent received "now the docs" once, <when>
@@ -937,7 +937,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     Scenario: An ask whose turn is interrupted waits no longer
       # new: the turn ends, so nobody is left to hear the answer.
       Given a child "brisk-copper-moth" of "amber-quiet-heron" whose agent has asked to run "Bash" with "rm -rf build/"
-      When I run 'ctxloom seat send --seat brisk-copper-moth interrupt "now the docs"'
+      When I run 'ctxloom seat send brisk-copper-moth interrupt "now the docs"'
       Then the command succeeds
       And the child's turn in flight was interrupted, and its next turn was "now the docs"
       And the child's agent was not told to run the tool
@@ -1396,7 +1396,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Then the bus was tried again after waits, none shorter than the one before it
       And the seat list and the deck say that the bus is away
       When the bus can start again, and the next wait passes
-      And I run 'ctxloom seat send --seat brisk-copper-moth wake "now the docs"'
+      And I run 'ctxloom seat send brisk-copper-moth wake "now the docs"'
       Then the agent of "brisk-copper-moth" received "now the docs" exactly once
       And the seat list and the deck no longer say that the bus is away
 

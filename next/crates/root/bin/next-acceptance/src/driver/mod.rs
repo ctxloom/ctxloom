@@ -384,7 +384,7 @@ impl Driver {
             let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
             // SAFETY: waits for a child of this process to end and leaves it waitable (`WNOWAIT`); `info` is ours.
             unsafe { libc::waitid(libc::P_PID, pid, &mut info, libc::WEXITED | libc::WNOWAIT) };
-            let _ = crate::stand_in::ring_all_in(&bells);
+            let _ = crate::stand_in::ring_all(&bells);
         });
     }
 

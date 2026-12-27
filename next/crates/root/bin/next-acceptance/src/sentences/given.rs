@@ -87,7 +87,7 @@ fn add_world(t: &mut Vec<Sentence>) {
     sentence(t, r#"the message @Q waits for @Q"#, |w, a| {
         // It waits for a seat that is stopped: sent, and not taken.
         w.cmd(&format!(
-            "ctxloom seat send --seat {} wake \"{}\"",
+            "ctxloom seat send {} wake \"{}\"",
             a.get(2),
             a.get(1)
         ))

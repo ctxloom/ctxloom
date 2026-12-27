@@ -17,8 +17,8 @@ use std::thread;
 
 use serde_json::{json, Value};
 
-use super::bell::Bell;
 use super::dir::{AgentDir, Config};
+use super::Bell;
 use super::{hooks, mcp, wire};
 
 /// The first argument of the program when it is the long-lived command that an agent started, not an agent.

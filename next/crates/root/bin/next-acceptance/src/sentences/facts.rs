@@ -318,7 +318,7 @@ pub fn realize(world: &mut World, clause: &Clause) -> Check {
 
 fn send_and_wait_begun(world: &mut World, name: &str, task: &str, answered: bool) -> Check {
     let before = world.agent(name).events_of("turn-begun").len();
-    world.cmd(&format!("ctxloom seat send --seat {name} wake \"{task}\""))?;
+    world.cmd(&format!("ctxloom seat send {name} wake \"{task}\""))?;
     world.wait_event(name, "turn-begun", before + 1)?;
     if answered {
         world.wait_event(
@@ -343,9 +343,7 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
             }
             if let Some(steer) = joined {
                 let before = world.agent(name).events_of("joined").len();
-                world.cmd(&format!(
-                    "ctxloom seat send --seat {name} steer \"{steer}\""
-                ))?;
+                world.cmd(&format!("ctxloom seat send {name} steer \"{steer}\""))?;
                 world.wait_event(name, "joined", before + 1)?;
             }
         }
@@ -423,7 +421,7 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
         }
         Fact::MessageNotReceived(text) => {
             World::signal(&world.require_runner(name)?, libc::SIGSTOP);
-            world.start_cmd(&format!("ctxloom seat send --seat {name} wake \"{text}\""))?;
+            world.start_cmd(&format!("ctxloom seat send {name} wake \"{text}\""))?;
         }
         Fact::Idle
         | Fact::Nothing

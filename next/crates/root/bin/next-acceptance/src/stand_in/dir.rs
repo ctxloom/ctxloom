@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use super::bell::{ring_all, Bell};
+use super::{ring_all, Bell};
 
 /// One agent's folder.
 #[derive(Clone, Debug)]
@@ -95,7 +95,7 @@ impl AgentDir {
             .open(self.orders_path())?;
         file.write_all(format!("{order}\n").as_bytes())?;
         drop(file);
-        ring_all(&self.agent_bells())
+        ring_all(&self.agent_bells()).map(|_| ())
     }
 
     /// The orders not yet taken, and the cursor after them. Taking them is [`AgentDir::taken`].

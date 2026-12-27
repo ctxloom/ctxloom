@@ -28,7 +28,7 @@ fn secs(n: u64) -> std::time::Duration {
 }
 
 fn send(world: &mut World, to: &str, way: &str, text: &str) -> Check {
-    world.cmd(&format!("ctxloom seat send --seat {to} {way} \"{text}\""))
+    world.cmd(&format!("ctxloom seat send {to} {way} \"{text}\""))
 }
 
 /// A seat of Alice's that is not the orchestrator of `of`, whose agent sends a message to `to`.

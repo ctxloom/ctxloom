@@ -45,12 +45,11 @@
 //! | Exit by code, by signal, silence, a crash in every turn, a hold, a command that lives on, ignoring a stop | the test's control, not a behaviour of the real program |
 
 mod agent;
-mod bell;
 mod dir;
 mod hooks;
 mod mcp;
 mod wire;
 
 pub use agent::{main, proc_start, Form, COMMAND_MODE};
-pub use bell::{ring, ring_all_in, Bell};
 pub use dir::{AgentDir, Config};
+pub use seat_test_support::pipes::{ring, ring_all, Pipe as Bell};

@@ -5,13 +5,12 @@ use super::*;
 #[test]
 fn a_command_line_is_split_as_a_shell_splits_it() {
     assert_eq!(
-        split_words(r#"ctxloom seat send --seat brisk-copper-moth wake "check the tests" --id m1"#)
+        split_words(r#"ctxloom seat send brisk-copper-moth wake "check the tests" --id m1"#)
             .expect("words"),
         [
             "ctxloom",
             "seat",
             "send",
-            "--seat",
             "brisk-copper-moth",
             "wake",
             "check the tests",

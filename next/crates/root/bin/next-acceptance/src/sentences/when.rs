@@ -30,7 +30,7 @@ fn sends(world: &mut World, to: &str, text: &str) -> Check {
         any = true;
         let way = found.get(1).map_or("wake", |m| m.as_str());
         let words = found.get(2).map_or("", |m| m.as_str());
-        world.cmd(&format!("ctxloom seat send --seat {to} {way} \"{words}\""))?;
+        world.cmd(&format!("ctxloom seat send {to} {way} \"{words}\""))?;
     }
     if any {
         Ok(())

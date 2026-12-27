@@ -18,3 +18,4 @@ ctxloom-next-run-record-damaged = the run record of { $seat } cannot be opened (
 ctxloom-next-set-aside-failed = the run record of { $seat } could not be set aside: { $why }
 ctxloom-next-set-aside-in-use = the run record of { $seat } is not set aside while its agent runs; stop the seat first
 ctxloom-next-nothing-damaged = { $seat } has no run record that cannot be opened
+ctxloom-next-run-ended-for-upgrade = { $seat } was ended because ctxloom was upgraded while it ran, and the new version cannot talk to this one; it goes on in the same conversation with: ctxloom seat resume { $seat }

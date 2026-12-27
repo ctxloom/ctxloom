@@ -120,6 +120,8 @@ enum Cause {
   CAUSE_LIMIT = 3;
   // A run's record could not be opened: nothing is due, the person is told.
   CAUSE_RECORD_DAMAGED = 60;
+  // The daemon speaks another protocol than the run's runner: the run was ended for it, and goes on in a new one.
+  CAUSE_UPGRADE = 61;
 }
 
 message OpenSeat {

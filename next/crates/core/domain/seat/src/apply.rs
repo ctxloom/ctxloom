@@ -202,7 +202,7 @@ impl DefaultSeat {
         self.ended_at = Some(event.at);
         let child = self.kind == Some(Kind::Child);
         match event.cause {
-            Cause::Crash | Cause::Limit if child => {
+            Cause::Crash | Cause::Limit | Cause::Upgrade if child => {
                 let back = self.mail.crashed();
                 self.again.extend(back);
             }

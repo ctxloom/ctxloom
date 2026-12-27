@@ -183,6 +183,38 @@ impl RunnerBody {
         }
     }
 
+    /// Ends the agent as a crash would: its process tree is killed outright, with no word to the program first, so that its
+    /// conversation is left as a cut turn is, and the end is told as an exit that nobody asked for (not as a stop's, whose turn is
+    /// done), so that the next agent goes on with the turn. For a run that is ended in a turn, as an upgrade
+    /// does it; a stop is [`AgentBody::stop`], which asks the program to end first.
+    pub fn cut(&self) {
+        let shared = &self.shared;
+        // Not `stopping`: a stop is a cut on purpose, whose turn is answered and is not given again, and this end is the crash's.
+        let live = shared.state().live.clone();
+        let Some(live) = live else { return };
+        match shared.at {
+            SeatedAt::Pipes => {
+                if let Some(tree) = &live.tree {
+                    if let Err(error) = tree.kill() {
+                        shared.note(Trouble::CannotEnd(CannotEnd {
+                            pid: live.process.pid,
+                            ext_err_txt: error.to_string(),
+                        }));
+                    }
+                }
+                if !shared.wait_exit(KILL_WAIT) {
+                    shared.note(Trouble::CannotEnd(CannotEnd {
+                        pid: live.process.pid,
+                        ext_err_txt: "the process did not exit after it was killed".to_string(),
+                    }));
+                }
+            }
+            // Through the host, by number and start, with no time for the program to answer: what it started goes with it.
+            SeatedAt::Terminal => stop_terminal(shared, &live, Duration::ZERO),
+        }
+        shared.wait_answered(KILL_WAIT);
+    }
+
     /// What could not be said through an answer, taken: a record that refused a fact, an agent that would not end.
     pub fn trouble(&self) -> Vec<Trouble> {
         std::mem::take(&mut *lock_of(&self.shared.trouble))

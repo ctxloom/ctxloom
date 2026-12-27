@@ -163,6 +163,7 @@ fn ending(ending: run::words::Ending) -> seat::words::Ending {
         Of::Limit => To::Limit,
         Of::Lost => To::Lost,
         Of::RecordDamaged => To::RecordDamaged,
+        Of::Upgrade => To::Upgrade,
     }
 }
 

@@ -19,6 +19,9 @@ pub enum Cut {
     /// The run's record could not be opened, so it never began: nothing is wrong with the agent, and nothing is started by
     /// itself again, since a start would meet the same record.
     RecordDamaged,
+    /// The run was ended because its runner and the daemon speak versions that cannot talk. Nothing is wrong with the agent, and a
+    /// new run, with the new version, goes on where this one was.
+    Upgrade { at: At },
 }
 
 /// What follows a cut.
@@ -53,6 +56,9 @@ pub fn follows(kind: SeatKind, cut: Cut, was_busy: bool) -> Follow {
         (_, Cut::OnPurpose, _) => Follow::Nothing,
         (SeatKind::Child, Cut::RecordDamaged, _) => Follow::WaitForMessage,
         (SeatKind::Person, Cut::RecordDamaged, _) => Follow::Nothing,
+        // An upgrade is no crash: a child that was busy goes on at once (no wait that grows, and no giving up), an idle one with its
+        // next message, and a person is told instead, since nothing can start an agent on her terminal for her.
+        (SeatKind::Child, Cut::Upgrade { at }, true) => Follow::RestartAt(at),
         (SeatKind::Child, _, false) => Follow::WaitForMessage,
         (SeatKind::Child, Cut::Limit { until: Some(at) }, true) => Follow::RestartAt(at),
         (SeatKind::Child, _, true) => Follow::Restart,

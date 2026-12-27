@@ -94,6 +94,10 @@ impl Seams {
             return Ok(Seams::real());
         };
         let home = std::path::Path::new(home);
+        // The version this process speaks: the home's, as it stands now. A process that runs goes on with the one it began with.
+        if let Some(version) = seat_test_support::protocol_of(home) {
+            runner_wire::speak(version);
+        }
         let failed = |e: std::io::Error| {
             boxed(NextError::TestHome {
                 path: home.display().to_string(),
@@ -124,3 +128,17 @@ impl Seams {
 #[cfg(all(test, feature = "test-support"))]
 #[path = "seams.test.rs"]
 mod tests;
+
+/// The program that a person gets speaks the one protocol it has, whatever a test home or an environment says: no call can tell it
+/// another. (A build with the test feature has the call, and its tests are in `seams.test.rs`.)
+#[cfg(all(test, not(feature = "test-support")))]
+mod real_speaks_one {
+    use super::*;
+
+    #[test]
+    fn a_program_without_the_test_feature_speaks_its_own_protocol_whatever_a_home_says() {
+        let env = EnvSnapshot::from_process();
+        Seams::of(&env).unwrap();
+        assert_eq!(runner_wire::spoken(), runner_wire::PROTOCOL);
+    }
+}

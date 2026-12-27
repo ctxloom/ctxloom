@@ -10,6 +10,113 @@ use crate::world::{Damaged, World};
 pub fn add(t: &mut Vec<Sentence>) {
     records(t);
     set_aside(t);
+    daemon(t);
+}
+
+/// What a daemon of another protocol is, in a test home: the home names the version, a daemon is stopped and the next command starts
+/// one, which speaks that version, as do the runners it starts. A runner that runs goes on with the version it began with.
+pub fn replaced_by_another_protocol(w: &mut World) -> Check {
+    let seat = w.cur.clone();
+    let learned = crate::driver::layout::moments::upgrade_learned(&seat);
+    // Held where the runner has learned that its daemon cannot be talked to, so that the step ends when it has, and not before.
+    w.d.moments
+        .hold(&learned)
+        .map_err(|e| wrong(e.to_string()))?;
+    w.armed.push(learned.clone());
+    std::fs::write(
+        w.d.test.join(seat_test_support::PROTOCOL_FILE),
+        format!("{}\n", seat_ports::PROTOCOL + 1),
+    )
+    .map_err(|e| wrong(e.to_string()))?;
+    w.cmd("ctxloom daemon stop")?;
+    w.cmd("ctxloom seat list")?;
+    super::when::expect_daemon(w)?;
+    w.d.moments
+        .wait_held(&learned, 1)
+        .map_err(|e| wrong(e.to_string()))?;
+    w.d.moments
+        .release(&learned)
+        .map(|_| ())
+        .map_err(|e| wrong(e.to_string()))
+}
+
+fn daemon(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"the daemon is replaced by a version that does not speak the protocol of (?:the child's|the seat's) runner"#,
+        |w, _| replaced_by_another_protocol(w),
+    );
+    sentence(
+        t,
+        r#"the daemon is replaced by a version that does not speak the protocol of the child's runner, and the time that a turn has to finish passes"#,
+        |w, _| {
+            replaced_by_another_protocol(w)?;
+            // The time that the runner was given, which the scenario may have set: the setting's own when it did not.
+            let seconds =
+                w.d.settings
+                    .get(
+                        crate::driver::layout::time_key(
+                            "the time that a turn has to finish at an incompatible upgrade",
+                        )
+                        .unwrap_or(""),
+                    )
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(600);
+            w.pass(std::time::Duration::from_secs(seconds))
+        },
+    );
+    sentence(
+        t,
+        r#"the daemon is replaced by a newer version that speaks the same protocol"#,
+        |w, _| {
+            // The daemon and the bus end, the agents go on; the next command starts the new daemon, which speaks the same words.
+            w.cmd("ctxloom daemon stop")?;
+            let ran = w.last()?.clone();
+            expect(ran.succeeded(), || {
+                format!("`{}` failed: {}", ran.line, ran.said())
+            })
+        },
+    );
+    sentence(
+        t,
+        r#"@Q is not given again when the seat goes on"#,
+        |w, a| {
+            let seat = w.cur.clone();
+            let before = w.runs_of(&seat).len();
+            if w.seats.get(&seat).is_none_or(|s| s.own) {
+                super::when::resume(w, &seat)?;
+            } else {
+                // A child that was ended for an upgrade, with nothing waiting, goes on with the next message.
+                w.cmd(&format!("ctxloom seat send {seat} wake \"carry on\""))?;
+                w.wait_agent(&seat, "a new run's start", |ev| {
+                    crate::world::runs_from(ev).len() > before
+                })?;
+            }
+            w.wait_agent(&seat, "the new run to be ready", |ev| {
+                crate::world::runs_from(ev).len() > before
+            })?;
+            let run = w
+                .runs_of(&seat)
+                .last()
+                .cloned()
+                .ok_or_else(|| wrong("no agent was started"))?;
+            // What the new agent has been given is looked at after what it is to be given is there: a repeat is on its way, if any.
+            w.settle();
+            let run = w.runs_of(&seat).last().cloned().unwrap_or(run);
+            expect(!run.received.iter().any(|r| r == a.get(1)), || {
+                format!(
+                    "the new agent was given {:?} again: {:?}",
+                    a.get(1),
+                    run.received
+                )
+            })
+        },
+    );
+    sentence(
+        t,
+        r#"Alice runs "ctxloom seat resume ([^"]*)" in that terminal"#,
+        |w, a| super::when::resume(w, a.get(1)),
+    );
 }
 
 /// The bytes a record is spoilt with: no database, and long enough to be the header of one.

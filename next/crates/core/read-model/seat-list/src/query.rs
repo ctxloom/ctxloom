@@ -170,6 +170,7 @@ impl RunRow {
         const LIMIT: i32 = 5;
         const LOST: i32 = 6;
         const RECORD_DAMAGED: i32 = 60;
+        const UPGRADE: i32 = 61;
         // Seat's `Cause::Crash`: an end that nobody asked for.
         const CRASH: i32 = 2;
         if !self.ended {
@@ -183,6 +184,7 @@ impl RunRow {
                 detail: self.detail.clone(),
             },
             LIMIT => End::UsageLimit,
+            UPGRADE => End::Upgrade,
             LOST => End::RunnerLost,
             KILLED => End::CrashedSignal {
                 signal: self.signal,

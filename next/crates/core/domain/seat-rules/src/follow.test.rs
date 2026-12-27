@@ -49,6 +49,26 @@ fn what_follows_a_cut_for_each_kind_of_seat() {
         (SeatKind::Child, Cut::RecordDamaged, false, WaitForMessage),
         (SeatKind::Person, Cut::RecordDamaged, true, Nothing),
         (SeatKind::Person, Cut::RecordDamaged, false, Nothing),
+        // An upgrade is no crash either: a busy child goes on at once, an idle one with its next message, a person is told.
+        (
+            SeatKind::Child,
+            Cut::Upgrade { at: later },
+            true,
+            RestartAt(later),
+        ),
+        (
+            SeatKind::Child,
+            Cut::Upgrade { at: later },
+            false,
+            WaitForMessage,
+        ),
+        (
+            SeatKind::Person,
+            Cut::Upgrade { at: later },
+            true,
+            AskPerson,
+        ),
+        (SeatKind::Person, Cut::Upgrade { at: later }, false, Nothing),
     ];
     for (kind, cut, busy, want) in table {
         assert_eq!(

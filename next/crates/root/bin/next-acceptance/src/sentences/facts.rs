@@ -38,7 +38,7 @@ pub enum Fact {
     RunnerFrozen,
     Silent,
     StartHeld,
-    /// T3. A runner that a newer daemon cannot speak to: no seam makes one.
+    /// A runner that a newer daemon cannot speak to: the test home names another protocol for the daemon that follows.
     Protocol,
     Crashed,
     ExitedWith {
@@ -292,11 +292,6 @@ fn plan_of(world: &mut World, name: &str, facts: &[Fact]) -> Check {
         world.plan(name)["ignore"] = json!(["TERM"]);
         world.plan(name)["deaf"] = json!(true);
     }
-    if has(|f| matches!(f, Fact::Protocol)) {
-        return Err(crate::reasons::undecided(
-            "how a runner is made that the new daemon does not speak to: the protocol number is one constant of the program, and no seam of a test home changes it, so the row would repeat a plain stop",
-        ));
-    }
     if has(|f| matches!(f, Fact::StartHeld)) {
         let moment = crate::driver::layout::moments::before_launch(name);
         world
@@ -493,6 +488,11 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
         }
         Fact::Stopped => world.cmd(&format!("ctxloom seat stop {name}"))?,
         Fact::RecordDamaged => super::upgrades::spoil(world, name)?,
+        // The daemon is put in place of the running one, by one that speaks another protocol: the runner of the seat has learned of it.
+        Fact::Protocol => {
+            world.cur = name.to_owned();
+            super::upgrades::replaced_by_another_protocol(world)?;
+        }
         Fact::HasChild(child) => {
             world.launch_child(child, Some(name), "developer", "stand by")?;
             world.cur = name.to_string();
@@ -566,7 +566,6 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
         }
         Fact::Idle
         | Fact::Nothing
-        | Fact::Protocol
         | Fact::IgnoresStop
         | Fact::Middle
         | Fact::Role(_)

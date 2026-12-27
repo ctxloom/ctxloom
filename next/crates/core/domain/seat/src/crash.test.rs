@@ -337,3 +337,32 @@ fn a_run_whose_record_cannot_be_opened_is_no_crash_and_leaves_nothing_due() {
         "nothing was given, so nothing is to be given again"
     );
 }
+
+/// An upgrade is no crash: a child that was in a turn goes on at once, with what it was given given again (what its conversation holds
+/// is not), and nothing counts toward giving up; an idle child waits for its next message; a person's seat is left to its person.
+#[test]
+fn a_run_ended_for_an_upgrade_is_restarted_at_once_and_counts_no_try() {
+    let mut w = World::working();
+    let events = w.fact(ended(RUN1, Ending::Upgrade, 100));
+    assert_eq!(names(&events), ["RunEnded", "RestartDue"]);
+    let SeatEvent::RunEnded(end) = &events[0] else {
+        panic!()
+    };
+    assert_eq!(end.cause, Cause::Upgrade);
+    assert_eq!(
+        restart_due(&events),
+        RestartDue {
+            at: at(100),
+            tries: 0
+        },
+        "now, and no wait that grows"
+    );
+    assert_eq!(
+        w.state()
+            .again
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>(),
+        ["t1"]
+    );
+}

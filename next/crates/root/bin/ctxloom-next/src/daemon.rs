@@ -22,9 +22,10 @@ use local_record::Record;
 use local_serve::{DigestVerifier, LocalServer};
 use local_tls::CertNames;
 use process_env::EnvSnapshot;
+use runner_wire::spoken;
 use seat_bus::{client_options, endpoint_in, os_entropy, KeyFile, Keys};
 use seat_host::Places;
-use seat_ports::{Moment, PersonKeeper, PROTOCOL};
+use seat_ports::{Moment, PersonKeeper};
 use tokio::signal::unix::{signal, SignalKind};
 
 use crate::error::{boxed, Failure, NextError};
@@ -50,7 +51,7 @@ const GRACE: Duration = Duration::from_secs(5);
 
 /// What the daemon says: that it serves, and the protocol it speaks.
 pub fn serving_text() -> String {
-    format!("serving, protocol {PROTOCOL}")
+    format!("serving, protocol {}", spoken())
 }
 
 /// How often a daemon whose bus has not been started yet looks for its address.

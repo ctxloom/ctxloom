@@ -152,17 +152,13 @@ impl Answerer {
             .iter()
             .map(crate::default_post_to_run::wire_text)
             .collect();
+        let times = self.core.work.outside.config.times();
         Ok(ToStart::Order(Order {
             loadout: Some(words::wire::Loadout::from(loadout)),
             resume: facts.resume.get(&ask.run).cloned().unwrap_or_default(),
             texts,
-            ask_wait_seconds: self
-                .core
-                .work
-                .outside
-                .config
-                .times()
-                .map_or(300, |t| t.ask_wait.as_secs()),
+            ask_wait_seconds: times.as_ref().map_or(300, |t| t.ask_wait.as_secs()),
+            turn_wait_seconds: times.as_ref().map_or(600, |t| t.turn_wait.as_secs()),
         }))
     }
 

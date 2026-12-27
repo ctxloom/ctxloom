@@ -32,20 +32,21 @@ use process_env::EnvSnapshot;
 use run::domain::{RunClient, RunEvent, RunOver, RunRoot};
 use runner_app::{ids, say, Desk, Handling, HookSink, Names, RunFacts, RunnerDoor, Wiring};
 use runner_wire::wire::{Order, WhatToStart};
-use runner_wire::{AskError, RunnerAsks, ToStart, PROTOCOL};
+use runner_wire::{spoken, AskError, RunnerAsks, ToStart};
 use runner_wire_nats::{hear, Hearing, NatsAsks};
 use seat::domain::SeatClient;
 use seat_bus::{client_options, endpoint_in, os_entropy, KeyFile, Keys as _};
 use seat_host::{FileLocks, HostEnding, Places, SeatHomes};
 use seat_ports::{
-    AgentBody as _, ConversationAt, Conversations, DoorAddress, MessageId, RunId, RunnerLock as _,
-    SeatName, SeatedAt,
+    AgentBody as _, ConversationAt, Conversations, DoorAddress, MessageId, Moment, RunId,
+    RunnerLock as _, SeatName, SeatedAt,
 };
 use seat_runner::{settle, ChildEnv, Equipment, Leftovers, RunnerBody, Trouble, TurnAfter};
 
 use super::conversations::ClaudeConversations;
 use super::store::{self, Parts, Shop};
 use super::surroundings::HostSurroundings;
+use super::upgrade;
 use crate::error::{boxed, Failure, NextError};
 use crate::seams::Seams;
 
@@ -104,7 +105,7 @@ fn cover(root: &angzarr_embedded::v1::Uuid) -> Cover {
 }
 
 /// Every event of the run's stream, in order.
-async fn events(app: &Shop, run: &RunId) -> Vec<RunEvent> {
+pub(super) async fn events(app: &Shop, run: &RunId) -> Vec<RunEvent> {
     let pages = app
         .events(&cover(&ids::run_uuid(run)))
         .await
@@ -125,6 +126,10 @@ fn ended(events: &[RunEvent]) -> Option<RunOver> {
 
 /// The end code of the program: the agent's own, as a shell tells it.
 fn code_of(over: &RunOver) -> u8 {
+    // An end for an upgrade is ctxloom's own, told to the person: the agent's code (it was ended) says nothing of failure.
+    if over.ending == run::words::Ending::Upgrade {
+        return 0;
+    }
     let code = match over.signal {
         0 => over.code,
         signal => 128 + signal,
@@ -433,7 +438,7 @@ async fn report_itself(app: &Arc<Shop>, args: &Args, host: &Host<'_>, hearing: &
         let sent = SeatClient::new(Arc::clone(app))
             .record_runner_connected(seat::domain::SeatRoot::of(ids::seat_root(&args.seat)))
             .run(args.run.to_string())
-            .protocol(PROTOCOL)
+            .protocol(spoken())
             .pid(std::process::id())
             // The moment that the run has lived since, which people see: by ctxloom's clock, the one a scenario moves.
             .at(angzarr_embedded::Timestamp::UNIX_EPOCH
@@ -683,18 +688,14 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
     catch_up(&app).await;
     report_itself(&app, &args, &host, &mut hearing).await;
 
+    let turn_wait = Duration::from_secs(order.turn_wait_seconds);
     begin(&app, &handling, &args, &host, order, body.ways()).await?;
+    let upgrading =
+        watch_upgrade(&host, &args, &asks, &nats, &app, &facts, &body, turn_wait).await?;
 
-    // Until the agent has ended and the run says so.
-    let mut told = facts.told();
-    let over = loop {
-        if let Some(over) = ended(&events(&app, &args.run).await) {
-            break over;
-        }
-        if told.changed().await.is_err() {
-            return Err(failed("the run", "nothing more can be told"));
-        }
-    };
+    let over = until_over(&app, &args.run, &facts).await?;
+    upgrading.abort();
+    tell_upgrade(&args, &over);
 
     finish(
         &host,
@@ -715,6 +716,100 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
         SeatedAt::Terminal => code_of(&over),
         SeatedAt::Pipes => 0,
     })
+}
+
+/// The two tasks of a run that may meet a daemon of another version: one learns which protocol the daemon speaks, the other ends the
+/// run when it is time (see `upgrade`). Ended with the run.
+struct Upgrading(Vec<tokio::task::JoinHandle<()>>);
+
+impl Upgrading {
+    fn abort(&self) {
+        for task in &self.0 {
+            task.abort();
+        }
+    }
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "what the two tasks hold, each from where it lives"
+)]
+async fn watch_upgrade(
+    host: &Host<'_>,
+    args: &Args,
+    asks: &Arc<dyn RunnerAsks>,
+    nats: &async_nats::Client,
+    app: &Arc<Shop>,
+    facts: &Arc<RunFacts>,
+    body: &Arc<RunnerBody>,
+    turn_wait: Duration,
+) -> Result<Upgrading, Failure> {
+    let upgrade = upgrade::Upgrade::new(turn_wait);
+    let hearing = hear(nats).await.map_err(|e| failed("the bus", e))?;
+    let looking = tokio::spawn(upgrade::look(
+        Arc::clone(&upgrade),
+        Arc::clone(&host.seams.clock),
+        Arc::clone(asks),
+        hearing,
+        {
+            let (moments, seat) = (Arc::clone(&host.seams.moments), args.seat.clone());
+            move || moments.reached(Moment::of_seat(seat.as_str(), "upgrade-learned"))
+        },
+    ));
+    let (facts, body, runtime) = (
+        Arc::clone(facts),
+        Arc::clone(body),
+        tokio::runtime::Handle::current(),
+    );
+    let keeping = tokio::spawn(upgrade::keep(
+        upgrade,
+        Arc::clone(&host.seams.clock),
+        Arc::clone(app),
+        args.run.clone(),
+        facts.told(),
+        move |cut| {
+            let (facts, body, runtime) = (Arc::clone(&facts), Arc::clone(&body), runtime.clone());
+            Box::pin(async move {
+                // The exit that follows is the upgrade's; a stop that came in the meantime makes it a stop (the run decides that).
+                facts.upgrading();
+                // An agent in the middle of a turn is cut as a crash cuts it, so that the next goes on with the turn; an idle one is
+                // asked to end.
+                let _ = runtime
+                    .spawn_blocking(move || match cut {
+                        true => body.cut(),
+                        false => body.stop(GRACE),
+                    })
+                    .await;
+            })
+        },
+    ));
+    Ok(Upgrading(vec![looking, keeping]))
+}
+
+/// A person's seat that was ended for an upgrade: nothing can start an agent on her terminal for her, so she is told how, in words
+/// that say it was no failure.
+fn tell_upgrade(args: &Args, over: &RunOver) {
+    if over.ending == run::words::Ending::Upgrade && args.at == SeatedAt::Terminal {
+        eprintln!(
+            "{}",
+            crate::messages::say(&NextError::RunEndedForUpgrade {
+                seat: args.seat.to_string()
+            })
+        );
+    }
+}
+
+/// Until the agent has ended and the run says so.
+async fn until_over(app: &Shop, run: &RunId, facts: &RunFacts) -> Result<RunOver, Failure> {
+    let mut told = facts.told();
+    loop {
+        if let Some(over) = ended(&events(app, run).await) {
+            return Ok(over);
+        }
+        if told.changed().await.is_err() {
+            return Err(failed("the run", "nothing more can be told"));
+        }
+    }
 }
 
 /// What is held until the end.
@@ -845,7 +940,7 @@ async fn begin(
         .texts(taking.texts)
         .taken(taking.taken)
         .answered(taking.answered)
-        .protocol(PROTOCOL)
+        .protocol(spoken())
         .send(ids::command_id(&args.run, "begin"), WITHIN)
         .await
         .map_err(|e| failed("the beginning of the run", e))?;

@@ -1044,3 +1044,32 @@ fn a_program_that_does_not_wait_is_ended_at_the_end_of_its_turn_at_the_limit() {
     assert_eq!(order, ["turn", "exit"]);
     ender.join().unwrap();
 }
+
+/// An agent that is cut is killed outright, with no request to end first, and its exit is told once, as a kill's.
+#[test]
+fn a_cut_kills_the_agent_and_asks_it_nothing() {
+    let gate = Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+    let (piped, peer) = scripted_process();
+    let mut piped = piped;
+    piped.process = Arc::new(Dies {
+        inner: Arc::clone(&piped.process),
+        peer: std::sync::Mutex::new(Some(peer)),
+        gate,
+    });
+    let rig = Rig::with(move |_| piped, common::no_moments());
+    let body = rig.wiring.body(SeatedAt::Pipes);
+    rig.start(&body);
+    body.cut();
+    let seen = rig.record.wait("the exit", |s| !s.is_empty());
+    assert!(
+        matches!(
+            seen.as_slice(),
+            [Seen::AgentExited {
+                code: None,
+                signal: Some(9),
+                ..
+            }]
+        ),
+        "{seen:?}"
+    );
+}

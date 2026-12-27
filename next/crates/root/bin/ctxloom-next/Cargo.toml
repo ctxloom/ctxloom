@@ -77,7 +77,7 @@ runner-wire = { workspace = true, features = ["test-support"] }
 [features]
 # Off by default, and a build without it does not know the variable that names a test home: with it, and with that
 # variable set, the program runs on the shared clock and the named moments of a test home.
-test-support = ["dep:seat-test-support"]
+test-support = ["dep:seat-test-support", "runner-wire/test-support"]
 
 [lints]
 workspace = true

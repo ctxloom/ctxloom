@@ -5,6 +5,7 @@ mod conversations;
 mod life;
 mod store;
 mod surroundings;
+mod upgrade;
 
 pub use aside::set_aside;
 pub use life::{run, Args, Host};

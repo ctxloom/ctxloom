@@ -54,6 +54,9 @@ enum Ending {
   ENDING_LOST = 6;
   // The run's record could not be opened, so the run never began: nothing starts until the person has it set aside.
   ENDING_RECORD_DAMAGED = 60;
+  // The runner and the daemon speak versions that cannot talk: the runner ended the run after the turn that was running, or when the
+  // time it was given for that was over.
+  ENDING_UPGRADE = 61;
 }
 
 // How a turn ended.

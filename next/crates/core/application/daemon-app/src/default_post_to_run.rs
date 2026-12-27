@@ -43,6 +43,15 @@ pub async fn over(work: &Work, ctx: &ReactorContext, run: &str) -> Result<bool, 
     Ok(facts.ended.contains(run) || facts.closed)
 }
 
+/// Whether a message can be posted to the run: it is not over, and its runner speaks a version that this daemon can talk to. What
+/// cannot be posted waits in the seat, and the run that follows the end of this one is given it. A stop is no message: it is told
+/// to the run all the same, as it is to a runner that no longer reacts.
+async fn can_post(work: &Work, ctx: &ReactorContext, run: &str) -> Result<bool, Bug> {
+    let shop = work.handle.need()?;
+    let facts = SeatFacts::of(&events(&shop, &cover_of(ctx.source_root())).await?);
+    Ok(!(facts.ended.contains(run) || facts.closed || facts.cannot_talk_to(run)))
+}
+
 impl PostToRun for DefaultPostToRun {
     async fn message_accepted_verdict(
         &self,
@@ -57,9 +66,9 @@ impl PostToRun for DefaultPostToRun {
             .work
             .as_ref()
             .ok_or_else(|| Bug::new("daemon-app-without-work"))?;
-        Ok(match over(work, ctx, &event.run).await? {
-            true => Verdict::Skip(nothing()),
-            false => Verdict::Deliver,
+        Ok(match can_post(work, ctx, &event.run).await? {
+            false => Verdict::Skip(nothing()),
+            true => Verdict::Deliver,
         })
     }
 

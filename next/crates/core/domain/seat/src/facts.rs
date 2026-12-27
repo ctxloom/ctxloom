@@ -188,6 +188,7 @@ impl DefaultSeat {
             (true, _) => Cause::OnPurpose,
             (false, Ending::Limit) => Cause::Limit,
             (false, Ending::RecordDamaged) => Cause::RecordDamaged,
+            (false, Ending::Upgrade) => Cause::Upgrade,
             (false, _) => Cause::Crash,
         };
         let unanswered = self.mail.unanswered();
@@ -200,6 +201,7 @@ impl DefaultSeat {
                 until: end.limit_until.map(at_of),
             },
             Cause::RecordDamaged => Cut::RecordDamaged,
+            Cause::Upgrade => Cut::Upgrade { at: at_of(end.at) },
             _ => Cut::Crash,
         };
         let maybe_lost = match (cause, child) {

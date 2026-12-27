@@ -39,6 +39,34 @@ use std::time::Duration;
 /// The version of this request and answer. The runner puts it in every request, the daemon in every answer and in its notice.
 pub const PROTOCOL: u32 = 1;
 
+/// The version that this process speaks: [`PROTOCOL`], always, in the program that a person gets. Only a build with `test-support`
+/// can be told another ([`speak`]), so that a test can put a daemon of another version beside a runner of this one.
+pub fn spoken() -> u32 {
+    #[cfg(feature = "test-support")]
+    {
+        SPOKEN.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    #[cfg(not(feature = "test-support"))]
+    {
+        PROTOCOL
+    }
+}
+
+#[cfg(feature = "test-support")]
+static SPOKEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(PROTOCOL);
+
+/// Makes this process speak `version`. Behind the `test-support` feature alone: the program that a person gets has no such call.
+#[cfg(feature = "test-support")]
+pub fn speak(version: u32) {
+    SPOKEN.store(version, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Whether a runner that speaks `runner` and a daemon that speaks `daemon` can go on together. [inferred] Only the same version:
+/// no version of this program reads another's words.
+pub fn compatible(runner: u32, daemon: u32) -> bool {
+    runner == daemon
+}
+
 /// The subject that the daemon serves requests on. Every runner asks here, naming its seat in the request.
 pub const ASK_SUBJECT: &str = "ctxloom.next.daemon.ask";
 

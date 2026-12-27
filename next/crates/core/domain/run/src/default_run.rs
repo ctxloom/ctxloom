@@ -514,6 +514,10 @@ impl DefaultRun {
     pub fn waiting(&self) -> Vec<MessageId> {
         self.mail.waiting()
     }
+    /// Whether a turn runs, or something was given that no turn has answered: what an end for an upgrade lets finish first.
+    pub fn in_a_turn(&self) -> bool {
+        self.turn == Turn::Running || !self.mail.unanswered().is_empty()
+    }
     pub fn turn(&self) -> Turn {
         self.turn
     }

@@ -64,6 +64,9 @@ message Order {
   // How long an ask of the agent waits for an answer before the run declines it: the setting `ask.wait`, as the daemon has it when it
   // gives the order. The run's own process keeps the time, so that an ask is declined also while no daemon serves.
   uint64 ask_wait_seconds = 4;
+  // How long a turn that runs has to finish when the daemon turns out to speak another protocol: the setting `upgrade.turn-wait`, as the
+  // daemon has it when it gives the order. The run's own process keeps the time, on its own clock.
+  uint64 turn_wait_seconds = 60;
 }
 
 // The seat wants no run now (it was stopped, closed, or another run took its place): the runner ends.

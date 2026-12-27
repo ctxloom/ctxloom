@@ -53,6 +53,9 @@ pub enum NextError {
     SetAsideInUse { seat: String },
     /// The seat has no damaged run record to set aside.
     NothingDamaged { seat: String },
+    /// The seat's run was ended because the daemon was replaced by a version that this runner cannot talk to. Said to the person whose
+    /// terminal it was; nothing failed.
+    RunEndedForUpgrade { seat: String },
     /// The hook could not be run at all.
     HookFailed { why: String },
     /// The hook's input was cut short; what was read was passed on.
@@ -79,6 +82,7 @@ impl Diagnostic for NextError {
             Self::SetAsideFailed { .. } => code!("set-aside-failed"),
             Self::SetAsideInUse { .. } => code!("set-aside-in-use"),
             Self::NothingDamaged { .. } => code!("nothing-damaged"),
+            Self::RunEndedForUpgrade { .. } => code!("run-ended-for-upgrade"),
             Self::HookFailed { .. } => code!("hook-failed"),
             Self::HookInputCut { .. } => code!("hook-input-cut"),
             Self::TestHome { .. } => code!("test-home"),
@@ -127,7 +131,9 @@ impl Diagnostic for NextError {
             Self::SetAsideFailed { seat, why } => {
                 vec![("seat", seat.as_str().into()), ("why", why.as_str().into())]
             }
-            Self::SetAsideInUse { seat } | Self::NothingDamaged { seat } => {
+            Self::SetAsideInUse { seat }
+            | Self::NothingDamaged { seat }
+            | Self::RunEndedForUpgrade { seat } => {
                 vec![("seat", seat.as_str().into())]
             }
             Self::TestHome { path, ext_err_txt } => vec![
@@ -202,6 +208,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(NextError::NothingDamaged {
             seat: some("brisk-copper-moth"),
+        }),
+        Box::new(NextError::RunEndedForUpgrade {
+            seat: some("amber-quiet-heron"),
         }),
         Box::new(NextError::HookInputCut {
             why: some("it did not end within 5 s"),

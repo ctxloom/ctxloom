@@ -59,6 +59,7 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
    reaches only what it was given, even with its permission prompts turned off.
    An agent whose prompts are off runs in one; started anywhere else, it is refused. Until containers are
    built into the new version, a setting that is off by default can allow it.
+   In the long run nearly every agent runs in one, orchestrators too, and an agent that runs directly on the machine is the rare exception.
 8. **Nothing fails silently.** What was dropped, refused or not delivered is said, with its reason and what to do.
 
 ## Non-Goals
@@ -242,8 +243,9 @@ its process is gone, not when it is only silent; then the run is ended and the r
 seat's files acts on a guess.
 
 ### A container is the wall
-An agent in a container has a fresh home, the project it works on, and what the user's own settings add; nothing else of
-the machine, not ctxloom's record or keys either. If the container cannot be had, the run is refused, and the reason is named. The wall also holds
+An agent in a container has a fresh home, the project it works on, and the directories that the user's own settings add; nothing else of
+the machine, not ctxloom's record or keys either. A companion that keeps data outside the project gets no treatment of its own: its
+documentation says which directory to add. If the container cannot be had, the run is refused, and the reason is named. The wall also holds
 for ctxloom's own part: a child it starts is contained at least as well, unless the person agrees to that one start, and the project's `.ctxloom` is mounted read-only,
 so it cannot leave a hook, server or setting there for a later seat outside to run. An edit there is refused, and the
 refusal says what to do: ask the orchestrator for the change, which asks the person before making it. Letting the agent
@@ -252,6 +254,13 @@ prompts was another; people turn those off, because nobody can work while approv
 
 The wall has gates. The agent can change its project, use the network and the agent login it was given, and send
 messages to its orchestrator, its children and whoever wrote to it first. What it leaves in the project is the user's to look at before running it.
+The project is what the agent is there for, so it may do nearly anything to it, its version control's history included. A child with a worktree of
+its own sees that worktree and the project's version control, not the folder that the user works in, where there may be secrets that were never
+committed. Giving it a separate clone was the alternative; it stands in the way of the work. Accepted: a misled agent can destroy branches,
+and what was never pushed anywhere else is then lost.
+
+The login is a token made for this purpose. The program's own login file stays outside: it holds more, and a copy that cannot be renewed ends a
+long run. Accepted: one step to set up, and the agent can read the token.
 
 The same holds for the project's other files that make a program run something: the assistants' settings and git's own
 configuration are read-only too, and a change is asked for in the same way. So git commands that write its configuration

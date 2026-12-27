@@ -51,6 +51,9 @@ impl DefaultSeat {
     }
 
     pub(crate) fn fold_turn_done(&mut self, event: &TurnDone) {
+        if self.live().is_none_or(|live| live.id != event.run) {
+            return self.fold_late_turn(event);
+        }
         match event.how {
             TurnEnd::Answered | TurnEnd::Failed => self.answered(message_ids(&event.messages)),
             TurnEnd::Cut => self.mail.turn_cut(),
@@ -59,6 +62,21 @@ impl DefaultSeat {
         }
         if event.how == TurnEnd::Answered {
             self.streak = Streak::default();
+        }
+    }
+
+    /// A turn of an earlier run, or of this one after its end, is reported late. What it answered and is still to be
+    /// given again, with no run wished for it, is answered and is not given again; what was given again already stays.
+    fn fold_late_turn(&mut self, event: &TurnDone) {
+        if !matches!(event.how, TurnEnd::Answered | TurnEnd::Failed) {
+            return;
+        }
+        for id in message_ids(&event.messages) {
+            if let Some(at) = self.again.iter().position(|again| *again == id) {
+                self.again.remove(at);
+                self.mail.given(&id);
+                self.mail.answered(&[id]);
+            }
         }
     }
 
@@ -100,9 +118,6 @@ impl DefaultSeat {
             self.mail.answered(&[id]);
         }
         self.ended_at = Some(event.at);
-        if !event.conversation.is_empty() {
-            self.conversation.clone_from(&event.conversation);
-        }
         let child = self.kind == Some(Kind::Child);
         match event.cause {
             Cause::Crash | Cause::Limit if child => {

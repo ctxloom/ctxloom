@@ -34,6 +34,7 @@ use test_dir::TestDir;
 use tokio::sync::watch;
 
 const NAME: &str = "brisk-copper-moth";
+const RUN1: &str = "brisk-copper-moth.1";
 const LIMIT: Duration = Duration::from_secs(10);
 
 /// The test's clock: it passes only when told, and says how many times the alarm clock has gone to sleep, which
@@ -247,7 +248,6 @@ async fn working(node: &Node) {
         .orchestrator("amber-quiet-heron")
         .loadout(loadout)
         .task(task)
-        .run("run-1")
         .title("check the tests")
         .worktree(tree)
         .role_found(true)
@@ -258,14 +258,14 @@ async fn working(node: &Node) {
         .expect("opened");
     let c = SeatClient::new(Arc::clone(&node.app));
     c.record_runner_connected(root())
-        .run("run-1")
+        .run(RUN1)
         .protocol(1)
         .pid(7)
         .send("connected", LIMIT)
         .await
         .expect("told");
     c.record_handed_over(root())
-        .run("run-1")
+        .run(RUN1)
         .message("t1")
         .send("handed", LIMIT)
         .await
@@ -280,7 +280,6 @@ async fn crash(node: &Node, run: &str, fact: &str, at: Timestamp) {
         .ending(Ending::Killed)
         .code(0)
         .signal(9)
-        .conversation("conv-1")
         .at(at)
         .limit_until(Timestamp::UNIX_EPOCH)
         .send(fact, LIMIT)
@@ -312,7 +311,7 @@ async fn a_restart_that_is_due_while_the_process_was_dead_comes_after_it_is_back
     let time = Passing::new();
     let node = Node::start(dir.path(), &time, true).await;
     working(&node).await;
-    crash(&node, "run-1", "ended", time.now()).await;
+    crash(&node, RUN1, "ended", time.now()).await;
     node.app.quiet().await;
     assert_eq!(
         node.alarms().await,
@@ -342,7 +341,7 @@ async fn a_stop_cancels_the_restart_that_was_due() {
     let time = Passing::new();
     let node = Node::start(dir.path(), &time, true).await;
     working(&node).await;
-    crash(&node, "run-1", "ended", time.now()).await;
+    crash(&node, RUN1, "ended", time.now()).await;
     node.app.quiet().await;
     assert_eq!(node.alarms().await, ["restart"]);
     stop_it(&node).await;
@@ -370,7 +369,7 @@ async fn the_window_between_the_seats_event_and_its_policy_is_closed_by_catch_up
     // The seat decided and recorded, and the process died before its policy ran: the policy is not even registered.
     let node = Node::start(dir.path(), &time, false).await;
     working(&node).await;
-    crash(&node, "run-1", "ended", time.now()).await;
+    crash(&node, RUN1, "ended", time.now()).await;
     node.app.quiet().await;
     assert!(node.alarms().await.is_empty(), "no policy, no alarm");
     node.die().await;

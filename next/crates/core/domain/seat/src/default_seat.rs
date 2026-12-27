@@ -104,6 +104,13 @@ impl Seat for DefaultSeat {
     ) -> Result<RecordRunnerConnectedEmits, Bug> {
         Ok(self.decide_connected(fact))
     }
+    fn record_agent_started(
+        &self,
+        fact: &RecordAgentStarted,
+        _: &Context,
+    ) -> Result<RecordAgentStartedEmits, Bug> {
+        Ok(self.decide_agent_started(fact))
+    }
     fn record_handed_over(
         &self,
         fact: &RecordHandedOver,
@@ -155,7 +162,6 @@ impl Seat for DefaultSeat {
     fn apply_times_set(state: &mut Self, event: &TimesSet, _: &PageContext<'_>) {
         state.fold_times(event);
     }
-    fn apply_post_wished(_: &mut Self, _: &PostWished, _: &PageContext<'_>) {}
     fn apply_stop_wished(state: &mut Self, event: &StopWished, _: &PageContext<'_>) {
         state.stop_by = Some((event.run.clone(), event.stop_by));
     }
@@ -177,6 +183,9 @@ impl Seat for DefaultSeat {
         if let Some(run) = state.run.as_mut().filter(|run| run.id == event.run) {
             run.connected = true;
         }
+    }
+    fn apply_agent_started(state: &mut Self, event: &AgentStarted, _: &PageContext<'_>) {
+        state.conversation.clone_from(&event.conversation);
     }
     fn apply_handed_over(state: &mut Self, event: &HandedOver, _: &PageContext<'_>) {
         state.fold_handed(event);

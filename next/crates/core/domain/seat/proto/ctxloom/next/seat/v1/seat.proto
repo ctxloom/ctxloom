@@ -27,6 +27,7 @@ message Seat {
     StopSeat stop_seat = 4;
     CloseSeat close_seat = 5;
     RecordRunnerConnected record_runner_connected = 6;
+    RecordAgentStarted record_agent_started = 13;
     RecordHandedOver record_handed_over = 7;
     RecordTurnDone record_turn_done = 8;
     RecordRunEnded record_run_ended = 9;
@@ -128,6 +129,7 @@ message OpenSeat {
     PromptsOff prompts_off = 4;
     NoOrchestrator no_orchestrator = 5;
     NoWorktree no_worktree = 6;
+    BadName bad_name = 7;
   }
   string name = 1;
   Kind kind = 2;
@@ -135,7 +137,6 @@ message OpenSeat {
   ctxloom.next.words.v1.Loadout loadout = 4;
   // What the seat is first given; none for a seat that a person types into.
   ctxloom.next.words.v1.Text task = 5;
-  string run = 6;
   string title = 7;
   Worktree worktree = 8;
   // Whether the role's file was found; what it says is the loadout (a role with its prompts off has `prompts_on` false).
@@ -156,7 +157,6 @@ message ResumeSeat {
     SeatInUse seat_in_use = 2;
     IsClosed is_closed = 3;
   }
-  string run = 1;
   Times times = 2;
 }
 
@@ -164,7 +164,6 @@ message SendToSeat {
   option (io.angzarr.v1.command) = {};
   message Emits {
     MessageAccepted message_accepted = 1;
-    PostWished post_wished = 2;
     RunWished run_wished = 3;
     TimesSet times_set = 4;
   }
@@ -174,8 +173,6 @@ message SendToSeat {
   }
   ctxloom.next.words.v1.Text text = 1;
   Caller caller = 2;
-  // The run that this message starts, if it does.
-  string run = 3;
   Times times = 4;
 }
 
@@ -222,6 +219,16 @@ message RecordRunnerConnected {
   uint32 pid = 3;
 }
 
+// The agent of a run has started in a conversation, or is in another one now (after a clear).
+message RecordAgentStarted {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    AgentStarted agent_started = 1;
+  }
+  string run = 1;
+  string conversation = 2;
+}
+
 message RecordHandedOver {
   option (io.angzarr.v1.fact) = {};
   message Emits {
@@ -256,7 +263,6 @@ message RecordRunEnded {
   ctxloom.next.words.v1.Ending ending = 2;
   int32 code = 3;
   int32 signal = 4;
-  string conversation = 5;
   // When it ended, by the clock of the one who saw it.
   google.protobuf.Timestamp at = 6;
   // When a usage limit lifts, if the provider said.
@@ -305,8 +311,16 @@ message TimesSet {
   Times times = 1;
 }
 
+// The message is the seat's. `run` is the run that lives, to which it is posted (the policy to the run follows
+// this event), and empty when the message waits for a run that is wished later and fetches it.
 message MessageAccepted {
   ctxloom.next.words.v1.Text text = 1;
+  string run = 2;
+}
+
+message AgentStarted {
+  string run = 1;
+  string conversation = 2;
 }
 
 message RunWished {
@@ -318,12 +332,6 @@ message RunWished {
   repeated string again = 4;
   // When this run was wished, by the recording of the event [inferred]: a seat in use says since when.
   google.protobuf.Timestamp since = 5;
-}
-
-// Written for the run that lives, which is told by the policy that follows it.
-message PostWished {
-  string run = 1;
-  ctxloom.next.words.v1.Text text = 2;
 }
 
 message StopWished {
@@ -370,11 +378,8 @@ message RunEnded {
   ctxloom.next.words.v1.Ending ending = 2;
   int32 code = 3;
   int32 signal = 4;
-  string conversation = 5;
   google.protobuf.Timestamp at = 6;
   Cause cause = 7;
-  // A child's: given before and not answered, given again by its next run.
-  repeated string again = 8;
   // A person's seat: given before and not answered, perhaps lost; the person decides.
   repeated string maybe_lost = 9;
 }
@@ -424,6 +429,11 @@ message PromptsOff {
 }
 
 message NoOrchestrator {
+  string name = 1;
+}
+
+// A name that would make the id of a run ambiguous.
+message BadName {
   string name = 1;
 }
 

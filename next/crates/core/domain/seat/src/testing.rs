@@ -17,6 +17,15 @@ use crate::domain::*;
 use crate::words::{Ending, Loadout, Text, TurnEnd, Way};
 
 pub const SEAT: &str = "brisk-copper-moth";
+pub const RUN1: &str = "brisk-copper-moth.1";
+pub const RUN2: &str = "brisk-copper-moth.2";
+pub const RUN3: &str = "brisk-copper-moth.3";
+
+/// The id of the `n`th run of the seat.
+pub fn run(n: u32) -> String {
+    format!("{SEAT}.{n}")
+}
+
 pub const BOSS: &str = "amber-quiet-heron";
 
 pub fn at(seconds: i64) -> Timestamp {
@@ -77,7 +86,7 @@ pub fn without(why: Why) -> Worktree {
     }
 }
 
-/// A child of `BOSS` in the role "developer", given the task "t1", its first run "run-1".
+/// A child of `BOSS` in the role "developer", given the task "t1", its first run `RUN1`.
 pub fn open_child() -> OpenSeat {
     OpenSeat {
         name: SEAT.to_string(),
@@ -85,7 +94,6 @@ pub fn open_child() -> OpenSeat {
         orchestrator: BOSS.to_string(),
         loadout: loadout("developer"),
         task: text("t1", Way::Wake),
-        run: "run-1".to_string(),
         title: "check the tests".to_string(),
         worktree: made(),
         role_found: true,
@@ -120,11 +128,10 @@ pub fn agent(seat: &str) -> Caller {
     }
 }
 
-pub fn send(id: &str, way: Way, caller: Caller, run: &str) -> SendToSeat {
+pub fn send(id: &str, way: Way, caller: Caller) -> SendToSeat {
     SendToSeat {
         text: text(id, way),
         caller,
-        run: run.to_string(),
         times: times(),
     }
 }
@@ -142,9 +149,15 @@ pub fn ended(run: &str, ending: Ending, when: i64) -> RecordRunEnded {
         ending,
         code: 1,
         signal: 0,
-        conversation: "conv-1".to_string(),
         at: at(when),
         limit_until: Timestamp::UNIX_EPOCH,
+    }
+}
+
+pub fn started(run: &str, conversation: &str) -> RecordAgentStarted {
+    RecordAgentStarted {
+        run: run.to_string(),
+        conversation: conversation.to_string(),
     }
 }
 
@@ -227,8 +240,9 @@ impl World {
     pub fn working() -> World {
         let mut w = World::new();
         w.cmd(open_child()).expect("opened");
-        w.fact(connected("run-1"));
-        w.fact(handed("run-1", "t1"));
+        w.fact(connected(RUN1));
+        w.fact(started(RUN1, "conv-1"));
+        w.fact(handed(RUN1, "t1"));
         w
     }
 

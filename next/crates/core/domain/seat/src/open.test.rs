@@ -32,7 +32,7 @@ fn a_child_is_opened_with_its_task_and_its_first_run() {
     };
     assert_eq!(
         (wished.run.as_str(), wished.why, wished.resume.as_str()),
-        ("run-1", Wish::Opened, "")
+        (RUN1, Wish::Opened, "")
     );
     assert!(wished.again.is_empty());
 }

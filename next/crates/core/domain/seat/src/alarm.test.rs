@@ -6,7 +6,7 @@ use crate::words::Ending;
 
 fn crashed() -> World {
     let mut w = World::working();
-    w.fact(ended("run-1", Ending::Killed, 100));
+    w.fact(ended(RUN1, Ending::Killed, 100));
     w
 }
 
@@ -18,7 +18,7 @@ fn the_restart_that_is_due_is_wished_when_its_alarm_comes() {
     let SeatEvent::RunWished(wished) = &events[0] else {
         panic!()
     };
-    assert_eq!((wished.run.as_str(), wished.why), ("auto-2", Wish::Restart));
+    assert_eq!((wished.run.as_str(), wished.why), (RUN2, Wish::Restart));
     assert!(w.state().due.is_none());
     assert!(
         w.fact(alarm("restart", 105)).is_empty(),
@@ -48,11 +48,7 @@ fn a_stop_that_crosses_the_alarm_makes_it_void() {
 #[test]
 fn a_resume_that_crosses_the_alarm_makes_it_void() {
     let mut w = crashed();
-    w.cmd(ResumeSeat {
-        run: "run-2".to_string(),
-        times: times(),
-    })
-    .expect("resumed");
+    w.cmd(ResumeSeat { times: times() }).expect("resumed");
     assert!(
         w.fact(alarm("restart", 105)).is_empty(),
         "a second run would be a second agent"
@@ -83,7 +79,7 @@ fn a_stop_that_is_not_confirmed_in_time_is_ended_by_force() {
     let SeatEvent::StopOverdue(overdue) = &events[0] else {
         panic!()
     };
-    assert_eq!(overdue.run, "run-1");
+    assert_eq!(overdue.run, RUN1);
     assert!(w.fact(alarm("stop", 1_000)).is_empty(), "once");
 }
 
@@ -91,7 +87,7 @@ fn a_stop_that_is_not_confirmed_in_time_is_ended_by_force() {
 fn a_stop_that_was_confirmed_has_nothing_overdue() {
     let mut w = World::working();
     w.cmd(stop(person())).expect("stopped");
-    w.fact(ended("run-1", Ending::Stopped, 100));
+    w.fact(ended(RUN1, Ending::Stopped, 100));
     assert!(w.fact(alarm("stop", 1_000)).is_empty());
 }
 
@@ -99,12 +95,8 @@ fn a_stop_that_was_confirmed_has_nothing_overdue() {
 fn a_stop_of_an_earlier_run_is_nothing_to_a_later_one() {
     let mut w = World::working();
     w.cmd(stop(person())).expect("stopped");
-    w.fact(ended("run-1", Ending::Stopped, 100));
-    w.cmd(ResumeSeat {
-        run: "run-2".to_string(),
-        times: times(),
-    })
-    .expect("resumed");
-    w.fact(connected("run-2"));
+    w.fact(ended(RUN1, Ending::Stopped, 100));
+    w.cmd(ResumeSeat { times: times() }).expect("resumed");
+    w.fact(connected(RUN2));
     assert!(w.fact(alarm("stop", 1_000)).is_empty());
 }

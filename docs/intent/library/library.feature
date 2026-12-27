@@ -115,6 +115,7 @@ Feature: What guidance there is, and what a run is given of it
 
     Scenario Outline: The role leaves out one item, and only that
       # new: the kinds that act on the machine, from both sources.
+      # Built when today's ctxloom has gone: it refuses a role with an entry that it does not know.
       Given a role "developer" that is given <an item> and other items
       When Alice leaves <an item> out of the role "developer"
       Then "ctxloom role show developer" lists it as left out

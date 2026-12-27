@@ -39,7 +39,7 @@ flowchart LR
 | Step | What happens |
 |---|---|
 | **Collect** | A profile gives everything its bundles hold, the single items that it names, the fragments with a tag that it names, and what its parents give. If it names single commands or skills, only those are given and not all of its bundles' `[inferred]`. An item reached twice is given once `[inferred]`. |
-| **Leave out** | A profile can leave out a fragment or a server that it would get, without changing the bundle `[inferred]`. A role can leave out anything, hooks too. |
+| **Leave out** | A profile can leave out a fragment or a server that it would get, without changing the bundle `[inferred]`. A role can leave out anything, hooks too, once today's program is gone; see below. |
 | **Order** | A fragment to which the profile gives a priority goes to the beginning or the end, which an agent heeds most; the others follow the order in the profile `[inferred]`. |
 | **Shorten** | A fragment or command can have a distilled form, a shorter text made by a model. It is given as long as it was made from the present text; otherwise the original is given, and that is said `[inferred]`. |
 | **Hold back** | A fragment with a **premise**, such as "when cutting a release", is not given at the start. The agent sees its name and premise and asks for it when it applies. A setting gives them all at once `[inferred]`. |
@@ -74,7 +74,9 @@ in the record of the run that was given it.
 
 ## While both programs exist
 The new program and today's use the same files, and both write them. So the new one writes nothing that today's cannot read. Today's program refuses a
-key that it does not know, so a new kind of entry has to wait; question 1 is about one.
+key that it does not know, so a new kind of entry has to wait. That holds for
+leaving something out in a role: until then it is left out in the profile, and the role only shows what is given. `deny_tools` also stays in the profile
+until then, and moves to the role afterwards.
 
 ## Relies on
 - **Runs** for recording what a run was given, for giving a changed item again and for giving a held-back fragment when it is asked for. **Agents**
@@ -96,14 +98,9 @@ key that it does not know, so a new kind of entry has to wait; question 1 is abo
 | How existing profiles get the companions' bundles | Until today's program goes, every run is given the bundles of all registered companions, and the role's listing shows them. Then profiles name them | Written into the profiles now; only what a profile names | No agent loses guidance silently, and today's program does not know the names. Accepted: the assignment to profiles comes later |
 | An MCP server that an ordinary bundle brings | Comes with it, is shown in the role, can be left out there, and is held back in a project that is not trusted | Only when the role names it | The same rule as for a companion's. Accepted: a new version of a bundle can add one, which is shown before the pin moves |
 | A profile that names something missing, when a seat goes on | Starts without it, says so, and tells the person's inbox; only a first start is refused | Always refused | One wrong edit in the evening must not stop every child that crashes that night. Accepted: an agent may work on without a rule that it had before |
+| Leaving out a hook or server while today's program is in use | In the profile, as now; the role's own entry comes when today's program has gone | Teaching today's program the entry | No work on a program that will be deleted. Accepted: until then a single hook can only be left out with its bundle |
+| Where forbidden tools (`deny_tools`) are written | In the role, once today's program has gone; until then in the profile, as now | In the profile for good | A profile is what an agent is told, a role what it may do. Accepted: each role that relies on it is edited once |
 | The user's own bundles in a project | Not seen there; whoever wants a bundle everywhere pulls it from a repository | A project's profiles can name them | A project stays complete in itself, for a colleague too |
 
 ## Open Questions & Future Decisions
-1. **Leaving something out in the role, while today's program still runs.** Two decisions meet here: a role can leave out any hook or server, and no
-   file may change in a way that today's program cannot read. Today only a profile can leave out, and no hook; an unknown entry in a role makes
-   today's program refuse the whole configuration. Recommended: until today's program goes, leave out in the profile as now, and show in the role what
-   is given; the role's own entry comes afterwards. Cost: until then a hook can only be left out with its bundle. Alternative: teach today's program
-   to read the entry and act on it; it works at once, and costs work on a program that will be deleted.
-2. **Forbidding tools in a profile.** A profile can hold `deny_tools`, tools that the agent may not use. The high-level design says that a profile is
-   what an agent is told, and that permissions are the role's. Recommended: move it to the role when today's program goes. Cost: whoever uses it edits
-   each role once. Alternative: keep it; a set of rules can then bring its own prohibition, and a role's permissions have to be read in two places.
+None at present.

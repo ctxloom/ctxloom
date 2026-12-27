@@ -247,8 +247,8 @@ its process is gone, not when it is only silent; then the run is ended and the r
 seat's files acts on a guess.
 
 ### A container is the wall
-An agent in a container has a fresh home, the project it works on, and the directories that the user's own settings add; nothing else of
-the machine, not ctxloom's record or keys either. A companion that keeps data outside the project gets no treatment of its own: its
+An agent in a container has a fresh home, the project it works on, and the directories and ports of the machine that the user's own settings add; nothing else of
+the machine, not ctxloom's record or keys either. The one exception is a flag for developing ctxloom itself, off unless the person gives it at that start. A companion that keeps data outside the project gets no treatment of its own: its
 documentation says which directory to add. If the container cannot be had, the run is refused, and the reason is named. The wall also holds
 for ctxloom's own part: a child it starts is contained at least as well, unless the person agrees to that one start, and the project's `.ctxloom` is mounted read-only,
 so it cannot leave a hook, server or setting there for a later seat outside to run. An edit there is refused, and the

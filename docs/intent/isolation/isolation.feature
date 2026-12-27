@@ -7,6 +7,9 @@ Feature: What an agent in a container can reach
   made for one run by RUN-PLACE-006, and that a run's record is out of its
   reach by RUN-PLACE-003.
 
+  One flag, for developing ctxloom itself, shows the agent ctxloom's own
+  directory. All other scenarios are without it.
+
   Alice is the person. "amber-quiet-heron" is her own seat, "brisk-copper-moth"
   and "quiet-silver-fern" are children. The agent in a container is a stand-in
   that tries what it is told to; the container is a real one. "The machine" is
@@ -125,6 +128,31 @@ Feature: What an agent in a container can reach
       When Alice starts a seat of her own whose agent runs in a container
       Then its agent can read a file in her home
       And its agent finds no file in ctxloom's own directory
+
+    @probe @every-container-runtime
+    Scenario: With the flag for developing ctxloom, its own directory is there, for that start only
+      # new: the one exception. A child started from there is an ordinary one.
+      Given Alice's own settings add her home for this project
+      When Alice starts a seat of her own with "--show-ctxloom-home", whose agent runs in a container
+      Then its agent can read a file in ctxloom's own directory
+      And her terminal warns that this agent can reach every seat's record
+      When its agent launches a child whose agent runs in a container
+      Then the child's agent finds no file in ctxloom's own directory
+
+    @probe @every-container-runtime
+    Scenario Outline: A port of the machine is open only by Alice's own settings for this project
+      # new: ports belong to a machine and its user. A role can stand in the project's files.
+      Given a service listens on the machine's port 11434, and another on port 11435
+      And <an entry> opens the port 11434
+      When Alice starts a seat of her own whose agent runs in a container
+      Then its agent <can or cannot> connect to the port 11434, and cannot connect to the port 11435
+      And <what Alice is told>
+
+      Examples:
+        | an entry                                   | can or cannot | what Alice is told                                                 |
+        | Alice's own settings, for this project,    | can           | the start says nothing of it                                       |
+        | Alice's own settings, for another project, | cannot        | the start says nothing of it                                       |
+        | the role, in a project that Alice trusts,  | cannot        | the start says that the entry does not count, and where it belongs |
 
   # ---- The project ----
 

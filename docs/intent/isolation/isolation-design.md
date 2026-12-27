@@ -43,9 +43,10 @@ never looks for a daemon, and never starts one.
 | **The project's protected files** (below) | read-only | they make programs run outside the container |
 | **A home** | fresh, written by ctxloom for each run. Only the program's own conversation files stay from run to run, so that a conversation can be resumed `[inferred]` | nothing planted there reaches the next run |
 | **Directories that the user added** | read-only, unless the entry says "write" | only the user's own settings can add them, for each project; the project's files cannot |
+| **Ports that the user opened** | single services on the machine, such as a local model | they differ from machine to machine and user to user, so only the user's own settings can open them, for each project; an entry in a role or in the project's files does not count, and the start says so |
 | **A login** | a token in its environment | see "The login" |
 | **Environment** | what ctxloom needs, and the variables that the role names | the rest of the person's environment may hold secrets |
-| **The network** | the internet and the local network; not the services on the machine itself, ctxloom's daemon and NATS included | the programs need the internet. A container is no network filter |
+| **The network** | the internet and the local network; not the services on the machine itself, ctxloom's daemon and NATS included, except the ports above | the programs need the internet. A container is no network filter |
 | **Registered companions' programs** | read-only, whichever they are; a start says if one cannot run there | their hooks and tools run inside |
 | **A name for version control** | the user's name and e-mail address, and no keys | agents commit; pushing is the user's, or done by a role with a token of its own |
 | **ctxloom's program** | read-only, the same build as the daemon's | hooks and tools call it, and versions cannot differ |
@@ -54,6 +55,10 @@ It has nothing else of the machine: not the user's home, other projects, ctxloom
 as an administrator's account. The agent runs as the user and not as an administrator, in the container too.
 
 The user may add any directory, even the whole home. ctxloom's own directory stays hidden inside it.
+
+There is one exception, for developing ctxloom itself: with the flag `--show-ctxloom-home` `[inferred: the name]` ctxloom's own directory is not hidden
+inside an added directory. It is off by default and is given on the command line by the person, who then sees a warning; ctxloom's own `just` recipes give
+it. No settings file can turn it on. It counts for that one start, and children do not inherit it `[inferred]`. Such an agent can change any seat's record.
 
 ctxloom works outside the wall with files that the agent wrote. It therefore never follows a link that leads out of what the agent itself could reach.
 Otherwise the agent could have ctxloom fetch a secret for it.
@@ -145,6 +150,8 @@ Rootless podman comes first and is preferred; docker follows. Until a runtime is
 | Whom an agent in a container may write to | Its orchestrator, its own children, and whoever wrote to it first | Any agent | A misled agent should not be able to talk to every agent on the machine. Accepted: it cannot begin a talk with another project's agent; its orchestrator passes that on |
 | How ctxloom's tools get out of a container | Through its runner, by the same opening as its hooks | A second opening, to the daemon | One opening and one key, and the daemon never listens to a container |
 | What may add a directory to a container | Only the user's own settings, for each project | The project's files | A project could open its own wall |
+| Who may open a port of the machine to a container | Only the user's own settings, for each project | The role, as today | Ports belong to a machine and its user. A project could also open one later, unseen. Accepted: the entry moves out of the role |
+| Showing ctxloom's own directory inside | Only with a flag at the start, off by default, which ctxloom's own `just` recipes give | Never; a setting, as today | Developing ctxloom needs it, and nobody else does. Accepted: an exception to the strictest rule; such an agent can change any seat's record |
 | A child whose permission prompts are off, outside a container | Refused, unless a setting allows it; the setting is off by default, and each such start says so. **Only until containers are there** | Refused always; allowed always | Without containers a child could do little by itself at night. Accepted: an exception to the goal, which has to go again |
 | A role that allows a whole tool, such as all of Bash, on the host | Left to the role, without a notice | Refused like prompts that are off; a notice at the start | It is the program's own setting, and the person writes the role. Accepted: the setting for prompts protects less than its name says |
 | How much of the project an agent in a container may change | Nearly everything, its version control's history included; not `.ctxloom`, the assistants' settings, and version control's own configuration and hooks | A clone for each container, whose branch ctxloom fetches | The project is what the agent is there for. Accepted: a misled agent can destroy branches, and what was never pushed is then lost |
@@ -170,12 +177,7 @@ Rootless podman comes first and is preferred; docker follows. Until a runtime is
 | What an agent in a container may read of other seats | Its own record and its children's | All seats, as on the host | What other projects talk about is not its business |
 
 ## Open Questions & Future Decisions
-1. **Ports of the machine.** Today a role can name ports of services on the machine that its container may reach, such as a local model. A role may
-   stand in the project's files. Recommended: count a port like a directory, so that only the user's own settings add one. Cost: one entry moves.
-   Alternative: leave it to the role; an untrusted project's is held back, but a trusted project can open one later unseen.
-2. **Showing ctxloom's own directory inside.** Today a setting (`ctxloom_home: as-is`) can do that. It contradicts "not ctxloom's record or keys".
-   Recommended: the new program does not have it. Cost: whoever works on ctxloom's own data does so on the host. Alternative: keep it, and with it an
-   exception to RUN-PLACE-003.
+None at present.
 
 Later: the daemon in a dev container, starting agents' containers beside its own; docker and other runtimes, and with the second one a rule for which
 is preferred; macOS and Windows, where containers run in a virtual machine and may reach more of the machine's services; sending the agent's network

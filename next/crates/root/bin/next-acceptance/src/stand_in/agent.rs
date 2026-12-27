@@ -6,6 +6,7 @@
 
 use std::collections::VecDeque;
 use std::io::{BufRead, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -259,7 +260,11 @@ impl Agent {
 
     fn run(&mut self, rx: &Receiver<Input>) -> i32 {
         loop {
-            if self.stdin_closed && self.turn.is_none() && self.queue.is_empty() {
+            if self.stdin_closed
+                && self.turn.is_none()
+                && self.queue.is_empty()
+                && !self.config.lingers
+            {
                 self.event(json!({"ev":"exiting","code":0,"why":"input ended"}));
                 let _ = self.hook("SessionEnd", None, &json!({"reason":"prompt_input_exit"}));
                 return 0;
@@ -611,6 +616,25 @@ impl Agent {
         });
     }
 
+    /// Writes `byte` to the pipe of every command the agent started.
+    fn tell_commands(&self, byte: u8) {
+        let Ok(entries) = std::fs::read_dir(self.dir.root().join("commands")) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().is_some_and(|e| e == "release") {
+                if let Ok(mut file) = std::fs::OpenOptions::new()
+                    .write(true)
+                    .custom_flags(libc::O_NONBLOCK)
+                    .open(&path)
+                {
+                    let _ = file.write_all(&[byte]);
+                }
+            }
+        }
+    }
+
     fn command_pid(&self, name: &str) -> Option<i32> {
         std::fs::read_to_string(self.dir.pid_path(name))
             .ok()?
@@ -709,6 +733,7 @@ impl Agent {
                 self.refusing.store(on, Ordering::SeqCst);
                 self.event(json!({"ev":"refusing","on":on}));
             }
+            "hold" => self.config.held = order.get("on").and_then(Value::as_bool).unwrap_or(true),
             "deaf" => self.config.deaf = order.get("on").and_then(Value::as_bool).unwrap_or(true),
             "ignore" => {
                 for signal in order
@@ -1036,7 +1061,14 @@ fn command(args: &[String]) -> i32 {
     let _ = std::io::stdout().write_all(b"r");
     let _ = std::io::stdout().flush();
     let mut byte = [0u8; 1];
-    let _ = pipe.read_exact(&mut byte);
+    // `r` lets it finish; `h` and `t` make it ignore the hangup or the terminate signal, and it waits on.
+    while pipe.read_exact(&mut byte).is_ok() {
+        match byte[0] {
+            b'h' => ignore_signal("HUP"),
+            b't' => ignore_signal("TERM"),
+            _ => return 0,
+        }
+    }
     0
 }
 

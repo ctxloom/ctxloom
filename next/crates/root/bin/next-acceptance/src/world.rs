@@ -1,0 +1,393 @@
+//! The world of a scenario: its test home, the seats it made, and the few things a step does and checks. A step says what a
+//! person or an agent does or sees; the means (the commands of the program, the stand-in agent, the processes) are here.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
+use crate::agent_handle::AgentHandle;
+use crate::driver::layout::RoleSpec;
+use crate::driver::{Driver, Ran, Started, Terminal};
+use crate::reasons::{expect, no_daemon, undecided, wrong, Check, Failure, Why};
+
+/// A seat the scenario made.
+pub struct Seat {
+    pub own: bool,
+    pub orchestrator: Option<String>,
+    pub role: String,
+    pub terminal: Option<Terminal>,
+}
+
+/// One life of an agent, as the agent says it: its process, and what it was given.
+#[derive(Clone, Debug, Default)]
+pub struct Run {
+    pub pid: u64,
+    pub args: Vec<String>,
+    pub received: Vec<String>,
+    pub guidance: Vec<String>,
+    pub given_by_hook: Vec<String>,
+    pub turns: Vec<Vec<String>>,
+    pub exited: bool,
+}
+
+pub struct World {
+    pub d: Driver,
+    pub seats: BTreeMap<String, Seat>,
+    plans: BTreeMap<String, Value>,
+    pub last: Option<Ran>,
+    pub started: Vec<Started>,
+    /// Moments the scenario armed (held or to kill at), so "all that was held is let go" can let them go.
+    pub armed: Vec<String>,
+    /// Tags of the scenario, as the runner gave them.
+    pub tags: Vec<String>,
+    /// The seat the last sentence spoke of: what "its agent" and "the child" mean.
+    pub cur: String,
+}
+
+impl World {
+    pub fn new() -> World {
+        let mut world = World {
+            d: Driver::new(),
+            seats: BTreeMap::new(),
+            plans: BTreeMap::new(),
+            last: None,
+            started: Vec::new(),
+            armed: Vec::new(),
+            tags: Vec::new(),
+            cur: String::new(),
+        };
+        world.role("developer").default = true;
+        world
+    }
+
+    // --- what the scenario sets ----------------------------------------------------------------------------------
+
+    /// The role of that name, made at the stand-in agent if the scenario has not said otherwise.
+    pub fn role(&mut self, name: &str) -> &mut RoleSpec {
+        if !self.d.roles.iter().any(|r| r.name == name) {
+            let role = RoleSpec::new(name, &self.d.agent_program());
+            self.d.roles.push(role);
+        }
+        self.d
+            .roles
+            .iter_mut()
+            .find(|r| r.name == name)
+            .expect("just made")
+    }
+
+    pub fn set_setting(&mut self, key: &str, value: impl ToString) {
+        self.d.settings.insert(key.into(), value.to_string());
+    }
+
+    /// The names the program is to give the seats it makes, in the order of the scenario.
+    pub fn name_seat(&mut self, name: &str) {
+        if !self.d.names.iter().any(|n| n == name) {
+            self.d.names.push(name.to_string());
+        }
+    }
+
+    /// What the stand-in agent of `seat` is at its start. Flushed to its file before the program runs.
+    pub fn plan(&mut self, seat: &str) -> &mut Value {
+        self.plans
+            .entry(seat.to_string())
+            .or_insert_with(|| json!({}))
+    }
+
+    pub fn agent(&self, seat: &str) -> AgentHandle {
+        AgentHandle::new(&self.d.test, seat)
+    }
+
+    fn flush_plan(&mut self, seat: &str) -> Check {
+        let plan = self.plan(seat).clone();
+        self.agent(seat)
+            .configure(&plan)
+            .map_err(|e| wrong(e.to_string()))
+    }
+
+    // --- waiting -------------------------------------------------------------------------------------------------
+
+    /// Waits for `count` events of kind `ev` from the agent of `seat`. A home in which nothing runs ends the wait at once.
+    pub fn wait_event(
+        &self,
+        seat: &str,
+        ev: &'static str,
+        count: usize,
+    ) -> Result<Vec<Value>, Failure> {
+        self.wait_agent(seat, ev, move |events| {
+            events.iter().filter(|e| e["ev"] == ev).count() >= count
+        })
+    }
+
+    pub fn wait_agent(
+        &self,
+        seat: &str,
+        what: &str,
+        ready: impl Fn(&[Value]) -> bool,
+    ) -> Result<Vec<Value>, Failure> {
+        self.agent(seat)
+            .wait_checked(what, ready, || {
+                self.d
+                    .assert_something_runs(what)
+                    .err()
+                    .map(|f| f.to_string())
+            })
+            .map_err(|text| match Why::of_message(&text) {
+                Some(why) => Failure::new(
+                    why,
+                    text.split_once("] ")
+                        .map_or(text.clone(), |(_, rest)| rest.to_string()),
+                ),
+                None => wrong(text),
+            })
+    }
+
+    // --- seats ---------------------------------------------------------------------------------------------------
+
+    /// Alice starts a seat of her own: `ctxloom-next run ROLE` in a terminal, and waits for the agent to be ready.
+    pub fn start_own(&mut self, name: &str, role: &str) -> Check {
+        self.name_seat(name);
+        self.role(role);
+        self.flush_plan(name)?;
+        let terminal = self.d.terminal(&["run".into(), role.into()])?;
+        let mut seat = Seat {
+            own: true,
+            orchestrator: None,
+            role: role.into(),
+            terminal: Some(terminal),
+        };
+        self.wait_event(name, "ready", self.runs_of(name).len() + 1)
+            .inspect_err(|_| {
+                seat.terminal = None;
+            })?;
+        self.seats.insert(name.into(), seat);
+        Ok(())
+    }
+
+    /// The seat that stands for "an orchestrator" when a scenario names none.
+    pub fn some_orchestrator(&mut self) -> Result<String, Failure> {
+        if let Some((name, _)) = self.seats.iter().find(|(_, s)| s.own) {
+            return Ok(name.clone());
+        }
+        let name = "calm-amber-wren".to_string();
+        self.start_own(&name, "developer")?;
+        Ok(name)
+    }
+
+    /// An orchestrator's agent launches a child with its tool, and the child's agent comes up. `of` is the orchestrator.
+    pub fn launch_child(&mut self, name: &str, of: Option<&str>, role: &str, task: &str) -> Check {
+        self.name_seat(name);
+        self.role(role);
+        let orchestrator = match of {
+            Some(o) if self.seats.contains_key(o) => o.to_string(),
+            Some(o) => {
+                self.start_own(o, "developer")?;
+                o.to_string()
+            }
+            None => self.some_orchestrator()?,
+        };
+        self.flush_plan(name)?;
+        let before = self.runs_of(name).len();
+        self.agent(&orchestrator)
+            .order(&json!({"op":"mcp","server":"","tool":"child_launch","args":{"role":role,"task":task},"label":format!("launch-{name}")}))
+            .map_err(|e| wrong(e.to_string()))?;
+        self.wait_agent(&orchestrator, "have the answer to child_launch", |ev| {
+            ev.iter()
+                .any(|e| e["ev"] == "mcp-answered" && e["label"] == format!("launch-{name}"))
+        })?;
+        self.wait_event(name, "ready", before + 1)?;
+        self.seats.insert(
+            name.into(),
+            Seat {
+                own: false,
+                orchestrator: Some(orchestrator),
+                role: role.into(),
+                terminal: None,
+            },
+        );
+        Ok(())
+    }
+
+    // --- commands ------------------------------------------------------------------------------------------------
+
+    /// Runs a command as a scenario writes it: `ctxloom ...` is the program under test.
+    pub fn cmd(&mut self, line: &str) -> Check {
+        let words = split_words(line).ok_or_else(|| wrong(format!("not a command: {line}")))?;
+        let args = match words.split_first() {
+            Some((first, rest)) if first == "ctxloom" => rest.to_vec(),
+            _ => return Err(wrong(format!("not a command of ctxloom: {line}"))),
+        };
+        let ran = self.d.run(&args)?;
+        self.last = Some(ran);
+        Ok(())
+    }
+
+    pub fn start_cmd(&mut self, line: &str) -> Check {
+        let words = split_words(line).ok_or_else(|| wrong(format!("not a command: {line}")))?;
+        let args = words.get(1..).unwrap_or_default().to_vec();
+        let started = self.d.start(&args)?;
+        self.started.push(started);
+        Ok(())
+    }
+
+    pub fn last(&self) -> Result<&Ran, Failure> {
+        self.last
+            .as_ref()
+            .ok_or_else(|| wrong("no command was run"))
+    }
+
+    // --- what an agent saw ---------------------------------------------------------------------------------------
+
+    /// The lives of the agent of `seat`, in the order they began.
+    pub fn runs_of(&self, seat: &str) -> Vec<Run> {
+        runs_from(&self.agent(seat).events())
+    }
+
+    // --- time, and what lives -----------------------------------------------------------------------------------
+
+    /// Time passes on ctxloom's clock, when something sleeps on it. Nothing asleep, or nothing running, is a missing daemon.
+    pub fn pass(&self, by: Duration) -> Check {
+        self.d
+            .assert_something_runs(&format!("a sleeper on the clock to pass {by:?}"))?;
+        let clock = self.d.clock.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(clock.wait_for_sleepers(1));
+        });
+        match rx.recv_timeout(crate::agent_handle::DEADLINE) {
+            Ok(Ok(())) => {}
+            _ => {
+                return Err(no_daemon(
+                    "nothing sleeps on ctxloom's clock, so no time can be waited out",
+                ))
+            }
+        }
+        self.d
+            .clock
+            .advance(by)
+            .map(|_| ())
+            .map_err(|e| wrong(e.to_string()))
+    }
+
+    /// The processes of the seat's runner: `ctxloom-next runner <seat> ...`.
+    pub fn runner_of(&self, seat: &str) -> Vec<u32> {
+        self.d
+            .runs("runner")
+            .into_iter()
+            .filter(|p| p.argv.iter().any(|a| a == seat))
+            .map(|p| p.pid)
+            .collect()
+    }
+
+    pub fn signal(pids: &[u32], signal: i32) {
+        for pid in pids {
+            // SAFETY: a plain signal to a process of this test home, found by its environment or its command.
+            unsafe { libc::kill(i32::try_from(*pid).unwrap_or(0), signal) };
+        }
+    }
+
+    pub fn require_runner(&self, seat: &str) -> Result<Vec<u32>, Failure> {
+        let pids = self.runner_of(seat);
+        if pids.is_empty() {
+            return Err(no_daemon(format!("no runner of {seat} runs: `ctxloom-next runner {seat} ...` is not in the process list")));
+        }
+        Ok(pids)
+    }
+
+    pub fn check_that(&self, holds: bool, what: impl FnOnce() -> String) -> Check {
+        expect(holds, what)
+    }
+
+    pub fn undecided(&self, what: &str) -> Check {
+        Err(undecided(what))
+    }
+}
+
+impl Default for World {
+    fn default() -> Self {
+        World::new()
+    }
+}
+
+/// The lives of an agent from its events: a `start` begins one, each later event of that process belongs to it.
+pub fn runs_from(events: &[Value]) -> Vec<Run> {
+    let mut runs: Vec<Run> = Vec::new();
+    for event in events {
+        let pid = event["pid"].as_u64().unwrap_or(0);
+        if event["ev"] == "start" {
+            runs.push(Run {
+                pid,
+                args: event["args"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(Value::as_str)
+                            .map(String::from)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                ..Run::default()
+            });
+            continue;
+        }
+        let Some(run) = runs.iter_mut().rev().find(|r| r.pid == pid) else {
+            continue;
+        };
+        let text = event["text"].as_str().map(String::from);
+        match event["ev"].as_str().unwrap_or("") {
+            "received" => run.received.extend(text),
+            "guidance" => run.guidance.extend(text),
+            "given" => run.given_by_hook.extend(text),
+            "turn-begun" => run.turns.push(
+                event["texts"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(Value::as_str)
+                            .map(String::from)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            ),
+            "exiting" => run.exited = true,
+            _ => {}
+        }
+    }
+    runs
+}
+
+/// A command line split into words as a shell does: single and double quotes group, nothing else is special.
+pub fn split_words(line: &str) -> Option<Vec<String>> {
+    let mut words = Vec::new();
+    let (mut current, mut quote, mut any) = (String::new(), None, false);
+    for c in line.chars() {
+        match (quote, c) {
+            (None, '\'' | '"') => {
+                quote = Some(c);
+                any = true;
+            }
+            (Some(q), c) if c == q => quote = None,
+            (None, c) if c.is_whitespace() => {
+                if any {
+                    words.push(std::mem::take(&mut current));
+                    any = false;
+                }
+            }
+            (_, c) => {
+                current.push(c);
+                any = true;
+            }
+        }
+    }
+    if quote.is_some() {
+        return None;
+    }
+    if any {
+        words.push(current);
+    }
+    Some(words)
+}
+
+#[cfg(test)]
+#[path = "world.test.rs"]
+mod tests;

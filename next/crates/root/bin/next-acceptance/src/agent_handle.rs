@@ -51,6 +51,17 @@ impl AgentHandle {
 
     /// Blocks until `ready` holds of the events so far, or the deadline passes.
     pub fn wait(&self, what: &str, ready: impl Fn(&[Value]) -> bool) -> Result<Vec<Value>, String> {
+        self.wait_checked(what, ready, || None)
+    }
+
+    /// As [`AgentHandle::wait`], and `abort` is asked each time the waiter wakes with the answer not yet there: a reason to stop
+    /// waiting (nothing runs that could give it) ends the wait with that reason.
+    pub fn wait_checked(
+        &self,
+        what: &str,
+        ready: impl Fn(&[Value]) -> bool,
+        abort: impl Fn() -> Option<String>,
+    ) -> Result<Vec<Value>, String> {
         let bell = self.dir.watch().map_err(|e| e.to_string())?;
         let over = Arc::new(AtomicBool::new(false));
         let (flag, path) = (Arc::clone(&over), bell.path().to_owned());
@@ -64,6 +75,10 @@ impl AgentHandle {
             if ready(&events) {
                 over.store(true, Ordering::SeqCst);
                 return Ok(events);
+            }
+            if let Some(why) = abort() {
+                over.store(true, Ordering::SeqCst);
+                return Err(why);
             }
             if over.load(Ordering::SeqCst) {
                 return Err(format!("the agent did not {what} within {DEADLINE:?}"));

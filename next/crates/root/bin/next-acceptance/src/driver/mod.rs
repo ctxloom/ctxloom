@@ -344,6 +344,7 @@ impl Driver {
             .spawn()
             .map_err(|e| no_daemon(format!("cannot start {PROGRAM}: {e}")))?;
         self.started_pids.push(child.id());
+        self.watch_exit(child.id());
         Ok(Started {
             line: format!("{PROGRAM} {}", args.join(" ")),
             child,
@@ -356,14 +357,26 @@ impl Driver {
     pub fn terminal(&mut self, args: &[String]) -> Result<Terminal, Failure> {
         self.write_files();
         let program = self.program_path()?.to_owned();
-        let bells = self.test.join("terminal-bells");
+        let bells = self.test.join("watchers");
         let terminal = Terminal::spawn(&program, args, &self.env(), &self.project, &bells)
             .map_err(|e| no_daemon(format!("cannot start {PROGRAM} on a terminal: {e}")))?;
         self.started_pids.push(terminal.child.id());
+        self.watch_exit(terminal.child.id());
         Ok(terminal)
     }
 
     // --- processes -----------------------------------------------------------------------------------------------
+
+    /// Rings the waiters of the test home when process `pid` has ended, without reaping it (the owner still waits for it).
+    fn watch_exit(&self, pid: u32) {
+        let bells = self.test.join("watchers");
+        std::thread::spawn(move || {
+            let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+            // SAFETY: waits for a child of this process to end and leaves it waitable (`WNOWAIT`); `info` is ours.
+            unsafe { libc::waitid(libc::P_PID, pid, &mut info, libc::WEXITED | libc::WNOWAIT) };
+            let _ = crate::stand_in::ring_all_in(&bells);
+        });
+    }
 
     /// Every live process of the test home: what has its test-home variable, its home, or a working folder inside the test's.
     pub fn live(&self) -> Vec<Proc> {
@@ -435,6 +448,34 @@ impl Driver {
             return Err(no_daemon(format!("nothing of {PROGRAM} runs in the test home, so there is nothing to wait for: {waiting_for}")));
         }
         Ok(())
+    }
+
+    /// Blocks until process `pid` is gone (or never was), by its process file descriptor: no polling. `false` when it is still
+    /// there after `within`, a backstop.
+    pub fn wait_gone(&self, pid: u32, within: Duration) -> bool {
+        // SAFETY: `pidfd_open` takes a number and flags and returns a descriptor or -1; nothing is shared.
+        let fd = unsafe {
+            libc::syscall(
+                libc::SYS_pidfd_open,
+                libc::pid_t::try_from(pid).unwrap_or(0),
+                0,
+            )
+        };
+        if fd < 0 {
+            return !self.is_alive(pid);
+        }
+        let mut poll = libc::pollfd {
+            fd: i32::try_from(fd).unwrap_or(-1),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let millis = i32::try_from(within.as_millis()).unwrap_or(i32::MAX);
+        // SAFETY: one valid `pollfd`, which lives through the call; the descriptor is closed after.
+        let ready = unsafe { libc::poll(&mut poll, 1, millis) };
+        // SAFETY: the descriptor was opened above and is not used again.
+        unsafe { libc::close(poll.fd) };
+        // A process that ended but has not been waited for is a zombie: gone for our purposes.
+        ready > 0 || !self.is_alive(pid)
     }
 
     pub fn is_alive(&self, pid: u32) -> bool {

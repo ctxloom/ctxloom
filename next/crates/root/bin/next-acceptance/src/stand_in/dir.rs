@@ -56,8 +56,13 @@ impl AgentDir {
         self.root.join("bells")
     }
 
+    /// The bells of every waiter of the test home: any agent's event, any process's end and any terminal's output rings them,
+    /// and a waiter looks again at what it waits for.
     pub fn watchers(&self) -> PathBuf {
-        self.root.join("watchers")
+        self.root
+            .parent()
+            .and_then(Path::parent)
+            .map_or_else(|| self.root.join("watchers"), |home| home.join("watchers"))
     }
 
     pub fn release_path(&self, command: &str) -> PathBuf {
@@ -140,7 +145,7 @@ impl AgentDir {
             .collect()
     }
 
-    /// A bell the test listens on: it rings when the agent writes an event. Listen first, then look.
+    /// A bell the test listens on: it rings when anything of the test home happens. Listen first, then look.
     pub fn watch(&self) -> io::Result<Bell> {
         Bell::create(&self.watchers())
     }
@@ -169,6 +174,8 @@ pub struct Config {
     pub exits_at_start: Option<i32>,
     /// Crashes (exit code 1) in every turn it takes, after echoing the message.
     pub crashes_in_turn: bool,
+    /// Does not end when its input does (the old agent that does not end by itself).
+    pub lingers: bool,
 }
 
 impl Config {
@@ -206,6 +213,7 @@ impl Config {
                 .and_then(Value::as_i64)
                 .and_then(|c| i32::try_from(c).ok()),
             crashes_in_turn: flag("crashes_in_turn", false),
+            lingers: flag("lingers", false),
         }
     }
 

@@ -440,22 +440,35 @@ impl Driver {
         found
     }
 
-    /// Whether a process of this program runs as `subcommand` (`daemon`, `runner`): a person sees it in `ps`.
+    /// Whether `proc` is the program under test: the file it runs is that program, not another of the same name.
+    fn is_program(&self, proc: &Proc) -> bool {
+        let exe = std::fs::read_link(format!("/proc/{}/exe", proc.pid)).ok();
+        match (&self.program, exe) {
+            (Some(program), Some(exe)) => std::fs::canonicalize(program).is_ok_and(|p| p == exe),
+            _ => proc.argv.first().is_some_and(|a| a.ends_with(PROGRAM)),
+        }
+    }
+
+    /// The processes of this program that run as `subcommand` (`runner`): a person sees them in `ps`.
     pub fn runs(&self, subcommand: &str) -> Vec<Proc> {
         self.live()
             .into_iter()
-            .filter(|p| {
-                p.argv.first().is_some_and(|a| a.ends_with(PROGRAM))
-                    && p.argv.iter().skip(1).any(|a| a == subcommand)
-            })
+            .filter(|p| self.is_program(p) && p.argv.iter().skip(1).any(|a| a == subcommand))
             .collect()
     }
 
-    /// `[inferred]` A daemon serves when a process `ctxloom-next daemon ...` that is not a stop of one is alive.
+    /// `[inferred]` The daemons: the processes `ctxloom-next daemon serve` of the program under test in this home. Neither a
+    /// `daemon status` nor a `daemon stop` nor another program is one.
+    pub fn daemons(&self) -> Vec<Proc> {
+        self.live()
+            .into_iter()
+            .filter(|p| self.is_program(p) && serves(&p.argv))
+            .collect()
+    }
+
+    /// A daemon serves when `ctxloom-next daemon serve` of this program runs in the home.
     pub fn daemon_serves(&self) -> bool {
-        self.runs("daemon")
-            .iter()
-            .any(|p| !p.argv.iter().any(|a| a == "stop"))
+        !self.daemons().is_empty()
     }
 
     /// Nothing can happen in a test home where nothing runs: a wait for what a program does fails at once, saying so.
@@ -526,6 +539,12 @@ impl Drop for Driver {
     fn drop(&mut self) {
         self.kill_everything();
     }
+}
+
+/// Whether a command line is that of the daemon itself: `daemon serve`, not `daemon status` or `daemon stop`.
+fn serves(argv: &[String]) -> bool {
+    argv.windows(2)
+        .any(|pair| pair[0] == "daemon" && pair[1] == "serve")
 }
 
 fn is_zombie(pid: u32) -> bool {

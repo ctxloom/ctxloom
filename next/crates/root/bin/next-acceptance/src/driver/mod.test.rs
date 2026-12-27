@@ -74,3 +74,23 @@ fn the_files_a_scenario_sets_are_where_the_program_reads_them() {
         "be kind"
     );
 }
+
+#[test]
+fn only_a_daemon_serve_is_a_daemon() {
+    let argv = |words: &[&str]| words.iter().map(|w| (*w).to_string()).collect::<Vec<_>>();
+    assert!(serves(&argv(&[
+        "/b/ctxloom-next",
+        "--data",
+        "/d",
+        "daemon",
+        "serve"
+    ])));
+    assert!(!serves(&argv(&["/b/ctxloom-next", "daemon", "status"])));
+    assert!(!serves(&argv(&[
+        "/b/ctxloom-next",
+        "daemon",
+        "stop",
+        "--with-agents"
+    ])));
+    assert!(!serves(&argv(&["/b/ctxloom-next", "supervise"])));
+}

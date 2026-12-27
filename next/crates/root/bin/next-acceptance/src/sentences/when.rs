@@ -8,15 +8,29 @@ use crate::driver::layout::parse_duration;
 use crate::reasons::{no_daemon, wrong, Check};
 use crate::world::World;
 
-/// A daemon serves for this home: `ctxloom-next daemon` runs. `[inferred]` that a command which starts one returns when it serves.
-pub fn expect_daemon(world: &World) -> Check {
+/// A daemon serves for this home, and it is the one that is meant: a `ctxloom-next daemon serve` of the program under test in
+/// this home, which `daemon status` names as the one that serves. `[inferred]` that a command which starts one returns when it
+/// serves.
+pub fn expect_daemon(world: &mut World) -> Check {
     world.d.assert_something_runs("a daemon that serves")?;
-    if !world.d.daemon_serves() {
+    let daemons = world.d.daemons();
+    if daemons.is_empty() {
         return Err(no_daemon(
-            "no `ctxloom-next daemon` process runs in the test home",
+            "no `ctxloom-next daemon serve` of the program under test runs in the test home",
         ));
     }
-    Ok(())
+    let status = world.d.run(&["daemon".into(), "status".into()])?;
+    let named = crate::said::serving_pid(&status.stdout);
+    crate::reasons::expect(
+        named.is_some_and(|pid| daemons.iter().any(|d| d.pid == pid)),
+        || {
+            format!(
+                "`daemon status` names {named:?} as serving, and the daemons of this home are {:?}: {}",
+                daemons.iter().map(|d| d.pid).collect::<Vec<_>>(),
+                status.said()
+            )
+        },
+    )
 }
 
 fn duration(text: &str) -> Result<std::time::Duration, crate::reasons::Failure> {
@@ -196,6 +210,7 @@ fn messages(t: &mut Vec<Sentence>) {
                 .get(a.get(1))
                 .and_then(|s| s.orchestrator.clone())
                 .ok_or_else(|| wrong("a child with an orchestrator is meant"))?;
+            w.forger = Some(a.get(1).to_string());
             w.agent(a.get(1))
             .order(&json!({"op":"mcp","server":"","tool":"message_send","args":{"to":to,"text":"hello","way":"wake","from":a.get(2)},"label":"forged"}))
             .map_err(|e| wrong(e.to_string()))?;
@@ -239,7 +254,7 @@ fn deaths(t: &mut Vec<Sentence>) {
         t,
         r"the daemon is killed outright(?:, and none can start)?",
         |w, _| {
-            let daemons = w.d.runs("daemon");
+            let daemons = w.d.daemons();
             if daemons.is_empty() {
                 return Err(no_daemon(
                     "no `ctxloom-next daemon` runs, so there is none to kill",

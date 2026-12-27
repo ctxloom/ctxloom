@@ -1,5 +1,7 @@
 //! What is so before the scenario acts: its settings, its roles, its seats and what their agents are doing.
 
+use serde_json::json;
+
 use super::{agents, facts, sentence, sentence_checked, Args, Sentence};
 use crate::driver::layout::{self, moments, parse_duration};
 use crate::reasons::{wrong, Check};
@@ -144,8 +146,14 @@ fn add_roles(t: &mut Vec<Sentence>) {
         t,
         r#"the roles @Q and @Q(?:, which differ in program, model, permissions and guidance, and "[^"]*" is the default)?"#,
         |w, a| {
-            w.role(a.get(1));
-            w.role(a.get(2));
+            for (name, allowed) in [(a.get(1), "Read"), (a.get(2), "Bash")] {
+                let role = w.role(name);
+                if a.get(0).contains("which differ") {
+                    // Program and model differ by the role's name already; what is left is what each is allowed, and what it is told.
+                    role.permissions = Some(json!({"allow": [allowed]}));
+                    role.guidance.push(format!("guidance of the role {name}"));
+                }
+            }
             Ok(())
         },
     );
@@ -280,7 +288,7 @@ fn add_daemon(t: &mut Vec<Sentence>) {
         w.cmd("ctxloom seat list")?;
         w.d.assert_something_runs("a daemon that serves")?;
         crate::sentences::when::expect_daemon(w)?;
-        w.daemon_pids = w.d.runs("daemon").into_iter().map(|p| p.pid).collect();
+        w.daemon_pids = w.d.daemons().into_iter().map(|p| p.pid).collect();
         match a.get(1) {
             "no seat with a running agent" | "" => Ok(()),
             rest => seat(w, rest),

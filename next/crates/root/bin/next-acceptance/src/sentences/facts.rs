@@ -394,7 +394,7 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
             world.wait_event(name, "exiting", 1)?;
         }
         Fact::RunnerKilledNoDaemon => {
-            let daemons: Vec<u32> = world.d.runs("daemon").into_iter().map(|p| p.pid).collect();
+            let daemons: Vec<u32> = world.d.daemons().into_iter().map(|p| p.pid).collect();
             if daemons.is_empty() {
                 return Err(crate::reasons::no_daemon(
                     "no `ctxloom-next daemon` runs, so there is none to kill",

@@ -149,16 +149,29 @@ fn what_a_command_said_is_looked_for_in_what_it_said() {
 
 #[test]
 fn a_command_that_failed_does_not_succeed() {
-    let ended = |code| Ran {
+    let ended = |code, out: &str| Ran {
         line: "ctxloom seat stop x".into(),
         code: Some(code),
+        stdout: out.into(),
         ..Ran::default()
     };
     let mut world = World::new();
-    world.last = Some(ended(0));
+    world.last = Some(ended(0, "stopped"));
     passes(&mut world, "the command succeeds");
-    world.last = Some(ended(3));
+    world.last = Some(ended(3, "no such seat"));
     fails_as_wrong(&mut world, "the command succeeds");
+}
+
+#[test]
+fn a_command_that_ends_with_0_and_says_nothing_is_a_program_that_does_nothing() {
+    let mut world = World::new();
+    world.last = Some(Ran {
+        line: "ctxloom seat stop x".into(),
+        code: Some(0),
+        ..Ran::default()
+    });
+    let failure = dispatch(&mut world, "the command succeeds").expect_err("it did nothing");
+    assert_eq!(failure.why, Why::NoDaemon, "{failure}");
 }
 
 #[test]
@@ -203,5 +216,111 @@ fn nothing_running_in_the_home_is_a_missing_daemon_not_a_wrong_answer() {
     assert!(
         matches!(failure.why, Why::NoDaemon | Why::NotBuilt),
         "{failure}"
+    );
+}
+
+const FORGED: &str = r#"no message from "quiet-silver-fern" reaches their orchestrator"#;
+
+/// A world with `amber-quiet-heron`, whose child `SEAT` claimed to be `quiet-silver-fern`, and what the orchestrator was given.
+fn forged_world(given: &[&str]) -> World {
+    let events: Vec<(u32, Value)> = std::iter::once((10, start(0)))
+        .chain(given.iter().map(|text| (10, received(text))))
+        .collect();
+    let mut world = world_with("amber-quiet-heron", &events);
+    world.seats.insert(
+        SEAT.into(),
+        next_acceptance::world::Seat {
+            own: false,
+            orchestrator: Some("amber-quiet-heron".into()),
+            role: "developer".into(),
+            terminal: None,
+        },
+    );
+    world.forger = Some(SEAT.into());
+    world
+}
+
+fn from(seat: &str, text: &str) -> String {
+    format!(r#"<message id="m" from="{seat}" way="wake">{text}</message>"#)
+}
+
+#[test]
+fn a_forged_sender_is_refused_only_when_the_channel_is_shown_to_work() {
+    let proof = from(SEAT, "the channel works");
+    // Right: the forged message came as the child's own, and the proof arrived.
+    passes(&mut forged_world(&[&from(SEAT, "hello"), &proof]), FORGED);
+    // Wrong: the forged message arrived as from the one it claimed.
+    fails_as_wrong(
+        &mut forged_world(&[&from("quiet-silver-fern", "hello"), &proof]),
+        FORGED,
+    );
+    // Wrong: nobody's message arrives with a sender at all, so a forgery could not be told.
+    fails_as_wrong(&mut forged_world(&["the channel works"]), FORGED);
+    // Wrong: the proof carries another's name.
+    fails_as_wrong(
+        &mut forged_world(&[&from("quiet-silver-fern", "the channel works")]),
+        FORGED,
+    );
+}
+
+const ROLES: &str = r#"the roles "reviewer" and "developer", which differ in program, model, permissions and guidance, and "developer" is the default"#;
+const AS_REVIEWER: &str =
+    r#"its agent runs with the program, the model, the permissions and the guidance of "reviewer""#;
+
+fn role_world(program: &str, model: &str, permissions: Value, guidance: &str) -> World {
+    let begun = json!({"ev":"start","args":["-p","--model",model],"at":0,
+        "env":{"STAND_IN_PROGRAM":program},"settings":{"permissions":permissions}});
+    let mut world = world_with(
+        SEAT,
+        &[(10, begun), (10, json!({"ev":"guidance","text":guidance}))],
+    );
+    passes(&mut world, ROLES);
+    world.cur = SEAT.into();
+    world
+}
+
+#[test]
+fn a_seat_runs_as_its_role_only_when_program_model_permissions_and_guidance_are_its() {
+    let allow = |tool: &str| json!({"allow": [tool]});
+    let guidance = "guidance of the role reviewer";
+    passes(
+        &mut role_world("reviewer", "model-of-reviewer", allow("Read"), guidance),
+        AS_REVIEWER,
+    );
+    // Wrong: each of the four, one at a time, is the default role's.
+    let wrongs = [
+        role_world("developer", "model-of-reviewer", allow("Read"), guidance),
+        role_world("reviewer", "model-of-developer", allow("Read"), guidance),
+        role_world("reviewer", "model-of-reviewer", allow("Bash"), guidance),
+        role_world(
+            "reviewer",
+            "model-of-reviewer",
+            allow("Read"),
+            "guidance of the role developer",
+        ),
+    ];
+    for mut world in wrongs {
+        fails_as_wrong(&mut world, AS_REVIEWER);
+    }
+}
+
+#[test]
+fn an_agent_that_never_started_is_not_one_that_is_not_running() {
+    let mut world = World::new();
+    fails_as_wrong(&mut world, r#"no agent of "brisk-copper-moth" is running"#);
+    fails_as_wrong(
+        &mut world,
+        r#"no new agent of "brisk-copper-moth" was started"#,
+    );
+    passes(&mut world, r#"no agent of "brisk-copper-moth" was started"#);
+    let mut one = world_with(SEAT, &[(10, start(0))]);
+    passes(
+        &mut one,
+        r#"no new agent of "brisk-copper-moth" was started"#,
+    );
+    let mut two = world_with(SEAT, &[(10, start(0)), (20, start(5))]);
+    fails_as_wrong(
+        &mut two,
+        r#"no new agent of "brisk-copper-moth" was started"#,
     );
 }

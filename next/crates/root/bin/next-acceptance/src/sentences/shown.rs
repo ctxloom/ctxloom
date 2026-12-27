@@ -304,6 +304,14 @@ fn inbox(t: &mut Vec<Sentence>) {
             || format!("the inbox still shows {:?}", a.get(1)),
         )
     });
+    given_up(t);
+    sentence(t, r#"no ask of @Q is in Alice's inbox"#, |w, a| {
+        let n = shows(w, KIND_ASK, a.get(1), "")?;
+        expect(n == 0, || format!("the inbox has {n} asks of {}", a.get(1)))
+    });
+}
+
+fn given_up(t: &mut Vec<Sentence>) {
     sentence(
         t,
         r#"Alice's inbox does not show @Q as given up"#,
@@ -344,7 +352,7 @@ fn inbox(t: &mut Vec<Sentence>) {
             let seconds = parse_duration(a.get(2)).map_or(0, |d| d.as_secs());
             let short = [(86_400, "d"), (3600, "h"), (60, "m")]
                 .into_iter()
-                .find(|(unit, _)| seconds % unit == 0 && seconds > 0)
+                .find(|(unit, _)| seconds.is_multiple_of(*unit) && seconds > 0)
                 .map(|(unit, name)| format!("{}{name}", seconds / unit))
                 .unwrap_or_default();
             let said = &given_up[0].what;
@@ -356,10 +364,6 @@ fn inbox(t: &mut Vec<Sentence>) {
             })
         },
     );
-    sentence(t, r#"no ask of @Q is in Alice's inbox"#, |w, a| {
-        let n = shows(w, KIND_ASK, a.get(1), "")?;
-        expect(n == 0, || format!("the inbox has {n} asks of {}", a.get(1)))
-    });
 }
 
 fn lists(t: &mut Vec<Sentence>) {

@@ -8,3 +8,9 @@ slow-timeout = { period = "10s", terminate-after = 6 }
 [[profile.default.overrides]]
 filter = 'package(ctxloom-next) & binary(scenarios)'
 slow-timeout = { period = "60s", terminate-after = 20 }
+
+# Each of these kills the program at every step of a start and looks at what is left: alone it takes a few seconds, and beside the
+# scenarios, which keep the machine busy, it takes a minute.
+[[profile.default.overrides]]
+filter = 'package(ctxloom-next) & binary(test_home)'
+slow-timeout = { period = "60s", terminate-after = 5 }

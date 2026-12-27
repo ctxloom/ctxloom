@@ -4,14 +4,15 @@
 //! The server is the pinned one, fetched by `just nats-server` into the repository's `target/nats-server/<version>/`;
 //! without it these tests fail and say so, they do not pass by skipping.
 
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
 use bearer_token::Token;
 use file_system::Fs;
-use seat_bus::{answers, Bus, KeyFile, Keys, Launch, Pings};
+use seat_bus::{answers, Bus, Expected, KeyFile, Keys, Launch, Pings};
 use test_dir::TestDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -35,42 +36,69 @@ fn nats_server() -> PathBuf {
     })
 }
 
-/// A started server, ended when this drops, whatever the test did.
-struct Started(Child);
+/// A started server, ended when this drops, whatever the test did. Its log goes to a pipe that the test reads (the server
+/// says "Server is ready" on it once it takes clients): the pipe is held until the server is ended, so that a log line
+/// is never written to a pipe nobody has.
+struct Started {
+    child: Child,
+    log: BufReader<ChildStdout>,
+}
 impl Drop for Started {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 
-fn start(launch: &Launch) -> Started {
-    Started(
-        Command::new(&launch.program)
-            .args(&launch.args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap(),
-    )
-}
-
-/// Waits for the server that was just started to be up: a start, not a race the test is about.
-async fn up(url: &str, key: &Token) {
-    for _ in 0..200 {
-        if answers(url, key).await {
-            return;
+impl Started {
+    /// Blocks until the server's log says it is ready: the server tells, the test does not look.
+    fn ready(&mut self) {
+        let mut line = String::new();
+        loop {
+            line.clear();
+            let read = self.log.read_line(&mut line).unwrap();
+            assert!(read > 0, "the server ended before it was ready");
+            if line.contains("Server is ready") {
+                return;
+            }
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    panic!("the bus did not come up");
+}
+
+/// The server, its log (given on the command line, which wins over the config's) on a pipe of the test's.
+fn start(launch: &Launch) -> Started {
+    let mut child = Command::new(&launch.program)
+        .args(&launch.args)
+        .args(["-l", "/dev/stdout"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let log = BufReader::new(child.stdout.take().unwrap());
+    Started { child, log }
+}
+
+/// The server that was just started takes clients: it said so, and the bus answers JetStream.
+async fn up(server: &mut Started, url: &str, key: &Token) {
+    server.ready();
+    assert!(
+        answers(url, key).await,
+        "the bus did not answer once it was ready"
+    );
 }
 
 fn bus(dir: &Path, pings: Pings) -> (Bus, Arc<KeyFile>) {
     let keys = Arc::new(KeyFile::new(fs(), &dir.join("bus").join("key")));
     (
-        Bus::new(fs(), &nats_server(), &dir.join("bus"), keys.clone(), pings),
+        Bus::new(
+            fs(),
+            &nats_server(),
+            &dir.join("bus"),
+            keys.clone(),
+            pings,
+            Expected::pinned(),
+        ),
         keys,
     )
 }
@@ -81,9 +109,9 @@ async fn the_bus_takes_the_shared_key_only_and_keeps_jetstream_in_the_data_direc
     let dir = TestDir::new("seat-bus-real");
     let (bus, keys) = bus(dir.path(), Pings::default());
     let launch = bus.prepare().unwrap();
-    let _server = start(&launch);
+    let mut server = start(&launch);
     let key = keys.shared().unwrap();
-    up(&launch.url, &key).await;
+    up(&mut server, &launch.url, &key).await;
     assert!(
         !answers(&launch.url, &Token::from_bytes([0; 32])).await,
         "another key is refused"
@@ -100,13 +128,13 @@ async fn a_killed_bus_comes_back_on_the_same_address() {
     let (bus, keys) = bus(dir.path(), Pings::default());
     let key = keys.shared().unwrap();
     let first = bus.prepare().unwrap();
-    let server = start(&first);
-    up(&first.url, &key).await;
+    let mut server = start(&first);
+    up(&mut server, &first.url, &key).await;
     drop(server);
     let second = bus.prepare().unwrap();
     assert_eq!(second.url, first.url);
-    let _server = start(&second);
-    up(&second.url, &key).await;
+    let mut server = start(&second);
+    up(&mut server, &second.url, &key).await;
 }
 
 /// A client that takes the key, is told the server's ping, and then answers nothing (a runner frozen by a signal) is
@@ -120,9 +148,9 @@ async fn a_client_that_stops_answering_is_dropped() {
     };
     let (bus, keys) = bus(dir.path(), pings);
     let launch = bus.prepare().unwrap();
-    let _server = start(&launch);
+    let mut server = start(&launch);
     let key = keys.shared().unwrap();
-    up(&launch.url, &key).await;
+    up(&mut server, &launch.url, &key).await;
 
     let addr = launch.url.trim_start_matches("nats://").to_string();
     let mut frozen = tokio::net::TcpStream::connect(&addr).await.unwrap();

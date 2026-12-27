@@ -1,0 +1,205 @@
+//! The provider's usage limit, as the lists show it and as a child goes on after it. The time the provider names is a time on
+//! ctxloom's clock that the scenario fixed when the limit was reached (`World::limit_lifts_at`).
+
+use serde_json::json;
+
+use super::more::lift_comes;
+use super::{sentence, Sentence};
+use crate::reasons::{expect, wrong};
+use crate::said::clock_time;
+use crate::world::World;
+
+pub fn add(t: &mut Vec<Sentence>) {
+    lists(t);
+    time(t);
+    retries(t);
+}
+
+/// `usage limit until 18:42`, or `usage limit` when no time is known.
+const LIMIT: &str = "usage limit";
+
+fn at_limit(w: &mut World, seat: &str) -> Result<Option<String>, crate::reasons::Failure> {
+    let state = w.seat_row(seat)?.state;
+    Ok(state.starts_with(LIMIT).then_some(state))
+}
+
+fn lists(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"the seat list and the deck show @Q at its usage limit, and the time that the provider named"#,
+        |w, a| {
+            let at = w
+                .limit_lifts_at
+                .ok_or_else(|| wrong("the provider named no time"))?;
+            let state = at_limit(w, a.get(1))?.ok_or_else(|| {
+                wrong(format!(
+                    "the seat list does not show {} at its usage limit",
+                    a.get(1)
+                ))
+            })?;
+            expect(state.contains(&clock_time(at)), || {
+                format!(
+                    "the list says {state:?}, not the time {} that the provider named",
+                    clock_time(at)
+                )
+            })
+        },
+    );
+    sentence(
+        t,
+        r#"the seat list and the deck no longer show @Q at its usage limit"#,
+        |w, a| {
+            let state = w.seat_row(a.get(1))?.state;
+            expect(!state.starts_with(LIMIT), || {
+                format!("the seat list still shows {} at {state:?}", a.get(1))
+            })
+        },
+    );
+    sentence(
+        t,
+        r#"the seat list and the deck say that the bus is (?:away|no longer away)"#,
+        |_, _| {
+            Err(crate::reasons::undecided(
+                "how the seat list says that the bus is away: the proposal has the states of a seat, and none for the bus",
+            ))
+        },
+    );
+    sentence(
+        t,
+        r#"the seat list and the deck no longer say that the bus is away"#,
+        |_, _| {
+            Err(crate::reasons::undecided(
+                "how the seat list says that the bus is away: the proposal has the states of a seat, and none for the bus",
+            ))
+        },
+    );
+    sentence(
+        t,
+        r#"the bus (?:was tried again after waits, none shorter than the one before it|can start again, and the next wait passes)"#,
+        |_, _| {
+            Err(crate::reasons::undecided(
+                "how a test sees the bus tried again, and makes it unable to start and then able: the supervisor finds nats-server beside the program, which a test could remove and put back only from a copy of the program of its own",
+            ))
+        },
+    );
+}
+
+fn time(t: &mut Vec<Sentence>) {
+    sentence(t, r"the time that the provider named has come", |w, _| {
+        lift_comes(w, 0)
+    });
+    sentence(
+        t,
+        r"it is just before the time that the provider named",
+        |w, _| lift_comes(w, 1),
+    );
+    sentence(
+        t,
+        r"that time and (\d+) days after it have passed on ctxloom's clock",
+        |w, a| {
+            lift_comes(w, 0)?;
+            w.pass(std::time::Duration::from_secs(a.n(1) as u64 * 86_400))
+        },
+    );
+}
+
+/// The newest start of the seat's agent, as the count of agents started.
+fn started(w: &World, seat: &str) -> usize {
+    w.agent(seat).events_of("start").len()
+}
+
+/// Passes ctxloom's clock a second at a time until another agent of `seat` has been started, and says how long it took. A second
+/// is the finest the scenarios count in, so a wait that grows is seen to grow.
+fn until_started_again(w: &mut World, seat: &str) -> Result<u64, crate::reasons::Failure> {
+    let before = started(w, seat);
+    let mut passed = 0;
+    while started(w, seat) == before {
+        if passed >= LONGEST_TO_WAIT {
+            return Err(wrong(format!(
+                "no new agent of {seat} was started in {LONGEST_TO_WAIT} seconds on ctxloom's clock"
+            )));
+        }
+        w.pass(std::time::Duration::from_secs(1))?;
+        passed += 1;
+    }
+    Ok(passed)
+}
+
+/// A backstop for one wait: a day.
+const LONGEST_TO_WAIT: u64 = 86_400;
+
+fn retries(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"the clock passes each wait in turn until @Q has met the limit (\d+) more times"#,
+        |w, a| {
+            let seat = a.get(1).to_string();
+            w.limit_waits.clear();
+            w.limit_listed.clear();
+            for _ in 0..a.n(2) {
+                let wait = until_started_again(w, &seat)?;
+                w.limit_waits.push(wait);
+                let met = w.agent(&seat).events_of("limit-reached").len();
+                w.wait_event(&seat, "limit-reached", met.max(1))?;
+                let listed = at_limit(w, &seat)?.is_some();
+                w.limit_listed.push(listed);
+            }
+            Ok(())
+        },
+    );
+    sentence(
+        t,
+        r"each of those waits was longer than the one before it",
+        |w, _| {
+            let waits = w.limit_waits.clone();
+            expect(
+                waits.len() >= 2 && waits.windows(2).all(|p| p[1] > p[0]),
+                || format!("the waits were {waits:?} seconds"),
+            )
+        },
+    );
+    sentence(
+        t,
+        r#"after each of them the seat list showed @Q at its usage limit"#,
+        |w, _| {
+            let listed = w.limit_listed.clone();
+            expect(!listed.is_empty() && listed.iter().all(|l| *l), || {
+                format!("the list showed the seat at its limit after each wait: {listed:?}")
+            })
+        },
+    );
+    sentence(
+        t,
+        r"the limit has lifted, and the next wait passes",
+        |w, _| {
+            let seat = w.cur.clone();
+            w.plan(&seat)["limited"] = json!(false);
+            w.flush_plan(&seat)?;
+            until_started_again(w, &seat).map(|_| ())
+        },
+    );
+    sentence(
+        t,
+        r#"the agent of @Q received @Q and ended its turn"#,
+        |w, a| {
+            let seat = a.get(1).to_string();
+            w.wait_agent(&seat, "end its turn", |ev| {
+                ev.iter()
+                    .rev()
+                    .find(|e| e["ev"] == "start")
+                    .is_some_and(|_| {
+                        ev.iter()
+                            .any(|e| e["ev"] == "turn-ended" && e["how"] == "done")
+                    })
+            })?;
+            let run = w
+                .runs_of(&seat)
+                .last()
+                .cloned()
+                .ok_or_else(|| wrong("no agent was started"))?;
+            expect(run.received.iter().any(|m| m == a.get(2)), || {
+                format!("the newest agent received {:?}", run.received)
+            })
+        },
+    );
+}

@@ -8,6 +8,7 @@ mod agent;
 mod daemon;
 mod error;
 mod health;
+mod hook_input;
 mod messages;
 mod seams;
 mod start;
@@ -201,7 +202,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<(), Fa
         Command::Daemon {
             command: DaemonCommand::Stop { with_agents: _ },
         } => {
-            let stopped = supervise::stop(fs.as_ref(), &places);
+            let stopped = supervise::stop(&fs, &places).await;
             match because(stopped, |why| NextError::StopFailed { why })? {
                 supervise::Stopped::Ended => println!("the daemon has ended"),
                 supervise::Stopped::NothingRunning => println!("no daemon is running"),

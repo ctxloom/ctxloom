@@ -1,10 +1,10 @@
 use std::ffi::OsString;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use bearer_token::Token;
+use broker_pin::Found;
 use file_system::{Fs, Perms};
 use os::Mode;
 
@@ -21,6 +21,23 @@ pub struct Launch {
     pub url: String,
 }
 
+/// What the `nats-server` must be: the version it says and, where one is pinned, the SHA-256 of its file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Expected {
+    pub version: String,
+    pub sha256: Option<String>,
+}
+
+impl Expected {
+    /// The pin of this install (`broker-pin`): its version and the checksum pinned for this machine.
+    pub fn pinned() -> Expected {
+        Expected {
+            version: broker_pin::pinned_version().to_string(),
+            sha256: broker_pin::pinned_binary_sha256().map(str::to_string),
+        }
+    }
+}
+
 /// The bus of this machine: where its files are and how to make it ready to start.
 pub struct Bus {
     fs: Arc<dyn Fs>,
@@ -28,6 +45,7 @@ pub struct Bus {
     dir: PathBuf,
     pub(crate) keys: Arc<dyn Keys>,
     pings: Pings,
+    expected: Expected,
 }
 
 fn files(what: &str, e: impl ToString) -> BusError {
@@ -45,13 +63,15 @@ pub fn endpoint_in(fs: &dyn Fs, dir: &Path) -> Option<String> {
 }
 
 impl Bus {
-    /// The bus whose files are in `dir` (an absolute path), run from the `nats_server` program, with the key of `keys`.
+    /// The bus whose files are in `dir` (an absolute path), run from the `nats_server` program that must be `expected`, with
+    /// the key of `keys`.
     pub fn new(
         fs: Arc<dyn Fs>,
         nats_server: &Path,
         dir: &Path,
         keys: Arc<dyn Keys>,
         pings: Pings,
+        expected: Expected,
     ) -> Bus {
         Bus {
             fs,
@@ -59,6 +79,7 @@ impl Bus {
             dir: dir.to_path_buf(),
             keys,
             pings,
+            expected,
         }
     }
 
@@ -75,36 +96,33 @@ impl Bus {
         endpoint_in(self.fs.as_ref(), &self.dir)
     }
 
-    /// The program is there, can be run, and says it is a nats-server.
+    /// The program is there, runs, says the wanted version and is the wanted file (`broker-pin` judges it).
     fn check_program(&self) -> Result<(), BusError> {
         let path = self.nats_server.display().to_string();
-        let unusable = |why: &str| BusError::BinaryUnusable {
-            path: path.clone(),
-            ext_err_txt: why.to_string(),
-        };
-        let meta = match self.fs.metadata(&self.nats_server) {
-            Ok(meta) => meta,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Err(BusError::BinaryMissing { path })
-            }
-            Err(e) => return Err(unusable(&e.to_string())),
-        };
-        if meta.kind != file_system::Kind::File || !meta.executable {
-            return Err(unusable("it is not an executable file"));
+        let found = broker_pin::inspect(
+            self.fs.as_ref(),
+            &self.nats_server,
+            &self.expected.version,
+            self.expected.sha256.as_deref(),
+        );
+        match found {
+            Found::Sound => Ok(()),
+            Found::Missing => Err(BusError::BinaryMissing { path }),
+            Found::Unreadable(why) => Err(BusError::BinaryUnusable {
+                path,
+                ext_err_txt: why,
+            }),
+            Found::Version { found } => Err(BusError::BinaryVersion {
+                path,
+                found,
+                expected: self.expected.version.clone(),
+            }),
+            Found::Altered { found, expected } => Err(BusError::BinaryAltered {
+                path,
+                found,
+                expected,
+            }),
         }
-        let out = Command::new(&self.nats_server)
-            .arg("--version")
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .map_err(|e| unusable(&e.to_string()))?;
-        let said = String::from_utf8_lossy(&out.stdout);
-        if !out.status.success() || !said.trim_start().starts_with("nats-server:") {
-            return Err(unusable(
-                "it does not say it is a nats-server when asked its version",
-            ));
-        }
-        Ok(())
     }
 
     /// The port: the one the last start had, when it is free, else one the system gives.

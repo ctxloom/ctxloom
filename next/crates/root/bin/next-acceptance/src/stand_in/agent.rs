@@ -233,6 +233,7 @@ impl Agent {
         self.event(
             json!({"ev":"start","form": if self.form == Form::Pipes {"pipes"} else {"terminal"},
                           "args": args, "env": env_all, "cwd": self.cwd, "session": self.session,
+                          "settings": self.settings,
                           "at": self.clock_millis()}),
         );
         if let Some(code) = self.config.exits_at_start {
@@ -446,6 +447,10 @@ impl Agent {
             self.emit(&wire::echo(&self.session, msg.id.as_deref(), &msg.text));
             let answer = self.hook("UserPromptSubmit", None, &json!({"prompt": msg.text}));
             self.given_by_hook(&answer);
+        }
+        if self.config.limited {
+            self.limit(self.config.limit_resets_at);
+            return;
         }
         if self.config.crashes_in_turn {
             self.event(json!({"ev":"exiting","code":1,"why":"crash in turn"}));
@@ -725,6 +730,7 @@ impl Agent {
                 self.given_by_hook(&answer);
             }
             "mcp" => self.mcp_call(order),
+            "file" => self.write_file(name, text),
             "ask" => self.ask(order),
             "ask_on_screen" => {
                 let tool = order
@@ -766,6 +772,10 @@ impl Agent {
                 self.config.lingers = order.get("on").and_then(Value::as_bool).unwrap_or(true)
             }
             "limit" => self.limit(order.get("resets_at").and_then(Value::as_u64)),
+            "limited" => {
+                self.config.limited = order.get("on").and_then(Value::as_bool).unwrap_or(true);
+                self.config.limit_resets_at = order.get("resets_at").and_then(Value::as_u64);
+            }
             "compact" => {
                 let _ = self.hook("PreCompact", None, &json!({"trigger":"manual"}));
                 self.event(json!({"ev":"compacted"}));
@@ -822,6 +832,12 @@ impl Agent {
     }
 
     /// A call to a tool of the MCP server the program was given. The answer is an event.
+    /// The agent writes a file in the folder it works in.
+    fn write_file(&self, name: &str, text: &str) {
+        let result = std::fs::write(Path::new(&self.cwd).join(name), text);
+        self.event(json!({"ev":"file-written","name":name,"cwd":self.cwd,"ok":result.is_ok()}));
+    }
+
     fn mcp_call(&self, order: &Value) {
         let server = order
             .get("server")

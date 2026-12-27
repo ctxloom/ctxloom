@@ -176,6 +176,10 @@ pub struct Config {
     pub crashes_in_turn: bool,
     /// Does not end when its input does (the old agent that does not end by itself).
     pub lingers: bool,
+    /// The provider's usage limit is reached: every turn it takes meets it at once, until the config says otherwise.
+    pub limited: bool,
+    /// The time, in seconds on ctxloom's clock, that the provider names for a limit it has met; none when it names none.
+    pub limit_resets_at: Option<u64>,
 }
 
 impl Config {
@@ -214,6 +218,8 @@ impl Config {
                 .and_then(|c| i32::try_from(c).ok()),
             crashes_in_turn: flag("crashes_in_turn", false),
             lingers: flag("lingers", false),
+            limited: flag("limited", false),
+            limit_resets_at: value.get("limit_resets_at").and_then(Value::as_u64),
         }
     }
 

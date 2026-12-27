@@ -5,12 +5,9 @@
 use cucumber::codegen::Regex;
 
 use super::{sentence, Sentence};
-use crate::reasons::{expect, wrong, Check, Failure};
+use crate::driver::Ran;
+use crate::reasons::{expect, no_daemon, wrong, Check, Failure};
 use crate::world::{Run, World};
-
-/// Where the program's way of showing a thing is not decided: the step names what is missing.
-const SHOWN: &str = "how a run, its end and its cause are shown (`seat show`, the lists)";
-const INBOX: &str = "what `ctxloom inbox list` shows of an entry (the form of it)";
 
 /// Which life of an agent a sentence means.
 fn which(world: &World, seat: &str, wording: &str) -> Result<Run, Failure> {
@@ -39,11 +36,11 @@ fn plural(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// The agent's process is gone. Its own word that it is exiting is not enough: a process that says so and stays is not gone.
 fn exited(world: &World, run: &Run) -> bool {
-    run.exited
-        || world
-            .d
-            .wait_gone(u32::try_from(run.pid).unwrap_or(0), world.exit_wait)
+    world
+        .d
+        .wait_gone(u32::try_from(run.pid).unwrap_or(0), world.exit_wait)
 }
 
 fn alive(world: &World, seat: &str) -> bool {
@@ -57,36 +54,56 @@ pub fn add(t: &mut Vec<Sentence>) {
     commands(t);
     received(t);
     lives(t);
-    shown(t);
+}
+
+/// A command that succeeded: it ended with 0, and it did something. A program that does nothing and ends with 0 says nothing and
+/// has no daemon behind it, which is no success of a command but a missing program.
+fn succeeded(w: &World, ran: &Ran) -> Check {
+    expect(ran.succeeded(), || {
+        format!(
+            "`{}` ended with {:?}, said: {}",
+            ran.line,
+            ran.code.or(ran.signal),
+            ran.said()
+        )
+    })?;
+    if ran.said().trim().is_empty() && !w.d.daemon_serves() {
+        return Err(no_daemon(format!(
+            "`{}` ended with 0, said nothing, and no daemon of the program serves: it did nothing",
+            ran.line
+        )));
+    }
+    Ok(())
 }
 
 fn commands(t: &mut Vec<Sentence>) {
-    sentence(t, r"the (?:started )?command succeeds(?:, .*)?", |w, _| {
-        let ran = w.last()?;
-        expect(ran.succeeded(), || {
-            format!(
-                "`{}` ended with {:?}, said: {}",
-                ran.line,
-                ran.code.or(ran.signal),
-                ran.said()
-            )
-        })
+    sentence(t, r"the command succeeds", |w, _| {
+        let ran = w.last()?.clone();
+        succeeded(w, &ran)
     });
-    sentence(t, "the started command succeeds", |w, _| {
-        let mut started = w
-            .started
-            .pop()
-            .ok_or_else(|| wrong("no command was started"))?;
-        let ran = started.wait();
-        expect(ran.succeeded(), || {
-            format!(
-                "`{}` ended with {:?}, said: {}",
-                ran.line,
-                ran.code,
-                ran.said()
-            )
-        })
-    });
+    sentence(
+        t,
+        r#"the started command succeeds(?:, and its output holds @Q)?"#,
+        |w, a| {
+            let mut started = w
+                .started
+                .pop()
+                .ok_or_else(|| wrong("no command was started"))?;
+            let ran = started.wait();
+            succeeded(w, &ran)?;
+            if !a.get(1).is_empty() {
+                expect(ran.said().contains(a.get(1)), || {
+                    format!(
+                        "`{}` did not say {:?}; it said: {}",
+                        ran.line,
+                        a.get(1),
+                        ran.said()
+                    )
+                })?;
+            }
+            Ok(())
+        },
+    );
     sentence(t, "the started command has not ended", |w, _| {
         let started = w
             .started
@@ -105,28 +122,6 @@ fn commands(t: &mut Vec<Sentence>) {
             )
         })
     });
-    sentence(
-        t,
-        r#"the output says that (.*) is (.*), by ctxloom's own choice"#,
-        |w, a| {
-            let ran = w.said()?;
-            let key = crate::driver::layout::time_key(a.get(1))
-                .ok_or_else(|| wrong(format!("no setting for: {}", a.get(1))))?;
-            // What `config show` prints for a time (the setting's name, words or seconds, and how "ctxloom's own choice" is said) is
-            // not written anywhere: the check looks for the name, and says so.
-            let _ = (key, ran);
-            w.undecided("the form of `ctxloom config show` for a time: its name, its unit (words as the scenario has them, or seconds) and how the source \"ctxloom's own choice\" is said")
-        },
-    );
-    sentence(
-        t,
-        "the command exits with the code for a refusal",
-        |w, _| {
-            w.undecided(
-                "the exit code that means a refusal (the codes of the program are not written)",
-            )
-        },
-    );
 }
 
 fn received(t: &mut Vec<Sentence>) {
@@ -237,14 +232,6 @@ fn expected_receipts(wording: &str) -> Vec<(String, usize)> {
 /// `"five", "four" ... in that order, each once` / `"a" once, and nothing else`: every text counted, the order where the words
 /// say one, and nothing more where they say so.
 fn words_received(world: &mut World, run: &Run, wording: &str) -> Check {
-    if wording.contains("marked as a retry")
-        || wording.contains("<marked>")
-        || wording.ends_with("a retry")
-    {
-        return Err(crate::reasons::undecided(
-            "how a message that is given again is marked, in what the agent receives",
-        ));
-    }
     let wanted = expected_receipts(wording);
     world.expected_messages = wanted.iter().map(|(_, n)| n).sum();
     for (text, n) in &wanted {
@@ -255,6 +242,28 @@ fn words_received(world: &mut World, run: &Run, wording: &str) -> Check {
                 run.received
             )
         })?;
+    }
+    // A message given again after a crash says so in its tag; one given for the first time does not.
+    if wording.contains("marked as a retry") {
+        let again = !wording.contains("not marked as a retry");
+        for (text, _) in &wanted {
+            let marks: Vec<bool> = run
+                .messages
+                .iter()
+                .filter(|m| m.body == *text)
+                .map(|m| m.again)
+                .collect();
+            expect(
+                !marks.is_empty() && marks.iter().all(|m| *m == again),
+                || {
+                    format!(
+                        "{text:?} was given {} as a retry: {:?}",
+                        if again { "not" } else { "marked" },
+                        run.messages
+                    )
+                },
+            )?;
+        }
     }
     let ordered = wording.contains("in that order")
         || wording.contains(" after them")
@@ -287,12 +296,18 @@ fn lives(t: &mut Vec<Sentence>) {
         |w, a| {
             let seat = a.get(1);
             let is_running = a.get(0).ends_with("is running");
+            let started = w.runs_of(seat).len();
             if is_running {
+                // An agent that never was started is not "not running": the check would pass for a program that does nothing.
+                expect(started > 0, || {
+                    format!("no agent of {seat} was ever started")
+                })?;
                 return expect(!alive(w, seat), || format!("an agent of {seat} runs"));
             }
-            // Nothing was started since the mark: the runs of the seat are as many as before the step before.
-            expect(w.runs_of(seat).len() <= 1, || {
-                format!("{} agents of {seat} were started", w.runs_of(seat).len())
+            // "new" is one beyond the first; "an agent was started" is none at all.
+            let new = a.get(0).contains("new agent");
+            expect(started == usize::from(new), || {
+                format!("{started} agents of {seat} were started")
             })
         },
     );
@@ -343,9 +358,6 @@ fn lives(t: &mut Vec<Sentence>) {
             })
         },
     );
-    sentence(t, r#"the run of @Q has not ended"#, |w, a| {
-        w.undecided(&format!("{SHOWN}: for {}", a.get(1)))
-    });
     sentence(t, "its agent is still in its turn", |w, _| {
         let name = w.cur.clone();
         let ev = w.agent(&name).events();
@@ -357,7 +369,7 @@ fn lives(t: &mut Vec<Sentence>) {
     });
     sentence(t, r#"the same daemon still serves"#, |w, _| {
         crate::sentences::when::expect_daemon(w)?;
-        let now: Vec<u32> = w.d.runs("daemon").into_iter().map(|p| p.pid).collect();
+        let now: Vec<u32> = w.d.daemons().into_iter().map(|p| p.pid).collect();
         expect(
             !w.daemon_pids.is_empty() && w.daemon_pids.iter().all(|p| now.contains(p)),
             || {
@@ -367,20 +379,5 @@ fn lives(t: &mut Vec<Sentence>) {
                 )
             },
         )
-    });
-}
-
-fn shown(t: &mut Vec<Sentence>) {
-    sentence(
-        t,
-        r"(?:the )?runs? of (.*) (?:is|are) shown ended.*",
-        |w, _| w.undecided(SHOWN),
-    );
-    sentence(t, r"the run that was given .* is shown ended.*", |w, _| {
-        w.undecided(SHOWN)
-    });
-    sentence(t, r"Alice's inbox .*", |w, _| w.undecided(INBOX));
-    sentence(t, r"the record of that run says .*", |w, _| {
-        w.undecided("what a person reads of a run's record (`seat transcript show`, `seat show`)")
     });
 }

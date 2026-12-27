@@ -6,42 +6,78 @@
 //!   interrupt, a closed pipe) happens to it.
 //! - Its number and start time are put in a record. A supervisor that finds the record, the lock held, and the number still
 //!   that process (by its start time) takes the program over: never by name, never by number alone.
+//! - The record stands before the program runs. The process is made and, before it executes the program, waits in the
+//!   child for a byte from the supervisor, which it gets once the record is written; a supervisor that dies first closes
+//!   the channel, and the child ends without ever running the program (so it never holds the lock for nobody). The two
+//!   ends of a start that leaves something are therefore only: nothing running, or a program with its record.
+//! - Signals go through the process held by its descriptor ([`Pinned`]), never by its number.
 
 use std::fs::File;
-use std::io;
+use std::io::{self, Read, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
 use file_system::{Fs, Open};
 use futures::future::BoxFuture;
 use os::{LockKind, Mode};
-use seat_host::KeptFiles;
-use seat_ports::Process;
+use seat_host::{KeptFiles, Pinned};
+use seat_ports::{Moment, Moments, NoMoments};
 use supervisor::{Program, Running};
 use tokio::sync::oneshot;
 
-use super::process::{identity_of, read_record, signal, write_record};
+use super::process::{hold, identity_of, read_record, write_record};
 
 /// The command to start, made ready each time (the bus's config is written then).
 pub type Prepare = Box<dyn Fn() -> Result<std::process::Command, String> + Send + Sync>;
+
+/// The steps of a start, each a moment where a scenario may kill the supervisor: the lock taken, the process made (held
+/// before the program runs), its identity read, its record written, the program let go.
+pub const LOCKED: Moment = Moment::new("kept-locked");
+pub const SPAWNED: Moment = Moment::new("kept-spawned");
+pub const IDENTIFIED: Moment = Moment::new("kept-identified");
+pub const RECORDED: Moment = Moment::new("kept-recorded");
+/// The program was let go: it runs, and its record stands.
+pub const RELEASED: Moment = Moment::new("kept-released");
 
 pub struct Kept {
     name: &'static str,
     fs: Arc<dyn Fs>,
     files: KeptFiles,
     prepare: Prepare,
+    moments: Arc<dyn Moments>,
 }
 
 impl Kept {
-    pub fn new(name: &'static str, fs: Arc<dyn Fs>, files: KeptFiles, prepare: Prepare) -> Kept {
+    pub fn new(
+        name: &'static str,
+        fs: Arc<dyn Fs>,
+        files: KeptFiles,
+        prepare: Prepare,
+        moments: Arc<dyn Moments>,
+    ) -> Kept {
         Kept {
             name,
             fs,
             files,
             prepare,
+            moments,
         }
+    }
+
+    /// A program that may have been left by a supervisor that is gone: only to be found (`adopt`) and ended, never started.
+    pub fn leftover(fs: Arc<dyn Fs>, files: KeptFiles) -> Kept {
+        Kept::new(
+            "leftover",
+            fs,
+            files,
+            Box::new(|| Err("a leftover is not started".to_string())),
+            Arc::new(NoMoments),
+        )
     }
 
     fn open_lock(&self) -> io::Result<File> {
@@ -70,6 +106,7 @@ impl Kept {
         {
             return Err("the one before it still holds its lock".to_string());
         }
+        self.moments.reached(LOCKED);
         let log = self
             .fs
             .open(&self.files.log, Open::Append(Mode::PRIVATE_FILE))
@@ -79,20 +116,80 @@ impl Kept {
             .stdin(Stdio::from(lock))
             .stdout(Stdio::from(log))
             .stderr(Stdio::from(log2));
-        std::os::unix::process::CommandExt::process_group(&mut command, 0);
-        let child = tokio::process::Command::from(command)
-            .spawn()
-            .map_err(|e| format!("its start: {e}"))?;
-        // The command held the lock: it is dropped here, and only the program holds it now.
-        let pid = child.id().ok_or("it ended as it started")?;
-        let who = identity_of(self.fs.as_ref(), pid).ok_or("it ended as it started")?;
+        command.process_group(0);
+        let (mine, theirs) = UnixStream::pair().map_err(|e| format!("its start: {e}"))?;
+        wait_for_release(&mut command, &mine, &theirs);
+        let handle = tokio::runtime::Handle::current();
+        let mut command = tokio::process::Command::from(command);
+        // The start returns once the program is running, which is after it was let go: so it is made on a thread, while
+        // this one writes the record. The command held the lock and is dropped with the thread: only the program holds it.
+        let (child, pinned) = std::thread::scope(|scope| {
+            let made = scope.spawn(move || {
+                let _in = handle.enter();
+                let child = command.spawn();
+                drop(theirs);
+                child
+            });
+            let pinned = self.record_then_release(mine);
+            let child = made.join().map_err(|_| "its start: panicked".to_string())?;
+            let child = child.map_err(|e| match e.kind() {
+                io::ErrorKind::BrokenPipe => {
+                    "its start: the supervisor's channel to it closed before it was let go"
+                        .to_string()
+                }
+                _ => format!("its start: {e}"),
+            })?;
+            Ok::<_, String>((child, pinned?))
+        })?;
+        Ok(Box::new(Spawned { child, pinned }))
+    }
+
+    /// With the process made and waiting: its number, its identity, its record, then the byte that lets it go. A failure
+    /// or a death on the way drops `channel`, which ends the process without the program having run. It is held fast while it
+    /// waits, so that a program that ends as soon as it runs is one that ended, not one that could not be started.
+    fn record_then_release(&self, mut channel: UnixStream) -> Result<Pinned, String> {
+        let mut pid = [0_u8; 4];
+        channel
+            .read_exact(&mut pid)
+            .map_err(|_| "it ended as it started".to_string())?;
+        self.moments.reached(SPAWNED);
+        let who = identity_of(&self.fs, u32::from_ne_bytes(pid)).ok_or("it ended as it started")?;
+        let pinned = hold(&self.fs, &who).ok_or("it ended as it started")?;
+        self.moments.reached(IDENTIFIED);
         write_record(self.fs.as_ref(), &self.files.record, &who)
             .map_err(|e| format!("its record: {e}"))?;
-        Ok(Box::new(Spawned {
-            child,
-            who,
-            fs: Arc::clone(&self.fs),
-        }))
+        self.moments.reached(RECORDED);
+        channel
+            .write_all(&[1])
+            .map_err(|e| format!("its start: {e}"))?;
+        self.moments.reached(RELEASED);
+        Ok(pinned)
+    }
+}
+
+/// Makes `command`'s process, between its creation and the program, tell its number over `theirs` and wait for a byte on it.
+/// `mine` is the supervisor's end: the process closes its copy, so that the supervisor's death is the end of the channel.
+/// A process that does not get its byte (the channel ended) ends with an error and never runs the program.
+fn wait_for_release(command: &mut Command, mine: &UnixStream, theirs: &UnixStream) {
+    let (mine, theirs) = (mine.as_raw_fd(), theirs.as_raw_fd());
+    // SAFETY: the closure runs in the new process between fork and exec, and calls only close, getpid, write and read, which
+    // are async-signal-safe, on descriptors that were open in the supervisor when it forked; it allocates nothing.
+    unsafe {
+        command.pre_exec(move || {
+            libc::close(mine);
+            let pid = libc::getpid().to_ne_bytes();
+            if libc::write(theirs, pid.as_ptr().cast(), pid.len()) != 4 {
+                return Err(io::Error::from_raw_os_error(libc::EPIPE));
+            }
+            let mut go = 0_u8;
+            loop {
+                match libc::read(theirs, std::ptr::addr_of_mut!(go).cast(), 1) {
+                    1 => return Ok(()),
+                    -1 if *libc::__errno_location() == libc::EINTR => {}
+                    _ => return Err(io::Error::from_raw_os_error(libc::EPIPE)),
+                }
+            }
+        });
     }
 }
 
@@ -103,16 +200,13 @@ impl Program for Kept {
 
     fn adopt(&self) -> Option<Box<dyn Running>> {
         let who = read_record(self.fs.as_ref(), &self.files.record)?;
-        let same = identity_of(self.fs.as_ref(), who.pid)?.started == who.started;
-        if !same || !self.held() {
+        // Held first, and its start compared after: what is signalled later is this process or none.
+        let pinned = hold(&self.fs, &who)?;
+        if !self.held() {
             return None;
         }
         let gone = watch_lock(self.fs.as_ref(), &self.files.lock).ok()?;
-        Some(Box::new(Found {
-            who,
-            gone,
-            fs: Arc::clone(&self.fs),
-        }))
+        Some(Box::new(Found { pinned, gone }))
     }
 
     fn start(&self) -> Result<Box<dyn Running>, String> {
@@ -122,15 +216,14 @@ impl Program for Kept {
 
 /// Asks the program to end, and makes it if it has not ended within `grace`.
 async fn ask_then_make(
-    fs: &dyn Fs,
-    who: &Process,
+    pinned: &Pinned,
     grace: Duration,
     ended: impl std::future::Future<Output = ()>,
 ) {
     tokio::pin!(ended);
-    let _ = signal(fs, who, libc::SIGTERM);
+    let _ = pinned.terminate();
     if tokio::time::timeout(grace, &mut ended).await.is_err() {
-        let _ = signal(fs, who, libc::SIGKILL);
+        let _ = pinned.kill();
         ended.await;
     }
 }
@@ -138,8 +231,7 @@ async fn ask_then_make(
 /// A child of ours.
 struct Spawned {
     child: tokio::process::Child,
-    who: Process,
-    fs: Arc<dyn Fs>,
+    pinned: Pinned,
 }
 
 impl Running for Spawned {
@@ -154,16 +246,15 @@ impl Running for Spawned {
             let ended = async {
                 let _ = self.child.wait().await;
             };
-            ask_then_make(self.fs.as_ref(), &self.who, grace, ended).await;
+            ask_then_make(&self.pinned, grace, ended).await;
         })
     }
 }
 
 /// A program that an earlier supervisor started: it ended when its lock is free.
 struct Found {
-    who: Process,
+    pinned: Pinned,
     gone: oneshot::Receiver<()>,
-    fs: Arc<dyn Fs>,
 }
 
 impl Running for Found {
@@ -178,7 +269,7 @@ impl Running for Found {
             let ended = async {
                 let _ = (&mut self.gone).await;
             };
-            ask_then_make(self.fs.as_ref(), &self.who, grace, ended).await;
+            ask_then_make(&self.pinned, grace, ended).await;
         })
     }
 }
@@ -206,3 +297,7 @@ fn wait_free(file: &File) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "kept.test.rs"]
+mod tests;

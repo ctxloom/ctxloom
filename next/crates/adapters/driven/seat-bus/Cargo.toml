@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 async-nats.workspace = true
 bearer-token.workspace = true
+broker-pin.workspace = true
 coded-diagnostic.workspace = true
 file-system.workspace = true
 os.workspace = true

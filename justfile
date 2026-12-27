@@ -893,7 +893,14 @@ next-build: next-guard
 [no-exit-message]
 [positional-arguments]
 next-test +selection="--workspace": next-guard
-    @just --justfile {{TOP}}/justfile _run next-test next tests cargo nextest run --manifest-path {{TOP}}/next/Cargo.toml --no-fail-fast --no-tests=pass --hide-progress-bar --cargo-quiet "$@"
+    @just --justfile {{TOP}}/justfile _run next-test next tests cargo nextest run --manifest-path {{TOP}}/next/Cargo.toml --no-fail-fast --hide-progress-bar --cargo-quiet "$@"
+
+# test-support puts the shared clock and the named moments into the program; the tests that kill it at each step need them. They
+# run apart, because next-test also proves that the program without the feature has neither.
+[group('next')]
+[doc("next/: everything that must pass before a change lands: build, lint, tests, and the tests of the program with its test seam")]
+[no-exit-message]
+next-check: next-build next-lint next-test (next-test "-p" "ctxloom-next" "--features" "test-support")
 
 # The scenarios of next/features still tagged @pending, run apart from next-test: for each group of the plan how many are red and
 # why (no daemon, not built, undecided, out of slice), and a failed run when one passes or has no step.

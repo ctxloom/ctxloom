@@ -24,7 +24,10 @@ pub struct Seat {
 pub struct Run {
     pub pid: u64,
     pub args: Vec<String>,
+    /// The words of each message the agent was given, without the tag that says who sent it.
     pub received: Vec<String>,
+    /// The same messages with what their tags say: who sent them, and whether they are given again.
+    pub messages: Vec<crate::said::Given>,
     pub guidance: Vec<String>,
     pub given_by_hook: Vec<String>,
     pub turns: Vec<Vec<String>>,
@@ -55,6 +58,18 @@ pub struct World {
     pub exit_wait: Duration,
     /// The daemon processes that served when the scenario last said "a daemon that serves": "the same daemon" is these.
     pub daemon_pids: Vec<u32>,
+    /// The time on ctxloom's clock, in seconds, at which the provider said that a usage limit lifts.
+    pub limit_lifts_at: Option<u64>,
+    /// How long, in seconds on ctxloom's clock, each wait before a new start was, and whether the list showed the seat at its usage
+    /// limit after each.
+    pub limit_waits: Vec<u64>,
+    pub limit_listed: Vec<bool>,
+    /// What the orchestrator's agent was answered to its last launch of a child: the tool's answer, which may be a refusal.
+    pub last_launch: Option<Value>,
+    /// The folder and the branch of a child, as they were when the scenario looked first.
+    pub folders: BTreeMap<String, (std::path::PathBuf, String)>,
+    /// The seat whose agent sent a message that claims another's name.
+    pub forger: Option<String>,
 }
 
 impl World {
@@ -74,6 +89,12 @@ impl World {
             group: None,
             exit_wait: Duration::from_secs(5),
             daemon_pids: Vec::new(),
+            limit_lifts_at: None,
+            forger: None,
+            last_launch: None,
+            folders: BTreeMap::new(),
+            limit_waits: Vec::new(),
+            limit_listed: Vec::new(),
         };
         world.role("developer").default = true;
         world
@@ -116,7 +137,7 @@ impl World {
         AgentHandle::new(&self.d.test, seat)
     }
 
-    fn flush_plan(&mut self, seat: &str) -> Check {
+    pub fn flush_plan(&mut self, seat: &str) -> Check {
         let plan = self.plan(seat).clone();
         self.agent(seat)
             .configure(&plan)
@@ -187,8 +208,9 @@ impl World {
         if let Some((name, _)) = self.seats.iter().find(|(_, s)| s.own) {
             return Ok(name.clone());
         }
+        // Not the default role: a scenario about a role's rules (its prompts off) must not meet them in the orchestrator.
         let name = "calm-amber-wren".to_string();
-        self.start_own(&name, "developer")?;
+        self.start_own(&name, "planner")?;
         Ok(name)
     }
 
@@ -242,6 +264,57 @@ impl World {
         Ok(())
     }
 
+    /// As [`World::launch_child`], for a launch that may be refused: the tool's answer is kept in `last_launch`, and the child's
+    /// agent is waited for only when the answer is no refusal.
+    pub fn try_launch_child(&mut self, name: &str, role: &str, task: &str) -> Check {
+        self.name_seat(name);
+        self.role(role);
+        let orchestrator = self.some_orchestrator()?;
+        self.flush_plan(name)?;
+        let label = format!("launch-{name}");
+        self.agent(&orchestrator)
+            .order(&json!({"op":"mcp","server":"","tool":"child_launch","args":{"role":role,"task":task},"label":label}))
+            .map_err(|e| wrong(e.to_string()))?;
+        let wanted = label.clone();
+        let events = self.wait_agent(
+            &orchestrator,
+            "have the answer to child_launch",
+            move |ev| {
+                ev.iter()
+                    .any(|e| e["ev"] == "mcp-answered" && e["label"] == wanted)
+            },
+        )?;
+        let answer = events
+            .into_iter()
+            .rev()
+            .find(|e| e["ev"] == "mcp-answered" && e["label"] == label)
+            .unwrap_or_default();
+        let refused = answer["is_error"] == true || answer.get("error").is_some();
+        self.last_launch = Some(answer);
+        self.cur = orchestrator.clone();
+        if !refused {
+            self.wait_event(name, "ready", 1)?;
+            self.seats.insert(
+                name.into(),
+                Seat {
+                    own: false,
+                    orchestrator: Some(orchestrator),
+                    role: role.into(),
+                    terminal: None,
+                },
+            );
+        }
+        Ok(())
+    }
+
+    /// The folder the newest agent of `seat` works in, as it says.
+    pub fn folder_of(&self, seat: &str) -> Option<std::path::PathBuf> {
+        self.agent(seat)
+            .events_of("start")
+            .last()
+            .and_then(|e| e["cwd"].as_str().map(std::path::PathBuf::from))
+    }
+
     // --- commands ------------------------------------------------------------------------------------------------
 
     /// Runs a command as a scenario writes it: `ctxloom ...` is the program under test.
@@ -273,12 +346,14 @@ impl World {
     /// The last command, which said something: a command that printed nothing at all is one the program does not have yet.
     pub fn said(&self) -> Result<&Ran, Failure> {
         let ran = self.last()?;
-        if ran.said().trim().is_empty() {
+        if crate::said::not_a_command(ran) {
             return Err(Failure::new(
                 Why::NotBuilt,
                 format!(
-                    "`{}` printed nothing (code {:?}): the program has no such command yet",
-                    ran.line, ran.code
+                    "`{}` printed nothing that is its own (code {:?}): the program has no such command yet: {}",
+                    ran.line,
+                    ran.code,
+                    ran.stderr.lines().next().unwrap_or_default()
                 ),
             ));
         }
@@ -343,6 +418,12 @@ impl World {
         Ok(pids)
     }
 
+    /// The time on ctxloom's clock, in whole seconds.
+    pub fn now_secs(&self) -> u64 {
+        use seat_ports::Clock;
+        self.d.clock.now().since_epoch().as_secs()
+    }
+
     pub fn check_that(&self, holds: bool, what: impl FnOnce() -> String) -> Check {
         expect(holds, what)
     }
@@ -384,7 +465,12 @@ pub fn runs_from(events: &[Value]) -> Vec<Run> {
         };
         let text = event["text"].as_str().map(String::from);
         match event["ev"].as_str().unwrap_or("") {
-            "received" => run.received.extend(text),
+            "received" => {
+                for message in text.iter().flat_map(|t| crate::said::given(t)) {
+                    run.received.push(message.body.clone());
+                    run.messages.push(message);
+                }
+            }
             "guidance" => run.guidance.extend(text),
             "given" => run.given_by_hook.extend(text),
             "turn-begun" => run.turns.push(

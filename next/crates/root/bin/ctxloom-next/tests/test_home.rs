@@ -3,9 +3,11 @@
 //! in the program (`tests/daemon.rs` proves it on the built program), so this file is the feature's.
 #![cfg(feature = "test-support")]
 
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use file_system::{Fs, Open};
 use seat_test_support::{SharedClock, TestMoments, TEST_HOME_VARIABLE};
@@ -22,6 +24,16 @@ fn short_lived_nats(dir: &Path) -> PathBuf {
     let body =
         "if [ \"$1\" = \"--version\" ]; then echo 'nats-server: v2.14.10'; exit 0; fi\nexit 1\n";
     fixture_program::install_program(fs().as_ref(), &dir.join("nats-server"), body).unwrap()
+}
+
+/// A nats-server as far as the supervisor can tell, that runs for an hour and writes its number where the test can end it,
+/// whatever became of the record.
+fn sleeping_nats(dir: &Path) -> PathBuf {
+    let body = format!(
+        "if [ \"$1\" = \"--version\" ]; then echo 'nats-server: v2.14.10'; exit 0; fi\necho $$ >> {}\nexec sleep 3600\n",
+        dir.join("nats.pids").display()
+    );
+    fixture_program::install_program(fs().as_ref(), &dir.join("nats-server"), &body).unwrap()
 }
 
 /// A home with a test home beside its data directory; whatever started in it is ended when this drops.
@@ -44,6 +56,39 @@ impl World {
         self.dir.path().join("test-home")
     }
 
+    /// A supervisor of this home, its output in `log`.
+    fn supervisor(&self, nats: &Path, log: &str) -> Child {
+        let out = fs()
+            .open(&self.dir.path().join(log), Open::Append(os::Mode::FILE))
+            .unwrap();
+        self.command(&[
+            "supervise",
+            "--first-wait-ms",
+            "50",
+            "--longest-wait-ms",
+            "3600000",
+        ])
+        .arg("--nats-server")
+        .arg(nats)
+        .stdout(Stdio::null())
+        .stderr(out)
+        .spawn()
+        .unwrap()
+    }
+
+    fn log(&self, name: &str) -> String {
+        fs().read_to_string(&self.dir.path().join(name))
+            .unwrap_or_default()
+    }
+
+    fn record(&self, name: &str) -> Option<(u32, String)> {
+        let text = fs()
+            .read_to_string(&self.data().join("supervisor").join(format!("{name}.proc")))
+            .ok()?;
+        let mut lines = text.lines();
+        Some((lines.next()?.parse().ok()?, lines.next()?.to_string()))
+    }
+
     fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::new(PROGRAM);
         command
@@ -60,6 +105,16 @@ impl World {
 impl Drop for World {
     fn drop(&mut self) {
         let _ = self.command(&["daemon", "stop"]).output();
+        for line in fs()
+            .read_to_string(&self.dir.path().join("nats.pids"))
+            .unwrap_or_default()
+            .lines()
+        {
+            if let Ok(pid) = line.parse::<i32>() {
+                // SAFETY: kill takes two integers and touches no memory of ours; a number that is gone is ESRCH.
+                unsafe { libc::kill(pid, libc::SIGKILL) };
+            }
+        }
         for name in ["daemon", "bus", "supervisor"] {
             let record = self.data().join("supervisor").join(format!("{name}.proc"));
             if let Some(pid) = fs()
@@ -132,4 +187,175 @@ fn a_daemon_held_at_a_moment_does_not_serve_until_it_is_let_go() {
     );
     let said = String::from_utf8_lossy(&done.stdout);
     assert!(said.contains("the daemon serves at https://"), "{said}");
+}
+
+/// Waits until `what` holds: a program is started or ended, which no test forces; the wait is bounded and says what it was for.
+fn until(what: &str, mut holds: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !holds() {
+        assert!(Instant::now() < deadline, "gave up waiting until {what}");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+fn alive(pid: u32, started: &str) -> bool {
+    fs().read_to_string(Path::new(&format!("/proc/{pid}/stat")))
+        .ok()
+        .and_then(|stat| {
+            stat[stat.rfind(')')? + 1..]
+                .split_whitespace()
+                .nth(19)
+                .map(str::to_string)
+        })
+        .is_some_and(|now| now == started)
+}
+
+/// A stop that arrives once the supervisor's record stands, before it has done anything else, is a stop: the supervisor ends
+/// by itself, well, and nothing is left. (A signal that came before its handler stood would end the supervisor by the
+/// signal's own default action: no stop, no word, and the lock freed as if it had.)
+#[test]
+fn a_stop_that_comes_as_soon_as_the_record_stands_is_a_stop() {
+    let world = World::new("test-home-stop-early");
+    let nats = sleeping_nats(world.dir.path());
+    let moments = TestMoments::open(&world.test_home()).unwrap();
+    moments.hold("supervisor-recorded").unwrap();
+    let mut supervisor = world.supervisor(&nats, "a.log");
+    moments.wait_held("supervisor-recorded", 1).unwrap();
+    // What `daemon stop` does, in its order: the mark, then the signal to the supervisor its record names.
+    let (pid, _) = world.record("supervisor").unwrap();
+    fs().write_atomic(
+        &world.data().join("supervisor").join("stop"),
+        b"stop\n",
+        file_system::Perms::Exact(os::Mode::PRIVATE_FILE),
+    )
+    .unwrap();
+    // SAFETY: kill takes two integers and touches no memory of ours.
+    unsafe { libc::kill(i32::try_from(pid).unwrap(), libc::SIGTERM) };
+    moments.release("supervisor-recorded").unwrap();
+    let status = supervisor.wait().unwrap();
+    assert_eq!(
+        status.signal(),
+        None,
+        "ended by a signal: {}",
+        world.log("a.log")
+    );
+    assert!(status.success(), "{}", world.log("a.log"));
+    assert!(
+        world.log("a.log").contains("stopping"),
+        "{}",
+        world.log("a.log")
+    );
+}
+
+/// A supervisor killed at any step of starting a program leaves either nothing that holds the program's lock, or the
+/// program with a record the next supervisor takes it over by: never a program that holds its lock and that nobody finds.
+#[test]
+fn a_supervisor_killed_at_any_step_of_a_start_leaves_no_program_nobody_finds() {
+    for step in [
+        "kept-locked",
+        "kept-spawned",
+        "kept-identified",
+        "kept-recorded",
+    ] {
+        let world = World::new("test-home-kept-killed");
+        let nats = sleeping_nats(world.dir.path());
+        TestMoments::open(&world.test_home())
+            .unwrap()
+            .kill(step)
+            .unwrap();
+        let mut first = world.supervisor(&nats, "a.log");
+        assert_eq!(
+            first.wait().unwrap().signal(),
+            Some(libc::SIGKILL),
+            "{step}"
+        );
+        let lock = world.data().join("supervisor").join("bus.lock");
+        let free = file_lock::lock_within(fs().as_ref(), &lock, Duration::from_secs(5));
+        let held = free.is_err();
+        drop(free);
+        let record = world
+            .record("bus")
+            .filter(|(pid, started)| alive(*pid, started));
+        assert!(
+            !held || record.is_some(),
+            "{step}: the bus holds its lock and its record names no living process"
+        );
+        let mut second = world.supervisor(&nats, "b.log");
+        until(&format!("{step}: the bus is kept again"), || {
+            let said = world.log("b.log");
+            said.contains("bus: started") || said.contains("bus: found running, taken over")
+        });
+        let now = world.record("bus").unwrap();
+        assert!(alive(now.0, &now.1), "{step}");
+        let said = world.log("b.log");
+        // Let go before the kill: the program runs and its record stands, so it is taken over and not started again.
+        assert_eq!(
+            said.contains("bus: found running, taken over"),
+            step == "kept-released",
+            "{step}: {said}"
+        );
+        assert!(!said.contains("bus: cannot be started"), "{step}: {said}");
+        second.kill().unwrap();
+        second.wait().unwrap();
+    }
+}
+
+/// A stop that finds the supervisor gone (killed) and its programs running ends them: "ended" is said of the home. With
+/// nothing left it says nothing runs.
+#[test]
+fn a_stop_after_a_killed_supervisor_ends_what_it_left() {
+    let world = World::new("test-home-stop-left");
+    let nats = sleeping_nats(world.dir.path());
+    let mut supervisor = world.supervisor(&nats, "a.log");
+    until("both programs run", || {
+        world.record("bus").is_some() && world.record("daemon").is_some_and(|(p, s)| alive(p, &s))
+    });
+    let bus = world.record("bus").unwrap();
+    let daemon = world.record("daemon").unwrap();
+    supervisor.kill().unwrap();
+    supervisor.wait().unwrap();
+    assert!(
+        alive(bus.0, &bus.1) && alive(daemon.0, &daemon.1),
+        "both outlive the supervisor"
+    );
+    let stopped = world.command(&["daemon", "stop"]).output().unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&stopped.stdout),
+        "the daemon has ended\n"
+    );
+    assert!(
+        !alive(bus.0, &bus.1) && !alive(daemon.0, &daemon.1),
+        "nothing of the home runs"
+    );
+    let again = world.command(&["daemon", "stop"]).output().unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&again.stdout),
+        "no daemon is running\n"
+    );
+}
+
+/// A stop that comes while a supervisor holds its lock and has not yet written its record is refused with a word, and does
+/// nothing to it: it is neither a supervisor to stop nor nothing.
+#[test]
+fn a_stop_while_a_supervisor_is_starting_is_refused_and_leaves_it_be() {
+    let world = World::new("test-home-stop-starting");
+    let nats = sleeping_nats(world.dir.path());
+    let moments = TestMoments::open(&world.test_home()).unwrap();
+    moments.hold("supervisor-locked").unwrap();
+    let mut supervisor = world.supervisor(&nats, "a.log");
+    moments.wait_held("supervisor-locked", 1).unwrap();
+    let stopped = world.command(&["daemon", "stop"]).output().unwrap();
+    assert!(!stopped.status.success());
+    assert!(
+        String::from_utf8_lossy(&stopped.stderr).contains("starting"),
+        "{}",
+        String::from_utf8_lossy(&stopped.stderr)
+    );
+    moments.release("supervisor-locked").unwrap();
+    until("the supervisor runs", || {
+        world.record("supervisor").is_some()
+    });
+    assert!(supervisor.try_wait().unwrap().is_none());
+    supervisor.kill().unwrap();
+    supervisor.wait().unwrap();
 }

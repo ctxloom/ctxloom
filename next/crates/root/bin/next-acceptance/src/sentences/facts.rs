@@ -52,7 +52,25 @@ pub enum Fact {
     },
     StopNotReceived,
     MessageNotReceived(String),
-    LimitNamed,
+    /// The project is under version control or not.
+    Vcs(bool),
+    /// The folder of the seat has a change that is not committed.
+    Dirty,
+    /// A child in a worktree of its own, with everything committed or with a change that is not.
+    Worktree {
+        committed: bool,
+    },
+    /// The program offers an answer for more than one call ("for this session", "always").
+    ProgramOffers(String),
+    /// Whether the program waits out a usage limit by itself.
+    WaitsOut(bool),
+    /// The task of the seat was sent by this seat's agent, not by Alice.
+    SentBy(String),
+    /// The provider's limit is reached in a turn on `task`; it names the time at which it lifts, or none.
+    LimitInTurn {
+        task: String,
+        named: bool,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -97,7 +115,7 @@ fn patterns() -> &'static [Pattern] {
             (r"and has ended".to_string(), |_| Fact::Ended),
             (r", and a stop of it that its runner, now frozen, has not received; it has \d+ seconds to react".to_string(), |_| Fact::StopNotReceived),
             (format!(r", and a message {q} that its runner, now frozen, has not received"), |g| Fact::MessageNotReceived(g[1].clone())),
-            (r", not waiting by itself, whose provider named the time at which its usage limit lifts".to_string(), |_| Fact::LimitNamed),
+            (r", not waiting by itself, whose provider named the time at which its usage limit lifts".to_string(), |_| Fact::LimitInTurn { task: "check the tests".into(), named: true }),
             (r"(?:whose agent )?is held in a turn".to_string(), |_| Fact::Held { task: "check the tests".into(), joined: None }),
             (format!(r"whose agent refuses every message while it is held in a turn on {q}"), |g| Fact::Refuses(g[1].clone())),
             (format!(r"whose agent crashes in every turn on {q}"), |g| Fact::Crashes(g[1].clone())),
@@ -109,6 +127,18 @@ fn patterns() -> &'static [Pattern] {
             (r"(?:that |and )?is idle".to_string(), |_| Fact::Idle),
             (r"(?:that has been|and was then|has been) stopped".to_string(), |_| Fact::Stopped),
             (format!(r"that has a child {q} of its own"), |g| Fact::HasChild(g[1].clone())),
+            (format!(r"that has a child {q}"), |g| Fact::HasChild(g[1].clone())),
+            (format!(r"(?:, and )?whose program offers the answer {q}"), |g| Fact::ProgramOffers(g[1].clone())),
+            (r"in a project (under|without) version control".to_string(), |g| Fact::Vcs(g[1] == "under")),
+            (r"whose folder has a change that is not committed".to_string(), |_| Fact::Dirty),
+            (r"in a worktree of its own, with (everything committed|a change that is not committed)".to_string(), |g| Fact::Worktree { committed: g[1] == "everything committed" }),
+            (r"whose agent waits out a usage limit by itself".to_string(), |_| Fact::WaitsOut(true)),
+            (r"whose agent does not wait out a usage limit".to_string(), |_| Fact::WaitsOut(false)),
+            (format!(r", sent by {q}"), |g| Fact::SentBy(g[1].clone())),
+            (format!(r"(?:whose agent |that )?(?:has )?reached a usage limit(?: in a turn on {q})?, and its provider named (the time at which it lifts|no time)"), |g| Fact::LimitInTurn {
+                task: if g[1].is_empty() { "check the tests".into() } else { g[1].clone() },
+                named: g[2].starts_with("the time"),
+            }),
             (format!(r"that was started in the role {q}"), |g| Fact::Role(g[1].clone())),
             (r"that has no running agent".to_string(), |_| Fact::NoRunningAgent),
         ];
@@ -177,7 +207,8 @@ fn first_task(facts: &[Fact]) -> Option<String> {
         | Fact::Answered(task)
         | Fact::Refuses(task)
         | Fact::Crashes(task)
-        | Fact::ExitedWith { task, .. } => Some(task.clone()),
+        | Fact::ExitedWith { task, .. }
+        | Fact::LimitInTurn { task, .. } => Some(task.clone()),
         _ => None,
     })
 }
@@ -201,7 +232,6 @@ fn cannot_be_had(facts: &[Fact]) -> Check {
                     "an agent that has steer but not urgent: no agent program of ctxloom has that (Claude's adapter has all four ways, a terminal three), and the stand-in goes through Claude's adapter",
                 ))
             }
-            Fact::LimitNamed => return Err(crate::reasons::undecided("what a provider names as the time at which a usage limit lifts, as the agent shows it (group G5)")),
             _ => {}
         }
     }
@@ -232,6 +262,23 @@ fn plan_of(world: &mut World, name: &str, facts: &[Fact]) -> Check {
     }
     if has(|f| matches!(f, Fact::Crashes(_) | Fact::Crashed)) {
         world.plan(name)["crashes_in_turn"] = json!(true);
+    }
+    if has(|f| matches!(f, Fact::Vcs(false))) {
+        world.d.without_version_control();
+    }
+    if has(|f| matches!(f, Fact::Dirty)) {
+        world.d.with_uncommitted_change();
+    }
+    if has(|f| matches!(f, Fact::WaitsOut(true))) {
+        world.plan(name)["waits_out_limit"] = json!(true);
+    }
+    if let Some(Fact::LimitInTurn { named, .. }) =
+        facts.iter().find(|f| matches!(f, Fact::LimitInTurn { .. }))
+    {
+        let at = named.then(|| world.now_secs() + crate::sentences::agents::LIMIT_LIFTS_IN);
+        world.limit_lifts_at = at;
+        world.plan(name)["limited"] = json!(true);
+        world.plan(name)["limit_resets_at"] = json!(at);
     }
     if has(|f| matches!(f, Fact::Silent)) {
         world.plan(name)["silent"] = json!(true);
@@ -294,7 +341,13 @@ pub fn realize(world: &mut World, clause: &Clause) -> Check {
             if let Some(task) =
                 first_task(&clause.facts).or_else(|| held.then(|| "check the tests".to_string()))
             {
-                send_and_wait_begun(world, &name, &task, answered)?;
+                send_and_wait_begun(
+                    world,
+                    &name,
+                    &task,
+                    answered,
+                    sender(&clause.facts).as_deref(),
+                )?;
             }
         } else {
             let task = first_task(&clause.facts).unwrap_or_else(|| {
@@ -316,9 +369,31 @@ pub fn realize(world: &mut World, clause: &Clause) -> Check {
     Ok(())
 }
 
-fn send_and_wait_begun(world: &mut World, name: &str, task: &str, answered: bool) -> Check {
+/// The seat that sent the task, when the clause says it was not Alice.
+fn sender(facts: &[Fact]) -> Option<String> {
+    facts.iter().find_map(|f| match f {
+        Fact::SentBy(by) => Some(by.clone()),
+        _ => None,
+    })
+}
+
+fn send_and_wait_begun(
+    world: &mut World,
+    name: &str,
+    task: &str,
+    answered: bool,
+    by: Option<&str>,
+) -> Check {
     let before = world.agent(name).events_of("turn-begun").len();
-    world.cmd(&format!("ctxloom seat send {name} wake \"{task}\""))?;
+    match by {
+        None => world.cmd(&format!("ctxloom seat send {name} wake \"{task}\""))?,
+        Some(by) => {
+            world
+                .agent(by)
+                .order(&json!({"op":"mcp","server":"","tool":"message_send","args":{"to":name,"text":task,"way":"wake"},"label":format!("sent-{name}")}))
+                .map_err(|e| wrong(e.to_string()))?;
+        }
+    }
     world.wait_event(name, "turn-begun", before + 1)?;
     if answered {
         world.wait_event(
@@ -339,7 +414,7 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
         Fact::Held { task, joined } => {
             if existed {
                 order(world, name, json!({"op":"hold","on":true}))?;
-                send_and_wait_begun(world, name, task, false)?;
+                send_and_wait_begun(world, name, task, false, None)?;
             }
             if let Some(steer) = joined {
                 let before = world.agent(name).events_of("joined").len();
@@ -347,9 +422,48 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
                 world.wait_event(name, "joined", before + 1)?;
             }
         }
-        Fact::Answered(task) if existed => send_and_wait_begun(world, name, task, true)?,
+        Fact::Answered(task) if existed => send_and_wait_begun(world, name, task, true, None)?,
         Fact::Answered(_) => {
             world.wait_event(name, "turn-ended", 1)?;
+        }
+        Fact::LimitInTurn { task, named } if existed => {
+            let at = named.then(|| world.now_secs() + crate::sentences::agents::LIMIT_LIFTS_IN);
+            world.limit_lifts_at = at;
+            // Later runs of the seat read the same plan; the one that runs is told now.
+            world.plan(name)["limited"] = json!(true);
+            world.plan(name)["limit_resets_at"] = json!(at);
+            world.flush_plan(name)?;
+            order(
+                world,
+                name,
+                json!({"op":"limited","on":true,"resets_at":at}),
+            )?;
+            let reached = world.agent(name).events_of("limit-reached").len();
+            send_and_wait_begun(world, name, task, false, None)?;
+            world.wait_event(name, "limit-reached", reached + 1)?;
+        }
+        Fact::Worktree { committed } => {
+            let folder = world
+                .folder_of(name)
+                .ok_or_else(|| wrong(format!("the agent of {name} did not say where it works")))?;
+            let branch = world
+                .d
+                .git(&folder, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+            if *committed {
+                std::fs::write(folder.join("work.txt"), "work\n")
+                    .map_err(|e| wrong(e.to_string()))?;
+                world.d.git(&folder, &["add", "work.txt"])?;
+                world
+                    .d
+                    .git(&folder, &["commit", "-q", "-m", "work of the child"])?;
+            } else {
+                std::fs::write(
+                    folder.join("README.md"),
+                    "a project\nchanged, not committed\n",
+                )
+                .map_err(|e| wrong(e.to_string()))?;
+            }
+            world.folders.insert(name.to_string(), (folder, branch));
         }
         Fact::Stopped => world.cmd(&format!("ctxloom seat stop {name}"))?,
         Fact::HasChild(child) => {
@@ -394,7 +508,7 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
             world.wait_event(name, "exiting", 1)?;
         }
         Fact::RunnerKilledNoDaemon => {
-            let daemons: Vec<u32> = world.d.runs("daemon").into_iter().map(|p| p.pid).collect();
+            let daemons: Vec<u32> = world.d.daemons().into_iter().map(|p| p.pid).collect();
             if daemons.is_empty() {
                 return Err(crate::reasons::no_daemon(
                     "no `ctxloom-next daemon` runs, so there is none to kill",
@@ -437,7 +551,12 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
         | Fact::Way(_)
         | Fact::EveryWay
         | Fact::SteerNotUrgent
-        | Fact::LimitNamed => {}
+        | Fact::WaitsOut(_)
+        | Fact::Vcs(_)
+        | Fact::Dirty
+        | Fact::ProgramOffers(_)
+        | Fact::SentBy(_)
+        | Fact::LimitInTurn { .. } => {}
     }
     Ok(())
 }

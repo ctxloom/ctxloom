@@ -1,13 +1,15 @@
-//! What a test may replace in the program: its clock and its named moments. The real program has the machine's clock and
-//! moments that do nothing.
+//! What a test may replace in the program: its clock, its named moments and what its nats-server must be. The real program
+//! has the machine's clock, moments that do nothing and the pinned nats-server.
 //!
 //! Behind the program's `test-support` feature, and only when the environment names a test home, the clock is the one that
 //! every process of that home shares and the moments are those a scenario holds or kills at. A build without the feature
-//! does not hold the name of that variable at all.
+//! does not hold the name of that variable at all. In a test home the nats-server is judged by its version alone, so that a
+//! stand-in that ends at once can be the bus.
 
 use std::sync::Arc;
 
 use process_env::EnvSnapshot;
+use seat_bus::Expected;
 use seat_host::SystemClock;
 use seat_ports::{Clock, Moments, NoMoments};
 
@@ -17,6 +19,8 @@ use crate::error::Failure;
 pub struct Seams {
     pub clock: Arc<dyn Clock>,
     pub moments: Arc<dyn Moments>,
+    /// What the nats-server must be: the pin of the install.
+    pub nats: Expected,
 }
 
 impl Seams {
@@ -25,6 +29,7 @@ impl Seams {
         Seams {
             clock: Arc::new(SystemClock),
             moments: Arc::new(NoMoments),
+            nats: Expected::pinned(),
         }
     }
 
@@ -55,6 +60,11 @@ impl Seams {
         Ok(Seams {
             clock: Arc::new(seat_test_support::SharedClock::open(home).map_err(failed)?),
             moments: Arc::new(seat_test_support::TestMoments::open(home).map_err(failed)?),
+            // A test home runs a stand-in nats-server: the version the pin names is judged, its file's checksum is not.
+            nats: Expected {
+                sha256: None,
+                ..Expected::pinned()
+            },
         })
     }
 }

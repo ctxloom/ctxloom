@@ -132,6 +132,7 @@ pub trait AgentBody: Send + Sync {
     /// `Ok`: the agent has the message, once (the same message handed over again is `Ok` too and is not given again).
     /// `Err(NotGiven::NotTaken)`: certainly not given. `Err(NotGiven::MaybeGiven)`: perhaps given, never offered as new.
     fn hand_over(&self, given: HandOver) -> Result<(), NotGiven>;
-    /// Returns when the agent and everything it started have exited.
+    /// Returns when the agent and everything it started have exited and the record has answered that it is over, so that the
+    /// caller may end its program next. A record that hangs is not waited for without end.
     fn stop(&self, grace: Duration);
 }

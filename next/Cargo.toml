@@ -34,6 +34,7 @@ agent-tools = { path = "crates/adapters/driving/agent-tools" }
 # They take their own dependencies from the old root, so their rust-support is its pin.
 pty-unix = { path = "../crates/adapters/driven/pty-unix" }
 git-cli = { path = "../crates/adapters/support/git-cli" }
+broker-pin = { path = "../crates/adapters/driven/broker-pin" }
 pty-ports = { path = "../crates/core/ports/pty-ports" }
 engine-ports = { path = "../crates/core/ports/engine-ports" }
 agent-feed-port = { path = "../crates/core/feed/agent-feed-port" }

@@ -134,6 +134,128 @@ fn release_everything(world: &mut World) -> Check {
     Ok(())
 }
 
+/// What the orchestrator of the seat that claimed another's name was given from `claimed`: nothing. The check proves that the channel
+/// works first: the same seat sends one message honestly afterwards, and it arrives with its own name on it. A message that was
+/// lost, or that arrives with no sender, would make "none from `claimed`" true of any program.
+fn no_message_from(world: &mut World, claimed: &str) -> Check {
+    let forger = world
+        .forger
+        .clone()
+        .ok_or_else(|| wrong("no agent claimed to be another"))?;
+    let orchestrator = world
+        .seats
+        .get(&forger)
+        .and_then(|s| s.orchestrator.clone())
+        .ok_or_else(|| wrong("a child with an orchestrator is meant"))?;
+    let marker = "the channel works";
+    world
+        .agent(&forger)
+        .order(&json!({"op":"mcp","server":"","tool":"message_send","args":{"to":orchestrator,"text":marker,"way":"wake"},"label":"marker"}))
+        .map_err(|e| wrong(e.to_string()))?;
+    world.wait_agent(
+        &orchestrator,
+        "be given the message that proves the channel",
+        move |ev| {
+            ev.iter().any(|e| {
+                e["ev"] == "received" && e["text"].as_str().is_some_and(|t| t.contains(marker))
+            })
+        },
+    )?;
+    let given: Vec<_> = world
+        .runs_of(&orchestrator)
+        .into_iter()
+        .flat_map(|r| r.messages)
+        .collect();
+    let proof = given
+        .iter()
+        .find(|m| m.body == marker)
+        .ok_or_else(|| wrong("the message that proves the channel was not given"))?;
+    expect(proof.from.as_deref() == Some(forger.as_str()), || {
+        format!("a message of {forger} arrives as from {:?}", proof.from)
+    })?;
+    expect(
+        !given.iter().any(|m| m.from.as_deref() == Some(claimed)),
+        || format!("a message arrived as from {claimed}: {given:?}"),
+    )
+}
+
+/// The newest agent of the seat in question was started with everything its role decides, and with nothing of another role: the
+/// program, the model, the permissions and the guidance. Each is compared to the role's own and refused for another's, so that a
+/// seat started in the wrong role (the default) is told from one in the right.
+fn runs_as_role(world: &World, name: &str) -> Check {
+    let role = world
+        .d
+        .roles
+        .iter()
+        .find(|r| r.name == name)
+        .cloned()
+        .ok_or_else(|| wrong("no such role"))?;
+    let others: Vec<_> = world.d.roles.iter().filter(|r| r.name != name).collect();
+    let run = runs_of_cur(world)
+        .last()
+        .cloned()
+        .ok_or_else(|| wrong("no agent was started"))?;
+    let start = world
+        .agent(&world.cur.clone())
+        .events_of("start")
+        .last()
+        .cloned()
+        .unwrap_or_default();
+    expect(
+        start["env"]["STAND_IN_PROGRAM"] == role.name.as_str(),
+        || {
+            format!(
+                "the program was not that of {}: {}",
+                role.name, start["env"]["STAND_IN_PROGRAM"]
+            )
+        },
+    )?;
+    expect(
+        run.args
+            .windows(2)
+            .any(|p| p[0] == "--model" && p[1] == role.model),
+        || format!("the model was not {}: {:?}", role.model, run.args),
+    )?;
+    if let Some(permissions) = &role.permissions {
+        expect(start["settings"]["permissions"] == *permissions, || {
+            format!(
+                "the permissions were not those of {}: {}",
+                role.name, start["settings"]["permissions"]
+            )
+        })?;
+    }
+    expect(!role.guidance.is_empty(), || {
+        format!(
+            "the role {} has no guidance of its own, so none could tell it apart",
+            role.name
+        )
+    })?;
+    for g in &role.guidance {
+        expect(run.guidance.iter().any(|h| h.contains(g)), || {
+            format!(
+                "the guidance was not that of {}: {:?}",
+                role.name, run.guidance
+            )
+        })?;
+    }
+    for other in others {
+        for g in &other.guidance {
+            expect(!run.guidance.iter().any(|h| h.contains(g)), || {
+                format!(
+                    "the guidance of {} is the guidance of {}",
+                    role.name, other.name
+                )
+            })?;
+        }
+        if other.permissions.is_some() && other.permissions == role.permissions {
+            return Err(wrong(
+                "two roles with the same permissions: nothing tells them apart",
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn runs_of_cur(world: &World) -> Vec<Run> {
     world.runs_of(&world.cur.clone())
 }
@@ -156,16 +278,29 @@ fn time(t: &mut Vec<Sentence>) {
     sentence(t, r"that wait passes on ctxloom's clock", |w, _| {
         w.pass(secs(DEFAULT_LONGEST_WAIT + 1))
     });
-    sentence(t, r"that time comes", |w, _| {
-        w.undecided("the time at which a usage limit lifts, as the provider names it (group G5)")
-    });
+    sentence(t, r"that time comes", |w, _| lift_comes(w, 0));
     sentence(
         t,
         r"its agent, which does not wait out a usage limit, reaches one, and the time at which it lifts passes",
         |w, _| {
-            w.undecided("a usage limit with the time named, reached by an agent that does not wait (group G5)")
+            let name = w.cur.clone();
+            crate::sentences::agents::run(
+                w,
+                &name,
+                &[crate::sentences::agents::Action::Limit { named: true }],
+            )?;
+            lift_comes(w, 0)
         },
     );
+}
+
+/// The time that the provider named comes, `before` seconds short of it, on ctxloom's clock.
+pub fn lift_comes(world: &mut World, before: u64) -> Check {
+    let at = world
+        .limit_lifts_at
+        .ok_or_else(|| wrong("the provider named no time"))?;
+    let by = at.saturating_sub(world.now_secs()).saturating_sub(before);
+    world.pass(secs(by))
 }
 
 fn holds(t: &mut Vec<Sentence>) {
@@ -198,7 +333,7 @@ fn holds(t: &mut Vec<Sentence>) {
         t,
         r"the daemon is frozen, so that nothing can reach it",
         |w, _| {
-            let daemons: Vec<u32> = w.d.runs("daemon").into_iter().map(|p| p.pid).collect();
+            let daemons: Vec<u32> = w.d.daemons().into_iter().map(|p| p.pid).collect();
             if daemons.is_empty() {
                 return Err(no_daemon(
                     "no `ctxloom-next daemon` runs, so there is none to freeze",
@@ -222,7 +357,28 @@ fn holds(t: &mut Vec<Sentence>) {
         t,
         r"the send has been made again over a new connection",
         |w, _| {
-            w.undecided("how a test makes a send be repeated over a new connection: the command or its client retries by itself, and a test sees only one")
+            // The cut happened where the scenario said, the command went on to succeed, and a daemon serves that was not killed.
+            let cut = [
+                moments::daemon_took_message(),
+                moments::runner_took_message(),
+            ]
+            .into_iter()
+            .any(|m| {
+                w.armed.iter().any(|a| a == m)
+                    && w.d
+                        .test
+                        .join("moments")
+                        .join(format!("{m}.killed"))
+                        .exists()
+            });
+            expect(cut, || {
+                "no process reached the moment at which the connection was to be cut".into()
+            })?;
+            let ran = w.last()?.clone();
+            expect(ran.succeeded(), || {
+                format!("`{}` did not go on to succeed: {}", ran.line, ran.said())
+            })?;
+            expect(w.d.daemon_serves(), || "no daemon serves again".into())
         },
     );
 }
@@ -312,7 +468,18 @@ fn stops(t: &mut Vec<Sentence>) {
     sentence(
         t,
         r#"the daemon has exited, and nothing says it serves"#,
-        |w, _| expect(!w.d.daemon_serves(), || "a daemon still serves".into()),
+        |w, _| {
+            // A daemon that never served has not exited: the daemon that did is gone, and nothing serves in its place.
+            expect(!w.daemon_pids.is_empty(), || {
+                "no daemon was seen serving, so none can have exited".into()
+            })?;
+            for pid in w.daemon_pids.clone() {
+                expect(w.d.wait_gone(pid, crate::agent_handle::DEADLINE), || {
+                    format!("the daemon {pid} still runs")
+                })?;
+            }
+            expect(!w.d.daemon_serves(), || "a daemon still serves".into())
+        },
     );
     sentence(
         t,
@@ -349,10 +516,16 @@ fn stops(t: &mut Vec<Sentence>) {
         r#"the output says that (\d+) agents are still running"#,
         |w, a| {
             let ran = w.said()?;
+            let number = Regex::new(&format!(r"\b{}\b", a.get(1))).expect("regex");
             expect(
-                ran.said().contains(&format!("{} agents", a.get(1)))
-                    || ran.said().contains(a.get(1)),
-                || format!("it said: {}", ran.said()),
+                number.is_match(&ran.said()) && ran.said().contains("running"),
+                || {
+                    format!(
+                        "it does not say that {} agents are running: {}",
+                        a.get(1),
+                        ran.said()
+                    )
+                },
             )
         },
     );
@@ -399,68 +572,10 @@ fn roles(t: &mut Vec<Sentence>) {
             w.pass(secs(DEFAULT_LONGEST_WAIT + 1))
         },
     );
-    sentence(t, r#"@Q is shown in the role @Q"#, |w, _| {
-        w.undecided("how `seat show` / `seat list` shows a seat's role")
-    });
     sentence(
         t,
         r#"its agent runs with the program, the model, the permissions and the guidance of @Q"#,
-        |w, a| {
-            let role =
-                w.d.roles
-                    .iter()
-                    .find(|r| r.name == a.get(1))
-                    .cloned()
-                    .ok_or_else(|| wrong("no such role"))?;
-            let run = runs_of_cur(w)
-                .last()
-                .cloned()
-                .ok_or_else(|| wrong("no agent was started"))?;
-            let start = w
-                .agent(&w.cur.clone())
-                .events_of("start")
-                .last()
-                .cloned()
-                .unwrap_or_default();
-            expect(
-                start["env"]["STAND_IN_PROGRAM"] == role.name.as_str(),
-                || {
-                    format!(
-                        "the program was not that of {}: {}",
-                        role.name, start["env"]["STAND_IN_PROGRAM"]
-                    )
-                },
-            )?;
-            expect(
-                run.args
-                    .windows(2)
-                    .any(|p| p[0] == "--model" && p[1] == role.model),
-                || format!("the model was not {}: {:?}", role.model, run.args),
-            )?;
-            expect(
-                role.guidance
-                    .iter()
-                    .all(|g| run.guidance.iter().any(|h| h.contains(g))),
-                || {
-                    format!(
-                        "the guidance was not that of {}: {:?}",
-                        role.name, run.guidance
-                    )
-                },
-            )
-        },
-    );
-    sentence(t, r#"the output says that @Q has the role @Q"#, |w, _| {
-        w.undecided("how a refused resume says which role the seat has")
-    });
-    sentence(
-        t,
-        r#"the output says since when its agent has been running, as its record has it, and that it was started (.*)"#,
-        |w, _| {
-            w.undecided(
-                "how a refusal of a resume says since when the agent runs and how it was started",
-            )
-        },
+        |w, a| runs_as_role(w, a.get(1)),
     );
     sentence(
         t,
@@ -575,9 +690,6 @@ fn looks(t: &mut Vec<Sentence>) {
             )
         },
     );
-    sentence(t, r#"the new run of @Q has not ended"#, |w, _| {
-        w.undecided("how a run's end is shown (`seat show`, the lists)")
-    });
     sentence(t, r#"@Q goes on in a new run"#, |w, a| {
         w.pass(secs(DEFAULT_LONGEST_WAIT + 1))?;
         let n = w.runs_of(a.get(1)).len();
@@ -751,8 +863,6 @@ fn crashes(t: &mut Vec<Sentence>) {
     });
 }
 
-const SHOWN: &str = "how a run, its end and its cause are shown (`seat show`, the lists)";
-
 fn refusals(t: &mut Vec<Sentence>) {
     sentence(
         t,
@@ -764,7 +874,12 @@ fn refusals(t: &mut Vec<Sentence>) {
                 let answered = w.agent(&w.cur.clone()).events_of("mcp-answered");
                 answered
                     .iter()
-                    .filter_map(|e| e["text"].as_str().map(String::from))
+                    .filter_map(|e| {
+                        e["text"]
+                            .as_str()
+                            .or_else(|| e["error"].as_str())
+                            .map(String::from)
+                    })
                     .collect::<Vec<_>>()
                     .join("\n")
             };
@@ -780,19 +895,17 @@ fn refusals(t: &mut Vec<Sentence>) {
             format!("{} agents were started", started - w.runs_before)
         })
     });
-    sentence(t, r#"no ask of @Q is in Alice's inbox"#, |w, _| {
-        w.undecided("what `ctxloom inbox list` shows of an entry (the form of it)")
-    });
     sentence(
         t,
         r#"no message from @Q reaches their orchestrator"#,
-        |w, _| {
-            w.undecided("how a message shows who sent it, in what the receiving agent is given: without it a forged sender cannot be told from a true one")
-        },
+        |w, a| no_message_from(w, a.get(1)),
     );
-    sentence(t, r#"no (?:new )?run of @Q was started"#, |w, a| {
-        let n = w.runs_of(a.get(1)).len();
-        expect(n <= 1, || format!("{n} runs of {} were started", a.get(1)))
+    sentence(t, r#"no (new )?run of @Q was started"#, |w, a| {
+        let n = w.runs_of(a.get(2)).len();
+        // "no new run" has the first run behind it: a seat that never started proves nothing.
+        expect(n == usize::from(!a.get(1).is_empty()), || {
+            format!("{n} runs of {} were started", a.get(2))
+        })
     });
     sentence(t, r#"no process was asked to end"#, |w, _| {
         w.undecided("seeing that ctxloom signalled no process: a SIGKILL leaves no trace in the process, and only the program can say what it signalled")
@@ -836,26 +949,6 @@ fn refusals(t: &mut Vec<Sentence>) {
         r#"each of them does one of these, and each of these is offered:"#,
         |_, _| {
             Err(Failure::new(Why::NotBuilt, "door-proto has no service of the agent's door yet (A4): there are no calls to list"))
-        },
-    );
-    sentence(
-        t,
-        r#"its agent has exited, and its run is shown ended once, because it was stopped"#,
-        |w, _| {
-            let name = w.cur.clone();
-            let run = w
-                .runs_of(&name)
-                .last()
-                .cloned()
-                .ok_or_else(|| wrong("no agent was started"))?;
-            expect(
-                w.d.wait_gone(
-                    u32::try_from(run.pid).unwrap_or(0),
-                    crate::agent_handle::DEADLINE,
-                ),
-                || "the agent still runs".into(),
-            )?;
-            w.undecided(SHOWN)
         },
     );
 }

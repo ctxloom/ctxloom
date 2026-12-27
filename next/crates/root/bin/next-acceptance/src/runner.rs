@@ -18,12 +18,14 @@ use crate::world::World;
 #[world(init = Cw::new)]
 pub struct Cw {
     world: Box<World>,
+    began: std::time::Instant,
 }
 
 impl Cw {
     fn new() -> Cw {
         Cw {
             world: Box::new(World::new()),
+            began: std::time::Instant::now(),
         }
     }
 }
@@ -147,6 +149,11 @@ impl cucumber::writer::Normalized for Silent {}
 
 /// Runs the scenarios of every feature file in `dir` that `selection` picks, and returns what each came to.
 pub fn run(dir: &Path, selection: Selection) -> Vec<Outcome> {
+    // [inferred] The scenarios that are still red are run to see why, and a step that waits for what will not come waits a short
+    // time, not the backstop: one that would pass if it waited longer is not red for want of waiting but for want of the program.
+    if selection == Selection::Pending {
+        crate::agent_handle::shorten_waits(std::time::Duration::from_secs(4));
+    }
     let outcomes: Arc<Mutex<Vec<Outcome>>> = Arc::default();
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
@@ -179,9 +186,20 @@ fn run_file(file: &Path, selection: Selection, outcomes: &Arc<Mutex<Vec<Outcome>
             .max_concurrent_scenarios(4)
             .before(|_, rule, scenario, cw| {
                 cw.world.group = Some(group_of(&rule_tag(rule), &scenario.name));
+                cw.began = std::time::Instant::now();
                 async {}.boxed_local()
             })
-            .after(move |feature, rule, scenario, finished, _| {
+            .after(move |feature, rule, scenario, finished, world| {
+                if std::env::var_os("NEXT_ACCEPTANCE_TIMES").is_some() {
+                    if let Some(cw) = world {
+                        eprintln!(
+                            "{:>6.1}s {}:{}",
+                            cw.began.elapsed().as_secs_f32(),
+                            scenario.position.line,
+                            scenario.name
+                        );
+                    }
+                }
                 let (passed, why, message) = match finished {
                     ScenarioFinished::StepPassed => (true, None, String::new()),
                     ScenarioFinished::StepSkipped => {

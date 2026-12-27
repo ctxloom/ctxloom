@@ -324,9 +324,7 @@ fn holds(t: &mut Vec<Sentence>) {
                 w.extra_terminals.push(terminal);
             }
             w.d.assert_something_runs("two resumes to reach their moment")?;
-            w.d.moments
-                .wait_held(&moment, 2)
-                .map_err(|e| wrong(e.to_string()))
+            w.d.wait_held(&moment, 2)
         },
     );
     sentence(
@@ -474,7 +472,7 @@ fn stops(t: &mut Vec<Sentence>) {
                 "no daemon was seen serving, so none can have exited".into()
             })?;
             for pid in w.daemon_pids.clone() {
-                expect(w.d.wait_gone(pid, crate::agent_handle::DEADLINE), || {
+                expect(w.d.wait_gone(pid, crate::agent_handle::deadline()), || {
                     format!("the daemon {pid} still runs")
                 })?;
             }
@@ -498,7 +496,7 @@ fn stops(t: &mut Vec<Sentence>) {
                     if running {
                         std::time::Duration::from_millis(1)
                     } else {
-                        crate::agent_handle::DEADLINE
+                        crate::agent_handle::deadline()
                     },
                 );
                 expect(gone != running, || {
@@ -738,7 +736,7 @@ fn looks(t: &mut Vec<Sentence>) {
                 runs.len() == 1
                     && w.d.wait_gone(
                         u32::try_from(first.pid).unwrap_or(0),
-                        crate::agent_handle::DEADLINE,
+                        crate::agent_handle::deadline(),
                     ),
                 || format!("{} agents were started, or the old one runs", runs.len()),
             )

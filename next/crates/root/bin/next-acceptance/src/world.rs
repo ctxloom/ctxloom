@@ -485,7 +485,7 @@ impl World {
         std::thread::spawn(move || {
             let _ = tx.send(clock.wait_for_sleepers(1));
         });
-        match rx.recv_timeout(crate::agent_handle::DEADLINE) {
+        match rx.recv_timeout(crate::agent_handle::deadline()) {
             Ok(Ok(())) => {}
             _ => {
                 return Err(no_daemon(

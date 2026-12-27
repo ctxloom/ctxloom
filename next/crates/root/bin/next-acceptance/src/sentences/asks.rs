@@ -312,9 +312,7 @@ fn declined(t: &mut Vec<Sentence>) {
             w.armed.push(moment.clone());
             let wait = ask_wait(w);
             w.pass(std::time::Duration::from_secs(wait + 1))?;
-            w.d.moments
-                .wait_held(&moment, 1)
-                .map_err(|e| wrong(e.to_string()))
+            w.d.wait_held(&moment, 1)
         },
     );
     sentence(

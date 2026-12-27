@@ -14,7 +14,27 @@ use serde_json::{json, Value};
 use crate::stand_in::{ring, AgentDir};
 
 /// How long a wait lasts before it gives up. A backstop: nothing is waited for by the clock.
-pub const DEADLINE: Duration = Duration::from_secs(20);
+const DEADLINE: Duration = Duration::from_secs(20);
+
+/// How long the waits of the steps are, in milliseconds, when a run has shortened them (0: not).
+static SHORTENED_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Shortens every wait of the steps to `to` (the run of the scenarios that are still red wants no long wait for what will not
+/// come); nothing waits for less than a moment.
+pub fn shorten_waits(to: Duration) {
+    SHORTENED_MS.store(
+        u64::try_from(to.as_millis()).unwrap_or(u64::MAX).max(1),
+        std::sync::atomic::Ordering::SeqCst,
+    );
+}
+
+/// How long a step waits for what is on its way: a backstop, since what is waited for tells when it is there.
+pub fn deadline() -> Duration {
+    match SHORTENED_MS.load(std::sync::atomic::Ordering::SeqCst) {
+        0 => DEADLINE,
+        ms => Duration::from_millis(ms),
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct AgentHandle {
@@ -66,7 +86,7 @@ impl AgentHandle {
         let over = Arc::new(AtomicBool::new(false));
         let (flag, path) = (Arc::clone(&over), bell.path().to_owned());
         std::thread::spawn(move || {
-            std::thread::sleep(DEADLINE);
+            std::thread::sleep(deadline());
             flag.store(true, Ordering::SeqCst);
             let _ = ring(&path);
         });
@@ -81,7 +101,7 @@ impl AgentHandle {
                 return Err(why);
             }
             if over.load(Ordering::SeqCst) {
-                return Err(format!("the agent did not {what} within {DEADLINE:?}"));
+                return Err(format!("the agent did not {what} within {:?}", deadline()));
             }
             bell.wait().map_err(|e| e.to_string())?;
         }

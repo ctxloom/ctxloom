@@ -2,3 +2,9 @@
 # something that never comes is ended and named, instead of holding the run.
 [profile.default]
 slow-timeout = { period = "10s", terminate-after = 6 }
+
+# The scenarios of the feature files, each with the real program, its bus and its stand-in agent, a few at a time: a run of them
+# takes minutes, and none of its steps waits for a time: each waits for a process or a file, with a backstop of its own.
+[[profile.default.overrides]]
+filter = 'package(next-acceptance) & binary(features)'
+slow-timeout = { period = "60s", terminate-after = 20 }

@@ -85,7 +85,7 @@ fn quickly<T>(what: &str, f: impl FnOnce() -> T) -> T {
     let began = std::time::Instant::now();
     let done = f();
     assert!(
-        began.elapsed() < crate::agent_handle::DEADLINE / 2,
+        began.elapsed() < crate::agent_handle::deadline() / 2,
         "{what} waited out its deadline"
     );
     done

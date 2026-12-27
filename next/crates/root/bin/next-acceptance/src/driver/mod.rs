@@ -20,8 +20,16 @@ pub use terminal::Terminal;
 use crate::reasons::{no_daemon, Failure, Why};
 use layout::{RoleSpec, PROGRAM};
 
-/// A backstop for a command that never returns; nothing is waited for by it.
-pub const DEADLINE: Duration = Duration::from_secs(30);
+const DEADLINE: Duration = Duration::from_secs(30);
+
+/// A backstop for a command that never returns; nothing is waited for by it. A run that shortens the waits shortens this too.
+pub fn deadline() -> Duration {
+    if crate::agent_handle::deadline() == Duration::from_secs(20) {
+        DEADLINE
+    } else {
+        crate::agent_handle::deadline()
+    }
+}
 
 /// What a command of the program said and how it ended.
 #[derive(Clone, Debug, Default)]
@@ -216,6 +224,25 @@ impl Driver {
             commands: 0,
             started_pids: Vec::new(),
             project_ready: false,
+        }
+    }
+
+    /// Waits until `count` processes are held at `moment`, for at most [`DEADLINE`]: a moment that no process of the program reaches
+    /// (its name is not one the program has) is said, and does not hold the run for ever.
+    pub fn wait_held(&self, moment: &str, count: usize) -> Result<(), Failure> {
+        let moments = self.moments.clone();
+        let name = moment.to_owned();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(moments.wait_held(&name, count));
+        });
+        match rx.recv_timeout(deadline()) {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(e)) => Err(crate::reasons::wrong(e.to_string())),
+            Err(_) => Err(crate::reasons::wrong(format!(
+                "no process of the program was held at the moment {moment:?} within {}s",
+                deadline().as_secs()
+            ))),
         }
     }
 
@@ -437,7 +464,7 @@ impl Driver {
             let status = child.wait();
             let _ = tx.send((status, stdout, stderr));
         });
-        match rx.recv_timeout(DEADLINE) {
+        match rx.recv_timeout(deadline()) {
             Ok((status, stdout, stderr)) => {
                 use std::os::unix::process::ExitStatusExt;
                 let status = status.map_err(|e| no_daemon(format!("{line}: {e}")))?;
@@ -453,7 +480,8 @@ impl Driver {
                 // SAFETY: a plain signal to the process this call started.
                 unsafe { libc::kill(i32::try_from(pid).unwrap_or(0), libc::SIGKILL) };
                 Err(crate::reasons::wrong(format!(
-                    "`{line}` did not end within {DEADLINE:?}"
+                    "`{line}` did not end within {:?}",
+                    deadline()
                 )))
             }
         }

@@ -118,7 +118,14 @@ fn run_line(w: &mut World, seat: &str, number: u64) -> Result<said::RunLine, Fai
 }
 
 fn shown_ended(w: &mut World, seat: &str, number: u64, because: &str, once: bool) -> Check {
-    let line = run_line(w, seat, number)?;
+    // The lists are read from projections, which may be behind the record by a moment: an end that is on its way is waited for,
+    // and one that does not come is the check's to say.
+    let until = std::time::Instant::now() + crate::driver::deadline();
+    let mut line = run_line(w, seat, number)?;
+    while !line.ended() && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        line = run_line(w, seat, number)?;
+    }
     expect(line.ended(), || {
         format!("the run {number} of {seat} is not shown ended: {line:?}")
     })?;
@@ -132,14 +139,8 @@ fn shown_ended(w: &mut World, seat: &str, number: u64, because: &str, once: bool
         })?;
     }
     if once {
+        // A seat that goes on after an end has a next run on record before its agent is started: only this run's end is counted.
         let info = w.seat_info(seat)?;
-        let started = w.runs_of(seat).len();
-        expect(info.runs.len() == started, || {
-            format!(
-                "{seat} has {} runs on record, and {started} agents were started",
-                info.runs.len()
-            )
-        })?;
         expect(
             info.runs.iter().filter(|r| r.number == number).count() == 1,
             || format!("the run {number} of {seat} is on record more than once"),
@@ -158,7 +159,7 @@ fn agent_has_exited(w: &World, seat: &str) -> Check {
     expect(
         w.d.wait_gone(
             u32::try_from(run.pid).unwrap_or(0),
-            crate::agent_handle::DEADLINE,
+            crate::agent_handle::deadline(),
         ),
         || format!("the agent of {seat} still runs"),
     )

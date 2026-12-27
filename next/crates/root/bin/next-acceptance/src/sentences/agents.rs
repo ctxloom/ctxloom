@@ -193,7 +193,7 @@ pub fn run(world: &mut World, seat: &str, actions: &[Action]) -> Check {
                 order(json!({"op":"signal","signal":name}))?;
                 if !world.d.wait_gone(
                     u32::try_from(pid).unwrap_or(0),
-                    crate::agent_handle::DEADLINE,
+                    crate::agent_handle::deadline(),
                 ) {
                     return Err(wrong(format!("the agent did not end by SIG{name}")));
                 }

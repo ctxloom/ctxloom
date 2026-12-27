@@ -61,6 +61,7 @@ engine-ports = { workspace = true, features = ["test-support"] }
 seat-bus = { workspace = true, features = ["test-support"] }
 seat-host = { workspace = true, features = ["test-support"] }
 seat-ports = { workspace = true, features = ["test-support"] }
+runner-wire = { workspace = true, features = ["test-support"] }
 
 [features]
 # Off by default, and a build without it does not know the variable that names a test home: with it, and with that

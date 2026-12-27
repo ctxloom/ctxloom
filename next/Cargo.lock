@@ -2886,6 +2886,7 @@ dependencies = [
  "runner-wire",
  "seat",
  "seat-ports",
+ "seat-rules",
  "seat-runner",
  "test-dir",
  "tokio",

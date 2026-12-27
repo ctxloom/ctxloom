@@ -411,7 +411,6 @@ impl World {
                 from: BOSS.into(),
                 retry: false,
             })
-            .run(run)
             .title("a task")
             .worktree(Worktree {
                 record: WorktreeRecord::Made(Made {
@@ -507,6 +506,7 @@ async fn a_runner_starts_feeds_and_reports_its_run_and_ends_when_stopped() {
     assert!(status.success(), "{}", world.log("brisk-copper-moth.1"));
     let told = world.seat_events().await;
     assert!(told.contains(&"RunnerConnected".to_owned()), "{told:?}");
+    assert!(told.contains(&"AgentStarted".to_owned()), "{told:?}");
     assert!(told.contains(&"HandedOver".to_owned()), "{told:?}");
     assert!(told.contains(&"RunEnded".to_owned()), "{told:?}");
     world.end().await;
@@ -747,7 +747,6 @@ async fn what_a_runner_could_not_tell_its_seat_is_kept_and_sent_in_order_and_onc
             origin: Origin::Person,
             seat: String::new(),
         })
-        .run("")
         .times(Times {
             first_wait: secs(5),
             longest_wait: secs(60),

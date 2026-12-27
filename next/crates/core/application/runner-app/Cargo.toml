@@ -17,6 +17,7 @@ runner-wire.workspace = true
 words.workspace = true
 seat.workspace = true
 seat-ports.workspace = true
+seat-rules.workspace = true
 seat-runner.workspace = true
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
 uuid.workspace = true
@@ -29,6 +30,7 @@ angzarr-embedded-host.workspace = true
 angzarr-store-sqlite.workspace = true
 test-dir.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+words.workspace = true
 
 [features]
 # One value of every error (`diagnostic_samples`), for the program's catalog test.

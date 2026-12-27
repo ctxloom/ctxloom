@@ -67,10 +67,12 @@ message ToSeat {
     ctxloom.next.run.v1.MessageHandedOver message_handed_over = 1;
     ctxloom.next.run.v1.TurnEnded turn_ended = 2;
     ctxloom.next.run.v1.RunOver run_over = 3;
+    ctxloom.next.run.v1.AgentStarted agent_started = 4;
   }
   message Sends {
     ctxloom.next.seat.v1.RecordHandedOver record_handed_over = 1;
     ctxloom.next.seat.v1.RecordTurnDone record_turn_done = 2;
     ctxloom.next.seat.v1.RecordRunEnded record_run_ended = 3;
+    ctxloom.next.seat.v1.RecordAgentStarted record_agent_started = 4;
   }
 }

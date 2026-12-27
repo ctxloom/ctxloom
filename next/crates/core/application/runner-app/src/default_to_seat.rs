@@ -10,8 +10,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use angzarr_embedded::v1::Uuid;
-use run::domain::{MessageHandedOver, RunOver, TurnEnded};
-use seat::domain::{RecordHandedOver, RecordRunEnded, RecordTurnDone, SeatRoot};
+use run::domain::{AgentStarted, MessageHandedOver, RunOver, TurnEnded};
+use seat::domain::{
+    RecordAgentStarted, RecordHandedOver, RecordRunEnded, RecordTurnDone, SeatRoot,
+};
 use seat_ports::{RunId, SeatName};
 
 use crate::domain::*;
@@ -98,6 +100,20 @@ fn limit_until(detail: &str) -> Option<angzarr_embedded::Timestamp> {
 }
 
 impl ToSeat for DefaultToSeat {
+    /// The agent has started in a conversation, which is the seat's to know even when this runner is killed in the first run.
+    fn agent_started(&self, event: &AgentStarted, ctx: &PolicyContext) -> Said {
+        let Some((seat, run)) = self.names.of(ctx.source_root()) else {
+            return Ok(Outputs::new());
+        };
+        Ok(Outputs::new().send_to(
+            SeatRoot::of(ids::seat_root(&seat)),
+            RecordAgentStarted {
+                run: run.to_string(),
+                conversation: event.conversation.clone(),
+            },
+        ))
+    }
+
     fn message_handed_over(&self, event: &MessageHandedOver, ctx: &PolicyContext) -> Said {
         let Some((seat, run)) = self.names.of(ctx.source_root()) else {
             return Ok(Outputs::new());
@@ -138,7 +154,6 @@ impl ToSeat for DefaultToSeat {
                 code: event.code,
                 signal: event.signal,
                 at: ctx.recorded_at(),
-                conversation: String::new(),
                 limit_until: limit_until(&event.detail)
                     .unwrap_or(angzarr_embedded::Timestamp::UNIX_EPOCH),
             },
@@ -156,3 +171,7 @@ impl ToSeat for DefaultToSeat {
 
 /// How long a report waits for the seat's answer before it is a dead letter to put back. The runner's own limit, not angzarr's.
 pub const REPORT_WITHIN: Duration = Duration::from_secs(10);
+
+#[cfg(test)]
+#[path = "default_to_seat.test.rs"]
+mod tests;

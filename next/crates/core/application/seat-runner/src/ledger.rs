@@ -40,6 +40,9 @@ pub(crate) struct Ledger {
     untaken: VecDeque<String>,
     /// The messages that the turn which runs has taken.
     taken: Vec<String>,
+    /// The messages that the agent held when it was started, and the turn that it goes on with by itself answers: the
+    /// program's names for them, in the order they were given. The first turn that ends and names no message is that turn's.
+    continued: Vec<String>,
 }
 
 impl Ledger {
@@ -61,6 +64,14 @@ impl Ledger {
                 .handed
                 .values()
                 .any(|h| matches!(h, Handed::Giving | Handed::Written))
+    }
+
+    /// The agent holds the message already: it was given in a turn that was cut, and the agent goes on with that turn. It is
+    /// as if it had been written, and no turn has answered it.
+    pub(crate) fn took(&mut self, uuid: &str, message: &MessageId) {
+        self.handed.insert(uuid.to_string(), Handed::Written);
+        self.names.insert(uuid.to_string(), message.clone());
+        self.continued.push(uuid.to_string());
     }
 
     /// A message is about to be written.
@@ -105,12 +116,16 @@ impl Ledger {
     /// The agent said a turn ended, answering `uuids`: the names of those that were handed over.
     pub(crate) fn turn_ended(&mut self, uuids: &[String]) -> Vec<MessageId> {
         self.turn = false;
-        for uuid in uuids {
+        // The first turn that ends is the one that the agent went on with by itself, while there is such a turn: it answers what
+        // it took up, whatever else it names (a steer joined it) or none.
+        let mut uuids = uuids.to_vec();
+        uuids.extend(std::mem::take(&mut self.continued));
+        for uuid in &uuids {
             if let Some(at) = self.handed.get_mut(uuid) {
                 *at = Handed::Done;
             }
         }
-        self.names_of(uuids)
+        self.names_of(&uuids)
     }
 
     /// A terminal's hook said a prompt was submitted: it takes the oldest message that no turn has (a prompt that the person typed

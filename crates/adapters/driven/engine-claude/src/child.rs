@@ -173,7 +173,12 @@ impl ChildEngine for Claude {
         let process = launcher
             .start_child(launch)
             .map_err(|failure| ChildError::unstarted(&launch.command().program, failure))?;
-        Ok(start(process))
+        // Launched to go on with the turn that was cut: the conversation expects that turn's end.
+        let continuing = launch
+            .env
+            .get(crate::held::RESUME_CUT_TURN)
+            .is_some_and(|value| value == "1");
+        Ok(start(process, continuing))
     }
 }
 
@@ -285,7 +290,7 @@ struct Control {
 }
 
 /// Converse with the child that runs on `process`'s pipes.
-fn start(process: PipedProcess) -> StartedChild {
+fn start(process: PipedProcess, continuing: bool) -> StartedChild {
     let PipedProcess {
         stdin,
         stdout,
@@ -293,7 +298,11 @@ fn start(process: PipedProcess) -> StartedChild {
         process,
     } = process;
     let shared = Arc::new(Mutex::new(Shared {
-        conversation: Conversation::default(),
+        conversation: if continuing {
+            Conversation::continuing()
+        } else {
+            Conversation::default()
+        },
         stdin: Some(stdin),
     }));
     let (observed, observations) = mpsc::channel();

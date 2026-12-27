@@ -94,6 +94,9 @@ struct State {
     started_told: bool,
     /// The messages handed over and the agent's turns.
     ledger: Ledger,
+    /// The runner asked to cut the turn that runs (an interrupt or an urgent message): until a turn ends, an exit is the cut that was
+    /// asked for. [inferred] A death that falls between the ask and the agent's answer cannot be told from the cut, and is taken for it.
+    cut_asked: bool,
 }
 
 struct Shared {
@@ -369,6 +372,7 @@ impl Shared {
         };
         let mut launch = launch;
         launch.env.extend(made.agent_env.clone());
+        self.apply_go_on(&mut launch, order);
         // The program as the launcher finds it, on the command's own PATH.
         launch.program = self
             .eq
@@ -381,6 +385,29 @@ impl Shared {
             made,
             seat: order.seat.clone(),
         })
+    }
+
+    /// What the program's adapter says to its launch: go on with the turn that was cut (by itself), or not; and, for a child,
+    /// wait out a usage limit unattended. Never after a cut on purpose: then the variable is taken out.
+    fn apply_go_on(&self, launch: &mut Launch, order: &StartOrder) {
+        let go_on = order.at == SeatedAt::Pipes && !order.continues.is_empty();
+        let variables = self.eq.conversations.launch_variables(go_on);
+        for name in variables.unset {
+            launch.env.remove(&name);
+        }
+        for (name, value) in variables.set {
+            launch.env.insert(name, value);
+        }
+        if order.at == SeatedAt::Pipes {
+            for (name, value) in variables.defaults {
+                // What the runner's own environment says of it stays (the adapter passes on only the names it allows).
+                let own = self.eq.env.vars().get(&name).cloned();
+                launch
+                    .env
+                    .entry(name)
+                    .or_insert_with(|| own.unwrap_or(value));
+            }
+        }
     }
 
     /// Launches, with the state locked from before the spawn to after the agent is in it.
@@ -490,7 +517,17 @@ impl Shared {
                     message_ids,
                     outcome,
                 } => {
-                    let messages = self.state().ledger.turn_ended(&message_ids);
+                    let dead = matches!(outcome, TurnOutcome::Cut { exited: true, .. });
+                    let messages = {
+                        let mut state = self.state();
+                        let asked = std::mem::take(&mut state.cut_asked) || state.stopping;
+                        if dead && !asked {
+                            // The agent died in its turn and nobody asked it to: that is no end of the turn. Its messages stay given and
+                            // unanswered, and the exit that follows is what the seat is told, so that they are given back.
+                            continue;
+                        }
+                        state.ledger.turn_ended(&message_ids)
+                    };
                     for seen in turn_ended(messages, outcome) {
                         self.tell(seen);
                     }
@@ -634,6 +671,15 @@ impl AgentBody for RunnerBody {
                 ));
             }
             let plan = shared.plan(&order)?;
+            {
+                // What the agent holds is noted before it is launched: whatever it says of those messages finds them.
+                let mut state = shared.state();
+                for message in &order.continues {
+                    state
+                        .ledger
+                        .took(&program_id(&order.seat, message), message);
+                }
+            }
             shared.launch(plan)
         })();
         if let Err(error) = &result {
@@ -670,6 +716,9 @@ impl AgentBody for RunnerBody {
                 return Err(not_taken(
                     "a turn runs: a wake is handed over when it has ended",
                 ));
+            }
+            if matches!(given.way, Way::Interrupt | Way::Urgent) && state.ledger.turn_runs() {
+                state.cut_asked = true;
             }
             state.ledger.begin(&uuid, &given.message);
             (live, uuid)
@@ -757,7 +806,10 @@ enum Written {
 
 impl RunnerBody {
     fn forget(&self, uuid: &str) {
-        self.shared.state().ledger.forget(uuid);
+        let mut state = self.shared.state();
+        // A cut that was asked for and certainly not written was not asked.
+        state.cut_asked = false;
+        state.ledger.forget(uuid);
     }
 
     fn settle(&self, uuid: &str, given: &HandOver, answer: Written) -> Result<(), NotGiven> {

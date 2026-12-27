@@ -8,6 +8,7 @@ mod body;
 mod equipment;
 mod ledger;
 mod leftover;
+mod settle;
 mod ways;
 
 pub use body::{
@@ -16,3 +17,4 @@ pub use body::{
 };
 pub use equipment::{ChildEnv, Equipment, Program, PromptsOff, Surrounded, Surroundings};
 pub use leftover::{Left, Leftover, Leftovers};
+pub use settle::{settle, Settled, TurnAfter};

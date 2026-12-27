@@ -4,6 +4,7 @@
 //! and the moments of the tests are in the crate `seat-test-support`.
 
 mod body;
+mod conversation;
 mod door;
 mod ending;
 mod ids;
@@ -16,6 +17,7 @@ pub use body::{
     AgentBody, HandOver, MaybeGiven, NotGiven, NotTaken, Place, Role, SeatedAt, StartError,
     StartOrder, PROTOCOL,
 };
+pub use conversation::{ConversationAt, Conversations, Holding, LaunchVariables, Looked};
 pub use door::{AskAnswer, DoorError, DoorKeeper, SeatInfo, Tool, ToolAnswer};
 pub use ending::{CannotEnd, CannotIdentify, Ended, Ending};
 pub use ids::{CallId, ConversationId, DoorAddress, Process, RunId, SeatName};

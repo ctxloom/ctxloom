@@ -21,6 +21,7 @@ mod codec;
 mod commands;
 mod conversation;
 mod drive;
+mod held;
 mod hooks;
 mod messaging;
 mod prompts;
@@ -44,6 +45,10 @@ pub use drive::{
     mcp_tool_timeout, APPROVAL_PROMPT_TOOL, CHILD_CREDENTIAL_ENV, CONTEXT_PROMPT_FILE,
     COPY_IN_ALLOWLIST, ENV_ALLOWLIST, INTERACTIVE_ENV_ALLOWLIST, MCP_CONFIG_FILE, MCP_TOOL_TIMEOUT,
     MCP_TOOL_TIMEOUT_FLOOR, MCP_TOOL_TIMEOUT_MARGIN,
+};
+pub use held::{
+    conversation_holds, go_on_variables, transcript_file, Holds, Looked, Variables, MAX_ANSWER,
+    MAX_LINE, RESUME_CUT_TURN, RETRY_WATCHDOG,
 };
 pub use messaging::{TerminalWake, SOCKET_VARIABLE, TOKEN_VARIABLE};
 pub use prompts::prompts_off;

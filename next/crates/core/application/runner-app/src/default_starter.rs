@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use run::domain::RunBegun;
 use run::words::Loadout;
-use seat_ports::{ConversationId, Place, Role, StartOrder};
+use seat_ports::{ConversationId, MessageId, Place, Role, StartOrder};
 
 use crate::domain::*;
 use crate::handling::Wiring;
@@ -48,6 +48,12 @@ fn order(wiring: &Wiring, event: &RunBegun) -> StartOrder {
         directory: PathBuf::from(&event.loadout.folder),
         at: wiring.at,
         door: wiring.door.clone(),
+        // The agent goes on with the turn that took them by itself; for a turn that is over there is nothing to go on with.
+        continues: event
+            .taken
+            .iter()
+            .map(|m| MessageId::from(m.as_str()))
+            .collect(),
     }
 }
 

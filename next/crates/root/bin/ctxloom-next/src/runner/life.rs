@@ -37,9 +37,13 @@ use runner_wire_nats::{hear, Hearing, NatsAsks};
 use seat::domain::SeatClient;
 use seat_bus::{client_options, endpoint_in, os_entropy, KeyFile, Keys as _};
 use seat_host::{FileLocks, HostEnding, Places, SeatHomes};
-use seat_ports::{AgentBody as _, DoorAddress, RunId, RunnerLock as _, SeatName, SeatedAt};
-use seat_runner::{ChildEnv, Equipment, Leftovers, RunnerBody, Trouble};
+use seat_ports::{
+    AgentBody as _, ConversationAt, Conversations, DoorAddress, MessageId, RunId, RunnerLock as _,
+    SeatName, SeatedAt,
+};
+use seat_runner::{settle, ChildEnv, Equipment, Leftovers, RunnerBody, Trouble, TurnAfter};
 
+use super::conversations::ClaudeConversations;
 use super::store::{self, Parts, Shop};
 use super::surroundings::HostSurroundings;
 use crate::error::{boxed, Failure, NextError};
@@ -406,6 +410,7 @@ fn make_body(
         runtime: tokio::runtime::Handle::current(),
         env: ChildEnv::new(host.env.vars_utf8().into_iter().collect()),
         prompts_off: engine_claude::prompts_off,
+        conversations: Arc::new(ClaudeConversations::new(Arc::clone(&host.fs))),
     };
     Arc::new(RunnerBody::new(equipment, at))
 }
@@ -500,7 +505,7 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
     catch_up(&app).await;
     report_itself(&app, &args, &mut hearing).await;
 
-    begin(&app, &handling, &args, order, body.ways()).await?;
+    begin(&app, &handling, &args, &host, order, body.ways()).await?;
 
     // Until the agent has ended and the run says so.
     let mut told = facts.told();
@@ -566,11 +571,70 @@ async fn finish(host: &Host<'_>, args: &Args, mut end: Ending) -> Result<(), Fai
     Ok(())
 }
 
+/// What the order says, and what the agent's conversation says of the messages that the run before gave and did not see
+/// answered: the ones it holds are taken (the agent knows them, and they are not given again), the ones it lacks are given as new,
+/// and the ones it cannot say anything of stay marked as a retry. Decided here, before the run gives anything, and recorded in the
+/// run's first event: a runner that is killed in between asks the same conversation again and comes to the same answer.
+struct Taking {
+    texts: Vec<run::words::Text>,
+    taken: Vec<String>,
+    answered: Vec<run::domain::Answered>,
+}
+
+fn taking(
+    host: &Host<'_>,
+    args: &Args,
+    loadout: &run::words::Loadout,
+    resume: &str,
+    texts: Vec<run::words::Text>,
+) -> Result<Taking, Failure> {
+    let given_before: Vec<MessageId> = texts
+        .iter()
+        .filter(|t| t.retry)
+        .map(|t| MessageId::from(t.id.as_str()))
+        .collect();
+    let mut taking = Taking {
+        texts,
+        taken: Vec::new(),
+        answered: Vec::new(),
+    };
+    if resume.is_empty() || given_before.is_empty() {
+        return Ok(taking);
+    }
+    let at = ConversationAt {
+        home: host.places.seat_home(&args.seat).map_err(boxed)?,
+        directory: PathBuf::from(&loadout.folder),
+        conversation: resume.into(),
+    };
+    let conversations = ClaudeConversations::new(Arc::clone(&host.fs));
+    let settled = settle(
+        &conversations as &dyn Conversations,
+        &at,
+        &args.seat,
+        args.at,
+        &given_before,
+    );
+    for text in &mut taking.texts {
+        if settled.lacking.iter().any(|m| m.as_str() == text.id) {
+            text.retry = false;
+        }
+    }
+    taking.taken = settled.held.iter().map(ToString::to_string).collect();
+    if settled.turn == TurnAfter::Over && !taking.taken.is_empty() {
+        taking.answered = vec![run::domain::Answered {
+            messages: std::mem::take(&mut taking.taken),
+            text: settled.answer.unwrap_or_default(),
+        }];
+    }
+    Ok(taking)
+}
+
 /// The run is begun by this process: the reactors act only in the run it began, so it says so before the record does.
 async fn begin(
     app: &Arc<Shop>,
     handling: &Handling,
     args: &Args,
+    host: &Host<'_>,
     order: Order,
     ways: &[seat_ports::Way],
 ) -> Result<(), Failure> {
@@ -580,13 +644,16 @@ async fn begin(
         .iter()
         .filter_map(|way| run::words::Way::try_from(way.to_wire()).ok())
         .collect();
+    let taking = taking(host, args, &loadout, &resume, texts)?;
     handling.began();
     let begun = RunClient::new(Arc::clone(app))
         .begin_run(RunRoot::of(ids::run_uuid(&args.run)))
         .seat(args.seat.to_string())
         .loadout(loadout)
         .resume(resume)
-        .texts(texts)
+        .texts(taking.texts)
+        .taken(taking.taken)
+        .answered(taking.answered)
         .protocol(PROTOCOL)
         .send(ids::command_id(&args.run, "begin"), WITHIN)
         .await

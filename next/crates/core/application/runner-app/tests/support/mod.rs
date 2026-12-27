@@ -228,13 +228,28 @@ impl Rig {
 
     /// The process's own `BeginRun`, accepted, as the life of the process does it.
     pub async fn begin(&self, texts: Vec<Text>) {
+        self.begin_taking(texts, &[], false).await;
+    }
+
+    /// As [`Rig::begin`], with `taken` of the texts held by the conversation that the agent resumes.
+    pub async fn begin_taking(&self, texts: Vec<Text>, taken: &[&str], over: bool) {
+        let ids: Vec<String> = taken.iter().map(|t| (*t).to_owned()).collect();
         let begun = self
             .client()
             .begin_run(root())
             .seat("amber-quiet-heron")
             .loadout(loadout())
-            .resume("")
+            .resume(if taken.is_empty() { "" } else { "c0" })
             .texts(texts)
+            .taken(if over { Vec::new() } else { ids.clone() })
+            .answered(if over {
+                vec![run::domain::Answered {
+                    messages: ids,
+                    text: String::new(),
+                }]
+            } else {
+                Vec::new()
+            })
             .protocol(1)
             .send(command(1), LIMIT)
             .await

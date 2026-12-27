@@ -675,6 +675,17 @@ fn looks(t: &mut Vec<Sentence>) {
                 .or_else(|f| if f.why == Why::Wrong { Ok(()) } else { Err(f) })
         },
     );
+    // What a program's own record of its conversation lets ctxloom read is the program's: the test takes the file away.
+    sentence(t, r#"its conversation cannot be read"#, |w, _| {
+        let name = w.cur.clone();
+        let path = w
+            .agent(&name)
+            .events_of("conversation-file")
+            .last()
+            .and_then(|e| e["path"].as_str().map(std::path::PathBuf::from))
+            .ok_or_else(|| wrong("the agent names no file for its conversation"))?;
+        std::fs::remove_file(&path).map_err(|e| wrong(format!("{}: {e}", path.display())))
+    });
     sentence(
         t,
         r#"the agent of the new run was given no other message"#,

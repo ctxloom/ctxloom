@@ -27,7 +27,7 @@ struct Running {
     child: Child,
     stdin: Option<ChildStdin>,
     lines: Receiver<Value>,
-    _dir: TestDir,
+    dir: Option<TestDir>,
 }
 
 impl Drop for Running {
@@ -62,7 +62,26 @@ fn exe() -> &'static str {
 
 /// Starts the agent on pipes, as `claude -p --input-format stream-json` is started, with `config` and `extra` arguments.
 fn start(id: &str, config: &Value, extra: &[&str]) -> Running {
-    let dir = TestDir::new("stand-in");
+    start_in(
+        TestDir::new("stand-in"),
+        id,
+        config,
+        &["--session-id", "S1"],
+        &[],
+        extra,
+    )
+}
+
+/// As [`start`], in the test home of an agent that was there before, with the program's own arguments for the conversation
+/// (`--session-id S1`, or `--resume S1`) and more of its environment.
+fn start_in(
+    dir: TestDir,
+    id: &str,
+    config: &Value,
+    conversation: &[&str],
+    env: &[(&str, &str)],
+    extra: &[&str],
+) -> Running {
     let home = dir.path().to_path_buf();
     let handle = AgentHandle::new(&home, id);
     handle.configure(config).expect("config is written");
@@ -75,10 +94,10 @@ fn start(id: &str, config: &Value, extra: &[&str]) -> Running {
             "stream-json",
             "--verbose",
             "--replay-user-messages",
-            "--session-id",
-            "S1",
         ])
+        .args(conversation)
         .args(extra)
+        .envs(env.iter().copied())
         .env("CTXLOOM_NEXT_TEST_HOME", &home)
         .env("STAND_IN_ID", id)
         .env("CLAUDE_CONFIG_DIR", home.join("claude"))
@@ -105,11 +124,32 @@ fn start(id: &str, config: &Value, extra: &[&str]) -> Running {
         child,
         stdin,
         lines,
-        _dir: dir,
+        dir: Some(dir),
     }
 }
 
 impl Running {
+    /// The agent is killed outright, as a crash does; its test home is what is left of it.
+    fn crash(mut self) -> TestDir {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        self.dir.take().expect("the home is still there")
+    }
+
+    /// The lines of the conversation file of session `S1`, as the agent wrote them (the folder is claude's own, by the agent's
+    /// working directory, which the test does not name).
+    fn conversation(&self) -> Vec<Value> {
+        let projects = self.home.join("claude/projects");
+        let mut lines = Vec::new();
+        for folder in std::fs::read_dir(projects).into_iter().flatten().flatten() {
+            let file = folder.path().join("S1.jsonl");
+            for line in std::fs::read_to_string(file).unwrap_or_default().lines() {
+                lines.push(serde_json::from_str(line).expect("a line of JSON"));
+            }
+        }
+        lines
+    }
+
     fn send(&mut self, line: &Value) {
         let stdin = self.stdin.as_mut().expect("stdin is open");
         writeln!(stdin, "{line}").expect("the agent reads");
@@ -563,7 +603,7 @@ fn start_terminal(id: &str, config: &Value) -> (Running, UnixStream) {
         child,
         stdin,
         lines,
-        _dir: dir,
+        dir: Some(dir),
     };
     running.handle.wait_for("ready", 1).expect("ready");
     let stream = UnixStream::connect(&socket).expect("the socket is listening");
@@ -633,4 +673,119 @@ fn a_terminal_agent_that_is_hung_up_on_goes_on_when_it_ignores_the_signal() {
         .order(&json!({"op":"write","text":"still here"}))
         .expect("order");
     agent.handle.wait_for("wrote", 1).expect("it went on");
+}
+
+// ---- the conversation file, and going on with a turn that was cut ----
+
+const GO_ON: &str = "CLAUDE_CODE_RESUME_INTERRUPTED_TURN";
+
+fn user_ids(lines: &[Value]) -> Vec<String> {
+    lines
+        .iter()
+        .filter(|l| l["type"] == "user")
+        .filter_map(|l| l["uuid"].as_str().map(str::to_owned))
+        .collect()
+}
+
+fn ended_turn(lines: &[Value]) -> bool {
+    lines
+        .iter()
+        .rfind(|l| l["type"] == "user" || l["type"] == "assistant")
+        .is_some_and(|l| l["type"] == "assistant" && l["message"]["stop_reason"] == "end_turn")
+}
+
+/// The file holds a message when the agent has taken it, and a turn is over when the agent wrote its end; a message that waits in
+/// the agent's queue is in the file only when a turn takes it.
+#[test]
+fn the_conversation_file_holds_what_the_agent_took_and_the_end_of_each_turn() {
+    let mut agent = start("c1", &json!({"held": true}), &[]);
+    agent.user("m1", "check the tests", None);
+    agent.handle.wait_for("turn-begun", 1).expect("begins");
+    agent.user("m2", "now the docs", Some("later"));
+    agent.send(
+        &json!({"type":"control_request","request_id":"r1","request":{"subtype":"interrupt"}}),
+    );
+    agent.result();
+    agent
+        .handle
+        .wait_for("turn-begun", 2)
+        .expect("the next turn begins");
+    let lines = agent.conversation();
+    assert_eq!(user_ids(&lines), ["m1", "m2"]);
+    assert!(!ended_turn(&lines), "the second turn is held: {lines:?}");
+    // What waited in the queue was not in the file while it waited: the interrupted turn's file has only m1 before m2 began.
+    let order: Vec<&str> = lines.iter().filter_map(|l| l["uuid"].as_str()).collect();
+    assert_eq!(order, ["m1", "m2"]);
+}
+
+#[test]
+fn a_turn_that_ends_is_ended_in_the_file() {
+    let mut agent = start("c2", &json!({}), &[]);
+    agent.user("m1", "check the tests", None);
+    agent.result();
+    let lines = agent.conversation();
+    assert_eq!(user_ids(&lines), ["m1"]);
+    assert!(ended_turn(&lines));
+}
+
+/// Resumed, an agent that finds a turn cut goes on with it only when its launch says so; a conversation whose last turn ended has
+/// nothing to go on with, whatever the launch says.
+#[test]
+fn a_resumed_agent_goes_on_with_a_cut_turn_when_told_by_its_environment_and_not_otherwise() {
+    for (env, goes_on) in [
+        (&[(GO_ON, "1")][..], true),
+        (&[][..], false),
+        (&[(GO_ON, "0")][..], false),
+    ] {
+        let mut first = start("c3", &json!({"held": true}), &[]);
+        first.user("m1", "check the tests", None);
+        first.handle.wait_for("turn-begun", 1).expect("begins");
+        let dir = first.crash();
+        let mut second = start_in(dir, "c3", &json!({}), &["--resume", "S1"], env, &[]);
+        second.line_where("init", |l| l["subtype"] == "init");
+        if goes_on {
+            let result = second.result();
+            assert_eq!(result["result"], "re: check the tests");
+            assert_eq!(
+                result["user_message_uuids"],
+                json!(["m1"]),
+                "the result of a turn it took up names the messages that were cut with it"
+            );
+            let went = second.handle.events_of("turn-continued");
+            assert_eq!(went[0]["texts"], json!(["check the tests"]));
+            assert!(ended_turn(&second.conversation()));
+        } else {
+            second
+                .handle
+                .wait_for("cut-turn-left", 1)
+                .expect("it says that it waits");
+            assert!(
+                second.handle.events_of("turn-continued").is_empty(),
+                "{env:?}"
+            );
+            // It waits for a word, and answers the next message only.
+            second.user("m2", "now the docs", None);
+            assert_eq!(second.result()["result"], "re: now the docs");
+        }
+    }
+}
+
+#[test]
+fn a_resumed_agent_whose_last_turn_ended_goes_on_with_nothing() {
+    let mut first = start("c4", &json!({}), &[]);
+    first.user("m1", "check the tests", None);
+    first.result();
+    let dir = first.crash();
+    let mut second = start_in(
+        dir,
+        "c4",
+        &json!({}),
+        &["--resume", "S1"],
+        &[(GO_ON, "1")],
+        &[],
+    );
+    second.line_where("init", |l| l["subtype"] == "init");
+    second.user("m2", "now the docs", None);
+    assert_eq!(second.result()["result"], "re: now the docs");
+    assert!(second.handle.events_of("turn-continued").is_empty());
 }

@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use angzarr_embedded::v1::Uuid;
-use run::domain::{AgentStarted, MessageHandedOver, RunOver, TurnEnded};
+use run::domain::{AgentStarted, MessageHandedOver, RunBegun, RunOver, TurnEnded};
 use seat::domain::{
     RecordAgentStarted, RecordHandedOver, RecordRunEnded, RecordTurnDone, SeatRoot,
 };
@@ -51,6 +51,19 @@ pub struct DefaultToSeat {
 }
 
 type Said = Result<Outputs<ToSeatSends>, Bug>;
+
+/// What the seat is told of the answer of a turn that was over when the run began: the conversation's words, and where it had none
+/// a line that says so, so that the orchestrator is not told of an empty answer.
+pub const NO_ANSWER: &str =
+    "[the answer of this turn could not be read from the agent's conversation]";
+
+fn taken_answer(answer: &str) -> String {
+    if answer.is_empty() {
+        NO_ANSWER.to_owned()
+    } else {
+        seat_copy(answer)
+    }
+}
 
 /// `text` as the seat's copy holds it.
 fn seat_copy(text: &str) -> String {
@@ -112,6 +125,38 @@ impl ToSeat for DefaultToSeat {
                 conversation: event.conversation.clone(),
             },
         ))
+    }
+
+    /// What the agent's conversation held at the start was given in the run before, and the seat knows it so: it is told that it
+    /// is handed over in this run (so that nothing offers it again), and, when the turn that took it is over, answered.
+    fn run_begun(&self, event: &RunBegun, ctx: &PolicyContext) -> Said {
+        let Some((seat, run)) = self.names.of(ctx.source_root()) else {
+            return Ok(Outputs::new());
+        };
+        let root = || SeatRoot::of(ids::seat_root(&seat));
+        let mut out = Outputs::new();
+        let answered = event.answered.iter().flat_map(|a| &a.messages);
+        for message in event.taken.iter().chain(answered) {
+            out = out.send_to(
+                root(),
+                RecordHandedOver {
+                    run: run.to_string(),
+                    message: message.clone(),
+                },
+            );
+        }
+        for answered in &event.answered {
+            out = out.send_to(
+                root(),
+                RecordTurnDone {
+                    run: run.to_string(),
+                    messages: answered.messages.clone(),
+                    how: seat::words::TurnEnd::Answered,
+                    text: taken_answer(&answered.text),
+                },
+            );
+        }
+        Ok(out)
     }
 
     fn message_handed_over(&self, event: &MessageHandedOver, ctx: &PolicyContext) -> Said {

@@ -63,6 +63,7 @@ impl DefaultRun {
                 for text in &e.texts {
                     self.accept(text);
                 }
+                self.take(&e.taken, &e.answered);
             }
             RunEvent::MessagePosted(e) => self.accept(&e.text),
             RunEvent::MessageHandedOver(e) => self.give(e),
@@ -110,8 +111,34 @@ impl DefaultRun {
             RunEvent::MessageMaybeGiven(e) => {
                 self.not_in_turn(&MessageId::from(e.message.as_str()))
             }
-            RunEvent::RunOver(e) => self.over = Some(e.ending),
+            RunEvent::RunOver(e) => {
+                // An agent that died in its turn records no end of it: the run's end is the end of the turn.
+                self.over = Some(e.ending);
+                self.turn = Turn::None;
+                self.in_turn.clear();
+                self.unconfirmed = false;
+            }
         }
+    }
+
+    /// What the agent's conversation held at the start: given, in the turn that goes on with them (`taken`) or answered by the
+    /// turn that is over (`answered`). The run has no agent yet, and none is assumed by this.
+    fn take(&mut self, taken: &[String], answered: &[Answered]) {
+        let given = |run: &mut Self, ids: &[String]| -> Vec<MessageId> {
+            ids.iter()
+                .map(|m| MessageId::from(m.as_str()))
+                .filter(|id| run.mail.given(id))
+                .collect()
+        };
+        let goes_on = given(self, taken);
+        if !goes_on.is_empty() {
+            self.turn = Turn::Running;
+            self.unconfirmed = false;
+            self.in_turn.extend(goes_on);
+        }
+        let ids: Vec<String> = answered.iter().flat_map(|a| a.messages.clone()).collect();
+        let over = given(self, &ids);
+        self.mail.answered(&over);
     }
 
     fn accept(&mut self, text: &Text) {
@@ -183,6 +210,9 @@ impl DefaultRun {
         })
     }
 
+    /// The run begins. A message that the agent's conversation holds (`taken`, among the texts) is given already: nothing gives
+    /// it again, and the turn that took it either goes on (the agent says when it ends) or is over, and answered them. A name
+    /// that is no text of the order is no message.
     pub fn begin(&self, cmd: &BeginRun) -> Result<Vec<RunEvent>, AlreadyBegun> {
         if self.begun {
             return Err(AlreadyBegun {});
@@ -193,6 +223,16 @@ impl DefaultRun {
             resume: cmd.resume.clone(),
             protocol: cmd.protocol,
             texts: cmd.texts.clone(),
+            taken: taken_of(&cmd.texts, &cmd.taken),
+            answered: cmd
+                .answered
+                .iter()
+                .map(|a| Answered {
+                    messages: taken_of(&cmd.texts, &a.messages),
+                    text: a.text.clone(),
+                })
+                .filter(|a| !a.messages.is_empty())
+                .collect(),
         }
         .into()]))
     }
@@ -300,6 +340,17 @@ impl DefaultRun {
     pub fn turn(&self) -> Turn {
         self.turn
     }
+}
+
+/// The ids among `taken` that are texts of the order, in the order named, once each.
+pub fn taken_of(texts: &[Text], taken: &[String]) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for id in taken {
+        if texts.iter().any(|t| t.id == *id) && !found.contains(id) {
+            found.push(id.clone());
+        }
+    }
+    found
 }
 
 /// The generated `Emits` of a handler, from the events that the decision recorded, in order.

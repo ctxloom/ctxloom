@@ -13,6 +13,9 @@ use crate::driver::layout::{moments, parse_duration, time_key};
 use crate::reasons::{expect, no_daemon, wrong, Check, Failure, Why};
 use crate::world::{Run, World};
 
+const DEFAULT_LONGEST_WAIT: u64 = 300;
+const DEFAULT_GIVE_UP: u64 = 86_400;
+
 fn secs(n: u64) -> std::time::Duration {
     std::time::Duration::from_secs(n)
 }

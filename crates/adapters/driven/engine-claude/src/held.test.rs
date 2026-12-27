@@ -7,8 +7,8 @@ use file_system::{Fs, Perms, Rooted};
 use os::Mode;
 
 use crate::held::{
-    conversation_holds, go_on_variables, transcript_file, Holds, Looked, MAX_LINE, RESUME_CUT_TURN,
-    RETRY_WATCHDOG,
+    conversation_holds, go_on_variables, system_prompt_of, transcript_file, Holds, Looked,
+    MAX_LINE, RESUME_CUT_TURN, RETRY_WATCHDOG,
 };
 
 const HOME: &str = "/seat/home";
@@ -273,4 +273,29 @@ fn an_answer_longer_than_the_bound_is_cut_at_a_character() {
     let answer = looked.answer.expect("an answer");
     assert!(answer.len() <= crate::held::MAX_ANSWER);
     assert!(answer.starts_with('\u{e9}'));
+}
+
+/// Measured (2.1.358): the system prompt, with the text of `--append-system-prompt-file`, stands in the conversation's file as the
+/// attachment `prompt_snapshot`; a compaction writes a new one after its boundary, and a resume with a changed file does not change it.
+#[test]
+fn the_system_prompt_of_a_conversation_is_the_last_snapshot_in_its_file() {
+    let snapshot = |text: &str| {
+        format!(
+            r#"{{"type":"attachment","attachment":{{"type":"prompt_snapshot","systemPrompt":["You are an agent.","{text}"]}}}}"#
+        )
+    };
+    let (fs, _) = rig(
+        &[snapshot("rule one"), user(A), snapshot("rule one, again")],
+        None,
+    );
+    assert_eq!(
+        system_prompt_of(&fs, Path::new(HOME), FOLDER, SESSION).as_deref(),
+        Some("You are an agent.\nrule one, again")
+    );
+    let (fs, _) = rig(&[user(A)], None);
+    assert_eq!(
+        system_prompt_of(&fs, Path::new(HOME), FOLDER, SESSION),
+        None
+    );
+    assert_eq!(system_prompt_of(&fs, Path::new(HOME), FOLDER, "../x"), None);
 }

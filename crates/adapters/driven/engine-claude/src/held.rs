@@ -95,6 +95,35 @@ pub fn conversation_holds(
     read(BufReader::new(file), ids).unwrap_or_else(|| Looked::cannot_say(ids.len()))
 }
 
+/// The system prompt that the conversation `session` carries, as the program wrote it into the conversation's own file: the last
+/// `prompt_snapshot` of the file, its parts joined by a line. None when the file cannot be read or holds none.
+///
+/// Measured, Claude Code 2.1.358: a conversation that is resumed with a CHANGED `--append-system-prompt-file` has the text of the
+/// file as it was when the conversation began, not the new one; the file's text stands in these snapshots (and a compaction writes
+/// a new one after its boundary with the same text).
+pub fn system_prompt_of(
+    fs: &dyn Fs,
+    home: &Path,
+    directory: &str,
+    session: &str,
+) -> Option<String> {
+    let path = transcript_file(home, directory, session)?;
+    let text = fs.read_to_string(&path).ok()?;
+    let line = text
+        .lines()
+        .rev()
+        .find(|l| l.contains("\"prompt_snapshot\""))?;
+    let doc = Json::parse(line).ok()?;
+    let parts = doc.get("attachment")?.get("systemPrompt")?.as_array()?;
+    Some(
+        parts
+            .iter()
+            .filter_map(Json::as_str)
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+}
+
 /// What the lines said so far.
 struct Seen<'a> {
     ids: &'a [String],

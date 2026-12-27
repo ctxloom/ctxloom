@@ -407,8 +407,7 @@ struct Guidance {
 }
 
 impl Guidance {
-    fn new(config: crate::real::FileConfig, role: &str) -> Guidance {
-        let launched = config.guidance_items(role).unwrap_or_default();
+    fn new(config: crate::real::FileConfig, role: &str, launched: Vec<String>) -> Guidance {
         Guidance {
             config,
             role: role.to_owned(),
@@ -416,23 +415,40 @@ impl Guidance {
         }
     }
 
-    /// What is to be given now: see [`super::guidance::Had::due`].
+    /// What one hook gives now: see [`super::guidance::Had::give`]. Claude Code takes at most [`HOOK_LIMIT`] characters from one hook.
     fn due(&self, lost: bool) -> Option<String> {
         let now = self.config.guidance_items(&self.role)?;
-        let due = self
-            .state
+        self.state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .due(&now, lost);
-        (!due.is_empty()).then(|| due.join("\n\n"))
+            .give(&now, lost, super::guidance::HOOK_LIMIT)
     }
 }
 
 /// What the agent of this order was given, to compare with what the library says later.
-fn guidance_of(host: &Host<'_>, order: &Order) -> Arc<Guidance> {
+fn guidance_of(host: &Host<'_>, args: &Args, order: &Order) -> Arc<Guidance> {
     let config = crate::real::FileConfig::new(Arc::clone(&host.fs), host.places.root().to_owned());
     let role = order.loadout.as_ref().map_or("", |l| l.role.as_str());
-    Arc::new(Guidance::new(config, role))
+    let items = config.guidance_items(role).unwrap_or_default();
+    // A conversation that is resumed has the text it began with, whatever the library says now: what is in its own file is what it holds.
+    let launched = match (order.resume.is_empty(), host.places.seat_home(&args.seat)) {
+        (true, _) => items,
+        (false, Ok(home)) => {
+            let folder = order.loadout.as_ref().map_or("", |l| l.folder.as_str());
+            engine_claude::system_prompt_of(
+                &*host.fs,
+                &home,
+                &super::conversations::program_folder(folder)
+                    .display()
+                    .to_string(),
+                &order.resume,
+            )
+            .map(|prompt| super::guidance::held_in(&prompt, &items))
+            .unwrap_or_default()
+        }
+        (false, Err(_)) => Vec::new(),
+    };
+    Arc::new(Guidance::new(config, role, launched))
 }
 
 impl HookSink for BodyHooks {
@@ -616,7 +632,7 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
 
     let body = make_body(&host, args.at, &facts, &door);
     // What the agent's hooks report is read by the program's adapter, and told to the body: a terminal's turns are known by it alone.
-    let guidance = guidance_of(&host, &order);
+    let guidance = guidance_of(&host, &args, &order);
     let _ = hooks.set(Arc::new(BodyHooks(Arc::clone(&body), guidance)));
     if args.at == SeatedAt::Terminal {
         stop_on_hangup(&body, &app, &facts, &args.run)?;

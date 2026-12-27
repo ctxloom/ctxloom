@@ -33,10 +33,17 @@ impl std::fmt::Debug for Held {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct Names {
     named: Mutex<BTreeMap<Vec<u8>, (SeatName, RunId)>>,
     moments: Mutex<Option<Held>>,
+    clock: Mutex<Option<Arc<dyn seat_ports::Clock>>>,
+}
+
+impl std::fmt::Debug for Names {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Names")
+    }
 }
 
 impl Names {
@@ -52,6 +59,27 @@ impl Names {
     pub fn with_moments(self, moments: Arc<dyn seat_ports::Moments>) -> Names {
         *self.moments.lock().unwrap_or_else(PoisonError::into_inner) = Some(Held(moments));
         self
+    }
+
+    /// The clock that stamps what this process tells the seat: ctxloom's, which a scenario moves, since the restarts that follow a
+    /// run's end are planned on it. The machine's clock is not compared with it.
+    pub fn with_clock(self, clock: Arc<dyn seat_ports::Clock>) -> Names {
+        *self.clock.lock().unwrap_or_else(PoisonError::into_inner) = Some(clock);
+        self
+    }
+
+    /// The moment to tell: the given clock's now, or `recorded` (the event's own) where none was given.
+    fn stamp(&self, recorded: angzarr_embedded::Timestamp) -> angzarr_embedded::Timestamp {
+        let clock = self
+            .clock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        clock.map_or(recorded, |clock| {
+            angzarr_embedded::Timestamp::UNIX_EPOCH
+                .checked_add(clock.now().since_epoch())
+                .unwrap_or(angzarr_embedded::Timestamp::UNIX_EPOCH)
+        })
     }
 
     fn reached(&self, seat: &SeatName, what: &str) {
@@ -229,7 +257,7 @@ impl ToSeat for DefaultToSeat {
                 ending: ending(event.ending),
                 code: event.code,
                 signal: event.signal,
-                at: ctx.recorded_at(),
+                at: self.names.stamp(ctx.recorded_at()),
                 limit_until: limit_until(&event.detail)
                     .unwrap_or(angzarr_embedded::Timestamp::UNIX_EPOCH),
                 // Why a run could not start is what the host said; for no other end is the detail the seat's to keep.

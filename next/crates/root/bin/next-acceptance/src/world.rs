@@ -31,6 +31,8 @@ pub struct Run {
     pub guidance: Vec<String>,
     pub given_by_hook: Vec<String>,
     pub turns: Vec<Vec<String>>,
+    /// The messages of each turn that the agent took up by itself when it was resumed: a cut turn it went on with.
+    pub continued: Vec<Vec<String>>,
     pub exited: bool,
 }
 
@@ -542,6 +544,17 @@ pub fn runs_from(events: &[Value]) -> Vec<Run> {
             "guidance" => run.guidance.extend(text),
             "given" => run.given_by_hook.extend(text),
             "turn-begun" => run.turns.push(
+                event["texts"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(Value::as_str)
+                            .map(String::from)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            ),
+            "turn-continued" => run.continued.push(
                 event["texts"]
                     .as_array()
                     .map(|a| {

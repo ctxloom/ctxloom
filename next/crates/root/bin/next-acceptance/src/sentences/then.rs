@@ -176,6 +176,38 @@ fn received(t: &mut Vec<Sentence>) {
     );
     sentence(
         t,
+        r#"the agent of (?:the|a) (new|next) run was given (.*)"#,
+        |w, a| {
+            let run = which(w, &w.cur.clone(), &format!("the {} run", a.get(1)))?;
+            words_received(w, &run, a.get(2))
+        },
+    );
+    // The agent took up the turn that was cut by itself: its conversation held the message, so nothing was given for it.
+    sentence(
+        t,
+        r#"(?:the agent of the (new|next) run|its agent) goes on with the turn on @Q(?:, and (was given no message|is not given it again))?"#,
+        |w, a| {
+            let run = which(w, &w.cur.clone(), "the new run")?;
+            let text = a.get(2);
+            expect(
+                run.continued
+                    .iter()
+                    .any(|turn| turn.iter().any(|t| t == text)),
+                || format!("it went on with {:?}", run.continued),
+            )?;
+            match a.get(3) {
+                "was given no message" => expect(run.received.is_empty(), || {
+                    format!("it was given {:?}", run.received)
+                }),
+                "is not given it again" => expect(count(&run, text) == 0, || {
+                    format!("it was given {text:?} again: {:?}", run.received)
+                }),
+                _ => Ok(()),
+            }
+        },
+    );
+    sentence(
+        t,
         r#"the agent of the run before it began no turn on @Q"#,
         |w, a| {
             let run = which(w, &w.cur.clone(), "the run before it")?;

@@ -14,7 +14,6 @@ bearer-token.workspace = true
 clap.workspace = true
 coded-diagnostic.workspace = true
 door-grpc.workspace = true
-exit-code.workspace = true
 file-lock.workspace = true
 file-system.workspace = true
 futures.workspace = true
@@ -23,12 +22,8 @@ os.workspace = true
 seat-bus.workspace = true
 seat-host.workspace = true
 seat-ports.workspace = true
-seat-rules.workspace = true
-seat-runner.workspace = true
 supervisor.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
-tokio-stream.workspace = true
-tonic = { workspace = true, features = ["channel", "router", "server"] }
 tonic-health.workspace = true
 local-dial.workspace = true
 local-record.workspace = true
@@ -38,7 +33,6 @@ process-env.workspace = true
 seat-test-support = { workspace = true, optional = true }
 engine-claude.workspace = true
 engine-ports.workspace = true
-host-launcher.workspace = true
 scope-systemd.workspace = true
 
 [dev-dependencies]
@@ -48,7 +42,6 @@ door-proto = { workspace = true, features = ["client"] }
 fixture-program.workspace = true
 serde_json.workspace = true
 test-dir.workspace = true
-tonic = { workspace = true, features = ["channel", "router", "server"] }
 agent-tools = { workspace = true, features = ["test-support"] }
 door-grpc = { workspace = true, features = ["test-support"] }
 engine-ports = { workspace = true, features = ["test-support"] }

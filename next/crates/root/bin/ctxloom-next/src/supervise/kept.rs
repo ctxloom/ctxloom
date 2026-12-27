@@ -26,7 +26,7 @@ use file_system::{Fs, Open};
 use futures::future::BoxFuture;
 use os::{LockKind, Mode};
 use seat_host::{KeptFiles, Pinned};
-use seat_ports::{Moment, Moments, NoMoments, Process};
+use seat_ports::{Moment, Moments, NoMoments};
 use supervisor::{Program, Running};
 use tokio::sync::oneshot;
 
@@ -123,14 +123,14 @@ impl Kept {
         let mut command = tokio::process::Command::from(command);
         // The start returns once the program is running, which is after it was let go: so it is made on a thread, while
         // this one writes the record. The command held the lock and is dropped with the thread: only the program holds it.
-        let (child, who) = std::thread::scope(|scope| {
+        let (child, pinned) = std::thread::scope(|scope| {
             let made = scope.spawn(move || {
                 let _in = handle.enter();
                 let child = command.spawn();
                 drop(theirs);
                 child
             });
-            let who = self.record_then_release(mine);
+            let pinned = self.record_then_release(mine);
             let child = made.join().map_err(|_| "its start: panicked".to_string())?;
             let child = child.map_err(|e| match e.kind() {
                 io::ErrorKind::BrokenPipe => {
@@ -139,21 +139,22 @@ impl Kept {
                 }
                 _ => format!("its start: {e}"),
             })?;
-            Ok::<_, String>((child, who?))
+            Ok::<_, String>((child, pinned?))
         })?;
-        let pinned = hold(&self.fs, &who).ok_or("it ended as it started")?;
         Ok(Box::new(Spawned { child, pinned }))
     }
 
     /// With the process made and waiting: its number, its identity, its record, then the byte that lets it go. A failure
-    /// or a death on the way drops `channel`, which ends the process without the program having run.
-    fn record_then_release(&self, mut channel: UnixStream) -> Result<Process, String> {
+    /// or a death on the way drops `channel`, which ends the process without the program having run. It is held fast while it
+    /// waits, so that a program that ends as soon as it runs is one that ended, not one that could not be started.
+    fn record_then_release(&self, mut channel: UnixStream) -> Result<Pinned, String> {
         let mut pid = [0_u8; 4];
         channel
             .read_exact(&mut pid)
             .map_err(|_| "it ended as it started".to_string())?;
         self.moments.reached(SPAWNED);
         let who = identity_of(&self.fs, u32::from_ne_bytes(pid)).ok_or("it ended as it started")?;
+        let pinned = hold(&self.fs, &who).ok_or("it ended as it started")?;
         self.moments.reached(IDENTIFIED);
         write_record(self.fs.as_ref(), &self.files.record, &who)
             .map_err(|e| format!("its record: {e}"))?;
@@ -162,7 +163,7 @@ impl Kept {
             .write_all(&[1])
             .map_err(|e| format!("its start: {e}"))?;
         self.moments.reached(RELEASED);
-        Ok(who)
+        Ok(pinned)
     }
 }
 
@@ -296,3 +297,7 @@ fn wait_free(file: &File) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "kept.test.rs"]
+mod tests;

@@ -250,6 +250,8 @@ version = "0.1.0"
 dependencies = [
  "file-system",
  "hex",
+ "process-env",
+ "run-within",
  "sha2 0.10.9",
 ]
 
@@ -494,12 +496,10 @@ dependencies = [
  "door-proto",
  "engine-claude",
  "engine-ports",
- "exit-code",
  "file-lock",
  "file-system",
  "fixture-program",
  "futures",
- "host-launcher",
  "libc",
  "local-dial",
  "local-record",
@@ -511,15 +511,11 @@ dependencies = [
  "seat-bus",
  "seat-host",
  "seat-ports",
- "seat-rules",
- "seat-runner",
  "seat-test-support",
  "serde_json",
  "supervisor",
  "test-dir",
  "tokio",
- "tokio-stream",
- "tonic",
  "tonic-health",
 ]
 
@@ -744,11 +740,6 @@ dependencies = [
  "libc",
  "windows-sys 0.61.2",
 ]
-
-[[package]]
-name = "exit-code"
-version = "0.2.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00#044a56b15a12aaa6a98244fb82430a8fe0bbaf00"
 
 [[package]]
 name = "fastrand"
@@ -1645,19 +1636,12 @@ name = "next-acceptance"
 version = "0.1.0"
 dependencies = [
  "cucumber",
- "door-proto",
- "engine-claude",
- "engine-ports",
- "fixture-program",
  "futures",
- "host-launcher",
  "libc",
  "seat-ports",
  "seat-test-support",
  "serde_json",
  "test-dir",
- "tokio",
- "tonic",
 ]
 
 [[package]]
@@ -1962,17 +1946,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f94967dc7688f3054c7fac87473ffae4cc4c3904800e2d9f5b857246d8963b0a"
 dependencies = [
  "prost",
-]
-
-[[package]]
-name = "pty-ports"
-version = "0.1.0"
-
-[[package]]
-name = "pty-unix"
-version = "0.1.0"
-dependencies = [
- "pty-ports",
 ]
 
 [[package]]
@@ -2290,10 +2263,7 @@ dependencies = [
 name = "seat-host"
 version = "0.1.0"
 dependencies = [
- "async-nats",
- "bearer-token",
  "coded-diagnostic",
- "door-proto",
  "engine-ports",
  "file-lock",
  "file-system",
@@ -2301,15 +2271,12 @@ dependencies = [
  "libc",
  "os",
  "process-env",
- "pty-ports",
- "pty-unix",
  "scope-systemd",
  "seat-ports",
  "seat-test-support",
  "test-dir",
  "tokio",
  "tree-ports",
- "uuid",
 ]
 
 [[package]]
@@ -2331,7 +2298,6 @@ version = "0.1.0"
 dependencies = [
  "agent-feed-port",
  "coded-diagnostic",
- "door-proto",
  "engine-claude",
  "engine-ports",
  "file-system",
@@ -2594,7 +2560,6 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 name = "supervisor"
 version = "0.1.0"
 dependencies = [
- "coded-diagnostic",
  "futures",
  "seat-ports",
  "seat-rules",

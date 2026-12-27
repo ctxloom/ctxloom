@@ -23,3 +23,7 @@ client = ["dep:tonic", "dep:tonic-prost"]
 
 [lints]
 workspace = true
+
+# The generated client and server name these; machete does not read generated code.
+[package.metadata.cargo-machete]
+ignored = ["tonic", "tonic-prost"]

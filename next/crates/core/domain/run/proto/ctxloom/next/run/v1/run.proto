@@ -28,6 +28,7 @@ message BeginRun {
   option (io.angzarr.v1.command) = {};
   message Emits {
     RunBegun run_begun = 1;
+    MessageHandedOver message_handed_over = 2;
   }
   message Refuses {
     AlreadyBegun already_begun = 1;
@@ -93,6 +94,7 @@ message RecordMessageRefused {
   option (io.angzarr.v1.fact) = {};
   message Emits {
     MessageRefused message_refused = 1;
+    MessageHandedOver message_handed_over = 2;
   }
   string message = 1;
   string why = 2;
@@ -102,6 +104,7 @@ message RecordMessageMaybeGiven {
   option (io.angzarr.v1.fact) = {};
   message Emits {
     MessageMaybeGiven message_maybe_given = 1;
+    MessageHandedOver message_handed_over = 2;
   }
   string message = 1;
   string why = 2;
@@ -126,11 +129,16 @@ message RunBegun {
   repeated ctxloom.next.words.v1.Text texts = 5;
 }
 message MessagePosted { ctxloom.next.words.v1.Text text = 1; }
+// Recorded first, and only then the agent is given the text. It names the message and the way it is given in, which is the
+// posted way lowered to what the program has and so can differ from it; the text and the retry mark are those of
+// `MessagePosted` (or of `RunBegun`'s texts) and are not stored again.
+//
+// For the feeder (B3): it follows `RunBegun`, `MessagePosted` and `MessageHandedOver`, and keeps in its own memory the texts
+// it has not yet given. That is safe because an agent does not outlive its runner: a run whose runner died is over, and is
+// never fed again, so nothing is read back from the record after a restart.
 message MessageHandedOver {
   string message = 1;
   ctxloom.next.words.v1.Way way = 2;
-  bool retry = 3;
-  string text = 4;
 }
 message AgentStarted { string conversation = 1; uint32 pid = 2; string process_started = 3; }
 message TurnStarted { repeated string messages = 1; }
@@ -143,7 +151,6 @@ message RunOver {
   int32 code = 2;
   int32 signal = 3;
   string detail = 4;
-  repeated string unanswered = 5;
 }
 message AlreadyBegun {}
 message RunIsOver { ctxloom.next.words.v1.Ending ending = 1; }

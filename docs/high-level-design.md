@@ -49,8 +49,9 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 3. **Leaving is easy.** Deleting `.ctxloom` and `~/.ctxloom` removes ctxloom, with the checkouts its agents worked in.
    Only what a person asked it to write elsewhere, and the branches of those checkouts, stay.
 4. **An agent is never told the same thing twice.** Each message or piece of guidance goes to it once at most.
-   The one exception is a child whose turn was cut off by a crash, a usage limit or an incompatible upgrade: it is given that turn's
-   messages again, marked as a retry.
+   After a crash ctxloom looks up what the agent's own conversation holds, and gives only what is not in it, so that each message arrives
+   exactly once. A child whose turn was cut off goes on with it by itself. Only a child whose program cannot say what it took
+   is given that turn's messages again, marked as a retry.
 5. **A crash loses nothing recorded.** The daemon is started again by its supervisor or, after the computer was restarted, by the
    next command, and work goes on from the record.
 6. **A cloned project cannot take over.** It runs nothing until the user agrees, and a dependency changes version only
@@ -80,7 +81,7 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 - **Small enough to hold in one head.** One person can know the whole design: this page and one short design per part.
 - **Cover the uncommon, not the far-fetched.** What will happen in real use gets machinery. A freak chain of events is
   written down and left for a person to repair.
-- **Lose a message rather than repeat it.** An agent acts on what it is told, and a repeat costs tokens and may do the
+- **When it cannot be known, lose a message rather than repeat it.** An agent acts on what it is told, and a repeat costs tokens and may do the
   work twice.
 - **Refuse rather than weaken.** Isolation or trust that was asked for and is missing refuses the run. A missing login
   refuses a child, which nobody could help; a person's own seat starts and says so.
@@ -188,11 +189,13 @@ Each seat has a home of its own for the agent's files. Writing into the agent's 
 alternative; it would change the assistant for those who do not use ctxloom, and leaving would mean repairs. A person can
 ask for files in the project instead (materialize).
 
-### An agent is told a thing once, and a rare loss is accepted
+### An agent is told a thing exactly once, where its program can say what it took
 Before anything goes to an agent, its runner records that it was given. A repeat is recognised and does nothing, and
-rebuilding a read model never feeds an agent. If the runner is killed between the record and the
-hand-over, that message is lost. Recording afterwards was the alternative; after a crash the agent would do the same work
-twice without knowing. A child whose turn is cut off by a crash, a usage limit or an incompatible upgrade gets that turn's messages once
+rebuilding a read model never feeds an agent. If the runner is killed around the hand-over, the record alone does not say whether the
+agent has the message. Its own conversation does: what is in it was taken, and what is not in it the resumed agent does not know, so it is
+given then. The program's adapter reads that, and has the agent go on with a turn that was cut. ctxloom writes no text for it.
+Recording afterwards was the alternative; after a crash the agent would do the same work
+twice without knowing. A program that cannot say what it took gets the messages of a child's cut turn once
 more, marked as a retry, so that it checks what is done already. After a crash in a seat that a person types into, they go on that
 inbox instead. A turn that was cut on purpose, by a stop or a closed terminal, is not repeated.
 

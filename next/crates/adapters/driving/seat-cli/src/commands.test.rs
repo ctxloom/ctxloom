@@ -11,6 +11,18 @@ use crate::script::{refused, row, stamp, started, Script};
 
 use super::*;
 
+/// Standard input that was closed: reading it fails.
+struct Closed;
+
+impl Stdin for Closed {
+    fn is_terminal(&self) -> bool {
+        false
+    }
+    fn read_all(&self) -> io::Result<String> {
+        Err(io::Error::from_raw_os_error(9))
+    }
+}
+
 struct Terminal(bool, Mutex<String>);
 
 impl Stdin for Terminal {
@@ -52,7 +64,7 @@ struct Run {
     desk: Script,
     runner: Seam,
     terminal: bool,
-    stdin: Terminal,
+    stdin: Box<dyn Stdin>,
     json: bool,
     ids: AtomicUsize,
 }
@@ -63,7 +75,7 @@ impl Run {
             desk: Script::default(),
             runner: Seam::default(),
             terminal: true,
-            stdin: Terminal(false, Mutex::new(String::new())),
+            stdin: Box::new(Terminal(false, Mutex::new(String::new()))),
             json: false,
             ids: AtomicUsize::new(0),
         }
@@ -79,7 +91,7 @@ impl Run {
         Context {
             desk: &self.desk,
             runner: &self.runner,
-            stdin: &self.stdin,
+            stdin: &*self.stdin,
             now: UNIX_EPOCH + Duration::from_secs(18 * 3600),
             zone: &crate::FixedZone(0),
             json: self.json,
@@ -524,7 +536,10 @@ async fn the_id_of_the_person_is_the_id_of_the_call_so_a_repeat_sends_once() {
 #[tokio::test]
 async fn the_text_of_a_send_may_come_on_standard_input() {
     let mut r = Run::new();
-    r.stdin = Terminal(false, Mutex::new("a long task\nover two lines\n".into()));
+    r.stdin = Box::new(Terminal(
+        false,
+        Mutex::new("a long task\nover two lines\n".into()),
+    ));
     seat(
         &r.context(),
         SeatCommand::Send {
@@ -541,7 +556,7 @@ async fn the_text_of_a_send_may_come_on_standard_input() {
 #[tokio::test]
 async fn a_send_with_no_text_and_no_input_is_written_wrongly() {
     let mut r = Run::new();
-    r.stdin = Terminal(true, Mutex::new(String::new()));
+    r.stdin = Box::new(Terminal(true, Mutex::new(String::new())));
     let out = seat(
         &r.context(),
         SeatCommand::Send {
@@ -1212,7 +1227,7 @@ async fn a_one_off_request_may_name_its_role() {
 #[tokio::test]
 async fn a_request_of_a_dash_is_read_from_standard_input_without_its_last_line_end() {
     let mut r = ending(ends(OneOffHow::Answered, "ok"));
-    r.stdin = Terminal(false, Mutex::new("check\nthe tests\n".into()));
+    r.stdin = Box::new(Terminal(false, Mutex::new("check\nthe tests\n".into())));
     let _ = run(&r.context(), one_shot("-")).await;
     assert!(r.desk.logged()[0].ends_with("text=check\nthe tests"));
 }
@@ -1221,7 +1236,7 @@ async fn a_request_of_a_dash_is_read_from_standard_input_without_its_last_line_e
 async fn a_request_with_no_words_is_written_wrongly_and_the_daemon_is_not_asked() {
     for given in ["", "   ", "-"] {
         let mut r = ending(ends(OneOffHow::Answered, "ok"));
-        r.stdin = Terminal(false, Mutex::new("\n".into()));
+        r.stdin = Box::new(Terminal(false, Mutex::new("\n".into())));
         let out = run(&r.context(), one_shot(given)).await;
         assert_eq!(out.code, WRITTEN_WRONGLY, "{given:?}");
         assert_eq!(code_of(&out), "seat-cli-no-request");
@@ -1232,7 +1247,7 @@ async fn a_request_with_no_words_is_written_wrongly_and_the_daemon_is_not_asked(
 #[tokio::test]
 async fn a_dash_on_a_terminal_is_no_request() {
     let mut r = ending(ends(OneOffHow::Answered, "ok"));
-    r.stdin = Terminal(true, Mutex::new("typed".into()));
+    r.stdin = Box::new(Terminal(true, Mutex::new("typed".into())));
     let out = run(&r.context(), one_shot("-")).await;
     assert_eq!(code_of(&out), "seat-cli-no-request");
 }
@@ -1396,4 +1411,33 @@ fn the_exit_codes_are_one_table_with_no_number_used_twice_and_the_help_of_run_pr
     // A seat needs its role, and a title is not for a request.
     assert!(Cli::try_parse_from(["run"]).is_err());
     assert!(Cli::try_parse_from(["run", "--one-shot", "x", "--title", "t"]).is_err());
+}
+
+#[tokio::test]
+async fn a_closed_standard_input_is_a_request_written_wrongly_with_a_sentence_and_nothing_is_started(
+) {
+    let mut r = ending(ends(OneOffHow::Answered, "x"));
+    r.stdin = Box::new(Closed);
+    let out = run(&r.context(), one_shot("-")).await;
+    assert_eq!(out.code, WRITTEN_WRONGLY);
+    assert_eq!(code_of(&out), "seat-cli-stdin-unreadable");
+    assert!(out.stderr.contains("could not be read"));
+    assert_eq!(r.desk.logged(), Vec::<String>::new());
+    assert!(r.runner.orders.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_request_over_the_limit_is_refused_by_the_daemon_with_code_2_and_no_agent_is_run() {
+    let r = ending(ends(OneOffHow::Answered, "x"));
+    *r.desk.open.lock().unwrap() = Some(wire::open_seat_answer::Answer::Refused(wire::Refused {
+        what: "task".into(),
+        size: 600_000,
+        limit: 524_288,
+        ..refused(wire::Reason::TooLarge)
+    }));
+    let out = run(&r.context(), one_shot("x")).await;
+    assert_eq!(out.code, WRITTEN_WRONGLY);
+    assert_eq!(code_of(&out), "seat-cli-too-large");
+    assert!(out.stderr.contains("524288"));
+    assert!(r.runner.orders.lock().unwrap().is_empty());
 }

@@ -192,3 +192,27 @@ fn a_runner_that_is_ended_for_a_stop_it_did_not_confirm_ends_the_run_as_stopped(
     assert_eq!(end.ending, Ending::Stopped);
     assert_eq!(end.cause, Cause::OnPurpose);
 }
+
+/// Nobody outside names a one-off request: to a person or an agent it is no seat, and the daemon alone may stop it.
+#[test]
+fn a_one_off_request_is_no_seat_to_a_person_or_an_agent_and_the_daemon_alone_may_stop_it() {
+    let mut w = World::new();
+    w.cmd(open_one_off()).expect("opened");
+    w.fact(connected(RUN1));
+    for caller in [person(), agent("amber-quiet-heron")] {
+        let sent: NoSuchSeat = refusal(w.cmd(send("m1", crate::words::Way::Wake, caller.clone())));
+        assert_eq!(sent.seat, SEAT);
+        let _: NoSuchSeat = refusal(w.cmd(stop(caller.clone())));
+        let _: NoSuchSeat = refusal(w.cmd(CloseSeat {
+            caller,
+            stop_by: at(1_000),
+        }));
+    }
+    let _: NoSuchSeat = refusal(w.cmd(ResumeSeat { times: times() }));
+    let daemon = Caller {
+        origin: Origin::Daemon,
+        seat: String::new(),
+    };
+    let events = w.cmd(stop(daemon)).expect("the daemon stops it");
+    assert_eq!(names(&events), ["StopWished", "SeatStopped"]);
+}

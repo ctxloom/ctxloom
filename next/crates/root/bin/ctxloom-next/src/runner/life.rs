@@ -805,10 +805,17 @@ async fn finish(host: &Host<'_>, args: &Args, mut end: Ending) -> Result<(), Fai
             .write_private(&*host.fs, &marked, b"")
             .map_err(boxed)?;
     } else {
-        eprintln!(
-            "the daemon is away: what this run has still to tell {} is told by the next run of the seat",
-            args.seat
-        );
+        if args.one_off {
+            // A one-off request has no next run: what is left is in its run's store, and is not told to the daemon.
+            eprintln!(
+                "the daemon is away: the record of this run is kept in its own store, and is not told to the daemon"
+            );
+        } else {
+            eprintln!(
+                "the daemon is away: what this run has still to tell {} is told by the next run of the seat",
+                args.seat
+            );
+        }
     }
     end.mending_done.store(true, Ordering::SeqCst);
     end.body.wake_trouble();

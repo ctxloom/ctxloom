@@ -54,6 +54,8 @@ enum Origin {
   ORIGIN_UNSPECIFIED = 0;
   ORIGIN_PERSON = 1;
   ORIGIN_AGENT = 2;
+  // The daemon's own: what it does for all its agents (a stop of every agent), and so also for a one-off request that no person or agent may name.
+  ORIGIN_DAEMON = 3;
 }
 
 message Caller {

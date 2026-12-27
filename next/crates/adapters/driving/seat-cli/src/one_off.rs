@@ -58,7 +58,14 @@ pub(crate) async fn run(
     let started = match answer.answer {
         Some(wire::open_seat_answer::Answer::Started(started)) => started,
         Some(wire::open_seat_answer::Answer::Refused(refused)) => {
-            return Err(refusal(refused, ctx.zone))
+            let error = refusal(refused, ctx.zone);
+            // A request that is too large is a request written wrongly: nothing was started, and another text is the remedy.
+            if matches!(error, CliError::TooLarge { .. }) {
+                let mut out = Outcome::refused(&error);
+                out.code = crate::commands::WRITTEN_WRONGLY;
+                return Ok(out);
+            }
+            return Err(error);
         }
         None => {
             return Err(CliError::EmptyAnswer {

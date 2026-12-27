@@ -18,7 +18,7 @@ use seat_ports::{
     OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, SeatDetail, SeatName,
     SeatRow, SendTo, Sent, Setting, Started, Stopped, TerminalOrder, Turn, Way,
 };
-use seat_rules::{seat_root, MessageId};
+use seat_rules::MessageId;
 
 use crate::core::{command_id, person_call, text_of, times_of, Core, Denied, Opened, Opening};
 use crate::default_close_tree::site_of;
@@ -76,6 +76,14 @@ fn ask_how(how: AskHow) -> &'static str {
 fn person() -> Caller {
     Caller {
         origin: Origin::Person,
+        seat: String::new(),
+    }
+}
+
+/// The daemon's own: it stops every agent, a one-off request's among them, which nobody else may name.
+fn daemon() -> Caller {
+    Caller {
+        origin: Origin::Daemon,
         seat: String::new(),
     }
 }
@@ -243,10 +251,14 @@ impl Keeper {
     }
 
     async fn do_stop(&self, call: CallId, seat: SeatName) -> Reply<Stopped> {
+        self.stop_as(call, seat, person()).await
+    }
+
+    async fn stop_as(&self, call: CallId, seat: SeatName, caller: Caller) -> Reply<Stopped> {
         let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
         let answer = SeatClient::new(shop)
             .stop_seat(root(seat.as_str()))
-            .caller(person())
+            .caller(caller)
             .stop_by(self.stop_by())
             .send(
                 command_id(call.as_str(), &format!("stop/{}", seat.as_str())),
@@ -583,7 +595,10 @@ impl Keeper {
             for (seat, live) in &to_stop {
                 asked.insert(seat.clone());
                 let id = CallId::from(format!("{}/{seat}", call.as_str()));
-                match self.do_stop(id, SeatName::from(seat.as_str())).await {
+                match self
+                    .stop_as(id, SeatName::from(seat.as_str()), daemon())
+                    .await
+                {
                     Ok(_) => waiting.push((seat, *live)),
                     // Closed or gone meanwhile: nothing is left of it to stop.
                     Err(PersonFailure::Refused(_)) => {}
@@ -656,6 +671,7 @@ impl PersonKeeper for Keeper {
             let row = row_named(self.pool(), seat.as_str())
                 .await
                 .map_err(unavailable)?
+                .filter(|r| !r.one_off)
                 .ok_or_else(|| no_seat(seat.as_str()))?;
             let runs = runs_of(self.pool(), &row.root).await.map_err(unavailable)?;
             Ok(row.detail(&runs))
@@ -665,19 +681,34 @@ impl PersonKeeper for Keeper {
 
     fn transcript(&self, seat: SeatName) -> BoxFuture<'_, Reply<Vec<Turn>>> {
         async move {
-            row_named(self.pool(), seat.as_str())
-                .await
-                .map_err(unavailable)?
-                .ok_or_else(|| no_seat(seat.as_str()))?;
-            turns_of(self.pool(), &seat_root(seat.as_str()))
-                .await
-                .map_err(unavailable)
+            // A one-off request is no seat, and is named by its run: the record is on record, and is read by the run's name.
+            let name = seat.as_str();
+            let of_run = crate::work::seat_of(name);
+            let row = match row_named(self.pool(), name).await.map_err(unavailable)? {
+                Some(row) if !row.one_off => Some(row),
+                _ if of_run != name => row_named(self.pool(), of_run)
+                    .await
+                    .map_err(unavailable)?
+                    .filter(|r| r.one_off),
+                _ => None,
+            };
+            let row = row.ok_or_else(|| no_seat(name))?;
+            turns_of(self.pool(), &row.root).await.map_err(unavailable)
         }
         .boxed()
     }
 
     fn wait_stopped(&self, seat: SeatName) -> BoxFuture<'_, Reply<bool>> {
-        async move { self.wait_end(seat.as_str(), true).await }.boxed()
+        async move {
+            let row = row_named(self.pool(), seat.as_str())
+                .await
+                .map_err(unavailable)?;
+            if row.is_some_and(|r| r.one_off) {
+                return Err(no_seat(seat.as_str()));
+            }
+            self.wait_end(seat.as_str(), true).await
+        }
+        .boxed()
     }
 
     fn list_inbox(&self, ended: bool) -> BoxFuture<'_, Reply<Vec<Entry>>> {

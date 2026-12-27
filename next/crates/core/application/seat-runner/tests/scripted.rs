@@ -901,6 +901,23 @@ fn a_child_is_launched_to_go_on_only_with_a_turn_it_holds() {
     }
 }
 
+/// The agent of a one-off request is launched without the variable that makes the program wait out a usage limit: not as a
+/// default, and not when the person's own environment has it. It ends at the limit, and the request says so.
+#[test]
+fn the_agent_of_a_one_off_request_is_never_launched_to_wait_out_a_limit() {
+    for env_has in [false, true] {
+        let mut rig = Rig::new();
+        if env_has {
+            rig.wiring.env.insert(WATCHDOG.to_owned(), "1".to_owned());
+        }
+        let body = RunnerBody::one_off(rig.wiring.equipment());
+        rig.start(&body);
+        let env = rig.envs.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(env.get(WATCHDOG), None, "in env {env_has}");
+        body.stop(Duration::from_millis(300));
+    }
+}
+
 /// What the agent set itself stays: the watchdog is a default.
 #[test]
 fn a_watchdog_the_environment_set_is_left_as_it_is() {

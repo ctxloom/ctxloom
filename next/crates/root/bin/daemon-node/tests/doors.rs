@@ -694,3 +694,140 @@ async fn what_was_left_out_of_a_childs_tree_is_told_to_its_orchestrator() {
     assert!(told, "{:?}", names(&events));
     node.shutdown().await;
 }
+
+fn unknown<T: std::fmt::Debug>(answer: Result<T, PersonFailure>) -> bool {
+    matches!(
+        answer,
+        Err(PersonFailure::Refused(
+            seat_ports::Refusal::NoSuchSeat { .. }
+        ))
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_one_off_request_is_an_unknown_seat_to_every_command_and_agent_but_its_record_is_read_by_its_run(
+) {
+    let world = World::new("one-off-hidden");
+    let node = world.start().await;
+    let keeper = node.daemon().keeper();
+    let (boss, _) = open_terminal(&node, "boss", "planner").await;
+    let started = node
+        .on({
+            let keeper = keeper.clone();
+            async move {
+                keeper
+                    .open_seat(
+                        CallId::from("req"),
+                        OpenSeat {
+                            one_off: Some("check the tests".to_owned()),
+                            title: None,
+                            ..open("planner")
+                        },
+                    )
+                    .await
+            }
+        })
+        .await
+        .expect("opened");
+    let hidden = started.seat.clone();
+    let run = started.run.to_string();
+    let mine = NatsAsks::new(world.nats().client().await, &boss);
+    let sent = mine
+        .send_message(
+            "m1".to_owned(),
+            SendMessage {
+                to: hidden.to_string(),
+                text: "hello".to_owned(),
+                way: 1,
+            },
+        )
+        .await;
+    assert!(
+        matches!(sent, Err(AskError::Refused(Refusal::NoSuchSeat { .. }))),
+        "{sent:?}"
+    );
+    for stop in [true, false] {
+        let answer = mine
+            .stop_child(
+                "s".to_owned(),
+                StopChild {
+                    seat: hidden.to_string(),
+                },
+            )
+            .await;
+        let closed = mine
+            .close_child(
+                "c".to_owned(),
+                CloseChild {
+                    seat: hidden.to_string(),
+                },
+            )
+            .await;
+        assert!(
+            matches!(answer, Err(AskError::Refused(Refusal::NoSuchSeat { .. }))),
+            "{stop} {answer:?}"
+        );
+        assert!(
+            matches!(closed, Err(AskError::Refused(Refusal::NoSuchSeat { .. }))),
+            "{closed:?}"
+        );
+    }
+    let listed = mine.list_seats().await.expect("listed");
+    assert!(
+        listed.seats.iter().all(|seat| seat.name != hidden.as_str()),
+        "{listed:?}"
+    );
+    let (k, h) = (keeper.clone(), hidden.clone());
+    let person = node
+        .on(async move {
+            (
+                k.send(
+                    CallId::from("p1"),
+                    SendTo {
+                        seat: h.clone(),
+                        way: Way::Wake,
+                        text: "hello".into(),
+                    },
+                )
+                .await
+                .map(|_| ()),
+                k.stop_seat(CallId::from("p2"), h.clone()).await.map(|_| ()),
+                k.close_seat(CallId::from("p3"), h.clone())
+                    .await
+                    .map(|_| ()),
+                k.resume_seat(
+                    CallId::from("p4"),
+                    ResumeSeat {
+                        seat: h.clone(),
+                        directory: PathBuf::from("/work"),
+                    },
+                )
+                .await
+                .map(|_| ()),
+                k.show_seat(h.clone()).await.map(|_| ()),
+                k.transcript(h.clone()).await.map(|_| ()),
+                k.wait_stopped(h).await.map(|_| ()),
+            )
+        })
+        .await;
+    assert!(unknown(person.0), "send");
+    assert!(unknown(person.1), "stop");
+    assert!(unknown(person.2), "close");
+    assert!(unknown(person.3), "resume");
+    assert!(unknown(person.4), "show");
+    assert!(unknown(person.5), "transcript by the hidden name");
+    assert!(unknown(person.6), "wait");
+    // The record is read by the run's name.
+    let by_run = node
+        .on({
+            let keeper = keeper.clone();
+            async move {
+                keeper
+                    .transcript(seat_ports::SeatName::from(run.as_str()))
+                    .await
+            }
+        })
+        .await;
+    assert!(by_run.is_ok(), "{by_run:?}");
+    node.shutdown().await;
+}

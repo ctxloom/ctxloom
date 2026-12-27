@@ -159,13 +159,18 @@ pub enum CliError {
 impl CliError {
     /// A refusal or failure the daemon is not to be blamed for: the command was written wrongly. Exit code 2.
     pub fn written_wrongly(&self) -> bool {
-        matches!(self, Self::NoText | Self::NoRequest)
+        matches!(
+            self,
+            Self::NoText | Self::NoRequest | Self::StdinUnreadable { .. }
+        )
     }
 
     /// The exit code of the command that ends in this error: the one table of the program's codes (see `EXIT_CODES`).
     pub fn exit_code(&self) -> u8 {
         match self {
-            Self::NoText | Self::NoRequest => crate::commands::WRITTEN_WRONGLY,
+            Self::NoText | Self::NoRequest | Self::StdinUnreadable { .. } => {
+                crate::commands::WRITTEN_WRONGLY
+            }
             Self::AskUnanswered { .. } => crate::commands::UNANSWERED_ASK,
             Self::UsageLimit { .. } => crate::commands::USAGE_LIMIT,
             Self::Interrupted { signal } => {

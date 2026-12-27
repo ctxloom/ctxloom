@@ -547,7 +547,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       And the runner of "brisk-copper-moth" has been killed at that moment
       Then the agent of the next run goes on with the turn on "check the tests", and was given no message
 
-    @pending
     @every-agent
     Scenario: A seat that is resumed much later is not given again what it has answered
       # new: a program that reads its old conversation again must not be told it as news.
@@ -1294,7 +1293,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     Who stopped a seat must not find it at work again because something else
     came in. What came in is kept, not dropped.
 
-    @pending
     Scenario Outline: What comes in for a stopped child does not start it, and waits
       # new: everything that would start a child that was not stopped.
       Given a child "brisk-copper-moth" of "amber-quiet-heron" that has a child "quiet-silver-fern" of its own
@@ -1320,7 +1318,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       When 30 days pass on ctxloom's clock
       Then no new run of "brisk-copper-moth" was started
 
-    @pending
     Scenario Outline: A stopped child starts again for Alice and for its own orchestrator
       # new: the only ways back.
       Given a child "brisk-copper-moth" of "amber-quiet-heron" that has been stopped
@@ -1333,7 +1330,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | Alice sends "brisk-copper-moth" the wake "now the docs"               |
         | "amber-quiet-heron" sends "brisk-copper-moth" the wake "now the docs" |
 
-    @pending
     Scenario: A message does not start a seat that Alice types into; only a resume does
       # new: there is no terminal to start it on.
       Given Alice's own seat "amber-quiet-heron" that has been stopped

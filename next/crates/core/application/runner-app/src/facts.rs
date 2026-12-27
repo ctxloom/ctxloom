@@ -187,6 +187,13 @@ impl RunFacts {
                     .await
                     .map(drop)
             }
+            Seen::Wrote { text } => self
+                .client
+                .record_text(root)
+                .text(text.as_str())
+                .send(id, WITHIN)
+                .await
+                .map(drop),
             Seen::MessageRefused { message, why } => self
                 .client
                 .record_message_refused(root)
@@ -247,6 +254,7 @@ fn kind(told: &Told) -> &'static str {
         Told::Seen(Seen::AgentStarted { .. }) => "agent-started",
         Told::Seen(Seen::TurnStarted { .. }) => "turn-started",
         Told::Seen(Seen::TurnEnded { .. }) => "turn-ended",
+        Told::Seen(Seen::Wrote { .. }) => "text",
         Told::Seen(Seen::MessageRefused { .. }) => "message-refused",
         Told::Seen(
             Seen::LimitReached { .. } | Seen::CouldNotStart { .. } | Seen::AgentExited { .. },

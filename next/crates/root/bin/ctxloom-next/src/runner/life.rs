@@ -307,6 +307,12 @@ fn mend(
         while !done.load(Ordering::SeqCst) {
             for trouble in body.await_trouble_until(Duration::from_secs(1), &done) {
                 match trouble {
+                    // A piece that the record refused is not told again: it would come after the pieces that followed it, out of order,
+                    // and the turn's end holds the whole text.
+                    Trouble::Record {
+                        seen: seat_ports::Seen::Wrote { .. },
+                        ..
+                    } => {}
                     Trouble::Record { seen, .. } => {
                         let _ = runtime.block_on(seat_ports::RunRecord::tell(facts.as_ref(), seen));
                     }

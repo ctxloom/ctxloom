@@ -959,3 +959,39 @@ fn the_turn_that_an_agent_goes_on_with_answers_the_messages_it_holds() {
     );
     body.stop(Duration::from_millis(300));
 }
+
+/// What the program writes in a turn is told as it comes, in order, before the turn's end, and a turn that writes nothing tells none.
+#[test]
+fn the_pieces_a_turn_writes_are_told_in_order_before_its_end() {
+    let mut rig = Rig::new();
+    let body = rig.wiring.body(SeatedAt::Pipes);
+    rig.start(&body);
+    let mut peer = rig.peer.take().unwrap();
+    body.hand_over(wake("m1", "x")).unwrap();
+    heard(&mut peer);
+    echo(&peer, "m1");
+    for piece in ["two of ", "the tests"] {
+        peer.say(
+            &json!({"type":"stream_event","event":{"type":"content_block_delta","index":0,
+                    "delta":{"type":"text_delta","text":piece}},"session_id":"S1","parent_tool_use_id":null})
+            .to_string(),
+        );
+    }
+    result(&peer, &["m1"], "two of the tests");
+    rig.record.wait("the turn ended", turns_ended(1));
+    let told: Vec<String> = rig
+        .record
+        .all()
+        .iter()
+        .filter_map(|s| match s {
+            Seen::TurnStarted { .. } => Some("started".to_owned()),
+            Seen::Wrote { text } => Some(format!("wrote {text}")),
+            Seen::TurnEnded { .. } => Some("ended".to_owned()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        told,
+        ["started", "wrote two of ", "wrote the tests", "ended"]
+    );
+}

@@ -1,0 +1,352 @@
+syntax = "proto3";
+package ctxloom.next.person.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+import "ctxloom/next/agent/v1/agent.proto";
+
+// The whole of what the person may call on the daemon. A second service beside the agent's
+// (`ctxloom.next.agent.v1`), under a key of its own: the daemon's, in its record, that only the
+// person's user can read. No call of this service is in the agent's, and none of the agent's is
+// here, so a key of the one reaches nothing of the other.
+//
+// No message carries a sentence. A refusal is a `Refused`: a stable reason and the names that a
+// sentence needs; the client words it. A call that changes something has a `call_id`, made once by
+// the client and kept while it repeats the call: a call repeated under one changes nothing twice.
+service PersonDoor {
+  // Opens a seat of a role for the person's terminal. The answer holds all that the runner needs.
+  rpc OpenSeat(OpenSeatRequest) returns (OpenSeatAnswer);
+  // Brings a seat back, in the same conversation, for the person's terminal.
+  rpc ResumeSeat(ResumeSeatRequest) returns (ResumeSeatAnswer);
+  rpc SendToSeat(SendRequest) returns (SendAnswer);
+  rpc StopSeat(StopSeatRequest) returns (StopSeatAnswer);
+  rpc CloseSeat(CloseSeatRequest) returns (CloseSeatAnswer);
+  rpc ListSeats(ListSeatsRequest) returns (ListSeatsAnswer);
+  rpc ShowSeat(ShowSeatRequest) returns (ShowSeatAnswer);
+  rpc Transcript(TranscriptRequest) returns (TranscriptAnswer);
+  // Answers when a stop that was asked for is over, or when the time for it is.
+  rpc WaitStopped(WaitStoppedRequest) returns (WaitStoppedAnswer);
+  rpc ListInbox(ListInboxRequest) returns (ListInboxAnswer);
+  rpc ShowEntry(ShowEntryRequest) returns (ShowEntryAnswer);
+  rpc AnswerEntry(AnswerEntryRequest) returns (EntryAnswer);
+  rpc ResendEntry(ResendEntryRequest) returns (EntryAnswer);
+  rpc DismissEntry(DismissEntryRequest) returns (EntryAnswer);
+  // The daemon's side of `daemon stop`: ends its agents if asked, and says how many run still.
+  // The process itself ends by the supervisor's stop, which the command makes next.
+  rpc StopDaemon(StopDaemonRequest) returns (StopDaemonAnswer);
+  rpc ShowSettings(ShowSettingsRequest) returns (ShowSettingsAnswer);
+}
+
+// --- what a refusal is -----------------------------------------------------------------------------------------------
+
+enum Reason {
+  REASON_UNSPECIFIED = 0;
+  // `seat`; `since`; `orchestrator` when it is a child of one.
+  REASON_SEAT_IN_USE = 1;
+  // `seat`.
+  REASON_NO_SUCH_SEAT = 2;
+  // `role`; `roles` are the roles that there are.
+  REASON_NO_SUCH_ROLE = 3;
+  // `role`.
+  REASON_NO_CONTAINER = 4;
+  // `role`.
+  REASON_PROMPTS_OFF = 5;
+  // `entry`.
+  REASON_NO_SUCH_ENTRY = 6;
+  // `entry`; `since` is when it ended.
+  REASON_ENTRY_ENDED = 7;
+  // `entry`; `kinds` are the kinds of entry that the command fits.
+  REASON_WRONG_KIND = 8;
+  // `role`, and `file`, `key`, `allowed` and `problem` of what is wrong in its file.
+  REASON_ROLE_INVALID = 9;
+  // `seat`: it has no run to stop, or one that does not end.
+  REASON_NOT_RUNNING = 10;
+}
+
+message Refused {
+  Reason reason = 1;
+  string seat = 2;
+  string role = 3;
+  string orchestrator = 4;
+  string entry = 5;
+  google.protobuf.Timestamp since = 6;
+  repeated string roles = 7;
+  repeated EntryKind kinds = 8;
+  string file = 9;
+  string key = 10;
+  repeated string allowed = 11;
+  // The stable code of what is wrong in a file (`seat-config-bad-key`, ...).
+  string problem = 12;
+}
+
+// --- opening, resuming -------------------------------------------------------------------------------------------------
+
+enum Place { PLACE_UNSPECIFIED = 0; PLACE_HOST = 1; PLACE_CONTAINER = 2; }
+
+// What the runner starts the agent with.
+message Loadout {
+  string role = 1;
+  string program = 2;
+  string model = 3;
+  string effort = 4;
+  // The program's own settings, as JSON text; empty when the role sets none.
+  string settings = 5;
+  Place place = 6;
+  // A child of this role works in its starter's folder.
+  bool same_folder = 7;
+}
+
+// All that the runner needs to start on this terminal.
+message TerminalOrder {
+  string seat = 1;
+  string run = 2;
+  Loadout loadout = 3;
+  // The role's guidance, as text, in the order of the role.
+  string guidance = 4;
+  // The program's id of the conversation to take up; empty for a first run.
+  string conversation = 5;
+  // Where the agent runs.
+  string directory = 6;
+}
+
+message Started {
+  string seat = 1;
+  string run = 2;
+  TerminalOrder order = 3;
+  // The role has its prompts off and the setting allows it on the host: the opening says so.
+  bool prompts_off = 4;
+}
+
+message OpenSeatRequest {
+  string call_id = 1;
+  string role = 2;
+  // Empty: none.
+  string title = 3;
+  // The folder the command ran in.
+  string directory = 4;
+}
+message OpenSeatAnswer { oneof answer { Started started = 1; Refused refused = 2; } }
+
+message ResumeSeatRequest {
+  string call_id = 1;
+  string seat = 2;
+  string directory = 3;
+}
+message ResumeSeatAnswer { oneof answer { Started started = 1; Refused refused = 2; } }
+
+// --- messages, stop, close -------------------------------------------------------------------------------------------
+
+message SendRequest {
+  // The id of the message: the person's own with `--id`, else made by the client.
+  string call_id = 1;
+  string seat = 2;
+  ctxloom.next.agent.v1.Way way = 3;
+  string text = 4;
+}
+message SendAnswer {
+  oneof answer { Sent sent = 1; Refused refused = 2; }
+  message Sent {
+    string message_id = 1;
+    // The seat was stopped, and this message has brought it back.
+    bool resumed = 2;
+  }
+}
+
+message StopSeatRequest { string call_id = 1; string seat = 2; }
+message StopSeatAnswer { oneof answer { Asked asked = 1; Refused refused = 2; } message Asked { string seat = 1; } }
+
+message CloseSeatRequest { string call_id = 1; string seat = 2; }
+message CloseSeatAnswer {
+  oneof answer { Closed closed = 1; Refused refused = 2; }
+  message Closed {
+    string seat = 1;
+    // The seat's worktree, kept because something in it is not committed; empty when it is gone or there was none.
+    string kept_worktree = 2;
+  }
+}
+
+message WaitStoppedRequest { string seat = 1; }
+message WaitStoppedAnswer {
+  oneof answer { Waited waited = 1; Refused refused = 2; }
+  // `over` is false when the time for the stop passed first.
+  message Waited { bool over = 1; }
+}
+
+// --- the list ---------------------------------------------------------------------------------------------------------
+
+enum StateKind {
+  STATE_KIND_UNSPECIFIED = 0;
+  STATE_STARTING = 1;
+  // `since`.
+  STATE_WORKING = 2;
+  STATE_IDLE = 3;
+  // An open ask. `since`.
+  STATE_WAITS_FOR_YOU = 4;
+  // `at` and `tries`.
+  STATE_STARTS_AGAIN = 5;
+  // `until`, when the provider named it.
+  STATE_USAGE_LIMIT = 6;
+  STATE_STOPPING = 7;
+  STATE_STOPPED = 8;
+  STATE_GIVEN_UP = 9;
+  // Its runner does not answer; it is not called dead.
+  STATE_NOT_REACHABLE = 10;
+}
+message State {
+  StateKind kind = 1;
+  google.protobuf.Timestamp since = 2;
+  google.protobuf.Timestamp at = 3;
+  uint32 tries = 4;
+  google.protobuf.Timestamp until = 5;
+}
+message SeatRow {
+  string name = 1;
+  string role = 2;
+  State state = 3;
+  string orchestrator = 4;
+  string title = 5;
+}
+message ListSeatsRequest {}
+message ListSeatsAnswer { repeated SeatRow seats = 1; }
+
+enum EndKind {
+  END_KIND_UNSPECIFIED = 0;
+  // Not ended.
+  END_RUNNING = 1;
+  // `code`.
+  END_EXITED = 2;
+  // `signal`.
+  END_CRASHED_SIGNAL = 3;
+  // `code`, in a turn.
+  END_CRASHED_EXIT = 4;
+  // `who`: the seat that stopped it; empty for the person.
+  END_STOPPED_BY = 5;
+  // `detail` is what the system said.
+  END_COULD_NOT_START = 6;
+  END_USAGE_LIMIT = 7;
+  END_CLEARED = 8;
+  END_UPGRADE = 9;
+  END_RUNNER_LOST = 10;
+}
+message End {
+  EndKind kind = 1;
+  int32 code = 2;
+  int32 signal = 3;
+  string who = 4;
+  string detail = 5;
+}
+message RunLine {
+  uint32 number = 1;
+  google.protobuf.Timestamp since = 2;
+  // Unset while it runs.
+  google.protobuf.Timestamp until = 3;
+  End end = 4;
+}
+message ShowSeatRequest { string seat = 1; }
+message ShowSeatAnswer {
+  oneof answer { Shown shown = 1; Refused refused = 2; }
+  message Shown {
+    SeatRow row = 1;
+    string folder = 2;
+    string branch = 3;
+    string program = 4;
+    string model = 5;
+    // Newest first.
+    repeated RunLine runs = 6;
+  }
+}
+
+message TranscriptRequest { string seat = 1; }
+enum TurnHow { TURN_HOW_UNSPECIFIED = 0; TURN_ANSWERED = 1; TURN_FAILED = 2; TURN_CUT = 3; TURN_LIMIT = 4; }
+message TurnMessage {
+  string id = 1;
+  // The sending seat; empty for the person.
+  string from = 2;
+  ctxloom.next.agent.v1.Way way = 3;
+  string text = 4;
+  // Given again after a crash.
+  bool again = 5;
+}
+message Turn {
+  repeated TurnMessage messages = 1;
+  string text = 2;
+  TurnHow how = 3;
+  // What the seat's copy of the turn lacks, because it was cut.
+  bool cut = 4;
+}
+message TranscriptAnswer {
+  oneof answer { Transcribed transcribed = 1; Refused refused = 2; }
+  message Transcribed { repeated Turn turns = 1; }
+}
+
+// --- the inbox --------------------------------------------------------------------------------------------------------
+
+enum EntryKind {
+  ENTRY_KIND_UNSPECIFIED = 0;
+  ENTRY_PERMISSION = 1;
+  ENTRY_QUESTION = 2;
+  ENTRY_REQUEST = 3;
+  ENTRY_AGREEMENT = 4;
+  ENTRY_MAY_BE_LOST = 5;
+  ENTRY_GIVEN_UP = 6;
+  ENTRY_NOTICE = 7;
+}
+message Entry {
+  string name = 1;
+  EntryKind kind = 2;
+  // The seat it comes from.
+  string from = 3;
+  // Until when it can be answered; unset when no time.
+  google.protobuf.Timestamp until = 4;
+  // What it is about, in the words of the program or of the agent that wrote them.
+  string what = 5;
+}
+message ListInboxRequest {}
+message ListInboxAnswer { repeated Entry entries = 1; }
+
+message ShowEntryRequest { string name = 1; }
+message ShowEntryAnswer {
+  oneof answer { Shown shown = 1; Refused refused = 2; }
+  message Shown {
+    Entry entry = 1;
+    // All of it, uncut.
+    string detail = 2;
+    // The options that answer it, in the program's words.
+    repeated string options = 3;
+  }
+}
+
+message AnswerEntryRequest { string call_id = 1; string name = 2; string answer = 3; }
+message ResendEntryRequest { string call_id = 1; string name = 2; }
+message DismissEntryRequest { string call_id = 1; string name = 2; }
+message EntryAnswer {
+  oneof answer { Done done = 1; Refused refused = 2; }
+  // `waits`: the answer is recorded and the runner could not be reached; it is passed on when it can.
+  // `late`: the run declined the ask meanwhile.
+  message Done { string name = 1; bool waits = 2; bool late = 3; }
+}
+
+// --- the daemon -----------------------------------------------------------------------------------------------------------
+
+message StopDaemonRequest { string call_id = 1; bool with_agents = 2; }
+message StopDaemonAnswer {
+  oneof answer { Stopped stopped = 1; Refused refused = 2; }
+  message Stopped {
+    // Agents ended by this call.
+    uint32 ended = 1;
+    // Agents that run still.
+    uint32 running = 2;
+  }
+}
+
+message ShowSettingsRequest {}
+message Setting {
+  string name = 1;
+  oneof value { google.protobuf.Duration time = 2; bool flag = 3; }
+  // The file it was read from; empty when it is ctxloom's own choice.
+  string file = 4;
+}
+message ShowSettingsAnswer {
+  oneof answer { Settings settings = 1; Refused refused = 2; }
+  message Settings { repeated Setting settings = 1; }
+}

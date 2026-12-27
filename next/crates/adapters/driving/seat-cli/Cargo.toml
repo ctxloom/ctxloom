@@ -1,0 +1,13 @@
+[package]
+name = "seat-cli"
+version = "0.1.0"
+description = "The person's commands: run, seat, inbox, config show, daemon stop, as a client of the person's door."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

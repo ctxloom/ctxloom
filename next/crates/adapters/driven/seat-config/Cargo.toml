@@ -1,0 +1,26 @@
+[package]
+name = "seat-config"
+version = "0.1.0"
+description = "Reads roles/NAME.json and config.json of the data directory, strictly: the daemon's, and what tests read the same way."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+coded-diagnostic.workspace = true
+duration-text.workspace = true
+file-system.workspace = true
+seat-ports.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+os.workspace = true
+test-dir.workspace = true
+
+[features]
+# One value of every error (`diagnostic_samples`), for the program's catalog test.
+test-support = []
+
+[lints]
+workspace = true

@@ -69,6 +69,12 @@ pub struct Host<'a> {
 }
 
 /// How long a call to the run's own App is given.
+/// How long a terminal waits, at its end, for the daemon to take the last reports.
+const TELL_WITHIN: Duration = Duration::from_secs(10);
+
+/// How long a terminal waits for the lock of the seat's run before it.
+const LOCK_WAIT: Duration = Duration::from_secs(15);
+
 const WITHIN: Duration = Duration::from_secs(10);
 /// How often a runner that waits for its daemon asks again, if it heard no notice meanwhile. [inferred]
 const ASK_AGAIN: Duration = Duration::from_secs(2);
@@ -185,8 +191,9 @@ async fn catch_up(app: &Shop) {
 }
 
 /// Reports are through when no dead letter is left and what was recorded is handled; until then each notice of the daemon puts
-/// back what was set aside.
-async fn reported(app: &Shop, hearing: &mut Hearing) {
+/// back what was set aside, and the handler is caught up. Past `bound` (none: for ever) it gives up and says so: false.
+async fn reported(app: &Shop, hearing: &mut Hearing, bound: Option<Duration>) -> bool {
+    let began = std::time::Instant::now();
     loop {
         app.quiet().await;
         let waiting = app
@@ -194,14 +201,15 @@ async fn reported(app: &Shop, hearing: &mut Hearing) {
             .await
             .map_or(0, |l| l.dead_letters.len());
         if waiting == 0 {
-            return;
+            return true;
+        }
+        if bound.is_some_and(|bound| began.elapsed() >= bound) {
+            return false;
         }
         until_daemon(hearing).await;
-        if let Ok(mut back) = app
-            .put_back(&(), Some(Which::Handler("policy-to-seat".into())))
-            .await
-        {
-            while back.next().await.is_some() {}
+        let back = Which::Handler("policy-to-seat".into());
+        for line in put_back::put_back(app, back, &["policy-to-seat"]).await {
+            eprintln!("a put-back of the run's reports: {line}");
         }
     }
 }
@@ -272,7 +280,7 @@ async fn settle_earlier(
                 .map_err(|e| failed("the end of the run before", e))?;
         }
         catch_up(&app).await;
-        reported(&app, hearing).await;
+        reported(&app, hearing, None).await;
         let marked = host
             .places
             .run_reported(&args.seat, earlier.as_str())
@@ -297,7 +305,7 @@ fn mend(
     let runtime = tokio::runtime::Handle::current();
     std::thread::spawn(move || {
         while !done.load(Ordering::SeqCst) {
-            for trouble in body.await_trouble(Duration::from_secs(1)) {
+            for trouble in body.await_trouble_until(Duration::from_secs(1), &done) {
                 match trouble {
                     Trouble::Record { seen, .. } => {
                         let _ = runtime.block_on(seat_ports::RunRecord::tell(facts.as_ref(), seen));
@@ -437,12 +445,34 @@ fn make_body(
     Arc::new(RunnerBody::new(equipment, at))
 }
 
+/// The runner of the run before may still hold the lock for a moment after its end was recorded: a terminal's is waited for, within
+/// a bound (another living runner of the seat is not waited for for ever, and is told as "in use").
+async fn wait_for_the_run_before(args: &Args, host: &Host<'_>) {
+    if args.at != SeatedAt::Terminal {
+        return;
+    }
+    let waiting = FileLocks::new(host.places.clone(), Arc::clone(&host.fs));
+    let seat = args.seat.clone();
+    let _ = tokio::time::timeout(
+        LOCK_WAIT,
+        tokio::task::spawn_blocking(move || waiting.wait_until_free(&seat)),
+    )
+    .await;
+}
+
+/// The seat's lock, taken once the runner before has let go of it (see [`wait_for_the_run_before`]).
+async fn take_the_lock(args: &Args, host: &Host<'_>) -> Result<seat_ports::Held, Failure> {
+    wait_for_the_run_before(args, host).await;
+    FileLocks::new(host.places.clone(), Arc::clone(&host.fs))
+        .with_moments(Arc::clone(&host.seams.moments))
+        .take(&args.seat)
+        .map_err(boxed)
+}
+
 /// The program's whole life, to its end code.
 pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
-    let locks = FileLocks::new(host.places.clone(), Arc::clone(&host.fs))
-        .with_moments(Arc::clone(&host.seams.moments));
     // Held until this function ends; the agent does not inherit it.
-    let _lock = locks.take(&args.seat).map_err(boxed)?;
+    let _lock = take_the_lock(&args, &host).await?;
     let nats = connect(&host).await?;
     let mut hearing = hear(&nats).await.map_err(|e| failed("the bus", e))?;
     let asks: Arc<dyn RunnerAsks> = Arc::new(NatsAsks::new(nats.clone(), args.seat.to_string()));
@@ -535,6 +565,7 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
         &host,
         &args,
         Ending {
+            body: Arc::clone(&body),
             app,
             hearing,
             mending,
@@ -553,6 +584,7 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
 
 /// What is held until the end.
 struct Ending {
+    body: Arc<RunnerBody>,
     app: Arc<Shop>,
     hearing: Hearing,
     mending: std::thread::JoinHandle<()>,
@@ -564,15 +596,25 @@ struct Ending {
 
 /// All reported, then the order of the ending: the thread that mends, the receiver, the door, the application.
 async fn finish(host: &Host<'_>, args: &Args, mut end: Ending) -> Result<(), Failure> {
-    reported(&end.app, &mut end.hearing).await;
-    let marked = host
-        .places
-        .run_reported(&args.seat, args.run.as_str())
-        .map_err(boxed)?;
-    host.places
-        .write_private(&*host.fs, &marked, b"")
-        .map_err(boxed)?;
+    // A person's terminal does not wait for ever for a daemon that is away: what is left to tell stays in the run's store, and the
+    // next run of the seat tells it (`settle_earlier`).
+    let bound = (args.at == SeatedAt::Terminal).then_some(TELL_WITHIN);
+    if reported(&end.app, &mut end.hearing, bound).await {
+        let marked = host
+            .places
+            .run_reported(&args.seat, args.run.as_str())
+            .map_err(boxed)?;
+        host.places
+            .write_private(&*host.fs, &marked, b"")
+            .map_err(boxed)?;
+    } else {
+        eprintln!(
+            "the daemon is away: what this run has still to tell {} is told by the next run of the seat",
+            args.seat
+        );
+    }
     end.mending_done.store(true, Ordering::SeqCst);
+    end.body.wake_trouble();
     let mending = end.mending;
     let _ = tokio::task::spawn_blocking(move || mending.join()).await;
     end.fire.fire();
@@ -601,9 +643,10 @@ fn taking(
     resume: &str,
     texts: Vec<run::words::Text>,
 ) -> Result<Taking, Failure> {
+    // Every text is asked of the conversation, not only those marked as a retry: the seat may never have heard that the run before
+    // handed one over (the daemon was away), and the agent has it all the same.
     let given_before: Vec<MessageId> = texts
         .iter()
-        .filter(|t| t.retry)
         .map(|t| MessageId::from(t.id.as_str()))
         .collect();
     let mut taking = Taking {

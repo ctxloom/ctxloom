@@ -133,7 +133,7 @@ impl DefaultSeat {
         }
         match event.how {
             TurnEnd::Answered | TurnEnd::Failed => self.answered(message_ids(&event.messages)),
-            TurnEnd::Cut => self.mail.turn_cut(),
+            TurnEnd::Cut => self.mail.turn_cut_of(&message_ids(&event.messages)),
             // Not answered, and not failed: what it was given stays given, and is given again if the run is lost.
             TurnEnd::Limit => {}
         }

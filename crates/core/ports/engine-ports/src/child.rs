@@ -100,6 +100,10 @@ impl fmt::Debug for ChildSpec {
 pub enum ChildObservation {
     /// The engine is up and named its own session id.
     Started { native_id: String },
+    /// The engine wrote this piece of text in the turn that runs, as far as its
+    /// program shows it (claude: a `text_delta` of the turn's own, not a
+    /// subagent's). The turn's end holds the whole.
+    Said { text: String },
     /// The engine began the turn that carries these messages (claude: the
     /// echo of the message it was given).
     TurnStarted { message_ids: Vec<String> },

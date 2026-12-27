@@ -14,6 +14,7 @@ mod messages;
 mod person;
 mod real;
 mod runner;
+mod runtime_end;
 mod seams;
 mod start;
 mod status;
@@ -397,7 +398,10 @@ fn run() -> Result<ExitCode, Failure> {
         };
         return runtime.block_on(runner::run(args, host));
     }
-    runtime.block_on(dispatch(cli, &env, fs))
+    let ended = runtime.block_on(dispatch(cli, &env, fs));
+    // The daemon's runners are waited for by blocking threads: the program ends with them.
+    runtime_end::end(runtime, runtime_end::GRACE);
+    ended
 }
 
 fn main() -> ExitCode {

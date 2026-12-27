@@ -20,7 +20,11 @@ pub fn add(t: &mut Vec<Sentence>) {
 
 /// What the agent of `seat` was told by a tool or by a message, in its own words.
 fn told_to(w: &World, seat: &str) -> String {
-    let ev = w.agent(seat).events();
+    told_in(&w.agent(seat).events())
+}
+
+/// What the agent was told, by a tool's answer or a message: all of it, in order.
+fn told_in(ev: &[Value]) -> String {
     ev.iter()
         .filter(|e| e["ev"] == "mcp-answered" || e["ev"] == "received")
         .filter_map(|e| {
@@ -312,8 +316,15 @@ fn prompts(t: &mut Vec<Sentence>) {
             let (refused, text) = launch_answer(w)?;
             expect(!refused, || format!("the launch was refused: {text}"))?;
             let orchestrator = w.cur.clone();
-            let told = told_to(w, &orchestrator).to_lowercase();
-            expect(told.contains("prompt") && told.contains("off"), || {
+            // The notice is a message to the orchestrator, which its agent takes when it next takes a prompt: no moment is promised, and
+            // the child's readiness (what the launch waited for) does not order the two. It is waited for.
+            let said = |ev: &[Value]| {
+                let told = told_in(ev).to_lowercase();
+                told.contains("prompt") && told.contains("off")
+            };
+            let heard = w.wait_agent(&orchestrator, "be told that the prompts are off", said);
+            let told = told_in(&heard.unwrap_or_else(|_| w.agent(&orchestrator).events()));
+            expect(said(&w.agent(&orchestrator).events()), || {
                 format!("the orchestrator was not told that the prompts are off: {told}")
             })
         },

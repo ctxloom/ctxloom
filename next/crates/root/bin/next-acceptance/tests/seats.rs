@@ -7,7 +7,7 @@
 
 mod common;
 
-use common::{fails_as_wrong, passes, start};
+use common::{fails_as_wrong, passes, received, start, world_with};
 use next_acceptance::stand_in::AgentDir;
 use next_acceptance::world::World;
 use serde_json::json;
@@ -93,4 +93,40 @@ fn what_the_orchestrator_holds_is_not_what_a_child_wrote() {
     let project = dirty.d.project.clone();
     std::fs::write(project.join("notes.md"), "leaked").expect("file");
     fails_as_wrong(&mut dirty, sentence);
+}
+
+const TOLD_PROMPTS_OFF: &str =
+    "the child runs, and its orchestrator is told that its prompts are off";
+
+/// The launch was answered and the child is ready, and the notice is a message that the orchestrator's agent takes when it next
+/// takes a prompt: the step waits for it. It is written once the step is waiting (its bell is listened on), never before.
+#[test]
+fn the_notice_that_a_childs_prompts_are_off_is_waited_for_when_it_comes_after_the_launch_was_answered(
+) {
+    let mut world = world_with(
+        ORCHESTRATOR,
+        &[(
+            10,
+            json!({"ev":"mcp-answered","label":"launch-brisk-copper-moth","text":"opened brisk-copper-moth"}),
+        )],
+    );
+    world.last_launch = Some(
+        json!({"ev":"mcp-answered","label":"launch-brisk-copper-moth","text":"opened brisk-copper-moth"}),
+    );
+    world.cur = ORCHESTRATOR.to_string();
+    let (watchers, dir) = (
+        AgentDir::of(&world.d.test, ORCHESTRATOR).watchers(),
+        AgentDir::of(&world.d.test, ORCHESTRATOR),
+    );
+    let told = std::thread::spawn(move || {
+        while std::fs::read_dir(&watchers).map_or(0, Iterator::count) == 0 {
+            std::thread::yield_now();
+        }
+        dir.event(
+            10,
+            received("brisk-copper-moth runs with its permission prompts off: the setting allows it on the host"),
+        );
+    });
+    passes(&mut world, TOLD_PROMPTS_OFF);
+    told.join().expect("the writer");
 }

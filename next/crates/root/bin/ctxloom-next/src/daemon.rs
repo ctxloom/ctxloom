@@ -20,10 +20,11 @@ use local_serve::{DigestVerifier, LocalServer};
 use local_tls::CertNames;
 use seat_bus::{client_options, endpoint_in, os_entropy, KeyFile, Keys};
 use seat_host::Places;
-use seat_ports::{Moment, PROTOCOL};
+use seat_ports::{Moment, PersonKeeper, PROTOCOL};
 use tokio::signal::unix::{signal, SignalKind};
 
 use crate::error::{boxed, Failure, NextError};
+use crate::keeper::InterimKeeper;
 use crate::seams::Seams;
 
 /// The subject on which the daemon answers that it serves.
@@ -81,6 +82,7 @@ async fn serve_local(
     fs: &Arc<dyn Fs>,
     places: &Places,
     seams: &Seams,
+    person: Arc<dyn PersonKeeper>,
 ) -> Result<LocalServer, Failure> {
     let failed = |why: String| boxed(NextError::DaemonFailed { why });
     // A certificate's window is the real time's: whoever dials checks it against the clock of the machine, whatever clock
@@ -95,12 +97,14 @@ async fn serve_local(
     let entropy = os_entropy(Arc::clone(fs))().map_err(|e| failed(format!("its key: {e}")))?;
     let key = Token::from_bytes(entropy);
     // Every call but the health check passes the key's gate (local-serve's one gate) before a service sees it, so a
-    // service added here checks no key of its own. THIS is where the person's calls are added: `.add_service(..)`.
+    // service added here checks no key of its own. The person's service is the one added: the agent's has a door of its own
+    // under the run's key, and no call of the one is in the other.
     let server = LocalServer::builder(
         SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
         identity,
         DigestVerifier::new(key.digest()),
     )
+    .add_service(door_grpc::person_door(person))
     .serve()
     .await
     .map_err(|e| failed(e.to_string()))?;
@@ -131,7 +135,8 @@ pub async fn serve(fs: Arc<dyn Fs>, places: &Places, seams: &Seams) -> Result<()
     };
     let mut term = signal(SignalKind::terminate()).map_err(signals)?;
     let mut int = signal(SignalKind::interrupt()).map_err(signals)?;
-    let server = serve_local(&fs, places, seams).await?;
+    let person = Arc::new(InterimKeeper::new(Arc::clone(&fs), places.root()));
+    let server = serve_local(&fs, places, seams, person).await?;
     seams.moments.reached(SERVING);
     let keys = KeyFile::new(Arc::clone(&fs), &places.bus_key());
     let work = async {

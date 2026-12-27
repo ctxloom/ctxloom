@@ -22,6 +22,7 @@ pub use commands::{
     Runner, SeatCommand, Stdin, WayArg, REFUSED, WRITTEN_WRONGLY,
 };
 pub use desk::{new_call_id, Desk, GrpcDesk, Patience};
+pub use door_proto::person::v1::TerminalOrder;
 pub use error::CliError;
 pub use names::{resolve, Resolved};
 pub use plain::{block, line};

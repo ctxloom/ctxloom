@@ -9,7 +9,9 @@ mod daemon;
 mod error;
 mod health;
 mod hook_input;
+mod keeper;
 mod messages;
+mod person;
 mod seams;
 mod start;
 mod status;
@@ -34,6 +36,9 @@ struct Cli {
     /// The data directory: this, else CTXLOOM_DATA_DIR, else ~/.ctxloom-next.
     #[arg(long, global = true)]
     data: Option<PathBuf>,
+    /// Prints lists and shows as JSON, one object for each entry with the names of the columns.
+    #[arg(long, global = true)]
+    json: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -60,6 +65,23 @@ enum Command {
     Daemon {
         #[command(subcommand)]
         command: DaemonCommand,
+    },
+    /// Starts a seat of a role on this terminal. The first word is the role, and no longer the prompt.
+    Run(seat_cli::RunArgs),
+    /// The seats: list, show, resume, send, stop, close, transcript.
+    Seat {
+        #[command(subcommand)]
+        command: seat_cli::SeatCommand,
+    },
+    /// What needs you: list, show, answer, resend, dismiss. Without a command, the list.
+    Inbox {
+        #[command(subcommand)]
+        command: Option<seat_cli::InboxCommand>,
+    },
+    /// The settings.
+    Config {
+        #[command(subcommand)]
+        command: seat_cli::ConfigCommand,
     },
     /// The agent's tools.
     Mcp {
@@ -91,9 +113,9 @@ enum DaemonCommand {
     },
     /// Says what runs, since when and whether the bus is there. Starts nothing.
     Status,
-    /// Ends the supervisor, the daemon and the bus; agents go on.
+    /// Ends the supervisor, the daemon and the bus; agents go on. Says how many agents run still.
     Stop {
-        /// Ends the agents too. There are no agents yet: nothing more is ended.
+        /// Ends the agents too, before the daemon.
         #[arg(long)]
         with_agents: bool,
     },
@@ -151,7 +173,7 @@ fn because<T>(result: Result<T, String>, make: fn(String) -> NextError) -> Resul
 }
 
 /// The commands that the daemon and the supervisor are, which wait on a runtime of their own making.
-async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<(), Failure> {
+async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<ExitCode, Failure> {
     let places = Places::resolve(cli.data.as_deref(), env).map_err(boxed)?;
     let seams = Seams::of(env)?;
     match cli.command {
@@ -173,11 +195,13 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<(), Fa
                     eprintln!("supervisor: another supervisor keeps this home");
                 }
             }
-            Ok(())
+            Ok(ExitCode::SUCCESS)
         }
         Command::Daemon {
             command: DaemonCommand::Serve,
-        } => daemon::serve(fs, &places, &seams).await,
+        } => daemon::serve(fs, &places, &seams)
+            .await
+            .map(|()| ExitCode::SUCCESS),
         Command::Daemon {
             command:
                 DaemonCommand::Start {
@@ -189,7 +213,7 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<(), Fa
             let supervisor = start::own_supervisor(&places, nats_server.as_deref())?;
             let daemon = start::ensure(fs.as_ref(), &places, supervisor, wait).await?;
             println!("the daemon serves at {}", daemon.endpoint);
-            Ok(())
+            Ok(ExitCode::SUCCESS)
         }
         Command::Daemon {
             command: DaemonCommand::Status,
@@ -197,17 +221,71 @@ async fn dispatch(cli: Cli, env: &EnvSnapshot, fs: Arc<dyn Fs>) -> Result<(), Fa
             for line in status::lines(&fs, &places).await? {
                 println!("{line}");
             }
-            Ok(())
+            Ok(ExitCode::SUCCESS)
         }
         Command::Daemon {
-            command: DaemonCommand::Stop { with_agents: _ },
+            command: DaemonCommand::Stop { with_agents },
         } => {
+            // The daemon's side first, when one serves: its agents, if they are to end, and how many run still. A daemon
+            // that cannot end its agents when asked to is not stopped.
+            let agents = person::stop_agents(&fs, &places, &seams, env, with_agents).await?;
+            if let Some(agents) = &agents {
+                if agents.code != 0 && with_agents {
+                    eprint!("{}", agents.stderr);
+                    return Ok(ExitCode::from(agents.code));
+                }
+                print!("{}", agents.stdout);
+            }
             let stopped = supervise::stop(&fs, &places).await;
             match because(stopped, |why| NextError::StopFailed { why })? {
                 supervise::Stopped::Ended => println!("the daemon has ended"),
                 supervise::Stopped::NothingRunning => println!("no daemon is running"),
             }
-            Ok(())
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Run(args) => {
+            person::execute(
+                person::Command::Run(args),
+                cli.json,
+                &fs,
+                &places,
+                &seams,
+                env,
+            )
+            .await
+        }
+        Command::Seat { command } => {
+            person::execute(
+                person::Command::Seat(command),
+                cli.json,
+                &fs,
+                &places,
+                &seams,
+                env,
+            )
+            .await
+        }
+        Command::Inbox { command } => {
+            person::execute(
+                person::Command::Inbox(command),
+                cli.json,
+                &fs,
+                &places,
+                &seams,
+                env,
+            )
+            .await
+        }
+        Command::Config { command } => {
+            person::execute(
+                person::Command::Config(command),
+                cli.json,
+                &fs,
+                &places,
+                &seams,
+                env,
+            )
+            .await
         }
         Command::Mcp { .. } | Command::Hook { .. } => {
             unreachable!("the agent's commands are run before the runtime")
@@ -246,8 +324,7 @@ fn run() -> Result<ExitCode, Failure> {
                 why: format!("the runtime: {e}"),
             })
         })?;
-    runtime.block_on(dispatch(cli, &env, fs))?;
-    Ok(ExitCode::SUCCESS)
+    runtime.block_on(dispatch(cli, &env, fs))
 }
 
 fn main() -> ExitCode {

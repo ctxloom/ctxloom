@@ -509,6 +509,8 @@ dependencies = [
  "process-env",
  "scope-systemd",
  "seat-bus",
+ "seat-cli",
+ "seat-config",
  "seat-host",
  "seat-ports",
  "seat-test-support",

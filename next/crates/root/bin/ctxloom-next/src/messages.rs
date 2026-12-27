@@ -21,6 +21,8 @@ pub fn sources() -> Vec<(&'static str, &'static str)> {
         seat_bus::EN_US,
         seat_ports::EN_US,
         door_grpc::EN_US,
+        seat_cli::EN_US,
+        seat_config::EN_US,
         agent_tools::EN_US,
         engine_ports::EN_US,
         engine_claude::EN_US,

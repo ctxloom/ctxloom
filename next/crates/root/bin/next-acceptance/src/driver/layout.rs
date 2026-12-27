@@ -1,0 +1,172 @@
+//! Where the program under test keeps what a test sets, and what it is called. Everything here is `[inferred]`: the program does
+//! not exist yet, the plan (question 5) recommends roles as JSON files in the data directory, and no document names the
+//! settings' keys. One place, so the program's owner changes a line here and no step.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
+/// The program's name in a command line of a scenario (`ctxloom ...` runs this).
+pub const PROGRAM: &str = "ctxloom-next";
+
+/// `[inferred]` The role files: `<data>/roles/<name>.json`.
+pub fn role_file(data: &Path, name: &str) -> PathBuf {
+    data.join("roles").join(format!("{name}.json"))
+}
+
+/// `[inferred]` The settings file of the home: `<data>/config.yaml`, one `key: value` a line.
+pub fn settings_file(data: &Path) -> PathBuf {
+    data.join("config.yaml")
+}
+
+/// A role as the test writes it. Only what a scenario sets is a field.
+#[derive(Clone, Debug)]
+pub struct RoleSpec {
+    pub name: String,
+    /// The program that is the agent. `None`: a path that is not there (the scenario "the program that a child runs cannot be found").
+    pub program: Option<PathBuf>,
+    pub model: String,
+    /// Texts the role loads; each is a guidance fragment.
+    pub guidance: Vec<String>,
+    pub container: bool,
+    pub same_folder: bool,
+    pub prompts_off: bool,
+    pub default: bool,
+}
+
+impl RoleSpec {
+    pub fn new(name: &str, program: &Path) -> RoleSpec {
+        RoleSpec {
+            name: name.into(),
+            program: Some(program.to_owned()),
+            model: format!("model-of-{name}"),
+            guidance: Vec::new(),
+            container: false,
+            same_folder: false,
+            prompts_off: false,
+            default: false,
+        }
+    }
+
+    /// `[inferred]` The JSON of the role file. The program's own permission words (`settings`) are claude's: the mode that leaves
+    /// its prompts off is `bypassPermissions`.
+    pub fn json(&self, guidance_dir: &Path) -> Value {
+        let guidance: Vec<String> = self
+            .guidance
+            .iter()
+            .enumerate()
+            .map(|(i, _)| {
+                guidance_dir
+                    .join(format!("{}-{i}.md", self.name))
+                    .display()
+                    .to_string()
+            })
+            .collect();
+        json!({
+            "name": self.name,
+            "program": self.program.as_ref().map_or_else(|| "/nonexistent/stand-in-agent".to_string(), |p| p.display().to_string()),
+            "model": self.model,
+            "settings": if self.prompts_off { json!({"permissions": {"defaultMode": "bypassPermissions"}}) } else { Value::Null },
+            "guidance": guidance,
+            "place": if self.container { "container" } else { "host" },
+            "same_folder": self.same_folder,
+            "default": self.default,
+        })
+    }
+}
+
+/// The times a scenario names, each by the words of the scenario and the key it is set under.
+/// `[inferred]` keys: the words in snake case, in seconds.
+pub const TIMES: [(&str, &str); 5] = [
+    (
+        "the time that an ask waits for an answer",
+        "ask_wait_seconds",
+    ),
+    (
+        "the time after which a child that keeps crashing is given up",
+        "crash_give_up_seconds",
+    ),
+    (
+        "the longest wait before a new start",
+        "longest_restart_wait_seconds",
+    ),
+    (
+        "the time that an agent and its runner have to react to a stop",
+        "stop_grace_seconds",
+    ),
+    (
+        "the time that a turn has to finish at an incompatible upgrade",
+        "upgrade_turn_seconds",
+    ),
+];
+
+/// `[inferred]` The setting that lets a role with its prompts off run on the host.
+pub const PROMPTS_OFF_ON_HOST: &str = "allow_prompts_off_on_host";
+
+pub fn time_key(words: &str) -> Option<&'static str> {
+    TIMES.iter().find(|(w, _)| *w == words).map(|(_, k)| *k)
+}
+
+/// "2 minutes", "1 hour", "90 minutes", "2 days", "30 days", "20 seconds": a time as the scenarios write it.
+pub fn parse_duration(text: &str) -> Option<Duration> {
+    let mut parts = text.split_whitespace();
+    let n: u64 = parts.next()?.parse().ok()?;
+    let unit = parts.next()?.trim_end_matches('s');
+    let seconds = match unit {
+        "second" => 1,
+        "minute" => 60,
+        "hour" => 3600,
+        "day" => 86_400,
+        _ => return None,
+    };
+    Some(Duration::from_secs(n * seconds))
+}
+
+/// The moments of the program, by name: where a scenario holds or kills a process. `[inferred]` (A7 and the daemon's units take
+/// these names or say theirs). A moment of one seat's runner has the seat's name in it, so two seats do not meet at one.
+pub mod moments {
+    /// The runner has recorded that it will hand a message over, and has not handed it.
+    pub fn handover_recorded(seat: &str) -> String {
+        format!("runner-{seat}-handover-recorded")
+    }
+    /// The runner has handed the message to its agent, and has recorded nothing more.
+    pub fn handover_made(seat: &str) -> String {
+        format!("runner-{seat}-handover-made")
+    }
+    /// The runner is about to give its agent the guidance, the message or a hook's answer; `what` is `guidance`, `message`, `hook-answer`.
+    pub fn agent_receives(seat: &str, what: &str) -> String {
+        format!("runner-{seat}-agent-receives-{what}")
+    }
+    /// Both ends of a conversation's end and the next one's beginning (a clear).
+    pub fn conversation_ended(seat: &str) -> String {
+        format!("runner-{seat}-conversation-ended")
+    }
+    /// The runner is held where it lets nothing be handed over.
+    pub fn runner_busy(seat: &str) -> String {
+        format!("runner-{seat}-held")
+    }
+    /// The runner has recorded an exit or a stop, and has not told the daemon.
+    pub fn end_recorded(seat: &str) -> String {
+        format!("runner-{seat}-end-recorded")
+    }
+    /// A resume has found the seat free and is about to start its agent.
+    pub fn resume_before_start(seat: &str) -> String {
+        format!("resume-{seat}-before-start")
+    }
+    /// The daemon has taken a message and has not said so; or the runner has.
+    pub fn daemon_took_message() -> &'static str {
+        "daemon-took-message"
+    }
+    pub fn runner_took_message() -> &'static str {
+        "runner-took-message"
+    }
+    /// A runner has declined an ask and has not told the daemon.
+    pub fn ask_declined(seat: &str) -> String {
+        format!("runner-{seat}-ask-declined")
+    }
+    /// The start of a seat's agent is held before the agent is launched.
+    pub fn before_launch(seat: &str) -> String {
+        format!("runner-{seat}-before-launch")
+    }
+}

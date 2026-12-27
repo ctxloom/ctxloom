@@ -1,0 +1,539 @@
+//! The driver: starts `ctxloom-next` under a temporary HOME and data directory, as a person or an agent would, and always cleans
+//! up. What a check reads is what they can see: a command's output, what an agent was given, the processes that run.
+
+pub mod layout;
+mod terminal;
+
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
+
+use seat_test_support::{SharedClock, TestMoments};
+use test_dir::TestDir;
+
+pub use terminal::Terminal;
+
+use crate::reasons::{no_daemon, Failure, Why};
+use layout::{RoleSpec, PROGRAM};
+
+/// A backstop for a command that never returns; nothing is waited for by it.
+pub const DEADLINE: Duration = Duration::from_secs(30);
+
+/// What a command of the program said and how it ended.
+#[derive(Clone, Debug, Default)]
+pub struct Ran {
+    pub line: String,
+    pub code: Option<i32>,
+    pub signal: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+impl Ran {
+    pub fn succeeded(&self) -> bool {
+        self.code == Some(0)
+    }
+
+    pub fn said(&self) -> String {
+        format!("{}{}", self.stdout, self.stderr)
+    }
+}
+
+/// A command that was started and goes on: "I start ...".
+pub struct Started {
+    pub line: String,
+    child: Child,
+    out: PathBuf,
+    err: PathBuf,
+}
+
+impl Started {
+    /// `None` while it runs.
+    pub fn ended(&mut self) -> Option<Ran> {
+        let status = self.child.try_wait().ok().flatten()?;
+        Some(self.ran(status))
+    }
+
+    /// Blocks until it has ended.
+    pub fn wait(&mut self) -> Ran {
+        let status = self.child.wait().expect("the command can be waited for");
+        self.ran(status)
+    }
+
+    fn ran(&self, status: std::process::ExitStatus) -> Ran {
+        use std::os::unix::process::ExitStatusExt;
+        Ran {
+            line: self.line.clone(),
+            code: status.code(),
+            signal: status.signal(),
+            stdout: std::fs::read_to_string(&self.out).unwrap_or_default(),
+            stderr: std::fs::read_to_string(&self.err).unwrap_or_default(),
+        }
+    }
+}
+
+/// A process of the test home, as `ps` shows it.
+#[derive(Clone, Debug)]
+pub struct Proc {
+    pub pid: u32,
+    pub argv: Vec<String>,
+}
+
+impl Proc {
+    pub fn words(&self) -> String {
+        self.argv.join(" ")
+    }
+}
+
+/// One test's home: its directories, the program, the clock, and every process it started.
+pub struct Driver {
+    dir: TestDir,
+    pub home: PathBuf,
+    pub data: PathBuf,
+    pub project: PathBuf,
+    pub test: PathBuf,
+    pub bin: PathBuf,
+    program: Option<PathBuf>,
+    stand_in: Option<PathBuf>,
+    pub clock: SharedClock,
+    pub moments: TestMoments,
+    pub names: Vec<String>,
+    pub settings: BTreeMap<String, String>,
+    pub roles: Vec<RoleSpec>,
+    pub guidance_dir: PathBuf,
+    commands: u32,
+    started_pids: Vec<u32>,
+    project_ready: bool,
+}
+
+/// The built program that sits beside this one (`target/debug/<name>`, from `target/debug/deps/<test>` too).
+fn sibling(name: &str, variable: &str) -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os(variable) {
+        return Some(PathBuf::from(path));
+    }
+    let exe = std::env::current_exe().ok()?;
+    let mut dir = exe.parent()?.to_owned();
+    if dir.file_name().is_some_and(|n| n == "deps") {
+        dir.pop();
+    }
+    let path = dir.join(name);
+    path.exists().then_some(path)
+}
+
+impl Driver {
+    pub fn new() -> Driver {
+        let dir = TestDir::new("next-acceptance");
+        let root = dir.path().to_path_buf();
+        let (home, data, project, test, bin) = (
+            root.join("home"),
+            root.join("data"),
+            root.join("project"),
+            root.join("test"),
+            root.join("bin"),
+        );
+        for d in [&home, &data, &project, &test, &bin] {
+            std::fs::create_dir_all(d).expect("a folder of the test home");
+        }
+        let stand_in = sibling("stand-in-agent", "STAND_IN_AGENT");
+        let clock = SharedClock::open(&test).expect("the test clock");
+        let moments = TestMoments::open(&test).expect("the test moments");
+        Driver {
+            guidance_dir: data.join("guidance"),
+            program: sibling(PROGRAM, "CTXLOOM_NEXT_BIN"),
+            stand_in,
+            dir,
+            home,
+            data,
+            project,
+            test,
+            bin,
+            clock,
+            moments,
+            names: Vec::new(),
+            settings: BTreeMap::new(),
+            roles: Vec::new(),
+            commands: 0,
+            started_pids: Vec::new(),
+            project_ready: false,
+        }
+    }
+
+    pub fn root(&self) -> &Path {
+        self.dir.path()
+    }
+
+    /// The program a role names as its agent: a script that runs the stand-in with this test home, since the environment of an
+    /// agent is whatever its launcher lets through. One for each role, so a run shows which role's program it was.
+    pub fn agent_program_for(&self, role: &str) -> PathBuf {
+        self.bin.join(format!("claude-{role}"))
+    }
+
+    fn write_wrapper(&self, role: &str) {
+        let Some(stand_in) = &self.stand_in else {
+            return;
+        };
+        let script = format!(
+            "#!/bin/sh\nCTXLOOM_NEXT_TEST_HOME='{}'\nSTAND_IN_PROGRAM='{role}'\nexport CTXLOOM_NEXT_TEST_HOME STAND_IN_PROGRAM\nexec '{}' \"$@\"\n",
+            self.test.display(),
+            stand_in.display()
+        );
+        let path = self.agent_program_for(role);
+        std::fs::write(&path, script).expect("the agent's program");
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .expect("executable");
+    }
+
+    /// `[inferred]` An initialized project: a folder with a `.ctxloom` folder, under version control with one commit.
+    fn ensure_project(&mut self) {
+        if self.project_ready {
+            return;
+        }
+        self.project_ready = true;
+        self.init_project();
+    }
+
+    fn init_project(&mut self) {
+        std::fs::create_dir_all(self.project.join(".ctxloom")).expect("the project's folder");
+        std::fs::write(self.project.join("README.md"), "a project\n").expect("a file");
+        let git = |args: &[&str]| {
+            let _ = Command::new("git")
+                .args([
+                    "-c",
+                    "user.name=alice",
+                    "-c",
+                    "user.email=alice@example.invalid",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
+                .args(args)
+                .current_dir(&self.project)
+                .env("HOME", &self.home)
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+    }
+
+    /// Writes the roles, the settings and the names the scenario has set, where the program reads them. Done before every run.
+    pub fn write_files(&self) {
+        std::fs::create_dir_all(self.data.join("roles")).expect("roles folder");
+        std::fs::create_dir_all(&self.guidance_dir).expect("guidance folder");
+        for role in &self.roles {
+            self.write_wrapper(&role.name);
+            for (i, text) in role.guidance.iter().enumerate() {
+                std::fs::write(
+                    self.guidance_dir.join(format!("{}-{i}.md", role.name)),
+                    text,
+                )
+                .expect("guidance");
+            }
+            std::fs::write(
+                layout::role_file(&self.data, &role.name),
+                role.json(&self.guidance_dir).to_string(),
+            )
+            .expect("role");
+        }
+        let settings: String = self
+            .settings
+            .iter()
+            .map(|(k, v)| format!("{k}: {v}\n"))
+            .collect();
+        std::fs::write(layout::settings_file(&self.data), settings).expect("settings");
+        std::fs::write(self.test.join("names"), self.names.join("\n")).expect("names");
+    }
+
+    /// The environment of every program of the test: its own home, data directory and test home, and nothing of the machine's.
+    pub fn env(&self) -> Vec<(String, String)> {
+        let path = std::env::var("PATH").unwrap_or_default();
+        vec![
+            ("HOME".into(), self.home.display().to_string()),
+            ("CTXLOOM_DATA_DIR".into(), self.data.display().to_string()),
+            (
+                seat_test_support::TEST_HOME_VARIABLE.into(),
+                self.test.display().to_string(),
+            ),
+            ("PATH".into(), path),
+            ("TERM".into(), "xterm".into()),
+            ("LANG".into(), "C.UTF-8".into()),
+            ("NO_COLOR".into(), "1".into()),
+        ]
+    }
+
+    fn program_path(&self) -> Result<&Path, Failure> {
+        self.program.as_deref().ok_or_else(|| {
+            no_daemon(format!("{PROGRAM} is not built: no such program beside this one, and CTXLOOM_NEXT_BIN is not set"))
+        })
+    }
+
+    fn command_for(&self, program: &Path, args: &[String]) -> Command {
+        let mut command = Command::new(program);
+        command
+            .args(args)
+            .env_clear()
+            .envs(self.env())
+            .current_dir(&self.project);
+        command
+    }
+
+    /// Runs the program with `args` to its end, as a person runs a command. A command that outlives the backstop is killed, said.
+    pub fn run(&mut self, args: &[String]) -> Result<Ran, Failure> {
+        let program = self.program_path()?.to_owned();
+        self.ensure_project();
+        self.write_files();
+        let line = format!("{PROGRAM} {}", args.join(" "));
+        let mut child = self
+            .command_for(&program, args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| no_daemon(format!("cannot start {PROGRAM}: {e}")))?;
+        let pid = child.id();
+        let (mut out, mut err) = (
+            child.stdout.take().expect("piped"),
+            child.stderr.take().expect("piped"),
+        );
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut stdout, mut stderr) = (String::new(), String::new());
+            let reader = std::thread::spawn(move || {
+                let _ = err.read_to_string(&mut stderr);
+                stderr
+            });
+            let _ = out.read_to_string(&mut stdout);
+            let stderr = reader.join().unwrap_or_default();
+            let status = child.wait();
+            let _ = tx.send((status, stdout, stderr));
+        });
+        match rx.recv_timeout(DEADLINE) {
+            Ok((status, stdout, stderr)) => {
+                use std::os::unix::process::ExitStatusExt;
+                let status = status.map_err(|e| no_daemon(format!("{line}: {e}")))?;
+                Ok(Ran {
+                    line,
+                    code: status.code(),
+                    signal: status.signal(),
+                    stdout,
+                    stderr,
+                })
+            }
+            Err(_) => {
+                // SAFETY: a plain signal to the process this call started.
+                unsafe { libc::kill(i32::try_from(pid).unwrap_or(0), libc::SIGKILL) };
+                Err(crate::reasons::wrong(format!(
+                    "`{line}` did not end within {DEADLINE:?}"
+                )))
+            }
+        }
+    }
+
+    /// Starts the program with `args` and lets it go on: "I start ...".
+    pub fn start(&mut self, args: &[String]) -> Result<Started, Failure> {
+        let program = self.program_path()?.to_owned();
+        self.ensure_project();
+        self.write_files();
+        self.commands += 1;
+        let (out, err) = (
+            self.test.join(format!("command-{}.out", self.commands)),
+            self.test.join(format!("command-{}.err", self.commands)),
+        );
+        let child = self
+            .command_for(&program, args)
+            .stdin(Stdio::null())
+            .stdout(File::create(&out).map_err(|e| no_daemon(e.to_string()))?)
+            .stderr(File::create(&err).map_err(|e| no_daemon(e.to_string()))?)
+            .spawn()
+            .map_err(|e| no_daemon(format!("cannot start {PROGRAM}: {e}")))?;
+        self.started_pids.push(child.id());
+        self.watch_exit(child.id());
+        Ok(Started {
+            line: format!("{PROGRAM} {}", args.join(" ")),
+            child,
+            out,
+            err,
+        })
+    }
+
+    /// Runs the program on a terminal of its own: Alice's window.
+    pub fn terminal(&mut self, args: &[String]) -> Result<Terminal, Failure> {
+        let program = self.program_path()?.to_owned();
+        self.ensure_project();
+        self.write_files();
+        let bells = self.test.join("watchers");
+        let terminal = Terminal::spawn(&program, args, &self.env(), &self.project, &bells)
+            .map_err(|e| no_daemon(format!("cannot start {PROGRAM} on a terminal: {e}")))?;
+        self.started_pids.push(terminal.child.id());
+        self.watch_exit(terminal.child.id());
+        Ok(terminal)
+    }
+
+    // --- processes -----------------------------------------------------------------------------------------------
+
+    /// Rings the waiters of the test home when process `pid` has ended, without reaping it (the owner still waits for it).
+    fn watch_exit(&self, pid: u32) {
+        let bells = self.test.join("watchers");
+        std::thread::spawn(move || {
+            let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+            // SAFETY: waits for a child of this process to end and leaves it waitable (`WNOWAIT`); `info` is ours.
+            unsafe { libc::waitid(libc::P_PID, pid, &mut info, libc::WEXITED | libc::WNOWAIT) };
+            let _ = crate::stand_in::ring_all_in(&bells);
+        });
+    }
+
+    /// Every live process of the test home: what has its test-home variable, its home, or a working folder inside the test's.
+    pub fn live(&self) -> Vec<Proc> {
+        let (marker, home) = (
+            format!(
+                "{}={}",
+                seat_test_support::TEST_HOME_VARIABLE,
+                self.test.display()
+            ),
+            format!("HOME={}", self.home.display()),
+        );
+        let root = self.root().to_path_buf();
+        let mut found = Vec::new();
+        let Ok(entries) = std::fs::read_dir("/proc") else {
+            return found;
+        };
+        for entry in entries.flatten() {
+            let Some(pid) = entry
+                .file_name()
+                .to_str()
+                .and_then(|n| n.parse::<u32>().ok())
+            else {
+                continue;
+            };
+            if pid == std::process::id() {
+                continue;
+            }
+            let environ = std::fs::read(entry.path().join("environ")).unwrap_or_default();
+            let mine = environ
+                .split(|b| *b == 0)
+                .any(|v| v == marker.as_bytes() || v == home.as_bytes())
+                || std::fs::read_link(entry.path().join("cwd"))
+                    .is_ok_and(|cwd| cwd.starts_with(&root));
+            if !mine || is_zombie(pid) {
+                continue;
+            }
+            let cmdline = std::fs::read(entry.path().join("cmdline")).unwrap_or_default();
+            let argv = cmdline
+                .split(|b| *b == 0)
+                .filter(|w| !w.is_empty())
+                .map(|w| String::from_utf8_lossy(w).into_owned())
+                .collect();
+            found.push(Proc { pid, argv });
+        }
+        found
+    }
+
+    /// Whether a process of this program runs as `subcommand` (`daemon`, `runner`): a person sees it in `ps`.
+    pub fn runs(&self, subcommand: &str) -> Vec<Proc> {
+        self.live()
+            .into_iter()
+            .filter(|p| {
+                p.argv.first().is_some_and(|a| a.ends_with(PROGRAM))
+                    && p.argv.iter().skip(1).any(|a| a == subcommand)
+            })
+            .collect()
+    }
+
+    /// `[inferred]` A daemon serves when a process `ctxloom-next daemon ...` that is not a stop of one is alive.
+    pub fn daemon_serves(&self) -> bool {
+        self.runs("daemon")
+            .iter()
+            .any(|p| !p.argv.iter().any(|a| a == "stop"))
+    }
+
+    /// Nothing can happen in a test home where nothing runs: a wait for what a program does fails at once, saying so.
+    pub fn assert_something_runs(&self, waiting_for: &str) -> Result<(), Failure> {
+        if self.live().is_empty() {
+            return Err(no_daemon(format!("nothing of {PROGRAM} runs in the test home, so there is nothing to wait for: {waiting_for}")));
+        }
+        Ok(())
+    }
+
+    /// Blocks until process `pid` is gone (or never was), by its process file descriptor: no polling. `false` when it is still
+    /// there after `within`, a backstop.
+    pub fn wait_gone(&self, pid: u32, within: Duration) -> bool {
+        // SAFETY: `pidfd_open` takes a number and flags and returns a descriptor or -1; nothing is shared.
+        let fd = unsafe {
+            libc::syscall(
+                libc::SYS_pidfd_open,
+                libc::pid_t::try_from(pid).unwrap_or(0),
+                0,
+            )
+        };
+        if fd < 0 {
+            return !self.is_alive(pid);
+        }
+        let mut poll = libc::pollfd {
+            fd: i32::try_from(fd).unwrap_or(-1),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let millis = i32::try_from(within.as_millis()).unwrap_or(i32::MAX);
+        // SAFETY: one valid `pollfd`, which lives through the call; the descriptor is closed after.
+        let ready = unsafe { libc::poll(&mut poll, 1, millis) };
+        // SAFETY: the descriptor was opened above and is not used again.
+        unsafe { libc::close(poll.fd) };
+        // A process that ended but has not been waited for is a zombie: gone for our purposes.
+        ready > 0 || !self.is_alive(pid)
+    }
+
+    pub fn is_alive(&self, pid: u32) -> bool {
+        std::path::Path::new(&format!("/proc/{pid}")).exists() && !is_zombie(pid)
+    }
+
+    /// Ends everything of the test home, by number: those the driver started and those found by their environment or folder (an
+    /// agent and its commands carry the test home in theirs, whatever else their launcher left out).
+    pub fn kill_everything(&mut self) {
+        for _ in 0..20 {
+            let mut pids: Vec<u32> = self.live().into_iter().map(|p| p.pid).collect();
+            pids.extend(self.started_pids.iter().copied());
+            pids.retain(|p| self.is_alive(*p));
+            if pids.is_empty() {
+                return;
+            }
+            for pid in pids {
+                // SAFETY: a signal to a process of this test home, found by its environment, its folder or its own word.
+                unsafe { libc::kill(i32::try_from(pid).unwrap_or(0), libc::SIGKILL) };
+            }
+        }
+    }
+}
+
+impl Default for Driver {
+    fn default() -> Self {
+        Driver::new()
+    }
+}
+
+impl Drop for Driver {
+    fn drop(&mut self) {
+        self.kill_everything();
+    }
+}
+
+fn is_zombie(pid: u32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| {
+        s.rsplit_once(')')
+            .is_some_and(|(_, r)| r.trim_start().starts_with('Z'))
+    })
+}
+
+/// Whether a failure of the driver says that nothing of the program exists.
+pub fn is_no_daemon(failure: &Failure) -> bool {
+    failure.why == Why::NoDaemon
+}
+
+#[cfg(test)]
+#[path = "mod.test.rs"]
+mod tests;

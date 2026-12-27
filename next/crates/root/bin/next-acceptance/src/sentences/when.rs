@@ -1,0 +1,386 @@
+//! What the scenario does: what Alice types, what an agent does, what dies, and how much time passes.
+
+use cucumber::codegen::Regex;
+use serde_json::json;
+
+use super::{sentence, Sentence};
+use crate::driver::layout::parse_duration;
+use crate::reasons::{no_daemon, wrong, Check};
+use crate::world::World;
+
+/// A daemon serves for this home: `ctxloom-next daemon` runs. `[inferred]` that a command which starts one returns when it serves.
+pub fn expect_daemon(world: &World) -> Check {
+    world.d.assert_something_runs("a daemon that serves")?;
+    if !world.d.daemon_serves() {
+        return Err(no_daemon(
+            "no `ctxloom-next daemon` process runs in the test home",
+        ));
+    }
+    Ok(())
+}
+
+fn duration(text: &str) -> Result<std::time::Duration, crate::reasons::Failure> {
+    parse_duration(text).ok_or_else(|| wrong(format!("not a time: {text}")))
+}
+
+fn sends(world: &mut World, to: &str, text: &str) -> Check {
+    let re = Regex::new(r#"the (wake|steer|urgent|interrupt) "([^"]*)""#).expect("regex");
+    let mut any = false;
+    for found in re.captures_iter(text) {
+        any = true;
+        let way = found.get(1).map_or("wake", |m| m.as_str());
+        let words = found.get(2).map_or("", |m| m.as_str());
+        world.cmd(&format!("ctxloom seat send --seat {to} {way} \"{words}\""))?;
+    }
+    if any {
+        Ok(())
+    } else {
+        Err(wrong(format!("no message in: {text}")))
+    }
+}
+
+/// A seat of Alice's own is resumed in a terminal; a child, by a command.
+fn resume(world: &mut World, name: &str) -> Check {
+    world.cur = name.to_string();
+    let own = world.seats.get(name).is_none_or(|s| s.own);
+    if !own {
+        return world.cmd(&format!("ctxloom seat resume {name}"));
+    }
+    let runs = world.runs_of(name).len();
+    let terminal = world
+        .d
+        .terminal(&["seat".into(), "resume".into(), name.into()])?;
+    if let Some(seat) = world.seats.get_mut(name) {
+        seat.terminal = Some(terminal);
+    }
+    world.wait_event(name, "ready", runs + 1).map(|_| ())
+}
+
+fn launch_in_role(world: &mut World, role: &str, own: bool) -> Check {
+    if own {
+        world.start_own("amber-quiet-heron", role)
+    } else {
+        world.launch_child("brisk-copper-moth", None, role, "stand by")
+    }
+}
+
+pub fn add_all(t: &mut Vec<Sentence>) {
+    starts(t);
+    commands(t);
+    messages(t);
+    deaths(t);
+    time(t);
+    agent_acts(t);
+}
+
+pub fn add(t: &mut Vec<Sentence>) {
+    add_all(t);
+}
+
+fn commands(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"(?:I run|Alice runs) "(.*)"(?: in that terminal| there)?"#,
+        |w, a| w.cmd(a.get(1)),
+    );
+    sentence(t, r#"(?:I run|Alice runs) '(.*)'"#, |w, a| w.cmd(a.get(1)));
+    sentence(t, r#"I start "(.*)""#, |w, a| w.start_cmd(a.get(1)));
+    sentence(t, r#"Alice resumes @Q( from another terminal)?"#, |w, a| {
+        resume(w, a.get(1))
+    });
+    sentence(t, r#"Alice resumes @Q and names the role @Q"#, |w, _| {
+        w.undecided(
+            "how a resume names a role: `--role` does not exist, and no other way is written",
+        )
+    });
+    sentence(
+        t,
+        r#"Alice has the run record of @Q set aside, and resumes @Q"#,
+        |w, _| {
+            w.undecided(
+                "the command that sets a damaged run record aside (out of the slice: SEAT-STORE)",
+            )
+        },
+    );
+    sentence(
+        t,
+        "an orchestrator launches a child in the role @Q",
+        |w, a| launch_in_role(w, a.get(1), false),
+    );
+    sentence(
+        t,
+        "Alice starts a seat of her own in the role @Q",
+        |w, a| launch_in_role(w, a.get(1), true),
+    );
+    sentence(
+        t,
+        r#"Alice resumes a seat of her own in the role @Q"#,
+        |w, a| {
+            let role = a.get(1).to_string();
+            launch_in_role(w, &role, true)?;
+            w.cmd("ctxloom seat stop amber-quiet-heron")?;
+            resume(w, "amber-quiet-heron")
+        },
+    );
+    sentence(t, "Alice's terminal is closed", |w, _| {
+        let name = w.cur.clone();
+        let seat = w
+            .seats
+            .get_mut(&name)
+            .ok_or_else(|| wrong(format!("{name} is not a seat of the scenario")))?;
+        let terminal = seat
+            .terminal
+            .as_mut()
+            .ok_or_else(|| wrong(format!("{name} has no terminal of Alice's")))?;
+        terminal.hang_up();
+        Ok(())
+    });
+    sentence(
+        t,
+        "a hook of @Q reports that its agent has exited",
+        |w, a| {
+            w.agent(a.get(1))
+                .order(&json!({"op":"hook","event":"SessionEnd","payload":{"reason":"other"}}))
+                .map_err(|e| wrong(e.to_string()))
+        },
+    );
+    sentence(
+        t,
+        "a ctxloom daemon starts serving for this home",
+        |w, _| {
+            w.cmd("ctxloom seat list")?;
+            expect_daemon(w)
+        },
+    );
+}
+
+fn messages(t: &mut Vec<Sentence>) {
+    sentence(t, r#"@Q is sent (.*)"#, |w, a| {
+        w.cur = a.get(1).to_string();
+        sends(w, a.get(1), a.get(2))
+    });
+    sentence(t, r#"Alice sends @Q (the wake .*)"#, |w, a| {
+        sends(w, a.get(1), a.get(2))
+    });
+    sentence(t, r#"@Q sends @Q the wake @Q"#, |w, a| {
+        w.agent(a.get(1))
+            .order(&json!({"op":"mcp","server":"","tool":"message_send","args":{"to":a.get(2),"text":a.get(3),"way":"wake"},"label":"send"}))
+            .map_err(|e| wrong(e.to_string()))?;
+        w.wait_agent(a.get(1), "have the answer to message_send", |ev| {
+            ev.iter()
+                .any(|e| e["ev"] == "mcp-answered" && e["label"] == "send")
+        })
+        .map(|_| ())
+    });
+    sentence(t, r#"@Q reports @Q"#, |w, a| {
+        let to = w
+            .seats
+            .get(a.get(1))
+            .and_then(|s| s.orchestrator.clone())
+            .ok_or_else(|| wrong("a child with an orchestrator is meant"))?;
+        w.agent(a.get(1))
+            .order(&json!({"op":"mcp","server":"","tool":"message_send","args":{"to":to,"text":a.get(2),"way":"wake"},"label":"report"}))
+            .map_err(|e| wrong(e.to_string()))?;
+        w.wait_agent(a.get(1), "have the answer to message_send", |ev| {
+            ev.iter()
+                .any(|e| e["ev"] == "mcp-answered" && e["label"] == "report")
+        })
+        .map(|_| ())
+    });
+    sentence(
+        t,
+        r#"the agent of @Q sends their orchestrator a message that claims to come from @Q"#,
+        |w, a| {
+            let to = w
+                .seats
+                .get(a.get(1))
+                .and_then(|s| s.orchestrator.clone())
+                .ok_or_else(|| wrong("a child with an orchestrator is meant"))?;
+            w.agent(a.get(1))
+            .order(&json!({"op":"mcp","server":"","tool":"message_send","args":{"to":to,"text":"hello","way":"wake","from":a.get(2)},"label":"forged"}))
+            .map_err(|e| wrong(e.to_string()))?;
+            w.wait_agent(a.get(1), "have the answer to message_send", |ev| {
+                ev.iter()
+                    .any(|e| e["ev"] == "mcp-answered" && e["label"] == "forged")
+            })
+            .map(|_| ())
+        },
+    );
+}
+
+fn deaths(t: &mut Vec<Sentence>) {
+    sentence(t, r#"the runner of @Q is killed outright"#, |w, a| {
+        let pids = w.require_runner(a.get(1))?;
+        w.cur = a.get(1).to_string();
+        World::signal(&pids, libc::SIGKILL);
+        Ok(())
+    });
+    sentence(t, r#"the runner of @Q and its agent are frozen"#, |w, a| {
+        let mut pids = w.require_runner(a.get(1))?;
+        pids.extend(
+            w.runs_of(a.get(1))
+                .last()
+                .map(|r| u32::try_from(r.pid).unwrap_or(0)),
+        );
+        World::signal(&pids, libc::SIGSTOP);
+        Ok(())
+    });
+    sentence(t, r#"the runner of @Q and its agent are let go"#, |w, a| {
+        let mut pids = w.runner_of(a.get(1));
+        pids.extend(
+            w.runs_of(a.get(1))
+                .last()
+                .map(|r| u32::try_from(r.pid).unwrap_or(0)),
+        );
+        World::signal(&pids, libc::SIGCONT);
+        Ok(())
+    });
+    sentence(
+        t,
+        r"the daemon is killed outright(?:, and none can start)?",
+        |w, _| {
+            let daemons = w.d.runs("daemon");
+            if daemons.is_empty() {
+                return Err(no_daemon(
+                    "no `ctxloom-next daemon` runs, so there is none to kill",
+                ));
+            }
+            World::signal(
+                &daemons.iter().map(|p| p.pid).collect::<Vec<_>>(),
+                libc::SIGKILL,
+            );
+            Ok(())
+        },
+    );
+    sentence(t, "the bus is killed outright, and cannot start", |w, _| {
+        let bus: Vec<u32> =
+            w.d.live()
+                .into_iter()
+                .filter(|p| p.argv.first().is_some_and(|a| a.ends_with("nats-server")))
+                .map(|p| p.pid)
+                .collect();
+        if bus.is_empty() {
+            return Err(no_daemon("no `nats-server` runs in the test home"));
+        }
+        World::signal(&bus, libc::SIGKILL);
+        Ok(())
+    });
+    sentence(t, "the daemon is replaced by (.*)", |w, _| {
+        w.undecided("how a newer version of the daemon (or one that speaks another protocol) is put in place of the running one")
+    });
+    sentence(t, "the machine restarts", |w, _| {
+        w.d.kill_everything();
+        Ok(())
+    });
+}
+
+fn time(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r"(\d+ \w+) (?:pass(?:es)?|has passed) on ctxloom's clock",
+        |w, a| w.pass(duration(a.get(1))?),
+    );
+    sentence(t, r"another (\d+ \w+) passes on ctxloom's clock", |w, a| {
+        w.pass(duration(a.get(1))?)
+    });
+    sentence(
+        t,
+        r"it is just before (\d+ \w+) after (?:that|the ask)",
+        |w, a| w.pass(duration(a.get(1))?.saturating_sub(std::time::Duration::from_secs(1))),
+    );
+    sentence(t, r"(\d+ \w+) (?:has|have) passed since the ask", |w, a| {
+        w.pass(duration(a.get(1))?)
+    });
+    sentence(
+        t,
+        r"the wait before a new start, if there is one, passes",
+        |w, _| w.pass(std::time::Duration::from_secs(600)),
+    );
+    sentence(
+        t,
+        r"the daemon has noticed the loss, and the wait before a new start passes",
+        |w, _| w.pass(std::time::Duration::from_secs(600)),
+    );
+}
+
+fn agent_acts(_t: &mut Vec<Sentence>) {}
+
+/// The runner of `seat` has been killed at the moment the scenario named: a process reached it and was killed there.
+fn killed_at(world: &World, seat: &str) -> Check {
+    for pid in world.runner_of(seat) {
+        if !world.d.wait_gone(pid, crate::agent_handle::DEADLINE) {
+            return Err(wrong(format!(
+                "the runner of {seat} (process {pid}) was not killed"
+            )));
+        }
+    }
+    let was_killed = world.armed.iter().any(|m| {
+        world
+            .d
+            .test
+            .join("moments")
+            .join(format!("{m}.killed"))
+            .exists()
+    });
+    world
+        .d
+        .assert_something_runs("a runner that reaches the moment and is killed there")
+        .or_else(|f| if was_killed { Ok(()) } else { Err(f) })?;
+    crate::reasons::expect(was_killed, || {
+        "no process reached the moment at which the runner was to be killed".into()
+    })
+}
+
+fn starts(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"a child @Q is launched(?: with the guidance @Q)?"#,
+        |w, a| {
+            if !a.get(2).is_empty() {
+                w.role("developer").guidance.push(a.get(2).to_string());
+            }
+            w.cur = a.get(1).to_string();
+            w.launch_child_with(a.get(1), None, "developer", "stand by", false)
+        },
+    );
+    sentence(t, r#"@Q is started"#, |w, a| {
+        w.cur = a.get(1).to_string();
+        w.launch_child_with(a.get(1), None, "developer", "stand by", false)
+    });
+    sentence(
+        t,
+        "a child in the role @Q is started again after its runner was killed outright in a turn",
+        |w, _| {
+            w.undecided(
+                "a role that runs in a container, started again (container rows are @probe)",
+            )
+        },
+    );
+    sentence(
+        t,
+        "the calls that a runner offers to its agent are listed",
+        |_, _| {
+            Err(crate::reasons::Failure::new(crate::reasons::Why::NotBuilt, "door-proto has no service of the agent's door yet (A4): there are no calls to list"))
+        },
+    );
+    sentence(
+        t,
+        r#"the runner of @Q has been killed at that moment"#,
+        |w, a| killed_at(w, a.get(1)),
+    );
+    sentence(
+        t,
+        "its agent compacts its conversation, which removes (.*)",
+        |w, _| {
+            let name = w.cur.clone();
+            w.agent(&name)
+                .order(&json!({"op":"compact"}))
+                .map_err(|e| wrong(e.to_string()))?;
+            w.wait_event(&name, "compacted", 1).map(|_| ())
+        },
+    );
+    sentence(t, "a hook of its agent calls for an answer", |w, _| {
+        let name = w.cur.clone();
+        w.agent(&name).order(&json!({"op":"hook","event":"UserPromptSubmit","payload":{"prompt":"a hook calls"}})).map_err(|e| wrong(e.to_string()))
+    });
+}

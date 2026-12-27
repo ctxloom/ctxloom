@@ -895,6 +895,14 @@ next-build: next-guard
 next-test +selection="--workspace": next-guard
     @just --justfile {{TOP}}/justfile _run next-test next tests cargo nextest run --manifest-path {{TOP}}/next/Cargo.toml --no-fail-fast --no-tests=pass --hide-progress-bar --cargo-quiet "$@"
 
+# The scenarios of next/features still tagged @pending, run apart from next-test: for each group of the plan how many are red and
+# why (no daemon, not built, undecided, out of slice), and a failed run when one passes or has no step.
+[group('next')]
+[doc("next/: the @pending scenarios by group, how many are red and why; one that passes fails the run")]
+[no-exit-message]
+next-pending: next-guard
+    @cargo run -q --manifest-path {{TOP}}/next/Cargo.toml -p next-acceptance --bin next-acceptance -- pending
+
 [group('next')]
 [doc("next/: format the Rust")]
 [no-exit-message]

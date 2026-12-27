@@ -1635,6 +1635,7 @@ dependencies = [
  "fixture-program",
  "futures",
  "host-launcher",
+ "libc",
  "seat-ports",
  "seat-test-support",
  "serde_json",

@@ -39,3 +39,18 @@ fn a_waiting_watcher_is_told_of_new_text_only() {
     texts.tell("s", "s.1", 1, 0, "a");
     assert!(!changes.has_changed().unwrap());
 }
+
+/// What a seat's runner told is held only while it is needed: not after the run it was told in has ended, nor after the seat is closed,
+/// and what a later run told is not taken with the earlier run's.
+#[test]
+fn the_text_goes_with_its_run_and_with_the_seat() {
+    let texts = OpenTexts::default();
+    texts.tell("s", "s.1", 1, 0, "one");
+    texts.forget_run("s", "s.1");
+    assert_eq!(texts.of("s"), None);
+    texts.tell("s", "s.2", 1, 0, "two");
+    texts.forget_run("s", "s.1");
+    assert_eq!(texts.of("s").map(|o| o.text), Some("two".to_owned()));
+    texts.forget("s");
+    assert_eq!(texts.of("s"), None);
+}

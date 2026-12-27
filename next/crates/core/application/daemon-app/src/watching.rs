@@ -66,7 +66,9 @@ pub fn next(cursor: &WatchCursor, known: &Known<'_>) -> (Vec<WatchItem>, WatchCu
         items.push(WatchItem::Turn {
             how: ended.how,
             text: ended.text.clone(),
-            shown: ended.pieces > 0 && covered >= ended.pieces,
+            // Not printed again when the watcher has shown some of it: what the daemon no longer holds of it (its run ended and its text
+            // was let go) is not made up by the whole text, which would show the same words twice.
+            shown: (ended.pieces > 0 && covered >= ended.pieces) || have > 0,
         });
         cursor.after = ended.sequence;
         cursor.run.clear();

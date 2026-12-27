@@ -88,6 +88,8 @@ impl NoteEnd for DefaultNoteEnd {
     ) -> Result<Outputs<NoteEndSends>, Bug> {
         if let Some(work) = &self.work {
             work.note_end();
+            work.texts
+                .forget_run(crate::work::seat_of(&event.run), &event.run);
             // What was set aside for a run that is over is handled now, with nothing, and the stream of its seat goes on.
             crate::default_watch_runner::put_back(work, crate::work::seat_of(&event.run));
             if !event.maybe_lost.is_empty() {

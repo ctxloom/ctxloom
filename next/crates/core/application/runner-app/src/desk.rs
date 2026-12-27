@@ -53,6 +53,8 @@ pub struct Desk {
     wait: Duration,
     runtime: Handle,
     waiting: Mutex<Waiting>,
+    /// What the agent wrote before the ask is put on record first, when its text is gathered.
+    before: Mutex<Option<Arc<dyn crate::Flushes>>>,
 }
 
 fn timestamp(at: seat_rules::At) -> angzarr_embedded::Timestamp {
@@ -77,7 +79,13 @@ impl Desk {
             wait,
             runtime,
             waiting: Mutex::new(Waiting::new()),
+            before: Mutex::new(None),
         }
+    }
+
+    /// What must be on record before an ask is put to the run.
+    pub fn flush_before_asking(&self, before: Arc<dyn crate::Flushes>) {
+        *self.before.lock().unwrap_or_else(PoisonError::into_inner) = Some(before);
     }
 
     fn waiting(&self) -> MutexGuard<'_, Waiting> {
@@ -134,6 +142,14 @@ impl Desk {
         options: Vec<String>,
     ) -> Result<Settled, Unasked> {
         let mut told = self.channel(call);
+        let before = self
+            .before
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Some(before) = before {
+            before.flush().await;
+        }
         let now = self.clock.now();
         let until = now.checked_add(self.wait).unwrap_or(now);
         let recorded = self

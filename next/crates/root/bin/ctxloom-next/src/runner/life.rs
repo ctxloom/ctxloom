@@ -420,7 +420,7 @@ fn claude_here() -> Claude {
 fn make_body(
     host: &Host<'_>,
     at: SeatedAt,
-    facts: &Arc<RunFacts>,
+    record: Arc<dyn seat_ports::RunRecord>,
     door: &Arc<door_grpc::RunningDoor>,
 ) -> Arc<RunnerBody> {
     let user_home = host.env.home().map_or_else(PathBuf::new, PathBuf::from);
@@ -441,7 +441,7 @@ fn make_body(
             user_home,
             more: host.agent_env.clone(),
         }),
-        record: facts.clone(),
+        record,
         moments: Arc::clone(&host.seams.moments),
         runtime: tokio::runtime::Handle::current(),
         env: ChildEnv::new(host.env.vars_utf8().into_iter().collect()),
@@ -449,6 +449,48 @@ fn make_body(
         conversations: Arc::new(ClaudeConversations::new(Arc::clone(&host.fs))),
     };
     Arc::new(RunnerBody::new(equipment, at))
+}
+
+/// What the reactors of this run share: its body, its facts, its desk and where it runs.
+fn wire_handling(
+    handling: &Handling,
+    body: &Arc<RunnerBody>,
+    facts: &Arc<RunFacts>,
+    desk: Arc<Desk>,
+    args: &Args,
+    door: DoorAddress,
+) {
+    handling.wire(Wiring {
+        body: body.clone(),
+        facts: Arc::clone(facts),
+        desk,
+        seat: args.seat.clone(),
+        run: args.run.clone(),
+        at: args.at,
+        door,
+        grace: GRACE,
+        runtime: tokio::runtime::Handle::current(),
+    });
+}
+
+/// What the body tells goes through the gatherer, which records the agent's text in groups; the daemon is told each piece at once, and
+/// an ask is put to the run after everything gathered is on record.
+fn gathered(
+    host: &Host<'_>,
+    facts: &Arc<RunFacts>,
+    tail: &Arc<runner_app::Tail>,
+    desk: &Arc<Desk>,
+    run: &RunId,
+) -> Arc<dyn seat_ports::RunRecord> {
+    let gathering = runner_app::Gathering::new(
+        Arc::clone(facts),
+        Arc::clone(&host.seams.clock),
+        tokio::runtime::Handle::current(),
+        Arc::clone(tail),
+        run.as_str(),
+    );
+    desk.flush_before_asking(gathering.clone());
+    Arc::new(runner_app::Recording(gathering))
 }
 
 /// The agent's door with its desk: the asks of the agent are put to the run through the desk, which keeps their time on this
@@ -559,7 +601,8 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
     );
     let address: DoorAddress = door.address();
 
-    let body = make_body(&host, args.at, &facts, &door);
+    let record = gathered(&host, &facts, &tail, &desk, &args.run);
+    let body = make_body(&host, args.at, record, &door);
     // What the agent's hooks report is read by the program's adapter, and told to the body: a terminal's turns are known by it alone.
     let _ = hooks.set(Arc::new(BodyHooks(Arc::clone(&body))));
     if args.at == SeatedAt::Terminal {
@@ -571,17 +614,7 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
         Arc::clone(&facts),
         Arc::clone(&mending_done),
     );
-    handling.wire(Wiring {
-        body: body.clone(),
-        facts: Arc::clone(&facts),
-        desk,
-        seat: args.seat.clone(),
-        run: args.run.clone(),
-        at: args.at,
-        door: address,
-        grace: GRACE,
-        runtime: tokio::runtime::Handle::current(),
-    });
+    wire_handling(&handling, &body, &facts, desk, &args, address);
     catch_up(&app).await;
     report_itself(&app, &args, &host, &mut hearing).await;
 
@@ -593,9 +626,9 @@ pub async fn run(args: Args, host: Host<'_>) -> Result<u8, Failure> {
         if let Some(over) = ended(&events(&app, &args.run).await) {
             break over;
         }
-        if told.changed().await.is_err() {
-            return Err(failed("the run", "nothing more can be told"));
-        }
+        told.changed()
+            .await
+            .map_err(|_| failed("the run", "nothing more can be told"))?;
     };
 
     finish(

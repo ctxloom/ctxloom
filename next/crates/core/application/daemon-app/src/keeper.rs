@@ -467,6 +467,7 @@ impl Keeper {
                 return Err(unavailable("a person may close any seat"))
             }
         }
+        self.core.work.texts.forget(seat.as_str());
         // The seat is closed when its run is over; its worktree is given back by the reactor, and asked again here it says
         // what became of it, never both at once.
         self.wait_end(seat.as_str(), false).await?;

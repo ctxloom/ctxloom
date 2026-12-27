@@ -116,7 +116,7 @@ fn a_turn_without_pieces_is_shown_with_its_text() {
 }
 
 /// While its run lives a turn is not shown ended before the pieces that its runner has still to tell have come; with no run alive it is,
-/// with its text, as not shown.
+/// with its text, as not shown unless the watcher showed some of it (then its words are not shown twice).
 #[test]
 fn a_turn_waits_for_pieces_its_runner_still_tells_and_is_shown_whole_when_none_will() {
     let done = [ended(1, 1, 9, "two tests")];
@@ -140,7 +140,7 @@ fn a_turn_waits_for_pieces_its_runner_still_tells_and_is_shown_whole_when_none_w
         Some(&WatchItem::Turn {
             how: TurnHow::Answered,
             text: "two tests".into(),
-            shown: false
+            shown: true
         })
     );
 }
@@ -152,4 +152,25 @@ fn a_closed_seat_ends_the_watch_when_nothing_is_left() {
     k.closed = true;
     let (items, _) = next(&WatchCursor::default(), &k);
     assert_eq!(items, vec![WatchItem::Closed]);
+}
+
+/// A watcher that showed part of a turn is not shown the whole of it again when the daemon let the turn's text go with its run.
+#[test]
+fn a_turn_whose_text_was_let_go_is_not_shown_twice() {
+    let (_, cursor) = next(
+        &WatchCursor::default(),
+        &known(&[], Some(&open(1, "two ")), false),
+    );
+    let done = [ended(1, 1, 9, "two tests")];
+    let mut gone = known(&done, None, true);
+    gone.live = false;
+    let (items, _) = next(&cursor, &gone);
+    assert_eq!(
+        items,
+        vec![WatchItem::Turn {
+            how: TurnHow::Answered,
+            text: "two tests".into(),
+            shown: true
+        }]
+    );
 }

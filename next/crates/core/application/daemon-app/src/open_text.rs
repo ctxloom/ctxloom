@@ -81,6 +81,26 @@ impl OpenTexts {
             .cloned()
     }
 
+    /// The text of `run` goes: its turns are in the transcript, or are the record's to supply when its runner is gone. What another
+    /// run of the seat told since stays.
+    pub fn forget_run(&self, seat: &str, run: &str) {
+        let mut seats = self.seats.lock().unwrap_or_else(PoisonError::into_inner);
+        if seats.get(seat).is_some_and(|held| held.run == run) {
+            seats.remove(seat);
+        }
+        drop(seats);
+        self.news();
+    }
+
+    /// The seat is closed: nothing of it is held.
+    pub fn forget(&self, seat: &str) {
+        self.seats
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(seat);
+        self.news();
+    }
+
     /// Changes when something is told, and when [`OpenTexts::news`] says so.
     pub fn changes(&self) -> watch::Receiver<u64> {
         self.changed.subscribe()

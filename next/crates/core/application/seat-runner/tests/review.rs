@@ -141,3 +141,49 @@ fn an_interrupts_turn_that_begins_before_the_hand_over_settles_does_not_block_wa
     let again = body.hand_over(hand("m3", Way::Wake));
     assert!(again.is_ok(), "no turn runs, yet: {again:?}");
 }
+
+/// What the agent says before its first good line: bytes that are not text.
+struct Garbled<R>(Option<Vec<u8>>, R);
+
+impl<R: std::io::Read> std::io::Read for Garbled<R> {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        if let Some(bytes) = self.0.take() {
+            into[..bytes.len()].copy_from_slice(&bytes);
+            return Ok(bytes.len());
+        }
+        self.1.read(into)
+    }
+}
+
+/// One line that is not UTF-8 ends the reader of the agent's output (`child.rs` `lines()` then `break`): the agent runs on,
+/// nothing it says is seen again, and nothing drains its pipe.
+#[test]
+#[ignore = "review: engine-claude child.rs reader breaks on the first non-UTF-8 line; the agent's later lines are never read"]
+fn a_garbled_line_does_not_make_the_agent_deaf() {
+    let home = TestDir::new("seat-runner-review-g");
+    let rt = runtime();
+    let (mut process, peer) = scripted_process();
+    let original = std::mem::replace(&mut process.stdout, Box::new(std::io::empty()));
+    process.stdout = Box::new(Garbled(Some(b"\xff\xfe\n".to_vec()), original));
+    let record = Arc::new(Recorder::default());
+    let wiring = Wiring {
+        record: record.clone(),
+        launcher: Arc::new(Handing::the(process)),
+        ending: Scripted::named(SCRIPTED_PID, "start-1"),
+        surroundings: surroundings(home.path(), agent_env(home.path())),
+        moments: common::no_moments(),
+        env: Default::default(),
+        handle: rt.handle().clone(),
+    };
+    let body = wiring.body(SeatedAt::Pipes);
+    body.start(order(home.path(), SeatedAt::Pipes, "claude"))
+        .unwrap();
+    peer.say(
+        &json!({"type":"system","subtype":"init","session_id":"S1","cwd":"/work","tools":[]})
+            .to_string(),
+    );
+    record.wait("the agent is ready", |s| {
+        s.iter().any(|x| matches!(x, Seen::AgentStarted { .. }))
+    });
+    drop(peer);
+}

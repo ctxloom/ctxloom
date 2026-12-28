@@ -91,28 +91,56 @@ async fn a_role_is_judged_as_the_real_daemon_will_before_it_is_found_that_nothin
             .open_seat(call(), asking("developer"))
             .await
             .unwrap_err(),
-        PersonFailure::NotBuilt(_)
+        PersonFailure::NoBus(_)
     ));
 }
 
+/// Review of 28 December: seats may exist that the bus has not told of; "no seats", "no such seat" and "no agent runs" would be untrue.
+/// Every call that needs the bus fails, saying that the daemon has no bus yet.
 #[tokio::test]
-async fn there_are_no_seats_and_no_entries_and_no_agents_yet() {
+async fn nothing_that_the_bus_holds_is_answered_without_it() {
     let dir = TestDir::new("keeper-none");
     let keeper = InterimKeeper::new(fs(), dir.path());
-    assert!(keeper.list_seats().await.unwrap().is_empty());
-    assert!(keeper.list_inbox(false).await.unwrap().is_empty());
-    assert_eq!(
-        keeper
-            .stop_seat(CallId::from("c"), SeatName::from("x-y"))
-            .await
-            .unwrap_err(),
-        PersonFailure::Refused(Refusal::NoSuchSeat { seat: "x-y".into() })
+    let call = || CallId::from("c");
+    let seat = || SeatName::from("x-y");
+    let no_bus = |what: &str, failure: PersonFailure| {
+        assert!(
+            matches!(failure, PersonFailure::NoBus(_)),
+            "{what}: {failure:?}"
+        );
+    };
+    no_bus("list_seats", keeper.list_seats().await.unwrap_err());
+    no_bus("list_inbox", keeper.list_inbox(false).await.unwrap_err());
+    no_bus("show_seat", keeper.show_seat(seat()).await.unwrap_err());
+    no_bus("transcript", keeper.transcript(seat()).await.unwrap_err());
+    no_bus(
+        "stop_seat",
+        keeper.stop_seat(call(), seat()).await.unwrap_err(),
     );
-    assert_eq!(
-        keeper.stop_daemon(CallId::from("c"), true).await.unwrap(),
-        DaemonStopped {
-            ended: 0,
-            running: 0
-        }
+    no_bus(
+        "clear_seat",
+        keeper.clear_seat(call(), seat()).await.unwrap_err(),
     );
+    no_bus(
+        "close_seat",
+        keeper.close_seat(call(), seat()).await.unwrap_err(),
+    );
+    no_bus(
+        "wait_stopped",
+        keeper.wait_stopped(seat()).await.unwrap_err(),
+    );
+    no_bus(
+        "show_entry",
+        keeper.show_entry("a-b".into()).await.unwrap_err(),
+    );
+    no_bus(
+        "resend_entry",
+        keeper.resend_entry(call(), "a-b".into()).await.unwrap_err(),
+    );
+    no_bus(
+        "stop_daemon",
+        keeper.stop_daemon(call(), true).await.unwrap_err(),
+    );
+    // What is true without the bus is still told: the settings.
+    assert!(keeper.settings().await.is_ok());
 }

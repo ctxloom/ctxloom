@@ -348,3 +348,15 @@ fn the_format_is_what_was_asked_else_json_off_a_terminal_and_text_on_one() {
     assert_eq!(Format::choose(Some(Format::Text), false), Format::Text);
     assert_eq!(Format::choose(Some(Format::Json), true), Format::Json);
 }
+
+/// A daemon whose bus has not answered fails the call, with its own stable code and an exit code that is not 0, and the words say what
+/// it means and what to do.
+#[test]
+fn a_daemon_without_a_bus_is_a_failure_with_a_code_and_words_that_say_what_to_do() {
+    use coded_diagnostic::Diagnostic as _;
+    let error = CliError::NoBus {
+        ext_err_txt: "the daemon has no bus yet".into(),
+    };
+    assert_eq!(error.code(), "seat-cli-no-bus");
+    assert_ne!(error.exit_code(), 0);
+}

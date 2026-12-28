@@ -37,5 +37,6 @@ seat-cli-unknown-refusal = the daemon refused for a reason this program does not
 seat-cli-runner-failed = the agent of { $seat } could not be run on this terminal: { $ext_err_txt }. The seat is open; "ctxloom seat resume { $seat }" tries again.
 seat-cli-daemon-gone = the daemon could not be reached after { $attempts } tries: { $ext_err_txt }. See "ctxloom daemon status".
 seat-cli-key-refused = the daemon refused the key in its record. Its record is not the one of the daemon that serves: "ctxloom daemon stop" and run the command again.
+seat-cli-no-bus = the daemon serves, but its bus has not answered yet, so it cannot tell what it holds ({ $ext_err_txt }). Nothing was done. "ctxloom daemon status" says what runs; wait a moment and run the command again, and if it keeps failing, "ctxloom daemon stop" and start the daemon again.
 seat-cli-call-failed = the daemon answered with a failure ({ $status }): { $ext_err_txt }
 seat-cli-empty-answer = the daemon's answer to { $call } held nothing. It may be newer than this program.

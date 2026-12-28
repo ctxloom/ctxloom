@@ -359,6 +359,7 @@ fn answered<T, A>(
         Err(PersonFailure::Refused(r)) => Ok(no(refused(r))),
         Err(PersonFailure::Unavailable(e)) => Err(unavailable(&e)),
         Err(PersonFailure::NotBuilt(e)) => Err(Status::unimplemented(e.to_string())),
+        Err(PersonFailure::NoBus(e)) => Err(Status::failed_precondition(e.to_string())),
     }
 }
 
@@ -542,6 +543,7 @@ impl PersonDoor for PersonService {
             Err(PersonFailure::Refused(_)) => Err(Status::internal("a list was refused")),
             Err(PersonFailure::Unavailable(e)) => Err(unavailable(&e)),
             Err(PersonFailure::NotBuilt(e)) => Err(Status::unimplemented(e.to_string())),
+            Err(PersonFailure::NoBus(e)) => Err(Status::failed_precondition(e.to_string())),
         }
     }
 
@@ -720,6 +722,7 @@ impl PersonDoor for PersonService {
             Err(PersonFailure::Refused(_)) => Err(Status::internal("a list was refused")),
             Err(PersonFailure::Unavailable(e)) => Err(unavailable(&e)),
             Err(PersonFailure::NotBuilt(e)) => Err(Status::unimplemented(e.to_string())),
+            Err(PersonFailure::NoBus(e)) => Err(Status::failed_precondition(e.to_string())),
         }
     }
 

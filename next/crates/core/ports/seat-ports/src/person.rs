@@ -23,6 +23,9 @@ pub enum PersonFailure {
     Unavailable(DoorError),
     /// This daemon does not do what was asked yet: a placeholder keeper says so, and the client does not repeat the call.
     NotBuilt(DoorError),
+    /// The daemon serves, and its bus has not answered: what it holds of seats cannot be told in truth, and the call is not repeated by
+    /// the client. It says so, what it means, and what to do.
+    NoBus(DoorError),
 }
 
 impl From<Refusal> for PersonFailure {

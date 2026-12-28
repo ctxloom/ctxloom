@@ -2,6 +2,8 @@ use std::path::Path;
 
 use futures::poll;
 
+use seat_ports::PersonFailure;
+
 use super::*;
 
 fn interim() -> InterimKeeper {
@@ -37,6 +39,9 @@ async fn a_daemon_that_is_there_is_not_waited_for_and_the_first_one_stays() {
 async fn a_daemon_that_does_not_come_leaves_the_interim_answer() {
     let switch = Switch::waiting(interim(), Duration::from_millis(1));
     assert!(switch.daemon().await.is_none());
+    // A bus that never comes: no call is answered with something that is not true.
+    let reply = switch.list_seats().await;
+    assert!(matches!(reply, Err(PersonFailure::NoBus(_))), "{reply:?}");
     let reply = switch.stop_daemon(CallId::from("x"), false).await;
-    assert_eq!(reply.unwrap().running, 0);
+    assert!(matches!(reply, Err(PersonFailure::NoBus(_))), "{reply:?}");
 }

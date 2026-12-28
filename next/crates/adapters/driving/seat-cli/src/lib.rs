@@ -155,6 +155,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
             ext_err_txt: s("connection refused"),
         }),
         Box::new(CliError::KeyRefused),
+        Box::new(CliError::NoBus {
+            ext_err_txt: s("the daemon has no bus yet"),
+        }),
         Box::new(CliError::CallFailed {
             status: s("Internal"),
             ext_err_txt: s("boom"),

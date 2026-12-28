@@ -18,7 +18,7 @@ use seat_list::{
 use seat_ports::{
     At, CallId, Cleared, Closed, ClosedChild, DaemonStopped, DoorError, Entry, EntryDetail,
     EntryDone, EntryKind, OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat,
-    Retitled, SeatDetail, SeatName, SeatRow, SendTo, Sent, Setting, Started, Stopped,
+    Retitled, Role, SeatDetail, SeatName, SeatRow, SendTo, Sent, Setting, Started, Stopped,
     TerminalOrder, Transcript, Turn, WatchCursor, Watched, Way,
 };
 use seat_rules::{seat_root, MessageId};
@@ -186,8 +186,39 @@ impl Keeper {
             return Err(no_seat(seat));
         }
         let config = &self.core.work.outside.config;
-        let admitted = config.admit(&facts.loadout.role)?;
+        // What runs is the loadout stored with the seat (its program, model, effort and settings are those of the opening); the role as it
+        // is now gives its guidance, and must still be there. A role that now leaves its prompts off is no matter for a seat that runs
+        // stored settings that ask.
+        let stored = &facts.loadout;
         let settings = config.times()?;
+        let admitted = match config.admit(&stored.role) {
+            Ok(now) => now,
+            Err(Refusal::PromptsOff { .. }) => crate::ports::Admitted {
+                role: stored_role(stored),
+                guidance: stored.guidance.clone(),
+                prompts_off: false,
+            },
+            Err(other) => return Err(other.into()),
+        };
+        let admitted = crate::ports::Admitted {
+            role: Role {
+                name: stored.role.clone(),
+                program: stored.program.clone(),
+                model: stored.model.clone(),
+                effort: stored.effort.clone(),
+                settings: Some(stored.settings.clone()).filter(|s| !s.is_empty()),
+                ..admitted.role
+            },
+            guidance: admitted.guidance,
+            prompts_off: !stored.prompts_on,
+        };
+        // Refused as an opening is: the stored settings leave the prompts off and the setting does not allow it any more.
+        if admitted.prompts_off && !settings.allow_prompts_off_on_host {
+            return Err(Refusal::PromptsOff {
+                role: stored.role.clone(),
+            }
+            .into());
+        }
         let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
         let answer = SeatClient::new(shop)
             .resume_seat(root(seat))
@@ -943,6 +974,19 @@ fn loadout_of(
     facts: &crate::facts::SeatFacts,
 ) -> words::domain::Loadout {
     crate::core::loadout_of(admitted, &facts.folder(), &facts.loadout.branch)
+}
+
+/// The role as the seat was opened with it.
+fn stored_role(loadout: &words::domain::Loadout) -> Role {
+    Role {
+        name: loadout.role.clone(),
+        program: loadout.program.clone(),
+        model: loadout.model.clone(),
+        effort: loadout.effort.clone(),
+        settings: Some(loadout.settings.clone()).filter(|s| !s.is_empty()),
+        same_folder: false,
+        place: seat_ports::Place::Host,
+    }
 }
 
 /// The call as the daemon holds it, the person's own.

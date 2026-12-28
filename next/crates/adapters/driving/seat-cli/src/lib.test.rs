@@ -91,6 +91,7 @@ impl PersonDoor for Daemon {
                 wire::clear_seat_answer::Asked {
                     seat: r.seat,
                     had_run: true,
+                    waits: false,
                 },
             )),
         }))

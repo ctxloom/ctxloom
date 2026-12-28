@@ -389,20 +389,34 @@ impl Keeper {
             .map_err(unavailable)?;
         match answer {
             Answer::Accepted(accepted) => {
-                let wished = accepted.events().map_err(unavailable)?.iter().any(
-                    |e| matches!(e, seat::domain::SeatEvent::ClearWished(c) if !c.run.is_empty()),
-                );
+                let wished = accepted
+                    .events()
+                    .map_err(unavailable)?
+                    .iter()
+                    .find_map(|e| match e {
+                        seat::domain::SeatEvent::ClearWished(c) if !c.run.is_empty() => {
+                            Some(c.run.clone())
+                        }
+                        _ => None,
+                    });
                 // A second clear of a run that is being cleared records nothing, and the run is still there: it is not "no run".
-                let under_way = !wished
-                    && self
-                        .core
-                        .facts(seat.as_str())
-                        .await
-                        .map_err(unavailable)?
-                        .clearing
-                        .is_some();
+                let run = match wished {
+                    Some(run) => Some(run),
+                    None => {
+                        self.core
+                            .facts(seat.as_str())
+                            .await
+                            .map_err(unavailable)?
+                            .clearing
+                    }
+                };
+                let taken = match &run {
+                    Some(run) => self.core.clear_taken(call.as_str(), run).await,
+                    None => true,
+                };
                 Ok(Cleared {
-                    had_run: wished || under_way,
+                    had_run: run.is_some(),
+                    waits: !taken,
                 })
             }
             Answer::Refused(ClearSeatRefuses::NoSuchSeat(_)) => Err(no_seat(seat.as_str())),

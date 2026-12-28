@@ -808,17 +808,24 @@ async fn clear(ctx: &Context<'_>, name: &str) -> Result<Outcome, CliError> {
         .await?;
     let asked = unwrap_answer!(ctx.zone, answer, clear_seat_answer, Asked)?;
     if ctx.json {
-        return Ok(Outcome::done(render::pretty(
-            &serde_json::json!({"seat": seat, "cleared": true, "run": if asked.had_run { "ends with its turn" } else { "none" }}),
-        )));
+        let mut said = serde_json::json!({"seat": seat, "cleared": true, "run": if asked.had_run { "ends with its turn" } else { "none" }});
+        if asked.waits {
+            said["confirmed"] = serde_json::json!(false);
+        }
+        return Ok(Outcome::done(render::pretty(&said)));
     }
     let then = if asked.had_run {
         "its run ends when its turn has, and its next conversation begins empty"
     } else {
         "it has no run, and its next conversation begins empty"
     };
+    let not_yet = if asked.waits {
+        "; the clear is recorded and will be carried out, but its run has not confirmed it yet"
+    } else {
+        ""
+    };
     Ok(Outcome::done(format!(
-        "clearing {}: {then}\n",
+        "clearing {}: {then}{not_yet}\n",
         plain::line(&seat)
     )))
 }

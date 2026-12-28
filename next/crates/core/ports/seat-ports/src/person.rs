@@ -211,6 +211,8 @@ pub struct Retitled {
 pub struct Cleared {
     /// The seat had a run that lives, which ends when its turn has: false when there was none, which is no failure.
     pub had_run: bool,
+    /// The run had not taken the clear when the wait for it ended: it is recorded, and carried out all the same, but not confirmed.
+    pub waits: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

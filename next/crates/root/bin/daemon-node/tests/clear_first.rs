@@ -116,3 +116,28 @@ async fn a_turn_that_ends_after_the_clear_was_answered_hands_nothing_to_the_old_
     runner.shutdown().await;
     node.shutdown().await;
 }
+
+/// A run whose runner is not there cannot take the clear: the answer says that it is recorded and not yet confirmed, when ctxloom's
+/// clock has passed the wait, and the clear is not lost (the seat holds it).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clear_that_the_run_cannot_take_says_that_it_is_recorded_and_not_confirmed() {
+    let world = World::new("clear-unconfirmed");
+    let node = world.start().await;
+    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let child = open_child(&world, &planner, "c1", "dev").await;
+    let keeper = node.daemon().keeper();
+    let asking = tokio::spawn({
+        let (keeper, seat) = (keeper.clone(), child.clone());
+        async move {
+            keeper
+                .clear_seat(CallId::from("clear"), seat.as_str().into())
+                .await
+        }
+    });
+    wait_for_event(&node, &child, "ClearWished", 1).await;
+    quiet(&node).await;
+    world.advance(daemon_app::core::CLEAR_WAIT + std::time::Duration::from_secs(1));
+    let cleared = asking.await.expect("a task").expect("answered");
+    assert!(cleared.had_run && cleared.waits, "{cleared:?}");
+    node.shutdown().await;
+}

@@ -190,6 +190,7 @@ impl Desk for Script {
                     wire::clear_seat_answer::Asked {
                         seat: request.seat,
                         had_run: !*self.no_run.lock().unwrap(),
+                        waits: false,
                     },
                 )),
             })

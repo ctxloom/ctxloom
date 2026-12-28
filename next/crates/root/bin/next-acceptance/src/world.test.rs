@@ -169,3 +169,11 @@ fn the_reason_of_such_a_failure_is_not_built_or_wrong_by_what_the_command_said()
     .expect_err("the command failed");
     assert_eq!(failure.why, Why::Wrong, "{failure}");
 }
+
+#[test]
+fn a_scenario_that_moves_the_clock_ends_when_a_seat_was_started_more_than_twenty_times() {
+    assert!(super::runs_within_bounds("brisk-copper-moth", 20).is_ok());
+    let failure = super::runs_within_bounds("brisk-copper-moth", 21).unwrap_err();
+    assert_eq!(failure.why, Why::Wrong);
+    assert!(failure.text.contains("brisk-copper-moth"), "{failure}");
+}

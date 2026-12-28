@@ -25,8 +25,7 @@ use engine_ports::{
     Running, TurnCommand, SCRIPTED_PID,
 };
 use seat_ports::{
-    AgentBody, ConversationId, HandOver, MessageId, NotGiven, SeatName, SeatedAt, Seen, TurnEnd,
-    Way,
+    AgentBody, HandOver, MessageId, NotGiven, SeatName, SeatedAt, Seen, TurnEnd, Way,
 };
 use seat_runner::{program_id, RunnerBody, HAND_OVER_BEFORE_WRITE, START_BEFORE_LAUNCH};
 use seat_test_support::TestMoments;

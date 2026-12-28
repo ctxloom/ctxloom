@@ -443,6 +443,19 @@ fn lives(t: &mut Vec<Sentence>) {
             // A run that is to follow is waited for: the step comes at once after the time that was to pass, and its agent starts a
             // moment later. What is not there within the deadline is not started.
             let wanted = if a.get(0).starts_with("one") { 1 } else { 2 };
+            // `[inferred]` A run that nothing has started yet while the clock stands still waits for the first restart's wait to pass
+            // (after the machine restarted, nothing was due before): the step passes it, once, to the moment it is due.
+            let began = std::time::Instant::now();
+            while w.runs_of(a.get(1)).len() < wanted
+                && began.elapsed() < std::time::Duration::from_secs(3)
+            {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            if w.runs_of(a.get(1)).len() < wanted {
+                if let Some(due) = w.d.clock.next_due() {
+                    w.d.clock.set(due).map_err(|e| wrong(e.to_string()))?;
+                }
+            }
             let _ = w.agent(a.get(1)).wait("a new run's start", |events| {
                 crate::world::runs_from(events).len() >= wanted
             });

@@ -280,6 +280,44 @@ async fn a_daemon_that_never_answers_is_gone_after_the_tries_and_a_wrong_key_is_
     let _ = (Arc::new(()), Keepalive::default());
 }
 
+/// A daemon that was killed and started again is another server (another port, certificate and key): a call that is repeated finds
+/// the one that serves now, from where its record is kept, and not the one that is gone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_that_is_repeated_goes_to_the_daemon_that_serves_by_then() {
+    let key = Token::from_bytes([7; 32]);
+    let gone = Daemon {
+        stops: Mutex::default(),
+        fail: Mutex::new(0),
+    };
+    let (old, old_record) = serve(gone, &key).await;
+    drop(old);
+    let now = Daemon {
+        stops: Mutex::default(),
+        fail: Mutex::new(0),
+    };
+    let (_new, new_record) = serve(now, &Token::from_bytes([9; 32])).await;
+    let desk = GrpcDesk::new(old_record.clone(), quick());
+    let error = desk
+        .stop_seat(wire::StopSeatRequest {
+            call_id: "id-1".into(),
+            seat: "x-y".into(),
+        })
+        .await
+        .unwrap_err();
+    assert!(matches!(error, CliError::DaemonGone { .. }), "{error:?}");
+    let desk = GrpcDesk::new(old_record, quick()).renewing(move || Some(new_record.clone()));
+    let answer = desk
+        .stop_seat(wire::StopSeatRequest {
+            call_id: "id-2".into(),
+            seat: "x-y".into(),
+        })
+        .await
+        .unwrap();
+    assert!(
+        matches!(answer.answer, Some(wire::stop_seat_answer::Answer::Asked(a)) if a.seat == "x-y")
+    );
+}
+
 /// Today's rule: what was asked for, else json when stdout is not a terminal, else text.
 #[test]
 fn the_format_is_what_was_asked_else_json_off_a_terminal_and_text_on_one() {

@@ -600,6 +600,7 @@ impl World {
             };
             let to = if due < end { due } else { end };
             let before = self.agent(seat).events_of("start").len();
+            runs_within_bounds(seat, before)?;
             self.d.clock.set(to).map_err(|e| wrong(e.to_string()))?;
             if to == due {
                 // A moment that is not a restart's brings no start: the wait for one is short, and the program's crash and its
@@ -678,6 +679,16 @@ impl Default for World {
 }
 
 /// The lives of an agent from its events: a `start` begins one, each later event of that process belongs to it.
+/// The most runs of one seat that a scenario that moves the clock may see: a seat that is started over and over while time passes
+/// (688 once) is a program that crashes in a loop, and the scenario ends instead of waiting out every wait.
+const MOST_RUNS: usize = 20;
+
+fn runs_within_bounds(seat: &str, runs: usize) -> Check {
+    expect(runs <= MOST_RUNS, || {
+        format!("{runs} runs of {seat} were started while time passed, more than the {MOST_RUNS} that a scenario may see: its agent is started over and over")
+    })
+}
+
 pub fn runs_from(events: &[Value]) -> Vec<Run> {
     let mut runs: Vec<Run> = Vec::new();
     for event in events {

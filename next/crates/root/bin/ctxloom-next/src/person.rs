@@ -146,7 +146,13 @@ async fn desk(
             log: places.supervisor_log().display().to_string(),
         })
     })?;
-    Ok(Some(GrpcDesk::new(record, Patience::commands())))
+    // A daemon that is killed while a command is under way is started again by its supervisor as another server: the tries that
+    // follow read its record again.
+    let (fs, places) = (Arc::clone(fs), places.clone());
+    Ok(Some(
+        GrpcDesk::new(record, Patience::commands())
+            .renewing(move || record_of(fs.as_ref(), &places)),
+    ))
 }
 
 fn show(outcome: &Outcome) -> ExitCode {

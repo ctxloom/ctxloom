@@ -92,31 +92,60 @@ type Wired = PersonDoorClient<InterceptedService<Channel, BearerInterceptor>>;
 
 /// The person's service of the daemon whose record is `record`, called over loopback under the key in the record.
 pub struct GrpcDesk {
-    record: Record,
+    record: std::sync::Mutex<Record>,
+    /// Where the record of the daemon that serves now is read again: a daemon that was killed and started again is another
+    /// server, with another port, certificate and key.
+    fresh: Option<Box<dyn Fn() -> Option<Record> + Send + Sync>>,
     patience: Patience,
 }
 
 impl GrpcDesk {
     pub fn new(record: Record, patience: Patience) -> Self {
-        Self { record, patience }
+        Self {
+            record: std::sync::Mutex::new(record),
+            fresh: None,
+            patience,
+        }
+    }
+
+    /// Reads the record again before each try after the first, with `fresh`: a try that follows a lost connection goes to the daemon
+    /// that serves by then, which is not the one the command began with when that one was killed.
+    #[must_use]
+    pub fn renewing(mut self, fresh: impl Fn() -> Option<Record> + Send + Sync + 'static) -> Self {
+        self.fresh = Some(Box::new(fresh));
+        self
+    }
+
+    fn current(&self) -> Record {
+        self.record
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    fn renew(&self) {
+        if let Some(record) = self.fresh.as_ref().and_then(|fresh| fresh()) {
+            *self
+                .record
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = record;
+        }
     }
 
     async fn connect(&self) -> Result<Wired, String> {
+        let record = self.current();
         let channel = local_dial::pinned_channel(
-            &self.record.endpoint.url(),
-            &self.record.cert,
+            &record.endpoint.url(),
+            &record.cert,
             self.patience.connect,
             Keepalive::default(),
         )
         .await
         .map_err(|e| e.to_string())?;
         Ok(
-            PersonDoorClient::with_interceptor(
-                channel,
-                BearerInterceptor::new(&self.record.bearer),
-            )
-            .max_decoding_message_size(MAX_MESSAGE)
-            .max_encoding_message_size(MAX_MESSAGE),
+            PersonDoorClient::with_interceptor(channel, BearerInterceptor::new(&record.bearer))
+                .max_decoding_message_size(MAX_MESSAGE)
+                .max_encoding_message_size(MAX_MESSAGE),
         )
     }
 
@@ -131,6 +160,7 @@ impl GrpcDesk {
         for attempt in 1..=self.patience.attempts {
             if attempt > 1 {
                 tokio::time::sleep(self.patience.pause * (attempt - 1)).await;
+                self.renew();
             }
             let client = match self.connect().await {
                 Ok(client) => client,

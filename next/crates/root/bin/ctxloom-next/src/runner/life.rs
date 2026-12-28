@@ -528,7 +528,15 @@ fn mend(
 
 fn order_parts(
     order: Order,
-) -> Result<(run::words::Loadout, String, Vec<run::words::Text>), Failure> {
+) -> Result<
+    (
+        run::words::Loadout,
+        String,
+        Vec<run::words::Text>,
+        Vec<String>,
+    ),
+    Failure,
+> {
     let loadout = order
         .loadout
         .ok_or_else(|| failed("the order", "it holds no loadout"))?;
@@ -541,7 +549,7 @@ fn order_parts(
             run::words::Text::try_from(t).map_err(|e| failed("the order's text", format!("{e:?}")))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    Ok((loadout, order.resume, texts))
+    Ok((loadout, order.resume, texts, order.cut))
 }
 
 /// Says to the seat that this runner lives, until the seat has it. Nothing is given up.
@@ -1280,12 +1288,46 @@ struct Taking {
     answered: Vec<run::domain::Answered>,
 }
 
+impl Taking {
+    /// What the conversation said of the messages given before, put into the order of the run: the lacking are new, the held are taken
+    /// (and gone on with, unless their turn is over, or the run before ended on purpose with them: `cut`).
+    fn settle_with(&mut self, settled: seat_runner::Settled, cut: &[String]) {
+        let taking = self; // the order's own parts
+        for text in &mut taking.texts {
+            if settled.lacking.iter().any(|m| m.as_str() == text.id) {
+                text.retry = false;
+            }
+        }
+        taking.taken = settled.held.iter().map(ToString::to_string).collect();
+        if settled.turn == TurnAfter::Over && !taking.taken.is_empty() {
+            taking.answered = vec![run::domain::Answered {
+                messages: std::mem::take(&mut taking.taken),
+                text: settled.answer.unwrap_or_default(),
+            }];
+        } else {
+            // What the run before ended on purpose with (a stop) and the conversation holds was in a turn that was cut: it is done, and the
+            // agent does not go on with that turn (RUN-FEED-002, and "a message whose turn was cut on purpose is not given again").
+            let (cut_held, rest): (Vec<String>, Vec<String>) = std::mem::take(&mut taking.taken)
+                .into_iter()
+                .partition(|id| cut.contains(id));
+            taking.taken = rest;
+            if !cut_held.is_empty() {
+                taking.answered.push(run::domain::Answered {
+                    messages: cut_held,
+                    text: String::new(),
+                });
+            }
+        }
+    }
+}
+
 fn taking(
     host: &Host<'_>,
     args: &Args,
     loadout: &run::words::Loadout,
     resume: &str,
     texts: Vec<run::words::Text>,
+    cut: &[String],
 ) -> Result<Taking, Failure> {
     // Every text is asked of the conversation, not only those marked as a retry: the seat may never have heard that the run before
     // handed one over (the daemon was away), and the agent has it all the same.
@@ -1314,18 +1356,7 @@ fn taking(
         args.at,
         &given_before,
     );
-    for text in &mut taking.texts {
-        if settled.lacking.iter().any(|m| m.as_str() == text.id) {
-            text.retry = false;
-        }
-    }
-    taking.taken = settled.held.iter().map(ToString::to_string).collect();
-    if settled.turn == TurnAfter::Over && !taking.taken.is_empty() {
-        taking.answered = vec![run::domain::Answered {
-            messages: std::mem::take(&mut taking.taken),
-            text: settled.answer.unwrap_or_default(),
-        }];
-    }
+    taking.settle_with(settled, cut);
     Ok(taking)
 }
 
@@ -1338,13 +1369,13 @@ async fn begin(
     order: Order,
     ways: &[seat_ports::Way],
 ) -> Result<(), Failure> {
-    let (mut loadout, resume, texts) = order_parts(order)?;
+    let (mut loadout, resume, texts, cut) = order_parts(order)?;
     // What the program takes is known to the program's own body: the run lowers a message to what it takes.
     loadout.ways = ways
         .iter()
         .filter_map(|way| run::words::Way::try_from(way.to_wire()).ok())
         .collect();
-    let taking = taking(host, args, &loadout, &resume, texts)?;
+    let taking = taking(host, args, &loadout, &resume, texts, &cut)?;
     handling.began();
     let begun = RunClient::new(Arc::clone(app))
         .begin_run(RunRoot::of(ids::run_uuid(&args.run)))

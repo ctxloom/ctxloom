@@ -389,6 +389,9 @@ message RunWished {
   repeated string again = 4;
   // When this run was wished, by the recording of the event [inferred]: a seat in use says since when.
   google.protobuf.Timestamp since = 5;
+  // Those of `again` whose run ended on purpose (a stop), not in a crash: the agent may not have taken them, and what it did take was
+  // cut and is not gone on with. Empty in older records.
+  repeated string cut = 6;
 }
 
 message StopWished {

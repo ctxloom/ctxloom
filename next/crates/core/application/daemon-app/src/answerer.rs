@@ -159,6 +159,7 @@ impl Answerer {
             loadout: Some(words::wire::Loadout::from(loadout)),
             resume: facts.resume.get(&ask.run).cloned().unwrap_or_default(),
             texts,
+            cut: facts.cut_for(&ask.run),
             ask_wait_seconds: times.as_ref().map_or(300, |t| t.ask_wait.as_secs()),
             turn_wait_seconds: times.as_ref().map_or(600, |t| t.turn_wait.as_secs()),
         }))

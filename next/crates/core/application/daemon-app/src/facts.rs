@@ -26,6 +26,8 @@ pub struct SeatFacts {
     /// The conversation each run was wished to go on in, and what it was wished to be given again.
     pub resume: BTreeMap<String, String>,
     pub again: BTreeMap<String, Vec<String>>,
+    /// Of those, the ones whose run before ended on purpose (a stop).
+    pub cut: BTreeMap<String, Vec<String>>,
     /// Every message the seat accepted, once, in the order it was.
     pub texts: Vec<Text>,
     /// The ids that wait for a run, as the seat's own mail says it, in its order.
@@ -105,6 +107,12 @@ impl SeatFacts {
             .collect()
     }
 
+    /// The ids among what `run` is given again that its run before ended on purpose with: if the agent's conversation holds one, the turn
+    /// that took it was cut and is not gone on with.
+    pub fn cut_for(&self, run: &str) -> Vec<String> {
+        self.cut.get(run).cloned().unwrap_or_default()
+    }
+
     /// The bytes of the texts that wait for the agent, all together.
     pub fn waiting_bytes(&self) -> usize {
         self.waiting
@@ -136,6 +144,7 @@ impl SeatFacts {
                 self.wished.push(e.run.clone());
                 self.resume.insert(e.run.clone(), e.resume.clone());
                 self.again.insert(e.run.clone(), e.again.clone());
+                self.cut.insert(e.run.clone(), e.cut.clone());
                 self.stopped = false;
                 // A stop that was asked of an earlier run is not asked of this one.
                 self.stop_by = None;
@@ -210,5 +219,21 @@ mod tests {
                 ("new", false, Way::Steer)
             ]
         );
+    }
+
+    /// What a stop cut is told of the next run's order, apart from what a crash lost.
+    #[test]
+    fn what_a_stop_cut_is_named_in_the_order_of_the_run_that_is_given_it_again() {
+        let events = [seat::domain::SeatEvent::from(seat::domain::RunWished {
+            run: "run.2".to_owned(),
+            why: seat::domain::Wish::Resumed,
+            resume: "conv".to_owned(),
+            again: vec!["a".to_owned(), "b".to_owned()],
+            since: angzarr_embedded::Timestamp::UNIX_EPOCH,
+            cut: vec!["a".to_owned()],
+        })];
+        let facts = SeatFacts::of(&events);
+        assert_eq!(facts.cut_for("run.2"), ["a"]);
+        assert!(facts.cut_for("run.3").is_empty());
     }
 }

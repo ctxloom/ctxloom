@@ -3,7 +3,7 @@
 use run::domain::{RunEvent, TurnEnded};
 use run::words::TurnEnd;
 
-use super::reason_to_stop;
+use super::{reason_to_stop, Taking};
 
 fn turn(how: TurnEnd) -> RunEvent {
     TurnEnded {
@@ -62,4 +62,57 @@ fn a_turn_that_ended_at_the_usage_limit_does_not_end_the_request_by_a_stop_of_it
         reason_to_stop(&[turn(TurnEnd::Limit)], &nobody_declined()),
         None
     );
+}
+
+fn given_before(ids: &[&str]) -> Taking {
+    Taking {
+        texts: ids
+            .iter()
+            .map(|id| run::words::Text {
+                id: (*id).to_owned(),
+                text: format!("words of {id}"),
+                way: run::words::Way::Wake,
+                from: "alice".to_owned(),
+                retry: true,
+            })
+            .collect(),
+        taken: Vec::new(),
+        answered: Vec::new(),
+    }
+}
+
+fn settled(held: &[&str], lacking: &[&str], turn: seat_runner::TurnAfter) -> seat_runner::Settled {
+    let ids = |l: &[&str]| l.iter().map(|m| seat_ports::MessageId::from(*m)).collect();
+    seat_runner::Settled {
+        held: ids(held),
+        lacking: ids(lacking),
+        turn,
+        answer: None,
+    }
+}
+
+/// RUN-FEED-002 after a stop: what the conversation lacks is given as new; what it holds and the stop cut is done, and the agent is not
+/// told to go on with that turn. After a crash the same held message is gone on with.
+#[test]
+fn a_held_message_that_a_stop_cut_is_done_and_one_that_a_crash_lost_is_gone_on_with() {
+    let cut = ["m1".to_owned()];
+    let mut stop = given_before(&["m1", "m2"]);
+    stop.settle_with(
+        settled(&["m1"], &["m2"], seat_runner::TurnAfter::GoesOn),
+        &cut,
+    );
+    assert!(
+        stop.taken.is_empty(),
+        "no turn is gone on with: {:?}",
+        stop.taken
+    );
+    assert_eq!(stop.answered.len(), 1);
+    assert_eq!(stop.answered[0].messages, ["m1"]);
+    assert!(!stop.texts[1].retry, "m2 was never taken: given as new");
+    assert!(stop.texts[0].retry);
+
+    let mut crash = given_before(&["m1"]);
+    crash.settle_with(settled(&["m1"], &[], seat_runner::TurnAfter::GoesOn), &[]);
+    assert_eq!(crash.taken, ["m1"]);
+    assert!(crash.answered.is_empty());
 }

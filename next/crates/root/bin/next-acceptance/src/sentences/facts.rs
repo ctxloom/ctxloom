@@ -407,6 +407,40 @@ fn sender(facts: &[Fact]) -> Option<String> {
     })
 }
 
+/// Waits, bounded, until the daemon's record has every turn that the agent of `name` has ended: the agent's own word that a turn ended
+/// is before the run has recorded it, and a message that is posted in between is decided on by the run at that end (a wake goes to
+/// an agent that was idle) and not by what comes after. The last command of the world is not read.
+fn wait_turns_recorded(world: &mut World, name: &str) -> Check {
+    let ended = world.agent(name).events_of("turn-ended").len();
+    if ended == 0 {
+        return Ok(());
+    }
+    let began = std::time::Instant::now();
+    loop {
+        let ran = world.d.run(&[
+            "seat".into(),
+            "transcript".into(),
+            name.into(),
+            "--format".into(),
+            "json".into(),
+        ])?;
+        let turns = serde_json::from_str::<serde_json::Value>(&ran.said())
+            .ok()
+            .and_then(|v| v.as_array().map(Vec::len))
+            .unwrap_or(0);
+        if turns >= ended {
+            return Ok(());
+        }
+        if began.elapsed() > crate::agent_handle::deadline() {
+            return Err(wrong(format!(
+                "the daemon has {turns} of the {ended} turns of {name} within {}s",
+                crate::agent_handle::deadline().as_secs()
+            )));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 fn send_and_wait_begun(
     world: &mut World,
     name: &str,
@@ -431,6 +465,7 @@ fn send_and_wait_begun(
             "turn-ended",
             world.agent(name).events_of("turn-ended").len().max(1),
         )?;
+        wait_turns_recorded(world, name)?;
     }
     Ok(())
 }
@@ -460,6 +495,7 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
         Fact::Answered(task) if existed => send_and_wait_begun(world, name, task, true, None)?,
         Fact::Answered(_) => {
             world.wait_event(name, "turn-ended", 1)?;
+            wait_turns_recorded(world, name)?;
         }
         Fact::LimitInTurn { task, named } if existed => {
             let at = named.then(|| world.now_secs() + crate::sentences::agents::LIMIT_LIFTS_IN);
@@ -602,8 +638,17 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
             // holding anything that is due. A command that stays (nothing answers it) is not waited for for ever.
             world.wait_last_started_ended(std::time::Duration::from_secs(10));
         }
-        Fact::Idle
-        | Fact::Nothing
+        Fact::Idle => {
+            // An idle child has answered the task that it was launched with: until the run has that on record, a message that is sent
+            // is handed over by the end of that turn and not by what comes after.
+            if world.seats.get(name).is_some_and(|s| !s.own) {
+                world.wait_event(name, "turn-begun", 1)?;
+                let begun = world.agent(name).events_of("turn-begun").len();
+                world.wait_event(name, "turn-ended", begun)?;
+                wait_turns_recorded(world, name)?;
+            }
+        }
+        Fact::Nothing
         | Fact::IgnoresStop
         | Fact::Middle
         | Fact::Role(_)

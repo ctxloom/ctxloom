@@ -200,11 +200,13 @@ fn received(t: &mut Vec<Sentence>) {
     );
     sentence(t, r#"the agent of @Q received (.*)"#, |w, a| {
         w.cur = a.get(1).to_string();
-        let run = which(w, a.get(1), "the new run")?;
+        // The agent that there is: no new one is waited for (the wait runs to its backstop where none comes). A scenario that means
+        // a run after a restart says "the agent of a new run".
+        let run = which(w, a.get(1), "the last run")?;
         words_received(w, a.get(1), &run, a.get(2))
     });
     sentence(t, r#"its agent received (.*)"#, |w, a| {
-        let run = which(w, &w.cur.clone(), "the new run")?;
+        let run = which(w, &w.cur.clone(), "the last run")?;
         let seat = w.cur.clone();
         words_received(w, &seat, &run, a.get(1))
     });

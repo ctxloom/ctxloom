@@ -75,6 +75,8 @@ pub enum ToolAnswer {
     },
     Cleared {
         seat: SeatName,
+        /// The run had not taken the clear when the wait for it ended: it is recorded and will be carried out, not yet confirmed.
+        waits: bool,
     },
     Refused {
         why: String,

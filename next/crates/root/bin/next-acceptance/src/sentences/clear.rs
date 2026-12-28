@@ -339,6 +339,20 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
         r#"the next conversation of @Q began with the guidance @Q, once, and without @Q"#,
         |w, a| {
             w.cur = a.get(1).to_string();
+            // The start of the new agent is not yet what it was given: its guidance is told a moment after it. The sentence is about
+            // the guidance, so it is the guidance that is waited for.
+            let wanted = a.get(2).to_string();
+            w.wait_agent(
+                a.get(1),
+                "the guidance of the next conversation",
+                move |ev| {
+                    let runs = runs_from(ev);
+                    runs.len() >= 2
+                        && runs
+                            .last()
+                            .is_some_and(|run| run.guidance.iter().any(|g| g.contains(&wanted)))
+                },
+            )?;
             let (_, new) = two_conversations(w, a.get(1))?;
             let once = new.guidance.iter().filter(|g| g.contains(a.get(2))).count();
             expect(once == 1, || {

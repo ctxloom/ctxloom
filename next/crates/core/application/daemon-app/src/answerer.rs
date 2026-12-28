@@ -301,7 +301,26 @@ impl Answerer {
             .await
             .map_err(unavailable)?;
         match answer {
-            Answer::Accepted(_) => Ok(ChildCleared { seat: ask.seat }),
+            Answer::Accepted(accepted) => {
+                let run = accepted
+                    .events()
+                    .map_err(unavailable)?
+                    .iter()
+                    .find_map(|e| match e {
+                        seat::domain::SeatEvent::ClearWished(c) if !c.run.is_empty() => {
+                            Some(c.run.clone())
+                        }
+                        _ => None,
+                    });
+                let taken = match &run {
+                    Some(run) => self.core.clear_taken(&who.call, run).await,
+                    None => true,
+                };
+                Ok(ChildCleared {
+                    seat: ask.seat,
+                    waits: !taken,
+                })
+            }
             Answer::Refused(ClearSeatRefuses::NoSuchSeat(_)) => Err(no_seat(&ask.seat)),
             Answer::Refused(ClearSeatRefuses::IsClosed(_)) => {
                 Err(Refusal::SeatClosed { seat: ask.seat })

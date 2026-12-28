@@ -228,6 +228,12 @@ pub struct SeatRow {
     pub state: String,
     pub orchestrator: Option<String>,
     pub title: Option<String>,
+    /// `state_kind` of the row: `starts-again`, `given-up`, `working` ...
+    pub kind: String,
+    /// The moment the program says it starts the agent again (unix seconds), when it does.
+    pub at: Option<u64>,
+    /// How many times it has tried, as the row says.
+    pub tries: u64,
 }
 
 /// One run of a seat, as `seat show` lists it.
@@ -275,6 +281,9 @@ fn row(value: &Value) -> SeatRow {
         state: text_of(value, "state"),
         orchestrator: option_of(value, "orchestrator"),
         title: option_of(value, "title"),
+        kind: text_of(value, "state_kind"),
+        at: value["at"].as_u64(),
+        tries: value["tries"].as_u64().unwrap_or(0),
     }
 }
 

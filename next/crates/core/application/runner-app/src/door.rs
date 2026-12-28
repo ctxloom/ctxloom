@@ -62,8 +62,9 @@ impl RunnerDoor {
                     )
                     .await,
             )? {
-                Ok(ChildCleared { seat }) => ToolAnswer::Cleared {
+                Ok(ChildCleared { seat, waits }) => ToolAnswer::Cleared {
                     seat: SeatName::from(seat),
+                    waits,
                 },
                 Err(refusal) => refusal,
             },

@@ -126,7 +126,10 @@ fn rendered(answer: wire::tool_answer::Answer) -> Result<String, ToolsError> {
         Answer::Launched(l) => json!({"launched": l.seat}),
         Answer::Sent(s) => json!({"sent": s.message_id}),
         Answer::Stopped(s) => json!({"stopped": s.seat}),
-        Answer::Cleared(c) => json!({"cleared": c.seat}),
+        Answer::Cleared(c) => match c.waits {
+            false => json!({"cleared": c.seat}),
+            true => json!({"cleared": c.seat, "confirmed": false, "note": "the clear is recorded and will be carried out, but the run has not confirmed it yet"}),
+        },
         Answer::Closed(c) => {
             let mut said = json!({"closed": c.seat});
             if !c.children.is_empty() {

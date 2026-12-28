@@ -117,7 +117,7 @@ message ToolAnswer {
     repeated string ignored = 3;
     string not_removed_why = 4;
   }
-  message Cleared { string seat = 1; }
+  message Cleared { string seat = 1; /* The run had not taken the clear when the wait for it ended: it is recorded and will be carried out. */ bool waits = 2; }
   message Refused {
     string why = 1;
     string what_to_do = 2;

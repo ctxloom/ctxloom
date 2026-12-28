@@ -129,7 +129,12 @@ impl PersonKeeper for Keeper {
     }
     fn clear_seat(&self, call: CallId, seat: SeatName) -> Reply<Cleared> {
         let noted = self.note(format!("clear {call} {seat}"));
-        Box::pin(async move { noted.map(|()| Cleared { had_run: true }) })
+        Box::pin(async move {
+            noted.map(|()| Cleared {
+                had_run: true,
+                waits: false,
+            })
+        })
     }
     fn close_seat(&self, call: CallId, seat: SeatName) -> Reply<Closed> {
         let noted = self.note(format!("close {call} {seat}"));

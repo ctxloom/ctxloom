@@ -79,7 +79,10 @@ impl RunnerAsks for Daemon {
     ) -> BoxFuture<'_, Result<ChildCleared, AskError>> {
         Box::pin(async move {
             self.noted(&call, &format!("clear {}", ask.seat))?;
-            Ok(ChildCleared { seat: ask.seat })
+            Ok(ChildCleared {
+                seat: ask.seat,
+                waits: false,
+            })
         })
     }
     fn close_child(

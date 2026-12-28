@@ -52,6 +52,8 @@ pub struct Work {
     watched: Arc<Mutex<BTreeSet<String>>>,
     /// One gate for each seat that has children: a child's start holds it for reading, a close of the seat for writing.
     families: Arc<Mutex<std::collections::BTreeMap<String, Arc<tokio::sync::RwLock<()>>>>>,
+    /// The tries of a title that this process asked for.
+    titles: Arc<Mutex<BTreeSet<(String, u32, u32)>>>,
     /// What the runners told of the turns that run, which watchers are shown.
     pub texts: Arc<crate::open_text::OpenTexts>,
 }
@@ -66,6 +68,7 @@ impl Work {
             ended: Arc::new(tokio::sync::watch::channel(0).0),
             watched: Arc::default(),
             families: Arc::default(),
+            titles: Arc::default(),
             texts: Arc::default(),
         }
     }
@@ -107,6 +110,14 @@ impl Work {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .contains(run)
+    }
+
+    /// Says that this process asks for this try of this seat's title; false when it already did.
+    pub fn first_title(&self, seat: &str, key: u32, attempt: u32) -> bool {
+        self.titles
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert((seat.to_owned(), key, attempt))
     }
 
     /// Says that this run's runner is being watched; false when it already was.
@@ -186,6 +197,7 @@ impl Work {
                 Of::Stopped => RunEnding::Stopped,
                 Of::CouldNotStart => RunEnding::CouldNotStart,
                 Of::Upgrade => RunEnding::Upgrade,
+                Of::Cleared => RunEnding::Cleared,
                 // Told to the seat by the runner itself, and not by the record of a run that never began.
                 Of::RecordDamaged => RunEnding::RecordDamaged,
                 Of::OldAgentRuns => RunEnding::OldAgentRuns,

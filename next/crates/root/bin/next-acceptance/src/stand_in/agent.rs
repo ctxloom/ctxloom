@@ -168,6 +168,9 @@ pub fn main(args: Vec<String>, env: &dyn Fn(&str) -> Option<String>) -> i32 {
         );
         return 2;
     };
+    if super::question::is_question(&args) {
+        return super::question::main(&args, &test_home, env);
+    }
     let cwd = env("PWD").unwrap_or_else(|| "/".into());
     let id = identity(env, &args, &test_home, &cwd);
     let dir = AgentDir::of(&test_home, &id);
@@ -744,11 +747,12 @@ impl Agent {
         turn.tool = None;
         let joined = std::mem::take(&mut turn.joined);
         let cut = turn.cut_after_tool;
-        let _ = self.hook(
+        let answer = self.hook(
             "PostToolUse",
             Some("Bash"),
             &json!({"tool_name":"Bash","tool_response":"done"}),
         );
+        self.given_by_hook(&answer);
         for msg in joined {
             self.join(msg);
         }
@@ -891,11 +895,12 @@ impl Agent {
             return;
         }
         self.event(json!({"ev":"tool-ran","tool":tool,"input":input}));
-        let _ = self.hook(
+        let answer = self.hook(
             "PostToolUse",
             Some(tool),
             &json!({"tool_name":tool,"tool_input":input,"tool_response":"ok"}),
         );
+        self.given_by_hook(&answer);
     }
 
     fn mcp_server(&self, name: &str) -> Option<mcp::Entry> {

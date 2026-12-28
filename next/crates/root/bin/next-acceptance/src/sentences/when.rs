@@ -381,7 +381,11 @@ fn agent_acts(_t: &mut Vec<Sentence>) {}
 
 /// The runner of `seat` has been killed at the moment the scenario named: a process reached it and was killed there.
 fn killed_at(world: &World, seat: &str) -> Check {
-    for pid in world.runner_of(seat) {
+    let standing = match world.armed_runners.is_empty() {
+        true => world.runner_of(seat),
+        false => world.armed_runners.clone(),
+    };
+    for pid in standing {
         if !world.d.wait_gone(pid, crate::agent_handle::deadline()) {
             return Err(wrong(format!(
                 "the runner of {seat} (process {pid}) was not killed"

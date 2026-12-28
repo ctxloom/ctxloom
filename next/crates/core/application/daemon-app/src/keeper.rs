@@ -8,8 +8,8 @@ use angzarr_embedded::Answer;
 use futures::future::BoxFuture;
 use futures::FutureExt as _;
 use seat::domain::{
-    AnswerAskRefuses, AskHow, Caller, Origin, ResumeSeatRefuses, SeatClient, SeatEvent,
-    SendToSeatRefuses, StopSeatRefuses,
+    AnswerAskRefuses, AskHow, Caller, ClearSeatRefuses, Origin, ResumeSeatRefuses,
+    RetitleSeatRefuses, SeatClient, SeatEvent, SendToSeatRefuses, StopSeatRefuses,
 };
 use seat::words::Way as WordsWay;
 use seat_list::{
@@ -17,10 +17,10 @@ use seat_list::{
     turns_of, Marks,
 };
 use seat_ports::{
-    At, CallId, Closed, ClosedChild, DaemonStopped, DoorError, Entry, EntryDetail, EntryDone,
-    EntryKind, OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, SeatDetail,
-    SeatName, SeatRow, SendTo, Sent, Setting, Started, Stopped, TerminalOrder, Turn, WatchCursor,
-    Watched, Way,
+    At, CallId, Cleared, Closed, ClosedChild, DaemonStopped, DoorError, Entry, EntryDetail,
+    EntryDone, EntryKind, OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat,
+    Retitled, SeatDetail, SeatName, SeatRow, SendTo, Sent, Setting, Started, Stopped,
+    TerminalOrder, Turn, WatchCursor, Watched, Way,
 };
 use seat_rules::{seat_root, MessageId};
 
@@ -304,6 +304,67 @@ impl Keeper {
         }
     }
 
+    async fn do_retitle(&self, call: CallId, seat: SeatName, title: String) -> Reply<Retitled> {
+        let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
+        let answer = SeatClient::new(shop)
+            .retitle_seat(root(seat.as_str()))
+            .title(title)
+            .caller(person())
+            .send(
+                command_id(call.as_str(), &format!("retitle/{}", seat.as_str())),
+                LIMIT,
+            )
+            .await
+            .map_err(unavailable)?;
+        match answer {
+            Answer::Accepted(accepted) => {
+                let events = accepted.events().map_err(unavailable)?;
+                Ok(Retitled {
+                    set: events
+                        .iter()
+                        .any(|e| matches!(e, seat::domain::SeatEvent::TitleSet(_))),
+                    asked: events
+                        .iter()
+                        .any(|e| matches!(e, seat::domain::SeatEvent::TitleWanted(_))),
+                })
+            }
+            Answer::Refused(RetitleSeatRefuses::NoSuchSeat(_)) => Err(no_seat(seat.as_str())),
+            Answer::Refused(RetitleSeatRefuses::IsClosed(_)) => Err(is_closed(seat.as_str())),
+            Answer::Refused(RetitleSeatRefuses::NotThePerson(_)) => {
+                Err(unavailable("only a person sets a title"))
+            }
+        }
+    }
+
+    async fn do_clear(&self, call: CallId, seat: SeatName) -> Reply<Cleared> {
+        let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
+        let answer = SeatClient::new(shop)
+            .clear_seat(root(seat.as_str()))
+            .caller(person())
+            .send(
+                command_id(call.as_str(), &format!("clear/{}", seat.as_str())),
+                LIMIT,
+            )
+            .await
+            .map_err(unavailable)?;
+        match answer {
+            Answer::Accepted(accepted) => Ok(Cleared {
+                had_run: accepted.events().map_err(unavailable)?.iter().any(
+                    |e| matches!(e, seat::domain::SeatEvent::ClearWished(c) if !c.run.is_empty()),
+                ),
+            }),
+            Answer::Refused(ClearSeatRefuses::NoSuchSeat(_)) => Err(no_seat(seat.as_str())),
+            Answer::Refused(ClearSeatRefuses::IsClosed(_)) => Err(is_closed(seat.as_str())),
+            Answer::Refused(ClearSeatRefuses::NotClearable(_)) => Err(Refusal::NotClearable {
+                seat: seat.to_string(),
+            }
+            .into()),
+            Answer::Refused(ClearSeatRefuses::NotYourChild(_)) => {
+                Err(unavailable("a person may clear any seat that is a child"))
+            }
+        }
+    }
+
     /// The time for a stop is over on ctxloom's clock: an end that was already on its way (the agent has gone, and its end is being
     /// recorded) is given a moment of real time to be there, so that a clock that jumps past the time does not call a stop that
     /// is done "not over". `[inferred]` The moment is [`END_ON_ITS_WAY`].
@@ -396,10 +457,10 @@ impl Keeper {
             .collect();
         let last = facts.wished.last().cloned();
         for run in &facts.wished {
-            // The runner of a run that a later one followed is gone; that of the latest is gone when nobody holds the seat's lock.
-            if lock_held && Some(run) == last.as_ref() {
-                continue;
-            }
+            // The runner of a run that a later one followed is gone; that of the latest is gone when nobody holds the seat's lock. A runner that
+            // lives has told the daemon what it can, and what it kept while the daemon was away (it tells it again after a wait) is read from
+            // its record all the same, the turns that ended and no more: a turn that runs is no cut turn.
+            let live = lock_held && Some(run) == last.as_ref();
             let Some(record) = self.core.work.recorded(run).await else {
                 continue;
             };
@@ -427,6 +488,7 @@ impl Keeper {
             }
             if let Some(cut) = record
                 .cut
+                .filter(|_| !live)
                 .filter(|c| !told(c.turn) && !record.finished.iter().any(|f| f.turn == c.turn))
             {
                 let messages = messages_of(self.pool(), &root, &cut.messages)
@@ -870,6 +932,19 @@ impl PersonKeeper for Keeper {
         self.do_stop(scoped(call), seat).boxed()
     }
 
+    fn clear_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Cleared>> {
+        self.do_clear(scoped(call), seat).boxed()
+    }
+
+    fn retitle_seat(
+        &self,
+        call: CallId,
+        seat: SeatName,
+        title: String,
+    ) -> BoxFuture<'_, Reply<Retitled>> {
+        self.do_retitle(scoped(call), seat, title).boxed()
+    }
+
     fn close_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Closed>> {
         self.do_close(scoped(call), seat, false).boxed()
     }
@@ -902,7 +977,15 @@ impl PersonKeeper for Keeper {
                 .filter(|r| !r.one_off)
                 .ok_or_else(|| no_seat(seat.as_str()))?;
             let runs = runs_of(self.pool(), &row.root).await.map_err(unavailable)?;
-            Ok(row.detail(&runs))
+            let mut detail = row.detail(&runs);
+            detail.children = list(self.pool())
+                .await
+                .map_err(unavailable)?
+                .iter()
+                .filter(|other| other.orchestrator == seat.as_str())
+                .map(|other| SeatName::from(other.name.as_str()))
+                .collect();
+            Ok(detail)
         }
         .boxed()
     }

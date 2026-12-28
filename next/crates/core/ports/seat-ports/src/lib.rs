@@ -9,6 +9,7 @@ mod door;
 mod ending;
 mod ids;
 mod lock;
+mod model;
 mod person;
 mod record;
 mod records;
@@ -23,11 +24,12 @@ pub use door::{AskAnswer, DoorError, DoorKeeper, SeatInfo, Tool, ToolAnswer};
 pub use ending::{CannotEnd, CannotIdentify, Ended, Ending};
 pub use ids::{CallId, ConversationId, DoorAddress, Process, RunId, SeatName};
 pub use lock::{Held, RunnerLock, Taken};
+pub use model::{Model, ModelFailure};
 pub use person::{
-    Closed, ClosedChild, DaemonStopped, End, Entry, EntryDetail, EntryDone, EntryKind, OpenSeat,
-    PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, RunLine, SeatDetail, SeatRow, SendTo,
-    Sent, Setting, SettingValue, Started, State, StateKind, Stopped, TerminalOrder, Turn, TurnHow,
-    TurnMessage, WatchCursor, WatchItem, Watched,
+    Cleared, Closed, ClosedChild, DaemonStopped, End, Entry, EntryDetail, EntryDone, EntryKind,
+    OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, Retitled, RunLine,
+    SeatDetail, SeatRow, SendTo, Sent, Setting, SettingValue, Started, State, StateKind, Stopped,
+    TerminalOrder, Turn, TurnHow, TurnMessage, WatchCursor, WatchItem, Watched,
 };
 pub use record::{RecordError, RunRecord, Seen, TurnEnd};
 pub use records::{NoRecords, ReadFailure, RunRecords};
@@ -64,6 +66,11 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
         Box::new(CannotEnd {
             pid: 4242,
             ext_err_txt: "operation not permitted".into(),
+        }),
+        Box::new(ModelFailure::UsageLimit { lifts_at: None }),
+        Box::new(ModelFailure::NoLogin),
+        Box::new(ModelFailure::Failed {
+            why: "the program timed out".into(),
         }),
     ]
 }

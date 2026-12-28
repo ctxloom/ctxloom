@@ -52,6 +52,8 @@ enum Ending {
   ENDING_COULD_NOT_START = 4;
   ENDING_LIMIT = 5;
   ENDING_LOST = 6;
+  // The conversation was ended by a clear, and the seat goes on in a new one.
+  ENDING_CLEARED = 40;
   // The run's record could not be opened, so the run never began: nothing starts until the person has it set aside.
   ENDING_RECORD_DAMAGED = 60;
   // The runner and the daemon speak versions that cannot talk: the runner ended the run after the turn that was running, or when the

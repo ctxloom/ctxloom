@@ -55,6 +55,7 @@ message ToolRequest {
     ListSeats list_seats = 4;
     StopChild stop_child = 5;
     CloseChild close_child = 6;
+    ClearChild clear_child = 40;
   }
 }
 // An empty directory is the caller's.
@@ -79,6 +80,8 @@ message CloseChild {
   // Close the child's own children first, and theirs before them, the deepest first.
   bool with_children = 120;
 }
+// `seat` is the child whose conversation is to be cleared, under the same judgement. Its turn that runs is not cut.
+message ClearChild { string seat = 1; }
 
 enum Way {
   WAY_UNSPECIFIED = 0;
@@ -96,6 +99,7 @@ message ToolAnswer {
     Refused refused = 4;
     Stopped stopped = 5;
     Closed closed = 6;
+    Cleared cleared = 40;
   }
   message Launched { string seat = 1; }
   message Sent { string message_id = 1; }
@@ -105,6 +109,7 @@ message ToolAnswer {
     // The seats that were closed first, the deepest first.
     repeated string children = 120;
   }
+  message Cleared { string seat = 1; }
   message Refused {
     string why = 1;
     string what_to_do = 2;

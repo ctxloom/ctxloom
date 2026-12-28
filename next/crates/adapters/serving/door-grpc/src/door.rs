@@ -71,6 +71,9 @@ fn tool(request: wire::tool_request::Tool) -> Result<Tool, BadCall> {
         Asked::StopChild(s) => Tool::StopChild {
             seat: SeatName::from(required(s.seat, "seat")?),
         },
+        Asked::ClearChild(c) => Tool::ClearChild {
+            seat: SeatName::from(required(c.seat, "seat")?),
+        },
         Asked::CloseChild(c) => Tool::CloseChild {
             seat: SeatName::from(required(c.seat, "seat")?),
             with_children: c.with_children,
@@ -79,7 +82,7 @@ fn tool(request: wire::tool_request::Tool) -> Result<Tool, BadCall> {
 }
 
 fn answer(done: ToolAnswer) -> wire::ToolAnswer {
-    use wire::tool_answer::{Answer, Closed, Launched, Refused, Sent, Stopped};
+    use wire::tool_answer::{Answer, Cleared, Closed, Launched, Refused, Sent, Stopped};
     let answer = match done {
         ToolAnswer::Launched { seat } => Answer::Launched(Launched {
             seat: seat.to_string(),
@@ -92,6 +95,9 @@ fn answer(done: ToolAnswer) -> wire::ToolAnswer {
         }),
         ToolAnswer::Refused { why, what_to_do } => Answer::Refused(Refused { why, what_to_do }),
         ToolAnswer::Stopped { seat } => Answer::Stopped(Stopped {
+            seat: seat.to_string(),
+        }),
+        ToolAnswer::Cleared { seat } => Answer::Cleared(Cleared {
             seat: seat.to_string(),
         }),
         ToolAnswer::Closed { seat, children } => Answer::Closed(Closed {

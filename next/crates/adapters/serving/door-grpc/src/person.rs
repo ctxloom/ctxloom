@@ -177,6 +177,10 @@ fn refused(refusal: Refusal) -> wire::Refused {
             out.seat = seat;
             out.children = children;
         }
+        Refusal::NotClearable { seat } => {
+            reason(R::NotClearable);
+            out.seat = seat;
+        }
         Refusal::TooLarge { what, size, limit } => {
             reason(R::TooLarge);
             out.what = what;
@@ -459,6 +463,55 @@ impl PersonDoor for PersonService {
         }))
     }
 
+    async fn clear_seat(
+        &self,
+        request: Request<wire::ClearSeatRequest>,
+    ) -> Result<Response<wire::ClearSeatAnswer>, Status> {
+        use wire::clear_seat_answer::{Answer, Asked};
+        let r = request.into_inner();
+        let call = call_id(r.call_id)?;
+        let name = seat(r.seat)?;
+        let reply = self.keeper.clear_seat(call, name.clone()).await;
+        let answer = answered(
+            reply,
+            |cleared| {
+                Answer::Asked(Asked {
+                    seat: name.to_string(),
+                    had_run: cleared.had_run,
+                })
+            },
+            Answer::Refused,
+        )?;
+        Ok(Response::new(wire::ClearSeatAnswer {
+            answer: Some(answer),
+        }))
+    }
+
+    async fn retitle_seat(
+        &self,
+        request: Request<wire::RetitleSeatRequest>,
+    ) -> Result<Response<wire::RetitleSeatAnswer>, Status> {
+        use wire::retitle_seat_answer::{Answer, Done};
+        let r = request.into_inner();
+        let call = call_id(r.call_id)?;
+        let name = seat(r.seat)?;
+        let reply = self.keeper.retitle_seat(call, name.clone(), r.title).await;
+        let answer = answered(
+            reply,
+            |retitled| {
+                Answer::Done(Done {
+                    seat: name.to_string(),
+                    set: retitled.set,
+                    asked: retitled.asked,
+                })
+            },
+            Answer::Refused,
+        )?;
+        Ok(Response::new(wire::RetitleSeatAnswer {
+            answer: Some(answer),
+        }))
+    }
+
     async fn close_seat(
         &self,
         request: Request<wire::CloseSeatRequest>,
@@ -532,6 +585,7 @@ impl PersonDoor for PersonService {
                     branch: d.branch,
                     program: d.program,
                     model: d.model,
+                    children: d.children.iter().map(ToString::to_string).collect(),
                     runs: d
                         .runs
                         .into_iter()
@@ -792,6 +846,7 @@ impl PersonDoor for PersonService {
                                     wire::setting::Value::List(wire::setting::StringList { items })
                                 }
                                 SettingValue::Bytes(n) => wire::setting::Value::Bytes(n),
+                                SettingValue::Text(t) => wire::setting::Value::Text(t),
                             }),
                         })
                         .collect(),

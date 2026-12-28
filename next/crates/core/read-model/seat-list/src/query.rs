@@ -173,6 +173,7 @@ impl RunRow {
         const COULD_NOT_START: i32 = 4;
         const LIMIT: i32 = 5;
         const LOST: i32 = 6;
+        const CLEARED: i32 = 40;
         const RECORD_DAMAGED: i32 = 60;
         const UPGRADE: i32 = 61;
         const OLD_AGENT_RUNS: i32 = 62;
@@ -191,6 +192,7 @@ impl RunRow {
             LIMIT => End::UsageLimit,
             UPGRADE => End::Upgrade,
             LOST => End::RunnerLost,
+            CLEARED => End::Cleared,
             KILLED => End::CrashedSignal {
                 signal: self.signal,
             },
@@ -259,6 +261,7 @@ impl ListRow {
             branch: self.branch.clone(),
             program: self.program.clone(),
             model: self.model.clone(),
+            children: Vec::new(),
             runs: runs.iter().map(RunRow::line).collect(),
         }
     }

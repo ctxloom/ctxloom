@@ -17,6 +17,56 @@ fn a_session_start_is_the_agent_up_under_its_session() {
     );
 }
 
+/// A clear that the person types is the program's own: its next hook is a start with the source `clear`, under a new session.
+#[test]
+fn a_session_start_after_a_typed_clear_is_a_new_conversation_and_no_new_agent() {
+    let payload =
+        r#"{"hook_event_name":"SessionStart","session_id":"new-session","source":"clear"}"#;
+    assert_eq!(
+        terminal_observation("SessionStart", payload, &no_ids),
+        Some(ChildObservation::Cleared {
+            native_id: Some("new-session".to_string())
+        })
+    );
+}
+
+#[test]
+fn a_hook_that_claude_takes_context_from_prints_it_and_another_prints_nothing() {
+    let printed = hook_answer_with("SessionStart", "be brief");
+    let doc = Json::parse(&String::from_utf8(printed).unwrap()).unwrap();
+    let out = doc.get("hookSpecificOutput").unwrap();
+    assert_eq!(
+        out.get("additionalContext").and_then(Json::as_str),
+        Some("be brief")
+    );
+    assert_eq!(
+        out.get("hookEventName").and_then(Json::as_str),
+        Some("SessionStart")
+    );
+    assert!(hook_answer_with("Stop", "be brief").is_empty());
+    let after_tool = hook_answer_with("PostToolUse", "be brief");
+    assert!(String::from_utf8(after_tool)
+        .unwrap()
+        .contains("\"hookEventName\":\"PostToolUse\""));
+}
+
+#[test]
+fn a_clear_and_a_compaction_lose_what_hooks_gave_and_a_plain_start_loses_nothing() {
+    let start = |source: &str| {
+        format!(r#"{{"hook_event_name":"SessionStart","session_id":"s","source":"{source}"}}"#)
+    };
+    assert!(context_lost("SessionStart", &start("clear")));
+    assert!(
+        context_lost("SessionStart", &start("compact")),
+        "measured: Claude Code 2.1.358 only summarises what a hook gave when it compacts"
+    );
+    assert!(!context_lost("SessionStart", &start("startup")));
+    assert!(!context_lost(
+        "Stop",
+        r#"{"hook_event_name":"Stop","session_id":"s","source":"clear"}"#
+    ));
+}
+
 fn no_ids(_: &str) -> Vec<String> {
     Vec::new()
 }

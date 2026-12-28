@@ -19,6 +19,8 @@ pub const ALLOW_PROMPTS_OFF_ON_HOST: &str = "allow_prompts_off_on_host";
 pub const BUILD_FOLDERS: &str = "tree.build-folders";
 /// How much of what version control ignores outside them a close keeps, in bytes, in all. `[inferred]` name.
 pub const IGNORED_SIZE: &str = "tree.ignored-size";
+/// The model that makes the title of a conversation; empty: none is made, and no call is paid for. `config show` lists it.
+pub const TITLE_MODEL: &str = "title.model";
 
 pub const ASK_WAIT: &str = "ask.wait";
 pub const GIVE_UP_AFTER: &str = "child.give-up-after";
@@ -45,6 +47,8 @@ pub struct Settings {
     pub allow_prompts_off_on_host: bool,
     /// What a close does with the files that version control ignores.
     ignored: IgnoredRule,
+    /// The model that makes titles, as the program names it; empty: no title is made.
+    pub title_model: String,
     file: PathBuf,
     set: Vec<&'static str>,
 }
@@ -59,6 +63,7 @@ impl Settings {
             upgrade_turn_wait: Duration::from_secs(10 * 60),
             allow_prompts_off_on_host: false,
             ignored: IgnoredRule::default(),
+            title_model: "haiku".to_owned(),
             file,
             set: Vec::new(),
         }
@@ -98,6 +103,11 @@ impl Settings {
                 name: ALLOW_PROMPTS_OFF_ON_HOST.to_owned(),
                 value: SettingValue::Flag(self.allow_prompts_off_on_host),
                 file: from(ALLOW_PROMPTS_OFF_ON_HOST),
+            },
+            Setting {
+                name: TITLE_MODEL.to_owned(),
+                value: SettingValue::Text(self.title_model.clone()),
+                file: from(TITLE_MODEL),
             },
         ]
     }
@@ -142,7 +152,12 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
         });
     };
     let mut known: Vec<&'static str> = TIMES.to_vec();
-    known.extend([BUILD_FOLDERS, IGNORED_SIZE, ALLOW_PROMPTS_OFF_ON_HOST]);
+    known.extend([
+        BUILD_FOLDERS,
+        IGNORED_SIZE,
+        ALLOW_PROMPTS_OFF_ON_HOST,
+        TITLE_MODEL,
+    ]);
     for (key, value) in &object {
         let Some(name) = known.iter().copied().find(|k| k == key) else {
             return Err(ConfigError::BadKey {
@@ -164,6 +179,16 @@ pub fn read_settings(fs: &dyn Fs, data: &Path) -> Result<Settings, ConfigError> 
             settings.ignored.max_bytes = value
                 .as_u64()
                 .ok_or_else(|| bad("a size in bytes, a whole number such as 1048576"))?;
+        } else if name == TITLE_MODEL {
+            settings.title_model = value
+                .as_str()
+                .ok_or_else(|| ConfigError::BadValue {
+                    file: file.clone(),
+                    key: key.clone(),
+                    allowed: "a model's name, or \"\" for none".into(),
+                })?
+                .trim()
+                .to_owned();
         } else if name == ALLOW_PROMPTS_OFF_ON_HOST {
             settings.allow_prompts_off_on_host =
                 value.as_bool().ok_or_else(|| ConfigError::BadValue {

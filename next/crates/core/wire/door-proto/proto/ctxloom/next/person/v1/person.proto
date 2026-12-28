@@ -20,6 +20,10 @@ service PersonDoor {
   rpc ResumeSeat(ResumeSeatRequest) returns (ResumeSeatAnswer);
   rpc SendToSeat(SendRequest) returns (SendAnswer);
   rpc StopSeat(StopSeatRequest) returns (StopSeatAnswer);
+  // Clears the conversation of a child: its run ends when its turn has, and the seat goes on in a new one.
+  rpc ClearSeat(ClearSeatRequest) returns (ClearSeatAnswer);
+  // Sets the title of the present conversation by hand, which stays until the next clear; with no title, asks the model for a new one.
+  rpc RetitleSeat(RetitleSeatRequest) returns (RetitleSeatAnswer);
   rpc CloseSeat(CloseSeatRequest) returns (CloseSeatAnswer);
   rpc ListSeats(ListSeatsRequest) returns (ListSeatsAnswer);
   rpc ShowSeat(ShowSeatRequest) returns (ShowSeatAnswer);
@@ -70,6 +74,8 @@ enum Reason {
   REASON_MODE_NOT_SUPPORTED = 12;
   // `seat`: it was closed for good.
   REASON_IS_CLOSED = 13;
+  // `seat`: a seat that a person types into is cleared by typing, in its terminal.
+  REASON_NOT_CLEARABLE = 40;
   // `what` is too large to arrive (a message, a task, guidance, or the messages that wait together): `size` and `limit` in bytes.
   REASON_TOO_LARGE = 14;
   // `id`: the sender used it before for other words.
@@ -180,6 +186,10 @@ message SendAnswer {
   }
 }
 
+message RetitleSeatRequest { string call_id = 1; string seat = 2; /* Empty: ask the model anew. */ string title = 3; }
+message RetitleSeatAnswer { oneof answer { Done done = 1; Refused refused = 2; } message Done { string seat = 1; /* The title was set by hand. */ bool set = 2; /* A new title was asked of the model. */ bool asked = 3; } }
+message ClearSeatRequest { string call_id = 1; string seat = 2; }
+message ClearSeatAnswer { oneof answer { Asked asked = 1; Refused refused = 2; } message Asked { string seat = 1; /* The seat had a run that lives; false: there was none, and the next conversation begins empty. */ bool had_run = 2; } }
 message StopSeatRequest { string call_id = 1; string seat = 2; }
 message StopSeatAnswer { oneof answer { Asked asked = 1; Refused refused = 2; } message Asked { string seat = 1; /* The seat had a run that lives; false: there was none to stop. */ bool had_run = 2; } }
 
@@ -296,6 +306,8 @@ message ShowSeatAnswer {
     string model = 5;
     // Newest first.
     repeated RunLine runs = 6;
+    // The seats whose orchestrator it is, in the order they were opened.
+    repeated string children = 40;
   }
 }
 
@@ -427,6 +439,8 @@ message Setting {
     StringList list = 120;
     // A size in bytes.
     uint64 bytes = 121;
+    // A name, such as the model that makes titles; empty means none.
+    string text = 5;
   }
   message StringList { repeated string items = 1; }
   // The file it was read from; empty when it is ctxloom's own choice.

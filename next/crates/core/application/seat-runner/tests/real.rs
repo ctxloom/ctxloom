@@ -465,6 +465,37 @@ fn a_terminal_seat_is_fed_through_the_messaging_socket() {
     });
 }
 
+/// A clear that the person types to a terminal's program is the same agent in a new conversation, and the record is told of it, so
+/// that a resume goes on in the new one.
+#[test]
+fn a_clear_typed_to_a_terminal_tells_the_record_of_the_new_conversation() {
+    use engine_ports::ChildObservation;
+    use seat_ports::ConversationId;
+    let rig = Rig::new(&json!({}), SeatedAt::Terminal, &[]);
+    let body = rig.wiring.body(SeatedAt::Terminal);
+    rig.start(&body, SeatedAt::Terminal);
+    rig.agent.wait_for("ready", 1).unwrap();
+    body.observe(ChildObservation::Started {
+        native_id: "S1".to_string(),
+    });
+    body.observe(ChildObservation::Cleared {
+        native_id: Some("S2".to_string()),
+    });
+    let conversations: Vec<ConversationId> = rig
+        .record
+        .all()
+        .iter()
+        .filter_map(|s| match s {
+            Seen::AgentStarted { conversation, .. } => Some(conversation.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        conversations,
+        [ConversationId::from("S1"), ConversationId::from("S2")]
+    );
+}
+
 /// On a terminal the run learns of its agent only from the program's hooks, which the body is told of: the agent is up under its
 /// session, a prompt takes the oldest message that no turn has, and the stop that ends the turn answers it.
 #[test]

@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use futures::future::BoxFuture;
 use runner_app::{HookSink, RunnerDoor};
 use runner_wire::wire::{
-    ChildClosed, ChildOpened, ChildStopped, CloseChild, OpenChild, SeatInfo, Seats, SendMessage,
-    Sent, StopChild, WhatToStart,
+    ChildCleared, ChildClosed, ChildOpened, ChildStopped, ClearChild, CloseChild, OpenChild,
+    SeatInfo, Seats, SendMessage, Sent, StopChild, WhatToStart,
 };
 use runner_wire::{AskError, Refusal, RunnerAsks, ToStart};
 use seat_ports::{CallId, DoorKeeper, SeatName, Tool, ToolAnswer, Way};
@@ -70,6 +70,16 @@ impl RunnerAsks for Daemon {
         Box::pin(async move {
             self.noted(&call, &format!("stop {}", ask.seat))?;
             Ok(ChildStopped { seat: ask.seat })
+        })
+    }
+    fn clear_child(
+        &self,
+        call: String,
+        ask: ClearChild,
+    ) -> BoxFuture<'_, Result<ChildCleared, AskError>> {
+        Box::pin(async move {
+            self.noted(&call, &format!("clear {}", ask.seat))?;
+            Ok(ChildCleared { seat: ask.seat })
         })
     }
     fn close_child(
@@ -268,9 +278,9 @@ async fn a_hooks_report_goes_to_the_sink_once_there_is_one() {
             &self,
             event: String,
             payload: Vec<u8>,
-        ) -> futures::future::BoxFuture<'static, ()> {
+        ) -> futures::future::BoxFuture<'static, Vec<u8>> {
             self.0.lock().unwrap().push((event, payload));
-            Box::pin(std::future::ready(()))
+            Box::pin(std::future::ready(Vec::new()))
         }
     }
     let (door, _) = door();

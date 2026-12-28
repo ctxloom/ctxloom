@@ -177,8 +177,8 @@ pub struct RunArgs {
     pub one_shot: Option<String>,
 }
 
-/// The role of a one-off request that names none. [inferred] The program has no default role of its own yet.
-pub const ONE_OFF_ROLE: &str = "developer";
+/// The role of a one-off request that names none (decided by the Captain, 27 December): a project without it is refused, and the refusal lists the roles.
+pub const ONE_OFF_ROLE: &str = "default";
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
 pub enum WayArg {
@@ -219,6 +219,10 @@ pub enum SeatCommand {
     },
     /// Stops a seat, and its agent with everything it started.
     Stop { name: String },
+    /// Clears the conversation of a child: its turn that runs is let end, and its next conversation begins empty, with the guidance as it is then.
+    Clear { name: String },
+    /// Sets the title of a seat's present conversation, which stays until its next clear. Without a TEXT, asks the model for a new one.
+    Retitle { name: String, text: Option<String> },
     /// Ends a seat for good. Its worktree goes if all in it is committed and no small ignored file is in it. A seat with open children
     /// is refused, and they are named; `--with-children` closes them first, the deepest first.
     Close {
@@ -352,6 +356,7 @@ pub fn refusal(refused: wire::Refused, zone: &dyn Zone) -> CliError {
             seat: refused.seat,
             children: refused.children.join(", "),
         },
+        R::NotClearable => CliError::NotClearable { seat: refused.seat },
         R::TooLarge => CliError::TooLarge {
             what: refused.what,
             size: refused.size,
@@ -557,6 +562,8 @@ async fn seat_inner(ctx: &Context<'_>, command: SeatCommand) -> Result<Outcome, 
             id,
         } => send(ctx, &name, way.into(), text, id).await,
         SeatCommand::Stop { name } => stop(ctx, &name).await,
+        SeatCommand::Clear { name } => clear(ctx, &name).await,
+        SeatCommand::Retitle { name, text } => retitle(ctx, &name, text).await,
         SeatCommand::Close {
             name,
             with_children,
@@ -784,6 +791,56 @@ async fn stop(ctx: &Context<'_>, name: &str) -> Result<Outcome, CliError> {
         )));
     }
     Ok(Outcome::done(format!("stopped {}\n", plain::line(&seat))))
+}
+
+async fn clear(ctx: &Context<'_>, name: &str) -> Result<Outcome, CliError> {
+    let seat = seat_named(ctx, name).await?;
+    let answer = ctx
+        .desk
+        .clear_seat(wire::ClearSeatRequest {
+            call_id: (ctx.new_id)(),
+            seat: seat.clone(),
+        })
+        .await?;
+    let asked = unwrap_answer!(ctx.zone, answer, clear_seat_answer, Asked)?;
+    if ctx.json {
+        return Ok(Outcome::done(render::pretty(
+            &serde_json::json!({"seat": seat, "cleared": true, "run": if asked.had_run { "ends with its turn" } else { "none" }}),
+        )));
+    }
+    let then = if asked.had_run {
+        "its run ends when its turn has, and its next conversation begins empty"
+    } else {
+        "it has no run, and its next conversation begins empty"
+    };
+    Ok(Outcome::done(format!(
+        "clearing {}: {then}\n",
+        plain::line(&seat)
+    )))
+}
+
+async fn retitle(ctx: &Context<'_>, name: &str, text: Option<String>) -> Result<Outcome, CliError> {
+    let seat = seat_named(ctx, name).await?;
+    let answer = ctx
+        .desk
+        .retitle_seat(wire::RetitleSeatRequest {
+            call_id: (ctx.new_id)(),
+            seat: seat.clone(),
+            title: text.unwrap_or_default(),
+        })
+        .await?;
+    let done = unwrap_answer!(ctx.zone, answer, retitle_seat_answer, Done)?;
+    if ctx.json {
+        return Ok(Outcome::done(render::pretty(
+            &serde_json::json!({"seat": seat, "set": done.set, "asked": done.asked}),
+        )));
+    }
+    let said = match (done.set, done.asked) {
+        (true, _) => "its title is set, and stays until its next clear",
+        (_, true) => "a new title is asked of the model",
+        _ => "nothing was changed: the text said nothing, or the conversation has no first message to make a title from",
+    };
+    Ok(Outcome::done(format!("{}: {said}\n", plain::line(&seat))))
 }
 
 fn closed_text(closed: &wire::close_seat_answer::Closed, json: bool) -> String {

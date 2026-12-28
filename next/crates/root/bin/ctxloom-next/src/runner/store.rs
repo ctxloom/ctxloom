@@ -20,6 +20,7 @@ use angzarr_store_sqlite::{connect, SqliteStore};
 use file_system::Fs;
 use run::default_run::DefaultRun;
 use runner_app::default_asker::DefaultAsker;
+use runner_app::default_clearer::DefaultClearer;
 use runner_app::default_feeder::DefaultFeeder;
 use runner_app::default_starter::DefaultStarter;
 use runner_app::default_stopper::DefaultStopper;
@@ -150,6 +151,13 @@ pub async fn open(seat: &SeatName, file: &Path, parts: &Parts<'_>) -> Result<Arc
         runner_app::register_stopper(
             &mut registry,
             DefaultStopper {
+                handling: Arc::clone(handling),
+            },
+        )
+        .map_err(fail)?;
+        runner_app::register_clearer(
+            &mut registry,
+            DefaultClearer {
                 handling: Arc::clone(handling),
             },
         )

@@ -25,6 +25,10 @@ pub enum Tool {
     StopChild {
         seat: SeatName,
     },
+    /// Clear a child's conversation, under the same judgement: its turn that runs is not cut.
+    ClearChild {
+        seat: SeatName,
+    },
     /// Close a child of the caller's, under the same judgement.
     CloseChild {
         seat: SeatName,
@@ -57,6 +61,9 @@ pub enum ToolAnswer {
     Closed {
         seat: SeatName,
         children: Vec<SeatName>,
+    },
+    Cleared {
+        seat: SeatName,
     },
     Refused {
         why: String,

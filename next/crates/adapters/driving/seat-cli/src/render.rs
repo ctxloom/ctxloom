@@ -310,6 +310,14 @@ pub fn seat_show(
         object.insert("branch".into(), json!(plain::line(&shown.branch)));
         object.insert("program".into(), json!(plain::line(&shown.program)));
         object.insert("model".into(), json!(plain::line(&shown.model)));
+        object.insert(
+            "children".into(),
+            json!(shown
+                .children
+                .iter()
+                .map(|c| plain::line(c))
+                .collect::<Vec<_>>()),
+        );
         object.insert("runs".into(), Value::Array(runs));
         return pretty(&value);
     }
@@ -319,6 +327,10 @@ pub fn seat_show(
     field("state", state_text(&state, now, zone));
     field("title", or_dash(&row.title));
     field("orchestrator", or_dash(&row.orchestrator));
+    if !shown.children.is_empty() {
+        let children: Vec<String> = shown.children.iter().map(|c| plain::line(c)).collect();
+        field("children", children.join(", "));
+    }
     field("folder", or_dash(&shown.folder));
     field("branch", or_dash(&shown.branch));
     field(
@@ -521,6 +533,8 @@ pub fn settings(settings: &[wire::Setting], json: bool) -> String {
                 Some(wire::setting::Value::Flag(false)) => "off".to_owned(),
                 Some(wire::setting::Value::List(list)) => list.items.join(", "),
                 Some(wire::setting::Value::Bytes(n)) => format!("{n} bytes"),
+                Some(wire::setting::Value::Text(t)) if t.is_empty() => "none".to_owned(),
+                Some(wire::setting::Value::Text(t)) => plain::line(t),
                 None => "-".to_owned(),
             };
             let source = if s.file.is_empty() {

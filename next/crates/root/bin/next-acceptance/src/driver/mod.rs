@@ -265,6 +265,23 @@ impl Driver {
         self.bin.join(format!("claude-{role}"))
     }
 
+    /// `claude` on the daemon's path is the stand-in of the model that ctxloom asks for itself (a title): the agent `title` of the test home.
+    fn write_model_wrapper(&self) {
+        let Some(stand_in) = &self.stand_in else {
+            return;
+        };
+        let script = format!(
+            "#!/bin/sh\nCTXLOOM_NEXT_TEST_HOME='{}'\nexport CTXLOOM_NEXT_TEST_HOME\nexec '{}' \"$@\"\n",
+            self.test.display(),
+            stand_in.display()
+        );
+        let path = self.bin.join("claude");
+        std::fs::write(&path, script).expect("the model's program");
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .expect("executable");
+    }
+
     fn write_wrapper(&self, role: &str) {
         let Some(stand_in) = &self.stand_in else {
             return;
@@ -361,31 +378,30 @@ impl Driver {
     pub fn write_files(&self) {
         std::fs::create_dir_all(self.data.join("roles")).expect("roles folder");
         std::fs::create_dir_all(&self.guidance_dir).expect("guidance folder");
+        self.write_model_wrapper();
         for role in &self.roles {
             self.write_wrapper(&role.name);
             for (i, text) in role.guidance.iter().enumerate() {
-                std::fs::write(
-                    self.guidance_dir.join(format!("{}-{i}.md", role.name)),
+                // Written whole or not at all: the runner reads these files while a step changes them, and a half-written one is no change.
+                write_whole(
+                    &self.guidance_dir.join(format!("{}-{i}.md", role.name)),
                     text,
-                )
-                .expect("guidance");
+                );
             }
-            std::fs::write(
-                layout::role_file(&self.data, &role.name),
-                role.json(&self.guidance_dir).to_string(),
-            )
-            .expect("role");
+            write_whole(
+                &layout::role_file(&self.data, &role.name),
+                &role.json(&self.guidance_dir).to_string(),
+            );
         }
         let settings: serde_json::Map<String, serde_json::Value> = self
             .settings
             .iter()
             .map(|(k, v)| (k.clone(), layout::setting_json(k, v)))
             .collect();
-        std::fs::write(
-            layout::settings_file(&self.data),
-            serde_json::Value::Object(settings).to_string(),
-        )
-        .expect("settings");
+        write_whole(
+            &layout::settings_file(&self.data),
+            &serde_json::Value::Object(settings).to_string(),
+        );
         self.write_names();
     }
 
@@ -405,7 +421,9 @@ impl Driver {
                 seat_test_support::TEST_HOME_VARIABLE.into(),
                 self.test.display().to_string(),
             ),
-            ("PATH".into(), path),
+            // The stand-in of the model that ctxloom asks for itself comes first, as `claude`; and a login by name, which no one sees.
+            ("PATH".into(), format!("{}:{path}", self.bin.display())),
+            ("CLAUDE_CODE_OAUTH_TOKEN".into(), "test-login".into()),
             ("TERM".into(), "xterm".into()),
             // The person's times are in the machine's zone, which the program reads once; a test home's is UTC.
             ("TZ".into(), "UTC".into()),
@@ -789,3 +807,11 @@ pub fn is_no_daemon(failure: &Failure) -> bool {
 #[cfg(test)]
 #[path = "mod.test.rs"]
 mod tests;
+
+/// A file written whole or not at all: the program reads the roles, settings and guidance while a step changes them, and a file that
+/// is half written is read as a fault of the file (found by running a scenario 24 times beside load).
+fn write_whole(file: &std::path::Path, text: &str) {
+    let part = file.with_extension("part");
+    std::fs::write(&part, text).expect("a file of the test home");
+    std::fs::rename(&part, file).expect("a file of the test home");
+}

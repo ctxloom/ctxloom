@@ -97,6 +97,9 @@ fn request(name: &str, args: &JsonObject) -> Result<wire::tool_request::Tool, To
         "child_stop" => Tool::StopChild(wire::StopChild {
             seat: string(args, "child"),
         }),
+        "child_clear" => Tool::ClearChild(wire::ClearChild {
+            seat: string(args, "child"),
+        }),
         "child_close" => Tool::CloseChild(wire::CloseChild {
             seat: string(args, "child"),
             with_children: boolean(args, "with_children"),
@@ -123,6 +126,7 @@ fn rendered(answer: wire::tool_answer::Answer) -> Result<String, ToolsError> {
         Answer::Launched(l) => json!({"launched": l.seat}),
         Answer::Sent(s) => json!({"sent": s.message_id}),
         Answer::Stopped(s) => json!({"stopped": s.seat}),
+        Answer::Cleared(c) => json!({"cleared": c.seat}),
         Answer::Closed(c) if c.children.is_empty() => json!({"closed": c.seat}),
         Answer::Closed(c) => json!({"closed": c.seat, "children_closed": c.children}),
         Answer::Seats(seats) => {

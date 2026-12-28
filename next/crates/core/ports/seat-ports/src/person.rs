@@ -102,6 +102,10 @@ pub enum Refusal {
         seat: String,
         children: Vec<String>,
     },
+    /// A seat of a person's own program is cleared by typing the program's clear in its terminal, not by ctxloom.
+    NotClearable {
+        seat: String,
+    },
     /// A text that cannot arrive: `what` is the message, task, guidance or the messages that wait together; sizes are in bytes.
     TooLarge {
         what: String,
@@ -188,6 +192,21 @@ pub struct Sent {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stopped {
     /// The seat had a run that lives, and its stop was asked for: false when there was none, which is no failure.
+    pub had_run: bool,
+}
+
+/// What a retitle came to, as the seat decided it: the title was set by hand, or the model is asked for a new one, or neither (a title
+/// that said nothing, or a conversation with no first message to make a title from).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Retitled {
+    pub set: bool,
+    pub asked: bool,
+}
+
+/// What a clear came to, as the seat decided it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cleared {
+    /// The seat had a run that lives, which ends when its turn has: false when there was none, which is no failure.
     pub had_run: bool,
 }
 
@@ -299,6 +318,8 @@ pub struct SeatDetail {
     pub branch: String,
     pub program: String,
     pub model: String,
+    /// The seats whose orchestrator it is, in the order they were opened.
+    pub children: Vec<SeatName>,
     /// Newest first.
     pub runs: Vec<RunLine>,
 }
@@ -431,6 +452,8 @@ pub enum SettingValue {
     List(Vec<String>),
     /// A size in bytes.
     Bytes(u64),
+    /// A name, such as the model that makes titles; empty means none.
+    Text(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -452,6 +475,21 @@ pub trait PersonKeeper: Send + Sync {
     fn send(&self, call: CallId, asked: SendTo) -> BoxFuture<'_, Reply<Sent>>;
     /// Asks for the stop; [`PersonKeeper::wait_stopped`] waits for it to be over.
     fn stop_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Stopped>>;
+    /// Asks for the clear: the run ends when its turn has, and does not wait for it here.
+    fn clear_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Cleared>>;
+    /// Sets the title of the present conversation by hand (it stays until the next clear); an empty `title` asks the model for a new one.
+    fn retitle_seat(
+        &self,
+        _call: CallId,
+        _seat: SeatName,
+        _title: String,
+    ) -> BoxFuture<'_, Reply<Retitled>> {
+        Box::pin(async {
+            Err(PersonFailure::NotBuilt(DoorError::new(
+                "this daemon does not retitle",
+            )))
+        })
+    }
     /// Closes the seat; refused, naming them, while it has children that are not closed.
     fn close_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Closed>>;
     /// Closes the seat and all its children, the deepest first.

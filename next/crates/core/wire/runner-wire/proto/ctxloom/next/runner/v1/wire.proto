@@ -23,6 +23,7 @@ message Request {
     StopChild stop_child = 13;
     CloseChild close_child = 14;
     ListSeats list_seats = 15;
+    ClearChild clear_child = 40;
     RecordDamaged record_damaged = 60;
     RunEndedUnrecorded run_ended_unrecorded = 61;
     Text text = 16;
@@ -41,6 +42,7 @@ message Answer {
     ChildClosed child_closed = 15;
     Seats seats = 16;
     Refusal refusal = 17;
+    ChildCleared child_cleared = 40;
     Told told = 60;
     TextHeld text_held = 18;
   }
@@ -112,6 +114,13 @@ message ChildClosed {
   string seat = 1;
   // The seats that were closed first, the deepest first.
   repeated string children = 120;
+}
+
+message ClearChild {
+  string seat = 1;
+}
+message ChildCleared {
+  string seat = 1;
 }
 
 message ListSeats {}

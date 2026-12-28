@@ -6,9 +6,9 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 
 use crate::wire::{
-    self, request::Ask, ChildClosed, ChildOpened, ChildStopped, CloseChild, ListSeats,
-    NothingToStart, OpenChild, Order, RecordDamaged, RunEndedUnrecorded, Seats, SendMessage, Sent,
-    StopChild, Text, TextHeld, Told, WhatToStart,
+    self, request::Ask, ChildCleared, ChildClosed, ChildOpened, ChildStopped, ClearChild,
+    CloseChild, ListSeats, NothingToStart, OpenChild, Order, RecordDamaged, RunEndedUnrecorded,
+    Seats, SendMessage, Sent, StopChild, Text, TextHeld, Told, WhatToStart,
 };
 use crate::{compatible, spoken, AskError, Refusal};
 
@@ -39,6 +39,11 @@ pub trait DaemonAnswers: Send + Sync {
     fn open_child(&self, who: Who, ask: OpenChild) -> BoxFuture<'_, Result<ChildOpened, Refusal>>;
     fn send_message(&self, who: Who, ask: SendMessage) -> BoxFuture<'_, Result<Sent, Refusal>>;
     fn stop_child(&self, who: Who, ask: StopChild) -> BoxFuture<'_, Result<ChildStopped, Refusal>>;
+    fn clear_child(
+        &self,
+        who: Who,
+        ask: ClearChild,
+    ) -> BoxFuture<'_, Result<ChildCleared, Refusal>>;
     fn close_child(&self, who: Who, ask: CloseChild)
         -> BoxFuture<'_, Result<ChildClosed, Refusal>>;
     fn list_seats(&self, who: Who) -> BoxFuture<'_, Result<Seats, Refusal>>;
@@ -89,6 +94,11 @@ pub trait RunnerAsks: Send + Sync {
         call: String,
         ask: StopChild,
     ) -> BoxFuture<'_, Result<ChildStopped, AskError>>;
+    fn clear_child(
+        &self,
+        call: String,
+        ask: ClearChild,
+    ) -> BoxFuture<'_, Result<ChildCleared, AskError>>;
     fn close_child(
         &self,
         call: String,
@@ -174,6 +184,7 @@ async fn serve(
         Some(Ask::OpenChild(ask)) => Outcome::ChildOpened(daemon.open_child(who, ask).await?),
         Some(Ask::SendMessage(ask)) => Outcome::Sent(daemon.send_message(who, ask).await?),
         Some(Ask::StopChild(ask)) => Outcome::ChildStopped(daemon.stop_child(who, ask).await?),
+        Some(Ask::ClearChild(ask)) => Outcome::ChildCleared(daemon.clear_child(who, ask).await?),
         Some(Ask::CloseChild(ask)) => Outcome::ChildClosed(daemon.close_child(who, ask).await?),
         Some(Ask::ListSeats(ListSeats {})) => Outcome::Seats(daemon.list_seats(who).await?),
         Some(Ask::RecordDamaged(ask)) => Outcome::Told(daemon.record_damaged(who, ask).await?),
@@ -261,7 +272,9 @@ pub fn request(seat: &str, call: String, ask: Ask) -> wire::Request {
 /// The typed answer to each kind of request, from an outcome; the one that is not the kind asked for is garbled.
 pub mod expect {
     use super::{unexpected, AskError, ToStart};
-    use crate::wire::{answer::Outcome, ChildClosed, ChildOpened, ChildStopped, Seats, Sent, Told};
+    use crate::wire::{
+        answer::Outcome, ChildCleared, ChildClosed, ChildOpened, ChildStopped, Seats, Sent, Told,
+    };
 
     pub fn to_start(outcome: Outcome) -> Result<ToStart, AskError> {
         match outcome {
@@ -292,6 +305,12 @@ pub mod expect {
         match outcome {
             Outcome::ChildStopped(a) => Ok(a),
             _ => Err(unexpected("stop a child")),
+        }
+    }
+    pub fn child_cleared(outcome: Outcome) -> Result<ChildCleared, AskError> {
+        match outcome {
+            Outcome::ChildCleared(a) => Ok(a),
+            _ => Err(unexpected("clear a child")),
         }
     }
     pub fn child_closed(outcome: Outcome) -> Result<ChildClosed, AskError> {
@@ -340,6 +359,13 @@ impl RunnerAsks for Direct {
         ask: StopChild,
     ) -> BoxFuture<'_, Result<ChildStopped, AskError>> {
         Box::pin(async move { expect::child_stopped(self.ask(call, Ask::StopChild(ask)).await?) })
+    }
+    fn clear_child(
+        &self,
+        call: String,
+        ask: ClearChild,
+    ) -> BoxFuture<'_, Result<ChildCleared, AskError>> {
+        Box::pin(async move { expect::child_cleared(self.ask(call, Ask::ClearChild(ask)).await?) })
     }
     fn close_child(
         &self,

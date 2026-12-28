@@ -2,6 +2,7 @@
 
 mod aside;
 mod conversations;
+mod guidance;
 mod life;
 mod notices;
 mod one_off;

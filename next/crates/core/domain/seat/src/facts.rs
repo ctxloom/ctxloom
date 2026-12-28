@@ -113,14 +113,36 @@ impl DefaultSeat {
 
     pub(crate) fn decide_handed_over(&self, fact: &RecordHandedOver) -> RecordHandedOverEmits {
         let mut mail = self.mail.clone();
-        match self.lives(&fact.run) && mail.given(&MessageId::from(fact.message.as_str())) {
-            true => HandedOver {
-                run: fact.run.clone(),
-                message: fact.message.clone(),
-            }
-            .into(),
-            false => RecordHandedOverEmits::none(),
+        if self.lives(&fact.run) {
+            return match mail.given(&MessageId::from(fact.message.as_str())) {
+                true => HandedOver {
+                    run: fact.run.clone(),
+                    message: fact.message.clone(),
+                }
+                .into(),
+                false => RecordHandedOverEmits::none(),
+            };
         }
+        // A person's seat, a hand-over of a run before the one that lives, told late: nobody is to give it again without her.
+        let earlier = run_number(&self.name, &fact.run).is_some_and(|n| n <= self.runs);
+        if !earlier || self.kind != Some(Kind::Terminal) {
+            return RecordHandedOverEmits::none();
+        }
+        let id = MessageId::from(fact.message.as_str());
+        let given_twice = match (
+            self.mail.waiting().contains(&id),
+            self.handed_by.get(&fact.message),
+        ) {
+            (true, _) => false,
+            (false, Some(other)) if *other != fact.run => true,
+            _ => return RecordHandedOverEmits::none(),
+        };
+        MessageMaybeLost {
+            run: fact.run.clone(),
+            message: fact.message.clone(),
+            given_twice,
+        }
+        .into()
     }
 
     /// The run's program waits out a usage limit: told for the run that lives, and for no other.

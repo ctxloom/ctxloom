@@ -4,8 +4,8 @@
 
 use angzarr_store_sqlite::sqlx::{self, Row as _, SqlitePool};
 use seat::domain::{
-    AskEnded, AskHow, AskRaised, MessageAccepted, RunEnded, RunWished, SeatClosed, SeatGivenUp,
-    SeatOpened,
+    AskEnded, AskHow, AskRaised, MessageAccepted, MessageMaybeLost, RunEnded, RunWished,
+    SeatClosed, SeatGivenUp, SeatOpened,
 };
 
 use crate::domain::*;
@@ -24,6 +24,40 @@ pub struct DefaultInbox {
 }
 
 impl DefaultInbox {
+    /// What a person's seat may have lost, each as an entry the person decides: its sender, and what it said. A message that the next run
+    /// was given as well says so (`twice`).
+    async fn perhaps_lost(
+        &self,
+        ctx: &ProjectionContext,
+        ids: &[String],
+        twice: bool,
+    ) -> Result<(), Bug> {
+        let pool = pool_of(self.pool.as_ref())?;
+        for id in ids {
+            let found =
+                sqlx::query("SELECT sender, text FROM inbox_texts WHERE root = ? AND id = ?")
+                    .bind(root_of(ctx))
+                    .bind(id)
+                    .fetch_optional(pool)
+                    .await
+                    .map_err(|why| failed("seat-list-write", &why))?;
+            let (sender, text): (String, String) =
+                found.map_or_else(Default::default, |row| (row.get(0), row.get(1)));
+            // The person's own messages are the person's to know of; the orchestrator's are told of.
+            let sender = (!sender.is_empty()).then_some(sender);
+            let detail = match twice {
+                true => format!(
+                    "{text} (it may have been given twice: the new run was given it as well)"
+                ),
+                false => text.clone(),
+            };
+            self.entry(ctx, id, MAY_BE_LOST, sender, text.clone(), detail)
+                .await
+                .map(drop)?;
+        }
+        Ok(())
+    }
+
     /// One entry, named from its place in the seat's stream and what it is about.
     async fn entry(
         &self,
@@ -165,23 +199,17 @@ impl Inbox for DefaultInbox {
                 .await
                 .map(drop)?;
         }
-        for id in &e.maybe_lost {
-            let found =
-                sqlx::query("SELECT sender, text FROM inbox_texts WHERE root = ? AND id = ?")
-                    .bind(root_of(ctx))
-                    .bind(id)
-                    .fetch_optional(pool)
-                    .await
-                    .map_err(|why| failed("seat-list-write", &why))?;
-            let (sender, text): (String, String) =
-                found.map_or_else(Default::default, |row| (row.get(0), row.get(1)));
-            // The person's own messages are the person's to know of; the orchestrator's are told of.
-            let sender = (!sender.is_empty()).then_some(sender);
-            self.entry(ctx, id, MAY_BE_LOST, sender, text.clone(), text)
-                .await
-                .map(drop)?;
-        }
+        self.perhaps_lost(ctx, &e.maybe_lost, false).await?;
         Ok(())
+    }
+
+    async fn message_maybe_lost(
+        &mut self,
+        e: &MessageMaybeLost,
+        ctx: &ProjectionContext,
+    ) -> Result<(), Bug> {
+        self.perhaps_lost(ctx, std::slice::from_ref(&e.message), e.given_twice)
+            .await
     }
 
     async fn seat_given_up(&mut self, e: &SeatGivenUp, ctx: &ProjectionContext) -> Result<(), Bug> {

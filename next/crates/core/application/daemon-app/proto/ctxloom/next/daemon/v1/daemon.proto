@@ -140,6 +140,8 @@ message NoteEnd {
     ctxloom.next.seat.v1.RunEnded run_ended = 1;
     // An ask ended: whoever waits for the answer to pass is told.
     ctxloom.next.seat.v1.AskEnded ask_ended = 2;
+    // A hand-over of an ended run, told late: its sender is told that the message may have been lost.
+    ctxloom.next.seat.v1.MessageMaybeLost message_maybe_lost = 140;
   }
   message Sends {
     ctxloom.next.seat.v1.RecordRunnerGone record_runner_gone = 1;

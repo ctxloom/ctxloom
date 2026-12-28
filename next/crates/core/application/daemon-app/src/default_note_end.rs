@@ -1,7 +1,7 @@
 //! DefaultNoteEnd: a run has ended; whoever waits for one is told. A reactor that does no outside work but to say so: to the one
 //! who waits, and to an orchestrator whose message may have been lost with the run (once: the notice has an id of its own).
 
-use seat::domain::{AskEnded, Caller, Origin, RunEnded, SendToSeat};
+use seat::domain::{AskEnded, Caller, MessageMaybeLost, Origin, RunEnded, SendToSeat};
 use seat::words::{Text, Way};
 
 use crate::core::times_of;
@@ -25,11 +25,12 @@ fn nothing() -> Outputs<NoteEndSends> {
 async fn orchestrators_to_tell(
     work: &Work,
     ctx: &ReactorContext,
-    event: &RunEnded,
+    run: &str,
+    maybe_lost: &[String],
 ) -> Result<Outputs<NoteEndSends>, Bug> {
     let shop = work.handle.need()?;
     let facts = SeatFacts::of(&events(&shop, &cover_of(ctx.source_root())).await?);
-    let lost_by = seat_of(&event.run);
+    let lost_by = seat_of(run);
     let times = work
         .outside
         .config
@@ -38,7 +39,7 @@ async fn orchestrators_to_tell(
         .as_ref()
         .map_or_else(Default::default, times_of);
     let mut out = Outputs::new();
-    for id in &event.maybe_lost {
+    for id in maybe_lost {
         let Some(text) = facts.texts.iter().find(|t| &t.id == id) else {
             continue;
         };
@@ -48,7 +49,7 @@ async fn orchestrators_to_tell(
             continue;
         }
         let notice = Text {
-            id: format!("{}/lost/{id}", event.run),
+            id: format!("{run}/lost/{id}"),
             text: format!(
                 "ctxloom: {lost_by} may have lost your message \"{}\": it was given to it, and no turn had answered it when its run ended",
                 text.text
@@ -93,10 +94,33 @@ impl NoteEnd for DefaultNoteEnd {
             // What was set aside for a run that is over is handled now, with nothing, and the stream of its seat goes on.
             crate::default_watch_runner::put_back(work, crate::work::seat_of(&event.run));
             if !event.maybe_lost.is_empty() {
-                return orchestrators_to_tell(work, ctx, event).await;
+                return orchestrators_to_tell(work, ctx, &event.run, &event.maybe_lost).await;
             }
         }
         Ok(nothing())
+    }
+
+    async fn message_maybe_lost_verdict(
+        &self,
+        _: &MessageMaybeLost,
+        _: &ReactorContext,
+    ) -> Result<Verdict<Outputs<NoteEndSends>>, Bug> {
+        Ok(Verdict::Deliver)
+    }
+
+    /// A hand-over of an ended run, told late: its sender, if an agent, is told as for any message that its run lost.
+    async fn message_maybe_lost(
+        &self,
+        event: &MessageMaybeLost,
+        ctx: &ReactorContext,
+    ) -> Result<Outputs<NoteEndSends>, Bug> {
+        match &self.work {
+            Some(work) => {
+                orchestrators_to_tell(work, ctx, &event.run, std::slice::from_ref(&event.message))
+                    .await
+            }
+            None => Ok(nothing()),
+        }
     }
 
     /// What the seat refuses of the notice (it is closed, or unknown) is of no consequence to the end of a run.

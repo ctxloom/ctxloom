@@ -1250,6 +1250,13 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | Alice sends "brisk-copper-moth" the wake "try again"               |
         | "amber-quiet-heron" sends "brisk-copper-moth" the wake "try again" |
 
+    Scenario: The orchestrator of a child that was given up is told, once, and why
+      # new: from the owner's answer. It can go on without the child, or resume it, and need not wait for the person.
+      Given a child "brisk-copper-moth" of "amber-quiet-heron" that has a child "quiet-silver-fern" of its own
+      When "brisk-copper-moth" was given up while it crashed on "check the tests", and would not crash now
+      Then "amber-quiet-heron" is told once that "brisk-copper-moth" was given up, because it kept crashing
+      And Alice's inbox shows "brisk-copper-moth" as given up, once, and says "20m"
+
     @pending
     Scenario: After the machine restarted, a child goes on once a ctxloom command has started the daemon
       # new: nothing of ctxloom starts with the machine.

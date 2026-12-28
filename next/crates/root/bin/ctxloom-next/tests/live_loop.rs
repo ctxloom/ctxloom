@@ -317,3 +317,72 @@ fn a_real_orchestrator_and_a_real_child_do_the_whole_loop() {
     );
     println!("== the end\n{last}");
 }
+
+/// A real child with a small task, told only the approved text, reports by itself with `message_send`: the task asks nothing of
+/// the tool but the word to send, and says nothing of how a child reports. One real orchestrator, one real child, Haiku.
+#[test]
+#[ignore = "real model turns: NEXT_REAL_CLAUDE=1"]
+fn a_real_child_told_only_the_approved_text_reports_with_message_send() {
+    if std::env::var_os("NEXT_REAL_CLAUDE").is_none() {
+        return;
+    }
+    let mut world = World::new();
+    world.d.pass_login = true;
+    world.set_setting(next_acceptance::driver::layout::PROMPTS_OFF_ON_HOST, "true");
+    let program = real_claude();
+    for (name, prompts_off) in [("orchestrator", true), ("worker", false)] {
+        let role = world.role(name);
+        role.program = Some(program.clone());
+        role.model = MODEL.into();
+        role.prompts_off = prompts_off;
+    }
+    world.name_seat(ORCHESTRATOR);
+    world.name_seat(CHILD);
+    world.d.write_files();
+    let mut terminal = world
+        .d
+        .terminal(&["run".into(), "orchestrator".into()])
+        .expect("a terminal");
+    std::thread::sleep(Duration::from_secs(12));
+    terminal
+        .type_text(
+            "Call the ctxloom tool child_launch with role worker and the task: The word is PELICAN. Then say OK.",
+        )
+        .expect("typed");
+    std::thread::sleep(Duration::from_secs(2));
+    terminal.type_text("\r").expect("entered");
+    until(
+        &mut world,
+        &|| terminal.screen(),
+        "the child is listed",
+        120,
+        "ctxloom seat list",
+        |s| s.contains(CHILD),
+    );
+    // What the child was told is the file its program was started with, and holds the approved words and nothing else.
+    let told = std::fs::read_to_string(
+        world
+            .d
+            .data
+            .join("seats")
+            .join(CHILD)
+            .join("home/ctxloom-context.md"),
+    )
+    .expect("the text the child was started with");
+    let folder = world.d.data.join("trees").join(CHILD);
+    let approved = format!(
+        "You are {CHILD}, a child of {ORCHESTRATOR}. Only message_send reaches {ORCHESTRATOR}: send it your results, questions and blockers. Your plain answers reach nobody.\nYou work in {}, your own git worktree, on branch ctxloom/{CHILD}.",
+        folder.display()
+    );
+    assert_eq!(told.trim_end().replace("/,", ","), approved, "{told}");
+    // It has to be there to be told the task, and the report is its own doing: nothing else told it how.
+    let reported = until(
+        &mut world,
+        &|| terminal.screen(),
+        "the orchestrator has the report",
+        150,
+        &format!("ctxloom seat transcript {ORCHESTRATOR}"),
+        |s| s.contains(&format!("{CHILD} ->")) && s.contains("PELICAN"),
+    );
+    println!("== the orchestrator's transcript\n{reported}");
+}

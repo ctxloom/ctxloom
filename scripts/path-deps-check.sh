@@ -24,7 +24,13 @@
 # is looked at); holds no package
 # by path that is neither a member of next/ nor named in next/old-crates.allow;
 # and no manifest of next/ depends by path outside next/ on a crate that file
-# does not name. With --next, what is IN FORCE when next/ builds is judged as
+# does not name. A crate of next/ that does depend on an old crate is judged by
+# role as well: the old crate's role is where it lies in the root
+# (crates/<ring>/<role>/<crate>), and the table is next/arch-rules.toml's (its
+# roles, its @classes, its dev_checked: a dev edge is judged only for those),
+# so an edge to the old workspace has the same rule as an edge within next/
+# (arch-lint reads one workspace and cannot see it). Only with --next, which is
+# what the gate of next/ runs. With --next, what is IN FORCE when next/ builds is judged as
 # well, from the working copy: no cargo config cargo reads for next/ (next/.cargo
 # and every directory above it, and $CARGO_HOME) holds a [patch] or `paths`,
 # directly or through an `include`. That is how a local angzarr (`cargo
@@ -196,6 +202,72 @@ def check_next():
             findings.append("next/Cargo.lock: %s comes from %s, not a full commit of a repository of github.com/angzarr-io" % (name, source))
             continue
 
+def glob_re(pattern):
+    return re.compile("".join(".*" if c == "*" else re.escape(c) for c in pattern) + "\\Z")
+
+def permitted(allow_list, classes, role, crate):
+    for entry in allow_list:
+        if entry.startswith("@"):
+            if any(glob_re(g).match(crate) for g in classes.get(entry[1:], [])):
+                return True
+        elif glob_re(entry).match(role):
+            return True
+    return False
+
+def check_old_edges():
+    ws = next_docs.get("next/Cargo.toml", {}).get("workspace", {})
+    ws_deps = ws.get("dependencies", {}) if isinstance(ws, dict) else {}
+    edges = []  # (manifest, source role, kind, dep name, old crate, old role)
+    for path, doc in sorted(next_docs.items()):
+        m = re.fullmatch(r"next/crates/([^/]+/[^/]+)/[^/]+/Cargo\.toml", path)
+        if not m:
+            continue
+        base = posixpath.dirname(path)
+        tables = [("normal", doc.get("dependencies")), ("build", doc.get("build-dependencies")),
+                  ("dev", doc.get("dev-dependencies"))]
+        for cfg in (doc.get("target") or {}).values():
+            if isinstance(cfg, dict):
+                tables += [("normal", cfg.get("dependencies")), ("build", cfg.get("build-dependencies")),
+                           ("dev", cfg.get("dev-dependencies"))]
+        for kind, deps in tables:
+            for name, dep in (deps or {}).items():
+                if not isinstance(dep, dict):
+                    continue
+                where, spec = base, dep
+                if dep.get("workspace") is True:
+                    where, spec = "next", ws_deps.get(name)
+                if not (isinstance(spec, dict) and isinstance(spec.get("path"), str)):
+                    continue
+                target = posixpath.normpath(posixpath.join(where, spec["path"]))
+                if target == "next" or target.startswith("next/") or outside(where, spec["path"]):
+                    continue
+                crate = spec.get("package", dep.get("package", name))
+                t = target.split("/")
+                role = "/".join(t[1:3]) if len(t) == 4 and t[0] == "crates" else None
+                edges.append((path, m.group(1), kind, name, crate, role))
+    if not edges:
+        return
+    if "next/arch-rules.toml" not in entries:
+        findings.append("next/arch-rules.toml: not tracked, so the edges to the old workspace cannot be judged by role")
+        return
+    try:
+        rules = tomllib.loads(blob_text("next/arch-rules.toml"))
+    except tomllib.TOMLDecodeError as e:
+        findings.append("next/arch-rules.toml: does not parse (%s); the edges to the old workspace cannot be judged" % e)
+        return
+    roles, classes = rules.get("roles", {}), rules.get("classes", {})
+    dev_checked = rules.get("dev_checked", [])
+    for path, src_role, kind, name, crate, role in edges:
+        if kind == "dev" and src_role not in dev_checked:
+            continue
+        label = "%s: [%s-dependencies] %s -> the old crate %s" % (path, kind, name, crate)
+        if role is None:
+            findings.append("%s: it does not lie at crates/<ring>/<role>/<crate> of the root, so its role is unknown" % label)
+        elif src_role not in roles:
+            findings.append("%s (%s): %s has no rule in next/arch-rules.toml" % (label, role, src_role))
+        elif not permitted(roles[src_role].get("allow", []), classes, role, crate):
+            findings.append("%s (%s): refused for %s: %s" % (label, role, src_role, roles[src_role].get("rule", "no reason given")))
+
 def config_files(start):
     seen, out = set(), []
     d = os.path.realpath(start)
@@ -240,6 +312,7 @@ def check_in_force():
 if "next/Cargo.toml" in entries:
     check_next()
     if want_next == "next":
+        check_old_edges()
         check_in_force()
 elif want_next == "next":
     findings.append("--next: next/Cargo.toml is not tracked, there is no second workspace to judge")
@@ -250,6 +323,8 @@ if findings:
         print(f)
     if len(findings) > 38:
         print("+%d more, see the log" % (len(findings) - 38))
+    if any(": refused for " in f or " has no rule in " in f for f in findings):
+        print("an edge to an old crate: pass the trait or function in from the composition root, or move the test to where it may name both; the table is next/arch-rules.toml, with no exception for old code")
     print("fix: " + FIX)
     if any("next/" in f for f in findings):
         print("next/: " + NEXT_FIX + "; a local angzarr (cargo local-pins, .cargo/local-pins.toml) is for the old side: build next/ where no config of it is in force")

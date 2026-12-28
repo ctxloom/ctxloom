@@ -1076,6 +1076,22 @@ fn setting(name: &str, seconds: i64, file: &str) -> wire::Setting {
 }
 
 #[tokio::test]
+async fn config_show_names_the_model_that_makes_titles_and_says_none_when_it_is_empty() {
+    let text = |value: &str| wire::Setting {
+        name: "title.model".into(),
+        value: Some(wire::setting::Value::Text(value.into())),
+        file: String::new(),
+    };
+    for (given, shown) in [("haiku", "haiku"), ("", "none")] {
+        let r = Run::new();
+        *r.desk.settings.lock().unwrap() = vec![text(given)];
+        let out = config(&r.context(), ConfigCommand::Show).await;
+        let words: Vec<&str> = out.stdout.split_whitespace().collect();
+        assert_eq!(words, ["title.model", shown, "default"]);
+    }
+}
+
+#[tokio::test]
 async fn config_show_names_each_setting_with_its_value_and_where_it_comes_from() {
     let r = Run::new();
     *r.desk.settings.lock().unwrap() = vec![

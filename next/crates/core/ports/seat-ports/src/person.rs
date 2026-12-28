@@ -423,6 +423,8 @@ pub struct DaemonStopped {
 pub enum SettingValue {
     Time(Duration),
     Flag(bool),
+    /// A name, such as the model that makes titles; empty means none.
+    Text(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

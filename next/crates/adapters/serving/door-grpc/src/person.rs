@@ -795,6 +795,7 @@ impl PersonDoor for PersonService {
                             value: Some(match s.value {
                                 SettingValue::Time(t) => wire::setting::Value::Time(duration(t)),
                                 SettingValue::Flag(f) => wire::setting::Value::Flag(f),
+                                SettingValue::Text(t) => wire::setting::Value::Text(t),
                             }),
                         })
                         .collect(),

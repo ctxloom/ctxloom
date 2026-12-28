@@ -168,7 +168,7 @@ fn without_a_file_every_setting_is_ctxlooms_own_choice() {
         .iter()
         .filter_map(|s| match s.value {
             SettingValue::Time(t) => Some((s.name.clone(), t)),
-            SettingValue::Flag(_) => None,
+            SettingValue::Flag(_) | SettingValue::Text(_) => None,
         })
         .collect();
     assert_eq!(
@@ -187,7 +187,22 @@ fn without_a_file_every_setting_is_ctxlooms_own_choice() {
     assert!(listed.iter().all(|s| s.file.is_none()));
     assert!(!settings.allow_prompts_off_on_host);
     assert_eq!(settings.title_model, "haiku", "ctxloom's own choice");
-    assert_eq!(listed.last().unwrap().value, SettingValue::Flag(false));
+    assert_eq!(
+        listed.last().unwrap().value,
+        SettingValue::Text("haiku".into()),
+        "config show names the model that makes titles"
+    );
+}
+
+#[test]
+fn an_empty_title_model_is_listed_as_none_made() {
+    let dir = TestDir::new("seat-config-title-model");
+    write(&dir, "config.json", r#"{"title.model":""}"#);
+    let settings = read_settings(&fs(), dir.path()).unwrap();
+    let listed = settings.listing();
+    let shown = listed.iter().find(|s| s.name == "title.model").unwrap();
+    assert_eq!(shown.value, SettingValue::Text(String::new()));
+    assert!(shown.file.is_some(), "it came from the file");
 }
 
 #[test]

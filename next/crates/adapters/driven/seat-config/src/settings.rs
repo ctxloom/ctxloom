@@ -14,8 +14,7 @@ use crate::error::ConfigError;
 /// The setting that lets a role with its prompts off run on the host. Off unless set.
 pub const ALLOW_PROMPTS_OFF_ON_HOST: &str = "allow_prompts_off_on_host";
 
-/// The model that makes the title of a conversation; empty: none is made, and no call is paid for. [inferred] Not listed by
-/// `config show` yet: a setting that is text has no place in its listing.
+/// The model that makes the title of a conversation; empty: none is made, and no call is paid for. `config show` lists it.
 pub const TITLE_MODEL: &str = "title.model";
 
 pub const ASK_WAIT: &str = "ask.wait";
@@ -62,7 +61,7 @@ impl Settings {
         }
     }
 
-    /// Each setting with its value and where it comes from: the five times in the order of their names, then the flag.
+    /// Each setting with its value and where it comes from: the five times in the order of their names, then the flag and the title model.
     pub fn listing(&self) -> Vec<Setting> {
         let from = |name: &str| self.set.contains(&name).then(|| self.file.clone());
         let time = |name: &'static str, value: Duration| Setting {
@@ -80,6 +79,11 @@ impl Settings {
                 name: ALLOW_PROMPTS_OFF_ON_HOST.to_owned(),
                 value: SettingValue::Flag(self.allow_prompts_off_on_host),
                 file: from(ALLOW_PROMPTS_OFF_ON_HOST),
+            },
+            Setting {
+                name: TITLE_MODEL.to_owned(),
+                value: SettingValue::Text(self.title_model.clone()),
+                file: from(TITLE_MODEL),
             },
         ]
     }

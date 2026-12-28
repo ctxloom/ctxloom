@@ -410,7 +410,7 @@ message StopDaemonAnswer {
 message ShowSettingsRequest {}
 message Setting {
   string name = 1;
-  oneof value { google.protobuf.Duration time = 2; bool flag = 3; }
+  oneof value { google.protobuf.Duration time = 2; bool flag = 3; string text = 5; }
   // The file it was read from; empty when it is ctxloom's own choice.
   string file = 4;
 }

@@ -32,6 +32,12 @@ Feature: What guidance there is, and what a run is given of it
       And it was not given "errors" or "unused"
       And the files of the bundle "house" are unchanged
 
+    Scenario: A fragment whose file has a premise is given at the start like any other
+      # new: from the owner's answer. The files are today's too, and there such a fragment is only offered.
+      Given a role "developer" with the fragments "naming" and "release", and the file of "release" has the premise "when cutting a release"
+      When Alice starts a worker of her own in the role "developer"
+      Then the agent was given the texts of "naming" and "release", each once
+
     Scenario Outline: A profile leaves out only what it and its parents bring, and a role leaves out for all
       # new: from the owner's answer. The two profiles are in one role; one leaves something out that the other gives.
       # The role's part is built when today's ctxloom has gone: it refuses a role with an entry that it does not know.
@@ -113,21 +119,6 @@ Feature: What guidance there is, and what a run is given of it
         | names the skill "gone" of a bundle that is there       | "gone"          |
         | names the tag "nothing" which no fragment carries      | "nothing"       |
 
-  @LIB-PREMISE-001 @pending
-  Rule: A fragment with a premise is offered to the agent and not given, until the agent asks for it.
-
-    Guidance that applies now and then would otherwise fill every
-    conversation. A setting can have all of it given at once.
-
-    @every-agent
-    Scenario: The agent sees the premise and gets the text when it asks
-      # new: from the design.
-      Given a role "developer" with the fragment "release", whose premise is "when cutting a release"
-      When a child "brisk-copper-moth" is launched in the role "developer"
-      Then its agent was given the name "release" and its premise, and not its text
-      When its agent asks for "release"
-      Then its agent was given the text of "release" once
-
   @LIB-DISTIL-001 @pending
   Rule: A distilled form is given only while it was made from the text as it is now; otherwise the original is given, and that is said.
 
@@ -175,37 +166,47 @@ Feature: What guidance there is, and what a run is given of it
         | a server of the bundle "house"   |
         | a fragment of the bundle "house" |
 
-  # ---- The order ----
+  # ---- The order, and the names ----
 
   @LIB-ORDER-001 @pending
-  Rule: The order in which an agent is given its fragments is that of the strategy that the settings name, and the role's listing and the run's record say which one it was.
+  Rule: An agent is given its fragments in one order: those reached by a tag, then single ones, then those of bundles, each group by name.
 
-    The order is a part that can be replaced, so that others can be tried and
-    compared. The first and default one is by tag, then single fragments, then
-    those of bundles, each group by name; with a priority set, the highest
-    goes first and the second-highest last, and without one nothing goes last.
+    The same role then reads the same each time.
 
-    Scenario Outline: The default order
-      # new: from the owner's answer. The groups, and the case that today goes wrong: three or more with no priority set.
+    Scenario Outline: The three groups, each by name
+      # new: the groups are from the owner's answer; that a priority does nothing is inferred. Today's files can hold one, and there it moves two fragments.
       Given the bundle "house" with the fragments "alpha", "delta" and "omega"
       And the bundle "extra" with the fragments "speed", which has the tag "rust", and "zeta"
       And a profile that names the bundle "house", the fragment "zeta" of the bundle "extra", and the tag "rust", <with priorities>
       When Alice starts a worker of her own in a role with that profile
-      Then the agent was given the fragments in the order <order>
+      Then the agent was given the fragments in the order "speed", "zeta", "alpha", "delta", "omega"
 
       Examples:
-        | with priorities                                                       | order                                                 |
-        | with no priority                                                      | "speed", "zeta", "alpha", "delta", "omega"            |
-        | giving "omega" the highest priority and "alpha" the second-highest    | "omega", "speed", "zeta", "delta", "alpha"            |
+        | with priorities                                                    |
+        | with no priority                                                   |
+        | giving "omega" the highest priority and "alpha" the second-highest |
 
-    Scenario: A strategy of its own is named in the settings, and said
-      # new: the part is replaceable. The strategy here is a stand-in of the test that lists the fragments by name, backwards.
-      Given the bundle "house" with the fragments "alpha", "delta" and "omega"
-      And Alice's settings name a strategy that lists them backwards
-      When Alice starts a worker of her own in a role with a profile that names "house"
-      Then the agent was given "omega", "delta", "alpha", in this order
-      And "ctxloom role show" for that role names the strategy
-      And the record of the run names the strategy
+  @LIB-BLOCK-001 @pending
+  Rule: Each fragment is given in a block that carries its name: the short name if no other fragment that is given has it, otherwise with its bundle's name.
+
+    So a person, another fragment or the agent can say which text is meant, and
+    it is plain where a text ends.
+
+    @every-agent
+    Scenario: A short name where it is enough, and the bundle's name where it is not
+      # new: from the owner's answer. Two bundles have a fragment of the same name.
+      Given the bundle "house" with the fragments "naming" and "errors", and the bundle "extra" with the fragment "errors"
+      And a role "developer" with a profile that names both bundles
+      When Alice starts a worker of her own in the role "developer"
+      Then the agent was given the text of "naming" in a block named "naming"
+      And it was given the two texts "errors" in blocks of their own, whose names also say "house" and "extra"
+
+    Scenario: A text that holds the end mark of a block does not end its block
+      # new: from the owner's answer. A fragment about ctxloom itself could hold one.
+      Given a role "developer" with the fragments "markup", whose text has "</fragment>" in the middle, and "naming"
+      When Alice starts a worker of her own in the role "developer"
+      Then the whole text of "markup" stands in the block named "markup", with that mark escaped
+      And the block named "naming" holds the text of "naming" and nothing else
 
   # ---- Companions ----
 
@@ -348,6 +349,33 @@ Feature: What guidance there is, and what a run is given of it
       When Alice edits the bundle "house" by command, giving the description that it has
       Then the command succeeds, and says that nothing was changed
       And no file has changed
+
+  @LIB-FILES-004 @pending
+  Rule: A child is given the library of the folder where its orchestrator was started, with the edits there that are not committed, and not that of its own worktree.
+
+    A child's worktree is made from a commit. Alice's latest edits are not in
+    it, nor is a ".ctxloom" that version control ignores.
+
+    Scenario Outline: What Alice has edited and not committed reaches a child
+      # new: from the owner's answer. In the second project the child's worktree has no library at all.
+      Given <a project> with a role "developer" that has the fragment "rules"
+      And Alice's own worker "amber-quiet-heron" that was started in the folder of that project
+      When Alice edits "rules" by hand there, and does not commit it
+      And the agent of "amber-quiet-heron" launches a child in the role "developer"
+      Then the child works in a worktree of its own
+      And its agent was given "rules" as Alice left it
+
+      Examples:
+        | a project                                          |
+        | a project under version control                    |
+        | a project whose version control ignores ".ctxloom" |
+
+    Scenario: What a child changes in its own worktree does not reach the next child
+      # new: the other side; it counts when the branch is merged.
+      Given Alice's own worker "amber-quiet-heron" in a project whose role "developer" has the fragment "rules"
+      And a child "brisk-copper-moth" of it has changed "rules" in its own worktree, and committed that
+      When the agent of "amber-quiet-heron" launches another child in the role "developer"
+      Then the agent of that child was given "rules" as it is in the folder of "amber-quiet-heron"
 
   @LIB-CHANGE-001 @pending
   Rule: Each change to a library is on record once, with the files that changed and whether ctxloom or somebody else changed them, and never their contents.

@@ -32,31 +32,33 @@ flowchart LR
   profiles --> bundles[(Bundles: the project's, pulled,<br/>ctxloom's own, a companion's)]
   companions[Registered companions,<br/>asked at each launch,<br/>less those that the user's settings<br/>leave out for the role] --> bundles
   bundles --> all[All items, each once]
-  all -->|less what is left out,<br/>in the order of the chosen strategy| loadout[Loadout: recorded, then given]
-  all -->|text with a premise| index[Index: named, and given when the agent asks]
-  index --> loadout
+  all -->|less what is left out,<br/>in one order| loadout[Loadout: recorded, then given]
 ```
 | Step | What happens |
 |---|---|
 | **Collect** | A profile gives everything its bundles hold, the single items that it names, the fragments with a tag that it names, and what its parents give. If it names single commands or skills, only those are given from its bundles, and that limits only the profile that names them: the commands of another profile's bundles in the role come as before. An item reached twice is given once. |
 | **Leave out** | A profile leaves out only what it and its parents bring, a fragment or a server, without changing the bundle; what another profile of the role brings still arrives. A role leaves out for all its profiles, anything, hooks too, once today's program is gone; see below. |
-| **Order** | One part says in which order the chosen fragments go: see "The order". |
+| **Order** | One function sorts the chosen fragments: see "The order". |
 | **Shorten** | A fragment or command can have a distilled form, a shorter text made by a model. It is given as long as it was made from the present text; otherwise the original is given, and that is said. |
-| **Hold back** | A fragment with a **premise**, such as "when cutting a release", is not given at the start. The agent sees its name and premise and asks for it when it applies. A setting gives them all at once. |
 | **Fill in** | `{{name}}` in a fragment is replaced by the profile's variable. A name without a value stays as it is written, and that is said `[inferred]`. |
 | **Check** | A profile that names a fragment, a bundle or a parent that is not there, or that brings two servers of the same name, refuses the first start of a worker and says which. A worker that goes on starts without what is missing, says so, and the person's inbox has it. A single command or skill that is not there, a tag that nothing carries, and a companion that fails are said and refuse no start. |
 
 `ctxloom role show NAME` `[inferred: the command's name]` lists all this before anything is started: each item, where it comes from, what is left
-out and why, and which order was used. Hooks and servers are listed by name with what they run, since they are what acts on the machine.
+out and why. Hooks and servers are listed by name with what they run, since they are what acts on the machine.
+
+Every fragment is given at the start. A **premise** in a fragment's file, such as "when cutting a release", is for today's program; here it is ignored.
 
 ## The order
-The order of the chosen fragments is **a part that can be replaced**, so that others can be tried and compared. It is one interface: given the chosen
-fragments, each with where it comes from and its priority, it says the order. A setting names which one is used. The role's listing and the run's record
-say which one was used.
+**One function sorts the chosen fragments.** It is handed in where the texts are put together, so that another can take its place. There is no setting for
+it, and neither the role's listing nor the run's record names it `[inferred]`.
 
-The first, and the default, is today's order without its accident: fragments reached by tag, then single ones, then those of bundles, each group by name.
-Where a priority is set, the fragment with the highest goes first and the one with the second-highest last, which is where an agent heeds most. Only
-then: with no priority set, none goes to the end. No second strategy is built now.
+Fragments reached by tag come first, then single ones, then those of bundles, each group by name. There is no priority; one that a file sets is
+ignored `[inferred]`.
+
+## How a fragment is given
+Each fragment stands in a block that carries its name: `<fragment name="testing">`, its text, `</fragment>`. The name is the short one where no other
+fragment that is given has it, else the bundle's name stands before it: `house#testing` `[inferred: the form]`. An end mark `</fragment>` in the text
+itself is escaped, so that it ends no block. The name is there to be referred to: by a person, by another fragment, by an agent in a report.
 
 ## Companions
 A companion is a program that the user has registered by name. `ctxloom-companion-acme` is registered as `acme`; `ltk`, `taskloom` and `reprise` are
@@ -80,6 +82,11 @@ register them, not to assign their bundles to profiles.
 - A program that is only installed, and not registered, is never run. A companion that the user has turned off brings nothing. A project's settings can
   register more companions, once it is trusted, and cannot take the user's away.
 
+## Whose library a child reads
+A child reads the library of the folder where its orchestrator was started, edits that are not committed included, and not the one in its own worktree. A
+child of a child reads the same one `[inferred]`, and a child that is sent to another project reads that project's `[inferred]`. What a child changes
+in the `.ctxloom` of its worktree counts only after the merge.
+
 ## Reading and writing
 - **The files are the truth.** What is edited by hand counts at the next use. It does not matter whether the directory is under version control.
 - **A command changes what it was told to, whole or not at all.** If the file has changed since the command read it, for example while an
@@ -102,8 +109,7 @@ until then, and moves to the role afterwards. The user's setting of which roles 
 settings, which today's program never reads.
 
 ## Relies on
-- **Runs** for recording what a run was given, for giving a changed item again and for giving a held-back fragment when it is asked for. **Agents**
-  for each program's form, and for naming what it cannot carry.
+- **Runs** for recording what a run was given and for giving a changed item again. **Agents** for each program's form, and for naming what it cannot carry.
 - **Dependencies** for pulled bundles. **Settings and trust** for reading the configuration and holding back what an untrusted project would run.
 - **Isolation** where the agent is in a container: `.ctxloom` is read-only there, and a companion's program and data have to be inside.
 
@@ -126,7 +132,10 @@ settings, which today's program never reads.
 | A companion that fails, a single command or skill that does not exist, a tag that nothing carries | Said, and no start is refused; a missing fragment, bundle or parent still refuses a first start | Refused like a missing fragment | An agent that lacks a rule does not know it, and these three are not worth a refused night. Accepted: a start may go on with less guidance than the profile intends, and it says so |
 | Two profiles in one role | A profile leaves out only what it and its parents bring; a role leaves out for all | What any profile leaves out is out | Adding a profile must not take something away. Accepted: a server that one profile leaves out comes back if another gives it |
 | Naming single commands or skills in a profile | It limits only the profile that names them | It limits the role | A pick should not change what other profiles bring. Accepted: some roles get more commands than before |
-| The order of the chosen fragments | A part that can be replaced: one interface, named in a setting; the role's listing and the run's record say which was used. First and default: by tag, single, bundle, each by name, the highest priority first and the second-highest last only when a priority is set | The order fixed in the code; the profile's order | Others can be tried and compared. Accepted: agents read the same guidance in another order than today, where no priority is set; no second strategy is built now |
+| The order of the chosen fragments | One sorting function, handed in where the texts are put together: by tag, single, bundle, each by name; no setting, no name in listing or record, no priority `[inferred]` | An interface named in a setting, with the name in the role's listing and the run's record; the highest priority first and the second-highest last; the profile's order | It is enough that another function can take its place. Accepted: agents read the same guidance in another order than today, and a priority that a file sets does nothing |
+| A fragment whose file has a premise | Given at the start like any other; the premise is ignored | Held back, named in an index, and given when the agent asks; left out | One way for every fragment, without an index and without a tool to ask for one. Accepted: every conversation carries the guidance for rare occasions too |
+| How a fragment is given | In a block that carries its name, `<fragment name="...">`: the short name where it is unique; an end mark in the text is escaped | The texts joined by a line, without names; a heading with the name | A name can be referred to, and it is plain where a text ends. In a trial Opus and Sonnet followed the rules in them as well as without blocks. Accepted: some more text for each fragment; how Haiku takes them is not settled |
+| Whose library a child reads | That of the folder where its orchestrator was started, edits that are not committed included | That of its own worktree | The person's latest edits reach every child, and a project whose version control ignores `.ctxloom` has roles for children. Accepted: what a child changes there counts only after the merge |
 | Leaving out a hook or server while today's program is in use | In the profile, as now; the role's own entry comes when today's program has gone | Teaching today's program the entry | No work on a program that will be deleted. Accepted: until then a single hook can only be left out with its bundle |
 | Where forbidden tools (`deny_tools`) are written | In the role, once today's program has gone; until then in the profile, as now | In the profile for good | A profile is what an agent is told, a role what it may do. Accepted: each role that relies on it is edited once |
 | The user's own bundles in a project | Not seen there; whoever wants a bundle everywhere pulls it from a repository | A project's profiles can name them | A project stays complete in itself, for a colleague too |

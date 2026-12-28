@@ -86,6 +86,8 @@ The agent does the thinking. ctxloom decides what it is told, where it runs and 
 - **Refuse rather than weaken.** Isolation or trust that was asked for and is missing refuses the run. A missing login
   refuses a child, which nobody could help, and every start in a container; a person's own worker on the machine starts and says so.
 - **The agent's own way first.** ctxloom uses what an agent offers before adding anything of its own.
+- **ctxloom does not replace what the models and their programs do.** It gives no summary of a conversation and feeds no task again after a
+  compaction. That is for the program's own tooling.
 - **angzarr's way before ours.** Delivery, order, retry, positions and alarms are angzarr's; ctxloom hands it a clock.
   What it lacks is asked of it before it is built here.
 
@@ -179,9 +181,14 @@ The files are the truth, under version control or not; version control, today gi
 contents in events was the alternative; two copies could disagree, and secrets in files would be stored for good.
 ctxloom commits only in the home library it created itself. In a project it changes files, and the user commits.
 
+A child reads the library of the folder where its orchestrator was started, edits that are not committed included. The library in the child's own
+worktree was the alternative; it lacks those edits, and a project whose version control ignores `.ctxloom` would have no roles for children. Accepted:
+what a child changes in the `.ctxloom` of its worktree counts only after the merge.
+
 ### A run is given its context at launch, and that is recorded first
 The loadout is recorded before the agent starts, and goes into the agent's system prompt, where clearing the
-conversation does not lose it. When an item the run loaded changes, the run is given that item again, once for that
+conversation does not lose it. All fragments of its profiles are given then; none is held back and offered. Each stands in a block that carries its
+name, so that a person, another fragment or the agent can refer to it. When an item the run loaded changes, the run is given that item again, once for that
 change, and never the conversation.
 
 ### Nothing is written into the project or the agent's configuration
@@ -286,10 +293,10 @@ profiles and roles are shared. A trusted project's shared settings may register 
 settings of this machine say which roles get it, by role, and none is left out unless said; they can leave out a single item of it by the same mechanism as for
 any bundle. Naming companions in profiles was the alternative; it was decided in the belief that profiles are local.
 
-### The order of guidance can be replaced
-How the chosen fragments are put in order is one interface, named in a setting, so that others can be tried and compared; the role's listing and the run's
-record say which was used. The first, and the default, is by kind and name, with the highest priority first and the second-highest last only where a priority
-is set. Fixing the order in the code was the alternative. Accepted: no second one is built now.
+### The order of guidance is made in one place
+One function sorts the chosen fragments, and it is handed to the place where their texts are put together, so that another can take its place in the
+code. The order is by how a fragment was reached, then by name. No setting names it and there are no priorities `[inferred]`. An interface with
+such a setting, and priorities, were the alternative. Accepted: whoever wants to compare two orders changes the code.
 
 ### An ask waits for a person, and is declined if nobody answers
 What an agent may do is the agent's own permission system, written in the role's settings and passed on unchanged. When it asks, the ask appears at once and the agent waits. If nobody answers in time, the ask is

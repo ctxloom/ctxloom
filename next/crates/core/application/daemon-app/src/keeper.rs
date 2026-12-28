@@ -17,8 +17,8 @@ use seat_list::{
 };
 use seat_ports::{
     At, CallId, Cleared, Closed, ClosedChild, DaemonStopped, DoorError, Entry, EntryDetail,
-    EntryDone, EntryKind, NotRemoved, OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply,
-    ResumeSeat, Retitled, SeatDetail, SeatName, SeatRow, SendTo, Sent, Setting, Started, Stopped,
+    EntryDone, EntryKind, OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat,
+    Retitled, SeatDetail, SeatName, SeatRow, SendTo, Sent, Setting, Started, Stopped,
     TerminalOrder, Transcript, Turn, WatchCursor, Watched, Way,
 };
 use seat_rules::{seat_root, MessageId};
@@ -26,7 +26,6 @@ use words::domain::Way as WordsWay;
 
 use crate::closing::Unclosable;
 use crate::core::{command_id, person_call, text_of, times_of, Core, Denied, Opened, Opening};
-use crate::default_close_tree::site_of;
 use crate::shop::{root, LIMIT};
 use crate::watching::{next, Known, Recorded};
 use crate::work::stamp;
@@ -40,14 +39,7 @@ pub const TOOK_MESSAGE: seat_ports::Moment = seat_ports::Moment::new("daemon-too
 /// How long a stop whose time is over on the clock is given, in real time, for an end that is on its way.
 const END_ON_ITS_WAY: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// What a close kept of a seat's worktree: where, and the small ignored files that are the reason (none when it is unsaved work).
-#[derive(Default)]
-struct Kept {
-    folder: Option<std::path::PathBuf>,
-    ignored: Vec<String>,
-    /// The folder could not be taken back, and why.
-    not_removed: Option<NotRemoved>,
-}
+use crate::closing::Kept;
 
 /// The person's door to the daemon.
 #[derive(Clone)]
@@ -485,13 +477,14 @@ impl Keeper {
             .zip(&held)
             .map(|(turn, key)| (number(&key.run), key.turn, turn))
             .collect();
-        let last = facts.wished.last().cloned();
         let mut behind = false;
         for run in &facts.wished {
             // The runner of a run that a later one followed is gone; that of the latest is gone when nobody holds the seat's lock. A runner that
             // lives has told the daemon what it can, and what it kept while the daemon was away (it tells it again after a wait) is read from
             // its record all the same, the turns that ended and no more: a turn that runs is no cut turn.
-            let live = lock_held && Some(run) == last.as_ref();
+            // Whose runner holds the seat's lock is not known: the latest run's, or an earlier one that has not let go. While it is held,
+            // no record of the seat is brought forward under it.
+            let live = lock_held;
             let runner = if live {
                 seat_ports::Runner::Lives
             } else {
@@ -499,7 +492,7 @@ impl Keeper {
             };
             let record = match self.core.work.kept(run, runner).await {
                 crate::work::Kept::Read(record) => record,
-                crate::work::Kept::Behind => {
+                crate::work::Kept::Behind | crate::work::Kept::Unreadable => {
                     behind = true;
                     continue;
                 }
@@ -643,58 +636,7 @@ impl Keeper {
         self.core.work.texts.forget(seat);
         self.wait_end(seat, false).await?;
         let facts = self.core.facts(seat).await.map_err(unavailable)?;
-        Ok(match facts.worktree.as_ref() {
-            Some(w) if matches!(w.record, seat::domain::WorktreeRecord::Made(_)) => {
-                let closed = self
-                    .core
-                    .work
-                    .close_tree(site_of(&self.core.work, seat))
-                    .await;
-                match closed {
-                    Ok(tree_ports::Closed::Kept {
-                        folder, because, ..
-                    }) => match because {
-                        tree_ports::KeptBecause::SmallIgnored { files } => Kept {
-                            folder: Some(folder),
-                            ignored: files,
-                            not_removed: None,
-                        },
-                        // What git would not remove: the folder stays, and not for unsaved work.
-                        tree_ports::KeptBecause::GitRefused { why } => Kept {
-                            not_removed: Some(NotRemoved {
-                                folder: folder.clone(),
-                                why,
-                            }),
-                            folder: Some(folder),
-                            ignored: Vec::new(),
-                        },
-                        _ => Kept {
-                            folder: Some(folder),
-                            ..Kept::default()
-                        },
-                    },
-                    // The close itself failed (git, a lock, no right): the seat is closed, and the folder may still be there.
-                    Err(error) => Kept {
-                        not_removed: Some(NotRemoved {
-                            folder: facts
-                                .worktree
-                                .as_ref()
-                                .and_then(|w| match &w.record {
-                                    seat::domain::WorktreeRecord::Made(made) => {
-                                        Some(std::path::PathBuf::from(&made.folder))
-                                    }
-                                    _ => None,
-                                })
-                                .unwrap_or_default(),
-                            why: error.to_string(),
-                        }),
-                        ..Kept::default()
-                    },
-                    _ => Kept::default(),
-                }
-            }
-            _ => Kept::default(),
-        })
+        Ok(self.core.kept_tree(seat, &facts).await)
     }
 
     async fn do_close(&self, call: CallId, seat: SeatName, with_children: bool) -> Reply<Closed> {

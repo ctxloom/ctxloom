@@ -99,6 +99,10 @@ impl World {
         self.fs.exists(path).unwrap()
     }
 
+    fn rmfile(&self, path: &Path) {
+        self.fs.remove_file(path).unwrap();
+    }
+
     fn rmdir(&self, path: &Path) {
         self.fs.remove_dir_all(path).unwrap();
     }
@@ -527,12 +531,29 @@ fn the_files_of_an_ignored_folder_that_is_no_build_folder_are_named_one_by_one()
 }
 
 #[test]
-fn ignored_files_that_are_together_larger_than_the_size_go_with_the_folder() {
+fn each_ignored_file_is_judged_by_itself_and_a_small_one_keeps_the_folder_beside_a_large_one() {
+    let w = world();
+    let (site, t) = tree_that_ignores(&w, "*.dat\n*.key\n");
+    // The log alone is over the size; the key is small and must not go with it.
+    w.put(&t.folder.join("big.dat"), &"x".repeat(11));
+    w.put(&t.folder.join("deploy.key"), "k\n");
+    let rule = IgnoredRule {
+        max_bytes: 10,
+        ..IgnoredRule::default()
+    };
+    assert_eq!(
+        small_ignored(w.trees.close_with(&site, &rule).unwrap()),
+        ["deploy.key"]
+    );
+    assert!(w.exists(&t.folder.join("deploy.key")));
+}
+
+#[test]
+fn ignored_files_that_are_each_large_go_with_the_folder() {
     let w = world();
     let (site, t) = tree_that_ignores(&w, "*.dat\n");
-    // Each is small, and all together are one byte more than the rule allows.
-    w.put(&t.folder.join("one.dat"), &"x".repeat(6));
-    w.put(&t.folder.join("two.dat"), &"x".repeat(5));
+    w.put(&t.folder.join("one.dat"), &"x".repeat(11));
+    w.put(&t.folder.join("two.dat"), &"x".repeat(11));
     let rule = IgnoredRule {
         max_bytes: 10,
         ..IgnoredRule::default()
@@ -545,11 +566,11 @@ fn ignored_files_that_are_together_larger_than_the_size_go_with_the_folder() {
 }
 
 #[test]
-fn ignored_files_that_are_together_exactly_the_size_keep_the_folder() {
+fn many_small_ignored_files_that_are_together_over_the_size_keep_the_folder() {
     let w = world();
     let (site, t) = tree_that_ignores(&w, "*.dat\n");
     w.put(&t.folder.join("one.dat"), &"x".repeat(6));
-    w.put(&t.folder.join("two.dat"), &"x".repeat(4));
+    w.put(&t.folder.join("two.dat"), &"x".repeat(5));
     let rule = IgnoredRule {
         max_bytes: 10,
         ..IgnoredRule::default()
@@ -558,6 +579,113 @@ fn ignored_files_that_are_together_exactly_the_size_keep_the_folder() {
         small_ignored(w.trees.close_with(&site, &rule).unwrap()),
         ["one.dat", "two.dat"]
     );
+}
+
+#[test]
+fn a_file_exactly_the_size_keeps_the_folder() {
+    let w = world();
+    let (site, t) = tree_that_ignores(&w, "*.dat\n");
+    w.put(&t.folder.join("one.dat"), &"x".repeat(10));
+    let rule = IgnoredRule {
+        max_bytes: 10,
+        ..IgnoredRule::default()
+    };
+    assert_eq!(
+        small_ignored(w.trees.close_with(&site, &rule).unwrap()),
+        ["one.dat"]
+    );
+}
+
+#[test]
+fn an_ignored_file_deep_in_an_untracked_folder_is_named_once() {
+    let w = world();
+    let (site, t) = tree_that_ignores(&w, "*.key\n");
+    w.mkdir(&t.folder.join("new/sub"));
+    w.put(&t.folder.join("new/sub/a.key"), "k\n");
+    assert_eq!(
+        small_ignored(w.trees.close(&site).unwrap()),
+        ["new/sub/a.key"]
+    );
+}
+
+#[test]
+fn a_file_under_the_size_in_an_untracked_folder_is_not_counted_more_than_once() {
+    let w = world();
+    let (site, t) = tree_that_ignores(&w, "*.key\n");
+    w.mkdir(&t.folder.join("new/sub"));
+    w.put(&t.folder.join("new/sub/a.key"), &"x".repeat(8));
+    let rule = IgnoredRule {
+        max_bytes: 10,
+        ..IgnoredRule::default()
+    };
+    // Listed at three folder levels, it is still one file of 8 bytes.
+    assert_eq!(
+        small_ignored(w.trees.close_with(&site, &rule).unwrap()),
+        ["new/sub/a.key"]
+    );
+}
+
+#[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a test takes the right to read a folder of its own away, and gives it back"
+)]
+fn ignored_files_that_cannot_be_read_keep_the_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let w = world();
+    let (site, t) = tree_that_ignores(&w, "secrets/\n");
+    w.mkdir(&t.folder.join("secrets"));
+    w.put(&t.folder.join("secrets/one.key"), "1\n");
+    let dir = t.folder.join("secrets");
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let closed = w.trees.close(&site);
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    match closed.unwrap() {
+        Closed::Kept {
+            because: KeptBecause::GitRefused { why },
+            ..
+        } => assert!(why.contains("could not be read"), "{why}"),
+        other => panic!("expected kept, got {other:?}"),
+    }
+    assert!(w.exists(&t.folder.join("secrets/one.key")));
+}
+
+#[test]
+fn when_the_settings_cannot_be_read_anything_ignored_keeps_the_folder_and_the_answer_says_why() {
+    let w = world();
+    let (site, t) = tree_that_ignores(&w, "target/\n");
+    // Build output alone goes with the folder by the usual rule; with the settings unread nothing is known to be build output.
+    w.mkdir(&t.folder.join("target"));
+    w.put(&t.folder.join("target/out.o"), "o\n");
+    let rule = IgnoredRule {
+        settings_unreadable: true,
+        ..IgnoredRule::default()
+    };
+    match w.trees.close_with(&site, &rule).unwrap() {
+        Closed::Kept {
+            because: KeptBecause::GitRefused { why },
+            ..
+        } => assert!(why.contains("settings"), "{why}"),
+        other => panic!("expected kept, got {other:?}"),
+    }
+    assert!(w.exists(&t.folder.join("target/out.o")));
+}
+
+#[test]
+fn when_the_settings_cannot_be_read_a_folder_with_nothing_ignored_still_goes() {
+    let w = world();
+    let proj = w.project();
+    let site = w.site("brisk-copper-moth", &proj);
+    let t = w.tree(&site);
+    let rule = IgnoredRule {
+        settings_unreadable: true,
+        ..IgnoredRule::default()
+    };
+    assert!(matches!(
+        w.trees.close_with(&site, &rule).unwrap(),
+        Closed::Removed { .. }
+    ));
+    assert!(!w.exists(&t.folder));
 }
 
 #[test]
@@ -586,6 +714,69 @@ fn a_file_that_is_changed_keeps_the_folder_as_unsaved_before_ignored_ones_are_lo
     w.put(&t.folder.join("deploy.key"), "secret\n");
     w.put(&t.folder.join("new.txt"), "n\n");
     assert_eq!(kept_files(w.trees.close(&site).unwrap()), ["new.txt"]);
+}
+
+#[test]
+fn a_changed_file_that_git_was_told_not_to_look_at_keeps_the_folder() {
+    for flag in ["--assume-unchanged", "--skip-worktree"] {
+        let w = world();
+        let proj = w.project();
+        let site = w.site("brisk-copper-moth", &proj);
+        let t = w.tree(&site);
+        w.run(&t.folder, &["update-index", flag, "a.txt"]);
+        w.put(&t.folder.join("a.txt"), "changed\n");
+        assert!(
+            w.run(&t.folder, &["status", "--porcelain"]).is_empty(),
+            "{flag}: git status is silent"
+        );
+        assert_eq!(
+            kept_files(w.trees.close(&site).unwrap()),
+            ["a.txt"],
+            "{flag}"
+        );
+        assert_eq!(w.read(&t.folder.join("a.txt")), "changed\n");
+    }
+}
+
+#[test]
+fn a_file_that_git_was_told_not_to_look_at_and_is_as_committed_goes_with_the_folder() {
+    for flag in ["--assume-unchanged", "--skip-worktree"] {
+        let w = world();
+        let proj = w.project();
+        let site = w.site("brisk-copper-moth", &proj);
+        let t = w.tree(&site);
+        w.run(&t.folder, &["update-index", flag, "a.txt"]);
+        assert!(
+            matches!(w.trees.close(&site).unwrap(), Closed::Removed { .. }),
+            "{flag}"
+        );
+        assert!(!w.exists(&t.folder));
+    }
+}
+
+#[test]
+fn a_file_that_is_left_out_of_a_sparse_checkout_is_no_change() {
+    let w = world();
+    let proj = w.project();
+    let site = w.site("brisk-copper-moth", &proj);
+    let t = w.tree(&site);
+    w.run(&t.folder, &["update-index", "--skip-worktree", "a.txt"]);
+    w.rmfile(&t.folder.join("a.txt"));
+    assert!(matches!(
+        w.trees.close(&site).unwrap(),
+        Closed::Removed { .. }
+    ));
+}
+
+#[test]
+fn a_file_that_was_assumed_unchanged_and_deleted_keeps_the_folder() {
+    let w = world();
+    let proj = w.project();
+    let site = w.site("brisk-copper-moth", &proj);
+    let t = w.tree(&site);
+    w.run(&t.folder, &["update-index", "--assume-unchanged", "a.txt"]);
+    w.rmfile(&t.folder.join("a.txt"));
+    assert_eq!(kept_files(w.trees.close(&site).unwrap()), ["a.txt"]);
 }
 
 #[test]

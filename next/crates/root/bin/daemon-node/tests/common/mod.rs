@@ -127,6 +127,8 @@ pub struct FakeTrees {
     pub unsaved: AtomicBool,
     /// A close that git could not do: the tree cannot be removed (`Err`), or git refuses and keeps it (`Kept`).
     pub close_fails: AtomicBool,
+    /// The first `close` that git cannot do, after it git can (a removal that failed half way, and a second try that finds nothing wrong).
+    pub close_fails_once: AtomicBool,
     pub close_refused: AtomicBool,
     pub make_calls: AtomicU32,
     /// The first `close` never returns: a daemon that is killed in the middle of giving a tree back.
@@ -206,7 +208,9 @@ impl SeatTrees for FakeTrees {
             .unwrap_or_else(PoisonError::into_inner)
             .push(site.seat.clone());
         let (folder, branch) = (site.folder(), site.branch());
-        if self.close_fails.load(Ordering::SeqCst) {
+        if self.close_fails_once.swap(false, Ordering::SeqCst)
+            || self.close_fails.load(Ordering::SeqCst)
+        {
             return Err(TreeError::Git {
                 operation: "remove the worktree".to_owned(),
                 why: "no right to remove it".to_owned(),
@@ -488,13 +492,32 @@ impl seat_ports::Model for FakeModel {
 
 /// The kept record of a run, as a runner's file would hold it: the events it holds now, which a test sets and changes.
 #[derive(Default)]
-pub struct FakeRecords(pub Mutex<Vec<RunEvent>>, pub Mutex<bool>);
+pub struct FakeRecords(
+    pub Mutex<Vec<RunEvent>>,
+    pub Mutex<bool>,
+    pub Mutex<bool>,
+    /// Every read, with how its runner was taken.
+    pub Mutex<Vec<(String, seat_ports::Runner)>>,
+);
 
 impl FakeRecords {
     /// The record is in an older form than the build reads without bringing it forward: a runner that lives is not asked, and the
     /// answer says so.
     pub fn behind(&self, behind: bool) {
         *self.1.lock().unwrap_or_else(PoisonError::into_inner) = behind;
+    }
+
+    /// The record cannot be read at all: a file that is damaged, or a read that fails.
+    pub fn unreadable(&self, unreadable: bool) {
+        *self.2.lock().unwrap_or_else(PoisonError::into_inner) = unreadable;
+    }
+
+    /// How the records of each run were asked for, in order.
+    pub fn asked(&self) -> Vec<(String, seat_ports::Runner)> {
+        self.3
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     pub fn hold(&self, events: Vec<RunEvent>) {
@@ -506,10 +529,19 @@ impl seat_ports::RunRecords for FakeRecords {
     fn pages(
         &self,
         _: &SeatName,
-        _: &str,
+        run: &str,
         runner: seat_ports::Runner,
     ) -> BoxFuture<'_, Result<seat_ports::Record, seat_ports::ReadFailure>> {
         use prost::Message as _;
+        self.3
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((run.to_owned(), runner));
+        if *self.2.lock().unwrap_or_else(PoisonError::into_inner) {
+            return Box::pin(async {
+                Err(seat_ports::ReadFailure::new("the file cannot be read"))
+            });
+        }
         let behind = *self.1.lock().unwrap_or_else(PoisonError::into_inner);
         if behind && runner == seat_ports::Runner::Lives {
             return Box::pin(async { Ok(seat_ports::Record::Behind) });

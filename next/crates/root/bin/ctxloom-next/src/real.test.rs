@@ -53,3 +53,28 @@ async fn a_runner_is_given_the_login_by_its_allowed_names_and_nothing_else_of_th
         "test-key-1|||runner brisk-copper-moth brisk-copper-moth.1"
     );
 }
+
+#[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a test writes a settings file to its own directory"
+)]
+fn settings_that_cannot_be_read_make_a_close_keep_whatever_is_ignored() {
+    let dir = TestDir::new("real-ignored-rule");
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&data).expect("a data directory");
+    let fs: Arc<dyn Fs> =
+        Arc::new(file_system::Os::new(os::host(), std::path::Path::new("/")).expect("fs"));
+    let config = FileConfig::new(fs, data.clone());
+    // No file: ctxloom's own choices, read.
+    assert!(!config.ignored_rule().settings_unreadable);
+    std::fs::write(data.join("config.json"), "{\"tree.ignored-size\":").expect("a spoiled file");
+    assert!(
+        config.ignored_rule().settings_unreadable,
+        "a file that cannot be read says so, and is not the defaults"
+    );
+    std::fs::write(data.join("config.json"), "{\"tree.ignored-size\":2048}").expect("a file");
+    let rule = config.ignored_rule();
+    assert!(!rule.settings_unreadable);
+    assert_eq!(rule.max_bytes, 2048);
+}

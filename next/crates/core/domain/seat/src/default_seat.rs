@@ -40,6 +40,8 @@ pub struct DefaultSeat {
     pub(crate) orchestrator: String,
     pub(crate) worktree: Option<Worktree>,
     pub(crate) conversation: String,
+    /// The run whose agent's conversation was recorded last: its first conversation is never taken for a clear.
+    pub(crate) agent_in: Option<String>,
     pub(crate) run: Option<Live>,
     /// Runs wished so far: the alarm makes the id of the next one from it.
     pub(crate) runs: u32,
@@ -56,6 +58,8 @@ pub struct DefaultSeat {
     pub(crate) again: Vec<MessageId>,
     /// Those of `again` that an end on purpose gave back.
     pub(crate) cut: Vec<MessageId>,
+    /// What the order of the run that was wished last carries as given again.
+    pub(crate) offered: Vec<MessageId>,
     pub(crate) stopped: bool,
     /// The run whose conversation is being cleared: it ends when its turn has, and what is sent meanwhile waits for the next one.
     pub(crate) clearing: Option<String>,
@@ -74,6 +78,8 @@ pub struct DefaultSeat {
     /// The retry that waits for its alarm: conversation, try, moment.
     pub(crate) title_retry: Option<(u32, u32, Timestamp)>,
     pub(crate) closing: bool,
+    /// How the close of the worktree ended, once it has: the first answer stands.
+    pub(crate) tree_ended: Option<TreeEnd>,
     pub(crate) closed: bool,
     /// The stop that is waited for: its run and the moment it is ended by force.
     pub(crate) stop_by: Option<(String, Timestamp)>,
@@ -139,6 +145,13 @@ impl Seat for DefaultSeat {
         _: &Context,
     ) -> Result<RecordTitleCalledEmits, Bug> {
         Ok(self.decide_title_called(fact))
+    }
+    fn record_tree_ended(
+        &self,
+        fact: &RecordTreeEnded,
+        _: &Context,
+    ) -> Result<RecordTreeEndedEmits, Bug> {
+        Ok(self.decide_tree_ended(fact))
     }
     fn record_title_failed(
         &self,
@@ -264,6 +277,9 @@ impl Seat for DefaultSeat {
     }
     fn apply_title_failed(state: &mut Self, event: &TitleFailed, _: &PageContext<'_>) {
         state.title_over.insert(event.key);
+    }
+    fn apply_tree_ended(state: &mut Self, event: &TreeEnded, _: &PageContext<'_>) {
+        state.fold_tree_ended(event);
     }
     fn apply_stop_overdue(state: &mut Self, _: &StopOverdue, _: &PageContext<'_>) {
         state.stop_by = None;

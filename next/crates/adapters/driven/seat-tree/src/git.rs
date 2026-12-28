@@ -107,6 +107,42 @@ impl Git<'_> {
 }
 
 impl Git<'_> {
+    /// The tracked files that git is told not to look at (`assume-unchanged`, `skip-worktree`): `git status` says nothing of a change
+    /// in them. The tag of `ls-files -v` and the path, relative to `dir`: `S` and `s` are skip-worktree, a lower-case letter is
+    /// assume-unchanged.
+    pub fn not_looked_at(&self, dir: &Path) -> Result<Vec<(char, String)>, TreeError> {
+        let ran = self
+            .run(dir, &["ls-files", "-v", "-z"])
+            .map_err(|f| fail("list the tracked files", f))?;
+        Ok(ran
+            .stdout
+            .split(|b| *b == 0)
+            .filter(|f| f.len() > 2)
+            .filter_map(|f| {
+                let tag = char::from(f[0]);
+                let hidden = tag == 'S' || tag.is_ascii_lowercase();
+                hidden.then(|| (tag, String::from_utf8_lossy(&f[2..]).into_owned()))
+            })
+            .collect())
+    }
+
+    /// The blob that the index holds for `path`, and the blob that the file in the folder would be.
+    pub fn index_and_file(&self, dir: &Path, path: &str) -> Result<(String, String), TreeError> {
+        let staged = self
+            .run(dir, &["ls-files", "-s", "-z", "--", path])
+            .map_err(|f| fail("read the index", f))?;
+        let staged = String::from_utf8_lossy(&staged.stdout);
+        let in_index = staged
+            .split_whitespace()
+            .nth(1)
+            .unwrap_or_default()
+            .to_owned();
+        let in_folder = self.line("hash the file", dir, &["hash-object", "--", path])?;
+        Ok((in_index, in_folder))
+    }
+}
+
+impl Git<'_> {
     /// What version control ignores under `dir`, untracked: a folder that is ignored whole is one entry with a closing slash, any
     /// other ignored path is a file. Relative to `dir`.
     pub fn ignored(&self, dir: &Path) -> Result<Vec<String>, TreeError> {

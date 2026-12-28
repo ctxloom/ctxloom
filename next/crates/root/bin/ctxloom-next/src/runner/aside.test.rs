@@ -120,3 +120,23 @@ async fn an_older_sound_record_is_looked_at_and_not_migrated() {
     );
     drop(dir);
 }
+
+/// What runs holds its record, and the lock of the seat is taken for the move: while another holds it nothing is moved, and a run that
+/// starts while the move is made finds it held (review of 28 December, second round, S4).
+#[tokio::test]
+async fn a_seat_whose_lock_is_held_is_refused_and_nothing_is_moved() {
+    let (_dir, places, runs) = home("aside-held");
+    let damaged = runs.join("brisk-copper-moth.2.db");
+    std::fs::write(&damaged, GARBAGE).unwrap();
+    let locks = FileLocks::new(places.clone(), fs());
+    let held = locks.take(&seat()).expect("the lock is free");
+    let refused = set_aside(&fs(), &places, &seat()).await.unwrap_err();
+    assert_eq!(refused.code(), coded_diagnostic::code!("set-aside-in-use"));
+    assert!(damaged.exists(), "nothing was moved");
+    drop(held);
+    set_aside(&fs(), &places, &seat())
+        .await
+        .expect("the lock is free again, and the lock is let go after the move");
+    let again = locks.take(&seat());
+    assert!(again.is_ok(), "the move let the lock go");
+}

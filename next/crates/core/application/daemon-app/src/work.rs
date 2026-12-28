@@ -59,12 +59,17 @@ pub struct Work {
     pub texts: Arc<crate::open_text::OpenTexts>,
 }
 
+/// What a close of a tree answered.
+pub type TreeClosed = Result<tree_ports::Closed, tree_ports::TreeError>;
+
 /// What a look at a run's kept record found.
 pub enum Kept {
     /// Read.
     Read(crate::recorded::Recorded),
-    /// There is none, or it could not be read (said in the log).
+    /// There is none.
     None,
+    /// It could not be read (said in the log): not the same as none, and what the person is shown may lack turns.
+    Unreadable,
     /// Its runner lives and it is in an older form than this build's: not opened, and nothing is known of it.
     Behind,
 }
@@ -162,10 +167,15 @@ impl Work {
         let recorded = self.recorded(run).await;
         let over = recorded.as_ref().and_then(|r| r.over.clone());
         // What its agent was handed, and the runner was cut off before it could say so: the record is the run's own.
-        let taken = recorded.map(|r| r.handed).unwrap_or_default();
+        let taken = recorded
+            .as_ref()
+            .map(|r| r.handed.clone())
+            .unwrap_or_default();
+        let finished = recorded.map(|r| r.finished).unwrap_or_default();
         loop {
-            // SYNC-REQUIRED: what was taken is said before the end, which the seat ignores for a run that is over.
-            let done = match self.tell_taken(run, &taken).await {
+            // SYNC-REQUIRED: what was taken is said before the end, which the seat ignores for a run that is over; and what a
+            // finished turn answered is said before it too, or the end would count it as given and not answered: perhaps lost.
+            let done = match self.tell_taken(run, &taken, &finished).await {
                 Ok(()) => self.try_gone(run, over.as_ref()).await,
                 Err(why) => Err(why),
             };
@@ -185,7 +195,12 @@ impl Work {
 
     /// The messages that the record holds as handed over are handed over, as the runner would have said. Said before the run's
     /// end, which is the seat's to count what was given and not answered (a seat ignores it when it already knows, or the run is over).
-    async fn tell_taken(&self, run: &str, taken: &[String]) -> Result<(), String> {
+    async fn tell_taken(
+        &self,
+        run: &str,
+        taken: &[String],
+        finished: &[crate::recorded::Finished],
+    ) -> Result<(), String> {
         let shop = self
             .handle
             .shop()
@@ -199,15 +214,48 @@ impl Work {
                 .await
                 .map_err(|e| e.to_string())?;
         }
+        // The turns that the record holds as finished, as the runner would have told them, and the seat has not been told.
+        let told = self
+            .facts(seat_of(run))
+            .await
+            .map_err(|e| e.to_string())?
+            .turns_told;
+        for turn in finished
+            .iter()
+            .filter(|turn| !told.contains(&(run.to_owned(), turn.turn)))
+        {
+            SeatClient::new(shop.clone())
+                .record_turn_done(crate::shop::root(seat_of(run)))
+                .run(run)
+                .messages(turn.messages.clone())
+                .how(turn.how)
+                .text(runner_wire::limits::seat_copy(&turn.text))
+                .turn(turn.turn)
+                .pieces(0)
+                .send(&format!("gone-turn-{run}-{}", turn.turn), LIMIT)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
         Ok(())
     }
 
     /// What the kept record of `run` says, read only: of a run whose runner is gone (the record is brought forward first, if it is
     /// older: see `run-records`).
     pub async fn recorded(&self, run: &str) -> Option<crate::recorded::Recorded> {
-        match self.kept(run, seat_ports::Runner::Gone).await {
+        // A runner that holds the seat's lock may be the one of this run, which has not let go: its record is not brought forward.
+        let held = self
+            .outside
+            .locks
+            .is_held(&Self::name(seat_of(run)))
+            .unwrap_or(true);
+        let runner = if held {
+            seat_ports::Runner::Lives
+        } else {
+            seat_ports::Runner::Gone
+        };
+        match self.kept(run, runner).await {
             Kept::Read(recorded) => Some(recorded),
-            Kept::None | Kept::Behind => None,
+            Kept::None | Kept::Unreadable | Kept::Behind => None,
         }
     }
 
@@ -222,7 +270,7 @@ impl Work {
             Ok(seat_ports::Record::Behind) => Kept::Behind,
             Err(why) => {
                 self.log("the record of a run could not be read", why);
-                Kept::None
+                Kept::Unreadable
             }
         }
     }
@@ -372,11 +420,13 @@ impl Work {
     }
 
     /// Gives a seat's worktree back, or keeps it; asked again, it answers the same.
-    pub async fn close_tree(
-        &self,
-        site: tree_ports::SeatSite,
-    ) -> Result<tree_ports::Closed, tree_ports::TreeError> {
+    pub async fn close_tree(&self, site: tree_ports::SeatSite) -> TreeClosed {
         let _one = self.trees.lock().await;
+        self.close_tree_locked(site).await
+    }
+
+    /// The close itself, the lock of the trees held by the caller.
+    async fn close_tree_locked(&self, site: tree_ports::SeatSite) -> TreeClosed {
         let trees = self.outside.trees.clone();
         let ignored = self.outside.config.ignored_rule();
         tokio::task::spawn_blocking(move || trees.close_with(&site, &ignored))
@@ -387,6 +437,64 @@ impl Work {
                     why: e.to_string(),
                 })
             })
+    }
+
+    /// Gives the worktree of a closed seat back, or keeps it, and records how that ended, with what the answer to the person needs. The
+    /// record is the answer: with an end on record nobody asks git again, the reactor and the keeper alike (a kept folder is the
+    /// person's, and may hold what she put there since; a removal that failed half way would answer something else the second time).
+    /// When both come at once, one closes and records while the other waits, and finds the record. A record that could not be made is
+    /// told in the log: the close is then made again at the next start.
+    pub async fn end_tree(
+        &self,
+        site: tree_ports::SeatSite,
+    ) -> Result<crate::facts::TreeRecord, String> {
+        use crate::facts::TreeRecord;
+        use seat::domain::TreeEnd;
+        let seat = site.seat.clone();
+        let _one = self.trees.lock().await;
+        let facts = self.facts(&seat).await.map_err(|e| e.to_string())?;
+        if let Some(recorded) = facts.tree_ended {
+            return Ok(recorded);
+        }
+        let folder = site.folder().display().to_string();
+        let record = match self.close_tree_locked(site).await {
+            Ok(tree_ports::Closed::Removed { .. }) => TreeRecord::of(TreeEnd::Removed),
+            Ok(tree_ports::Closed::AlreadyGone { .. }) => TreeRecord::of(TreeEnd::AlreadyGone),
+            Ok(tree_ports::Closed::Kept {
+                folder, because, ..
+            }) => {
+                let mut kept = TreeRecord::of(TreeEnd::Kept);
+                kept.folder = folder.display().to_string();
+                match because {
+                    tree_ports::KeptBecause::SmallIgnored { files } => kept.ignored = files,
+                    tree_ports::KeptBecause::GitRefused { why } => kept.why = why,
+                    _ => {}
+                }
+                kept
+            }
+            Err(error) => TreeRecord {
+                folder,
+                why: error.to_string(),
+                ..TreeRecord::of(TreeEnd::Failed)
+            },
+        };
+        if let Some(shop) = self.handle.shop() {
+            let told = SeatClient::new(shop)
+                .record_tree_ended(crate::shop::root(&seat))
+                .end(record.end)
+                .folder(record.folder.clone())
+                .ignored(record.ignored.clone())
+                .why(record.why.clone())
+                .send(&format!("tree-ended-{seat}"), LIMIT)
+                .await;
+            if let Err(why) = told {
+                self.log(
+                    "how the close of a worktree ended could not be recorded",
+                    why,
+                );
+            }
+        }
+        Ok(record)
     }
 
     pub fn name(seat: &str) -> SeatName {

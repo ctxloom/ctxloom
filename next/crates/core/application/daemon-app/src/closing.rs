@@ -16,7 +16,7 @@ use futures::future::BoxFuture;
 use futures::FutureExt as _;
 use seat::domain::{Caller, CloseSeatRefuses, Origin, SeatClient};
 
-use seat_ports::Moment;
+use seat_ports::{At, Moment};
 
 use crate::core::{command_id, Core};
 use crate::shop::{root, LIMIT};
@@ -24,6 +24,21 @@ use crate::work::stamp;
 
 /// Reached when a child has been closed and its orchestrator, or the rest of its family, has not: a test kills the daemon here.
 pub const CHILD_CLOSED: Moment = Moment::new("close-child-closed");
+
+/// Reached when the close of a mother has found that the run of a child still lives, and waits for it: a test holds it there.
+pub const CHILD_RUN_WAITED: Moment = Moment::new("close-waits-for-child");
+
+/// How long the end of a run that is already on its way is given after the time of its stop, in real time `[inferred]`.
+const END_ON_ITS_WAY: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// What a close kept of a seat's worktree: where, and the small ignored files that are the reason (none when it is unsaved work).
+#[derive(Default)]
+pub struct Kept {
+    pub folder: Option<std::path::PathBuf>,
+    pub ignored: Vec<String>,
+    /// The folder could not be taken back, and why.
+    pub not_removed: Option<seat_ports::NotRemoved>,
+}
 
 /// Why a seat was not closed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,6 +52,12 @@ pub enum Unclosable {
         children: Vec<String>,
     },
     Unavailable(String),
+}
+
+fn at_of(moment: angzarr_embedded::Timestamp) -> At {
+    At::from_unix(std::time::Duration::from_secs(
+        u64::try_from(moment.as_second()).unwrap_or(0),
+    ))
 }
 
 fn unavailable(why: impl ToString) -> Unclosable {
@@ -57,12 +78,56 @@ impl Core {
     /// Closes the seat, and with `with_children` the seats under it first, each seat's own children before it. Nothing is closed
     /// unless the seat itself may be: a refusal of the seat comes before any child is touched. The answer is the seats closed, in the
     /// order they were closed: the deepest first, the seat last. Asked again under the same call it closes nothing twice.
-    pub fn close_family<'a>(
+    pub async fn close_family(
+        &self,
+        seat: &str,
+        caller: Caller,
+        call: &str,
+        with_children: bool,
+    ) -> Result<Vec<String>, Unclosable> {
+        self.close_family_of(seat, caller, call, with_children, seat)
+            .await?;
+        self.family_of_call(call, seat).await
+    }
+
+    /// The seats that the call closed under `root`, the deepest first, as the seats' own closes say it: each close carries its call and
+    /// the seat the call closes. Read from the events, so a repeat of the call names all of them, also those that an earlier try closed
+    /// before its connection was lost or its daemon was killed.
+    async fn family_of_call(&self, call: &str, root: &str) -> Result<Vec<String>, Unclosable> {
+        let rows = seat_list::list(&self.pool).await.map_err(unavailable)?;
+        let mut order = Vec::new();
+        let mut visit: Vec<(String, bool)> = vec![(root.to_owned(), false)];
+        // Post-order: a seat's children, in the order they were opened, then the seat.
+        while let Some((seat, seen)) = visit.pop() {
+            if seen {
+                let facts = self.facts(&seat).await.map_err(unavailable)?;
+                if facts
+                    .closed_under
+                    .is_some_and(|(by, family)| by == call && family == root)
+                {
+                    order.push(seat);
+                }
+                continue;
+            }
+            visit.push((seat.clone(), true));
+            let children = rows
+                .iter()
+                .filter(|r| r.child && !r.one_off && r.orchestrator == seat)
+                .map(|r| r.name.clone());
+            for child in children.collect::<Vec<_>>().into_iter().rev() {
+                visit.push((child, false));
+            }
+        }
+        Ok(order)
+    }
+
+    fn close_family_of<'a>(
         &'a self,
         seat: &'a str,
         caller: Caller,
         call: &'a str,
         with_children: bool,
+        family: &'a str,
     ) -> BoxFuture<'a, Result<Vec<String>, Unclosable>> {
         async move {
             let gate = self.work.family(seat);
@@ -92,7 +157,10 @@ impl Core {
                     seat: seat.to_owned(),
                 };
                 for child in &children {
-                    match self.close_family(child, mother.clone(), call, true).await {
+                    match self
+                        .close_family_of(child, mother.clone(), call, true, family)
+                        .await
+                    {
                         Ok(mut done) => {
                             order.append(&mut done);
                             self.work.outside.moments.reached(CHILD_CLOSED);
@@ -103,6 +171,10 @@ impl Core {
                     }
                 }
             }
+            // The children are asked to close, not waited for: the mother goes after the run of each has ended, or she stays open.
+            if !children.is_empty() {
+                self.await_children_over(seat, &children).await?;
+            }
             let shop = self
                 .shop()
                 .ok_or_else(|| unavailable("the daemon has not started"))?;
@@ -112,6 +184,8 @@ impl Core {
                 .close_seat(root(seat))
                 .caller(caller)
                 .stop_by(by)
+                .call(call)
+                .family(family)
                 .send(command_id(call, &format!("close/{seat}")), LIMIT)
                 .await
                 .map_err(unavailable)?;
@@ -131,5 +205,117 @@ impl Core {
             Ok(order)
         }
         .boxed()
+    }
+
+    /// Waits until no run of a child of `seat` lives: the children that were just closed, and those that were closing before. The wait
+    /// is bounded by the stop's own force: when its time is over on ctxloom's clock, the end that is on its way is given a moment of
+    /// real time, and a run that still lives then keeps the mother open, and the answer names the child `[inferred]`.
+    async fn await_children_over(
+        &self,
+        seat: &str,
+        closed_now: &[String],
+    ) -> Result<(), Unclosable> {
+        let mut children: Vec<String> = closed_now.to_vec();
+        let rows = seat_list::list(&self.pool).await.map_err(unavailable)?;
+        for row in rows {
+            if row.child
+                && !row.one_off
+                && row.orchestrator == seat
+                && !children.contains(&row.name)
+            {
+                children.push(row.name);
+            }
+        }
+        for child in children {
+            let mut ends = self.work.ends();
+            let mut waited = false;
+            loop {
+                let facts = self.facts(&child).await.map_err(unavailable)?;
+                if facts.live().is_none() {
+                    break;
+                }
+                if !waited {
+                    waited = true;
+                    self.work.outside.moments.reached(CHILD_RUN_WAITED);
+                }
+                let by = facts.stop_by.map(at_of);
+                let over = match by {
+                    Some(at) => {
+                        let clock = self.work.outside.clock.clone();
+                        tokio::select! {
+                            changed = ends.changed() => { if changed.is_err() { true } else { continue } },
+                            () = clock.sleep_until(at) => true,
+                        }
+                    }
+                    None => true,
+                };
+                if !over {
+                    continue;
+                }
+                // The time is over: an end that is on its way is given a moment of real time to be there.
+                let until = tokio::time::Instant::now() + END_ON_ITS_WAY;
+                loop {
+                    let facts = self.facts(&child).await.map_err(unavailable)?;
+                    if facts.live().is_none() {
+                        break;
+                    }
+                    if !matches!(
+                        tokio::time::timeout_at(until, ends.changed()).await,
+                        Ok(Ok(()))
+                    ) {
+                        return Err(unavailable(format!(
+                            "{seat} is not closed: the run of its child {child} still lives; the child is closing, and {seat} can be closed when its run has ended"
+                        )));
+                    }
+                }
+                break;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Core {
+    /// What became of the worktree of a closed seat (`facts` are its own): given back by the reactor, and asked again here it says what
+    /// became of it, the first answer standing.
+    pub async fn kept_tree(&self, seat: &str, facts: &crate::facts::SeatFacts) -> Kept {
+        use seat::domain::TreeEnd;
+        use seat_ports::NotRemoved;
+        if !matches!(
+            facts.worktree.as_ref().map(|w| &w.record),
+            Some(seat::domain::WorktreeRecord::Made(_))
+        ) {
+            return Kept::default();
+        }
+        let site = crate::default_close_tree::site_of(&self.work, seat);
+        // The answer is the record's: git is asked only while there is none, and then once.
+        let Ok(record) = self.work.end_tree(site).await else {
+            return Kept::default();
+        };
+        let folder = std::path::PathBuf::from(&record.folder);
+        match record.end {
+            TreeEnd::Removed | TreeEnd::AlreadyGone => Kept::default(),
+            TreeEnd::Kept if !record.why.is_empty() => Kept {
+                not_removed: Some(NotRemoved {
+                    folder: folder.clone(),
+                    why: record.why,
+                }),
+                folder: Some(folder),
+                ignored: Vec::new(),
+            },
+            TreeEnd::Kept => Kept {
+                folder: Some(folder),
+                ignored: record.ignored,
+                not_removed: None,
+            },
+            // The close itself failed (git, a lock, no right): the seat is closed, and the folder may still be there.
+            TreeEnd::Failed => Kept {
+                not_removed: Some(NotRemoved {
+                    folder,
+                    why: record.why,
+                }),
+                ..Kept::default()
+            },
+        }
     }
 }

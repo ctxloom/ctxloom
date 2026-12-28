@@ -70,7 +70,7 @@ Feature: Where a child works, and what it may do there
   @SEAT-TREE-003
   Rule: At a close, small files that version control ignores, outside the usual build folders, keep the worktree and are named; build output and larger files go with it.
 
-    The build folders (`target`, `node_modules`, `dist`, `build`, `.venv`, `__pycache__`) and the size (1 MiB in all) are settings
+    The build folders (`target`, `node_modules`, `dist`, `build`, `.venv`, `__pycache__`) and the size (1 MiB for one file) are settings
     `[inferred]`: `tree.build-folders` and `tree.ignored-size`.
 
     Scenario: A small ignored file keeps the folder, and is named

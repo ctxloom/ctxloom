@@ -50,6 +50,8 @@ fn no_agent_stops_the_seat_of_a_person() {
     let not: NotYourChild = refusal(w.cmd(CloseSeat {
         caller: agent(BOSS),
         stop_by: at(1_000),
+        call: String::new(),
+        family: String::new(),
     }));
     assert_eq!(not.caller, BOSS);
 }
@@ -96,6 +98,8 @@ fn closing_a_run_that_lives_waits_for_its_end() {
         .cmd(CloseSeat {
             caller: person(),
             stop_by: at(1_000),
+            call: String::new(),
+            family: String::new(),
         })
         .expect("closing");
     assert_eq!(names(&events), ["StopWished", "SeatStopped", "CloseAsked"]);
@@ -119,6 +123,8 @@ fn closing_a_seat_without_a_run_closes_it_at_once() {
         .cmd(CloseSeat {
             caller: agent(BOSS),
             stop_by: at(1_000),
+            call: String::new(),
+            family: String::new(),
         })
         .expect("closed");
     assert_eq!(names(&events), ["SeatStopped", "SeatClosed"]);
@@ -126,6 +132,8 @@ fn closing_a_seat_without_a_run_closes_it_at_once() {
         .cmd(CloseSeat {
             caller: person(),
             stop_by: at(1_000),
+            call: String::new(),
+            family: String::new(),
         })
         .expect_err("a closed seat is closed");
     assert!(again.rejection::<IsClosed>().is_some());
@@ -176,6 +184,8 @@ fn a_stopped_seat_that_is_closed_needs_no_second_stop() {
         .cmd(CloseSeat {
             caller: person(),
             stop_by: at(1_000),
+            call: String::new(),
+            family: String::new(),
         })
         .expect("closed");
     assert_eq!(names(&events), ["SeatClosed"]);
@@ -207,6 +217,8 @@ fn a_one_off_request_is_no_seat_to_a_person_or_an_agent_and_the_daemon_alone_may
         let _: NoSuchSeat = refusal(w.cmd(CloseSeat {
             caller,
             stop_by: at(1_000),
+            call: String::new(),
+            family: String::new(),
         }));
     }
     let _: NoSuchSeat = refusal(w.cmd(ResumeSeat { times: times() }));
@@ -249,4 +261,64 @@ fn a_message_that_joined_the_turn_that_was_cut_is_not_given_again() {
     w.cmd(stop(person())).expect("stopped");
     w.fact(ended(RUN1, Ending::Stopped, 100));
     assert!(w.state().again.is_empty());
+}
+
+fn closed_world() -> World {
+    let mut w = World::working();
+    w.fact(ended(RUN1, Ending::Stopped, 100));
+    w.cmd(CloseSeat {
+        caller: person(),
+        stop_by: at(1_000),
+        call: String::new(),
+        family: String::new(),
+    })
+    .expect("closed");
+    w
+}
+
+#[test]
+fn how_the_close_of_the_tree_ended_is_recorded_once_and_the_first_answer_stands() {
+    let mut w = closed_world();
+    let events = w.fact(RecordTreeEnded {
+        end: TreeEnd::Kept,
+        folder: String::new(),
+        ignored: Vec::new(),
+        why: String::new(),
+    });
+    assert_eq!(names(&events), ["TreeEnded"]);
+    let again = w.fact(RecordTreeEnded {
+        end: TreeEnd::Removed,
+        folder: String::new(),
+        ignored: Vec::new(),
+        why: String::new(),
+    });
+    assert!(again.is_empty(), "the first answer stands: {again:?}");
+}
+
+#[test]
+fn the_end_of_a_tree_is_not_recorded_for_a_seat_that_is_open_or_has_no_tree() {
+    let mut w = World::working();
+    let open = w.fact(RecordTreeEnded {
+        end: TreeEnd::Kept,
+        folder: String::new(),
+        ignored: Vec::new(),
+        why: String::new(),
+    });
+    assert!(open.is_empty(), "an open seat has no closed tree: {open:?}");
+    let mut w = World::new();
+    w.cmd(open_terminal()).expect("opened");
+    w.cmd(CloseSeat {
+        caller: person(),
+        stop_by: at(1_000),
+        call: String::new(),
+        family: String::new(),
+    })
+    .expect("closed");
+    let none = w.fact(RecordTreeEnded {
+        end: TreeEnd::Removed,
+        folder: String::new(),
+        ignored: Vec::new(),
+        why: String::new(),
+    });
+    assert!(none.is_empty(), "a seat with no tree of its own: {none:?}");
 }

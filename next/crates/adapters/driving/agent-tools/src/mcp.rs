@@ -127,8 +127,31 @@ fn rendered(answer: wire::tool_answer::Answer) -> Result<String, ToolsError> {
         Answer::Sent(s) => json!({"sent": s.message_id}),
         Answer::Stopped(s) => json!({"stopped": s.seat}),
         Answer::Cleared(c) => json!({"cleared": c.seat}),
-        Answer::Closed(c) if c.children.is_empty() => json!({"closed": c.seat}),
-        Answer::Closed(c) => json!({"closed": c.seat, "children_closed": c.children}),
+        Answer::Closed(c) => {
+            let mut said = json!({"closed": c.seat});
+            if !c.children.is_empty() {
+                said["children_closed"] = json!(c.children);
+            }
+            // A worktree that the close left where it is is told, with why: the agent that closed the seat is the one to see to it.
+            if !c.kept.is_empty() {
+                said["worktrees_kept"] = c
+                    .kept
+                    .into_iter()
+                    .map(|k| {
+                        let mut tree = json!({"seat": k.seat, "folder": k.folder});
+                        if !k.ignored.is_empty() {
+                            tree["small_ignored_files"] = json!(k.ignored);
+                        }
+                        if !k.not_removed_why.is_empty() {
+                            tree["not_removed_because"] = json!(k.not_removed_why);
+                        }
+                        tree
+                    })
+                    .collect::<Vec<_>>()
+                    .into();
+            }
+            said
+        }
         Answer::Seats(seats) => {
             json!({"seats": seats.seats.into_iter().map(seat).collect::<Vec<_>>()})
         }

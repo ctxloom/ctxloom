@@ -269,3 +269,60 @@ fn a_message_that_was_in_a_turn_is_forgotten_with_the_conversation() {
     w.fact(ended(RUN1, Ending::Cleared, 100));
     assert!(w.state().mail.waiting().is_empty());
 }
+
+/// Review of 28 December (second round), S2: a stop cut the turn of "t1" on purpose; a clear forgets what the conversation held, and
+/// "t1" is not given to the conversation that comes.
+#[test]
+fn a_message_whose_turn_a_stop_cut_on_purpose_is_not_given_to_the_conversation_that_a_clear_begins()
+{
+    let mut w = World::working();
+    w.cmd(stop(person())).expect("stopped");
+    w.fact(ended(RUN1, Ending::Stopped, 100));
+    w.cmd(clear(person())).expect("cleared");
+    let events = w.cmd(ResumeSeat { times: times() }).expect("resumed");
+    let wished = wished(&events).expect("a run");
+    assert!(
+        wished.cut.is_empty(),
+        "nothing is cut in a new conversation"
+    );
+    assert!(wished.again.is_empty(), "t1 is not given again: {wished:?}");
+    assert!(
+        w.state().mail.waiting().is_empty(),
+        "t1 does not wait for the new conversation"
+    );
+}
+
+/// The same, with a run that lives when the clear comes after the stop was lifted: what the clear's own end gives back goes on to the
+/// new conversation, and a stop's cut that stood before it does not.
+#[test]
+fn a_clear_after_a_stop_gives_the_new_conversation_what_the_clear_cut_and_not_what_the_stop_did() {
+    let mut w = World::working();
+    w.cmd(stop(person())).expect("stopped");
+    w.fact(ended(RUN1, Ending::Stopped, 100));
+    w.cmd(ResumeSeat { times: times() }).expect("resumed");
+    w.fact(connected(RUN2));
+    w.cmd(send("m2", Way::Wake, person())).expect("accepted");
+    w.fact(handed(RUN2, "m2"));
+    w.cmd(clear(person())).expect("cleared");
+    let events = w.fact(ended(RUN2, Ending::Cleared, 200));
+    let wished = events
+        .iter()
+        .find_map(|e| match e {
+            SeatEvent::RunWished(r) => Some(r.clone()),
+            _ => None,
+        })
+        .expect("the new conversation begins");
+    assert_eq!(wished.why, Wish::Cleared);
+    let waiting: Vec<String> = w
+        .state()
+        .mail
+        .waiting()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(
+        waiting,
+        ["m2"],
+        "m2 was never taken: the new conversation gets it; t1 is not"
+    );
+}

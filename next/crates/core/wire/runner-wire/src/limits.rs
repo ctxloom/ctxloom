@@ -16,6 +16,23 @@ use crate::Refusal;
 /// answer that was cut to it can be passed on whole as a message.
 pub const TEXT_LIMIT: usize = 512 * 1024;
 
+/// `text` as the seat's copy of a turn's answer holds it: whole up to [`TEXT_LIMIT`], else cut there, with a word that says so. The
+/// runner's record is whole in either case.
+pub fn seat_copy(text: &str) -> String {
+    if text.len() <= TEXT_LIMIT {
+        return text.to_owned();
+    }
+    let mut end = TEXT_LIMIT;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!(
+        "{}\n[cut here: the seat's copy holds {end} of the {} bytes; the run's record is whole]",
+        &text[..end],
+        text.len()
+    )
+}
+
 /// The most that waits for a run together: the messages of one seat that its agent has not been given. [inferred] Sixteen
 /// whole texts. They cross as one answer in chunks, so the bus does not need it; what needs it is the runner's memory and the
 /// half minute that an answer is waited for.

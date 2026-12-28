@@ -703,6 +703,93 @@ async fn a_hand_over_that_is_told_after_its_run_ended_is_perhaps_lost_in_the_inb
     node.shutdown().await;
 }
 
+/// Review of 28 December (second round), finding 6: run 2 was given the message already, and the late hand-over of run 1 comes after.
+/// The person is told it was given twice; the sender is not advised to look and perhaps send it a third time.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_hand_over_of_a_message_that_the_next_run_was_given_tells_its_sender_nothing() {
+    let world = World::new("inbox-late-twice");
+    let node = world.start().await;
+    let (person_seat, run) = open_terminal(&node, "own", "planner").await;
+    let (boss, _) = open_terminal(&node, "boss", "planner").await;
+    let boss_door = NatsAsks::new(world.nats().client().await, &boss);
+    let runner = Runner::start(&world, "runner.db").await;
+    let _lock = world.take(&person_seat);
+    runner.connected(&person_seat, &run, pid()).await;
+    quiet(&node).await;
+    boss_door
+        .send_message(
+            "m1".to_owned(),
+            SendMessage {
+                to: person_seat.clone(),
+                text: "check the tests".to_owned(),
+                way: 1,
+            },
+        )
+        .await
+        .expect("sent");
+    runner
+        .ends(&person_seat, &run, words::domain::Ending::Killed, 1_000_000)
+        .await;
+    quiet(&node).await;
+    let keeper = node.daemon().keeper();
+    node.on({
+        let (keeper, seat) = (keeper.clone(), person_seat.clone());
+        async move {
+            keeper
+                .resume_seat(
+                    CallId::from("resume"),
+                    ResumeSeat {
+                        seat: seat.as_str().into(),
+                        directory: PathBuf::from("/work"),
+                    },
+                )
+                .await
+        }
+    })
+    .await
+    .expect("resumed");
+    quiet(&node).await;
+    let run2 = format!("{person_seat}.2");
+    runner.connected(&person_seat, &run2, pid()).await;
+    let id = daemon_app::core::agent_call(&boss, "m1");
+    for (call, run) in [("handed-2", &run2), ("handed-1", &run)] {
+        let told = runner
+            .seat()
+            .record_handed_over(daemon_app::shop::root(&person_seat))
+            .run(run)
+            .message(&id)
+            .send(call, LIMIT)
+            .await;
+        assert!(told.is_ok(), "{told:?}");
+    }
+    quiet(&node).await;
+    let events = seat_events(&node, &person_seat).await;
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            seat::domain::SeatEvent::MessageMaybeLost(lost) if lost.given_twice
+        )),
+        "the person is told that it was given twice: {:?}",
+        names(&events)
+    );
+    let notices: Vec<String> = seat_events(&node, &boss)
+        .await
+        .into_iter()
+        .filter_map(|e| match e {
+            seat::domain::SeatEvent::MessageAccepted(m) => Some(m.text.text),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        !notices
+            .iter()
+            .any(|t| t.contains("may have lost your message")),
+        "the sender is not advised to send it again: {notices:?}"
+    );
+    runner.shutdown().await;
+    node.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_finished_turn_is_in_the_transcript_with_the_messages_it_answered() {
     let world = World::new("transcript");
@@ -864,6 +951,100 @@ async fn an_agent_stops_and_closes_its_own_children_and_nobody_elses() {
     .expect("its own child");
     let seats = mine.list_seats().await.expect("a list");
     assert_eq!(seats.seats.len(), 3);
+    node.shutdown().await;
+}
+
+/// Review of 28 December (second round), finding 8: the agent that closes a child with an uncommitted worktree is told where it is kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_that_closes_a_child_is_told_where_its_worktree_is_kept() {
+    let world = World::new("close-tells-kept");
+    world
+        .trees
+        .unsaved
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let node = world.start().await;
+    let (boss, _) = open_terminal(&node, "boss", "planner").await;
+    let child = open_child(&world, &boss, "c1", "dev").await;
+    let app = std::sync::Arc::clone(&node.daemon().app);
+    node.on(async move { app.quiet().await }).await;
+    // No run lives: its runner never connected and exits, so that the close is final at once.
+    world.runners.exit(&format!("{child}.1"));
+    wait_for_event(&node, &child, "RunEnded", 1).await;
+    let mine = NatsAsks::new(world.nats().client().await, &boss);
+    let closed = mine
+        .close_child(
+            "close-1".to_owned(),
+            CloseChild {
+                seat: child.clone(),
+                with_children: false,
+            },
+        )
+        .await
+        .expect("closed");
+    assert_eq!(closed.kept.len(), 1, "{closed:?}");
+    assert_eq!(closed.kept[0].seat, child);
+    assert!(
+        closed.kept[0].folder.ends_with(&child),
+        "the folder is named: {closed:?}"
+    );
+    node.shutdown().await;
+}
+
+/// Review of 28 December (second round), finding 11: the runner of an earlier run holds the seat's lock a moment longer, and its record
+/// is not opened in the daemon's form (and so not brought forward) while that lock is held; which run's runner holds it is not known,
+/// so no record of the seat is.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_record_of_a_seat_is_brought_forward_while_a_runner_holds_the_seats_lock() {
+    let world = World::new("record-lock");
+    let node = world.start().await;
+    let (person_seat, run) = open_terminal(&node, "own", "planner").await;
+    let runner = Runner::start(&world, "runner.db").await;
+    let lock = world.take(&person_seat);
+    runner.connected(&person_seat, &run, pid()).await;
+    quiet(&node).await;
+    runner
+        .ends(&person_seat, &run, words::domain::Ending::Killed, 1_000_000)
+        .await;
+    quiet(&node).await;
+    let keeper = node.daemon().keeper();
+    node.on({
+        let (keeper, seat) = (keeper.clone(), person_seat.clone());
+        async move {
+            keeper
+                .resume_seat(
+                    CallId::from("resume"),
+                    ResumeSeat {
+                        seat: seat.as_str().into(),
+                        directory: PathBuf::from("/work"),
+                    },
+                )
+                .await
+        }
+    })
+    .await
+    .expect("resumed");
+    quiet(&node).await;
+    // Run 1 is not the latest, and its runner still holds the lock: its record is in an older form, and is left alone.
+    keeper
+        .transcript(person_seat.as_str().into())
+        .await
+        .expect("a transcript");
+    let asked = world.records.asked();
+    assert!(
+        asked.contains(&(run.clone(), seat_ports::Runner::Lives)),
+        "the record of run 1 is not opened under its runner: {asked:?}"
+    );
+    drop(lock);
+    keeper
+        .transcript(person_seat.as_str().into())
+        .await
+        .expect("a transcript");
+    let asked = world.records.asked();
+    assert!(
+        asked.contains(&(run.clone(), seat_ports::Runner::Gone)),
+        "with the lock free it is the daemon's to read: {asked:?}"
+    );
+    runner.shutdown().await;
     node.shutdown().await;
 }
 
@@ -1185,6 +1366,17 @@ async fn behind_is_told(
     assert!(behind.behind, "the person is told");
     assert_eq!(behind.turns, shown, "what the daemon has is shown");
     world.records.behind(false);
+    let again = keeper.transcript(seat.into()).await.expect("a transcript");
+    assert!(!again.behind);
+    // A record that cannot be read is told the same way: it is not a record of nothing (review of 28 December, second round, finding 9).
+    world.records.unreadable(true);
+    let unread = keeper.transcript(seat.into()).await.expect("a transcript");
+    assert!(
+        unread.behind,
+        "the person is told that turns may be missing"
+    );
+    assert_eq!(unread.turns, shown, "what the daemon has is shown");
+    world.records.unreadable(false);
     let again = keeper.transcript(seat.into()).await.expect("a transcript");
     assert!(!again.behind);
 }

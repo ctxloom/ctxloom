@@ -64,12 +64,13 @@ pub async fn recover(work: &Work, pool: &SqlitePool) {
         match work.facts(&name).await {
             Ok(facts)
                 if facts.closed
+                    && facts.tree_ended.is_none()
                     && matches!(
                         facts.worktree.as_ref().map(|w| &w.record),
                         Some(WorktreeRecord::Made(_))
                     ) =>
             {
-                if let Err(why) = work.close_tree(site_of(work, &name)).await {
+                if let Err(why) = work.end_tree(site_of(work, &name)).await {
                     work.log("a closed seat's worktree could not be given back", why);
                 }
             }

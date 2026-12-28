@@ -258,13 +258,28 @@ impl DoorKeeper for RunnerDoor {
                         )
                         .await,
                 )? {
-                    Ok(ChildClosed { seat, children }) => ToolAnswer::Closed {
-                        seat: SeatName::from(seat),
-                        children: children.into_iter().map(SeatName::from).collect(),
-                    },
+                    Ok(closed) => closed_answer(closed),
                     Err(refusal) => refusal,
                 },
             })
         })
+    }
+}
+
+/// What the agent is told of a close: the seat, those closed before it, and the worktrees that were left where they are.
+fn closed_answer(closed: ChildClosed) -> ToolAnswer {
+    ToolAnswer::Closed {
+        seat: SeatName::from(closed.seat),
+        children: closed.children.into_iter().map(SeatName::from).collect(),
+        kept: closed
+            .kept
+            .into_iter()
+            .map(|k| seat_ports::KeptTree {
+                seat: SeatName::from(k.seat),
+                folder: k.folder,
+                ignored: k.ignored,
+                not_removed_why: Some(k.not_removed_why).filter(|w| !w.is_empty()),
+            })
+            .collect(),
     }
 }

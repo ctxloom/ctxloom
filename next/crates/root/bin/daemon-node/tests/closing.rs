@@ -274,8 +274,8 @@ async fn a_daemon_that_dies_in_a_close_with_children_is_followed_by_one_that_fin
     let order: Vec<String> = done.children.iter().map(|c| c.seat.to_string()).collect();
     assert_eq!(
         order,
-        vec![mid.clone(), other.clone()],
-        "the leaf is not closed twice"
+        vec![leaf.clone(), mid.clone(), other.clone()],
+        "the answer names the leaf that the first try closed, which is not closed twice"
     );
     quiet(&node).await;
     for seat in [&boss, &mid, &other, &leaf] {
@@ -287,5 +287,118 @@ async fn a_daemon_that_dies_in_a_close_with_children_is_followed_by_one_that_fin
             names(&events)
         );
     }
+    node.shutdown().await;
+}
+
+/// Waits until a process is held at a moment, and says so when none comes: a close that never waits for the run of a child does
+/// not reach the moment, and the test fails instead of hanging.
+async fn held_at(world: &World, moment: &'static str) {
+    let moments = world.moments.clone();
+    let held = tokio::task::spawn_blocking(move || moments.wait_held(moment, 1));
+    tokio::time::timeout(std::time::Duration::from_secs(20), held)
+        .await
+        .unwrap_or_else(|_| panic!("the close never waited at {moment}"))
+        .expect("a task")
+        .expect("held");
+}
+
+/// A mother is closed after the run of each child has ended: what the child writes in its grace is written in a folder that is there,
+/// and its agent does not stand in a folder that is gone (finding 3 of the review of 28 December).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mother_is_closed_only_after_the_run_of_each_child_has_ended() {
+    let world = World::new("close-waits-for-child");
+    let node = world.start().await;
+    let (person, _) = open_terminal(&node, "boss", "planner").await;
+    let boss = open_child(&world, &person, "c0", "dev").await;
+    let leaf = open_child(&world, &boss, "c1", "dev").await;
+    // The mother has no run that lives; the child's runs on. The runners are started (the reactors are quiet) before one is made to
+    // exit: an exit before its start is no exit.
+    quiet(&node).await;
+    world.runners.exit(&format!("{boss}.1"));
+    wait_for_event(&node, &boss, "RunEnded", 1).await;
+    quiet(&node).await;
+    world.moments.hold("close-waits-for-child").expect("held");
+    let keeper = node.daemon().keeper();
+    let seat = boss.clone();
+    let closing = tokio::spawn(async move {
+        keeper
+            .close_seat_with_children(CallId::from("close"), seat.as_str().into())
+            .await
+    });
+    held_at(&world, "close-waits-for-child").await;
+    let names_of = |events: &[seat::domain::SeatEvent]| names(events);
+    assert!(
+        names_of(&seat_events(&node, &leaf).await).contains(&"CloseAsked".to_owned()),
+        "the child was asked to close"
+    );
+    assert!(
+        !names_of(&seat_events(&node, &boss).await).contains(&"SeatClosed".to_owned()),
+        "the mother stays open while the child's run lives"
+    );
+    world
+        .moments
+        .release("close-waits-for-child")
+        .expect("let go");
+    world.runners.exit(&format!("{leaf}.1"));
+    let done = closing.await.expect("a task").expect("closed");
+    assert_eq!(done.children.len(), 1);
+    quiet(&node).await;
+    assert!(closed(&seat_events(&node, &leaf).await));
+    assert!(closed(&seat_events(&node, &boss).await));
+    node.shutdown().await;
+}
+
+/// The wait is bounded by the stop's own force: past it the mother stays open, and the answer says which child still runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mother_stays_open_when_the_run_of_a_child_cannot_be_ended_and_the_answer_names_the_child(
+) {
+    let world = World::new("close-child-stuck");
+    let node = world.start().await;
+    let (person, _) = open_terminal(&node, "boss", "planner").await;
+    let boss = open_child(&world, &person, "c0", "dev").await;
+    let leaf = open_child(&world, &boss, "c1", "dev").await;
+    // The runners are started (the reactors are quiet) before one is made to exit: an exit before its start is no exit.
+    quiet(&node).await;
+    world.runners.exit(&format!("{boss}.1"));
+    wait_for_event(&node, &boss, "RunEnded", 1).await;
+    let run = format!("{leaf}.1");
+    let mut runner = Runner::start(&world, "runner.db").await;
+    runner.listen(&run).await;
+    let runner_pid = pid();
+    world.ending.holds(runner_pid, world.take(&leaf));
+    runner.connected(&leaf, &run, runner_pid).await;
+    runner.begin(&leaf, &run).await;
+    quiet(&node).await;
+    world
+        .ending
+        .fail_end
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    world.moments.hold("close-waits-for-child").expect("held");
+    let keeper = node.daemon().keeper();
+    let seat = boss.clone();
+    let closing = tokio::spawn(async move {
+        keeper
+            .close_seat_with_children(CallId::from("close"), seat.as_str().into())
+            .await
+    });
+    held_at(&world, "close-waits-for-child").await;
+    world.advance(STOP_WAIT + std::time::Duration::from_secs(1));
+    world
+        .moments
+        .release("close-waits-for-child")
+        .expect("let go");
+    let refused = closing.await.expect("a task");
+    match refused {
+        Err(seat_ports::PersonFailure::Unavailable(why)) => {
+            assert!(why.to_string().contains(&leaf), "{why}");
+        }
+        other => panic!("{other:?}"),
+    }
+    quiet(&node).await;
+    assert!(
+        !closed(&seat_events(&node, &boss).await),
+        "the mother stays open"
+    );
+    runner.shutdown().await;
     node.shutdown().await;
 }

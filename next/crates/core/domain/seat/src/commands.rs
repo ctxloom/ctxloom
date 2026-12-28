@@ -397,10 +397,36 @@ impl DefaultSeat {
             emits = emits.and(SeatStopped {});
         }
         Ok(match self.live() {
-            Some(_) => emits.and(CloseAsked {}),
+            Some(_) => emits.and(CloseAsked {
+                call: cmd.call.clone(),
+                family: cmd.family.clone(),
+            }),
             None => emits.and(SeatClosed {
                 worktree: self.worktree_record(),
+                call: cmd.call.clone(),
+                family: cmd.family.clone(),
             }),
         })
+    }
+}
+
+impl DefaultSeat {
+    /// How the close of the worktree ended, once, for a closed seat that made a tree: the first answer stands, because a later start
+    /// must not do again what was done (the folder may hold what the person has put there since).
+    pub(crate) fn decide_tree_ended(&self, fact: &RecordTreeEnded) -> RecordTreeEndedEmits {
+        let made = matches!(
+            self.worktree.as_ref().map(|w| &w.record),
+            Some(WorktreeRecord::Made(_))
+        );
+        match self.closed && made && self.tree_ended.is_none() {
+            true => TreeEnded {
+                end: fact.end,
+                folder: fact.folder.clone(),
+                ignored: fact.ignored.clone(),
+                why: fact.why.clone(),
+            }
+            .into(),
+            false => RecordTreeEndedEmits::none(),
+        }
     }
 }

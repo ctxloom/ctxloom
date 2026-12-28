@@ -46,8 +46,8 @@ fn free_name(fs: &dyn Fs, file: &Path) -> PathBuf {
         .expect("a number is free")
 }
 
-/// Sets aside every record of `seat` that cannot be opened for being damaged, and tells where each went. A seat whose agent runs
-/// is refused: what runs holds its record. A record that fails to open for another reason (a lock, a right, a full disk) is not
+/// Sets aside every record of `seat` that cannot be opened for being damaged, and tells where each went. A seat whose runner holds the seat's lock
+/// is refused: what runs holds its record, and the lock is held by this command while it moves. A record that fails to open for another reason (a lock, a right, a full disk) is not
 /// damaged, and is left where it is.
 pub async fn set_aside(
     shared: &Arc<dyn Fs>,
@@ -57,11 +57,16 @@ pub async fn set_aside(
     let fs: &dyn Fs = shared.as_ref();
     let runs = places.runs_dir(seat).map_err(boxed)?;
     let locks = FileLocks::new(places.clone(), Arc::clone(shared));
-    if locks.is_held(seat).map_err(|e| failed(seat, e))? {
-        return Err(boxed(NextError::SetAsideInUse {
-            seat: seat.to_string(),
-        }));
-    }
+    // The lock is taken for the move, not only looked at: a run that starts in between finds it held, and no record is moved under it.
+    let _held = match locks.take(seat) {
+        Ok(held) => held,
+        Err(seat_ports::Taken::ByAnother { .. }) => {
+            return Err(boxed(NextError::SetAsideInUse {
+                seat: seat.to_string(),
+            }))
+        }
+        Err(other) => return Err(failed(seat, other)),
+    };
     let mut files: Vec<PathBuf> = fs
         .read_dir(&runs)
         .map_err(|e| failed(seat, e))?

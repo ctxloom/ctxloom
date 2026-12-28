@@ -17,7 +17,7 @@ pub const ALLOW_PROMPTS_OFF_ON_HOST: &str = "allow_prompts_off_on_host";
 
 /// The folders that hold build output: a close throws away what version control ignores in them. `[inferred]` name.
 pub const BUILD_FOLDERS: &str = "tree.build-folders";
-/// How much of what version control ignores outside them a close keeps, in bytes, in all. `[inferred]` name.
+/// How much of what version control ignores outside them a close keeps, in bytes, for one file. `[inferred]` name.
 pub const IGNORED_SIZE: &str = "tree.ignored-size";
 /// The model that makes the title of a conversation; empty: none is made, and no call is paid for. `config show` lists it.
 pub const TITLE_MODEL: &str = "title.model";

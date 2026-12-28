@@ -290,6 +290,8 @@ impl DefaultSeat {
         }
         if self.closing {
             said.push(Said::Closed(SeatClosed {
+                call: String::new(),
+                family: String::new(),
                 worktree: self.worktree_record(),
             }));
         }

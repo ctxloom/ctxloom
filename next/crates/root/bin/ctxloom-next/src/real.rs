@@ -99,11 +99,16 @@ impl Config for FileConfig {
         self.settings().map(|s| s.listing())
     }
 
-    /// The settings that cannot be read leave ctxloom's own choice: a close does not fail for them, and keeps what is small.
+    /// The settings that cannot be read leave ctxloom's own choice, and a close then keeps anything that is ignored: her setting may
+    /// have kept more than the default does, and a close does not fail for it.
     fn ignored_rule(&self) -> tree_ports::IgnoredRule {
-        self.settings()
-            .map(|s| s.ignored_rule())
-            .unwrap_or_default()
+        self.settings().map_or_else(
+            |_| tree_ports::IgnoredRule {
+                settings_unreadable: true,
+                ..tree_ports::IgnoredRule::default()
+            },
+            |s| s.ignored_rule(),
+        )
     }
 
     fn admit(&self, role: &str) -> Result<Admitted, Refusal> {

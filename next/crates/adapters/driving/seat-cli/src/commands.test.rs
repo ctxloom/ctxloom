@@ -855,7 +855,7 @@ async fn a_close_whose_worktree_could_not_be_removed_says_where_it_is_and_why_in
                 out.stdout
             );
             assert!(
-                out.stdout.contains("git worktree remove /trees/x-y"),
+                out.stdout.contains("remove the folder itself, /trees/x-y"),
                 "{}",
                 out.stdout
             );

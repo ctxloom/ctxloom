@@ -15,7 +15,9 @@
 //! files, a nested repository as its folder. Ignored files do not count as
 //! unsaved, but small ones outside the build folders keep the folder too and
 //! are named (an `IgnoredRule` says which folders are build output and how
-//! much is small); build output and larger ones go with it. Submodules are
+//! large one file may be and still count as small); build output and larger
+//! files go with it. Each file is judged by itself, never by a sum; what
+//! cannot be read keeps the folder. Submodules are
 //! not filled in a new tree (git does not), and one that is filled in keeps
 //! its folder, because git refuses to remove a worktree that holds one.
 //!
@@ -24,6 +26,7 @@
 
 mod git;
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -106,9 +109,10 @@ impl GitSeatTrees {
         }
     }
 
-    /// The files that version control ignores in `folder`, outside the build folders, when they are no more than `rule.max_bytes` in
-    /// all: their paths, sorted. Empty when there are none, or when they are more than that (those go with the folder). A folder that
-    /// is ignored whole is walked, and not past the size: a link is one file of its own length, never followed.
+    /// The files that version control ignores in `folder`, outside the build folders, that are no more than `rule.max_bytes` each:
+    /// their paths, sorted, each once. Every file is judged by itself, so a large log beside a small key does not take the key
+    /// with it. A folder that is ignored whole is walked; a link is one file of its own length, never followed. Git lists a file in
+    /// an untracked folder at every level of it, which is why the paths are a set.
     fn small_ignored(
         &self,
         git: &Git<'_>,
@@ -119,14 +123,17 @@ impl GitSeatTrees {
             path.split('/')
                 .any(|part| rule.build_folders.iter().any(|b| b == part))
         };
-        let mut found: Vec<String> = Vec::new();
-        let mut total: u64 = 0;
+        let mut found: BTreeSet<String> = BTreeSet::new();
+        let mut seen: BTreeSet<String> = BTreeSet::new();
         let mut pending: Vec<String> = git
             .ignored(folder)?
             .into_iter()
             .filter(|entry| !in_build_folder(entry))
             .collect();
         while let Some(entry) = pending.pop() {
+            if !seen.insert(entry.trim_end_matches('/').to_owned()) {
+                continue;
+            }
             let path = folder.join(&entry);
             let meta = self.files(&path, self.fs.symlink_metadata(&path))?;
             if meta.kind == file_system::Kind::Dir {
@@ -139,14 +146,84 @@ impl GitSeatTrees {
                 }
                 continue;
             }
-            total = total.saturating_add(meta.len);
-            if total > rule.max_bytes {
-                return Ok(Vec::new());
+            if meta.len <= rule.max_bytes {
+                found.insert(entry);
             }
-            found.push(entry);
         }
-        found.sort();
-        Ok(found)
+        Ok(found.into_iter().collect())
+    }
+
+    /// The files that were told to git as `assume-unchanged` or `skip-worktree` and that differ from the index now: `git status` does
+    /// not show them, and `git worktree remove` takes them with the folder. A file that is not there is no change when it is skipped on
+    /// purpose (a sparse checkout), and is one when it was only assumed unchanged. A link is taken to differ, as what is not read.
+    fn changed_but_not_looked_at(
+        &self,
+        git: &Git<'_>,
+        folder: &Path,
+    ) -> Result<Vec<String>, TreeError> {
+        let mut changed = Vec::new();
+        for (tag, path) in git.not_looked_at(folder)? {
+            let file = folder.join(&path);
+            let Ok(meta) = self.fs.symlink_metadata(&file) else {
+                // Not there: no change when it is skipped on purpose (a sparse checkout), a deletion when it was only assumed unchanged.
+                if !matches!(tag, 'S' | 's') {
+                    changed.push(path);
+                }
+                continue;
+            };
+            if meta.kind != file_system::Kind::File {
+                changed.push(path);
+                continue;
+            }
+            let (in_index, in_folder) = git.index_and_file(folder, &path)?;
+            if in_index != in_folder {
+                changed.push(path);
+            }
+        }
+        changed.sort();
+        Ok(changed)
+    }
+
+    /// Why the files in `folder` keep it, if they do: changes git shows, changes that git was told not to look at, and the small
+    /// files that version control ignores. Nothing here is removed.
+    fn kept_for_its_files(
+        &self,
+        git: &Git<'_>,
+        folder: &Path,
+        ignored: &IgnoredRule,
+    ) -> Result<Option<KeptBecause>, TreeError> {
+        let files = git.unsaved(folder)?;
+        if !files.is_empty() {
+            return Ok(Some(KeptBecause::Unsaved { files }));
+        }
+        // `git status` is silent on a file that was told not to be looked at.
+        let files = self.changed_but_not_looked_at(git, folder)?;
+        if !files.is_empty() {
+            return Ok(Some(KeptBecause::Unsaved { files }));
+        }
+        if ignored.settings_unreadable {
+            let some = git.ignored(folder)?;
+            if !some.is_empty() {
+                let named: Vec<&str> = some.iter().take(5).map(String::as_str).collect();
+                return Ok(Some(KeptBecause::GitRefused {
+                    why: format!(
+                        "the settings could not be read, so what version control ignores here is kept ({}{})",
+                        named.join(", "),
+                        if some.len() > named.len() { ", ..." } else { "" }
+                    ),
+                }));
+            }
+        }
+        // What cannot be read cannot be judged: the folder stays `[inferred]`.
+        let files = match self.small_ignored(git, folder, ignored) {
+            Ok(files) => files,
+            Err(e) => {
+                return Ok(Some(KeptBecause::GitRefused {
+                    why: format!("the ignored files could not be read: {e}"),
+                }))
+            }
+        };
+        Ok((!files.is_empty()).then_some(KeptBecause::SmallIgnored { files }))
     }
 
     /// The trees' folder, made, real, and outside every repository.
@@ -353,13 +430,8 @@ impl SeatTrees for GitSeatTrees {
                 why: "it is not the root of a git worktree".into(),
             });
         }
-        let files = git.unsaved(&folder)?;
-        if !files.is_empty() {
-            return kept(KeptBecause::Unsaved { files });
-        }
-        let files = self.small_ignored(&git, &folder, ignored)?;
-        if !files.is_empty() {
-            return kept(KeptBecause::SmallIgnored { files });
+        if let Some(because) = self.kept_for_its_files(&git, &folder, ignored)? {
+            return kept(because);
         }
         if !git.yes(
             "read the branch of the tree",

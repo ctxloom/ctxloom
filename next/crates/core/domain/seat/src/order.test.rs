@@ -315,6 +315,8 @@ fn command(w: &mut World, pick: &mut Pick<'_>, n: u32) -> (String, Vec<SeatEvent
             w.cmd(CloseSeat {
                 caller,
                 stop_by: by,
+                call: String::new(),
+                family: String::new(),
             })
             .unwrap_or_default(),
         ),

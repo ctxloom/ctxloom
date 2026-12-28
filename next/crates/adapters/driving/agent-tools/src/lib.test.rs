@@ -445,6 +445,50 @@ async fn server_discover_is_answered_before_initialize_and_not_passed_on() {
     );
 }
 
+/// Review of 28 December (second round), finding 8: the agent that closed a child is told which worktrees were kept or not removed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_close_that_kept_a_worktree_tells_the_agent_where_and_why() {
+    let fake = Fake::start(1).await;
+    let mut wire = Wire::start(&fake, quick(1)).await;
+    *fake.state.tool_answer.lock().unwrap() = Some(wire::tool_answer::Answer::Closed(
+        wire::tool_answer::Closed {
+            seat: "brave-otter".into(),
+            children: vec!["quiet-silver-fern".into()],
+            kept: vec![
+                wire::tool_answer::KeptTree {
+                    seat: "quiet-silver-fern".into(),
+                    folder: "/trees/quiet-silver-fern".into(),
+                    ignored: vec!["deploy.key".into()],
+                    not_removed_why: String::new(),
+                },
+                wire::tool_answer::KeptTree {
+                    seat: "brave-otter".into(),
+                    folder: "/trees/brave-otter".into(),
+                    ignored: Vec::new(),
+                    not_removed_why: "a lock holds it".into(),
+                },
+            ],
+        },
+    ));
+    let closed = wire
+        .tool(
+            "child_close",
+            json!({"child": "brave-otter", "with_children": true}),
+        )
+        .await;
+    assert_eq!(
+        serde_json::from_str::<Value>(&text_of(&closed)).unwrap(),
+        json!({
+            "closed": "brave-otter",
+            "children_closed": ["quiet-silver-fern"],
+            "worktrees_kept": [
+                {"seat": "quiet-silver-fern", "folder": "/trees/quiet-silver-fern", "small_ignored_files": ["deploy.key"]},
+                {"seat": "brave-otter", "folder": "/trees/brave-otter", "not_removed_because": "a lock holds it"},
+            ]
+        })
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn each_tool_is_the_one_call_of_the_door_it_names() {
     let fake = Fake::start(1).await;

@@ -280,3 +280,26 @@ fn a_notice_of_ctxloom_is_no_first_message_to_make_a_title_of() {
     let events = w.cmd(send("m2", Way::Wake, person())).expect("accepted");
     assert_eq!(wanted(&events), [(0, "text of m2".to_owned())]);
 }
+
+/// Review of 28 December (second round), finding 13: the conversation that a resume asked for was never written, so the run begins
+/// another. That is no clear of the person's: the title of the conversation stays the seat's one, and is not dropped and paid for again.
+#[test]
+fn a_new_conversation_in_place_of_one_that_was_never_written_is_no_clear() {
+    let mut w = World::working();
+    w.fact(started(RUN1, "conv-1"));
+    assert_eq!(w.state().cleared, 0);
+    w.cmd(stop(person())).expect("stopped");
+    w.fact(ended(RUN1, Ending::Stopped, 100));
+    w.cmd(ResumeSeat { times: times() }).expect("resumed");
+    // The run asked to resume conv-1, whose file was never written: its agent begins conv-2.
+    let events = w.fact(started(RUN2, "conv-2"));
+    assert_eq!(names(&events), ["AgentStarted"]);
+    assert_eq!(
+        w.state().cleared,
+        0,
+        "the first conversation of a run is no typed clear"
+    );
+    // A conversation of the same run that is another one is a clear that the person typed.
+    w.fact(started(RUN2, "conv-3"));
+    assert_eq!(w.state().cleared, 1);
+}

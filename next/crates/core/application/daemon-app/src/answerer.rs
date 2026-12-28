@@ -328,11 +328,35 @@ impl Answerer {
                 }
                 Unclosable::Unavailable(why) => unavailable(why),
             })?;
+        // What of their worktrees was left where it is: of the seats whose run is over (a seat that is still ending has no answer yet).
+        let mut kept = Vec::new();
+        for name in &closed {
+            let Ok(facts) = self.core.facts(name).await else {
+                continue;
+            };
+            if facts.live().is_some() {
+                continue;
+            }
+            let tree = self.core.kept_tree(name, &facts).await;
+            if tree.folder.is_some() || tree.not_removed.is_some() {
+                kept.push(runner_wire::wire::KeptTree {
+                    seat: name.clone(),
+                    folder: tree
+                        .folder
+                        .as_ref()
+                        .map(|f| f.display().to_string())
+                        .unwrap_or_default(),
+                    ignored: tree.ignored,
+                    not_removed_why: tree.not_removed.map(|n| n.why).unwrap_or_default(),
+                });
+            }
+        }
         // The seat is the last of the seats that were closed; the others were its children, the deepest first.
         closed.pop();
         Ok(ChildClosed {
             seat: ask.seat,
             children: closed,
+            kept,
         })
     }
 

@@ -135,18 +135,7 @@ fn taken_answer(answer: &str) -> String {
 
 /// `text` as the seat's copy holds it.
 fn seat_copy(text: &str) -> String {
-    if text.len() <= SEAT_TEXT_LIMIT {
-        return text.to_owned();
-    }
-    let mut end = SEAT_TEXT_LIMIT;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    format!(
-        "{}\n[cut here: the seat's copy holds {end} of the {} bytes; the run's record is whole]",
-        &text[..end],
-        text.len()
-    )
+    runner_wire::limits::seat_copy(text)
 }
 
 fn turn_end(how: words::domain::TurnEnd) -> words::domain::TurnEnd {

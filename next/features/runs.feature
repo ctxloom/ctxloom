@@ -962,6 +962,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
 
     Scenario Outline: A one-off request at the limit ends at once and says until when
       # new: with a time and without one.
+      Given the role "default"
       Given the agent's provider will answer that its usage limit is reached, <lifts>
       When I run 'ctxloom run --one-shot "check the tests"'
       Then the command exits with the code that means a usage limit and nothing else
@@ -1063,6 +1064,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
     Scenario Outline: A one-off request whose ask nobody answers says what it asked, and ends
       # new: the caller can tell this from a failure and from a usage limit.
       Given an ask waits <wait> for an answer
+      Given the role "default"
       When I start 'ctxloom run --one-shot "touch hi.txt"', whose agent asks to run "Bash" with "touch hi.txt"
       And it is just before <wait> after the ask
       Then the started command has not ended
@@ -1077,6 +1079,7 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
 
     Scenario: A one-off request whose ask is answered in time goes on
       # new: an ask alone ends nothing.
+      Given the role "default"
       When I start 'ctxloom run --one-shot "touch hi.txt"', whose agent asks to run "Bash" with "touch hi.txt"
       And Alice finds that ask with "ctxloom inbox list" and allows it once
       Then the started command succeeds, its agent told to run the tool
@@ -1492,12 +1495,22 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
 
     Scenario: A one-off request is on record and in no list of seats
       # new: from the design. Looked at while it runs and after it.
+      Given the role "default"
       When I start 'ctxloom run --one-shot "check the tests"', whose agent is held in its turn
       Then the seat list shows no seat for it
       When its agent is let go and answers "the tests pass"
       Then the started command succeeds, and its output holds "the tests pass"
       And the seat list shows no seat for it
       And its run is on record, with what its agent was given
+
+    Scenario: A one-off request with no role called "default" is refused and the roles are listed
+      # new: the Captain's decision of 27 December.
+      Given the roles "reviewer" and "developer"
+      When I run 'ctxloom run --one-shot "check the tests"'
+      Then the command exits with the code for a refusal
+      And the output contains "default"
+      And the output contains "developer"
+      And the output contains "reviewer"
 
   @SEAT-TITLE
   Rule: A title describes the conversation; one that was set by hand stays until the next clear.

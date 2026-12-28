@@ -1235,10 +1235,12 @@ async fn a_one_off_request_needs_no_terminal_opens_no_seat_for_a_person_and_prin
     assert_eq!(out.code, 0);
     assert_eq!(out.stdout, "the tests pass\n");
     assert_eq!(out.stderr, "");
-    // The role of a request that names none is `developer`; the request goes with the call, and the daemon is asked for no list.
+    // The role of a request that names none is `default`; the request goes with the call, and the daemon is asked for no list.
     assert_eq!(
         r.desk.logged(),
-        vec!["open_seat id=id-1 role=developer title= dir=/work/project one-off text=check the tests"]
+        vec![
+            "open_seat id=id-1 role=default title= dir=/work/project one-off text=check the tests"
+        ]
     );
     assert_eq!(r.runner.orders.lock().unwrap().len(), 1);
 }

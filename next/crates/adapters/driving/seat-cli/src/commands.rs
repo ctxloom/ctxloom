@@ -177,8 +177,8 @@ pub struct RunArgs {
     pub one_shot: Option<String>,
 }
 
-/// The role of a one-off request that names none. [inferred] The program has no default role of its own yet.
-pub const ONE_OFF_ROLE: &str = "developer";
+/// The role of a one-off request that names none (decided by the Captain, 27 December): a project without it is refused, and the refusal lists the roles.
+pub const ONE_OFF_ROLE: &str = "default";
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
 pub enum WayArg {

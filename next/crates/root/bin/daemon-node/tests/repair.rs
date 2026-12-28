@@ -292,6 +292,28 @@ async fn a_worktree_whose_close_ended_is_not_closed_again_at_the_next_start() {
     }
 }
 
+/// Review of 28 December (second round), finding 7: a removal that failed half way is answered once. The reactor and the keeper both close
+/// the tree; the second asks git again, finds a folder that is no worktree any more, and its answer would hide the true reason.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_answer_of_a_close_of_a_tree_is_the_answer_of_every_later_ask() {
+    let world = World::new("first-answer");
+    world.trees.close_fails_once.store(true, Ordering::SeqCst);
+    let node = world.start().await;
+    let work = node.daemon().work.clone();
+    let site = daemon_app::default_close_tree::site_of(&work, "brisk-copper-moth");
+    let first = node
+        .on({
+            let (work, site) = (work.clone(), site.clone());
+            async move { work.end_tree(site).await }
+        })
+        .await;
+    let second = node.on(async move { work.end_tree(site).await }).await;
+    assert!(first.is_err(), "git could not remove it: {first:?}");
+    assert_eq!(second, first, "the true reason stands for the second ask");
+    assert_eq!(world.trees.closed().len(), 1, "git was asked once");
+    node.shutdown().await;
+}
+
 // --- 3: a runner that died before it connected --------------------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread")]

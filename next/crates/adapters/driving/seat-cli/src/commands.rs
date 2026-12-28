@@ -895,7 +895,7 @@ fn closed_line(
     let mut out = format!("closed {}\n", plain::line(seat));
     if let Some(n) = not_removed {
         out.push_str(&format!(
-            "its worktree {} could not be removed: {}. The seat is closed all the same; look at the reason, and remove the folder by hand with \"git worktree remove {}\" when it is mended\n",
+            "its worktree {} could not be removed: {}. The seat is closed all the same; look at the reason, and when it is mended remove the folder itself, {} (git may have given up its entry for it already; \"git worktree prune\" clears one that is left)\n",
             plain::line(&n.folder),
             plain::line(&n.why),
             plain::line(&n.folder)

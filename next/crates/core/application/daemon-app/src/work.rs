@@ -47,6 +47,9 @@ pub struct Work {
     /// Only one worktree is made or given back at a time: the reactor that gives it back and the command that asks what became
     /// of it never run git on one folder together.
     trees: Arc<tokio::sync::Mutex<()>>,
+    /// What the first close of each closed seat's tree answered: asked again, git may find the folder half removed and say another
+    /// thing, and the true reason would be lost. In memory: a daemon that was killed asks git again, as it must.
+    tree_answers: Arc<Mutex<std::collections::BTreeMap<String, TreeClosed>>>,
     /// Counts the runs that ended, so that a wait for one is told.
     ended: Arc<tokio::sync::watch::Sender<u64>>,
     watched: Arc<Mutex<BTreeSet<String>>>,
@@ -58,6 +61,9 @@ pub struct Work {
     /// What the runners told of the turns that run, which watchers are shown.
     pub texts: Arc<crate::open_text::OpenTexts>,
 }
+
+/// What a close of a tree answered.
+pub type TreeClosed = Result<tree_ports::Closed, tree_ports::TreeError>;
 
 /// What a look at a run's kept record found.
 pub enum Kept {
@@ -76,6 +82,7 @@ impl Work {
             outside,
             started: Arc::default(),
             trees: Arc::default(),
+            tree_answers: Arc::default(),
             ended: Arc::new(tokio::sync::watch::channel(0).0),
             watched: Arc::default(),
             families: Arc::default(),
@@ -404,11 +411,13 @@ impl Work {
     }
 
     /// Gives a seat's worktree back, or keeps it; asked again, it answers the same.
-    pub async fn close_tree(
-        &self,
-        site: tree_ports::SeatSite,
-    ) -> Result<tree_ports::Closed, tree_ports::TreeError> {
+    pub async fn close_tree(&self, site: tree_ports::SeatSite) -> TreeClosed {
         let _one = self.trees.lock().await;
+        self.close_tree_locked(site).await
+    }
+
+    /// The close itself, the lock of the trees held by the caller.
+    async fn close_tree_locked(&self, site: tree_ports::SeatSite) -> TreeClosed {
         let trees = self.outside.trees.clone();
         let ignored = self.outside.config.ignored_rule();
         tokio::task::spawn_blocking(move || trees.close_with(&site, &ignored))
@@ -424,12 +433,26 @@ impl Work {
     /// Gives the worktree of a closed seat back, or keeps it, and records how that ended: the first answer stands, and the start does
     /// not close a tree again whose close has ended (a kept folder is the person's, and may hold what she put there since). A
     /// record that could not be made is told in the log and changes nothing: the close is then made again at the next start.
-    pub async fn end_tree(
-        &self,
-        site: tree_ports::SeatSite,
-    ) -> Result<tree_ports::Closed, tree_ports::TreeError> {
+    pub async fn end_tree(&self, site: tree_ports::SeatSite) -> TreeClosed {
         let seat = site.seat.clone();
-        let closed = self.close_tree(site).await;
+        let one = self.trees.lock().await;
+        let first = self
+            .tree_answers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&seat)
+            .cloned();
+        // The first answer stands for every later ask (the reactor's and the keeper's): git, asked again, may find a folder that its
+        // first try half removed, and say that it is no worktree.
+        if let Some(first) = first {
+            return first;
+        }
+        let closed = self.close_tree_locked(site).await;
+        self.tree_answers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(seat.clone(), closed.clone());
+        drop(one);
         let end = match &closed {
             Ok(tree_ports::Closed::Removed { .. }) => seat::domain::TreeEnd::Removed,
             Ok(tree_ports::Closed::AlreadyGone { .. }) => seat::domain::TreeEnd::AlreadyGone,

@@ -84,25 +84,32 @@ impl SharedClock {
         Ok(to)
     }
 
+    /// The moments that sleepers of any process wait for, and that are still in the future. A sleeper whose process is gone is not
+    /// counted.
+    pub fn dues(&self) -> Vec<At> {
+        let Ok(now) = self.read() else {
+            return Vec::new();
+        };
+        let Ok(entries) = fs::read_dir(self.dir.join("due")) else {
+            return Vec::new();
+        };
+        entries
+            .flatten()
+            .filter_map(|entry| {
+                let at = fs::read_to_string(entry.path())
+                    .ok()
+                    .and_then(|t| t.trim().parse::<u64>().ok())
+                    .map(|ms| At::from_unix(Duration::from_millis(ms)))?;
+                let pipe = self.dir.join("sleepers").join(entry.file_name());
+                (at > now && pipe.exists()).then_some(at)
+            })
+            .collect()
+    }
+
     /// The earliest moment that a sleeper of any process waits for, and that is still in the future: what a scenario moves the clock
-    /// to when it lets "each wait" pass. A sleeper whose process is gone is not counted.
+    /// to when it lets "each wait" pass.
     pub fn next_due(&self) -> Option<At> {
-        let now = self.read().ok()?;
-        let mut earliest: Option<At> = None;
-        for entry in fs::read_dir(self.dir.join("due")).ok()?.flatten() {
-            let Some(at) = fs::read_to_string(entry.path())
-                .ok()
-                .and_then(|t| t.trim().parse::<u64>().ok())
-                .map(|ms| At::from_unix(Duration::from_millis(ms)))
-            else {
-                continue;
-            };
-            let pipe = self.dir.join("sleepers").join(entry.file_name());
-            if at > now && pipe.exists() && earliest.is_none_or(|e| at < e) {
-                earliest = Some(at);
-            }
-        }
-        earliest
+        self.dues().into_iter().min()
     }
 
     /// Blocks until `count` sleepers, of any process, wait on this clock: a scenario moves the clock when the thing it

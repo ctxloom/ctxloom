@@ -299,11 +299,20 @@ fn time(t: &mut Vec<Sentence>) {
 
 /// The time that the provider named comes, `before` seconds short of it, on ctxloom's clock.
 pub fn lift_comes(world: &mut World, before: u64) -> Check {
+    lift_comes_by(world, before, true)
+}
+
+/// As [`lift_comes`]; `recorded` is whether the program has an alarm for the lift (a worker that was stopped has none).
+pub fn lift_comes_by(world: &mut World, before: u64, recorded: bool) -> Check {
     let at = world
         .limit_lifts_at
         .ok_or_else(|| wrong("the provider named no time"))?;
     let by = at.saturating_sub(world.now_secs()).saturating_sub(before);
-    world.pass(secs(by))
+    if recorded {
+        world.pass_asleep(secs(by))
+    } else {
+        world.pass(secs(by))
+    }
 }
 
 fn holds(t: &mut Vec<Sentence>) {

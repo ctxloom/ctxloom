@@ -9,7 +9,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 fail() { echo "FAIL nats-notices.selftest: $*" >&2; exit 1; }
 
-d=crates/adapters/driven/broker-pin
+d=crates/adapters/support/broker-pin
 tree() { # $1: dir; the checked-in pin, notices and licence, copied.
     mkdir -p "$1/$d"
     cp "$here/../$d/nats-server.pin" "$here/../$d/nats-server.NOTICES" "$here/../$d/nats-server.LICENSE" "$1/$d/"

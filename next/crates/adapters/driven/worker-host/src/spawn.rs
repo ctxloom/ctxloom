@@ -10,8 +10,6 @@ use file_system::{Fs, Open};
 use os::process::{spawn_detached, Detach, Stream};
 use os::Mode;
 use process_env::EnvSnapshot;
-use scope_systemd::scope::{said, unit_name, Reach, RUNTIME_DIR_VARIABLE};
-use scope_systemd::settings::Settings;
 use worker_ports::{RunId, WorkerName};
 
 use crate::{HostError, Places};
@@ -29,10 +27,48 @@ const KEPT: &[&str] = [
 ]
 .as_slice();
 
+/// A command as it is to be started.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Placed {
+    pub program: String,
+    pub args: Vec<String>,
+    /// Variables the runner is given where the starter's own has none of that name (the runtime directory a user manager
+    /// is reached through).
+    pub env_unless_set: Vec<(OsString, OsString)>,
+}
+
+impl Placed {
+    /// `program` and `args` as they are, with nothing added.
+    pub fn as_is(program: &str, args: &[String]) -> Placed {
+        Placed {
+            program: program.to_string(),
+            args: args.to_vec(),
+            env_unless_set: Vec::new(),
+        }
+    }
+}
+
+/// Where a runner is placed on this host, as the composition root knows it (a user scope of the process manager, where
+/// one answers): this crate names no process manager.
+pub trait Placement: Send + Sync {
+    /// `program` and `args` as the runner is to be started. Why it is not placed, where it was asked to be, is said in
+    /// `log`, the runner's own.
+    fn place(&self, program: &str, args: &[String], log: &mut dyn Write) -> Placed;
+}
+
+/// No placement: the runner is started as it is.
+pub struct InPlace;
+
+impl Placement for InPlace {
+    fn place(&self, program: &str, args: &[String], _log: &mut dyn Write) -> Placed {
+        Placed::as_is(program, args)
+    }
+}
+
 /// Starts `ctxloom-next runner <worker> <run>` as a process that outlives whoever started it: in a session of
 /// its own, with no descriptor of the starter's but its output, which is a file of the worker's folder (`runner.log`,
-/// appended to). In a systemd user scope of its own where a user manager answers and the settings allow, so that
-/// ending the daemon's scope ends no runner; as it is where none does, and the log says why.
+/// appended to). Where its [`Placement`] puts it (in a user scope of its own, so that ending the daemon's
+/// scope ends no runner), else as it is, and the log says why.
 ///
 /// The runner is the starter's child until it exits: a thread of the starter waits for it, so that it is reaped
 /// when it exits and no zombie stays behind. If the starter is gone first, init reaps it.
@@ -40,7 +76,7 @@ pub struct RunnerSpawner {
     places: Places,
     fs: Arc<dyn Fs>,
     program: PathBuf,
-    settings: Settings,
+    placement: Arc<dyn Placement>,
     env: EnvSnapshot,
     passed: Vec<String>,
 }
@@ -68,19 +104,19 @@ impl Spawned {
 
 impl RunnerSpawner {
     /// `program` is the path of `ctxloom-next` itself; `env` is the starter's environment, from which `KEPT`
-    /// and what is `pass`ed are given on; `settings` say whether a scope is wanted.
+    /// and what is `pass`ed are given on; `placement` says where it is put.
     pub fn new(
         places: Places,
         fs: Arc<dyn Fs>,
         program: PathBuf,
-        settings: Settings,
+        placement: Arc<dyn Placement>,
         env: EnvSnapshot,
     ) -> RunnerSpawner {
         RunnerSpawner {
             places,
             fs,
             program,
-            settings,
+            placement,
             env,
             passed: Vec::new(),
         }
@@ -115,10 +151,13 @@ impl RunnerSpawner {
             .collect();
         env.push((DATA_DIR_VARIABLE.into(), self.places.root().into()));
 
-        let (program, args) = match self.scope(&mut out, &mut env) {
-            Some(reach) => reach.daemon(&unit_name("runner"), &program, &args),
-            None => (program, args.to_vec()),
-        };
+        let placed = self.placement.place(&program, &args, &mut out);
+        for (name, value) in placed.env_unless_set {
+            if !env.iter().any(|(set, _)| *set == name) {
+                env.push((name, value));
+            }
+        }
+        let (program, args) = (placed.program, placed.args);
         // The user bus of systemd is found by its runtime directory.
         env.sort();
         env.dedup_by(|a, b| a.0 == b.0);
@@ -148,28 +187,6 @@ impl RunnerSpawner {
                 ext_err_txt: e.to_string(),
             })?;
         Ok(Spawned { pid, exit })
-    }
-
-    /// The scope to start in, if one is wanted and there is one; why not, said in the log.
-    fn scope(&self, log: &mut std::fs::File, env: &mut Vec<(OsString, OsString)>) -> Option<Reach> {
-        if !self.settings.daemon_scope {
-            return None;
-        }
-        match Reach::on_host(&*self.fs, &self.env) {
-            Ok(reach) => {
-                if !env.iter().any(|(name, _)| name == RUNTIME_DIR_VARIABLE) {
-                    env.push((
-                        RUNTIME_DIR_VARIABLE.into(),
-                        reach.runtime_dir().as_os_str().to_os_string(),
-                    ));
-                }
-                Some(reach)
-            }
-            Err(uncapped) => {
-                let _ = writeln!(log, "{}", said(&uncapped));
-                None
-            }
-        }
     }
 }
 

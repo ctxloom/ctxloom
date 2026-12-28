@@ -17,6 +17,7 @@ use worker_host::{FileLocks, HostEnding, Places, RunnerSpawner};
 use worker_ports::{Refusal, RunId, Setting, WorkerName};
 
 use crate::claude_mode::claude_mode;
+use crate::scope::SystemdScope;
 use crate::seams::Seams;
 
 /// How long a git command may take.
@@ -166,7 +167,8 @@ pub fn credential_names() -> &'static [&'static str] {
 
 impl RealRunners {
     pub fn new(places: Places, fs: Arc<dyn Fs>, program: PathBuf, env: EnvSnapshot) -> RealRunners {
-        let mut spawner = RunnerSpawner::new(places, fs, program, ScopeSettings::default(), env);
+        let placement = SystemdScope::new(Arc::clone(&fs), copy_of(&env), ScopeSettings::default());
+        let mut spawner = RunnerSpawner::new(places, fs, program, Arc::new(placement), env);
         for name in credential_names() {
             spawner = spawner.pass(name);
         }

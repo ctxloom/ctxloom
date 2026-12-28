@@ -17,6 +17,7 @@ mod person;
 mod real;
 mod runner;
 mod runtime_end;
+mod scope;
 mod seams;
 mod start;
 mod status;

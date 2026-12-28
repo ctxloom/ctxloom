@@ -18,7 +18,7 @@ pub use error::HostError;
 pub use home::{Login, Made, WorkerHomes};
 pub use lock::FileLocks;
 pub use places::{KeptFiles, Places, DEFAULT_DIR};
-pub use spawn::{RunnerSpawner, Spawned};
+pub use spawn::{InPlace, Placed, Placement, RunnerSpawner, Spawned};
 
 /// This crate's en-US messages, its name first.
 pub const EN_US: (&str, &str) = (

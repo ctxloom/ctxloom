@@ -14,7 +14,7 @@ angzarr-ports.workspace = true
 angzarr-store-sqlite.workspace = true
 futures.workspace = true
 prost.workspace = true
-seat-ports.workspace = true
+worker-ports.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

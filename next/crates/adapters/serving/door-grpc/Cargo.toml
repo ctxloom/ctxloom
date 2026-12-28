@@ -17,7 +17,7 @@ local-serve.workspace = true
 local-tls.workspace = true
 os.workspace = true
 prost-types.workspace = true
-seat-ports.workspace = true
+worker-ports.workspace = true
 tokio = { workspace = true, features = ["rt"] }
 tonic = { workspace = true, features = ["router", "server"] }
 

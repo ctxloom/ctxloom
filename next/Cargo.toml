@@ -20,11 +20,11 @@ publish = false
 # This workspace's crates.
 pin-proof = { path = "crates/core/domain/pin-proof" }
 pin-proof-alarm = { path = "crates/core/domain/pin-proof-alarm" }
-seat-rules = { path = "crates/core/domain/seat-rules" }
-seat = { path = "crates/core/domain/seat" }
-seat-alarms = { path = "crates/core/domain/seat-alarms" }
+worker-rules = { path = "crates/core/domain/worker-rules" }
+worker = { path = "crates/core/domain/worker" }
+worker-alarms = { path = "crates/core/domain/worker-alarms" }
 daemon-app = { path = "crates/core/application/daemon-app" }
-seat-list = { path = "crates/core/read-model/seat-list" }
+worker-list = { path = "crates/core/read-model/worker-list" }
 door-proto = { path = "crates/core/wire/door-proto" }
 words = { path = "crates/core/wire/words" }
 put-back = { path = "crates/core/application/put-back" }
@@ -32,20 +32,20 @@ runner-app = { path = "crates/core/application/runner-app" }
 runner-wire = { path = "crates/core/wire/runner-wire" }
 runner-wire-nats = { path = "crates/adapters/driven/runner-wire-nats" }
 run = { path = "crates/core/domain/run" }
-seat-ports = { path = "crates/core/ports/seat-ports" }
+worker-ports = { path = "crates/core/ports/worker-ports" }
 tree-ports = { path = "crates/core/ports/tree-ports" }
 nats-test-support = { path = "crates/adapters/test-support/nats-test-support" }
-seat-test-support = { path = "crates/adapters/test-support/seat-test-support" }
-seat-runner = { path = "crates/core/application/seat-runner" }
+worker-test-support = { path = "crates/adapters/test-support/worker-test-support" }
+worker-runner = { path = "crates/core/application/worker-runner" }
 supervisor = { path = "crates/core/application/supervisor" }
-seat-host = { path = "crates/adapters/driven/seat-host" }
-seat-tree = { path = "crates/adapters/driven/seat-tree" }
+worker-host = { path = "crates/adapters/driven/worker-host" }
+worker-tree = { path = "crates/adapters/driven/worker-tree" }
 run-records = { path = "crates/adapters/driven/run-records" }
-seat-bus = { path = "crates/adapters/driven/seat-bus" }
+worker-bus = { path = "crates/adapters/driven/worker-bus" }
 daemon-node = { path = "crates/root/bin/daemon-node" }
 door-grpc = { path = "crates/adapters/serving/door-grpc" }
-seat-config = { path = "crates/adapters/driven/seat-config" }
-seat-cli = { path = "crates/adapters/driving/seat-cli" }
+worker-config = { path = "crates/adapters/driven/worker-config" }
+worker-cli = { path = "crates/adapters/driving/worker-cli" }
 agent-tools = { path = "crates/adapters/driving/agent-tools" }
 
 # angzarr, one commit of its main (a package cargo fetched from there by commit, with

@@ -1,0 +1,21 @@
+[package]
+name = "worker-tree"
+version = "0.1.0"
+description = "The git adapter of tree-ports: a worktree of its own for a child worker, on a branch of its own, and its removal that never loses unsaved work."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+file-system.workspace = true
+git-cli.workspace = true
+os.workspace = true
+process-env.workspace = true
+tree-ports.workspace = true
+
+[dev-dependencies]
+test-dir.workspace = true
+
+[lints]
+workspace = true

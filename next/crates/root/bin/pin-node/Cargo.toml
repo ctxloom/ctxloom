@@ -20,9 +20,9 @@ futures.workspace = true
 os.workspace = true
 pin-proof.workspace = true
 pin-proof-alarm.workspace = true
-seat-bus.workspace = true
-seat-ports.workspace = true
-seat-test-support.workspace = true
+worker-bus.workspace = true
+worker-ports.workspace = true
+worker-test-support.workspace = true
 tokio = { workspace = true, features = ["io-std", "io-util", "macros", "rt-multi-thread", "signal", "sync", "time"] }
 
 [dev-dependencies]

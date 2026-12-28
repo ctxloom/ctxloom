@@ -18,8 +18,8 @@ daemon-app.workspace = true
 futures.workspace = true
 put-back.workspace = true
 runner-wire-nats.workspace = true
-seat-list.workspace = true
-seat-ports.workspace = true
+worker-list.workspace = true
+worker-ports.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
 
 [dev-dependencies]
@@ -27,7 +27,7 @@ prost.workspace = true
 angzarr-store-sqlite.workspace = true
 file-system.workspace = true
 os.workspace = true
-seat-host.workspace = true
+worker-host.workspace = true
 runner-wire-nats.workspace = true
 angzarr-bus-nats.workspace = true
 angzarr-embedded-host.workspace = true
@@ -35,10 +35,10 @@ async-nats.workspace = true
 nats-test-support.workspace = true
 run.workspace = true
 runner-wire.workspace = true
-seat.workspace = true
-seat-rules.workspace = true
-seat-ports = { workspace = true, features = ["test-support"] }
-seat-test-support.workspace = true
+worker.workspace = true
+worker-rules.workspace = true
+worker-ports = { workspace = true, features = ["test-support"] }
+worker-test-support.workspace = true
 test-dir.workspace = true
 tree-ports.workspace = true
 words.workspace = true

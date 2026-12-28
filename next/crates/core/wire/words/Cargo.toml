@@ -1,7 +1,7 @@
 [package]
 name = "words"
 version = "0.1.0"
-description = "The messages that a run and a seat both speak: a text and the way it is sent, what a run was launched with, how a turn and a run end. Nothing else."
+description = "The messages that a run and a worker both speak: a text and the way it is sent, what a run was launched with, how a turn and a run end. Nothing else."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

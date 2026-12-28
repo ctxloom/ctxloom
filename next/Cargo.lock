@@ -913,15 +913,6 @@ dependencies = [
  "runner-wire",
  "runner-wire-nats",
  "scope-systemd",
- "seat",
- "seat-bus",
- "seat-cli",
- "seat-config",
- "seat-host",
- "seat-ports",
- "seat-runner",
- "seat-test-support",
- "seat-tree",
  "serde_json",
  "sha2 0.10.9",
  "supervisor",
@@ -930,6 +921,15 @@ dependencies = [
  "tonic-health",
  "tree-ports",
  "words",
+ "worker",
+ "worker-bus",
+ "worker-cli",
+ "worker-config",
+ "worker-host",
+ "worker-ports",
+ "worker-runner",
+ "worker-test-support",
+ "worker-tree",
 ]
 
 [[package]]
@@ -1017,17 +1017,17 @@ dependencies = [
  "put-back",
  "run",
  "runner-wire",
- "seat",
- "seat-alarms",
- "seat-list",
- "seat-ports",
- "seat-rules",
- "seat-runner",
  "test-dir",
  "tokio",
  "tree-ports",
  "uuid",
  "words",
+ "worker",
+ "worker-alarms",
+ "worker-list",
+ "worker-ports",
+ "worker-rules",
+ "worker-runner",
 ]
 
 [[package]]
@@ -1051,17 +1051,17 @@ dependencies = [
  "run",
  "runner-wire",
  "runner-wire-nats",
- "seat",
- "seat-host",
- "seat-list",
- "seat-ports",
- "seat-rules",
- "seat-test-support",
  "test-dir",
  "tokio",
  "tree-ports",
  "uuid",
  "words",
+ "worker",
+ "worker-host",
+ "worker-list",
+ "worker-ports",
+ "worker-rules",
+ "worker-test-support",
 ]
 
 [[package]]
@@ -1170,9 +1170,9 @@ dependencies = [
  "local-tls",
  "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
  "prost-types",
- "seat-ports",
  "tokio",
  "tonic",
+ "worker-ports",
 ]
 
 [[package]]
@@ -2444,11 +2444,11 @@ dependencies = [
  "futures",
  "libc",
  "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "seat-config",
- "seat-ports",
- "seat-test-support",
  "serde_json",
  "test-dir",
+ "worker-config",
+ "worker-ports",
+ "worker-test-support",
 ]
 
 [[package]]
@@ -2686,11 +2686,11 @@ dependencies = [
  "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
  "pin-proof",
  "pin-proof-alarm",
- "seat-bus",
- "seat-ports",
- "seat-test-support",
  "test-dir",
  "tokio",
+ "worker-bus",
+ "worker-ports",
+ "worker-test-support",
 ]
 
 [[package]]
@@ -3115,10 +3115,10 @@ dependencies = [
  "angzarr-store-sqlite",
  "prost",
  "prost-types",
- "seat-rules",
  "test-dir",
  "tokio",
  "words",
+ "worker-rules",
 ]
 
 [[package]]
@@ -3133,10 +3133,10 @@ dependencies = [
  "futures",
  "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
  "prost",
- "seat-ports",
  "test-dir",
  "tokio",
  "uuid",
+ "worker-ports",
 ]
 
 [[package]]
@@ -3161,13 +3161,13 @@ dependencies = [
  "futures",
  "run",
  "runner-wire",
- "seat",
- "seat-ports",
- "seat-rules",
  "test-dir",
  "tokio",
  "uuid",
  "words",
+ "worker",
+ "worker-ports",
+ "worker-rules",
 ]
 
 [[package]]
@@ -3378,188 +3378,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "seat"
-version = "0.1.0"
-dependencies = [
- "angzarr-build",
- "angzarr-embedded",
- "angzarr-scheduler",
- "prost",
- "prost-types",
- "seat-rules",
- "words",
-]
-
-[[package]]
-name = "seat-alarms"
-version = "0.1.0"
-dependencies = [
- "angzarr-build",
- "angzarr-embedded",
- "angzarr-embedded-host",
- "angzarr-scheduler",
- "angzarr-store-sqlite",
- "seat",
- "test-dir",
- "tokio",
- "uuid",
- "words",
-]
-
-[[package]]
-name = "seat-bus"
-version = "0.1.0"
-dependencies = [
- "async-nats",
- "bearer-token",
- "broker-pin",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "fixture-program",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "test-dir",
- "tokio",
-]
-
-[[package]]
-name = "seat-cli"
-version = "0.1.0"
-dependencies = [
- "bearer-token",
- "clap",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "door-proto",
- "duration-text",
- "futures",
- "local-dial",
- "local-record",
- "local-serve",
- "local-tls",
- "prost-types",
- "serde_json",
- "tokio",
- "tonic",
- "uuid",
-]
-
-[[package]]
-name = "seat-config"
-version = "0.1.0"
-dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "duration-text",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "seat-ports",
- "serde_json",
- "test-dir",
- "tree-ports",
-]
-
-[[package]]
-name = "seat-host"
-version = "0.1.0"
-dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "engine-ports",
- "file-lock",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "futures",
- "libc",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "process-env",
- "scope-systemd",
- "seat-ports",
- "seat-test-support",
- "test-dir",
- "tokio",
- "tree-ports",
-]
-
-[[package]]
-name = "seat-list"
-version = "0.1.0"
-dependencies = [
- "angzarr-build",
- "angzarr-embedded",
- "angzarr-scheduler",
- "angzarr-store-sqlite",
- "harp-core",
- "prost",
- "prost-types",
- "seat",
- "seat-ports",
- "seat-rules",
- "serde_json",
- "tokio",
- "words",
-]
-
-[[package]]
-name = "seat-ports"
-version = "0.1.0"
-dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "futures",
- "runner-wire",
- "seat-rules",
-]
-
-[[package]]
-name = "seat-rules"
-version = "0.1.0"
-dependencies = [
- "uuid",
- "words",
-]
-
-[[package]]
-name = "seat-runner"
-version = "0.1.0"
-dependencies = [
- "agent-feed-port",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "engine-claude",
- "engine-ports",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "futures",
- "host-launcher",
- "libc",
- "next-acceptance",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "seat-host",
- "seat-ports",
- "seat-rules",
- "seat-test-support",
- "serde_json",
- "test-dir",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "seat-test-support"
-version = "0.1.0"
-dependencies = [
- "futures",
- "libc",
- "seat-ports",
- "test-dir",
-]
-
-[[package]]
-name = "seat-tree"
-version = "0.1.0"
-dependencies = [
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "git-cli",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "process-env",
- "test-dir",
- "tree-ports",
 ]
 
 [[package]]
@@ -4003,10 +3821,10 @@ name = "supervisor"
 version = "0.1.0"
 dependencies = [
  "futures",
- "seat-ports",
- "seat-rules",
- "seat-test-support",
  "tokio",
+ "worker-ports",
+ "worker-rules",
+ "worker-test-support",
 ]
 
 [[package]]
@@ -5001,6 +4819,188 @@ dependencies = [
  "angzarr-build",
  "angzarr-embedded",
  "prost",
+]
+
+[[package]]
+name = "worker"
+version = "0.1.0"
+dependencies = [
+ "angzarr-build",
+ "angzarr-embedded",
+ "angzarr-scheduler",
+ "prost",
+ "prost-types",
+ "words",
+ "worker-rules",
+]
+
+[[package]]
+name = "worker-alarms"
+version = "0.1.0"
+dependencies = [
+ "angzarr-build",
+ "angzarr-embedded",
+ "angzarr-embedded-host",
+ "angzarr-scheduler",
+ "angzarr-store-sqlite",
+ "test-dir",
+ "tokio",
+ "uuid",
+ "words",
+ "worker",
+]
+
+[[package]]
+name = "worker-bus"
+version = "0.1.0"
+dependencies = [
+ "async-nats",
+ "bearer-token",
+ "broker-pin",
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "fixture-program",
+ "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "test-dir",
+ "tokio",
+]
+
+[[package]]
+name = "worker-cli"
+version = "0.1.0"
+dependencies = [
+ "bearer-token",
+ "clap",
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "door-proto",
+ "duration-text",
+ "futures",
+ "local-dial",
+ "local-record",
+ "local-serve",
+ "local-tls",
+ "prost-types",
+ "serde_json",
+ "tokio",
+ "tonic",
+ "uuid",
+]
+
+[[package]]
+name = "worker-config"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "duration-text",
+ "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "serde_json",
+ "test-dir",
+ "tree-ports",
+ "worker-ports",
+]
+
+[[package]]
+name = "worker-host"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "engine-ports",
+ "file-lock",
+ "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "futures",
+ "libc",
+ "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "process-env",
+ "scope-systemd",
+ "test-dir",
+ "tokio",
+ "tree-ports",
+ "worker-ports",
+ "worker-test-support",
+]
+
+[[package]]
+name = "worker-list"
+version = "0.1.0"
+dependencies = [
+ "angzarr-build",
+ "angzarr-embedded",
+ "angzarr-scheduler",
+ "angzarr-store-sqlite",
+ "harp-core",
+ "prost",
+ "prost-types",
+ "serde_json",
+ "tokio",
+ "words",
+ "worker",
+ "worker-ports",
+ "worker-rules",
+]
+
+[[package]]
+name = "worker-ports"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "futures",
+ "runner-wire",
+ "worker-rules",
+]
+
+[[package]]
+name = "worker-rules"
+version = "0.1.0"
+dependencies = [
+ "uuid",
+ "words",
+]
+
+[[package]]
+name = "worker-runner"
+version = "0.1.0"
+dependencies = [
+ "agent-feed-port",
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "engine-claude",
+ "engine-ports",
+ "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "futures",
+ "host-launcher",
+ "libc",
+ "next-acceptance",
+ "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "serde_json",
+ "test-dir",
+ "tokio",
+ "uuid",
+ "worker-host",
+ "worker-ports",
+ "worker-rules",
+ "worker-test-support",
+]
+
+[[package]]
+name = "worker-test-support"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "libc",
+ "test-dir",
+ "worker-ports",
+]
+
+[[package]]
+name = "worker-tree"
+version = "0.1.0"
+dependencies = [
+ "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "git-cli",
+ "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "process-env",
+ "test-dir",
+ "tree-ports",
 ]
 
 [[package]]

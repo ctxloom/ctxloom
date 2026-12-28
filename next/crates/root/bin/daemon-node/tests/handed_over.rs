@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use run::domain::TurnStarted;
+use run::domain::{MessageHandedOver, TurnStarted};
 use runner_wire::wire::SendMessage;
 use runner_wire::RunnerAsks as _;
 use runner_wire_nats::NatsAsks;
@@ -17,7 +17,18 @@ async fn quiet(node: &Node) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_that_only_the_runners_record_says_was_taken_is_told_as_maybe_lost_to_its_sender()
 {
-    let world = World::new("handed-over-record");
+    // The record ends after the hand-over, or after the turn that it began: the runner was killed at either moment.
+    for began_the_turn in [false, true] {
+        told_of_loss(began_the_turn).await;
+    }
+}
+
+async fn told_of_loss(began_the_turn: bool) {
+    let world = World::new(if began_the_turn {
+        "handed-over-turn"
+    } else {
+        "handed-over-record"
+    });
     let node = world.start().await;
     let (person, run) = open_terminal(&node, "own", "planner").await;
     let child = open_child(&world, &person, "c1", "dev").await;
@@ -40,9 +51,16 @@ async fn a_message_that_only_the_runners_record_says_was_taken_is_told_as_maybe_
     quiet(&node).await;
     // The agent took it and began its turn; the runner kept that, and was killed before it could say so to the daemon.
     let id = daemon_app::core::agent_call(&child, "m1");
-    world
-        .records
-        .hold(vec![TurnStarted { messages: vec![id] }.into()]);
+    let mut kept = vec![MessageHandedOver {
+        message: id.clone(),
+        way: run::words::Way::Wake,
+        following: Vec::new(),
+    }
+    .into()];
+    if began_the_turn {
+        kept.push(TurnStarted { messages: vec![id] }.into());
+    }
+    world.records.hold(kept);
     drop(lock);
     wait_for_event(&node, &person, "RunEnded", 1).await;
     quiet(&node).await;

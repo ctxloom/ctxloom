@@ -150,11 +150,8 @@ impl Work {
         // What its record says of its end, if the runner got so far: its agent's exit, which it was to tell and could not.
         let recorded = self.recorded(run).await;
         let over = recorded.as_ref().and_then(|r| r.over.clone());
-        // What its agent took in the turn that was open, and the runner was cut off before it could say so: the record is the run's own.
-        let taken = recorded
-            .and_then(|r| r.cut)
-            .map(|cut| cut.messages)
-            .unwrap_or_default();
+        // What its agent was handed, and the runner was cut off before it could say so: the record is the run's own.
+        let taken = recorded.map(|r| r.handed).unwrap_or_default();
         loop {
             // SYNC-REQUIRED: what was taken is said before the end, which the seat ignores for a run that is over.
             let done = match self.tell_taken(run, &taken).await {
@@ -175,7 +172,7 @@ impl Work {
         }
     }
 
-    /// The messages of the turn that the record holds as open are handed over, as the runner would have said. Said before the run's
+    /// The messages that the record holds as handed over are handed over, as the runner would have said. Said before the run's
     /// end, which is the seat's to count what was given and not answered (a seat ignores it when it already knows, or the run is over).
     async fn tell_taken(&self, run: &str, taken: &[String]) -> Result<(), String> {
         let shop = self

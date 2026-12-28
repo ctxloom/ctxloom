@@ -195,7 +195,7 @@ message RecordLimitWaiting {
 }
 
 // What the runner gave the agent of the guidance of its role through its hooks, as the whole of it that the agent's conversation holds
-// from hooks now: one digest for each item (`fnv1a64:HEX:LENGTH` of its text). Recorded before the text goes to the agent, so that a later
+// from hooks now: one digest for each item (`sha256:HEX` of its text). Recorded before the text goes to the agent, so that a later
 // run of the same conversation gives only what changed since (RUN-FEED-011: once for that change), and empty when a clear or a
 // compaction took what hooks had given. A record of what is the same as the last one records nothing.
 message RecordGuidanceGiven {

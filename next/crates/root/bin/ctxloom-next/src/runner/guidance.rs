@@ -36,16 +36,12 @@ pub(super) fn held_in(prompt: &str, items: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// The digest of one item, as a run's record keeps it: FNV-1a over its bytes (64 bits, fixed, the same in every version of every
-/// program) and its length in characters. [inferred] No cryptographic strength is needed: the record only tells a changed text from the
-/// one that was given, and no outside library is added for it.
+/// The digest of one item, as a run's record keeps it: SHA-256 of its text, in hex, with the prefix `sha256:`.
 pub(super) fn digest(item: &str) -> String {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in item.bytes() {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    format!("fnv1a64:{hash:016x}:{}", item.chars().count())
+    use sha2::{Digest as _, Sha256};
+    let hash = Sha256::digest(item.as_bytes());
+    let hex: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("sha256:{hex}")
 }
 
 impl Had {
@@ -343,7 +339,10 @@ mod digest_tests {
     /// The digest is a fixed function: a record written by one program is read by another.
     #[test]
     fn a_digest_is_fixed_and_tells_a_changed_text() {
-        assert_eq!(digest(""), "fnv1a64:cbf29ce484222325:0");
+        assert_eq!(
+            digest(""),
+            "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
         assert_eq!(digest("be kind"), digest("be kind"));
         assert_ne!(digest("be kind"), digest("be brief"));
     }

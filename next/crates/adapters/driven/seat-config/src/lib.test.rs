@@ -501,17 +501,14 @@ fn with_mode(dir: &TestDir, mode: &str) -> Result<Option<RoleFile>, ConfigError>
     read_role(&fs(), dir.path(), "m", reading)
 }
 
-/// `bypassPermissions` is not the only mode without prompts: `auto` (a classifier approves) and `dontAsk` (nothing is asked)
-/// are none either. The modes that ask are let through, and a mode that is not known is refused, not let through.
+/// A mode that the reading calls prompts-off makes the role prompts-off; the modes that ask are let through, and a mode that is not known is refused, not let through.
 #[test]
 fn every_mode_that_does_not_ask_is_prompts_off_and_a_mode_not_known_is_an_error() {
     let dir = TestDir::new("seat-config-modes");
-    for off in ["bypassPermissions"] {
-        assert!(
-            with_mode(&dir, off).unwrap().unwrap().prompts_off(),
-            "{off}"
-        );
-    }
+    assert!(with_mode(&dir, "bypassPermissions")
+        .unwrap()
+        .unwrap()
+        .prompts_off());
     for asks in ["default", "plan"] {
         assert!(
             !with_mode(&dir, asks).unwrap().unwrap().prompts_off(),

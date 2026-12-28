@@ -16,6 +16,7 @@ pub fn add(t: &mut Vec<Sentence>) {
     child_told(t);
     folders(t);
     closing(t);
+    closing_families(t);
     prompts(t);
 }
 
@@ -374,6 +375,61 @@ fn prompts(t: &mut Vec<Sentence>) {
             expect(said(&w.agent(&orchestrator).events()), || {
                 format!("the orchestrator was not told that the prompts are off: {told}")
             })
+        },
+    );
+}
+
+/// Closing a seat with the seats under it.
+fn closing_families(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"the command is refused, naming @Q and the option @Q"#,
+        |w, a| {
+            let ran = w.said()?.clone();
+            expect(!ran.succeeded(), || {
+                format!("`{}` was not refused: {}", ran.line, ran.said())
+            })?;
+            let said = ran.said();
+            for part in [a.get(1), a.get(2)] {
+                expect(said.contains(part), || {
+                    format!("the refusal does not name {part}: {said}")
+                })?;
+            }
+            Ok(())
+        },
+    );
+    sentence(
+        t,
+        r#"the command succeeds, and names @Q as closed before @Q"#,
+        |w, a| {
+            let ran = w.said()?.clone();
+            expect(ran.succeeded(), || {
+                format!("`{}` ended with {:?}: {}", ran.line, ran.code, ran.said())
+            })?;
+            let said = ran.said();
+            let at = |seat: &str| said.find(&format!("closed {seat}"));
+            match (at(a.get(1)), at(a.get(2))) {
+                (Some(first), Some(second)) => expect(first < second, || {
+                    format!("{} is not named before {}: {said}", a.get(1), a.get(2))
+                }),
+                _ => Err(wrong(format!(
+                    "the answer does not name both as closed: {said}"
+                ))),
+            }
+        },
+    );
+    sentence(
+        t,
+        r#"the agent of @Q closes @Q and its children with ctxloom's tool"#,
+        |w, a| {
+            w.agent(a.get(1))
+                .order(&json!({"op":"mcp","server":"","tool":"child_close","args":{"child":a.get(2),"with_children":true},"label":"close"}))
+                .map_err(|e| wrong(e.to_string()))?;
+            w.wait_agent(a.get(1), "have the answer to child_close", |ev| {
+                ev.iter()
+                    .any(|e| e["ev"] == "mcp-answered" && e["label"] == "close")
+            })
+            .map(|_| ())
         },
     );
 }

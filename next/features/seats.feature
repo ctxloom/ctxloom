@@ -67,6 +67,32 @@ Feature: Where a child works, and what it may do there
       Then the command succeeds, and says where the folder is and that it holds unsaved work
       And the folder and the change are still there
 
+  @SEAT-CLOSE-CHILDREN
+  Rule: Closing a seat that has open children is refused, and the answer names them; with the option, they are closed first, the deepest first.
+
+    The option is `--with-children` `[inferred]`; the tool of an orchestrator has the same, `with_children`. A child that is
+    started while the close runs is refused or is closed with the rest: that race is forced by the test of the daemon.
+
+    Scenario: A seat with an open child is refused, and the child is named
+      # new: from the design: a child whose orchestrator is gone has nobody to report to.
+      Given a child "brisk-copper-moth" of "amber-quiet-heron" that has a child "quiet-silver-fern" of its own
+      When I run "ctxloom seat close brisk-copper-moth"
+      Then the command is refused, naming "quiet-silver-fern" and the option "--with-children"
+      And the agents of "brisk-copper-moth" and "quiet-silver-fern" are running, and nothing asked them to end
+
+    Scenario: A close with its children closes them all, the deepest first
+      # new: from the design.
+      Given a child "brisk-copper-moth" of "amber-quiet-heron" that has a child "quiet-silver-fern" of its own
+      When I run "ctxloom seat close brisk-copper-moth --with-children"
+      Then the command succeeds, and names "quiet-silver-fern" as closed before "brisk-copper-moth"
+      And the agents of "quiet-silver-fern" and "brisk-copper-moth" have exited
+
+    Scenario: An orchestrator closes its child with the child's children by its tool
+      # new: the tool has the same option.
+      Given a child "brisk-copper-moth" of "amber-quiet-heron" that has a child "quiet-silver-fern" of its own
+      When the agent of "amber-quiet-heron" closes "brisk-copper-moth" and its children with ctxloom's tool
+      Then the agents of "quiet-silver-fern" and "brisk-copper-moth" have exited
+
   @ISO-PROMPTS
   Rule: An agent whose permission prompts are off is refused outside a container, unless a setting allows it; then each such start says so.
 

@@ -121,7 +121,11 @@ pub fn group_of(rule: &str, scenario: &str) -> Group {
         "RUN-PLACE-005" | "SEAT-STORE" => Group::Upgrades,
         "RUN-ASK-001" | "RUN-ASK-002" | "RUN-ASK-006" | "RUN-FEED-003" => Group::G4,
         "RUN-LIMIT-001" | "RUN-LIMIT-004" | "DAEMON-BUS" => Group::G5,
-        "SEAT-TREE-001" | "SEAT-TREE-002" | "SEAT-CHILD-TOLD" | "ISO-PROMPTS" => Group::Seats,
+        "SEAT-TREE-001"
+        | "SEAT-TREE-002"
+        | "SEAT-CHILD-TOLD"
+        | "SEAT-CLOSE-CHILDREN"
+        | "ISO-PROMPTS" => Group::Seats,
         _ => Group::Out,
     }
 }

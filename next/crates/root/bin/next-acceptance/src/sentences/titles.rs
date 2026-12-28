@@ -60,12 +60,6 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
             w.cmd(&format!("ctxloom seat retitle {seat} \"{hand}\""))
         },
     );
-    sentence(t, r#"@Q is sent the wake @Q"#, |w, a| {
-        let (seat, text) = (a.get(1).to_owned(), a.get(2).to_owned());
-        w.cur.clone_from(&seat);
-        w.cmd(&format!("ctxloom seat send {seat} wake \"{text}\""))?;
-        w.wait_event(&seat, "turn-ended", 2).map(|_| ())
-    });
     sentence(t, r#"@Q is cleared, and is then asked to @Q"#, |w, a| {
         let (seat, text) = (a.get(1).to_owned(), a.get(2).to_owned());
         w.cmd(&format!("ctxloom seat clear {seat}"))?;

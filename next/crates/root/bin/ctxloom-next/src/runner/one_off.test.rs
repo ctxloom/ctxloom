@@ -6,7 +6,7 @@ use run::words::{Ending, TurnEnd};
 use seat_cli::OneOffHow;
 
 use super::super::life::Ended;
-use super::end_of;
+use super::{end_of, why};
 
 fn limit_over() -> RunOver {
     RunOver {
@@ -68,4 +68,22 @@ fn a_limit_with_no_time_says_none() {
         end_of("r", &over).how,
         OneOffHow::UsageLimit { lifts_at: None }
     );
+}
+
+/// The ends that come of an upgrade, a record that cannot be opened and an old agent that cannot be ended are said, and are no answer.
+#[test]
+fn the_new_ends_are_said_in_words_of_their_own() {
+    for (ending, said) in [
+        (Ending::Upgrade, "upgraded"),
+        (Ending::RecordDamaged, "run record cannot be opened"),
+        (Ending::OldAgentRuns, "earlier agent still runs"),
+    ] {
+        let over = RunOver {
+            ending,
+            code: 0,
+            signal: 0,
+            detail: String::new(),
+        };
+        assert!(why(&over, &[]).contains(said), "{ending:?}");
+    }
 }

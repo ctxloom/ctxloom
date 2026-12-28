@@ -14,12 +14,14 @@ pub enum Group {
     G5,
     /// Out of this slice, as the plan's table of what is left out says.
     Out,
+    /// Upgrades and damaged records (RUN-PLACE-005, SEAT-STORE, a stop on a full disk, an old agent that cannot be ended).
+    Upgrades,
     /// seats.feature: the worktrees of children and the prompts rule, built apart from the runs.
     Seats,
 }
 
 impl Group {
-    pub const ALL: [Group; 8] = [
+    pub const ALL: [Group; 9] = [
         Group::G0,
         Group::G1,
         Group::G2,
@@ -27,6 +29,7 @@ impl Group {
         Group::G4,
         Group::G5,
         Group::Out,
+        Group::Upgrades,
         Group::Seats,
     ];
 
@@ -39,6 +42,7 @@ impl Group {
             Group::G4 => "G4 asks and the person's list",
             Group::G5 => "G5 limits, bus",
             Group::Out => "out of the slice",
+            Group::Upgrades => "upgrades, damaged records, a full disk",
             Group::Seats => "seats.feature",
         }
     }
@@ -93,6 +97,7 @@ pub fn group_of(rule: &str, scenario: &str) -> Group {
         "RUN-STOP-001" => match () {
             () if by("A stop of a run that has ended") => Group::G1,
             () if by("A stop ends the agent") => Group::G2,
+            () if by("A stop that cannot be recorded") => Group::Upgrades,
             _ => Group::Out,
         },
         "RUN-LIFE-004" | "RUN-ASK-007" | "SET-TIMES" | "SEAT-ONE-OFF" | "RUN-LIMIT-002"
@@ -109,10 +114,11 @@ pub fn group_of(rule: &str, scenario: &str) -> Group {
             _ => Group::G3,
         },
         "RUN-LIFE-005" => match () {
-            () if by("An old agent that ctxloom cannot end") => Group::Out,
+            () if by("An old agent that ctxloom cannot end") => Group::Upgrades,
             _ => Group::G3,
         },
         "SEAT-LOST" | "SEAT-STOP" => Group::G3,
+        "RUN-PLACE-005" | "SEAT-STORE" => Group::Upgrades,
         "RUN-ASK-001" | "RUN-ASK-002" | "RUN-ASK-006" | "RUN-FEED-003" => Group::G4,
         "RUN-LIMIT-001" | "RUN-LIMIT-004" | "DAEMON-BUS" => Group::G5,
         "SEAT-TREE-001" | "SEAT-TREE-002" | "ISO-PROMPTS" => Group::Seats,

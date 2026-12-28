@@ -231,6 +231,18 @@ pub enum Stopped {
     NothingRunning,
 }
 
+/// Whether anything of the home runs: a supervisor (its record names a process that lives, or its lock is held), or a daemon or a bus
+/// that a supervisor that is gone left.
+pub fn something_runs(fs: &Arc<dyn Fs>, places: &Places) -> bool {
+    let lives_in = |path: &std::path::Path| {
+        read_record(fs.as_ref(), path).is_some_and(|who| hold(fs, &who).is_some())
+    };
+    lives_in(&places.supervisor_record())
+        || lives_in(&places.kept("daemon").record)
+        || lives_in(&places.kept("bus").record)
+        || lock_within(fs.as_ref(), &places.supervisor_lock(), Duration::ZERO).is_err()
+}
+
 /// How long a stop waits for the supervisor to end what it keeps: past the time it gives each program.
 const STOP_WAITS: Duration = Duration::from_secs(60);
 

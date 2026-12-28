@@ -172,6 +172,10 @@ impl Work {
                 Of::Killed => RunEnding::Killed,
                 Of::Stopped => RunEnding::Stopped,
                 Of::CouldNotStart => RunEnding::CouldNotStart,
+                Of::Upgrade => RunEnding::Upgrade,
+                // Told to the seat by the runner itself, and not by the record of a run that never began.
+                Of::RecordDamaged => RunEnding::RecordDamaged,
+                Of::OldAgentRuns => RunEnding::OldAgentRuns,
                 Of::Limit | Of::Lost => RunEnding::Lost,
             };
             return SeatClient::new(shop)
@@ -233,6 +237,58 @@ impl Work {
         if let Err(e) = told {
             self.log("a start that failed could not be told to its seat", e);
         }
+    }
+
+    /// A run that its runner could not begin (its record cannot be opened, or an agent of an earlier run cannot be ended) ended, never
+    /// begun: told to its seat, once, as the runner tells it. The person reads `why` in the inbox.
+    pub async fn tell_never_began(
+        &self,
+        run: &str,
+        ending: RunEnding,
+        why: &str,
+    ) -> Result<(), String> {
+        self.tell_ended(run, ending, (0, 0), why, "never-began")
+            .await
+    }
+
+    /// A run ended and its runner could not record that in the run's own store: told to its seat, once, as it ended. The run's own
+    /// record follows when it can, and what it tells the seat then is a repeat, which the seat ignores.
+    pub async fn tell_run_ended_unrecorded(
+        &self,
+        run: &str,
+        ending: RunEnding,
+        code: i32,
+        signal: i32,
+    ) -> Result<(), String> {
+        self.tell_ended(run, ending, (code, signal), "", "unrecorded")
+            .await
+    }
+
+    async fn tell_ended(
+        &self,
+        run: &str,
+        ending: RunEnding,
+        (code, signal): (i32, i32),
+        why: &str,
+        kind: &str,
+    ) -> Result<(), String> {
+        let shop = self
+            .handle
+            .shop()
+            .ok_or_else(|| "the daemon has not started".to_owned())?;
+        SeatClient::new(shop)
+            .record_run_ended(crate::shop::root(seat_of(run)))
+            .run(run)
+            .ending(ending)
+            .code(code)
+            .signal(signal)
+            .at(stamp(self.outside.clock.now()))
+            .limit_until(Timestamp::UNIX_EPOCH)
+            .detail(why)
+            .send(&format!("{kind}-{run}"), LIMIT)
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
 
     /// A run ended: whoever waits for one is told.

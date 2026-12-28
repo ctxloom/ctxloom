@@ -37,6 +37,11 @@ fn why(over: &RunOver, events: &[RunEvent]) -> String {
         Ending::CouldNotStart => format!("its agent could not be started: {}", over.detail),
         Ending::Killed => format!("its agent was ended by signal {}", over.signal),
         Ending::Exited => format!("its agent ended with code {} before it answered", over.code),
+        Ending::Upgrade => {
+            "it was ended because ctxloom was upgraded while it ran, and the new version cannot talk to this one".to_owned()
+        }
+        Ending::RecordDamaged => format!("its run record cannot be opened: {}", over.detail),
+        Ending::OldAgentRuns => format!("an earlier agent still runs: {}", over.detail),
         _ => "its agent ended before it answered".to_owned(),
     }
 }

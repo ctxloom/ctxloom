@@ -23,6 +23,8 @@ message Request {
     StopChild stop_child = 13;
     CloseChild close_child = 14;
     ListSeats list_seats = 15;
+    RecordDamaged record_damaged = 60;
+    RunEndedUnrecorded run_ended_unrecorded = 61;
     Text text = 16;
   }
 }
@@ -39,6 +41,7 @@ message Answer {
     ChildClosed child_closed = 15;
     Seats seats = 16;
     Refusal refusal = 17;
+    Told told = 60;
     TextHeld text_held = 18;
   }
 }
@@ -64,6 +67,9 @@ message Order {
   // How long an ask of the agent waits for an answer before the run declines it: the setting `ask.wait`, as the daemon has it when it
   // gives the order. The run's own process keeps the time, so that an ask is declined also while no daemon serves.
   uint64 ask_wait_seconds = 4;
+  // How long a turn that runs has to finish when the daemon turns out to speak another protocol: the setting `upgrade.turn-wait`, as the
+  // daemon has it when it gives the order. The run's own process keeps the time, on its own clock.
+  uint64 turn_wait_seconds = 60;
 }
 
 // The seat wants no run now (it was stopped, closed, or another run took its place): the runner ends.
@@ -119,6 +125,28 @@ message SeatInfo {
 message Refusal {
   string name = 1;
   map<string, string> args = 2;
+}
+
+// The run's record cannot be opened, so the run never begins: the daemon records the run's end, which the person reads in their inbox.
+message RecordDamaged {
+  string run = 1;
+  // Where the record lies, as the runner found it; or where the agent that cannot be ended runs.
+  string file = 2;
+  // What the store said, in its own words; or why the agent cannot be ended.
+  string problem = 3;
+  // How the run ended without beginning, as the words' `Ending`: the record damaged (60, and 0) or an agent of an earlier run that runs
+  // where ctxloom cannot end it (62).
+  int32 ending = 4;
+}
+message Told {}
+
+// The run's end could not be recorded in the run's own store (the disk has no room), and its runner tells its seat all the same, so that
+// nothing waits for a record that cannot be made: the run's own record follows when it can. `ending` is the words' `Ending`.
+message RunEndedUnrecorded {
+  string run = 1;
+  int32 ending = 2;
+  int32 code = 3;
+  int32 signal = 4;
 }
 
 // The text of the turn that runs, as the run's record has it: `text` begins at byte `offset` of the turn's text. It is told

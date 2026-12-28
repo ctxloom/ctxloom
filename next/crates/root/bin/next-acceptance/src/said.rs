@@ -433,6 +433,7 @@ pub struct Entry {
 pub const KIND_ASK: &str = "permission";
 pub const KIND_LOST: &str = "may be lost";
 pub const KIND_GIVEN_UP: &str = "given up";
+pub const KIND_NOTICE: &str = "notice";
 
 impl World {
     pub fn inbox(&mut self) -> Result<Vec<Entry>, Failure> {

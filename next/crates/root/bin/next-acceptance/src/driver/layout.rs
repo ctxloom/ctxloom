@@ -196,6 +196,11 @@ pub mod moments {
         format!("runner-{seat}-ask-declined")
     }
     /// The start of a seat's agent is held before the agent is launched.
+    /// The runner has learned that its daemon speaks a protocol it cannot talk to, and its run is due to end.
+    pub fn upgrade_learned(seat: &str) -> String {
+        format!("runner-{seat}-upgrade-learned")
+    }
+
     pub fn before_launch(seat: &str) -> String {
         format!("runner-{seat}-before-launch")
     }

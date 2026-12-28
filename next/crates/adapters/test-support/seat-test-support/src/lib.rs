@@ -39,3 +39,15 @@ pub fn stand_in_waits_out_limit(home: &std::path::Path, seat: &str) -> bool {
     std::fs::read_to_string(home.join("agents").join(seat).join("config.json"))
         .is_ok_and(|text| text.replace(' ', "").contains("\"waits_out_limit\":true"))
 }
+
+/// The file of a test home that names the protocol version that the processes started there from now on speak. A process reads it
+/// once, as it starts; one that is running goes on with the version it began with, which is how a daemon of another version
+/// is put beside the runners of an older one.
+pub const PROTOCOL_FILE: &str = "protocol";
+
+/// The protocol version that a test home names, if it names one.
+pub fn protocol_of(home: &std::path::Path) -> Option<u32> {
+    std::fs::read_to_string(home.join(PROTOCOL_FILE))
+        .ok()
+        .and_then(|text| text.trim().parse().ok())
+}

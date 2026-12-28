@@ -5,7 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use runner_app::tail::{tell, Held, Tail};
-use runner_wire_nats::{hear, NatsAsks};
+use runner_wire_nats::NatsAsks;
+
+use super::notices::Listener;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
@@ -20,8 +22,12 @@ pub struct Telling {
 
 impl Telling {
     /// Starts telling as `seat`.
-    pub async fn start(nats: &async_nats::Client, seat: &str, tail: Arc<Tail>) -> Option<Telling> {
-        let mut hearing = hear(nats).await.ok()?;
+    pub async fn start(
+        nats: &async_nats::Client,
+        seat: &str,
+        tail: Arc<Tail>,
+        mut hearing: Listener,
+    ) -> Option<Telling> {
         let asks = NatsAsks::new(nats.clone(), seat.to_owned());
         let stop = Arc::new(Notify::new());
         let ending = Arc::clone(&stop);

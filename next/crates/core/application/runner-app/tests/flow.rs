@@ -656,3 +656,28 @@ async fn a_message_posted_before_the_begin_is_given_to_the_agent_once() {
     let handed = rig.body.handed.lock().unwrap().clone();
     assert_eq!(handed.len(), 1, "{handed:?}");
 }
+
+/// A stop that acts first: the agent is ended whether or not the stop could be recorded, and its exit is the stop's. Nothing that was
+/// recorded is left to tell the seat by another way.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_exit_after_a_stop_was_acted_on_is_a_stop_though_it_was_never_recorded() {
+    let dir = TestDir::new("runner-app");
+    let rig = open(&dir.path().join("run.db"), true).await;
+    rig.begin(vec![]).await;
+    ready(&rig).await;
+    rig.facts.stop_asked();
+    rig.facts
+        .tell(Seen::AgentExited {
+            code: None,
+            signal: Some(15),
+            detail: "ended".into(),
+        })
+        .await
+        .expect("recorded");
+    let over = rig.recorded().await.into_iter().find_map(|e| match e {
+        run::domain::RunEvent::RunOver(o) => Some(o),
+        _ => None,
+    });
+    assert_eq!(over.expect("over").ending, Ending::Stopped);
+    assert_eq!(rig.facts.unrecorded_end(), None, "it was recorded");
+}

@@ -32,22 +32,30 @@ use process_env::EnvSnapshot;
 use run::domain::{RunClient, RunEvent, RunOver, RunRoot};
 use runner_app::{ids, say, Desk, Handling, HookSink, Names, RunFacts, RunnerDoor, Wiring};
 use runner_wire::wire::{Order, WhatToStart};
-use runner_wire::{AskError, RunnerAsks, ToStart, PROTOCOL};
-use runner_wire_nats::{hear, Hearing, NatsAsks};
+use runner_wire::{spoken, AskError, RunnerAsks, ToStart};
+use runner_wire_nats::NatsAsks;
 use seat::domain::SeatClient;
 use seat_bus::{client_options, endpoint_in, os_entropy, KeyFile, Keys as _};
 use seat_host::{FileLocks, HostEnding, Places, SeatHomes};
 use seat_ports::{
-    AgentBody as _, ConversationAt, Conversations, DoorAddress, MessageId, RunId, RunnerLock as _,
-    SeatName, SeatedAt,
+    AgentBody as _, ConversationAt, Conversations, DoorAddress, MessageId, Moment, RunId,
+    RunnerLock as _, SeatName, SeatedAt,
 };
 use seat_runner::{settle, ChildEnv, Equipment, Leftovers, RunnerBody, Trouble, TurnAfter};
 
 use super::conversations::ClaudeConversations;
+use super::notices::{Listener, Notices};
 use super::store::{self, Parts, Shop};
 use super::surroundings::HostSurroundings;
+use super::upgrade;
 use crate::error::{boxed, Failure, NextError};
 use crate::seams::Seams;
+
+/// The code of the error that says a run's record cannot be opened.
+const RECORD_DAMAGED: &str = coded_diagnostic::code!("run-record-damaged");
+
+/// The code of the error that says an agent of an earlier run runs where ctxloom cannot end it.
+const OLD_AGENT_RUNS: &str = coded_diagnostic::code!("old-agent-runs");
 
 /// What the process is asked to be.
 #[derive(Clone, Debug)]
@@ -130,6 +138,8 @@ const TELL_WITHIN: Duration = Duration::from_secs(10);
 const LOCK_WAIT: Duration = Duration::from_secs(15);
 
 const WITHIN: Duration = Duration::from_secs(10);
+/// How many times a runner that found its record damaged tries to tell its daemon.
+const TELL_TRIES: u32 = 5;
 /// How often a runner that waits for its daemon asks again, if it heard no notice meanwhile. [inferred]
 const ASK_AGAIN: Duration = Duration::from_secs(2);
 /// What a stop gives the agent to go before it is ended by force. [inferred] The setting of the stop (10 seconds), as the
@@ -153,7 +163,7 @@ fn cover(root: &angzarr_embedded::v1::Uuid) -> Cover {
 }
 
 /// Every event of the run's stream, in order.
-async fn events(app: &Shop, run: &RunId) -> Vec<RunEvent> {
+pub(super) async fn events(app: &Shop, run: &RunId) -> Vec<RunEvent> {
     let pages = app
         .events(&cover(&ids::run_uuid(run)))
         .await
@@ -174,6 +184,10 @@ fn ended(events: &[RunEvent]) -> Option<RunOver> {
 
 /// The end code of the program: the agent's own, as a shell tells it.
 fn code_of(over: &RunOver) -> u8 {
+    // An end for an upgrade is ctxloom's own, told to the person: the agent's code (it was ended) says nothing of failure.
+    if over.ending == run::words::Ending::Upgrade {
+        return 0;
+    }
     let code = match over.signal {
         0 => over.code,
         signal => 128 + signal,
@@ -200,14 +214,14 @@ async fn connect(host: &Host<'_>) -> Result<async_nats::Client, Failure> {
 }
 
 /// Waits for the daemon's notice, or [`ASK_AGAIN`], whichever comes first: the next try is made then.
-async fn until_daemon(hearing: &mut Hearing) {
+async fn until_daemon(hearing: &mut Listener) {
     let _ = tokio::time::timeout(ASK_AGAIN, hearing.next()).await;
 }
 
 /// What the seat wants started, asked until it is answered: a daemon that is away is waited for, and nothing is given up.
 async fn ask_what_to_start(
     asks: &dyn RunnerAsks,
-    hearing: &mut Hearing,
+    hearing: &mut Listener,
     run: &RunId,
 ) -> Result<ToStart, Failure> {
     loop {
@@ -246,7 +260,7 @@ async fn catch_up(app: &Shop) {
 
 /// Reports are through when no dead letter is left and what was recorded is handled; until then each notice of the daemon puts
 /// back what was set aside, and the handler is caught up. Past `bound` (none: for ever) it gives up and says so: false.
-async fn reported(app: &Shop, hearing: &mut Hearing, bound: Option<Duration>) -> bool {
+async fn reported(app: &Shop, hearing: &mut Listener, bound: Option<Duration>) -> bool {
     let began = std::time::Instant::now();
     loop {
         app.quiet().await;
@@ -289,13 +303,91 @@ fn earlier_runs(host: &Host<'_>, args: &Args) -> Result<Vec<RunId>, Failure> {
     Ok(runs.into_iter().collect())
 }
 
+/// The number a run's id ends with, which says which came after which.
+fn number_of(run: &str) -> u64 {
+    run.rsplit_once('.')
+        .and_then(|(_, n)| n.parse().ok())
+        .unwrap_or(0)
+}
+
+/// The record of the run just before this one is read before anything else is done: a record that cannot be opened keeps the seat
+/// from starting (the person has it set aside), also when its run was long over and reported, since it may be all that says what
+/// an agent was given. Only the latest is looked at; a run that was not reported is opened whole by [`settle_earlier`].
+/// [inferred] A record of an older run that is damaged does not stop the seat.
+async fn check_latest(host: &Host<'_>, args: &Args) -> Result<(), Failure> {
+    let dir = host.places.runs_dir(&args.seat).map_err(boxed)?;
+    let latest = host
+        .fs
+        .read_dir(&dir)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|e| {
+            e.name
+                .to_string_lossy()
+                .strip_suffix(".db")
+                .map(str::to_owned)
+        })
+        .filter(|run| run != args.run.as_str())
+        .max_by_key(|run| number_of(run));
+    let Some(latest) = latest else { return Ok(()) };
+    let file = host.places.run_store(&args.seat, &latest).map_err(boxed)?;
+    store::check(&*host.fs, &args.seat, &file).await
+}
+
+/// What the person is to read of a record that cannot be opened is told to the seat, which records the run's end, so that the
+/// inbox has it also when the runner is nobody's terminal. A few tries: a daemon that is away is not waited for for ever, since the
+/// runner ends with the failure on its own standard error either way.
+async fn tell_damaged(
+    asks: &dyn RunnerAsks,
+    hearing: &mut Listener,
+    args: &Args,
+    failure: &Failure,
+) {
+    use std::collections::BTreeMap;
+    let said: BTreeMap<String, String> = failure
+        .args()
+        .into_iter()
+        .filter_map(|(name, value)| match value {
+            coded_diagnostic::Arg::Str(text) => Some((name.to_owned(), text)),
+            _ => None,
+        })
+        .collect();
+    let (ending, place, problem) = match failure.code() {
+        OLD_AGENT_RUNS => (
+            62,
+            said.get("place").cloned().unwrap_or_default(),
+            said.get("why").cloned().unwrap_or_default(),
+        ),
+        _ => (
+            60,
+            said.get("file").cloned().unwrap_or_default(),
+            said.get("problem").cloned().unwrap_or_default(),
+        ),
+    };
+    let ask = runner_wire::wire::RecordDamaged {
+        run: args.run.to_string(),
+        file: place,
+        problem,
+        ending,
+    };
+    for _ in 0..TELL_TRIES {
+        match asks
+            .record_damaged(format!("record-damaged-{}", args.run), ask.clone())
+            .await
+        {
+            Ok(_) | Err(AskError::Refused(_)) => return,
+            Err(_) => until_daemon(hearing).await,
+        }
+    }
+}
+
 fn leftovers(host: &Host<'_>) -> Leftovers {
     Leftovers::new(
         Arc::new(Processes::new(Arc::clone(&host.fs))),
-        Arc::new(HostEnding::with_moments(
+        host.seams.ending(Arc::new(HostEnding::with_moments(
             Arc::clone(&host.fs),
             Arc::clone(&host.seams.moments),
-        )),
+        ))),
     )
 }
 
@@ -305,7 +397,7 @@ async fn settle_earlier(
     args: &Args,
     nats: &async_nats::Client,
     names: &Arc<Names>,
-    hearing: &mut Hearing,
+    hearing: &mut Listener,
 ) -> Result<(), Failure> {
     for earlier in earlier_runs(host, args)? {
         let file = host
@@ -318,15 +410,30 @@ async fn settle_earlier(
             names: Arc::clone(names),
             handling: None,
         };
-        let app = store::open(&file, &parts).await?;
+        let app = store::open(&args.seat, &file, &parts).await?;
         let (fire, stopped) = stop();
-        let receiving =
-            store::receive(nats, &app, &cover(&ids::run_uuid(&earlier)), stopped).await?;
+        let receiving = store::receive(
+            nats,
+            &app,
+            &cover(&ids::run_uuid(&earlier)),
+            stopped,
+            Arc::new(|| {}),
+            hearing.clone(),
+        )
+        .await?;
         if ended(&events(&app, &earlier).await).is_none() {
             // Its agent may still run: it is ended, with all it started, before anything else is done for this seat.
             let home = host.places.seat_home(&args.seat).map_err(boxed)?;
             let done = leftovers(host).end_all(&home, LEFTOVER_GRACE);
-            done.map_err(|e| failed("the agent of the run before", e))?;
+            done.map_err(|e| match e {
+                // Where it runs is told as the host knows it: its number, here. It is waited for, and no other agent is started.
+                seat_runner::Leftover::CannotEnd(cannot) => boxed(NextError::OldAgentRuns {
+                    seat: args.seat.to_string(),
+                    place: format!("process {} on this machine", cannot.pid),
+                    why: cannot.ext_err_txt,
+                }),
+                other => failed("the agent of the run before", other),
+            })?;
             let facts = RunFacts::new(RunClient::new(Arc::clone(&app)), ids::run_uuid(&earlier));
             facts
                 .lost(String::new())
@@ -349,15 +456,42 @@ async fn settle_earlier(
     Ok(())
 }
 
+/// What stands before this run: its record, and the runs before it. A record that cannot be opened is told to the seat, which
+/// records the run's end for its person to read; the failure then ends this process, which says it on its own output.
+async fn settle_first(
+    host: &Host<'_>,
+    args: &Args,
+    nats: &async_nats::Client,
+    names: &Arc<Names>,
+    hearing: &mut Listener,
+    asks: &dyn RunnerAsks,
+) -> Result<(), Failure> {
+    let settled = match check_latest(host, args).await {
+        Ok(()) => settle_earlier(host, args, nats, names, hearing).await,
+        Err(failure) => Err(failure),
+    };
+    if let Err(failure) = &settled {
+        if matches!(failure.code(), RECORD_DAMAGED | OLD_AGENT_RUNS) {
+            tell_damaged(asks, hearing, args, failure).await;
+        }
+    }
+    settled
+}
+
 /// The agent's own and the body's troubles that the record refused, told again: a run's end that was refused is sent again, so
-/// that it is recorded once it can be. A thread of its own, since the body's wait is a condition variable's.
+/// that it is recorded once it can be. A thread of its own, since the body's wait is a condition variable's. An end that the record
+/// cannot take (a disk with no room) is told to the seat another way, once, so that nothing waits for a record that cannot be
+/// made: the record follows when it can.
 fn mend(
     body: Arc<RunnerBody>,
     facts: Arc<RunFacts>,
     done: Arc<AtomicBool>,
+    asks: Arc<dyn RunnerAsks>,
+    run: RunId,
 ) -> std::thread::JoinHandle<()> {
     let runtime = tokio::runtime::Handle::current();
     std::thread::spawn(move || {
+        let mut told_seat = false;
         while !done.load(Ordering::SeqCst) {
             for trouble in body.await_trouble_until(Duration::from_secs(1), &done) {
                 match trouble {
@@ -369,6 +503,20 @@ fn mend(
                     } => {}
                     Trouble::Record { seen, .. } => {
                         let _ = runtime.block_on(seat_ports::RunRecord::tell(facts.as_ref(), seen));
+                        if let (false, Some((ending, code, signal))) =
+                            (told_seat, facts.unrecorded_end())
+                        {
+                            let ask = runner_wire::wire::RunEndedUnrecorded {
+                                run: run.to_string(),
+                                ending,
+                                code,
+                                signal,
+                            };
+                            let call = format!("unrecorded-{run}");
+                            told_seat = runtime
+                                .block_on(asks.run_ended_unrecorded(call, ask))
+                                .is_ok();
+                        }
                     }
                     Trouble::CannotEnd(e) => eprintln!("runner: {e}"),
                 }
@@ -396,12 +544,12 @@ fn order_parts(
 }
 
 /// Says to the seat that this runner lives, until the seat has it. Nothing is given up.
-async fn report_itself(app: &Arc<Shop>, args: &Args, host: &Host<'_>, hearing: &mut Hearing) {
+async fn report_itself(app: &Arc<Shop>, args: &Args, host: &Host<'_>, hearing: &mut Listener) {
     loop {
         let sent = SeatClient::new(Arc::clone(app))
             .record_runner_connected(seat::domain::SeatRoot::of(ids::seat_root(&args.seat)))
             .run(args.run.to_string())
-            .protocol(PROTOCOL)
+            .protocol(spoken())
             .pid(std::process::id())
             // The moment that the run has lived since, which people see: by ctxloom's clock, the one a scenario moves.
             .at(angzarr_embedded::Timestamp::UNIX_EPOCH
@@ -739,24 +887,36 @@ async fn until_over(
     }
 }
 
-async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
-    // Held until this function ends; the agent does not inherit it.
-    let _lock = take_the_lock(&args, &host).await?;
-    let nats = connect(&host).await?;
-    let mut hearing = hear(&nats).await.map_err(|e| failed("the bus", e))?;
-    let asks: Arc<dyn RunnerAsks> = Arc::new(NatsAsks::new(nats.clone(), args.seat.to_string()));
-    let (names, tail) = names_and_tail(&host);
+/// A test makes a disk with no room by a limit on the size of a file for this process alone, whose default answer is a signal that
+/// ends it; a full disk has none, and says no to the write. The real program is not told to ignore it.
+#[cfg(feature = "test-support")]
+fn ignore_the_file_size_signal() {
+    use tokio::signal::unix::{signal, SignalKind};
+    if let Ok(mut caught) = signal(SignalKind::from_raw(libc::SIGXFSZ)) {
+        drop(tokio::spawn(async move {
+            while caught.recv().await.is_some() {}
+        }));
+    }
+}
 
-    settle_earlier(&host, &args, &nats, &names, &mut hearing).await?;
+/// What a run holds of its own: its store, the facts it tells, the end of its receiver and the receiver.
+struct Own {
+    app: Arc<Shop>,
+    facts: Arc<RunFacts>,
+    fire: angzarr_embedded::angzarr_bus::StopHandle,
+    receiving: tokio::task::JoinHandle<()>,
+}
 
-    let ToStart::Order(order) = ask_what_to_start(asks.as_ref(), &mut hearing, &args.run).await?
-    else {
-        return Ok(Ended::nothing());
-    };
-
-    // This run's own store, with the reactors that act in it.
+/// The run's own store, with the reactors that act in it, and the commands of the daemon for it received.
+async fn open_own(
+    host: &Host<'_>,
+    args: &Args,
+    nats: &async_nats::Client,
+    names: &Arc<Names>,
+    handling: &Arc<Handling>,
+    hearing: Listener,
+) -> Result<Own, Failure> {
     names.add(args.seat.clone(), args.run.clone());
-    let handling = Arc::new(Handling::default());
     let file = host
         .places
         .run_store(&args.seat, args.run.as_str())
@@ -765,19 +925,63 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
         host.places.make_dir(&*host.fs, dir).map_err(boxed)?;
     }
     let parts = Parts {
-        nats: &nats,
-        names: Arc::clone(&names),
-        handling: Some(Arc::clone(&handling)),
+        nats,
+        names: Arc::clone(names),
+        handling: Some(Arc::clone(handling)),
     };
-    let app = store::open(&file, &parts).await?;
+    let app = store::open(&args.seat, &file, &parts).await?;
     let run_cover = cover(&ids::run_uuid(&args.run));
-    let telling = super::text::Telling::start(&nats, args.seat.as_str(), Arc::clone(&tail)).await;
     let (fire, stopped) = stop();
-    let receiving = store::receive(&nats, &app, &run_cover, stopped).await?;
     let facts = Arc::new(RunFacts::new(
         RunClient::new(Arc::clone(&app)),
         ids::run_uuid(&args.run),
     ));
+    // A stop is acted on the moment it comes, before it is recorded: a disk with no room never keeps an agent running.
+    let on_stop: Arc<dyn Fn() + Send + Sync> = {
+        let handling = Arc::clone(handling);
+        Arc::new(move || handling.act_on_stop())
+    };
+    let receiving = store::receive(nats, &app, &run_cover, stopped, on_stop, hearing).await?;
+    Ok(Own {
+        app,
+        facts,
+        fire,
+        receiving,
+    })
+}
+
+async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
+    #[cfg(feature = "test-support")]
+    ignore_the_file_size_signal();
+    // Held until this function ends; the agent does not inherit it.
+    let _lock = take_the_lock(&args, &host).await?;
+    let nats = connect(&host).await?;
+    // The one listener of the daemon's notices: every part of this run has a listener of its own from it.
+    let notices = Notices::start(&nats)
+        .await
+        .map_err(|e| failed("the bus", e))?;
+    let mut hearing = notices.listener();
+    let asks: Arc<dyn RunnerAsks> = Arc::new(NatsAsks::new(nats.clone(), args.seat.to_string()));
+    let (names, tail) = names_and_tail(&host);
+
+    settle_first(&host, &args, &nats, &names, &mut hearing, asks.as_ref()).await?;
+
+    let ToStart::Order(order) = ask_what_to_start(asks.as_ref(), &mut hearing, &args.run).await?
+    else {
+        return Ok(Ended::nothing());
+    };
+
+    // This run's own store, with the reactors that act in it.
+    let handling = Arc::new(Handling::default());
+    let own = open_own(&host, &args, &nats, &names, &handling, hearing.clone()).await?;
+    let (app, facts, fire, receiving) = (own.app, own.facts, own.fire, own.receiving);
+    let telling = super::text::Telling::start(
+        &nats,
+        args.seat.as_str(),
+        Arc::clone(&tail),
+        hearing.clone(),
+    )
+    .await;
 
     // The agent's door: its key is made here and given to the agent by the file the variable names.
     let entropy = os_entropy(Arc::clone(&host.fs))().map_err(|e| failed("the door's key", e))?;
@@ -806,15 +1010,31 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
         Arc::clone(&body),
         Arc::clone(&facts),
         Arc::clone(&mending_done),
+        Arc::clone(&asks),
+        args.run.clone(),
     );
     wire_handling(&handling, &body, &facts, Arc::clone(&desk), &args, address);
     catch_up(&app).await;
     report_itself(&app, &args, &host, &mut hearing).await;
 
+    let turn_wait = Duration::from_secs(order.turn_wait_seconds);
     begin(&app, &handling, &args, &host, order, body.ways()).await?;
+    let upgrading = watch_upgrade(
+        &host,
+        &args,
+        &asks,
+        hearing.clone(),
+        &app,
+        &facts,
+        &body,
+        turn_wait,
+    )
+    .await?;
 
     // Until the agent has ended and the run says so.
     let (over, all, unanswered) = until_over(&app, &args, &facts, &desk).await?;
+    upgrading.abort();
+    tell_upgrade(&args, &over);
 
     finish(
         &host,
@@ -838,11 +1058,91 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
     Ok(Ended::of(&args, over, all, unanswered, signalled))
 }
 
+/// The two tasks of a run that may meet a daemon of another version: one learns which protocol the daemon speaks, the other ends the
+/// run when it is time (see `upgrade`). Ended with the run.
+struct Upgrading(Vec<tokio::task::JoinHandle<()>>);
+
+impl Upgrading {
+    fn abort(&self) {
+        for task in &self.0 {
+            task.abort();
+        }
+    }
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "what the two tasks hold, each from where it lives"
+)]
+async fn watch_upgrade(
+    host: &Host<'_>,
+    args: &Args,
+    asks: &Arc<dyn RunnerAsks>,
+    hearing: Listener,
+    app: &Arc<Shop>,
+    facts: &Arc<RunFacts>,
+    body: &Arc<RunnerBody>,
+    turn_wait: Duration,
+) -> Result<Upgrading, Failure> {
+    let upgrade = upgrade::Upgrade::new(turn_wait);
+    let looking = tokio::spawn(upgrade::look(
+        Arc::clone(&upgrade),
+        Arc::clone(&host.seams.clock),
+        Arc::clone(asks),
+        hearing,
+        {
+            let (moments, seat) = (Arc::clone(&host.seams.moments), args.seat.clone());
+            move || moments.reached(Moment::of_seat(seat.as_str(), "upgrade-learned"))
+        },
+    ));
+    let (facts, body, runtime) = (
+        Arc::clone(facts),
+        Arc::clone(body),
+        tokio::runtime::Handle::current(),
+    );
+    let keeping = tokio::spawn(upgrade::keep(
+        upgrade,
+        Arc::clone(&host.seams.clock),
+        Arc::clone(app),
+        args.run.clone(),
+        facts.told(),
+        move |cut| {
+            let (facts, body, runtime) = (Arc::clone(&facts), Arc::clone(&body), runtime.clone());
+            Box::pin(async move {
+                // The exit that follows is the upgrade's; a stop that came in the meantime makes it a stop (the run decides that).
+                facts.upgrading();
+                // An agent in the middle of a turn is cut as a crash cuts it, so that the next goes on with the turn; an idle one is
+                // asked to end.
+                let _ = runtime
+                    .spawn_blocking(move || match cut {
+                        true => body.cut(),
+                        false => body.stop(GRACE),
+                    })
+                    .await;
+            })
+        },
+    ));
+    Ok(Upgrading(vec![looking, keeping]))
+}
+
+/// A person's seat that was ended for an upgrade: nothing can start an agent on her terminal for her, so she is told how, in words
+/// that say it was no failure.
+fn tell_upgrade(args: &Args, over: &RunOver) {
+    if over.ending == run::words::Ending::Upgrade && args.at == SeatedAt::Terminal {
+        eprintln!(
+            "{}",
+            crate::messages::say(&NextError::RunEndedForUpgrade {
+                seat: args.seat.to_string()
+            })
+        );
+    }
+}
+
 /// What is held until the end.
 struct Ending {
     body: Arc<RunnerBody>,
     app: Arc<Shop>,
-    hearing: Hearing,
+    hearing: Listener,
     mending: std::thread::JoinHandle<()>,
     mending_done: Arc<AtomicBool>,
     fire: angzarr_embedded::angzarr_bus::StopHandle,
@@ -978,7 +1278,7 @@ async fn begin(
         .texts(taking.texts)
         .taken(taking.taken)
         .answered(taking.answered)
-        .protocol(PROTOCOL)
+        .protocol(spoken())
         .send(ids::command_id(&args.run, "begin"), WITHIN)
         .await
         .map_err(|e| failed("the beginning of the run", e))?;

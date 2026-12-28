@@ -125,7 +125,7 @@ message CloseTree {
 message NoteEnd {
   option (io.angzarr.v1.component) = {
     component_name: "reactor-note-end"
-    reactor: {}
+    reactor: {idempotent: true}
   };
   message Follows {
     ctxloom.next.seat.v1.RunEnded run_ended = 1;

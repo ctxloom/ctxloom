@@ -73,14 +73,6 @@ async fn orchestrators_to_tell(
 }
 
 impl NoteEnd for DefaultNoteEnd {
-    async fn run_ended_verdict(
-        &self,
-        _: &RunEnded,
-        _: &ReactorContext,
-    ) -> Result<Verdict<Outputs<NoteEndSends>>, Bug> {
-        Ok(Verdict::Deliver)
-    }
-
     async fn run_ended(
         &self,
         event: &RunEnded,
@@ -100,15 +92,6 @@ impl NoteEnd for DefaultNoteEnd {
     }
 
     /// What the seat refuses of the notice (it is closed, or unknown) is of no consequence to the end of a run.
-    async fn refused_verdict(
-        &self,
-        _: NoteEndCommand,
-        _: NoteEndRefusal,
-        _: &ReactorContext,
-    ) -> Result<Verdict<Option<seat::domain::RecordRunnerGone>>, Bug> {
-        Ok(Verdict::Deliver)
-    }
-
     async fn refused(
         &self,
         _: NoteEndCommand,
@@ -119,14 +102,6 @@ impl NoteEnd for DefaultNoteEnd {
     }
 
     /// An ask ended: a person's answer that waits to hear how it came out is told.
-    async fn ask_ended_verdict(
-        &self,
-        _: &AskEnded,
-        _: &ReactorContext,
-    ) -> Result<Verdict<Outputs<NoteEndSends>>, Bug> {
-        Ok(Verdict::Deliver)
-    }
-
     async fn ask_ended(
         &self,
         _: &AskEnded,
@@ -138,17 +113,11 @@ impl NoteEnd for DefaultNoteEnd {
         Ok(nothing())
     }
 
-    async fn stream_deleted_verdict(
-        &self,
-        _: &ReactorContext,
-    ) -> Result<Verdict<Outputs<NoteEndSends>>, Bug> {
-        Ok(Verdict::Skip(nothing()))
+    async fn stream_deleted(&self, _: &ReactorContext) -> Result<Outputs<NoteEndSends>, Bug> {
+        Ok(nothing())
     }
 
-    async fn stream_ended_verdict(
-        &self,
-        _: &ReactorContext,
-    ) -> Result<Verdict<Outputs<NoteEndSends>>, Bug> {
-        Ok(Verdict::Skip(nothing()))
+    async fn stream_ended(&self, _: &ReactorContext) -> Result<Outputs<NoteEndSends>, Bug> {
+        Ok(nothing())
     }
 }

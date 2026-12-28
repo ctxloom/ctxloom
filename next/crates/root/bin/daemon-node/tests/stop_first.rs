@@ -23,27 +23,26 @@ async fn quiet(node: &Node) {
     node.on(async move { app.quiet().await }).await;
 }
 
-/// Who asks for the stop.
-#[derive(Clone, Copy)]
-enum By {
-    Person,
-    Tool,
-}
-
-/// The stop is held on its way from the worker's record to the run (the reactor that asks it), the answer comes, and then the turn
-/// ends: the message that waits must not be handed to the agent that is being stopped.
-async fn a_turn_that_ends_after_the_stop_was_answered(by: By) {
-    let world = World::new(match by {
-        By::Person => "stop-first-person",
-        By::Tool => "stop-first-tool",
-    });
+/// A child whose run lives in a scripted runner, in a turn, with a message that waits for it: the daemon, the orchestrator's name, the
+/// child, its run and the runner.
+async fn child_in_a_turn_with_a_waiting_message(
+    world: &World,
+) -> (
+    Node,
+    String,
+    String,
+    String,
+    Runner,
+    RunRoot,
+    worker_ports::Held,
+) {
     let node = world.start().await;
     let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
-    let child = open_child(&world, &planner, "c1", "dev").await;
+    let child = open_child(world, &planner, "c1", "dev").await;
     let run = format!("{child}.1");
-    let mut runner = Runner::start(&world, "runner.db").await;
+    let mut runner = Runner::start(world, "runner.db").await;
     runner.listen(&run).await;
-    let _lock = world.take(&child);
+    let lock = world.take(&child);
     runner.connected(&child, &run, pid()).await;
     runner.begin(&child, &run).await;
     let root = root_of(&run);
@@ -82,6 +81,25 @@ async fn a_turn_that_ends_after_the_stop_was_answered(by: By) {
         .await
         .expect("sent");
     quiet(&node).await;
+    (node, planner, child, run, runner, root, lock)
+}
+
+/// Who asks for the stop.
+#[derive(Clone, Copy)]
+enum By {
+    Person,
+    Tool,
+}
+
+/// The stop is held on its way from the worker's record to the run (the reactor that asks it), the answer comes, and then the turn
+/// ends: the message that waits must not be handed to the agent that is being stopped.
+async fn a_turn_that_ends_after_the_stop_was_answered(by: By) {
+    let world = World::new(match by {
+        By::Person => "stop-first-person",
+        By::Tool => "stop-first-tool",
+    });
+    let (node, planner, child, run, runner, root, _lock) =
+        child_in_a_turn_with_a_waiting_message(&world).await;
     world.moments.hold("daemon-stop-on-its-way").expect("held");
     let moments = world.moments.clone();
     let on_its_way =
@@ -222,50 +240,8 @@ async fn a_close_by_the_tool_is_answered_when_the_run_of_the_child_has_ended_and
 async fn a_turn_that_ends_after_the_close_was_answered_hands_nothing_to_the_agent_that_is_stopping()
 {
     let world = World::new("close-turn-ends");
-    let node = world.start().await;
-    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
-    let child = open_child(&world, &planner, "c1", "dev").await;
-    let run = format!("{child}.1");
-    let mut runner = Runner::start(&world, "runner.db").await;
-    runner.listen(&run).await;
-    let _lock = world.take(&child);
-    runner.connected(&child, &run, pid()).await;
-    runner.begin(&child, &run).await;
-    let root = root_of(&run);
-    runner
-        .run()
-        .record_agent_started(root.clone())
-        .conversation("conversation-1")
-        .pid(pid())
-        .process_started("t")
-        .send(&fact_id("agent-started"), LIMIT)
-        .await
-        .expect("started");
-    runner
-        .run()
-        .record_ready_for_hand_over(root.clone())
-        .send(&fact_id("ready"), LIMIT)
-        .await
-        .expect("ready");
-    runner
-        .run()
-        .record_turn_started(root.clone())
-        .messages(Vec::new())
-        .send(&fact_id("turn"), LIMIT)
-        .await
-        .expect("a turn");
-    NatsAsks::new(world.nats().client().await, &planner)
-        .send_message(
-            "m1".to_owned(),
-            SendMessage {
-                to: child.clone(),
-                text: "now the docs".to_owned(),
-                way: 1,
-            },
-        )
-        .await
-        .expect("sent");
-    quiet(&node).await;
+    let (node, _planner, child, run, runner, root, _lock) =
+        child_in_a_turn_with_a_waiting_message(&world).await;
     world.moments.hold("daemon-stop-on-its-way").expect("held");
     let moments = world.moments.clone();
     let on_its_way =

@@ -93,6 +93,9 @@ struct Agent {
     reply_seq: u64,
     started: std::time::Instant,
     transcript: Transcript,
+    /// Claude's stream says nothing, not even that it has started, until it is first written to: this agent's `init` and its
+    /// `ready` are owed until the first line of its input (a terminal's, and a turn that it goes on with by itself, say them at once).
+    hello_due: bool,
 }
 
 fn arg_after<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
@@ -192,6 +195,7 @@ pub fn main(args: Vec<String>, env: &dyn Fn(&str) -> Option<String>) -> i32 {
     let transcript = Transcript::new(env("CLAUDE_CONFIG_DIR"), &real_cwd, &session);
     let mut agent = Agent {
         transcript,
+        hello_due: false,
         dir,
         test_home,
         form,
@@ -289,13 +293,14 @@ impl Agent {
             &json!({"source": source, "model": "claude-haiku-5-5"}),
         );
         self.given_by_hook(&started);
-        if !self.config.silent {
-            self.emit(&wire::init(&self.session, &self.cwd));
-            self.screen("stand-in agent ready");
-            self.event(json!({"ev":"ready"}));
+        let goes_on = env(GO_ON_VARIABLE).as_deref() == Some("1");
+        self.hello_due =
+            !self.config.silent && self.form == Form::Pipes && !(source == "resume" && goes_on);
+        if !self.config.silent && !self.hello_due {
+            self.hello();
         }
         if source == "resume" && self.form == Form::Pipes {
-            self.find_cut_turn(env(GO_ON_VARIABLE).as_deref() == Some("1"));
+            self.find_cut_turn(goes_on);
         }
         let code = self.run(&rx);
         self.finish();
@@ -348,6 +353,14 @@ impl Agent {
 
     // --- what comes in -------------------------------------------------------------------------------------------
 
+    /// Says that the agent has started, once, if it has not.
+    fn hello(&mut self) {
+        self.hello_due = false;
+        self.emit(&wire::init(&self.session, &self.cwd));
+        self.screen("stand-in agent ready");
+        self.event(json!({"ev":"ready"}));
+    }
+
     fn line(&mut self, line: &str) -> Option<i32> {
         if self.form == Form::Terminal {
             return self.typed(line.trim());
@@ -355,6 +368,9 @@ impl Agent {
         let Ok(value) = serde_json::from_str::<Value>(line) else {
             return None;
         };
+        if self.hello_due && value.get("type").and_then(Value::as_str) == Some("user") {
+            self.hello();
+        }
         match value.get("type").and_then(Value::as_str) {
             Some("control_request") => {
                 let id = value

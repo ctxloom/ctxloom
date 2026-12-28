@@ -183,9 +183,10 @@ impl Running {
 #[test]
 fn a_message_is_echoed_and_answered_in_one_turn_that_names_what_it_answered() {
     let mut agent = start("a1", &json!({}), &[]);
+    agent.user("m1", "check the tests", None);
+    // As Claude's stream: nothing, not even that it has started, before it is first written to.
     let init = agent.line_where("init", |l| l["subtype"] == "init");
     assert_eq!(init["session_id"], "S1");
-    agent.user("m1", "check the tests", None);
     let echo = agent.line_where("echo", |l| l["isReplay"] == true);
     assert_eq!(echo["uuid"], "m1");
     let result = agent.result();
@@ -409,7 +410,8 @@ fn an_agent_exits_by_the_code_it_is_given_and_a_command_ignoring_the_hangup_inhe
 
 #[test]
 fn the_agents_process_file_names_it_by_number_and_start() {
-    let agent = start("a10", &json!({}), &[]);
+    let mut agent = start("a10", &json!({}), &[]);
+    agent.user("m1", "check the tests", None);
     agent.handle.wait_for("ready", 1).expect("ready");
     let pid = agent.child.id();
     let file = agent
@@ -747,8 +749,8 @@ fn a_resumed_agent_goes_on_with_a_cut_turn_when_told_by_its_environment_and_not_
         );
         let dir = first.crash();
         let mut second = start_in(dir, "c3", &json!({}), &["--resume", "S1"], env, &[]);
-        second.line_where("init", |l| l["subtype"] == "init");
         if goes_on {
+            second.line_where("init", |l| l["subtype"] == "init");
             let result = second.result();
             assert_eq!(result["result"], "re: check the tests");
             assert_eq!(
@@ -770,6 +772,7 @@ fn a_resumed_agent_goes_on_with_a_cut_turn_when_told_by_its_environment_and_not_
             );
             // It waits for a word, and answers the next message only.
             second.user("m2", "now the docs", None);
+            second.line_where("init", |l| l["subtype"] == "init");
             assert_eq!(second.result()["result"], "re: now the docs");
         }
     }
@@ -789,8 +792,8 @@ fn a_resumed_agent_whose_last_turn_ended_goes_on_with_nothing() {
         &[(GO_ON, "1")],
         &[],
     );
-    second.line_where("init", |l| l["subtype"] == "init");
     second.user("m2", "now the docs", None);
+    second.line_where("init", |l| l["subtype"] == "init");
     assert_eq!(second.result()["result"], "re: now the docs");
     assert!(second.handle.events_of("turn-continued").is_empty());
 }

@@ -192,7 +192,13 @@ impl Old {
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        let stdin = child.stdin.take().unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        // As Claude's stream: it says it is ready once it is first written to.
+        std::io::Write::write_all(
+            &mut stdin,
+            b"{\"type\":\"user\",\"uuid\":\"m1\",\"message\":{\"role\":\"user\",\"content\":\"hello\"}}\n",
+        )
+        .unwrap();
         agent.wait_for("ready", 1).unwrap();
         Old {
             home,

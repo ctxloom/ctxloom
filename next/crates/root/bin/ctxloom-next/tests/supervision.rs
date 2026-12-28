@@ -418,6 +418,65 @@ fn the_real_bus_is_kept_and_the_daemon_says_it_serves_on_it() {
     });
 }
 
+/// A bus whose port another process has taken while it was away is started again on another port, and the daemon follows it: it ends,
+/// the supervisor starts it again, and it says it serves on the address that is recorded now. The stranger holds the port from before
+/// the bus is started again, so that no race is waited for.
+#[test]
+fn the_daemon_follows_a_bus_that_comes_back_on_another_port() {
+    use seat_bus::{client_options, KeyFile, Keys};
+    let mut home = Home::new();
+    // The bus is started again after a wait that leaves the test time to take its port.
+    let child = home
+        .supervisor(&real_nats(), "a.log", "1500")
+        .spawn()
+        .unwrap();
+    home.children.push(child);
+    until("a daemon serves", || daemon_serves(&home).is_some());
+    let key = KeyFile::new(fs(), &home.data().join("bus").join("key"))
+        .shared()
+        .unwrap();
+    let endpoint = || {
+        fs().read_to_string(&home.data().join("bus").join("endpoint"))
+            .unwrap()
+            .trim()
+            .to_string()
+    };
+    let before = endpoint();
+    let port: u16 = before.rsplit(':').next().unwrap().parse().unwrap();
+    let bus = home.record("bus").unwrap();
+    kill(&bus, libc::SIGKILL);
+    until("the bus has ended", || !alive(&bus));
+    let _stranger = std::net::TcpListener::bind(("127.0.0.1", port)).expect("the port is free");
+    until("the bus is back on another port", || {
+        home.record("bus")
+            .is_some_and(|who| who != bus && alive(&who))
+            && endpoint() != before
+    });
+    let after = endpoint();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    until("the daemon says it serves on the new address", || {
+        runtime.block_on(async {
+            let Ok(Ok(client)) =
+                tokio::time::timeout(Duration::from_secs(2), client_options(&key).connect(&after))
+                    .await
+            else {
+                return false;
+            };
+            tokio::time::timeout(
+                Duration::from_secs(2),
+                client.request("ctxloom.daemon.hello", "".into()),
+            )
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .is_some_and(|reply| reply.payload.as_ref() == b"serving, protocol 1")
+        })
+    });
+}
+
 /// A nats-server that is not the pinned one is not started, and the supervisor says why, with what to do: one that is not
 /// there, one of another version, and one of the pinned version that is not the pinned file.
 #[test]

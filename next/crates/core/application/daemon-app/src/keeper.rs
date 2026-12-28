@@ -449,10 +449,10 @@ impl Keeper {
             .collect();
         let last = facts.wished.last().cloned();
         for run in &facts.wished {
-            // The runner of a run that a later one followed is gone; that of the latest is gone when nobody holds the seat's lock.
-            if lock_held && Some(run) == last.as_ref() {
-                continue;
-            }
+            // The runner of a run that a later one followed is gone; that of the latest is gone when nobody holds the seat's lock. A runner that
+            // lives has told the daemon what it can, and what it kept while the daemon was away (it tells it again after a wait) is read from
+            // its record all the same, the turns that ended and no more: a turn that runs is no cut turn.
+            let live = lock_held && Some(run) == last.as_ref();
             let Some(record) = self.core.work.recorded(run).await else {
                 continue;
             };
@@ -480,6 +480,7 @@ impl Keeper {
             }
             if let Some(cut) = record
                 .cut
+                .filter(|_| !live)
                 .filter(|c| !told(c.turn) && !record.finished.iter().any(|f| f.turn == c.turn))
             {
                 let messages = messages_of(self.pool(), &root, &cut.messages)

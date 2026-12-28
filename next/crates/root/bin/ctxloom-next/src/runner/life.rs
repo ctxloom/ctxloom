@@ -663,6 +663,15 @@ struct GuidanceRecord {
 }
 
 impl GuidanceRecord {
+    fn of(app: &Arc<Shop>, run: &RunId) -> GuidanceRecord {
+        GuidanceRecord {
+            app: Arc::clone(app),
+            run: run.clone(),
+            runtime: tokio::runtime::Handle::current(),
+            count: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+
     /// Records what the conversation holds from hooks now. A record that is refused does not keep the text from the agent: it is given
     /// all the same (and given again by a later run of the conversation, which is the harm that the record is there to prevent).
     fn held(&self, held: Vec<String>) {
@@ -881,6 +890,19 @@ impl HookSink for BodyHooks {
     }
 }
 
+/// The hooks of this run: what they report to the body, and the guidance that they give, as the conversation has it.
+async fn body_hooks(
+    host: &Host<'_>,
+    args: &Args,
+    order: &Order,
+    body: &Arc<RunnerBody>,
+    app: &Arc<Shop>,
+) -> Arc<BodyHooks> {
+    let guidance = guidance_of(host, args, order).await;
+    let record = Arc::new(GuidanceRecord::of(app, &args.run));
+    Arc::new(BodyHooks(Arc::clone(body), guidance, record))
+}
+
 /// Claude's adapter, its hooks and its tools calling this very program by its path: the name `ctxloom` is the installed one's, or
 /// none, and the agent finds the program that runs it wherever its PATH goes.
 fn claude_here() -> Claude {
@@ -937,8 +959,7 @@ fn wire_handling(
     facts: &Arc<RunFacts>,
     desk: Arc<Desk>,
     args: &Args,
-    door: DoorAddress,
-    ask_wait: Duration,
+    (door, ask_wait): (DoorAddress, Duration),
 ) {
     handling.wire(Wiring {
         body: body.clone(),
@@ -1229,14 +1250,7 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
     let record = gathered(&host, &facts, &tail, &desk, &args.run);
     let body = make_body(&host, args.at, args.one_off, record, &door);
     // What the agent's hooks report is read by the program's adapter, and told to the body: a terminal's turns are known by it alone.
-    let guidance = guidance_of(&host, &args, &order).await;
-    let record = Arc::new(GuidanceRecord {
-        app: Arc::clone(&app),
-        run: args.run.clone(),
-        runtime: tokio::runtime::Handle::current(),
-        count: std::sync::atomic::AtomicU64::new(0),
-    });
-    let _ = hooks.set(Arc::new(BodyHooks(Arc::clone(&body), guidance, record)));
+    let _ = hooks.set(body_hooks(&host, &args, &order, &body, &app).await);
     let signalled = Arc::new(std::sync::Mutex::new(None));
     if args.at == SeatedAt::Terminal || args.one_off {
         stop_on_hangup(&body, &app, &facts, &args.run, args.one_off, &signalled)?;
@@ -1249,15 +1263,11 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
         Arc::clone(&asks),
         args.run.clone(),
     );
-    wire_handling(
-        &handling,
-        &body,
-        &facts,
-        Arc::clone(&desk),
-        &args,
-        address,
+    let (wait, desk_now) = (
         Duration::from_secs(order.ask_wait_seconds),
+        Arc::clone(&desk),
     );
+    wire_handling(&handling, &body, &facts, desk_now, &args, (address, wait));
     catch_up(&app).await;
     report_itself(&app, &args, &host, &mut hearing).await;
 

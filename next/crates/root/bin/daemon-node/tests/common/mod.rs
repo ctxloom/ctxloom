@@ -492,7 +492,13 @@ impl seat_ports::Model for FakeModel {
 
 /// The kept record of a run, as a runner's file would hold it: the events it holds now, which a test sets and changes.
 #[derive(Default)]
-pub struct FakeRecords(pub Mutex<Vec<RunEvent>>, pub Mutex<bool>, pub Mutex<bool>);
+pub struct FakeRecords(
+    pub Mutex<Vec<RunEvent>>,
+    pub Mutex<bool>,
+    pub Mutex<bool>,
+    /// Every read, with how its runner was taken.
+    pub Mutex<Vec<(String, seat_ports::Runner)>>,
+);
 
 impl FakeRecords {
     /// The record is in an older form than the build reads without bringing it forward: a runner that lives is not asked, and the
@@ -506,6 +512,14 @@ impl FakeRecords {
         *self.2.lock().unwrap_or_else(PoisonError::into_inner) = unreadable;
     }
 
+    /// How the records of each run were asked for, in order.
+    pub fn asked(&self) -> Vec<(String, seat_ports::Runner)> {
+        self.3
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     pub fn hold(&self, events: Vec<RunEvent>) {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = events;
     }
@@ -515,10 +529,14 @@ impl seat_ports::RunRecords for FakeRecords {
     fn pages(
         &self,
         _: &SeatName,
-        _: &str,
+        run: &str,
         runner: seat_ports::Runner,
     ) -> BoxFuture<'_, Result<seat_ports::Record, seat_ports::ReadFailure>> {
         use prost::Message as _;
+        self.3
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((run.to_owned(), runner));
         if *self.2.lock().unwrap_or_else(PoisonError::into_inner) {
             return Box::pin(async {
                 Err(seat_ports::ReadFailure::new("the file cannot be read"))

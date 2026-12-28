@@ -990,6 +990,64 @@ async fn an_agent_that_closes_a_child_is_told_where_its_worktree_is_kept() {
     node.shutdown().await;
 }
 
+/// Review of 28 December (second round), finding 11: the runner of an earlier run holds the seat's lock a moment longer, and its record
+/// is not opened in the daemon's form (and so not brought forward) while that lock is held; which run's runner holds it is not known,
+/// so no record of the seat is.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_record_of_a_seat_is_brought_forward_while_a_runner_holds_the_seats_lock() {
+    let world = World::new("record-lock");
+    let node = world.start().await;
+    let (person_seat, run) = open_terminal(&node, "own", "planner").await;
+    let runner = Runner::start(&world, "runner.db").await;
+    let lock = world.take(&person_seat);
+    runner.connected(&person_seat, &run, pid()).await;
+    quiet(&node).await;
+    runner
+        .ends(&person_seat, &run, words::domain::Ending::Killed, 1_000_000)
+        .await;
+    quiet(&node).await;
+    let keeper = node.daemon().keeper();
+    node.on({
+        let (keeper, seat) = (keeper.clone(), person_seat.clone());
+        async move {
+            keeper
+                .resume_seat(
+                    CallId::from("resume"),
+                    ResumeSeat {
+                        seat: seat.as_str().into(),
+                        directory: PathBuf::from("/work"),
+                    },
+                )
+                .await
+        }
+    })
+    .await
+    .expect("resumed");
+    quiet(&node).await;
+    // Run 1 is not the latest, and its runner still holds the lock: its record is in an older form, and is left alone.
+    keeper
+        .transcript(person_seat.as_str().into())
+        .await
+        .expect("a transcript");
+    let asked = world.records.asked();
+    assert!(
+        asked.contains(&(run.clone(), seat_ports::Runner::Lives)),
+        "the record of run 1 is not opened under its runner: {asked:?}"
+    );
+    drop(lock);
+    keeper
+        .transcript(person_seat.as_str().into())
+        .await
+        .expect("a transcript");
+    let asked = world.records.asked();
+    assert!(
+        asked.contains(&(run.clone(), seat_ports::Runner::Gone)),
+        "with the lock free it is the daemon's to read: {asked:?}"
+    );
+    runner.shutdown().await;
+    node.shutdown().await;
+}
+
 /// A child whose seat is refused after its worktree was made leaves no worktree behind, and the repeat of the request makes no
 /// second.
 #[tokio::test(flavor = "multi_thread")]

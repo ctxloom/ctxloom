@@ -246,7 +246,18 @@ impl Work {
     /// What the kept record of `run` says, read only: of a run whose runner is gone (the record is brought forward first, if it is
     /// older: see `run-records`).
     pub async fn recorded(&self, run: &str) -> Option<crate::recorded::Recorded> {
-        match self.kept(run, seat_ports::Runner::Gone).await {
+        // A runner that holds the seat's lock may be the one of this run, which has not let go: its record is not brought forward.
+        let held = self
+            .outside
+            .locks
+            .is_held(&Self::name(seat_of(run)))
+            .unwrap_or(true);
+        let runner = if held {
+            seat_ports::Runner::Lives
+        } else {
+            seat_ports::Runner::Gone
+        };
+        match self.kept(run, runner).await {
             Kept::Read(recorded) => Some(recorded),
             Kept::None | Kept::Unreadable | Kept::Behind => None,
         }

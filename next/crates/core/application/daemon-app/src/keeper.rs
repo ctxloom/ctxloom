@@ -26,7 +26,6 @@ use words::domain::Way as WordsWay;
 
 use crate::closing::Unclosable;
 use crate::core::{command_id, person_call, text_of, times_of, Core, Denied, Opened, Opening};
-use crate::default_close_tree::site_of;
 use crate::shop::{root, LIMIT};
 use crate::watching::{next, Known, Recorded};
 use crate::work::stamp;
@@ -478,13 +477,14 @@ impl Keeper {
             .zip(&held)
             .map(|(turn, key)| (number(&key.run), key.turn, turn))
             .collect();
-        let last = facts.wished.last().cloned();
         let mut behind = false;
         for run in &facts.wished {
             // The runner of a run that a later one followed is gone; that of the latest is gone when nobody holds the seat's lock. A runner that
             // lives has told the daemon what it can, and what it kept while the daemon was away (it tells it again after a wait) is read from
             // its record all the same, the turns that ended and no more: a turn that runs is no cut turn.
-            let live = lock_held && Some(run) == last.as_ref();
+            // Whose runner holds the seat's lock is not known: the latest run's, or an earlier one that has not let go. While it is held,
+            // no record of the seat is brought forward under it.
+            let live = lock_held;
             let runner = if live {
                 seat_ports::Runner::Lives
             } else {

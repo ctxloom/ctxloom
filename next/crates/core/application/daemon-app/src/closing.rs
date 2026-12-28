@@ -16,7 +16,7 @@ use futures::future::BoxFuture;
 use futures::FutureExt as _;
 use seat::domain::{Caller, CloseSeatRefuses, Origin, SeatClient};
 
-use seat_ports::Moment;
+use seat_ports::{At, Moment};
 
 use crate::core::{command_id, Core};
 use crate::shop::{root, LIMIT};
@@ -24,6 +24,12 @@ use crate::work::stamp;
 
 /// Reached when a child has been closed and its orchestrator, or the rest of its family, has not: a test kills the daemon here.
 pub const CHILD_CLOSED: Moment = Moment::new("close-child-closed");
+
+/// Reached when the close of a mother has found that the run of a child still lives, and waits for it: a test holds it there.
+pub const CHILD_RUN_WAITED: Moment = Moment::new("close-waits-for-child");
+
+/// How long the end of a run that is already on its way is given after the time of its stop, in real time `[inferred]`.
+const END_ON_ITS_WAY: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Why a seat was not closed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,6 +43,12 @@ pub enum Unclosable {
         children: Vec<String>,
     },
     Unavailable(String),
+}
+
+fn at_of(moment: angzarr_embedded::Timestamp) -> At {
+    At::from_unix(std::time::Duration::from_secs(
+        u64::try_from(moment.as_second()).unwrap_or(0),
+    ))
 }
 
 fn unavailable(why: impl ToString) -> Unclosable {
@@ -103,6 +115,10 @@ impl Core {
                     }
                 }
             }
+            // The children are asked to close, not waited for: the mother goes after the run of each has ended, or she stays open.
+            if !children.is_empty() {
+                self.await_children_over(seat, &children).await?;
+            }
             let shop = self
                 .shop()
                 .ok_or_else(|| unavailable("the daemon has not started"))?;
@@ -131,5 +147,72 @@ impl Core {
             Ok(order)
         }
         .boxed()
+    }
+
+    /// Waits until no run of a child of `seat` lives: the children that were just closed, and those that were closing before. The wait
+    /// is bounded by the stop's own force: when its time is over on ctxloom's clock, the end that is on its way is given a moment of
+    /// real time, and a run that still lives then keeps the mother open, and the answer names the child `[inferred]`.
+    async fn await_children_over(
+        &self,
+        seat: &str,
+        closed_now: &[String],
+    ) -> Result<(), Unclosable> {
+        let mut children: Vec<String> = closed_now.to_vec();
+        let rows = seat_list::list(&self.pool).await.map_err(unavailable)?;
+        for row in rows {
+            if row.child
+                && !row.one_off
+                && row.orchestrator == seat
+                && !children.contains(&row.name)
+            {
+                children.push(row.name);
+            }
+        }
+        for child in children {
+            let mut ends = self.work.ends();
+            let mut waited = false;
+            loop {
+                let facts = self.facts(&child).await.map_err(unavailable)?;
+                if facts.live().is_none() {
+                    break;
+                }
+                if !waited {
+                    waited = true;
+                    self.work.outside.moments.reached(CHILD_RUN_WAITED);
+                }
+                let by = facts.stop_by.map(at_of);
+                let over = match by {
+                    Some(at) => {
+                        let clock = self.work.outside.clock.clone();
+                        tokio::select! {
+                            changed = ends.changed() => { if changed.is_err() { true } else { continue } },
+                            () = clock.sleep_until(at) => true,
+                        }
+                    }
+                    None => true,
+                };
+                if !over {
+                    continue;
+                }
+                // The time is over: an end that is on its way is given a moment of real time to be there.
+                let until = tokio::time::Instant::now() + END_ON_ITS_WAY;
+                loop {
+                    let facts = self.facts(&child).await.map_err(unavailable)?;
+                    if facts.live().is_none() {
+                        break;
+                    }
+                    if !matches!(
+                        tokio::time::timeout_at(until, ends.changed()).await,
+                        Ok(Ok(()))
+                    ) {
+                        return Err(unavailable(format!(
+                            "{seat} is not closed: the run of its child {child} still lives; the child is closing, and {seat} can be closed when its run has ended"
+                        )));
+                    }
+                }
+                break;
+            }
+        }
+        Ok(())
     }
 }

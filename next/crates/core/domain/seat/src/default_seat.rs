@@ -44,6 +44,8 @@ pub struct DefaultSeat {
     /// Runs wished so far: the alarm makes the id of the next one from it.
     pub(crate) runs: u32,
     pub(crate) mail: Mailbox,
+    /// The run that each message was last handed over in.
+    pub(crate) handed_by: std::collections::BTreeMap<String, String>,
     /// Answered by a turn that was reported before its hand-over: answered, once that comes.
     pub(crate) early: Vec<MessageId>,
     /// Handed over in the run that lives and not named by any turn that was reported: not known to be in the agent's conversation.
@@ -283,6 +285,9 @@ impl Seat for DefaultSeat {
     }
     fn apply_handed_over(state: &mut Self, event: &HandedOver, _: &PageContext<'_>) {
         state.fold_handed(event);
+    }
+    fn apply_message_maybe_lost(state: &mut Self, event: &MessageMaybeLost, _: &PageContext<'_>) {
+        state.fold_maybe_lost(event);
     }
     fn apply_turn_done(state: &mut Self, event: &TurnDone, _: &PageContext<'_>) {
         state.fold_turn_done(event);

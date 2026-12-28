@@ -22,9 +22,9 @@ pub enum NextError {
     ThisProgram { ext_err_txt: String },
     /// The supervisor ended in failure.
     SupervisorFailed { why: String },
-    /// A daemon runs and does not serve within the time a stop waits for it: a plain stop ends it all the same and says that it could not
-    /// ask how many agents run.
-    DaemonNotAsked { seconds: u64 },
+    /// A plain stop whose question "how many agents run" fails (the daemon did not serve in time, or it answered with a failure, as
+    /// when its bus has not answered): it ends the daemon all the same, and says first that it could not ask, why, and that agents may run.
+    DaemonNotAsked { why: String },
     /// As above, for a stop that is to end the agents too: refused, and nothing is stopped.
     AgentsNotStopped { seconds: u64 },
     /// No daemon runs, and a stop was to end the agents too: agents can outlive a daemon, so this is no success.
@@ -159,9 +159,8 @@ impl Diagnostic for NextError {
             | Self::RunEndedForUpgrade { seat } => {
                 vec![("seat", seat.as_str().into())]
             }
-            Self::DaemonNotAsked { seconds } | Self::AgentsNotStopped { seconds } => {
-                vec![("seconds", Arg::Uint(*seconds))]
-            }
+            Self::DaemonNotAsked { why } => vec![("why", why.as_str().into())],
+            Self::AgentsNotStopped { seconds } => vec![("seconds", Arg::Uint(*seconds))],
             Self::NoDaemonToEndAgents => Vec::new(),
             Self::TestHome { path, ext_err_txt } => vec![
                 ("path", path.as_str().into()),
@@ -244,7 +243,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(NextError::RunEndedForUpgrade {
             seat: some("amber-quiet-heron"),
         }),
-        Box::new(NextError::DaemonNotAsked { seconds: 15 }),
+        Box::new(NextError::DaemonNotAsked {
+            why: some("it did not serve within 15 seconds"),
+        }),
         Box::new(NextError::AgentsNotStopped { seconds: 15 }),
         Box::new(NextError::NoDaemonToEndAgents),
         Box::new(NextError::HookInputCut {

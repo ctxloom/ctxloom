@@ -620,6 +620,89 @@ async fn the_transcript_the_inbox_and_the_resend_of_what_may_have_been_lost() {
     node.shutdown().await;
 }
 
+/// Review of 28 December, suspicion 11 (RUN-FEED-003), with the daemon: a person's seat whose run ended before the daemon was told that
+/// its agent had been handed a message. The hand-over comes late, with run 2 wished: the message is in her inbox as perhaps lost, and the
+/// agent that sent it is told; run 2 is not given it by itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hand_over_that_is_told_after_its_run_ended_is_perhaps_lost_in_the_inbox() {
+    let world = World::new("inbox-late");
+    let node = world.start().await;
+    let (person_seat, run) = open_terminal(&node, "own", "planner").await;
+    let (boss, _) = open_terminal(&node, "boss", "planner").await;
+    let boss_door = NatsAsks::new(world.nats().client().await, &boss);
+    let runner = Runner::start(&world, "runner.db").await;
+    let _lock = world.take(&person_seat);
+    runner.connected(&person_seat, &run, pid()).await;
+    quiet(&node).await;
+    boss_door
+        .send_message(
+            "m1".to_owned(),
+            SendMessage {
+                to: person_seat.clone(),
+                text: "check the tests".to_owned(),
+                way: 1,
+            },
+        )
+        .await
+        .expect("sent");
+    runner
+        .ends(&person_seat, &run, words::domain::Ending::Killed, 1_000_000)
+        .await;
+    quiet(&node).await;
+    let keeper = node.daemon().keeper();
+    node.on({
+        let (keeper, seat) = (keeper.clone(), person_seat.clone());
+        async move {
+            keeper
+                .resume_seat(
+                    CallId::from("resume"),
+                    ResumeSeat {
+                        seat: seat.as_str().into(),
+                        directory: PathBuf::from("/work"),
+                    },
+                )
+                .await
+        }
+    })
+    .await
+    .expect("resumed");
+    quiet(&node).await;
+    let told = runner
+        .seat()
+        .record_handed_over(daemon_app::shop::root(&person_seat))
+        .run(&run)
+        .message(daemon_app::core::agent_call(&boss, "m1"))
+        .send("handed", LIMIT)
+        .await;
+    assert!(told.is_ok(), "{told:?}");
+    quiet(&node).await;
+    let list = node
+        .on({
+            let keeper = keeper.clone();
+            async move { keeper.list_inbox(false).await.expect("the inbox") }
+        })
+        .await;
+    assert_eq!(list.len(), 1, "{list:?}");
+    assert_eq!(list[0].kind, seat_ports::EntryKind::MayBeLost);
+    assert_eq!(list[0].what, "check the tests");
+    let notices: Vec<String> = seat_events(&node, &boss)
+        .await
+        .into_iter()
+        .filter_map(|e| match e {
+            seat::domain::SeatEvent::MessageAccepted(m) => Some(m.text.text),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        notices
+            .iter()
+            .any(|t| t.contains("may have lost your message")),
+        "the sender is told: {notices:?}"
+    );
+    runner.shutdown().await;
+    node.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_finished_turn_is_in_the_transcript_with_the_messages_it_answered() {
     let world = World::new("transcript");

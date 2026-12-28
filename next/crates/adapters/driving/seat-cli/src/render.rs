@@ -362,7 +362,12 @@ pub fn seat_show(
     out
 }
 
-pub fn transcript(turns: &[wire::Turn], json: bool) -> String {
+/// The words that tell the person that the transcript is not whole (`behind`): the running agent's record is in an older form.
+pub const BEHIND: &str = "the newest turns of the running agent are told later: its record is in an older form, which is not changed while it runs";
+
+/// The turns, and in the JSON `{"turns": [...], "behind": bool}`: `behind` says that the running agent's newest turns are not in them, so
+/// that a program that reads it does not take the transcript for whole. In the words, a line says so, only when it is so.
+pub fn transcript(turns: &[wire::Turn], behind: bool, json: bool) -> String {
     use wire::TurnHow as H;
     let how = |turn: &wire::Turn| match wire::TurnHow::try_from(turn.how).unwrap_or(H::Unspecified)
     {
@@ -403,12 +408,12 @@ pub fn transcript(turns: &[wire::Turn], json: bool) -> String {
                 })
             })
             .collect();
-        return pretty(&Value::Array(all));
-    }
-    if turns.is_empty() {
-        return "no finished turns\n".to_owned();
+        return pretty(&json!({"turns": all, "behind": behind}));
     }
     let mut out = String::new();
+    if turns.is_empty() {
+        out.push_str("no finished turns\n");
+    }
     for (n, turn) in turns.iter().enumerate() {
         out.push_str(&format!("turn {} ({})\n", n + 1, how(turn)));
         for m in &turn.messages {
@@ -427,6 +432,10 @@ pub fn transcript(turns: &[wire::Turn], json: bool) -> String {
                 "  this turn is cut in the seat's copy: what came after the cut is not here\n",
             );
         }
+    }
+    if behind {
+        out.push_str(BEHIND);
+        out.push('\n');
     }
     out
 }

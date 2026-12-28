@@ -36,6 +36,15 @@ pub(crate) fn parse_stat(text: &str) -> Option<Stat> {
     })
 }
 
+/// Whether `text` is of a process that is over and just being cleared away by its parent's wait: the kernel has let go of its
+/// group and session by then and says -1 for both, in a file that can still be read for a moment. Such a process is there no more.
+pub(crate) fn cleared_away(text: &str) -> bool {
+    text.rsplit_once(')').is_some_and(|(_, rest)| {
+        let mut ids = rest.split_whitespace().skip(2).take(2);
+        ids.next() == Some("-1") && ids.next() == Some("-1")
+    })
+}
+
 #[cfg(target_os = "linux")]
 mod linux {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -67,6 +76,7 @@ mod linux {
                 .fs
                 .read_to_string(Path::new(&format!("/proc/{pid}/stat")))
             {
+                Ok(text) if cleared_away(&text) => Ok(None),
                 Ok(text) => parse_stat(&text).map(Some).ok_or_else(|| {
                     io::Error::other(format!("/proc/{pid}/stat is not in a known form"))
                 }),

@@ -158,6 +158,10 @@ pub enum CliError {
     },
     /// The daemon refused the key: the daemon's record is not the one of the daemon that serves.
     KeyRefused,
+    /// The daemon serves, and its bus has not answered: it cannot tell what it holds in truth.
+    NoBus {
+        ext_err_txt: String,
+    },
     CallFailed {
         status: String,
         ext_err_txt: String,
@@ -233,6 +237,7 @@ impl Diagnostic for CliError {
             Self::RunnerFailed { .. } => code!("runner-failed"),
             Self::DaemonGone { .. } => code!("daemon-gone"),
             Self::KeyRefused => code!("key-refused"),
+            Self::NoBus { .. } => code!("no-bus"),
             Self::CallFailed { .. } => code!("call-failed"),
             Self::EmptyAnswer { .. } => code!("empty-answer"),
         }
@@ -325,6 +330,7 @@ impl Diagnostic for CliError {
                 ("attempts", Arg::Uint(u64::from(*attempts))),
                 s("ext_err_txt", ext_err_txt),
             ],
+            Self::NoBus { ext_err_txt } => vec![s("ext_err_txt", ext_err_txt)],
             Self::CallFailed {
                 status,
                 ext_err_txt,

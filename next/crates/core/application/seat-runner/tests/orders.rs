@@ -224,10 +224,12 @@ fn a_refused_start_changes_nothing() {
     assert!(body
         .start(order(r.home.path(), SeatedAt::Pipes, "claude"))
         .is_err());
-    assert_eq!(
-        r.record.all(),
-        [],
-        "nothing is told of a start that did not happen"
+    r.record
+        .wait("the agent that runs is told", |s| !s.is_empty());
+    assert!(
+        matches!(r.record.all().as_slice(), [Seen::AgentStarted { .. }]),
+        "nothing is told of a start that did not happen, only of the one that did: {:?}",
+        r.record.all()
     );
 }
 
@@ -239,17 +241,32 @@ struct ExitRecord {
 
 impl RunRecord for ExitRecord {
     fn tell(&self, seen: Seen) -> futures::future::BoxFuture<'_, Result<(), RecordError>> {
+        let seen_now = seen.clone();
         let _ = self.told.lock().unwrap().send(seen);
         let hangs = self.hangs.clone();
+        let is_exit = matches!(seen_now, Seen::AgentExited { .. });
         Box::pin(async move {
             match hangs {
-                Some(gate) => {
+                // Only the exit hangs: the start that was told before it is taken.
+                Some(gate) if is_exit => {
                     gate.notified().await;
                     Ok(())
                 }
+                Some(_) => Ok(()),
                 None => Err(RecordError::new("the record is gone")),
             }
         })
+    }
+}
+
+/// The next fact that `heard` brings, past the start that Claude's adapter has told at its launch (its stream says nothing before it is
+/// written to, so the run takes it for started once it runs).
+fn exit_told(heard: &std::sync::mpsc::Receiver<Seen>) -> Seen {
+    loop {
+        let seen = heard.recv_timeout(common::BACKSTOP).unwrap();
+        if !matches!(seen, Seen::AgentStarted { .. }) {
+            return seen;
+        }
     }
 }
 
@@ -298,11 +315,17 @@ fn an_exit_the_record_refused_is_kept_for_the_caller() {
     });
     body.stop(std::time::Duration::from_secs(10));
     ender.join().unwrap();
-    let exit = heard.recv_timeout(common::BACKSTOP).unwrap();
+    let exit = exit_told(&heard);
     assert!(matches!(exit, Seen::AgentExited { code: Some(0), .. }));
-    match body.await_trouble(common::BACKSTOP).as_slice() {
-        [Trouble::Record { seen, .. }] => assert_eq!(*seen, exit),
-        other => panic!("the exit was lost: {other:?}"),
+    // The refused start comes first, and the exit after it: each is kept whole.
+    let mut troubles = Vec::new();
+    while !troubles
+        .iter()
+        .any(|t| matches!(t, Trouble::Record { seen, .. } if *seen == exit))
+    {
+        let more = body.await_trouble(common::BACKSTOP);
+        assert!(!more.is_empty(), "the exit was lost: {troubles:?}");
+        troubles.extend(more);
     }
 }
 
@@ -330,10 +353,7 @@ fn a_record_that_hangs_on_the_exit_does_not_hold_a_stop() {
     gate.notify_one();
     result.expect("the stop came back while the record hung on the exit");
     ender.join().unwrap();
-    assert!(matches!(
-        heard.recv_timeout(common::BACKSTOP).unwrap(),
-        Seen::AgentExited { .. }
-    ));
+    assert!(matches!(exit_told(&heard), Seen::AgentExited { .. }));
 }
 
 /// A stop comes back with the end on record: whoever stopped the agent may end this program next.
@@ -358,10 +378,7 @@ fn a_stop_comes_back_after_the_record_has_the_exit() {
         .recv_timeout(common::BACKSTOP)
         .expect("the stop came back once the record had the end");
     stopper.join().unwrap();
-    assert!(matches!(
-        heard.try_recv().unwrap(),
-        Seen::AgentExited { .. }
-    ));
+    assert!(matches!(exit_told(&heard), Seen::AgentExited { .. }));
 }
 
 /// The thread that waits for troubles ends when told it is done, not when its wait is over.
@@ -373,6 +390,8 @@ fn the_wait_for_troubles_ends_when_it_is_told_it_is_done() {
         hangs: None,
     });
     let body = Arc::new(body);
+    // The record refuses everything it is told, the start among it: that trouble is taken before the wait that the test is about.
+    assert_eq!(body.await_trouble(common::BACKSTOP).len(), 1);
     let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let (ended, waited) = std::sync::mpsc::channel();
     let waiting = {

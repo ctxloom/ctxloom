@@ -199,6 +199,14 @@ pub trait ChildEngine: Send + Sync {
         false
     }
 
+    /// Whether the engine's stream says nothing, not even that it has started, until it is first written to (claude's does not:
+    /// its `init` comes with the first message). A runner cannot wait for such an engine to say it is ready before it gives
+    /// it its first message: it knows the conversation it started the child in (`session_id`, or `resume`) and takes the
+    /// engine for started once its process runs.
+    fn silent_until_written(&self) -> bool {
+        false
+    }
+
     /// The deliveries the engine honours EXACTLY: each kind listed is mapped
     /// to the engine's native action that keeps its neutral meaning, and one
     /// left out is delivered as the nearest less urgent kind listed

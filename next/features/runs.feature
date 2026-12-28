@@ -492,7 +492,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       And I run 'ctxloom seat send brisk-copper-moth wake "now the docs" --id m3'
       Then the agent of "brisk-copper-moth" received "check the tests" 2 times, and "now the docs" once after them
 
-    @pending
     @every-bus
     Scenario Outline: A send that is repeated because a connection was lost arrives once
       # new: the two connections a send crosses, each cut after the send was taken and before that was said.
@@ -506,6 +505,10 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
       Examples:
         | the cut                                                                                           |
         | the daemon will be killed outright after it has taken the next message, before it says so         |
+
+      @pending
+      Examples: the runner takes the message (no part of the runner reaches the moment: it lies in the answer to the daemon's command, inside angzarr's remote command)
+        | the cut                                                                                           |
         | the daemon will be killed outright after the runner has taken the next message, before it says so |
 
     @every-agent
@@ -1184,12 +1187,8 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | its agent exits with code 1                                                                                                               |
         | its agent exits with code 0                                                                                                               |
         | its agent is killed by the signal SIGKILL                                                                                                 |
-        | the daemon is replaced by a version that does not speak the protocol of the child's runner, and the time that a turn has to finish passes |
-
-      @pending
-      Examples: a usage limit that ends the run (RUN-LIMIT: the runner does not yet end an agent that cannot wait it out)
-        | it is cut off                                                                                                                             |
         | its agent, which does not wait out a usage limit, reaches one, and the time at which it lifts passes                                      |
+        | the daemon is replaced by a version that does not speak the protocol of the child's runner, and the time that a turn has to finish passes |
 
     Scenario: A child whose program cannot say what it took is given the cut turn's messages again, marked as a retry
       # new: the way out when the conversation cannot be read; the mark lets the agent look at what it has already done.
@@ -1250,7 +1249,6 @@ Feature: Runs: what an agent is given while it lives, and what is kept of it
         | Alice sends "brisk-copper-moth" the wake "try again"               |
         | "amber-quiet-heron" sends "brisk-copper-moth" the wake "try again" |
 
-    @pending
     Scenario: After the machine restarted, a child goes on once a ctxloom command has started the daemon
       # new: nothing of ctxloom starts with the machine.
       Given a child "brisk-copper-moth" whose agent is held in a turn on "check the tests"

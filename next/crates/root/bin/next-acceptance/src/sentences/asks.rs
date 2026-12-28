@@ -318,15 +318,24 @@ fn declined(t: &mut Vec<Sentence>) {
         t,
         r#"no ask of @Q waits, and its record shows this one as declined because nobody answered"#,
         |w, a| {
-            let n = w.inbox_of(KIND_ASK, a.get(1))?.len();
+            // The agent is told by the run, and the inbox is a projection of what the run told the daemon: it may be a moment behind
+            // the agent. What is on its way is waited for, the backstop being the deadline of the lists.
+            let until = std::time::Instant::now() + w.list_wait;
+            let (n, all, declined) = loop {
+                let n = w.inbox_of(KIND_ASK, a.get(1))?.len();
+                // [inferred] A person reads the record of what has ended with `inbox list --all`: it says how each ask ended.
+                let all = w.inbox_all()?;
+                let declined = all
+                    .iter()
+                    .filter(|e| e.kind == KIND_ASK && e.from == a.get(1))
+                    .filter(|e| e.how.as_deref() == Some("declined"))
+                    .count();
+                if (n == 0 && declined == 1) || std::time::Instant::now() >= until {
+                    break (n, all, declined);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            };
             expect(n == 0, || format!("{n} asks of {} still wait", a.get(1)))?;
-            // [inferred] A person reads the record of what has ended with `inbox list --all`: it says how each ask ended.
-            let all = w.inbox_all()?;
-            let declined = all
-                .iter()
-                .filter(|e| e.kind == KIND_ASK && e.from == a.get(1))
-                .filter(|e| e.how.as_deref() == Some("declined"))
-                .count();
             expect(declined == 1, || {
                 format!(
                     "the record shows {declined} asks of {} as declined, not one: {all:?}",

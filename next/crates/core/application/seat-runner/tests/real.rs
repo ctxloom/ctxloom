@@ -267,7 +267,9 @@ fn the_agent_is_told_with_the_number_and_the_start_of_its_process() {
     rig.start(&body, SeatedAt::Pipes);
     let process = rig.started();
     assert_eq!(process.started, proc_start(process.pid));
-    let pid = rig.agent.events_of("start")[0]["pid"].as_u64().unwrap();
+    let pid = rig.agent.wait_for("start", 1).unwrap()[0]["pid"]
+        .as_u64()
+        .unwrap();
     assert_eq!(u64::from(process.pid), pid);
     body.stop(Duration::from_secs(5));
 }
@@ -288,7 +290,7 @@ fn a_child_is_given_the_credentials_of_the_map_and_none_is_in_a_debug() {
     let body = rig.wiring.body(SeatedAt::Pipes);
     rig.start(&body, SeatedAt::Pipes);
     rig.started();
-    let env = rig.agent.events_of("start")[0]["env"].clone();
+    let env = rig.agent.wait_for("start", 1).unwrap()[0]["env"].clone();
     assert_eq!(env["ANTHROPIC_API_KEY"], "test-child-credential");
     assert!(
         env.get("ANTHROPIC_AUTH_TOKEN").is_none(),
@@ -394,11 +396,12 @@ fn a_stop_ends_an_agent_that_never_says_it_is_ready() {
     let fd = watch(u32::try_from(pid).unwrap());
     body.stop(Duration::from_millis(300));
     assert!(is_over(&fd));
-    assert!(!rig
+    // Claude's stream says nothing before it is written to: what is told is that the agent runs, which it did, and nothing more.
+    assert!(rig
         .record
         .all()
         .iter()
-        .any(|s| matches!(s, Seen::AgentStarted { .. })));
+        .all(|s| matches!(s, Seen::AgentStarted { .. } | Seen::AgentExited { .. })));
 }
 
 /// A hand-over that hangs in the program's own write (the program is frozen and its pipe is full) does not hold a stop:

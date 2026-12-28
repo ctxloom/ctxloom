@@ -1329,6 +1329,30 @@ fn taking(
     Ok(taking)
 }
 
+/// The conversation to resume, or none when its file is not there: nothing was ever written to it.
+fn resumable(
+    host: &Host<'_>,
+    args: &Args,
+    loadout: &run::words::Loadout,
+    resume: String,
+) -> Result<String, Failure> {
+    if resume.is_empty() {
+        return Ok(resume);
+    }
+    let at = ConversationAt {
+        home: host.places.seat_home(&args.seat).map_err(boxed)?,
+        directory: super::conversations::program_folder(&loadout.folder),
+        conversation: resume.as_str().into(),
+    };
+    Ok(
+        if ClaudeConversations::new(Arc::clone(&host.fs)).is_there(&at) {
+            resume
+        } else {
+            String::new()
+        },
+    )
+}
+
 /// The run is begun by this process: the reactors act only in the run it began, so it says so before the record does.
 async fn begin(
     app: &Arc<Shop>,
@@ -1344,6 +1368,7 @@ async fn begin(
         .iter()
         .filter_map(|way| run::words::Way::try_from(way.to_wire()).ok())
         .collect();
+    let resume = resumable(host, args, &loadout, resume)?;
     let taking = taking(host, args, &loadout, &resume, texts)?;
     handling.began();
     let begun = RunClient::new(Arc::clone(app))

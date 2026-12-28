@@ -13,11 +13,11 @@ use crate::reasons::{expect, wrong, Check};
 use crate::world::{runs_from, Run, World};
 
 /// The conversation before the last one and the last one, once the last has begun: a clear ends the agent and starts it anew, so each
-/// conversation is a life of the agent. Waited for until the new one has said that it is ready.
+/// conversation is a life of the agent. Waited for until the new one runs (what it says of itself it says once it is written to).
 fn two_conversations(w: &World, seat: &str) -> Result<(Run, Run), crate::reasons::Failure> {
     w.wait_agent(seat, "the next conversation to begin", |events| {
         let runs = runs_from(events);
-        runs.len() >= 2 && runs.last().is_some_and(|run| run.ready)
+        runs.len() >= 2
     })?;
     let mut runs = w.runs_of(seat);
     let new = runs.pop().ok_or_else(|| wrong("no agent was started"))?;

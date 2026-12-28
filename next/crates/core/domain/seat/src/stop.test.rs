@@ -2,7 +2,7 @@
 
 use crate::domain::*;
 use crate::testing::*;
-use crate::words::Ending;
+use crate::words::{Ending, TurnEnd, Way};
 
 fn refusal<R: std::any::Any + Clone>(told: Told) -> R {
     told.expect_err("refused")
@@ -215,4 +215,37 @@ fn a_one_off_request_is_no_seat_to_a_person_or_an_agent_and_the_daemon_alone_may
     };
     let events = w.cmd(stop(daemon)).expect("the daemon stops it");
     assert_eq!(names(&events), ["StopWished", "SeatStopped"]);
+}
+
+/// A message that waited, was handed to an agent that was going (its turn had ended, the stop was not on record yet) and was never in a
+/// turn, is not in the conversation: the run that follows is given it (RUN-FEED-002). Forced in the order of the red record: the
+/// turn's end, the hand-over, then the end of the run.
+#[test]
+fn a_message_handed_over_after_the_last_turn_and_never_taken_goes_to_the_next_run() {
+    let mut w = World::working();
+    w.cmd(send("m2", Way::Wake, person())).expect("accepted");
+    w.fact(turn_done(RUN1, &["t1"], TurnEnd::Cut));
+    w.fact(handed(RUN1, "m2"));
+    w.cmd(stop(person())).expect("stopped");
+    w.fact(ended(RUN1, Ending::Stopped, 100));
+    assert_eq!(
+        w.state()
+            .again
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>(),
+        ["m2"]
+    );
+}
+
+/// What a turn that was cut names is in the conversation, also when it was handed over while the turn ran: it is not given again.
+#[test]
+fn a_message_that_joined_the_turn_that_was_cut_is_not_given_again() {
+    let mut w = World::working();
+    w.cmd(send("m2", Way::Steer, person())).expect("accepted");
+    w.fact(handed(RUN1, "m2"));
+    w.fact(turn_done(RUN1, &["t1", "m2"], TurnEnd::Cut));
+    w.cmd(stop(person())).expect("stopped");
+    w.fact(ended(RUN1, Ending::Stopped, 100));
+    assert!(w.state().again.is_empty());
 }

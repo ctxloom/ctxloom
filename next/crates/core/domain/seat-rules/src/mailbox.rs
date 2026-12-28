@@ -186,6 +186,25 @@ impl Mailbox {
         back
     }
 
+    /// These were handed over and no turn took them (the run was ended on purpose first): they wait again, marked as a retry, in the order
+    /// they were given. Returns what it gave back.
+    pub fn give_back(&mut self, ids: &[MessageId]) -> Vec<MessageId> {
+        let mut back: Vec<(u64, MessageId)> = Vec::new();
+        for e in &mut self.entries {
+            if let State::Given { order, .. } = e.state {
+                if ids.contains(&e.id) {
+                    back.push((order, e.id.clone()));
+                    e.state = State::Waiting { held: false };
+                    e.way = Way::Wake;
+                    e.retry = true;
+                }
+            }
+        }
+        self.release();
+        back.sort();
+        back.into_iter().map(|(_, id)| id).collect()
+    }
+
     /// What was given and has no answer yet, in the order given: what a crash gives again.
     pub fn unanswered(&self) -> Vec<MessageId> {
         let mut given: Vec<(u64, &MessageId)> = self

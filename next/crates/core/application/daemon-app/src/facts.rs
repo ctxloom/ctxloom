@@ -32,6 +32,8 @@ pub struct SeatFacts {
     pub texts: Vec<Text>,
     /// The ids that wait for a run, as the seat's own mail says it, in its order.
     pub waiting: Vec<String>,
+    /// The run whose conversation is being cleared: it ends when its turn has.
+    pub clearing: Option<String>,
     /// The runs whose stop was found overdue.
     pub overdue: BTreeSet<String>,
     pub stopped: bool,
@@ -153,8 +155,12 @@ impl SeatFacts {
                 self.connected.insert(e.run.clone(), e.pid);
                 self.protocols.insert(e.run.clone(), e.protocol);
             }
+            SeatEvent::ClearWished(e) if !e.run.is_empty() => self.clearing = Some(e.run.clone()),
             SeatEvent::RunEnded(e) => {
                 self.ended.insert(e.run.clone());
+                if self.clearing.as_deref() == Some(e.run.as_str()) {
+                    self.clearing = None;
+                }
             }
             SeatEvent::StopOverdue(e) => {
                 self.overdue.insert(e.run.clone());

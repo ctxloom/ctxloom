@@ -1,6 +1,4 @@
-//! The words of a run and a seat: `words.proto`, generated. A package that imports the proto names
-//! this crate's `wire` and `domain` for package `ctxloom.next.words.v1` in its own build.rs.
+//! The words of a run and a seat: `words.proto`, generated. A crate whose protos import it depends on this one
+//! directly, and its build finds the types here, `wire` and `domain`.
 
-pub mod wire {
-    include!(concat!(env!("OUT_DIR"), "/ctxloom.next.words.v1.rs"));
-}
+angzarr_embedded::include_generated!();

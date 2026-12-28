@@ -2,7 +2,7 @@
 
 use crate::domain::*;
 use crate::testing::*;
-use crate::words::{Ending, TurnEnd, Way};
+use words::domain::{Ending, TurnEnd, Way};
 
 fn restart_due(events: &[SeatEvent]) -> RestartDue {
     events
@@ -441,4 +441,76 @@ fn a_run_that_found_an_old_agent_it_cannot_end_is_tried_again_after_the_longest_
         at(100 + 60),
         "the longest wait that the times of the seat say (60 seconds in these tests)"
     );
+}
+
+// ---- a late hand-over of a run that has ended (review of 28 December, suspicion 11; RUN-FEED-003) ----
+
+/// A person's seat: m1 was posted to run 1, which ended; run 2 is wished. The hand-over of run 1 is told late (the daemon was away): m1
+/// is not given to run 2 by itself, and it is told as perhaps lost, so that the person decides (RUN-FEED-003).
+#[test]
+fn a_late_hand_over_of_an_ended_run_of_a_person_is_perhaps_lost_and_not_given_again() {
+    let mut w = World::new();
+    w.cmd(open_terminal()).expect("opened");
+    w.fact(connected(RUN1));
+    w.cmd(send("m1", Way::Wake, person())).expect("posted");
+    w.fact(ended(RUN1, Ending::Killed, 100));
+    w.cmd(ResumeSeat { times: times() }).expect("resumed");
+    let events = w.fact(handed(RUN1, "m1"));
+    let [SeatEvent::MessageMaybeLost(lost)] = &events[..] else {
+        panic!("{:?}", names(&events))
+    };
+    assert_eq!((lost.run.as_str(), lost.message.as_str()), (RUN1, "m1"));
+    assert!(!lost.given_twice);
+    assert!(w.state().mail.waiting().is_empty(), "not given to run 2");
+    // Told again, it is told once.
+    assert!(w.fact(handed(RUN1, "m1")).is_empty());
+}
+
+/// Run 2 was given m1 before the late hand-over came: it was given twice, and the person is told so.
+#[test]
+fn a_late_hand_over_of_a_message_that_the_next_run_was_given_says_that_it_was_given_twice() {
+    let mut w = World::new();
+    w.cmd(open_terminal()).expect("opened");
+    w.fact(connected(RUN1));
+    w.cmd(send("m1", Way::Wake, person())).expect("posted");
+    w.fact(ended(RUN1, Ending::Killed, 100));
+    w.cmd(ResumeSeat { times: times() }).expect("resumed");
+    w.fact(connected(RUN2));
+    w.fact(handed(RUN2, "m1"));
+    let events = w.fact(handed(RUN1, "m1"));
+    let [SeatEvent::MessageMaybeLost(lost)] = &events[..] else {
+        panic!("{:?}", names(&events))
+    };
+    assert!(lost.given_twice);
+    assert!(
+        w.fact(handed(RUN1, "m1")).is_empty(),
+        "told once, not at each repeat"
+    );
+}
+
+/// A child is not a person: what its run lost is gone on with by itself (SEAT-LOST), and a late hand-over of an ended run says nothing.
+#[test]
+fn a_late_hand_over_of_an_ended_run_of_a_child_says_nothing() {
+    let mut w = World::working();
+    w.fact(ended(RUN1, Ending::Killed, 100));
+    w.fact(alarm("restart", 105));
+    assert!(w.fact(handed(RUN1, "t1")).is_empty());
+}
+
+/// The record of a lost runner tells the seat its hand-overs before its end (`runner_gone`), and the runner's own dead letters may tell
+/// the same ones later: a message that the end already counted as perhaps lost is not told as lost a second time.
+#[test]
+fn a_hand_over_that_the_end_already_counted_is_not_told_as_perhaps_lost_again() {
+    let mut w = World::new();
+    w.cmd(open_terminal()).expect("opened");
+    w.fact(connected(RUN1));
+    w.cmd(send("m1", Way::Wake, person())).expect("posted");
+    w.fact(handed(RUN1, "m1"));
+    let ended = w.fact(ended(RUN1, Ending::Killed, 100));
+    let SeatEvent::RunEnded(end) = &ended[0] else {
+        panic!()
+    };
+    assert_eq!(end.maybe_lost, ["m1"], "told as perhaps lost by the end");
+    w.cmd(ResumeSeat { times: times() }).expect("resumed");
+    assert!(w.fact(handed(RUN1, "m1")).is_empty(), "not a second time");
 }

@@ -17,6 +17,7 @@ angzarr-embedded-host.workspace = true
 angzarr-store-sqlite.workspace = true
 test-dir.workspace = true
 uuid.workspace = true
+words.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
 
 [build-dependencies]

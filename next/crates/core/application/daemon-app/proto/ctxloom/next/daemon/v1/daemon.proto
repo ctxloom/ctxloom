@@ -97,9 +97,6 @@ message WatchRunner {
   message Follows {
     ctxloom.next.seat.v1.RunnerConnected runner_connected = 1;
   }
-  message Sends {
-    ctxloom.next.seat.v1.RecordRunnerGone record_runner_gone = 1;
-  }
 }
 
 // A stop that was not confirmed in time: the runner is ended, then the agent as a leftover.
@@ -110,9 +107,6 @@ message EndByForce {
   };
   message Follows {
     ctxloom.next.seat.v1.StopOverdue stop_overdue = 1;
-  }
-  message Sends {
-    ctxloom.next.seat.v1.RecordRunnerGone record_runner_gone = 1;
   }
 }
 
@@ -125,21 +119,20 @@ message CloseTree {
   message Follows {
     ctxloom.next.seat.v1.SeatClosed seat_closed = 1;
   }
-  message Sends {
-    ctxloom.next.seat.v1.RecordRunnerGone record_runner_gone = 1;
-  }
 }
 
 // A run has ended: whoever waits for it (a stop that waits, a close) is told. Nothing is done, and nothing is kept.
 message NoteEnd {
   option (io.angzarr.v1.component) = {
     component_name: "reactor-note-end"
-    reactor: {}
+    reactor: {idempotent: true}
   };
   message Follows {
     ctxloom.next.seat.v1.RunEnded run_ended = 1;
     // An ask ended: whoever waits for the answer to pass is told.
     ctxloom.next.seat.v1.AskEnded ask_ended = 2;
+    // A hand-over of an ended run, told late: its sender is told that the message may have been lost.
+    ctxloom.next.seat.v1.MessageMaybeLost message_maybe_lost = 140;
     // A child was given up: its orchestrator is told once, beside the person's inbox entry.
     ctxloom.next.seat.v1.SeatGivenUp seat_given_up = 3;
   }
@@ -161,9 +154,5 @@ message Title {
   };
   message Follows {
     ctxloom.next.seat.v1.TitleWanted title_wanted = 1;
-  }
-  message Sends {
-    ctxloom.next.seat.v1.RecordTitle record_title = 1;
-    ctxloom.next.seat.v1.RecordTitleFailed record_title_failed = 2;
   }
 }

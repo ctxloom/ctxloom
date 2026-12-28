@@ -175,7 +175,7 @@ async fn refused_and_given_by_the_next(end_first: bool) {
         .record_run_over(run::domain::RunRoot::of(
             angzarr_embedded::v1::Uuid::from_bytes(seat_rules::run_root(&run)),
         ))
-        .ending(run::words::Ending::Killed)
+        .ending(words::domain::Ending::Killed)
         .code(0)
         .signal(9)
         .detail("")
@@ -185,7 +185,7 @@ async fn refused_and_given_by_the_next(end_first: bool) {
 
     let ends = async {
         runner
-            .ends(&child, &run, seat::words::Ending::Killed, 1_000_000)
+            .ends(&child, &run, words::domain::Ending::Killed, 1_000_000)
             .await;
     };
     let post = {
@@ -284,7 +284,10 @@ async fn a_put_back_of_a_seat_leaves_no_message_waiting_behind_the_one_that_was_
     let work = Work::new(daemon_app::shop::Handle::default(), world.outside());
     work.handle.fill(std::sync::Arc::clone(&node.daemon().app));
     daemon_app::default_watch_runner::put_back_seat(&work, &child).await;
-    // No other event of the stream, and nothing waited for: both are posted, in order.
+    // angzarr goes on with the stream by itself, as the bus's ordinary work and not part of the call: the App's quiet is its end.
+    let app = std::sync::Arc::clone(&node.daemon().app);
+    node.on(async move { app.quiet().await }).await;
+    // No other event of the stream, and no catch-up of ours: both are posted, in order.
     let events = back.run_events(&run).await;
     assert_eq!(posted(&events), 2, "{events:?}");
     back.shutdown().await;

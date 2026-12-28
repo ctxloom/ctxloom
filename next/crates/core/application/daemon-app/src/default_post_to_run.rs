@@ -17,18 +17,18 @@ pub struct DefaultPostToRun {
 }
 
 /// The text in the run's words: the same words, spoken by the other crate's types.
-pub fn run_text(text: &seat::words::Text) -> run::words::Text {
-    run::words::Text {
+pub fn run_text(text: &words::domain::Text) -> words::domain::Text {
+    words::domain::Text {
         id: text.id.clone(),
         text: text.text.clone(),
-        way: run::words::Way::try_from(i32::from(text.way)).unwrap_or(run::words::Way::Wake),
+        way: words::domain::Way::try_from(i32::from(text.way)).unwrap_or(words::domain::Way::Wake),
         from: text.from.clone(),
         retry: text.retry,
     }
 }
 
 /// The text on the wire, as the words crate spells it.
-pub fn wire_text(text: &seat::words::Text) -> words::wire::Text {
+pub fn wire_text(text: &words::domain::Text) -> words::wire::Text {
     words::wire::Text::from(text.clone())
 }
 

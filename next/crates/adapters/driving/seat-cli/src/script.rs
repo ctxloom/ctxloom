@@ -17,6 +17,8 @@ pub struct Script {
     pub resume: Mutex<Option<wire::resume_seat_answer::Answer>>,
     pub shown: Mutex<Option<wire::show_seat_answer::Shown>>,
     pub turns: Mutex<Vec<wire::Turn>>,
+    /// The transcript is answered as not whole.
+    pub behind: Mutex<bool>,
     pub sent: Mutex<Option<wire::send_answer::Answer>>,
     pub not_over: Mutex<bool>,
     /// What a watch is answered, one for each call, oldest first; when none is left the seat is closed. The cursors that were asked with
@@ -279,10 +281,11 @@ impl Desk for Script {
     ) -> BoxFuture<'_, Result<wire::TranscriptAnswer, CliError>> {
         self.note(format!("transcript seat={}", request.seat));
         let turns = self.turns.lock().unwrap().clone();
+        let behind = *self.behind.lock().unwrap();
         Box::pin(async move {
             Ok(wire::TranscriptAnswer {
                 answer: Some(wire::transcript_answer::Answer::Transcribed(
-                    wire::transcript_answer::Transcribed { turns },
+                    wire::transcript_answer::Transcribed { turns, behind },
                 )),
             })
         })

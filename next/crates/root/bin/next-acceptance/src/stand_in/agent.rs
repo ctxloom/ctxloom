@@ -101,7 +101,16 @@ struct Agent {
 /// Writes `text` as the whole of `path` at once: a reader sees the file as it was or as it is, never half written (the program's own
 /// file for a process is read by whoever looks for what runs).
 fn replace_file(path: &Path, text: &str) {
-    let beside = path.with_extension("tmp");
+    // The temporary file is not in the directory that is looked at: whoever scans it for the program's process files (the leftover
+    // scan) must not meet a `<pid>.tmp` and take it for a file it cannot tell (cause of `a_damaged_file_is_an_error_and_ends_nothing`
+    // and `another_process_with_the_number_is_left_alone` failing once each in a whole run: the scan met the rewrite of the stand-in's).
+    let name = path
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let beside = path.parent().and_then(Path::parent).map_or_else(
+        || path.with_extension("tmp"),
+        |up| up.join(format!("{name}.tmp")),
+    );
     if std::fs::write(&beside, text).is_ok() {
         let _ = std::fs::rename(&beside, path);
     }
@@ -508,7 +517,7 @@ impl Agent {
             .iter()
             .map(|msg| self.hook("UserPromptSubmit", None, &json!({"prompt": msg.text})))
             .collect();
-        if answers.iter().any(|a| a.status == Some(2)) {
+        if self.config.blocks_prompts || answers.iter().any(|a| a.status == Some(2)) {
             self.event(json!({"ev":"prompt-blocked","texts":msgs.iter().map(|m| m.text.as_str()).collect::<Vec<_>>()}));
             self.emit(&wire::result_success(
                 &self.session,
@@ -869,6 +878,10 @@ impl Agent {
                 let on = order.get("on").and_then(Value::as_bool).unwrap_or(true);
                 self.refusing.store(on, Ordering::SeqCst);
                 self.event(json!({"ev":"refusing","on":on}));
+            }
+            "block" => {
+                self.config.blocks_prompts =
+                    order.get("on").and_then(Value::as_bool).unwrap_or(true);
             }
             "hold" => self.config.held = order.get("on").and_then(Value::as_bool).unwrap_or(true),
             "deaf" => self.config.deaf = order.get("on").and_then(Value::as_bool).unwrap_or(true),

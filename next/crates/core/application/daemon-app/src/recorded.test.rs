@@ -79,7 +79,7 @@ fn the_messages_handed_over_are_read_also_when_no_turn_was_begun() {
     let handed = |id: &str, following: &[&str]| -> RunEvent {
         MessageHandedOver {
             message: id.to_owned(),
-            way: run::words::Way::Wake,
+            way: words::domain::Way::Wake,
             following: following.iter().map(|s| (*s).to_owned()).collect(),
         }
         .into()

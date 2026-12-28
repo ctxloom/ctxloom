@@ -1,7 +1,7 @@
 //! What ends a one-off request before its agent does, each guard alone, so that one taken out fails at once.
 
 use run::domain::{RunEvent, TurnEnded};
-use run::words::TurnEnd;
+use words::domain::TurnEnd;
 
 use super::{reason_to_stop, Taking};
 
@@ -68,10 +68,10 @@ fn given_before(ids: &[&str]) -> Taking {
     Taking {
         texts: ids
             .iter()
-            .map(|id| run::words::Text {
+            .map(|id| words::domain::Text {
                 id: (*id).to_owned(),
                 text: format!("words of {id}"),
-                way: run::words::Way::Wake,
+                way: words::domain::Way::Wake,
                 from: "alice".to_owned(),
                 retry: true,
             })
@@ -171,5 +171,22 @@ fn a_run_that_recorded_nothing_leads_back_to_the_conversation_it_began_from() {
     assert_eq!(
         guidance_step(&[begun_from(""), started_in("c1")], "c1"),
         GuidanceStep::Nothing
+    );
+}
+
+/// What the process looks behind on at a start is each component of its own but the asker, whose waiting call is dead with its process.
+#[test]
+fn the_runner_looks_behind_on_every_component_of_its_own_but_the_asker() {
+    let mut named: Vec<&str> = super::components().collect();
+    named.sort_unstable();
+    assert_eq!(
+        named,
+        [
+            "policy-to-seat",
+            "reactor-clearer",
+            "reactor-feeder",
+            "reactor-starter",
+            "reactor-stopper"
+        ]
     );
 }

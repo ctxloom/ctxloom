@@ -240,7 +240,7 @@ async fn a_stop_that_waits_is_over_when_the_run_ends_and_a_stopped_seat_is_resum
         async move { keeper.wait_stopped(seat.as_str().into()).await }
     });
     runner
-        .ends(&child, &run, seat::words::Ending::Stopped, 1_000_000)
+        .ends(&child, &run, words::domain::Ending::Stopped, 1_000_000)
         .await;
     assert!(
         waiting.await.expect("a task").expect("answered"),
@@ -562,7 +562,7 @@ async fn the_transcript_the_inbox_and_the_resend_of_what_may_have_been_lost() {
         .await;
     assert!(told.is_ok(), "{told:?}");
     runner
-        .ends(&person_seat, &run, seat::words::Ending::Killed, 1_000_000)
+        .ends(&person_seat, &run, words::domain::Ending::Killed, 1_000_000)
         .await;
     quiet(&node).await;
     let keeper = node.daemon().keeper();
@@ -620,6 +620,89 @@ async fn the_transcript_the_inbox_and_the_resend_of_what_may_have_been_lost() {
     node.shutdown().await;
 }
 
+/// Review of 28 December, suspicion 11 (RUN-FEED-003), with the daemon: a person's seat whose run ended before the daemon was told that
+/// its agent had been handed a message. The hand-over comes late, with run 2 wished: the message is in her inbox as perhaps lost, and the
+/// agent that sent it is told; run 2 is not given it by itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hand_over_that_is_told_after_its_run_ended_is_perhaps_lost_in_the_inbox() {
+    let world = World::new("inbox-late");
+    let node = world.start().await;
+    let (person_seat, run) = open_terminal(&node, "own", "planner").await;
+    let (boss, _) = open_terminal(&node, "boss", "planner").await;
+    let boss_door = NatsAsks::new(world.nats().client().await, &boss);
+    let runner = Runner::start(&world, "runner.db").await;
+    let _lock = world.take(&person_seat);
+    runner.connected(&person_seat, &run, pid()).await;
+    quiet(&node).await;
+    boss_door
+        .send_message(
+            "m1".to_owned(),
+            SendMessage {
+                to: person_seat.clone(),
+                text: "check the tests".to_owned(),
+                way: 1,
+            },
+        )
+        .await
+        .expect("sent");
+    runner
+        .ends(&person_seat, &run, words::domain::Ending::Killed, 1_000_000)
+        .await;
+    quiet(&node).await;
+    let keeper = node.daemon().keeper();
+    node.on({
+        let (keeper, seat) = (keeper.clone(), person_seat.clone());
+        async move {
+            keeper
+                .resume_seat(
+                    CallId::from("resume"),
+                    ResumeSeat {
+                        seat: seat.as_str().into(),
+                        directory: PathBuf::from("/work"),
+                    },
+                )
+                .await
+        }
+    })
+    .await
+    .expect("resumed");
+    quiet(&node).await;
+    let told = runner
+        .seat()
+        .record_handed_over(daemon_app::shop::root(&person_seat))
+        .run(&run)
+        .message(daemon_app::core::agent_call(&boss, "m1"))
+        .send("handed", LIMIT)
+        .await;
+    assert!(told.is_ok(), "{told:?}");
+    quiet(&node).await;
+    let list = node
+        .on({
+            let keeper = keeper.clone();
+            async move { keeper.list_inbox(false).await.expect("the inbox") }
+        })
+        .await;
+    assert_eq!(list.len(), 1, "{list:?}");
+    assert_eq!(list[0].kind, seat_ports::EntryKind::MayBeLost);
+    assert_eq!(list[0].what, "check the tests");
+    let notices: Vec<String> = seat_events(&node, &boss)
+        .await
+        .into_iter()
+        .filter_map(|e| match e {
+            seat::domain::SeatEvent::MessageAccepted(m) => Some(m.text.text),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        notices
+            .iter()
+            .any(|t| t.contains("may have lost your message")),
+        "the sender is told: {notices:?}"
+    );
+    runner.shutdown().await;
+    node.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_finished_turn_is_in_the_transcript_with_the_messages_it_answered() {
     let world = World::new("transcript");
@@ -646,7 +729,7 @@ async fn a_finished_turn_is_in_the_transcript_with_the_messages_it_answered() {
         .record_turn_done(daemon_app::shop::root(&child))
         .run(&run)
         .messages(vec![task_id.to_owned()])
-        .how(seat::words::TurnEnd::Answered)
+        .how(words::domain::TurnEnd::Answered)
         .text("all green")
         .turn(1)
         .pieces(0)
@@ -659,6 +742,8 @@ async fn a_finished_turn_is_in_the_transcript_with_the_messages_it_answered() {
         .transcript(child.as_str().into())
         .await
         .expect("a transcript");
+    assert!(!turns.behind);
+    let turns = turns.turns;
     assert_eq!(turns.len(), 1);
     assert_eq!(turns[0].text, "all green");
     assert_eq!(turns[0].messages[0].text, "check the tests");
@@ -1022,7 +1107,7 @@ async fn a_living_runners_finished_turn_is_shown_once_also_after_it_told_it_and_
         .into(),
         TurnEnded {
             messages: vec![task_id.to_owned()],
-            how: run::words::TurnEnd::Answered,
+            how: words::domain::TurnEnd::Answered,
             text: "all green".to_owned(),
             turn: 1,
             pieces: 0,
@@ -1046,7 +1131,11 @@ async fn a_living_runners_finished_turn_is_shown_once_also_after_it_told_it_and_
         .await
         .expect("a transcript");
     assert_eq!(
-        before.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(),
+        before
+            .turns
+            .iter()
+            .map(|t| t.text.as_str())
+            .collect::<Vec<_>>(),
         ["all green"],
         "the kept turn, and no cut turn for the one that runs"
     );
@@ -1056,7 +1145,7 @@ async fn a_living_runners_finished_turn_is_shown_once_also_after_it_told_it_and_
         .record_turn_done(daemon_app::shop::root(&child))
         .run(&run)
         .messages(vec![task_id.to_owned()])
-        .how(seat::words::TurnEnd::Answered)
+        .how(words::domain::TurnEnd::Answered)
         .text("all green")
         .turn(1)
         .pieces(0)
@@ -1069,11 +1158,33 @@ async fn a_living_runners_finished_turn_is_shown_once_also_after_it_told_it_and_
         .await
         .expect("a transcript");
     assert_eq!(
-        after.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(),
+        after
+            .turns
+            .iter()
+            .map(|t| t.text.as_str())
+            .collect::<Vec<_>>(),
         ["all green"],
         "shown once, not twice, and the running turn is no cut one"
     );
-    assert!(after.iter().all(|t| !t.cut));
+    assert!(after.turns.iter().all(|t| !t.cut));
+    behind_is_told(&world, &keeper, &child, &after.turns).await;
     runner.shutdown().await;
     node.shutdown().await;
+}
+
+/// The runner that lives keeps its record in an older form than this daemon reads without bringing it forward: the daemon does not
+/// open it, shows what it has, and says that the newest turns are told later. Said only then.
+async fn behind_is_told(
+    world: &World,
+    keeper: &std::sync::Arc<impl seat_ports::PersonKeeper + ?Sized>,
+    seat: &str,
+    shown: &[seat_ports::Turn],
+) {
+    world.records.behind(true);
+    let behind = keeper.transcript(seat.into()).await.expect("a transcript");
+    assert!(behind.behind, "the person is told");
+    assert_eq!(behind.turns, shown, "what the daemon has is shown");
+    world.records.behind(false);
+    let again = keeper.transcript(seat.into()).await.expect("a transcript");
+    assert!(!again.behind);
 }

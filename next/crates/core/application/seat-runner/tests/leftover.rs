@@ -135,6 +135,7 @@ fn an_agent_that_cannot_be_ended_is_an_error_with_its_number_and_the_others_are_
             Err(seat_ports::CannotIdentify {
                 pid,
                 ext_err_txt: String::new(),
+                gone: false,
             })
         }
         fn end(&self, left: &Process, _: Duration) -> Result<Ended, CannotEnd> {
@@ -216,6 +217,12 @@ impl Old {
         Old::config_dir_of(self.home.path())
     }
 
+    /// Ends the agent and all of its group.
+    fn kill(&self) {
+        // SAFETY: a signal to the group of the process this test started and has not waited for.
+        unsafe { libc::kill(-i32::try_from(self.child.id()).unwrap(), libc::SIGKILL) };
+    }
+
     fn leftovers(&self) -> Leftovers {
         Leftovers::new(
             Arc::new(Processes::new(real_fs())),
@@ -226,8 +233,7 @@ impl Old {
 
 impl Drop for Old {
     fn drop(&mut self) {
-        // SAFETY: a signal to the group of the process this test started.
-        unsafe { libc::kill(-i32::try_from(self.child.id()).unwrap(), libc::SIGKILL) };
+        self.kill();
         let _ = self.child.wait();
     }
 }
@@ -260,6 +266,13 @@ fn a_real_leftover_and_its_command_are_gone_before_the_next_agent_starts() {
 #[test]
 fn another_process_with_the_number_is_left_alone() {
     let old = Old::left(&json!({}));
+    // It is dead before its file is touched: one that lives writes its file again as its turn goes on. It is not waited for yet, so
+    // that its number stays its own until the end of the test.
+    let agent = watch(old.child.id());
+    old.kill();
+    while !is_over(&agent) {
+        std::thread::yield_now();
+    }
     let mut other = Command::new("sleep").arg("600").spawn().unwrap();
     // The file of the dead agent, as if its number had been taken by this process after it died.
     let file = old

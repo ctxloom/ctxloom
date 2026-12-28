@@ -1,8 +1,8 @@
 //! DefaultNoteEnd: a run has ended; whoever waits for one is told. A reactor that does no outside work but to say so: to the one
 //! who waits, and to an orchestrator whose message may have been lost with the run (once: the notice has an id of its own).
 
-use seat::domain::{AskEnded, Caller, Origin, RunEnded, SeatGivenUp, SendToSeat};
-use seat::words::{Text, Way};
+use seat::domain::{AskEnded, Caller, MessageMaybeLost, Origin, RunEnded, SeatGivenUp, SendToSeat};
+use words::domain::{Text, Way};
 
 use crate::core::times_of;
 use crate::domain::*;
@@ -25,11 +25,12 @@ fn nothing() -> Outputs<NoteEndSends> {
 async fn orchestrators_to_tell(
     work: &Work,
     ctx: &ReactorContext,
-    event: &RunEnded,
+    run: &str,
+    maybe_lost: &[String],
 ) -> Result<Outputs<NoteEndSends>, Bug> {
     let shop = work.handle.need()?;
     let facts = SeatFacts::of(&events(&shop, &cover_of(ctx.source_root())).await?);
-    let lost_by = seat_of(&event.run);
+    let lost_by = seat_of(run);
     let times = work
         .outside
         .config
@@ -38,7 +39,7 @@ async fn orchestrators_to_tell(
         .as_ref()
         .map_or_else(Default::default, times_of);
     let mut out = Outputs::new();
-    for id in &event.maybe_lost {
+    for id in maybe_lost {
         let Some(text) = facts.texts.iter().find(|t| &t.id == id) else {
             continue;
         };
@@ -48,7 +49,7 @@ async fn orchestrators_to_tell(
             continue;
         }
         let notice = Text {
-            id: format!("{}/lost/{id}", event.run),
+            id: format!("{run}/lost/{id}"),
             text: format!(
                 "ctxloom: {lost_by} may have lost your message \"{}\": it was given to it, and no turn had answered it when its run ended",
                 text.text
@@ -129,14 +130,6 @@ async fn orchestrator_of_given_up(
 }
 
 impl NoteEnd for DefaultNoteEnd {
-    async fn run_ended_verdict(
-        &self,
-        _: &RunEnded,
-        _: &ReactorContext,
-    ) -> Result<Verdict<Outputs<NoteEndSends>>, Bug> {
-        Ok(Verdict::Deliver)
-    }
-
     async fn run_ended(
         &self,
         event: &RunEnded,
@@ -149,22 +142,28 @@ impl NoteEnd for DefaultNoteEnd {
             // What was set aside for a run that is over is handled now, with nothing, and the stream of its seat goes on.
             crate::default_watch_runner::put_back(work, crate::work::seat_of(&event.run));
             if !event.maybe_lost.is_empty() {
-                return orchestrators_to_tell(work, ctx, event).await;
+                return orchestrators_to_tell(work, ctx, &event.run, &event.maybe_lost).await;
             }
         }
         Ok(nothing())
     }
 
-    /// What the seat refuses of the notice (it is closed, or unknown) is of no consequence to the end of a run.
-    async fn refused_verdict(
+    /// A hand-over of an ended run, told late: its sender, if an agent, is told as for any message that its run lost.
+    async fn message_maybe_lost(
         &self,
-        _: NoteEndCommand,
-        _: NoteEndRefusal,
-        _: &ReactorContext,
-    ) -> Result<Verdict<Option<seat::domain::RecordRunnerGone>>, Bug> {
-        Ok(Verdict::Deliver)
+        event: &MessageMaybeLost,
+        ctx: &ReactorContext,
+    ) -> Result<Outputs<NoteEndSends>, Bug> {
+        match &self.work {
+            Some(work) => {
+                orchestrators_to_tell(work, ctx, &event.run, std::slice::from_ref(&event.message))
+                    .await
+            }
+            None => Ok(nothing()),
+        }
     }
 
+    /// What the seat refuses of the notice (it is closed, or unknown) is of no consequence to the end of a run.
     async fn refused(
         &self,
         _: NoteEndCommand,
@@ -172,14 +171,6 @@ impl NoteEnd for DefaultNoteEnd {
         _: &ReactorContext,
     ) -> Result<Option<seat::domain::RecordRunnerGone>, Bug> {
         Ok(None)
-    }
-
-    async fn seat_given_up_verdict(
-        &self,
-        _: &SeatGivenUp,
-        _: &ReactorContext,
-    ) -> Result<Verdict<Outputs<NoteEndSends>>, Bug> {
-        Ok(Verdict::Deliver)
     }
 
     async fn seat_given_up(
@@ -194,14 +185,6 @@ impl NoteEnd for DefaultNoteEnd {
     }
 
     /// An ask ended: a person's answer that waits to hear how it came out is told.
-    async fn ask_ended_verdict(
-        &self,
-        _: &AskEnded,
-        _: &ReactorContext,
-    ) -> Result<Verdict<Outputs<NoteEndSends>>, Bug> {
-        Ok(Verdict::Deliver)
-    }
-
     async fn ask_ended(
         &self,
         _: &AskEnded,
@@ -213,17 +196,11 @@ impl NoteEnd for DefaultNoteEnd {
         Ok(nothing())
     }
 
-    async fn stream_deleted_verdict(
-        &self,
-        _: &ReactorContext,
-    ) -> Result<Verdict<Outputs<NoteEndSends>>, Bug> {
-        Ok(Verdict::Skip(nothing()))
+    async fn stream_deleted(&self, _: &ReactorContext) -> Result<Outputs<NoteEndSends>, Bug> {
+        Ok(nothing())
     }
 
-    async fn stream_ended_verdict(
-        &self,
-        _: &ReactorContext,
-    ) -> Result<Verdict<Outputs<NoteEndSends>>, Bug> {
-        Ok(Verdict::Skip(nothing()))
+    async fn stream_ended(&self, _: &ReactorContext) -> Result<Outputs<NoteEndSends>, Bug> {
+        Ok(nothing())
     }
 }

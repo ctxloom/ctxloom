@@ -1,12 +1,12 @@
 //! The daemon's side of the person's commands, as far as the daemon is built: the settings it reads, the roles it admits, and the
-//! answers that are true while no seat can exist yet. `[inferred]` It is the placeholder of the keeper that the daemon on angzarr
-//! fills (`seat_ports::PersonKeeper`); the one call that cannot be answered, the opening of a seat, is "not built": the client does not repeat it.
+//! answers that are true without the bus. `[inferred]` It is the placeholder of the keeper that the daemon on angzarr
+//! fills (`seat_ports::PersonKeeper`); every call that needs the bus fails as `NoBus`: the client does not repeat it.
 //!
 //! - `settings` reads `config.json` of the data directory, strictly (`seat-config`), and names value and source.
 //! - `open_seat` judges the role as the real one will: no such role (naming the roles there are), a fault in its file, a
 //!   container, prompts off. A role that passes cannot be opened yet.
-//! - There are no seats and no inbox entries yet, so a list is empty and a name is no seat's, which is true; and no agent runs,
-//!   so a stop of the daemon ends none and finds none.
+//! - What the bus holds (seats, their messages, the inbox, the agents that run) cannot be told without it: every such call fails, saying
+//!   that the daemon has no bus yet (`PersonFailure::NoBus`), and never answers "no seats" for seats that may exist.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -18,7 +18,7 @@ use seat_config::{admit_role, read_settings, Settings};
 use seat_ports::{
     CallId, Cleared, Closed, DaemonStopped, DoorError, Entry, EntryDetail, EntryDone, OpenSeat,
     PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, SeatDetail, SeatName, SeatRow, SendTo,
-    Sent, Setting, Started, Stopped, Turn,
+    Sent, Setting, Started, Stopped, Transcript,
 };
 
 pub struct InterimKeeper {
@@ -47,18 +47,11 @@ impl InterimKeeper {
     }
 }
 
-fn no_seat(seat: &SeatName) -> PersonFailure {
-    Refusal::NoSuchSeat {
-        seat: seat.to_string(),
-    }
-    .into()
-}
-
-fn no_entry(name: &str) -> PersonFailure {
-    Refusal::NoSuchEntry {
-        entry: name.to_owned(),
-    }
-    .into()
+/// The one answer that is true of everything the bus holds, while the bus has not answered.
+fn no_bus() -> PersonFailure {
+    PersonFailure::NoBus(DoorError::new(
+        "the daemon has no bus yet: the seats, their messages and their inbox are kept through it, so nothing of them can be told or done now",
+    ))
 }
 
 fn ready<T: Send + 'static>(reply: Reply<T>) -> BoxFuture<'static, Reply<T>> {
@@ -67,84 +60,78 @@ fn ready<T: Send + 'static>(reply: Reply<T>) -> BoxFuture<'static, Reply<T>> {
 
 impl PersonKeeper for InterimKeeper {
     fn open_seat(&self, _: CallId, asked: OpenSeat) -> BoxFuture<'_, Reply<Started>> {
+        // What is true without the bus is told: the role is judged as the real daemon will. A role that passes cannot be opened yet.
         let reply = self
             .settings_now()
             .and_then(|settings| admit_role(self.fs.as_ref(), &self.data, &asked.role, &settings))
             .map_err(PersonFailure::from)
-            .and_then(|_| {
-                Err(PersonFailure::NotBuilt(DoorError::new(
-                    "the daemon cannot open seats yet",
-                )))
-            });
+            .and_then(|_| Err(no_bus()));
         ready(reply)
     }
 
-    fn resume_seat(&self, _: CallId, asked: ResumeSeat) -> BoxFuture<'_, Reply<Started>> {
-        ready(Err(no_seat(&asked.seat)))
+    fn resume_seat(&self, _: CallId, _: ResumeSeat) -> BoxFuture<'_, Reply<Started>> {
+        ready(Err(no_bus()))
     }
 
-    fn send(&self, _: CallId, asked: SendTo) -> BoxFuture<'_, Reply<Sent>> {
-        ready(Err(no_seat(&asked.seat)))
+    fn send(&self, _: CallId, _: SendTo) -> BoxFuture<'_, Reply<Sent>> {
+        ready(Err(no_bus()))
     }
 
-    fn stop_seat(&self, _: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Stopped>> {
-        ready(Err(no_seat(&seat)))
+    fn stop_seat(&self, _: CallId, _: SeatName) -> BoxFuture<'_, Reply<Stopped>> {
+        ready(Err(no_bus()))
     }
 
-    fn clear_seat(&self, _: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Cleared>> {
-        ready(Err(no_seat(&seat)))
+    fn clear_seat(&self, _: CallId, _: SeatName) -> BoxFuture<'_, Reply<Cleared>> {
+        ready(Err(no_bus()))
     }
 
-    fn close_seat(&self, _: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Closed>> {
-        ready(Err(no_seat(&seat)))
+    fn close_seat(&self, _: CallId, _: SeatName) -> BoxFuture<'_, Reply<Closed>> {
+        ready(Err(no_bus()))
     }
 
-    fn close_seat_with_children(&self, _: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Closed>> {
-        ready(Err(no_seat(&seat)))
+    fn close_seat_with_children(&self, _: CallId, _: SeatName) -> BoxFuture<'_, Reply<Closed>> {
+        ready(Err(no_bus()))
     }
 
     fn list_seats(&self) -> BoxFuture<'_, Reply<Vec<SeatRow>>> {
-        ready(Ok(Vec::new()))
+        ready(Err(no_bus()))
     }
 
-    fn show_seat(&self, seat: SeatName) -> BoxFuture<'_, Reply<SeatDetail>> {
-        ready(Err(no_seat(&seat)))
+    fn show_seat(&self, _: SeatName) -> BoxFuture<'_, Reply<SeatDetail>> {
+        ready(Err(no_bus()))
     }
 
-    fn transcript(&self, seat: SeatName) -> BoxFuture<'_, Reply<Vec<Turn>>> {
-        ready(Err(no_seat(&seat)))
+    fn transcript(&self, _: SeatName) -> BoxFuture<'_, Reply<Transcript>> {
+        ready(Err(no_bus()))
     }
 
-    fn wait_stopped(&self, seat: SeatName) -> BoxFuture<'_, Reply<bool>> {
-        ready(Err(no_seat(&seat)))
+    fn wait_stopped(&self, _: SeatName) -> BoxFuture<'_, Reply<bool>> {
+        ready(Err(no_bus()))
     }
 
     fn list_inbox(&self, _: bool) -> BoxFuture<'_, Reply<Vec<Entry>>> {
-        ready(Ok(Vec::new()))
+        ready(Err(no_bus()))
     }
 
-    fn show_entry(&self, name: String) -> BoxFuture<'_, Reply<EntryDetail>> {
-        ready(Err(no_entry(&name)))
+    fn show_entry(&self, _: String) -> BoxFuture<'_, Reply<EntryDetail>> {
+        ready(Err(no_bus()))
     }
 
-    fn answer_entry(&self, _: CallId, name: String, _: String) -> BoxFuture<'_, Reply<EntryDone>> {
-        ready(Err(no_entry(&name)))
+    fn answer_entry(&self, _: CallId, _: String, _: String) -> BoxFuture<'_, Reply<EntryDone>> {
+        ready(Err(no_bus()))
     }
 
-    fn resend_entry(&self, _: CallId, name: String) -> BoxFuture<'_, Reply<EntryDone>> {
-        ready(Err(no_entry(&name)))
+    fn resend_entry(&self, _: CallId, _: String) -> BoxFuture<'_, Reply<EntryDone>> {
+        ready(Err(no_bus()))
     }
 
-    fn dismiss_entry(&self, _: CallId, name: String) -> BoxFuture<'_, Reply<EntryDone>> {
-        ready(Err(no_entry(&name)))
+    fn dismiss_entry(&self, _: CallId, _: String) -> BoxFuture<'_, Reply<EntryDone>> {
+        ready(Err(no_bus()))
     }
 
     fn stop_daemon(&self, _: CallId, _: bool) -> BoxFuture<'_, Reply<DaemonStopped>> {
-        // No agent can have been started yet.
-        ready(Ok(DaemonStopped {
-            ended: 0,
-            running: 0,
-        }))
+        // Agents may run (they outlive a daemon that was restarted), and the bus is what tells which: "none" would not be true.
+        ready(Err(no_bus()))
     }
 
     fn settings(&self) -> BoxFuture<'_, Reply<Vec<Setting>>> {

@@ -23,7 +23,7 @@ fn options() -> Vec<String> {
 /// A run that began, whose agent works on a turn.
 async fn working(dir: &TestDir) -> Rig {
     let rig = open(&dir.path().join("run.db"), true).await;
-    rig.begin(vec![text("m1", run::words::Way::Wake)]).await;
+    rig.begin(vec![text("m1", words::domain::Way::Wake)]).await;
     rig.facts
         .tell(Seen::AgentStarted {
             conversation: "c1".into(),

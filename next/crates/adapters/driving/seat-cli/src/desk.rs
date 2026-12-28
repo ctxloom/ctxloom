@@ -178,6 +178,11 @@ impl GrpcDesk {
                     Code::Unauthenticated | Code::PermissionDenied => {
                         return Err(CliError::KeyRefused)
                     }
+                    Code::FailedPrecondition => {
+                        return Err(CliError::NoBus {
+                            ext_err_txt: status.message().to_owned(),
+                        })
+                    }
                     Code::Unavailable
                     | Code::DeadlineExceeded
                     | Code::Cancelled

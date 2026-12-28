@@ -5,7 +5,7 @@ use seat_rules::MessageId;
 use crate::convert::{message_ids, patience_of, rule_way};
 use crate::default_seat::{DefaultSeat, Due, Live, Streak};
 use crate::domain::*;
-use crate::words::TurnEnd;
+use words::domain::TurnEnd;
 
 impl DefaultSeat {
     pub(crate) fn fold_stop_wished(&mut self, event: &StopWished) {
@@ -100,6 +100,7 @@ impl DefaultSeat {
                 self.title_over.insert(e.key);
             }
             SeatEvent::HandedOver(e) => self.fold_handed(e),
+            SeatEvent::MessageMaybeLost(e) => self.fold_maybe_lost(e),
             SeatEvent::TurnDone(e) => self.fold_turn_done(e),
             SeatEvent::RunEnded(e) => self.fold_ended(e),
             SeatEvent::RestartDue(e) => self.fold_restart_due(e),
@@ -220,6 +221,8 @@ impl DefaultSeat {
     /// The agent has it. If its turn was reported first, it is answered too.
     pub(crate) fn fold_handed(&mut self, event: &HandedOver) {
         let id = MessageId::from(event.message.as_str());
+        self.handed_by
+            .insert(event.message.clone(), event.run.clone());
         let handed = self.mail.given(&id);
         if let Some(at) = self.early.iter().position(|early| *early == id) {
             self.early.remove(at);
@@ -229,6 +232,20 @@ impl DefaultSeat {
             // reported before it (the first message of a run has none before it).
             self.fresh.push(id);
         }
+    }
+
+    /// A hand-over told after its run ended: what was waiting is given and done (the person decides what becomes of it), what the next
+    /// run was given already stays as that run has it.
+    pub(crate) fn fold_maybe_lost(&mut self, event: &MessageMaybeLost) {
+        // Told once: a repeat of the same late hand-over finds it known.
+        self.handed_by
+            .insert(event.message.clone(), event.run.clone());
+        if event.given_twice {
+            return;
+        }
+        let id = MessageId::from(event.message.as_str());
+        self.mail.given(&id);
+        self.mail.answered(&[id]);
     }
 
     /// A turn answered these: what the agent has is answered now, what it has not been handed yet is answered when

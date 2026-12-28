@@ -926,6 +926,37 @@ async fn the_transcript_shows_each_turn_with_the_messages_it_answered_and_says_a
     assert_eq!(out.stdout.matches("cut in the seat's copy").count(), 1);
 }
 
+/// A transcript that the daemon could not make whole says so, in the words and in the JSON; one that is whole says nothing of it in
+/// the words, and `false` in the JSON.
+#[tokio::test]
+async fn a_transcript_that_is_not_whole_says_so_in_the_words_and_in_the_json() {
+    let mut r = Run::new();
+    *r.desk.turns.lock().unwrap() = vec![turn("all green", false)];
+    let command = || SeatCommand::Transcript {
+        name: Some("x-y".into()),
+        how: None,
+    };
+    let whole = seat(&r.context(), command()).await;
+    assert!(!whole.stdout.contains("told later"), "{}", whole.stdout);
+    *r.desk.behind.lock().unwrap() = true;
+    let behind = seat(&r.context(), command()).await;
+    assert!(
+        behind.stdout.contains(crate::render::BEHIND),
+        "{}",
+        behind.stdout
+    );
+    assert!(behind.stdout.contains("answer: all green"));
+    r.json = true;
+    let told = seat(&r.context(), command()).await;
+    let json: serde_json::Value = serde_json::from_str(&told.stdout).expect("JSON");
+    assert_eq!(json["behind"], true);
+    assert_eq!(json["turns"][0]["text"], "all green");
+    *r.desk.behind.lock().unwrap() = false;
+    let told = seat(&r.context(), command()).await;
+    let json: serde_json::Value = serde_json::from_str(&told.stdout).expect("JSON");
+    assert_eq!(json["behind"], false);
+}
+
 /// What an agent wrote cannot move the cursor of the terminal, set its title or hide what follows.
 #[tokio::test]
 async fn control_characters_of_what_an_agent_wrote_never_reach_the_terminal() {

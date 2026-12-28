@@ -1,13 +1,6 @@
 //! A spike: one program on angzarr, to show that the pin carries what the next units need.
 
-pub mod wire {
-    include!(concat!(env!("OUT_DIR"), "/pinproof.v1.rs"));
-}
-pub mod domain {
-    include!(concat!(env!("OUT_DIR"), "/pinproof.v1.domain.rs"));
-}
-include!(concat!(env!("OUT_DIR"), "/angzarr-adapters.rs"));
-include!(concat!(env!("OUT_DIR"), "/angzarr-register.rs"));
+angzarr_embedded::include_generated!();
 
 pub mod default_feeder;
 pub mod default_run;

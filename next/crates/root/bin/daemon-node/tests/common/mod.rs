@@ -488,9 +488,15 @@ impl seat_ports::Model for FakeModel {
 
 /// The kept record of a run, as a runner's file would hold it: the events it holds now, which a test sets and changes.
 #[derive(Default)]
-pub struct FakeRecords(pub Mutex<Vec<RunEvent>>);
+pub struct FakeRecords(pub Mutex<Vec<RunEvent>>, pub Mutex<bool>);
 
 impl FakeRecords {
+    /// The record is in an older form than the build reads without bringing it forward: a runner that lives is not asked, and the
+    /// answer says so.
+    pub fn behind(&self, behind: bool) {
+        *self.1.lock().unwrap_or_else(PoisonError::into_inner) = behind;
+    }
+
     pub fn hold(&self, events: Vec<RunEvent>) {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = events;
     }
@@ -501,8 +507,13 @@ impl seat_ports::RunRecords for FakeRecords {
         &self,
         _: &SeatName,
         _: &str,
-    ) -> BoxFuture<'_, Result<Option<Vec<Vec<u8>>>, seat_ports::ReadFailure>> {
+        runner: seat_ports::Runner,
+    ) -> BoxFuture<'_, Result<seat_ports::Record, seat_ports::ReadFailure>> {
         use prost::Message as _;
+        let behind = *self.1.lock().unwrap_or_else(PoisonError::into_inner);
+        if behind && runner == seat_ports::Runner::Lives {
+            return Box::pin(async { Ok(seat_ports::Record::Behind) });
+        }
         let events = self
             .0
             .lock()
@@ -520,7 +531,12 @@ impl seat_ports::RunRecords for FakeRecords {
                 .encode_to_vec()
             })
             .collect::<Vec<_>>();
-        Box::pin(async move { Ok((!pages.is_empty()).then_some(pages)) })
+        Box::pin(async move {
+            Ok(match pages.is_empty() {
+                true => seat_ports::Record::Absent,
+                false => seat_ports::Record::Pages(pages),
+            })
+        })
     }
 }
 
@@ -816,11 +832,11 @@ impl Runner {
             panic!("nothing to start")
         };
         let loadout =
-            run::words::Loadout::try_from(order.loadout.expect("a loadout")).expect("words");
-        let texts: Vec<run::words::Text> = order
+            words::domain::Loadout::try_from(order.loadout.expect("a loadout")).expect("words");
+        let texts: Vec<words::domain::Text> = order
             .texts
             .into_iter()
-            .map(|t| run::words::Text::try_from(t).expect("a text"))
+            .map(|t| words::domain::Text::try_from(t).expect("a text"))
             .collect();
         let sent = self
             .run()
@@ -836,7 +852,7 @@ impl Runner {
     }
 
     /// The run is over in this runner's store, and the seat is told it ended.
-    pub async fn ends(&self, seat: &str, run: &str, ending: seat::words::Ending, at: u64) {
+    pub async fn ends(&self, seat: &str, run: &str, ending: words::domain::Ending, at: u64) {
         let told = self
             .seat()
             .record_run_ended(daemon_app::shop::root(seat))

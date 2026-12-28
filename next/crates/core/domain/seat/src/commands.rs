@@ -7,7 +7,7 @@ use seat_rules::{check_name, run_id, wakes_stopped, Accepted, MessageId, Sender}
 use crate::convert::{ids, patience_of, rule_way, times_of};
 use crate::default_seat::{DefaultSeat, Live};
 use crate::domain::*;
-use crate::words::Text;
+use words::domain::Text;
 
 /// The setting that lets a role with its prompts off run on the host; a refusal names it.
 pub const PROMPTS_OFF_SETTING: &str = "allow_prompts_off_on_host";

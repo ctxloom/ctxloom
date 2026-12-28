@@ -156,6 +156,8 @@ impl AgentDir {
 pub struct Config {
     /// A turn lasts until an `end` order; otherwise each turn ends by itself.
     pub held: bool,
+    /// A hook blocks every prompt, as one of the person's does by exit 2: no echo, no turn, a `result` that says so.
+    pub blocks_prompts: bool,
     /// Refuses every message, as a program that takes no prompt right now.
     pub refuse: bool,
     /// Calls the hooks it was given, at the moments Claude does.
@@ -188,6 +190,7 @@ impl Config {
             |key: &str, default: bool| value.get(key).and_then(Value::as_bool).unwrap_or(default);
         Config {
             held: flag("held", false),
+            blocks_prompts: flag("blocks_prompts", false),
             refuse: flag("refuse", false),
             hooks: flag("hooks", true),
             silent: flag("silent", false),

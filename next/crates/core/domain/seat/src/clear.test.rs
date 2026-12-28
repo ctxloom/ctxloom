@@ -2,7 +2,7 @@
 
 use crate::domain::*;
 use crate::testing::*;
-use crate::words::{Ending, TurnEnd, Way};
+use words::domain::{Ending, TurnEnd, Way};
 
 fn clear(caller: Caller) -> ClearSeat {
     ClearSeat { caller }
@@ -236,7 +236,7 @@ fn an_old_agent_that_runs_where_it_cannot_be_ended_waits_for_the_try_and_the_try
 /// end, the hand-over, the clear, the end of the run.
 #[test]
 fn a_message_handed_over_after_the_last_turn_and_never_taken_reaches_the_new_conversation_once() {
-    use crate::words::TurnEnd;
+    use words::domain::TurnEnd;
     let mut w = World::working();
     w.cmd(send("m2", Way::Wake, person())).expect("accepted");
     w.fact(turn_done(RUN1, &["t1"], TurnEnd::Answered));
@@ -260,7 +260,7 @@ fn a_message_handed_over_after_the_last_turn_and_never_taken_reaches_the_new_con
 /// What a turn that the clear ended names is in the conversation that is forgotten: it is not given to the new one.
 #[test]
 fn a_message_that_was_in_a_turn_is_forgotten_with_the_conversation() {
-    use crate::words::TurnEnd;
+    use words::domain::TurnEnd;
     let mut w = World::working();
     w.cmd(send("m2", Way::Steer, person())).expect("accepted");
     w.fact(handed(RUN1, "m2"));

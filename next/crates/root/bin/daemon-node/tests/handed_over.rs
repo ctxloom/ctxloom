@@ -53,7 +53,7 @@ async fn told_of_loss(began_the_turn: bool) {
     let id = daemon_app::core::agent_call(&child, "m1");
     let mut kept = vec![MessageHandedOver {
         message: id.clone(),
-        way: run::words::Way::Wake,
+        way: words::domain::Way::Wake,
         following: Vec::new(),
     }
     .into()];

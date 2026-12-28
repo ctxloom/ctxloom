@@ -14,7 +14,7 @@ use angzarr_embedded::{
 use crate::adapters::Seat as Adapter;
 use crate::default_seat::DefaultSeat;
 use crate::domain::*;
-use crate::words::{Ending, Loadout, Text, TurnEnd, Way};
+use words::domain::{Ending, Loadout, Text, TurnEnd, Way};
 
 pub const SEAT: &str = "brisk-copper-moth";
 pub const RUN1: &str = "brisk-copper-moth.1";

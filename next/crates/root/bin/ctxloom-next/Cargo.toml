@@ -57,10 +57,10 @@ engine-claude.workspace = true
 engine-ports.workspace = true
 scope-systemd.workspace = true
 serde_json.workspace = true
+words.workspace = true
 
 [dev-dependencies]
 next-acceptance = { path = "../next-acceptance" }
-words.workspace = true
 local-dial.workspace = true
 local-record.workspace = true
 door-proto = { workspace = true, features = ["client"] }

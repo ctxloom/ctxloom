@@ -1,7 +1,7 @@
 //! What a run decides and how its events fold, on the state alone: no store, no bus. Each test names the rule it holds.
 
 use super::*;
-use crate::words::{Ending, Loadout, TurnEnd, Way};
+use words::domain::{Ending, Loadout, TurnEnd, Way};
 
 fn text(id: &str, way: Way) -> Text {
     Text {

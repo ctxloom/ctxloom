@@ -2,7 +2,7 @@
 
 use crate::domain::*;
 use crate::testing::*;
-use crate::words::{Ending, TurnEnd, Way};
+use words::domain::{Ending, TurnEnd, Way};
 
 fn refusal<R: std::any::Any + Clone>(told: Told) -> R {
     told.expect_err("refused")
@@ -201,7 +201,7 @@ fn a_one_off_request_is_no_seat_to_a_person_or_an_agent_and_the_daemon_alone_may
     w.cmd(open_one_off()).expect("opened");
     w.fact(connected(RUN1));
     for caller in [person(), agent("amber-quiet-heron")] {
-        let sent: NoSuchSeat = refusal(w.cmd(send("m1", crate::words::Way::Wake, caller.clone())));
+        let sent: NoSuchSeat = refusal(w.cmd(send("m1", words::domain::Way::Wake, caller.clone())));
         assert_eq!(sent.seat, SEAT);
         let _: NoSuchSeat = refusal(w.cmd(stop(caller.clone())));
         let _: NoSuchSeat = refusal(w.cmd(CloseSeat {

@@ -6,6 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+links = "ctxloom_next_pin_proof"
 
 [dependencies]
 angzarr-embedded.workspace = true

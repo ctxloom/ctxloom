@@ -8,7 +8,7 @@ use seat_rules::{follows, run_number, Cut, Follow, MessageId, Next, SeatKind};
 use crate::convert::{at_of, ids, signed, stamp};
 use crate::default_seat::{DefaultSeat, Due};
 use crate::domain::*;
-use crate::words::Ending;
+use words::domain::Ending;
 
 /// The alarm that says a restart that was due has come.
 pub const RESTART: &str = "restart";
@@ -28,27 +28,20 @@ pub(crate) enum Said {
     Wished(RunWished),
 }
 
-/// The end of a run as its two facts say it: the same events, in the type of each fact.
-macro_rules! tally {
-    ($emits:ty) => {
-        impl From<Vec<Said>> for $emits {
-            fn from(said: Vec<Said>) -> Self {
-                said.into_iter()
-                    .fold(<$emits>::none(), |all, one| match one {
-                        Said::Ended(e) => all.and(e),
-                        Said::Restart(e) => all.and(e),
-                        Said::GiveUp(e) => all.and(e),
-                        Said::GivenUp(e) => all.and(e),
-                        Said::Closed(e) => all.and(e),
-                        Said::AskClosed(e) => all.and(e),
-                        Said::Wished(e) => all.and(e),
-                    })
-            }
+/// The end of a run as its two facts say it (`RecordRunnerGoneEmits` is the same type): each thing said is one event of the answer.
+impl From<Said> for RecordRunEndedEmits {
+    fn from(said: Said) -> Self {
+        match said {
+            Said::Ended(e) => e.into(),
+            Said::Restart(e) => e.into(),
+            Said::GiveUp(e) => e.into(),
+            Said::GivenUp(e) => e.into(),
+            Said::Closed(e) => e.into(),
+            Said::AskClosed(e) => e.into(),
+            Said::Wished(e) => e.into(),
         }
-    };
+    }
 }
-tally!(RecordRunEndedEmits);
-tally!(RecordRunnerGoneEmits);
 
 /// How a run ended, as the one who saw it says.
 struct End<'a> {
@@ -113,14 +106,36 @@ impl DefaultSeat {
 
     pub(crate) fn decide_handed_over(&self, fact: &RecordHandedOver) -> RecordHandedOverEmits {
         let mut mail = self.mail.clone();
-        match self.lives(&fact.run) && mail.given(&MessageId::from(fact.message.as_str())) {
-            true => HandedOver {
-                run: fact.run.clone(),
-                message: fact.message.clone(),
-            }
-            .into(),
-            false => RecordHandedOverEmits::none(),
+        if self.lives(&fact.run) {
+            return match mail.given(&MessageId::from(fact.message.as_str())) {
+                true => HandedOver {
+                    run: fact.run.clone(),
+                    message: fact.message.clone(),
+                }
+                .into(),
+                false => RecordHandedOverEmits::none(),
+            };
         }
+        // A person's seat, a hand-over of a run before the one that lives, told late: nobody is to give it again without her.
+        let earlier = run_number(&self.name, &fact.run).is_some_and(|n| n <= self.runs);
+        if !earlier || self.kind != Some(Kind::Terminal) {
+            return RecordHandedOverEmits::none();
+        }
+        let id = MessageId::from(fact.message.as_str());
+        let given_twice = match (
+            self.mail.waiting().contains(&id),
+            self.handed_by.get(&fact.message),
+        ) {
+            (true, _) => false,
+            (false, Some(other)) if *other != fact.run => true,
+            _ => return RecordHandedOverEmits::none(),
+        };
+        MessageMaybeLost {
+            run: fact.run.clone(),
+            message: fact.message.clone(),
+            given_twice,
+        }
+        .into()
     }
 
     /// The run's program waits out a usage limit: told for the run that lives, and for no other.

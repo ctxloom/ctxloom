@@ -4,7 +4,7 @@ use angzarr_embedded::Timestamp;
 
 use crate::domain::*;
 use crate::testing::*;
-use crate::words::{Ending, Way};
+use words::domain::{Ending, Way};
 
 fn clear(caller: Caller) -> ClearSeat {
     ClearSeat { caller }

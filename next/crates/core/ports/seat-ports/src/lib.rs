@@ -21,7 +21,7 @@ pub use body::{
 };
 pub use conversation::{ConversationAt, Conversations, Holding, LaunchVariables, Looked};
 pub use door::{AskAnswer, DoorError, DoorKeeper, SeatInfo, Tool, ToolAnswer};
-pub use ending::{CannotEnd, CannotIdentify, Ended, Ending};
+pub use ending::{CannotEnd, CannotIdentify, Ended, Ending, GONE_START};
 pub use ids::{CallId, ConversationId, DoorAddress, Process, RunId, SeatName};
 pub use lock::{Held, RunnerLock, Taken};
 pub use model::{Model, ModelFailure};
@@ -29,11 +29,12 @@ pub use person::{
     Cleared, Closed, ClosedChild, DaemonStopped, End, Entry, EntryDetail, EntryDone, EntryKind,
     NotRemoved, OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, Retitled,
     RunLine, SeatDetail, SeatRow, SendTo, Sent, Setting, SettingValue, Started, State, StateKind,
-    Stopped, TerminalOrder, Turn, TurnHow, TurnMessage, WatchCursor, WatchItem, Watched,
+    Stopped, TerminalOrder, Transcript, Turn, TurnHow, TurnMessage, WatchCursor, WatchItem,
+    Watched,
 };
 pub use record::{RecordError, RunRecord, Seen, TurnEnd};
-pub use records::{NoRecords, ReadFailure, RunRecords};
-pub use seat_rules::{At, MessageId, Way};
+pub use records::{NoRecords, ReadFailure, Record, RunRecords, Runner};
+pub use seat_rules::{run_root, At, MessageId, Way};
 pub use time::{Clock, Moment, Moments, NoMoments};
 
 /// This crate's en-US messages, its name first.
@@ -62,6 +63,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
         Box::new(CannotIdentify {
             pid: 4242,
             ext_err_txt: "no such process".into(),
+            gone: true,
         }),
         Box::new(CannotEnd {
             pid: 4242,

@@ -98,3 +98,25 @@ async fn what_lies_beside_a_damaged_record_goes_with_it() {
     assert_eq!(std::fs::read(PathBuf::from(wal)).unwrap(), b"log");
     assert!(!runs.join("brisk-copper-moth.1.db-wal").exists());
 }
+
+/// What `set-aside-record` only looks at it does not bring forward: an older record that is sound stays as it is, and is told so.
+#[tokio::test]
+async fn an_older_sound_record_is_looked_at_and_not_migrated() {
+    let (dir, places, runs) = home("aside-older");
+    let file = runs.join("brisk-copper-moth.1.db");
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../adapters/driven/run-records/tests/fixtures/mvp-9dc54160b-run.db"),
+        &file,
+    )
+    .unwrap();
+    let before = std::fs::read(&file).unwrap();
+    let told = set_aside(&fs(), &places, &seat()).await.unwrap_err();
+    assert_eq!(told.code(), "ctxloom-next-nothing-damaged");
+    assert_eq!(
+        std::fs::read(&file).unwrap(),
+        before,
+        "not a byte of it changed"
+    );
+    drop(dir);
+}

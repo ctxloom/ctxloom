@@ -20,9 +20,6 @@ message Starter {
   message Follows {
     ctxloom.next.run.v1.RunBegun run_begun = 1;
   }
-  message Sends {
-    ctxloom.next.run.v1.RecordMessageRefused record_message_refused = 1;
-  }
 }
 
 // Gives the agent a text, once, when the run records that it is handed over. It keeps the texts it has not yet given in its
@@ -38,9 +35,6 @@ message Feeder {
     ctxloom.next.run.v1.MessagePosted message_posted = 2;
     ctxloom.next.run.v1.MessageHandedOver message_handed_over = 3;
   }
-  message Sends {
-    ctxloom.next.run.v1.RecordMessageRefused record_message_refused = 1;
-  }
 }
 
 // Ends the agent and all it started when a stop was asked.
@@ -51,9 +45,6 @@ message Stopper {
   };
   message Follows {
     ctxloom.next.run.v1.StopAsked stop_asked = 1;
-  }
-  message Sends {
-    ctxloom.next.run.v1.RecordMessageRefused record_message_refused = 1;
   }
 }
 
@@ -66,9 +57,6 @@ message Clearer {
   message Follows {
     ctxloom.next.run.v1.ClearDue clear_due = 1;
   }
-  message Sends {
-    ctxloom.next.run.v1.RecordMessageRefused record_message_refused = 1;
-  }
 }
 
 // Tells the call that waits for an answer that its ask has ended: the call is the door's, in this process, and the end is the
@@ -80,9 +68,6 @@ message Asker {
   };
   message Follows {
     ctxloom.next.run.v1.PermissionEnded permission_ended = 1;
-  }
-  message Sends {
-    ctxloom.next.run.v1.RecordMessageRefused record_message_refused = 1;
   }
 }
 

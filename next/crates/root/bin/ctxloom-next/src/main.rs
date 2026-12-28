@@ -334,11 +334,20 @@ async fn stop(
         Found::Serving => {
             let agents = person::stop_agents(fs, places, seams, env, with_agents).await?;
             if let Some(agents) = &agents {
-                if agents.code != 0 && with_agents {
-                    eprint!("{}", agents.stderr);
-                    return Ok(ExitCode::from(agents.code));
+                match (agents.code, with_agents) {
+                    (0, _) => print!("{}", agents.stdout),
+                    (code, true) => {
+                        eprint!("{}", agents.stderr);
+                        return Ok(ExitCode::from(code));
+                    }
+                    // A plain stop ends the daemon all the same, and says first that it could not be asked how many agents run, and why.
+                    (_, false) => println!(
+                        "{}",
+                        messages::say(&NextError::DaemonNotAsked {
+                            why: agents.stderr.trim().to_owned()
+                        })
+                    ),
                 }
-                print!("{}", agents.stdout);
             }
         }
         Found::Nothing if with_agents => return Err(boxed(NextError::NoDaemonToEndAgents)),
@@ -346,7 +355,12 @@ async fn stop(
         Found::Silent if with_agents => {
             return Err(boxed(NextError::AgentsNotStopped { seconds }));
         }
-        Found::Silent => println!("{}", messages::say(&NextError::DaemonNotAsked { seconds })),
+        Found::Silent => println!(
+            "{}",
+            messages::say(&NextError::DaemonNotAsked {
+                why: format!("it did not serve within {seconds} seconds")
+            })
+        ),
     }
     let stopped = supervise::stop(fs, places).await;
     match because(stopped, |why| NextError::StopFailed { why })? {

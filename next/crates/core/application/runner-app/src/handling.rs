@@ -6,9 +6,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
-use run::words::Text;
 use seat_ports::{AgentBody, DoorAddress, RunId, SeatName, SeatedAt};
 use tokio::runtime::Handle;
+use words::domain::Text;
 
 use crate::{Desk, RunFacts};
 

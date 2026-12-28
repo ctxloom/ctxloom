@@ -60,5 +60,6 @@ message Inbox {
     ctxloom.next.seat.v1.AskEnded ask_ended = 6;
     ctxloom.next.seat.v1.RunWished run_wished = 7;
     ctxloom.next.seat.v1.SeatClosed seat_closed = 8;
+    ctxloom.next.seat.v1.MessageMaybeLost message_maybe_lost = 140;
   }
 }

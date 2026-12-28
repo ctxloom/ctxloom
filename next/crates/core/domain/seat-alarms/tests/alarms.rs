@@ -28,10 +28,10 @@ use seat::default_seat::DefaultSeat;
 use seat::domain::{
     Caller, Kind, Made, Origin, SeatClient, SeatRoot, Times, Worktree, WorktreeRecord,
 };
-use seat::words::{Ending, Loadout, Text, Way};
 use seat_alarms::default_seat_alarms::DefaultSeatAlarms;
 use test_dir::TestDir;
 use tokio::sync::watch;
+use words::domain::{Ending, Loadout, Text, Way};
 
 const NAME: &str = "brisk-copper-moth";
 const RUN1: &str = "brisk-copper-moth.1";

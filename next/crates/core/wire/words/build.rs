@@ -1,10 +1,5 @@
-//! The wire and domain layers of `words.proto`, written under angzarr's settings so that the
-//! packages that import it (`run`, `seat`) take its types from this crate, never a copy.
+//! The generated code of this crate's protos: one call, which reads the crate's `proto/` and what its dependencies hand out.
 
-const PROTOS: &[&str] = &["ctxloom/next/words/v1/words.proto"];
-
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let includes = &angzarr_build::Includes::embedded(&["proto"]);
-    angzarr_build::wire(PROTOS, includes)?;
-    Ok(())
+fn main() -> Result<(), angzarr_build::BuildError> {
+    angzarr_build::generate()
 }

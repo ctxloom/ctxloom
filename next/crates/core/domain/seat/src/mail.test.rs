@@ -2,7 +2,7 @@
 
 use crate::domain::*;
 use crate::testing::*;
-use crate::words::{Ending, TurnEnd, Way};
+use words::domain::{Ending, TurnEnd, Way};
 
 fn refusal<R: std::any::Any + Clone>(told: Told) -> R {
     told.expect_err("refused")
@@ -14,7 +14,7 @@ fn refusal<R: std::any::Any + Clone>(told: Told) -> R {
 /// A child whose first run ended on its own after it answered: idle, nothing due.
 fn idle() -> World {
     let mut w = World::working();
-    w.fact(turn_done(RUN1, &["t1"], crate::words::TurnEnd::Answered));
+    w.fact(turn_done(RUN1, &["t1"], words::domain::TurnEnd::Answered));
     w.fact(ended(RUN1, Ending::Exited, 100));
     w
 }

@@ -20,6 +20,6 @@ ctxloom-next-set-aside-in-use = the run record of { $seat } is not set aside whi
 ctxloom-next-nothing-damaged = { $seat } has no run record that cannot be opened
 ctxloom-next-run-ended-for-upgrade = { $seat } was ended because ctxloom was upgraded while it ran, and the new version cannot talk to this one; it goes on in the same conversation with: ctxloom seat resume { $seat }
 ctxloom-next-old-agent-runs = an agent of an earlier run of { $seat } still runs where ctxloom cannot end it ({ $place }: { $why }); nothing is started beside it, and { $seat } goes on when it has exited
-ctxloom-next-daemon-not-asked = the daemon runs but did not serve within { $seconds } seconds, so it could not be asked how many agents run; agents may run still
+ctxloom-next-daemon-not-asked = the daemon runs, but it could not be asked how many agents run ({ $why }); agents may run still: see "ctxloom daemon status"
 ctxloom-next-agents-not-stopped = the daemon runs but did not serve within { $seconds } seconds, so no agent was ended and nothing was stopped; wait until it serves (ctxloom daemon status), then run ctxloom daemon stop --with-agents again
 ctxloom-next-no-daemon-to-end-agents = no daemon runs, so no agent was ended, and agents can outlive a daemon; run ctxloom daemon start, then ctxloom daemon stop --with-agents again

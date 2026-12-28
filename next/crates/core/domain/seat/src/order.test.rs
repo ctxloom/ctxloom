@@ -4,7 +4,7 @@
 use crate::default_seat::{DefaultSeat, Due};
 use crate::domain::*;
 use crate::testing::*;
-use crate::words::{Ending, TurnEnd, Way};
+use words::domain::{Ending, TurnEnd, Way};
 
 #[test]
 fn what_another_run_reports_counts_for_nothing() {

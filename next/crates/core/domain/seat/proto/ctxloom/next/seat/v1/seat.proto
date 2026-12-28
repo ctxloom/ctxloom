@@ -280,6 +280,7 @@ message RecordHandedOver {
   option (io.angzarr.v1.fact) = {};
   message Emits {
     HandedOver handed_over = 1;
+    MessageMaybeLost message_maybe_lost = 140;
   }
   string run = 1;
   string message = 2;
@@ -422,6 +423,15 @@ message RunnerConnected {
   uint32 protocol = 2;
   uint32 pid = 3;
   google.protobuf.Timestamp at = 4;
+}
+
+// A person's seat: the hand-over of a run that had ended was told late (the daemon was away), and the seat had no word of it when the run
+// ended. The message was in the agent's hands and may be lost: the person decides (RUN-FEED-003), and it is not given again by itself. With
+// `given_twice`, the next run was given it already, and the person is told that too.
+message MessageMaybeLost {
+  string run = 1;
+  string message = 2;
+  bool given_twice = 3;
 }
 
 message HandedOver {

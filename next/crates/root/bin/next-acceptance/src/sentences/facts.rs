@@ -438,7 +438,7 @@ fn wait_turns_recorded(world: &mut World, name: &str) -> Check {
         ])?;
         let turns = serde_json::from_str::<serde_json::Value>(&ran.said())
             .ok()
-            .and_then(|v| v.as_array().map(Vec::len))
+            .and_then(|v| v["turns"].as_array().map(Vec::len))
             .unwrap_or(0);
         if turns >= ended {
             return Ok(());

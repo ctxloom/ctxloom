@@ -433,7 +433,7 @@ async fn a_child_that_is_resumed_goes_on_in_the_background_and_its_terminal_is_g
     .await
     .expect("asked");
     runner
-        .ends(&child, &run, seat::words::Ending::Stopped, 1_000_001)
+        .ends(&child, &run, words::domain::Ending::Stopped, 1_000_001)
         .await;
     drop(lock);
     quiet(&node).await;
@@ -621,7 +621,7 @@ async fn what_was_set_aside_for_a_run_that_has_ended_is_handled_with_nothing_whe
     assert_eq!(letters(&node).await, 1);
     // Its end is recorded: the stream is put back once, and the message is handled with nothing, because the run is over.
     runner
-        .ends(&child, &run, seat::words::Ending::Killed, 1_000_001)
+        .ends(&child, &run, words::domain::Ending::Killed, 1_000_001)
         .await;
     quiet(&node).await;
     quiet(&node).await;

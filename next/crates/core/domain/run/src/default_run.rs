@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use seat_rules::{Accepted, Mailbox, MessageId, Turn};
 
 use crate::domain::*;
-use crate::words::{Ending, Text, TurnEnd, Way};
+use words::domain::{Ending, Text, TurnEnd, Way};
 
 /// One run: what it was launched with, where its messages are, whether a turn runs, and whether it ended.
 #[derive(Clone, Debug, PartialEq)]

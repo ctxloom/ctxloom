@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::notices::Listener;
 use angzarr_bus_nats::{CommandReceiver, CommandSender};
 use angzarr_embedded::angzarr_bus::Stop;
 use angzarr_embedded::angzarr_proto_transport_distributed::v1::{
@@ -24,7 +25,6 @@ use runner_app::default_starter::DefaultStarter;
 use runner_app::default_stopper::DefaultStopper;
 use runner_app::default_to_seat::DefaultToSeat;
 use runner_app::{Handling, Names};
-use runner_wire_nats::hear;
 use seat_ports::SeatName;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
@@ -244,6 +244,7 @@ pub async fn receive(
     cover: &Cover,
     stopped: Stop,
     on_stop: Arc<dyn Fn() + Send + Sync>,
+    mut hearing: Listener,
 ) -> Result<JoinHandle<()>, Failure> {
     let acting = ActsOnStop {
         inner: Arc::clone(app),
@@ -254,9 +255,6 @@ pub async fn receive(
         .await
         .map_err(|e| failed("the daemon's commands", e))?;
     // What was set aside for the seat is put back, and the handler caught up, at each notice of the daemon and now and then.
-    let mut hearing = hear(nats)
-        .await
-        .map_err(|e| failed("the daemon's notices", e))?;
     let notice = Arc::new(Notify::new());
     let forwarding = {
         let (notice, stopped) = (Arc::clone(&notice), stopped.clone());

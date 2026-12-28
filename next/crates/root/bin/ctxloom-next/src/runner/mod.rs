@@ -3,6 +3,7 @@
 mod aside;
 mod conversations;
 mod life;
+mod notices;
 mod one_off;
 mod store;
 mod surroundings;

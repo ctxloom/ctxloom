@@ -120,7 +120,7 @@ pub async fn look(
     upgrade: Arc<Upgrade>,
     clock: Arc<dyn Clock>,
     asks: Arc<dyn RunnerAsks>,
-    mut hearing: runner_wire_nats::Hearing,
+    mut hearing: super::notices::Listener,
     reached: impl Fn(),
 ) {
     loop {

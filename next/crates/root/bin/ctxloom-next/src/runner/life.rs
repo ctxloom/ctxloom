@@ -33,7 +33,7 @@ use run::domain::{RunClient, RunEvent, RunOver, RunRoot};
 use runner_app::{ids, say, Desk, Handling, HookSink, Names, RunFacts, RunnerDoor, Wiring};
 use runner_wire::wire::{Order, WhatToStart};
 use runner_wire::{spoken, AskError, RunnerAsks, ToStart};
-use runner_wire_nats::{hear, Hearing, NatsAsks};
+use runner_wire_nats::NatsAsks;
 use seat::domain::SeatClient;
 use seat_bus::{client_options, endpoint_in, os_entropy, KeyFile, Keys as _};
 use seat_host::{FileLocks, HostEnding, Places, SeatHomes};
@@ -44,6 +44,7 @@ use seat_ports::{
 use seat_runner::{settle, ChildEnv, Equipment, Leftovers, RunnerBody, Trouble, TurnAfter};
 
 use super::conversations::ClaudeConversations;
+use super::notices::{Listener, Notices};
 use super::store::{self, Parts, Shop};
 use super::surroundings::HostSurroundings;
 use super::upgrade;
@@ -213,14 +214,14 @@ async fn connect(host: &Host<'_>) -> Result<async_nats::Client, Failure> {
 }
 
 /// Waits for the daemon's notice, or [`ASK_AGAIN`], whichever comes first: the next try is made then.
-async fn until_daemon(hearing: &mut Hearing) {
+async fn until_daemon(hearing: &mut Listener) {
     let _ = tokio::time::timeout(ASK_AGAIN, hearing.next()).await;
 }
 
 /// What the seat wants started, asked until it is answered: a daemon that is away is waited for, and nothing is given up.
 async fn ask_what_to_start(
     asks: &dyn RunnerAsks,
-    hearing: &mut Hearing,
+    hearing: &mut Listener,
     run: &RunId,
 ) -> Result<ToStart, Failure> {
     loop {
@@ -259,7 +260,7 @@ async fn catch_up(app: &Shop) {
 
 /// Reports are through when no dead letter is left and what was recorded is handled; until then each notice of the daemon puts
 /// back what was set aside, and the handler is caught up. Past `bound` (none: for ever) it gives up and says so: false.
-async fn reported(app: &Shop, hearing: &mut Hearing, bound: Option<Duration>) -> bool {
+async fn reported(app: &Shop, hearing: &mut Listener, bound: Option<Duration>) -> bool {
     let began = std::time::Instant::now();
     loop {
         app.quiet().await;
@@ -338,7 +339,7 @@ async fn check_latest(host: &Host<'_>, args: &Args) -> Result<(), Failure> {
 /// runner ends with the failure on its own standard error either way.
 async fn tell_damaged(
     asks: &dyn RunnerAsks,
-    hearing: &mut Hearing,
+    hearing: &mut Listener,
     args: &Args,
     failure: &Failure,
 ) {
@@ -396,7 +397,7 @@ async fn settle_earlier(
     args: &Args,
     nats: &async_nats::Client,
     names: &Arc<Names>,
-    hearing: &mut Hearing,
+    hearing: &mut Listener,
 ) -> Result<(), Failure> {
     for earlier in earlier_runs(host, args)? {
         let file = host
@@ -417,6 +418,7 @@ async fn settle_earlier(
             &cover(&ids::run_uuid(&earlier)),
             stopped,
             Arc::new(|| {}),
+            hearing.clone(),
         )
         .await?;
         if ended(&events(&app, &earlier).await).is_none() {
@@ -461,7 +463,7 @@ async fn settle_first(
     args: &Args,
     nats: &async_nats::Client,
     names: &Arc<Names>,
-    hearing: &mut Hearing,
+    hearing: &mut Listener,
     asks: &dyn RunnerAsks,
 ) -> Result<(), Failure> {
     let settled = match check_latest(host, args).await {
@@ -542,7 +544,7 @@ fn order_parts(
 }
 
 /// Says to the seat that this runner lives, until the seat has it. Nothing is given up.
-async fn report_itself(app: &Arc<Shop>, args: &Args, host: &Host<'_>, hearing: &mut Hearing) {
+async fn report_itself(app: &Arc<Shop>, args: &Args, host: &Host<'_>, hearing: &mut Listener) {
     loop {
         let sent = SeatClient::new(Arc::clone(app))
             .record_runner_connected(seat::domain::SeatRoot::of(ids::seat_root(&args.seat)))
@@ -912,6 +914,7 @@ async fn open_own(
     nats: &async_nats::Client,
     names: &Arc<Names>,
     handling: &Arc<Handling>,
+    hearing: Listener,
 ) -> Result<Own, Failure> {
     names.add(args.seat.clone(), args.run.clone());
     let file = host
@@ -938,7 +941,7 @@ async fn open_own(
         let handling = Arc::clone(handling);
         Arc::new(move || handling.act_on_stop())
     };
-    let receiving = store::receive(nats, &app, &run_cover, stopped, on_stop).await?;
+    let receiving = store::receive(nats, &app, &run_cover, stopped, on_stop, hearing).await?;
     Ok(Own {
         app,
         facts,
@@ -953,7 +956,11 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
     // Held until this function ends; the agent does not inherit it.
     let _lock = take_the_lock(&args, &host).await?;
     let nats = connect(&host).await?;
-    let mut hearing = hear(&nats).await.map_err(|e| failed("the bus", e))?;
+    // The one listener of the daemon's notices: every part of this run has a listener of its own from it.
+    let notices = Notices::start(&nats)
+        .await
+        .map_err(|e| failed("the bus", e))?;
+    let mut hearing = notices.listener();
     let asks: Arc<dyn RunnerAsks> = Arc::new(NatsAsks::new(nats.clone(), args.seat.to_string()));
     let (names, tail) = names_and_tail(&host);
 
@@ -966,9 +973,15 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
 
     // This run's own store, with the reactors that act in it.
     let handling = Arc::new(Handling::default());
-    let own = open_own(&host, &args, &nats, &names, &handling).await?;
+    let own = open_own(&host, &args, &nats, &names, &handling, hearing.clone()).await?;
     let (app, facts, fire, receiving) = (own.app, own.facts, own.fire, own.receiving);
-    let telling = super::text::Telling::start(&nats, args.seat.as_str(), Arc::clone(&tail)).await;
+    let telling = super::text::Telling::start(
+        &nats,
+        args.seat.as_str(),
+        Arc::clone(&tail),
+        hearing.clone(),
+    )
+    .await;
 
     // The agent's door: its key is made here and given to the agent by the file the variable names.
     let entropy = os_entropy(Arc::clone(&host.fs))().map_err(|e| failed("the door's key", e))?;
@@ -1006,8 +1019,17 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
 
     let turn_wait = Duration::from_secs(order.turn_wait_seconds);
     begin(&app, &handling, &args, &host, order, body.ways()).await?;
-    let upgrading =
-        watch_upgrade(&host, &args, &asks, &nats, &app, &facts, &body, turn_wait).await?;
+    let upgrading = watch_upgrade(
+        &host,
+        &args,
+        &asks,
+        hearing.clone(),
+        &app,
+        &facts,
+        &body,
+        turn_wait,
+    )
+    .await?;
 
     // Until the agent has ended and the run says so.
     let (over, all, unanswered) = until_over(&app, &args, &facts, &desk).await?;
@@ -1056,14 +1078,13 @@ async fn watch_upgrade(
     host: &Host<'_>,
     args: &Args,
     asks: &Arc<dyn RunnerAsks>,
-    nats: &async_nats::Client,
+    hearing: Listener,
     app: &Arc<Shop>,
     facts: &Arc<RunFacts>,
     body: &Arc<RunnerBody>,
     turn_wait: Duration,
 ) -> Result<Upgrading, Failure> {
     let upgrade = upgrade::Upgrade::new(turn_wait);
-    let hearing = hear(nats).await.map_err(|e| failed("the bus", e))?;
     let looking = tokio::spawn(upgrade::look(
         Arc::clone(&upgrade),
         Arc::clone(&host.seams.clock),
@@ -1121,7 +1142,7 @@ fn tell_upgrade(args: &Args, over: &RunOver) {
 struct Ending {
     body: Arc<RunnerBody>,
     app: Arc<Shop>,
-    hearing: Hearing,
+    hearing: Listener,
     mending: std::thread::JoinHandle<()>,
     mending_done: Arc<AtomicBool>,
     fire: angzarr_embedded::angzarr_bus::StopHandle,

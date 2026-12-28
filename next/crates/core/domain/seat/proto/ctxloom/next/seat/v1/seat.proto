@@ -44,6 +44,7 @@ message Seat {
     RecordTitleFailed record_title_failed = 42;
     RetitleSeat retitle_seat = 43;
     RecordTitleCalled record_title_called = 44;
+    RecordTreeEnded record_tree_ended = 160;
   }
 }
 
@@ -416,6 +417,33 @@ message CloseAsked {}
 // No run lives and none will: the worktree goes if everything in it is committed.
 message SeatClosed {
   Worktree worktree = 1;
+}
+
+// How the close of a closed seat's worktree ended. Recorded once, the first answer: what ctxloom did with the folder is not done
+// again at a later start, because by then the folder may hold what the person has put there since (a kept worktree is hers).
+enum TreeEnd {
+  TREE_END_UNSPECIFIED = 0;
+  // The folder is gone, the branch stays.
+  TREE_END_REMOVED = 1;
+  // The folder was not there.
+  TREE_END_ALREADY_GONE = 2;
+  // The folder stays, and the person was told why and what to do.
+  TREE_END_KEPT = 3;
+  // The close itself failed (git, a lock, no right): the person is told, and it is not tried again by itself.
+  TREE_END_FAILED = 4;
+}
+
+// The close of the worktree of a closed seat has ended as `end` says: only the first record of a closed seat that made a tree counts.
+message RecordTreeEnded {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    TreeEnded tree_ended = 160;
+  }
+  TreeEnd end = 1;
+}
+
+message TreeEnded {
+  TreeEnd end = 1;
 }
 
 message RunnerConnected {

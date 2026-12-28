@@ -389,6 +389,37 @@ impl Work {
             })
     }
 
+    /// Gives the worktree of a closed seat back, or keeps it, and records how that ended: the first answer stands, and the start does
+    /// not close a tree again whose close has ended (a kept folder is the person's, and may hold what she put there since). A
+    /// record that could not be made is told in the log and changes nothing: the close is then made again at the next start.
+    pub async fn end_tree(
+        &self,
+        site: tree_ports::SeatSite,
+    ) -> Result<tree_ports::Closed, tree_ports::TreeError> {
+        let seat = site.seat.clone();
+        let closed = self.close_tree(site).await;
+        let end = match &closed {
+            Ok(tree_ports::Closed::Removed { .. }) => seat::domain::TreeEnd::Removed,
+            Ok(tree_ports::Closed::AlreadyGone { .. }) => seat::domain::TreeEnd::AlreadyGone,
+            Ok(tree_ports::Closed::Kept { .. }) => seat::domain::TreeEnd::Kept,
+            Err(_) => seat::domain::TreeEnd::Failed,
+        };
+        if let Some(shop) = self.handle.shop() {
+            let told = SeatClient::new(shop)
+                .record_tree_ended(crate::shop::root(&seat))
+                .end(end)
+                .send(&format!("tree-ended-{seat}"), LIMIT)
+                .await;
+            if let Err(why) = told {
+                self.log(
+                    "how the close of a worktree ended could not be recorded",
+                    why,
+                );
+            }
+        }
+        closed
+    }
+
     pub fn name(seat: &str) -> SeatName {
         SeatName::from(seat)
     }

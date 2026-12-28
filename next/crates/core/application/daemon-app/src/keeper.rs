@@ -648,7 +648,7 @@ impl Keeper {
                 let closed = self
                     .core
                     .work
-                    .close_tree(site_of(&self.core.work, seat))
+                    .end_tree(site_of(&self.core.work, seat))
                     .await;
                 match closed {
                     Ok(tree_ports::Closed::Kept {

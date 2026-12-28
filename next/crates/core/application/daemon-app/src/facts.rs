@@ -47,6 +47,8 @@ pub struct SeatFacts {
     pub ask_ends: BTreeMap<String, seat::domain::AskHow>,
     /// The tries of a title whose call was recorded: conversation and try.
     pub title_called: BTreeSet<(u32, u32)>,
+    /// How the close of the worktree ended, once it has: ctxloom does not close it again.
+    pub tree_ended: Option<seat::domain::TreeEnd>,
 }
 
 impl SeatFacts {
@@ -169,6 +171,9 @@ impl SeatFacts {
             SeatEvent::SeatStopped(_) => self.stopped = true,
             SeatEvent::CloseAsked(_) => self.closing = true,
             SeatEvent::SeatClosed(_) => self.closed = true,
+            SeatEvent::TreeEnded(e) => {
+                self.tree_ended.get_or_insert(e.end);
+            }
             SeatEvent::AskEnded(e) => {
                 self.ask_ends.entry(e.call.clone()).or_insert(e.how);
             }

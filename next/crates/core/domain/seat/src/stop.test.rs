@@ -250,3 +250,43 @@ fn a_message_that_joined_the_turn_that_was_cut_is_not_given_again() {
     w.fact(ended(RUN1, Ending::Stopped, 100));
     assert!(w.state().again.is_empty());
 }
+
+fn closed_world() -> World {
+    let mut w = World::working();
+    w.fact(ended(RUN1, Ending::Stopped, 100));
+    w.cmd(CloseSeat {
+        caller: person(),
+        stop_by: at(1_000),
+    })
+    .expect("closed");
+    w
+}
+
+#[test]
+fn how_the_close_of_the_tree_ended_is_recorded_once_and_the_first_answer_stands() {
+    let mut w = closed_world();
+    let events = w.fact(RecordTreeEnded { end: TreeEnd::Kept });
+    assert_eq!(names(&events), ["TreeEnded"]);
+    let again = w.fact(RecordTreeEnded {
+        end: TreeEnd::Removed,
+    });
+    assert!(again.is_empty(), "the first answer stands: {again:?}");
+}
+
+#[test]
+fn the_end_of_a_tree_is_not_recorded_for_a_seat_that_is_open_or_has_no_tree() {
+    let mut w = World::working();
+    let open = w.fact(RecordTreeEnded { end: TreeEnd::Kept });
+    assert!(open.is_empty(), "an open seat has no closed tree: {open:?}");
+    let mut w = World::new();
+    w.cmd(open_terminal()).expect("opened");
+    w.cmd(CloseSeat {
+        caller: person(),
+        stop_by: at(1_000),
+    })
+    .expect("closed");
+    let none = w.fact(RecordTreeEnded {
+        end: TreeEnd::Removed,
+    });
+    assert!(none.is_empty(), "a seat with no tree of its own: {none:?}");
+}

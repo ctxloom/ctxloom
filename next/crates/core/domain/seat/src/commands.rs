@@ -404,3 +404,18 @@ impl DefaultSeat {
         })
     }
 }
+
+impl DefaultSeat {
+    /// How the close of the worktree ended, once, for a closed seat that made a tree: the first answer stands, because a later start
+    /// must not do again what was done (the folder may hold what the person has put there since).
+    pub(crate) fn decide_tree_ended(&self, fact: &RecordTreeEnded) -> RecordTreeEndedEmits {
+        let made = matches!(
+            self.worktree.as_ref().map(|w| &w.record),
+            Some(WorktreeRecord::Made(_))
+        );
+        match self.closed && made && self.tree_ended.is_none() {
+            true => TreeEnded { end: fact.end }.into(),
+            false => RecordTreeEndedEmits::none(),
+        }
+    }
+}

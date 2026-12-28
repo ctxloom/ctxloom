@@ -63,7 +63,7 @@ impl CloseTree for DefaultCloseTree {
         // git is slow and blocking: a task does it, and the answer is asked for when it is wanted (`close` again).
         let work = work.clone();
         tokio::spawn(async move {
-            if let Err(why) = work.close_tree(site).await {
+            if let Err(why) = work.end_tree(site).await {
                 work.log("a closed seat's worktree could not be given back", why);
             }
         });

@@ -251,6 +251,47 @@ async fn a_worktree_that_was_being_given_back_when_the_daemon_was_killed_is_give
     node.shutdown().await;
 }
 
+/// What ctxloom did with a closed seat's folder, and told the person, is not done again at a later start: she may have put
+/// something there since (finding 1 of the review of 28 December).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worktree_whose_close_ended_is_not_closed_again_at_the_next_start() {
+    for (name, unsaved, fails) in [
+        ("kept-once", true, false),
+        ("failed-once", false, true),
+        ("removed-once", false, false),
+    ] {
+        let world = World::new(name);
+        world.trees.unsaved.store(unsaved, Ordering::SeqCst);
+        world.trees.close_fails.store(fails, Ordering::SeqCst);
+        let node = world.start().await;
+        let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+        let child = open_child(&world, &planner, "c1", "dev").await;
+        quiet(&node).await;
+        world.runners.exit(&format!("{child}.1"));
+        let keeper = node.daemon().keeper();
+        let seat = child.clone();
+        let _ = node
+            .on(async move {
+                keeper
+                    .close_seat(CallId::from("close"), seat.as_str().into())
+                    .await
+            })
+            .await;
+        quiet(&node).await;
+        let closes = world.trees.closed().len();
+        assert!(closes > 0, "{name}: the tree was asked to go");
+        node.kill();
+        let node = world.start().await;
+        quiet(&node).await;
+        assert_eq!(
+            world.trees.closed().len(),
+            closes,
+            "{name}: a close that had ended is not made again by the start"
+        );
+        node.shutdown().await;
+    }
+}
+
 // --- 3: a runner that died before it connected --------------------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread")]

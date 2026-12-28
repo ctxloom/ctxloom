@@ -42,6 +42,10 @@ impl DefaultSeat {
         self.due = None;
     }
 
+    pub(crate) fn fold_tree_ended(&mut self, event: &TreeEnded) {
+        self.tree_ended = Some(event.end);
+    }
+
     pub(crate) fn fold_closed(&mut self) {
         self.closed = true;
         self.due = None;
@@ -88,6 +92,7 @@ impl DefaultSeat {
             SeatEvent::SeatStopped(_) => self.fold_stopped(),
             SeatEvent::CloseAsked(_) => self.closing = true,
             SeatEvent::SeatClosed(_) => self.fold_closed(),
+            SeatEvent::TreeEnded(e) => self.fold_tree_ended(e),
             SeatEvent::RunnerConnected(e) => self.fold_connected(e),
             SeatEvent::AgentStarted(e) => self.fold_agent_started(e),
             SeatEvent::TitleWanted(e) => self.fold_title_wanted(e),

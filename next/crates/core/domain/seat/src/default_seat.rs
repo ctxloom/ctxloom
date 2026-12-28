@@ -74,6 +74,8 @@ pub struct DefaultSeat {
     /// The retry that waits for its alarm: conversation, try, moment.
     pub(crate) title_retry: Option<(u32, u32, Timestamp)>,
     pub(crate) closing: bool,
+    /// How the close of the worktree ended, once it has: the first answer stands.
+    pub(crate) tree_ended: Option<TreeEnd>,
     pub(crate) closed: bool,
     /// The stop that is waited for: its run and the moment it is ended by force.
     pub(crate) stop_by: Option<(String, Timestamp)>,
@@ -139,6 +141,13 @@ impl Seat for DefaultSeat {
         _: &Context,
     ) -> Result<RecordTitleCalledEmits, Bug> {
         Ok(self.decide_title_called(fact))
+    }
+    fn record_tree_ended(
+        &self,
+        fact: &RecordTreeEnded,
+        _: &Context,
+    ) -> Result<RecordTreeEndedEmits, Bug> {
+        Ok(self.decide_tree_ended(fact))
     }
     fn record_title_failed(
         &self,
@@ -264,6 +273,9 @@ impl Seat for DefaultSeat {
     }
     fn apply_title_failed(state: &mut Self, event: &TitleFailed, _: &PageContext<'_>) {
         state.title_over.insert(event.key);
+    }
+    fn apply_tree_ended(state: &mut Self, event: &TreeEnded, _: &PageContext<'_>) {
+        state.fold_tree_ended(event);
     }
     fn apply_stop_overdue(state: &mut Self, _: &StopOverdue, _: &PageContext<'_>) {
         state.stop_by = None;

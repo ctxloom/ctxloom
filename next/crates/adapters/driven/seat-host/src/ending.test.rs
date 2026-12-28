@@ -303,6 +303,19 @@ fn a_stat_line_is_read_from_its_last_parenthesis() {
     assert_eq!(real::parse_stat("garbage"), None);
 }
 
+/// Lines read from a kernel (6.12) while children were being waited for: about one in 400 looks so.
+#[test]
+fn a_process_that_is_just_being_cleared_away_is_no_longer_there() {
+    assert!(real::cleared_away("4242 (claude) Z 0 -1 -1 0 -1 4 0 0"));
+    assert!(real::cleared_away("4242 (a) -1 (b) X 0 -1 -1 0 -1 4 0 0"));
+    // One that is over and not waited for yet still has both.
+    assert!(!real::cleared_away("4242 (x) Z 1 4242 4242 0 -1 4 0 0"));
+    assert!(!real::cleared_away(
+        "4242 (x -1 -1) S 1 4242 4242 0 -1 4 0 0"
+    ));
+    assert!(!real::cleared_away("garbage"));
+}
+
 // ---- the real system: a real tree of processes, on Linux ----
 
 #[cfg(target_os = "linux")]

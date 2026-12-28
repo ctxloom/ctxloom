@@ -38,6 +38,6 @@ test-support = []
 [lints]
 workspace = true
 
-# The build script reads the directory of its protos, which Cargo hands to those who depend on it.
+# The build finds the scheduler's proto through this dependency (its `links` hands the protos on); no source names it.
 [package.metadata.cargo-machete]
 ignored = ["angzarr-scheduler"]

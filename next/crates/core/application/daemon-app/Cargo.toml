@@ -40,5 +40,5 @@ angzarr-build.workspace = true
 workspace = true
 
 [package.metadata.cargo-machete]
-# The build script reads the scheduler's proto directory that this dependency hands on.
+# The build finds the scheduler's proto through this dependency (its `links` hands the protos on); no source names it.
 ignored = ["angzarr-scheduler"]

@@ -264,7 +264,9 @@ impl DefaultSeat {
             }
             // A cut on purpose is in the conversation, and is not given again; what was handed over after the last turn, to an agent that
             // was going, and was never in a turn, is not.
-            Cause::OnPurpose if child => {
+            // A clear ends the conversation on purpose: what was handed over after its last turn and never taken is not in it, and waits
+            // for the new one.
+            Cause::OnPurpose | Cause::Cleared if child => {
                 let fresh = std::mem::take(&mut self.fresh);
                 let back = self.mail.give_back(&fresh);
                 self.again.extend(back);

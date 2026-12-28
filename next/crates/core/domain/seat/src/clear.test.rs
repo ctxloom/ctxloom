@@ -229,3 +229,42 @@ fn an_old_agent_that_runs_where_it_cannot_be_ended_waits_for_the_try_and_the_try
         Some(String::new())
     );
 }
+
+/// A message that waited, was handed to an agent that was going (its turn had ended) and was never in a turn, is not in the conversation
+/// that a clear ends: it reaches the new one, once (RUN-FEED-002 for a clear). Forced in the order of the stop's red record: the turn's
+/// end, the hand-over, the clear, the end of the run.
+#[test]
+fn a_message_handed_over_after_the_last_turn_and_never_taken_reaches_the_new_conversation_once() {
+    use crate::words::TurnEnd;
+    let mut w = World::working();
+    w.cmd(send("m2", Way::Wake, person())).expect("accepted");
+    w.fact(turn_done(RUN1, &["t1"], TurnEnd::Answered));
+    w.fact(handed(RUN1, "m2"));
+    w.cmd(clear(person())).expect("cleared");
+    w.fact(ended(RUN1, Ending::Cleared, 100));
+    let waiting: Vec<String> = w
+        .state()
+        .mail
+        .waiting()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(waiting, ["m2"], "it waits for the new conversation");
+    // Handed to the new run, it is given once and not again at the end of that one.
+    w.fact(connected(RUN2));
+    w.fact(handed(RUN2, "m2"));
+    assert!(w.state().mail.waiting().is_empty());
+}
+
+/// What a turn that the clear ended names is in the conversation that is forgotten: it is not given to the new one.
+#[test]
+fn a_message_that_was_in_a_turn_is_forgotten_with_the_conversation() {
+    use crate::words::TurnEnd;
+    let mut w = World::working();
+    w.cmd(send("m2", Way::Steer, person())).expect("accepted");
+    w.fact(handed(RUN1, "m2"));
+    w.fact(turn_done(RUN1, &["t1", "m2"], TurnEnd::Cut));
+    w.cmd(clear(person())).expect("cleared");
+    w.fact(ended(RUN1, Ending::Cleared, 100));
+    assert!(w.state().mail.waiting().is_empty());
+}

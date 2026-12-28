@@ -22,6 +22,8 @@ service PersonDoor {
   rpc StopSeat(StopSeatRequest) returns (StopSeatAnswer);
   // Clears the conversation of a child: its run ends when its turn has, and the seat goes on in a new one.
   rpc ClearSeat(ClearSeatRequest) returns (ClearSeatAnswer);
+  // Sets the title of the present conversation by hand, which stays until the next clear; with no title, asks the model for a new one.
+  rpc RetitleSeat(RetitleSeatRequest) returns (RetitleSeatAnswer);
   rpc CloseSeat(CloseSeatRequest) returns (CloseSeatAnswer);
   rpc ListSeats(ListSeatsRequest) returns (ListSeatsAnswer);
   rpc ShowSeat(ShowSeatRequest) returns (ShowSeatAnswer);
@@ -180,6 +182,8 @@ message SendAnswer {
   }
 }
 
+message RetitleSeatRequest { string call_id = 1; string seat = 2; /* Empty: ask the model anew. */ string title = 3; }
+message RetitleSeatAnswer { oneof answer { Done done = 1; Refused refused = 2; } message Done { string seat = 1; /* The title was set by hand. */ bool set = 2; /* A new title was asked of the model. */ bool asked = 3; } }
 message ClearSeatRequest { string call_id = 1; string seat = 2; }
 message ClearSeatAnswer { oneof answer { Asked asked = 1; Refused refused = 2; } message Asked { string seat = 1; /* The seat had a run that lives; false: there was none, and the next conversation begins empty. */ bool had_run = 2; } }
 message StopSeatRequest { string call_id = 1; string seat = 2; }

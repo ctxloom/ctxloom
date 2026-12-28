@@ -9,7 +9,8 @@ use futures::future::BoxFuture;
 use futures::FutureExt as _;
 use seat::domain::{
     AnswerAskRefuses, AskHow, Caller, ClearSeatRefuses, CloseSeatRefuses, Origin,
-    ResumeSeatRefuses, SeatClient, SeatEvent, SendToSeatRefuses, StopSeatRefuses,
+    ResumeSeatRefuses, RetitleSeatRefuses, SeatClient, SeatEvent, SendToSeatRefuses,
+    StopSeatRefuses,
 };
 use seat::words::Way as WordsWay;
 use seat_list::{
@@ -18,9 +19,9 @@ use seat_list::{
 };
 use seat_ports::{
     At, CallId, Cleared, Closed, DaemonStopped, DoorError, Entry, EntryDetail, EntryDone,
-    EntryKind, OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, SeatDetail,
-    SeatName, SeatRow, SendTo, Sent, Setting, Started, Stopped, TerminalOrder, Turn, WatchCursor,
-    Watched, Way,
+    EntryKind, OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, Retitled,
+    SeatDetail, SeatName, SeatRow, SendTo, Sent, Setting, Started, Stopped, TerminalOrder, Turn,
+    WatchCursor, Watched, Way,
 };
 use seat_rules::{seat_root, MessageId};
 
@@ -291,6 +292,38 @@ impl Keeper {
             Answer::Refused(StopSeatRefuses::IsClosed(_)) => Err(is_closed(seat.as_str())),
             Answer::Refused(StopSeatRefuses::NotYourChild(_)) => {
                 Err(unavailable("a person may stop any seat"))
+            }
+        }
+    }
+
+    async fn do_retitle(&self, call: CallId, seat: SeatName, title: String) -> Reply<Retitled> {
+        let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
+        let answer = SeatClient::new(shop)
+            .retitle_seat(root(seat.as_str()))
+            .title(title)
+            .caller(person())
+            .send(
+                command_id(call.as_str(), &format!("retitle/{}", seat.as_str())),
+                LIMIT,
+            )
+            .await
+            .map_err(unavailable)?;
+        match answer {
+            Answer::Accepted(accepted) => {
+                let events = accepted.events().map_err(unavailable)?;
+                Ok(Retitled {
+                    set: events
+                        .iter()
+                        .any(|e| matches!(e, seat::domain::SeatEvent::TitleSet(_))),
+                    asked: events
+                        .iter()
+                        .any(|e| matches!(e, seat::domain::SeatEvent::TitleWanted(_))),
+                })
+            }
+            Answer::Refused(RetitleSeatRefuses::NoSuchSeat(_)) => Err(no_seat(seat.as_str())),
+            Answer::Refused(RetitleSeatRefuses::IsClosed(_)) => Err(is_closed(seat.as_str())),
+            Answer::Refused(RetitleSeatRefuses::NotThePerson(_)) => {
+                Err(unavailable("only a person sets a title"))
             }
         }
     }
@@ -871,6 +904,15 @@ impl PersonKeeper for Keeper {
 
     fn clear_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Cleared>> {
         self.do_clear(scoped(call), seat).boxed()
+    }
+
+    fn retitle_seat(
+        &self,
+        call: CallId,
+        seat: SeatName,
+        title: String,
+    ) -> BoxFuture<'_, Reply<Retitled>> {
+        self.do_retitle(scoped(call), seat, title).boxed()
     }
 
     fn close_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Closed>> {

@@ -122,3 +122,53 @@ async fn a_usage_limit_is_waited_out_and_the_title_is_asked_again_once_when_it_h
     assert_eq!(world.model.asked().len(), 2, "one try more, and no more");
     node.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_title_set_by_hand_stays_and_a_retitle_without_a_text_asks_the_model_under_a_new_try() {
+    use seat_ports::{CallId, PersonKeeper as _};
+    let world = world("title-retitle");
+    world.model.answers(Ok("Checking the tests".to_owned()));
+    world.model.answers(Ok("Testing again".to_owned()));
+    let node = world.start().await;
+    let seat = child(&world, &node).await;
+    wait_for_event(&node, &seat, "TitleSet", 1).await;
+    let keeper = node.daemon().keeper();
+    let by_hand = {
+        let (keeper, seat) = (keeper.clone(), seat.clone());
+        node.on(async move {
+            keeper
+                .retitle_seat(
+                    CallId::from("r1"),
+                    seat.as_str().into(),
+                    "Night work".into(),
+                )
+                .await
+        })
+        .await
+        .expect("set")
+    };
+    assert_eq!((by_hand.set, by_hand.asked), (true, false));
+    let anew = {
+        let seat = seat.clone();
+        node.on(async move {
+            keeper
+                .retitle_seat(CallId::from("r2"), seat.as_str().into(), String::new())
+                .await
+        })
+        .await
+        .expect("asked")
+    };
+    assert_eq!((anew.set, anew.asked), (false, true));
+    wait_for_event(&node, &seat, "TitleSet", 3).await;
+    let events = seat_events(&node, &seat).await;
+    assert_eq!(
+        titled(&events),
+        ["Checking the tests", "Night work", "Testing again"]
+    );
+    assert_eq!(
+        world.model.asked().len(),
+        2,
+        "a try of its own, called once"
+    );
+    node.shutdown().await;
+}

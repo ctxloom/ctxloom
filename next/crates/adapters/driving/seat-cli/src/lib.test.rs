@@ -96,6 +96,13 @@ impl PersonDoor for Daemon {
         }))
     }
 
+    async fn retitle_seat(
+        &self,
+        _: Request<wire::RetitleSeatRequest>,
+    ) -> Result<Response<wire::RetitleSeatAnswer>, Status> {
+        Err(Status::unimplemented("not scripted"))
+    }
+
     async fn open_seat(
         &self,
         _: Request<wire::OpenSeatRequest>,

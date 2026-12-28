@@ -482,6 +482,31 @@ impl PersonDoor for PersonService {
         }))
     }
 
+    async fn retitle_seat(
+        &self,
+        request: Request<wire::RetitleSeatRequest>,
+    ) -> Result<Response<wire::RetitleSeatAnswer>, Status> {
+        use wire::retitle_seat_answer::{Answer, Done};
+        let r = request.into_inner();
+        let call = call_id(r.call_id)?;
+        let name = seat(r.seat)?;
+        let reply = self.keeper.retitle_seat(call, name.clone(), r.title).await;
+        let answer = answered(
+            reply,
+            |retitled| {
+                Answer::Done(Done {
+                    seat: name.to_string(),
+                    set: retitled.set,
+                    asked: retitled.asked,
+                })
+            },
+            Answer::Refused,
+        )?;
+        Ok(Response::new(wire::RetitleSeatAnswer {
+            answer: Some(answer),
+        }))
+    }
+
     async fn close_seat(
         &self,
         request: Request<wire::CloseSeatRequest>,

@@ -652,6 +652,41 @@ async fn clear_asks_and_does_not_wait_for_the_turn_that_runs() {
 }
 
 #[tokio::test]
+async fn a_retitle_with_a_text_sets_it_by_hand_and_without_one_asks_the_model_anew() {
+    let r = Run::new();
+    let out = seat(
+        &r.context(),
+        SeatCommand::Retitle {
+            name: "x-y".into(),
+            text: Some("Night work".into()),
+        },
+    )
+    .await;
+    assert_eq!(
+        r.desk.logged(),
+        vec!["list_seats", "retitle id=id-1 seat=x-y title=Night work"]
+    );
+    assert_eq!(
+        (out.code, out.stdout.as_str()),
+        (0, "x-y: its title is set, and stays until its next clear\n")
+    );
+    let anew = Run::new();
+    let out = seat(
+        &anew.context(),
+        SeatCommand::Retitle {
+            name: "x-y".into(),
+            text: None,
+        },
+    )
+    .await;
+    assert_eq!(
+        anew.desk.logged(),
+        vec!["list_seats", "retitle id=id-1 seat=x-y title="]
+    );
+    assert_eq!(out.stdout, "x-y: a new title is asked of the model\n");
+}
+
+#[tokio::test]
 async fn a_stop_of_a_seat_that_had_no_run_says_so_and_waits_for_nothing() {
     let r = Run::new();
     *r.desk.no_run.lock().unwrap() = true;

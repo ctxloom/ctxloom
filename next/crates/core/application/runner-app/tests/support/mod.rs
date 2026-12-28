@@ -305,6 +305,9 @@ impl Rig {
     /// As [`Rig::begin`], with `taken` of the texts held by the conversation that the agent resumes.
     pub async fn begin_taking(&self, texts: Vec<Text>, taken: &[&str], over: bool) {
         let ids: Vec<String> = taken.iter().map(|t| (*t).to_owned()).collect();
+        // Said before the record is, as the program says it: the reactors act only in the run that this process began, and one that
+        // sees the run's beginning first would let it go by and start nothing.
+        self.handling.began();
         let begun = self
             .client()
             .begin_run(root())
@@ -326,7 +329,6 @@ impl Rig {
             .await
             .expect("begins");
         assert!(begun.accepted().is_some());
-        self.handling.began();
     }
 
     /// Every event of the run's stream, in order.

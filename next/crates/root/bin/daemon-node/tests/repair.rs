@@ -437,7 +437,11 @@ async fn a_call_that_is_repeated_after_the_worker_was_opened_and_closed_makes_no
 ) {
     let world = World::new("repeat-call");
     let node = world.start().await;
-    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let (planner, planner_run) = open_terminal(&node, "orchestrator", "planner").await;
+    let mut runner = Runner::start(&world, "runner.db").await;
+    // What is told to the orchestrator goes to a run that is served: a message to a run that nobody serves WAITS (angzarr d6363c09),
+    // and nothing is quiet while it does.
+    runner.listen(&planner_run).await;
     let child = open_child(&world, &planner, "c1", "dev").await;
     quiet(&node).await;
     let keeper = node.daemon().keeper();
@@ -469,6 +473,7 @@ async fn a_call_that_is_repeated_after_the_worker_was_opened_and_closed_makes_no
         before,
         "nothing is sent"
     );
+    runner.shutdown().await;
     node.shutdown().await;
 }
 
@@ -711,8 +716,7 @@ async fn a_closed_worker_is_refused_by_resume_send_stop_and_close_alike() {
 // --- a stream that a run's end frees --------------------------------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread")]
-async fn what_was_set_aside_for_a_run_that_has_ended_is_handled_with_nothing_when_its_end_is_recorded(
-) {
+async fn what_waits_for_a_run_that_has_ended_is_handled_with_nothing_when_its_end_is_recorded() {
     let world = World::new("set-aside-ended");
     let node = world.start().await;
     let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
@@ -722,7 +726,8 @@ async fn what_was_set_aside_for_a_run_that_has_ended_is_handled_with_nothing_whe
     let _lock = world.take(&child);
     runner.connected(&child, &run, pid()).await;
     quiet(&node).await;
-    // Nobody serves the run's stream: the message finds nobody and is set aside, and the stream is blocked.
+    // Nobody serves the run's stream: the message finds nobody and WAITS, held and sent again with growing pauses (angzarr d6363c09);
+    // no dead letter is made, and the stream is held.
     let keeper = node.daemon().keeper();
     node.on({
         let (keeper, worker) = (keeper.clone(), child.clone());
@@ -741,9 +746,9 @@ async fn what_was_set_aside_for_a_run_that_has_ended_is_handled_with_nothing_whe
     })
     .await
     .expect("accepted");
-    quiet(&node).await;
-    assert_eq!(letters(&node).await, 1);
-    // Its end is recorded: the stream is put back once, and the message is handled with nothing, because the run is over.
+    world.held().await;
+    assert_eq!(letters(&node).await, 0, "it waits, and is no dead letter");
+    // Its end is recorded: the next time the message is sent again it is handled with nothing, because the run is over.
     runner
         .ends(&child, &run, words::domain::Ending::Killed, 1_000_001)
         .await;

@@ -422,6 +422,7 @@ async fn settle_earlier(
             nats,
             names: Arc::clone(names),
             handling: None,
+            alert: store::stderr_alert(),
         };
         let app = store::open(&args.worker, &file, &parts).await?;
         let (fire, stopped) = stop();
@@ -1194,6 +1195,7 @@ async fn open_own(
         nats,
         names: Arc::clone(names),
         handling: Some(Arc::clone(handling)),
+        alert: store::stderr_alert(),
     };
     let app = store::open(&args.worker, &file, &parts).await?;
     let run_cover = cover(&ids::run_uuid(&args.run));

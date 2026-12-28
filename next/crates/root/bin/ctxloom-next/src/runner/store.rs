@@ -124,6 +124,13 @@ pub struct Parts<'a> {
     pub names: Arc<Names>,
     /// The reactors act in this run only.
     pub handling: Option<Arc<Handling>>,
+    /// Where an alert of angzarr's goes, as one line: the runner's log. It only writes the line.
+    pub alert: Arc<dyn Fn(&str) + Send + Sync>,
+}
+
+/// The runner's log, which is its own standard error: the supervisor and the person's terminal keep it.
+pub fn stderr_alert() -> Arc<dyn Fn(&str) + Send + Sync> {
+    Arc::new(|line| eprintln!("runner: {line}"))
 }
 
 /// The App of the run whose store is `file`.
@@ -193,8 +200,10 @@ pub async fn open(
     registry
         .remote("worker", Remote::new(sender).limit(WORKER_WITHIN))
         .map_err(|e| failed("the worker", e))?;
+    let alert = Arc::clone(&parts.alert);
     let app = App::builder(store, registry, TokioTime::new())
         .spawn_on(Arc::new(TokioSpawn::current()))
+        .on_serve_report(alerts::listener(move |line| alert(line)))
         .start()
         .await
         .map_err(|e| failed("the run's application", e))?;

@@ -1,5 +1,6 @@
 //! The person's answer to an ask: recorded by the worker, then passed on to the run by the daemon itself, from the record. What cannot
-//! be sent (the runner is away) is set aside and put back; a daemon that died between the record and the sending sends it when it
+//! be sent (the runner is away) waits, held and sent again by angzarr with growing pauses, with its alert, and leaves no dead letter
+//! (angzarr d6363c09); a daemon that died between the record and the sending sends it when it
 //! is back; a repeat changes nothing. The person's call waits for how the run took it, a short time of ctxloom's clock, and then
 //! says that the answer waits. Each race is forced by what a test does, not waited for.
 //!
@@ -264,7 +265,8 @@ async fn an_answer_waits_while_the_runner_is_away_and_is_passed_on_when_it_is_ba
     let name = the_name(&node).await;
     let call = answering(&node, "a1", &name).await;
     recorded(&node, &worker).await;
-    quiet(&node).await;
+    // The answer cannot be sent: it WAITS (held, with its alert) and nothing is quiet while it does.
+    world.held().await;
     world.advance(Duration::from_secs(6));
     let done = call.await.expect("the call ends").expect("recorded");
     assert!(done.waits && !done.late, "{done:?}");
@@ -272,11 +274,8 @@ async fn an_answer_waits_while_the_runner_is_away_and_is_passed_on_when_it_is_ba
         .run_events(&run)
         .await
         .contains(&"PermissionEnded".to_owned()));
-    // The runner is there again, and the daemon learns it as it does: what was set aside is put back.
+    // The runner is there again: the answer that waited is sent again by angzarr itself, with no put-back and no call of ours.
     runner.listen(&run).await;
-    let (work, back) = (node.daemon().work.clone(), worker.clone());
-    node.on(async move { daemon_app::default_watch_runner::put_back_worker(&work, &back).await })
-        .await;
     run_ended_the_ask(&runner, &node, &run).await;
     runner.shutdown().await;
 }
@@ -291,7 +290,7 @@ async fn a_daemon_killed_between_the_record_and_the_sending_has_its_successor_pa
     let name = the_name(&node).await;
     let _call = answering(&node, "a1", &name).await;
     recorded(&node, &worker).await;
-    quiet(&node).await;
+    world.held().await;
     assert!(!runner
         .run_events(&run)
         .await

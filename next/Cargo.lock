@@ -887,6 +887,7 @@ name = "ctxloom-next"
 version = "0.1.0"
 dependencies = [
  "agent-tools",
+ "alerts",
  "angzarr-bus-nats",
  "angzarr-embedded",
  "angzarr-embedded-host",
@@ -1044,6 +1045,7 @@ dependencies = [
 name = "daemon-node"
 version = "0.1.0"
 dependencies = [
+ "alerts",
  "angzarr-bus-nats",
  "angzarr-embedded",
  "angzarr-embedded-host",

@@ -153,6 +153,18 @@ pub fn line(report: &Report<'_>) -> Option<String> {
     Alert::of(report).map(|alert| Words(&alert).to_string())
 }
 
+/// What an App's `on_serve_report` is given: each alert, as its line, to `sink`. It is called on the handler's task and does not
+/// block: `sink` is a line of a log and nothing else (no store, no hand-off to another handler).
+pub fn listener(
+    sink: impl Fn(&str) + Send + Sync + 'static,
+) -> impl Fn(&Report<'_>) + Send + Sync + 'static {
+    move |report| {
+        if let Some(line) = line(report) {
+            sink(&line);
+        }
+    }
+}
+
 /// This crate's en-US messages, its name first.
 pub const EN_US: (&str, &str) = (
     env!("CARGO_PKG_NAME"),

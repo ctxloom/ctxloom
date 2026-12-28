@@ -147,9 +147,13 @@ impl Daemon {
         registry.remote("run", Remote::new(sender).limit(LIMIT))?;
         let alarms = angzarr_scheduler::register(&mut registry, pool.clone()).await?;
 
+        // What angzarr marks as an alert (an event held with its alert, a dead letter, a suspended handler) is a line of the daemon's log:
+        // the listener only writes that line, it never blocks angzarr and never writes to the store.
+        let log = Arc::clone(&settings.outside.log);
         let app: Arc<Shop> = Arc::new(
             Shop::builder(Arc::clone(&store), registry, TokioTime::new())
                 .spawn_on(Arc::new(TokioSpawn::current()))
+                .on_serve_report(alerts::listener(move |line| log.line(line)))
                 .start()
                 .await?,
         );

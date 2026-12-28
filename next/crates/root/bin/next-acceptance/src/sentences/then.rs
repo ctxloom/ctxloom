@@ -452,7 +452,13 @@ fn lives(t: &mut Vec<Sentence>) {
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
             if w.runs_of(a.get(1)).len() < wanted {
-                if let Some(due) = w.d.clock.next_due() {
+                // Only a wait of the size of a first restart's (its default is five seconds): a longer one is another sleeper's, and
+                // passing it would be time that no scenario asked for.
+                use seat_ports::Clock as _;
+                let now = w.d.clock.now().since_epoch();
+                if let Some(due) = w.d.clock.next_due().filter(|due| {
+                    due.since_epoch().saturating_sub(now) <= std::time::Duration::from_secs(10)
+                }) {
                     w.d.clock.set(due).map_err(|e| wrong(e.to_string()))?;
                 }
             }

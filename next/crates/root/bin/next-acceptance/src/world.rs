@@ -680,8 +680,8 @@ impl Default for World {
 
 /// The lives of an agent from its events: a `start` begins one, each later event of that process belongs to it.
 /// The most runs of one seat that a scenario that moves the clock may see: a seat that is started over and over while time passes
-/// (688 once) is a program that crashes in a loop, and the scenario ends instead of waiting out every wait.
-const MOST_RUNS: usize = 20;
+/// (688 once; the rows that give a seat up after growing waits start 21) is a program that crashes in a loop, and the scenario ends instead of waiting out every wait.
+const MOST_RUNS: usize = 40;
 
 fn runs_within_bounds(seat: &str, runs: usize) -> Check {
     expect(runs <= MOST_RUNS, || {

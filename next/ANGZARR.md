@@ -1,6 +1,6 @@
 # angzarr in next/: the recipe
 
-Pin: angzarr `aa127568` (workspace dependencies of `Cargo.toml`). next/ stays on rust-support `044a56b1`: the old crates by path
+Pin: angzarr `d6363c09` (workspace dependencies of `Cargo.toml`). next/ stays on rust-support `044a56b1`: the old crates by path
 cannot move, and `Fs` crosses between `worker-bus` and `broker-pin`. angzarr's own `Fs`, `Os`, `coded_diagnostic` are `b0581c82`: never
 hand one to the other (`angzarr_embedded_host::run`, `angzarr_build` file calls); an error crosses as its code and args.
 Code below is cut from the spike, which runs: `crates/core/domain/{pin-proof,pin-proof-alarm}`, `crates/root/bin/pin-node/{src,tests}`.

@@ -75,29 +75,6 @@ impl Had {
             queue: std::collections::VecDeque::new(),
         }
     }
-
-    /// What is to be given now, given the items the library has: those that the agent does not have, once for each change; and when
-    /// the conversation was cleared or compacted (`lost`), also those that hooks gave and the conversation lost, if the library still has them.
-    #[cfg(test)]
-    pub fn due(&mut self, now: &[String], lost: bool) -> Vec<String> {
-        let due: Vec<String> = now
-            .iter()
-            .filter(|item| {
-                let held = self.launched.contains(item) || self.hooked.contains(item);
-                !held || (lost && self.hooked.contains(item))
-            })
-            .cloned()
-            .collect();
-        if lost {
-            self.hooked.clear();
-        }
-        for item in &due {
-            if !self.hooked.contains(item) {
-                self.hooked.push(item.clone());
-            }
-        }
-        due
-    }
 }
 
 /// How much one hook may add to the conversation: Claude Code cuts the `additionalContext` of one hook at this many characters.
@@ -313,37 +290,45 @@ mod tests {
     #[test]
     fn nothing_changed_is_nothing_to_give() {
         let mut had = Had::launched_with(items(&["be kind", "write tests"]));
-        assert!(had
-            .due(&items(&["be kind", "write tests"]), false)
-            .is_empty());
+        assert_eq!(
+            had.give(&items(&["be kind", "write tests"]), false, HOOK_LIMIT),
+            None
+        );
     }
 
     #[test]
     fn a_changed_item_is_given_once_and_the_rest_is_not_repeated() {
         let mut had = Had::launched_with(items(&["be kind", "write tests"]));
         let now = items(&["be brief", "write tests"]);
-        assert_eq!(had.due(&now, false), ["be brief"]);
-        assert!(had.due(&now, false).is_empty(), "once for the change");
+        assert_eq!(
+            had.give(&now, false, HOOK_LIMIT).as_deref(),
+            Some("be brief")
+        );
+        assert_eq!(
+            had.give(&now, false, HOOK_LIMIT),
+            None,
+            "once for the change"
+        );
     }
 
     #[test]
     fn a_clear_takes_what_hooks_gave_and_not_the_programs_own_prompt() {
         let mut had = Had::launched_with(items(&["be kind", "write tests"]));
         let now = items(&["be brief", "write tests"]);
-        had.due(&now, false);
+        had.give(&now, false, HOOK_LIMIT);
         assert_eq!(
-            had.due(&now, true),
-            ["be brief"],
+            had.give(&now, true, HOOK_LIMIT).as_deref(),
+            Some("be brief"),
             "given again, and only that"
         );
-        assert!(had.due(&now, false).is_empty());
+        assert_eq!(had.give(&now, false, HOOK_LIMIT), None);
     }
 
     #[test]
     fn what_the_library_no_longer_has_is_not_given_again_after_a_clear() {
         let mut had = Had::launched_with(items(&["be kind"]));
-        had.due(&items(&["be kind", "be brief"]), false);
-        assert!(had.due(&items(&["be kind"]), true).is_empty());
+        had.give(&items(&["be kind", "be brief"]), false, HOOK_LIMIT);
+        assert_eq!(had.give(&items(&["be kind"]), true, HOOK_LIMIT), None);
     }
 }
 

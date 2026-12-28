@@ -131,48 +131,55 @@ fn started(w: &World, worker: &str) -> usize {
     w.agent(worker).events_of("start").len()
 }
 
-/// Passes ctxloom's clock to each moment that a sleeper waits for (`SharedClock::next_due`) until another agent of `worker` has been
-/// started, and says how long that was on the clock: the wait is the program's own, and not the size of a step of the scenario that
-/// could see a start late.
+/// Passes ctxloom's clock to the moment at which the program says that it tries again (the list's "usage limit until"), until another
+/// agent of `worker` has been started, and says how long that was on the clock: the wait is the program's own, and not the size of a
+/// step of the scenario that could see a start late. Nothing moves the clock before the program has said when: a sleeper that is
+/// earlier is passed on the way, one that is later is not (the list says "usage limit" from a run's end, and the time from the restart
+/// that follows it, which is when the program's own alarm is set).
 fn until_started_again(w: &mut World, worker: &str) -> Result<u64, crate::reasons::Failure> {
     use worker_ports::Clock;
     let before = started(w, worker);
     let began = w.d.clock.now();
-    loop {
-        if started(w, worker) != before {
-            return Ok(w
-                .d
-                .clock
-                .now()
-                .since_epoch()
-                .saturating_sub(began.since_epoch())
-                .as_secs());
-        }
-        let passed =
-            w.d.clock
-                .now()
-                .since_epoch()
-                .saturating_sub(began.since_epoch());
-        if passed.as_secs() >= LONGEST_TO_WAIT {
+    w.d.assert_something_runs(&format!("a new agent of {worker}"))?;
+    let elapsed = |w: &World| {
+        w.d.clock
+            .now()
+            .since_epoch()
+            .saturating_sub(began.since_epoch())
+    };
+    let looked = std::time::Instant::now();
+    while started(w, worker) == before {
+        if elapsed(w).as_secs() >= LONGEST_TO_WAIT {
             return Err(wrong(format!(
                 "no new agent of {worker} was started in {LONGEST_TO_WAIT} seconds on ctxloom's clock"
             )));
         }
-        // Something sleeps on the clock: the program has said when it will try again.
-        w.pass(std::time::Duration::ZERO)?;
-        let Some(due) = w.d.clock.next_due() else {
-            std::thread::sleep(std::time::Duration::from_millis(50));
+        let now = w.d.clock.now();
+        let row = w.worker_row(worker)?;
+        let said = row
+            .until
+            .map(std::time::Duration::from_secs)
+            .filter(|until| row.kind == "usage-limit" && *until > now.since_epoch());
+        let due = said
+            .zip(w.d.clock.next_due())
+            .filter(|(said, due)| due.since_epoch() < *said + std::time::Duration::from_secs(1))
+            .map(|(said, due)| (due, said));
+        let Some((due, said)) = due else {
+            if looked.elapsed() > crate::agent_handle::deadline() {
+                return Err(wrong(format!(
+                    "{worker} does not say when it tries again: its state is {}",
+                    row.state
+                )));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
             continue;
         };
         w.d.clock.set(due).map_err(|e| wrong(e.to_string()))?;
-        // A moment that is not the restart's brings no start: the wait for one is short. [inferred] No event says it.
-        let looked = std::time::Instant::now();
-        while started(w, worker) == before
-            && looked.elapsed() < std::time::Duration::from_millis(400)
-        {
-            std::thread::sleep(std::time::Duration::from_millis(20));
+        if due.since_epoch() >= said {
+            w.wait_event(worker, "start", before + 1)?;
         }
     }
+    Ok(elapsed(w).as_secs())
 }
 
 /// A backstop for one wait: a day.

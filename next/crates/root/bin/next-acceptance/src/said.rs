@@ -232,6 +232,8 @@ pub struct WorkerRow {
     pub kind: String,
     /// The moment the program says it starts the agent again (unix seconds), when it does.
     pub at: Option<u64>,
+    /// The moment the program says that a usage limit lifts (unix seconds), when it does.
+    pub until: Option<u64>,
     /// How many times it has tried, as the row says.
     pub tries: u64,
 }
@@ -283,6 +285,7 @@ fn row(value: &Value) -> WorkerRow {
         title: option_of(value, "title"),
         kind: text_of(value, "state_kind"),
         at: value["at"].as_u64(),
+        until: value["until"].as_u64(),
         tries: value["tries"].as_u64().unwrap_or(0),
     }
 }

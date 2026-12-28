@@ -116,6 +116,8 @@ struct Node {
     lines: Lines<BufReader<ChildStdout>>,
     /// What it said before `ready`, with the time it took.
     startup: Vec<String>,
+    /// The last command it was given, for the message of a wait that ran out.
+    last: String,
 }
 
 struct Start<'a> {
@@ -152,6 +154,7 @@ impl Node {
             input,
             lines,
             startup: Vec::new(),
+            last: "its start".into(),
         };
         loop {
             let line = node.line().await;
@@ -165,13 +168,14 @@ impl Node {
 
     async fn line(&mut self) -> String {
         let next = tokio::time::timeout(SAFETY_NET, self.lines.next_line()).await;
-        next.expect("a line in time")
+        next.unwrap_or_else(|_| panic!("a line in time, after {:?}", self.last))
             .expect("readable")
             .expect("the node is still there")
     }
 
     /// One command, its one line of answer.
     async fn ask(&mut self, command: &str) -> String {
+        self.last = command.to_owned();
         self.input
             .write_all(format!("{command}\n").as_bytes())
             .await
@@ -189,6 +193,22 @@ impl Node {
         self.input.write_all(b"quit\n").await.expect("written");
         let ended = tokio::time::timeout(SAFETY_NET, self.child.wait()).await;
         assert!(ended.expect("ends in time").expect("waited").success());
+    }
+
+    /// `alarms` until it says `want`.
+    async fn until_alarms(&mut self, want: &str) {
+        let wanted = format!("alarms: {want}");
+        let got = tokio::time::timeout(SAFETY_NET, async {
+            loop {
+                let now = self.ask("alarms").await;
+                if now == wanted {
+                    return now;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await;
+        got.unwrap_or_else(|_| panic!("never: {wanted}"));
     }
 
     /// `events AGGREGATE NAME` until it says `want`.
@@ -381,18 +401,30 @@ async fn test_a_command_sent_while_the_receiver_is_dead_fails_to_its_caller_who_
     runner.quit().await;
 }
 
-/// A command that a POLICY sends while the receiver is dead is tried three times and becomes a dead letter of
-/// the SENDER's store. Nothing brings it back by itself when the receiver returns: the sender's `put_back` does.
+/// A command that a POLICY sends while the receiver is dead is no failure of its event (angzarr d6363c09): the event WAITS,
+/// is sent again with growing pauses, raises its alert once the few quick tries are spent, and leaves no dead letter, in a
+/// stream that is quiet too. When the receiver returns it is handled by itself: nothing is put back.
 #[tokio::test(flavor = "multi_thread")]
-async fn test_a_policy_command_sent_while_the_receiver_is_dead_waits_for_the_senders_put_back() {
+async fn test_a_policy_command_sent_while_the_receiver_is_dead_waits_with_an_alert_and_leaves_no_dead_letter(
+) {
     let dir = TestDir::new("pin-proof-dead-policy");
     let nats = Nats::start(dir.path()).await;
     let (runner, mut daemon) = pair(&nats, dir.path(), vec![]).await;
     runner.kill().await;
 
     assert_eq!(daemon.ask("open s2 4102444800").await, "answer open s2: ok");
-    daemon.ask("quiet").await;
-    assert_eq!(daemon.ask("dead-letters").await, "dead-letters: 1");
+    let alert = daemon.ask("alert").await;
+    assert!(
+        alert.starts_with("alert: ")
+            && alert.contains("policy-to-run")
+            && alert.contains("holds an event"),
+        "{alert}"
+    );
+    assert_eq!(
+        daemon.ask("dead-letters").await,
+        "dead-letters: 0",
+        "the event waits; it is no dead letter"
+    );
 
     let mut runner = Node::start(
         &nats,
@@ -403,28 +435,17 @@ async fn test_a_policy_command_sent_while_the_receiver_is_dead_waits_for_the_sen
         },
     )
     .await;
-    daemon.ask("quiet").await;
-    assert_eq!(
-        runner.ask("events run s2").await,
-        "events run s2: ",
-        "nothing came by itself"
-    );
-
-    assert_eq!(
-        daemon.ask("put-back policy-to-run").await,
-        "put-back: handled"
-    );
-    daemon.ask("quiet").await;
     runner.until_events("run", "s2", "Posted,HandedOver").await;
+    daemon.ask("quiet").await;
     assert_eq!(daemon.ask("dead-letters").await, "dead-letters: 0");
     daemon.quit().await;
     runner.quit().await;
 }
 
-/// The same, with `put_back_after` set on the sender: it puts the dead letter back by itself once it is that
-/// old, which is timed on the App's own time (the real one), so this test waits for it.
+/// `put_back_after` on the sender changes nothing for a receiver that is away: there is no dead letter to put back, and the
+/// event is sent again by the bus's own waiting.
 #[tokio::test(flavor = "multi_thread")]
-async fn test_a_sender_with_put_back_after_puts_the_dead_letter_back_by_itself() {
+async fn test_a_sender_with_put_back_after_has_nothing_to_put_back_for_a_receiver_that_was_away() {
     let dir = TestDir::new("pin-proof-put-back-after");
     let nats = Nats::start(dir.path()).await;
     let (runner, mut daemon) = pair(
@@ -436,7 +457,8 @@ async fn test_a_sender_with_put_back_after_puts_the_dead_letter_back_by_itself()
     runner.kill().await;
 
     assert_eq!(daemon.ask("open s3 4102444800").await, "answer open s3: ok");
-    daemon.ask("quiet").await;
+    daemon.ask("alert").await;
+    assert_eq!(daemon.ask("dead-letters").await, "dead-letters: 0");
     let mut runner = Node::start(
         &nats,
         Start {
@@ -447,6 +469,7 @@ async fn test_a_sender_with_put_back_after_puts_the_dead_letter_back_by_itself()
     )
     .await;
     runner.until_events("run", "s3", "Posted,HandedOver").await;
+    assert_eq!(daemon.ask("dead-letters").await, "dead-letters: 0");
     daemon.quit().await;
     runner.quit().await;
 }
@@ -551,8 +574,8 @@ async fn test_an_alarm_fires_on_the_given_clock_also_when_the_process_was_dead()
         first.ask(&format!("open s4 {at}")).await,
         "answer open s4: ok"
     );
-    first.ask("quiet").await;
-    assert_eq!(first.ask("alarms").await, "alarms: stop");
+    // No runner is there: the event that goes to it waits (and is no `quiet`), the alarm's policy is a handler of its own.
+    first.until_alarms("stop").await;
     assert_eq!(
         first.ask("events worker s4").await,
         "events worker s4: Opened"
@@ -612,7 +635,8 @@ async fn test_an_alarm_that_no_policy_set_before_a_crash_needs_a_catch_up_of_tha
         },
     )
     .await;
-    daemon.ask("quiet").await;
+    // No `quiet` here: the daemon's policy that sends to the run may be handed the event at a start, and with no runner its event
+    // WAITS (angzarr d6363c09), so that nothing is ever quiet. What this test is about is the alarm's policy.
     assert_eq!(
         daemon.ask("alarms").await,
         "alarms: ",
@@ -622,7 +646,6 @@ async fn test_an_alarm_that_no_policy_set_before_a_crash_needs_a_catch_up_of_tha
         daemon.ask("catch-up policy-worker-alarm").await,
         "catch-up policy-worker-alarm: CaughtUp"
     );
-    daemon.ask("quiet").await;
     daemon.until_events("worker", "s5", "Opened,StopDue").await;
     daemon.quit().await;
 }

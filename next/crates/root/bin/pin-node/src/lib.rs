@@ -246,8 +246,22 @@ pub async fn run(s: Settings) -> Result<(), Box<dyn std::error::Error>> {
             None
         }
     };
+    // What angzarr marks as an alert is kept, and `alert` says the first when it is there (a wait on a notice, no polling).
+    let told = Arc::new(Told::default());
+    let hearing = Arc::clone(&told);
     let mut builder = App::builder(Arc::clone(&store), registry, app_time)
-        .spawn_on(Arc::new(TokioSpawn::current()));
+        .spawn_on(Arc::new(TokioSpawn::current()))
+        .on_serve_report(move |report| {
+            if let Some(line) = alerts::line(report) {
+                eprintln!("alert: {line}");
+                hearing
+                    .lines
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(line);
+                hearing.notice.notify_waiters();
+            }
+        });
     if let Some(ms) = s.put_back_after_ms {
         builder = builder.put_back_after(Duration::from_millis(ms));
     }
@@ -287,6 +301,7 @@ pub async fn run(s: Settings) -> Result<(), Box<dyn std::error::Error>> {
         app: Arc::clone(&app),
         pool: pool.clone(),
         agent,
+        told,
     };
     while let Ok(Some(line)) = lines.next_line().await {
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -310,6 +325,35 @@ struct Ctx {
     app: Arc<Shop>,
     pool: SqlitePool,
     agent: Agent,
+    told: Arc<Told>,
+}
+
+/// The alerts that the App told.
+#[derive(Default)]
+struct Told {
+    lines: std::sync::Mutex<Vec<String>>,
+    notice: tokio::sync::Notify,
+}
+
+impl Told {
+    /// The first alert, when there is one.
+    async fn first(&self) -> String {
+        loop {
+            let noticed = self.notice.notified();
+            tokio::pin!(noticed);
+            // Enabled before the look, so that a notice between the look and the wait is not lost.
+            noticed.as_mut().enable();
+            if let Some(first) = self
+                .lines
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .first()
+            {
+                return first.clone();
+            }
+            noticed.await;
+        }
+    }
 }
 
 type Said = Result<Option<String>, Box<dyn std::error::Error>>;
@@ -333,6 +377,7 @@ impl Ctx {
                 self.app.quiet().await;
                 "quiet".to_string()
             }
+            ["alert"] => format!("alert: {}", self.told.first().await),
             ["list"] => format!("list: {}", self.list().await?.join(",")),
             ["alarms"] => format!("alarms: {}", self.alarms().await?.join(",")),
             ["agent"] => {

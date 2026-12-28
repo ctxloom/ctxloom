@@ -147,3 +147,21 @@ message NoteEnd {
     ctxloom.next.seat.v1.SendToSeat send_to_seat = 2;
   }
 }
+
+// A title is wanted of a conversation: the model is asked once, on a task, and what came of it is a fact of the seat. Before the
+// call is made it is recorded that it will be (`RecordTitleCalled`), so that a daemon that died in between, or an event told twice,
+// makes no second call: that conversation then has no title, and none is asked again. A call that met a usage limit is told with
+// the moment it lifts, and the seat wants the title again then.
+message Title {
+  option (io.angzarr.v1.component) = {
+    component_name: "reactor-title"
+    reactor: {}
+  };
+  message Follows {
+    ctxloom.next.seat.v1.TitleWanted title_wanted = 1;
+  }
+  message Sends {
+    ctxloom.next.seat.v1.RecordTitle record_title = 1;
+    ctxloom.next.seat.v1.RecordTitleFailed record_title_failed = 2;
+  }
+}

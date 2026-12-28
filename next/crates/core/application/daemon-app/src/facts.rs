@@ -41,6 +41,8 @@ pub struct SeatFacts {
     pub asks: BTreeMap<String, String>,
     /// How each ask that has ended ended, by the call.
     pub ask_ends: BTreeMap<String, seat::domain::AskHow>,
+    /// The tries of a title whose call was recorded: conversation and try.
+    pub title_called: BTreeSet<(u32, u32)>,
 }
 
 impl SeatFacts {
@@ -114,6 +116,9 @@ impl SeatFacts {
 
     fn fold(&mut self, event: &SeatEvent) {
         match event {
+            SeatEvent::TitleCalled(e) => {
+                self.title_called.insert((e.key, e.attempt));
+            }
             SeatEvent::SeatOpened(e) => {
                 self.opened = true;
                 self.name.clone_from(&e.name);

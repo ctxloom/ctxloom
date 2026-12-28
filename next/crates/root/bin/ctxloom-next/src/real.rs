@@ -243,6 +243,10 @@ pub fn outside(
             Arc::clone(&seams.moments),
         ))),
         running: Arc::new(Processes::new(Arc::clone(fs))),
+        model: Arc::new(crate::claude_model::ClaudeModel::new(
+            Arc::clone(fs),
+            copy_of(env),
+        )),
         records: {
             let places = places.clone();
             Arc::new(run_records::FileRunRecords::new(

@@ -25,6 +25,7 @@ mod held;
 mod hooks;
 mod messaging;
 mod prompts;
+mod question;
 mod relocate;
 mod running;
 mod skills;
@@ -52,6 +53,7 @@ pub use held::{
 };
 pub use messaging::{TerminalWake, SOCKET_VARIABLE, TOKEN_VARIABLE};
 pub use prompts::prompts_off;
+pub use question::question_args;
 pub use relocate::{
     relocated_folder, relocated_state, transcripts_folder, Relocation, RELOCATED_FILES,
     TRANSCRIPTS_DIR,

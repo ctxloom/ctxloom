@@ -26,6 +26,7 @@ pub mod default_note_end;
 pub mod default_post_to_run;
 pub mod default_start_runner;
 pub mod default_stop_to_run;
+pub mod default_title;
 pub mod default_watch_runner;
 mod facts;
 pub mod keeper;
@@ -50,6 +51,7 @@ use crate::default_note_end::DefaultNoteEnd;
 use crate::default_post_to_run::DefaultPostToRun;
 use crate::default_start_runner::DefaultStartRunner;
 use crate::default_stop_to_run::DefaultStopToRun;
+use crate::default_title::DefaultTitle;
 use crate::default_watch_runner::DefaultWatchRunner;
 use crate::work::Work;
 
@@ -65,6 +67,7 @@ pub const COMPONENTS: &[&str] = &[
     "reactor-end-by-force",
     "reactor-close-tree",
     "reactor-note-end",
+    "reactor-title",
     "policy-seat-alarms",
     seat_list::SEAT_LIST,
     seat_list::TRANSCRIPT,
@@ -95,6 +98,7 @@ pub fn register_all(
     register_end_by_force(registry, DefaultEndByForce { work: work() })?;
     register_close_tree(registry, DefaultCloseTree { work: work() })?;
     register_note_end(registry, DefaultNoteEnd { work: work() })?;
+    register_title(registry, DefaultTitle { work: work() })?;
     let pool = Some(pool.clone());
     seat_list::register_seat_list(
         registry,

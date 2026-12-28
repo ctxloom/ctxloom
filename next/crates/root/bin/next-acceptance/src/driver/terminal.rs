@@ -181,6 +181,16 @@ impl Terminal {
         self.screen.closed.load(Ordering::SeqCst)
     }
 
+    /// Types `text` as keys, with no Enter: a program that reads a burst of keys as one paste (a real agent's) takes the Enter of a line
+    /// typed at once for a new line of it, so the Enter is a key of its own, a moment later.
+    pub fn type_text(&mut self, text: &str) -> std::io::Result<()> {
+        let master = self
+            .master
+            .as_mut()
+            .ok_or_else(|| std::io::Error::other("the terminal is closed"))?;
+        master.write_all(text.as_bytes())
+    }
+
     /// Types a line, as keys, Enter included.
     pub fn type_line(&mut self, line: &str) -> std::io::Result<()> {
         let master = self

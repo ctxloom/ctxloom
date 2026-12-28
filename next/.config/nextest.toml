@@ -17,5 +17,5 @@ slow-timeout = { period = "60s", terminate-after = 5 }
 
 # The probe of a real agent (run only when asked): its turns are real model turns of tens of seconds.
 [[profile.default.overrides]]
-filter = 'package(ctxloom-next) & binary(real_claude)'
+filter = 'package(ctxloom-next) & (binary(real_claude) | binary(live_loop))'
 slow-timeout = { period = "60s", terminate-after = 20 }

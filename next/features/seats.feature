@@ -34,6 +34,23 @@ Feature: Where a child works, and what it may do there
         | a project under version control   | says "same folder"   |
         | a project without version control | says nothing of this |
 
+  @SEAT-CHILD-TOLD
+  Rule: A child is told at its start, in the approved words, who it is, that only message_send reaches its orchestrator, and where it works.
+
+    The words are those of the Seats design, "What a child is told". They are in the guidance of every run of the child, so that a clear leaves them alone.
+
+    Scenario: A child with a worktree of its own
+      # new: from the design.
+      Given Alice's own seat "amber-quiet-heron" in a project under version control
+      When its agent launches a child
+      Then the guidance of "brisk-copper-moth" is the approved text for a child of "amber-quiet-heron" with a worktree of its own
+
+    Scenario: A child that shares its orchestrator's folder
+      # new: from the design.
+      Given Alice's own seat "amber-quiet-heron" in a project under version control
+      When its agent launches a child in a role that says "same folder"
+      Then the guidance of "brisk-copper-moth" is the approved text for a child of "amber-quiet-heron" that shares its folder
+
   @SEAT-TREE-002
   Rule: When a child is closed, its worktree goes only if everything in it is committed; its branch stays.
 
@@ -49,6 +66,51 @@ Feature: Where a child works, and what it may do there
       When I run "ctxloom seat close brisk-copper-moth"
       Then the command succeeds, and says where the folder is and that it holds unsaved work
       And the folder and the change are still there
+
+  @SEAT-TREE-003
+  Rule: At a close, small files that version control ignores, outside the usual build folders, keep the worktree and are named; build output and larger files go with it.
+
+    The build folders (`target`, `node_modules`, `dist`, `build`, `.venv`, `__pycache__`) and the size (1 MiB in all) are settings
+    `[inferred]`: `tree.build-folders` and `tree.ignored-size`.
+
+    Scenario: A small ignored file keeps the folder, and is named
+      # new: from the design: a key that version control ignores is not thrown away unseen.
+      Given a child "brisk-copper-moth" in a worktree of its own, with everything committed and a small file that version control ignores
+      When I run "ctxloom seat close brisk-copper-moth"
+      Then the command succeeds, and says where the folder is and that it holds small ignored files, naming "deploy.key"
+      And the folder and the ignored file "deploy.key" are still there
+
+    Scenario: Build output goes with the folder
+      # new: the other side: the disk does not fill.
+      Given a child "brisk-copper-moth" in a worktree of its own, with everything committed and build output that version control ignores
+      When I run "ctxloom seat close brisk-copper-moth"
+      Then its folder is gone, and its branch has the commits
+
+  @SEAT-CLOSE-CHILDREN
+  Rule: Closing a seat that has open children is refused, and the answer names them; with the option, they are closed first, the deepest first.
+
+    The option is `--with-children` `[inferred]`; the tool of an orchestrator has the same, `with_children`. A child that is
+    started while the close runs is refused or is closed with the rest: that race is forced by the test of the daemon.
+
+    Scenario: A seat with an open child is refused, and the child is named
+      # new: from the design: a child whose orchestrator is gone has nobody to report to.
+      Given a child "brisk-copper-moth" of "amber-quiet-heron" that has a child "quiet-silver-fern" of its own
+      When I run "ctxloom seat close brisk-copper-moth"
+      Then the command is refused, naming "quiet-silver-fern" and the option "--with-children"
+      And the agents of "brisk-copper-moth" and "quiet-silver-fern" are running, and nothing asked them to end
+
+    Scenario: A close with its children closes them all, the deepest first
+      # new: from the design.
+      Given a child "brisk-copper-moth" of "amber-quiet-heron" that has a child "quiet-silver-fern" of its own
+      When I run "ctxloom seat close brisk-copper-moth --with-children"
+      Then the command succeeds, and names "quiet-silver-fern" as closed before "brisk-copper-moth"
+      And the agents of "quiet-silver-fern" and "brisk-copper-moth" have exited
+
+    Scenario: An orchestrator closes its child with the child's children by its tool
+      # new: the tool has the same option.
+      Given a child "brisk-copper-moth" of "amber-quiet-heron" that has a child "quiet-silver-fern" of its own
+      When the agent of "amber-quiet-heron" closes "brisk-copper-moth" and its children with ctxloom's tool
+      Then the agents of "quiet-silver-fern" and "brisk-copper-moth" have exited
 
   @ISO-PROMPTS
   Rule: An agent whose permission prompts are off is refused outside a container, unless a setting allows it; then each such start says so.

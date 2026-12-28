@@ -93,11 +93,46 @@ pub enum TreeAnswer {
     NoTree(NoTree),
 }
 
+/// The build folders that hold what ignored files are not kept for `[inferred]`.
+pub const BUILD_FOLDERS: [&str; 6] = [
+    "target",
+    "node_modules",
+    "dist",
+    "build",
+    ".venv",
+    "__pycache__",
+];
+
+/// How much of what version control ignores, outside the build folders, is kept for `[inferred]`: 1 MiB in all.
+pub const IGNORED_BYTES: u64 = 1024 * 1024;
+
+/// What a close does with the files that version control ignores. An ignored file that is small and outside the build folders (a
+/// key, a local setting) is not thrown away unseen: it keeps the folder. A file in a build folder, and ignored files that together
+/// are larger than `max_bytes`, go with the folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IgnoredRule {
+    /// A path with a part of one of these names is build output.
+    pub build_folders: Vec<String>,
+    /// The ignored files outside them are kept while they are no more than this in all.
+    pub max_bytes: u64,
+}
+
+impl Default for IgnoredRule {
+    fn default() -> Self {
+        IgnoredRule {
+            build_folders: BUILD_FOLDERS.iter().map(|f| (*f).to_owned()).collect(),
+            max_bytes: IGNORED_BYTES,
+        }
+    }
+}
+
 /// Why a folder was kept at a close.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KeptBecause {
-    /// Changed, staged or new files (ignored ones such as build output do not
-    /// count `[inferred]`), nested repositories included.
+    /// Everything is saved, but small files that version control ignores are in the folder, outside the build folders: their paths in
+    /// the tree, which the answer names.
+    SmallIgnored { files: Vec<String> },
+    /// Changed, staged or new files, nested repositories included.
     Unsaved { files: Vec<String> },
     /// The tree is on a detached HEAD whose commits no branch or tag holds.
     DetachedCommits { head: String },

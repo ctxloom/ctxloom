@@ -67,6 +67,19 @@ async fn bus_address(fs: &dyn Fs, places: &Places) -> String {
     }
 }
 
+/// Ends when the address the supervisor has recorded for the bus is no longer `url`. A bus whose port was taken by another between
+/// the supervisor's look at it and the bus's own bind is started again on another port, and a client of the first address is deaf
+/// for good: `async_nats` goes on trying the one address it was given. The daemon that finds its bus moved ends, and the
+/// supervisor starts it again, with the address that is there.
+async fn bus_moved(fs: &dyn Fs, places: &Places, url: &str) -> String {
+    loop {
+        tokio::time::sleep(LOOK_FOR_BUS).await;
+        if let Some(now) = endpoint_in(fs, &places.bus_dir()).filter(|now| now != url) {
+            return now;
+        }
+    }
+}
+
 /// Answers every request on [`HELLO`] until the client is closed.
 async fn answer_hello(client: async_nats::Client) -> Result<(), Failure> {
     let failed = |e: &dyn std::fmt::Display| {
@@ -171,36 +184,47 @@ pub async fn serve(
         async move {
             let url = bus_address(fs.as_ref(), &places).await;
             let key: Token = keys.shared().map_err(boxed)?;
-            // Connects in the background and goes on trying: a bus that is away is not the end of the daemon.
-            let client = client_options(&key).connect(&url).await.map_err(|e| {
-                boxed(NextError::DaemonFailed {
-                    why: format!("the bus: {e}"),
-                })
-            })?;
-            let hello = {
-                let client = client.clone();
-                // Its error is a `Failure`, which is not `Send`: it leaves the task as its words.
-                tokio::spawn(async move { answer_hello(client).await.map_err(|e| e.to_string()) })
+            // The daemon is of the bus at this address: a bus that is recorded elsewhere ends it (see `bus_moved`).
+            let on_the_bus = async {
+                // Connects in the background and goes on trying: a bus that is away is not the end of the daemon.
+                let client = client_options(&key).connect(&url).await.map_err(|e| {
+                    boxed(NextError::DaemonFailed {
+                        why: format!("the bus: {e}"),
+                    })
+                })?;
+                let hello = {
+                    let client = client.clone();
+                    // Its error is a `Failure`, which is not `Send`: it leaves the task as its words.
+                    tokio::spawn(
+                        async move { answer_hello(client).await.map_err(|e| e.to_string()) },
+                    )
+                };
+                wait_for_bus(&client).await;
+                places
+                    .make_dir(fs.as_ref(), &places.daemon_dir())
+                    .map_err(boxed)?;
+                let settings = Settings {
+                    file: places.daemon_dir().join("store.db"),
+                    nats: client,
+                    outside: real::outside(&fs, &places, &seams, &env)?,
+                    put_back_after: PUT_BACK_AFTER,
+                };
+                let daemon = Daemon::start(settings)
+                    .await
+                    .map_err(|e| boxed(NextError::DaemonFailed { why: e.to_string() }))?;
+                switch.fill(daemon.keeper());
+                *started.lock().await = Some(daemon);
+                let ended = hello
+                    .await
+                    .map_err(|e| boxed(NextError::DaemonFailed { why: e.to_string() }))?;
+                ended.map_err(|why| boxed(NextError::DaemonFailed { why }))
             };
-            wait_for_bus(&client).await;
-            places
-                .make_dir(fs.as_ref(), &places.daemon_dir())
-                .map_err(boxed)?;
-            let settings = Settings {
-                file: places.daemon_dir().join("store.db"),
-                nats: client,
-                outside: real::outside(&fs, &places, &seams, &env)?,
-                put_back_after: PUT_BACK_AFTER,
-            };
-            let daemon = Daemon::start(settings)
-                .await
-                .map_err(|e| boxed(NextError::DaemonFailed { why: e.to_string() }))?;
-            switch.fill(daemon.keeper());
-            *started.lock().await = Some(daemon);
-            let ended = hello
-                .await
-                .map_err(|e| boxed(NextError::DaemonFailed { why: e.to_string() }))?;
-            ended.map_err(|why| boxed(NextError::DaemonFailed { why }))
+            tokio::select! {
+                done = on_the_bus => done,
+                moved = bus_moved(fs.as_ref(), &places, &url) => Err(boxed(NextError::DaemonFailed {
+                    why: format!("the bus moved from {url} to {moved}"),
+                })),
+            }
         }
     };
     let outcome = tokio::select! {

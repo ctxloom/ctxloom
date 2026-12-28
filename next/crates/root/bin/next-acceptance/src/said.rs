@@ -171,6 +171,8 @@ pub fn settings(ran: &Ran) -> Result<Vec<Setting>, Failure> {
             !l.trim().is_empty()
                 && !l.starts_with(seat_config::ALLOW_PROMPTS_OFF_ON_HOST)
                 && !l.starts_with(seat_config::TITLE_MODEL)
+                && !l.starts_with(seat_config::BUILD_FOLDERS)
+                && !l.starts_with(seat_config::IGNORED_SIZE)
         })
         .map(|line| {
             let words: Vec<&str> = line.split_whitespace().collect();

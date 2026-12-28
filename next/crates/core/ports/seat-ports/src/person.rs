@@ -97,6 +97,11 @@ pub enum Refusal {
     IsClosed {
         seat: String,
     },
+    /// The seat has children that are not closed: they are named, and a close with its children closes them all, the deepest first.
+    HasOpenChildren {
+        seat: String,
+        children: Vec<String>,
+    },
     /// A seat of a person's own program is cleared by typing the program's clear in its terminal, not by ctxloom.
     NotClearable {
         seat: String,
@@ -208,8 +213,30 @@ pub struct Cleared {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Closed {
     pub seat: SeatName,
-    /// Its worktree, kept because something in it is not committed.
+    /// Its worktree, kept because something in it is not committed, or because small files that version control ignores are in it.
     pub kept_worktree: Option<PathBuf>,
+    /// The small files that version control ignores, which are the reason it is kept; none when something is not saved, or nothing is kept.
+    pub kept_ignored: Vec<String>,
+    /// The seat is closed, and its worktree could not be taken back: where it is, and why.
+    pub not_removed: Option<NotRemoved>,
+    /// The seats that a close with children closed first, the deepest first, each with its worktree if one is kept; none otherwise.
+    pub children: Vec<ClosedChild>,
+}
+
+/// A child that a close with children closed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClosedChild {
+    pub seat: SeatName,
+    pub kept_worktree: Option<PathBuf>,
+    pub kept_ignored: Vec<String>,
+    pub not_removed: Option<NotRemoved>,
+}
+
+/// A worktree that a close could not remove: the folder, and what git or the file system said.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotRemoved {
+    pub folder: PathBuf,
+    pub why: String,
 }
 
 // --- the list -----------------------------------------------------------------------------------------------------------------
@@ -431,6 +458,10 @@ pub struct DaemonStopped {
 pub enum SettingValue {
     Time(Duration),
     Flag(bool),
+    /// Names, such as the folders that hold build output.
+    List(Vec<String>),
+    /// A size in bytes.
+    Bytes(u64),
     /// A name, such as the model that makes titles; empty means none.
     Text(String),
 }
@@ -469,7 +500,14 @@ pub trait PersonKeeper: Send + Sync {
             )))
         })
     }
+    /// Closes the seat; refused, naming them, while it has children that are not closed.
     fn close_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Closed>>;
+    /// Closes the seat and all its children, the deepest first.
+    fn close_seat_with_children(
+        &self,
+        call: CallId,
+        seat: SeatName,
+    ) -> BoxFuture<'_, Reply<Closed>>;
     fn list_seats(&self) -> BoxFuture<'_, Reply<Vec<SeatRow>>>;
     fn show_seat(&self, seat: SeatName) -> BoxFuture<'_, Reply<SeatDetail>>;
     fn transcript(&self, seat: SeatName) -> BoxFuture<'_, Reply<Vec<Turn>>>;

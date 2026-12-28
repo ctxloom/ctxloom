@@ -12,8 +12,10 @@
 //! own entry is removed, by `git worktree remove` on its path.
 //!
 //! What is "unsaved" is what `git status` shows: changed, staged and new
-//! files, a nested repository as its folder. Ignored files, such as build
-//! output, do not count, and go with the folder `[inferred]`. Submodules are
+//! files, a nested repository as its folder. Ignored files do not count as
+//! unsaved, but small ones outside the build folders keep the folder too and
+//! are named (an `IgnoredRule` says which folders are build output and how
+//! much is small); build output and larger ones go with it. Submodules are
 //! not filled in a new tree (git does not), and one that is filled in keeps
 //! its folder, because git refuses to remove a worktree that holds one.
 //!
@@ -29,8 +31,8 @@ use file_system::{Fs, Perms};
 use git_cli::{Failure, Runner};
 use os::Mode;
 use tree_ports::{
-    valid_seat, Closed, KeptBecause, NoTree, Placement, SeatSite, SeatTree, SeatTrees, TreeAnswer,
-    TreeError,
+    valid_seat, Closed, IgnoredRule, KeptBecause, NoTree, Placement, SeatSite, SeatTree, SeatTrees,
+    TreeAnswer, TreeError,
 };
 
 use git::{fail, registered, Git, Probe};
@@ -102,6 +104,49 @@ impl GitSeatTrees {
                 None => return Ok(at.to_path_buf()),
             }
         }
+    }
+
+    /// The files that version control ignores in `folder`, outside the build folders, when they are no more than `rule.max_bytes` in
+    /// all: their paths, sorted. Empty when there are none, or when they are more than that (those go with the folder). A folder that
+    /// is ignored whole is walked, and not past the size: a link is one file of its own length, never followed.
+    fn small_ignored(
+        &self,
+        git: &Git<'_>,
+        folder: &Path,
+        rule: &IgnoredRule,
+    ) -> Result<Vec<String>, TreeError> {
+        let in_build_folder = |path: &str| {
+            path.split('/')
+                .any(|part| rule.build_folders.iter().any(|b| b == part))
+        };
+        let mut found: Vec<String> = Vec::new();
+        let mut total: u64 = 0;
+        let mut pending: Vec<String> = git
+            .ignored(folder)?
+            .into_iter()
+            .filter(|entry| !in_build_folder(entry))
+            .collect();
+        while let Some(entry) = pending.pop() {
+            let path = folder.join(&entry);
+            let meta = self.files(&path, self.fs.symlink_metadata(&path))?;
+            if meta.kind == file_system::Kind::Dir {
+                for child in self.files(&path, self.fs.read_dir(&path))? {
+                    let name = child.name.to_string_lossy();
+                    let joined = format!("{}/{name}", entry.trim_end_matches('/'));
+                    if !in_build_folder(&joined) {
+                        pending.push(joined);
+                    }
+                }
+                continue;
+            }
+            total = total.saturating_add(meta.len);
+            if total > rule.max_bytes {
+                return Ok(Vec::new());
+            }
+            found.push(entry);
+        }
+        found.sort();
+        Ok(found)
     }
 
     /// The trees' folder, made, real, and outside every repository.
@@ -256,6 +301,10 @@ impl SeatTrees for GitSeatTrees {
     }
 
     fn close(&self, site: &SeatSite) -> Result<Closed, TreeError> {
+        self.close_with(site, &IgnoredRule::default())
+    }
+
+    fn close_with(&self, site: &SeatSite, ignored: &IgnoredRule) -> Result<Closed, TreeError> {
         if !valid_seat(&site.seat) {
             return Err(TreeError::InvalidSeat {
                 seat: site.seat.clone(),
@@ -307,6 +356,10 @@ impl SeatTrees for GitSeatTrees {
         let files = git.unsaved(&folder)?;
         if !files.is_empty() {
             return kept(KeptBecause::Unsaved { files });
+        }
+        let files = self.small_ignored(&git, &folder, ignored)?;
+        if !files.is_empty() {
+            return kept(KeptBecause::SmallIgnored { files });
         }
         if !git.yes(
             "read the branch of the tree",

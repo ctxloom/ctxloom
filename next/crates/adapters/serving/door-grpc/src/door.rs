@@ -76,6 +76,7 @@ fn tool(request: wire::tool_request::Tool) -> Result<Tool, BadCall> {
         },
         Asked::CloseChild(c) => Tool::CloseChild {
             seat: SeatName::from(required(c.seat, "seat")?),
+            with_children: c.with_children,
         },
     })
 }
@@ -99,8 +100,9 @@ fn answer(done: ToolAnswer) -> wire::ToolAnswer {
         ToolAnswer::Cleared { seat } => Answer::Cleared(Cleared {
             seat: seat.to_string(),
         }),
-        ToolAnswer::Closed { seat } => Answer::Closed(Closed {
+        ToolAnswer::Closed { seat, children } => Answer::Closed(Closed {
             seat: seat.to_string(),
+            children: children.iter().map(ToString::to_string).collect(),
         }),
     };
     wire::ToolAnswer {

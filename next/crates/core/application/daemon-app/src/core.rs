@@ -71,6 +71,8 @@ pub enum Denied {
     NoContainer(String),
     PromptsOff(String),
     NoOrchestrator(String),
+    /// The orchestrator is closed or being closed: it takes no new child.
+    OrchestratorClosed(String),
     NoWorktree(String),
     /// A text that cannot arrive (`runner_wire::limits`): what it is, its size and the limit, in bytes.
     TooLarge {
@@ -241,6 +243,16 @@ impl Core {
         Denied::Unavailable(why.to_string())
     }
 
+    /// A child's start holds its orchestrator's family gate for reading until its seat is on record (see `closing`).
+    async fn child_gate(&self, opening: &Opening) -> Option<tokio::sync::OwnedRwLockReadGuard<()>> {
+        match opening {
+            Opening::Child { orchestrator, .. } => {
+                Some(self.work.family(orchestrator).read_owned().await)
+            }
+            _ => None,
+        }
+    }
+
     /// Opens a seat under a call: once, however often the call is repeated. A call whose seat is open (and perhaps closed since)
     /// is answered from the seat's record: no tree is made and no command is sent. A tree is given back only if this call made it,
     /// which is when the name was free: the folder of a name that is taken is its owner's.
@@ -251,6 +263,7 @@ impl Core {
         opening: Opening,
         task: Option<Text>,
     ) -> Result<Opened, Denied> {
+        let _gate = self.child_gate(&opening).await;
         let settings = self.work.outside.config.times()?;
         let shop = self
             .handle
@@ -378,6 +391,9 @@ impl Core {
         let chief = self.facts(orchestrator).await?;
         if !chief.opened {
             return Err(Denied::NoOrchestrator(orchestrator.clone()));
+        }
+        if chief.closing || chief.closed {
+            return Err(Denied::OrchestratorClosed(orchestrator.clone()));
         }
         let from = directory
             .clone()

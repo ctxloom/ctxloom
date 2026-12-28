@@ -16,8 +16,8 @@ raises a permission ask, and how long its turn waits, is the run's matter (Runs)
 | **Permission ask** | a child's agent, through its runner | answered; declined when its time is over; closed with its turn |
 | **Question about the work** | an orchestrator, for itself or one of its children | answered; taken back by the orchestrator `[inferred]` |
 | **Request to change `.ctxloom`** | an orchestrator | agreed to or refused |
-| **Agreement to a less contained child** | the start of that child | agreed to, which holds for the seat until somebody stops it; declined when its time is over |
-| **Message that may be lost** | a crash of a seat that a person types into | sent again or dismissed |
+| **Agreement to a less contained child** | the start of that child | agreed to, which holds for the worker until somebody stops it; declined when its time is over |
+| **Message that may be lost** | a crash of a worker that a person types into | sent again or dismissed |
 | **Child given up** | a child that kept crashing for the set time; its orchestrator gets one message that says so and why, beside this entry | the child is resumed, written to or closed; dismissed `[inferred]` |
 | **Notice** | unusual spending, very many children | dismissed |
 
@@ -34,7 +34,7 @@ stateDiagram-v2
   Open --> Dismissed: the person
 ```
 - It has a name made of words, `calm-amber-otter`; its beginning is enough where it is unique. The name is not used for another entry.
-- It shows the kind, the seat, its role and title, the project, when it was raised and until when it can be answered; for a permission the
+- It shows the kind, the worker, its role and title, the project, when it was raised and until when it can be answered; for a permission the
   tool, exactly what it would do, and the options that the agent's program offers, in that program's words; for a question the text and
   the choices. What is cut for length says so, and `inbox show` has the whole of it.
 - It ends once. A second answer is refused and says how it ended and when. The same answer sent again by a repeated call is no second answer.
@@ -66,13 +66,13 @@ tool would do may contain a secret; it is kept as the agent's program sent it an
 ## Decisions & Alternatives
 | Decision | Chosen | Alternatives Considered | Rationale |
 |---|---|---|---|
-| Where the person finds what needs them | One inbox for all kinds | A list for each kind; the terminal of the seat concerned | One place to look in the morning. Accepted: kinds with different commands in one list |
-| How an entry is named | Words, like seats; the beginning suffices | Numbers | Easy to say and to type, and never used twice |
+| Where the person finds what needs them | One inbox for all kinds | A list for each kind; the terminal of the worker concerned | One place to look in the morning. Accepted: kinds with different commands in one list |
+| How an entry is named | Words, as for workers; the beginning suffices | Numbers | Easy to say and to type, and never used twice |
 | An ask nobody answers in time | Declined, 5 minutes unless set otherwise | Kept open; waiting without end | See Runs. Accepted: nothing to agree to in the morning, the agent asks again |
 | "For this session" and "always" | Passed on to the agent's program | Remembered by ctxloom | It is the program's own permission system |
 | Whose question reaches the person | An orchestrator's; a child's goes to its orchestrator first | Every agent's | The person sees what an agent could not settle |
 | Whether an agent on the host can answer its own ask | It can, by running the command; the answer records where it came from, and that is enough until agents run in containers | A passphrase that the person types for each answer | A passphrase stops the obvious way and not a determined one. Accepted: on the host the rule is enforced only as far as a hook goes |
-| What a child given up tells its orchestrator | One message that says so and why, beside the inbox entry | The inbox only | See Seats. Accepted: one message more |
+| What a child given up tells its orchestrator | One message that says so and why, beside the inbox entry | The inbox only | See Workers. Accepted: one message more |
 
 ## Open questions
 1. Does a question about the work have a time after which the orchestrator goes on by itself, or does it stay open? Proposed: it stays open, and the orchestrator

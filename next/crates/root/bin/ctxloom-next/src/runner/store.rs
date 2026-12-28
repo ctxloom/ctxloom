@@ -204,6 +204,7 @@ pub async fn open(
     let alert = Arc::clone(&parts.alert);
     let app = App::builder(store, registry, TokioTime::new())
         .spawn_on(Arc::new(TokioSpawn::current()))
+        .retry_on(put_back::HELD_RETRY)
         .on_serve_report(alerts::listener(move |line| alert(line)))
         .start()
         .await

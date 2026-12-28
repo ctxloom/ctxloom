@@ -154,6 +154,7 @@ impl Daemon {
         let app: Arc<Shop> = Arc::new(
             Shop::builder(Arc::clone(&store), registry, TokioTime::new())
                 .spawn_on(Arc::new(TokioSpawn::current()))
+                .retry_on(put_back::HELD_RETRY)
                 .on_serve_report(alerts::listener(move |line| log.line(line)))
                 .start()
                 .await?,

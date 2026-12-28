@@ -367,3 +367,41 @@ async fn an_event_held_for_a_run_that_is_away_is_a_line_of_the_log_that_holds_no
     );
     node.shutdown().await;
 }
+
+/// A message held for a runner that is away, whose pauses have grown, is sent within the largest pause once the runner listens. angzarr
+/// `d6363c09` has no call that makes a held stream try now (a catch-up, by stream or behind, does not), so the largest pause is set
+/// small (`put_back::HELD_RETRY`, [inferred]) instead of 120 s.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_held_for_a_runner_that_is_away_is_sent_within_the_largest_pause_once_it_listens()
+{
+    let world = World::new("held-then-connects");
+    let node = world.start().await;
+    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let child = open_child(&world, &planner, "c1", "dev").await;
+    let run = format!("{child}.1");
+    let keeper = node.daemon().keeper();
+    let worker = child.clone();
+    node.on(async move {
+        keeper
+            .send(CallId::from("m1"), sending(&worker, "hello"))
+            .await
+            .expect("accepted by the worker")
+    })
+    .await;
+    // The pauses have grown to their largest (put_back::HELD_RETRY, 3 s): the sixth alert is of a try that was made after them.
+    world.log.until(HOLDS, 6).await;
+    let mut back = Runner::start(&world, "back.db").await;
+    back.listen(&run).await;
+    let _lock = world.take(&child);
+    let posted = tokio::time::timeout(
+        Duration::from_secs(8),
+        back.until_event(&run, "MessagePosted"),
+    )
+    .await;
+    assert!(
+        posted.is_ok(),
+        "the message waited for more than the largest pause"
+    );
+    back.shutdown().await;
+    node.shutdown().await;
+}

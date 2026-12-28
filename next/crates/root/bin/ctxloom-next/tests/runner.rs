@@ -1074,6 +1074,103 @@ async fn a_report_that_waits_for_a_daemon_that_is_away_is_a_line_of_the_runners_
     world.end().await;
 }
 
+/// The daemon is away until the pauses of the held reports have grown to the largest, and comes back: the facts reach it within that
+/// largest pause (`put_back::HELD_RETRY`), not after the 120 s that angzarr's own curve would reach. angzarr `d6363c09` has no call
+/// that makes a held stream try now, so the pause is what is set.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_facts_of_a_runner_reach_a_daemon_that_comes_back_within_the_largest_pause() {
+    use angzarr_embedded::markup::AggregateRoot as _;
+    use worker::domain::{Caller, Origin, Times, WorkerClient, WorkerRoot};
+    let mut world = World::start("daemon-back-promptly").await;
+    world
+        .agent()
+        .configure(&json!({}))
+        .expect("the stand-in's config");
+    world.texts("brisk-copper-moth.1", &[("t1", "hello")]);
+    world.open_worker("brisk-copper-moth.1").await;
+    let secs = angzarr_embedded::SignedDuration::from_secs;
+    let text = || words::domain::Text {
+        id: "m2".into(),
+        text: "again".into(),
+        way: words::domain::Way::Wake,
+        from: "alice".into(),
+        retry: false,
+    };
+    WorkerClient::new(Arc::clone(&world.worker_app))
+        .send_to_worker(WorkerRoot::of(ids::worker_root(&WorkerName::from(WORKER))))
+        .text(text())
+        .caller(Caller {
+            origin: Origin::Person,
+            worker: String::new(),
+        })
+        .times(Times {
+            first_wait: secs(5),
+            longest_wait: secs(60),
+            give_up_after: secs(3600),
+        })
+        .send(
+            ids::command_id(&RunId::from("brisk-copper-moth.1"), "send-m2"),
+            WITHIN,
+        )
+        .await
+        .expect("the worker takes the message");
+    let runner = world.runner("brisk-copper-moth.1");
+    let first = world.agent().wait("the first turn", |events| {
+        events.iter().any(|e| e["ev"] == "turn-ended")
+    });
+    assert!(first.is_ok(), "{:?}", first.err());
+    world.pause_worker().await;
+    RunClient::new(Arc::clone(&world.worker_app))
+        .post_message(ids::run_root(&RunId::from("brisk-copper-moth.1")))
+        .text(text())
+        .send(
+            ids::command_id(&RunId::from("brisk-copper-moth.1"), "post-m2"),
+            WITHIN,
+        )
+        .await
+        .expect("the run takes the message");
+    // The runner's reports are held, and its pauses grow to the largest: six alerts are six tries.
+    let grown = tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            if world
+                .log("brisk-copper-moth.1")
+                .matches("holds an event")
+                .count()
+                >= 6
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+    assert!(grown.is_ok(), "{}", world.log("brisk-copper-moth.1"));
+    world.resume_worker().await;
+    let told = tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            let told = world.worker_events().await;
+            if told.iter().filter(|e| *e == "TurnDone").count() >= 2 {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+    world.stop_run("brisk-copper-moth.1").await;
+    let (world, _) = tokio::task::spawn_blocking(move || {
+        let status = world.children[runner].wait().expect("the runner ends");
+        (world, status)
+    })
+    .await
+    .expect("joined");
+    assert!(
+        told.is_ok(),
+        "the facts waited for more than the largest pause:\n{}",
+        world.log("brisk-copper-moth.1")
+    );
+    world.end().await;
+}
+
 // ---- RUN-FEED-001: what the agent's conversation says it took ----
 
 /// claude's name for the folder of a working directory.

@@ -94,3 +94,23 @@ fn closing_the_terminal_ends_the_run_as_stopped_and_not_as_a_crash() {
     }
     assert!(how.starts_with("stopped"), "the run's end: {how:?}");
 }
+
+/// A plain stop of a daemon whose bus answers, with no agent: it says "no agents run", which is then known, and ends the daemon.
+#[test]
+fn a_plain_stop_of_a_daemon_that_is_asked_and_has_no_agent_says_that_none_runs() {
+    let mut world = World::new();
+    // A first start of a home with no seat answers "no seats" once the bus is there; this starts the daemon.
+    let rows = world.seat_rows().expect("the list of a new home");
+    assert!(rows.is_empty(), "{rows:?}");
+    world
+        .cmd("ctxloom daemon stop --format text")
+        .expect("the command runs");
+    let ran = world.last().expect("said").clone();
+    assert_eq!(ran.code, Some(0), "{}", ran.said());
+    assert!(ran.stdout.contains("no agents run"), "{}", ran.said());
+    assert!(
+        ran.stdout.ends_with("the daemon has ended\n"),
+        "{}",
+        ran.said()
+    );
+}

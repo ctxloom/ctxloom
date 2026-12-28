@@ -335,11 +335,15 @@ fn a_stop_after_a_killed_supervisor_ends_what_it_left() {
         "both outlive the supervisor"
     );
     let stopped = world.command(&["daemon", "stop"]).output().unwrap();
-    // The daemon that serves says first how many agents run; the stop is what ends the home.
-    assert_eq!(
-        String::from_utf8_lossy(&stopped.stdout),
-        "no agents run\nthe daemon has ended\n"
+    // The daemon that serves has a bus that never answers, so it cannot say how many agents run: the stop says that, and why, and ends
+    // the home all the same. ("No agents run" is said only by a daemon that was asked and knows; see `daemon_stop.rs`.)
+    let said = String::from_utf8_lossy(&stopped.stdout).into_owned();
+    assert!(
+        said.contains("could not be asked how many agents run")
+            && said.contains("agents may run still"),
+        "{said}"
     );
+    assert!(said.ends_with("the daemon has ended\n"), "{said}");
     assert!(
         !alive(bus.0, &bus.1) && !alive(daemon.0, &daemon.1),
         "nothing of the home runs"
@@ -455,7 +459,7 @@ fn a_stop_with_agents_of_a_daemon_that_does_not_serve_is_refused_and_stops_nothi
     drop(held);
 }
 
-/// A daemon that is on its way is waited for, and then asked: the stop says how many agents run, as it does of one that serves.
+/// A daemon that is on its way is waited for, and then asked: the stop says what it was told, or that it could not be told.
 #[test]
 fn a_stop_waits_for_a_daemon_that_is_on_its_way_and_then_asks_it() {
     let world = World::new("test-home-stop-waits");
@@ -470,9 +474,12 @@ fn a_stop_waits_for_a_daemon_that_is_on_its_way_and_then_asks_it() {
     std::thread::sleep(Duration::from_millis(300));
     held.release();
     let out = stopping.wait_with_output().unwrap();
-    assert_eq!(
-        String::from_utf8_lossy(&out.stdout),
-        "no agents run\nthe daemon has ended\n"
+    // Asked, and the daemon's bus does not answer: it says that it could not ask (not "no agents run", which nobody knows).
+    let said = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(
+        said.contains("could not be asked how many agents run")
+            && said.ends_with("the daemon has ended\n"),
+        "{said}"
     );
     drop(held);
 }

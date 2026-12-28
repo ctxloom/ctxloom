@@ -20,7 +20,6 @@ futures.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "process", "rt", "sync", "time"] }
 tree-ports.workspace = true
 engine-ports.workspace = true
-scope-systemd.workspace = true
 
 [dev-dependencies]
 worker-test-support.workspace = true

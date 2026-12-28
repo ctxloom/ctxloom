@@ -98,17 +98,57 @@ impl Rig {
             .unwrap()
     }
 
-    fn spawner(&self, program: PathBuf, scope: bool, env: EnvSnapshot) -> RunnerSpawner {
+    fn spawner(
+        &self,
+        program: PathBuf,
+        placement: Arc<dyn Placement>,
+        env: EnvSnapshot,
+    ) -> RunnerSpawner {
         RunnerSpawner::new(
             self.places.clone(),
             self.fs.clone(),
             program,
-            Settings {
-                daemon_scope: scope,
-                ..Settings::default()
-            },
+            placement,
             env,
         )
+    }
+}
+
+/// A host with no process manager to place a runner in: it is started as it is.
+fn in_place() -> Arc<dyn Placement> {
+    Arc::new(InPlace)
+}
+
+/// A placement that wraps the command in a stand-in program (as a scope's `systemd-run` does), asks for a
+/// variable the runner may lack, and says in the log what it did.
+struct Wrapped {
+    wrapper: PathBuf,
+    runtime: PathBuf,
+}
+
+impl Placement for Wrapped {
+    fn place(&self, program: &str, args: &[String], log: &mut dyn Write) -> Placed {
+        let _ = writeln!(log, "placed by the stand-in");
+        let mut wrapped = vec!["--".to_string(), program.to_string()];
+        wrapped.extend(args.iter().cloned());
+        Placed {
+            program: self.wrapper.display().to_string(),
+            args: wrapped,
+            env_unless_set: vec![(
+                "XDG_RUNTIME_DIR".into(),
+                self.runtime.clone().into_os_string(),
+            )],
+        }
+    }
+}
+
+/// A placement that leaves the command as it is and says why in the log, as a host with no user manager does.
+struct Declines;
+
+impl Placement for Declines {
+    fn place(&self, program: &str, args: &[String], log: &mut dyn Write) -> Placed {
+        let _ = writeln!(log, "no scope here: no manager");
+        Placed::as_is(program, args)
     }
 }
 
@@ -130,7 +170,7 @@ fn the_runner_is_started_alone_in_a_session_of_its_own() {
     let spawner = rig
         .spawner(
             rig.program(SAYS),
-            false,
+            in_place(),
             env(&[
                 ("PATH", "/usr/bin:/bin".as_ref()),
                 ("SECRET_VAR", "do-not-pass".as_ref()),
@@ -185,7 +225,7 @@ fn an_exited_runner_is_reaped_and_leaves_no_zombie() {
     let rig = rig();
     let spawner = rig.spawner(
         rig.program("#!/bin/sh\nexit 3\n"),
-        false,
+        in_place(),
         env(&[("PATH", "/usr/bin:/bin".as_ref())]),
     );
     let spawned = spawner.spawn(&rig.worker, &rig.run).unwrap();
@@ -243,26 +283,21 @@ fn the_runner_lives_on_when_its_starter_exits() {
     assert!(alive(pid));
 }
 
-/// Where a systemd user manager answers the runner is started in a scope of its own, named for runners; here
-/// a stand-in `systemd-run` that says what it was asked and runs the rest.
+/// A placement's command is the one started, its variable is given where the runner lacks it, and what it said is in
+/// the runner's log; here a stand-in wrapper that says what it was asked and runs the rest.
 #[test]
-fn the_runner_is_started_in_a_scope_where_systemd_answers() {
+fn the_runner_is_started_as_its_placement_says() {
     let rig = rig();
-    let bin = rig.tmp.path().join("bin");
     let runtime = rig.tmp.path().join("runtime");
-    rig.fs.create_dir_all(&bin, Mode::DIR).unwrap();
-    rig.fs.create_dir_all(&runtime, Mode::DIR).unwrap();
-    rig.fs
-        .write_atomic(&runtime.join("bus"), b"", Perms::Exact(Mode::FILE))
-        .unwrap();
     let asked = rig.tmp.path().join("asked");
+    let wrapper = rig.tmp.path().join("wrapper");
     let stand_in = format!(
-        "#!/bin/sh\necho \"$*\" > {}\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"\n",
+        "#!/bin/sh\necho \"$*\" > {}\necho \"runtime $XDG_RUNTIME_DIR\"\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"\n",
         asked.display()
     );
     rig.fs
         .write_atomic(
-            &bin.join("systemd-run"),
+            &wrapper,
             stand_in.as_bytes(),
             Perms::Exact(Mode::from_bits(0o755)),
         )
@@ -271,10 +306,12 @@ fn the_runner_is_started_in_a_scope_where_systemd_answers() {
     let spawner = rig
         .spawner(
             rig.program(SAYS),
-            true,
+            Arc::new(Wrapped {
+                wrapper,
+                runtime: runtime.clone(),
+            }),
             env(&[
-                ("PATH", format!("{}:/usr/bin:/bin", bin.display()).as_ref()),
-                ("XDG_RUNTIME_DIR", runtime.as_os_str()),
+                ("PATH", "/usr/bin:/bin".as_ref()),
                 ("WORKER_HOST_TEST_FIFO", fifo.as_os_str()),
             ]),
         )
@@ -283,21 +320,64 @@ fn the_runner_is_started_in_a_scope_where_systemd_answers() {
     let _runner = Alive(spawned.pid());
     rig.ready(&fifo);
     let said = rig.fs.read_to_string(&asked).unwrap();
-    assert!(said.contains("--user --scope"), "{said}");
-    assert!(said.contains("--unit ctxloom-runner-"), "{said}");
+    assert!(said.contains("-- "), "{said}");
     assert!(said.contains("runner brave-otter run-1"), "{said}");
-    assert!(rig.log().contains("args runner brave-otter run-1\n"));
+    let log = rig.log();
+    assert!(log.contains("placed by the stand-in\n"), "{log}");
+    assert!(log.contains("args runner brave-otter run-1\n"), "{log}");
+    assert!(
+        log.contains(&format!("runtime {}\n", runtime.display())),
+        "{log}"
+    );
 }
 
-/// Without systemd the runner is started all the same, and the log says why it is in no scope.
+/// A variable the placement asks for is given only where the runner's has none: the starter's own stays.
 #[test]
-fn without_systemd_the_runner_starts_as_it_is_and_the_log_says_why() {
+fn a_variable_the_starter_has_is_not_replaced_by_the_placement() {
+    let rig = rig();
+    let wrapper = rig.tmp.path().join("wrapper");
+    rig.fs
+        .write_atomic(
+            &wrapper,
+            b"#!/bin/sh\necho \"runtime $XDG_RUNTIME_DIR\"\nshift\nexec \"$@\"\n",
+            Perms::Exact(Mode::from_bits(0o755)),
+        )
+        .unwrap();
+    let fifo = rig.fifo();
+    let own = rig.tmp.path().join("own");
+    let spawner = rig
+        .spawner(
+            rig.program(SAYS),
+            Arc::new(Wrapped {
+                wrapper,
+                runtime: rig.tmp.path().join("placement-runtime"),
+            }),
+            env(&[
+                ("PATH", "/usr/bin:/bin".as_ref()),
+                ("XDG_RUNTIME_DIR", own.as_os_str()),
+                ("WORKER_HOST_TEST_FIFO", fifo.as_os_str()),
+            ]),
+        )
+        .pass("WORKER_HOST_TEST_FIFO");
+    let spawned = spawner.spawn(&rig.worker, &rig.run).unwrap();
+    let _runner = Alive(spawned.pid());
+    rig.ready(&fifo);
+    let log = rig.log();
+    assert!(
+        log.contains(&format!("runtime {}\n", own.display())),
+        "{log}"
+    );
+}
+
+/// A placement that declines leaves the runner started as it is, and what it said is in the log.
+#[test]
+fn a_placement_that_declines_leaves_the_runner_as_it_is_and_the_log_says_why() {
     let rig = rig();
     let fifo = rig.fifo();
     let spawner = rig
         .spawner(
             rig.program(SAYS),
-            true,
+            Arc::new(Declines),
             env(&[
                 ("PATH", "/nonexistent".as_ref()),
                 ("WORKER_HOST_TEST_FIFO", fifo.as_os_str()),
@@ -308,7 +388,7 @@ fn without_systemd_the_runner_starts_as_it_is_and_the_log_says_why() {
     let _runner = Alive(spawned.pid());
     rig.ready(&fifo);
     let log = rig.log();
-    assert!(log.contains("systemd-run"), "{log}");
+    assert!(log.contains("no scope here: no manager\n"), "{log}");
     assert!(log.contains("args runner brave-otter run-1\n"), "{log}");
 }
 
@@ -318,7 +398,7 @@ fn a_program_that_is_not_there_is_refused() {
     let rig = rig();
     let spawner = rig.spawner(
         rig.tmp.path().join("missing"),
-        false,
+        in_place(),
         env(&[("PATH", "/usr/bin".as_ref())]),
     );
     let err = spawner.spawn(&rig.worker, &rig.run).unwrap_err();

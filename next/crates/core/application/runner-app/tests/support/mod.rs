@@ -389,6 +389,7 @@ pub fn names(events: &[RunEvent]) -> Vec<&'static str> {
             RunEvent::ClearAsked(_) => "ClearAsked",
             RunEvent::ClearDue(_) => "ClearDue",
             RunEvent::TextWritten(_) => "TextWritten",
+            RunEvent::GuidanceGiven(_) => "GuidanceGiven",
         })
         .collect()
 }

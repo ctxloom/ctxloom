@@ -35,6 +35,8 @@ pub struct DefaultRun {
     turns_ended: u32,
     /// Bytes of the open turn's text recorded as pieces.
     piece_bytes: u64,
+    /// The digests of the guidance that hooks gave and the agent's conversation holds, as last recorded.
+    guidance: Vec<String>,
     /// The permission asks of this run by call: what the program may be answered, and how each ended, once.
     asks: BTreeMap<String, Ask>,
 }
@@ -69,6 +71,7 @@ impl Default for DefaultRun {
             limit_waiting: None,
             turns_ended: 0,
             piece_bytes: 0,
+            guidance: Vec::new(),
             asks: BTreeMap::new(),
         }
     }
@@ -165,6 +168,7 @@ impl DefaultRun {
                 self.not_in_turn(&MessageId::from(e.message.as_str()))
             }
             RunEvent::LimitWaiting(e) => self.limit_waiting = Some(e.until),
+            RunEvent::GuidanceGiven(e) => self.guidance.clone_from(&e.held),
             RunEvent::PermissionAsked(e) => {
                 self.asks.entry(e.call.clone()).or_insert_with(|| Ask {
                     options: e.options.clone(),
@@ -571,6 +575,17 @@ impl DefaultRun {
         vec![LimitWaiting { until: fact.until }.into()]
     }
 
+    /// What hooks gave of the guidance, once for each change: a run that is over, or told what it holds already, records nothing.
+    pub fn guidance_given(&self, fact: &RecordGuidanceGiven) -> Vec<RunEvent> {
+        if self.over.is_some() || self.guidance == fact.held {
+            return Vec::new();
+        }
+        vec![GuidanceGiven {
+            held: fact.held.clone(),
+        }
+        .into()]
+    }
+
     /// The end, once. After a stop was asked it is a stop, whatever the program did; what it did stays in the detail.
     pub fn run_over(&self, fact: &RecordRunOver) -> Vec<RunEvent> {
         if self.over.is_some() {
@@ -766,6 +781,16 @@ impl Run for DefaultRun {
         )(self.message_maybe_given(fact)))
     }
 
+    fn record_guidance_given(
+        &self,
+        fact: &RecordGuidanceGiven,
+        _ctx: &Context,
+    ) -> Result<RecordGuidanceGivenEmits, Bug> {
+        Ok(emits!(RecordGuidanceGivenEmits, GuidanceGiven)(
+            self.guidance_given(fact),
+        ))
+    }
+
     fn record_limit_waiting(
         &self,
         fact: &RecordLimitWaiting,
@@ -873,6 +898,10 @@ impl Run for DefaultRun {
     ) {
         state.fold(&event.clone().into());
     }
+    fn apply_guidance_given(state: &mut Self, event: &GuidanceGiven, _page: &PageContext<'_>) {
+        state.fold(&event.clone().into());
+    }
+
     fn apply_limit_waiting(state: &mut Self, event: &LimitWaiting, _page: &PageContext<'_>) {
         state.fold(&event.clone().into());
     }

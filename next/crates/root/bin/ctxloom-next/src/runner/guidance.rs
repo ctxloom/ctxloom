@@ -36,7 +36,38 @@ pub(super) fn held_in(prompt: &str, items: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// The digest of one item, as a run's record keeps it: FNV-1a over its bytes (64 bits, fixed, the same in every version of every
+/// program) and its length in characters. [inferred] No cryptographic strength is needed: the record only tells a changed text from the
+/// one that was given, and no outside library is added for it.
+pub(super) fn digest(item: &str) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in item.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("fnv1a64:{hash:016x}:{}", item.chars().count())
+}
+
 impl Had {
+    /// What the agent's conversation holds from hooks, as an earlier run of it recorded (`recorded`, by digest): the items of the library
+    /// that are among them are not given again, those that changed since are due, once for that change.
+    pub fn after_earlier_runs(mut self, now: &[String], recorded: &[String]) -> Had {
+        for item in now {
+            if !self.launched.contains(item)
+                && !self.hooked.contains(item)
+                && recorded.contains(&digest(item))
+            {
+                self.hooked.push(item.clone());
+            }
+        }
+        self
+    }
+
+    /// The digests of what hooks gave and the conversation holds: what a run records of it.
+    pub fn held_digests(&self) -> Vec<String> {
+        self.hooked.iter().map(|item| digest(item)).collect()
+    }
+
     pub fn launched_with(items: Vec<String>) -> Had {
         Had {
             launched: items,
@@ -313,5 +344,52 @@ mod tests {
         let mut had = Had::launched_with(items(&["be kind"]));
         had.due(&items(&["be kind", "be brief"]), false);
         assert!(had.due(&items(&["be kind"]), true).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod digest_tests {
+    use super::*;
+
+    fn items(of: &[&str]) -> Vec<String> {
+        of.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    /// The digest is a fixed function: a record written by one program is read by another.
+    #[test]
+    fn a_digest_is_fixed_and_tells_a_changed_text() {
+        assert_eq!(digest(""), "fnv1a64:cbf29ce484222325:0");
+        assert_eq!(digest("be kind"), digest("be kind"));
+        assert_ne!(digest("be kind"), digest("be brief"));
+    }
+
+    /// RUN-FEED-011: once for that change, over runs. The guidance a hook gave in a run is not given again in the next run of the same
+    /// conversation, and what changed after is.
+    #[test]
+    fn what_an_earlier_run_gave_is_not_given_again_and_what_changed_since_is() {
+        let now = items(&["be brief", "write tests"]);
+        let mut first = Had::launched_with(Vec::new());
+        assert!(first.give(&now, false, HOOK_LIMIT).is_some());
+        let recorded = first.held_digests();
+        // The next run of the conversation reads what was recorded.
+        let mut next = Had::launched_with(Vec::new()).after_earlier_runs(&now, &recorded);
+        assert_eq!(next.give(&now, false, HOOK_LIMIT), None, "given in full");
+        // The library changes one item: only that one is due.
+        let changed = items(&["be brief", "write more tests"]);
+        let mut later = Had::launched_with(Vec::new()).after_earlier_runs(&changed, &recorded);
+        let text = later.give(&changed, false, HOOK_LIMIT).expect("due");
+        assert!(text.contains("write more tests") && !text.contains("be brief"));
+    }
+
+    /// A clear or a compaction forgets what hooks gave: what is held is empty, and the next run gives it all again.
+    #[test]
+    fn a_clear_forgets_what_hooks_gave() {
+        let now = items(&["be brief"]);
+        let mut had = Had::launched_with(Vec::new());
+        had.give(&now, false, HOOK_LIMIT);
+        assert_eq!(had.held_digests().len(), 1);
+        // Lost, and the library has nothing: what is held is empty.
+        had.give(&[], true, HOOK_LIMIT);
+        assert!(had.held_digests().is_empty());
     }
 }

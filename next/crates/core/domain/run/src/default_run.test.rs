@@ -1806,3 +1806,25 @@ fn an_ask_and_its_answer_before_the_begin_are_decided_by_the_run() {
     s.take(begun);
     assert!(s.answer("c1", "allow-once").expect("again").is_empty());
 }
+
+// ---- the guidance that hooks gave (review of 28 December, finding 4) ----
+
+/// What hooks gave is recorded as the whole that the conversation holds from them; the same again records nothing, and a run that is over
+/// takes none.
+#[test]
+fn what_hooks_gave_is_recorded_once_for_each_change_and_not_after_the_end() {
+    let mut s = Scene::ready(ALL);
+    let given = |held: &[&str]| RecordGuidanceGiven {
+        held: held.iter().map(|h| (*h).to_owned()).collect(),
+    };
+    let events = s.0.guidance_given(&given(&["a"]));
+    assert!(matches!(&events[..], [RunEvent::GuidanceGiven(g)] if g.held == ["a"]));
+    s.take(events);
+    assert!(s.0.guidance_given(&given(&["a"])).is_empty());
+    // A clear or a compaction took it all: recorded as empty.
+    let events = s.0.guidance_given(&given(&[]));
+    assert!(matches!(&events[..], [RunEvent::GuidanceGiven(g)] if g.held.is_empty()));
+    s.take(events);
+    s.over(Ending::Exited);
+    assert!(s.0.guidance_given(&given(&["b"])).is_empty());
+}

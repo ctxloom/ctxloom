@@ -116,3 +116,56 @@ fn a_held_message_that_a_stop_cut_is_done_and_one_that_a_crash_lost_is_gone_on_w
     assert_eq!(crash.taken, ["m1"]);
     assert!(crash.answered.is_empty());
 }
+
+// ---- the guidance that hooks gave, read from the runs before (review of 28 December, finding 4) ----
+
+fn started_in(conversation: &str) -> RunEvent {
+    run::domain::AgentStarted {
+        conversation: conversation.to_owned(),
+        pid: 1,
+        process_started: String::new(),
+    }
+    .into()
+}
+
+fn gave(held: &[&str]) -> RunEvent {
+    run::domain::GuidanceGiven {
+        held: held.iter().map(|h| (*h).to_owned()).collect(),
+    }
+    .into()
+}
+
+/// The last record of the run that held the conversation is what it holds; a run of another conversation says nothing of it.
+#[test]
+fn the_last_record_of_the_run_that_held_the_conversation_is_what_hooks_gave() {
+    use super::{guidance_step, GuidanceStep};
+    assert_eq!(
+        guidance_step(&[started_in("c1"), gave(&["a"]), gave(&["a", "b"])], "c1"),
+        GuidanceStep::Held(vec!["a".into(), "b".into()])
+    );
+    assert_eq!(
+        guidance_step(&[started_in("c2"), gave(&["a"])], "c1"),
+        GuidanceStep::NotOfIt
+    );
+}
+
+/// A run that recorded nothing held what the conversation it began from held; one that began a conversation of its own, nothing.
+#[test]
+fn a_run_that_recorded_nothing_leads_back_to_the_conversation_it_began_from() {
+    use super::{guidance_step, GuidanceStep};
+    let begun_from = |from: &str| -> RunEvent {
+        run::domain::RunBegun {
+            resume: from.to_owned(),
+            ..Default::default()
+        }
+        .into()
+    };
+    assert_eq!(
+        guidance_step(&[begun_from("c0"), started_in("c1")], "c1"),
+        GuidanceStep::From("c0".into())
+    );
+    assert_eq!(
+        guidance_step(&[begun_from(""), started_in("c1")], "c1"),
+        GuidanceStep::Nothing
+    );
+}

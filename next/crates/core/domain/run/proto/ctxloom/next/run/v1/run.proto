@@ -29,6 +29,7 @@ message Run {
     RecordReadyForHandOver record_ready_for_hand_over = 14;
     ClearRun clear_run = 40;
     RecordText record_text = 15;
+    RecordGuidanceGiven record_guidance_given = 140;
   }
 }
 
@@ -193,6 +194,18 @@ message RecordLimitWaiting {
   int64 until = 1;
 }
 
+// What the runner gave the agent of the guidance of its role through its hooks, as the whole of it that the agent's conversation holds
+// from hooks now: one digest for each item (`fnv1a64:HEX:LENGTH` of its text). Recorded before the text goes to the agent, so that a later
+// run of the same conversation gives only what changed since (RUN-FEED-011: once for that change), and empty when a clear or a
+// compaction took what hooks had given. A record of what is the same as the last one records nothing.
+message RecordGuidanceGiven {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    GuidanceGiven guidance_given = 140;
+  }
+  repeated string held = 1;
+}
+
 message RunBegun {
   string seat = 1;
   ctxloom.next.words.v1.Loadout loadout = 2;
@@ -252,6 +265,7 @@ message RunOver {
   string detail = 4;
 }
 message LimitWaiting { int64 until = 1; }
+message GuidanceGiven { repeated string held = 1; }
 // A permission ask: the agent's program asked to run `tool` with `input` and waits for an answer. Keyed by `call`, the call's own id: a
 // repeated call is the same ask. `input` is what the program sent, as it sent it; it is kept for the person who decides and appears in
 // no log and no error. `options` are the answers that the program's adapter offers, in the program's words. The run reads no

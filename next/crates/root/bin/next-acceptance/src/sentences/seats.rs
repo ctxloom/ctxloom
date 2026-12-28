@@ -13,6 +13,7 @@ const CHILDREN: [&str; 2] = ["brisk-copper-moth", "quiet-silver-fern"];
 
 pub fn add(t: &mut Vec<Sentence>) {
     launches(t);
+    child_told(t);
     folders(t);
     closing(t);
     prompts(t);
@@ -83,6 +84,47 @@ fn launches(t: &mut Vec<Sentence>) {
             w.launch_child("brisk-copper-moth", Some(&orchestrator), role, "stand by")?;
             w.cur = orchestrator;
             Ok(())
+        },
+    );
+}
+
+/// The words a child is told: the Seats design, "What a child is told".
+fn child_told(t: &mut Vec<Sentence>) {
+    sentence(
+        t,
+        r#"the guidance of @Q is the approved text for a child of @Q (with a worktree of its own|that shares its folder)"#,
+        |w, a| {
+            let (child, orchestrator) = (a.get(1), a.get(2));
+            let own = a.get(3).starts_with("with");
+            let runs = w.runs_of(child);
+            let guidance = runs
+                .first()
+                .ok_or_else(|| wrong(format!("the agent of {child} was never started")))?
+                .guidance
+                .join("\n")
+                // The folder is recorded with a closing slash and the agent's own working folder has none: the same place.
+                .replacen("/, ", ", ", 1);
+            let folder = w
+                .folder_of(child)
+                .ok_or_else(|| wrong(format!("the agent of {child} did not say where it works")))?;
+            let first = format!(
+                "You are {child}, a child of {orchestrator}. Only message_send reaches {orchestrator}: send it your results, questions and blockers. Your plain answers reach nobody."
+            );
+            let second = if own {
+                let branch = w.d.git(&folder, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+                format!(
+                    "You work in {}, your own git worktree, on branch {branch}.",
+                    folder.display()
+                )
+            } else {
+                format!(
+                    "You work in {}, which you share with {orchestrator}.",
+                    folder.display()
+                )
+            };
+            expect(guidance.starts_with(&format!("{first}\n{second}")), || {
+                format!("it was given:\n{guidance}\nand not:\n{first}\n{second}")
+            })
         },
     );
 }

@@ -34,6 +34,23 @@ Feature: Where a child works, and what it may do there
         | a project under version control   | says "same folder"   |
         | a project without version control | says nothing of this |
 
+  @SEAT-CHILD-TOLD
+  Rule: A child is told at its start, in the approved words, who it is, that only message_send reaches its orchestrator, and where it works.
+
+    The words are those of the Seats design, "What a child is told". They are in the guidance of every run of the child, so that a clear leaves them alone.
+
+    Scenario: A child with a worktree of its own
+      # new: from the design.
+      Given Alice's own seat "amber-quiet-heron" in a project under version control
+      When its agent launches a child
+      Then the guidance of "brisk-copper-moth" is the approved text for a child of "amber-quiet-heron" with a worktree of its own
+
+    Scenario: A child that shares its orchestrator's folder
+      # new: from the design.
+      Given Alice's own seat "amber-quiet-heron" in a project under version control
+      When its agent launches a child in a role that says "same folder"
+      Then the guidance of "brisk-copper-moth" is the approved text for a child of "amber-quiet-heron" that shares its folder
+
   @SEAT-TREE-002
   Rule: When a child is closed, its worktree goes only if everything in it is committed; its branch stays.
 

@@ -2,7 +2,6 @@
 //! runner. `worker-host` starts the process and names no process manager; this is what it is handed.
 
 use std::io::Write;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use file_system::Fs;

@@ -587,7 +587,7 @@ impl World {
         self.settle();
         // The alarm of the first restart is set by the daemon a moment after the crash is recorded, and what sleeps on the clock until
         // then is only the alarm clock's own pause (a minute): the time is not moved to that before the restart is there to be moved to.
-        // `[inferred]` At most three seconds, once.
+        // `[inferred]` At most twelve seconds (the alarm clock gives an alarm ten to be answered), once.
         {
             let began = Instant::now();
             let near = |w: &World| {
@@ -596,7 +596,7 @@ impl World {
                     due.since_epoch().saturating_sub(now) <= Duration::from_secs(10)
                 })
             };
-            while !near(self) && began.elapsed() < Duration::from_secs(3) {
+            while !near(self) && began.elapsed() < Duration::from_secs(12) {
                 std::thread::sleep(Duration::from_millis(50));
             }
         }

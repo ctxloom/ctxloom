@@ -713,7 +713,7 @@ impl HookSink for BodyHooks {
                     body.observe(seen);
                 }
                 // The mark of a compaction is taken by the first hook that can give something, whichever it is.
-                let gives = cleared || event == "UserPromptSubmit";
+                let gives = cleared || event == "UserPromptSubmit" || event == "PostToolUse";
                 let lost = gives && (guidance.compacted.swap(false, Ordering::SeqCst) || cleared);
                 match gives {
                     true => guidance

@@ -97,7 +97,7 @@ pub fn context_lost(event: &str, payload: &str) -> bool {
 /// hooks that Claude takes it from (a session's start, a prompt) carry it; for another the answer is empty.
 pub fn hook_answer_with(event: &str, context: &str) -> Vec<u8> {
     match event {
-        "SessionStart" | "UserPromptSubmit" => Json::object([(
+        "SessionStart" | "UserPromptSubmit" | "PostToolUse" => Json::object([(
             "hookSpecificOutput",
             Json::object([
                 ("hookEventName", Json::text(event)),

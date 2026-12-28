@@ -44,6 +44,10 @@ fn a_hook_that_claude_takes_context_from_prints_it_and_another_prints_nothing() 
         Some("SessionStart")
     );
     assert!(hook_answer_with("Stop", "be brief").is_empty());
+    let after_tool = hook_answer_with("PostToolUse", "be brief");
+    assert!(String::from_utf8(after_tool)
+        .unwrap()
+        .contains("\"hookEventName\":\"PostToolUse\""));
 }
 
 #[test]

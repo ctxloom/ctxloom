@@ -115,6 +115,9 @@ pub struct IgnoredRule {
     pub build_folders: Vec<String>,
     /// An ignored file outside them is kept while it is no more than this.
     pub max_bytes: u64,
+    /// The settings that say the two could not be read, so the two above are ctxloom's own choice and not hers: whatever is ignored
+    /// keeps the folder then, build output too `[inferred]`.
+    pub settings_unreadable: bool,
 }
 
 impl Default for IgnoredRule {
@@ -122,6 +125,7 @@ impl Default for IgnoredRule {
         IgnoredRule {
             build_folders: BUILD_FOLDERS.iter().map(|f| (*f).to_owned()).collect(),
             max_bytes: IGNORED_BYTES,
+            settings_unreadable: false,
         }
     }
 }

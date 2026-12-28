@@ -643,6 +643,44 @@ fn ignored_files_that_cannot_be_read_keep_the_folder() {
 }
 
 #[test]
+fn when_the_settings_cannot_be_read_anything_ignored_keeps_the_folder_and_the_answer_says_why() {
+    let w = world();
+    let (site, t) = tree_that_ignores(&w, "target/\n");
+    // Build output alone goes with the folder by the usual rule; with the settings unread nothing is known to be build output.
+    w.mkdir(&t.folder.join("target"));
+    w.put(&t.folder.join("target/out.o"), "o\n");
+    let rule = IgnoredRule {
+        settings_unreadable: true,
+        ..IgnoredRule::default()
+    };
+    match w.trees.close_with(&site, &rule).unwrap() {
+        Closed::Kept {
+            because: KeptBecause::GitRefused { why },
+            ..
+        } => assert!(why.contains("settings"), "{why}"),
+        other => panic!("expected kept, got {other:?}"),
+    }
+    assert!(w.exists(&t.folder.join("target/out.o")));
+}
+
+#[test]
+fn when_the_settings_cannot_be_read_a_folder_with_nothing_ignored_still_goes() {
+    let w = world();
+    let proj = w.project();
+    let site = w.site("brisk-copper-moth", &proj);
+    let t = w.tree(&site);
+    let rule = IgnoredRule {
+        settings_unreadable: true,
+        ..IgnoredRule::default()
+    };
+    assert!(matches!(
+        w.trees.close_with(&site, &rule).unwrap(),
+        Closed::Removed { .. }
+    ));
+    assert!(!w.exists(&t.folder));
+}
+
+#[test]
 fn the_build_folders_are_the_rules_own() {
     let w = world();
     let (site, t) = tree_that_ignores(&w, "cache/\ntarget/\n");

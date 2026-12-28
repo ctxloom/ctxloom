@@ -361,6 +361,19 @@ impl SeatTrees for GitSeatTrees {
         if !files.is_empty() {
             return kept(KeptBecause::Unsaved { files });
         }
+        if ignored.settings_unreadable {
+            let some = git.ignored(&folder)?;
+            if !some.is_empty() {
+                let named: Vec<&str> = some.iter().take(5).map(String::as_str).collect();
+                return kept(KeptBecause::GitRefused {
+                    why: format!(
+                        "the settings could not be read, so what version control ignores here is kept ({}{})",
+                        named.join(", "),
+                        if some.len() > named.len() { ", ..." } else { "" }
+                    ),
+                });
+            }
+        }
         // What cannot be read cannot be judged: the folder stays `[inferred]`.
         let files = match self.small_ignored(&git, &folder, ignored) {
             Ok(files) => files,

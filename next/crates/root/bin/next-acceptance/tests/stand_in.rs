@@ -467,6 +467,37 @@ fn hooks_it_was_given_are_called_at_the_moments_claude_calls_them() {
         .any(|g| g["text"] == "from UserPromptSubmit"));
 }
 
+/// As the real program does (measured, Claude Code, Haiku): a prompt that a `UserPromptSubmit` hook blocks (exit 2) is not echoed, is not in
+/// the conversation, starts no turn, and ends in a `result` that is no error and names no message.
+#[test]
+fn a_prompt_that_a_hook_blocks_gets_a_result_and_no_echo() {
+    let home = TestDir::new("hooks-block");
+    let settings = home.path().join("settings.json");
+    std::fs::write(
+        &settings,
+        json!({"hooks": {"UserPromptSubmit": [{"hooks": [{"type":"command","command":"exit 2"}]}]}})
+            .to_string(),
+    )
+    .expect("settings");
+    let mut agent = start(
+        "a12",
+        &json!({}),
+        &["--settings", settings.to_str().expect("utf8")],
+    );
+    agent.user("m1", "check the tests", None);
+    let result = agent.result();
+    assert_eq!(result["is_error"], false);
+    assert!(
+        result["result"]
+            .as_str()
+            .unwrap_or("")
+            .contains("blocked by hook"),
+        "{result}"
+    );
+    assert!(result.get("user_message_uuids").is_none(), "{result}");
+    assert!(agent.handle.events_of("turn-begun").is_empty());
+}
+
 #[test]
 fn the_mcp_server_it_was_given_is_called_in_claudes_order() {
     let home = TestDir::new("mcp");

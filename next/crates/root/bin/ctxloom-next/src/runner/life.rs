@@ -907,7 +907,7 @@ async fn body_hooks(
 /// none, and the agent finds the program that runs it wherever its PATH goes.
 fn claude_here() -> Claude {
     match std::env::current_exe() {
-        Ok(path) => Claude::calling(&path.display().to_string()),
+        Ok(path) => Claude::calling(&path.display().to_string()).refusing_blocked_prompts(),
         Err(_) => Claude::new(),
     }
 }

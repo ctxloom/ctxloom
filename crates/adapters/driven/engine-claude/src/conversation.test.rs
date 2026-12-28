@@ -1015,3 +1015,35 @@ fn the_text_a_turn_writes_is_observed_piece_by_piece_before_its_end() {
     let (observations, _) = feed_all(&mut conversation, &[sub, thought]);
     assert!(observations.is_empty(), "{observations:?}");
 }
+
+/// Opt-in (review of 28 December, suspicion 9): a program that refuses a blocked prompt ends that turn, as failed and not taken, with
+/// what the hook said, and writes the next held message. Without it (today's program) the result ends nothing: the test above.
+#[test]
+fn a_result_for_a_blocked_prompt_ends_the_turn_as_refused_when_the_program_refuses_them() {
+    let mut conversation = Conversation {
+        refuses_blocked: true,
+        ..Conversation::default()
+    };
+    conversation
+        .send(message("m-1", "real"), MessageDelivery::Wake)
+        .unwrap();
+    conversation
+        .send(message("m-2", "next"), MessageDelivery::Wake)
+        .unwrap();
+    let blocked = conversation.read(
+        r#"{"type":"result","subtype":"success","is_error":false,"result":"UserPromptSubmit operation blocked by hook: no","session_id":"s"}"#,
+    );
+    assert_eq!(
+        blocked.observations,
+        vec![ChildObservation::TurnEnded {
+            message_ids: vec!["m-1".to_string()],
+            outcome: TurnOutcome::Failed {
+                class: FailureClass::EngineError,
+                detail: "the message was refused, and not taken: UserPromptSubmit operation blocked by hook: no"
+                    .to_string(),
+                native_id: Some("s".to_string()),
+            },
+        }]
+    );
+    assert_eq!(blocked.writes, vec![user_line("m-2", "next")]);
+}

@@ -469,6 +469,21 @@ impl Agent {
     // --- a turn --------------------------------------------------------------------------------------------------
 
     fn begin_turn(&mut self, msgs: Vec<Msg>) {
+        // A hook that blocks the prompt (exit status 2) ends it before it is submitted (measured, Claude Code, Haiku): no echo, nothing in
+        // the conversation, no model turn; only a `result` that is no error and names none of the messages, with what the hook said.
+        let answers: Vec<hooks::HookAnswer> = msgs
+            .iter()
+            .map(|msg| self.hook("UserPromptSubmit", None, &json!({"prompt": msg.text})))
+            .collect();
+        if answers.iter().any(|a| a.status == Some(2)) {
+            self.event(json!({"ev":"prompt-blocked","texts":msgs.iter().map(|m| m.text.as_str()).collect::<Vec<_>>()}));
+            self.emit(&wire::result_success(
+                &self.session,
+                "UserPromptSubmit operation blocked by hook:\nblocked by a hook",
+                &[],
+            ));
+            return;
+        }
         let ids: Vec<String> = msgs.iter().filter_map(|m| m.id.clone()).collect();
         let texts: Vec<&str> = msgs.iter().map(|m| m.text.as_str()).collect();
         self.turn = Some(Turn {
@@ -486,10 +501,9 @@ impl Agent {
         }
         self.event(json!({"ev":"turn-begun","texts":texts}));
         self.update_process_file("busy");
-        for msg in &msgs {
+        for (msg, answer) in msgs.iter().zip(&answers) {
             self.emit(&wire::echo(&self.session, msg.id.as_deref(), &msg.text));
-            let answer = self.hook("UserPromptSubmit", None, &json!({"prompt": msg.text}));
-            self.given_by_hook(&answer);
+            self.given_by_hook(answer);
         }
         self.go_on_with_turn(msgs.last().map(|m| m.text.as_str()));
     }

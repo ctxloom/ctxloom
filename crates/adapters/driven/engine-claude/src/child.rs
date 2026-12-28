@@ -178,7 +178,7 @@ impl ChildEngine for Claude {
             .env
             .get(crate::held::RESUME_CUT_TURN)
             .is_some_and(|value| value == "1");
-        Ok(start(process, continuing))
+        Ok(start(process, continuing, self.refuses_blocked_prompts))
     }
 }
 
@@ -290,7 +290,7 @@ struct Control {
 }
 
 /// Converse with the child that runs on `process`'s pipes.
-fn start(process: PipedProcess, continuing: bool) -> StartedChild {
+fn start(process: PipedProcess, continuing: bool, refuses_blocked: bool) -> StartedChild {
     let PipedProcess {
         stdin,
         stdout,
@@ -302,7 +302,8 @@ fn start(process: PipedProcess, continuing: bool) -> StartedChild {
             Conversation::continuing()
         } else {
             Conversation::default()
-        },
+        }
+        .refusing_blocked(refuses_blocked),
         stdin: Some(stdin),
     }));
     let (observed, observations) = mpsc::channel();

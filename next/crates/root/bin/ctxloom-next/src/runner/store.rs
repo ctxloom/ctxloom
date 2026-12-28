@@ -304,7 +304,7 @@ pub async fn receive(
         Arc::clone(app),
         Arc::new(TokioTime::new()),
         PUT_BACK_AFTER,
-        &["policy-to-seat"],
+        vec!["policy-to-seat"],
         notice,
         stopped.clone(),
         |line| eprintln!("a put-back of the run's reports: {line}"),

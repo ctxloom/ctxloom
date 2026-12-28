@@ -44,23 +44,15 @@ use crate::default_watch_runner::DefaultWatchRunner;
 use crate::work::Work;
 
 /// The names of every component that the daemon has events to catch up on after a start, which asks for each in turn: its own
-/// policies and reactors, the projectors, and the policy of the alarms.
-pub const COMPONENTS: &[&str] = &[
-    "reactor-post-to-run",
-    "reactor-stop-to-run",
-    "reactor-clear-to-run",
-    "reactor-answer-to-run",
-    "reactor-start-runner",
-    "reactor-watch-runner",
-    "reactor-end-by-force",
-    "reactor-close-tree",
-    "reactor-note-end",
-    "reactor-title",
-    "policy-seat-alarms",
-    seat_list::SEAT_LIST,
-    seat_list::TRANSCRIPT,
-    seat_list::INBOX,
-];
+/// policies and reactors, the projectors, and the policy of the alarms. Read from the generated descriptors of the crates that hold
+/// them, so a component added to a proto is in it.
+pub fn components() -> Vec<&'static str> {
+    let named = |set: &'static [(&'static str, &'static [u8])]| set.iter().map(|(name, _)| *name);
+    named(descriptors::DESCRIPTORS)
+        .chain(named(seat_alarms::descriptors::DESCRIPTORS))
+        .chain(named(seat_list::descriptors::DESCRIPTORS))
+        .collect()
+}
 
 /// Registers the seat, its alarms' policy, the daemon's policies and reactors and the projectors, with what each needs of the host
 /// (`work` for the reactors, the `pool` of the daemon's own file for the projectors). The scheduler and the remote run are the

@@ -25,13 +25,13 @@ use angzarr_store_sqlite::sqlx::SqlitePool;
 use angzarr_store_sqlite::{connect, SqliteStore};
 use daemon_app::answerer::Answerer;
 use daemon_app::core::Core;
-use daemon_app::default_watch_runner::{watch, TO_RUN};
+use daemon_app::default_watch_runner::{to_run, watch};
 use daemon_app::keeper::Keeper;
 use daemon_app::ports::Outside;
 use daemon_app::recover::recover;
 use daemon_app::shop::{Handle, Shop, LIMIT};
 use daemon_app::work::Work;
-use daemon_app::{register_all, COMPONENTS};
+use daemon_app::{components, register_all};
 use futures::StreamExt as _;
 use seat_ports::{At, Clock};
 use tokio::task::JoinHandle;
@@ -170,7 +170,7 @@ impl Daemon {
             Arc::clone(&app),
             Arc::new(TokioTime::new()),
             settings.put_back_after,
-            COMPONENTS,
+            components(),
             // The daemon is told by its own reactions that a runner is back: nothing else wakes it.
             Arc::new(tokio::sync::Notify::new()),
             stopped.clone(),
@@ -268,7 +268,7 @@ async fn receive(
 /// Everything that was recorded and not handled when the daemon was killed is handled now: each component of its own, and the
 /// alarms' policy, polled to the end.
 async fn catch_up(app: &Arc<Shop>, work: &Work) {
-    for component in COMPONENTS {
+    for component in components() {
         let behind = Scope::Behind(CatchUpBehind { aggregate: None });
         match app.catch_up(&(), component, behind).await {
             Ok(mut caught) => {
@@ -286,12 +286,12 @@ async fn catch_up(app: &Arc<Shop>, work: &Work) {
 /// What was set aside for a runner that was away is put back now, for every seat. On tasks: the runners may be away
 /// still, and a put-back that finds none ends with the call's limit.
 fn put_back_all(app: &Arc<Shop>, work: &Work) -> Vec<JoinHandle<()>> {
-    TO_RUN
-        .iter()
+    to_run()
+        .into_iter()
         .map(|handler| {
             let (app, work) = (Arc::clone(app), work.clone());
             tokio::spawn(async move {
-                for line in put_back::put_back(&app, Which::Handler((*handler).to_owned())).await {
+                for line in put_back::put_back(&app, Which::Handler(handler.to_owned())).await {
                     work.log(&format!("what was set aside for {handler}"), line);
                 }
             })

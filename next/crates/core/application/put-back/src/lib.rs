@@ -36,7 +36,7 @@ pub async fn every(
     app: Arc<Shop>,
     time: Arc<dyn Time>,
     every: Duration,
-    handlers: &'static [&'static str],
+    handlers: Vec<&'static str>,
     notice: Arc<Notify>,
     stopped: Stop,
     report: impl Fn(&str) + Send,
@@ -47,7 +47,7 @@ pub async fn every(
             () = notice.notified() => {}
             () = stopped.fired() => return,
         }
-        for handler in handlers {
+        for handler in &handlers {
             for line in put_back(&app, Which::Handler((*handler).to_owned())).await {
                 report(&line);
             }

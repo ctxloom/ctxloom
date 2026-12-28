@@ -248,18 +248,19 @@ async fn ask_what_to_start(
     }
 }
 
-const COMPONENTS: [&str; 5] = [
-    "reactor-starter",
-    "reactor-feeder",
-    "reactor-stopper",
-    "reactor-clearer",
-    "policy-to-seat",
-];
+/// The components of this process that look behind at a start: every one of the runner's, read from its generated descriptors. The
+/// asker is left out on purpose: its waiting call is dead with its process, and what it had not asked is asked by nobody again.
+fn components() -> impl Iterator<Item = &'static str> {
+    runner_app::descriptors::DESCRIPTORS
+        .iter()
+        .map(|(name, _)| *name)
+        .filter(|name| *name != "reactor-asker")
+}
 
 /// What was recorded and not yet handled when the process before this one died is this process's: at a start every component of
 /// its own looks behind.
 async fn catch_up(app: &Shop) {
-    for component in COMPONENTS {
+    for component in components() {
         let behind = Scope::Behind(CatchUpBehind { aggregate: None });
         if let Ok(mut done) = app.catch_up(&(), component, behind).await {
             while done.next().await.is_some() {}

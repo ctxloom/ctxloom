@@ -49,13 +49,15 @@ pub fn watch(work: &Work, run: String) {
     });
 }
 
-/// The reactors that send to a seat's run: a message or a stop that found its runner away is set aside for one of these.
-pub const TO_RUN: [&str; 4] = [
-    "reactor-post-to-run",
-    "reactor-stop-to-run",
-    "reactor-clear-to-run",
-    "reactor-answer-to-run",
-];
+/// The reactors that send to a seat's run: a message or a stop that found its runner away is set aside for one of these. Every
+/// reactor of the daemon whose name ends in `-to-run`, read from the generated descriptors.
+pub fn to_run() -> Vec<&'static str> {
+    crate::descriptors::DESCRIPTORS
+        .iter()
+        .map(|(name, _)| *name)
+        .filter(|name| name.ends_with("-to-run"))
+        .collect()
+}
 
 /// Puts back what was set aside for this seat (see `put_back::put_back`).
 pub async fn put_back_seat(work: &Work, seat: &str) {
@@ -119,20 +121,33 @@ impl WatchRunner for DefaultWatchRunner {
 
 #[cfg(test)]
 mod to_run_tests {
-    use super::TO_RUN;
+    use super::to_run;
 
     /// Review of 28 December, finding 8: what is put back for a runner that was away is every reactor that sends to a run, whichever
-    /// of them the daemon has: the list of the put-back and the daemon's own list of components say the same.
+    /// of them the daemon has. The names are read from the descriptors; this says that none is lost on the way.
     #[test]
     fn the_put_back_names_every_reactor_that_sends_to_a_run() {
-        let mut sends: Vec<&str> = crate::COMPONENTS
-            .iter()
-            .copied()
-            .filter(|name| name.ends_with("-to-run"))
-            .collect();
-        let mut put_back: Vec<&str> = TO_RUN.to_vec();
-        sends.sort_unstable();
-        put_back.sort_unstable();
-        assert_eq!(put_back, sends);
+        let mut named = to_run();
+        named.sort_unstable();
+        assert_eq!(
+            named,
+            [
+                "reactor-answer-to-run",
+                "reactor-clear-to-run",
+                "reactor-post-to-run",
+                "reactor-stop-to-run"
+            ]
+        );
+    }
+
+    /// Everything the daemon catches up at a start: its reactors, the alarms' policy and the three projectors.
+    #[test]
+    fn the_daemon_catches_up_each_of_its_handlers_and_no_aggregate() {
+        let components = crate::components();
+        assert_eq!(components.len(), 14, "{components:?}");
+        for name in ["policy-seat-alarms", "projector-seat-list", "reactor-title"] {
+            assert!(components.contains(&name), "{name} in {components:?}");
+        }
+        assert!(!components.contains(&"seat"), "{components:?}");
     }
 }

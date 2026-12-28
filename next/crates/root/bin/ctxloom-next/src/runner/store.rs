@@ -37,7 +37,7 @@ pub type Shop = App<Arc<SqliteStore>>;
 /// How long a call to the daemon's seat is given before it is a dead letter to put back. The runner's own: the daemon may be away.
 const SEAT_WITHIN: Duration = Duration::from_secs(10);
 
-/// How often what was set aside is put back and caught up by the task of [`receive`], besides at each notice of the daemon.
+/// How often what was set aside is put back by the task of [`receive`], besides at each notice of the daemon.
 /// [inferred] The notice does it at once; this is for a daemon whose notice was missed.
 pub const PUT_BACK_AFTER: Duration = Duration::from_secs(30);
 
@@ -287,7 +287,7 @@ pub async fn receive(
         .stream(cover)
         .await
         .map_err(|e| failed("the daemon's commands", e))?;
-    // What was set aside for the seat is put back, and the handler caught up, at each notice of the daemon and now and then.
+    // What was set aside for the seat is put back at each notice of the daemon and now and then.
     let notice = Arc::new(Notify::new());
     let forwarding = {
         let (notice, stopped) = (Arc::clone(&notice), stopped.clone());

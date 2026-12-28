@@ -285,7 +285,7 @@ async fn reported(app: &Shop, hearing: &mut Listener, bound: Option<Duration>) -
         }
         until_daemon(hearing).await;
         let back = Which::Handler("policy-to-seat".into());
-        for line in put_back::put_back(app, back, &["policy-to-seat"]).await {
+        for line in put_back::put_back(app, back).await {
             eprintln!("a put-back of the run's reports: {line}");
         }
     }

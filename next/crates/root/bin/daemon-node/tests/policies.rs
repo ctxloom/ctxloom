@@ -284,7 +284,10 @@ async fn a_put_back_of_a_seat_leaves_no_message_waiting_behind_the_one_that_was_
     let work = Work::new(daemon_app::shop::Handle::default(), world.outside());
     work.handle.fill(std::sync::Arc::clone(&node.daemon().app));
     daemon_app::default_watch_runner::put_back_seat(&work, &child).await;
-    // No other event of the stream, and nothing waited for: both are posted, in order.
+    // angzarr goes on with the stream by itself, as the bus's ordinary work and not part of the call: the App's quiet is its end.
+    let app = std::sync::Arc::clone(&node.daemon().app);
+    node.on(async move { app.quiet().await }).await;
+    // No other event of the stream, and no catch-up of ours: both are posted, in order.
     let events = back.run_events(&run).await;
     assert_eq!(posted(&events), 2, "{events:?}");
     back.shutdown().await;

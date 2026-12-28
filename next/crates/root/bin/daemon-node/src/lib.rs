@@ -165,7 +165,7 @@ impl Daemon {
             eprintln!("alarm clock: {e}");
         })));
         tasks.push(receive(&settings.nats, &app, &stopped).await?);
-        // What an event that failed left waiting is put back and caught up now and then, for a runner that never said it was back.
+        // What an event that failed left waiting is put back now and then, for a runner that never said it was back.
         tasks.push(tokio::spawn(put_back::every(
             Arc::clone(&app),
             Arc::new(TokioTime::new()),
@@ -283,7 +283,7 @@ async fn catch_up(app: &Arc<Shop>, work: &Work) {
     }
 }
 
-/// What was set aside for a runner that was away is put back now, for every seat, and caught up. On tasks: the runners may be away
+/// What was set aside for a runner that was away is put back now, for every seat. On tasks: the runners may be away
 /// still, and a put-back that finds none ends with the call's limit.
 fn put_back_all(app: &Arc<Shop>, work: &Work) -> Vec<JoinHandle<()>> {
     TO_RUN
@@ -291,10 +291,7 @@ fn put_back_all(app: &Arc<Shop>, work: &Work) -> Vec<JoinHandle<()>> {
         .map(|handler| {
             let (app, work) = (Arc::clone(app), work.clone());
             tokio::spawn(async move {
-                for line in
-                    put_back::put_back(&app, Which::Handler((*handler).to_owned()), &[handler])
-                        .await
-                {
+                for line in put_back::put_back(&app, Which::Handler((*handler).to_owned())).await {
                     work.log(&format!("what was set aside for {handler}"), line);
                 }
             })

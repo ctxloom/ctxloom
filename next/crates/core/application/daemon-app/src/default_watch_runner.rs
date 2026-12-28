@@ -57,12 +57,12 @@ pub const TO_RUN: [&str; 4] = [
     "reactor-answer-to-run",
 ];
 
-/// Puts back what was set aside for this seat, and has the handlers of its stream caught up (see `put_back::put_back`).
+/// Puts back what was set aside for this seat (see `put_back::put_back`).
 pub async fn put_back_seat(work: &Work, seat: &str) {
     let Some(shop) = work.handle.shop() else {
         return;
     };
-    for line in put_back::put_back(&shop, Which::Stream(cover(seat)), &TO_RUN).await {
+    for line in put_back::put_back(&shop, Which::Stream(cover(seat))).await {
         work.log("a seat's put-back", line);
     }
 }

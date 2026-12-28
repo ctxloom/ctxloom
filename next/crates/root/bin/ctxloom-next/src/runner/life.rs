@@ -744,28 +744,33 @@ async fn guidance_of(host: &Host<'_>, args: &Args, order: &Order) -> Arc<Guidanc
     let config = crate::real::FileConfig::new(Arc::clone(&host.fs), host.places.root().to_owned());
     let role = order.loadout.as_ref().map_or("", |l| l.role.as_str());
     let items = config.guidance_items(role).unwrap_or_default();
+    // The conversation that is resumed is the one that `begin` resumes: when its file is not there (nothing was ever written to it) the
+    // run begins a new one, and is given the guidance whole.
+    let folder = order.loadout.as_ref().map_or("", |l| l.folder.as_str());
+    let resume =
+        match order.resume.is_empty() || !conversation_there(host, args, folder, &order.resume) {
+            true => String::new(),
+            false => order.resume.clone(),
+        };
     // A conversation that is resumed has the text it began with, whatever the library says now: what is in its own file is what it holds.
-    let launched = match (order.resume.is_empty(), host.places.seat_home(&args.seat)) {
+    let launched = match (resume.is_empty(), host.places.seat_home(&args.seat)) {
         (true, _) => items.clone(),
-        (false, Ok(home)) => {
-            let folder = order.loadout.as_ref().map_or("", |l| l.folder.as_str());
-            engine_claude::system_prompt_of(
-                &*host.fs,
-                &home,
-                &super::conversations::program_folder(folder)
-                    .display()
-                    .to_string(),
-                &order.resume,
-            )
-            .map(|prompt| super::guidance::held_in(&prompt, &items))
-            .unwrap_or_default()
-        }
+        (false, Ok(home)) => engine_claude::system_prompt_of(
+            &*host.fs,
+            &home,
+            &super::conversations::program_folder(folder)
+                .display()
+                .to_string(),
+            &resume,
+        )
+        .map(|prompt| super::guidance::held_in(&prompt, &items))
+        .unwrap_or_default(),
         (false, Err(_)) => Vec::new(),
     };
     // What hooks gave in the runs before of this conversation, as they recorded it: it is not given again, once for each change.
-    let recorded = match order.resume.is_empty() {
+    let recorded = match resume.is_empty() {
         true => Vec::new(),
-        false => earlier_guidance(host, args, &order.resume).await,
+        false => earlier_guidance(host, args, &resume).await,
     };
     let guidance = Guidance::new(config, role, launched);
     guidance.after_earlier_runs(&items, &recorded);
@@ -1548,18 +1553,27 @@ fn resumable(
     if resume.is_empty() {
         return Ok(resume);
     }
-    let at = ConversationAt {
-        home: host.places.seat_home(&args.seat).map_err(boxed)?,
-        directory: super::conversations::program_folder(&loadout.folder),
-        conversation: resume.as_str().into(),
-    };
+    host.places.seat_home(&args.seat).map_err(boxed)?;
     Ok(
-        if ClaudeConversations::new(Arc::clone(&host.fs)).is_there(&at) {
+        if conversation_there(host, args, &loadout.folder, &resume) {
             resume
         } else {
             String::new()
         },
     )
+}
+
+/// Whether the file of the conversation is there: nothing was ever written to one whose file is not.
+fn conversation_there(host: &Host<'_>, args: &Args, folder: &str, conversation: &str) -> bool {
+    let Ok(home) = host.places.seat_home(&args.seat) else {
+        return false;
+    };
+    let at = ConversationAt {
+        home,
+        directory: super::conversations::program_folder(folder),
+        conversation: conversation.into(),
+    };
+    ClaudeConversations::new(Arc::clone(&host.fs)).is_there(&at)
 }
 
 /// The run is begun by this process: the reactors act only in the run it began, so it says so before the record does.

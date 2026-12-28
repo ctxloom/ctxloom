@@ -40,6 +40,8 @@ pub struct DefaultSeat {
     pub(crate) orchestrator: String,
     pub(crate) worktree: Option<Worktree>,
     pub(crate) conversation: String,
+    /// The run whose agent's conversation was recorded last: its first conversation is never taken for a clear.
+    pub(crate) agent_in: Option<String>,
     pub(crate) run: Option<Live>,
     /// Runs wished so far: the alarm makes the id of the next one from it.
     pub(crate) runs: u32,

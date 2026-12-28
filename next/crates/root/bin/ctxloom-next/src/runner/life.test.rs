@@ -190,3 +190,63 @@ fn the_runner_looks_behind_on_every_component_of_its_own_but_the_asker() {
         ]
     );
 }
+
+/// Review of 28 December (second round), finding 12: a run is ordered to resume a conversation whose file was never written. `begin`
+/// then starts a new one, with the role's guidance in its program's prompt; the hooks must not give the same guidance a second time.
+#[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a test writes a role and its guidance to its own directory"
+)]
+fn a_conversation_that_was_never_written_is_not_given_its_guidance_twice() {
+    use std::sync::Arc;
+    let dir = test_dir::TestDir::new("life-guidance");
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(data.join("roles")).expect("a data directory");
+    let rules = dir.path().join("rules.md");
+    std::fs::write(&rules, "always say hello").expect("guidance");
+    std::fs::write(
+        data.join("roles/dev.json"),
+        format!(
+            r#"{{"program":"/bin/agent","place":"host","guidance":["{}"]}}"#,
+            rules.display()
+        ),
+    )
+    .expect("a role");
+    let places = seat_host::Places::at(&data).expect("places");
+    let fs: Arc<dyn file_system::Fs> =
+        Arc::new(file_system::Os::new(os::host(), std::path::Path::new("/")).expect("fs"));
+    let env = process_env::EnvSnapshot::of([("PATH", "/usr/bin:/bin"), ("HOME", "/nonexistent")]);
+    let seams = crate::seams::Seams::real();
+    let host = super::Host {
+        env: &env,
+        fs,
+        places: &places,
+        seams: &seams,
+        agent_env: std::collections::BTreeMap::new(),
+    };
+    let args = super::Args {
+        seat: seat_ports::SeatName::from("brisk-copper-moth"),
+        run: seat_ports::RunId::from("brisk-copper-moth.2"),
+        at: seat_ports::SeatedAt::Pipes,
+        one_off: false,
+    };
+    let order = runner_wire::wire::Order {
+        resume: "no-such-conversation".into(),
+        loadout: Some(words::wire::Loadout {
+            role: "dev".into(),
+            folder: "/work".into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("a runtime");
+    let guidance = runtime.block_on(super::guidance_of(&host, &args, &order));
+    let (text, _) = guidance.due(false);
+    assert_eq!(
+        text, None,
+        "the new conversation holds the guidance in its prompt already"
+    );
+}

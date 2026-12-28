@@ -31,9 +31,14 @@ impl DefaultSeat {
     /// The agent is in a conversation: another than the one that stood, when there was one, is the next conversation (a clear that
     /// the person typed).
     pub(crate) fn fold_agent_started(&mut self, event: &AgentStarted) {
-        if !self.conversation.is_empty() && self.conversation != event.conversation {
+        // The first conversation of a run is the one it begins with: the one that was resumed, or a new one when the file of that was never
+        // written. Only a conversation that changes within a run is a clear that the person typed.
+        let first_of_run = self.agent_in.as_deref() != Some(event.run.as_str());
+        if !first_of_run && !self.conversation.is_empty() && self.conversation != event.conversation
+        {
             self.cleared += 1;
         }
+        self.agent_in = Some(event.run.clone());
         self.conversation.clone_from(&event.conversation);
     }
 
@@ -229,8 +234,10 @@ impl DefaultSeat {
                 && self.live().is_some_and(|live| !live.connected)
             {
                 // Given back to a run that has been wished since (the turn was reported after the wish), whose runner has not yet
-                // reported itself, so that no order was made from it: an answer of an earlier run is an answer, and what waits for the
-                // new agent is only what is new. Once the runner is connected the order may be made, and it stays given again.
+                // reported itself. The order may be asked for already (the runner asks before it reports itself), but the old run is
+                // settled before the order is made from what waits, so what the order holds is not yet fixed: an answer of an earlier
+                // run is an answer, and what waits for the new agent is only what is new. Once the runner is connected the order may
+                // be made, and it stays given again.
                 self.mail.given(&id);
                 self.mail.answered(&[id]);
             }

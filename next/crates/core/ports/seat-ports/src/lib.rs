@@ -24,10 +24,10 @@ pub use ending::{CannotEnd, CannotIdentify, Ended, Ending};
 pub use ids::{CallId, ConversationId, DoorAddress, Process, RunId, SeatName};
 pub use lock::{Held, RunnerLock, Taken};
 pub use person::{
-    Closed, DaemonStopped, End, Entry, EntryDetail, EntryDone, EntryKind, OpenSeat, PersonFailure,
-    PersonKeeper, Refusal, Reply, ResumeSeat, RunLine, SeatDetail, SeatRow, SendTo, Sent, Setting,
-    SettingValue, Started, State, StateKind, Stopped, TerminalOrder, Turn, TurnHow, TurnMessage,
-    WatchCursor, WatchItem, Watched,
+    Closed, ClosedChild, DaemonStopped, End, Entry, EntryDetail, EntryDone, EntryKind, OpenSeat,
+    PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, RunLine, SeatDetail, SeatRow, SendTo,
+    Sent, Setting, SettingValue, Started, State, StateKind, Stopped, TerminalOrder, Turn, TurnHow,
+    TurnMessage, WatchCursor, WatchItem, Watched,
 };
 pub use record::{RecordError, RunRecord, Seen, TurnEnd};
 pub use records::{NoRecords, ReadFailure, RunRecords};

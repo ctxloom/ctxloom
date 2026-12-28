@@ -72,6 +72,11 @@ pub enum CliError {
     IsClosed {
         seat: String,
     },
+    /// The seat has children that are not closed; `children` are their names.
+    HasOpenChildren {
+        seat: String,
+        children: String,
+    },
     /// A text that cannot arrive: what it is, and its size and the limit in bytes.
     TooLarge {
         what: String,
@@ -203,6 +208,7 @@ impl Diagnostic for CliError {
             Self::NotAnOption { .. } => code!("not-an-option"),
             Self::NotRunning { .. } => code!("not-running"),
             Self::IsClosed { .. } => code!("is-closed"),
+            Self::HasOpenChildren { .. } => code!("has-open-children"),
             Self::TooLarge { .. } => code!("too-large"),
             Self::IdUsed { .. } => code!("id-used"),
             Self::ConfigInvalid { .. } => code!("config-invalid"),
@@ -258,6 +264,9 @@ impl Diagnostic for CliError {
             | Self::IsClosed { seat }
             | Self::StopNotOver { seat } => {
                 vec![s("seat", seat)]
+            }
+            Self::HasOpenChildren { seat, children } => {
+                vec![s("seat", seat), s("children", children)]
             }
             Self::TooLarge { what, size, limit } => vec![
                 s("what", what),

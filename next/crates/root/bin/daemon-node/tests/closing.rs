@@ -1,0 +1,177 @@
+//! Closing a seat that has children: refused while they are open, naming them; asked with its children it closes them all, the
+//! deepest first; and a child that is started while the close runs does not slip through.
+
+mod common;
+
+use common::*;
+use runner_wire::wire::OpenChild;
+use runner_wire::{AskError, Refusal as WireRefusal, RunnerAsks as _};
+use runner_wire_nats::NatsAsks;
+use seat_ports::{CallId, PersonFailure, PersonKeeper as _, Refusal};
+
+async fn quiet(node: &Node) {
+    let app = std::sync::Arc::clone(&node.daemon().app);
+    node.on(async move { app.quiet().await }).await;
+}
+
+/// No agent comes up: a child's run ends at once, so that a close has nothing to wait for.
+fn no_agent_starts(world: &World) {
+    world
+        .runners
+        .fail
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+fn closed(events: &[seat::domain::SeatEvent]) -> bool {
+    names(events).contains(&"SeatClosed".to_owned())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_seat_with_open_children_is_refused_and_they_are_named_and_nothing_is_closed() {
+    let world = World::new("close-refused");
+    let node = world.start().await;
+    let (boss, _) = open_terminal(&node, "boss", "planner").await;
+    let first = open_child(&world, &boss, "c1", "dev").await;
+    let second = open_child(&world, &boss, "c2", "dev").await;
+    let keeper = node.daemon().keeper();
+    let seat = boss.clone();
+    let refused = node
+        .on(async move {
+            keeper
+                .close_seat(CallId::from("close"), seat.as_str().into())
+                .await
+        })
+        .await;
+    match refused {
+        Err(PersonFailure::Refused(Refusal::HasOpenChildren { seat, children })) => {
+            assert_eq!(seat, boss);
+            assert_eq!(children, vec![first.clone(), second.clone()]);
+        }
+        other => panic!("{other:?}"),
+    }
+    quiet(&node).await;
+    for seat in [&boss, &first, &second] {
+        assert!(
+            !closed(&seat_events(&node, seat).await),
+            "{seat} was closed"
+        );
+    }
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_close_with_children_closes_them_all_the_deepest_first() {
+    let world = World::new("close-family");
+    no_agent_starts(&world);
+    let node = world.start().await;
+    let (person, _) = open_terminal(&node, "boss", "planner").await;
+    let boss = open_child(&world, &person, "c0", "dev").await;
+    let mid = open_child(&world, &boss, "c1", "dev").await;
+    let leaf = open_child(&world, &mid, "c2", "dev").await;
+    let other = open_child(&world, &boss, "c3", "dev").await;
+    quiet(&node).await;
+    let keeper = node.daemon().keeper();
+    let seat = boss.clone();
+    let done = node
+        .on(async move {
+            keeper
+                .close_seat_with_children(CallId::from("close"), seat.as_str().into())
+                .await
+        })
+        .await
+        .expect("closed");
+    let order: Vec<String> = done.children.iter().map(|c| c.seat.to_string()).collect();
+    assert_eq!(order, vec![leaf.clone(), mid.clone(), other.clone()]);
+    quiet(&node).await;
+    for seat in [&boss, &mid, &leaf, &other] {
+        assert!(closed(&seat_events(&node, seat).await), "{seat} is open");
+    }
+    assert!(
+        !closed(&seat_events(&node, &person).await),
+        "the orchestrator above it stays"
+    );
+    node.shutdown().await;
+}
+
+/// A child whose start is in flight when the close takes its turn is in the list when the close looks, and is closed with the rest.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_child_that_is_being_started_when_the_close_begins_is_closed_with_the_rest() {
+    let world = World::new("close-race-open");
+    no_agent_starts(&world);
+    let node = world.start().await;
+    let (person, _) = open_terminal(&node, "boss", "planner").await;
+    let boss = open_child(&world, &person, "c0", "dev").await;
+    quiet(&node).await;
+    world.moments.hold("tree-made").expect("held");
+    let asks = NatsAsks::new(world.nats().client().await, &boss);
+    let opening = tokio::spawn(async move {
+        asks.open_child(
+            "late".to_owned(),
+            OpenChild {
+                role: "dev".to_owned(),
+                task: "x".to_owned(),
+                directory: String::new(),
+            },
+        )
+        .await
+    });
+    world.moments.wait_held("tree-made", 1).expect("reached");
+    let keeper = node.daemon().keeper();
+    let seat = boss.clone();
+    let closing = tokio::spawn(async move {
+        keeper
+            .close_seat_with_children(CallId::from("close"), seat.as_str().into())
+            .await
+    });
+    world.moments.release("tree-made").expect("let go");
+    let opened = opening.await.expect("a task").expect("the child opened");
+    // The new child's run may not have come up when the close stops it: such a stop is ended by force when its time is over.
+    quiet(&node).await;
+    world.advance(STOP_WAIT + std::time::Duration::from_secs(1));
+    let done = closing.await.expect("a task").expect("closed");
+    let order: Vec<String> = done.children.iter().map(|c| c.seat.to_string()).collect();
+    assert_eq!(order, vec![opened.seat.clone()]);
+    quiet(&node).await;
+    assert!(closed(&seat_events(&node, &opened.seat).await));
+    assert!(closed(&seat_events(&node, &boss).await));
+    node.shutdown().await;
+}
+
+/// A child that is asked for after the close has begun is refused: the orchestrator is closed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_child_that_is_started_after_the_close_is_refused() {
+    let world = World::new("close-race-after");
+    no_agent_starts(&world);
+    let node = world.start().await;
+    let (person, _) = open_terminal(&node, "boss", "planner").await;
+    let boss = open_child(&world, &person, "c0", "dev").await;
+    quiet(&node).await;
+    let keeper = node.daemon().keeper();
+    let seat = boss.clone();
+    node.on(async move {
+        keeper
+            .close_seat(CallId::from("close"), seat.as_str().into())
+            .await
+    })
+    .await
+    .expect("closed");
+    let asks = NatsAsks::new(world.nats().client().await, &boss);
+    let refused = asks
+        .open_child(
+            "late".to_owned(),
+            OpenChild {
+                role: "dev".to_owned(),
+                task: "x".to_owned(),
+                directory: String::new(),
+            },
+        )
+        .await;
+    assert!(
+        matches!(
+            refused,
+            Err(AskError::Refused(WireRefusal::SeatClosed { .. }))
+        ),
+        "{refused:?}"
+    );
+    node.shutdown().await;
+}

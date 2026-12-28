@@ -94,6 +94,10 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
         Box::new(CliError::IsClosed {
             seat: s("brisk-copper-moth"),
         }),
+        Box::new(CliError::HasOpenChildren {
+            seat: s("amber-quiet-heron"),
+            children: s("brisk-copper-moth, quiet-silver-fern"),
+        }),
         Box::new(CliError::TooLarge {
             what: s("message"),
             size: 600_000,

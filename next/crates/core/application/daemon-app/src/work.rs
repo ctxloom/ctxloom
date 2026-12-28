@@ -50,6 +50,8 @@ pub struct Work {
     /// Counts the runs that ended, so that a wait for one is told.
     ended: Arc<tokio::sync::watch::Sender<u64>>,
     watched: Arc<Mutex<BTreeSet<String>>>,
+    /// One gate for each seat that has children: a child's start holds it for reading, a close of the seat for writing.
+    families: Arc<Mutex<std::collections::BTreeMap<String, Arc<tokio::sync::RwLock<()>>>>>,
     /// What the runners told of the turns that run, which watchers are shown.
     pub texts: Arc<crate::open_text::OpenTexts>,
 }
@@ -63,8 +65,19 @@ impl Work {
             trees: Arc::default(),
             ended: Arc::new(tokio::sync::watch::channel(0).0),
             watched: Arc::default(),
+            families: Arc::default(),
             texts: Arc::default(),
         }
+    }
+
+    /// The gate of a seat's family: see `closing`.
+    pub fn family(&self, seat: &str) -> Arc<tokio::sync::RwLock<()>> {
+        self.families
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(seat.to_owned())
+            .or_default()
+            .clone()
     }
 
     /// The facts of a seat's stream, read now; a record that cannot be read is no record of nothing.

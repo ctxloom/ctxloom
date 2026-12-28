@@ -71,6 +71,8 @@ pub enum Denied {
     NoContainer(String),
     PromptsOff(String),
     NoOrchestrator(String),
+    /// The orchestrator is closed or being closed: it takes no new child.
+    OrchestratorClosed(String),
     NoWorktree(String),
     /// A text that cannot arrive (`runner_wire::limits`): what it is, its size and the limit, in bytes.
     TooLarge {
@@ -251,6 +253,15 @@ impl Core {
         opening: Opening,
         task: Option<Text>,
     ) -> Result<Opened, Denied> {
+        // A child's start holds its orchestrator's family gate for reading until its seat is on record (see `closing`).
+        let family = match &opening {
+            Opening::Child { orchestrator, .. } => Some(self.work.family(orchestrator)),
+            _ => None,
+        };
+        let _gate = match &family {
+            Some(gate) => Some(gate.read().await),
+            None => None,
+        };
         let settings = self.work.outside.config.times()?;
         let shop = self
             .handle
@@ -378,6 +389,9 @@ impl Core {
         let chief = self.facts(orchestrator).await?;
         if !chief.opened {
             return Err(Denied::NoOrchestrator(orchestrator.clone()));
+        }
+        if chief.closing || chief.closed {
+            return Err(Denied::OrchestratorClosed(orchestrator.clone()));
         }
         let from = directory
             .clone()

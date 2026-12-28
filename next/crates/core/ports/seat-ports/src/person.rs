@@ -97,6 +97,11 @@ pub enum Refusal {
     IsClosed {
         seat: String,
     },
+    /// The seat has children that are not closed: they are named, and a close with its children closes them all, the deepest first.
+    HasOpenChildren {
+        seat: String,
+        children: Vec<String>,
+    },
     /// A text that cannot arrive: `what` is the message, task, guidance or the messages that wait together; sizes are in bytes.
     TooLarge {
         what: String,
@@ -189,7 +194,16 @@ pub struct Stopped {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Closed {
     pub seat: SeatName,
-    /// Its worktree, kept because something in it is not committed.
+    /// Its worktree, kept because something in it is not committed, or because small files that version control ignores are in it.
+    pub kept_worktree: Option<PathBuf>,
+    /// The seats that a close with children closed first, the deepest first, each with its worktree if one is kept; none otherwise.
+    pub children: Vec<ClosedChild>,
+}
+
+/// A child that a close with children closed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClosedChild {
+    pub seat: SeatName,
     pub kept_worktree: Option<PathBuf>,
 }
 
@@ -431,7 +445,14 @@ pub trait PersonKeeper: Send + Sync {
     fn send(&self, call: CallId, asked: SendTo) -> BoxFuture<'_, Reply<Sent>>;
     /// Asks for the stop; [`PersonKeeper::wait_stopped`] waits for it to be over.
     fn stop_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Stopped>>;
+    /// Closes the seat; refused, naming them, while it has children that are not closed.
     fn close_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Closed>>;
+    /// Closes the seat and all its children, the deepest first.
+    fn close_seat_with_children(
+        &self,
+        call: CallId,
+        seat: SeatName,
+    ) -> BoxFuture<'_, Reply<Closed>>;
     fn list_seats(&self) -> BoxFuture<'_, Reply<Vec<SeatRow>>>;
     fn show_seat(&self, seat: SeatName) -> BoxFuture<'_, Reply<SeatDetail>>;
     fn transcript(&self, seat: SeatName) -> BoxFuture<'_, Reply<Vec<Turn>>>;

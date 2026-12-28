@@ -23,7 +23,7 @@ use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
 use serde_json::{json, Value};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
-use crate::catalog::{self, string, APPROVAL_PROMPT};
+use crate::catalog::{self, boolean, string, APPROVAL_PROMPT};
 use crate::client::{DoorClient, Patience};
 use crate::error::ToolsError;
 use crate::intercept::pump;
@@ -99,6 +99,7 @@ fn request(name: &str, args: &JsonObject) -> Result<wire::tool_request::Tool, To
         }),
         "child_close" => Tool::CloseChild(wire::CloseChild {
             seat: string(args, "child"),
+            with_children: boolean(args, "with_children"),
         }),
         "message_send" => Tool::SendMessage(wire::SendMessage {
             to: string(args, "to"),
@@ -122,7 +123,8 @@ fn rendered(answer: wire::tool_answer::Answer) -> Result<String, ToolsError> {
         Answer::Launched(l) => json!({"launched": l.seat}),
         Answer::Sent(s) => json!({"sent": s.message_id}),
         Answer::Stopped(s) => json!({"stopped": s.seat}),
-        Answer::Closed(c) => json!({"closed": c.seat}),
+        Answer::Closed(c) if c.children.is_empty() => json!({"closed": c.seat}),
+        Answer::Closed(c) => json!({"closed": c.seat, "children_closed": c.children}),
         Answer::Seats(seats) => {
             json!({"seats": seats.seats.into_iter().map(seat).collect::<Vec<_>>()})
         }

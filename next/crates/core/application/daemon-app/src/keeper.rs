@@ -8,8 +8,8 @@ use angzarr_embedded::Answer;
 use futures::future::BoxFuture;
 use futures::FutureExt as _;
 use seat::domain::{
-    AnswerAskRefuses, AskHow, Caller, CloseSeatRefuses, Origin, ResumeSeatRefuses, SeatClient,
-    SeatEvent, SendToSeatRefuses, StopSeatRefuses,
+    AnswerAskRefuses, AskHow, Caller, Origin, ResumeSeatRefuses, SeatClient, SeatEvent,
+    SendToSeatRefuses, StopSeatRefuses,
 };
 use seat::words::Way as WordsWay;
 use seat_list::{
@@ -17,13 +17,14 @@ use seat_list::{
     turns_of, Marks,
 };
 use seat_ports::{
-    At, CallId, Closed, DaemonStopped, DoorError, Entry, EntryDetail, EntryDone, EntryKind,
-    OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, SeatDetail, SeatName,
-    SeatRow, SendTo, Sent, Setting, Started, Stopped, TerminalOrder, Turn, WatchCursor, Watched,
-    Way,
+    At, CallId, Closed, ClosedChild, DaemonStopped, DoorError, Entry, EntryDetail, EntryDone,
+    EntryKind, OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat, SeatDetail,
+    SeatName, SeatRow, SendTo, Sent, Setting, Started, Stopped, TerminalOrder, Turn, WatchCursor,
+    Watched, Way,
 };
 use seat_rules::{seat_root, MessageId};
 
+use crate::closing::Unclosable;
 use crate::core::{command_id, person_call, text_of, times_of, Core, Denied, Opened, Opening};
 use crate::default_close_tree::site_of;
 use crate::shop::{root, LIMIT};
@@ -114,6 +115,7 @@ fn denied(denied: Denied) -> PersonFailure {
         Denied::NoContainer(role) => Refusal::NoContainer { role }.into(),
         Denied::PromptsOff(role) => Refusal::PromptsOff { role }.into(),
         Denied::NoOrchestrator(seat) | Denied::NoWorktree(seat) => no_seat(&seat),
+        Denied::OrchestratorClosed(seat) => is_closed(&seat),
         Denied::TooLarge { what, size, limit } => Refusal::TooLarge { what, size, limit }.into(),
         Denied::IdUsed(id) => Refusal::IdUsed { id }.into(),
         Denied::Unavailable(why) => unavailable(why),
@@ -522,37 +524,18 @@ impl Keeper {
         recorded
     }
 
-    async fn do_close(&self, call: CallId, seat: SeatName) -> Reply<Closed> {
-        let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
-        let answer = SeatClient::new(shop)
-            .close_seat(root(seat.as_str()))
-            .caller(person())
-            .stop_by(self.stop_by())
-            .send(
-                command_id(call.as_str(), &format!("close/{}", seat.as_str())),
-                LIMIT,
-            )
-            .await
-            .map_err(unavailable)?;
-        match answer {
-            Answer::Accepted(_) => {}
-            Answer::Refused(CloseSeatRefuses::NoSuchSeat(_)) => return Err(no_seat(seat.as_str())),
-            Answer::Refused(CloseSeatRefuses::IsClosed(_)) => return Err(is_closed(seat.as_str())),
-            Answer::Refused(CloseSeatRefuses::NotYourChild(_)) => {
-                return Err(unavailable("a person may close any seat"))
-            }
-        }
-        self.core.work.texts.forget(seat.as_str());
-        // The seat is closed when its run is over; its worktree is given back by the reactor, and asked again here it says
-        // what became of it, never both at once.
-        self.wait_end(seat.as_str(), false).await?;
-        let facts = self.core.facts(seat.as_str()).await.map_err(unavailable)?;
-        let kept_worktree = match facts.worktree.as_ref() {
+    /// What became of a closed seat's worktree: where it is kept, if it is. The seat is closed when its run is over; the worktree is
+    /// given back by the reactor, and asked again here it says what became of it, never both at once.
+    async fn kept_of(&self, seat: &str) -> Reply<Option<std::path::PathBuf>> {
+        self.core.work.texts.forget(seat);
+        self.wait_end(seat, false).await?;
+        let facts = self.core.facts(seat).await.map_err(unavailable)?;
+        Ok(match facts.worktree.as_ref() {
             Some(w) if matches!(w.record, seat::domain::WorktreeRecord::Made(_)) => {
                 let closed = self
                     .core
                     .work
-                    .close_tree(site_of(&self.core.work, seat.as_str()))
+                    .close_tree(site_of(&self.core.work, seat))
                     .await;
                 match closed {
                     Ok(tree_ports::Closed::Kept { folder, .. }) => Some(folder),
@@ -560,10 +543,40 @@ impl Keeper {
                 }
             }
             _ => None,
-        };
+        })
+    }
+
+    async fn do_close(&self, call: CallId, seat: SeatName, with_children: bool) -> Reply<Closed> {
+        let order = self
+            .core
+            .close_family(seat.as_str(), person(), call.as_str(), with_children)
+            .await
+            .map_err(|refused| match refused {
+                Unclosable::NoSuchSeat(seat) => no_seat(&seat),
+                Unclosable::IsClosed(seat) => is_closed(&seat),
+                Unclosable::NotYourChild(_) => unavailable("a person may close any seat"),
+                Unclosable::OpenChildren { seat, children } => {
+                    Refusal::HasOpenChildren { seat, children }.into()
+                }
+                Unclosable::Unavailable(why) => unavailable(why),
+            })?;
+        let mut children = Vec::new();
+        let mut kept_worktree = None;
+        for closed in order {
+            let kept = self.kept_of(&closed).await?;
+            if closed == seat.as_str() {
+                kept_worktree = kept;
+            } else {
+                children.push(ClosedChild {
+                    seat: SeatName::from(closed.as_str()),
+                    kept_worktree: kept,
+                });
+            }
+        }
         Ok(Closed {
             seat,
             kept_worktree,
+            children,
         })
     }
 
@@ -841,7 +854,15 @@ impl PersonKeeper for Keeper {
     }
 
     fn close_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Closed>> {
-        self.do_close(scoped(call), seat).boxed()
+        self.do_close(scoped(call), seat, false).boxed()
+    }
+
+    fn close_seat_with_children(
+        &self,
+        call: CallId,
+        seat: SeatName,
+    ) -> BoxFuture<'_, Reply<Closed>> {
+        self.do_close(scoped(call), seat, true).boxed()
     }
 
     fn list_seats(&self) -> BoxFuture<'_, Reply<Vec<SeatRow>>> {

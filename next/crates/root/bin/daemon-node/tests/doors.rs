@@ -669,6 +669,7 @@ async fn an_agent_stops_and_closes_its_own_children_and_nobody_elses() {
             "c-1".to_owned(),
             CloseChild {
                 seat: child.clone(),
+                with_children: false,
             },
         )
         .await;
@@ -816,6 +817,7 @@ async fn a_one_off_request_is_an_unknown_seat_to_every_command_and_agent_but_its
                 "c".to_owned(),
                 CloseChild {
                     seat: hidden.to_string(),
+                    with_children: false,
                 },
             )
             .await;

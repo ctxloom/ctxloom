@@ -179,13 +179,20 @@ impl Desk for Script {
         request: wire::CloseSeatRequest,
     ) -> BoxFuture<'_, Result<wire::CloseSeatAnswer, CliError>> {
         self.note(format!(
-            "close id={} seat={}",
-            request.call_id, request.seat
+            "close id={} seat={}{}",
+            request.call_id,
+            request.seat,
+            if request.with_children {
+                " with-children"
+            } else {
+                ""
+            }
         ));
         let answer = self.closed.lock().unwrap().clone().unwrap_or_else(|| {
             wire::close_seat_answer::Answer::Closed(wire::close_seat_answer::Closed {
                 seat: request.seat.clone(),
                 kept_worktree: String::new(),
+                children: Vec::new(),
             })
         });
         Box::pin(async move {

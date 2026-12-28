@@ -219,8 +219,14 @@ pub enum SeatCommand {
     },
     /// Stops a seat, and its agent with everything it started.
     Stop { name: String },
-    /// Ends a seat for good. Its worktree goes if all in it is committed.
-    Close { name: String },
+    /// Ends a seat for good. Its worktree goes if all in it is committed and no small ignored file is in it. A seat with open children
+    /// is refused, and they are named; `--with-children` closes them first, the deepest first.
+    Close {
+        name: String,
+        /// Close the children of the seat first, and theirs before them.
+        #[arg(long)]
+        with_children: bool,
+    },
     /// What a seat did: `transcript NAME` and `transcript show NAME` print its finished turns, each with the messages it answered;
     /// `transcript watch NAME` follows it while it works.
     #[command(args_conflicts_with_subcommands = true)]
@@ -342,6 +348,10 @@ pub fn refusal(refused: wire::Refused, zone: &dyn Zone) -> CliError {
         },
         R::NotRunning => CliError::NotRunning { seat: refused.seat },
         R::IsClosed => CliError::IsClosed { seat: refused.seat },
+        R::HasOpenChildren => CliError::HasOpenChildren {
+            seat: refused.seat,
+            children: refused.children.join(", "),
+        },
         R::TooLarge => CliError::TooLarge {
             what: refused.what,
             size: refused.size,
@@ -547,13 +557,17 @@ async fn seat_inner(ctx: &Context<'_>, command: SeatCommand) -> Result<Outcome, 
             id,
         } => send(ctx, &name, way.into(), text, id).await,
         SeatCommand::Stop { name } => stop(ctx, &name).await,
-        SeatCommand::Close { name } => {
+        SeatCommand::Close {
+            name,
+            with_children,
+        } => {
             let seat = seat_named(ctx, &name).await?;
             let answer = ctx
                 .desk
                 .close_seat(wire::CloseSeatRequest {
                     call_id: (ctx.new_id)(),
                     seat,
+                    with_children,
                 })
                 .await?;
             let closed = unwrap_answer!(ctx.zone, answer, close_seat_answer, Closed)?;
@@ -777,13 +791,28 @@ fn closed_text(closed: &wire::close_seat_answer::Closed, json: bool) -> String {
         return render::pretty(&serde_json::json!({
             "seat": closed.seat,
             "kept_worktree": (!closed.kept_worktree.is_empty()).then_some(&closed.kept_worktree),
+            "children": closed.children.iter().map(|c| serde_json::json!({
+                "seat": c.seat,
+                "kept_worktree": (!c.kept_worktree.is_empty()).then_some(&c.kept_worktree),
+            })).collect::<Vec<_>>(),
         }));
     }
-    let mut out = format!("closed {}\n", plain::line(&closed.seat));
-    if !closed.kept_worktree.is_empty() {
+    let mut out = String::new();
+    // The children come first, as they were closed: the deepest first.
+    for child in &closed.children {
+        out.push_str(&closed_line(&child.seat, &child.kept_worktree));
+    }
+    out.push_str(&closed_line(&closed.seat, &closed.kept_worktree));
+    out
+}
+
+/// One closed seat, and where its worktree is kept if it is.
+fn closed_line(seat: &str, kept_worktree: &str) -> String {
+    let mut out = format!("closed {}\n", plain::line(seat));
+    if !kept_worktree.is_empty() {
         out.push_str(&format!(
-            "its worktree {} is kept, because something in it is not committed\n",
-            plain::line(&closed.kept_worktree)
+            "its worktree {} is kept, because something in it is not saved: a change that is not committed, or a small file that version control ignores\n",
+            plain::line(kept_worktree)
         ));
     }
     out

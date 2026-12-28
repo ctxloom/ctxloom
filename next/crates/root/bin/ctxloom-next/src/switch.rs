@@ -100,6 +100,14 @@ impl PersonKeeper for Switch {
         of_daemon!(self, close_seat(call, seat))
     }
 
+    fn close_seat_with_children(
+        &self,
+        call: CallId,
+        seat: SeatName,
+    ) -> BoxFuture<'_, Reply<Closed>> {
+        of_daemon!(self, close_seat_with_children(call, seat))
+    }
+
     fn list_seats(&self) -> BoxFuture<'_, Reply<Vec<SeatRow>>> {
         of_daemon!(self, list_seats())
     }

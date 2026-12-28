@@ -10,6 +10,7 @@ runner-wire-refused-prompts-off = the role { $role } has the program's own promp
 runner-wire-refused-no-orchestrator = the seat { $seat } is not known as an orchestrator
 runner-wire-refused-no-worktree = the worktree of the seat { $seat } could not be made
 runner-wire-refused-seat-closed = the seat { $seat } is closed
+runner-wire-refused-has-open-children = the seat { $seat } has children that are not closed: { $children }. Nothing was closed
 runner-wire-refused-unavailable = the daemon could not do it now: { $why }
 runner-wire-refused-too-large = the { $what } is { $size } bytes, and at most { $limit } can be sent
 runner-wire-refused-id-used = you used the id { $id } before, for other words, and nothing was sent; the same words under the same id are the same message
@@ -22,6 +23,7 @@ runner-wire-advice-name-another-role = name another role, or have the role chang
 runner-wire-advice-same-version = start the runner and the daemon from the same installed version
 runner-wire-advice-put-in-a-file = write the text to a file and send the file's path, so that whoever reads it opens the file
 runner-wire-advice-new-id = send the other words under an id of their own, or repeat the first words as they were
+runner-wire-advice-close-with-children = close the children first, or ask for the close with with_children set to true, which closes them all, the deepest first
 runner-wire-advice-nothing-to-do = nothing; tell the person
 
 runner-wire-daemon-away = nobody answers: the daemon is away

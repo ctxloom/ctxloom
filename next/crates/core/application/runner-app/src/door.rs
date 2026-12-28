@@ -222,18 +222,23 @@ impl DoorKeeper for RunnerDoor {
                     },
                     Err(refusal) => refusal,
                 },
-                Tool::CloseChild { seat } => match refused(
+                Tool::CloseChild {
+                    seat,
+                    with_children,
+                } => match refused(
                     self.asks
                         .close_child(
                             call,
                             CloseChild {
                                 seat: seat.to_string(),
+                                with_children,
                             },
                         )
                         .await,
                 )? {
-                    Ok(ChildClosed { seat }) => ToolAnswer::Closed {
+                    Ok(ChildClosed { seat, children }) => ToolAnswer::Closed {
                         seat: SeatName::from(seat),
+                        children: children.into_iter().map(SeatName::from).collect(),
                     },
                     Err(refusal) => refusal,
                 },

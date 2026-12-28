@@ -76,6 +76,8 @@ enum Reason {
   REASON_ID_USED = 15;
   // `entry`; `allowed` are the options that answer it.
   REASON_NOT_AN_OPTION = 16;
+  // `seat`; `children` are the children of it that are not closed. A close with its children closes them first.
+  REASON_HAS_OPEN_CHILDREN = 120;
 }
 
 message Refused {
@@ -98,6 +100,8 @@ message Refused {
   string id = 16;
   // How an entry ended, in a word: answered, declined, closed, resent, dismissed.
   string how = 17;
+  // The children of `seat` that are not closed.
+  repeated string children = 120;
 }
 
 // --- opening, resuming -------------------------------------------------------------------------------------------------
@@ -179,12 +183,24 @@ message SendAnswer {
 message StopSeatRequest { string call_id = 1; string seat = 2; }
 message StopSeatAnswer { oneof answer { Asked asked = 1; Refused refused = 2; } message Asked { string seat = 1; /* The seat had a run that lives; false: there was none to stop. */ bool had_run = 2; } }
 
-message CloseSeatRequest { string call_id = 1; string seat = 2; }
+message CloseSeatRequest {
+  string call_id = 1;
+  string seat = 2;
+  // Close the children of the seat first, each seat's own before it, the deepest first; false refuses while there are open ones.
+  bool with_children = 120;
+}
 message CloseSeatAnswer {
   oneof answer { Closed closed = 1; Refused refused = 2; }
   message Closed {
     string seat = 1;
     // The seat's worktree, kept because something in it is not committed; empty when it is gone or there was none.
+    string kept_worktree = 2;
+    // The children that a close with children closed first, the deepest first.
+    repeated ClosedChild children = 120;
+  }
+  message ClosedChild {
+    string seat = 1;
+    // Its worktree, kept for what is in it; empty when it is gone or there was none.
     string kept_worktree = 2;
   }
 }

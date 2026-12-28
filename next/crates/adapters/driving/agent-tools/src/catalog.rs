@@ -89,11 +89,16 @@ pub(crate) const DEFS: [Def; 6] = [
         name: "child_close",
         call: Some("close_child"),
         description: include_str!("../tools/child_close.md"),
-        params: &[text(
-            "child",
-            true,
-            "The child's name, as seat_list gives it",
-        )],
+        params: &[
+            text("child", true, "The child's name, as seat_list gives it"),
+            Param {
+                name: "with_children",
+                kind: "boolean",
+                required: false,
+                description: "Close the child's own children first, and theirs before them, the deepest first. Default false: a child with open children is refused, and they are named",
+                one_of: &[],
+            },
+        ],
     },
     Def {
         name: "message_send",
@@ -225,6 +230,7 @@ pub(crate) fn check(def: &Def, args: &JsonObject) -> Result<(), ToolsError> {
         })?;
         let fits = match param.kind {
             "string" => value.is_string(),
+            "boolean" => value.is_boolean(),
             "object" => value.is_object(),
             _ => false,
         };
@@ -247,6 +253,11 @@ pub(crate) fn check(def: &Def, args: &JsonObject) -> Result<(), ToolsError> {
         }),
         None => Ok(()),
     }
+}
+
+/// A boolean argument that `check` has passed, or false when absent.
+pub(crate) fn boolean(args: &JsonObject, name: &str) -> bool {
+    args.get(name).and_then(Value::as_bool).unwrap_or(false)
 }
 
 /// A string argument that `check` has passed, or empty when absent.

@@ -133,6 +133,20 @@ impl PersonKeeper for Keeper {
             noted.map(|()| Closed {
                 seat,
                 kept_worktree: Some("/trees/x".into()),
+                children: Vec::new(),
+            })
+        })
+    }
+    fn close_seat_with_children(&self, call: CallId, seat: SeatName) -> Reply<Closed> {
+        let noted = self.note(format!("close-with-children {call} {seat}"));
+        Box::pin(async move {
+            noted.map(|()| Closed {
+                seat,
+                kept_worktree: None,
+                children: vec![seat_ports::ClosedChild {
+                    seat: "brisk-copper-moth".into(),
+                    kept_worktree: Some("/trees/c".into()),
+                }],
             })
         })
     }
@@ -576,6 +590,7 @@ async fn a_call_the_keeper_cannot_answer_now_is_unavailable_and_repeats_under_it
     let request = wire::CloseSeatRequest {
         call_id: "c-9".into(),
         seat: "amber-quiet-heron".into(),
+        with_children: false,
     };
     let first = client.close_seat(request.clone()).await.unwrap_err();
     assert_eq!(first.code(), Code::Unavailable);
@@ -587,6 +602,45 @@ async fn a_call_the_keeper_cannot_answer_now_is_unavailable_and_repeats_under_it
         keeper.asked(),
         vec!["close c-9 amber-quiet-heron", "close c-9 amber-quiet-heron"]
     );
+}
+
+/// A close that asks for the children too reaches the keeper's other call, and the answer names each child it closed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_close_with_children_reaches_the_keepers_close_with_children_and_names_the_children() {
+    let keeper = Arc::new(Keeper::default());
+    let served = serve(&keeper, &key(1)).await;
+    let mut client = person(&served, &key(1)).await;
+    let answer = client
+        .close_seat(wire::CloseSeatRequest {
+            call_id: "c-1".into(),
+            seat: "amber-quiet-heron".into(),
+            with_children: true,
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    let Some(wire::close_seat_answer::Answer::Closed(closed)) = answer.answer else {
+        panic!("{answer:?}")
+    };
+    assert_eq!(closed.children.len(), 1);
+    assert_eq!(closed.children[0].seat, "brisk-copper-moth");
+    assert_eq!(closed.children[0].kept_worktree, "/trees/c");
+    assert_eq!(
+        keeper.asked(),
+        vec!["close-with-children c-1 amber-quiet-heron"]
+    );
+}
+
+/// A refusal for open children names them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refusal_for_open_children_carries_their_names() {
+    let refused = refused(Refusal::HasOpenChildren {
+        seat: "amber-quiet-heron".into(),
+        children: vec!["brisk-copper-moth".into(), "quiet-silver-fern".into()],
+    });
+    assert_eq!(refused.reason, wire::Reason::HasOpenChildren as i32);
+    assert_eq!(refused.seat, "amber-quiet-heron");
+    assert_eq!(refused.children, ["brisk-copper-moth", "quiet-silver-fern"]);
 }
 
 /// A call that changes something with no call id is wrong, and nothing of it reaches the keeper.

@@ -172,6 +172,11 @@ fn refused(refusal: Refusal) -> wire::Refused {
             reason(R::IsClosed);
             out.seat = seat;
         }
+        Refusal::HasOpenChildren { seat, children } => {
+            reason(R::HasOpenChildren);
+            out.seat = seat;
+            out.children = children;
+        }
         Refusal::TooLarge { what, size, limit } => {
             reason(R::TooLarge);
             out.what = what;
@@ -461,13 +466,28 @@ impl PersonDoor for PersonService {
         use wire::close_seat_answer::{Answer, Closed};
         let r = request.into_inner();
         let call = call_id(r.call_id)?;
-        let reply = self.keeper.close_seat(call, seat(r.seat)?).await;
+        let reply = match r.with_children {
+            true => {
+                self.keeper
+                    .close_seat_with_children(call, seat(r.seat)?)
+                    .await
+            }
+            false => self.keeper.close_seat(call, seat(r.seat)?).await,
+        };
         let answer = answered(
             reply,
             |c| {
                 Answer::Closed(Closed {
                     seat: c.seat.to_string(),
                     kept_worktree: c.kept_worktree.map(|p| path(&p)).unwrap_or_default(),
+                    children: c
+                        .children
+                        .into_iter()
+                        .map(|c| wire::close_seat_answer::ClosedChild {
+                            seat: c.seat.to_string(),
+                            kept_worktree: c.kept_worktree.map(|p| path(&p)).unwrap_or_default(),
+                        })
+                        .collect(),
                 })
             },
             Answer::Refused,

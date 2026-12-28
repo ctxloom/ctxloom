@@ -46,8 +46,9 @@ pub struct Settings {
     /// The connection to the bus, made by `worker-bus` with the one key.
     pub nats: async_nats::Client,
     pub outside: Outside,
-    /// How old a dead letter is when it is put back by itself, the App's own repeated look. [inferred] A runner that was frozen
-    /// and never disconnected sends no signal that it is back.
+    /// How old a dead letter is when it is put back by itself, the App's own repeated look. [inferred] Since angzarr `d6363c09` a runner
+    /// that is away leaves no dead letter (its event waits and is sent again), so this serves the dead letters of an older store and
+    /// of a message that was given and failed.
     pub put_back_after: Duration,
 }
 
@@ -287,8 +288,9 @@ async fn catch_up(app: &Arc<Shop>, work: &Work) {
     }
 }
 
-/// What was set aside for a runner that was away is put back now, for every worker. On tasks: the runners may be away
-/// still, and a put-back that finds none ends with the call's limit.
+/// What was set aside for a runner is put back now, for every worker: dead letters of a store from before angzarr `d6363c09` (an event
+/// for a runner that is away waits now and is never set aside), and of a message that was given and failed. On tasks: the runners may be
+/// away still, and a put-back that finds none ends with the call's limit. Kept, not shortened: the owner is asked before it goes.
 fn put_back_all(app: &Arc<Shop>, work: &Work) -> Vec<JoinHandle<()>> {
     to_run()
         .into_iter()

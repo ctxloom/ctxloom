@@ -34,7 +34,8 @@ use crate::error::{boxed, Failure, NextError};
 
 pub type Shop = App<Arc<SqliteStore>>;
 
-/// How long a call to the daemon's worker is given before it is a dead letter to put back. The runner's own: the daemon may be away.
+/// How long a call to the daemon's worker is given before it fails. The runner's own: the daemon may be away (a send to a daemon that
+/// is away is held and sent again; a call that is given and does not answer in time is a failure of the event, as before).
 const WORKER_WITHIN: Duration = Duration::from_secs(10);
 
 /// How often what was set aside is put back by the task of [`receive`], besides at each notice of the daemon.

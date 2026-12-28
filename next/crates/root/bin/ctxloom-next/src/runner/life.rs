@@ -3,7 +3,8 @@
 //! In order: take the worker's lock; connect; end the agent of a run before this one and record that run's end, and tell its
 //! worker what was not told; report itself; ask the daemon what to start; begin the run and serve the agent's door; end when the
 //! agent has ended and all is reported. NATS or the daemon away: the agent goes on, what is to be reported is kept in the run's
-//! store as dead letters and put back after the daemon's notice, in order and once. Never given up.
+//! store, held and sent again by angzarr (and, for dead letters of an older store, put back after the daemon's notice), in order and once.
+//! Never given up.
 //!
 //! What the runner never does: open the daemon's store, read a role or a setting, write a login or a key into an event, a log,
 //! NATS or an argument list.
@@ -269,11 +270,22 @@ async fn catch_up(app: &Shop) {
 }
 
 /// Reports are through when no dead letter is left and what was recorded is handled; until then each notice of the daemon puts
-/// back what was set aside, and the handler is caught up. Past `bound` (none: for ever) it gives up and says so: false.
+/// back what was set aside (dead letters of an older store; a report that waits for the daemon is held and sent by angzarr itself),
+/// and the handler is caught up. Past `bound` (none: for ever) it gives up and says so: false.
 async fn reported(app: &Shop, hearing: &mut Listener, bound: Option<Duration>) -> bool {
     let began = std::time::Instant::now();
     loop {
-        app.quiet().await;
+        // A report that waits for a daemon that is away is held by angzarr, and nothing is quiet while it is: a bound that is set
+        // ends the wait for it (a person's terminal and a one-off request do not wait for ever for a daemon that is away).
+        match bound {
+            Some(bound) => {
+                let left = bound.saturating_sub(began.elapsed());
+                if tokio::time::timeout(left, app.quiet()).await.is_err() {
+                    return false;
+                }
+            }
+            None => app.quiet().await,
+        }
         let waiting = app
             .dead_letters(&(), &ListDeadLettersRequest::default())
             .await

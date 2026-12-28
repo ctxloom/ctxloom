@@ -975,6 +975,105 @@ async fn a_report_that_waited_behind_a_report_set_aside_is_told_when_the_daemon_
     world.end().await;
 }
 
+/// What the runner's log says when the daemon is away: the report that cannot be told waits (held, sent again by angzarr with growing
+/// pauses; no dead letter), and when its few quick tries are spent the log has one line that names the handler, the stream and the
+/// code, and nothing of the message (here a text that begins `test-`).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_report_that_waits_for_a_daemon_that_is_away_is_a_line_of_the_runners_log_without_the_message(
+) {
+    use angzarr_embedded::markup::AggregateRoot as _;
+    use worker::domain::{Caller, Origin, Times, WorkerClient, WorkerRoot};
+    let mut world = World::start("daemon-away-alert").await;
+    world
+        .agent()
+        .configure(&json!({}))
+        .expect("the stand-in's config");
+    world.texts("brisk-copper-moth.1", &[("t1", "hello")]);
+    world.open_worker("brisk-copper-moth.1").await;
+    let secs = angzarr_embedded::SignedDuration::from_secs;
+    let text = || words::domain::Text {
+        id: "m2".into(),
+        text: "test-prompt-text-of-the-second-message".into(),
+        way: words::domain::Way::Wake,
+        from: "alice".into(),
+        retry: false,
+    };
+    WorkerClient::new(Arc::clone(&world.worker_app))
+        .send_to_worker(WorkerRoot::of(ids::worker_root(&WorkerName::from(WORKER))))
+        .text(text())
+        .caller(Caller {
+            origin: Origin::Person,
+            worker: String::new(),
+        })
+        .times(Times {
+            first_wait: secs(5),
+            longest_wait: secs(60),
+            give_up_after: secs(3600),
+        })
+        .send(
+            ids::command_id(&RunId::from("brisk-copper-moth.1"), "send-m2"),
+            WITHIN,
+        )
+        .await
+        .expect("the worker takes the message");
+    let runner = world.runner("brisk-copper-moth.1");
+    let first = world.agent().wait("the first turn", |events| {
+        events.iter().any(|e| e["ev"] == "turn-ended")
+    });
+    assert!(first.is_ok(), "{:?}", first.err());
+    world.pause_worker().await;
+    RunClient::new(Arc::clone(&world.worker_app))
+        .post_message(ids::run_root(&RunId::from("brisk-copper-moth.1")))
+        .text(text())
+        .send(
+            ids::command_id(&RunId::from("brisk-copper-moth.1"), "post-m2"),
+            WITHIN,
+        )
+        .await
+        .expect("the run takes the message");
+    // The daemon stays away until the runner's log has the line: a wait on a file that the runner writes, bounded by a backstop.
+    let lined = tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            let log = world.log("brisk-copper-moth.1");
+            if log.contains("holds an event") {
+                return log;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+    world.resume_worker().await;
+    world.stop_run("brisk-copper-moth.1").await;
+    let (world, _) = tokio::task::spawn_blocking(move || {
+        let status = world.children[runner].wait().expect("the runner ends");
+        (world, status)
+    })
+    .await
+    .expect("joined");
+    let log = lined.unwrap_or_else(|_| {
+        panic!(
+            "no line of the alert:\n{}",
+            world.log("brisk-copper-moth.1")
+        )
+    });
+    let line = log
+        .lines()
+        .find(|l| l.contains("holds an event"))
+        .expect("the line");
+    assert!(
+        line.contains("policy-to-worker")
+            && line.contains("run/")
+            && line.contains("ANGZARR_REASON_"),
+        "{line}"
+    );
+    assert!(
+        !world.log("brisk-copper-moth.1").contains("test-"),
+        "nothing of the message is in the log:\n{}",
+        world.log("brisk-copper-moth.1")
+    );
+    world.end().await;
+}
+
 // ---- RUN-FEED-001: what the agent's conversation says it took ----
 
 /// claude's name for the folder of a working directory.

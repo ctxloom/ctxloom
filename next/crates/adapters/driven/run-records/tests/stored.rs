@@ -187,3 +187,31 @@ async fn a_read_and_the_next_runners_open_at_once_each_succeed_and_the_record_is
         assert_eq!(read, again);
     }
 }
+
+/// The record of the build before the move to angzarr aa12756 is read after it, whole and in order, and its ledger is the newest of
+/// this build before anything touched it: the move brings no migration, so the read leaves the file as it was.
+#[tokio::test]
+async fn a_run_record_of_the_build_before_the_move_needs_no_migration_and_is_read() {
+    let dir = TestDir::new("run-records-same-ledger");
+    let file = copy_of("mvp-88e9f4055-run.db", &dir);
+    assert_eq!(
+        newest(&file).await,
+        newest_of_build(),
+        "the move brings a migration"
+    );
+    let at = file.clone();
+    let records = FileRunRecords::new(Box::new(move |_, _| Some(at.clone())));
+    let read = records
+        .pages(
+            &SeatName::from("brisk-copper-moth"),
+            "brisk-copper-moth.1",
+            Runner::Gone,
+        )
+        .await
+        .expect("read");
+    assert!(
+        matches!(read, Record::Pages(ref p) if p.len() == 13),
+        "the record is whole"
+    );
+    assert_eq!(newest(&file).await, newest_of_build());
+}

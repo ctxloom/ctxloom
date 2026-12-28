@@ -611,6 +611,11 @@ impl World {
             .map_err(|e| wrong(e.to_string()))
     }
 
+    /// As [`World::pass`], for a step that follows one that returned on an agent's event.
+    pub fn pass_asleep(&mut self, by: Duration) -> Check {
+        self.pass(by)
+    }
+
     /// Time passes on ctxloom's clock to each moment at which the program says it starts the worker's agent again, one after the other,
     /// until `total` has passed: the waits of a program that is tried again are then its own, and not the size of a step of the
     /// scenario. Nothing moves the clock before the program has recorded the crash that the next wait follows (the worker list says

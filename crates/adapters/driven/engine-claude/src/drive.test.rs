@@ -2176,3 +2176,51 @@ fn test_an_interactive_session_resumes() {
         "ctxloom"
     )));
 }
+
+/// The idle window of an MCP call is raised only for an ask that may wait past claude's own (30 minutes), by the ask's time and a minute,
+/// so that no other server of the agent is given a shorter one; a child gets it, the terminal and the default case none.
+#[test]
+fn an_mcp_idle_timeout_is_set_only_for_an_ask_that_may_outwait_claudes_own() {
+    use crate::{mcp_tool_idle_timeout, MCP_TOOL_IDLE_TIMEOUT};
+    use std::time::Duration;
+    assert_eq!(
+        mcp_tool_idle_timeout(Duration::from_secs(3600)).as_deref(),
+        Some("3660000")
+    );
+    for under in [0, 300, 1740] {
+        assert_eq!(
+            mcp_tool_idle_timeout(Duration::from_secs(under)),
+            None,
+            "{under}"
+        );
+    }
+    let mut asked = request();
+    asked.env = env(&[("PATH", "/usr/bin")]);
+    asked.settings.approval_timeout = Duration::from_secs(3600);
+    let spec = |asked: &engine_ports::TurnRequest| engine_ports::ChildSpec {
+        home: asked.home.clone(),
+        context_path: asked.context_path.clone(),
+        env: asked.env.clone(),
+        user_home: None,
+        cwd: asked.cwd.clone(),
+        model: String::new(),
+        effort: String::new(),
+        settings: asked.settings.clone(),
+        resume: None,
+        session_id: None,
+        permissions: engine_ports::ChildPermissions::default(),
+    };
+    let child = crate::child::child_command(&spec(&asked)).unwrap();
+    assert_eq!(
+        child.env.get(MCP_TOOL_IDLE_TIMEOUT).map(String::as_str),
+        Some("3660000")
+    );
+    let mut terminal = asked.clone();
+    terminal.prompt = String::new();
+    let tui = Claude::new().drive_interactive(&terminal).unwrap();
+    assert!(!tui.env.contains_key(MCP_TOOL_IDLE_TIMEOUT), "{tui:?}");
+    let mut default = request();
+    default.env = env(&[("PATH", "/usr/bin")]);
+    let child = crate::child::child_command(&spec(&default)).unwrap();
+    assert!(!child.env.contains_key(MCP_TOOL_IDLE_TIMEOUT));
+}

@@ -50,9 +50,10 @@ pub fn watch(work: &Work, run: String) {
 }
 
 /// The reactors that send to a seat's run: a message or a stop that found its runner away is set aside for one of these.
-pub const TO_RUN: [&str; 3] = [
+pub const TO_RUN: [&str; 4] = [
     "reactor-post-to-run",
     "reactor-stop-to-run",
+    "reactor-clear-to-run",
     "reactor-answer-to-run",
 ];
 
@@ -113,5 +114,25 @@ impl WatchRunner for DefaultWatchRunner {
         _: &ReactorContext,
     ) -> Result<Verdict<Outputs<WatchRunnerSends>>, Bug> {
         Ok(Verdict::Skip(nothing()))
+    }
+}
+
+#[cfg(test)]
+mod to_run_tests {
+    use super::TO_RUN;
+
+    /// Review of 28 December, finding 8: what is put back for a runner that was away is every reactor that sends to a run, whichever
+    /// of them the daemon has: the list of the put-back and the daemon's own list of components say the same.
+    #[test]
+    fn the_put_back_names_every_reactor_that_sends_to_a_run() {
+        let mut sends: Vec<&str> = crate::COMPONENTS
+            .iter()
+            .copied()
+            .filter(|name| name.ends_with("-to-run"))
+            .collect();
+        let mut put_back: Vec<&str> = TO_RUN.to_vec();
+        sends.sort_unstable();
+        put_back.sort_unstable();
+        assert_eq!(put_back, sends);
     }
 }

@@ -2,7 +2,7 @@
 
 use crate::domain::*;
 use crate::testing::*;
-use crate::words::{Ending, Way};
+use crate::words::{Ending, TurnEnd, Way};
 
 fn clear(caller: Caller) -> ClearSeat {
     ClearSeat { caller }
@@ -95,6 +95,7 @@ fn what_is_sent_after_a_clear_waits_for_the_next_conversation() {
 #[test]
 fn the_end_of_a_cleared_run_wishes_the_next_one_empty() {
     let mut w = World::working();
+    w.fact(turn_done(RUN1, &["t1"], TurnEnd::Answered));
     w.cmd(clear(person())).expect("cleared");
     w.cmd(send("m2", Way::Wake, person())).expect("accepted");
     let events = w.fact(ended(RUN1, Ending::Cleared, 100));

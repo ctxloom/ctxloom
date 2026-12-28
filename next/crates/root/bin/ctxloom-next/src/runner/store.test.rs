@@ -41,6 +41,47 @@ async fn a_file_that_is_no_database_is_damaged() {
     assert!(args["seat"].contains("brisk-copper-moth"), "{args:?}");
 }
 
+/// A record with one bad page inside (the header and the schema are sound) is damaged all the same: the check reads the pages, and does
+/// not take such a record for one that has no events (review of 28 December, finding 3).
+#[tokio::test]
+async fn a_record_with_one_bad_page_inside_is_damaged() {
+    let dir = TestDir::new("store-bad-page");
+    let file = dir.path().join("brisk-copper-moth.1.db");
+    use sqlx::{ConnectOptions as _, Connection as _};
+    let mut held = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(&file)
+        .create_if_missing(true)
+        .journal_mode(sqlx::sqlite::SqliteJournalMode::Delete)
+        .connect()
+        .await
+        .unwrap();
+    sqlx::query("CREATE TABLE events (root TEXT NOT NULL, sequence INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (root, sequence))")
+        .execute(&mut held)
+        .await
+        .unwrap();
+    let blob = vec![7_u8; 1000];
+    for n in 0..2000_i64 {
+        sqlx::query("INSERT INTO events VALUES ('r', ?, ?)")
+            .bind(n)
+            .bind(&blob)
+            .execute(&mut held)
+            .await
+            .unwrap();
+    }
+    held.close().await.unwrap();
+    check(&fs(), &seat(), &file).await.expect("sound before");
+    // One page in the middle is overwritten with noise: the header and the schema page are untouched.
+    let mut bytes = std::fs::read(&file).unwrap();
+    let page = 4096;
+    assert!(bytes.len() > page * 40, "{} bytes", bytes.len());
+    for byte in &mut bytes[page * 20..page * 21] {
+        *byte = 0xA7;
+    }
+    std::fs::write(&file, bytes).unwrap();
+    let told = check(&fs(), &seat(), &file).await.unwrap_err();
+    assert_eq!(told.code(), "ctxloom-next-run-record-damaged");
+}
+
 /// No file is no fault, and a store that was made and closed opens.
 #[tokio::test]
 async fn a_missing_file_and_a_sound_store_open() {

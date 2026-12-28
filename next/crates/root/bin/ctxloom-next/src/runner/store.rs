@@ -79,12 +79,27 @@ pub async fn check(fs: &dyn Fs, seat: &SeatName, file: &Path) -> Result<(), Fail
     let mut one = connect::reading(file, &connect::Settings::default())
         .await
         .map_err(|e| cannot_open(seat, file, "the run's record", e))?;
-    let read = sqlx::query("SELECT count(*) FROM sqlite_master")
+    // The schema is read first (a file that is no database shows there), then every page of the file is looked at: a record with one
+    // bad page inside reads as one with no events otherwise, and the run could never be settled or set aside. `quick_check` reads each
+    // page once and does not look up each index entry in its table: the cost is that of reading the file.
+    let read = match sqlx::query("SELECT count(*) FROM sqlite_master")
         .fetch_one(&mut one)
-        .await;
+        .await
+    {
+        Ok(_) => sqlx::query_scalar::<_, String>("PRAGMA quick_check(1)")
+            .fetch_all(&mut one)
+            .await
+            .map(|lines| lines.into_iter().find(|line| line != "ok")),
+        Err(e) => Err(e),
+    };
     let _ = one.close().await;
     match read {
-        Ok(_) => Ok(()),
+        Ok(None) => Ok(()),
+        Ok(Some(problem)) => Err(boxed(NextError::RunRecordDamaged {
+            seat: seat.to_string(),
+            file: file.display().to_string(),
+            problem,
+        })),
         Err(e) => {
             let code = e
                 .as_database_error()

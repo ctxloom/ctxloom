@@ -73,6 +73,7 @@ impl DaemonAnswers for Scripted {
             self.pass().await;
             Ok(ToStart::Order(wire::Order {
                 ask_wait_seconds: 300,
+                cut: Vec::new(),
                 turn_wait_seconds: 600,
                 loadout: Some(words::wire::Loadout {
                     role: format!("{}:{}", who.seat, ask.run),

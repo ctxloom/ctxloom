@@ -43,9 +43,10 @@ pub use advice::{ClaudeNotice, EN_US};
 pub use child::transcripts_of;
 pub use codec::Codec;
 pub use drive::{
-    mcp_tool_timeout, APPROVAL_PROMPT_TOOL, CHILD_CREDENTIAL_ENV, CONTEXT_PROMPT_FILE,
-    COPY_IN_ALLOWLIST, ENV_ALLOWLIST, INTERACTIVE_ENV_ALLOWLIST, MCP_CONFIG_FILE, MCP_TOOL_TIMEOUT,
-    MCP_TOOL_TIMEOUT_FLOOR, MCP_TOOL_TIMEOUT_MARGIN,
+    mcp_tool_idle_timeout, mcp_tool_timeout, APPROVAL_PROMPT_TOOL, CHILD_CREDENTIAL_ENV,
+    CONTEXT_PROMPT_FILE, COPY_IN_ALLOWLIST, ENV_ALLOWLIST, INTERACTIVE_ENV_ALLOWLIST,
+    MCP_CONFIG_FILE, MCP_TOOL_IDLE_TIMEOUT, MCP_TOOL_TIMEOUT, MCP_TOOL_TIMEOUT_FLOOR,
+    MCP_TOOL_TIMEOUT_MARGIN,
 };
 pub use held::{
     conversation_holds, go_on_variables, system_prompt_of, transcript_file, Holds, Looked,
@@ -113,6 +114,9 @@ pub struct Claude {
     /// The user's own claude `settings.json`, as the composition root found
     /// it: the session home's settings start from it (owner ruling 169).
     user_settings: Option<engine_ports::UserSettings>,
+    /// A prompt that a hook of the agent blocked is the end of its turn, as a refusal that says why (measured, Claude Code, Haiku: a
+    /// `result` that is no error, with no echo before it). Off: such a `result` ends nothing, as today's program has it.
+    refuses_blocked_prompts: bool,
 }
 
 impl Default for Claude {
@@ -121,6 +125,7 @@ impl Default for Claude {
             codec: Codec,
             program: surface_ports::CALLBACK_PROGRAM.to_string(),
             user_settings: None,
+            refuses_blocked_prompts: false,
         }
     }
 }
@@ -137,6 +142,15 @@ impl Claude {
         Claude {
             program: program.to_string(),
             ..Claude::default()
+        }
+    }
+
+    /// Claude, whose child ends the turn of a message that a hook blocked, as failed, with what the hook said: a child is not left
+    /// working for ever on a message that was never taken.
+    pub fn refusing_blocked_prompts(self) -> Claude {
+        Claude {
+            refuses_blocked_prompts: true,
+            ..self
         }
     }
 

@@ -60,6 +60,7 @@ async fn a_record_that_cannot_be_read_is_not_a_seat_of_a_person_and_the_runner_i
         resume: String::new(),
         again: Vec::new(),
         since: angzarr_embedded::Timestamp::UNIX_EPOCH,
+        cut: Vec::new(),
     };
     let context = ReactorContext::new(
         PolicyContext::of(

@@ -452,6 +452,84 @@ async fn a_stop_with_agents_waits_for_a_run_that_a_restart_wished_after_the_list
     node.shutdown().await;
 }
 
+/// Review of 28 December, finding 8. A second clear of a seat whose run is being cleared says that the run is there (it ends with its
+/// turn), not that the seat "has no run".
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_clear_of_a_run_that_is_being_cleared_still_says_that_it_has_a_run() {
+    let world = World::new("clear-twice");
+    let node = world.start().await;
+    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let child = open_child(&world, &planner, "c1", "dev").await;
+    let run = format!("{child}.1");
+    let runner = Runner::start(&world, "runner.db").await;
+    let _lock = world.take(&child);
+    runner.connected(&child, &run, pid()).await;
+    quiet(&node).await;
+    let keeper = node.daemon().keeper();
+    let mut said = Vec::new();
+    for call in ["first", "second"] {
+        said.push(
+            node.on({
+                let (keeper, seat) = (keeper.clone(), child.clone());
+                async move {
+                    keeper
+                        .clear_seat(CallId::from(call), seat.as_str().into())
+                        .await
+                }
+            })
+            .await
+            .expect("answered")
+            .had_run,
+        );
+    }
+    assert_eq!(said, [true, true]);
+    runner.shutdown().await;
+    node.shutdown().await;
+}
+
+/// Review of 28 December, finding 5. A seat that is already stopping (its stop is recorded, its agent still takes its grace to end) is
+/// waited for and counted by `daemon stop --with-agents`: it is not "none runs", with the daemon gone and the one that would end it by
+/// force with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_with_agents_waits_for_a_seat_that_is_already_stopping() {
+    let world = World::new("stop-stopping");
+    let node = world.start().await;
+    let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
+    let child = open_child(&world, &planner, "c1", "dev").await;
+    let run = format!("{child}.1");
+    let runner = Runner::start(&world, "runner.db").await;
+    let _lock = world.take(&child);
+    runner.connected(&child, &run, pid()).await;
+    quiet(&node).await;
+    let keeper = node.daemon().keeper();
+    // The child's stop is recorded; its runner does not end it.
+    node.on({
+        let (keeper, seat) = (keeper.clone(), child.clone());
+        async move {
+            keeper
+                .stop_seat(CallId::from("stop"), seat.as_str().into())
+                .await
+        }
+    })
+    .await
+    .expect("stopped");
+    wait_for_event(&node, &child, "SeatStopped", 1).await;
+    let stopping = tokio::spawn({
+        let keeper = keeper.clone();
+        async move { keeper.stop_daemon(CallId::from("daemon"), true).await }
+    });
+    wait_for_event(&node, &planner, "StopWished", 1).await;
+    world.advance(STOP_WAIT + Duration::from_secs(1));
+    let stopped = stopping.await.expect("a task").expect("answered");
+    assert_eq!(
+        stopped.ended + stopped.running,
+        2,
+        "the child that was stopping was waited for and counted with the orchestrator: {stopped:?}"
+    );
+    runner.shutdown().await;
+    node.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_transcript_the_inbox_and_the_resend_of_what_may_have_been_lost() {
     let world = World::new("inbox");
@@ -512,6 +590,20 @@ async fn the_transcript_the_inbox_and_the_resend_of_what_may_have_been_lost() {
         .await
         .expect("resent");
     assert_eq!(done.name, name);
+    // Review of 28 December, finding 8: the message that is given again is named by the entry and not by the call, so that a resend that
+    // is repeated after the daemon died before it marked the entry gives the seat the same message once, not a second.
+    let accepted: Vec<String> = seat_events(&node, &person_seat)
+        .await
+        .into_iter()
+        .filter_map(|e| match e {
+            seat::domain::SeatEvent::MessageAccepted(m) => Some(m.text.id),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        accepted.contains(&format!("resend/{name}")),
+        "named by the entry: {accepted:?}"
+    );
     assert!(keeper
         .list_inbox(false)
         .await

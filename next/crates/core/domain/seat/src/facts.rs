@@ -269,6 +269,7 @@ impl DefaultSeat {
                     _ => Vec::new(),
                 },
                 since: end.at,
+                cut: Vec::new(),
             })),
             _ => said.extend(self.after(follows(seat_kind, cut, busy), end.at)),
         }
@@ -324,6 +325,7 @@ impl DefaultSeat {
                     resume: self.conversation.clone(),
                     again: ids(&self.again),
                     since: ctx.recorded_at(),
+                    cut: ids(&self.cut),
                 })
             }
             (GIVE_UP, Some(Due::GiveUp { at }), _) if *at == fact.at => {

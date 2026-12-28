@@ -54,6 +54,9 @@ pub struct StartOrder {
     /// The messages of a cut turn that the conversation holds and that its agent goes on with by itself, once started: not
     /// given to it again, and the end of that turn answers them. Empty for every other start.
     pub continues: Vec<MessageId>,
+    /// How long an ask of the agent may wait for the person (the setting `ask.wait`, as the order said): the agent's program is told to
+    /// wait as long. Zero: not told, and the program's own limit stands.
+    pub ask_wait: std::time::Duration,
 }
 
 /// One message to give the agent. The caller has recorded it already; `retry` says it was offered before.

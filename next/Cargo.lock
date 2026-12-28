@@ -910,6 +910,7 @@ dependencies = [
  "seat-test-support",
  "seat-tree",
  "serde_json",
+ "sha2 0.10.9",
  "supervisor",
  "test-dir",
  "tokio",

@@ -119,6 +119,7 @@ fn order(at: SeatedAt, directory: &Path) -> StartOrder {
         at,
         door: DoorAddress::new("http://127.0.0.1:1", "r.key"),
         continues: Vec::new(),
+        ask_wait: std::time::Duration::ZERO,
     }
 }
 

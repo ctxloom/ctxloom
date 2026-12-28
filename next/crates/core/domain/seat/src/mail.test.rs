@@ -2,7 +2,7 @@
 
 use crate::domain::*;
 use crate::testing::*;
-use crate::words::{Ending, Way};
+use crate::words::{Ending, TurnEnd, Way};
 
 fn refusal<R: std::any::Any + Clone>(told: Told) -> R {
     told.expect_err("refused")
@@ -22,6 +22,7 @@ fn idle() -> World {
 /// A child that was stopped.
 fn stopped() -> World {
     let mut w = World::working();
+    w.fact(turn_done(RUN1, &["t1"], TurnEnd::Answered));
     w.cmd(stop(person())).expect("stopped");
     w.fact(ended(RUN1, Ending::Stopped, 100));
     w

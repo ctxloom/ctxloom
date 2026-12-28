@@ -39,7 +39,7 @@ use seat_bus::{client_options, endpoint_in, os_entropy, KeyFile, Keys as _};
 use seat_host::{FileLocks, HostEnding, Places, SeatHomes};
 use seat_ports::{
     AgentBody as _, ConversationAt, Conversations, DoorAddress, MessageId, Moment, RunId,
-    RunnerLock as _, SeatName, SeatedAt,
+    RunRecords as _, RunnerLock as _, SeatName, SeatedAt,
 };
 use seat_runner::{settle, ChildEnv, Equipment, Leftovers, RunnerBody, Trouble, TurnAfter};
 
@@ -162,17 +162,25 @@ fn cover(root: &angzarr_embedded::v1::Uuid) -> Cover {
     }
 }
 
-/// Every event of the run's stream, in order.
+/// Every event of the run's stream, in order. A record that cannot be read counts as one with no events: for a loop that only looks
+/// at the record of the run it writes (the check at the start has seen the file whole), not for settling an earlier run
+/// ([`try_events`]).
 pub(super) async fn events(app: &Shop, run: &RunId) -> Vec<RunEvent> {
+    try_events(app, run).await.unwrap_or_default()
+}
+
+/// Every event of the run's stream, in order, or why it could not be read: a record that cannot be read is not a record with no
+/// events, whose agent would be ended and whose end would be recorded as lost.
+pub(super) async fn try_events(app: &Shop, run: &RunId) -> Result<Vec<RunEvent>, Failure> {
     let pages = app
         .events(&cover(&ids::run_uuid(run)))
         .await
-        .unwrap_or_default();
-    pages
+        .map_err(|e| failed("the record of the run", e))?;
+    Ok(pages
         .iter()
         .filter_map(angzarr_embedded::angzarr_router::page_event)
         .filter_map(|any| RunEvent::from_any(any).ok())
-        .collect()
+        .collect())
 }
 
 fn ended(events: &[RunEvent]) -> Option<RunOver> {
@@ -422,7 +430,7 @@ async fn settle_earlier(
             hearing.clone(),
         )
         .await?;
-        if ended(&events(&app, &earlier).await).is_none() {
+        if ended(&try_events(&app, &earlier).await?).is_none() {
             // Its agent may still run: it is ended, with all it started, before anything else is done for this seat.
             let home = host.places.seat_home(&args.seat).map_err(boxed)?;
             let done = leftovers(host).end_all(&home, LEFTOVER_GRACE);
@@ -528,7 +536,15 @@ fn mend(
 
 fn order_parts(
     order: Order,
-) -> Result<(run::words::Loadout, String, Vec<run::words::Text>), Failure> {
+) -> Result<
+    (
+        run::words::Loadout,
+        String,
+        Vec<run::words::Text>,
+        Vec<String>,
+    ),
+    Failure,
+> {
     let loadout = order
         .loadout
         .ok_or_else(|| failed("the order", "it holds no loadout"))?;
@@ -541,7 +557,7 @@ fn order_parts(
             run::words::Text::try_from(t).map_err(|e| failed("the order's text", format!("{e:?}")))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    Ok((loadout, order.resume, texts))
+    Ok((loadout, order.resume, texts, order.cut))
 }
 
 /// Says to the seat that this runner lives, until the seat has it. Nothing is given up.
@@ -635,7 +651,42 @@ fn stop_on_hangup(
 }
 
 /// The hooks of the agent, as the body hears them: read by Claude's adapter into what the agent's stream would say.
-struct BodyHooks(Arc<RunnerBody>, Arc<Guidance>);
+struct BodyHooks(Arc<RunnerBody>, Arc<Guidance>, Arc<GuidanceRecord>);
+
+/// Where what hooks give of the guidance is recorded, before it is given: the run's own stream (rule 6 of the architecture: what
+/// reaches a model is a recorded fact, and a run that follows reads it, never gives it again).
+struct GuidanceRecord {
+    app: Arc<Shop>,
+    run: RunId,
+    runtime: tokio::runtime::Handle,
+    count: std::sync::atomic::AtomicU64,
+}
+
+impl GuidanceRecord {
+    fn of(app: &Arc<Shop>, run: &RunId) -> GuidanceRecord {
+        GuidanceRecord {
+            app: Arc::clone(app),
+            run: run.clone(),
+            runtime: tokio::runtime::Handle::current(),
+            count: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+
+    /// Records what the conversation holds from hooks now. A record that is refused does not keep the text from the agent: it is given
+    /// all the same (and given again by a later run of the conversation, which is the harm that the record is there to prevent).
+    fn held(&self, held: Vec<String>) {
+        let n = self.count.fetch_add(1, Ordering::SeqCst) + 1;
+        let app = Arc::clone(&self.app);
+        let run = self.run.clone();
+        let _ = self.runtime.block_on(async move {
+            RunClient::new(app)
+                .record_guidance_given(RunRoot::of(ids::run_uuid(&run)))
+                .held(held)
+                .send(&format!("guidance-{n}"), WITHIN)
+                .await
+        });
+    }
+}
 
 /// What the role loads, as the agent has it: the text it was launched with, and what the library says now.
 /// [inferred] The runner reads the role's files itself (the daemon's own reader, in the same data folder), so that it needs no call of
@@ -660,23 +711,40 @@ impl Guidance {
     }
 
     /// What one hook gives now: see [`super::guidance::Had::give`]. Claude Code takes at most [`HOOK_LIMIT`] characters from one hook.
-    fn due(&self, lost: bool) -> Option<String> {
-        let now = self.config.guidance_items(&self.role)?;
-        self.state
+    /// With it, what the conversation holds from hooks afterwards, when that is not what it held before: to be recorded first.
+    fn due(&self, lost: bool) -> (Option<String>, Option<Vec<String>>) {
+        let Some(now) = self.config.guidance_items(&self.role) else {
+            return (None, None);
+        };
+        let mut had = self
+            .state
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .give(&now, lost, super::guidance::HOOK_LIMIT)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let before = had.held_digests();
+        let text = had.give(&now, lost, super::guidance::HOOK_LIMIT);
+        let after = had.held_digests();
+        (text, (after != before).then_some(after))
+    }
+
+    /// What an earlier run of the conversation recorded as given by hooks (by digest) is held, for the items that the library still has.
+    fn after_earlier_runs(&self, now: &[String], recorded: &[String]) {
+        let mut had = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let current = std::mem::take(&mut *had);
+        *had = current.after_earlier_runs(now, recorded);
     }
 }
 
 /// What the agent of this order was given, to compare with what the library says later.
-fn guidance_of(host: &Host<'_>, args: &Args, order: &Order) -> Arc<Guidance> {
+async fn guidance_of(host: &Host<'_>, args: &Args, order: &Order) -> Arc<Guidance> {
     let config = crate::real::FileConfig::new(Arc::clone(&host.fs), host.places.root().to_owned());
     let role = order.loadout.as_ref().map_or("", |l| l.role.as_str());
     let items = config.guidance_items(role).unwrap_or_default();
     // A conversation that is resumed has the text it began with, whatever the library says now: what is in its own file is what it holds.
     let launched = match (order.resume.is_empty(), host.places.seat_home(&args.seat)) {
-        (true, _) => items,
+        (true, _) => items.clone(),
         (false, Ok(home)) => {
             let folder = order.loadout.as_ref().map_or("", |l| l.folder.as_str());
             engine_claude::system_prompt_of(
@@ -692,12 +760,100 @@ fn guidance_of(host: &Host<'_>, args: &Args, order: &Order) -> Arc<Guidance> {
         }
         (false, Err(_)) => Vec::new(),
     };
-    Arc::new(Guidance::new(config, role, launched))
+    // What hooks gave in the runs before of this conversation, as they recorded it: it is not given again, once for each change.
+    let recorded = match order.resume.is_empty() {
+        true => Vec::new(),
+        false => earlier_guidance(host, args, &order.resume).await,
+    };
+    let guidance = Guidance::new(config, role, launched);
+    guidance.after_earlier_runs(&items, &recorded);
+    Arc::new(guidance)
+}
+
+/// What one earlier run's record says of the guidance of the conversation `target`.
+#[derive(Debug, PartialEq)]
+enum GuidanceStep {
+    /// The run did not hold that conversation.
+    NotOfIt,
+    /// What hooks gave, by digest, as the run left it.
+    Held(Vec<String>),
+    /// The run recorded nothing: it held what the conversation it began from held.
+    From(String),
+    /// The run recorded nothing and began a conversation of its own: nothing was given by hooks.
+    Nothing,
+}
+
+fn guidance_step(events: &[RunEvent], target: &str) -> GuidanceStep {
+    let holds = events
+        .iter()
+        .any(|e| matches!(e, RunEvent::AgentStarted(started) if started.conversation == target));
+    if !holds {
+        return GuidanceStep::NotOfIt;
+    }
+    let held = events.iter().rev().find_map(|e| match e {
+        RunEvent::GuidanceGiven(given) => Some(given.held.clone()),
+        _ => None,
+    });
+    if let Some(held) = held {
+        return GuidanceStep::Held(held);
+    }
+    events
+        .iter()
+        .find_map(|e| match e {
+            RunEvent::RunBegun(begun) if !begun.resume.is_empty() => Some(begun.resume.clone()),
+            _ => None,
+        })
+        .map_or(GuidanceStep::Nothing, GuidanceStep::From)
+}
+
+/// What hooks gave of the guidance in the conversation `conversation` and its runs, by digest, as the last run that recorded it left it:
+/// the runs of the seat from the newest, the one whose agent held that conversation first; one that recorded nothing is as the run
+/// before it in the conversation was (the conversation it began from).
+async fn earlier_guidance(host: &Host<'_>, args: &Args, conversation: &str) -> Vec<String> {
+    let Ok(dir) = host.places.runs_dir(&args.seat) else {
+        return Vec::new();
+    };
+    let mut runs: Vec<String> = host
+        .fs
+        .read_dir(&dir)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|e| {
+            e.name
+                .to_string_lossy()
+                .strip_suffix(".db")
+                .map(str::to_owned)
+        })
+        .filter(|run| number_of(run) < number_of(args.run.as_str()))
+        .collect();
+    runs.sort_by_key(|run| std::cmp::Reverse(number_of(run)));
+    let places = host.places.clone();
+    let records = run_records::FileRunRecords::new(
+        Arc::clone(&host.fs),
+        Box::new(move |seat, run| places.run_store(seat, run).ok()),
+    );
+    let mut target = conversation.to_owned();
+    for run in runs {
+        let Ok(Some(pages)) = records.pages(&args.seat, &run).await else {
+            continue;
+        };
+        match guidance_step(&daemon_app::recorded::events_of(&pages), &target) {
+            GuidanceStep::NotOfIt => {}
+            GuidanceStep::Held(held) => return held,
+            GuidanceStep::From(from) => target = from,
+            GuidanceStep::Nothing => return Vec::new(),
+        }
+    }
+    Vec::new()
 }
 
 impl HookSink for BodyHooks {
     fn heard(&self, event: String, payload: Vec<u8>) -> BoxFuture<'static, Vec<u8>> {
-        let (body, guidance) = (Arc::clone(&self.0), Arc::clone(&self.1));
+        let (body, guidance, record) = (
+            Arc::clone(&self.0),
+            Arc::clone(&self.1),
+            Arc::clone(&self.2),
+        );
         Box::pin(async move {
             // The body tells the record from the thread it is on, which waits: not a thread of the runtime's.
             tokio::task::spawn_blocking(move || {
@@ -716,10 +872,15 @@ impl HookSink for BodyHooks {
                 let gives = cleared || event == "UserPromptSubmit" || event == "PostToolUse";
                 let lost = gives && (guidance.compacted.swap(false, Ordering::SeqCst) || cleared);
                 match gives {
-                    true => guidance
-                        .due(lost)
-                        .map(|text| engine_claude::hook_answer_with(&event, &text))
-                        .unwrap_or_default(),
+                    true => {
+                        let (text, held) = guidance.due(lost);
+                        // Recorded before it is given, and when a clear or a compaction took what hooks had given.
+                        if let Some(held) = held {
+                            record.held(held);
+                        }
+                        text.map(|text| engine_claude::hook_answer_with(&event, &text))
+                            .unwrap_or_default()
+                    }
                     false => Vec::new(),
                 }
             })
@@ -729,11 +890,24 @@ impl HookSink for BodyHooks {
     }
 }
 
+/// The hooks of this run: what they report to the body, and the guidance that they give, as the conversation has it.
+async fn body_hooks(
+    host: &Host<'_>,
+    args: &Args,
+    order: &Order,
+    body: &Arc<RunnerBody>,
+    app: &Arc<Shop>,
+) -> Arc<BodyHooks> {
+    let guidance = guidance_of(host, args, order).await;
+    let record = Arc::new(GuidanceRecord::of(app, &args.run));
+    Arc::new(BodyHooks(Arc::clone(body), guidance, record))
+}
+
 /// Claude's adapter, its hooks and its tools calling this very program by its path: the name `ctxloom` is the installed one's, or
 /// none, and the agent finds the program that runs it wherever its PATH goes.
 fn claude_here() -> Claude {
     match std::env::current_exe() {
-        Ok(path) => Claude::calling(&path.display().to_string()),
+        Ok(path) => Claude::calling(&path.display().to_string()).refusing_blocked_prompts(),
         Err(_) => Claude::new(),
     }
 }
@@ -785,7 +959,7 @@ fn wire_handling(
     facts: &Arc<RunFacts>,
     desk: Arc<Desk>,
     args: &Args,
-    door: DoorAddress,
+    (door, ask_wait): (DoorAddress, Duration),
 ) {
     handling.wire(Wiring {
         body: body.clone(),
@@ -796,6 +970,7 @@ fn wire_handling(
         at: args.at,
         door,
         grace: GRACE,
+        ask_wait,
         runtime: tokio::runtime::Handle::current(),
     });
 }
@@ -1075,8 +1250,7 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
     let record = gathered(&host, &facts, &tail, &desk, &args.run);
     let body = make_body(&host, args.at, args.one_off, record, &door);
     // What the agent's hooks report is read by the program's adapter, and told to the body: a terminal's turns are known by it alone.
-    let guidance = guidance_of(&host, &args, &order);
-    let _ = hooks.set(Arc::new(BodyHooks(Arc::clone(&body), guidance)));
+    let _ = hooks.set(body_hooks(&host, &args, &order, &body, &app).await);
     let signalled = Arc::new(std::sync::Mutex::new(None));
     if args.at == SeatedAt::Terminal || args.one_off {
         stop_on_hangup(&body, &app, &facts, &args.run, args.one_off, &signalled)?;
@@ -1089,7 +1263,11 @@ async fn go(args: Args, host: Host<'_>) -> Result<Ended, Failure> {
         Arc::clone(&asks),
         args.run.clone(),
     );
-    wire_handling(&handling, &body, &facts, Arc::clone(&desk), &args, address);
+    let (wait, desk_now) = (
+        Duration::from_secs(order.ask_wait_seconds),
+        Arc::clone(&desk),
+    );
+    wire_handling(&handling, &body, &facts, desk_now, &args, (address, wait));
     catch_up(&app).await;
     report_itself(&app, &args, &host, &mut hearing).await;
 
@@ -1280,12 +1458,49 @@ struct Taking {
     answered: Vec<run::domain::Answered>,
 }
 
+/// What the seat is told of a turn that a stop cut: the turn has no answer, and it is no failure to read one.
+const CUT_BY_STOP: &str = "[this turn was cut by a stop, and has no answer]";
+
+impl Taking {
+    /// What the conversation said of the messages given before, put into the order of the run: the lacking are new, the held are taken
+    /// (and gone on with, unless their turn is over, or the run before ended on purpose with them: `cut`).
+    fn settle_with(&mut self, settled: seat_runner::Settled, cut: &[String]) {
+        let taking = self; // the order's own parts
+        for text in &mut taking.texts {
+            if settled.lacking.iter().any(|m| m.as_str() == text.id) {
+                text.retry = false;
+            }
+        }
+        taking.taken = settled.held.iter().map(ToString::to_string).collect();
+        if settled.turn == TurnAfter::Over && !taking.taken.is_empty() {
+            taking.answered = vec![run::domain::Answered {
+                messages: std::mem::take(&mut taking.taken),
+                text: settled.answer.unwrap_or_default(),
+            }];
+        } else {
+            // What the run before ended on purpose with (a stop) and the conversation holds was in a turn that was cut: it is done, and the
+            // agent does not go on with that turn (RUN-FEED-002, and "a message whose turn was cut on purpose is not given again").
+            let (cut_held, rest): (Vec<String>, Vec<String>) = std::mem::take(&mut taking.taken)
+                .into_iter()
+                .partition(|id| cut.contains(id));
+            taking.taken = rest;
+            if !cut_held.is_empty() {
+                taking.answered.push(run::domain::Answered {
+                    messages: cut_held,
+                    text: CUT_BY_STOP.to_owned(),
+                });
+            }
+        }
+    }
+}
+
 fn taking(
     host: &Host<'_>,
     args: &Args,
     loadout: &run::words::Loadout,
     resume: &str,
     texts: Vec<run::words::Text>,
+    cut: &[String],
 ) -> Result<Taking, Failure> {
     // Every text is asked of the conversation, not only those marked as a retry: the seat may never have heard that the run before
     // handed one over (the daemon was away), and the agent has it all the same.
@@ -1314,18 +1529,7 @@ fn taking(
         args.at,
         &given_before,
     );
-    for text in &mut taking.texts {
-        if settled.lacking.iter().any(|m| m.as_str() == text.id) {
-            text.retry = false;
-        }
-    }
-    taking.taken = settled.held.iter().map(ToString::to_string).collect();
-    if settled.turn == TurnAfter::Over && !taking.taken.is_empty() {
-        taking.answered = vec![run::domain::Answered {
-            messages: std::mem::take(&mut taking.taken),
-            text: settled.answer.unwrap_or_default(),
-        }];
-    }
+    taking.settle_with(settled, cut);
     Ok(taking)
 }
 
@@ -1362,14 +1566,14 @@ async fn begin(
     order: Order,
     ways: &[seat_ports::Way],
 ) -> Result<(), Failure> {
-    let (mut loadout, resume, texts) = order_parts(order)?;
+    let (mut loadout, resume, texts, cut) = order_parts(order)?;
     // What the program takes is known to the program's own body: the run lowers a message to what it takes.
     loadout.ways = ways
         .iter()
         .filter_map(|way| run::words::Way::try_from(way.to_wire()).ok())
         .collect();
     let resume = resumable(host, args, &loadout, resume)?;
-    let taking = taking(host, args, &loadout, &resume, texts)?;
+    let taking = taking(host, args, &loadout, &resume, texts, &cut)?;
     handling.began();
     let begun = RunClient::new(Arc::clone(app))
         .begin_run(RunRoot::of(ids::run_uuid(&args.run)))

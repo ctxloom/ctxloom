@@ -49,8 +49,15 @@ pub async fn recover(work: &Work, pool: &SqlitePool) {
             .locks
             .is_held(&Work::name(seat_of(&run)))
             .unwrap_or(true);
-        if facts.child && !facts.was_connected(&run) && !work.started_here(&run) && free {
-            work.runner_gone(&run).await;
+        if facts.child && !facts.was_connected(&run) && !work.started_here(&run) {
+            if free {
+                work.runner_gone(&run).await;
+            } else if work.first_start(&run) {
+                // The lock is held by a runner that is not this run's own (the run was wished while the one before had a moment more to end,
+                // and the daemon died while the wish waited for it): the wait is made again, and the run is started when the lock is free.
+                crate::default_start_runner::DefaultStartRunner::default()
+                    .start_when_free(work, &run);
+            }
         }
     }
     for name in work.outside.layout.tree_folders() {

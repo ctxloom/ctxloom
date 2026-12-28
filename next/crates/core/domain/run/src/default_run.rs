@@ -262,8 +262,11 @@ impl DefaultRun {
             after.fold(&next);
             events.push(next);
         }
-        // A clear that was asked while a turn ran is due when that turn has ended, and for a run that has none, at once.
-        if after.clearing
+        // A clear that was asked while a turn ran is due when that turn has ended, and for a run that has none, at once. Not before
+        // the run has begun: a clear that reaches the run between its opening and its begin would be handled for good with no agent to
+        // end, and the agent the begin starts would be given nothing. The begin decides it again, once the run is begun.
+        if after.begun
+            && after.clearing
             && !after.clear_due
             && !after.stopping
             && after.over.is_none()

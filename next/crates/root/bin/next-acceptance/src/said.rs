@@ -478,6 +478,13 @@ impl World {
             .collect())
     }
 
+    /// The agent of `worker` has asked, and the program has taken the ask. [inferred] A stand-in agent says `asking` before its
+    /// ask is made, and the program reads its clock for the time of the ask only when it has it: a scenario that moves the clock before
+    /// then moves the time of the ask with it.
+    pub fn wait_ask_taken(&mut self, worker: &str) -> Result<(), Failure> {
+        self.wait_event(worker, "asking", 1).map(|_| ())
+    }
+
     /// The entries of the inbox of `kind` that come from `from`.
     pub fn inbox_of(&mut self, kind: &str, from: &str) -> Result<Vec<Entry>, Failure> {
         Ok(self

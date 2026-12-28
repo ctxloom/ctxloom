@@ -1,5 +1,5 @@
 use super::*;
-use seat_ports::TurnHow;
+use worker_ports::TurnHow;
 
 fn open(turn: u32, text: &str) -> Open {
     Open {
@@ -93,7 +93,7 @@ fn a_turn_that_ended_is_shown_after_its_missing_pieces_and_its_text_is_not_repea
     assert!(items.is_empty());
 }
 
-/// A turn of a seat that types: no pieces, so the turn's text is its own to show.
+/// A turn of a worker that types: no pieces, so the turn's text is its own to show.
 #[test]
 fn a_turn_without_pieces_is_shown_with_its_text() {
     let done = [ended(1, 1, 0, "the tests pass")];
@@ -146,9 +146,9 @@ fn a_turn_waits_for_pieces_its_runner_still_tells_and_is_shown_whole_when_none_w
     );
 }
 
-/// A closed seat ends the watch, after what was left to show.
+/// A closed worker ends the watch, after what was left to show.
 #[test]
-fn a_closed_seat_ends_the_watch_when_nothing_is_left() {
+fn a_closed_worker_ends_the_watch_when_nothing_is_left() {
     let mut k = known(&[], None, false);
     k.closed = true;
     let (items, _) = next(&WatchCursor::default(), &k);
@@ -238,11 +238,12 @@ fn with_the_runner_there_the_turn_waits_for_its_text_and_then_shows_the_rest_onc
     assert_eq!(turn_text(&items), ["piece tests", "turn shown=true"]);
 }
 
-/// A seat's copy that was cut for length lacks what the watcher lacks: the run's record has it if its runner is gone, and if not the
+/// A worker's copy that was cut for length lacks what the watcher lacks: the run's record has it if its runner is gone, and if not the
 /// output says that a part was left out.
 #[test]
 fn a_cut_copy_is_made_up_from_the_record_or_said_to_be_left_out() {
-    let cut = "two \n[cut here: the seat's copy holds 4 of the 9 bytes; the run's record is whole]";
+    let cut =
+        "two \n[cut here: the worker's copy holds 4 of the 9 bytes; the run's record is whole]";
     let cursor = watcher_of("tw");
     let done = [ended(1, 1, 9, cut)];
     let record = [Recorded {

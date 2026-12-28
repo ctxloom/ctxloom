@@ -10,8 +10,8 @@ use std::time::Duration;
 use angzarr_embedded::v1::Uuid;
 use futures::future::BoxFuture;
 use run::domain::{RunClient, RunRoot};
-use seat_ports::{RecordError, RunRecord, Seen};
 use words::domain::{Ending, TurnEnd};
+use worker_ports::{RecordError, RunRecord, Seen};
 
 /// How long a fact is given to be recorded: the run's own store is in this process.
 const WITHIN: Duration = Duration::from_secs(10);
@@ -102,7 +102,7 @@ impl RunFacts {
         self.hung_up();
     }
 
-    /// The end of the run that the record refused and has not taken since, as it is to be told to the seat by another way: how it ended
+    /// The end of the run that the record refused and has not taken since, as it is to be told to the worker by another way: how it ended
     /// (the words' number), its code and its signal.
     pub fn unrecorded_end(&self) -> Option<(i32, i32, i32)> {
         let state = self.state();
@@ -259,13 +259,13 @@ impl RunFacts {
                 text,
             } => {
                 let (how, text) = match how {
-                    seat_ports::TurnEnd::Answered => (TurnEnd::Answered, text.clone()),
-                    seat_ports::TurnEnd::Failed(why) if text.is_empty() => {
+                    worker_ports::TurnEnd::Answered => (TurnEnd::Answered, text.clone()),
+                    worker_ports::TurnEnd::Failed(why) if text.is_empty() => {
                         (TurnEnd::Failed, why.clone())
                     }
-                    seat_ports::TurnEnd::Failed(_) => (TurnEnd::Failed, text.clone()),
-                    seat_ports::TurnEnd::Cut => (TurnEnd::Cut, text.clone()),
-                    seat_ports::TurnEnd::Limit => (TurnEnd::Limit, text.clone()),
+                    worker_ports::TurnEnd::Failed(_) => (TurnEnd::Failed, text.clone()),
+                    worker_ports::TurnEnd::Cut => (TurnEnd::Cut, text.clone()),
+                    worker_ports::TurnEnd::Limit => (TurnEnd::Limit, text.clone()),
                 };
                 let goes_on = std::mem::take(&mut self.state().goes_on);
                 self.client
@@ -390,7 +390,7 @@ impl RunRecord for RunFacts {
                     } else {
                         // Told twice (the stream's notice names the time, the turn's end names none): the time is kept.
                         let mut state = self.state();
-                        let time = until.map(seat_ports::At::since_epoch);
+                        let time = until.map(worker_ports::At::since_epoch);
                         state.limit = Some(match (state.limit.flatten(), time) {
                             (Some(known), None) => Some(known),
                             (_, time) => time,

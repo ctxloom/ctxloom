@@ -86,8 +86,8 @@ impl Home {
     fn wait_for_the_bus(&self) {
         let fs = fs();
         let url =
-            seat_bus::endpoint_in(fs.as_ref(), &self.data().join("bus")).expect("a bus address");
-        let key = seat_bus::KeyFile::new(Arc::clone(&fs), &self.data().join("bus").join("key"))
+            worker_bus::endpoint_in(fs.as_ref(), &self.data().join("bus")).expect("a bus address");
+        let key = worker_bus::KeyFile::new(Arc::clone(&fs), &self.data().join("bus").join("key"))
             .existing()
             .unwrap()
             .expect("a key");
@@ -96,7 +96,10 @@ impl Home {
             .build()
             .unwrap();
         runtime.block_on(async {
-            let client = seat_bus::client_options(&key).connect(&url).await.unwrap();
+            let client = worker_bus::client_options(&key)
+                .connect(&url)
+                .await
+                .unwrap();
             tokio::time::timeout(std::time::Duration::from_secs(20), client.flush())
                 .await
                 .expect("the bus came up in time")

@@ -1,5 +1,5 @@
 //! The groups of the plan (section 6) against the scenarios of today's text: which scenarios belong to the first slice's goals, G0
-//! to G5, which are left out of it, and which are the seats'. The plan was written against older texts: a scenario it does not
+//! to G5, which are left out of it, and which are the workers'. The plan was written against older texts: a scenario it does not
 //! name is placed where its rule is, and said so in `PLACED_BY_US`.
 
 use std::fmt;
@@ -14,10 +14,10 @@ pub enum Group {
     G5,
     /// Out of this slice, as the plan's table of what is left out says.
     Out,
-    /// Upgrades and damaged records (RUN-PLACE-005, SEAT-STORE, a stop on a full disk, an old agent that cannot be ended).
+    /// Upgrades and damaged records (RUN-PLACE-005, WORKER-STORE, a stop on a full disk, an old agent that cannot be ended).
     Upgrades,
-    /// seats.feature: the worktrees of children and the prompts rule, built apart from the runs.
-    Seats,
+    /// workers.feature: the worktrees of children and the prompts rule, built apart from the runs.
+    Workers,
 }
 
 impl Group {
@@ -30,7 +30,7 @@ impl Group {
         Group::G5,
         Group::Out,
         Group::Upgrades,
-        Group::Seats,
+        Group::Workers,
     ];
 
     pub fn title(self) -> &'static str {
@@ -43,7 +43,7 @@ impl Group {
             Group::G5 => "G5 limits, bus",
             Group::Out => "out of the slice",
             Group::Upgrades => "upgrades, damaged records, a full disk",
-            Group::Seats => "seats.feature",
+            Group::Workers => "workers.feature",
         }
     }
 }
@@ -56,7 +56,7 @@ impl fmt::Display for Group {
 
 /// Scenarios whose rule the plan names but which today's text has beyond the plan's list, with the group we put them in:
 /// `RUN-PLACE-004: An orchestrator stops its own child` (new since the plan, the owner's answer to its question 8) and
-/// `SEAT-BUSY: What the refusal names stops the seat...` (the plan lists only the first of the two).
+/// `WORKER-BUSY: What the refusal names stops the worker...` (the plan lists only the first of the two).
 pub const PLACED_BY_US: [(&str, &str, Group); 2] = [
     (
         "RUN-PLACE-004",
@@ -64,8 +64,8 @@ pub const PLACED_BY_US: [(&str, &str, Group); 2] = [
         Group::G1,
     ),
     (
-        "SEAT-BUSY",
-        "What the refusal names stops the seat",
+        "WORKER-BUSY",
+        "What the refusal names stops the worker",
         Group::G2,
     ),
 ];
@@ -100,10 +100,10 @@ pub fn group_of(rule: &str, scenario: &str) -> Group {
             () if by("A stop that cannot be recorded") => Group::Upgrades,
             _ => Group::Out,
         },
-        "RUN-LIFE-004" | "RUN-ASK-007" | "SET-TIMES" | "SEAT-ONE-OFF" | "RUN-LIMIT-002"
+        "RUN-LIFE-004" | "RUN-ASK-007" | "SET-TIMES" | "WORKER-ONE-OFF" | "RUN-LIMIT-002"
         | "RUN-ASK-005" => Group::G1,
-        "RUN-FEED-010" | "RUN-FEED-005" | "RUN-FEED-002" | "DAEMON-STOP" | "SEAT-ROLE"
-        | "SEAT-BUSY" => Group::G2,
+        "RUN-FEED-010" | "RUN-FEED-005" | "RUN-FEED-002" | "DAEMON-STOP" | "WORKER-ROLE"
+        | "WORKER-BUSY" => Group::G2,
         "RUN-FEED-004" => match () {
             () if by("An interrupt does not pass the clear") => Group::Out,
             _ => Group::G2,
@@ -117,16 +117,16 @@ pub fn group_of(rule: &str, scenario: &str) -> Group {
             () if by("An old agent that ctxloom cannot end") => Group::Upgrades,
             _ => Group::G3,
         },
-        "SEAT-LOST" | "SEAT-STOP" => Group::G3,
-        "RUN-PLACE-005" | "SEAT-STORE" => Group::Upgrades,
+        "WORKER-LOST" | "WORKER-STOP" => Group::G3,
+        "RUN-PLACE-005" | "WORKER-STORE" => Group::Upgrades,
         "RUN-ASK-001" | "RUN-ASK-002" | "RUN-ASK-006" | "RUN-FEED-003" => Group::G4,
         "RUN-LIMIT-001" | "RUN-LIMIT-004" | "DAEMON-BUS" => Group::G5,
-        "SEAT-TREE-001"
-        | "SEAT-TREE-002"
-        | "SEAT-TREE-003"
-        | "SEAT-CHILD-TOLD"
-        | "SEAT-CLOSE-CHILDREN"
-        | "ISO-PROMPTS" => Group::Seats,
+        "WORKER-TREE-001"
+        | "WORKER-TREE-002"
+        | "WORKER-TREE-003"
+        | "WORKER-CHILD-TOLD"
+        | "WORKER-CLOSE-CHILDREN"
+        | "ISO-PROMPTS" => Group::Workers,
         _ => Group::Out,
     }
 }

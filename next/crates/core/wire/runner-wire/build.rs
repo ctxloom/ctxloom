@@ -1,6 +1,6 @@
 #![allow(clippy::disallowed_methods)] // build.rs reads nothing but what cargo hands it
 
-//! Generates the messages of `wire.proto`. The words it shares with the run and the seat are the `words` crate's types.
+//! Generates the messages of `wire.proto`. The words it shares with the run and the worker are the `words` crate's types.
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=proto");

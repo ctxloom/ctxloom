@@ -41,7 +41,7 @@ fn run_step(cw: &mut Cw, step: &Step) {
         // A sentence that no step has, in a part of the plan that is not written yet, says so: it is not a missing step of the first groups.
         let later = matches!(
             cw.world.group,
-            Some(Group::G4 | Group::G5 | Group::Out | Group::Seats)
+            Some(Group::G4 | Group::G5 | Group::Out | Group::Workers)
         );
         if failure.why == Why::NoStep && later {
             panic!(

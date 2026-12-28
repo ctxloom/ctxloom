@@ -172,19 +172,19 @@ fn a_fault_in_the_settings_file_is_refused_naming_the_file_and_the_key() {
         "{said}"
     );
     assert!(
-        said.trim_end().ends_with("(seat-cli-config-invalid)"),
+        said.trim_end().ends_with("(worker-cli-config-invalid)"),
         "{said}"
     );
 }
 
 /// Nothing exists yet, and the commands say so: a list that is empty is done, a name that is none's is refused with its code.
 #[test]
-fn there_are_no_seats_yet_and_a_name_is_none() {
-    let home = Home::serving("person-seats");
-    let list = home.run(&["seat", "list", "--format", "text"]);
+fn there_are_no_workers_yet_and_a_name_is_none() {
+    let home = Home::serving("person-workers");
+    let list = home.run(&["worker", "list", "--format", "text"]);
     assert!(list.status.success());
-    assert_eq!(text(&list.stdout), "no seats\n");
-    let json = home.run(&["seat", "list", "--format", "json"]);
+    assert_eq!(text(&list.stdout), "no workers\n");
+    let json = home.run(&["worker", "list", "--format", "json"]);
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&json.stdout).unwrap(),
         serde_json::json!([])
@@ -193,11 +193,12 @@ fn there_are_no_seats_yet_and_a_name_is_none() {
     assert!(inbox.status.success());
     assert_eq!(text(&inbox.stdout), "the inbox is empty\n");
 
-    let stop = home.run(&["seat", "stop", "brisk-copper-moth"]);
+    let stop = home.run(&["worker", "stop", "brisk-copper-moth"]);
     assert_eq!(stop.status.code(), Some(1));
     let said = text(&stop.stderr);
     assert!(
-        said.contains("brisk-copper-moth") && said.trim_end().ends_with("(seat-cli-no-such-seat)"),
+        said.contains("brisk-copper-moth")
+            && said.trim_end().ends_with("(worker-cli-no-such-worker)"),
         "{said}"
     );
 }
@@ -206,14 +207,17 @@ fn there_are_no_seats_yet_and_a_name_is_none() {
 #[test]
 fn off_a_terminal_the_format_is_json_unless_text_is_asked_for() {
     let home = Home::serving("person-format");
-    let out = home.run(&["seat", "list"]);
+    let out = home.run(&["worker", "list"]);
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap(),
         serde_json::json!([])
     );
-    let out = home.run(&["seat", "list", "--format", "text"]);
-    assert_eq!(text(&out.stdout), "no seats\n");
-    assert_eq!(home.run(&["seat", "list", "--json"]).status.code(), Some(2));
+    let out = home.run(&["worker", "list", "--format", "text"]);
+    assert_eq!(text(&out.stdout), "no workers\n");
+    assert_eq!(
+        home.run(&["worker", "list", "--json"]).status.code(),
+        Some(2)
+    );
 }
 
 /// `list` starts the daemon too: a command that needs the daemon starts it.
@@ -222,17 +226,17 @@ fn a_command_that_needs_the_daemon_starts_it_and_a_command_written_wrongly_is_co
     let home = Home {
         dir: TestDir::new("person-starts"),
     };
-    // `seat send` with a way that is none is written wrongly: the parser says so and nothing is started.
-    let wrong = home.run(&["seat", "send", "x-y", "shout", "hi"]);
+    // `worker send` with a way that is none is written wrongly: the parser says so and nothing is started.
+    let wrong = home.run(&["worker", "send", "x-y", "shout", "hi"]);
     assert_eq!(wrong.status.code(), Some(2));
     let status = text(&home.run(&["daemon", "status"]).stdout);
     assert!(status.contains("daemon: not serving"), "{status}");
     // No text, and no standard input that has any: written wrongly as well, before a daemon is asked.
-    let none = home.run(&["seat", "send", "x-y", "wake"]);
+    let none = home.run(&["worker", "send", "x-y", "wake"]);
     assert_eq!(none.status.code(), Some(2), "{}", text(&none.stderr));
     assert!(text(&none.stderr)
         .trim_end()
-        .ends_with("(seat-cli-no-text)"));
+        .ends_with("(worker-cli-no-text)"));
 }
 
 /// Without a terminal `run` is refused and says what to do, and starts nothing.
@@ -245,7 +249,8 @@ fn run_without_a_terminal_is_refused() {
     assert_eq!(out.status.code(), Some(1));
     let said = text(&out.stderr);
     assert!(
-        said.contains("needs a terminal") && said.trim_end().ends_with("(seat-cli-needs-terminal)"),
+        said.contains("needs a terminal")
+            && said.trim_end().ends_with("(worker-cli-needs-terminal)"),
         "{said}"
     );
     let status = text(&home.run(&["daemon", "status"]).stdout);

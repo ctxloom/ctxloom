@@ -1,12 +1,12 @@
-//! DefaultCloseTree: a seat that is closed gives its worktree back, but only if everything in it is committed; otherwise the
+//! DefaultCloseTree: a worker that is closed gives its worktree back, but only if everything in it is committed; otherwise the
 //! folder stays where it is and the branch always does. Asked again, it changes nothing: the tree's port answers that it is
 //! already gone, or keeps it again.
 
-use seat::domain::SeatClosed;
-use tree_ports::SeatSite;
+use tree_ports::WorkerSite;
+use worker::domain::WorkerClosed;
 
 use crate::domain::*;
-use crate::facts::SeatFacts;
+use crate::facts::WorkerFacts;
 use crate::shop::{cover_of, events};
 use crate::work::Work;
 
@@ -27,44 +27,47 @@ impl DefaultCloseTree {
     }
 }
 
-/// The site of a seat's tree, for the port that makes and takes back trees.
-pub fn site_of(work: &Work, seat: &str) -> SeatSite {
+/// The site of a worker's tree, for the port that makes and takes back trees.
+pub fn site_of(work: &Work, worker: &str) -> WorkerSite {
     let trees_dir = work.outside.layout.trees_dir();
-    SeatSite {
-        seat: seat.to_owned(),
+    WorkerSite {
+        worker: worker.to_owned(),
         orchestrator_dir: trees_dir.clone(),
         trees_dir,
     }
 }
 
 impl CloseTree for DefaultCloseTree {
-    async fn seat_closed_verdict(
+    async fn worker_closed_verdict(
         &self,
-        event: &SeatClosed,
+        event: &WorkerClosed,
         _: &ReactorContext,
     ) -> Result<Verdict<Outputs<CloseTreeSends>>, Bug> {
-        // A seat with no tree of its own has nothing to give back.
-        let made = matches!(event.worktree.record, seat::domain::WorktreeRecord::Made(_));
+        // A worker with no tree of its own has nothing to give back.
+        let made = matches!(
+            event.worktree.record,
+            worker::domain::WorktreeRecord::Made(_)
+        );
         Ok(match made {
             true => Verdict::Deliver,
             false => Verdict::Skip(nothing()),
         })
     }
 
-    async fn seat_closed(
+    async fn worker_closed(
         &self,
-        _: &SeatClosed,
+        _: &WorkerClosed,
         ctx: &ReactorContext,
     ) -> Result<Outputs<CloseTreeSends>, Bug> {
         let work = self.work()?;
         let shop = work.handle.need()?;
-        let facts = SeatFacts::of(&events(&shop, &cover_of(ctx.source_root())).await?);
+        let facts = WorkerFacts::of(&events(&shop, &cover_of(ctx.source_root())).await?);
         let site = site_of(work, &facts.name);
         // git is slow and blocking: a task does it, and the answer is asked for when it is wanted (`close` again).
         let work = work.clone();
         tokio::spawn(async move {
             if let Err(why) = work.end_tree(site).await {
-                work.log("a closed seat's worktree could not be given back", why);
+                work.log("a closed worker's worktree could not be given back", why);
             }
         });
         Ok(nothing())

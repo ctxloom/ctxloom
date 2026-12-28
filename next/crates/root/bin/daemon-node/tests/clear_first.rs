@@ -10,8 +10,8 @@ use run::domain::RunRoot;
 use runner_wire::wire::SendMessage;
 use runner_wire::RunnerAsks as _;
 use runner_wire_nats::NatsAsks;
-use seat_ports::{CallId, PersonKeeper as _};
-use seat_rules::run_root;
+use worker_ports::{CallId, PersonKeeper as _};
+use worker_rules::run_root;
 
 fn root_of(run: &str) -> RunRoot {
     RunRoot::of(Uuid::from_bytes(run_root(run)))
@@ -22,7 +22,7 @@ async fn quiet(node: &Node) {
     node.on(async move { app.quiet().await }).await;
 }
 
-/// The clear is held on its way from the seat's record to the run (the reactor that asks it), the command answers, and then the turn
+/// The clear is held on its way from the worker's record to the run (the reactor that asks it), the command answers, and then the turn
 /// ends: the message that waits must not be handed to the conversation that is being cleared.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_that_ends_after_the_clear_was_answered_hands_nothing_to_the_old_conversation() {
@@ -78,10 +78,10 @@ async fn a_turn_that_ends_after_the_clear_was_answered_hands_nothing_to_the_old_
     let on_its_way =
         tokio::task::spawn_blocking(move || moments.wait_held("daemon-clear-on-its-way", 1));
     node.on({
-        let (keeper, seat) = (keeper.clone(), child.clone());
+        let (keeper, worker) = (keeper.clone(), child.clone());
         async move {
             keeper
-                .clear_seat(CallId::from("clear"), seat.as_str().into())
+                .clear_worker(CallId::from("clear"), worker.as_str().into())
                 .await
         }
     })
@@ -118,7 +118,7 @@ async fn a_turn_that_ends_after_the_clear_was_answered_hands_nothing_to_the_old_
 }
 
 /// A run whose runner is not there cannot take the clear: the answer says that it is recorded and not yet confirmed, when ctxloom's
-/// clock has passed the wait, and the clear is not lost (the seat holds it).
+/// clock has passed the wait, and the clear is not lost (the worker holds it).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_clear_that_the_run_cannot_take_says_that_it_is_recorded_and_not_confirmed() {
     let world = World::new("clear-unconfirmed");
@@ -127,10 +127,10 @@ async fn a_clear_that_the_run_cannot_take_says_that_it_is_recorded_and_not_confi
     let child = open_child(&world, &planner, "c1", "dev").await;
     let keeper = node.daemon().keeper();
     let asking = tokio::spawn({
-        let (keeper, seat) = (keeper.clone(), child.clone());
+        let (keeper, worker) = (keeper.clone(), child.clone());
         async move {
             keeper
-                .clear_seat(CallId::from("clear"), seat.as_str().into())
+                .clear_worker(CallId::from("clear"), worker.as_str().into())
                 .await
         }
     });

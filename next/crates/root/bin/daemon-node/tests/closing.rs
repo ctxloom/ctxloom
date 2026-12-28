@@ -1,4 +1,4 @@
-//! Closing a seat that has children: refused while they are open, naming them; asked with its children it closes them all, the
+//! Closing a worker that has children: refused while they are open, naming them; asked with its children it closes them all, the
 //! deepest first; and a child that is started while the close runs does not slip through.
 
 mod common;
@@ -7,7 +7,7 @@ use common::*;
 use runner_wire::wire::OpenChild;
 use runner_wire::{AskError, Refusal as WireRefusal, RunnerAsks as _};
 use runner_wire_nats::NatsAsks;
-use seat_ports::{CallId, PersonFailure, PersonKeeper as _, Refusal};
+use worker_ports::{CallId, PersonFailure, PersonKeeper as _, Refusal};
 
 async fn quiet(node: &Node) {
     let app = std::sync::Arc::clone(&node.daemon().app);
@@ -22,38 +22,38 @@ fn no_agent_starts(world: &World) {
         .store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
-fn closed(events: &[seat::domain::SeatEvent]) -> bool {
-    names(events).contains(&"SeatClosed".to_owned())
+fn closed(events: &[worker::domain::WorkerEvent]) -> bool {
+    names(events).contains(&"WorkerClosed".to_owned())
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_seat_with_open_children_is_refused_and_they_are_named_and_nothing_is_closed() {
+async fn a_worker_with_open_children_is_refused_and_they_are_named_and_nothing_is_closed() {
     let world = World::new("close-refused");
     let node = world.start().await;
     let (boss, _) = open_terminal(&node, "boss", "planner").await;
     let first = open_child(&world, &boss, "c1", "dev").await;
     let second = open_child(&world, &boss, "c2", "dev").await;
     let keeper = node.daemon().keeper();
-    let seat = boss.clone();
+    let worker = boss.clone();
     let refused = node
         .on(async move {
             keeper
-                .close_seat(CallId::from("close"), seat.as_str().into())
+                .close_worker(CallId::from("close"), worker.as_str().into())
                 .await
         })
         .await;
     match refused {
-        Err(PersonFailure::Refused(Refusal::HasOpenChildren { seat, children })) => {
-            assert_eq!(seat, boss);
+        Err(PersonFailure::Refused(Refusal::HasOpenChildren { worker, children })) => {
+            assert_eq!(worker, boss);
             assert_eq!(children, vec![first.clone(), second.clone()]);
         }
         other => panic!("{other:?}"),
     }
     quiet(&node).await;
-    for seat in [&boss, &first, &second] {
+    for worker in [&boss, &first, &second] {
         assert!(
-            !closed(&seat_events(&node, seat).await),
-            "{seat} was closed"
+            !closed(&worker_events(&node, worker).await),
+            "{worker} was closed"
         );
     }
     node.shutdown().await;
@@ -71,23 +71,26 @@ async fn a_close_with_children_closes_them_all_the_deepest_first() {
     let other = open_child(&world, &boss, "c3", "dev").await;
     quiet(&node).await;
     let keeper = node.daemon().keeper();
-    let seat = boss.clone();
+    let worker = boss.clone();
     let done = node
         .on(async move {
             keeper
-                .close_seat_with_children(CallId::from("close"), seat.as_str().into())
+                .close_worker_with_children(CallId::from("close"), worker.as_str().into())
                 .await
         })
         .await
         .expect("closed");
-    let order: Vec<String> = done.children.iter().map(|c| c.seat.to_string()).collect();
+    let order: Vec<String> = done.children.iter().map(|c| c.worker.to_string()).collect();
     assert_eq!(order, vec![leaf.clone(), mid.clone(), other.clone()]);
     quiet(&node).await;
-    for seat in [&boss, &mid, &leaf, &other] {
-        assert!(closed(&seat_events(&node, seat).await), "{seat} is open");
+    for worker in [&boss, &mid, &leaf, &other] {
+        assert!(
+            closed(&worker_events(&node, worker).await),
+            "{worker} is open"
+        );
     }
     assert!(
-        !closed(&seat_events(&node, &person).await),
+        !closed(&worker_events(&node, &person).await),
         "the orchestrator above it stays"
     );
     node.shutdown().await;
@@ -117,10 +120,10 @@ async fn a_child_that_is_being_started_when_the_close_begins_is_closed_with_the_
     });
     world.moments.wait_held("tree-made", 1).expect("reached");
     let keeper = node.daemon().keeper();
-    let seat = boss.clone();
+    let worker = boss.clone();
     let closing = tokio::spawn(async move {
         keeper
-            .close_seat_with_children(CallId::from("close"), seat.as_str().into())
+            .close_worker_with_children(CallId::from("close"), worker.as_str().into())
             .await
     });
     world.moments.release("tree-made").expect("let go");
@@ -129,11 +132,11 @@ async fn a_child_that_is_being_started_when_the_close_begins_is_closed_with_the_
     quiet(&node).await;
     world.advance(STOP_WAIT + std::time::Duration::from_secs(1));
     let done = closing.await.expect("a task").expect("closed");
-    let order: Vec<String> = done.children.iter().map(|c| c.seat.to_string()).collect();
-    assert_eq!(order, vec![opened.seat.clone()]);
+    let order: Vec<String> = done.children.iter().map(|c| c.worker.to_string()).collect();
+    assert_eq!(order, vec![opened.worker.clone()]);
     quiet(&node).await;
-    assert!(closed(&seat_events(&node, &opened.seat).await));
-    assert!(closed(&seat_events(&node, &boss).await));
+    assert!(closed(&worker_events(&node, &opened.worker).await));
+    assert!(closed(&worker_events(&node, &boss).await));
     node.shutdown().await;
 }
 
@@ -147,10 +150,10 @@ async fn a_child_that_is_started_after_the_close_is_refused() {
     let boss = open_child(&world, &person, "c0", "dev").await;
     quiet(&node).await;
     let keeper = node.daemon().keeper();
-    let seat = boss.clone();
+    let worker = boss.clone();
     node.on(async move {
         keeper
-            .close_seat(CallId::from("close"), seat.as_str().into())
+            .close_worker(CallId::from("close"), worker.as_str().into())
             .await
     })
     .await
@@ -169,14 +172,14 @@ async fn a_child_that_is_started_after_the_close_is_refused() {
     assert!(
         matches!(
             refused,
-            Err(AskError::Refused(WireRefusal::SeatClosed { .. }))
+            Err(AskError::Refused(WireRefusal::WorkerClosed { .. }))
         ),
         "{refused:?}"
     );
     node.shutdown().await;
 }
 
-/// A worktree that cannot be taken back does not make the close fail: the seat is closed, and the answer says where the folder is,
+/// A worktree that cannot be taken back does not make the close fail: the worker is closed, and the answer says where the folder is,
 /// and why it is not removed.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worktree_that_cannot_be_removed_is_said_with_the_folder_and_the_reason() {
@@ -199,15 +202,15 @@ async fn a_worktree_that_cannot_be_removed_is_said_with_the_folder_and_the_reaso
         let leaf = open_child(&world, &child, "c2", "dev").await;
         quiet(&node).await;
         let keeper = node.daemon().keeper();
-        let seat = child.clone();
+        let worker = child.clone();
         let done = node
             .on(async move {
                 keeper
-                    .close_seat_with_children(CallId::from("close"), seat.as_str().into())
+                    .close_worker_with_children(CallId::from("close"), worker.as_str().into())
                     .await
             })
             .await
-            .expect("the seat is closed all the same");
+            .expect("the worker is closed all the same");
         let top = done.not_removed.expect("the top says its worktree stays");
         assert!(top.folder.ends_with(&child), "{top:?}");
         assert!(
@@ -220,15 +223,15 @@ async fn a_worktree_that_cannot_be_removed_is_said_with_the_folder_and_the_reaso
             top.why
         );
         let below = &done.children[0];
-        assert_eq!(below.seat.as_str(), leaf);
+        assert_eq!(below.worker.as_str(), leaf);
         assert!(below.not_removed.is_some(), "each child says it too");
-        assert!(closed(&seat_events(&node, &child).await));
+        assert!(closed(&worker_events(&node, &child).await));
         node.shutdown().await;
     }
 }
 
 /// The daemon dies in the middle of a close with children, after the deepest child was closed: the next daemon, given the command
-/// again under the same call, closes what is still open and the seat, and nothing twice.
+/// again under the same call, closes what is still open and the worker, and nothing twice.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_that_dies_in_a_close_with_children_is_followed_by_one_that_finishes_it_once() {
     let world = World::new("close-dies");
@@ -242,10 +245,10 @@ async fn a_daemon_that_dies_in_a_close_with_children_is_followed_by_one_that_fin
     quiet(&node).await;
     world.moments.hold("close-child-closed").expect("held");
     let keeper = node.daemon().keeper();
-    let seat = boss.clone();
+    let worker = boss.clone();
     let _first = tokio::spawn(async move {
         keeper
-            .close_seat_with_children(CallId::from("close"), seat.as_str().into())
+            .close_worker_with_children(CallId::from("close"), worker.as_str().into())
             .await
     });
     // The leaf is closed, and the daemon is held there: it dies with the rest of the family open.
@@ -258,32 +261,35 @@ async fn a_daemon_that_dies_in_a_close_with_children_is_followed_by_one_that_fin
     // What the dead daemon was held at is let go: it is no daemon any more, and the next one is not held there.
     world.moments.release("close-child-closed").expect("let go");
     quiet(&node).await;
-    assert!(closed(&seat_events(&node, &leaf).await));
-    assert!(!closed(&seat_events(&node, &mid).await));
-    assert!(!closed(&seat_events(&node, &boss).await));
+    assert!(closed(&worker_events(&node, &leaf).await));
+    assert!(!closed(&worker_events(&node, &mid).await));
+    assert!(!closed(&worker_events(&node, &boss).await));
     let keeper = node.daemon().keeper();
-    let seat = boss.clone();
+    let worker = boss.clone();
     let done = node
         .on(async move {
             keeper
-                .close_seat_with_children(CallId::from("close"), seat.as_str().into())
+                .close_worker_with_children(CallId::from("close"), worker.as_str().into())
                 .await
         })
         .await
         .expect("the command given again closes the rest");
-    let order: Vec<String> = done.children.iter().map(|c| c.seat.to_string()).collect();
+    let order: Vec<String> = done.children.iter().map(|c| c.worker.to_string()).collect();
     assert_eq!(
         order,
         vec![leaf.clone(), mid.clone(), other.clone()],
         "the answer names the leaf that the first try closed, which is not closed twice"
     );
     quiet(&node).await;
-    for seat in [&boss, &mid, &other, &leaf] {
-        let events = seat_events(&node, seat).await;
+    for worker in [&boss, &mid, &other, &leaf] {
+        let events = worker_events(&node, worker).await;
         assert_eq!(
-            names(&events).iter().filter(|n| *n == "SeatClosed").count(),
+            names(&events)
+                .iter()
+                .filter(|n| *n == "WorkerClosed")
+                .count(),
             1,
-            "{seat} is closed once: {:?}",
+            "{worker} is closed once: {:?}",
             names(&events)
         );
     }
@@ -319,20 +325,20 @@ async fn a_mother_is_closed_only_after_the_run_of_each_child_has_ended() {
     quiet(&node).await;
     world.moments.hold("close-waits-for-child").expect("held");
     let keeper = node.daemon().keeper();
-    let seat = boss.clone();
+    let worker = boss.clone();
     let closing = tokio::spawn(async move {
         keeper
-            .close_seat_with_children(CallId::from("close"), seat.as_str().into())
+            .close_worker_with_children(CallId::from("close"), worker.as_str().into())
             .await
     });
     held_at(&world, "close-waits-for-child").await;
-    let names_of = |events: &[seat::domain::SeatEvent]| names(events);
+    let names_of = |events: &[worker::domain::WorkerEvent]| names(events);
     assert!(
-        names_of(&seat_events(&node, &leaf).await).contains(&"CloseAsked".to_owned()),
+        names_of(&worker_events(&node, &leaf).await).contains(&"CloseAsked".to_owned()),
         "the child was asked to close"
     );
     assert!(
-        !names_of(&seat_events(&node, &boss).await).contains(&"SeatClosed".to_owned()),
+        !names_of(&worker_events(&node, &boss).await).contains(&"WorkerClosed".to_owned()),
         "the mother stays open while the child's run lives"
     );
     world
@@ -343,8 +349,8 @@ async fn a_mother_is_closed_only_after_the_run_of_each_child_has_ended() {
     let done = closing.await.expect("a task").expect("closed");
     assert_eq!(done.children.len(), 1);
     quiet(&node).await;
-    assert!(closed(&seat_events(&node, &leaf).await));
-    assert!(closed(&seat_events(&node, &boss).await));
+    assert!(closed(&worker_events(&node, &leaf).await));
+    assert!(closed(&worker_events(&node, &boss).await));
     node.shutdown().await;
 }
 
@@ -375,10 +381,10 @@ async fn a_mother_stays_open_when_the_run_of_a_child_cannot_be_ended_and_the_ans
         .store(true, std::sync::atomic::Ordering::SeqCst);
     world.moments.hold("close-waits-for-child").expect("held");
     let keeper = node.daemon().keeper();
-    let seat = boss.clone();
+    let worker = boss.clone();
     let closing = tokio::spawn(async move {
         keeper
-            .close_seat_with_children(CallId::from("close"), seat.as_str().into())
+            .close_worker_with_children(CallId::from("close"), worker.as_str().into())
             .await
     });
     held_at(&world, "close-waits-for-child").await;
@@ -389,14 +395,14 @@ async fn a_mother_stays_open_when_the_run_of_a_child_cannot_be_ended_and_the_ans
         .expect("let go");
     let refused = closing.await.expect("a task");
     match refused {
-        Err(seat_ports::PersonFailure::Unavailable(why)) => {
+        Err(worker_ports::PersonFailure::Unavailable(why)) => {
             assert!(why.to_string().contains(&leaf), "{why}");
         }
         other => panic!("{other:?}"),
     }
     quiet(&node).await;
     assert!(
-        !closed(&seat_events(&node, &boss).await),
+        !closed(&worker_events(&node, &boss).await),
         "the mother stays open"
     );
     runner.shutdown().await;

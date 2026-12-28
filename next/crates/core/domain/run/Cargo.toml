@@ -10,7 +10,7 @@ links = "ctxloom_next_run"
 
 [dependencies]
 angzarr-embedded.workspace = true
-seat-rules.workspace = true
+worker-rules.workspace = true
 words.workspace = true
 prost.workspace = true
 prost-types.workspace = true

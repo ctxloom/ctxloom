@@ -10,7 +10,7 @@
 //!   all it says [`AskError::DaemonAway`] at once. Nothing is given up: it repeats the request under the same call id.
 //! - *A late answer.* One that comes after the asker gave up is dropped. The repeat gets the same answer, since the
 //!   daemon's side recognises the call id and does not do the work twice.
-//! - *A doubled request.* The same seat and call id answers once and is answered the same: a request in flight is shared.
+//! - *A doubled request.* The same worker and call id answers once and is answered the same: a request in flight is shared.
 //! - *An answer above the server's limit* (guidance can be long) is sent in chunks and put together again by the asker
 //!   ([`frame`]); nothing is cut. A *request* above the limit is refused at the asker with [`AskError::TooLarge`].
 //! - *An unequal protocol* is refused by the daemon without being served ([`Refusal::ProtocolUnequal`]), and an answer
@@ -67,7 +67,7 @@ pub fn compatible(runner: u32, daemon: u32) -> bool {
     runner == daemon
 }
 
-/// The subject that the daemon serves requests on. Every runner asks here, naming its seat in the request.
+/// The subject that the daemon serves requests on. Every runner asks here, naming its worker in the request.
 pub const ASK_SUBJECT: &str = "ctxloom.next.daemon.ask";
 
 /// The subject of the daemon's notice "I serve, protocol N".

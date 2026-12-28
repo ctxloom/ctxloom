@@ -1,4 +1,4 @@
-//! What is so before the scenario acts: its settings, its roles, its seats and what their agents are doing.
+//! What is so before the scenario acts: its settings, its roles, its workers and what their agents are doing.
 
 use serde_json::json;
 
@@ -7,17 +7,17 @@ use crate::driver::layout::{self, moments, parse_duration};
 use crate::reasons::{wrong, Check};
 use crate::world::World;
 
-fn seat(world: &mut World, text: &str) -> Check {
+fn worker(world: &mut World, text: &str) -> Check {
     let clause = facts::parse(text)?;
     facts::realize(world, &clause)
 }
 
-/// "its agent ..." on the seat the last sentence spoke of.
+/// "its agent ..." on the worker the last sentence spoke of.
 fn its_agent(world: &mut World, a: &Args) -> Check {
     let text = a.get(1).to_string();
     let name = world.cur.clone();
     if name.is_empty() {
-        return Err(wrong("no seat has been spoken of"));
+        return Err(wrong("no worker has been spoken of"));
     }
     if text.starts_with("is held in a turn on")
         || text.starts_with("has answered")
@@ -25,7 +25,7 @@ fn its_agent(world: &mut World, a: &Args) -> Check {
         || text.starts_with("has reached a usage limit")
         || text.starts_with("reached a usage limit")
     {
-        return seat(
+        return worker(
             world,
             &format!("a child \"{name}\" that {text}")
                 .replace("that is held", "whose agent is held"),
@@ -44,7 +44,7 @@ fn set_time(world: &mut World, words: &str, value: &str) -> Check {
     Ok(())
 }
 
-/// Whether "its agent <text>" is a sentence the grammar knows, as a fact of the seat or as what the agent does.
+/// Whether "its agent <text>" is a sentence the grammar knows, as a fact of the worker or as what the agent does.
 fn its_agent_known(text: &str) -> Check {
     if text.starts_with("is held in a turn on")
         || text.starts_with("has answered")
@@ -71,14 +71,14 @@ fn add_world(t: &mut Vec<Sentence>) {
         t,
         r#"a child "([^"]*)" and another child "([^"]*)""#,
         |w, a| {
-            seat(w, &format!("a child \"{}\"", a.get(1)))?;
-            seat(w, &format!("another child \"{}\"", a.get(2)))
+            worker(w, &format!("a child \"{}\"", a.get(1)))?;
+            worker(w, &format!("another child \"{}\"", a.get(2)))
         },
     );
     sentence_checked(
         t,
-        r#"((?:an open, idle |an? |another |the )?(?:child|orchestrator|Alice's own seat) "[^"]*".*)"#,
-        |w, a| seat(w, a.get(1)),
+        r#"((?:an open, idle |an? |another |the )?(?:child|orchestrator|Alice's own worker) "[^"]*".*)"#,
+        |w, a| worker(w, a.get(1)),
         |a| facts::parse(a.get(1)).map(|_| ()),
     );
     sentence_checked(
@@ -91,9 +91,9 @@ fn add_world(t: &mut Vec<Sentence>) {
         its_agent_known(a.get(1))
     });
     sentence(t, r#"the message @Q waits for @Q"#, |w, a| {
-        // It waits for a seat that is stopped: sent, and not taken.
+        // It waits for a worker that is stopped: sent, and not taken.
         w.cmd(&format!(
-            "ctxloom seat send {} wake \"{}\"",
+            "ctxloom worker send {} wake \"{}\"",
             a.get(2),
             a.get(1)
         ))
@@ -221,7 +221,7 @@ fn add_moments(t: &mut Vec<Sentence>) {
                 .kill(&moment)
                 .map_err(|e| wrong(e.to_string()))?;
             w.armed.push(moment);
-            w.name_seat(a.get(1));
+            w.name_worker(a.get(1));
             Ok(())
         },
     );
@@ -229,11 +229,11 @@ fn add_moments(t: &mut Vec<Sentence>) {
         t,
         r#"its runner will be killed outright (before it has recorded|after it has recorded, and before it has made,|just after its agent received) (?:the hand-over of )?@Q"#,
         |w, a| {
-            let seat = w.cur.clone();
+            let worker = w.cur.clone();
             let moment = match a.get(1) {
-                "before it has recorded" => moments::handover_recorded(&seat),
-                s if s.starts_with("after it has recorded") => moments::handover_made(&seat),
-                _ => moments::agent_receives(&seat, "message"),
+                "before it has recorded" => moments::handover_recorded(&worker),
+                s if s.starts_with("after it has recorded") => moments::handover_made(&worker),
+                _ => moments::agent_receives(&worker, "message"),
             };
             w.d.moments
                 .kill(&moment)
@@ -277,16 +277,16 @@ fn add_moments(t: &mut Vec<Sentence>) {
         t,
         r#"(?:its agent has exited with code 0, which its runner has recorded and is held from telling|Alice has stopped @Q, which its runner has recorded and is held from doing)"#,
         |w, a| {
-            let seat = w.cur.clone();
-            let moment = moments::end_recorded(&seat);
+            let worker = w.cur.clone();
+            let moment = moments::end_recorded(&worker);
             w.d.moments
                 .hold(&moment)
                 .map_err(|e| wrong(e.to_string()))?;
             w.armed.push(moment.clone());
             if a.get(1).is_empty() {
-                agents::run(w, &seat, &[agents::Action::Exit(0)])?;
+                agents::run(w, &worker, &[agents::Action::Exit(0)])?;
             } else {
-                let mut stopping = w.start_cmd(&format!("ctxloom seat stop {seat}"));
+                let mut stopping = w.start_cmd(&format!("ctxloom worker stop {worker}"));
                 if stopping.is_ok() {
                     stopping = w.d.assert_something_runs("the stop to reach its moment");
                 }
@@ -299,20 +299,20 @@ fn add_moments(t: &mut Vec<Sentence>) {
 
 fn add_daemon(t: &mut Vec<Sentence>) {
     sentence(t, r"a ctxloom daemon that serves(?:, and (.*))?", |w, a| {
-        w.cmd("ctxloom seat list")?;
+        w.cmd("ctxloom worker list")?;
         w.d.assert_something_runs("a daemon that serves")?;
         crate::sentences::when::expect_daemon(w)?;
         w.daemon_pids = w.d.daemons().into_iter().map(|p| p.pid).collect();
         match a.get(1) {
-            "no seat with a running agent" | "" => Ok(()),
-            rest => seat(w, rest),
+            "no worker with a running agent" | "" => Ok(()),
+            rest => worker(w, rest),
         }
     });
     sentence(
         t,
         "a ctxloom daemon starts serving for this home",
         |w, _| {
-            w.cmd("ctxloom seat list")?;
+            w.cmd("ctxloom worker list")?;
             crate::sentences::when::expect_daemon(w)
         },
     );

@@ -2,4 +2,4 @@
 
 angzarr_embedded::include_generated!();
 
-pub mod default_seat_alarm;
+pub mod default_worker_alarm;

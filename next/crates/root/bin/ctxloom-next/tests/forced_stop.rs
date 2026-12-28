@@ -1,4 +1,4 @@
-//! A forced stop of a person's own seat ends the seat's agent and everything it started, and leaves the daemon that serves: the same
+//! A forced stop of a person's own worker ends the worker's agent and everything it started, and leaves the daemon that serves: the same
 //! process, with the same number. Real program, bus and stand-in agent.
 #![cfg(feature = "test-support")]
 #![allow(
@@ -16,7 +16,7 @@ fn step(world: &mut World, text: &str) {
 }
 
 #[test]
-fn a_forced_stop_of_a_persons_own_seat_leaves_the_daemon_with_the_same_number() {
+fn a_forced_stop_of_a_persons_own_worker_leaves_the_daemon_with_the_same_number() {
     let mut world = World::new();
     step(
         &mut world,
@@ -24,13 +24,13 @@ fn a_forced_stop_of_a_persons_own_seat_leaves_the_daemon_with_the_same_number() 
     );
     step(
         &mut world,
-        r#"Alice's own seat "amber-quiet-heron" whose agent is held in a turn and runs a command"#,
+        r#"Alice's own worker "amber-quiet-heron" whose agent is held in a turn and runs a command"#,
     );
     let before: Vec<u32> = world.d.daemons().iter().map(|p| p.pid).collect();
     assert_eq!(before.len(), 1, "one daemon serves: {before:?}");
     step(
         &mut world,
-        r#"I start "ctxloom seat stop amber-quiet-heron""#,
+        r#"I start "ctxloom worker stop amber-quiet-heron""#,
     );
     step(&mut world, "20 seconds passes on ctxloom's clock");
     step(&mut world, "the started command succeeds");

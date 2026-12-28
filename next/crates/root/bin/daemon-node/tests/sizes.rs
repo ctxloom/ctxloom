@@ -8,13 +8,13 @@ use runner_wire::limits::{TEXT_LIMIT, WAITING_LIMIT};
 use runner_wire::wire::{OpenChild, SendMessage, WhatToStart};
 use runner_wire::{AskError, Refusal, RunnerAsks as _, ToStart};
 use runner_wire_nats::NatsAsks;
-use seat_ports::{
-    CallId, OpenSeat, PersonFailure, PersonKeeper as _, Refusal as Said, SendTo, Way,
+use worker_ports::{
+    CallId, OpenWorker, PersonFailure, PersonKeeper as _, Refusal as Said, SendTo, Way,
 };
 
-fn sending(seat: &str, text: String) -> SendTo {
+fn sending(worker: &str, text: String) -> SendTo {
     SendTo {
-        seat: seat.into(),
+        worker: worker.into(),
         way: Way::Wake,
         text,
     }
@@ -79,10 +79,10 @@ async fn a_message_of_the_limit_arrives_and_one_byte_more_is_refused_before_it_i
         .filter(|e| *e == "MessagePosted")
         .count();
     assert_eq!(posted, 2, "the one of the limit and the one after it");
-    let recorded = seat_events(&node, &child).await;
+    let recorded = worker_events(&node, &child).await;
     assert!(
         !recorded.iter().any(|e| matches!(e,
-            seat::domain::SeatEvent::MessageAccepted(m) if m.text.id == "m-over")),
+            worker::domain::WorkerEvent::MessageAccepted(m) if m.text.id == "m-over")),
         "{:?}",
         names(&recorded)
     );
@@ -148,7 +148,7 @@ async fn an_agents_message_and_task_over_the_limit_are_refused_and_no_worktree_i
         )
         .await
         .expect("a task of the limit opens a child")
-        .seat;
+        .worker;
     let theirs = NatsAsks::new(world.nats().client().await, &second);
     let ToStart::Order(order) = theirs
         .what_to_start(WhatToStart {
@@ -163,18 +163,18 @@ async fn an_agents_message_and_task_over_the_limit_are_refused_and_no_worktree_i
     node.shutdown().await;
 }
 
-/// A role whose guidance cannot arrive is refused when a seat of it is opened.
+/// A role whose guidance cannot arrive is refused when a worker of it is opened.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_role_whose_guidance_is_over_the_limit_opens_no_seat() {
+async fn a_role_whose_guidance_is_over_the_limit_opens_no_worker() {
     let world = World::new("size-guidance");
     let node = world.start().await;
     let keeper = node.daemon().keeper();
     let refused = node
         .on(async move {
             keeper
-                .open_seat(
+                .open_worker(
                     CallId::from("g1"),
-                    OpenSeat {
+                    OpenWorker {
                         role: "windy".to_owned(),
                         title: None,
                         directory: "/work/project".into(),

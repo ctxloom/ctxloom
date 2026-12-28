@@ -1,7 +1,7 @@
 [package]
 name = "daemon-app"
 version = "0.1.0"
-description = "The daemon on angzarr: the policies that carry the seat's wishes to its run, the reactors that start the work of the outside world, the questions it answers from its projections, and both doors to it (the person's and the runner's)."
+description = "The daemon on angzarr: the policies that carry the worker's wishes to its run, the reactors that start the work of the outside world, the questions it answers from its projections, and both doors to it (the person's and the runner's)."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -19,12 +19,12 @@ prost.workspace = true
 put-back.workspace = true
 run.workspace = true
 runner-wire.workspace = true
-seat.workspace = true
-seat-alarms.workspace = true
-seat-list.workspace = true
-seat-ports.workspace = true
-seat-rules.workspace = true
-seat-runner.workspace = true
+worker.workspace = true
+worker-alarms.workspace = true
+worker-list.workspace = true
+worker-ports.workspace = true
+worker-rules.workspace = true
+worker-runner.workspace = true
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
 tree-ports.workspace = true
 uuid.workspace = true

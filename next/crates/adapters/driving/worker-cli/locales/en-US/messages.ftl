@@ -1,0 +1,43 @@
+# Messages for the crate's errors. Each id is an error's code, which begins with
+# the crate's name; the variables are its args. A refusal says what to do.
+
+worker-cli-needs-terminal = "ctxloom { $command }" needs a terminal, because the agent talks to you there, and this is none. Run it in a terminal. To start an agent without one, have an agent launch it as a child.
+worker-cli-worker-in-use = { $worker } is in use since { $since }, started in a terminal. Write to it with "ctxloom worker send", or stop it first with "ctxloom worker stop { $worker }".
+worker-cli-worker-in-use-by-orchestrator = { $worker } is in use since { $since }, as a child of { $orchestrator }. Write to it with "ctxloom worker send", or stop it first with "ctxloom worker stop { $worker }".
+worker-cli-no-such-worker = there is no worker { $worker }. See the workers there are with "ctxloom worker list".
+worker-cli-no-such-role = there is no role { $role }; the roles are { $roles }. The first word of "ctxloom run" is the role now, and no longer the prompt: write the role first, and the prompt to the agent in its terminal.
+worker-cli-no-roles = there is no role { $role }, and there are no roles yet. The first word of "ctxloom run" is the role now, and no longer the prompt: write a role file first.
+worker-cli-no-container = the role { $role } runs in a container, and containers are not available yet. Give it a role that runs on the host.
+worker-cli-prompts-off = the role { $role } has its permission prompts off, and that is not allowed outside a container. Set allow_prompts_off_on_host in config.json to allow it, or use a role that asks.
+worker-cli-mode-not-supported = the role { $role } has the permission mode { $mode }, which is not supported on the host yet. Use a role whose mode asks (default, acceptEdits or plan).
+worker-cli-no-such-entry = there is no entry { $entry } in the inbox. See what is there with "ctxloom inbox list".
+worker-cli-entry-ended = the entry { $entry } ended at { $since }: { $how }. Nothing more is to be done with it.
+worker-cli-not-an-option = the answers to { $entry } are: { $options }. Write one of them as it is; "ctxloom inbox show { $entry }" has them.
+worker-cli-wrong-kind = "{ $entry }" is not an entry that this command fits. The commands fit { $kinds }.
+worker-cli-role-invalid = the role { $role } cannot be read: the file { $file } has a fault at { $key } ({ $problem }); it may be { $allowed }. Mend the file and try again.
+worker-cli-not-running = { $worker } has no run to stop. Start it again with "ctxloom worker resume { $worker }" or write to it with "ctxloom worker send".
+worker-cli-not-clearable = { $worker } is a worker that you type into: clear it by typing the clear of its program in its terminal. ctxloom clears the workers of agents.
+worker-cli-is-closed = { $worker } was closed and is gone for good: it is not started, written to, stopped or closed again. Start a new worker with "ctxloom run".
+worker-cli-has-open-children = { $worker } has children that are not closed: { $children }. Nothing was closed. Close them first, or close all of them with "ctxloom worker close { $worker } --with-children".
+worker-cli-too-large = the { $what } is { $size } bytes, and at most { $limit } can be sent. Nothing was sent. Write the text to a file and send the file's path instead, so that whoever reads it opens the file.
+worker-cli-id-used = you used the id { $id } before, for other words, so nothing was sent. The same words under the same id are the same message; send these words under an id of their own.
+worker-cli-config-invalid = the settings cannot be read: the file { $file } has a fault at { $key } ({ $problem }); it may be { $allowed }. Mend the file and try again.
+worker-cli-ambiguous-worker = { $given } begins more than one worker: { $matches }. Write more of the name.
+worker-cli-ambiguous-entry = { $given } begins more than one entry: { $matches }. Write more of the name.
+worker-cli-stop-not-over = { $worker } was asked to stop, and the time for that passed with it not stopped. It is stopping still: look again with "ctxloom worker show { $worker }".
+worker-cli-answer-late = your answer to { $entry } was recorded, but the ask had ended by then (declined because nobody had answered in time, or closed with its turn), so it came too late. The agent asks again if it still needs it.
+worker-cli-no-text = "ctxloom worker send" has no text to send. Write the text after the way, or give it on standard input.
+worker-cli-no-request = "ctxloom run --one-shot" has no request to run. Write the text after --one-shot, or write - and give it on standard input.
+worker-cli-usage-limit = the provider's usage limit is reached, and { $lifts }. Nothing was waited for, and nothing goes on for this request: ask again later.
+worker-cli-ask-unanswered = nobody answered the ask { $ask } in time, so the request ended. Its agent asked to run { $tool } with { $input }; the tool was not run.
+worker-cli-one-off-failed = the request ended without an answer: { $why }.
+worker-cli-interrupted = the request was ended by signal { $signal }, and its agent with it. The run is on record.
+worker-cli-no-worker-given = "ctxloom worker transcript" needs the name of a worker: "ctxloom worker transcript show NAME" prints what it did, "ctxloom worker transcript watch NAME" follows it.
+worker-cli-stdin-unreadable = standard input could not be read: { $ext_err_txt }
+worker-cli-unknown-refusal = the daemon refused for a reason this program does not know ({ $reason }). It may be newer than this program: install the same version of both.
+worker-cli-runner-failed = the agent of { $worker } could not be run on this terminal: { $ext_err_txt }. The worker is open; "ctxloom worker resume { $worker }" tries again.
+worker-cli-daemon-gone = the daemon could not be reached after { $attempts } tries: { $ext_err_txt }. See "ctxloom daemon status".
+worker-cli-key-refused = the daemon refused the key in its record. Its record is not the one of the daemon that serves: "ctxloom daemon stop" and run the command again.
+worker-cli-no-bus = the daemon serves, but its bus has not answered yet, so it cannot tell what it holds ({ $ext_err_txt }). Nothing was done. "ctxloom daemon status" says what runs; wait a moment and run the command again, and if it keeps failing, "ctxloom daemon stop" and start the daemon again.
+worker-cli-call-failed = the daemon answered with a failure ({ $status }): { $ext_err_txt }
+worker-cli-empty-answer = the daemon's answer to { $call } held nothing. It may be newer than this program.

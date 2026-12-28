@@ -32,8 +32,8 @@ impl AskError {
             Self::NoAnswer {
                 within: Duration::from_secs(30),
             },
-            Self::Refused(Refusal::NoSuchSeat {
-                seat: "brave-otter".into(),
+            Self::Refused(Refusal::NoSuchWorker {
+                worker: "brave-otter".into(),
             }),
             Self::TooLarge {
                 size: 2_097_152,

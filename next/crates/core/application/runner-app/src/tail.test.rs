@@ -56,7 +56,7 @@ impl RunnerAsks for Daemon {
     ) -> BoxFuture<'_, Result<runner_wire::wire::ChildClosed, AskError>> {
         unreachable!("not asked")
     }
-    fn list_seats(&self) -> BoxFuture<'_, Result<runner_wire::wire::Seats, AskError>> {
+    fn list_workers(&self) -> BoxFuture<'_, Result<runner_wire::wire::Workers, AskError>> {
         unreachable!("not asked")
     }
     fn text(&self, ask: Text) -> BoxFuture<'_, Result<TextHeld, AskError>> {

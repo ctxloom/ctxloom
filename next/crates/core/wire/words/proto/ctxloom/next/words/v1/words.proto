@@ -1,6 +1,6 @@
 syntax = "proto3";
 
-// The words that a run and a seat both speak. Messages and enums only: no component, no command.
+// The words that a run and a worker both speak. Messages and enums only: no component, no command.
 // A secret has no field here: a login is passed by the environment and never recorded.
 package ctxloom.next.words.v1;
 
@@ -9,7 +9,7 @@ message Text {
   string id = 1;
   string text = 2;
   Way way = 3;
-  // The sender's name: a person, a seat, or the daemon.
+  // The sender's name: a person, a worker, or the daemon.
   string from = 4;
   // Given before and not answered (a crash of the run): the agent is told so.
   bool retry = 5;
@@ -52,14 +52,14 @@ enum Ending {
   ENDING_COULD_NOT_START = 4;
   ENDING_LIMIT = 5;
   ENDING_LOST = 6;
-  // The conversation was ended by a clear, and the seat goes on in a new one.
+  // The conversation was ended by a clear, and the worker goes on in a new one.
   ENDING_CLEARED = 40;
   // The run's record could not be opened, so the run never began: nothing starts until the person has it set aside.
   ENDING_RECORD_DAMAGED = 60;
   // The runner and the daemon speak versions that cannot talk: the runner ended the run after the turn that was running, or when the
   // time it was given for that was over.
   ENDING_UPGRADE = 61;
-  // The run's runner found the agent of an earlier run of the seat still running where ctxloom cannot end it, and started nothing: it is
+  // The run's runner found the agent of an earlier run of the worker still running where ctxloom cannot end it, and started nothing: it is
   // waited for by its exit, and the person is told where it runs.
   ENDING_OLD_AGENT_RUNS = 62;
 }

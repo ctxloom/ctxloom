@@ -20,7 +20,7 @@ fn the_plans_counts_hold_for_the_scenarios_it_names() {
     assert_eq!(
         group_of(
             "RUN-PLACE-004",
-            "A tool that an agent uses acts in the name of its own seat"
+            "A tool that an agent uses acts in the name of its own worker"
         ),
         Group::G1
     );
@@ -63,7 +63,7 @@ fn the_scenarios_the_plan_does_not_list_are_placed_with_their_rule_and_named() {
 #[test]
 fn the_upgrades_and_the_damaged_records_are_their_own_group() {
     assert_eq!(group_of("RUN-PLACE-005", "anything"), Group::Upgrades);
-    assert_eq!(group_of("SEAT-STORE", "anything"), Group::Upgrades);
+    assert_eq!(group_of("WORKER-STORE", "anything"), Group::Upgrades);
     assert_eq!(
         group_of(
             "RUN-LIFE-005",

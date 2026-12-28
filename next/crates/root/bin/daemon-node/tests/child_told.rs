@@ -8,10 +8,10 @@ use common::*;
 use runner_wire::wire::WhatToStart;
 use runner_wire::{RunnerAsks as _, ToStart};
 use runner_wire_nats::NatsAsks;
-use seat_ports::{CallId, OpenSeat, PersonKeeper as _};
+use worker_ports::{CallId, OpenWorker, PersonKeeper as _};
 
-async fn guidance_of(world: &World, seat: &str, run: &str) -> String {
-    let asks = NatsAsks::new(world.nats().client().await, seat);
+async fn guidance_of(world: &World, worker: &str, run: &str) -> String {
+    let asks = NatsAsks::new(world.nats().client().await, worker);
     let ToStart::Order(order) = asks
         .what_to_start(WhatToStart {
             run: run.to_owned(),
@@ -25,16 +25,16 @@ async fn guidance_of(world: &World, seat: &str, run: &str) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_child_is_told_that_it_is_one_and_the_person_s_seat_is_told_nothing_new() {
+async fn a_child_is_told_that_it_is_one_and_the_person_s_worker_is_told_nothing_new() {
     let world = World::new("child-told");
     let node = world.start().await;
     let keeper = node.daemon().keeper();
     let started = node
         .on(async move {
             keeper
-                .open_seat(
+                .open_worker(
                     CallId::from("own"),
-                    OpenSeat {
+                    OpenWorker {
                         role: "planner".to_owned(),
                         title: None,
                         directory: "/work/project".into(),
@@ -45,11 +45,11 @@ async fn a_child_is_told_that_it_is_one_and_the_person_s_seat_is_told_nothing_ne
         })
         .await
         .expect("opened");
-    let boss = started.seat.to_string();
+    let boss = started.worker.to_string();
     assert_eq!(
         started.order.expect("a terminal order").guidance,
         "be the planner",
-        "a seat that a person started is told nothing new"
+        "a worker that a person started is told nothing new"
     );
     let child = open_child(&world, &boss, "c1", "dev").await;
     let told = guidance_of(&world, &child, &format!("{child}.1")).await;
@@ -69,7 +69,7 @@ async fn a_child_is_told_that_it_is_one_and_the_person_s_seat_is_told_nothing_ne
     node.shutdown().await;
 }
 
-/// A turn that a child ends with a plain answer records it in the child's own seat, and nothing goes to its orchestrator: it has to
+/// A turn that a child ends with a plain answer records it in the child's own worker, and nothing goes to its orchestrator: it has to
 /// report with the message tool.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_childs_plain_answer_reaches_nobody_by_itself() {
@@ -83,7 +83,7 @@ async fn a_childs_plain_answer_reaches_nobody_by_itself() {
     runner.connected(&child, &run, pid()).await;
     let task = daemon_app::core::agent_call(&boss, "c1");
     runner
-        .seat()
+        .worker()
         .record_handed_over(daemon_app::shop::root(&child))
         .run(&run)
         .message(task.as_str())
@@ -91,7 +91,7 @@ async fn a_childs_plain_answer_reaches_nobody_by_itself() {
         .await
         .expect("handed over");
     runner
-        .seat()
+        .worker()
         .record_turn_done(daemon_app::shop::root(&child))
         .run(&run)
         .messages(vec![task.clone()])
@@ -104,9 +104,9 @@ async fn a_childs_plain_answer_reaches_nobody_by_itself() {
         .expect("turn done");
     let app = std::sync::Arc::clone(&node.daemon().app);
     node.on(async move { app.quiet().await }).await;
-    let theirs = seat_events(&node, &boss).await;
+    let theirs = worker_events(&node, &boss).await;
     let heard = theirs.iter().any(|e| match e {
-        seat::domain::SeatEvent::MessageAccepted(m) => m.text.text.contains("all green"),
+        worker::domain::WorkerEvent::MessageAccepted(m) => m.text.text.contains("all green"),
         _ => false,
     });
     assert!(!heard, "{:?}", names(&theirs));

@@ -19,7 +19,7 @@ fn the_tools_are_those_of_the_tool_choice() {
             "clear_child",
             "close_child",
             "launch_child",
-            "list_seats",
+            "list_workers",
             "send_message",
             "stop_child"
         ]
@@ -59,9 +59,9 @@ fn the_request_fields_include_those_of_every_tool_and_every_rpc() {
         "AskRequest.call_id",
         "ToolRequest.call_id",
         "SendMessage.to",
-        "StopChild.seat",
-        "CloseChild.seat",
-        "ClearChild.seat",
+        "StopChild.worker",
+        "CloseChild.worker",
+        "ClearChild.worker",
         "LaunchChild.role",
     ] {
         assert!(
@@ -86,24 +86,24 @@ fn the_person_service_offers_these_calls() {
         methods,
         vec![
             "AnswerEntry",
-            "ClearSeat",
-            "CloseSeat",
+            "ClearWorker",
+            "CloseWorker",
             "DismissEntry",
             "ListInbox",
-            "ListSeats",
-            "OpenSeat",
+            "ListWorkers",
+            "OpenWorker",
             "ResendEntry",
-            "ResumeSeat",
-            "RetitleSeat",
-            "SendToSeat",
+            "ResumeWorker",
+            "RetitleWorker",
+            "SendToWorker",
             "ShowEntry",
-            "ShowSeat",
             "ShowSettings",
+            "ShowWorker",
             "StopDaemon",
-            "StopSeat",
+            "StopWorker",
             "Transcript",
             "WaitStopped",
-            "WatchSeat"
+            "WatchWorker"
         ]
     );
 }
@@ -131,11 +131,11 @@ fn a_call_that_changes_something_carries_a_call_id_and_a_question_does_not() {
     let fields = person_calls_offered().request_fields;
     let has = |message: &str| fields.iter().any(|f| *f == format!("{message}.call_id"));
     for changes in [
-        "OpenSeatRequest",
-        "ResumeSeatRequest",
+        "OpenWorkerRequest",
+        "ResumeWorkerRequest",
         "SendRequest",
-        "StopSeatRequest",
-        "CloseSeatRequest",
+        "StopWorkerRequest",
+        "CloseWorkerRequest",
         "AnswerEntryRequest",
         "ResendEntryRequest",
         "DismissEntryRequest",
@@ -144,8 +144,8 @@ fn a_call_that_changes_something_carries_a_call_id_and_a_question_does_not() {
         assert!(has(changes), "{changes} has no call_id");
     }
     for asks in [
-        "ListSeatsRequest",
-        "ShowSeatRequest",
+        "ListWorkersRequest",
+        "ShowWorkerRequest",
         "TranscriptRequest",
         "WaitStoppedRequest",
         "ListInboxRequest",

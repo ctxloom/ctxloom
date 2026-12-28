@@ -1,1 +1,1 @@
-Stop one of your children: its agent is ended and its seat stays, so that it can be resumed. You may stop your own children and nobody else's; any other seat is refused, and the answer says what to do.
+Stop one of your children: its agent is ended and its worker stays, so that it can be resumed. You may stop your own children and nobody else's; any other worker is refused, and the answer says what to do.

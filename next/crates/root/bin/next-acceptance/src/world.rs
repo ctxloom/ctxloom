@@ -1,4 +1,4 @@
-//! The world of a scenario: its test home, the seats it made, and the few things a step does and checks. A step says what a
+//! The world of a scenario: its test home, the workers it made, and the few things a step does and checks. A step says what a
 //! person or an agent does or sees; the means (the commands of the program, the stand-in agent, the processes) are here.
 
 use std::collections::BTreeMap;
@@ -11,8 +11,8 @@ use crate::driver::layout::RoleSpec;
 use crate::driver::{Driver, Ran, Started, Terminal};
 use crate::reasons::{expect, no_daemon, undecided, wrong, Check, Failure, Why};
 
-/// A seat the scenario made.
-pub struct Seat {
+/// A worker the scenario made.
+pub struct Worker {
     pub own: bool,
     pub orchestrator: Option<String>,
     pub role: String,
@@ -40,7 +40,7 @@ pub struct Run {
 
 pub struct World {
     pub d: Driver,
-    pub seats: BTreeMap<String, Seat>,
+    pub workers: BTreeMap<String, Worker>,
     plans: BTreeMap<String, Value>,
     pub last: Option<Ran>,
     /// Whether a step has read the last command's answer (`last`, `said`): a command read was a command meant to say it.
@@ -50,9 +50,9 @@ pub struct World {
     pub armed: Vec<String>,
     /// Tags of the scenario, as the runner gave them.
     pub tags: Vec<String>,
-    /// The seat the last sentence spoke of: what "its agent" and "the child" mean.
+    /// The worker the last sentence spoke of: what "its agent" and "the child" mean.
     pub cur: String,
-    /// More terminals of Alice's than a seat has (two resumes at once).
+    /// More terminals of Alice's than a worker has (two resumes at once).
     pub extra_terminals: Vec<Terminal>,
     /// How many messages the last check of what an agent received named: "and nothing else" counts against it.
     pub expected_messages: usize,
@@ -68,7 +68,7 @@ pub struct World {
     pub daemon_pids: Vec<u32>,
     /// The time on ctxloom's clock, in seconds, at which the provider said that a usage limit lifts.
     pub limit_lifts_at: Option<u64>,
-    /// How long, in seconds on ctxloom's clock, each wait before a new start was, and whether the list showed the seat at its usage
+    /// How long, in seconds on ctxloom's clock, each wait before a new start was, and whether the list showed the worker at its usage
     /// limit after each.
     pub limit_waits: Vec<u64>,
     pub limit_listed: Vec<bool>,
@@ -78,17 +78,17 @@ pub struct World {
     pub folders: BTreeMap<String, (std::path::PathBuf, String)>,
     /// The next child's start is held before its agent is launched: what is waited for is the start reaching the moment, not the agent.
     pub start_held: bool,
-    /// The seat whose agent sent a message that claims another's name.
+    /// The worker whose agent sent a message that claims another's name.
     pub forger: Option<String>,
     /// The runners that stood when a moment was armed to kill at, for a scenario in which another runner follows the killed one.
     pub armed_runners: Vec<u32>,
     /// A compaction in this scenario removes no guidance: the child is the one that has only what stands in its system prompt.
     pub only_the_prompt: bool,
-    /// The run records the scenario made unreadable, by seat: where each lay, and its bytes, which must come back as they were.
+    /// The run records the scenario made unreadable, by worker: where each lay, and its bytes, which must come back as they were.
     pub damaged: BTreeMap<String, Damaged>,
-    /// The seats whose old agent runs where ctxloom cannot end it, until it exits.
+    /// The workers whose old agent runs where ctxloom cannot end it, until it exits.
     pub old_agents: std::collections::BTreeSet<String>,
-    /// What `seat set-aside-record` said, which is where Alice is told the record went.
+    /// What `worker set-aside-record` said, which is where Alice is told the record went.
     pub aside_said: String,
     /// The request of the one-off request that was started last, as its command line gave it.
     pub one_off_request: Option<String>,
@@ -105,7 +105,7 @@ impl World {
     pub fn new() -> World {
         let mut world = World {
             d: Driver::new(),
-            seats: BTreeMap::new(),
+            workers: BTreeMap::new(),
             plans: BTreeMap::new(),
             last: None,
             last_read: std::cell::Cell::new(true),
@@ -138,8 +138,8 @@ impl World {
         world
     }
 
-    /// What the steps ahead need set before the first of them runs: a guidance that the library changes later is what the seat is
-    /// launched with, and the seat is launched by an earlier step.
+    /// What the steps ahead need set before the first of them runs: a guidance that the library changes later is what the worker is
+    /// launched with, and the worker is launched by an earlier step.
     pub fn prime<'a>(&mut self, steps: impl Iterator<Item = &'a str>) {
         for step in steps {
             if step.ends_with("which removes no guidance") {
@@ -175,42 +175,42 @@ impl World {
         self.d.settings.insert(key.into(), value.to_string());
     }
 
-    /// The names the program is to give the seats it makes, in the order of the scenario.
-    pub fn name_seat(&mut self, name: &str) {
+    /// The names the program is to give the workers it makes, in the order of the scenario.
+    pub fn name_worker(&mut self, name: &str) {
         if !self.d.names.iter().any(|n| n == name) {
             self.d.names.push(name.to_string());
             self.d.write_names();
         }
     }
 
-    /// What the stand-in agent of `seat` is at its start. Flushed to its file before the program runs.
-    pub fn plan(&mut self, seat: &str) -> &mut Value {
+    /// What the stand-in agent of `worker` is at its start. Flushed to its file before the program runs.
+    pub fn plan(&mut self, worker: &str) -> &mut Value {
         self.plans
-            .entry(seat.to_string())
+            .entry(worker.to_string())
             .or_insert_with(|| json!({}))
     }
 
-    pub fn agent(&self, seat: &str) -> AgentHandle {
-        AgentHandle::new(&self.d.test, seat)
+    pub fn agent(&self, worker: &str) -> AgentHandle {
+        AgentHandle::new(&self.d.test, worker)
     }
 
-    pub fn flush_plan(&mut self, seat: &str) -> Check {
-        let plan = self.plan(seat).clone();
-        self.agent(seat)
+    pub fn flush_plan(&mut self, worker: &str) -> Check {
+        let plan = self.plan(worker).clone();
+        self.agent(worker)
             .configure(&plan)
             .map_err(|e| wrong(e.to_string()))
     }
 
     // --- waiting -------------------------------------------------------------------------------------------------
 
-    /// Waits for `count` events of kind `ev` from the agent of `seat`. A home in which nothing runs ends the wait at once.
+    /// Waits for `count` events of kind `ev` from the agent of `worker`. A home in which nothing runs ends the wait at once.
     pub fn wait_event(
         &self,
-        seat: &str,
+        worker: &str,
         ev: &'static str,
         count: usize,
     ) -> Result<Vec<Value>, Failure> {
-        self.wait_agent(seat, ev, move |events| {
+        self.wait_agent(worker, ev, move |events| {
             events.iter().filter(|e| e["ev"] == ev).count() >= count
         })
     }
@@ -220,7 +220,7 @@ impl World {
     /// whose ask nobody answered, and no error. General: every wait for what a command brings about asks this, and ends at once.
     pub fn failed_command(&self) -> Option<Ran> {
         let terminals = self
-            .seats
+            .workers
             .values()
             .filter_map(|s| s.terminal.as_ref())
             .chain(self.extra_terminals.iter());
@@ -246,7 +246,7 @@ impl World {
     /// so, whatever the lists of processes show of it in the middle of its start.
     fn a_command_runs(&self) -> bool {
         let terminals = self
-            .seats
+            .workers
             .values()
             .filter_map(|s| s.terminal.as_ref())
             .chain(self.extra_terminals.iter());
@@ -277,11 +277,11 @@ impl World {
 
     pub fn wait_agent(
         &self,
-        seat: &str,
+        worker: &str,
         what: &str,
         ready: impl Fn(&[Value]) -> bool,
     ) -> Result<Vec<Value>, Failure> {
-        self.agent(seat)
+        self.agent(worker)
             .wait_checked(what, ready, || {
                 // Looked at in this order: one that ends between the two looks was running at the first, and is seen ended at the second.
                 let running = self.a_command_runs();
@@ -306,25 +306,25 @@ impl World {
             })
     }
 
-    // --- seats ---------------------------------------------------------------------------------------------------
+    // --- workers ---------------------------------------------------------------------------------------------------
 
-    /// Alice starts a seat of her own: `ctxloom-next run ROLE` in a terminal, and waits for the agent to be ready.
+    /// Alice starts a worker of her own: `ctxloom-next run ROLE` in a terminal, and waits for the agent to be ready.
     pub fn start_own(&mut self, name: &str, role: &str) -> Check {
-        self.name_seat(name);
+        self.name_worker(name);
         self.role(role);
         self.flush_plan(name)?;
         let terminal = self.d.terminal(&["run".into(), role.into()])?;
-        let seat = Seat {
+        let worker = Worker {
             own: true,
             orchestrator: None,
             role: role.into(),
             terminal: Some(terminal),
         };
-        // The seat is in the world while its agent is waited for, so that the wait sees the terminal's command end.
-        self.seats.insert(name.into(), seat);
+        // The worker is in the world while its agent is waited for, so that the wait sees the terminal's command end.
+        self.workers.insert(name.into(), worker);
         let ready = self.wait_event(name, "ready", self.runs_of(name).len() + 1);
         if ready.is_err() {
-            self.seats.remove(name);
+            self.workers.remove(name);
         }
         ready.map(|_| ())
     }
@@ -332,13 +332,13 @@ impl World {
     /// As [`World::start_own`], for a run that may be refused: the terminal is kept when its command ends before the agent is
     /// ready, so that what it said is there to read, and the wait ends at once with no error. A refusal is a check's, not a step's.
     pub fn start_own_asking(&mut self, name: &str, role: &str) -> Check {
-        self.name_seat(name);
+        self.name_worker(name);
         self.role(role);
         self.flush_plan(name)?;
         let terminal = self.d.terminal(&["run".into(), role.into()])?;
-        self.seats.insert(
+        self.workers.insert(
             name.into(),
-            Seat {
+            Worker {
                 own: true,
                 orchestrator: None,
                 role: role.into(),
@@ -349,7 +349,7 @@ impl World {
             Ok(_) => Ok(()),
             Err(failure) => {
                 let ended = self
-                    .seats
+                    .workers
                     .get(name)
                     .and_then(|s| s.terminal.as_ref())
                     .is_some_and(|t| t.peek().is_some());
@@ -362,14 +362,14 @@ impl World {
         }
     }
 
-    /// Alice resumes a seat in a terminal of her own that is not the seat's: the command is waited for to its end, and what it said and
+    /// Alice resumes a worker in a terminal of her own that is not the worker's: the command is waited for to its end, and what it said and
     /// how it ended is the last command's, as a refusal is read. A resume that was not refused does not end: its agent runs on the
     /// terminal, which is kept, and the last command says it had not ended.
     pub fn resume_from_another_terminal(&mut self, name: &str) -> Check {
         self.cur = name.to_string();
         let terminal = self
             .d
-            .terminal(&["seat".into(), "resume".into(), name.into()])?;
+            .terminal(&["worker".into(), "resume".into(), name.into()])?;
         let pid = terminal.child.id();
         let ended = self.d.wait_gone(pid, crate::agent_handle::deadline());
         let ran = terminal.peek().unwrap_or_else(|| crate::driver::Ran {
@@ -399,9 +399,9 @@ impl World {
         std::thread::sleep(Duration::from_millis(1500));
     }
 
-    /// The seat that stands for "an orchestrator" when a scenario names none.
+    /// The worker that stands for "an orchestrator" when a scenario names none.
     pub fn some_orchestrator(&mut self) -> Result<String, Failure> {
-        if let Some((name, _)) = self.seats.iter().find(|(_, s)| s.own) {
+        if let Some((name, _)) = self.workers.iter().find(|(_, s)| s.own) {
             return Ok(name.clone());
         }
         // Not the default role: a scenario about a role's rules (its prompts off) must not meet them in the orchestrator.
@@ -426,15 +426,15 @@ impl World {
     ) -> Check {
         self.role(role);
         let orchestrator = match of {
-            Some(o) if self.seats.contains_key(o) => o.to_string(),
+            Some(o) if self.workers.contains_key(o) => o.to_string(),
             Some(o) => {
                 self.start_own(o, "developer")?;
                 o.to_string()
             }
             None => self.some_orchestrator()?,
         };
-        // After the orchestrator's: the program gives the names in the order the seats are made, and the orchestrator's came first.
-        self.name_seat(name);
+        // After the orchestrator's: the program gives the names in the order the workers are made, and the orchestrator's came first.
+        self.name_worker(name);
         self.flush_plan(name)?;
         let before = self.runs_of(name).len();
         self.agent(&orchestrator)
@@ -452,9 +452,9 @@ impl World {
         } else {
             self.wait_event(name, "start", before + 1)?;
         }
-        self.seats.insert(
+        self.workers.insert(
             name.into(),
-            Seat {
+            Worker {
                 own: false,
                 orchestrator: Some(orchestrator),
                 role: role.into(),
@@ -469,10 +469,10 @@ impl World {
     pub fn try_launch_child(&mut self, name: &str, role: &str, task: &str) -> Check {
         self.role(role);
         let orchestrator = self.some_orchestrator()?;
-        self.name_seat(name);
+        self.name_worker(name);
         self.flush_plan(name)?;
         // "No agent was started" is of what this ask brought about: the orchestrator's own is not.
-        self.runs_before = self.seats.keys().map(|s| self.runs_of(s).len()).sum();
+        self.runs_before = self.workers.keys().map(|s| self.runs_of(s).len()).sum();
         let label = format!("launch-{name}");
         self.agent(&orchestrator)
             .order(&json!({"op":"mcp","server":"","tool":"child_launch","args":{"role":role,"task":task},"label":label}))
@@ -496,9 +496,9 @@ impl World {
         self.cur = orchestrator.clone();
         if !refused {
             self.wait_event(name, "ready", 1)?;
-            self.seats.insert(
+            self.workers.insert(
                 name.into(),
-                Seat {
+                Worker {
                     own: false,
                     orchestrator: Some(orchestrator),
                     role: role.into(),
@@ -509,9 +509,9 @@ impl World {
         Ok(())
     }
 
-    /// The folder the newest agent of `seat` works in, as it says.
-    pub fn folder_of(&self, seat: &str) -> Option<std::path::PathBuf> {
-        self.agent(seat)
+    /// The folder the newest agent of `worker` works in, as it says.
+    pub fn folder_of(&self, worker: &str) -> Option<std::path::PathBuf> {
+        self.agent(worker)
             .events_of("start")
             .last()
             .and_then(|e| e["cwd"].as_str().map(std::path::PathBuf::from))
@@ -580,9 +580,9 @@ impl World {
 
     // --- what an agent saw ---------------------------------------------------------------------------------------
 
-    /// The lives of the agent of `seat`, in the order they began.
-    pub fn runs_of(&self, seat: &str) -> Vec<Run> {
-        runs_from(&self.agent(seat).events())
+    /// The lives of the agent of `worker`, in the order they began.
+    pub fn runs_of(&self, worker: &str) -> Vec<Run> {
+        runs_from(&self.agent(worker).events())
     }
 
     // --- time, and what lives -----------------------------------------------------------------------------------
@@ -611,15 +611,15 @@ impl World {
             .map_err(|e| wrong(e.to_string()))
     }
 
-    /// Time passes on ctxloom's clock to each moment at which the program says it starts the seat's agent again, one after the other,
+    /// Time passes on ctxloom's clock to each moment at which the program says it starts the worker's agent again, one after the other,
     /// until `total` has passed: the waits of a program that is tried again are then its own, and not the size of a step of the
-    /// scenario. Nothing moves the clock before the program has recorded the crash that the next wait follows (the seat list says
+    /// scenario. Nothing moves the clock before the program has recorded the crash that the next wait follows (the worker list says
     /// `starts again` for a moment later than the one before): a crash that is recorded later is recorded at a later moment, and the wait that
     /// follows it is that much longer. The moment is the program's own, to the millisecond, as the sleeper it set for it shows on the
     /// clock; a sleeper that is earlier (the alarm clock's own pause) is passed first, and a clock that is not moved past what the
     /// program said is not moved to the wrong one.
-    pub fn pass_each_wait(&mut self, seat: &str, total: Duration) -> Check {
-        use seat_ports::Clock;
+    pub fn pass_each_wait(&mut self, worker: &str, total: Duration) -> Check {
+        use worker_ports::Clock;
         self.d
             .assert_something_runs(&format!("a sleeper on the clock to pass {total:?}"))?;
         let end = self
@@ -637,21 +637,21 @@ impl World {
             // What the program says: when it will start the agent again, after a crash it has recorded.
             let looked = Instant::now();
             let row = loop {
-                let row = self.seat_row(seat)?;
+                let row = self.worker_row(worker)?;
                 if row.kind == "given-up" {
                     return self.pass(end.since_epoch().saturating_sub(now.since_epoch()));
                 }
                 if row.kind == "starts-again" && row.at.is_some_and(|at| at > last_said) {
                     break row;
                 }
-                // After a restart: when the program has recorded the end of every run of the seat and says no start is due, none is (the
-                // seat is to be given up when the time comes, which the clock's own moving brings): the rest of the time passes at once.
-                let started = self.agent(seat).events_of("start").len();
+                // After a restart: when the program has recorded the end of every run of the worker and says no start is due, none is (the
+                // worker is to be given up when the time comes, which the clock's own moving brings): the rest of the time passes at once.
+                let started = self.agent(worker).events_of("start").len();
                 if last_said > 0 && {
-                    let runs = self.seat_info(seat)?.runs;
+                    let runs = self.worker_info(worker)?.runs;
                     runs.len() >= started && runs.iter().all(|r| r.until.is_some())
                 } {
-                    let row = self.seat_row(seat)?;
+                    let row = self.worker_row(worker)?;
                     if !(row.kind == "starts-again" && row.at.is_some_and(|at| at > last_said)) {
                         return self.pass(end.since_epoch().saturating_sub(now.since_epoch()));
                     }
@@ -659,15 +659,15 @@ impl World {
                 }
                 if looked.elapsed() > crate::agent_handle::deadline() {
                     return Err(wrong(format!(
-                        "{seat} does not say when it starts again: its state is {}",
+                        "{worker} does not say when it starts again: its state is {}",
                         row.state
                     )));
                 }
                 std::thread::sleep(Duration::from_millis(100));
             };
             let said = Duration::from_secs(row.at.unwrap_or(0));
-            let before = self.agent(seat).events_of("start").len();
-            runs_within_bounds(seat, before)?;
+            let before = self.agent(worker).events_of("start").len();
+            runs_within_bounds(worker, before)?;
             // The sleeper that is the program's own for this moment is waited for, and an earlier one is passed on the way.
             let to = loop {
                 let due = self.d.clock.next_due();
@@ -676,7 +676,7 @@ impl World {
                 }
                 if looked.elapsed() > crate::agent_handle::deadline() {
                     return Err(wrong(format!(
-                        "nothing sleeps on the clock for the time {seat} says it starts again"
+                        "nothing sleeps on the clock for the time {worker} says it starts again"
                     )));
                 }
                 std::thread::sleep(Duration::from_millis(20));
@@ -687,29 +687,29 @@ impl World {
                 if to >= end {
                     return Ok(());
                 }
-                self.wait_event(seat, "start", before + 1)?;
+                self.wait_event(worker, "start", before + 1)?;
                 last_said = said.as_secs();
             }
         }
     }
 
-    /// The processes of the seat's runner: `ctxloom-next runner <seat> ...`.
-    pub fn runner_of(&self, seat: &str) -> Vec<u32> {
+    /// The processes of the worker's runner: `ctxloom-next runner <worker> ...`.
+    pub fn runner_of(&self, worker: &str) -> Vec<u32> {
         let named: Vec<u32> = self
             .d
             .runs("runner")
             .into_iter()
-            .filter(|p| p.argv.iter().any(|a| a == seat))
+            .filter(|p| p.argv.iter().any(|a| a == worker))
             .map(|p| p.pid)
             .collect();
         if named.is_empty() {
-            // A seat that Alice types into has its runner in the process of her terminal, which names no seat: it is the one that
-            // holds the seat's lock; failing that, her own terminal's process.
-            let held = lock_holders(&self.d.data.join("seats").join(seat).join("runner.lock"));
+            // A worker that Alice types into has its runner in the process of her terminal, which names no worker: it is the one that
+            // holds the worker's lock; failing that, her own terminal's process.
+            let held = lock_holders(&self.d.data.join("workers").join(worker).join("runner.lock"));
             if !held.is_empty() {
                 return held;
             }
-            if let Some(terminal) = self.seats.get(seat).and_then(|s| s.terminal.as_ref()) {
+            if let Some(terminal) = self.workers.get(worker).and_then(|s| s.terminal.as_ref()) {
                 let own = terminal.child.id();
                 if crate::driver::is_running(own) {
                     return vec![own];
@@ -726,17 +726,17 @@ impl World {
         }
     }
 
-    pub fn require_runner(&self, seat: &str) -> Result<Vec<u32>, Failure> {
-        let pids = self.runner_of(seat);
+    pub fn require_runner(&self, worker: &str) -> Result<Vec<u32>, Failure> {
+        let pids = self.runner_of(worker);
         if pids.is_empty() {
-            return Err(no_daemon(format!("no runner of {seat} runs: `ctxloom-next runner {seat} ...` is not in the process list")));
+            return Err(no_daemon(format!("no runner of {worker} runs: `ctxloom-next runner {worker} ...` is not in the process list")));
         }
         Ok(pids)
     }
 
     /// The time on ctxloom's clock, in whole seconds.
     pub fn now_secs(&self) -> u64 {
-        use seat_ports::Clock;
+        use worker_ports::Clock;
         self.d.clock.now().since_epoch().as_secs()
     }
 
@@ -756,13 +756,13 @@ impl Default for World {
 }
 
 /// The lives of an agent from its events: a `start` begins one, each later event of that process belongs to it.
-/// The most runs of one seat that a scenario that moves the clock may see: a seat that is started over and over while time passes
-/// (688 once; the rows that give a seat up after growing waits start 21) is a program that crashes in a loop, and the scenario ends instead of waiting out every wait.
+/// The most runs of one worker that a scenario that moves the clock may see: a worker that is started over and over while time passes
+/// (688 once; the rows that give a worker up after growing waits start 21) is a program that crashes in a loop, and the scenario ends instead of waiting out every wait.
 const MOST_RUNS: usize = 40;
 
-fn runs_within_bounds(seat: &str, runs: usize) -> Check {
+fn runs_within_bounds(worker: &str, runs: usize) -> Check {
     expect(runs <= MOST_RUNS, || {
-        format!("{runs} runs of {seat} were started while time passed, more than the {MOST_RUNS} that a scenario may see: its agent is started over and over")
+        format!("{runs} runs of {worker} were started while time passed, more than the {MOST_RUNS} that a scenario may see: its agent is started over and over")
     })
 }
 

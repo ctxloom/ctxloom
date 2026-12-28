@@ -10,8 +10,8 @@ use crate::reasons::{expect, no_daemon, wrong, Check, Failure};
 use crate::world::{Run, World};
 
 /// Which life of an agent a sentence means.
-fn which(world: &World, seat: &str, wording: &str) -> Result<Run, Failure> {
-    let mut runs = world.runs_of(seat);
+fn which(world: &World, worker: &str, wording: &str) -> Result<Run, Failure> {
+    let mut runs = world.runs_of(worker);
     // A new run follows the time that was to pass, and its agent starts a moment later: it is waited for, unless nothing runs in this home.
     let new = matches!(
         wording,
@@ -21,10 +21,10 @@ fn which(world: &World, seat: &str, wording: &str) -> Result<Run, Failure> {
         // A scenario that names no wait still has one: the clock stands still, and a child's restart is due after its first wait.
         // [inferred] What can pass does; where nothing sleeps there is nothing to pass.
         let _ = world.pass(std::time::Duration::from_secs(600));
-        let _ = world.wait_agent(seat, "a new run's start", |events| {
+        let _ = world.wait_agent(worker, "a new run's start", |events| {
             crate::world::runs_from(events).len() >= 2
         });
-        runs = world.runs_of(seat);
+        runs = world.runs_of(worker);
     }
     let pick = match wording {
         "the new run" | "a new run" | "the next run" | "the new one" => runs.last(),
@@ -36,7 +36,7 @@ fn which(world: &World, seat: &str, wording: &str) -> Result<Run, Failure> {
         _ => runs.last(),
     };
     pick.cloned()
-        .ok_or_else(|| wrong(format!("no agent of {seat} was started")))
+        .ok_or_else(|| wrong(format!("no agent of {worker} was started")))
 }
 
 fn count(run: &Run, text: &str) -> usize {
@@ -57,38 +57,42 @@ fn exited(world: &World, run: &Run) -> bool {
         .wait_gone(u32::try_from(run.pid).unwrap_or(0), world.exit_wait)
 }
 
-/// T2. The agent of `seat` and every command it started are gone: each `command_pid` its events name, and the agent's process. An agent that
+/// T2. The agent of `worker` and every command it started are gone: each `command_pid` its events name, and the agent's process. An agent that
 /// was never started has started nothing, which is so only when its start was held and stopped before the launch.
-fn agent_and_commands_exited(world: &World, seat: &str) -> Check {
-    let runs = world.runs_of(seat);
+fn agent_and_commands_exited(world: &World, worker: &str) -> Check {
+    let runs = world.runs_of(worker);
     if runs.is_empty() {
         let held = world
             .armed
             .iter()
-            .any(|m| *m == crate::driver::layout::moments::before_launch(seat));
-        return expect(held, || format!("no agent of {seat} was started"));
+            .any(|m| *m == crate::driver::layout::moments::before_launch(worker));
+        return expect(held, || format!("no agent of {worker} was started"));
     }
     for run in &runs {
         expect(exited(world, run), || {
-            format!("the agent of {seat} still runs (process {})", run.pid)
+            format!("the agent of {worker} still runs (process {})", run.pid)
         })?;
     }
-    for event in world.agent(seat).events_of("command-started") {
+    for event in world.agent(worker).events_of("command-started") {
         if let Some(pid) = event["command_pid"].as_u64() {
             expect(
                 world
                     .d
                     .wait_gone(u32::try_from(pid).unwrap_or(0), world.exit_wait),
-                || format!("a command that the agent of {seat} started still runs (process {pid})"),
+                || {
+                    format!(
+                        "a command that the agent of {worker} started still runs (process {pid})"
+                    )
+                },
             )?;
         }
     }
     Ok(())
 }
 
-fn alive(world: &World, seat: &str) -> bool {
+fn alive(world: &World, worker: &str) -> bool {
     world
-        .runs_of(seat)
+        .runs_of(worker)
         .last()
         .is_some_and(|r| world.d.is_alive(u32::try_from(r.pid).unwrap_or(0)))
 }
@@ -207,8 +211,8 @@ fn received(t: &mut Vec<Sentence>) {
     });
     sentence(t, r#"its agent received (.*)"#, |w, a| {
         let run = which(w, &w.cur.clone(), "the last run")?;
-        let seat = w.cur.clone();
-        words_received(w, &seat, &run, a.get(1))
+        let worker = w.cur.clone();
+        words_received(w, &worker, &run, a.get(1))
     });
     sentence(
         t,
@@ -222,8 +226,8 @@ fn received(t: &mut Vec<Sentence>) {
                     format!("it received {:?}", run.received)
                 });
             }
-            let seat = w.cur.clone();
-            words_received(w, &seat, &run, a.get(2))
+            let worker = w.cur.clone();
+            words_received(w, &worker, &run, a.get(2))
         },
     );
     sentence(
@@ -273,8 +277,8 @@ fn went_on(t: &mut Vec<Sentence>) {
         r#"the agent of (?:the|a) (new|next) run was given (.*)"#,
         |w, a| {
             let run = which(w, &w.cur.clone(), &format!("the {} run", a.get(1)))?;
-            let seat = w.cur.clone();
-            words_received(w, &seat, &run, a.get(2))
+            let worker = w.cur.clone();
+            words_received(w, &worker, &run, a.get(2))
         },
     );
     // The agent took up the turn that was cut by itself: its conversation held the message, so nothing was given for it.
@@ -329,7 +333,7 @@ fn expected_receipts(wording: &str) -> Vec<(String, usize)> {
 /// `"a" and "b", each exactly once` / `"a" once, and "b" once after it` / `"a" 2 times, and "b" once after them` /
 /// `"five", "four" ... in that order, each once` / `"a" once, and nothing else`: every text counted, the order where the words
 /// say one, and nothing more where they say so.
-fn words_received(world: &mut World, seat: &str, run: &Run, wording: &str) -> Check {
+fn words_received(world: &mut World, worker: &str, run: &Run, wording: &str) -> Check {
     let wanted = expected_receipts(wording);
     // What is to arrive is waited for: the agent is given a message when its runner has handed it over, which a step that let the
     // agent go does not wait for. What is to be absent is not waited for, and a message that never comes is the check's to say.
@@ -338,7 +342,7 @@ fn words_received(world: &mut World, seat: &str, run: &Run, wording: &str) -> Ch
     let run = if expected.is_empty() {
         run.clone()
     } else {
-        let _ = world.wait_agent(seat, "be given the messages", |events| {
+        let _ = world.wait_agent(worker, "be given the messages", |events| {
             crate::world::runs_from(events)
                 .iter()
                 .find(|r| r.pid == pid)
@@ -347,7 +351,7 @@ fn words_received(world: &mut World, seat: &str, run: &Run, wording: &str) -> Ch
         // Each is there once or more: a repeat that is on its way is waited for, since "once" is a claim about the end of it.
         world.settle();
         world
-            .runs_of(seat)
+            .runs_of(worker)
             .into_iter()
             .find(|r| r.pid == pid)
             .unwrap_or_else(|| run.clone())
@@ -414,25 +418,25 @@ fn lives(t: &mut Vec<Sentence>) {
         t,
         r#"no (?:new )?agent of @Q (?:is running|was started)"#,
         |w, a| {
-            let seat = a.get(1);
+            let worker = a.get(1);
             let is_running = a.get(0).ends_with("is running");
-            let started = w.runs_of(seat).len();
+            let started = w.runs_of(worker).len();
             if is_running {
                 // An agent that never was started is not "not running": the check would pass for a program that does nothing.
                 // Unless its start was held and stopped before the launch: then none was started, and none runs.
                 let held = w
                     .armed
                     .iter()
-                    .any(|m| *m == crate::driver::layout::moments::before_launch(seat));
+                    .any(|m| *m == crate::driver::layout::moments::before_launch(worker));
                 expect(started > 0 || held, || {
-                    format!("no agent of {seat} was ever started")
+                    format!("no agent of {worker} was ever started")
                 })?;
-                return expect(!alive(w, seat), || format!("an agent of {seat} runs"));
+                return expect(!alive(w, worker), || format!("an agent of {worker} runs"));
             }
             // "new" is one beyond the first; "an agent was started" is none at all.
             let new = a.get(0).contains("new agent");
             expect(started == usize::from(new), || {
-                format!("{started} agents of {seat} were started")
+                format!("{started} agents of {worker} were started")
             })
         },
     );
@@ -454,7 +458,7 @@ fn lives(t: &mut Vec<Sentence>) {
             if w.runs_of(a.get(1)).len() < wanted {
                 // Only a wait of the size of a first restart's (its default is five seconds): a longer one is another sleeper's, and
                 // passing it would be time that no scenario asked for.
-                use seat_ports::Clock as _;
+                use worker_ports::Clock as _;
                 let now = w.d.clock.now().since_epoch();
                 if let Some(due) = w.d.clock.next_due().filter(|due| {
                     due.since_epoch().saturating_sub(now) <= std::time::Duration::from_secs(10)

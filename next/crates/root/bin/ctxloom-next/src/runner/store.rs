@@ -24,18 +24,18 @@ use runner_app::default_clearer::DefaultClearer;
 use runner_app::default_feeder::DefaultFeeder;
 use runner_app::default_starter::DefaultStarter;
 use runner_app::default_stopper::DefaultStopper;
-use runner_app::default_to_seat::DefaultToSeat;
+use runner_app::default_to_worker::DefaultToWorker;
 use runner_app::{Handling, Names};
-use seat_ports::SeatName;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
+use worker_ports::WorkerName;
 
 use crate::error::{boxed, Failure, NextError};
 
 pub type Shop = App<Arc<SqliteStore>>;
 
-/// How long a call to the daemon's seat is given before it is a dead letter to put back. The runner's own: the daemon may be away.
-const SEAT_WITHIN: Duration = Duration::from_secs(10);
+/// How long a call to the daemon's worker is given before it is a dead letter to put back. The runner's own: the daemon may be away.
+const WORKER_WITHIN: Duration = Duration::from_secs(10);
 
 /// How often what was set aside is put back by the task of [`receive`], besides at each notice of the daemon.
 /// [inferred] The notice does it at once; this is for a daemon whose notice was missed.
@@ -51,14 +51,14 @@ fn failed(what: &str, e: impl std::fmt::Display) -> Failure {
 /// failure (a lock that is held, a right that is missing, a full disk), which passes or is mended where it is and is never
 /// answered by moving the record away. The store tells them apart itself (`StoreError::Damaged`).
 fn cannot_open(
-    seat: &SeatName,
+    worker: &WorkerName,
     file: &Path,
     what: &str,
     e: angzarr_embedded::StoreError,
 ) -> Failure {
     match e {
         angzarr_embedded::StoreError::Damaged { .. } => boxed(NextError::RunRecordDamaged {
-            seat: seat.to_string(),
+            worker: worker.to_string(),
             file: file.display().to_string(),
             problem: e.to_string(),
         }),
@@ -72,13 +72,13 @@ const NOT_A_DATABASE: u64 = 26;
 
 /// Whether the record at `file` can be opened, reading only: nothing is written to it, or moved. No file is no fault. The store's
 /// first read, of its schema, is where a file that is no database shows.
-pub async fn check(fs: &dyn Fs, seat: &SeatName, file: &Path) -> Result<(), Failure> {
+pub async fn check(fs: &dyn Fs, worker: &WorkerName, file: &Path) -> Result<(), Failure> {
     if !fs.exists(file).unwrap_or(false) {
         return Ok(());
     }
     let mut one = connect::reading(file, &connect::Settings::default())
         .await
-        .map_err(|e| cannot_open(seat, file, "the run's record", e))?;
+        .map_err(|e| cannot_open(worker, file, "the run's record", e))?;
     // The schema is read first (a file that is no database shows there), then every page of the file is looked at: a record with one
     // bad page inside reads as one with no events otherwise, and the run could never be settled or set aside. `quick_check` reads each
     // page once and does not look up each index entry in its table: the cost is that of reading the file.
@@ -96,7 +96,7 @@ pub async fn check(fs: &dyn Fs, seat: &SeatName, file: &Path) -> Result<(), Fail
     match read {
         Ok(None) => Ok(()),
         Ok(Some(problem)) => Err(boxed(NextError::RunRecordDamaged {
-            seat: seat.to_string(),
+            worker: worker.to_string(),
             file: file.display().to_string(),
             problem,
         })),
@@ -108,7 +108,7 @@ pub async fn check(fs: &dyn Fs, seat: &SeatName, file: &Path) -> Result<(), Fail
                 .map(|c| c & 0xff);
             match code {
                 Some(CORRUPT | NOT_A_DATABASE) => Err(boxed(NextError::RunRecordDamaged {
-                    seat: seat.to_string(),
+                    worker: worker.to_string(),
                     file: file.display().to_string(),
                     problem: e.to_string(),
                 })),
@@ -131,22 +131,26 @@ pub struct Parts<'a> {
     clippy::disallowed_methods,
     reason = "the runner is the one writer of its run's own store"
 )]
-pub async fn open(seat: &SeatName, file: &Path, parts: &Parts<'_>) -> Result<Arc<Shop>, Failure> {
+pub async fn open(
+    worker: &WorkerName,
+    file: &Path,
+    parts: &Parts<'_>,
+) -> Result<Arc<Shop>, Failure> {
     let store = Arc::new(SqliteStore::over(
         connect::to_write(file, &connect::Settings::default())
             .await
-            .map_err(|e| cannot_open(seat, file, "the run's store", e))?,
+            .map_err(|e| cannot_open(worker, file, "the run's store", e))?,
     ));
     let time = Arc::new(TokioTime::new());
     let mut registry = Registry::new();
     run::register_run(&mut registry, DefaultRun::default).map_err(|e| failed("the run", e))?;
-    runner_app::register_to_seat(
+    runner_app::register_to_worker(
         &mut registry,
-        DefaultToSeat {
+        DefaultToWorker {
             names: Arc::clone(&parts.names),
         },
     )
-    .map_err(|e| failed("the report to the seat", e))?;
+    .map_err(|e| failed("the report to the worker", e))?;
     if let Some(handling) = &parts.handling {
         let fail = |e| failed("a reactor", e);
         runner_app::register_starter(
@@ -187,8 +191,8 @@ pub async fn open(seat: &SeatName, file: &Path, parts: &Parts<'_>) -> Result<Arc
     }
     let sender = CommandSender::new(parts.nats.clone(), time.clone());
     registry
-        .remote("seat", Remote::new(sender).limit(SEAT_WITHIN))
-        .map_err(|e| failed("the seat", e))?;
+        .remote("worker", Remote::new(sender).limit(WORKER_WITHIN))
+        .map_err(|e| failed("the worker", e))?;
     let app = App::builder(store, registry, TokioTime::new())
         .spawn_on(Arc::new(TokioSpawn::current()))
         .start()
@@ -287,7 +291,7 @@ pub async fn receive(
         .stream(cover)
         .await
         .map_err(|e| failed("the daemon's commands", e))?;
-    // What was set aside for the seat is put back at each notice of the daemon and now and then.
+    // What was set aside for the worker is put back at each notice of the daemon and now and then.
     let notice = Arc::new(Notify::new());
     let forwarding = {
         let (notice, stopped) = (Arc::clone(&notice), stopped.clone());
@@ -304,7 +308,7 @@ pub async fn receive(
         Arc::clone(app),
         Arc::new(TokioTime::new()),
         PUT_BACK_AFTER,
-        vec!["policy-to-seat"],
+        vec!["policy-to-worker"],
         notice,
         stopped.clone(),
         |line| eprintln!("a put-back of the run's reports: {line}"),

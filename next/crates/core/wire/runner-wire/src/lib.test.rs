@@ -114,7 +114,7 @@ mod pure {
         assert_eq!(frame::parse("0/0"), None);
     }
 
-    /// A daemon that counts what it was asked and answers a seat's questions.
+    /// A daemon that counts what it was asked and answers a worker's questions.
     #[derive(Default)]
     struct Counting {
         served: AtomicUsize,
@@ -132,7 +132,7 @@ mod pure {
                     ask_wait_seconds: 300,
                     cut: Vec::new(),
                     turn_wait_seconds: 600,
-                    resume: format!("{}:{}", who.seat, ask.run),
+                    resume: format!("{}:{}", who.worker, ask.run),
                     ..wire::Order::default()
                 }))
             })
@@ -143,14 +143,14 @@ mod pure {
             _: wire::OpenChild,
         ) -> BoxFuture<'_, Result<wire::ChildOpened, Refusal>> {
             self.served.fetch_add(1, Ordering::SeqCst);
-            Box::pin(async move { Ok(wire::ChildOpened { seat: who.call }) })
+            Box::pin(async move { Ok(wire::ChildOpened { worker: who.call }) })
         }
         fn send_message(
             &self,
             _: Who,
             _: wire::SendMessage,
         ) -> BoxFuture<'_, Result<wire::Sent, Refusal>> {
-            Box::pin(async { Err(Refusal::NoSuchSeat { seat: "x".into() }) })
+            Box::pin(async { Err(Refusal::NoSuchWorker { worker: "x".into() }) })
         }
         fn stop_child(
             &self,
@@ -173,8 +173,8 @@ mod pure {
         ) -> BoxFuture<'_, Result<wire::ChildClosed, Refusal>> {
             Box::pin(async { Ok(wire::ChildClosed::default()) })
         }
-        fn list_seats(&self, _: Who) -> BoxFuture<'_, Result<wire::Seats, Refusal>> {
-            Box::pin(async { Ok(wire::Seats::default()) })
+        fn list_workers(&self, _: Who) -> BoxFuture<'_, Result<wire::Workers, Refusal>> {
+            Box::pin(async { Ok(wire::Workers::default()) })
         }
         fn text(
             &self,
@@ -183,7 +183,7 @@ mod pure {
         ) -> BoxFuture<'_, Result<wire::TextHeld, Refusal>> {
             Box::pin(async move {
                 Ok(wire::TextHeld {
-                    run: format!("{}:{}", who.seat, ask.run),
+                    run: format!("{}:{}", who.worker, ask.run),
                     turn: ask.turn,
                     have: ask.offset + ask.text.len() as u64,
                 })
@@ -191,7 +191,7 @@ mod pure {
         }
     }
 
-    /// The text of a turn is told as the seat's, and what the daemon says it holds comes back; a daemon that has no such answer refuses.
+    /// The text of a turn is told as the worker's, and what the daemon says it holds comes back; a daemon that has no such answer refuses.
     #[tokio::test]
     async fn the_text_of_a_turn_is_told_and_what_is_held_comes_back() {
         let asks = Direct::new(Arc::new(Counting::default()), "brave-otter");
@@ -214,9 +214,9 @@ mod pure {
         );
     }
 
-    /// The seat that the runner names and the call's id reach the daemon as they were said.
+    /// The worker that the runner names and the call's id reach the daemon as they were said.
     #[tokio::test]
-    async fn the_daemon_is_told_the_seat_and_the_call_that_were_named() {
+    async fn the_daemon_is_told_the_worker_and_the_call_that_were_named() {
         let daemon = Arc::new(Counting::default());
         let asks = Direct::new(daemon.clone(), "brave-otter");
         let order = asks
@@ -237,7 +237,7 @@ mod pure {
             .open_child("call-7".into(), wire::OpenChild::default())
             .await
             .expect("opened");
-        assert_eq!(opened.seat, "call-7");
+        assert_eq!(opened.worker, "call-7");
     }
 
     /// What the daemon refuses is the refusal, typed, in the asker's error.
@@ -249,7 +249,7 @@ mod pure {
             .await;
         assert_eq!(
             said.unwrap_err(),
-            AskError::Refused(Refusal::NoSuchSeat { seat: "x".into() })
+            AskError::Refused(Refusal::NoSuchWorker { worker: "x".into() })
         );
     }
 
@@ -277,7 +277,7 @@ mod pure {
     fn an_answer_of_another_protocol_is_not_acted_on() {
         let answer = wire::Answer {
             protocol: PROTOCOL + 1,
-            outcome: Some(wire::answer::Outcome::Seats(wire::Seats::default())),
+            outcome: Some(wire::answer::Outcome::Workers(wire::Workers::default())),
         };
         assert_eq!(
             crate::outcome_of(answer),
@@ -291,11 +291,11 @@ mod pure {
     /// An answer of the wrong kind is garbled, not taken for the one asked for.
     #[test]
     fn an_answer_of_the_wrong_kind_is_garbled() {
-        let outcome = wire::answer::Outcome::Seats(wire::Seats::default());
+        let outcome = wire::answer::Outcome::Workers(wire::Workers::default());
         assert!(matches!(
             crate::expect::sent(outcome),
             Err(AskError::Garbled { .. })
         ));
-        let _ = Ask::ListSeats(wire::ListSeats {});
+        let _ = Ask::ListWorkers(wire::ListWorkers {});
     }
 }

@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use door_proto::agent::v1 as wire;
 use door_proto::agent::v1::agent_door_server::AgentDoor;
-use seat_ports::{
-    AskAnswer, CallId, DoorError, DoorKeeper, SeatInfo, SeatName, Tool, ToolAnswer, Way,
-};
 use tonic::{Request, Response, Status};
+use worker_ports::{
+    AskAnswer, CallId, DoorError, DoorKeeper, Tool, ToolAnswer, Way, WorkerInfo, WorkerName,
+};
 
 use crate::error::BadCall;
 
@@ -63,19 +63,19 @@ fn tool(request: wire::tool_request::Tool) -> Result<Tool, BadCall> {
             directory: l.directory,
         },
         Asked::SendMessage(m) => Tool::SendMessage {
-            to: SeatName::from(required(m.to, "to")?),
+            to: WorkerName::from(required(m.to, "to")?),
             text: required(m.text, "text")?,
             way: way(m.way)?,
         },
-        Asked::ListSeats(_) => Tool::ListSeats,
+        Asked::ListWorkers(_) => Tool::ListWorkers,
         Asked::StopChild(s) => Tool::StopChild {
-            seat: SeatName::from(required(s.seat, "seat")?),
+            worker: WorkerName::from(required(s.worker, "worker")?),
         },
         Asked::ClearChild(c) => Tool::ClearChild {
-            seat: SeatName::from(required(c.seat, "seat")?),
+            worker: WorkerName::from(required(c.worker, "worker")?),
         },
         Asked::CloseChild(c) => Tool::CloseChild {
-            seat: SeatName::from(required(c.seat, "seat")?),
+            worker: WorkerName::from(required(c.worker, "worker")?),
             with_children: c.with_children,
         },
     })
@@ -84,34 +84,34 @@ fn tool(request: wire::tool_request::Tool) -> Result<Tool, BadCall> {
 fn answer(done: ToolAnswer) -> wire::ToolAnswer {
     use wire::tool_answer::{Answer, Cleared, Closed, Launched, Refused, Sent, Stopped};
     let answer = match done {
-        ToolAnswer::Launched { seat } => Answer::Launched(Launched {
-            seat: seat.to_string(),
+        ToolAnswer::Launched { worker } => Answer::Launched(Launched {
+            worker: worker.to_string(),
         }),
         ToolAnswer::Sent { message } => Answer::Sent(Sent {
             message_id: message.to_string(),
         }),
-        ToolAnswer::Seats(seats) => Answer::Seats(wire::Seats {
-            seats: seats.into_iter().map(seat).collect(),
+        ToolAnswer::Workers(workers) => Answer::Workers(wire::Workers {
+            workers: workers.into_iter().map(worker).collect(),
         }),
         ToolAnswer::Refused { why, what_to_do } => Answer::Refused(Refused { why, what_to_do }),
-        ToolAnswer::Stopped { seat } => Answer::Stopped(Stopped {
-            seat: seat.to_string(),
+        ToolAnswer::Stopped { worker } => Answer::Stopped(Stopped {
+            worker: worker.to_string(),
         }),
-        ToolAnswer::Cleared { seat, waits } => Answer::Cleared(Cleared {
-            seat: seat.to_string(),
+        ToolAnswer::Cleared { worker, waits } => Answer::Cleared(Cleared {
+            worker: worker.to_string(),
             waits,
         }),
         ToolAnswer::Closed {
-            seat,
+            worker,
             children,
             kept,
         } => Answer::Closed(Closed {
-            seat: seat.to_string(),
+            worker: worker.to_string(),
             children: children.iter().map(ToString::to_string).collect(),
             kept: kept
                 .into_iter()
                 .map(|k| wire::tool_answer::KeptTree {
-                    seat: k.seat.to_string(),
+                    worker: k.worker.to_string(),
                     folder: k.folder,
                     ignored: k.ignored,
                     not_removed_why: k.not_removed_why.unwrap_or_default(),
@@ -124,8 +124,8 @@ fn answer(done: ToolAnswer) -> wire::ToolAnswer {
     }
 }
 
-fn seat(info: SeatInfo) -> wire::Seat {
-    wire::Seat {
+fn worker(info: WorkerInfo) -> wire::Worker {
+    wire::Worker {
         name: info.name.to_string(),
         role: info.role,
         orchestrator: info.orchestrator,

@@ -1,4 +1,4 @@
-//! The person's door: what `ctxloom run`, `seat`, `inbox` and `daemon stop` ask of the daemon, answered from the seat's commands and
+//! The person's door: what `ctxloom run`, `worker`, `inbox` and `daemon stop` ask of the daemon, answered from the worker's commands and
 //! from the projections. A call that changes something is done once under the client's id. A refusal is typed; the client words it.
 
 use std::path::PathBuf;
@@ -7,22 +7,22 @@ use std::time::Duration;
 use angzarr_embedded::Answer;
 use futures::future::BoxFuture;
 use futures::FutureExt as _;
-use seat::domain::{
-    AnswerAskRefuses, AskHow, Caller, ClearSeatRefuses, Origin, ResumeSeatRefuses,
-    RetitleSeatRefuses, SeatClient, SeatEvent, SendToSeatRefuses, StopSeatRefuses,
+use words::domain::Way as WordsWay;
+use worker::domain::{
+    AnswerAskRefuses, AskHow, Caller, ClearWorkerRefuses, Origin, ResumeWorkerRefuses,
+    RetitleWorkerRefuses, SendToWorkerRefuses, StopWorkerRefuses, WorkerClient, WorkerEvent,
 };
-use seat_list::{
+use worker_list::{
     ended_after, entries, list, mark_entry, messages_of, row_named, runs_of, turn_has_ended,
     turns_of, Marks,
 };
-use seat_ports::{
+use worker_ports::{
     At, CallId, Cleared, Closed, ClosedChild, DaemonStopped, DoorError, Entry, EntryDetail,
-    EntryDone, EntryKind, OpenSeat, PersonFailure, PersonKeeper, Refusal, Reply, ResumeSeat,
-    Retitled, Role, SeatDetail, SeatName, SeatRow, SendTo, Sent, Setting, Started, Stopped,
-    TerminalOrder, Transcript, Turn, WatchCursor, Watched, Way,
+    EntryDone, EntryKind, OpenWorker, PersonFailure, PersonKeeper, Refusal, Reply, ResumeWorker,
+    Retitled, Role, SendTo, Sent, Setting, Started, Stopped, TerminalOrder, Transcript, Turn,
+    WatchCursor, Watched, Way, WorkerDetail, WorkerName, WorkerRow,
 };
-use seat_rules::{seat_root, MessageId};
-use words::domain::Way as WordsWay;
+use worker_rules::{worker_root, MessageId};
 
 use crate::closing::Unclosable;
 use crate::core::{command_id, person_call, text_of, times_of, Core, Denied, Opened, Opening};
@@ -33,8 +33,8 @@ use crate::work::stamp;
 /// How long a person's answer waits, on ctxloom's clock, to hear how the run took it, before the call says that it waits. [inferred]
 const ANSWER_WAIT: Duration = Duration::from_secs(5);
 
-/// Reached when the seat has taken a person's message and its sender has not been told: a scenario holds or kills the daemon here.
-pub const TOOK_MESSAGE: seat_ports::Moment = seat_ports::Moment::new("daemon-took-message");
+/// Reached when the worker has taken a person's message and its sender has not been told: a scenario holds or kills the daemon here.
+pub const TOOK_MESSAGE: worker_ports::Moment = worker_ports::Moment::new("daemon-took-message");
 
 /// How long a stop whose time is over on the clock is given, in real time, for an end that is on its way.
 const END_ON_ITS_WAY: std::time::Duration = std::time::Duration::from_secs(3);
@@ -51,16 +51,16 @@ fn unavailable(why: impl ToString) -> PersonFailure {
     PersonFailure::Unavailable(DoorError::new(why.to_string()))
 }
 
-fn is_closed(seat: &str) -> PersonFailure {
+fn is_closed(worker: &str) -> PersonFailure {
     Refusal::IsClosed {
-        seat: seat.to_owned(),
+        worker: worker.to_owned(),
     }
     .into()
 }
 
-fn no_seat(seat: &str) -> PersonFailure {
-    Refusal::NoSuchSeat {
-        seat: seat.to_owned(),
+fn no_worker(worker: &str) -> PersonFailure {
+    Refusal::NoSuchWorker {
+        worker: worker.to_owned(),
     }
     .into()
 }
@@ -74,7 +74,7 @@ fn way_of(way: Way) -> WordsWay {
     }
 }
 
-/// A word for how an ask ended, as the seat says it.
+/// A word for how an ask ended, as the worker says it.
 fn ask_how(how: AskHow) -> &'static str {
     match how {
         AskHow::Answered => "answered",
@@ -86,7 +86,7 @@ fn ask_how(how: AskHow) -> &'static str {
 fn person() -> Caller {
     Caller {
         origin: Origin::Person,
-        seat: String::new(),
+        worker: String::new(),
     }
 }
 
@@ -94,7 +94,7 @@ fn person() -> Caller {
 fn daemon() -> Caller {
     Caller {
         origin: Origin::Daemon,
-        seat: String::new(),
+        worker: String::new(),
     }
 }
 
@@ -115,8 +115,8 @@ fn denied(denied: Denied) -> PersonFailure {
         .into(),
         Denied::NoContainer(role) => Refusal::NoContainer { role }.into(),
         Denied::PromptsOff(role) => Refusal::PromptsOff { role }.into(),
-        Denied::NoOrchestrator(seat) | Denied::NoWorktree(seat) => no_seat(&seat),
-        Denied::OrchestratorClosed(seat) => is_closed(&seat),
+        Denied::NoOrchestrator(worker) | Denied::NoWorktree(worker) => no_worker(&worker),
+        Denied::OrchestratorClosed(worker) => is_closed(&worker),
         Denied::TooLarge { what, size, limit } => Refusal::TooLarge { what, size, limit }.into(),
         Denied::IdUsed(id) => Refusal::IdUsed { id }.into(),
         Denied::Unavailable(why) => unavailable(why),
@@ -141,7 +141,7 @@ impl Keeper {
 
     fn order_of(&self, opened: &Opened, resume: &str, directory: PathBuf) -> TerminalOrder {
         TerminalOrder {
-            seat: SeatName::from(opened.name.as_str()),
+            worker: WorkerName::from(opened.name.as_str()),
             run: opened.run.as_str().into(),
             role: opened.admitted.role.clone(),
             guidance: opened.admitted.guidance.clone(),
@@ -150,7 +150,7 @@ impl Keeper {
         }
     }
 
-    async fn do_open(&self, call: CallId, asked: OpenSeat) -> Reply<Started> {
+    async fn do_open(&self, call: CallId, asked: OpenWorker) -> Reply<Started> {
         let (opening, task) = match asked.one_off {
             Some(text) => (
                 Opening::OneOff {
@@ -172,22 +172,22 @@ impl Keeper {
             .await
             .map_err(denied)?;
         Ok(Started {
-            seat: SeatName::from(opened.name.as_str()),
+            worker: WorkerName::from(opened.name.as_str()),
             run: opened.run.as_str().into(),
             prompts_off: opened.admitted.prompts_off,
             order: Some(self.order_of(&opened, "", asked.directory)),
         })
     }
 
-    async fn do_resume(&self, call: CallId, asked: ResumeSeat) -> Reply<Started> {
-        let seat = asked.seat.as_str();
-        let facts = self.core.facts(seat).await.map_err(unavailable)?;
+    async fn do_resume(&self, call: CallId, asked: ResumeWorker) -> Reply<Started> {
+        let worker = asked.worker.as_str();
+        let facts = self.core.facts(worker).await.map_err(unavailable)?;
         if !facts.opened {
-            return Err(no_seat(seat));
+            return Err(no_worker(worker));
         }
         let config = &self.core.work.outside.config;
-        // What runs is the loadout stored with the seat (its program, model, effort and settings are those of the opening); the role as it
-        // is now gives its guidance, and must still be there. A role that now leaves its prompts off is no matter for a seat that runs
+        // What runs is the loadout stored with the worker (its program, model, effort and settings are those of the opening); the role as it
+        // is now gives its guidance, and must still be there. A role that now leaves its prompts off is no matter for a worker that runs
         // stored settings that ask.
         let stored = &facts.loadout;
         let settings = config.times()?;
@@ -220,22 +220,25 @@ impl Keeper {
             .into());
         }
         let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
-        let answer = SeatClient::new(shop)
-            .resume_seat(root(seat))
+        let answer = WorkerClient::new(shop)
+            .resume_worker(root(worker))
             .times(times_of(&settings))
-            .send(command_id(call.as_str(), &format!("resume/{seat}")), LIMIT)
+            .send(
+                command_id(call.as_str(), &format!("resume/{worker}")),
+                LIMIT,
+            )
             .await
             .map_err(unavailable)?;
         let events = match answer {
             Answer::Accepted(accepted) => accepted.events().map_err(unavailable)?,
-            Answer::Refused(ResumeSeatRefuses::NoSuchSeat(_)) => return Err(no_seat(seat)),
-            Answer::Refused(ResumeSeatRefuses::IsClosed(_)) => return Err(is_closed(seat)),
-            Answer::Refused(ResumeSeatRefuses::SeatInUse(in_use)) => {
-                return Err(Refusal::SeatInUse {
-                    seat: asked.seat,
+            Answer::Refused(ResumeWorkerRefuses::NoSuchWorker(_)) => return Err(no_worker(worker)),
+            Answer::Refused(ResumeWorkerRefuses::IsClosed(_)) => return Err(is_closed(worker)),
+            Answer::Refused(ResumeWorkerRefuses::WorkerInUse(in_use)) => {
+                return Err(Refusal::WorkerInUse {
+                    worker: asked.worker,
                     since: at_of(in_use.since),
                     orchestrator: (!in_use.orchestrator.is_empty())
-                        .then(|| SeatName::from(in_use.orchestrator.as_str())),
+                        .then(|| WorkerName::from(in_use.orchestrator.as_str())),
                 }
                 .into())
             }
@@ -243,22 +246,22 @@ impl Keeper {
         let wished = events
             .into_iter()
             .find_map(|e| match e {
-                SeatEvent::RunWished(w) => Some(w),
+                WorkerEvent::RunWished(w) => Some(w),
                 _ => None,
             })
-            .ok_or_else(|| unavailable("the seat wished no run"))?;
+            .ok_or_else(|| unavailable("the worker wished no run"))?;
         let opened = Opened {
-            name: seat.to_owned(),
+            name: worker.to_owned(),
             run: wished.run,
             admitted: admitted.clone(),
             loadout: loadout_of(&admitted, &facts),
             notice: Vec::new(),
         };
         // [inferred] A child goes on in the background, as a child: the daemon starts its runner on pipes, and no terminal is given
-        // an order. A seat of a person goes on in the terminal that asked.
+        // an order. A worker of a person goes on in the terminal that asked.
         let order = (!facts.child).then(|| self.order_of(&opened, &wished.resume, asked.directory));
         Ok(Started {
-            seat: asked.seat,
+            worker: asked.worker,
             run: opened.run.as_str().into(),
             prompts_off: admitted.prompts_off,
             order,
@@ -268,25 +271,29 @@ impl Keeper {
     async fn do_send(&self, call: CallId, asked: SendTo) -> Reply<Sent> {
         let text = text_of(call.as_str(), &asked.text, way_of(asked.way), "you");
         self.core
-            .fits(asked.seat.as_str(), &text)
+            .fits(asked.worker.as_str(), &text)
             .await
             .map_err(denied)?;
         let answer = self
             .core
-            .send(call.as_str(), asked.seat.as_str(), text, person())
+            .send(call.as_str(), asked.worker.as_str(), text, person())
             .await
             .map_err(unavailable)?;
         match answer {
             Answer::Accepted(accepted) => {
-                // The seat has the message, and the sender has not been told: a scenario holds or kills the daemon here.
+                // The worker has the message, and the sender has not been told: a scenario holds or kills the daemon here.
                 self.core.work.outside.moments.reached(TOOK_MESSAGE);
                 Ok(Sent {
                     message: MessageId::from(call.as_str()),
                     resumed: crate::core::woke(&accepted.events().map_err(unavailable)?),
                 })
             }
-            Answer::Refused(SendToSeatRefuses::NoSuchSeat(_)) => Err(no_seat(asked.seat.as_str())),
-            Answer::Refused(SendToSeatRefuses::IsClosed(_)) => Err(is_closed(asked.seat.as_str())),
+            Answer::Refused(SendToWorkerRefuses::NoSuchWorker(_)) => {
+                Err(no_worker(asked.worker.as_str()))
+            }
+            Answer::Refused(SendToWorkerRefuses::IsClosed(_)) => {
+                Err(is_closed(asked.worker.as_str()))
+            }
         }
     }
 
@@ -303,40 +310,40 @@ impl Keeper {
         stamp(now.checked_add(wait).unwrap_or(now))
     }
 
-    async fn do_stop(&self, call: CallId, seat: SeatName) -> Reply<Stopped> {
-        self.stop_as(call, seat, person()).await
+    async fn do_stop(&self, call: CallId, worker: WorkerName) -> Reply<Stopped> {
+        self.stop_as(call, worker, person()).await
     }
 
-    async fn stop_as(&self, call: CallId, seat: SeatName, caller: Caller) -> Reply<Stopped> {
+    async fn stop_as(&self, call: CallId, worker: WorkerName, caller: Caller) -> Reply<Stopped> {
         let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
-        let answer = SeatClient::new(shop)
-            .stop_seat(root(seat.as_str()))
+        let answer = WorkerClient::new(shop)
+            .stop_worker(root(worker.as_str()))
             .caller(caller)
             .stop_by(self.stop_by())
             .send(
-                command_id(call.as_str(), &format!("stop/{}", seat.as_str())),
+                command_id(call.as_str(), &format!("stop/{}", worker.as_str())),
                 LIMIT,
             )
             .await
             .map_err(unavailable)?;
         match answer {
-            // The seat decided: it asked a stop of a run that lives, or it had none. What the list shows is not looked at.
+            // The worker decided: it asked a stop of a run that lives, or it had none. What the list shows is not looked at.
             Answer::Accepted(accepted) => Ok(Stopped {
                 had_run: accepted
                     .events()
                     .map_err(unavailable)?
                     .iter()
-                    .any(|e| matches!(e, seat::domain::SeatEvent::StopWished(_))),
+                    .any(|e| matches!(e, worker::domain::WorkerEvent::StopWished(_))),
             }),
-            Answer::Refused(StopSeatRefuses::NoSuchSeat(_)) => Err(no_seat(seat.as_str())),
-            Answer::Refused(StopSeatRefuses::IsClosed(_)) => Err(is_closed(seat.as_str())),
-            Answer::Refused(StopSeatRefuses::NotYourChild(_)) => {
-                Err(unavailable("a person may stop any seat"))
+            Answer::Refused(StopWorkerRefuses::NoSuchWorker(_)) => Err(no_worker(worker.as_str())),
+            Answer::Refused(StopWorkerRefuses::IsClosed(_)) => Err(is_closed(worker.as_str())),
+            Answer::Refused(StopWorkerRefuses::NotYourChild(_)) => {
+                Err(unavailable("a person may stop any worker"))
             }
         }
     }
 
-    async fn do_retitle(&self, call: CallId, seat: SeatName, title: String) -> Reply<Retitled> {
+    async fn do_retitle(&self, call: CallId, worker: WorkerName, title: String) -> Reply<Retitled> {
         let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
         // A title that is not given is asked of the model: with none named, nobody would be asked, and the answer must not say so.
         // [inferred] Refused as "not built" (the daemon does not do it as it is set), which the client does not repeat.
@@ -346,12 +353,12 @@ impl Keeper {
                 crate::ports::TITLE_MODEL
             ))));
         }
-        let answer = SeatClient::new(shop)
-            .retitle_seat(root(seat.as_str()))
+        let answer = WorkerClient::new(shop)
+            .retitle_worker(root(worker.as_str()))
             .title(title)
             .caller(person())
             .send(
-                command_id(call.as_str(), &format!("retitle/{}", seat.as_str())),
+                command_id(call.as_str(), &format!("retitle/{}", worker.as_str())),
                 LIMIT,
             )
             .await
@@ -362,27 +369,29 @@ impl Keeper {
                 Ok(Retitled {
                     set: events
                         .iter()
-                        .any(|e| matches!(e, seat::domain::SeatEvent::TitleSet(_))),
+                        .any(|e| matches!(e, worker::domain::WorkerEvent::TitleSet(_))),
                     asked: events
                         .iter()
-                        .any(|e| matches!(e, seat::domain::SeatEvent::TitleWanted(_))),
+                        .any(|e| matches!(e, worker::domain::WorkerEvent::TitleWanted(_))),
                 })
             }
-            Answer::Refused(RetitleSeatRefuses::NoSuchSeat(_)) => Err(no_seat(seat.as_str())),
-            Answer::Refused(RetitleSeatRefuses::IsClosed(_)) => Err(is_closed(seat.as_str())),
-            Answer::Refused(RetitleSeatRefuses::NotThePerson(_)) => {
+            Answer::Refused(RetitleWorkerRefuses::NoSuchWorker(_)) => {
+                Err(no_worker(worker.as_str()))
+            }
+            Answer::Refused(RetitleWorkerRefuses::IsClosed(_)) => Err(is_closed(worker.as_str())),
+            Answer::Refused(RetitleWorkerRefuses::NotThePerson(_)) => {
                 Err(unavailable("only a person sets a title"))
             }
         }
     }
 
-    async fn do_clear(&self, call: CallId, seat: SeatName) -> Reply<Cleared> {
+    async fn do_clear(&self, call: CallId, worker: WorkerName) -> Reply<Cleared> {
         let shop = self.core.shop().ok_or_else(|| unavailable("not started"))?;
-        let answer = SeatClient::new(shop)
-            .clear_seat(root(seat.as_str()))
+        let answer = WorkerClient::new(shop)
+            .clear_worker(root(worker.as_str()))
             .caller(person())
             .send(
-                command_id(call.as_str(), &format!("clear/{}", seat.as_str())),
+                command_id(call.as_str(), &format!("clear/{}", worker.as_str())),
                 LIMIT,
             )
             .await
@@ -394,7 +403,7 @@ impl Keeper {
                     .map_err(unavailable)?
                     .iter()
                     .find_map(|e| match e {
-                        seat::domain::SeatEvent::ClearWished(c) if !c.run.is_empty() => {
+                        worker::domain::WorkerEvent::ClearWished(c) if !c.run.is_empty() => {
                             Some(c.run.clone())
                         }
                         _ => None,
@@ -404,7 +413,7 @@ impl Keeper {
                     Some(run) => Some(run),
                     None => {
                         self.core
-                            .facts(seat.as_str())
+                            .facts(worker.as_str())
                             .await
                             .map_err(unavailable)?
                             .clearing
@@ -419,14 +428,14 @@ impl Keeper {
                     waits: !taken,
                 })
             }
-            Answer::Refused(ClearSeatRefuses::NoSuchSeat(_)) => Err(no_seat(seat.as_str())),
-            Answer::Refused(ClearSeatRefuses::IsClosed(_)) => Err(is_closed(seat.as_str())),
-            Answer::Refused(ClearSeatRefuses::NotClearable(_)) => Err(Refusal::NotClearable {
-                seat: seat.to_string(),
+            Answer::Refused(ClearWorkerRefuses::NoSuchWorker(_)) => Err(no_worker(worker.as_str())),
+            Answer::Refused(ClearWorkerRefuses::IsClosed(_)) => Err(is_closed(worker.as_str())),
+            Answer::Refused(ClearWorkerRefuses::NotClearable(_)) => Err(Refusal::NotClearable {
+                worker: worker.to_string(),
             }
             .into()),
-            Answer::Refused(ClearSeatRefuses::NotYourChild(_)) => {
-                Err(unavailable("a person may clear any seat that is a child"))
+            Answer::Refused(ClearWorkerRefuses::NotYourChild(_)) => {
+                Err(unavailable("a person may clear any worker that is a child"))
             }
         }
     }
@@ -435,17 +444,17 @@ impl Keeper {
     /// recorded) is given a moment of real time to be there, so that a clock that jumps past the time does not call a stop that
     /// is done "not over". `[inferred]` The moment is [`END_ON_ITS_WAY`].
     ///
-    /// When 3 seconds are not enough, the answer is "not over": the person's `seat stop` ends with a failure that says the stop
-    /// was asked and its time passed, that the seat is stopping still, and where to look again (`seat show`). The stop goes on
+    /// When 3 seconds are not enough, the answer is "not over": the person's `worker stop` ends with a failure that says the stop
+    /// was asked and its time passed, that the worker is stopping still, and where to look again (`worker show`). The stop goes on
     /// all the same: the daemon has ended the runner and its agent by force, and the run's end is recorded when it comes.
     async fn ended_on_its_way(
         &self,
-        seat: &str,
+        worker: &str,
         ends: &mut tokio::sync::watch::Receiver<u64>,
     ) -> Reply<bool> {
         let until = tokio::time::Instant::now() + END_ON_ITS_WAY;
         loop {
-            let facts = self.core.facts(seat).await.map_err(unavailable)?;
+            let facts = self.core.facts(worker).await.map_err(unavailable)?;
             if facts.live().is_none() {
                 return Ok(true);
             }
@@ -456,14 +465,14 @@ impl Keeper {
         }
     }
 
-    /// Waits until the seat has no run that lives, or until `by` (the moment its stop is ended by force) if there is one. True
+    /// Waits until the worker has no run that lives, or until `by` (the moment its stop is ended by force) if there is one. True
     /// when the run ended. Told when a run ends, never looking at an interval: it subscribes, then looks, then waits.
-    async fn wait_end(&self, seat: &str, bounded: bool) -> Reply<bool> {
+    async fn wait_end(&self, worker: &str, bounded: bool) -> Reply<bool> {
         let mut ends = self.core.work.ends();
         loop {
-            let facts = self.core.facts(seat).await.map_err(unavailable)?;
+            let facts = self.core.facts(worker).await.map_err(unavailable)?;
             if !facts.opened {
-                return Err(no_seat(seat));
+                return Err(no_worker(worker));
             }
             if facts.live().is_none() {
                 return Ok(true);
@@ -474,7 +483,7 @@ impl Keeper {
                     let clock = self.core.work.outside.clock.clone();
                     tokio::select! {
                         changed = ends.changed() => if changed.is_err() { return Ok(false) },
-                        () = clock.sleep_until(at) => return self.ended_on_its_way(seat, &mut ends).await,
+                        () = clock.sleep_until(at) => return self.ended_on_its_way(worker, &mut ends).await,
                     }
                 }
                 None => {
@@ -488,10 +497,14 @@ impl Keeper {
 
     /// The turns the transcript holds, and those that only a kept record holds: a turn that was told to no daemon, and, of a run whose
     /// runner is gone, the turn that the runner was cut off in. Only what the transcript does not hold.
-    async fn do_transcript(&self, seat: SeatName) -> Reply<Transcript> {
-        let name = seat.as_str();
-        // A one-off request is no seat, and is named by its run: its record is on record, and is read by the run's name.
-        let of_run = crate::work::seat_of(name);
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the longer name wraps three lines more; the function is as it was"
+    )]
+    async fn do_transcript(&self, worker: WorkerName) -> Reply<Transcript> {
+        let name = worker.as_str();
+        // A one-off request is no worker, and is named by its run: its record is on record, and is read by the run's name.
+        let of_run = crate::work::worker_of(name);
         let row = match row_named(self.pool(), name).await.map_err(unavailable)? {
             Some(row) if !row.one_off => Some(row),
             _ if of_run != name => row_named(self.pool(), of_run)
@@ -500,7 +513,7 @@ impl Keeper {
                 .filter(|r| r.one_off),
             _ => None,
         };
-        let row = row.ok_or_else(|| no_seat(name))?;
+        let row = row.ok_or_else(|| no_worker(name))?;
         if row.one_off {
             return Ok(Transcript {
                 turns: turns_of(self.pool(), &row.root)
@@ -509,13 +522,19 @@ impl Keeper {
                 behind: false,
             });
         }
-        let root = seat_root(name);
+        let root = worker_root(name);
         let turns = turns_of(self.pool(), &root).await.map_err(unavailable)?;
         let (held, _) = ended_after(self.pool(), &root, 0)
             .await
             .map_err(unavailable)?;
         let facts = self.core.facts(name).await.map_err(unavailable)?;
-        let lock_held = self.core.work.outside.locks.is_held(&seat).unwrap_or(true);
+        let lock_held = self
+            .core
+            .work
+            .outside
+            .locks
+            .is_held(&worker)
+            .unwrap_or(true);
         let number = run_number;
         let mut all: Vec<(u64, u32, Turn)> = turns
             .into_iter()
@@ -524,16 +543,16 @@ impl Keeper {
             .collect();
         let mut behind = false;
         for run in &facts.wished {
-            // The runner of a run that a later one followed is gone; that of the latest is gone when nobody holds the seat's lock. A runner that
+            // The runner of a run that a later one followed is gone; that of the latest is gone when nobody holds the worker's lock. A runner that
             // lives has told the daemon what it can, and what it kept while the daemon was away (it tells it again after a wait) is read from
             // its record all the same, the turns that ended and no more: a turn that runs is no cut turn.
-            // Whose runner holds the seat's lock is not known: the latest run's, or an earlier one that has not let go. While it is held,
-            // no record of the seat is brought forward under it.
+            // Whose runner holds the worker's lock is not known: the latest run's, or an earlier one that has not let go. While it is held,
+            // no record of the worker is brought forward under it.
             let live = lock_held;
             let runner = if live {
-                seat_ports::Runner::Lives
+                worker_ports::Runner::Lives
             } else {
-                seat_ports::Runner::Gone
+                worker_ports::Runner::Gone
             };
             let record = match self.core.work.kept(run, runner).await {
                 crate::work::Kept::Read(record) => record,
@@ -549,10 +568,10 @@ impl Keeper {
                     .await
                     .map_err(unavailable)?;
                 let how = match done.how {
-                    words::domain::TurnEnd::Answered => seat_ports::TurnHow::Answered,
-                    words::domain::TurnEnd::Failed => seat_ports::TurnHow::Failed,
-                    words::domain::TurnEnd::Cut => seat_ports::TurnHow::Cut,
-                    words::domain::TurnEnd::Limit => seat_ports::TurnHow::Limit,
+                    words::domain::TurnEnd::Answered => worker_ports::TurnHow::Answered,
+                    words::domain::TurnEnd::Failed => worker_ports::TurnHow::Failed,
+                    words::domain::TurnEnd::Cut => worker_ports::TurnHow::Cut,
+                    words::domain::TurnEnd::Limit => worker_ports::TurnHow::Limit,
                 };
                 all.push((
                     number(run),
@@ -561,7 +580,7 @@ impl Keeper {
                         messages,
                         text: done.text.clone(),
                         how,
-                        cut: how == seat_ports::TurnHow::Cut,
+                        cut: how == worker_ports::TurnHow::Cut,
                     },
                 ));
             }
@@ -579,7 +598,7 @@ impl Keeper {
                     Turn {
                         messages,
                         text: cut.text,
-                        how: seat_ports::TurnHow::Cut,
+                        how: worker_ports::TurnHow::Cut,
                         cut: true,
                     },
                 ));
@@ -594,8 +613,8 @@ impl Keeper {
 
     /// What a watcher is shown next, waiting until there is something. Subscribed first, looked at second, waited for third: a turn
     /// that ends or a piece that comes in between is not missed.
-    async fn do_watch(&self, seat: SeatName, mut cursor: WatchCursor) -> Reply<Watched> {
-        let name = seat.as_str();
+    async fn do_watch(&self, worker: WorkerName, mut cursor: WatchCursor) -> Reply<Watched> {
+        let name = worker.as_str();
         let work = &self.core.work;
         let mut news = work.texts.changes();
         let mut ends = work.ends();
@@ -604,9 +623,9 @@ impl Keeper {
             ends.borrow_and_update();
             let facts = self.core.facts(name).await.map_err(unavailable)?;
             if !facts.opened {
-                return Err(no_seat(name));
+                return Err(no_worker(name));
             }
-            let root = seat_root(name);
+            let root = worker_root(name);
             let (ended, last) = ended_after(self.pool(), &root, cursor.after)
                 .await
                 .map_err(unavailable)?;
@@ -642,7 +661,7 @@ impl Keeper {
             // A watch that has nothing to show waits: a test that must have a watcher in place before anything happens waits for this.
             work.outside
                 .moments
-                .reached(seat_ports::Moment::of_seat(name, "watching"));
+                .reached(worker_ports::Moment::of_worker(name, "watching"));
             tokio::select! {
                 changed = news.changed() => if changed.is_err() { return Err(unavailable("the daemon is ending")) },
                 changed = ends.changed() => if changed.is_err() { return Err(unavailable("the daemon is ending")) },
@@ -653,7 +672,7 @@ impl Keeper {
     /// The record's text of the ended turns whose text the daemon let go, where the runner of their run is gone: read only then.
     async fn recorded_turns(
         &self,
-        ended: &[seat_list::Ended],
+        ended: &[worker_list::Ended],
         open: Option<&crate::open_text::Open>,
     ) -> Vec<Recorded> {
         let mut recorded = Vec::new();
@@ -675,26 +694,31 @@ impl Keeper {
         recorded
     }
 
-    /// What became of a closed seat's worktree: where it is kept, if it is. The seat is closed when its run is over; the worktree is
+    /// What became of a closed worker's worktree: where it is kept, if it is. The worker is closed when its run is over; the worktree is
     /// given back by the reactor, and asked again here it says what became of it, never both at once.
-    async fn kept_of(&self, seat: &str) -> Reply<Kept> {
-        self.core.work.texts.forget(seat);
-        self.wait_end(seat, false).await?;
-        let facts = self.core.facts(seat).await.map_err(unavailable)?;
-        Ok(self.core.kept_tree(seat, &facts).await)
+    async fn kept_of(&self, worker: &str) -> Reply<Kept> {
+        self.core.work.texts.forget(worker);
+        self.wait_end(worker, false).await?;
+        let facts = self.core.facts(worker).await.map_err(unavailable)?;
+        Ok(self.core.kept_tree(worker, &facts).await)
     }
 
-    async fn do_close(&self, call: CallId, seat: SeatName, with_children: bool) -> Reply<Closed> {
+    async fn do_close(
+        &self,
+        call: CallId,
+        worker: WorkerName,
+        with_children: bool,
+    ) -> Reply<Closed> {
         let order = self
             .core
-            .close_family(seat.as_str(), person(), call.as_str(), with_children)
+            .close_family(worker.as_str(), person(), call.as_str(), with_children)
             .await
             .map_err(|refused| match refused {
-                Unclosable::NoSuchSeat(seat) => no_seat(&seat),
-                Unclosable::IsClosed(seat) => is_closed(&seat),
-                Unclosable::NotYourChild(_) => unavailable("a person may close any seat"),
-                Unclosable::OpenChildren { seat, children } => {
-                    Refusal::HasOpenChildren { seat, children }.into()
+                Unclosable::NoSuchWorker(worker) => no_worker(&worker),
+                Unclosable::IsClosed(worker) => is_closed(&worker),
+                Unclosable::NotYourChild(_) => unavailable("a person may close any worker"),
+                Unclosable::OpenChildren { worker, children } => {
+                    Refusal::HasOpenChildren { worker, children }.into()
                 }
                 Unclosable::Unavailable(why) => unavailable(why),
             })?;
@@ -702,11 +726,11 @@ impl Keeper {
         let mut kept_here = Kept::default();
         for closed in order {
             let kept = self.kept_of(&closed).await?;
-            if closed == seat.as_str() {
+            if closed == worker.as_str() {
                 kept_here = kept;
             } else {
                 children.push(ClosedChild {
-                    seat: SeatName::from(closed.as_str()),
+                    worker: WorkerName::from(closed.as_str()),
                     kept_worktree: kept.folder,
                     kept_ignored: kept.ignored,
                     not_removed: kept.not_removed,
@@ -714,7 +738,7 @@ impl Keeper {
             }
         }
         Ok(Closed {
-            seat,
+            worker,
             kept_worktree: kept_here.folder,
             kept_ignored: kept_here.ignored,
             not_removed: kept_here.not_removed,
@@ -722,7 +746,7 @@ impl Keeper {
         })
     }
 
-    async fn do_entry(&self, name: &str) -> Reply<seat_list::EntryRow> {
+    async fn do_entry(&self, name: &str) -> Reply<worker_list::EntryRow> {
         let found = entries(self.pool())
             .await
             .map_err(unavailable)?
@@ -736,7 +760,7 @@ impl Keeper {
         })
     }
 
-    /// The person answers an ask. The answer is recorded in the seat first, and only then passed on to the run, which holds the turn
+    /// The person answers an ask. The answer is recorded in the worker first, and only then passed on to the run, which holds the turn
     /// and decides: it may refuse it as too late (the ask ended), and then the person is told so. A runner that cannot be reached
     /// is told of too: the answer is recorded and waits, and the same answer given again is passed on again.
     async fn do_answer(&self, call: CallId, name: String, option: String) -> Reply<EntryDone> {
@@ -761,8 +785,8 @@ impl Keeper {
         let mut ends = self.core.work.ends();
         let now = self.core.work.outside.clock.now();
         let until = now.checked_add(ANSWER_WAIT).unwrap_or(now);
-        let recorded = SeatClient::new(shop)
-            .answer_ask(root(&row.seat))
+        let recorded = WorkerClient::new(shop)
+            .answer_ask(root(&row.worker))
             .call(row.message.clone())
             .option(option.clone())
             .caller(person())
@@ -793,7 +817,7 @@ impl Keeper {
         // for a short time of ctxloom's clock, and otherwise says that the answer waits.
         Ok(
             match self
-                .await_end(&row.seat, &row.message, until, &mut ends)
+                .await_end(&row.worker, &row.message, until, &mut ends)
                 .await?
             {
                 None => EntryDone {
@@ -814,14 +838,14 @@ impl Keeper {
     /// `until` (the moment the answer was made and [`ANSWER_WAIT`]) first.
     async fn await_end(
         &self,
-        seat: &str,
+        worker: &str,
         call: &str,
         until: At,
         ends: &mut tokio::sync::watch::Receiver<u64>,
     ) -> Reply<Option<AskHow>> {
         let clock = self.core.work.outside.clock.clone();
         loop {
-            let facts = self.core.facts(seat).await.map_err(unavailable)?;
+            let facts = self.core.facts(worker).await.map_err(unavailable)?;
             if let Some(how) = facts.ask_ends.get(call) {
                 return Ok(Some(*how));
             }
@@ -849,25 +873,29 @@ impl Keeper {
             }
             .into());
         }
-        // The message is given to the seat again, as the person's wish: a message of its own, under this call's id.
+        // The message is given to the worker again, as the person's wish: a message of its own, under this call's id.
         let sender = row.sender.clone();
-        let from = if sender == row.seat || sender == "you" {
+        let from = if sender == row.worker || sender == "you" {
             "you"
         } else {
             sender.as_str()
         };
         // Named by the entry, not by the call: a resend that is repeated (the daemon died after it sent and before it marked the entry) is
-        // a new call with a new id, and is the same message to the seat, which holds it once.
+        // a new call with a new id, and is the same message to the worker, which holds it once.
         let id = format!("resend/{name}");
         let text = text_of(&id, &row.entry.what, WordsWay::Wake, from);
         let answer = self
             .core
-            .send(&id, &row.seat, text, person())
+            .send(&id, &row.worker, text, person())
             .await
             .map_err(unavailable)?;
         match answer {
-            Answer::Refused(SendToSeatRefuses::NoSuchSeat(_)) => return Err(no_seat(&row.seat)),
-            Answer::Refused(SendToSeatRefuses::IsClosed(_)) => return Err(is_closed(&row.seat)),
+            Answer::Refused(SendToWorkerRefuses::NoSuchWorker(_)) => {
+                return Err(no_worker(&row.worker))
+            }
+            Answer::Refused(SendToWorkerRefuses::IsClosed(_)) => {
+                return Err(is_closed(&row.worker))
+            }
             Answer::Accepted(_) => {}
         }
         self.mark(&name, Marks::Resent).await?;
@@ -920,8 +948,8 @@ impl Keeper {
                 running: u32::try_from(running).unwrap_or(u32::MAX),
             });
         }
-        // A seat is to be stopped when its agent lives, or when its restart is due (it would run again at the next start of the daemon). A
-        // seat that is closed meanwhile, or one that is not there any more, is no reason to leave the others; a seat that was opened after
+        // A worker is to be stopped when its agent lives, or when its restart is due (it would run again at the next start of the daemon). A
+        // worker that is closed meanwhile, or one that is not there any more, is no reason to leave the others; a worker that was opened after
         // the list was read is found by reading it again, until a pass finds none that was not stopped.
         let (mut ended, mut running) = (0_u32, 0_u32);
         let mut asked: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
@@ -934,7 +962,7 @@ impl Keeper {
                 .filter(|r| !asked.contains(&r.name))
                 .map(|r| (r.name.clone(), r.live))
                 .collect();
-            // A seat that is stopping or closing already, and whose agent lives yet, is not stopped again: it is waited for and
+            // A worker that is stopping or closing already, and whose agent lives yet, is not stopped again: it is waited for and
             // counted, as the others are (the list shows it as stopped as soon as the stop is recorded, while the run takes its grace).
             let to_wait: Vec<String> = rows
                 .iter()
@@ -946,26 +974,26 @@ impl Keeper {
                 break;
             }
             let mut waiting = Vec::new();
-            for seat in &to_wait {
-                asked.insert(seat.clone());
-                waiting.push((seat, true));
+            for worker in &to_wait {
+                asked.insert(worker.clone());
+                waiting.push((worker, true));
             }
-            for (seat, live) in &to_stop {
-                asked.insert(seat.clone());
-                let id = CallId::from(format!("{}/{seat}", call.as_str()));
+            for (worker, live) in &to_stop {
+                asked.insert(worker.clone());
+                let id = CallId::from(format!("{}/{worker}", call.as_str()));
                 match self
-                    .stop_as(id, SeatName::from(seat.as_str()), daemon())
+                    .stop_as(id, WorkerName::from(worker.as_str()), daemon())
                     .await
                 {
-                    // The list may be older than the seat: a restart that fell due since is a run that lives now, and the seat says so.
-                    Ok(stopped) => waiting.push((seat, *live || stopped.had_run)),
+                    // The list may be older than the worker: a restart that fell due since is a run that lives now, and the worker says so.
+                    Ok(stopped) => waiting.push((worker, *live || stopped.had_run)),
                     // Closed or gone meanwhile: nothing is left of it to stop.
                     Err(PersonFailure::Refused(_)) => {}
                     Err(other) => return Err(other),
                 }
             }
-            for (seat, live) in waiting {
-                match (live, self.wait_end(seat, true).await) {
+            for (worker, live) in waiting {
+                match (live, self.wait_end(worker, true).await) {
                     (true, Ok(true)) => ended += 1,
                     (true, _) => running += 1,
                     (false, _) => {}
@@ -977,20 +1005,20 @@ impl Keeper {
     }
 }
 
-/// The stop of the daemon has read the list and has stopped none of its seats yet: a test holds here to let a restart fall due.
-pub const STOP_LISTED: seat_ports::Moment = seat_ports::Moment::new("daemon-stop-listed");
+/// The stop of the daemon has read the list and has stopped none of its workers yet: a test holds here to let a restart fall due.
+pub const STOP_LISTED: worker_ports::Moment = worker_ports::Moment::new("daemon-stop-listed");
 
-/// How many times the list is read again for seats that were opened while the daemon was stopping the others.
+/// How many times the list is read again for workers that were opened while the daemon was stopping the others.
 const MOST_PASSES: usize = 8;
 
 fn loadout_of(
     admitted: &crate::ports::Admitted,
-    facts: &crate::facts::SeatFacts,
+    facts: &crate::facts::WorkerFacts,
 ) -> words::domain::Loadout {
     crate::core::loadout_of(admitted, &facts.folder(), &facts.loadout.branch)
 }
 
-/// The role as the seat was opened with it.
+/// The role as the worker was opened with it.
 fn stored_role(loadout: &words::domain::Loadout) -> Role {
     Role {
         name: loadout.role.clone(),
@@ -999,7 +1027,7 @@ fn stored_role(loadout: &words::domain::Loadout) -> Role {
         effort: loadout.effort.clone(),
         settings: Some(loadout.settings.clone()).filter(|s| !s.is_empty()),
         same_folder: false,
-        place: seat_ports::Place::Host,
+        place: worker_ports::Place::Host,
     }
 }
 
@@ -1009,11 +1037,11 @@ fn scoped(call: CallId) -> CallId {
 }
 
 impl PersonKeeper for Keeper {
-    fn open_seat(&self, call: CallId, asked: OpenSeat) -> BoxFuture<'_, Reply<Started>> {
+    fn open_worker(&self, call: CallId, asked: OpenWorker) -> BoxFuture<'_, Reply<Started>> {
         self.do_open(scoped(call), asked).boxed()
     }
 
-    fn resume_seat(&self, call: CallId, asked: ResumeSeat) -> BoxFuture<'_, Reply<Started>> {
+    fn resume_worker(&self, call: CallId, asked: ResumeWorker) -> BoxFuture<'_, Reply<Started>> {
         self.do_resume(scoped(call), asked).boxed()
     }
 
@@ -1021,85 +1049,85 @@ impl PersonKeeper for Keeper {
         self.do_send(scoped(call), asked).boxed()
     }
 
-    fn stop_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Stopped>> {
-        self.do_stop(scoped(call), seat).boxed()
+    fn stop_worker(&self, call: CallId, worker: WorkerName) -> BoxFuture<'_, Reply<Stopped>> {
+        self.do_stop(scoped(call), worker).boxed()
     }
 
-    fn clear_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Cleared>> {
-        self.do_clear(scoped(call), seat).boxed()
+    fn clear_worker(&self, call: CallId, worker: WorkerName) -> BoxFuture<'_, Reply<Cleared>> {
+        self.do_clear(scoped(call), worker).boxed()
     }
 
-    fn retitle_seat(
+    fn retitle_worker(
         &self,
         call: CallId,
-        seat: SeatName,
+        worker: WorkerName,
         title: String,
     ) -> BoxFuture<'_, Reply<Retitled>> {
-        self.do_retitle(scoped(call), seat, title).boxed()
+        self.do_retitle(scoped(call), worker, title).boxed()
     }
 
-    fn close_seat(&self, call: CallId, seat: SeatName) -> BoxFuture<'_, Reply<Closed>> {
-        self.do_close(scoped(call), seat, false).boxed()
+    fn close_worker(&self, call: CallId, worker: WorkerName) -> BoxFuture<'_, Reply<Closed>> {
+        self.do_close(scoped(call), worker, false).boxed()
     }
 
-    fn close_seat_with_children(
+    fn close_worker_with_children(
         &self,
         call: CallId,
-        seat: SeatName,
+        worker: WorkerName,
     ) -> BoxFuture<'_, Reply<Closed>> {
-        self.do_close(scoped(call), seat, true).boxed()
+        self.do_close(scoped(call), worker, true).boxed()
     }
 
-    fn list_seats(&self) -> BoxFuture<'_, Reply<Vec<SeatRow>>> {
+    fn list_workers(&self) -> BoxFuture<'_, Reply<Vec<WorkerRow>>> {
         async move {
             let rows = list(self.pool()).await.map_err(unavailable)?;
             Ok(rows
                 .iter()
                 .filter(|r| !r.one_off)
-                .map(seat_list::ListRow::row)
+                .map(worker_list::ListRow::row)
                 .collect())
         }
         .boxed()
     }
 
-    fn show_seat(&self, seat: SeatName) -> BoxFuture<'_, Reply<SeatDetail>> {
+    fn show_worker(&self, worker: WorkerName) -> BoxFuture<'_, Reply<WorkerDetail>> {
         async move {
-            let row = row_named(self.pool(), seat.as_str())
+            let row = row_named(self.pool(), worker.as_str())
                 .await
                 .map_err(unavailable)?
                 .filter(|r| !r.one_off)
-                .ok_or_else(|| no_seat(seat.as_str()))?;
+                .ok_or_else(|| no_worker(worker.as_str()))?;
             let runs = runs_of(self.pool(), &row.root).await.map_err(unavailable)?;
             let mut detail = row.detail(&runs);
             detail.children = list(self.pool())
                 .await
                 .map_err(unavailable)?
                 .iter()
-                .filter(|other| other.orchestrator == seat.as_str())
-                .map(|other| SeatName::from(other.name.as_str()))
+                .filter(|other| other.orchestrator == worker.as_str())
+                .map(|other| WorkerName::from(other.name.as_str()))
                 .collect();
             Ok(detail)
         }
         .boxed()
     }
 
-    fn transcript(&self, seat: SeatName) -> BoxFuture<'_, Reply<Transcript>> {
-        self.do_transcript(seat).boxed()
+    fn transcript(&self, worker: WorkerName) -> BoxFuture<'_, Reply<Transcript>> {
+        self.do_transcript(worker).boxed()
     }
 
-    fn watch(&self, seat: SeatName, cursor: WatchCursor) -> BoxFuture<'_, Reply<Watched>> {
-        self.do_watch(seat, cursor).boxed()
+    fn watch(&self, worker: WorkerName, cursor: WatchCursor) -> BoxFuture<'_, Reply<Watched>> {
+        self.do_watch(worker, cursor).boxed()
     }
 
-    fn wait_stopped(&self, seat: SeatName) -> BoxFuture<'_, Reply<bool>> {
+    fn wait_stopped(&self, worker: WorkerName) -> BoxFuture<'_, Reply<bool>> {
         async move {
-            let row = row_named(self.pool(), seat.as_str())
+            let row = row_named(self.pool(), worker.as_str())
                 .await
                 .map_err(unavailable)?;
             if row.is_some_and(|r| r.one_off) {
-                return Err(no_seat(seat.as_str()));
+                return Err(no_worker(worker.as_str()));
             }
-            self.wait_end(seat.as_str(), true).await
+            self.wait_end(worker.as_str(), true).await
         }
         .boxed()
     }

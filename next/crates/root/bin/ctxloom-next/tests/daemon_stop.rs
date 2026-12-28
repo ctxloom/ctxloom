@@ -1,5 +1,5 @@
 //! `ctxloom daemon stop --with-agents` with the real program, its bus and the stand-in agent: the agents of an orchestrator and of its
-//! child end, the daemon ends, nothing of the home is left running, and when a daemon serves again the seats are stopped, and no agent
+//! child end, the daemon ends, nothing of the home is left running, and when a daemon serves again the workers are stopped, and no agent
 //! comes back. The same sequence as DAEMON-STOP's second scenario, with the count that is true: the child has an orchestrator, and
 //! that is an agent too.
 #![cfg(feature = "test-support")]
@@ -21,7 +21,7 @@ fn agents_running(world: &World) -> Vec<u32> {
 }
 
 #[test]
-fn a_stop_with_agents_ends_every_agent_and_the_daemon_and_the_seats_stay_stopped() {
+fn a_stop_with_agents_ends_every_agent_and_the_daemon_and_the_workers_stay_stopped() {
     let mut world = World::new();
     world
         .launch_child("brisk-copper-moth", None, "developer", "check the tests")
@@ -49,8 +49,8 @@ fn a_stop_with_agents_ends_every_agent_and_the_daemon_and_the_seats_stay_stopped
     );
     assert!(world.d.daemons().is_empty(), "the daemon has ended");
 
-    // The next command starts a daemon: the seats are there, stopped, and no agent comes back with it.
-    let rows = world.seat_rows().expect("the list");
+    // The next command starts a daemon: the workers are there, stopped, and no agent comes back with it.
+    let rows = world.worker_rows().expect("the list");
     assert_eq!(rows.len(), 2, "{rows:?}");
     assert!(rows.iter().all(|r| r.state == "stopped"), "{rows:?}");
     assert!(
@@ -60,21 +60,21 @@ fn a_stop_with_agents_ends_every_agent_and_the_daemon_and_the_seats_stay_stopped
     );
 }
 
-/// Review 6. Closing the terminal of a seat is a cut on purpose: the run has the stop first, so that it ends as stopped, and not as
+/// Review 6. Closing the terminal of a worker is a cut on purpose: the run has the stop first, so that it ends as stopped, and not as
 /// a crash ("killed by signal 15") with its message "may be lost".
 #[test]
 fn closing_the_terminal_ends_the_run_as_stopped_and_not_as_a_crash() {
     let mut world = World::new();
     world
         .start_own("amber-quiet-heron", "developer")
-        .expect("a seat of her own, with its agent");
+        .expect("a worker of her own, with its agent");
     let pid = world
         .runs_of("amber-quiet-heron")
         .last()
         .map(|r| u32::try_from(r.pid).unwrap_or(0))
         .expect("an agent");
     world
-        .seats
+        .workers
         .get_mut("amber-quiet-heron")
         .and_then(|s| s.terminal.as_mut())
         .expect("her terminal")
@@ -85,7 +85,7 @@ fn closing_the_terminal_ends_the_run_as_stopped_and_not_as_a_crash() {
     );
     let mut how = String::new();
     for _ in 0..200 {
-        let info = world.seat_info("amber-quiet-heron").expect("seat show");
+        let info = world.worker_info("amber-quiet-heron").expect("worker show");
         how = info.runs.first().map(|r| r.how.clone()).unwrap_or_default();
         if !how.is_empty() && !how.starts_with("working") {
             break;
@@ -99,8 +99,8 @@ fn closing_the_terminal_ends_the_run_as_stopped_and_not_as_a_crash() {
 #[test]
 fn a_plain_stop_of_a_daemon_that_is_asked_and_has_no_agent_says_that_none_runs() {
     let mut world = World::new();
-    // A first start of a home with no seat answers "no seats" once the bus is there; this starts the daemon.
-    let rows = world.seat_rows().expect("the list of a new home");
+    // A first start of a home with no worker answers "no workers" once the bus is there; this starts the daemon.
+    let rows = world.worker_rows().expect("the list of a new home");
     assert!(rows.is_empty(), "{rows:?}");
     world
         .cmd("ctxloom daemon stop --format text")

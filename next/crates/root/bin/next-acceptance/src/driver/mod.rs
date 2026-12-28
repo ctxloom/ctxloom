@@ -12,8 +12,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use seat_test_support::{SharedClock, TestMoments};
 use test_dir::TestDir;
+use worker_test_support::{SharedClock, TestMoments};
 
 pub use terminal::Terminal;
 
@@ -409,7 +409,7 @@ impl Driver {
         self.write_names();
     }
 
-    /// The names the program is to give the seats it makes, where it reads them: written as soon as one is said, since a seat
+    /// The names the program is to give the workers it makes, where it reads them: written as soon as one is said, since a worker
     /// that an agent's tool opens is made without a command of the person's, which would write them.
     pub fn write_names(&self) {
         std::fs::write(self.test.join("names"), self.names.join("\n")).expect("names");
@@ -422,7 +422,7 @@ impl Driver {
             ("HOME".into(), self.home.display().to_string()),
             ("CTXLOOM_DATA_DIR".into(), self.data.display().to_string()),
             (
-                seat_test_support::TEST_HOME_VARIABLE.into(),
+                worker_test_support::TEST_HOME_VARIABLE.into(),
                 self.test.display().to_string(),
             ),
             // The stand-in of the model that ctxloom asks for itself comes first, as `claude`; and a login by name, which no one sees.
@@ -443,7 +443,7 @@ impl Driver {
         }
         if let Some(nats) = nats_server() {
             env.push((
-                seat_test_support::NATS_SERVER_VARIABLE.into(),
+                worker_test_support::NATS_SERVER_VARIABLE.into(),
                 nats.display().to_string(),
             ));
         }
@@ -672,7 +672,7 @@ fn processes_in(root: &Path) -> Vec<Proc> {
     let (marker, home) = (
         format!(
             "{}={}",
-            seat_test_support::TEST_HOME_VARIABLE,
+            worker_test_support::TEST_HOME_VARIABLE,
             root.join("test").display()
         ),
         format!("HOME={}", root.join("home").display()),

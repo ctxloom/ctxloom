@@ -1,5 +1,5 @@
 //! The reactors, each only starting work: a child's runner is started once; a runner whose lock is freed without a report is
-//! gone; a stop that is not confirmed ends the runner and then the agent; a seat that is closed gives its tree back.
+//! gone; a stop that is not confirmed ends the runner and then the agent; a worker that is closed gives its tree back.
 
 mod common;
 
@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use common::*;
 use engine_ports::Leftover;
-use seat_ports::{CallId, PersonKeeper as _};
+use worker_ports::{CallId, PersonKeeper as _};
 
 async fn quiet(node: &Node) {
     let app = std::sync::Arc::clone(&node.daemon().app);
@@ -44,7 +44,7 @@ async fn a_runner_that_could_not_be_started_is_the_end_of_its_run() {
     let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
     let child = open_child(&world, &planner, "c1", "dev").await;
     quiet(&node).await;
-    let events = names(&seat_events(&node, &child).await);
+    let events = names(&worker_events(&node, &child).await);
     assert!(events.contains(&"RunEnded".to_owned()), "{events:?}");
     assert!(
         events.contains(&"RestartDue".to_owned()),
@@ -60,7 +60,7 @@ async fn a_runner_that_exits_before_it_reported_itself_is_gone() {
     let (planner, _) = open_terminal(&node, "orchestrator", "planner").await;
     let child = open_child(&world, &planner, "c1", "dev").await;
     quiet(&node).await;
-    assert!(!names(&seat_events(&node, &child).await).contains(&"RunEnded".to_owned()));
+    assert!(!names(&worker_events(&node, &child).await).contains(&"RunEnded".to_owned()));
     world.runners.exit(&format!("{child}.1"));
     wait_for_event(&node, &child, "RunEnded", 1).await;
     node.shutdown().await;
@@ -78,7 +78,7 @@ async fn a_runner_that_ends_without_a_report_is_seen_by_its_lock_and_the_next_ru
     runner.connected(&child, &run, pid()).await;
     quiet(&node).await;
     assert!(
-        !names(&seat_events(&node, &child).await).contains(&"RunEnded".to_owned()),
+        !names(&worker_events(&node, &child).await).contains(&"RunEnded".to_owned()),
         "the lock is held"
     );
     // The runner is killed: the system lets go of its lock.
@@ -113,7 +113,7 @@ async fn a_runner_that_ended_and_said_so_is_not_a_gone_one_when_its_lock_is_free
     // Another runner takes the lock for the next run: it is not a gone one either.
     let next = world.take(&child);
     quiet(&node).await;
-    let ended = names(&seat_events(&node, &child).await)
+    let ended = names(&worker_events(&node, &child).await)
         .iter()
         .filter(|n| *n == "RunEnded")
         .count();
@@ -133,7 +133,7 @@ async fn a_stop_that_is_not_confirmed_ends_the_runner_and_then_the_agent_left_be
     let mut runner = Runner::start(&world, "runner.db").await;
     runner.listen(&run).await;
     let (runner_pid, agent_pid) = (pid(), pid());
-    // The runner's process holds its lock until it is ended; its agent is a file in the seat's home.
+    // The runner's process holds its lock until it is ended; its agent is a file in the worker's home.
     world.ending.holds(runner_pid, world.take(&child));
     world.running.0.lock().unwrap().push(Leftover {
         pid: agent_pid,
@@ -145,10 +145,10 @@ async fn a_stop_that_is_not_confirmed_ends_the_runner_and_then_the_agent_left_be
     quiet(&node).await;
 
     let keeper = node.daemon().keeper();
-    let seat = child.clone();
+    let worker = child.clone();
     node.on(async move {
         keeper
-            .stop_seat(CallId::from("stop"), seat.as_str().into())
+            .stop_worker(CallId::from("stop"), worker.as_str().into())
             .await
     })
     .await
@@ -164,7 +164,7 @@ async fn a_stop_that_is_not_confirmed_ends_the_runner_and_then_the_agent_left_be
         [runner_pid, agent_pid],
         "the runner, then the agent as a leftover"
     );
-    let events = names(&seat_events(&node, &child).await);
+    let events = names(&worker_events(&node, &child).await);
     assert!(
         !events.contains(&"RestartDue".to_owned()),
         "a stop is on purpose: {events:?}"
@@ -174,7 +174,7 @@ async fn a_stop_that_is_not_confirmed_ends_the_runner_and_then_the_agent_left_be
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_closed_seat_gives_its_worktree_back_only_when_everything_in_it_is_committed() {
+async fn a_closed_worker_gives_its_worktree_back_only_when_everything_in_it_is_committed() {
     for unsaved in [false, true] {
         let world = World::new(if unsaved {
             "close-unsaved"
@@ -192,16 +192,16 @@ async fn a_closed_seat_gives_its_worktree_back_only_when_everything_in_it_is_com
         assert_eq!(
             world.trees.made(),
             std::slice::from_ref(&child),
-            "made by the request, before the seat was opened"
+            "made by the request, before the worker was opened"
         );
         let keeper = node.daemon().keeper();
-        let seat = child.clone();
+        let worker = child.clone();
         // No run lives (its runner never connected and exits): the close is final at once.
         world.runners.exit(&format!("{child}.1"));
         let closed = node
             .on(async move {
                 keeper
-                    .close_seat(CallId::from("close"), seat.as_str().into())
+                    .close_worker(CallId::from("close"), worker.as_str().into())
                     .await
             })
             .await

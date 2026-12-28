@@ -1,0 +1,19 @@
+[package]
+name = "worker-test-support"
+version = "0.1.0"
+description = "Test code of a worker's parts: one clock that a scenario moves for every process of a test home, and named moments at which it holds or kills a process."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+futures.workspace = true
+libc.workspace = true
+worker-ports.workspace = true
+
+[dev-dependencies]
+test-dir.workspace = true
+
+[lints]
+workspace = true

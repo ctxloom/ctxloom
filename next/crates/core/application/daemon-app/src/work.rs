@@ -1,6 +1,6 @@
 //! The work that the reactors start and the facts that come of it. A reactor only starts: it hands the work to a task and
 //! returns, so that a call that angzarr gives up after thirty seconds is never held by a slow lock, a slow kill or a slow git.
-//! What came of the work arrives as a fact of the seat.
+//! What came of the work arrives as a fact of the worker.
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -8,21 +8,21 @@ use std::time::Duration;
 
 use angzarr_embedded::v1::Uuid;
 use angzarr_embedded::Timestamp;
-use seat::domain::SeatClient;
-use seat_ports::{At, SeatName};
-use seat_rules::run_root;
 use words::domain::Ending as RunEnding;
+use worker::domain::WorkerClient;
+use worker_ports::{At, WorkerName};
+use worker_rules::run_root;
 
-use crate::facts::SeatFacts;
+use crate::facts::WorkerFacts;
 use crate::ports::Outside;
 use crate::shop::{cover, events, Handle, Unreadable, LIMIT};
 
 /// How long a fact that could not be told waits before it is told again, by ctxloom's clock.
 const RETRY: Duration = Duration::from_secs(1);
 
-/// The seat's name, from the id of one of its runs: what comes before the number.
-pub fn seat_of(run: &str) -> &str {
-    run.rsplit_once('.').map_or(run, |(seat, _)| seat)
+/// The worker's name, from the id of one of its runs: what comes before the number.
+pub fn worker_of(run: &str) -> &str {
+    run.rsplit_once('.').map_or(run, |(worker, _)| worker)
 }
 
 /// The moment that a fact says, as the application's own type.
@@ -50,7 +50,7 @@ pub struct Work {
     /// Counts the runs that ended, so that a wait for one is told.
     ended: Arc<tokio::sync::watch::Sender<u64>>,
     watched: Arc<Mutex<BTreeSet<String>>>,
-    /// One gate for each seat that has children: a child's start holds it for reading, a close of the seat for writing. In memory
+    /// One gate for each worker that has children: a child's start holds it for reading, a close of the worker for writing. In memory
     /// only, which is allowed: see `closing`.
     families: Arc<Mutex<std::collections::BTreeMap<String, Arc<tokio::sync::RwLock<()>>>>>,
     /// The tries of a title that this process asked for.
@@ -89,22 +89,22 @@ impl Work {
         }
     }
 
-    /// The gate of a seat's family: see `closing`.
-    pub fn family(&self, seat: &str) -> Arc<tokio::sync::RwLock<()>> {
+    /// The gate of a worker's family: see `closing`.
+    pub fn family(&self, worker: &str) -> Arc<tokio::sync::RwLock<()>> {
         self.families
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .entry(seat.to_owned())
+            .entry(worker.to_owned())
             .or_default()
             .clone()
     }
 
-    /// The facts of a seat's stream, read now; a record that cannot be read is no record of nothing.
-    pub async fn facts(&self, seat: &str) -> Result<SeatFacts, Unreadable> {
+    /// The facts of a worker's stream, read now; a record that cannot be read is no record of nothing.
+    pub async fn facts(&self, worker: &str) -> Result<WorkerFacts, Unreadable> {
         let shop = self.handle.shop().ok_or_else(|| Unreadable {
             why: "the daemon has not started".to_owned(),
         })?;
-        Ok(SeatFacts::of(&events(&shop, &cover(seat)).await?))
+        Ok(WorkerFacts::of(&events(&shop, &cover(worker)).await?))
     }
 
     /// One line in the daemon's log, with what failed and why (a code, never the contents of a message).
@@ -128,12 +128,12 @@ impl Work {
             .contains(run)
     }
 
-    /// Says that this process asks for this try of this seat's title; false when it already did.
-    pub fn first_title(&self, seat: &str, key: u32, attempt: u32) -> bool {
+    /// Says that this process asks for this try of this worker's title; false when it already did.
+    pub fn first_title(&self, worker: &str, key: u32, attempt: u32) -> bool {
         self.titles
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert((seat.to_owned(), key, attempt))
+            .insert((worker.to_owned(), key, attempt))
     }
 
     /// Says that this run's runner is being watched; false when it already was.
@@ -159,9 +159,9 @@ impl Work {
             .map_or(Duration::from_secs(10), |t| t.stop_wait)
     }
 
-    /// Tells the seat that its runner is gone and reported no end: an end like any other, as a loss. The seat decides what it is,
-    /// and ignores it when the run's end was recorded meanwhile. Tried again, after a second of ctxloom's clock, until the seat has
-    /// it: or the seat would hang with a run that nobody lives.
+    /// Tells the worker that its runner is gone and reported no end: an end like any other, as a loss. The worker decides what it is,
+    /// and ignores it when the run's end was recorded meanwhile. Tried again, after a second of ctxloom's clock, until the worker has
+    /// it: or the worker would hang with a run that nobody lives.
     pub async fn runner_gone(&self, run: &str) {
         // What its record says of its end, if the runner got so far: its agent's exit, which it was to tell and could not.
         let recorded = self.recorded(run).await;
@@ -173,7 +173,7 @@ impl Work {
             .unwrap_or_default();
         let finished = recorded.map(|r| r.finished).unwrap_or_default();
         loop {
-            // SYNC-REQUIRED: what was taken is said before the end, which the seat ignores for a run that is over; and what a
+            // SYNC-REQUIRED: what was taken is said before the end, which the worker ignores for a run that is over; and what a
             // finished turn answered is said before it too, or the end would count it as given and not answered: perhaps lost.
             let done = match self.tell_taken(run, &taken, &finished).await {
                 Ok(()) => self.try_gone(run, over.as_ref()).await,
@@ -182,7 +182,7 @@ impl Work {
             match done {
                 Ok(()) => return,
                 Err(why) => {
-                    self.log("a runner's loss could not be told to its seat", &why);
+                    self.log("a runner's loss could not be told to its worker", &why);
                     let clock = Arc::clone(&self.outside.clock);
                     let now = clock.now();
                     clock
@@ -194,7 +194,7 @@ impl Work {
     }
 
     /// The messages that the record holds as handed over are handed over, as the runner would have said. Said before the run's
-    /// end, which is the seat's to count what was given and not answered (a seat ignores it when it already knows, or the run is over).
+    /// end, which is the worker's to count what was given and not answered (a worker ignores it when it already knows, or the run is over).
     async fn tell_taken(
         &self,
         run: &str,
@@ -206,17 +206,17 @@ impl Work {
             .shop()
             .ok_or_else(|| "the daemon has not started".to_owned())?;
         for id in taken {
-            SeatClient::new(shop.clone())
-                .record_handed_over(crate::shop::root(seat_of(run)))
+            WorkerClient::new(shop.clone())
+                .record_handed_over(crate::shop::root(worker_of(run)))
                 .run(run)
                 .message(id)
                 .send(&format!("gone-handed-{run}-{id}"), LIMIT)
                 .await
                 .map_err(|e| e.to_string())?;
         }
-        // The turns that the record holds as finished, as the runner would have told them, and the seat has not been told.
+        // The turns that the record holds as finished, as the runner would have told them, and the worker has not been told.
         let told = self
-            .facts(seat_of(run))
+            .facts(worker_of(run))
             .await
             .map_err(|e| e.to_string())?
             .turns_told;
@@ -224,12 +224,12 @@ impl Work {
             .iter()
             .filter(|turn| !told.contains(&(run.to_owned(), turn.turn)))
         {
-            SeatClient::new(shop.clone())
-                .record_turn_done(crate::shop::root(seat_of(run)))
+            WorkerClient::new(shop.clone())
+                .record_turn_done(crate::shop::root(worker_of(run)))
                 .run(run)
                 .messages(turn.messages.clone())
                 .how(turn.how)
-                .text(runner_wire::limits::seat_copy(&turn.text))
+                .text(runner_wire::limits::worker_copy(&turn.text))
                 .turn(turn.turn)
                 .pieces(0)
                 .send(&format!("gone-turn-{run}-{}", turn.turn), LIMIT)
@@ -242,16 +242,16 @@ impl Work {
     /// What the kept record of `run` says, read only: of a run whose runner is gone (the record is brought forward first, if it is
     /// older: see `run-records`).
     pub async fn recorded(&self, run: &str) -> Option<crate::recorded::Recorded> {
-        // A runner that holds the seat's lock may be the one of this run, which has not let go: its record is not brought forward.
+        // A runner that holds the worker's lock may be the one of this run, which has not let go: its record is not brought forward.
         let held = self
             .outside
             .locks
-            .is_held(&Self::name(seat_of(run)))
+            .is_held(&Self::name(worker_of(run)))
             .unwrap_or(true);
         let runner = if held {
-            seat_ports::Runner::Lives
+            worker_ports::Runner::Lives
         } else {
-            seat_ports::Runner::Gone
+            worker_ports::Runner::Gone
         };
         match self.kept(run, runner).await {
             Kept::Read(recorded) => Some(recorded),
@@ -260,14 +260,14 @@ impl Work {
     }
 
     /// What the kept record of `run` is: read, not there, or (of a runner that lives, in an older form than this build's) not opened.
-    pub async fn kept(&self, run: &str, runner: seat_ports::Runner) -> Kept {
-        let seat = Self::name(seat_of(run));
-        match self.outside.records.pages(&seat, run, runner).await {
-            Ok(seat_ports::Record::Pages(pages)) => Kept::Read(crate::recorded::recorded(
+    pub async fn kept(&self, run: &str, runner: worker_ports::Runner) -> Kept {
+        let worker = Self::name(worker_of(run));
+        match self.outside.records.pages(&worker, run, runner).await {
+            Ok(worker_ports::Record::Pages(pages)) => Kept::Read(crate::recorded::recorded(
                 &crate::recorded::events_of(&pages),
             )),
-            Ok(seat_ports::Record::Absent) => Kept::None,
-            Ok(seat_ports::Record::Behind) => Kept::Behind,
+            Ok(worker_ports::Record::Absent) => Kept::None,
+            Ok(worker_ports::Record::Behind) => Kept::Behind,
             Err(why) => {
                 self.log("the record of a run could not be read", why);
                 Kept::Unreadable
@@ -291,13 +291,13 @@ impl Work {
                 Of::CouldNotStart => RunEnding::CouldNotStart,
                 Of::Upgrade => RunEnding::Upgrade,
                 Of::Cleared => RunEnding::Cleared,
-                // Told to the seat by the runner itself, and not by the record of a run that never began.
+                // Told to the worker by the runner itself, and not by the record of a run that never began.
                 Of::RecordDamaged => RunEnding::RecordDamaged,
                 Of::OldAgentRuns => RunEnding::OldAgentRuns,
                 Of::Limit | Of::Lost => RunEnding::Lost,
             };
-            return SeatClient::new(shop)
-                .record_run_ended(crate::shop::root(seat_of(run)))
+            return WorkerClient::new(shop)
+                .record_run_ended(crate::shop::root(worker_of(run)))
                 .run(run)
                 .ending(ending)
                 .code(over.code)
@@ -313,8 +313,8 @@ impl Work {
                 .map(|_| ())
                 .map_err(|e| e.to_string());
         }
-        SeatClient::new(shop)
-            .record_runner_gone(crate::shop::root(seat_of(run)))
+        WorkerClient::new(shop)
+            .record_runner_gone(crate::shop::root(worker_of(run)))
             .run(run)
             .at(stamp(self.outside.clock.now()))
             .send(&format!("gone-{run}"), LIMIT)
@@ -324,8 +324,8 @@ impl Work {
     }
 
     /// The run's end, said as a fact: for a start that failed.
-    pub fn could_not_start(&self, run: &str, why: &str) -> seat::domain::RecordRunEnded {
-        seat::domain::RecordRunEnded {
+    pub fn could_not_start(&self, run: &str, why: &str) -> worker::domain::RecordRunEnded {
+        worker::domain::RecordRunEnded {
             run: run.to_owned(),
             ending: RunEnding::CouldNotStart,
             code: 0,
@@ -336,13 +336,13 @@ impl Work {
         }
     }
 
-    /// The failed start of `run` told to its seat, once: a wish that waited for the lock has no reaction to carry the fact.
+    /// The failed start of `run` told to its worker, once: a wish that waited for the lock has no reaction to carry the fact.
     pub async fn tell_could_not_start(&self, run: &str, why: &str) {
         let Some(shop) = self.handle.shop() else {
             return;
         };
-        let told = SeatClient::new(shop)
-            .record_run_ended(crate::shop::root(seat_of(run)))
+        let told = WorkerClient::new(shop)
+            .record_run_ended(crate::shop::root(worker_of(run)))
             .run(run)
             .ending(RunEnding::CouldNotStart)
             .code(0)
@@ -353,12 +353,12 @@ impl Work {
             .send(&format!("could-not-start-{run}"), LIMIT)
             .await;
         if let Err(e) = told {
-            self.log("a start that failed could not be told to its seat", e);
+            self.log("a start that failed could not be told to its worker", e);
         }
     }
 
     /// A run that its runner could not begin (its record cannot be opened, or an agent of an earlier run cannot be ended) ended, never
-    /// begun: told to its seat, once, as the runner tells it. The person reads `why` in the inbox.
+    /// begun: told to its worker, once, as the runner tells it. The person reads `why` in the inbox.
     pub async fn tell_never_began(
         &self,
         run: &str,
@@ -369,8 +369,8 @@ impl Work {
             .await
     }
 
-    /// A run ended and its runner could not record that in the run's own store: told to its seat, once, as it ended. The run's own
-    /// record follows when it can, and what it tells the seat then is a repeat, which the seat ignores.
+    /// A run ended and its runner could not record that in the run's own store: told to its worker, once, as it ended. The run's own
+    /// record follows when it can, and what it tells the worker then is a repeat, which the worker ignores.
     pub async fn tell_run_ended_unrecorded(
         &self,
         run: &str,
@@ -394,8 +394,8 @@ impl Work {
             .handle
             .shop()
             .ok_or_else(|| "the daemon has not started".to_owned())?;
-        SeatClient::new(shop)
-            .record_run_ended(crate::shop::root(seat_of(run)))
+        WorkerClient::new(shop)
+            .record_run_ended(crate::shop::root(worker_of(run)))
             .run(run)
             .ending(ending)
             .code(code)
@@ -419,14 +419,14 @@ impl Work {
         self.ended.subscribe()
     }
 
-    /// Gives a seat's worktree back, or keeps it; asked again, it answers the same.
-    pub async fn close_tree(&self, site: tree_ports::SeatSite) -> TreeClosed {
+    /// Gives a worker's worktree back, or keeps it; asked again, it answers the same.
+    pub async fn close_tree(&self, site: tree_ports::WorkerSite) -> TreeClosed {
         let _one = self.trees.lock().await;
         self.close_tree_locked(site).await
     }
 
     /// The close itself, the lock of the trees held by the caller.
-    async fn close_tree_locked(&self, site: tree_ports::SeatSite) -> TreeClosed {
+    async fn close_tree_locked(&self, site: tree_ports::WorkerSite) -> TreeClosed {
         let trees = self.outside.trees.clone();
         let ignored = self.outside.config.ignored_rule();
         tokio::task::spawn_blocking(move || trees.close_with(&site, &ignored))
@@ -439,20 +439,20 @@ impl Work {
             })
     }
 
-    /// Gives the worktree of a closed seat back, or keeps it, and records how that ended, with what the answer to the person needs. The
+    /// Gives the worktree of a closed worker back, or keeps it, and records how that ended, with what the answer to the person needs. The
     /// record is the answer: with an end on record nobody asks git again, the reactor and the keeper alike (a kept folder is the
     /// person's, and may hold what she put there since; a removal that failed half way would answer something else the second time).
     /// When both come at once, one closes and records while the other waits, and finds the record. A record that could not be made is
     /// told in the log: the close is then made again at the next start.
     pub async fn end_tree(
         &self,
-        site: tree_ports::SeatSite,
+        site: tree_ports::WorkerSite,
     ) -> Result<crate::facts::TreeRecord, String> {
         use crate::facts::TreeRecord;
-        use seat::domain::TreeEnd;
-        let seat = site.seat.clone();
+        use worker::domain::TreeEnd;
+        let worker = site.worker.clone();
         let _one = self.trees.lock().await;
-        let facts = self.facts(&seat).await.map_err(|e| e.to_string())?;
+        let facts = self.facts(&worker).await.map_err(|e| e.to_string())?;
         if let Some(recorded) = facts.tree_ended {
             return Ok(recorded);
         }
@@ -479,13 +479,13 @@ impl Work {
             },
         };
         if let Some(shop) = self.handle.shop() {
-            let told = SeatClient::new(shop)
-                .record_tree_ended(crate::shop::root(&seat))
+            let told = WorkerClient::new(shop)
+                .record_tree_ended(crate::shop::root(&worker))
                 .end(record.end)
                 .folder(record.folder.clone())
                 .ignored(record.ignored.clone())
                 .why(record.why.clone())
-                .send(&format!("tree-ended-{seat}"), LIMIT)
+                .send(&format!("tree-ended-{worker}"), LIMIT)
                 .await;
             if let Err(why) = told {
                 self.log(
@@ -497,7 +497,7 @@ impl Work {
         Ok(record)
     }
 
-    pub fn name(seat: &str) -> SeatName {
-        SeatName::from(seat)
+    pub fn name(worker: &str) -> WorkerName {
+        WorkerName::from(worker)
     }
 }

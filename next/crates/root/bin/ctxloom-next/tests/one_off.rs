@@ -49,7 +49,7 @@ fn ctrl_c_ends_the_request_and_its_agent_with_the_code_of_the_signal() {
     let (code, said, _) = ended_by(libc::SIGINT);
     assert_eq!(code, Some(130), "{said}");
     assert!(
-        said.contains("seat-cli-interrupted") || said.contains("signal 2"),
+        said.contains("worker-cli-interrupted") || said.contains("signal 2"),
         "{said}"
     );
 }
@@ -168,11 +168,11 @@ fn an_empty_standard_input_and_one_over_the_limit_are_refused_with_a_sentence_an
     world.role("default");
     let empty = with_stdin(&mut world, b"\n");
     assert_eq!(empty.status.code(), Some(2), "{empty:?}");
-    assert!(String::from_utf8_lossy(&empty.stderr).contains("seat-cli-no-request"));
+    assert!(String::from_utf8_lossy(&empty.stderr).contains("worker-cli-no-request"));
     let large = with_stdin(&mut world, &vec![b'x'; 2 * 1024 * 1024]);
     let said = String::from_utf8_lossy(&large.stderr).into_owned();
     assert_eq!(large.status.code(), Some(2), "{said}");
-    assert!(said.contains("seat-cli-too-large"), "{said}");
+    assert!(said.contains("worker-cli-too-large"), "{said}");
     // Nothing was started: no agent of the request ever began.
     assert!(world.agent(AGENT).events_of("start").is_empty());
 }

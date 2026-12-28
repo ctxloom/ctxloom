@@ -13,9 +13,9 @@ file-system.workspace = true
 os.workspace = true
 futures.workspace = true
 libc.workspace = true
-seat-config.workspace = true
-seat-ports.workspace = true
-seat-test-support.workspace = true
+worker-config.workspace = true
+worker-ports.workspace = true
+worker-test-support.workspace = true
 serde_json.workspace = true
 test-dir.workspace = true
 

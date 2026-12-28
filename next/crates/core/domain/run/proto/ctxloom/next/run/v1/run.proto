@@ -45,7 +45,7 @@ message BeginRun {
   message Refuses {
     AlreadyBegun already_begun = 1;
   }
-  string seat = 1;
+  string worker = 1;
   ctxloom.next.words.v1.Loadout loadout = 2;
   string resume = 3;
   repeated ctxloom.next.words.v1.Text texts = 4;
@@ -207,7 +207,7 @@ message RecordGuidanceGiven {
 }
 
 message RunBegun {
-  string seat = 1;
+  string worker = 1;
   ctxloom.next.words.v1.Loadout loadout = 2;
   string resume = 3;
   uint32 protocol = 4;

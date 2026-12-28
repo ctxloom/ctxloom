@@ -35,11 +35,11 @@ use crate::seams::Seams;
 use file_lock::lock_within;
 use file_system::{Fs, Perms};
 use futures::future::BoxFuture;
-use seat_bus::{Bus, BusError, Expected, KeyFile, Pings};
-use seat_host::Places;
-use seat_ports::{Moment, Moments};
 use supervisor::{Event, Program, Report, Settings, StopAsked, Stopper, Supervisor};
 use tokio::signal::unix::{signal, SignalKind};
+use worker_bus::{Bus, BusError, Expected, KeyFile, Pings};
+use worker_host::Places;
+use worker_ports::{Moment, Moments};
 
 pub use kept::Kept;
 pub use process::{hold, identity_of, lives, read_record, write_record};
@@ -71,7 +71,7 @@ struct Words<'a>(&'a BusError);
 
 impl std::fmt::Display for Words<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        coded_diagnostic::catalog::render(seat_bus::EN_US.1, self.0, f)
+        coded_diagnostic::catalog::render(worker_bus::EN_US.1, self.0, f)
     }
 }
 
@@ -211,7 +211,7 @@ pub async fn run(
     seams.moments.reached(RECORDED);
     // The supervisor keeps processes alive: its waits are the machine's time, never the clock that a scenario moves (a daemon that was
     // killed is started again whatever the scenario's clock says).
-    Supervisor::new(Arc::new(seat_host::SystemClock), settings)
+    Supervisor::new(Arc::new(worker_host::SystemClock), settings)
         .run(
             programs(&fs, places, nats_server, seams.nats.clone(), &seams.moments),
             asked.as_ref(),

@@ -16,8 +16,8 @@ fn fs() -> file_system::Os {
     file_system::Os::new(os::host(), Path::new("/")).unwrap()
 }
 
-fn seat() -> SeatName {
-    SeatName::from("brisk-copper-moth")
+fn worker() -> WorkerName {
+    WorkerName::from("brisk-copper-moth")
 }
 
 /// A record that is no database is told as damaged, with the file and what the store said.
@@ -30,7 +30,7 @@ async fn a_file_that_is_no_database_is_damaged() {
         b"this is not a database, and not even the size of a header",
     )
     .unwrap();
-    let told = check(&fs(), &seat(), &file).await.unwrap_err();
+    let told = check(&fs(), &worker(), &file).await.unwrap_err();
     assert_eq!(told.code(), "ctxloom-next-run-record-damaged");
     let args: std::collections::BTreeMap<_, _> = told
         .args()
@@ -38,7 +38,7 @@ async fn a_file_that_is_no_database_is_damaged() {
         .map(|(k, v)| (k.to_owned(), format!("{v:?}")))
         .collect();
     assert!(args["file"].contains("brisk-copper-moth.1.db"), "{args:?}");
-    assert!(args["seat"].contains("brisk-copper-moth"), "{args:?}");
+    assert!(args["worker"].contains("brisk-copper-moth"), "{args:?}");
 }
 
 /// A record with one bad page inside (the header and the schema are sound) is damaged all the same: the check reads the pages, and does
@@ -69,7 +69,7 @@ async fn a_record_with_one_bad_page_inside_is_damaged() {
             .unwrap();
     }
     held.close().await.unwrap();
-    check(&fs(), &seat(), &file).await.expect("sound before");
+    check(&fs(), &worker(), &file).await.expect("sound before");
     // One page in the middle is overwritten with noise: the header and the schema page are untouched.
     let mut bytes = std::fs::read(&file).unwrap();
     let page = 4096;
@@ -78,7 +78,7 @@ async fn a_record_with_one_bad_page_inside_is_damaged() {
         *byte = 0xA7;
     }
     std::fs::write(&file, bytes).unwrap();
-    let told = check(&fs(), &seat(), &file).await.unwrap_err();
+    let told = check(&fs(), &worker(), &file).await.unwrap_err();
     assert_eq!(told.code(), "ctxloom-next-run-record-damaged");
 }
 
@@ -87,13 +87,13 @@ async fn a_record_with_one_bad_page_inside_is_damaged() {
 async fn a_missing_file_and_a_sound_store_open() {
     let dir = TestDir::new("store-sound");
     let missing = dir.path().join("gone.db");
-    check(&fs(), &seat(), &missing).await.unwrap();
+    check(&fs(), &worker(), &missing).await.unwrap();
     let sound = dir.path().join("sound.db");
     let held = connect::to_write(&sound, &connect::Settings::default())
         .await
         .unwrap();
     held.close().await;
-    check(&fs(), &seat(), &sound).await.unwrap();
+    check(&fs(), &worker(), &sound).await.unwrap();
 }
 
 /// A file that cannot be read for want of a right is no damage: moving it away would mend nothing, and the person is not offered it.
@@ -107,7 +107,7 @@ async fn a_file_without_the_right_to_read_it_is_not_damaged() {
     held.close().await;
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
     let readable = std::fs::File::open(&file).is_ok();
-    let told = check(&fs(), &seat(), &file).await;
+    let told = check(&fs(), &worker(), &file).await;
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
     if readable {
         // Whoever may read it all the same (a superuser) cannot show the difference.
@@ -243,7 +243,7 @@ async fn a_look_at_an_older_record_migrates_nothing() {
     let dir = TestDir::new("store-older");
     let file = older_record(&dir, "brisk-copper-moth.1.db");
     let before = newest_migration(&file).await;
-    check(&fs(), &seat(), &file)
+    check(&fs(), &worker(), &file)
         .await
         .expect("an older record is no damage");
     assert_eq!(newest_migration(&file).await, before);

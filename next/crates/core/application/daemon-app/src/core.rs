@@ -1,5 +1,5 @@
-//! What both doors share: the application, the ids that make a repeated call one command, the names of seats, and the opening of a
-//! seat (its role, its name, its worktree, the command and what comes of a refusal).
+//! What both doors share: the application, the ids that make a repeated call one command, the names of workers, and the opening of a
+//! worker (its role, its name, its worktree, the command and what comes of a refusal).
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -11,22 +11,22 @@ use angzarr_embedded::{Answer, SendOptions, SignedDuration};
 use angzarr_store_sqlite::sqlx::{self, SqlitePool};
 use harp_core::{name_for, HashSize, NameOptions};
 use runner_wire::limits;
-use seat::domain::{
-    Caller, Kind, Made, OpenSeatRefuses, Origin, SeatEvent, SendToSeatRefuses, Times, Why, Without,
-    Worktree, WorktreeRecord,
-};
-use seat_ports::{Moment, Refusal};
-use seat_rules::run_id;
 use tree_ports::{NoTree, Placement, TreeAnswer};
 use words::domain::{Loadout, Text, Way};
+use worker::domain::{
+    Caller, Kind, Made, OpenWorkerRefuses, Origin, SendToWorkerRefuses, Times, Why, Without,
+    WorkerEvent, Worktree, WorktreeRecord,
+};
+use worker_ports::{Moment, Refusal};
+use worker_rules::run_id;
 
 use crate::default_close_tree::site_of;
-use crate::facts::SeatFacts;
+use crate::facts::WorkerFacts;
 use crate::ports::{Admitted, Times as Settings};
 use crate::shop::{cover, events, root, Handle, Shop, Unreadable, LIMIT};
 use crate::work::Work;
 
-/// Reached when the worktree of a child was made and the seat is not yet opened: a scenario holds or kills the daemon here.
+/// Reached when the worktree of a child was made and the worker is not yet opened: a scenario holds or kills the daemon here.
 pub const TREE_MADE: Moment = Moment::new("tree-made");
 
 /// The namespace of the ids that a repeated call is made one command by.
@@ -41,15 +41,15 @@ pub fn command_id(call: &str, purpose: &str) -> Uuid {
 }
 
 /// The id of a person's call as the daemon holds it. An id counts for its sender only: two senders with one id are two calls, and
-/// what one sender does with its ids cannot use up or repeat another's. A seat's name has no `:`, so no id of one sender is
-/// another's. [inferred] The scoped id is what the seat records and what an agent is shown of a message.
+/// what one sender does with its ids cannot use up or repeat another's. A worker's name has no `:`, so no id of one sender is
+/// another's. [inferred] The scoped id is what the worker records and what an agent is shown of a message.
 pub fn person_call(call: &str) -> String {
     format!("person:{call}")
 }
 
 /// The id of an agent's call, as [`person_call`] says.
-pub fn agent_call(seat: &str, call: &str) -> String {
-    format!("agent:{seat}:{call}")
+pub fn agent_call(worker: &str, call: &str) -> String {
+    format!("agent:{worker}:{call}")
 }
 
 /// The id as its sender wrote it.
@@ -62,7 +62,7 @@ pub fn unscoped(call: &str) -> &str {
         .map_or(call, |(_, id)| id)
 }
 
-/// Why a seat was not opened.
+/// Why a worker was not opened.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Denied {
     /// The settings or the role's file say no.
@@ -110,11 +110,11 @@ impl From<Refusal> for Denied {
     }
 }
 
-/// What a seat is opened as.
+/// What a worker is opened as.
 pub enum Opening {
-    /// A seat of a person: it works in the folder the command ran in.
+    /// A worker of a person: it works in the folder the command ran in.
     Terminal { directory: PathBuf, title: String },
-    /// A one-off request: as a seat of a person's in where it works, with nobody to restart it and in no list.
+    /// A one-off request: as a worker of a person's in where it works, with nobody to restart it and in no list.
     OneOff { directory: PathBuf },
     /// A child: it works in a tree of its own, from where its orchestrator is, unless its role says otherwise.
     Child {
@@ -125,7 +125,7 @@ pub enum Opening {
     },
 }
 
-/// A seat that was opened.
+/// A worker that was opened.
 #[derive(Clone, Debug)]
 pub struct Opened {
     pub name: String,
@@ -165,16 +165,16 @@ impl Core {
         self.handle.shop()
     }
 
-    pub async fn facts(&self, seat: &str) -> Result<SeatFacts, Unreadable> {
+    pub async fn facts(&self, worker: &str) -> Result<WorkerFacts, Unreadable> {
         let shop = self.shop().ok_or_else(|| Unreadable {
             why: "the daemon has not started".to_owned(),
         })?;
-        Ok(SeatFacts::of(&events(&shop, &cover(seat)).await?))
+        Ok(WorkerFacts::of(&events(&shop, &cover(worker)).await?))
     }
 
     /// The run is told to clear itself and the answer waits until it has taken it (its record holds the clear), so that nothing that
     /// happens after the answer (a turn that ends, a message that waits) can overtake it. `false`: the run did not take it within
-    /// [`CLEAR_WAIT`] of ctxloom's clock; the clear is recorded in the seat and its reactor carries it to the run all the same.
+    /// [`CLEAR_WAIT`] of ctxloom's clock; the clear is recorded in the worker and its reactor carries it to the run all the same.
     pub async fn clear_taken(&self, call: &str, run: &str) -> bool {
         use angzarr_embedded::markup::AggregateRoot as _;
         let Some(shop) = self.shop() else {
@@ -195,14 +195,14 @@ impl Core {
     /// Makes the table of the calls, if there is none.
     pub async fn create(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         sqlx::query(
-            "CREATE TABLE IF NOT EXISTS calls (call TEXT PRIMARY KEY, seat TEXT NOT NULL UNIQUE, attempt INTEGER NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS calls (call TEXT PRIMARY KEY, worker TEXT NOT NULL UNIQUE, attempt INTEGER NOT NULL)",
         )
         .execute(pool)
         .await
         .map(|_| ())
     }
 
-    /// The name a call opens a seat under: the one it had, or a new one made from the call that no seat has. A name is never
+    /// The name a call opens a worker under: the one it had, or a new one made from the call that no worker has. A name is never
     /// used twice, and a repeat of a call finds its own.
     async fn name_of(
         &self,
@@ -210,21 +210,21 @@ impl Core {
         attempt: Option<u32>,
     ) -> Result<(String, u32), sqlx::Error> {
         let had: Option<(String, i64)> =
-            sqlx::query_as("SELECT seat, attempt FROM calls WHERE call = ?")
+            sqlx::query_as("SELECT worker, attempt FROM calls WHERE call = ?")
                 .bind(call)
                 .fetch_optional(&self.pool)
                 .await?;
         let tried = u32::try_from(had.as_ref().map_or(0, |h| h.1)).unwrap_or(0);
-        if let (Some((seat, _)), None) = (&had, attempt) {
-            return Ok((seat.clone(), tried));
+        if let (Some((worker, _)), None) = (&had, attempt) {
+            return Ok((worker.clone(), tried));
         }
         let next = attempt.unwrap_or(0);
-        let taken: BTreeSet<String> = sqlx::query_scalar("SELECT name FROM seat_list")
+        let taken: BTreeSet<String> = sqlx::query_scalar("SELECT name FROM worker_list")
             .fetch_all(&self.pool)
             .await?
             .into_iter()
             .chain(
-                sqlx::query_scalar::<_, String>("SELECT seat FROM calls")
+                sqlx::query_scalar::<_, String>("SELECT worker FROM calls")
                     .fetch_all(&self.pool)
                     .await?,
             )
@@ -246,13 +246,13 @@ impl Core {
             })
             .unwrap_or_else(|| {
                 format!(
-                    "seat-{}",
+                    "worker-{}",
                     uuid::Uuid::new_v5(&IDS, input.as_bytes()).simple()
                 )
             });
         sqlx::query(
-            "INSERT INTO calls (call, seat, attempt) VALUES (?, ?, ?)
-             ON CONFLICT(call) DO UPDATE SET seat = excluded.seat, attempt = excluded.attempt",
+            "INSERT INTO calls (call, worker, attempt) VALUES (?, ?, ?)
+             ON CONFLICT(call) DO UPDATE SET worker = excluded.worker, attempt = excluded.attempt",
         )
         .bind(call)
         .bind(&name)
@@ -266,7 +266,7 @@ impl Core {
         Denied::Unavailable(why.to_string())
     }
 
-    /// A child's start holds its orchestrator's family gate for reading until its seat is on record (see `closing`).
+    /// A child's start holds its orchestrator's family gate for reading until its worker is on record (see `closing`).
     async fn child_gate(&self, opening: &Opening) -> Option<tokio::sync::OwnedRwLockReadGuard<()>> {
         match opening {
             Opening::Child { orchestrator, .. } => {
@@ -276,8 +276,8 @@ impl Core {
         }
     }
 
-    /// Opens a seat under a call: once, however often the call is repeated. A call whose seat is open (and perhaps closed since)
-    /// is answered from the seat's record: no tree is made and no command is sent. A tree is given back only if this call made it,
+    /// Opens a worker under a call: once, however often the call is repeated. A call whose worker is open (and perhaps closed since)
+    /// is answered from the worker's record: no tree is made and no command is sent. A tree is given back only if this call made it,
     /// which is when the name was free: the folder of a name that is taken is its owner's.
     pub async fn open(
         &self,
@@ -293,11 +293,11 @@ impl Core {
             .shop()
             .ok_or_else(|| Self::unavailable("the daemon has not started"))?;
         let (mut name, mut attempt) = self.name_of(call, None).await.map_err(Self::unavailable)?;
-        // A name is written down for one call before its seat is asked for, and no other call gets it. So a seat of this name was
+        // A name is written down for one call before its worker is asked for, and no other call gets it. So a worker of this name was
         // opened by this call, also when the daemon was killed before it could say so.
         let facts = self.facts(&name).await?;
         if facts.opened {
-            // The same call with the same words is the same seat; with others it is refused, and nothing is answered from the record.
+            // The same call with the same words is the same worker; with others it is refused, and nothing is answered from the record.
             let task_differs = task.as_ref().is_some_and(|task| {
                 facts
                     .texts
@@ -328,8 +328,8 @@ impl Core {
                     ..
                 } => (Kind::Child, orchestrator.clone(), title.clone()),
             };
-            let sent = seat::domain::SeatClient::new(shop.clone())
-                .open_seat(root(&name))
+            let sent = worker::domain::WorkerClient::new(shop.clone())
+                .open_worker(root(&name))
                 .name(name.clone())
                 .kind(kind)
                 .orchestrator(orchestrator)
@@ -345,7 +345,7 @@ impl Core {
                 .times(times_of(&settings))
                 .send_with(
                     SendOptions::new(command_id(call, &name), LIMIT)
-                        .wait_for([seat_list::SEAT_LIST]),
+                        .wait_for([worker_list::WORKER_LIST]),
                 )
                 .await
                 .map_err(Self::unavailable)?;
@@ -359,24 +359,24 @@ impl Core {
                         notice,
                     });
                 }
-                Answer::Refused(OpenSeatRefuses::NameTaken(_)) => {
-                    // Raced for the name: the tree of it is the other seat's, and stays.
+                Answer::Refused(OpenWorkerRefuses::NameTaken(_)) => {
+                    // Raced for the name: the tree of it is the other worker's, and stays.
                     (name, attempt) = self
                         .name_of(call, Some(attempt + 1))
                         .await
                         .map_err(Self::unavailable)?;
                 }
                 Answer::Refused(refused) => {
-                    // The seat was not opened, and the name was free: the tree is the one this call made.
+                    // The worker was not opened, and the name was free: the tree is the one this call made.
                     self.give_back(&name).await;
                     return Err(match refused {
-                        OpenSeatRefuses::NameTaken(_) => unreachable!("answered above"),
-                        OpenSeatRefuses::NoSuchRole(r) => Denied::NoSuchRole(r.role),
-                        OpenSeatRefuses::NoContainer(r) => Denied::NoContainer(r.role),
-                        OpenSeatRefuses::PromptsOff(r) => Denied::PromptsOff(r.role),
-                        OpenSeatRefuses::NoOrchestrator(r) => Denied::NoOrchestrator(r.name),
-                        OpenSeatRefuses::NoWorktree(r) => Denied::NoWorktree(r.name),
-                        OpenSeatRefuses::BadName(r) => {
+                        OpenWorkerRefuses::NameTaken(_) => unreachable!("answered above"),
+                        OpenWorkerRefuses::NoSuchRole(r) => Denied::NoSuchRole(r.role),
+                        OpenWorkerRefuses::NoContainer(r) => Denied::NoContainer(r.role),
+                        OpenWorkerRefuses::PromptsOff(r) => Denied::PromptsOff(r.role),
+                        OpenWorkerRefuses::NoOrchestrator(r) => Denied::NoOrchestrator(r.name),
+                        OpenWorkerRefuses::NoWorktree(r) => Denied::NoWorktree(r.name),
+                        OpenWorkerRefuses::BadName(r) => {
                             Self::unavailable(format!("bad name {}", r.name))
                         }
                     });
@@ -385,7 +385,7 @@ impl Core {
         }
     }
 
-    /// Where the seat works: its folder and branch, the record of it, and what its orchestrator is to be told.
+    /// Where the worker works: its folder and branch, the record of it, and what its orchestrator is to be told.
     async fn place(
         &self,
         name: &str,
@@ -425,8 +425,8 @@ impl Core {
             true => Placement::SameFolder,
             false => Placement::OwnTree,
         };
-        let site = tree_ports::SeatSite {
-            seat: name.to_owned(),
+        let site = tree_ports::WorkerSite {
+            worker: name.to_owned(),
             orchestrator_dir: from.clone(),
             trees_dir: self.work.outside.layout.trees_dir(),
         };
@@ -475,19 +475,19 @@ impl Core {
         })
     }
 
-    /// A tree that was made for a seat that was not opened goes again; its branch stays. Nothing is lost: it has not been worked in.
+    /// A tree that was made for a worker that was not opened goes again; its branch stays. Nothing is lost: it has not been worked in.
     async fn give_back(&self, name: &str) {
         let site = site_of(&self.work, name);
         if let Err(why) = self.work.close_tree(site).await {
             self.work.log(
-                "the worktree of a seat that was not opened could not be given back",
+                "the worktree of a worker that was not opened could not be given back",
                 why,
             );
         }
     }
 
     /// Tells the orchestrator of a child how it was opened, if there is anything to tell. A message of the daemon's, which wakes no
-    /// seat that was stopped.
+    /// worker that was stopped.
     pub async fn tell(&self, call: &str, orchestrator: &str, opened: &Opened, prompts_off: bool) {
         let mut said = opened.notice.clone();
         if prompts_off {
@@ -508,19 +508,19 @@ impl Core {
             from: "ctxloom".to_owned(),
             retry: false,
         };
-        let mut call = seat::domain::SeatClient::new(shop)
-            .send_to_seat(root(orchestrator))
+        let mut call = worker::domain::WorkerClient::new(shop)
+            .send_to_worker(root(orchestrator))
             .text(text)
             .caller(Caller {
                 origin: Origin::Agent,
-                seat: String::new(),
+                worker: String::new(),
             });
         call = call.times(settings.as_ref().map_or_else(Times::default, times_of));
         let _ = call.send(command_id(&opened.name, "notice"), LIMIT).await;
     }
 }
 
-/// What a run is launched with, as the seat records it.
+/// What a run is launched with, as the worker records it.
 pub fn loadout_of(admitted: &Admitted, folder: &str, branch: &str) -> Loadout {
     let role = &admitted.role;
     Loadout {
@@ -538,7 +538,7 @@ pub fn loadout_of(admitted: &Admitted, folder: &str, branch: &str) -> Loadout {
     }
 }
 
-/// The text of a message as the seat takes it.
+/// The text of a message as the worker takes it.
 pub fn text_of(id: &str, text: &str, way: Way, from: &str) -> Text {
     Text {
         id: id.to_owned(),
@@ -549,17 +549,19 @@ pub fn text_of(id: &str, text: &str, way: Way, from: &str) -> Text {
     }
 }
 
-/// Whether the command that sent a message woke the seat: it brought a run.
-pub fn woke(events: &[SeatEvent]) -> bool {
-    events.iter().any(|e| matches!(e, SeatEvent::RunWished(_)))
+/// Whether the command that sent a message woke the worker: it brought a run.
+pub fn woke(events: &[WorkerEvent]) -> bool {
+    events
+        .iter()
+        .any(|e| matches!(e, WorkerEvent::RunWished(_)))
 }
 
-/// What a seat answers to a message: the events that it made, or why not.
-pub type Delivered = Answer<angzarr_embedded::Accepted<SeatEvent>, SendToSeatRefuses>;
+/// What a worker answers to a message: the events that it made, or why not.
+pub type Delivered = Answer<angzarr_embedded::Accepted<WorkerEvent>, SendToWorkerRefuses>;
 
 impl Core {
-    /// Whether a text may be sent to a seat: not over the limit of one text, and not making what waits for the seat more than the
-    /// limit of what waits together. Asked before anything is recorded. A text whose id the seat holds is a repeat of one it
+    /// Whether a text may be sent to a worker: not over the limit of one text, and not making what waits for the worker more than the
+    /// limit of what waits together. Asked before anything is recorded. A text whose id the worker holds is a repeat of one it
     /// accepted, and is not counted again. A race between two senders may let the sum go a little over, which the bus does not mind.
     pub async fn fits(&self, to: &str, text: &Text) -> Result<(), Denied> {
         limits::check(limits::MESSAGE, text.text.len())?;
@@ -577,7 +579,7 @@ impl Core {
         Ok(())
     }
 
-    /// A message to a seat, from the person or from an agent: one command under the call's id, so that a repeat adds nothing.
+    /// A message to a worker, from the person or from an agent: one command under the call's id, so that a repeat adds nothing.
     pub async fn send(
         &self,
         call: &str,
@@ -592,8 +594,8 @@ impl Core {
             .config
             .times()
             .map_err(|refusal| format!("{refusal:?}"))?;
-        seat::domain::SeatClient::new(shop)
-            .send_to_seat(root(to))
+        worker::domain::WorkerClient::new(shop)
+            .send_to_worker(root(to))
             .text(text)
             .caller(caller)
             .times(times_of(&settings))
@@ -603,18 +605,18 @@ impl Core {
     }
 }
 
-/// An opened seat, as its record says it: what the role was, as it was recorded. For a call that is repeated.
-pub fn opened_from(facts: &SeatFacts) -> Opened {
+/// An opened worker, as its record says it: what the role was, as it was recorded. For a call that is repeated.
+pub fn opened_from(facts: &WorkerFacts) -> Opened {
     let loadout = facts.loadout.clone();
     let admitted = Admitted {
-        role: seat_ports::Role {
+        role: worker_ports::Role {
             name: loadout.role.clone(),
             program: loadout.program.clone(),
             model: loadout.model.clone(),
             effort: loadout.effort.clone(),
             settings: (!loadout.settings.is_empty()).then(|| loadout.settings.clone()),
             same_folder: false,
-            place: seat_ports::Place::Host,
+            place: worker_ports::Place::Host,
         },
         guidance: loadout.guidance.clone(),
         prompts_off: !loadout.prompts_on,

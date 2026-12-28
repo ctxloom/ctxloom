@@ -27,11 +27,11 @@ use runner_app::default_feeder::DefaultFeeder;
 use runner_app::default_starter::DefaultStarter;
 use runner_app::default_stopper::DefaultStopper;
 use runner_app::{Desk, Handling, RunFacts, Wiring};
-use seat_ports::{
-    AgentBody, Clock, DoorAddress, HandOver, NotGiven, RunId, RunRecord, SeatName, SeatedAt,
-    StartError, StartOrder,
-};
 use words::domain::{Loadout, Text, Way};
+use worker_ports::{
+    AgentBody, Clock, DoorAddress, HandOver, NotGiven, RunId, RunRecord, StartError, StartOrder,
+    WorkerAt, WorkerName,
+};
 
 /// A clock that only the test moves: `sleep_until` waits for the moment to come, with no real time in it.
 pub struct TestClock {
@@ -52,11 +52,11 @@ impl TestClock {
 }
 
 impl Clock for TestClock {
-    fn now(&self) -> seat_rules::At {
-        seat_rules::At::from_unix(*self.now.borrow())
+    fn now(&self) -> worker_rules::At {
+        worker_rules::At::from_unix(*self.now.borrow())
     }
 
-    fn sleep_until(&self, at: seat_rules::At) -> futures::future::BoxFuture<'_, ()> {
+    fn sleep_until(&self, at: worker_rules::At) -> futures::future::BoxFuture<'_, ()> {
         let mut now = self.now.subscribe();
         Box::pin(async move {
             while *now.borrow_and_update() < at.since_epoch() {
@@ -124,15 +124,15 @@ impl FakeBody {
 }
 
 impl AgentBody for FakeBody {
-    fn ways(&self) -> &'static [seat_ports::Way] {
+    fn ways(&self) -> &'static [worker_ports::Way] {
         &[
-            seat_ports::Way::Wake,
-            seat_ports::Way::Steer,
-            seat_ports::Way::Urgent,
-            seat_ports::Way::Interrupt,
+            worker_ports::Way::Wake,
+            worker_ports::Way::Steer,
+            worker_ports::Way::Urgent,
+            worker_ports::Way::Interrupt,
         ]
     }
-    fn prompts_off(&self, _: &seat_ports::Role) -> bool {
+    fn prompts_off(&self, _: &worker_ports::Role) -> bool {
         false
     }
     fn start(&self, order: StartOrder) -> Result<(), StartError> {
@@ -140,7 +140,7 @@ impl AgentBody for FakeBody {
         self.ring();
         Ok(())
     }
-    fn will_hand_over(&self, messages: &[seat_ports::MessageId]) {
+    fn will_hand_over(&self, messages: &[worker_ports::MessageId]) {
         self.decided
             .lock()
             .unwrap()
@@ -271,9 +271,9 @@ pub async fn open(file: &Path, reactors: bool) -> Rig {
         body: body.clone(),
         facts: Arc::clone(&facts),
         desk: Arc::clone(&desk),
-        seat: SeatName::from("amber-quiet-heron"),
+        worker: WorkerName::from("amber-quiet-heron"),
         run: RunId::from("amber-quiet-heron.1"),
-        at: SeatedAt::Pipes,
+        at: WorkerAt::Pipes,
         door: DoorAddress::new("http://127.0.0.1:1", "r.not-a-secret"),
         grace: Duration::from_secs(1),
         ask_wait: ASK_WAIT,
@@ -320,7 +320,7 @@ impl Rig {
         let begun = self
             .client()
             .begin_run(root())
-            .seat("amber-quiet-heron")
+            .worker("amber-quiet-heron")
             .loadout(loadout())
             .resume(if taken.is_empty() { "" } else { "c0" })
             .texts(texts)

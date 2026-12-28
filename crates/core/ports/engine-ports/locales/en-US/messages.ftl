@@ -34,4 +34,4 @@ run-ports-program-not-found-no-path-fix = set PATH to the directories your progr
 run-ports-batch-arguments = { $program } is a batch file, which cannot be handed an argument holding a line break or a NUL (cmd.exe would end the command there), and the session's opening prompt holds one
 run-ports-batch-arguments-fix = install claude's native build (claude.exe; `irm https://claude.ai/install.ps1 | iex` in PowerShell), or start the session without the opening prompt and paste it in once it is open
 run-ports-process-io = could not ask about or end the process: { $error }
-run-ports-cannot-tell-running = the program's file { $path } could not be read, so it cannot be told whether an agent of this seat still runs: { $ext_err_txt }
+run-ports-cannot-tell-running = the program's file { $path } could not be read, so it cannot be told whether an agent of this worker still runs: { $ext_err_txt }

@@ -72,11 +72,11 @@ async fn a_message_whose_turn_the_runners_record_holds_as_finished_is_not_told_a
     drop(lock);
     wait_for_event(&node, &person, "RunEnded", 1).await;
     quiet(&node).await;
-    let events = seat_events(&node, &person).await;
+    let events = worker_events(&node, &person).await;
     let lost: Vec<_> = events
         .iter()
         .filter_map(|e| match e {
-            seat::domain::SeatEvent::RunEnded(end) if !end.maybe_lost.is_empty() => {
+            worker::domain::WorkerEvent::RunEnded(end) if !end.maybe_lost.is_empty() => {
                 Some(end.maybe_lost.clone())
             }
             _ => None,
@@ -86,10 +86,10 @@ async fn a_message_whose_turn_the_runners_record_holds_as_finished_is_not_told_a
         lost.is_empty(),
         "answered, and told as perhaps lost: {lost:?}"
     );
-    let told = seat_events(&node, &child)
+    let told = worker_events(&node, &child)
         .await
         .iter()
-        .filter(|e| matches!(e, seat::domain::SeatEvent::MessageAccepted(m) if m.text.from == "ctxloom"))
+        .filter(|e| matches!(e, worker::domain::WorkerEvent::MessageAccepted(m) if m.text.from == "ctxloom"))
         .count();
     assert_eq!(told, 0, "the sender is told nothing of a loss");
     runner.shutdown().await;
@@ -109,7 +109,7 @@ async fn told_of_loss(began_the_turn: bool) {
     let lock = world.take(&person);
     runner.connected(&person, &run, pid()).await;
     quiet(&node).await;
-    // The child writes to the person's seat, which accepts it and posts it to its run.
+    // The child writes to the person's worker, which accepts it and posts it to its run.
     let asks = NatsAsks::new(world.nats().client().await, &child);
     asks.send_message(
         "m1".to_owned(),
@@ -137,11 +137,11 @@ async fn told_of_loss(began_the_turn: bool) {
     drop(lock);
     wait_for_event(&node, &person, "RunEnded", 1).await;
     quiet(&node).await;
-    let told: Vec<String> = seat_events(&node, &child)
+    let told: Vec<String> = worker_events(&node, &child)
         .await
         .iter()
         .filter_map(|e| match e {
-            seat::domain::SeatEvent::MessageAccepted(m) if m.text.from == "ctxloom" => {
+            worker::domain::WorkerEvent::MessageAccepted(m) if m.text.from == "ctxloom" => {
                 Some(m.text.text.clone())
             }
             _ => None,

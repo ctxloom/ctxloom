@@ -63,7 +63,7 @@ dependencies = [
 [[package]]
 name = "angzarr-build"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=878a546ed80499aeb8411355b53c69021253f735#878a546ed80499aeb8411355b53c69021253f735"
+source = "git+https://github.com/angzarr-io/angzarr?rev=aa12756826db6f1c532e2503223de0502cad7122#aa12756826db6f1c532e2503223de0502cad7122"
 dependencies = [
  "angzarr-codegen",
  "angzarr-proto",
@@ -76,7 +76,7 @@ dependencies = [
 [[package]]
 name = "angzarr-bus"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=878a546ed80499aeb8411355b53c69021253f735#878a546ed80499aeb8411355b53c69021253f735"
+source = "git+https://github.com/angzarr-io/angzarr?rev=aa12756826db6f1c532e2503223de0502cad7122#aa12756826db6f1c532e2503223de0502cad7122"
 dependencies = [
  "angzarr-ports",
  "angzarr-proto",
@@ -87,7 +87,7 @@ dependencies = [
 [[package]]
 name = "angzarr-bus-nats"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=878a546ed80499aeb8411355b53c69021253f735#878a546ed80499aeb8411355b53c69021253f735"
+source = "git+https://github.com/angzarr-io/angzarr?rev=aa12756826db6f1c532e2503223de0502cad7122#aa12756826db6f1c532e2503223de0502cad7122"
 dependencies = [
  "angzarr-bus",
  "angzarr-coordinator-base",
@@ -106,7 +106,7 @@ dependencies = [
 [[package]]
 name = "angzarr-codegen"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=878a546ed80499aeb8411355b53c69021253f735#878a546ed80499aeb8411355b53c69021253f735"
+source = "git+https://github.com/angzarr-io/angzarr?rev=aa12756826db6f1c532e2503223de0502cad7122#aa12756826db6f1c532e2503223de0502cad7122"
 dependencies = [
  "angzarr-embedded-host-config",
  "angzarr-proto",
@@ -124,7 +124,7 @@ dependencies = [
 [[package]]
 name = "angzarr-coordinator"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=878a546ed80499aeb8411355b53c69021253f735#878a546ed80499aeb8411355b53c69021253f735"
+source = "git+https://github.com/angzarr-io/angzarr?rev=aa12756826db6f1c532e2503223de0502cad7122#aa12756826db6f1c532e2503223de0502cad7122"
 dependencies = [
  "angzarr-coordinator-base",
  "angzarr-ports",
@@ -135,7 +135,7 @@ dependencies = [
 [[package]]
 name = "angzarr-coordinator-base"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=878a546ed80499aeb8411355b53c69021253f735#878a546ed80499aeb8411355b53c69021253f735"
+source = "git+https://github.com/angzarr-io/angzarr?rev=aa12756826db6f1c532e2503223de0502cad7122#aa12756826db6f1c532e2503223de0502cad7122"
 dependencies = [
  "angzarr-ports",
  "angzarr-proto",
@@ -147,7 +147,7 @@ dependencies = [
 [[package]]
 name = "angzarr-embedded"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=878a546ed80499aeb8411355b53c69021253f735#878a546ed80499aeb8411355b53c69021253f735"
+source = "git+https://github.com/angzarr-io/angzarr?rev=aa12756826db6f1c532e2503223de0502cad7122#aa12756826db6f1c532e2503223de0502cad7122"
 dependencies = [
  "angzarr-bus",
  "angzarr-coordinator-base",
@@ -166,7 +166,7 @@ dependencies = [
 [[package]]
 name = "angzarr-embedded-host"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=878a546ed80499aeb8411355b53c69021253f735#878a546ed80499aeb8411355b53c69021253f735"
+source = "git+https://github.com/angzarr-io/angzarr?rev=aa12756826db6f1c532e2503223de0502cad7122#aa12756826db6f1c532e2503223de0502cad7122"
 dependencies = [
  "angzarr-coordinator",
  "angzarr-embedded",
@@ -196,7 +196,7 @@ dependencies = [
 [[package]]
 name = "angzarr-embedded-host-config"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=878a546ed80499aeb8411355b53c69021253f735#878a546ed80499aeb8411355b53c69021253f735"
+source = "git+https://github.com/angzarr-io/angzarr?rev=aa12756826db6f1c532e2503223de0502cad7122#aa12756826db6f1c532e2503223de0502cad7122"
 dependencies = [
  "angzarr-yaml",
  "serde",
@@ -205,7 +205,7 @@ dependencies = [
 [[package]]
 name = "angzarr-ports"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=878a546ed80499aeb8411355b53c69021253f735#878a546ed80499aeb8411355b53c69021253f735"
+source = "git+https://github.com/angzarr-io/angzarr?rev=aa12756826db6f1c532e2503223de0502cad7122#aa12756826db6f1c532e2503223de0502cad7122"
 dependencies = [
  "angzarr-proto",
  "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=b0581c82042d8f7442bb191257454423dc3fc94f)",
@@ -217,12 +217,12 @@ dependencies = [
 [[package]]
 name = "angzarr-project"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr-project?rev=54328070d4117664bf342e008f9e3a511757811b#54328070d4117664bf342e008f9e3a511757811b"
+source = "git+https://github.com/angzarr-io/angzarr-project?rev=2e554512be50f44b64859e4abbc26173881c0c54#2e554512be50f44b64859e4abbc26173881c0c54"
 
 [[package]]
 name = "angzarr-proto"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=878a546ed80499aeb8411355b53c69021253f735#878a546ed80499aeb8411355b53c69021253f735"
+source = "git+https://github.com/angzarr-io/angzarr?rev=aa12756826db6f1c532e2503223de0502cad7122#aa12756826db6f1c532e2503223de0502cad7122"
 dependencies = [
  "angzarr-project",
  "bytes",
@@ -239,7 +239,7 @@ dependencies = [
 [[package]]
 name = "angzarr-proto-component"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=878a546ed80499aeb8411355b53c69021253f735#878a546ed80499aeb8411355b53c69021253f735"
+source = "git+https://github.com/angzarr-io/angzarr?rev=aa12756826db6f1c532e2503223de0502cad7122#aa12756826db6f1c532e2503223de0502cad7122"
 dependencies = [
  "angzarr-project",
  "angzarr-proto",
@@ -256,7 +256,7 @@ dependencies = [
 [[package]]
 name = "angzarr-proto-status"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=878a546ed80499aeb8411355b53c69021253f735#878a546ed80499aeb8411355b53c69021253f735"
+source = "git+https://github.com/angzarr-io/angzarr?rev=aa12756826db6f1c532e2503223de0502cad7122#aa12756826db6f1c532e2503223de0502cad7122"
 dependencies = [
  "angzarr-ports",
  "angzarr-proto",
@@ -267,7 +267,7 @@ dependencies = [
 [[package]]
 name = "angzarr-proto-transport-distributed"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=878a546ed80499aeb8411355b53c69021253f735#878a546ed80499aeb8411355b53c69021253f735"
+source = "git+https://github.com/angzarr-io/angzarr?rev=aa12756826db6f1c532e2503223de0502cad7122#aa12756826db6f1c532e2503223de0502cad7122"
 dependencies = [
  "angzarr-project",
  "angzarr-proto",
@@ -286,7 +286,7 @@ dependencies = [
 [[package]]
 name = "angzarr-proto-transport-embedded"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=878a546ed80499aeb8411355b53c69021253f735#878a546ed80499aeb8411355b53c69021253f735"
+source = "git+https://github.com/angzarr-io/angzarr?rev=aa12756826db6f1c532e2503223de0502cad7122#aa12756826db6f1c532e2503223de0502cad7122"
 dependencies = [
  "angzarr-project",
  "angzarr-proto",
@@ -298,7 +298,7 @@ dependencies = [
 [[package]]
 name = "angzarr-router"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=878a546ed80499aeb8411355b53c69021253f735#878a546ed80499aeb8411355b53c69021253f735"
+source = "git+https://github.com/angzarr-io/angzarr?rev=aa12756826db6f1c532e2503223de0502cad7122#aa12756826db6f1c532e2503223de0502cad7122"
 dependencies = [
  "angzarr-ports",
  "angzarr-proto",
@@ -311,7 +311,7 @@ dependencies = [
 [[package]]
 name = "angzarr-scheduler"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=878a546ed80499aeb8411355b53c69021253f735#878a546ed80499aeb8411355b53c69021253f735"
+source = "git+https://github.com/angzarr-io/angzarr?rev=aa12756826db6f1c532e2503223de0502cad7122#aa12756826db6f1c532e2503223de0502cad7122"
 dependencies = [
  "angzarr-build",
  "angzarr-embedded",
@@ -325,11 +325,24 @@ dependencies = [
 ]
 
 [[package]]
-name = "angzarr-store-sqlite"
+name = "angzarr-store-sql"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=878a546ed80499aeb8411355b53c69021253f735#878a546ed80499aeb8411355b53c69021253f735"
+source = "git+https://github.com/angzarr-io/angzarr?rev=aa12756826db6f1c532e2503223de0502cad7122#aa12756826db6f1c532e2503223de0502cad7122"
 dependencies = [
  "angzarr-ports",
+ "prost",
+ "prost-types",
+ "sea-query",
+ "sqlx",
+]
+
+[[package]]
+name = "angzarr-store-sqlite"
+version = "0.1.0"
+source = "git+https://github.com/angzarr-io/angzarr?rev=aa12756826db6f1c532e2503223de0502cad7122#aa12756826db6f1c532e2503223de0502cad7122"
+dependencies = [
+ "angzarr-ports",
+ "angzarr-store-sql",
  "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=b0581c82042d8f7442bb191257454423dc3fc94f)",
  "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=b0581c82042d8f7442bb191257454423dc3fc94f)",
  "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=b0581c82042d8f7442bb191257454423dc3fc94f)",
@@ -344,7 +357,7 @@ dependencies = [
 [[package]]
 name = "angzarr-yaml"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=878a546ed80499aeb8411355b53c69021253f735#878a546ed80499aeb8411355b53c69021253f735"
+source = "git+https://github.com/angzarr-io/angzarr?rev=aa12756826db6f1c532e2503223de0502cad7122#aa12756826db6f1c532e2503223de0502cad7122"
 dependencies = [
  "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=b0581c82042d8f7442bb191257454423dc3fc94f)",
  "serde",
@@ -900,15 +913,6 @@ dependencies = [
  "runner-wire",
  "runner-wire-nats",
  "scope-systemd",
- "seat",
- "seat-bus",
- "seat-cli",
- "seat-config",
- "seat-host",
- "seat-ports",
- "seat-runner",
- "seat-test-support",
- "seat-tree",
  "serde_json",
  "sha2 0.10.9",
  "supervisor",
@@ -917,6 +921,15 @@ dependencies = [
  "tonic-health",
  "tree-ports",
  "words",
+ "worker",
+ "worker-bus",
+ "worker-cli",
+ "worker-config",
+ "worker-host",
+ "worker-ports",
+ "worker-runner",
+ "worker-test-support",
+ "worker-tree",
 ]
 
 [[package]]
@@ -1004,17 +1017,17 @@ dependencies = [
  "put-back",
  "run",
  "runner-wire",
- "seat",
- "seat-alarms",
- "seat-list",
- "seat-ports",
- "seat-rules",
- "seat-runner",
  "test-dir",
  "tokio",
  "tree-ports",
  "uuid",
  "words",
+ "worker",
+ "worker-alarms",
+ "worker-list",
+ "worker-ports",
+ "worker-rules",
+ "worker-runner",
 ]
 
 [[package]]
@@ -1038,17 +1051,17 @@ dependencies = [
  "run",
  "runner-wire",
  "runner-wire-nats",
- "seat",
- "seat-host",
- "seat-list",
- "seat-ports",
- "seat-rules",
- "seat-test-support",
  "test-dir",
  "tokio",
  "tree-ports",
  "uuid",
  "words",
+ "worker",
+ "worker-host",
+ "worker-list",
+ "worker-ports",
+ "worker-rules",
+ "worker-test-support",
 ]
 
 [[package]]
@@ -1157,9 +1170,9 @@ dependencies = [
  "local-tls",
  "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
  "prost-types",
- "seat-ports",
  "tokio",
  "tonic",
+ "worker-ports",
 ]
 
 [[package]]
@@ -1258,7 +1271,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2215,7 +2228,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cde48f36530cbd91b65f050101e6c056d6eb743cea2a8f0f19beef69c6742ff8"
 dependencies = [
  "scopeguard",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2431,11 +2444,11 @@ dependencies = [
  "futures",
  "libc",
  "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "seat-config",
- "seat-ports",
- "seat-test-support",
  "serde_json",
  "test-dir",
+ "worker-config",
+ "worker-ports",
+ "worker-test-support",
 ]
 
 [[package]]
@@ -2673,11 +2686,11 @@ dependencies = [
  "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
  "pin-proof",
  "pin-proof-alarm",
- "seat-bus",
- "seat-ports",
- "seat-test-support",
  "test-dir",
  "tokio",
+ "worker-bus",
+ "worker-ports",
+ "worker-test-support",
 ]
 
 [[package]]
@@ -3102,10 +3115,10 @@ dependencies = [
  "angzarr-store-sqlite",
  "prost",
  "prost-types",
- "seat-rules",
  "test-dir",
  "tokio",
  "words",
+ "worker-rules",
 ]
 
 [[package]]
@@ -3120,10 +3133,10 @@ dependencies = [
  "futures",
  "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
  "prost",
- "seat-ports",
  "test-dir",
  "tokio",
  "uuid",
+ "worker-ports",
 ]
 
 [[package]]
@@ -3148,13 +3161,13 @@ dependencies = [
  "futures",
  "run",
  "runner-wire",
- "seat",
- "seat-ports",
- "seat-rules",
  "test-dir",
  "tokio",
  "uuid",
  "words",
+ "worker",
+ "worker-ports",
+ "worker-rules",
 ]
 
 [[package]]
@@ -3205,7 +3218,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3365,188 +3378,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "seat"
-version = "0.1.0"
-dependencies = [
- "angzarr-build",
- "angzarr-embedded",
- "angzarr-scheduler",
- "prost",
- "prost-types",
- "seat-rules",
- "words",
-]
-
-[[package]]
-name = "seat-alarms"
-version = "0.1.0"
-dependencies = [
- "angzarr-build",
- "angzarr-embedded",
- "angzarr-embedded-host",
- "angzarr-scheduler",
- "angzarr-store-sqlite",
- "seat",
- "test-dir",
- "tokio",
- "uuid",
- "words",
-]
-
-[[package]]
-name = "seat-bus"
-version = "0.1.0"
-dependencies = [
- "async-nats",
- "bearer-token",
- "broker-pin",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "fixture-program",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "test-dir",
- "tokio",
-]
-
-[[package]]
-name = "seat-cli"
-version = "0.1.0"
-dependencies = [
- "bearer-token",
- "clap",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "door-proto",
- "duration-text",
- "futures",
- "local-dial",
- "local-record",
- "local-serve",
- "local-tls",
- "prost-types",
- "serde_json",
- "tokio",
- "tonic",
- "uuid",
-]
-
-[[package]]
-name = "seat-config"
-version = "0.1.0"
-dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "duration-text",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "seat-ports",
- "serde_json",
- "test-dir",
- "tree-ports",
-]
-
-[[package]]
-name = "seat-host"
-version = "0.1.0"
-dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "engine-ports",
- "file-lock",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "futures",
- "libc",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "process-env",
- "scope-systemd",
- "seat-ports",
- "seat-test-support",
- "test-dir",
- "tokio",
- "tree-ports",
-]
-
-[[package]]
-name = "seat-list"
-version = "0.1.0"
-dependencies = [
- "angzarr-build",
- "angzarr-embedded",
- "angzarr-scheduler",
- "angzarr-store-sqlite",
- "harp-core",
- "prost",
- "prost-types",
- "seat",
- "seat-ports",
- "seat-rules",
- "serde_json",
- "tokio",
- "words",
-]
-
-[[package]]
-name = "seat-ports"
-version = "0.1.0"
-dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "futures",
- "runner-wire",
- "seat-rules",
-]
-
-[[package]]
-name = "seat-rules"
-version = "0.1.0"
-dependencies = [
- "uuid",
- "words",
-]
-
-[[package]]
-name = "seat-runner"
-version = "0.1.0"
-dependencies = [
- "agent-feed-port",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "engine-claude",
- "engine-ports",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "futures",
- "host-launcher",
- "libc",
- "next-acceptance",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "seat-host",
- "seat-ports",
- "seat-rules",
- "seat-test-support",
- "serde_json",
- "test-dir",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "seat-test-support"
-version = "0.1.0"
-dependencies = [
- "futures",
- "libc",
- "seat-ports",
- "test-dir",
-]
-
-[[package]]
-name = "seat-tree"
-version = "0.1.0"
-dependencies = [
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "git-cli",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
- "process-env",
- "test-dir",
- "tree-ports",
 ]
 
 [[package]]
@@ -3990,10 +3821,10 @@ name = "supervisor"
 version = "0.1.0"
 dependencies = [
  "futures",
- "seat-ports",
- "seat-rules",
- "seat-test-support",
  "tokio",
+ "worker-ports",
+ "worker-rules",
+ "worker-test-support",
 ]
 
 [[package]]
@@ -4091,10 +3922,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4104,7 +3935,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "230a1b821ccbd75b185820a1f1ff7b14d21da1e442e22c0863ea5f08771a8874"
 dependencies = [
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4759,7 +4590,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4988,6 +4819,188 @@ dependencies = [
  "angzarr-build",
  "angzarr-embedded",
  "prost",
+]
+
+[[package]]
+name = "worker"
+version = "0.1.0"
+dependencies = [
+ "angzarr-build",
+ "angzarr-embedded",
+ "angzarr-scheduler",
+ "prost",
+ "prost-types",
+ "words",
+ "worker-rules",
+]
+
+[[package]]
+name = "worker-alarms"
+version = "0.1.0"
+dependencies = [
+ "angzarr-build",
+ "angzarr-embedded",
+ "angzarr-embedded-host",
+ "angzarr-scheduler",
+ "angzarr-store-sqlite",
+ "test-dir",
+ "tokio",
+ "uuid",
+ "words",
+ "worker",
+]
+
+[[package]]
+name = "worker-bus"
+version = "0.1.0"
+dependencies = [
+ "async-nats",
+ "bearer-token",
+ "broker-pin",
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "fixture-program",
+ "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "test-dir",
+ "tokio",
+]
+
+[[package]]
+name = "worker-cli"
+version = "0.1.0"
+dependencies = [
+ "bearer-token",
+ "clap",
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "door-proto",
+ "duration-text",
+ "futures",
+ "local-dial",
+ "local-record",
+ "local-serve",
+ "local-tls",
+ "prost-types",
+ "serde_json",
+ "tokio",
+ "tonic",
+ "uuid",
+]
+
+[[package]]
+name = "worker-config"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "duration-text",
+ "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "serde_json",
+ "test-dir",
+ "tree-ports",
+ "worker-ports",
+]
+
+[[package]]
+name = "worker-host"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "engine-ports",
+ "file-lock",
+ "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "futures",
+ "libc",
+ "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "process-env",
+ "scope-systemd",
+ "test-dir",
+ "tokio",
+ "tree-ports",
+ "worker-ports",
+ "worker-test-support",
+]
+
+[[package]]
+name = "worker-list"
+version = "0.1.0"
+dependencies = [
+ "angzarr-build",
+ "angzarr-embedded",
+ "angzarr-scheduler",
+ "angzarr-store-sqlite",
+ "harp-core",
+ "prost",
+ "prost-types",
+ "serde_json",
+ "tokio",
+ "words",
+ "worker",
+ "worker-ports",
+ "worker-rules",
+]
+
+[[package]]
+name = "worker-ports"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "futures",
+ "runner-wire",
+ "worker-rules",
+]
+
+[[package]]
+name = "worker-rules"
+version = "0.1.0"
+dependencies = [
+ "uuid",
+ "words",
+]
+
+[[package]]
+name = "worker-runner"
+version = "0.1.0"
+dependencies = [
+ "agent-feed-port",
+ "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "engine-claude",
+ "engine-ports",
+ "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "futures",
+ "host-launcher",
+ "libc",
+ "next-acceptance",
+ "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "serde_json",
+ "test-dir",
+ "tokio",
+ "uuid",
+ "worker-host",
+ "worker-ports",
+ "worker-rules",
+ "worker-test-support",
+]
+
+[[package]]
+name = "worker-test-support"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "libc",
+ "test-dir",
+ "worker-ports",
+]
+
+[[package]]
+name = "worker-tree"
+version = "0.1.0"
+dependencies = [
+ "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "git-cli",
+ "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=044a56b15a12aaa6a98244fb82430a8fe0bbaf00)",
+ "process-env",
+ "test-dir",
+ "tree-ports",
 ]
 
 [[package]]

@@ -1,14 +1,14 @@
 syntax = "proto3";
 
-// The runner's own parts over the run's events, in a crate that depends on the run and the seat and is none of them.
+// The runner's own parts over the run's events, in a crate that depends on the run and the worker and is none of them.
 //
 // The reactors only START work and return: the spawn, the write to the agent, the kill. What came of it arrives as a fact
 // from the body's own reports, so a failed event never blocks the stream for what an agent does. The policy reports the
-// run to its seat, which is another process, as facts.
+// run to its worker, which is another process, as facts.
 package ctxloom.next.runner.app.v1;
 
 import "ctxloom/next/run/v1/run.proto";
-import "ctxloom/next/seat/v1/seat.proto";
+import "ctxloom/next/worker/v1/worker.proto";
 import "io/angzarr/v1/options.proto";
 
 // Starts the agent when the run begins, once, and only in the process that began it.
@@ -71,10 +71,10 @@ message Asker {
   }
 }
 
-// Reports the run to its seat: what was handed over, what a turn ended with, how the run ended.
-message ToSeat {
+// Reports the run to its worker: what was handed over, what a turn ended with, how the run ended.
+message ToWorker {
   option (io.angzarr.v1.component) = {
-    component_name: "policy-to-seat"
+    component_name: "policy-to-worker"
     policy: {}
   };
   message Follows {
@@ -89,12 +89,12 @@ message ToSeat {
     ctxloom.next.run.v1.TextWritten text_written = 9;
   }
   message Sends {
-    ctxloom.next.seat.v1.RecordLimitWaiting record_limit_waiting = 7;
-    ctxloom.next.seat.v1.RecordHandedOver record_handed_over = 1;
-    ctxloom.next.seat.v1.RecordTurnDone record_turn_done = 2;
-    ctxloom.next.seat.v1.RecordRunEnded record_run_ended = 3;
-    ctxloom.next.seat.v1.RecordAgentStarted record_agent_started = 4;
-    ctxloom.next.seat.v1.RecordAsked record_asked = 5;
-    ctxloom.next.seat.v1.RecordAskEnded record_ask_ended = 6;
+    ctxloom.next.worker.v1.RecordLimitWaiting record_limit_waiting = 7;
+    ctxloom.next.worker.v1.RecordHandedOver record_handed_over = 1;
+    ctxloom.next.worker.v1.RecordTurnDone record_turn_done = 2;
+    ctxloom.next.worker.v1.RecordRunEnded record_run_ended = 3;
+    ctxloom.next.worker.v1.RecordAgentStarted record_agent_started = 4;
+    ctxloom.next.worker.v1.RecordAsked record_asked = 5;
+    ctxloom.next.worker.v1.RecordAskEnded record_ask_ended = 6;
   }
 }

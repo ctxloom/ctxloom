@@ -1,7 +1,7 @@
 [package]
 name = "runner-wire-nats"
 version = "0.1.0"
-description = "The runner's request and the daemon's answer over NATS, on the connection that seat-bus makes: asking with a call id, serving with a shared answer for a doubled request, chunks for an answer above the bus' limit, the daemon's notice."
+description = "The runner's request and the daemon's answer over NATS, on the connection that worker-bus makes: asking with a call id, serving with a shared answer for a doubled request, chunks for an answer above the bus' limit, the daemon's notice."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

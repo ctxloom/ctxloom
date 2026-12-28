@@ -1,0 +1,776 @@
+syntax = "proto3";
+
+// The worker: the daemon's side of a name that outlives its runs. One stream for each worker, its root the v5 UUID of
+// the name, so that a taken name is refused by the aggregate itself.
+//
+// Whatever a decision needs beyond the stream's own state comes in the command or the fact: the times of the
+// settings (`Times`), what the role's file says (`role_found`, `prompts_off`, the setting), who sends (`Caller`,
+// which the daemon sets from the connection), and the moment of a fact (`at`, from the clock of the sender: the
+// aggregate reads no clock). No refusal holds a sentence, no event holds a secret.
+package ctxloom.next.worker.v1;
+
+import "ctxloom/next/words/v1/words.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+import "io/angzarr/scheduler/v1/scheduler.proto";
+import "io/angzarr/v1/options.proto";
+
+message Worker {
+  option (io.angzarr.v1.component) = {
+    component_name: "worker"
+    aggregate: {aggregate: "worker"}
+  };
+  message Takes {
+    OpenWorker open_worker = 1;
+    ResumeWorker resume_worker = 2;
+    SendToWorker send_to_worker = 3;
+    StopWorker stop_worker = 4;
+    CloseWorker close_worker = 5;
+    RecordRunnerConnected record_runner_connected = 6;
+    RecordAgentStarted record_agent_started = 13;
+    RecordHandedOver record_handed_over = 7;
+    RecordTurnDone record_turn_done = 8;
+    RecordRunEnded record_run_ended = 9;
+    RecordLimitWaiting record_limit_waiting = 17;
+    RecordRunnerGone record_runner_gone = 11;
+    // 10 was RecordNotPosted: a refused post is answered with nothing, the message waits for the next run by itself.
+    reserved 10;
+    io.angzarr.scheduler.v1.RecordAlarm record_alarm = 12;
+    RecordAsked record_asked = 14;
+    RecordAskEnded record_ask_ended = 15;
+    AnswerAsk answer_ask = 16;
+    ClearWorker clear_worker = 40;
+    RecordTitle record_title = 41;
+    RecordTitleFailed record_title_failed = 42;
+    RetitleWorker retitle_worker = 43;
+    RecordTitleCalled record_title_called = 44;
+    RecordTreeEnded record_tree_ended = 160;
+  }
+}
+
+enum Kind {
+  KIND_UNSPECIFIED = 0;
+  KIND_TERMINAL = 1;
+  KIND_CHILD = 2;
+  // A one-off request: a run of a role with no worker of its own to the person (in no list), whose process is its runner.
+  KIND_ONE_OFF = 3;
+}
+
+// Where a command comes from; the daemon sets it from the connection, never from the message.
+enum Origin {
+  ORIGIN_UNSPECIFIED = 0;
+  ORIGIN_PERSON = 1;
+  ORIGIN_AGENT = 2;
+  // The daemon's own: what it does for all its agents (a stop of every agent), and so also for a one-off request that no person or agent may name.
+  ORIGIN_DAEMON = 3;
+}
+
+message Caller {
+  Origin origin = 1;
+  // For an agent: the worker whose agent it is. Compared with the orchestrator of the worker it writes to.
+  string worker = 2;
+}
+
+// The settings' times, as read by the daemon when it sent the command.
+message Times {
+  google.protobuf.Duration first_wait = 1;
+  google.protobuf.Duration longest_wait = 2;
+  google.protobuf.Duration give_up_after = 3;
+}
+
+// What a child's worktree is, or why it has none (WORKER-TREE-001).
+message Worktree {
+  oneof record {
+    Made made = 1;
+    Without without = 2;
+  }
+}
+
+message Made {
+  string folder = 1;
+  string branch = 2;
+  string first_commit = 3;
+  // What was not committed in the orchestrator's folder, and so is not in this one.
+  repeated string left_out = 4;
+}
+
+message Without {
+  Why why = 1;
+  // The folder the worker works in instead.
+  string folder = 2;
+}
+
+enum Why {
+  WHY_UNSPECIFIED = 0;
+  WHY_ROLE_SAYS_SAME_FOLDER = 1;
+  WHY_NO_VERSION_CONTROL = 2;
+  // A worker of a person works where the person started it.
+  WHY_TERMINAL = 3;
+}
+
+// Why a run is wished.
+enum Wish {
+  WISH_UNSPECIFIED = 0;
+  WISH_OPENED = 1;
+  WISH_RESUMED = 2;
+  // A message came for a worker with no run, and that worker starts for it.
+  WISH_MESSAGE = 3;
+  // The alarm of a restart that was due.
+  WISH_RESTART = 4;
+  // The conversation was cleared: the new run begins empty.
+  WISH_CLEARED = 40;
+}
+
+// Why a run ended, as far as the worker is concerned.
+enum Cause {
+  CAUSE_UNSPECIFIED = 0;
+  // Somebody stopped it, or the terminal was closed: nothing is due, and what was given is not given again.
+  CAUSE_ON_PURPOSE = 1;
+  // An end that nobody asked for.
+  CAUSE_CRASH = 2;
+  // The agent reached a usage limit that it does not wait out.
+  CAUSE_LIMIT = 3;
+  // The run's conversation was cleared: the worker goes on in a new one at once.
+  CAUSE_CLEARED = 40;
+  // A run's record could not be opened: nothing is due, the person is told.
+  CAUSE_RECORD_DAMAGED = 60;
+  // The daemon speaks another protocol than the run's runner: the run was ended for it, and goes on in a new one.
+  CAUSE_UPGRADE = 61;
+  // An earlier agent of the worker runs where ctxloom cannot end it: nothing started, and the next try comes after a wait.
+  CAUSE_OLD_AGENT_RUNS = 62;
+}
+
+message OpenWorker {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    WorkerOpened worker_opened = 1;
+    MessageAccepted message_accepted = 2;
+    RunWished run_wished = 3;
+    TitleWanted title_wanted = 41;
+  }
+  message Refuses {
+    NameTaken name_taken = 1;
+    NoSuchRole no_such_role = 2;
+    NoContainer no_container = 3;
+    PromptsOff prompts_off = 4;
+    NoOrchestrator no_orchestrator = 5;
+    NoWorktree no_worktree = 6;
+    BadName bad_name = 7;
+  }
+  string name = 1;
+  Kind kind = 2;
+  string orchestrator = 3;
+  ctxloom.next.words.v1.Loadout loadout = 4;
+  // What the worker is first given; none for a worker that a person types into.
+  ctxloom.next.words.v1.Text task = 5;
+  string title = 7;
+  Worktree worktree = 8;
+  // Whether the role's file was found; what it says is the loadout (a role with its prompts off has `prompts_on` false).
+  bool role_found = 9;
+  // The setting `allow_prompts_off_on_host`.
+  bool prompts_off_allowed = 10;
+  Times times = 11;
+}
+
+message ResumeWorker {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    RunWished run_wished = 1;
+    TimesSet times_set = 2;
+  }
+  message Refuses {
+    NoSuchWorker no_such_worker = 1;
+    WorkerInUse worker_in_use = 2;
+    IsClosed is_closed = 3;
+  }
+  Times times = 2;
+}
+
+message SendToWorker {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    MessageAccepted message_accepted = 1;
+    RunWished run_wished = 3;
+    TimesSet times_set = 4;
+    TitleWanted title_wanted = 41;
+  }
+  message Refuses {
+    NoSuchWorker no_such_worker = 1;
+    IsClosed is_closed = 2;
+  }
+  ctxloom.next.words.v1.Text text = 1;
+  Caller caller = 2;
+  Times times = 4;
+}
+
+message StopWorker {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    StopWished stop_wished = 1;
+    WorkerStopped worker_stopped = 2;
+    // Decided from the alarm of the stop (`RecordAlarm`), which has no Emits of its own.
+    StopOverdue stop_overdue = 3;
+  }
+  message Refuses {
+    NoSuchWorker no_such_worker = 1;
+    NotYourChild not_your_child = 2;
+    IsClosed is_closed = 3;
+  }
+  Caller caller = 1;
+  // When a stop that is not confirmed is ended by force: the daemon's now plus the setting `stop.wait`.
+  google.protobuf.Timestamp stop_by = 2;
+}
+
+message CloseWorker {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    StopWished stop_wished = 1;
+    WorkerStopped worker_stopped = 2;
+    CloseAsked close_asked = 3;
+    WorkerClosed worker_closed = 4;
+  }
+  message Refuses {
+    NoSuchWorker no_such_worker = 1;
+    NotYourChild not_your_child = 2;
+    IsClosed is_closed = 3;
+  }
+  Caller caller = 1;
+  google.protobuf.Timestamp stop_by = 2;
+  // The call that closes this worker, and the worker that call closes (this one, or the one above it that is closed with its children):
+  // a repeat of the call reads its family from what the workers' own events say. Empty: not said.
+  string call = 160;
+  string family = 161;
+}
+
+// A clear of the worker's conversation: its run (if one lives) waits for the turn that runs, then ends as cleared, and the worker's next
+// run begins empty, with the guidance as it is then. Only a person, or the orchestrator of a child, clears; a worker that a person types
+// into is cleared by typing, which its runner sees.
+message ClearWorker {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    ClearWished clear_wished = 1;
+  }
+  message Refuses {
+    NoSuchWorker no_such_worker = 1;
+    NotYourChild not_your_child = 2;
+    IsClosed is_closed = 3;
+    NotClearable not_clearable = 4;
+  }
+  Caller caller = 1;
+}
+
+message RecordRunnerConnected {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    RunnerConnected runner_connected = 1;
+  }
+  string run = 1;
+  uint32 protocol = 2;
+  uint32 pid = 3;
+  // When the runner took its lock and reported, by the clock of the runner (as in its other facts); none: not said.
+  google.protobuf.Timestamp at = 4;
+}
+
+// The agent of a run has started in a conversation, or is in another one now (after a clear).
+message RecordAgentStarted {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    AgentStarted agent_started = 1;
+  }
+  string run = 1;
+  string conversation = 2;
+}
+
+message RecordHandedOver {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    HandedOver handed_over = 1;
+    MessageMaybeLost message_maybe_lost = 140;
+  }
+  string run = 1;
+  string message = 2;
+}
+
+// The daemon's copy of a finished turn.
+message RecordTurnDone {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    TurnDone turn_done = 1;
+  }
+  string run = 1;
+  repeated string messages = 2;
+  ctxloom.next.words.v1.TurnEnd how = 3;
+  string text = 4;
+  // The turn's ordinal in its run, from 1 (none, 0, for a turn that was over before the run began), and how many bytes of its text
+  // the run recorded as pieces: what a watcher that followed it has been shown.
+  uint32 turn = 5;
+  uint64 pieces = 6;
+}
+
+// The run's program is at the provider's usage limit and waits it out. `until`: seconds since the epoch, 0 when unknown.
+message RecordLimitWaiting {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    LimitWaiting limit_waiting = 1;
+  }
+  string run = 1;
+  int64 until = 2;
+}
+
+message RecordRunEnded {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    RunEnded run_ended = 1;
+    RestartDue restart_due = 2;
+    GiveUpDue give_up_due = 3;
+    WorkerGivenUp worker_given_up = 4;
+    WorkerClosed worker_closed = 5;
+    AskEnded ask_ended = 6;
+    RunWished run_wished = 40;
+  }
+  string run = 1;
+  ctxloom.next.words.v1.Ending ending = 2;
+  int32 code = 3;
+  int32 signal = 4;
+  // When it ended, by the clock of the one who saw it.
+  google.protobuf.Timestamp at = 6;
+  // When a usage limit lifts, if the provider said.
+  google.protobuf.Timestamp limit_until = 7;
+  // Why, where the end is that it could not start: what the host said, without a secret. [inferred]
+  string detail = 8;
+}
+
+// The runner's lock is free and no end was reported: an end like any other, as a loss. [inferred] The plan had an
+// event `RunnerGone` of its own; a loss is a `RunEnded` with the ending LOST, so that a crash is decided in one place.
+message RecordRunnerGone {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    RunEnded run_ended = 1;
+    RestartDue restart_due = 2;
+    GiveUpDue give_up_due = 3;
+    WorkerGivenUp worker_given_up = 4;
+    WorkerClosed worker_closed = 5;
+    AskEnded ask_ended = 6;
+    RunWished run_wished = 40;
+  }
+  string run = 1;
+  google.protobuf.Timestamp at = 2;
+}
+
+message WorkerOpened {
+  string name = 1;
+  Kind kind = 2;
+  string orchestrator = 3;
+  ctxloom.next.words.v1.Loadout loadout = 4;
+  string title = 5;
+  Worktree worktree = 6;
+  // The role's prompts are off and the setting allowed it: the orchestrator is told.
+  bool prompts_off_on_host = 7;
+  Times times = 8;
+}
+
+// [inferred] The times of the settings, kept when a command of the daemon brings others than those that stand.
+message TimesSet {
+  Times times = 1;
+}
+
+// The message is the worker's. `run` is the run that lives, to which it is posted (the policy to the run follows
+// this event), and empty when the message waits for a run that is wished later and fetches it.
+message MessageAccepted {
+  ctxloom.next.words.v1.Text text = 1;
+  string run = 2;
+}
+
+message AgentStarted {
+  string run = 1;
+  string conversation = 2;
+}
+
+message RunWished {
+  string run = 1;
+  Wish why = 2;
+  // The conversation the run goes on in; empty for the first.
+  string resume = 3;
+  // What was given before and not answered, to be given again as a retry.
+  repeated string again = 4;
+  // When this run was wished, by the recording of the event [inferred]: a worker in use says since when.
+  google.protobuf.Timestamp since = 5;
+  // Those of `again` whose run ended on purpose (a stop), not in a crash: the agent may not have taken them, and what it did take was
+  // cut and is not gone on with. Empty in older records.
+  repeated string cut = 6;
+}
+
+message StopWished {
+  string run = 1;
+  google.protobuf.Timestamp stop_by = 2;
+  // Who asked: empty for the person, else the orchestrator's worker name.
+  string by = 3;
+}
+
+// A stop that is not confirmed by `stop_by`: its runner, then its agent, is ended by force.
+message StopOverdue {
+  string run = 1;
+}
+
+// Cancels a restart that was due, and starts nothing.
+message WorkerStopped {}
+
+// A close that waits for the run to end; `WorkerClosed` follows when it has. `call` and `family` are those of `CloseWorker`.
+message CloseAsked {
+  string call = 160;
+  string family = 161;
+}
+
+// No run lives and none will: the worktree goes if everything in it is committed.
+message WorkerClosed {
+  Worktree worktree = 1;
+  // As in `CloseAsked`, when this event is the close's own (the worker had no run); empty after a `CloseAsked`.
+  string call = 160;
+  string family = 161;
+}
+
+// How the close of a closed worker's worktree ended. Recorded once, the first answer: what ctxloom did with the folder is not done
+// again at a later start, because by then the folder may hold what the person has put there since (a kept worktree is hers).
+enum TreeEnd {
+  TREE_END_UNSPECIFIED = 0;
+  // The folder is gone, the branch stays.
+  TREE_END_REMOVED = 1;
+  // The folder was not there.
+  TREE_END_ALREADY_GONE = 2;
+  // The folder stays, and the person was told why and what to do.
+  TREE_END_KEPT = 3;
+  // The close itself failed (git, a lock, no right): the person is told, and it is not tried again by itself.
+  TREE_END_FAILED = 4;
+}
+
+// The close of the worktree of a closed worker has ended as `end` says: only the first record of a closed worker that made a tree counts.
+message RecordTreeEnded {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    TreeEnded tree_ended = 160;
+  }
+  TreeEnd end = 1;
+  // What the answer to the person needs and the end alone does not say: the folder that stays, the small ignored files that keep it,
+  // and why git could not remove it (empty when that is not the reason).
+  string folder = 160;
+  repeated string ignored = 161;
+  string why = 162;
+}
+
+message TreeEnded {
+  TreeEnd end = 1;
+  string folder = 160;
+  repeated string ignored = 161;
+  string why = 162;
+}
+
+message RunnerConnected {
+  string run = 1;
+  uint32 protocol = 2;
+  uint32 pid = 3;
+  google.protobuf.Timestamp at = 4;
+}
+
+// A person's worker: the hand-over of a run that had ended was told late (the daemon was away), and the worker had no word of it when the run
+// ended. The message was in the agent's hands and may be lost: the person decides (RUN-FEED-003), and it is not given again by itself. With
+// `given_twice`, the next run was given it already, and the person is told that too.
+message MessageMaybeLost {
+  string run = 1;
+  string message = 2;
+  bool given_twice = 3;
+}
+
+message HandedOver {
+  string run = 1;
+  string message = 2;
+}
+
+message TurnDone {
+  string run = 1;
+  repeated string messages = 2;
+  ctxloom.next.words.v1.TurnEnd how = 3;
+  string text = 4;
+  uint32 turn = 5;
+  uint64 pieces = 6;
+}
+
+message LimitWaiting {
+  string run = 1;
+  int64 until = 2;
+}
+
+message RunEnded {
+  string run = 1;
+  ctxloom.next.words.v1.Ending ending = 2;
+  int32 code = 3;
+  int32 signal = 4;
+  google.protobuf.Timestamp at = 6;
+  Cause cause = 7;
+  // A person's worker: given before and not answered, perhaps lost; the person decides.
+  repeated string maybe_lost = 9;
+  string detail = 10;
+}
+
+message RestartDue {
+  google.protobuf.Timestamp at = 1;
+  uint32 tries = 2;
+}
+
+// Given up when the clock reaches `at`: a try that would fall at or after it is no try.
+message GiveUpDue {
+  google.protobuf.Timestamp at = 1;
+  uint32 tries = 2;
+}
+
+message WorkerGivenUp {
+  google.protobuf.Duration after = 1;
+  uint32 tries = 2;
+}
+
+// A child's agent asked for a permission and waits; its run has recorded the ask and tells the worker, keyed by the call that raised
+// it (a repeated call is the same ask). `input` is what the program asked to do, as it sent it: it may hold a secret and appears in
+// no log and no error. `options` are the answers the program offers, in its words.
+message RecordAsked {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    AskRaised ask_raised = 1;
+  }
+  string run = 1;
+  string call = 2;
+  string tool = 3;
+  bytes input = 4;
+  repeated string options = 5;
+  google.protobuf.Timestamp at = 6;
+  google.protobuf.Timestamp until = 7;
+}
+
+// The run ended the ask: answered (with the person's option), declined when its time was over, or closed with its turn.
+message RecordAskEnded {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    AskEnded ask_ended = 1;
+  }
+  string run = 1;
+  string call = 2;
+  AskHow how = 3;
+  string option = 4;
+  google.protobuf.Timestamp at = 5;
+}
+
+// The person's answer, recorded before it is passed on to the run. The run may still refuse it, as too late: the ask ends as the
+// run says. Answered twice with one option is no second answer.
+message AnswerAsk {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    AskAnswered ask_answered = 1;
+  }
+  message Refuses {
+    NoSuchAsk no_such_ask = 1;
+    AskOver ask_over = 2;
+    NotAnOption not_an_option = 3;
+    AskTaken ask_taken = 4;
+    NotThePerson not_the_person = 5;
+  }
+  string call = 1;
+  string option = 2;
+  Caller caller = 3;
+  google.protobuf.Timestamp at = 4;
+}
+
+enum AskHow {
+  ASK_HOW_UNSPECIFIED = 0;
+  ASK_HOW_ANSWERED = 1;
+  ASK_HOW_DECLINED = 2;
+  ASK_HOW_CLOSED = 3;
+}
+
+message AskRaised {
+  string run = 1;
+  string call = 2;
+  string tool = 3;
+  bytes input = 4;
+  repeated string options = 5;
+  google.protobuf.Timestamp at = 6;
+  google.protobuf.Timestamp until = 7;
+}
+message AskAnswered {
+  string call = 1;
+  string option = 2;
+  google.protobuf.Timestamp at = 3;
+  Caller caller = 4;
+  // The run whose agent asked: the answer is passed on to it by the daemon, from this record.
+  string run = 5;
+}
+// Once for each ask, however it ended.
+message AskEnded {
+  string run = 1;
+  string call = 2;
+  AskHow how = 3;
+  string option = 4;
+  google.protobuf.Timestamp at = 5;
+}
+message NoSuchAsk { string call = 1; }
+// Only the person answers an ask; whoever else asks to is refused here as well as at the door.
+message NotThePerson { string call = 1; }
+message AskOver {
+  string call = 1;
+  AskHow how = 2;
+  google.protobuf.Timestamp at = 3;
+}
+message NotAnOption { string call = 1; string option = 2; repeated string options = 3; }
+// Answered already, with another option, and the run has not yet said so.
+message AskTaken { string call = 1; string option = 2; }
+
+message NameTaken {
+  string name = 1;
+}
+
+message NoSuchRole {
+  string role = 1;
+}
+
+// The name is empty: a worker that was never opened does not know it; the daemon knows it from the root.
+message NoSuchWorker {
+  string worker = 1;
+}
+
+message NoContainer {
+  string role = 1;
+}
+
+message PromptsOff {
+  string role = 1;
+  // The setting that allows it.
+  string setting = 2;
+}
+
+message NoOrchestrator {
+  string name = 1;
+}
+
+// A name that would make the id of a run ambiguous.
+message BadName {
+  string name = 1;
+}
+
+message NoWorktree {
+  string name = 1;
+}
+
+message IsClosed {
+  string worker = 1;
+}
+
+message WorkerInUse {
+  string worker = 1;
+  google.protobuf.Timestamp since = 2;
+  Kind kind = 3;
+  string orchestrator = 4;
+}
+
+message NotYourChild {
+  string worker = 1;
+  string orchestrator = 2;
+  string caller = 3;
+}
+
+// The conversation is over, and so is the one the worker would resume. `run` is the run that lives and ends with it; empty when none lives.
+message ClearWished {
+  string run = 1;
+  // Who asked: empty for the person, else the orchestrator's worker name.
+  string by = 2;
+}
+
+// A worker that a person types into is cleared in its terminal.
+message NotClearable { string worker = 1; }
+
+// --- titles -----------------------------------------------------------------------------------------------------------------
+// A title describes the conversation. Its number is `key`: the conversation's count in the worker (a clear begins the next). The call
+// that makes a title is a side effect of the daemon's, asked for by `TitleWanted` once for each key, and answered by a fact that is
+// taken once for each key, so that a restart or a replay never asks again.
+
+// The first message of a conversation was accepted: a title is wanted of it. `text` is what the message said, as it was sent.
+message TitleWanted {
+  uint32 key = 1;
+  string text = 2;
+  // The try for this conversation, counted from 0: a retry after a usage limit, and a title that the person asks for anew, are
+  // each a try of their own, so that each is called once and none is called twice.
+  uint32 attempt = 3;
+  // The person asked for this one: a title that was set by hand gives way to it.
+  bool by_person = 4;
+}
+
+// The daemon is about to call the model for the try `attempt` of the title of `key`: recorded BEFORE the call, so that a daemon
+// that died in between asks no more (the worker then goes without a title, as for a failed call). A second record of the same try,
+// or one for a conversation that is over or whose title is set, is nothing: its call is not made.
+message RecordTitleCalled {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    TitleCalled title_called = 1;
+  }
+  uint32 key = 1;
+  uint32 attempt = 2;
+}
+
+message TitleCalled {
+  uint32 key = 1;
+  uint32 attempt = 2;
+}
+
+// The next try of a title, once a usage limit has lifted: the alarm `title-retry` at `at` makes the worker want the title again.
+message TitleRetryDue {
+  uint32 key = 1;
+  uint32 attempt = 2;
+  google.protobuf.Timestamp at = 3;
+}
+
+// The model made a title for the conversation `key`.
+message RecordTitle {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    TitleSet title_set = 1;
+  }
+  uint32 key = 1;
+  string title = 2;
+}
+
+// The call for the title of `key` did not come to a title (it failed, was switched off, or made nothing): the worker goes without one.
+message RecordTitleFailed {
+  option (io.angzarr.v1.fact) = {};
+  message Emits {
+    TitleFailed title_failed = 1;
+    TitleRetryDue title_retry_due = 2;
+  }
+  uint32 key = 1;
+  string why = 2;
+  // The call met a usage limit that lifts at this moment: the title is tried once more then. Unset: it is not tried again.
+  google.protobuf.Timestamp retry_at = 3;
+}
+
+// A title that the person sets by hand; it stays until the next clear. With no title, a new one is asked of the model for the
+// present conversation, from its first message (a new try).
+message RetitleWorker {
+  option (io.angzarr.v1.command) = {};
+  message Emits {
+    TitleSet title_set = 1;
+    TitleWanted title_wanted = 2;
+  }
+  message Refuses {
+    NoSuchWorker no_such_worker = 1;
+    IsClosed is_closed = 2;
+    NotThePerson not_the_person = 3;
+  }
+  string title = 1;
+  Caller caller = 2;
+}
+
+message TitleSet {
+  uint32 key = 1;
+  string title = 2;
+  bool by_hand = 3;
+}
+
+message TitleFailed {
+  uint32 key = 1;
+  string why = 2;
+}

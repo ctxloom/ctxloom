@@ -1,5 +1,5 @@
 //! The first time the real client meets the real server, as real processes: a door of `door-grpc` with a scripted
-//! `DoorKeeper`, a home made by `SeatHomes` with the real Claude adapter, and then the hook command and the MCP server run exactly
+//! `DoorKeeper`, a home made by `WorkerHomes` with the real Claude adapter, and then the hook command and the MCP server run exactly
 //! as that home's own files say (`ctxloom-hooks.json`, `ctxloom-mcp.json`), with the door's record named by `CTXLOOM_DOOR` as
 //! the runner names it. Nothing here is the program's own idea of its words: it is what the adapter wrote.
 
@@ -13,13 +13,13 @@ use door_grpc::{open, DoorSetup, RunningDoor};
 use engine_claude::Claude;
 use file_system::Fs;
 use futures::future::BoxFuture;
-use seat_host::{Places, SeatHomes};
-use seat_ports::{
-    AskAnswer, CallId, DoorAddress, DoorError, DoorKeeper, Place, Role, RunId, SeatInfo, SeatName,
-    SeatedAt, StartOrder, Tool, ToolAnswer,
-};
 use serde_json::{json, Value};
 use test_dir::TestDir;
+use worker_host::{Places, WorkerHomes};
+use worker_ports::{
+    AskAnswer, CallId, DoorAddress, DoorError, DoorKeeper, Place, Role, RunId, StartOrder, Tool,
+    ToolAnswer, WorkerAt, WorkerInfo, WorkerName,
+};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_ctxloom-next");
 /// What the scripted runner prints for a hook.
@@ -73,14 +73,14 @@ impl DoorKeeper for Scripted {
         self.asked.lock().unwrap().tools.push(tool.clone());
         Box::pin(async move {
             Ok(match tool {
-                Tool::ListSeats => ToolAnswer::Seats(vec![SeatInfo {
-                    name: SeatName::from("quiet-silver-fern"),
+                Tool::ListWorkers => ToolAnswer::Workers(vec![WorkerInfo {
+                    name: WorkerName::from("quiet-silver-fern"),
                     role: "reviewer".into(),
                     orchestrator: "brave-otter".into(),
                     state: "working".into(),
                 }]),
-                Tool::StopChild { seat } => ToolAnswer::Refused {
-                    why: format!("{seat} is not your child"),
+                Tool::StopChild { worker } => ToolAnswer::Refused {
+                    why: format!("{worker} is not your child"),
                     what_to_do: "stop only your own children".into(),
                 },
                 other => panic!("no script for {other:?}"),
@@ -89,7 +89,7 @@ impl DoorKeeper for Scripted {
     }
 }
 
-/// A runner's door, a home made for a seat by the real adapter, and the file that names the door.
+/// A runner's door, a home made for a worker by the real adapter, and the file that names the door.
 struct World {
     _dir: TestDir,
     keeper: Arc<Scripted>,
@@ -99,10 +99,10 @@ struct World {
 }
 
 async fn world(name: &str) -> World {
-    world_at(name, SeatedAt::Terminal).await
+    world_at(name, WorkerAt::Terminal).await
 }
 
-async fn world_at(name: &str, at: SeatedAt) -> World {
+async fn world_at(name: &str, at: WorkerAt) -> World {
     let dir = TestDir::new(name);
     let keeper = Arc::new(Scripted::default());
     let door = open(keeper.clone(), DoorSetup::new([7u8; 32], SystemTime::now()))
@@ -113,7 +113,7 @@ async fn world_at(name: &str, at: SeatedAt) -> World {
     let places = Places::at(dir.path().join("data")).unwrap();
     let order = StartOrder {
         run: RunId::from("run-1"),
-        seat: SeatName::from("brave-otter"),
+        worker: WorkerName::from("brave-otter"),
         role: Role {
             name: "dev".into(),
             program: "claude".into(),
@@ -131,7 +131,7 @@ async fn world_at(name: &str, at: SeatedAt) -> World {
         continues: Vec::new(),
         ask_wait: std::time::Duration::ZERO,
     };
-    let made = SeatHomes::new(places, fs())
+    let made = WorkerHomes::new(places, fs())
         .make(&Claude::calling(PROGRAM), &order, dir.path())
         .unwrap();
     World {
@@ -341,11 +341,11 @@ async fn the_mcp_server_of_the_home_offers_the_tools_and_calls_the_runner() {
         .collect();
     assert_eq!(names, agent_tools::TOOL_NAMES);
 
-    let seats = text_of(&mcp.tool("seat_list", json!({})));
-    assert!(seats.contains("quiet-silver-fern"), "{seats}");
+    let workers = text_of(&mcp.tool("worker_list", json!({})));
+    assert!(workers.contains("quiet-silver-fern"), "{workers}");
     assert_eq!(
         world.keeper.asked.lock().unwrap().tools,
-        vec![Tool::ListSeats]
+        vec![Tool::ListWorkers]
     );
 
     // A refusal of the runner reaches the agent in the runner's words, with what to do.
@@ -375,7 +375,7 @@ async fn the_mcp_server_of_the_home_offers_the_tools_and_calls_the_runner() {
 /// and ends with its input all the same.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_mcp_server_of_a_hosted_childs_home_starts() {
-    let world = world_at("agent-mcp-hosted", SeatedAt::Pipes).await;
+    let world = world_at("agent-mcp-hosted", WorkerAt::Pipes).await;
     let mut mcp = Mcp::start(world.mcp_command());
     let hello = mcp.open();
     assert_eq!(hello["result"]["serverInfo"]["name"], "ctxloom", "{hello}");

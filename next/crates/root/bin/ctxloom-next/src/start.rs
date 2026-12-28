@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use file_system::{Fs, Open};
 use os::Mode;
-use seat_host::Places;
+use worker_host::Places;
 
 use crate::error::{boxed, Failure, NextError};
 use crate::health::{serving, Daemon};

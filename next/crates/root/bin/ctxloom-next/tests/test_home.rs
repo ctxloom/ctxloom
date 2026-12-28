@@ -10,8 +10,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use file_system::{Fs, Open};
-use seat_test_support::{SharedClock, TestMoments, TEST_HOME_VARIABLE};
 use test_dir::TestDir;
+use worker_test_support::{SharedClock, TestMoments, TEST_HOME_VARIABLE};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_ctxloom-next");
 

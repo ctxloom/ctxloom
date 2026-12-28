@@ -12,13 +12,13 @@ async fn quiet(node: &Node) {
     node.on(async move { app.quiet().await }).await;
 }
 
-/// The messages that ctxloom itself gave `seat` and that say a child was given up.
-async fn notices(node: &Node, seat: &str) -> Vec<String> {
-    seat_events(node, seat)
+/// The messages that ctxloom itself gave `worker` and that say a child was given up.
+async fn notices(node: &Node, worker: &str) -> Vec<String> {
+    worker_events(node, worker)
         .await
         .iter()
         .filter_map(|e| match e {
-            seat::domain::SeatEvent::MessageAccepted(m) if m.text.from == "ctxloom" => {
+            worker::domain::WorkerEvent::MessageAccepted(m) if m.text.from == "ctxloom" => {
                 Some(m.text.text.clone())
             }
             _ => None,
@@ -54,7 +54,7 @@ async fn an_orchestrator_is_told_once_that_its_child_was_given_up_and_a_restart_
     world.advance(Duration::from_secs(3601));
     drop(lock);
     wait_for_event(&node, &child, "RunEnded", 2).await;
-    wait_for_event(&node, &child, "SeatGivenUp", 1).await;
+    wait_for_event(&node, &child, "WorkerGivenUp", 1).await;
     quiet(&node).await;
     let told = notices(&node, &boss).await;
     assert_eq!(told.len(), 1, "{told:?}");

@@ -1,12 +1,12 @@
 //! How a one-off request ended, as its own process says it: from the run's events and what ended the process. The words and the
-//! exit code are the command's (`seat-cli`); this only reads the record.
+//! exit code are the command's (`worker-cli`); this only reads the record.
 
 use std::time::{Duration, UNIX_EPOCH};
 
 use run::domain::{RunEvent, RunOver};
 use runner_app::LIMIT_UNTIL;
-use seat_cli::{OneOffEnd, OneOffHow};
 use words::domain::{Ending, TurnEnd};
+use worker_cli::{OneOffEnd, OneOffHow};
 
 use super::life::Ended;
 

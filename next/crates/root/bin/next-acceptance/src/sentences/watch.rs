@@ -1,4 +1,4 @@
-//! Following a seat: what Alice is shown by `ctxloom seat transcript watch`, which runs on while the scenario goes on.
+//! Following a worker: what Alice is shown by `ctxloom worker transcript watch`, which runs on while the scenario goes on.
 
 use std::time::{Duration, Instant};
 
@@ -64,13 +64,13 @@ fn follows(t: &mut Vec<Sentence>) {
         r#"Alice follows it( from another terminal)? with @Q"#,
         |w, a| {
             // The watch is in place, waiting at the daemon, before the scenario goes on: what happens next is then shown to it.
-            let seat = a
+            let worker = a
                 .get(2)
                 .split_whitespace()
                 .last()
                 .unwrap_or_default()
                 .to_owned();
-            let moment = format!("runner-{seat}-watching");
+            let moment = format!("runner-{worker}-watching");
             w.d.moments
                 .hold(&moment)
                 .map_err(|e| wrong(e.to_string()))?;
@@ -190,8 +190,8 @@ fn killed(t: &mut Vec<Sentence>) {
         t,
         r#"the runner of @Q is killed outright just after it recorded @Q"#,
         |w, a| {
-            let (seat, text) = (a.get(1).to_owned(), a.get(2).to_owned());
-            let runs = w.d.data.join("seats").join(&seat).join("runs");
+            let (worker, text) = (a.get(1).to_owned(), a.get(2).to_owned());
+            let runs = w.d.data.join("workers").join(&worker).join("runs");
             // A watch that follows across a daemon that is started again waits for the daemon, the supervisor and its own tries: a backstop of
             // three times the usual one, which ends as soon as what is waited for is shown.
             let until = Instant::now() + crate::agent_handle::deadline() * 3;
@@ -210,12 +210,14 @@ fn killed(t: &mut Vec<Sentence>) {
                     break;
                 }
                 if Instant::now() >= until {
-                    return Err(wrong(format!("the run of {seat} never recorded {text:?}")));
+                    return Err(wrong(format!(
+                        "the run of {worker} never recorded {text:?}"
+                    )));
                 }
                 std::thread::sleep(LOOK);
             }
-            let pids = w.require_runner(&seat)?;
-            w.cur = seat;
+            let pids = w.require_runner(&worker)?;
+            w.cur = worker;
             World::signal(&pids, libc::SIGKILL);
             Ok(())
         },

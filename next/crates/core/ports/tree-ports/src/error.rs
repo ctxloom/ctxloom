@@ -13,15 +13,15 @@ pub const EN_US: (&str, &str) = (
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum TreeError {
-    /// The seat's name cannot name a folder.
-    InvalidSeat { seat: String },
+    /// The worker's name cannot name a folder.
+    InvalidWorker { worker: String },
     /// The folder for trees lies inside a repository.
     TreesInRepository { dir: String, repository: String },
-    /// The seat's folder is there and is not its own tree; never adopted,
+    /// The worker's folder is there and is not its own tree; never adopted,
     /// never replaced.
     Occupied {
         folder: String,
-        seat: String,
+        worker: String,
         branch: String,
         why: String,
     },
@@ -42,7 +42,7 @@ impl std::error::Error for TreeError {}
 impl Diagnostic for TreeError {
     fn code(&self) -> &str {
         match self {
-            TreeError::InvalidSeat { .. } => code!("invalid-seat"),
+            TreeError::InvalidWorker { .. } => code!("invalid-worker"),
             TreeError::TreesInRepository { .. } => code!("trees-in-repository"),
             TreeError::Occupied { .. } => code!("occupied"),
             TreeError::Git { .. } => code!("git"),
@@ -52,19 +52,19 @@ impl Diagnostic for TreeError {
 
     fn args(&self) -> Vec<(&str, Arg)> {
         match self {
-            TreeError::InvalidSeat { seat } => vec![("seat", seat.as_str().into())],
+            TreeError::InvalidWorker { worker } => vec![("worker", worker.as_str().into())],
             TreeError::TreesInRepository { dir, repository } => vec![
                 ("dir", dir.as_str().into()),
                 ("repository", repository.as_str().into()),
             ],
             TreeError::Occupied {
                 folder,
-                seat,
+                worker,
                 branch,
                 why,
             } => vec![
                 ("folder", folder.as_str().into()),
-                ("seat", seat.as_str().into()),
+                ("worker", worker.as_str().into()),
                 ("branch", branch.as_str().into()),
                 ("why", why.as_str().into()),
             ],
@@ -82,8 +82,8 @@ impl Diagnostic for TreeError {
 /// One value of every error, for the catalog test.
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     vec![
-        Box::new(TreeError::InvalidSeat {
-            seat: "../x".into(),
+        Box::new(TreeError::InvalidWorker {
+            worker: "../x".into(),
         }),
         Box::new(TreeError::TreesInRepository {
             dir: "/r/trees".into(),
@@ -91,7 +91,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(TreeError::Occupied {
             folder: "/t/s".into(),
-            seat: "s".into(),
+            worker: "s".into(),
             branch: "ctxloom/s".into(),
             why: "it is not a tree of this repository".into(),
         }),

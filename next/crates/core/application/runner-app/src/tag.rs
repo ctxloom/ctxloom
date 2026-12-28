@@ -5,8 +5,8 @@
 //! The sender is what the daemon says, never what the text says: text that looks like a tag is escaped, so that an agent cannot
 //! make its message look like another's.
 
-use seat_ports::Way;
 use words::domain::Text;
+use worker_ports::Way;
 
 /// The sentence at the head of a message that is given again.
 pub const AGAIN: &str =

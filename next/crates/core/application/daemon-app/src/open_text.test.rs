@@ -40,10 +40,10 @@ fn a_waiting_watcher_is_told_of_new_text_only() {
     assert!(!changes.has_changed().unwrap());
 }
 
-/// What a seat's runner told is held only while it is needed: not after the run it was told in has ended, nor after the seat is closed,
+/// What a worker's runner told is held only while it is needed: not after the run it was told in has ended, nor after the worker is closed,
 /// and what a later run told is not taken with the earlier run's.
 #[test]
-fn the_text_goes_with_its_run_and_with_the_seat() {
+fn the_text_goes_with_its_run_and_with_the_worker() {
     let texts = OpenTexts::default();
     texts.tell("s", "s.1", 1, 0, "one");
     texts.forget_run("s", "s.1");

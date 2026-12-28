@@ -1,14 +1,16 @@
 //! DefaultNoteEnd: a run has ended; whoever waits for one is told. A reactor that does no outside work but to say so: to the one
 //! who waits, and to an orchestrator whose message may have been lost with the run (once: the notice has an id of its own).
 
-use seat::domain::{AskEnded, Caller, MessageMaybeLost, Origin, RunEnded, SeatGivenUp, SendToSeat};
 use words::domain::{Text, Way};
+use worker::domain::{
+    AskEnded, Caller, MessageMaybeLost, Origin, RunEnded, SendToWorker, WorkerGivenUp,
+};
 
 use crate::core::times_of;
 use crate::domain::*;
-use crate::facts::SeatFacts;
+use crate::facts::WorkerFacts;
 use crate::shop::{cover_of, events, root};
-use crate::work::{seat_of, Work};
+use crate::work::{worker_of, Work};
 
 #[derive(Clone, Default)]
 pub struct DefaultNoteEnd {
@@ -19,7 +21,7 @@ fn nothing() -> Outputs<NoteEndSends> {
     Outputs::new()
 }
 
-/// What a message that an agent sent to a seat of a person, and that its run lost, is told to its sender: that it may have been lost,
+/// What a message that an agent sent to a worker of a person, and that its run lost, is told to its sender: that it may have been lost,
 /// by whom, and what it said, so that it does not go on as if the message had been read. The person's own messages are the person's
 /// to know of, in the inbox. The notice has an id of its own, so that it is given once.
 async fn orchestrators_to_tell(
@@ -29,8 +31,8 @@ async fn orchestrators_to_tell(
     maybe_lost: &[String],
 ) -> Result<Outputs<NoteEndSends>, Bug> {
     let shop = work.handle.need()?;
-    let facts = SeatFacts::of(&events(&shop, &cover_of(ctx.source_root())).await?);
-    let lost_by = seat_of(run);
+    let facts = WorkerFacts::of(&events(&shop, &cover_of(ctx.source_root())).await?);
+    let lost_by = worker_of(run);
     let times = work
         .outside
         .config
@@ -43,7 +45,7 @@ async fn orchestrators_to_tell(
         let Some(text) = facts.texts.iter().find(|t| &t.id == id) else {
             continue;
         };
-        // Written by a seat that is not the person ("you") nor ctxloom itself: an agent, who can be told.
+        // Written by a worker that is not the person ("you") nor ctxloom itself: an agent, who can be told.
         let by = text.from.as_str();
         if by.is_empty() || by == "you" || by == "ctxloom" || by == lost_by {
             continue;
@@ -60,11 +62,11 @@ async fn orchestrators_to_tell(
         };
         out = out.send_to(
             root(by),
-            SendToSeat {
+            SendToWorker {
                 text: notice,
                 caller: Caller {
                     origin: Origin::Agent,
-                    seat: String::new(),
+                    worker: String::new(),
                 },
                 times: times.clone(),
             },
@@ -85,14 +87,14 @@ fn span(seconds: i64) -> String {
 
 /// The orchestrator of a child that was given up is told so, and why, in a message of its own beside the person's inbox entry. The
 /// notice's id holds the run that was the last, so that a reactor that is told again, or a daemon that comes back, gives it once; a
-/// child that is given up again after a new run is another notice. A seat that no orchestrator started is the person's to know of.
+/// child that is given up again after a new run is another notice. A worker that no orchestrator started is the person's to know of.
 async fn orchestrator_of_given_up(
     work: &Work,
     ctx: &ReactorContext,
-    event: &SeatGivenUp,
+    event: &WorkerGivenUp,
 ) -> Result<Outputs<NoteEndSends>, Bug> {
     let shop = work.handle.need()?;
-    let facts = SeatFacts::of(&events(&shop, &cover_of(ctx.source_root())).await?);
+    let facts = WorkerFacts::of(&events(&shop, &cover_of(ctx.source_root())).await?);
     if !facts.child || facts.orchestrator.is_empty() {
         return Ok(Outputs::new());
     }
@@ -118,11 +120,11 @@ async fn orchestrator_of_given_up(
     };
     Ok(Outputs::new().send_to(
         root(&facts.orchestrator),
-        SendToSeat {
+        SendToWorker {
             text: notice,
             caller: Caller {
                 origin: Origin::Agent,
-                seat: String::new(),
+                worker: String::new(),
             },
             times,
         },
@@ -138,9 +140,9 @@ impl NoteEnd for DefaultNoteEnd {
         if let Some(work) = &self.work {
             work.note_end();
             work.texts
-                .forget_run(crate::work::seat_of(&event.run), &event.run);
-            // What was set aside for a run that is over is handled now, with nothing, and the stream of its seat goes on.
-            crate::default_watch_runner::put_back(work, crate::work::seat_of(&event.run));
+                .forget_run(crate::work::worker_of(&event.run), &event.run);
+            // What was set aside for a run that is over is handled now, with nothing, and the stream of its worker goes on.
+            crate::default_watch_runner::put_back(work, crate::work::worker_of(&event.run));
             if !event.maybe_lost.is_empty() {
                 return orchestrators_to_tell(work, ctx, &event.run, &event.maybe_lost).await;
             }
@@ -169,19 +171,19 @@ impl NoteEnd for DefaultNoteEnd {
         }
     }
 
-    /// What the seat refuses of the notice (it is closed, or unknown) is of no consequence to the end of a run.
+    /// What the worker refuses of the notice (it is closed, or unknown) is of no consequence to the end of a run.
     async fn refused(
         &self,
         _: NoteEndCommand,
         _: NoteEndRefusal,
         _: &ReactorContext,
-    ) -> Result<Option<seat::domain::RecordRunnerGone>, Bug> {
+    ) -> Result<Option<worker::domain::RecordRunnerGone>, Bug> {
         Ok(None)
     }
 
-    async fn seat_given_up(
+    async fn worker_given_up(
         &self,
-        event: &SeatGivenUp,
+        event: &WorkerGivenUp,
         ctx: &ReactorContext,
     ) -> Result<Outputs<NoteEndSends>, Bug> {
         match &self.work {

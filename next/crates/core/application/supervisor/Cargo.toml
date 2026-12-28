@@ -9,12 +9,12 @@ publish.workspace = true
 
 [dependencies]
 futures.workspace = true
-seat-ports.workspace = true
-seat-rules.workspace = true
+worker-ports.workspace = true
+worker-rules.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 
 [dev-dependencies]
-seat-test-support.workspace = true
+worker-test-support.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "test-util"] }
 
 [lints]

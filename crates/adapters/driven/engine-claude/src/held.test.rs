@@ -11,7 +11,7 @@ use crate::held::{
     MAX_LINE, RESUME_CUT_TURN, RETRY_WATCHDOG,
 };
 
-const HOME: &str = "/seat/home";
+const HOME: &str = "/worker/home";
 const FOLDER: &str = "/work/a.b";
 const SESSION: &str = "5f2c4a3e-7d0b-4e0f-9f64-1c1d3e0a9b11";
 const A: &str = "11111111-1111-4111-8111-111111111111";

@@ -1,4 +1,4 @@
-//! A one-off request (`ctxloom run --one-shot "TEXT"`): it has no seat, so its stand-in agent is the one named `one-off`
+//! A one-off request (`ctxloom run --one-shot "TEXT"`): it has no worker, so its stand-in agent is the one named `one-off`
 //! (`runner::agent_env` of the program gives it that id), and the steps hold what the command says, how it ended, and what was
 //! recorded of its run.
 
@@ -176,11 +176,11 @@ fn record(t: &mut Vec<Sentence>) {
                 .one_off_request
                 .clone()
                 .ok_or_else(|| wrong("no one-off request was started"))?;
-            // The run's own store, in the folder of the run's seat; what the agent was given is in its first event.
+            // The run's own store, in the folder of the run's worker; what the agent was given is in its first event.
             let mut found = false;
-            let seats = w.d.data.join("seats");
-            for seat in std::fs::read_dir(&seats).into_iter().flatten().flatten() {
-                for file in std::fs::read_dir(seat.path().join("runs"))
+            let workers = w.d.data.join("workers");
+            for worker in std::fs::read_dir(&workers).into_iter().flatten().flatten() {
+                for file in std::fs::read_dir(worker.path().join("runs"))
                     .into_iter()
                     .flatten()
                     .flatten()
@@ -197,7 +197,7 @@ fn record(t: &mut Vec<Sentence>) {
             expect(found, || {
                 format!(
                     "no run store under {} holds the request {request:?}",
-                    seats.display()
+                    workers.display()
                 )
             })
         },

@@ -14,12 +14,12 @@ use crate::world::{runs_from, Run, World};
 
 /// The conversation before the last one and the last one, once the last has begun: a clear ends the agent and starts it anew, so each
 /// conversation is a life of the agent. Waited for until the new one runs (what it says of itself it says once it is written to).
-fn two_conversations(w: &World, seat: &str) -> Result<(Run, Run), crate::reasons::Failure> {
-    w.wait_agent(seat, "the next conversation to begin", |events| {
+fn two_conversations(w: &World, worker: &str) -> Result<(Run, Run), crate::reasons::Failure> {
+    w.wait_agent(worker, "the next conversation to begin", |events| {
         let runs = runs_from(events);
         runs.len() >= 2
     })?;
-    let mut runs = w.runs_of(seat);
+    let mut runs = w.runs_of(worker);
     let new = runs.pop().ok_or_else(|| wrong("no agent was started"))?;
     let old = runs
         .pop()
@@ -61,8 +61,8 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
         |w, a| {
             w.cur = a.get(1).to_string();
             let launched = a.get(2).to_string();
-            let seat = w.cur.clone();
-            if let Some(first) = w.runs_of(&seat).first() {
+            let worker = w.cur.clone();
+            if let Some(first) = w.runs_of(&worker).first() {
                 expect(first.guidance.iter().any(|g| g.contains(&launched)), || {
                     format!("it was launched with {:?}", first.guidance)
                 })?;
@@ -88,37 +88,39 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
         t,
         r#"a child @Q that was launched with the guidance @Q and given the guidance @Q by a hook"#,
         |w, a| {
-            let seat = a.get(1).to_string();
+            let worker = a.get(1).to_string();
             w.role("developer").guidance = vec![a.get(2).to_string()];
             w.d.write_files();
-            w.cur = seat.clone();
-            w.launch_child(&seat, None, "developer", "stand by")?;
-            w.wait_event(&seat, "turn-ended", 1)?;
+            w.cur = worker.clone();
+            w.launch_child(&worker, None, "developer", "stand by")?;
+            w.wait_event(&worker, "turn-ended", 1)?;
             // The library has one more item now, and the next prompt's hook gives it. A child of the row in which nothing is removed
             // has only what stands in its system prompt: no hook gives it anything.
             if !w.only_the_prompt {
                 w.role("developer").guidance.push(a.get(3).to_string());
                 w.d.write_files();
-                w.cmd(&format!("ctxloom seat send {seat} wake \"and the linter\""))?;
-                w.wait_event(&seat, "turn-ended", 2)?;
-                w.wait_event(&seat, "given", 1)?;
+                w.cmd(&format!(
+                    "ctxloom worker send {worker} wake \"and the linter\""
+                ))?;
+                w.wait_event(&worker, "turn-ended", 2)?;
+                w.wait_event(&worker, "given", 1)?;
             }
             Ok(())
         },
     );
     sentence(t, r#"its agent has answered @Q with @Q"#, |w, _| {
-        let seat = w.cur.clone();
-        w.wait_event(&seat, "turn-ended", 1).map(|_| ())
+        let worker = w.cur.clone();
+        w.wait_event(&worker, "turn-ended", 1).map(|_| ())
     });
     sentence(
         t,
         r#"since the compaction its agent was given (no guidance|the guidance .*), and the message @Q, each once, and nothing else"#,
         |w, a| {
-            let seat = w.cur.clone();
+            let worker = w.cur.clone();
             let message = a.get(2).to_string();
             let waited = message.clone();
             w.wait_agent(
-                &seat,
+                &worker,
                 "the turn of the message after the compaction to end",
                 move |ev| {
                     let at = ev.iter().rposition(|e| e["ev"] == "compacted").unwrap_or(0);
@@ -131,7 +133,7 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
                         .is_some_and(|r| ev[at + r..].iter().any(|e| e["ev"] == "turn-ended"))
                 },
             )?;
-            let events = w.agent(&seat).events();
+            let events = w.agent(&worker).events();
             let from = events
                 .iter()
                 .rposition(|e| e["ev"] == "compacted")
@@ -180,12 +182,12 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
         t,
         r#"its agent was given @Q once, no later than @Q"#,
         |w, a| {
-            let seat = w.cur.clone();
+            let worker = w.cur.clone();
             let (guidance, then) = (a.get(1).to_string(), a.get(2).to_string());
             let waited = then.clone();
             // The message is received first, and its prompt's hook answers while its turn begins: what the hook gave is looked at once
             // that turn has ended.
-            w.wait_agent(&seat, "the turn of the message to end", move |ev| {
+            w.wait_agent(&worker, "the turn of the message to end", move |ev| {
                 ev.iter()
                     .position(|e| {
                         e["ev"] == "received"
@@ -193,7 +195,7 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
                     })
                     .is_some_and(|at| ev[at..].iter().any(|e| e["ev"] == "turn-ended"))
             })?;
-            let events = w.agent(&seat).events();
+            let events = w.agent(&worker).events();
             let given: Vec<usize> = events
                 .iter()
                 .enumerate()
@@ -226,9 +228,9 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
         t,
         r#"since its launch it was given no other guidance"#,
         |w, _| {
-            let seat = w.cur.clone();
+            let worker = w.cur.clone();
             let given = w
-                .agent(&seat)
+                .agent(&worker)
                 .events_of("given")
                 .iter()
                 .filter_map(|e| e["text"].as_str().map(String::from))
@@ -260,33 +262,38 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
         t,
         r#"Alice types her program's own clear in her terminal"#,
         |w, _| {
-            let seat = w.cur.clone();
+            let worker = w.cur.clone();
             let terminal = w
-                .seats
-                .get_mut(&seat)
+                .workers
+                .get_mut(&worker)
                 .and_then(|s| s.terminal.as_mut())
-                .ok_or_else(|| wrong(format!("{seat} has no terminal of Alice's")))?;
+                .ok_or_else(|| wrong(format!("{worker} has no terminal of Alice's")))?;
             terminal
                 .type_line("/clear")
                 .map_err(|e| wrong(e.to_string()))?;
-            w.wait_event(&seat, "cleared", 1).map(|_| ())
+            w.wait_event(&worker, "cleared", 1).map(|_| ())
         },
     );
     sentence(
         t,
         r#"the next conversation of @Q was given the guidance @Q once, before @Q"#,
         |w, a| {
-            let seat = a.get(1).to_string();
-            w.cur = seat.clone();
+            let worker = a.get(1).to_string();
+            w.cur = worker.clone();
             let (guidance, then) = (a.get(2).to_string(), a.get(3).to_string());
             let waited = then.clone();
-            w.wait_agent(&seat, "the message to arrive after the clear", move |ev| {
-                let cleared = ev.iter().rposition(|e| e["ev"] == "cleared").unwrap_or(0);
-                ev[cleared..].iter().any(|e| {
-                    e["ev"] == "received" && e["text"].as_str().is_some_and(|t| t.contains(&waited))
-                })
-            })?;
-            let events = w.agent(&seat).events();
+            w.wait_agent(
+                &worker,
+                "the message to arrive after the clear",
+                move |ev| {
+                    let cleared = ev.iter().rposition(|e| e["ev"] == "cleared").unwrap_or(0);
+                    ev[cleared..].iter().any(|e| {
+                        e["ev"] == "received"
+                            && e["text"].as_str().is_some_and(|t| t.contains(&waited))
+                    })
+                },
+            )?;
+            let events = w.agent(&worker).events();
             let from = events
                 .iter()
                 .rposition(|e| e["ev"] == "cleared")
@@ -316,8 +323,8 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
         },
     );
     sentence(t, r#"its turn on @Q has not been cut"#, |w, a| {
-        let seat = w.cur.clone();
-        let events = w.agent(&seat).events();
+        let worker = w.cur.clone();
+        let events = w.agent(&worker).events();
         let run = runs_from(&events).pop().ok_or_else(|| wrong("no agent"))?;
         expect(
             run.turns
@@ -371,8 +378,8 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
         t,
         r#"it holds nothing of the conversation before it"#,
         |w, _| {
-            let seat = w.cur.clone();
-            let (old, new) = two_conversations(w, &seat)?;
+            let worker = w.cur.clone();
+            let (old, new) = two_conversations(w, &worker)?;
             holds_nothing_of(&old, &new)
         },
     );
@@ -380,11 +387,11 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
         t,
         r#"@Q was received once, in (the next conversation|the conversation that began after the clear|a conversation that holds nothing of the one before it)"#,
         |w, a| {
-            let seat = w.cur.clone();
+            let worker = w.cur.clone();
             let text = a.get(1).to_string();
             let waited = text.clone();
             w.wait_agent(
-                &seat,
+                &worker,
                 "the message to arrive in the new conversation",
                 move |ev| {
                     runs_from(ev).len() >= 2
@@ -393,7 +400,7 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
                             .is_some_and(|run| count(run, &waited) >= 1)
                 },
             )?;
-            let (old, new) = two_conversations(w, &seat)?;
+            let (old, new) = two_conversations(w, &worker)?;
             expect(count(&new, &text) == 1, || {
                 format!("the new conversation received {:?}", new.received)
             })?;
@@ -410,8 +417,8 @@ pub(super) fn add(t: &mut Vec<Sentence>) {
         t,
         r#"@Q was not received in the conversation before it"#,
         |w, a| {
-            let seat = w.cur.clone();
-            let (old, _) = two_conversations(w, &seat)?;
+            let worker = w.cur.clone();
+            let (old, _) = two_conversations(w, &worker)?;
             expect(count(&old, a.get(1)) == 0, || {
                 format!("the conversation before it received {:?}", old.received)
             })

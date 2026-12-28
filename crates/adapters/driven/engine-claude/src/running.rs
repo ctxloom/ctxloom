@@ -1,6 +1,6 @@
-//! What claude's own files in a seat's home say about the processes it runs.
+//! What claude's own files in a worker's home say about the processes it runs.
 //!
-//! Claude keeps a file for each process it runs, `sessions/<pid>.json` in its configuration folder (the seat's home): the
+//! Claude keeps a file for each process it runs, `sessions/<pid>.json` in its configuration folder (the worker's home): the
 //! number, the session, and `procStart`, the start of the process as the platform counts it (on Linux field 22 of
 //! `/proc/<pid>/stat`). A killed claude leaves its file, so a file is a claim and not a proof; the number **and** `procStart`
 //! together name the process, and whoever ends it checks both ([`engine_ports::RunningAgents`]).

@@ -1,6 +1,6 @@
 //! One real agent behind our own runner and daemon, for the ends of a turn that only the real program shows: two wakes sent during a
 //! tool, a steer read in a tool, an urgent message, an interrupt, and an interrupt with a steer behind it. Each message must be
-//! answered in the seat's transcript, the seat must be idle at the end and take a further wake.
+//! answered in the worker's transcript, the worker must be idle at the end and take a further wake.
 //!
 //! It spends real model turns, so it runs only when asked: `NEXT_REAL_CLAUDE=1 cargo test ... -- --ignored --nocapture`. The login is
 //! taken from the machine's environment by its name and handed on; it is never printed, written or read back. The home, the data
@@ -78,7 +78,7 @@ fn a_real_child_answers_every_message_whatever_ends_its_turn() {
         if !only.is_empty() && !only.split(',').any(|o| o == *case) {
             continue;
         }
-        world.name_seat(name);
+        world.name_worker(name);
         let order = json!({"op":"mcp","server":"","tool":"child_launch","args":{"role":"prober","task":"Reply only READY."},"label":format!("launch-{name}")});
         world.agent(&orchestrator).order(&order).expect("order");
         until("the launch answered", 60, || {
@@ -90,17 +90,17 @@ fn a_real_child_answers_every_message_whatever_ends_its_turn() {
         });
         let end = Instant::now() + Duration::from_secs(120);
         while Instant::now() < end
-            && !say(&mut world, &format!("ctxloom seat transcript {name}")).contains("READY")
+            && !say(&mut world, &format!("ctxloom worker transcript {name}")).contains("READY")
         {
             std::thread::sleep(Duration::from_millis(500));
         }
         println!(
             "== launched {name}\n{}\n{}",
-            say(&mut world, &format!("ctxloom seat transcript {name}")),
-            say(&mut world, "ctxloom seat list")
+            say(&mut world, &format!("ctxloom worker transcript {name}")),
+            say(&mut world, "ctxloom worker list")
         );
         let send = |w: &mut World, kind: &str, text: &str| {
-            say(w, &format!("ctxloom seat send {name} {kind} \"{text}\""))
+            say(w, &format!("ctxloom worker send {name} {kind} \"{text}\""))
         };
         send(
             &mut world,
@@ -130,15 +130,15 @@ fn a_real_child_answers_every_message_whatever_ends_its_turn() {
         std::thread::sleep(Duration::from_secs(30));
         println!(
             "== {case} {name}\n{}",
-            say(&mut world, &format!("ctxloom seat transcript {name}"))
+            say(&mut world, &format!("ctxloom worker transcript {name}"))
         );
-        println!("{}", say(&mut world, &format!("ctxloom seat list")));
+        println!("{}", say(&mut world, &format!("ctxloom worker list")));
         send(&mut world, "wake", "Reply only D-DONE.");
         std::thread::sleep(Duration::from_secs(15));
         println!(
             "-- after the further wake\n{}",
-            say(&mut world, &format!("ctxloom seat transcript {name}"))
+            say(&mut world, &format!("ctxloom worker transcript {name}"))
         );
-        println!("{}", say(&mut world, "ctxloom seat list"));
+        println!("{}", say(&mut world, "ctxloom worker list"));
     }
 }

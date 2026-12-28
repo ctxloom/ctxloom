@@ -6,7 +6,7 @@
 //!
 //! It is told by files of the test home, never by waiting: `agents/<id>/config.json` at its start, `agents/<id>/orders.jsonl` while it
 //! lives (an order is a line, and a bell rings it awake), and it says what it did and saw in `agents/<id>/events.jsonl` (and rings the
-//! test's bell). `<id>` is `STAND_IN_ID`, `CTXLOOM_SEAT` or `CTXLOOM_SESSION`, or a name of the test's `names` file found in a path it was
+//! test's bell). `<id>` is `STAND_IN_ID`, `CTXLOOM_WORKER` or `CTXLOOM_SESSION`, or a name of the test's `names` file found in a path it was
 //! given. `AgentHandle` (in `agent_handle`) is the test's side.
 //!
 //! Orders (`op`): `write`, `end`, `hold`, `command` (a command that lives on until it is let finish; `tool` makes the turn wait for it),
@@ -57,4 +57,4 @@ mod wire;
 pub use agent::{main, proc_start, Form, COMMAND_MODE};
 pub use dir::{AgentDir, Config};
 pub use question::ID as QUESTION_ID;
-pub use seat_test_support::pipes::{ring, ring_all, Pipe as Bell};
+pub use worker_test_support::pipes::{ring, ring_all, Pipe as Bell};

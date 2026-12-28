@@ -24,7 +24,7 @@ async fn made(file: &std::path::Path, run: &str, pages: &[EventPage]) {
         .await
         .expect("a store");
     let store = SqliteStore::over(connections);
-    let root = Uuid::from_bytes(seat_ports::run_root(run));
+    let root = Uuid::from_bytes(worker_ports::run_root(run));
     store
         .write(Write {
             owner: "run",
@@ -56,7 +56,7 @@ async fn a_record_is_read_in_order_and_left_as_it_was() {
     let at = file.clone();
     let records = FileRunRecords::new(Box::new(move |_, _| Some(at.clone())));
     let read = records
-        .pages(&SeatName::from("s"), "s.1", Runner::Gone)
+        .pages(&WorkerName::from("s"), "s.1", Runner::Gone)
         .await
         .map(held)
         .expect("read");
@@ -69,7 +69,7 @@ async fn a_record_is_read_in_order_and_left_as_it_was() {
     }
     // Read again, it is the same: reading writes no event, and the file's own checkpoint of what the writer left in its log is not a change of the record.
     let again = records
-        .pages(&SeatName::from("s"), "s.1", Runner::Gone)
+        .pages(&WorkerName::from("s"), "s.1", Runner::Gone)
         .await
         .map(held)
         .expect("read");
@@ -85,7 +85,7 @@ async fn another_runs_stream_is_not_read() {
     let at = file.clone();
     let records = FileRunRecords::new(Box::new(move |_, _| Some(at.clone())));
     let read = records
-        .pages(&SeatName::from("s"), "s.1", Runner::Gone)
+        .pages(&WorkerName::from("s"), "s.1", Runner::Gone)
         .await
         .map(held)
         .expect("read");
@@ -98,14 +98,14 @@ async fn a_run_without_a_file_has_no_record() {
     let records = FileRunRecords::new(Box::new(|_, _| None));
     assert_eq!(
         records
-            .pages(&SeatName::from("s"), "s.1", Runner::Gone)
+            .pages(&WorkerName::from("s"), "s.1", Runner::Gone)
             .await,
         Ok(Record::Absent)
     );
     let records = FileRunRecords::new(Box::new(|_, _| Some("/nonexistent/run.db".into())));
     assert_eq!(
         records
-            .pages(&SeatName::from("s"), "s.1", Runner::Gone)
+            .pages(&WorkerName::from("s"), "s.1", Runner::Gone)
             .await,
         Ok(Record::Absent)
     );
@@ -156,7 +156,7 @@ async fn a_record_read_while_a_writer_has_a_transaction_open_shows_whole_turns_o
     let records = FileRunRecords::new(Box::new(move |_, _| Some(at.clone())));
     let read = || async {
         let read = records
-            .pages(&SeatName::from("s"), "s.1", Runner::Lives)
+            .pages(&WorkerName::from("s"), "s.1", Runner::Lives)
             .await
             .map(held)
             .expect("read");

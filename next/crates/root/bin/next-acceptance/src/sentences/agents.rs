@@ -9,7 +9,7 @@ use crate::world::World;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     Write(String),
-    /// The seat is sent this text (a wake), and its agent takes it up.
+    /// The worker is sent this text (a wake), and its agent takes it up.
     Given(String),
     End,
     Answer {
@@ -154,32 +154,32 @@ fn turns(events: &[Value]) -> (usize, usize) {
     (of_run("turn-begun"), of_run("turn-ended"))
 }
 
-/// Does what the agent of `seat` was told, in order. A write waits for a turn to be open, as the agent can only write in one.
-pub fn run(world: &mut World, seat: &str, actions: &[Action]) -> Check {
-    let agent = world.agent(seat);
+/// Does what the agent of `worker` was told, in order. A write waits for a turn to be open, as the agent can only write in one.
+pub fn run(world: &mut World, worker: &str, actions: &[Action]) -> Check {
+    let agent = world.agent(worker);
     let order = |value: Value| agent.order(&value).map_err(|e| wrong(e.to_string()));
     for action in actions {
         match action {
             Action::Write(text) => {
-                world.wait_agent(seat, "be in a turn", |ev| turns(ev).0 > turns(ev).1)?;
+                world.wait_agent(worker, "be in a turn", |ev| turns(ev).0 > turns(ev).1)?;
                 let wrote = agent.events_of("wrote").len();
                 order(json!({"op":"write","text":text}))?;
-                world.wait_event(seat, "wrote", wrote + 1)?;
+                world.wait_event(worker, "wrote", wrote + 1)?;
             }
             Action::Given(text) => {
                 let begun = agent.events_of("turn-begun").len();
-                world.cmd(&format!("ctxloom seat send {seat} wake \"{text}\""))?;
-                world.wait_event(seat, "turn-begun", begun + 1)?;
+                world.cmd(&format!("ctxloom worker send {worker} wake \"{text}\""))?;
+                world.wait_event(worker, "turn-begun", begun + 1)?;
             }
             Action::End => {
-                world.wait_agent(seat, "be in a turn", |ev| turns(ev).0 > turns(ev).1)?;
+                world.wait_agent(worker, "be in a turn", |ev| turns(ev).0 > turns(ev).1)?;
                 let (_, ended) = turns(&agent.events());
                 order(json!({"op":"end"}))?;
-                world.wait_agent(seat, "end its turn", move |ev| turns(ev).1 > ended)?;
+                world.wait_agent(worker, "end its turn", move |ev| turns(ev).1 > ended)?;
             }
             Action::Answer { to, with } => {
                 let to = to.clone();
-                world.wait_agent(seat, "be in a turn", move |ev| {
+                world.wait_agent(worker, "be in a turn", move |ev| {
                     let (begun, ended) = turns(ev);
                     begun > ended
                         && (to.is_empty()
@@ -189,14 +189,14 @@ pub fn run(world: &mut World, seat: &str, actions: &[Action]) -> Check {
                                 .find(|e| e["ev"] == "turn-begun")
                                 .is_some_and(|e| e["texts"].to_string().contains(&to)))
                 })?;
-                run(world, seat, &[Action::Write(with.clone()), Action::End])?;
+                run(world, worker, &[Action::Write(with.clone()), Action::End])?;
             }
             Action::Exit(code) => {
-                // The runner that holds the seat's lock now, which ends with its agent: "no runner is left" is so only once it is gone, and
-                // a command that reads the seat's record before that sees the runner still there (RUN-PLACE-002 was red once in twelve).
-                let runners = world.runner_of(seat);
+                // The runner that holds the worker's lock now, which ends with its agent: "no runner is left" is so only once it is gone, and
+                // a command that reads the worker's record before that sees the runner still there (RUN-PLACE-002 was red once in twelve).
+                let runners = world.runner_of(worker);
                 order(json!({"op":"exit","code":code}))?;
-                world.wait_event(seat, "exiting", 1)?;
+                world.wait_event(worker, "exiting", 1)?;
                 for pid in runners {
                     // A runner that stays (its agent is started again) is no failure of this step: the wait is bounded.
                     let _ = world.d.wait_gone(pid, world.exit_wait);
@@ -204,7 +204,7 @@ pub fn run(world: &mut World, seat: &str, actions: &[Action]) -> Check {
             }
             Action::Signal(name) => {
                 let pid = world
-                    .runs_of(seat)
+                    .runs_of(worker)
                     .last()
                     .map(|r| r.pid)
                     .ok_or_else(|| wrong("the agent never started"))?;
@@ -228,7 +228,7 @@ pub fn run(world: &mut World, seat: &str, actions: &[Action]) -> Check {
             Action::StartCommand => {
                 let started = agent.events_of("command-started").len();
                 order(json!({"op":"command","name":format!("command-{}", started + 1)}))?;
-                world.wait_event(seat, "command-started", started + 1)?;
+                world.wait_event(worker, "command-started", started + 1)?;
             }
             Action::IgnoreHangup => {
                 order(json!({"op":"ignore","signals":["HUP"],"commands":true}))?
@@ -236,15 +236,15 @@ pub fn run(world: &mut World, seat: &str, actions: &[Action]) -> Check {
             Action::Linger => order(json!({"op":"linger","on":true}))?,
             Action::TakesMessages => order(json!({"op":"refuse","on":false}))?,
             Action::Limit { named } => {
-                world.wait_agent(seat, "be in a turn", |ev| turns(ev).0 > turns(ev).1)?;
+                world.wait_agent(worker, "be in a turn", |ev| turns(ev).0 > turns(ev).1)?;
                 let reached = agent.events_of("limit-reached").len();
                 let at = named.then(|| world.now_secs() + LIMIT_LIFTS_IN);
                 world.limit_lifts_at = at;
                 order(json!({"op":"limit","resets_at":at}))?;
-                world.wait_event(seat, "limit-reached", reached + 1)?;
+                world.wait_event(worker, "limit-reached", reached + 1)?;
             }
             Action::GoesOnAndEnds => {
-                world.wait_agent(seat, "go on after its limit and end its turn", |ev| {
+                world.wait_agent(worker, "go on after its limit and end its turn", |ev| {
                     ev.iter().any(|e| e["ev"] == "limit-lifted") && turns(ev).0 <= turns(ev).1
                 })?;
             }

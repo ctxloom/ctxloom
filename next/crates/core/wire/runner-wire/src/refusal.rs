@@ -13,24 +13,27 @@ use crate::wire;
 pub enum Refusal {
     /// The two sides speak another version. The daemon did not serve the request.
     ProtocolUnequal { runner: u32, daemon: u32 },
-    /// No seat has this name.
-    NoSuchSeat { seat: String },
-    /// The seat is not a child of the one that asks: only an orchestrator's own children may be stopped or closed.
-    NotYourChild { seat: String },
+    /// No worker has this name.
+    NoSuchWorker { worker: String },
+    /// The worker is not a child of the one that asks: only an orchestrator's own children may be stopped or closed.
+    NotYourChild { worker: String },
     /// No role of this name is in the data directory.
     NoSuchRole { role: String },
     /// The role says container, and none can be had in this slice.
     NoContainer { role: String },
     /// The role has the program's own prompts off, and the setting that allows that on the host is off.
     PromptsOff { role: String },
-    /// The seat that asks is not known as an orchestrator.
-    NoOrchestrator { seat: String },
-    /// The seat's worktree could not be made, and its role does not say "same folder".
-    NoWorktree { seat: String },
-    /// The seat was closed: nothing is sent to it, and nothing of it starts.
-    SeatClosed { seat: String },
-    /// The seat has children that are not closed, and was not asked to close them too: `children` are their names.
-    HasOpenChildren { seat: String, children: Vec<String> },
+    /// The worker that asks is not known as an orchestrator.
+    NoOrchestrator { worker: String },
+    /// The worker's worktree could not be made, and its role does not say "same folder".
+    NoWorktree { worker: String },
+    /// The worker was closed: nothing is sent to it, and nothing of it starts.
+    WorkerClosed { worker: String },
+    /// The worker has children that are not closed, and was not asked to close them too: `children` are their names.
+    HasOpenChildren {
+        worker: String,
+        children: Vec<String>,
+    },
     /// A text that cannot arrive: `what` is the message, task, guidance or the messages that wait together; the sizes are bytes.
     TooLarge { what: String, size: u64, limit: u64 },
     /// The sender used this id before, for other words: the same id with the same words is the same message, with others it is refused.
@@ -49,7 +52,7 @@ pub enum Refusal {
 pub enum Advice {
     TryLater,
     OwnChildrenOnly,
-    NameAnotherSeat,
+    NameAnotherWorker,
     NameAnotherRole,
     SameVersion,
     NothingToDo,
@@ -67,14 +70,14 @@ impl Refusal {
     pub fn name(&self) -> &str {
         match self {
             Self::ProtocolUnequal { .. } => "protocol_unequal",
-            Self::NoSuchSeat { .. } => "no_such_seat",
+            Self::NoSuchWorker { .. } => "no_such_worker",
             Self::NotYourChild { .. } => "not_your_child",
             Self::NoSuchRole { .. } => "no_such_role",
             Self::NoContainer { .. } => "no_container",
             Self::PromptsOff { .. } => "prompts_off",
             Self::NoOrchestrator { .. } => "no_orchestrator",
             Self::NoWorktree { .. } => "no_worktree",
-            Self::SeatClosed { .. } => "seat_closed",
+            Self::WorkerClosed { .. } => "worker_closed",
             Self::HasOpenChildren { .. } => "has_open_children",
             Self::Unavailable { .. } => "unavailable",
             Self::TooLarge { .. } => "too_large",
@@ -88,8 +91,8 @@ impl Refusal {
         match self {
             Self::ProtocolUnequal { .. } => Advice::SameVersion,
             Self::NotYourChild { .. } => Advice::OwnChildrenOnly,
-            Self::NoSuchSeat { .. } | Self::NoOrchestrator { .. } | Self::SeatClosed { .. } => {
-                Advice::NameAnotherSeat
+            Self::NoSuchWorker { .. } | Self::NoOrchestrator { .. } | Self::WorkerClosed { .. } => {
+                Advice::NameAnotherWorker
             }
             Self::NoSuchRole { .. }
             | Self::NoContainer { .. }
@@ -115,11 +118,13 @@ impl Refusal {
                 ("runner".to_owned(), runner.to_string()),
                 ("daemon".to_owned(), daemon.to_string()),
             ]),
-            Self::NoSuchSeat { seat }
-            | Self::NotYourChild { seat }
-            | Self::NoOrchestrator { seat }
-            | Self::NoWorktree { seat }
-            | Self::SeatClosed { seat } => BTreeMap::from([("seat".to_owned(), seat.clone())]),
+            Self::NoSuchWorker { worker }
+            | Self::NotYourChild { worker }
+            | Self::NoOrchestrator { worker }
+            | Self::NoWorktree { worker }
+            | Self::WorkerClosed { worker } => {
+                BTreeMap::from([("worker".to_owned(), worker.clone())])
+            }
             Self::NoSuchRole { role } | Self::NoContainer { role } | Self::PromptsOff { role } => {
                 BTreeMap::from([("role".to_owned(), role.clone())])
             }
@@ -130,8 +135,8 @@ impl Refusal {
                 ("limit".to_owned(), limit.to_string()),
             ]),
             Self::IdUsed { id } => BTreeMap::from([("id".to_owned(), id.clone())]),
-            Self::HasOpenChildren { seat, children } => BTreeMap::from([
-                ("seat".to_owned(), seat.clone()),
+            Self::HasOpenChildren { worker, children } => BTreeMap::from([
+                ("worker".to_owned(), worker.clone()),
                 ("children".to_owned(), children.join(", ")),
             ]),
             Self::Unknown { args, .. } => args.clone(),
@@ -145,21 +150,21 @@ impl Refusal {
     /// From the wire form: a name of this version is its variant, any other is kept as it came.
     pub fn from_wire(wired: wire::Refusal) -> Self {
         let wire::Refusal { name, args } = wired;
-        let seat = || arg(&args, "seat").to_owned();
+        let worker = || arg(&args, "worker").to_owned();
         let role = || arg(&args, "role").to_owned();
         match name.as_str() {
             "protocol_unequal" => Self::ProtocolUnequal {
                 runner: arg(&args, "runner").parse().unwrap_or(0),
                 daemon: arg(&args, "daemon").parse().unwrap_or(0),
             },
-            "no_such_seat" => Self::NoSuchSeat { seat: seat() },
-            "not_your_child" => Self::NotYourChild { seat: seat() },
+            "no_such_worker" => Self::NoSuchWorker { worker: worker() },
+            "not_your_child" => Self::NotYourChild { worker: worker() },
             "no_such_role" => Self::NoSuchRole { role: role() },
             "no_container" => Self::NoContainer { role: role() },
             "prompts_off" => Self::PromptsOff { role: role() },
-            "no_orchestrator" => Self::NoOrchestrator { seat: seat() },
-            "no_worktree" => Self::NoWorktree { seat: seat() },
-            "seat_closed" => Self::SeatClosed { seat: seat() },
+            "no_orchestrator" => Self::NoOrchestrator { worker: worker() },
+            "no_worktree" => Self::NoWorktree { worker: worker() },
+            "worker_closed" => Self::WorkerClosed { worker: worker() },
             "unavailable" => Self::Unavailable {
                 why: arg(&args, "why").to_owned(),
             },
@@ -169,7 +174,7 @@ impl Refusal {
                 limit: arg(&args, "limit").parse().unwrap_or(0),
             },
             "has_open_children" => Self::HasOpenChildren {
-                seat: seat(),
+                worker: worker(),
                 children: arg(&args, "children")
                     .split(", ")
                     .filter(|c| !c.is_empty())
@@ -191,11 +196,11 @@ impl Refusal {
                 runner: 1,
                 daemon: 2,
             },
-            Self::NoSuchSeat {
-                seat: "brave-otter".into(),
+            Self::NoSuchWorker {
+                worker: "brave-otter".into(),
             },
             Self::NotYourChild {
-                seat: "brave-otter".into(),
+                worker: "brave-otter".into(),
             },
             Self::NoSuchRole {
                 role: "reviewer".into(),
@@ -207,13 +212,13 @@ impl Refusal {
                 role: "reviewer".into(),
             },
             Self::NoOrchestrator {
-                seat: "brave-otter".into(),
+                worker: "brave-otter".into(),
             },
             Self::NoWorktree {
-                seat: "brave-otter".into(),
+                worker: "brave-otter".into(),
             },
-            Self::SeatClosed {
-                seat: "brave-otter".into(),
+            Self::WorkerClosed {
+                worker: "brave-otter".into(),
             },
             Self::Unavailable {
                 why: "the store is closed".into(),
@@ -225,7 +230,7 @@ impl Refusal {
             },
             Self::IdUsed { id: "m1".into() },
             Self::HasOpenChildren {
-                seat: "brave-otter".into(),
+                worker: "brave-otter".into(),
                 children: vec!["brisk-copper-moth".into(), "quiet-silver-fern".into()],
             },
             Self::Unknown {
@@ -240,14 +245,14 @@ impl Diagnostic for Refusal {
     fn code(&self) -> &str {
         match self {
             Self::ProtocolUnequal { .. } => code!("refused-protocol-unequal"),
-            Self::NoSuchSeat { .. } => code!("refused-no-such-seat"),
+            Self::NoSuchWorker { .. } => code!("refused-no-such-worker"),
             Self::NotYourChild { .. } => code!("refused-not-your-child"),
             Self::NoSuchRole { .. } => code!("refused-no-such-role"),
             Self::NoContainer { .. } => code!("refused-no-container"),
             Self::PromptsOff { .. } => code!("refused-prompts-off"),
             Self::NoOrchestrator { .. } => code!("refused-no-orchestrator"),
             Self::NoWorktree { .. } => code!("refused-no-worktree"),
-            Self::SeatClosed { .. } => code!("refused-seat-closed"),
+            Self::WorkerClosed { .. } => code!("refused-worker-closed"),
             Self::Unavailable { .. } => code!("refused-unavailable"),
             Self::TooLarge { .. } => code!("refused-too-large"),
             Self::IdUsed { .. } => code!("refused-id-used"),
@@ -262,11 +267,11 @@ impl Diagnostic for Refusal {
                 ("runner", Arg::Uint(u64::from(*runner))),
                 ("daemon", Arg::Uint(u64::from(*daemon))),
             ],
-            Self::NoSuchSeat { seat }
-            | Self::NotYourChild { seat }
-            | Self::NoOrchestrator { seat }
-            | Self::NoWorktree { seat }
-            | Self::SeatClosed { seat } => vec![("seat", seat.as_str().into())],
+            Self::NoSuchWorker { worker }
+            | Self::NotYourChild { worker }
+            | Self::NoOrchestrator { worker }
+            | Self::NoWorktree { worker }
+            | Self::WorkerClosed { worker } => vec![("worker", worker.as_str().into())],
             Self::NoSuchRole { role } | Self::NoContainer { role } | Self::PromptsOff { role } => {
                 vec![("role", role.as_str().into())]
             }
@@ -277,8 +282,8 @@ impl Diagnostic for Refusal {
                 ("limit", Arg::Uint(*limit)),
             ],
             Self::IdUsed { id } => vec![("id", id.as_str().into())],
-            Self::HasOpenChildren { seat, children } => vec![
-                ("seat", seat.as_str().into()),
+            Self::HasOpenChildren { worker, children } => vec![
+                ("worker", worker.as_str().into()),
                 ("children", children.join(", ").into()),
             ],
             Self::Unknown { name, .. } => vec![("name", name.as_str().into())],
@@ -298,7 +303,7 @@ impl Diagnostic for Advice {
         match self {
             Self::TryLater => code!("advice-try-later"),
             Self::OwnChildrenOnly => code!("advice-own-children-only"),
-            Self::NameAnotherSeat => code!("advice-name-another-seat"),
+            Self::NameAnotherWorker => code!("advice-name-another-worker"),
             Self::NameAnotherRole => code!("advice-name-another-role"),
             Self::SameVersion => code!("advice-same-version"),
             Self::NothingToDo => code!("advice-nothing-to-do"),
@@ -326,7 +331,7 @@ impl Advice {
         vec![
             Self::TryLater,
             Self::OwnChildrenOnly,
-            Self::NameAnotherSeat,
+            Self::NameAnotherWorker,
             Self::NameAnotherRole,
             Self::SameVersion,
             Self::NothingToDo,

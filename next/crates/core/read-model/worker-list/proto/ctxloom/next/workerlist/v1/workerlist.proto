@@ -1,0 +1,65 @@
+syntax = "proto3";
+
+// What the daemon reads, one projector for each question and a table of its own for each: nothing here reads another's table.
+// Every row carries the sequence of the event it comes from, so that an event told again changes nothing.
+package ctxloom.next.workerlist.v1;
+
+import "ctxloom/next/worker/v1/worker.proto";
+import "io/angzarr/v1/options.proto";
+
+// The list of the workers, and what `show` says of one.
+message WorkerList {
+  option (io.angzarr.v1.component) = {
+    component_name: "projector-worker-list"
+    projector: {}
+  };
+  message Follows {
+    ctxloom.next.worker.v1.WorkerOpened worker_opened = 1;
+    ctxloom.next.worker.v1.RunWished run_wished = 2;
+    ctxloom.next.worker.v1.RunnerConnected runner_connected = 3;
+    ctxloom.next.worker.v1.AgentStarted agent_started = 4;
+    ctxloom.next.worker.v1.HandedOver handed_over = 5;
+    ctxloom.next.worker.v1.TurnDone turn_done = 6;
+    ctxloom.next.worker.v1.RunEnded run_ended = 7;
+    ctxloom.next.worker.v1.RestartDue restart_due = 8;
+    ctxloom.next.worker.v1.WorkerGivenUp worker_given_up = 9;
+    ctxloom.next.worker.v1.StopWished stop_wished = 10;
+    ctxloom.next.worker.v1.WorkerStopped worker_stopped = 11;
+    ctxloom.next.worker.v1.CloseAsked close_asked = 12;
+    ctxloom.next.worker.v1.WorkerClosed worker_closed = 13;
+    ctxloom.next.worker.v1.LimitWaiting limit_waiting = 14;
+    ctxloom.next.worker.v1.TitleSet title_set = 41;
+    ctxloom.next.worker.v1.ClearWished clear_wished = 42;
+  }
+}
+
+// The finished turns, each with the messages it answered.
+message Transcript {
+  option (io.angzarr.v1.component) = {
+    component_name: "projector-transcript"
+    projector: {}
+  };
+  message Follows {
+    ctxloom.next.worker.v1.MessageAccepted message_accepted = 1;
+    ctxloom.next.worker.v1.TurnDone turn_done = 2;
+  }
+}
+
+// What needs the person: a permission ask that waits, what may have been lost, a worker given up.
+message Inbox {
+  option (io.angzarr.v1.component) = {
+    component_name: "projector-inbox"
+    projector: {}
+  };
+  message Follows {
+    ctxloom.next.worker.v1.WorkerOpened worker_opened = 1;
+    ctxloom.next.worker.v1.MessageAccepted message_accepted = 2;
+    ctxloom.next.worker.v1.RunEnded run_ended = 3;
+    ctxloom.next.worker.v1.WorkerGivenUp worker_given_up = 4;
+    ctxloom.next.worker.v1.AskRaised ask_raised = 5;
+    ctxloom.next.worker.v1.AskEnded ask_ended = 6;
+    ctxloom.next.worker.v1.RunWished run_wished = 7;
+    ctxloom.next.worker.v1.WorkerClosed worker_closed = 8;
+    ctxloom.next.worker.v1.MessageMaybeLost message_maybe_lost = 140;
+  }
+}

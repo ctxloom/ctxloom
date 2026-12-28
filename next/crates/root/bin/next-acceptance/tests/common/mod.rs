@@ -15,10 +15,10 @@ use next_acceptance::stand_in::AgentDir;
 use next_acceptance::world::World;
 use serde_json::{json, Value};
 
-/// A world in which the agent of `seat` has said `events`, each as of the process `pid`.
-pub fn world_with(seat: &str, events: &[(u32, Value)]) -> World {
+/// A world in which the agent of `worker` has said `events`, each as of the process `pid`.
+pub fn world_with(worker: &str, events: &[(u32, Value)]) -> World {
     let world = World::new();
-    let dir = AgentDir::of(&world.d.test, seat);
+    let dir = AgentDir::of(&world.d.test, worker);
     dir.create().expect("folder");
     for (pid, event) in events {
         dir.event(*pid, event.clone());
@@ -75,11 +75,11 @@ impl Answers {
 
 /// A world whose program answers as `answers` say.
 pub fn world_that_hears(
-    seat: &str,
+    worker: &str,
     events: &[(u32, Value)],
     answers: &[(&str, &str, i32)],
 ) -> World {
-    let mut world = world_with(seat, events);
+    let mut world = world_with(worker, events);
     let answers = Answers(
         answers
             .iter()

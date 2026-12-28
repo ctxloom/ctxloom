@@ -10,7 +10,7 @@ use local_record::{PublicCert, Record};
 use local_serve::{DigestVerifier, Limits, LocalServer};
 use local_tls::CertNames;
 use os::Mode;
-use seat_ports::{DoorAddress, DoorKeeper};
+use worker_ports::{DoorAddress, DoorKeeper};
 
 use crate::door::Door;
 use crate::error::DoorGrpcError;

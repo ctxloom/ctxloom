@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use engine_claude::{conversation_holds, go_on_variables, Holds};
 use file_system::Fs;
-use seat_ports::{ConversationAt, Conversations, Holding, LaunchVariables, Looked};
+use worker_ports::{ConversationAt, Conversations, Holding, LaunchVariables, Looked};
 
 /// Claude's conversations, read through the host's file system.
 pub struct ClaudeConversations {

@@ -124,8 +124,8 @@ pub fn main(args: &[String], test_home: &Path, env: &dyn Fn(&str) -> Option<Stri
         return 0;
     }
     let now = {
-        use seat_ports::Clock as _;
-        seat_test_support::SharedClock::open(test_home)
+        use worker_ports::Clock as _;
+        worker_test_support::SharedClock::open(test_home)
             .map_or(0, |c| c.now().since_epoch().as_secs())
     };
     if let Some(until) = config["limit_until"].as_u64().filter(|until| now < *until) {

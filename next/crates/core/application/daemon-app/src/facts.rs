@@ -1,16 +1,16 @@
-//! What a seat's own events say, folded: the little that the outside world's work needs to decide on (is this a child, did the
+//! What a worker's own events say, folded: the little that the outside world's work needs to decide on (is this a child, did the
 //! run's runner ever report itself, what waits for the next run). A stream is read whole; no state of it is kept in memory
 //! between calls, so a daemon that was killed knows exactly what one that was not does.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use seat::domain::{Kind, SeatEvent, Worktree, WorktreeRecord};
 use words::domain::{Loadout, Text};
+use worker::domain::{Kind, WorkerEvent, Worktree, WorktreeRecord};
 
-/// How the close of a seat's worktree ended, as the seat's event records it: the answer to the person is read from it.
+/// How the close of a worker's worktree ended, as the worker's event records it: the answer to the person is read from it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TreeRecord {
-    pub end: seat::domain::TreeEnd,
+    pub end: worker::domain::TreeEnd,
     /// The folder that stays (kept, or failed to remove).
     pub folder: String,
     /// The small ignored files that keep it.
@@ -20,7 +20,7 @@ pub struct TreeRecord {
 }
 
 impl TreeRecord {
-    pub fn of(end: seat::domain::TreeEnd) -> TreeRecord {
+    pub fn of(end: worker::domain::TreeEnd) -> TreeRecord {
         TreeRecord {
             end,
             folder: String::new(),
@@ -30,9 +30,9 @@ impl TreeRecord {
     }
 }
 
-/// What the events of one seat say.
+/// What the events of one worker say.
 #[derive(Clone, Debug, Default)]
-pub struct SeatFacts {
+pub struct WorkerFacts {
     pub opened: bool,
     pub name: String,
     pub child: bool,
@@ -51,9 +51,9 @@ pub struct SeatFacts {
     pub again: BTreeMap<String, Vec<String>>,
     /// Of those, the ones whose run before ended on purpose (a stop).
     pub cut: BTreeMap<String, Vec<String>>,
-    /// Every message the seat accepted, once, in the order it was.
+    /// Every message the worker accepted, once, in the order it was.
     pub texts: Vec<Text>,
-    /// The ids that wait for a run, as the seat's own mail says it, in its order.
+    /// The ids that wait for a run, as the worker's own mail says it, in its order.
     pub waiting: Vec<String>,
     /// The run whose conversation is being cleared: it ends when its turn has.
     pub clearing: Option<String>,
@@ -67,25 +67,25 @@ pub struct SeatFacts {
     /// The run whose agent raised each ask, by the call.
     pub asks: BTreeMap<String, String>,
     /// How each ask that has ended ended, by the call.
-    pub ask_ends: BTreeMap<String, seat::domain::AskHow>,
+    pub ask_ends: BTreeMap<String, worker::domain::AskHow>,
     /// The tries of a title whose call was recorded: conversation and try.
     pub title_called: BTreeSet<(u32, u32)>,
     /// How the close of the worktree ended, once it has: ctxloom does not close it again.
     pub tree_ended: Option<TreeRecord>,
-    /// The call that closed the seat, and the seat that call closes, when the seat's own close says so.
+    /// The call that closed the worker, and the worker that call closes, when the worker's own close says so.
     pub closed_under: Option<(String, String)>,
-    /// The turns that the seat has been told of, by run and ordinal (the ordinal 0 is a turn of no ordinal, and is not counted).
+    /// The turns that the worker has been told of, by run and ordinal (the ordinal 0 is a turn of no ordinal, and is not counted).
     pub turns_told: BTreeSet<(String, u32)>,
 }
 
-impl SeatFacts {
-    pub fn of(events: &[SeatEvent]) -> SeatFacts {
-        let mut facts = SeatFacts::default();
+impl WorkerFacts {
+    pub fn of(events: &[WorkerEvent]) -> WorkerFacts {
+        let mut facts = WorkerFacts::default();
         for event in events {
             facts.fold(event);
         }
-        // What waits is what the seat's own rules say: the same fold, not a second one.
-        facts.waiting = seat::default_seat::DefaultSeat::waiting_after(events);
+        // What waits is what the worker's own rules say: the same fold, not a second one.
+        facts.waiting = worker::default_worker::DefaultWorker::waiting_after(events);
         facts
     }
 
@@ -118,7 +118,7 @@ impl SeatFacts {
         }
     }
 
-    /// What waits to be given to the agent of `run`, in the order the seat wants it given: what was given before and not
+    /// What waits to be given to the agent of `run`, in the order the worker wants it given: what was given before and not
     /// answered first, each marked as a retry, then what never was given.
     pub fn texts_for(&self, run: &str) -> Vec<Text> {
         let again = self.again.get(run).cloned().unwrap_or_default();
@@ -128,7 +128,7 @@ impl SeatFacts {
             .map(|text| {
                 let mut text = text.clone();
                 text.retry = again.contains(&text.id);
-                // What is given again is a wake, as the seat's mailbox gives it back: the run's own order is the order of giving, not of
+                // What is given again is a wake, as the worker's mailbox gives it back: the run's own order is the order of giving, not of
                 // the urgency that each had the first time.
                 if text.retry {
                     text.way = words::domain::Way::Wake;
@@ -153,12 +153,12 @@ impl SeatFacts {
             .sum()
     }
 
-    fn fold(&mut self, event: &SeatEvent) {
+    fn fold(&mut self, event: &WorkerEvent) {
         match event {
-            SeatEvent::TitleCalled(e) => {
+            WorkerEvent::TitleCalled(e) => {
                 self.title_called.insert((e.key, e.attempt));
             }
-            SeatEvent::SeatOpened(e) => {
+            WorkerEvent::WorkerOpened(e) => {
                 self.opened = true;
                 self.name.clone_from(&e.name);
                 self.child = e.kind == Kind::Child;
@@ -166,12 +166,12 @@ impl SeatFacts {
                 self.loadout = e.loadout.clone();
                 self.worktree = Some(e.worktree.clone());
             }
-            SeatEvent::MessageAccepted(e) => {
+            WorkerEvent::MessageAccepted(e) => {
                 if !self.texts.iter().any(|t| t.id == e.text.id) {
                     self.texts.push(e.text.clone());
                 }
             }
-            SeatEvent::RunWished(e) => {
+            WorkerEvent::RunWished(e) => {
                 self.wished.push(e.run.clone());
                 self.resume.insert(e.run.clone(), e.resume.clone());
                 self.again.insert(e.run.clone(), e.again.clone());
@@ -180,40 +180,40 @@ impl SeatFacts {
                 // A stop that was asked of an earlier run is not asked of this one.
                 self.stop_by = None;
             }
-            SeatEvent::RunnerConnected(e) => {
+            WorkerEvent::RunnerConnected(e) => {
                 self.connected.insert(e.run.clone(), e.pid);
                 self.protocols.insert(e.run.clone(), e.protocol);
             }
-            SeatEvent::ClearWished(e) if !e.run.is_empty() => self.clearing = Some(e.run.clone()),
-            SeatEvent::RunEnded(e) => {
+            WorkerEvent::ClearWished(e) if !e.run.is_empty() => self.clearing = Some(e.run.clone()),
+            WorkerEvent::RunEnded(e) => {
                 self.ended.insert(e.run.clone());
                 if self.clearing.as_deref() == Some(e.run.as_str()) {
                     self.clearing = None;
                 }
             }
-            SeatEvent::StopOverdue(e) => {
+            WorkerEvent::StopOverdue(e) => {
                 self.overdue.insert(e.run.clone());
             }
-            SeatEvent::StopWished(e) => self.stop_by = Some(e.stop_by),
-            SeatEvent::SeatStopped(_) => self.stopped = true,
-            SeatEvent::CloseAsked(e) => {
+            WorkerEvent::StopWished(e) => self.stop_by = Some(e.stop_by),
+            WorkerEvent::WorkerStopped(_) => self.stopped = true,
+            WorkerEvent::CloseAsked(e) => {
                 self.closing = true;
                 if !e.call.is_empty() {
                     self.closed_under
                         .get_or_insert_with(|| (e.call.clone(), e.family.clone()));
                 }
             }
-            SeatEvent::SeatClosed(e) => {
+            WorkerEvent::WorkerClosed(e) => {
                 self.closed = true;
                 if !e.call.is_empty() {
                     self.closed_under
                         .get_or_insert_with(|| (e.call.clone(), e.family.clone()));
                 }
             }
-            SeatEvent::TurnDone(e) if e.turn > 0 => {
+            WorkerEvent::TurnDone(e) if e.turn > 0 => {
                 self.turns_told.insert((e.run.clone(), e.turn));
             }
-            SeatEvent::TreeEnded(e) => {
+            WorkerEvent::TreeEnded(e) => {
                 self.tree_ended.get_or_insert_with(|| TreeRecord {
                     end: e.end,
                     folder: e.folder.clone(),
@@ -221,10 +221,10 @@ impl SeatFacts {
                     why: e.why.clone(),
                 });
             }
-            SeatEvent::AskEnded(e) => {
+            WorkerEvent::AskEnded(e) => {
                 self.ask_ends.entry(e.call.clone()).or_insert(e.how);
             }
-            SeatEvent::AskRaised(e) => {
+            WorkerEvent::AskRaised(e) => {
                 self.asks.insert(e.call.clone(), e.run.clone());
             }
             _ => {}
@@ -251,7 +251,7 @@ mod tests {
     /// wake that began it.
     #[test]
     fn what_is_given_again_is_given_as_wakes_in_the_order_it_was_given() {
-        let facts = SeatFacts {
+        let facts = WorkerFacts {
             texts: vec![
                 text("check", Way::Wake),
                 text("docs", Way::Steer),
@@ -262,7 +262,7 @@ mod tests {
                 "run.2".to_owned(),
                 vec!["check".to_owned(), "docs".to_owned()],
             )]),
-            ..SeatFacts::default()
+            ..WorkerFacts::default()
         };
         let given = facts.texts_for("run.2");
         let seen: Vec<_> = given
@@ -282,24 +282,26 @@ mod tests {
     /// What a stop cut is told of the next run's order, apart from what a crash lost.
     #[test]
     fn what_a_stop_cut_is_named_in_the_order_of_the_run_that_is_given_it_again() {
-        let events = [seat::domain::SeatEvent::from(seat::domain::RunWished {
-            run: "run.2".to_owned(),
-            why: seat::domain::Wish::Resumed,
-            resume: "conv".to_owned(),
-            again: vec!["a".to_owned(), "b".to_owned()],
-            since: angzarr_embedded::Timestamp::UNIX_EPOCH,
-            cut: vec!["a".to_owned()],
-        })];
-        let facts = SeatFacts::of(&events);
+        let events = [worker::domain::WorkerEvent::from(
+            worker::domain::RunWished {
+                run: "run.2".to_owned(),
+                why: worker::domain::Wish::Resumed,
+                resume: "conv".to_owned(),
+                again: vec!["a".to_owned(), "b".to_owned()],
+                since: angzarr_embedded::Timestamp::UNIX_EPOCH,
+                cut: vec!["a".to_owned()],
+            },
+        )];
+        let facts = WorkerFacts::of(&events);
         assert_eq!(facts.cut_for("run.2"), ["a"]);
         assert!(facts.cut_for("run.3").is_empty());
     }
 
-    /// A turn that the seat was told of is not told again from the run's record (a turn of no ordinal is not counted).
+    /// A turn that the worker was told of is not told again from the run's record (a turn of no ordinal is not counted).
     #[test]
-    fn the_turns_that_the_seat_was_told_of_are_known_by_run_and_ordinal() {
+    fn the_turns_that_the_worker_was_told_of_are_known_by_run_and_ordinal() {
         let done = |turn| {
-            seat::domain::SeatEvent::from(seat::domain::TurnDone {
+            worker::domain::WorkerEvent::from(worker::domain::TurnDone {
                 run: "run.1".to_owned(),
                 messages: vec!["a".to_owned()],
                 how: words::domain::TurnEnd::Answered,
@@ -308,7 +310,7 @@ mod tests {
                 pieces: 0,
             })
         };
-        let facts = SeatFacts::of(&[done(1), done(0)]);
+        let facts = WorkerFacts::of(&[done(1), done(0)]);
         assert_eq!(
             facts.turns_told.iter().cloned().collect::<Vec<_>>(),
             [("run.1".to_owned(), 1)]

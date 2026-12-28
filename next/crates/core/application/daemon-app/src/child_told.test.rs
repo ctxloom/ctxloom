@@ -7,13 +7,13 @@ fn a_child_in_a_worktree_of_its_own_is_told_the_approved_words() {
         "amber-quiet-heron",
         &Works::OwnTree {
             folder: "/w/brisk",
-            branch: "seat/brisk",
+            branch: "worker/brisk",
         },
         "",
     );
     assert_eq!(
         told,
-        "You are brisk-copper-moth, a child of amber-quiet-heron. Only message_send reaches amber-quiet-heron: send it your results, questions and blockers. Your plain answers reach nobody.\nYou work in /w/brisk, your own git worktree, on branch seat/brisk."
+        "You are brisk-copper-moth, a child of amber-quiet-heron. Only message_send reaches amber-quiet-heron: send it your results, questions and blockers. Your plain answers reach nobody.\nYou work in /w/brisk, your own git worktree, on branch worker/brisk."
     );
 }
 

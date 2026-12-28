@@ -9,13 +9,13 @@ mod given;
 mod limits;
 mod more;
 mod one_off;
-mod seats;
 mod shown;
 mod then;
 mod titles;
 mod upgrades;
 mod watch;
 mod when;
+mod workers;
 
 use std::sync::OnceLock;
 
@@ -91,7 +91,7 @@ fn table() -> &'static [Sentence] {
         asks::add(&mut table);
         limits::add(&mut table);
         one_off::add(&mut table);
-        seats::add(&mut table);
+        workers::add(&mut table);
         watch::add(&mut table);
         then::add(&mut table);
         more::add(&mut table);
@@ -145,7 +145,7 @@ pub fn dispatch(world: &mut World, text: &str) -> Check {
     }
     use crate::groups::Group;
     match world.group {
-        Some(Group::G4 | Group::G5 | Group::Out | Group::Seats) => Err(Failure::new(
+        Some(Group::G4 | Group::G5 | Group::Out | Group::Workers) => Err(Failure::new(
             Why::OutOfSlice,
             format!("step not written yet: {text}"),
         )),

@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use engine_ports::RunningAgents;
 use futures::future::BoxFuture;
-use seat_ports::{Clock, Ending, Moments, Refusal, Role, RunId, RunnerLock, SeatName, Setting};
-use tree_ports::SeatTrees;
+use tree_ports::WorkerTrees;
+use worker_ports::{Clock, Ending, Moments, Refusal, Role, RunId, RunnerLock, Setting, WorkerName};
 
 /// A runner that was started, as far as the daemon can tell: the moment it exits (its process is the daemon's child until then).
 pub type Exited = BoxFuture<'static, ()>;
@@ -20,11 +20,11 @@ pub struct CouldNotStart {
     pub why: String,
 }
 
-/// Starts `ctxloom-next runner SEAT RUN`, a process that outlives the daemon. The login of a child comes from the daemon's own
+/// Starts `ctxloom-next runner WORKER RUN`, a process that outlives the daemon. The login of a child comes from the daemon's own
 /// environment and goes into the runner's, by the names the program's adapter allows; no value is ever an argument, an event
 /// or a message.
 pub trait Runners: Send + Sync {
-    fn start(&self, seat: &SeatName, run: &RunId) -> Result<Exited, CouldNotStart>;
+    fn start(&self, worker: &WorkerName, run: &RunId) -> Result<Exited, CouldNotStart>;
 }
 
 /// The times of the settings, and the flag that lets a role with its prompts off run on the host.
@@ -73,7 +73,7 @@ pub trait Config: Send + Sync {
             .ok()
             .and_then(|all| {
                 all.into_iter().find_map(|s| match s.value {
-                    seat_ports::SettingValue::Text(model) if s.name == TITLE_MODEL => Some(model),
+                    worker_ports::SettingValue::Text(model) if s.name == TITLE_MODEL => Some(model),
                     _ => None,
                 })
             })
@@ -86,11 +86,11 @@ pub const TITLE_MODEL: &str = "title.model";
 
 /// Where things lie on this machine.
 pub trait Layout: Send + Sync {
-    /// The folder under which the worktrees of the seats are made.
+    /// The folder under which the worktrees of the workers are made.
     fn trees_dir(&self) -> PathBuf;
-    /// The home of the program's files for a seat, where a leftover agent is looked for.
-    fn seat_home(&self, seat: &SeatName) -> PathBuf;
-    /// The names of the folders that are in the trees directory, whose seats a start looks at again.
+    /// The home of the program's files for a worker, where a leftover agent is looked for.
+    fn worker_home(&self, worker: &WorkerName) -> PathBuf;
+    /// The names of the folders that are in the trees directory, whose workers a start looks at again.
     fn tree_folders(&self) -> Vec<String>;
 }
 
@@ -99,9 +99,9 @@ pub trait Log: Send + Sync {
     fn line(&self, text: &str);
 }
 
-/// Where the name of a new seat comes from.
-pub trait SeatNames: Send + Sync {
-    /// A name for the seat that `input` (the call and its attempt) opens, which `taken` does not say is in use. `None` leaves it to
+/// Where the name of a new worker comes from.
+pub trait WorkerNames: Send + Sync {
+    /// A name for the worker that `input` (the call and its attempt) opens, which `taken` does not say is in use. `None` leaves it to
     /// the daemon's own: a harp name made from `input`. A test home gives the names its scenario names.
     fn make(&self, input: &[u8], taken: &dyn Fn(&str) -> bool) -> Option<String>;
 }
@@ -109,7 +109,7 @@ pub trait SeatNames: Send + Sync {
 /// The daemon's own names: harp names made from the call.
 pub struct OwnNames;
 
-impl SeatNames for OwnNames {
+impl WorkerNames for OwnNames {
     fn make(&self, _: &[u8], _: &dyn Fn(&str) -> bool) -> Option<String> {
         None
     }
@@ -122,15 +122,15 @@ pub struct Outside {
     pub moments: Arc<dyn Moments>,
     pub locks: Arc<dyn RunnerLock>,
     pub runners: Arc<dyn Runners>,
-    pub trees: Arc<dyn SeatTrees + Send + Sync>,
+    pub trees: Arc<dyn WorkerTrees + Send + Sync>,
     pub config: Arc<dyn Config>,
     pub layout: Arc<dyn Layout>,
     pub ending: Arc<dyn Ending>,
     pub running: Arc<dyn RunningAgents>,
     pub log: Arc<dyn Log>,
-    pub names: Arc<dyn SeatNames>,
+    pub names: Arc<dyn WorkerNames>,
     /// The kept records of the runs, read when a run's runner is gone.
-    pub records: Arc<dyn seat_ports::RunRecords>,
+    pub records: Arc<dyn worker_ports::RunRecords>,
     /// What ctxloom asks a model for itself (a title): one question, one answer, no tools.
-    pub model: Arc<dyn seat_ports::Model>,
+    pub model: Arc<dyn worker_ports::Model>,
 }

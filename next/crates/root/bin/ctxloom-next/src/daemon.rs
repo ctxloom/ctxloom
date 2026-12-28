@@ -1,5 +1,5 @@
 //! The daemon: it serves the person's door at once, connects to the bus, says "serving, protocol 1" there and at a health check,
-//! and, when the bus answers, starts the daemon on angzarr (`daemon-node`: its store, its seats, its policies and reactors, the
+//! and, when the bus answers, starts the daemon on angzarr (`daemon-node`: its store, its workers, its policies and reactors, the
 //! answers to the runners) and puts it behind the person's door in place of the interim answers. It goes on serving when it has
 //! nothing to do, and ends cleanly when it is told to.
 //!
@@ -23,10 +23,10 @@ use local_serve::{DigestVerifier, LocalServer};
 use local_tls::CertNames;
 use process_env::EnvSnapshot;
 use runner_wire::spoken;
-use seat_bus::{client_options, endpoint_in, os_entropy, KeyFile, Keys};
-use seat_host::Places;
-use seat_ports::{Moment, PersonKeeper};
 use tokio::signal::unix::{signal, SignalKind};
+use worker_bus::{client_options, endpoint_in, os_entropy, KeyFile, Keys};
+use worker_host::Places;
+use worker_ports::{Moment, PersonKeeper};
 
 use crate::error::{boxed, Failure, NextError};
 use crate::keeper::InterimKeeper;

@@ -1,9 +1,9 @@
 syntax = "proto3";
 
 // What a runner asks its daemon, and what the daemon answers, as ctxloom's own request and answer on the one NATS
-// connection. angzarr's commands and facts are the other way between them; nothing here is a command of a seat.
+// connection. angzarr's commands and facts are the other way between them; nothing here is a command of a worker.
 //
-// A request names the seat that asks (its runner says it; behind the one shared key the daemon can only believe it)
+// A request names the worker that asks (its runner says it; behind the one shared key the daemon can only believe it)
 // and carries the protocol version. A request that changes something carries the call's id, which the daemon makes the
 // command's id, so that a repeat changes nothing twice. No message holds a login or a key.
 package ctxloom.next.runner.v1;
@@ -12,8 +12,8 @@ import "ctxloom/next/words/v1/words.proto";
 
 message Request {
   uint32 protocol = 1;
-  // The seat that asks.
-  string seat = 2;
+  // The worker that asks.
+  string worker = 2;
   // The call's id: made once by the asker and kept while it repeats. Empty for a question that changes nothing.
   string call = 3;
   oneof ask {
@@ -22,7 +22,7 @@ message Request {
     SendMessage send_message = 12;
     StopChild stop_child = 13;
     CloseChild close_child = 14;
-    ListSeats list_seats = 15;
+    ListWorkers list_workers = 15;
     ClearChild clear_child = 40;
     RecordDamaged record_damaged = 60;
     RunEndedUnrecorded run_ended_unrecorded = 61;
@@ -40,7 +40,7 @@ message Answer {
     Sent sent = 13;
     ChildStopped child_stopped = 14;
     ChildClosed child_closed = 15;
-    Seats seats = 16;
+    Workers workers = 16;
     Refusal refusal = 17;
     ChildCleared child_cleared = 40;
     Told told = 60;
@@ -64,7 +64,7 @@ message Order {
   ctxloom.next.words.v1.Loadout loadout = 1;
   // The conversation to resume; empty for a new one.
   string resume = 2;
-  // What waits for the agent, in the order the seat wants it given.
+  // What waits for the agent, in the order the worker wants it given.
   repeated ctxloom.next.words.v1.Text texts = 3;
   // How long an ask of the agent waits for an answer before the run declines it: the setting `ask.wait`, as the daemon has it when it
   // gives the order. The run's own process keeps the time, so that an ask is declined also while no daemon serves.
@@ -77,7 +77,7 @@ message Order {
   uint64 turn_wait_seconds = 60;
 }
 
-// The seat wants no run now (it was stopped, closed, or another run took its place): the runner ends.
+// The worker wants no run now (it was stopped, closed, or another run took its place): the runner ends.
 message NothingToStart {
   string why = 1;
 }
@@ -89,7 +89,7 @@ message OpenChild {
   string directory = 3;
 }
 message ChildOpened {
-  string seat = 1;
+  string worker = 1;
 }
 
 message SendMessage {
@@ -102,47 +102,47 @@ message Sent {
 }
 
 message StopChild {
-  string seat = 1;
+  string worker = 1;
 }
 message ChildStopped {
-  string seat = 1;
+  string worker = 1;
 }
 
 message CloseChild {
-  string seat = 1;
+  string worker = 1;
   // Close the child's own children first, and theirs before them, the deepest first.
   bool with_children = 120;
 }
 message ChildClosed {
-  string seat = 1;
-  // The seats that were closed first, the deepest first.
+  string worker = 1;
+  // The workers that were closed first, the deepest first.
   repeated string children = 120;
-  // The worktrees that the close kept or could not remove, of the seat and of those: only the seats whose run is over, and that have one.
+  // The worktrees that the close kept or could not remove, of the worker and of those: only the workers whose run is over, and that have one.
   repeated KeptTree kept = 121;
 }
-// A worktree that a close left where it was: the seat, the folder, the small ignored files that keep it (none when it is unsaved work),
+// A worktree that a close left where it was: the worker, the folder, the small ignored files that keep it (none when it is unsaved work),
 // and why git could not remove it (empty when that is not the reason).
 message KeptTree {
-  string seat = 1;
+  string worker = 1;
   string folder = 2;
   repeated string ignored = 3;
   string not_removed_why = 4;
 }
 
 message ClearChild {
-  string seat = 1;
+  string worker = 1;
 }
 message ChildCleared {
-  string seat = 1;
+  string worker = 1;
   // The run had not taken the clear when the wait for it ended: it is recorded and will be carried out, not yet confirmed.
   bool waits = 2;
 }
 
-message ListSeats {}
-message Seats {
-  repeated SeatInfo seats = 1;
+message ListWorkers {}
+message Workers {
+  repeated WorkerInfo workers = 1;
 }
-message SeatInfo {
+message WorkerInfo {
   string name = 1;
   string role = 2;
   string orchestrator = 3;
@@ -168,7 +168,7 @@ message RecordDamaged {
 }
 message Told {}
 
-// The run's end could not be recorded in the run's own store (the disk has no room), and its runner tells its seat all the same, so that
+// The run's end could not be recorded in the run's own store (the disk has no room), and its runner tells its worker all the same, so that
 // nothing waits for a record that cannot be made: the run's own record follows when it can. `ending` is the words' `Ending`.
 message RunEndedUnrecorded {
   string run = 1;
@@ -189,7 +189,7 @@ message Text {
   string text = 4;
 }
 
-// What the daemon holds of the seat's latest turn: the run and turn, and how many bytes of its text. When the turn is another
+// What the daemon holds of the worker's latest turn: the run and turn, and how many bytes of its text. When the turn is another
 // than the one told, the runner begins the other from the start.
 message TextHeld {
   string run = 1;

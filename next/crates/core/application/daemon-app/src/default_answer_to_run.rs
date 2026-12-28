@@ -1,16 +1,16 @@
-//! DefaultAnswerToRun: the person's answer, recorded by the seat, is passed on to the run that holds the ask. It is sent from the
+//! DefaultAnswerToRun: the person's answer, recorded by the worker, is passed on to the run that holds the ask. It is sent from the
 //! record, as messages and stops are, so that what cannot be sent (the runner is away) is set aside and put back when the runner is
 //! there, and a daemon that died after the record and before the sending sends it when it is back. A repeat changes nothing: the run
 //! ends an ask once.
 //!
-//! The verdict reads the seat's record before each try: a run that ended, an ask that ended, or a seat that is closed needs nothing,
+//! The verdict reads the worker's record before each try: a run that ended, an ask that ended, or a worker that is closed needs nothing,
 //! and is handled with nothing so that the stream goes on.
 
 use run::domain::{AnswerPermission, RunRoot};
-use seat::domain::AskAnswered;
+use worker::domain::AskAnswered;
 
 use crate::domain::*;
-use crate::facts::SeatFacts;
+use crate::facts::WorkerFacts;
 use crate::shop::{cover_of, events};
 use crate::work::{run_uuid, Work};
 
@@ -34,7 +34,7 @@ impl AnswerToRun for DefaultAnswerToRun {
             .as_ref()
             .ok_or_else(|| Bug::new("daemon-app-without-work"))?;
         let shop = work.handle.need()?;
-        let facts = SeatFacts::of(&events(&shop, &cover_of(ctx.source_root())).await?);
+        let facts = WorkerFacts::of(&events(&shop, &cover_of(ctx.source_root())).await?);
         let needed = !facts.ask_ends.contains_key(&event.call)
             && !facts.ended.contains(&event.run)
             && !facts.closed;
@@ -59,7 +59,7 @@ impl AnswerToRun for DefaultAnswerToRun {
         ))
     }
 
-    /// The run refused the answer: the ask ended before it came, and the run tells the seat how. Nothing is answered for it here.
+    /// The run refused the answer: the ask ended before it came, and the run tells the worker how. Nothing is answered for it here.
     async fn refused_verdict(
         &self,
         _: AnswerToRunCommand,

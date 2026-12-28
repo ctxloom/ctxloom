@@ -1,4 +1,4 @@
-//! DefaultToRun: a seat that is opened posts its first message to the run, which is in another process.
+//! DefaultToRun: a worker that is opened posts its first message to the run, which is in another process.
 
 use crate::domain::*;
 

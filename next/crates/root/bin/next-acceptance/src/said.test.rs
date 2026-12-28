@@ -34,14 +34,14 @@ fn a_refusal_has_code_1_a_stable_code_and_the_names() {
     let right = ran(
         1,
         "",
-        "brisk-copper-moth is in use since 17:02. (seat-in-use)\n",
+        "brisk-copper-moth is in use since 17:02. (worker-in-use)\n",
     );
     assert!(refused(&right, &["brisk-copper-moth"]).is_ok());
     // Wrong: the code is that of a command written wrongly.
-    assert!(refused(&ran(2, "", "x (seat-in-use)"), &[]).is_err());
+    assert!(refused(&ran(2, "", "x (worker-in-use)"), &[]).is_err());
     // Wrong: no stable code at the end.
     assert!(refused(&ran(1, "", "it is in use"), &[]).is_err());
-    // Wrong: the seat is not named.
+    // Wrong: the worker is not named.
     assert!(refused(&right, &["calm-silver-newt"]).is_err());
 }
 

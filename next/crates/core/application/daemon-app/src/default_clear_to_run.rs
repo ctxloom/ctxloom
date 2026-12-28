@@ -1,15 +1,16 @@
-//! DefaultClearToRun: a clear that the seat wished is asked of its run (when it names one), in a reactor of its own so that it is never behind a message
+//! DefaultClearToRun: a clear that the worker wished is asked of its run (when it names one), in a reactor of its own so that it is never behind a message
 //! that cannot be delivered. A run that has ended needs no clear: the verdict says so, and the event is handled with nothing.
 
 use run::domain::{ClearRun, RunRoot};
-use seat::domain::ClearWished;
+use worker::domain::ClearWished;
 
 use crate::default_post_to_run::over;
 use crate::domain::*;
 use crate::work::{run_uuid, Work};
 
 /// The clear is wished and the reactor is about to ask it of the run: a scenario holds the clear on its way here.
-pub const CLEAR_ON_ITS_WAY: seat_ports::Moment = seat_ports::Moment::new("daemon-clear-on-its-way");
+pub const CLEAR_ON_ITS_WAY: worker_ports::Moment =
+    worker_ports::Moment::new("daemon-clear-on-its-way");
 
 #[derive(Clone, Default)]
 pub struct DefaultClearToRun {

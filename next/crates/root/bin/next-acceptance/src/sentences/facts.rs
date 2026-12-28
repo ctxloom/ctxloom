@@ -1,4 +1,4 @@
-//! A seat, and what is said of it in a clause: `a child "X" of "Y" whose agent is held in a turn on "Z"`. The head names the seat;
+//! A worker, and what is said of it in a clause: `a child "X" of "Y" whose agent is held in a turn on "Z"`. The head names the worker;
 //! the tail is scanned for the facts it knows, and anything it does not know is the sentence's residue, which has no step.
 
 use cucumber::codegen::Regex;
@@ -25,7 +25,7 @@ pub enum Fact {
     Middle,
     Role(String),
     NoRunningAgent,
-    /// The seat's newest run record is spoilt, so that it cannot be opened.
+    /// The worker's newest run record is spoilt, so that it cannot be opened.
     RecordDamaged,
     Refuses(String),
     Crashes(String),
@@ -48,7 +48,7 @@ pub enum Fact {
         task: String,
     },
     RunnerKilledNoDaemon,
-    /// The runner of the seat was killed outright in a turn on `task`; its daemon serves, and its agent goes on.
+    /// The runner of the worker was killed outright in a turn on `task`; its daemon serves, and its agent goes on.
     RunnerKilled(String),
     Way(String),
     SteerNotUrgent,
@@ -62,7 +62,7 @@ pub enum Fact {
     MessageNotReceived(String),
     /// The project is under version control or not.
     Vcs(bool),
-    /// The folder of the seat has a change that is not committed.
+    /// The folder of the worker has a change that is not committed.
     Dirty,
     /// A child in a worktree of its own, with everything committed or with a change that is not.
     Worktree {
@@ -74,7 +74,7 @@ pub enum Fact {
     ProgramOffers(String),
     /// Whether the program waits out a usage limit by itself.
     WaitsOut(bool),
-    /// The task of the seat was sent by this seat's agent, not by Alice.
+    /// The task of the worker was sent by this worker's agent, not by Alice.
     SentBy(String),
     /// The provider's limit is reached in a turn on `task`; it names the time at which it lifts, or none.
     LimitInTurn {
@@ -173,15 +173,15 @@ fn head() -> &'static Regex {
     use std::sync::OnceLock;
     static H: OnceLock<Regex> = OnceLock::new();
     H.get_or_init(|| {
-        Regex::new(r#"^(?:an open, idle |an? |another |the )?(child|orchestrator|Alice's own seat) "([^"]*)"(?: of "([^"]*)")?(.*)$"#).expect("head")
+        Regex::new(r#"^(?:an open, idle |an? |another |the )?(child|orchestrator|Alice's own worker) "([^"]*)"(?: of "([^"]*)")?(.*)$"#).expect("head")
     })
 }
 
-/// A seat clause, or why it is not one.
+/// A worker clause, or why it is not one.
 pub fn parse(text: &str) -> Result<Clause, Failure> {
     let found = head()
         .captures(text)
-        .ok_or_else(|| Failure::new(Why::NoStep, format!("not a seat: {text}")))?;
+        .ok_or_else(|| Failure::new(Why::NoStep, format!("not a worker: {text}")))?;
     let kind = found.get(1).map_or("", |m| m.as_str());
     let mut facts = Vec::new();
     if text.starts_with("an open, idle ") {
@@ -217,13 +217,13 @@ pub fn parse(text: &str) -> Result<Clause, Failure> {
     }
     Ok(Clause {
         name: found.get(2).map_or("", |m| m.as_str()).to_string(),
-        own: kind == "Alice's own seat",
+        own: kind == "Alice's own worker",
         of: found.get(3).map(|m| m.as_str().to_string()),
         facts,
     })
 }
 
-/// The first task a fact asks the seat to be given.
+/// The first task a fact asks the worker to be given.
 fn first_task(facts: &[Fact]) -> Option<String> {
     facts.iter().find_map(|f| match f {
         Fact::Held { task, .. }
@@ -244,12 +244,12 @@ fn order(world: &World, name: &str, order: serde_json::Value) -> Check {
         .map_err(|e| wrong(e.to_string()))
 }
 
-/// What is said of a seat that makes the program refuse to be set up, or that no scenario of this slice can have.
+/// What is said of a worker that makes the program refuse to be set up, or that no scenario of this slice can have.
 fn cannot_be_had(facts: &[Fact]) -> Check {
     for fact in facts {
         match fact {
             Fact::Place { container: true } => {
-                return Err(crate::reasons::undecided("a seat whose agent runs in a container: needs a container runtime on this machine (the @probe rows)"))
+                return Err(crate::reasons::undecided("a worker whose agent runs in a container: needs a container runtime on this machine (the @probe rows)"))
             }
             Fact::SteerNotUrgent => {
                 return Err(crate::reasons::undecided(
@@ -262,7 +262,7 @@ fn cannot_be_had(facts: &[Fact]) -> Check {
     Ok(())
 }
 
-/// What the stand-in agent is told at its start, from what is said of the seat.
+/// What the stand-in agent is told at its start, from what is said of the worker.
 fn plan_of(world: &mut World, name: &str, facts: &[Fact]) -> Check {
     let has = |pred: fn(&Fact) -> bool| facts.iter().any(pred);
     let held = facts.iter().any(|f| {
@@ -325,12 +325,12 @@ fn plan_of(world: &mut World, name: &str, facts: &[Fact]) -> Check {
     Ok(())
 }
 
-/// Makes the seat and brings it to the state the clause says. A seat that already exists is brought on from where it is.
+/// Makes the worker and brings it to the state the clause says. A worker that already exists is brought on from where it is.
 pub fn realize(world: &mut World, clause: &Clause) -> Check {
     let name = clause.name.clone();
     world.cur = name.clone();
     cannot_be_had(&clause.facts)?;
-    let exists = world.seats.contains_key(&name);
+    let exists = world.workers.contains_key(&name);
     let held = clause.facts.iter().any(|f| {
         matches!(
             f,
@@ -411,7 +411,7 @@ pub fn realize(world: &mut World, clause: &Clause) -> Check {
     Ok(())
 }
 
-/// The seat that sent the task, when the clause says it was not Alice.
+/// The worker that sent the task, when the clause says it was not Alice.
 fn sender(facts: &[Fact]) -> Option<String> {
     facts.iter().find_map(|f| match f {
         Fact::SentBy(by) => Some(by.clone()),
@@ -430,7 +430,7 @@ fn wait_turns_recorded(world: &mut World, name: &str) -> Check {
     let began = std::time::Instant::now();
     loop {
         let ran = world.d.run(&[
-            "seat".into(),
+            "worker".into(),
             "transcript".into(),
             name.into(),
             "--format".into(),
@@ -462,7 +462,7 @@ fn send_and_wait_begun(
 ) -> Check {
     let before = world.agent(name).events_of("turn-begun").len();
     match by {
-        None => world.cmd(&format!("ctxloom seat send {name} wake \"{task}\""))?,
+        None => world.cmd(&format!("ctxloom worker send {name} wake \"{task}\""))?,
         Some(by) => {
             world
                 .agent(by)
@@ -484,7 +484,7 @@ fn send_and_wait_begun(
 
 #[allow(
     clippy::too_many_lines,
-    reason = "one arm for each fact a seat can be said to have"
+    reason = "one arm for each fact a worker can be said to have"
 )]
 fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
     match fact {
@@ -495,7 +495,7 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
             }
             if let Some(steer) = joined {
                 let before = world.agent(name).events_of("joined").len();
-                world.cmd(&format!("ctxloom seat send {name} steer \"{steer}\""))?;
+                world.cmd(&format!("ctxloom worker send {name} steer \"{steer}\""))?;
                 world.wait_event(name, "joined", before + 1)?;
             }
         }
@@ -512,7 +512,7 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
         Fact::LimitInTurn { task, named } if existed => {
             let at = named.then(|| world.now_secs() + crate::sentences::agents::LIMIT_LIFTS_IN);
             world.limit_lifts_at = at;
-            // Later runs of the seat read the same plan; the one that runs is told now.
+            // Later runs of the worker read the same plan; the one that runs is told now.
             world.plan(name)["limited"] = json!(true);
             world.plan(name)["limit_resets_at"] = json!(at);
             world.flush_plan(name)?;
@@ -563,9 +563,9 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
             }
             world.folders.insert(name.to_string(), (folder, branch));
         }
-        Fact::Stopped => world.cmd(&format!("ctxloom seat stop {name}"))?,
+        Fact::Stopped => world.cmd(&format!("ctxloom worker stop {name}"))?,
         Fact::RecordDamaged => super::upgrades::spoil(world, name)?,
-        // The daemon is put in place of the running one, by one that speaks another protocol: the runner of the seat has learned of it.
+        // The daemon is put in place of the running one, by one that speaks another protocol: the runner of the worker has learned of it.
         Fact::Protocol => {
             world.cur = name.to_owned();
             super::upgrades::replaced_by_another_protocol(world)?;
@@ -653,22 +653,22 @@ fn apply(world: &mut World, name: &str, fact: &Fact, existed: bool) -> Check {
         }
         Fact::StopNotReceived => {
             World::signal(&world.require_runner(name)?, libc::SIGSTOP);
-            world.start_cmd(&format!("ctxloom seat stop {name}"))?;
-            // The stop is the daemon's once the seat is stopping: a daemon that is killed before has recorded nothing that is due, and
+            world.start_cmd(&format!("ctxloom worker stop {name}"))?;
+            // The stop is the daemon's once the worker is stopping: a daemon that is killed before has recorded nothing that is due, and
             // the stop (a command that stays, as its runner does not answer) is lost with it.
             super::when::wait_until_stopping(world, name)?;
         }
         Fact::MessageNotReceived(text) => {
             World::signal(&world.require_runner(name)?, libc::SIGSTOP);
-            world.start_cmd(&format!("ctxloom seat send {name} wake \"{text}\""))?;
-            // The seat has the message once the command that sends it has its answer: a daemon that is killed before it is not
+            world.start_cmd(&format!("ctxloom worker send {name} wake \"{text}\""))?;
+            // The worker has the message once the command that sends it has its answer: a daemon that is killed before it is not
             // holding anything that is due. A command that stays (nothing answers it) is not waited for for ever.
             world.wait_last_started_ended(std::time::Duration::from_secs(10));
         }
         Fact::Idle => {
             // An idle child has answered the task that it was launched with: until the run has that on record, a message that is sent
             // is handed over by the end of that turn and not by what comes after.
-            if world.seats.get(name).is_some_and(|s| !s.own) {
+            if world.workers.get(name).is_some_and(|s| !s.own) {
                 world.wait_event(name, "turn-begun", 1)?;
                 let begun = world.agent(name).events_of("turn-begun").len();
                 world.wait_event(name, "turn-ended", begun)?;

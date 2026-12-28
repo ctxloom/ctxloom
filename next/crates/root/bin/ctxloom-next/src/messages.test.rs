@@ -15,13 +15,13 @@ fn the_catalog_has_a_message_for_every_error_of_the_program_and_no_other() {
 #[test]
 fn every_error_that_can_reach_the_person_is_said_in_words() {
     let mut samples: Vec<Box<dyn Diagnostic>> = crate::error::diagnostic_samples();
-    samples.extend(seat_host::diagnostic_samples());
-    samples.extend(seat_bus::diagnostic_samples());
-    samples.extend(seat_ports::diagnostic_samples());
+    samples.extend(worker_host::diagnostic_samples());
+    samples.extend(worker_bus::diagnostic_samples());
+    samples.extend(worker_ports::diagnostic_samples());
     samples.extend(runner_wire::diagnostic_samples());
     samples.extend(door_grpc::diagnostic_samples());
-    samples.extend(seat_cli::diagnostic_samples());
-    samples.extend(seat_config::diagnostic_samples());
+    samples.extend(worker_cli::diagnostic_samples());
+    samples.extend(worker_config::diagnostic_samples());
     samples.extend(agent_tools::diagnostic_samples());
     samples.extend(engine_ports::diagnostic_samples());
     let mut wordless = Vec::new();

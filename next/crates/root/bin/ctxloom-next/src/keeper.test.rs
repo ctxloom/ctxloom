@@ -2,8 +2,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use file_system::{Fs, Perms};
-use seat_ports::SettingValue;
 use test_dir::TestDir;
+use worker_ports::SettingValue;
 
 use super::*;
 
@@ -19,8 +19,8 @@ fn put(dir: &TestDir, name: &str, text: &str) {
         .unwrap();
 }
 
-fn asking(role: &str) -> OpenSeat {
-    OpenSeat {
+fn asking(role: &str) -> OpenWorker {
+    OpenWorker {
         role: role.into(),
         title: None,
         directory: "/work".into(),
@@ -76,58 +76,61 @@ async fn a_role_is_judged_as_the_real_daemon_will_before_it_is_found_that_nothin
     let keeper = InterimKeeper::new(fs(), dir.path());
     let call = || CallId::from("c");
     assert_eq!(
-        keeper.open_seat(call(), asking("fix")).await.unwrap_err(),
+        keeper.open_worker(call(), asking("fix")).await.unwrap_err(),
         PersonFailure::Refused(Refusal::NoSuchRole {
             role: "fix".into(),
             roles: vec!["box".into(), "developer".into()]
         })
     );
     assert_eq!(
-        keeper.open_seat(call(), asking("box")).await.unwrap_err(),
+        keeper.open_worker(call(), asking("box")).await.unwrap_err(),
         PersonFailure::Refused(Refusal::NoContainer { role: "box".into() })
     );
     assert!(matches!(
         keeper
-            .open_seat(call(), asking("developer"))
+            .open_worker(call(), asking("developer"))
             .await
             .unwrap_err(),
         PersonFailure::NoBus(_)
     ));
 }
 
-/// Review of 28 December: seats may exist that the bus has not told of; "no seats", "no such seat" and "no agent runs" would be untrue.
+/// Review of 28 December: workers may exist that the bus has not told of; "no workers", "no such worker" and "no agent runs" would be untrue.
 /// Every call that needs the bus fails, saying that the daemon has no bus yet.
 #[tokio::test]
 async fn nothing_that_the_bus_holds_is_answered_without_it() {
     let dir = TestDir::new("keeper-none");
     let keeper = InterimKeeper::new(fs(), dir.path());
     let call = || CallId::from("c");
-    let seat = || SeatName::from("x-y");
+    let worker = || WorkerName::from("x-y");
     let no_bus = |what: &str, failure: PersonFailure| {
         assert!(
             matches!(failure, PersonFailure::NoBus(_)),
             "{what}: {failure:?}"
         );
     };
-    no_bus("list_seats", keeper.list_seats().await.unwrap_err());
+    no_bus("list_workers", keeper.list_workers().await.unwrap_err());
     no_bus("list_inbox", keeper.list_inbox(false).await.unwrap_err());
-    no_bus("show_seat", keeper.show_seat(seat()).await.unwrap_err());
-    no_bus("transcript", keeper.transcript(seat()).await.unwrap_err());
     no_bus(
-        "stop_seat",
-        keeper.stop_seat(call(), seat()).await.unwrap_err(),
+        "show_worker",
+        keeper.show_worker(worker()).await.unwrap_err(),
+    );
+    no_bus("transcript", keeper.transcript(worker()).await.unwrap_err());
+    no_bus(
+        "stop_worker",
+        keeper.stop_worker(call(), worker()).await.unwrap_err(),
     );
     no_bus(
-        "clear_seat",
-        keeper.clear_seat(call(), seat()).await.unwrap_err(),
+        "clear_worker",
+        keeper.clear_worker(call(), worker()).await.unwrap_err(),
     );
     no_bus(
-        "close_seat",
-        keeper.close_seat(call(), seat()).await.unwrap_err(),
+        "close_worker",
+        keeper.close_worker(call(), worker()).await.unwrap_err(),
     );
     no_bus(
         "wait_stopped",
-        keeper.wait_stopped(seat()).await.unwrap_err(),
+        keeper.wait_stopped(worker()).await.unwrap_err(),
     );
     no_bus(
         "show_entry",

@@ -1,7 +1,7 @@
 [package]
 name = "runner-app"
 version = "0.1.0"
-description = "The runner over angzarr: the reactors that start, feed and stop the agent, the policy that reports the run to its seat, the facts that the body's reports become, the agent's door as a client of the daemon's request."
+description = "The runner over angzarr: the reactors that start, feed and stop the agent, the policy that reports the run to its worker, the facts that the body's reports become, the agent's door as a client of the daemon's request."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -15,9 +15,9 @@ futures.workspace = true
 run.workspace = true
 runner-wire.workspace = true
 words.workspace = true
-seat.workspace = true
-seat-ports.workspace = true
-seat-rules.workspace = true
+worker.workspace = true
+worker-ports.workspace = true
+worker-rules.workspace = true
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
 uuid.workspace = true
 

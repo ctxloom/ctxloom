@@ -1,4 +1,4 @@
-//! One process of the spike's program on angzarr: a daemon (the seat, a policy that sends to the run in
+//! One process of the spike's program on angzarr: a daemon (the worker, a policy that sends to the run in
 //! another process, an alarm by the scheduler) or a runner (the run, its reactor and its projector, and the
 //! command receiver). Each is an App on a SQLite file of its own, over the one NATS of the test.
 
@@ -33,15 +33,15 @@ use file_system::{Fs, Os};
 use pin_proof::default_feeder::{Agent, DefaultFeeder};
 use pin_proof::default_run::DefaultRun;
 use pin_proof::default_run_list::{DefaultRunList, CREATE};
-use pin_proof::default_run_to_seat::DefaultRunToSeat;
-use pin_proof::default_seat::DefaultSeat;
+use pin_proof::default_run_to_worker::DefaultRunToWorker;
 use pin_proof::default_to_run::DefaultToRun;
-use pin_proof::domain::{RunClient, RunRoot, SeatClient, SeatRoot};
-use pin_proof_alarm::default_seat_alarm::DefaultSeatAlarm;
-use seat_bus::{client_options, KeyFile, Keys as _};
-use seat_ports::Clock as _;
-use seat_test_support::SharedClock;
+use pin_proof::default_worker::DefaultWorker;
+use pin_proof::domain::{RunClient, RunRoot, WorkerClient, WorkerRoot};
+use pin_proof_alarm::default_worker_alarm::DefaultWorkerAlarm;
 use tokio::io::{AsyncBufReadExt as _, BufReader};
+use worker_bus::{client_options, KeyFile, Keys as _};
+use worker_ports::Clock as _;
+use worker_test_support::SharedClock;
 
 /// Which part of the program a process is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -212,10 +212,10 @@ pub async fn run(s: Settings) -> Result<(), Box<dyn std::error::Error>> {
     let agent: Agent = Arc::default();
     let alarms = match s.role {
         Role::Daemon => {
-            pin_proof::register_seat(&mut registry, DefaultSeat::default)?;
+            pin_proof::register_worker(&mut registry, DefaultWorker::default)?;
             if !s.aggregates_only {
                 pin_proof::register_to_run(&mut registry, DefaultToRun)?;
-                pin_proof_alarm::register_seat_alarm(&mut registry, DefaultSeatAlarm)?;
+                pin_proof_alarm::register_worker_alarm(&mut registry, DefaultWorkerAlarm)?;
             }
             let sender = CommandSender::new(nats.clone(), Arc::new(app_time.clone()));
             let limit = Duration::from_millis(s.limit_ms);
@@ -226,10 +226,10 @@ pub async fn run(s: Settings) -> Result<(), Box<dyn std::error::Error>> {
             sqlx::query(CREATE).execute(&pool).await?;
             pin_proof::register_run(&mut registry, DefaultRun::default)?;
             if !s.aggregates_only {
-                pin_proof::register_run_to_seat(&mut registry, DefaultRunToSeat)?;
+                pin_proof::register_run_to_worker(&mut registry, DefaultRunToWorker)?;
                 let sender = CommandSender::new(nats.clone(), Arc::new(app_time.clone()));
                 let limit = Duration::from_millis(s.limit_ms);
-                registry.remote("seat", Remote::new(sender).limit(limit))?;
+                registry.remote("worker", Remote::new(sender).limit(limit))?;
                 pin_proof::register_feeder(
                     &mut registry,
                     DefaultFeeder {
@@ -266,7 +266,7 @@ pub async fn run(s: Settings) -> Result<(), Box<dyn std::error::Error>> {
     // What each process has the streams of, it listens for.
     let has = match s.role {
         Role::Runner => "run",
-        Role::Daemon => "seat",
+        Role::Daemon => "worker",
     };
     {
         let commands = CommandReceiver::new(nats.clone(), Arc::clone(&app))
@@ -353,8 +353,8 @@ impl Ctx {
     }
 
     async fn open(&self, name: &str, stop_secs: i64) -> String {
-        let sent = SeatClient::new(Arc::clone(&self.app))
-            .open(SeatRoot::of(Uuid::from_bytes(id16(name))))
+        let sent = WorkerClient::new(Arc::clone(&self.app))
+            .open(WorkerRoot::of(Uuid::from_bytes(id16(name))))
             .name(name)
             .stop_by(Timestamp::constant(stop_secs, 0))
             .send(

@@ -9,10 +9,10 @@ import "io/angzarr/scheduler/v1/scheduler.proto";
 import "io/angzarr/v1/options.proto";
 import "pinproof/v1/pinproof.proto";
 
-// A seat that is opened is stopped by an alarm.
-message SeatAlarm {
+// A worker that is opened is stopped by an alarm.
+message WorkerAlarm {
   option (io.angzarr.v1.component) = {
-    component_name: "policy-seat-alarm"
+    component_name: "policy-worker-alarm"
     policy: {}
   };
   message Follows {

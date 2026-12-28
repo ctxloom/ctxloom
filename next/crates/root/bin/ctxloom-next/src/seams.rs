@@ -9,16 +9,16 @@
 use std::sync::Arc;
 
 use process_env::EnvSnapshot;
-use seat_bus::Expected;
-use seat_host::SystemClock;
-use seat_ports::{Clock, Moments, NoMoments};
+use worker_bus::Expected;
+use worker_host::SystemClock;
+use worker_ports::{Clock, Moments, NoMoments};
 
 use crate::error::Failure;
 
 /// The machine's own time zone, as the person's times are told in it. Read once, where the seams are made.
 struct SystemZone(jiff::tz::TimeZone);
 
-impl seat_cli::Zone for SystemZone {
+impl worker_cli::Zone for SystemZone {
     fn offset_seconds(&self, unix_seconds: i64) -> i32 {
         jiff::Timestamp::from_second(unix_seconds).map_or(0, |t| self.0.to_offset(t).seconds())
     }
@@ -26,10 +26,10 @@ impl seat_cli::Zone for SystemZone {
 
 /// The names of a test home, as the daemon asks for them.
 #[cfg(feature = "test-support")]
-struct TestHomeNames(seat_test_support::TestNames);
+struct TestHomeNames(worker_test_support::TestNames);
 
 #[cfg(feature = "test-support")]
-impl daemon_app::ports::SeatNames for TestHomeNames {
+impl daemon_app::ports::WorkerNames for TestHomeNames {
     fn make(&self, _: &[u8], taken: &dyn Fn(&str) -> bool) -> Option<String> {
         self.0.next(taken)
     }
@@ -40,28 +40,28 @@ impl daemon_app::ports::SeatNames for TestHomeNames {
 /// folder `cannot-end` of the home says so.
 #[cfg(feature = "test-support")]
 struct CannotEndWhereTold {
-    inner: Arc<dyn seat_ports::Ending>,
+    inner: Arc<dyn worker_ports::Ending>,
     home: std::path::PathBuf,
 }
 
 #[cfg(feature = "test-support")]
-impl seat_ports::Ending for CannotEndWhereTold {
-    fn identify(&self, pid: u32) -> Result<seat_ports::Process, seat_ports::CannotIdentify> {
+impl worker_ports::Ending for CannotEndWhereTold {
+    fn identify(&self, pid: u32) -> Result<worker_ports::Process, worker_ports::CannotIdentify> {
         self.inner.identify(pid)
     }
 
     fn end(
         &self,
-        left: &seat_ports::Process,
+        left: &worker_ports::Process,
         grace: std::time::Duration,
-    ) -> Result<seat_ports::Ended, seat_ports::CannotEnd> {
+    ) -> Result<worker_ports::Ended, worker_ports::CannotEnd> {
         if self
             .home
             .join("cannot-end")
             .join(left.pid.to_string())
             .exists()
         {
-            return Err(seat_ports::CannotEnd {
+            return Err(worker_ports::CannotEnd {
                 pid: left.pid,
                 ext_err_txt: "it runs where ctxloom cannot reach it".to_owned(),
             });
@@ -69,7 +69,7 @@ impl seat_ports::Ending for CannotEndWhereTold {
         self.inner.end(left, grace)
     }
 
-    fn end_started(&self, pid: u32) -> Result<seat_ports::Ended, seat_ports::CannotEnd> {
+    fn end_started(&self, pid: u32) -> Result<worker_ports::Ended, worker_ports::CannotEnd> {
         self.inner.end_started(pid)
     }
 }
@@ -77,16 +77,16 @@ impl seat_ports::Ending for CannotEndWhereTold {
 #[derive(Clone)]
 pub struct Seams {
     /// The zone of the person's times. A test gives one: the system's follows `TZ`, and the home of a test sets it.
-    pub zone: Arc<dyn seat_cli::Zone>,
+    pub zone: Arc<dyn worker_cli::Zone>,
     pub clock: Arc<dyn Clock>,
     pub moments: Arc<dyn Moments>,
     /// What the nats-server must be: the pin of the install.
     pub nats: Expected,
     /// The nats-server a test home runs as the bus, in place of the one beside the program: `None` in the real program.
     pub nats_server: Option<std::path::PathBuf>,
-    /// The names a test home gives its seats, in place of the daemon's own: `None` in the real program.
+    /// The names a test home gives its workers, in place of the daemon's own: `None` in the real program.
     #[cfg(feature = "test-support")]
-    pub test_names: Option<seat_test_support::TestNames>,
+    pub test_names: Option<worker_test_support::TestNames>,
     /// More for the environment of an agent that a runner starts: empty in the real program; a test home names itself here.
     pub agent_env: std::collections::BTreeMap<String, String>,
     /// The test home, when the program runs in one: `None` in the real program.
@@ -117,7 +117,7 @@ impl Seams {
         clippy::unused_self,
         reason = "one signature, with and without the test feature"
     )]
-    pub fn ending(&self, ending: Arc<dyn seat_ports::Ending>) -> Arc<dyn seat_ports::Ending> {
+    pub fn ending(&self, ending: Arc<dyn worker_ports::Ending>) -> Arc<dyn worker_ports::Ending> {
         #[cfg(feature = "test-support")]
         if let Some(home) = &self.test_home {
             return Arc::new(CannotEndWhereTold {
@@ -128,8 +128,8 @@ impl Seams {
         ending
     }
 
-    /// Where the daemon's seats get their names: its own, unless a test home gives them.
-    pub fn names(&self) -> Arc<dyn daemon_app::ports::SeatNames> {
+    /// Where the daemon's workers get their names: its own, unless a test home gives them.
+    pub fn names(&self) -> Arc<dyn daemon_app::ports::WorkerNames> {
         #[cfg(feature = "test-support")]
         if let Some(names) = &self.test_names {
             return Arc::new(TestHomeNames(names.clone()));
@@ -151,12 +151,12 @@ impl Seams {
     #[cfg(feature = "test-support")]
     pub fn of(env: &EnvSnapshot) -> Result<Seams, Failure> {
         use crate::error::{boxed, NextError};
-        let Some(home) = env.non_empty(seat_test_support::TEST_HOME_VARIABLE) else {
+        let Some(home) = env.non_empty(worker_test_support::TEST_HOME_VARIABLE) else {
             return Ok(Seams::real());
         };
         let home = std::path::Path::new(home);
         // The version this process speaks: the home's, as it stands now. A process that runs goes on with the one it began with.
-        if let Some(version) = seat_test_support::protocol_of(home) {
+        if let Some(version) = worker_test_support::protocol_of(home) {
             runner_wire::speak(version);
         }
         let failed = |e: std::io::Error| {
@@ -167,19 +167,19 @@ impl Seams {
         };
         Ok(Seams {
             zone: Seams::real().zone,
-            clock: Arc::new(seat_test_support::SharedClock::open(home).map_err(failed)?),
-            moments: Arc::new(seat_test_support::TestMoments::open(home).map_err(failed)?),
+            clock: Arc::new(worker_test_support::SharedClock::open(home).map_err(failed)?),
+            moments: Arc::new(worker_test_support::TestMoments::open(home).map_err(failed)?),
             // A test home runs a stand-in nats-server: the version the pin names is judged, its file's checksum is not.
             nats: Expected {
                 sha256: None,
                 ..Expected::pinned()
             },
             nats_server: env
-                .non_empty(seat_test_support::NATS_SERVER_VARIABLE)
+                .non_empty(worker_test_support::NATS_SERVER_VARIABLE)
                 .map(std::path::PathBuf::from),
-            test_names: Some(seat_test_support::TestNames::open(home)),
+            test_names: Some(worker_test_support::TestNames::open(home)),
             agent_env: std::collections::BTreeMap::from([(
-                seat_test_support::TEST_HOME_VARIABLE.to_owned(),
+                worker_test_support::TEST_HOME_VARIABLE.to_owned(),
                 home.display().to_string(),
             )]),
             test_home: Some(home.to_path_buf()),

@@ -2,9 +2,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::future::{join_all, BoxFuture};
-use seat_ports::Clock;
-use seat_rules::{At, Patience};
 use tokio::sync::watch;
+use worker_ports::Clock;
+use worker_rules::{At, Patience};
 
 use crate::watch::{Due, Watch};
 

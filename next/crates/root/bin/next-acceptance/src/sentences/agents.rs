@@ -192,8 +192,15 @@ pub fn run(world: &mut World, seat: &str, actions: &[Action]) -> Check {
                 run(world, seat, &[Action::Write(with.clone()), Action::End])?;
             }
             Action::Exit(code) => {
+                // The runner that holds the seat's lock now, which ends with its agent: "no runner is left" is so only once it is gone, and
+                // a command that reads the seat's record before that sees the runner still there (RUN-PLACE-002 was red once in twelve).
+                let runners = world.runner_of(seat);
                 order(json!({"op":"exit","code":code}))?;
                 world.wait_event(seat, "exiting", 1)?;
+                for pid in runners {
+                    // A runner that stays (its agent is started again) is no failure of this step: the wait is bounded.
+                    let _ = world.d.wait_gone(pid, world.exit_wait);
+                }
             }
             Action::Signal(name) => {
                 let pid = world

@@ -162,17 +162,25 @@ fn cover(root: &angzarr_embedded::v1::Uuid) -> Cover {
     }
 }
 
-/// Every event of the run's stream, in order.
+/// Every event of the run's stream, in order. A record that cannot be read counts as one with no events: for a loop that only looks
+/// at the record of the run it writes (the check at the start has seen the file whole), not for settling an earlier run
+/// ([`try_events`]).
 pub(super) async fn events(app: &Shop, run: &RunId) -> Vec<RunEvent> {
+    try_events(app, run).await.unwrap_or_default()
+}
+
+/// Every event of the run's stream, in order, or why it could not be read: a record that cannot be read is not a record with no
+/// events, whose agent would be ended and whose end would be recorded as lost.
+pub(super) async fn try_events(app: &Shop, run: &RunId) -> Result<Vec<RunEvent>, Failure> {
     let pages = app
         .events(&cover(&ids::run_uuid(run)))
         .await
-        .unwrap_or_default();
-    pages
+        .map_err(|e| failed("the record of the run", e))?;
+    Ok(pages
         .iter()
         .filter_map(angzarr_embedded::angzarr_router::page_event)
         .filter_map(|any| RunEvent::from_any(any).ok())
-        .collect()
+        .collect())
 }
 
 fn ended(events: &[RunEvent]) -> Option<RunOver> {
@@ -422,7 +430,7 @@ async fn settle_earlier(
             hearing.clone(),
         )
         .await?;
-        if ended(&events(&app, &earlier).await).is_none() {
+        if ended(&try_events(&app, &earlier).await?).is_none() {
             // Its agent may still run: it is ended, with all it started, before anything else is done for this seat.
             let home = host.places.seat_home(&args.seat).map_err(boxed)?;
             let done = leftovers(host).end_all(&home, LEFTOVER_GRACE);

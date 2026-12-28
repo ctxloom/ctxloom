@@ -249,10 +249,9 @@ pub fn outside(
         )),
         records: {
             let places = places.clone();
-            Arc::new(run_records::FileRunRecords::new(
-                Arc::clone(fs),
-                Box::new(move |seat, run| places.run_store(seat, run).ok()),
-            ))
+            Arc::new(run_records::FileRunRecords::new(Box::new(
+                move |seat, run| places.run_store(seat, run).ok(),
+            )))
         },
     })
 }

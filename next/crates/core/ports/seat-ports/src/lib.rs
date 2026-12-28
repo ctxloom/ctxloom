@@ -33,7 +33,7 @@ pub use person::{
 };
 pub use record::{RecordError, RunRecord, Seen, TurnEnd};
 pub use records::{NoRecords, ReadFailure, RunRecords};
-pub use seat_rules::{At, MessageId, Way};
+pub use seat_rules::{run_root, At, MessageId, Way};
 pub use time::{Clock, Moment, Moments, NoMoments};
 
 /// This crate's en-US messages, its name first.

@@ -8,13 +8,17 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+angzarr-embedded.workspace = true
+angzarr-embedded-host.workspace = true
+angzarr-ports.workspace = true
 angzarr-store-sqlite.workspace = true
-file-system.workspace = true
 futures.workspace = true
-os.workspace = true
+prost.workspace = true
 seat-ports.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
+angzarr-ports = { workspace = true, features = ["contract"] }
 test-dir.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 

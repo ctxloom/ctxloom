@@ -829,10 +829,9 @@ async fn earlier_guidance(host: &Host<'_>, args: &Args, conversation: &str) -> V
         .collect();
     runs.sort_by_key(|run| std::cmp::Reverse(number_of(run)));
     let places = host.places.clone();
-    let records = run_records::FileRunRecords::new(
-        Arc::clone(&host.fs),
-        Box::new(move |seat, run| places.run_store(seat, run).ok()),
-    );
+    let records = run_records::FileRunRecords::new(Box::new(move |seat, run| {
+        places.run_store(seat, run).ok()
+    }));
     let mut target = conversation.to_owned();
     for run in runs {
         let Ok(Some(pages)) = records.pages(&args.seat, &run).await else {

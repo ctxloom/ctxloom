@@ -9,20 +9,25 @@ use angzarr_embedded::Payload as _;
 use angzarr_ports::{EventStore as _, ReadStore as _, ReadUnit as _, StreamRef};
 use angzarr_store_sqlite::connect::{self, Settings};
 use angzarr_store_sqlite::SqliteStore;
+use file_system::{Fs as _, Perms};
 use seat::domain::SeatEvent;
 use test_dir::TestDir;
 use uuid::Uuid;
+
+fn fs() -> file_system::Os {
+    file_system::Os::new(os::host(), Path::new(os::host().flavor().top())).expect("a file system")
+}
 
 /// Every event of every seat that the old program recorded is opened by the new store and decoded by the new domain.
 #[tokio::test]
 async fn the_seat_stream_written_before_the_move_opens_and_decodes_after_it() {
     let dir = TestDir::new("daemon-stored");
     let file = dir.path().join("store.db");
-    std::fs::copy(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mvp-9dc54160b-daemon-store.db"),
-        &file,
-    )
-    .expect("a copy of the fixture");
+    let kept =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mvp-9dc54160b-daemon-store.db");
+    let bytes = fs().read(&kept).expect("the fixture");
+    fs().write_atomic(&file, &bytes, Perms::Exact(os::Mode::PRIVATE_FILE))
+        .expect("a copy of the fixture");
     let connections = connect::to_write(&file, &Settings::default())
         .await
         .expect("the store of the program before the move opens");

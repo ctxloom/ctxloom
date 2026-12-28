@@ -18,6 +18,8 @@ seat-ports.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+file-system.workspace = true
+os.workspace = true
 angzarr-ports = { workspace = true, features = ["contract"] }
 test-dir.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

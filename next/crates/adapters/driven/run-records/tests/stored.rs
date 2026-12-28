@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use file_system::{Fs as _, Perms};
 use run_records::FileRunRecords;
 use seat_ports::{RunRecords as _, SeatName};
 use test_dir::TestDir;
@@ -13,7 +14,11 @@ fn copy_of(fixture: &str, dir: &TestDir) -> PathBuf {
         .join("tests/fixtures")
         .join(fixture);
     let to = dir.path().join("run.db");
-    std::fs::copy(from, &to).expect("a copy of the fixture");
+    let fs = file_system::Os::new(os::host(), Path::new(os::host().flavor().top()))
+        .expect("a file system");
+    let bytes = fs.read(&from).expect("the fixture");
+    fs.write_atomic(&to, &bytes, Perms::Exact(os::Mode::PRIVATE_FILE))
+        .expect("a copy of the fixture");
     to
 }
 

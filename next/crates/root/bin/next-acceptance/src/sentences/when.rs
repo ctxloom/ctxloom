@@ -362,10 +362,10 @@ fn time(t: &mut Vec<Sentence>) {
     sentence(
         t,
         r"it is just before (\d+ \w+) after (?:that|the ask)",
-        |w, a| w.pass(duration(a.get(1))?.saturating_sub(std::time::Duration::from_secs(1))),
+        |w, a| w.pass_asleep(duration(a.get(1))?.saturating_sub(std::time::Duration::from_secs(1))),
     );
     sentence(t, r"(\d+ \w+) (?:has|have) passed since the ask", |w, a| {
-        w.pass(duration(a.get(1))?)
+        w.pass_asleep(duration(a.get(1))?)
     });
     sentence(
         t,

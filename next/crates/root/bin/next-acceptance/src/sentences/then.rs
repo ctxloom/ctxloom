@@ -447,25 +447,11 @@ fn lives(t: &mut Vec<Sentence>) {
             // A run that is to follow is waited for: the step comes at once after the time that was to pass, and its agent starts a
             // moment later. What is not there within the deadline is not started.
             let wanted = if a.get(0).starts_with("one") { 1 } else { 2 };
-            // `[inferred]` A run that nothing has started yet while the clock stands still waits for the first restart's wait to pass
-            // (after the machine restarted, nothing was due before): the step passes it, once, to the moment it is due.
-            let began = std::time::Instant::now();
-            while w.runs_of(a.get(1)).len() < wanted
-                && began.elapsed() < std::time::Duration::from_secs(3)
-            {
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
-            if w.runs_of(a.get(1)).len() < wanted {
-                // Only a wait of the size of a first restart's (its default is five seconds): a longer one is another sleeper's, and
-                // passing it would be time that no scenario asked for.
-                use worker_ports::Clock as _;
-                let now = w.d.clock.now().since_epoch();
-                if let Some(due) = w.d.clock.next_due().filter(|due| {
-                    due.since_epoch().saturating_sub(now) <= std::time::Duration::from_secs(10)
-                }) {
-                    w.d.clock.set(due).map_err(|e| wrong(e.to_string()))?;
-                }
-            }
+            // `[inferred]` A run that nothing has started yet while the clock stands still waits for the restart's wait to pass (after
+            // the machine restarted, nothing was due before): the clock moves to the moment that the program says for this worker, and
+            // to none that it has not said.
+            let worker = a.get(1).to_string();
+            w.pass_to_said_start(&worker, |w| w.runs_of(&worker).len() >= wanted)?;
             let _ = w.agent(a.get(1)).wait("a new run's start", |events| {
                 crate::world::runs_from(events).len() >= wanted
             });

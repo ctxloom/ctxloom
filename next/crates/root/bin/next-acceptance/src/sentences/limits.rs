@@ -3,7 +3,7 @@
 
 use serde_json::json;
 
-use super::more::lift_comes;
+use super::more::{lift_comes, lift_comes_by};
 use super::{sentence, Sentence};
 use crate::reasons::{expect, wrong};
 use crate::said::clock_time;
@@ -120,7 +120,8 @@ fn time(t: &mut Vec<Sentence>) {
         t,
         r"that time and (\d+) days after it have passed on ctxloom's clock",
         |w, a| {
-            lift_comes(w, 0)?;
+            // A worker that was stopped at its limit has no alarm for the lift.
+            lift_comes_by(w, 0, false)?;
             w.pass(std::time::Duration::from_secs(a.n(1) as u64 * 86_400))
         },
     );
